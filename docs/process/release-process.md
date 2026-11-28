@@ -37,7 +37,7 @@ How Teserra versions, tags, packages and announces builds. Related: [development
 
 1. All issues with the target version are closed or explicitly moved to the next version.
 2. Release-prep items done: API review, getting-started guide, name/trademark check, license and third-party notices audit.
-3. Tag `v0.x.0-rc.1`; ask testers for a smoke test (feedback request). Fix blockers, repeat with `rc.2` if needed.
+3. Tag `v0.x.0-rc.1`; ask testers for a smoke test (feedback request). Fix blockers, repeat with `rc.2` if needed. While Teserra has no users (decided 2026-11-28), the release does not wait for replies: the rc's own checks (the release workflow, the archives run on each system) gate it, and later feedback becomes issues for the next version.
 4. Move `Unreleased` in `CHANGELOG.md` to `## [0.x.0] - YYYY-MM-DD`; update README status and supported-platform table.
 5. Tag `v0.x.0`, publish the GitHub Release with the changelog section as notes.
 6. Announce (README badge/links, communities), then open the next version's first planning.

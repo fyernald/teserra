@@ -203,7 +203,7 @@ set(CMAKE_CXX_SCAN_FOR_MODULES OFF)  # no C++20 modules: Clang would need clang-
 include(FetchContent)
 FetchContent_Declare(teserra
     GIT_REPOSITORY https://github.com/fyernald/teserra.git
-    GIT_TAG v0.2.0-rc.1
+    GIT_TAG v0.2.0
     GIT_SHALLOW TRUE
     SYSTEM)                          # Teserra's headers do not get the game's warning flags
 FetchContent_MakeAvailable(teserra)
