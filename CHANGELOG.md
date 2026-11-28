@@ -4,6 +4,10 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-28
+
+Linux, sound and in-game debug tools: Teserra runs on Windows and Ubuntu, plays sound, and has a Dear ImGui debug overlay. Games can also use it as an installed CMake package.
+
 ### Added
 
 - Moving against a tilemap in one call (#249): `scene::moveInTilemap(ctx, map, "walls", box, delta)` finds the map's `Tilemap`, layer and `GlobalTransform` and moves the box against the tiles its `TilemapRenderer`'s tileset marks solid; an overload takes the tileset. A missing map moves freely; a misspelled layer asserts. The demo game's own `moveInLevel()` helper is gone.
@@ -199,5 +203,6 @@ The first public release: a 2D engine for C++ developers on Windows, consumed fr
 - `teserra_add_shaders()` works in deep build directories on Windows (#192): generated blobs and sources moved from `generated/teserra_shaders/<target>/blobs/` and `.../src/` to `tsh/<hash of the target>/`, which saves about 45 characters, and a generated path that Windows could not write (260 characters or more) now fails configuration with a message that names it, instead of failing the build.
 - `tools/scripts/package_example.py` includes the example's `assets/` folder, so a packaged `textured_quad` finds its image, and its README describes what `textured_quad` testers should see.
 
-[Unreleased]: https://github.com/fyernald/teserra/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/fyernald/teserra/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/fyernald/teserra/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/fyernald/teserra/releases/tag/v0.1.0
