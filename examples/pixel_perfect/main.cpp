@@ -1,7 +1,7 @@
 // Pixel perfect: a pixel-art scene rendered at 320x180 and scaled by whole factors to the window, letterboxed
 // (iteration 13, #95). Resize the window: every art pixel stays a sharp square block. The hero moves with
-// WASD or the arrows in whole art pixels; the camera is a child of the hero, and a minimap, rendered by a
-// second camera into its own render target, is a child of the camera, so it stays in the corner of the
+// WASD or the arrows, drawn on whole art pixels; the camera is a child of the hero, and a minimap, rendered
+// by a second camera into its own render target, is a child of the camera, so it stays in the corner of the
 // screen.
 //
 //   F1   debug draw: the field's bounds and the hero's box
@@ -44,8 +44,6 @@ using namespace teserra;
 
 struct Hero {
     f32 speed = 4.0F; // world units per second
-    // Where the hero really is; its Transform shows this rounded to whole art pixels.
-    Vec2 position{0.0F};
 };
 
 TESERRA_COMPONENT(Hero, "Hero");
@@ -109,7 +107,7 @@ std::vector<std::byte> drawArt() {
     return texels;
 }
 
-// Moves the hero, then shows its position in whole art pixels so that nothing shimmers.
+// Moves the hero. Its Transform keeps the exact position; scene::PixelSnap draws it on whole art pixels.
 void moveHero(ecs::SystemContext& ctx) {
     const auto& input = ctx.resource<const platform::Input>();
     Vec2 direction =
@@ -121,12 +119,10 @@ void moveHero(ecs::SystemContext& ctx) {
     const f32 dt = ctx.resource<const scene::Time>().deltaSeconds();
     for (auto [entity, transform, hero] : ctx.view<scene::Transform, Hero>()) {
         constexpr auto kLimit = static_cast<f32>(kFieldRadius - 1);
-        hero.position += direction * hero.speed * dt;
-        hero.position.x = std::fmax(-kLimit, std::fmin(kLimit, hero.position.x));
-        hero.position.y = std::fmax(-kLimit, std::fmin(kLimit, hero.position.y));
-        transform.setPosition2D(
-            Vec2{std::round(hero.position.x * kPixelsPerUnit), std::round(hero.position.y * kPixelsPerUnit)} /
-            kPixelsPerUnit);
+        Vec2 position = transform.position2D() + (direction * hero.speed * dt);
+        position.x = std::fmax(-kLimit, std::fmin(kLimit, position.x));
+        position.y = std::fmax(-kLimit, std::fmin(kLimit, position.y));
+        transform.setPosition2D(position);
     }
 }
 
@@ -181,6 +177,8 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
     }
 
     scene::Scene& level = app.scenes().create("level");
+    // Everything is drawn on whole art pixels, so nothing shimmers while the hero and the camera move.
+    level.world().insertResource<scene::PixelSnap>(scene::PixelSnap{.pixelsPerUnit = kPixelsPerUnit});
     for (int y = -kFieldRadius; y <= kFieldRadius; ++y) {
         for (int x = -kFieldRadius; x <= kFieldRadius; ++x) {
             const bool wall = std::abs(x) == kFieldRadius || std::abs(y) == kFieldRadius ||
@@ -194,10 +192,8 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
     for (int i = 0; i < 16; ++i) {
         const f32 angle = static_cast<f32>(i) * 0.3927F; // 22.5 degrees apart on a circle
         const ecs::Entity coin = level.spawn();
-        // On whole art pixels, like everything else.
         level.add<scene::Transform>(
-            coin, scene::Transform{.position = {std::round(std::cos(angle) * 160.0F) / 16.0F,
-                                                std::round(std::sin(angle) * 160.0F) / 16.0F, 0.0F}});
+            coin, scene::Transform{.position = {std::cos(angle) * 10.0F, std::sin(angle) * 10.0F, 0.0F}});
         scene::SpriteRenderer sprite = scene::spriteFromSheet(*sheet, kCoin);
         sprite.layer = 5;
         level.add<scene::SpriteRenderer>(coin, sprite);

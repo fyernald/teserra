@@ -12,6 +12,7 @@
 #include <functional>
 #include <limits>
 #include <span>
+#include <variant>
 
 namespace teserra::scene {
 
@@ -84,13 +85,27 @@ void writeChunkVertices(const TilemapChunk& chunk, IVec2 chunkCoord, Vec2 tileSi
     }
 }
 
-void extractTilemaps(ecs::SystemContext& context, RenderExtraction& extraction) {
+// Rounds `value` to the nearest whole multiple of 1 / pixelsPerUnit.
+f32 roundToPixel(f32 value, f32 pixelsPerUnit) noexcept {
+    return std::round(value * pixelsPerUnit) / pixelsPerUnit;
+}
+
+// The PixelSnap of the scene, or 0 without one (or with one that is not above 0).
+f32 snapPixelsPerUnit(ecs::SystemContext& context) {
+    const PixelSnap* const snap = context.tryResource<const PixelSnap>();
+    return snap != nullptr && snap->pixelsPerUnit > 0.0F ? snap->pixelsPerUnit : 0.0F;
+}
+
+void extractTilemaps(ecs::SystemContext& context, RenderExtraction& extraction, f32 pixelsPerUnit) {
     renderer::ChunkMeshCache& cache = *extraction.chunkMeshes;
-    for (auto [entity, map, tilemap, global] :
+    for (auto [entity, map, tilemap, globalTransform] :
          context.view<Tilemap, const TilemapRenderer, const GlobalTransform>()) {
         if (!tilemap.visible || tilemap.tileset == nullptr) {
             continue;
         }
+        const GlobalTransform global{.matrix = pixelsPerUnit > 0.0F
+                                                   ? snapToPixels(globalTransform.matrix, pixelsPerUnit)
+                                                   : globalTransform.matrix};
         const assets::Asset<renderer::Texture>& texture = tilemap.tileset->sheet().texture();
         if (!texture.isReady()) {
             continue;
@@ -176,6 +191,21 @@ Aabb spriteBounds(const SpriteRenderer& sprite, const Mat4& world) noexcept {
     return box;
 }
 
+Mat4 snapToPixels(Mat4 world, f32 pixelsPerUnit) noexcept {
+    world[3].x = roundToPixel(world[3].x, pixelsPerUnit);
+    world[3].y = roundToPixel(world[3].y, pixelsPerUnit);
+    return world;
+}
+
+Mat4 snapSpriteToPixels(const SpriteRenderer& sprite, Mat4 world, f32 pixelsPerUnit) noexcept {
+    // The bottom-left corner of the quad, as spriteBounds() places it.
+    const Vec2 corner{-sprite.pivot.x * sprite.size.x, (sprite.pivot.y - 1.0F) * sprite.size.y};
+    const Vec4 placed = world * Vec4{corner, 0.0F, 1.0F};
+    world[3].x += roundToPixel(placed.x, pixelsPerUnit) - placed.x;
+    world[3].y += roundToPixel(placed.y, pixelsPerUnit) - placed.y;
+    return world;
+}
+
 Aabb chunkBounds(IVec2 chunkCoord, Vec2 tileSize, const Mat4& world) noexcept {
     const Vec2 min = Vec2{chunkCoord * kTilemapChunkSize} * tileSize;
     const Vec2 max = Vec2{(chunkCoord + IVec2{1}) * kTilemapChunkSize} * tileSize;
@@ -211,6 +241,7 @@ void renderExtractionSystem(ecs::SystemContext& context) {
     }
 
     const auto time = static_cast<f32>(context.resource<const Time>().elapsedSeconds());
+    const f32 pixelsPerUnit = snapPixelsPerUnit(context);
     for (const auto& [entity, camera, global] : context.view<const Camera, const GlobalTransform>()) {
         UVec2 size = targetSize;
         if (!camera.target.isNull()) {
@@ -221,7 +252,9 @@ void renderExtractionSystem(ecs::SystemContext& context) {
             }
             size = target->size;
         }
-        extraction.packet.views.push_back(renderer::renderView(camera, global.matrix, size, time));
+        const bool snap = pixelsPerUnit > 0.0F && std::holds_alternative<Orthographic>(camera.projection);
+        const Mat4 world = snap ? snapToPixels(global.matrix, pixelsPerUnit) : global.matrix;
+        extraction.packet.views.push_back(renderer::renderView(camera, world, size, time));
         extraction.viewBounds.push_back(viewBounds(extraction.packet.views.back().camera));
     }
     if (extraction.viewBounds.empty()) {
@@ -232,12 +265,14 @@ void renderExtractionSystem(ecs::SystemContext& context) {
         if (!sprite.visible) {
             continue;
         }
-        if (!seenByAnyView(spriteBounds(sprite, global.matrix), extraction.viewBounds)) {
+        const Mat4 world =
+            pixelsPerUnit > 0.0F ? snapSpriteToPixels(sprite, global.matrix, pixelsPerUnit) : global.matrix;
+        if (!seenByAnyView(spriteBounds(sprite, world), extraction.viewBounds)) {
             ++extraction.culledSprites;
             continue;
         }
         extraction.packet.sprites.push_back({
-            .world = global.matrix,
+            .world = world,
             .uv = sprite.uv,
             .size = sprite.size,
             .pivot = sprite.pivot,
@@ -251,7 +286,7 @@ void renderExtractionSystem(ecs::SystemContext& context) {
     }
 
     if (extraction.chunkMeshes != nullptr) {
-        extractTilemaps(context, extraction);
+        extractTilemaps(context, extraction, pixelsPerUnit);
     }
 }
 

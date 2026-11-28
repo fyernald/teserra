@@ -48,6 +48,13 @@ struct RenderExtraction {
     std::vector<renderer::SpriteVertex> chunkVertices;
 };
 
+/// `world` moved so that its translation's x and y are whole multiples of 1 / pixelsPerUnit.
+[[nodiscard]] Mat4 snapToPixels(Mat4 world, f32 pixelsPerUnit) noexcept;
+
+/// `world` moved so that the bottom-left corner of `sprite`'s quad lands on a whole multiple of
+/// 1 / pixelsPerUnit in x and y.
+[[nodiscard]] Mat4 snapSpriteToPixels(const SpriteRenderer& sprite, Mat4 world, f32 pixelsPerUnit) noexcept;
+
 /// The name every scene's Schedule gives renderExtractionSystem(), for before()/after() constraints.
 inline constexpr std::string_view kRenderExtractionSystemName = "teserra.render_extraction";
 
@@ -59,7 +66,9 @@ inline constexpr std::string_view kRenderExtractionSystemName = "teserra.render_
 /// mesh when it is dirty, missing from the cache, or placed or drawn differently than when it was built,
 /// and then clearing its dirty flag. Reads Camera, GlobalTransform, SpriteRenderer and TilemapRenderer and
 /// the Time resource; writes Tilemap (dirty flags) and the RenderExtraction resource. The lines of the
-/// world's renderer::DebugDrawList resource go into the packet's debugLines, and the list is cleared.
+/// world's renderer::DebugDrawList resource go into the packet's debugLines, and the list is cleared. With a
+/// PixelSnap resource, sprites, orthographic cameras and tilemaps are placed on whole art pixels
+/// (snapSpriteToPixels(), snapToPixels()).
 void renderExtractionSystem(ecs::SystemContext& context);
 
 /// The world-space box around everything a view can see: the corners of its frustum (or box, for an

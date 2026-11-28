@@ -24,6 +24,7 @@
 #include <teserra/renderer/assets.hpp>
 #include <teserra/rhi/sampler.hpp>
 #include <teserra/scene/tileset.hpp>
+#include <teserra/scene/transform.hpp>
 #if TESERRA_WITH_DEBUG_UI
 #include <teserra/debug_ui/debug_ui.hpp>
 
@@ -85,7 +86,7 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
         ImGui::Text("Coins: %u / %u", state->coins, state->totalCoins);
         ImGui::Text("Deaths: %u", state->deaths);
         ImGui::Text("Time: %.1f s", static_cast<double>(state->seconds));
-        if (const demo::Player* player = active->world().tryGet<demo::Player>(state->player)) {
+        if (const auto* player = active->world().tryGet<teserra::scene::Transform>(state->player)) {
             ImGui::Text("Position: %.2f, %.2f", static_cast<double>(player->position.x),
                         static_cast<double>(player->position.y));
         }

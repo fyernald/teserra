@@ -6,7 +6,6 @@
 #include "gameplay.hpp"
 
 #include <array>
-#include <cmath>
 
 namespace demo {
 
@@ -91,9 +90,9 @@ void spawnText(teserra::scene::Scene& target, const teserra::renderer::SpriteShe
     const f32 texel = scale / kPixelsPerUnit;
     const Vec2 glyphSize{static_cast<f32>(kGlyphWidth) * texel, static_cast<f32>(kGlyphHeight) * texel};
     const f32 width = (static_cast<f32>(text.size()) * glyphSize.x) - texel;
-    // The left edge on a whole art pixel, so the glyphs' texels stay crisp.
-    const f32 left = std::round((center.x - (width * 0.5F)) * kPixelsPerUnit) / kPixelsPerUnit;
-    const f32 bottom = std::round((center.y - (glyphSize.y * 0.5F)) * kPixelsPerUnit) / kPixelsPerUnit;
+    // The scene's PixelSnap puts every glyph on whole art pixels, so the texels stay crisp.
+    const f32 left = center.x - (width * 0.5F);
+    const f32 bottom = center.y - (glyphSize.y * 0.5F);
     for (usize i = 0; i < text.size(); ++i) {
         const usize glyph = kFontCharacters.find(text[i]);
         if (glyph == std::string_view::npos) {

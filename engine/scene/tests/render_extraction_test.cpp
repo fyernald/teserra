@@ -151,6 +151,44 @@ TEST_CASE("Render extraction: cameras become views and visible sprites draw item
     CHECK(next.culledSprites == 1);
 }
 
+TEST_CASE("Render extraction: PixelSnap draws sprites and cameras on whole art pixels", "[scene][render]") {
+    Scene level("level");
+    const ecs::Entity camera = addCamera(level, {0.53F, -0.27F, 0.0F});
+    // 1 x 1 with the pivot in the middle: the corner at x - 0.5 lands on a 1/16 step.
+    const ecs::Entity centered = addSprite(level, {1.03F, 2.0F, 0.0F});
+    // 3/16 wide with the pivot at the bottom-left: the corner is the position itself.
+    addSprite(level, {-2.01F, 0.97F, 0.0F}, {.size = {0.1875F, 0.1875F}, .pivot = {0.0F, 1.0F}});
+
+    SECTION("without the resource, nothing moves") {
+        const RenderExtraction& extraction = extract(level);
+        CHECK(extraction.packet.sprites[0].world[3].x == Catch::Approx(1.03F));
+        CHECK(extraction.packet.views[0].camera.position.x == Catch::Approx(0.53F));
+    }
+    SECTION("with it, the packet is snapped and the Transforms stay exact") {
+        level.world().insertResource<PixelSnap>(PixelSnap{.pixelsPerUnit = 16.0F});
+        const RenderExtraction& extraction = extract(level);
+        REQUIRE(extraction.packet.sprites.size() == 2);
+        const Mat4& first = extraction.packet.sprites[0].world;
+        CHECK(first[3].x == Catch::Approx(1.0F)); // corner 0.53 -> 0.5
+        CHECK(first[3].y == Catch::Approx(2.0F)); // corner 1.5 stays
+        const Mat4& second = extraction.packet.sprites[1].world;
+        CHECK(second[3].x == Catch::Approx(-2.0F)); // -32.16 px -> -32 px
+        CHECK(second[3].y == Catch::Approx(1.0F));  // 15.52 px -> 16 px
+        const renderer::CameraData& view = extraction.packet.views[0].camera;
+        CHECK(view.position.x == Catch::Approx(0.5F));   // 8.48 px -> 8 px
+        CHECK(view.position.y == Catch::Approx(-0.25F)); // -4.32 px -> -4 px
+        CHECK(level.world().get<Transform>(centered).position.x == Catch::Approx(1.03F));
+        CHECK(level.world().get<Transform>(camera).position.x == Catch::Approx(0.53F));
+    }
+    SECTION("perspective cameras are left alone") {
+        level.world().get<Camera>(camera).projection = Perspective{};
+        level.world().insertResource<PixelSnap>(PixelSnap{.pixelsPerUnit = 16.0F});
+        level.world().get<Transform>(camera).position.z = 20.0F;
+        const RenderExtraction& extraction = extract(level);
+        CHECK(extraction.packet.views[0].camera.position.x == Catch::Approx(0.53F));
+    }
+}
+
 TEST_CASE("Render extraction: a sprite seen by any camera is kept", "[scene][render]") {
     Scene level("level");
     addCamera(level);
