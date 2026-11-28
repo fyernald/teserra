@@ -10,8 +10,8 @@
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/render_components.hpp>
-#include <teserra/scene/tile_queries.hpp>
 #include <teserra/scene/tilemap.hpp>
+#include <teserra/scene/tileset.hpp>
 #include <teserra/scene/time.hpp>
 #include <teserra/scene/transform.hpp>
 
@@ -85,20 +85,6 @@ ecs::Entity spawnSprite(scene::Scene& level, const scene::Tileset& tileset, Cell
     return entity;
 }
 
-// Moves a box by `delta` against the level's walls.
-template <typename Context>
-scene::MoveResult moveInLevel(Context& ctx, const GameState& state, Aabb box, Vec2 delta) {
-    const auto* map = ctx.template tryGet<const scene::Tilemap>(state.map);
-    const auto* global = ctx.template tryGet<const scene::GlobalTransform>(state.map);
-    const scene::TilemapLayer* walls = map != nullptr ? map->findLayer("walls") : nullptr;
-    if (walls == nullptr || global == nullptr) {
-        return {.moved = delta};
-    }
-    const scene::TilemapQuery query(*map, global->matrix);
-    return scene::moveAgainstTiles(
-        query, *walls, [&](scene::TileId tile) { return state.tileset->isSolid(tile); }, box, delta);
-}
-
 // Systems.
 
 void movePlayer(ecs::SystemContext& ctx) {
@@ -126,8 +112,9 @@ void movePlayer(ecs::SystemContext& ctx) {
     for (auto [entity, transform, player, collider] :
          ctx.view<scene::Transform, const Player, const scene::Collider>()) {
         const Aabb box = scene::colliderBounds(collider, transform.position);
-        transform.setPosition2D(transform.position2D() +
-                                moveInLevel(ctx, state, box, direction * player.speed * dt).moved);
+        transform.setPosition2D(
+            transform.position2D() +
+            scene::moveInTilemap(ctx, state.map, "walls", box, direction * player.speed * dt).moved);
     }
 }
 
@@ -138,7 +125,7 @@ void patrol(ecs::SystemContext& ctx) {
          ctx.view<scene::Transform, Patrol, const scene::Collider>()) {
         const Aabb box = scene::colliderBounds(collider, transform.position);
         const scene::MoveResult moved =
-            moveInLevel(ctx, state, box, {walker.direction * walker.speed * dt, 0.0F});
+            scene::moveInTilemap(ctx, state.map, "walls", box, {walker.direction * walker.speed * dt, 0.0F});
         transform.setPosition2D(transform.position2D() + moved.moved);
         if (moved.hitX) {
             walker.direction = -walker.direction;
@@ -314,6 +301,7 @@ void addGameplaySystems(scene::Scene& level) {
         .writes<scene::Transform>()
         .reads<scene::Collider>()
         .reads<scene::Tilemap>()
+        .reads<scene::TilemapRenderer>()
         .reads<scene::GlobalTransform>()
         .readsResource<platform::Input>()
         .readsResource<scene::Time>()
@@ -324,6 +312,7 @@ void addGameplaySystems(scene::Scene& level) {
         .writes<scene::Transform>()
         .reads<scene::Collider>()
         .reads<scene::Tilemap>()
+        .reads<scene::TilemapRenderer>()
         .reads<scene::GlobalTransform>()
         .readsResource<scene::Time>()
         .readsResource<GameState>()

@@ -6,16 +6,24 @@
 //   Asset<Texture> texture = assets.load<Texture>("assets://tiles/terrain.png");
 //   Tileset tileset = *Tileset::grid(texture, {.cellSize = {16, 16}}, {{}, {.solid = true}});
 //   tileset.isSolid(2);           // true: tile 2 is the grid's second cell
+//
+//   // In a system: move the hero's box against the solid tiles of the map's "walls" layer.
+//   const MoveResult moved = moveInTilemap(ctx, level.map, "walls", colliderBounds(collider, position),
+//   delta);
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/core/result.hpp>
 #include <teserra/core/types.hpp>
+#include <teserra/ecs/entity.hpp>
+#include <teserra/ecs/system_context.hpp>
 #include <teserra/renderer/assets.hpp>
 #include <teserra/renderer/frame_packet.hpp>
 #include <teserra/renderer/sprite_sheet.hpp>
+#include <teserra/scene/collision.hpp>
 #include <teserra/scene/tile_queries.hpp>
 #include <teserra/scene/tilemap.hpp>
 
+#include <string_view>
 #include <vector>
 
 namespace teserra::scene {
@@ -75,5 +83,21 @@ private:
                                         const Tileset& tileset, const Aabb& worldBox) {
     return query.anyOverlapping(layer, worldBox, [&](TileId tile) { return tileset.isSolid(tile); });
 }
+
+/// Moves `box` by `delta` against the solid tiles of `tileset` in the layer named `layerName` of the Tilemap
+/// on `map`, placed by the map's GlobalTransform: moveAgainstTiles() with the query and the layer looked up,
+/// in one call. If `map` is not alive or has no Tilemap or GlobalTransform (a level being torn down), the box
+/// moves freely: the whole delta, no hits. A map without a layer of that name asserts, since a misspelled
+/// name would otherwise let everything walk through walls. The system needs reads<Tilemap>() and
+/// reads<GlobalTransform>().
+[[nodiscard]] MoveResult moveInTilemap(ecs::SystemContext& context, ecs::Entity map,
+                                       std::string_view layerName, const Tileset& tileset, const Aabb& box,
+                                       Vec2 delta);
+
+/// Like moveInTilemap() with a tileset, using the tileset of the map's TilemapRenderer: the art and the
+/// collision come from the same tiles. A map without a TilemapRenderer or without a tileset asserts. The
+/// system also needs reads<TilemapRenderer>().
+[[nodiscard]] MoveResult moveInTilemap(ecs::SystemContext& context, ecs::Entity map,
+                                       std::string_view layerName, const Aabb& box, Vec2 delta);
 
 } // namespace teserra::scene
