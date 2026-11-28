@@ -430,8 +430,8 @@ private:
         // read with, the new stamps the previous reloadChanged() saw (waiting to settle), and the number of
         // reloads.
         ReloadFunction reload = nullptr;
-        FileStamps stamps;
-        std::optional<FileStamps> changed;
+        FileStamps stamps{};
+        std::optional<FileStamps> changed{};
         u32 version = 0;
     };
 
@@ -459,7 +459,7 @@ private:
     // The current stamps of an asset's file and sidecar.
     [[nodiscard]] FileStamps readStamps(std::string_view normalizedPath) const;
     // Makes a slot that load<T>(path) created reloadable.
-    void watch(AssetHandle handle, ReloadFunction reload, const FileStamps& stamps);
+    void watch(AssetHandle handle, ReloadFunction reloadFunction, const FileStamps& stamps);
     // Calls the slot's reload function; bumps the version on success, logs a failure.
     Result<void> reloadSlot(AssetHandle handle);
     template <typename T>

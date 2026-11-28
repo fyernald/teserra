@@ -42,8 +42,8 @@ std::string textOf(std::span<const std::byte> bytes) {
 // Loads .note files; an empty file is an error. Reloads in place unless made without reload support.
 class NoteLoader final : public AssetLoader<Note> {
 public:
-    explicit NoteLoader(bool reloads = true) noexcept
-        : m_reloads(reloads) {}
+    explicit NoteLoader(bool canReload = true) noexcept
+        : m_canReload(canReload) {}
 
     [[nodiscard]] std::string_view typeName() const override { return "Note"; }
     [[nodiscard]] std::span<const std::string_view> extensions() const override { return kExtensions; }
@@ -58,7 +58,7 @@ public:
 
     [[nodiscard]] Result<void> reload(AssetLoadContext& context, std::span<const std::byte> bytes,
                                       Note& asset) override {
-        if (!m_reloads) {
+        if (!m_canReload) {
             return AssetLoader<Note>::reload(context, bytes, asset);
         }
         ++reloads;
@@ -72,13 +72,13 @@ public:
 
 private:
     static constexpr std::array<std::string_view, 1> kExtensions{"note"};
-    bool m_reloads;
+    bool m_canReload;
 };
 
 struct Fixture {
-    explicit Fixture(bool reloads = true) {
+    explicit Fixture(bool canReload = true) {
         REQUIRE(mounts.mount("assets", "/game/assets"));
-        auto created = std::make_unique<NoteLoader>(reloads);
+        auto created = std::make_unique<NoteLoader>(canReload);
         loader = created.get();
         registry.registerLoader<Note>(std::move(created));
     }
