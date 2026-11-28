@@ -12,7 +12,7 @@ Related: [ADR-0010 stb_image](../adr/0010-stb-image-decoding.md), [ADR-0020 hand
 | Synchronous loading on the main thread | Async loading on a job system with load states |
 | Loader registry by asset type and file extension | Dependency graph (material → textures) with batched loading |
 | Virtual mount points (`assets://`, `engine://`) | Packed archives for shipping, mod mount points |
-| Fallback assets for missing/failed loads | Hot reload via file watching |
+| Fallback assets for missing/failed loads; hot reload of edited files (v0.3, [below](#hot-reload)) | Directory-wide change notifications for the editor (new and renamed files) |
 | Asset types: `ImageData` (CPU), `Texture`, `Shader`, `Material`, `SpriteSheet`, `Tileset`, `TilemapData`; `AudioClip` (v0.2) | Meshes, fonts, animations, prefabs |
 | Source formats loaded directly (PNG, `.tshader`, Tiled `.tmj` JSON) | Offline importer/cooker to runtime formats (KTX2/BasisU textures, binary maps) |
 
@@ -181,6 +181,23 @@ mounts.resolve("assets://../save.dat");         // InvalidArgument
 
 - **Today** (`<teserra/assets/mount_table.hpp>`, #82): `MountTable` with `mount()`, `unmount()`, `directory()`, `resolve()` and `readFile()`, whose errors name the virtual path; a scheme without a mount is `NotFound`. `engine::App` owns one on the platform's file system (`app.mounts()`): `AppConfig::mounts` (`{scheme, directory}`) adds schemes or replaces the defaults, a relative directory is relative to the executable's directory, and initialization fails if a listed directory does not exist or a scheme is invalid or listed twice. The default directories may be missing, so a game without files still starts. Built-in engine assets (the sprite shaders) are still embedded in the renderer, so `engine://` has nothing to read yet.
 
+## Hot reload
+
+An asset file edited while the game runs shows up in the game within half a second (#139). The App turns it on in debug builds of the game (`AppConfig::hotReload`), and `--hot-reload` turns it on in any build.
+
+- **What is checked:** every asset that `load<T>(path)` read through its loader, with its sidecar. `AssetRegistry::reloadChanged()` compares each file's `platform::FileStamp` (last write time and size, through `MountTable::stamp()`) with the one it was read with. The App calls it every `HotReloadSettings::interval` (250 ms). Assets made in code with `load(path, create)` are never checked.
+- **Settling:** a changed file is read only when the next check finds it unchanged again, so a file is not read while an editor is still writing it. That puts a reload between one and two intervals after the save. A missing file is waited for, because some editors delete a file before writing it again.
+- **Reloading in place:** the registry calls the loader's `reload(context, bytes, asset)`, which updates the asset at its address, and bumps `Asset::version()`. Anything holding the asset keeps working, and anything built from it can rebuild when the version changes. A failed reload is logged once per change as a warning, and the asset keeps what it had, so a half-finished edit never breaks the running game. An asset whose load had failed is loaded with `load()` once its file is fixed, replacing the fallback. `AssetRegistry::reload(id)` reloads one asset at once.
+- **Which types reload** (a loader opts in by overriding `reload()`; the default is `Unsupported`, logged as a warning):
+
+| Type | On reload |
+|---|---|
+| `Texture` | The new texels are written into the same GPU texture, and its mips are generated again, so every copy of its handle (`SpriteRenderer::texture`, materials, tilesets) shows the change. A new size, color space or mip setting cannot be made in place: it is refused with a message until the game restarts. |
+| `ImageData` | Decoded again into the same object. |
+| `Shader`, `Material`, `MaterialInstance`, `SpriteSheet`, `TiledMap`, `AudioClip` | Not yet. Pipelines and bind groups built from shaders and materials would need rebuilding, and a sound may be playing while it changes. |
+
+- **Why polling, not change notifications:** comparing stamps of the files that are loaded needs no OS API (ReadDirectoryChangesW, inotify), handles editors that save by replacing the file, and costs two `stat`s per asset every 250 ms. The editor will need notifications for new and renamed files in whole directories. They can feed the same `reload()` path later.
+
 ## Importing vs runtime formats
 
 v1 loads **source formats** directly to keep the pipeline small: PNG via stb_image, shaders as `.tshader` produced at build time ([ADR-0017](../adr/0017-shader-pipeline.md)), Tiled maps as JSON. This is fine for 2D and for v0.1 load times. The future cooker converts sources into runtime formats in a build step without changing the runtime API, because loaders are selected by asset type and extension.
@@ -195,12 +212,12 @@ stateDiagram-v2
     Failed --> Ready: fallback bound
     Ready --> Unloading: refcount == 0
     Unloading --> [*]: end of frame (GPU-safe)
-    Ready --> Ready: hot reload (future) bumps generation
+    Ready --> Ready: hot reload bumps version
 ```
 
 ## Future
 
-- **Hot reload:** a platform file watcher marks assets dirty; the registry reloads them in place and bumps the slot's version so dependents (materials, pipelines) refresh. Required for the editor.
+- **Hot reload of more types:** shaders and materials rebuilding their pipelines when a dependency's version changes, sprite sheets and Tiled maps; directory-wide change notifications for the editor.
 - **Async loading:** `load()` returns immediately with `isReady() == false`; loaders run on worker threads; GPU uploads are finalized on the main thread.
 - **GUIDs and `.meta` files:** needed once the editor can rename/move assets.
 - **Cooker:** offline conversion, texture compression, atlas packing, binary tilemaps, archive packing.

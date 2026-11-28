@@ -125,6 +125,34 @@ TEST_CASE("NativeFileSystem: writeFile and readFile round-trip the bytes of a fi
     }
 }
 
+TEST_CASE("NativeFileSystem: stamp changes when a file is written", "[platform][file_system]") {
+    const TemporaryDirectory directory;
+    NativeFileSystem fileSystem;
+    const std::string path = directory.file(u8"stamped.bin");
+
+    requireError(fileSystem.stamp(path), ErrorCode::NotFound, "stamped.bin");
+    requireError(fileSystem.stamp(pathUtf8(directory.path())), ErrorCode::InvalidArgument, "directory");
+    requireError(fileSystem.stamp(""), ErrorCode::InvalidArgument, "empty");
+
+    REQUIRE(fileSystem.writeFile(path, bytesOf("first")));
+    const auto first = fileSystem.stamp(path);
+    REQUIRE(first.has_value());
+    CHECK(first->size == 5);
+    const auto again = fileSystem.stamp(path);
+    REQUIRE(again.has_value());
+    CHECK(*again == *first);
+
+    // The same size, written later: the time tells the writes apart.
+    const auto later = std::filesystem::last_write_time(pathFromUtf8(path)) + std::chrono::seconds{2};
+    REQUIRE(fileSystem.writeFile(path, bytesOf("again")));
+    std::filesystem::last_write_time(pathFromUtf8(path), later);
+    const auto second = fileSystem.stamp(path);
+    REQUIRE(second.has_value());
+    CHECK(second->size == 5);
+    CHECK(second->modified > first->modified);
+    CHECK(*second != *first);
+}
+
 TEST_CASE("NativeFileSystem: non-ASCII paths round-trip", "[platform][file_system]") {
     const TemporaryDirectory directory;
     NativeFileSystem fileSystem;

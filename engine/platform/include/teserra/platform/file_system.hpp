@@ -4,6 +4,7 @@
 // at the API on every OS; std::filesystem::path is only used inside the platform layer.
 
 #include <teserra/core/result.hpp>
+#include <teserra/core/types.hpp>
 
 #include <cstddef>
 #include <span>
@@ -12,6 +13,16 @@
 #include <vector>
 
 namespace teserra::platform {
+
+/// When a file was last written and how large it is: a change in either means the file changed, which is
+/// how asset hot reload notices edits (docs/architecture/assets.md#hot-reload). The time is in nanoseconds
+/// since an epoch of the file system's choosing, so stamps are only compared with each other.
+struct FileStamp {
+    i64 modified = 0;
+    u64 size = 0;
+
+    friend bool operator==(const FileStamp&, const FileStamp&) = default;
+};
 
 /// Reads and writes whole files and finds the directories a game uses.
 ///
@@ -40,6 +51,12 @@ public:
     /// empty path or invalid UTF-8.
     [[nodiscard]] virtual bool exists(std::string_view path) = 0;
 
+    /// The last write time and size of the file at `path`.
+    ///
+    /// Errors: NotFound (the file does not exist), AccessDenied, InvalidArgument (`path` is empty, not valid
+    /// UTF-8 or a directory), IoFailure.
+    [[nodiscard]] virtual Result<FileStamp> stamp(std::string_view path) = 0;
+
     /// The absolute directory of the running executable, with `/` separators and no trailing separator.
     [[nodiscard]] virtual Result<std::string> executableDirectory() = 0;
 
@@ -66,6 +83,7 @@ public:
     [[nodiscard]] Result<std::vector<std::byte>> readFile(std::string_view path) override;
     [[nodiscard]] Result<void> writeFile(std::string_view path, std::span<const std::byte> bytes) override;
     [[nodiscard]] bool exists(std::string_view path) override;
+    [[nodiscard]] Result<FileStamp> stamp(std::string_view path) override;
     [[nodiscard]] Result<std::string> executableDirectory() override;
     [[nodiscard]] Result<std::string> userDataDirectory(std::string_view appName) override;
 };

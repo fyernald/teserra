@@ -18,6 +18,11 @@
 // Asset<T> adds a reference and destroying one removes it; a slot without references is unloaded by the
 // next endFrame(), so an asset dropped and loaded again within one frame is not loaded twice. Not
 // thread-safe: loading is single-threaded in v1.
+//
+// Hot reload (docs/architecture/assets.md#hot-reload): reloadChanged() loads again the assets whose file or
+// sidecar changed since it was read, through their loader's reload(), and bumps their version():
+//
+//   assets.reloadChanged();          // the App does it every 0.25 s when AppConfig::hotReload is on
 
 #include <teserra/assets/asset_id.hpp>
 #include <teserra/assets/mount_table.hpp>
@@ -31,6 +36,7 @@
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -195,6 +201,20 @@ public:
     /// The asset in `bytes`, the whole content of the file at context.path(). The registry logs a failure
     /// once, with the path, so the loader's errors do not need to name it.
     [[nodiscard]] virtual Result<T> load(AssetLoadContext& context, std::span<const std::byte> bytes) = 0;
+
+    /// Updates `asset`, loaded from context.path() before, from the file's new content in `bytes`, for hot
+    /// reload (AssetRegistry::reloadChanged()). On failure `asset` must keep its previous content. The asset
+    /// stays at its address, so what refers to it keeps working. A loader whose assets cannot change in
+    /// place (GPU objects others hold handles to, sounds that are playing) returns Unsupported, which is the
+    /// default.
+    [[nodiscard]] virtual Result<void> reload(AssetLoadContext& context, std::span<const std::byte> bytes,
+                                              T& asset) {
+        static_cast<void>(context);
+        static_cast<void>(bytes);
+        static_cast<void>(asset);
+        return fail(ErrorCode::Unsupported, Module::Assets, "{} assets are not reloaded",
+                    typeName().empty() ? std::string_view("These") : typeName());
+    }
 };
 
 /// A shared reference to an asset of type T in an AssetRegistry. The registry must outlive it.
@@ -230,6 +250,10 @@ public:
 
     /// The ID of the asset's path; null for a null asset.
     [[nodiscard]] AssetId id() const noexcept;
+
+    /// How many times the asset was reloaded (AssetRegistry::reloadChanged()); 0 after its first load and
+    /// for a null asset. What is built from the asset rebuilds when this changes.
+    [[nodiscard]] u32 version() const noexcept;
 
     /// The registry slot; null for a null asset.
     [[nodiscard]] AssetHandle handle() const noexcept { return m_handle; }
@@ -329,6 +353,21 @@ public:
     /// Unloads the assets nothing refers to. The App calls it at the end of each frame.
     void endFrame();
 
+    /// Hot reload: checks the file and the sidecar of every asset that load<T>(path) read through its loader,
+    /// and loads again those that changed since they were read and have not changed since the previous call,
+    /// so that a file is not read while an editor is still writing it. A loaded asset is updated by its
+    /// loader's reload(); one whose load had failed is loaded with load(), so fixing a broken file replaces
+    /// the fallback. A reloaded asset's version() goes up. A failure is logged once per change, and the asset
+    /// keeps what it had. A missing file is waited for. Returns the number of assets reloaded. Assets made by
+    /// load(path, create) are never checked.
+    usize reloadChanged();
+
+    /// Loads the asset with `id` again from its file now, as reloadChanged() does for a changed one.
+    /// Errors: NotFound (no asset has `id`), Unsupported (it was not loaded through a loader, or its loader
+    /// cannot reload it), and the errors of reading and loading the file. On failure the asset keeps what it
+    /// had.
+    Result<void> reload(AssetId id);
+
     /// The normalized path of a loaded or failed asset; empty when `id` is unknown.
     [[nodiscard]] std::string_view path(AssetId id) const noexcept;
 
@@ -368,6 +407,17 @@ private:
         detail::ErasedObject object;
     };
 
+    // The stamps of an asset's file and sidecar; std::nullopt for a file that does not exist.
+    struct FileStamps {
+        std::optional<platform::FileStamp> file;
+        std::optional<platform::FileStamp> sidecar;
+
+        friend bool operator==(const FileStamps&, const FileStamps&) = default;
+    };
+
+    // Loads the asset of a slot again from its file, through the loader of its type.
+    using ReloadFunction = Result<void> (*)(AssetRegistry& registry, AssetHandle handle);
+
     struct Slot {
         AssetId id;
         std::string path;
@@ -376,6 +426,13 @@ private:
         const void* fallback = nullptr; // what a failed slot resolves to, owned by m_fallbacks; or null
         u32 references = 0;
         bool queued = false; // listed for endFrame(), at most once
+        // Hot reload, for assets loaded through a loader: how to load the file again, the stamps it was
+        // read with, the new stamps the previous reloadChanged() saw (waiting to settle), and the number of
+        // reloads.
+        ReloadFunction reload = nullptr;
+        FileStamps stamps;
+        std::optional<FileStamps> changed;
+        u32 version = 0;
     };
 
     [[nodiscard]] AssetId idOf(std::string_view normalizedPath) const noexcept;
@@ -399,6 +456,15 @@ private:
     // The settings of the sidecar of `normalizedPath`, or the defaults if it has none.
     [[nodiscard]] Result<AssetImportSettings> readImportSettings(std::string_view normalizedPath) const;
 
+    // The current stamps of an asset's file and sidecar.
+    [[nodiscard]] FileStamps readStamps(std::string_view normalizedPath) const;
+    // Makes a slot that load<T>(path) created reloadable.
+    void watch(AssetHandle handle, ReloadFunction reload, const FileStamps& stamps);
+    // Calls the slot's reload function; bumps the version on success, logs a failure.
+    Result<void> reloadSlot(AssetHandle handle);
+    template <typename T>
+    static Result<void> reloadWithLoader(AssetRegistry& registry, AssetHandle handle);
+
     void addFallback(detail::AssetTypeId type, std::string_view pathSuffix, detail::ErasedObject fallback);
     // The fallback object for a failed load of `type` at `normalizedPath`, or null.
     [[nodiscard]] const void* findFallback(detail::AssetTypeId type,
@@ -409,6 +475,7 @@ private:
     [[nodiscard]] bool isReady(AssetHandle handle) const noexcept;
     [[nodiscard]] bool isLoaded(AssetHandle handle) const noexcept;
     [[nodiscard]] AssetId idOf(AssetHandle handle) const noexcept;
+    [[nodiscard]] u32 versionOf(AssetHandle handle) const noexcept;
     [[nodiscard]] const void* object(AssetHandle handle, detail::AssetTypeId type) const;
 
     AssetRegistryConfig m_config;
@@ -423,6 +490,8 @@ private:
     // allocates.
     std::vector<AssetHandle> m_unreferenced;
     std::vector<AssetHandle> m_unloading;
+    // reloadChanged()'s working list: the slots to check, taken before any reload may add slots.
+    std::vector<AssetHandle> m_watched;
 };
 
 template <typename T>
@@ -439,15 +508,40 @@ void AssetRegistry::setFallback(T fallback, std::string_view pathSuffix) {
 
 template <typename T>
 Asset<T> AssetRegistry::load(std::string_view virtualPath) {
-    return load<T>(virtualPath, [this, virtualPath]() -> Result<T> {
+    std::optional<FileStamps> stamps; // set when this call loads the file, read before the file
+    Asset<T> asset = load<T>(virtualPath, [this, virtualPath, &stamps]() -> Result<T> {
+        const std::string normalized = normalizeAssetPath(virtualPath);
+        stamps = readStamps(normalized);
         TESERRA_TRY_ASSIGN(detail::AssetLoaderBase* const loader,
                            findLoader(detail::assetTypeId<T>(), virtualPath));
         TESERRA_TRY_ASSIGN(const std::vector<std::byte> bytes, readFile(virtualPath));
-        const std::string normalized = normalizeAssetPath(virtualPath);
         TESERRA_TRY_ASSIGN(const AssetImportSettings settings, readImportSettings(normalized));
         AssetLoadContext context(*this, normalized, settings);
         return static_cast<AssetLoader<T>*>(loader)->load(context, bytes);
     });
+    if (stamps.has_value()) {
+        watch(asset.handle(), &reloadWithLoader<T>, *stamps);
+    }
+    return asset;
+}
+
+template <typename T>
+Result<void> AssetRegistry::reloadWithLoader(AssetRegistry& registry, AssetHandle handle) {
+    // A copy: the loader may load dependencies, which can move the slots.
+    const std::string path = registry.m_slots.get(handle).path;
+    TESERRA_TRY_ASSIGN(detail::AssetLoaderBase* const found,
+                       registry.findLoader(detail::assetTypeId<T>(), path));
+    auto* const loader = static_cast<AssetLoader<T>*>(found);
+    TESERRA_TRY_ASSIGN(const std::vector<std::byte> bytes, registry.readFile(path));
+    TESERRA_TRY_ASSIGN(const AssetImportSettings settings, registry.readImportSettings(path));
+    AssetLoadContext context(registry, path, settings);
+    // The object lives on the heap, so its address survives slots moving.
+    if (auto* const asset = static_cast<T*>(registry.m_slots.get(handle).object.get())) {
+        return loader->reload(context, bytes, *asset);
+    }
+    TESERRA_TRY_ASSIGN(T loaded, loader->load(context, bytes));
+    registry.m_slots.get(handle).object = detail::ErasedObject::make(std::move(loaded));
+    return {};
 }
 
 template <typename T>
@@ -527,6 +621,11 @@ const T& Asset<T>::get() const {
 template <typename T>
 AssetId Asset<T>::id() const noexcept {
     return m_registry != nullptr ? m_registry->idOf(m_handle) : AssetId{};
+}
+
+template <typename T>
+u32 Asset<T>::version() const noexcept {
+    return m_registry != nullptr ? m_registry->versionOf(m_handle) : 0;
 }
 
 } // namespace teserra::assets

@@ -163,6 +163,17 @@ Result<std::vector<std::byte>> MountTable::readFile(std::string_view virtualPath
     return bytes;
 }
 
+Result<platform::FileStamp> MountTable::stamp(std::string_view virtualPath) const {
+    TESERRA_TRY_ASSIGN(const std::string path, resolve(virtualPath));
+    Result<platform::FileStamp> stamp = m_fileSystem->stamp(path);
+    if (!stamp) {
+        Error error = std::move(stamp.error());
+        error.message = std::format("Cannot check '{}': {}", virtualPath, error.message);
+        return Unexpected(std::move(error));
+    }
+    return stamp;
+}
+
 const MountTable::Mount* MountTable::find(std::string_view scheme) const noexcept {
     const auto found = std::ranges::find_if(
         m_mounts, [&](const Mount& mounted) { return equalsIgnoringCase(mounted.scheme, scheme); });

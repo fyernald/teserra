@@ -62,6 +62,8 @@ Result<void> applyCommandLine(AppConfig& config) {
             config.debugUi.startOpen = true;
         } else if (arg == "--no-audio") {
             config.audio.enabled = false;
+        } else if (arg == "--hot-reload") {
+            config.hotReload.enabled = true;
         } else if (arg == "--frames") {
             if (i + 1 >= args.argc) {
                 return fail(ErrorCode::InvalidArgument, Module::App, "--frames needs a frame count");
@@ -196,6 +198,7 @@ int App::run(const AppCallbacks& callbacks) {
     // drawn from there, so the window shows the game at every size it passes through (#184).
     m_platform->setLiveResizeHandler([this, &callbacks] { liveResizeFrame(callbacks); });
     m_frameTimer.tick(m_platform->clock().now()); // the first frame's delta starts here
+    m_lastReloadCheck = m_platform->clock().now();
     while (!m_quitting) {
         runFrame(callbacks);
     }
@@ -307,6 +310,14 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
     m_paused = hasNoImage();
     if (m_paused) {
         return;
+    }
+    if (m_config.hotReload.enabled && m_assets.has_value()) {
+        const std::chrono::nanoseconds now = m_platform->clock().now();
+        if (now - m_lastReloadCheck >= m_config.hotReload.interval) {
+            TESERRA_PROFILE_SCOPE("Assets hot reload");
+            m_lastReloadCheck = now;
+            static_cast<void>(m_assets->reloadChanged());
+        }
     }
 #if TESERRA_WITH_DEBUG_UI
     m_frameTimes[m_frameTimeNext] = m_frameTimer.deltaSeconds() * 1000.0F;

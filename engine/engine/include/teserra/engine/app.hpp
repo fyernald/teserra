@@ -6,6 +6,7 @@
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/assets/mount_table.hpp>
 #include <teserra/audio/audio_engine.hpp>
+#include <teserra/core/config.hpp>
 #include <teserra/core/math.hpp>
 #include <teserra/core/result.hpp>
 #include <teserra/core/types.hpp>
@@ -78,6 +79,14 @@ struct AudioSettings {
     u32 maxVoices = 32;
 };
 
+/// Asset hot reload (docs/architecture/assets.md#hot-reload): the App calls assets().reloadChanged() every
+/// `interval`, so an asset file edited while the game runs shows up in about twice that.
+struct HotReloadSettings {
+    /// On in debug builds of the game; `--hot-reload` turns it on in any build.
+    bool enabled = TESERRA_DEBUG_BUILD != 0;
+    std::chrono::nanoseconds interval = std::chrono::milliseconds{250};
+};
+
 /// A mount point of App::mounts(): virtual paths "<scheme>://..." refer to files under `directory`.
 struct AssetMount {
     std::string scheme;
@@ -123,6 +132,7 @@ struct AppConfig {
     std::chrono::nanoseconds minimizedEventWait = std::chrono::milliseconds{100};
     DebugUiSettings debugUi{};
     AudioSettings audio{};
+    HotReloadSettings hotReload{};
     /// Mount points of App::mounts() (docs/architecture/assets.md#mount-points-and-files). Unless listed
     /// here, "assets" is mounted to `<executable dir>/assets` and "engine" to `<executable dir>/engine`;
     /// those defaults may be missing. Initialization fails if a listed directory does not exist, or a scheme
@@ -317,6 +327,8 @@ private:
     platform::Input m_input;
     platform::EventQueue m_events;
     platform::FrameTimer m_frameTimer;
+    // When updateAndRender() last checked the asset files for hot reload.
+    std::chrono::nanoseconds m_lastReloadCheck{};
     platform::FixedStepAccumulator m_fixedStep;
     u64 m_frameCount = 0;
     bool m_frameOpen = false; // between beginFrame() and finishFrame()

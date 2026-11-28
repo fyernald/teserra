@@ -294,6 +294,96 @@ AssetId AssetRegistry::idOf(AssetHandle handle) const noexcept {
     return slot != nullptr ? slot->id : AssetId{};
 }
 
+u32 AssetRegistry::versionOf(AssetHandle handle) const noexcept {
+    const Slot* const slot = m_slots.tryGet(handle);
+    return slot != nullptr ? slot->version : 0;
+}
+
+AssetRegistry::FileStamps AssetRegistry::readStamps(std::string_view normalizedPath) const {
+    FileStamps stamps;
+    if (m_config.mounts == nullptr) {
+        return stamps;
+    }
+    if (Result<platform::FileStamp> file = m_config.mounts->stamp(normalizedPath)) {
+        stamps.file = *file;
+    }
+    if (Result<platform::FileStamp> sidecar = m_config.mounts->stamp(importSettingsPath(normalizedPath))) {
+        stamps.sidecar = *sidecar;
+    }
+    return stamps;
+}
+
+void AssetRegistry::watch(AssetHandle handle, ReloadFunction reload, const FileStamps& stamps) {
+    Slot& slot = m_slots.get(handle);
+    slot.reload = reload;
+    slot.stamps = stamps;
+    m_watched.reserve(m_slots.size());
+}
+
+Result<void> AssetRegistry::reloadSlot(AssetHandle handle) {
+    const Slot& slot = m_slots.get(handle);
+    const ReloadFunction reload = slot.reload;
+    if (reload == nullptr) {
+        return fail(ErrorCode::Unsupported, Module::Assets,
+                    "Asset '{}' was not loaded from a file through a loader, so it cannot be reloaded",
+                    slot.path);
+    }
+    Result<void> reloaded = reload(*this, handle);
+    Slot& current = m_slots.get(handle); // the reload may have loaded dependencies, which can move the slots
+    if (!reloaded) {
+        TESERRA_LOG_WARN(LogCategory::Assets, "Cannot reload '{}', which keeps what it had: {}", current.path,
+                         reloaded.error());
+        return reloaded;
+    }
+    ++current.version;
+    TESERRA_LOG_INFO(LogCategory::Assets, "Reloaded '{}'", current.path);
+    return {};
+}
+
+usize AssetRegistry::reloadChanged() {
+    m_watched.clear();
+    m_slots.forEach([&](AssetHandle handle, const Slot& slot) {
+        if (slot.reload != nullptr) {
+            m_watched.push_back(handle);
+        }
+    });
+    usize reloaded = 0;
+    for (const AssetHandle handle : m_watched) {
+        Slot* const slot = m_slots.tryGet(handle);
+        if (slot == nullptr) {
+            continue;
+        }
+        const FileStamps now = readStamps(slot->path);
+        if (!now.file.has_value() || now == slot->stamps) {
+            slot->changed.reset(); // missing (an editor replacing it, or deleted): wait for it
+            continue;
+        }
+        if (slot->changed != now) {
+            slot->changed = now; // changed since the last call: read it once it has settled
+            continue;
+        }
+        slot->changed.reset();
+        slot->stamps = now; // a failure is reported once, and retried when the file changes again
+        if (reloadSlot(handle)) {
+            ++reloaded;
+        }
+    }
+    return reloaded;
+}
+
+Result<void> AssetRegistry::reload(AssetId id) {
+    const auto found = m_byId.find(id);
+    if (found == m_byId.end()) {
+        return fail(ErrorCode::NotFound, Module::Assets, "No asset has the ID {:016x}", id.value);
+    }
+    Slot& slot = m_slots.get(found->second);
+    if (slot.reload != nullptr) {
+        slot.stamps = readStamps(slot.path);
+        slot.changed.reset();
+    }
+    return reloadSlot(found->second);
+}
+
 const void* AssetRegistry::object(AssetHandle handle, detail::AssetTypeId type) const {
     const Slot& slot = m_slots.get(handle);
     TESERRA_ASSERT(slot.type == type, "Asset '{}' read as another type than it was loaded as", slot.path);

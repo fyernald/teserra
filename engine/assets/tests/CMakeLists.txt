@@ -1,6 +1,7 @@
 teserra_add_test(assets
     SOURCES
         asset_fallback_test.cpp
+        asset_hot_reload_test.cpp
         asset_id_test.cpp
         asset_info_test.cpp
         asset_loader_test.cpp

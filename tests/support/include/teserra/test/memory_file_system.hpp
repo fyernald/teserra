@@ -8,6 +8,7 @@
 //   files.addDirectory("/game/mods");
 
 #include <teserra/core/result.hpp>
+#include <teserra/core/types.hpp>
 #include <teserra/platform/file_system.hpp>
 
 #include <cstddef>
@@ -28,9 +29,11 @@ public:
         addDirectory(m_executableDirectory);
     }
 
-    /// Adds or replaces the file at `path` (exactly as given), and makes its parent directories exist.
+    /// Adds or replaces the file at `path` (exactly as given), and makes its parent directories exist. Each
+    /// write gives the file a later stamp().
     void addFile(std::string path, std::vector<std::byte> bytes) {
         addParents(path);
+        m_stamps.insert_or_assign(path, ++m_writes);
         m_files.insert_or_assign(std::move(path), std::move(bytes));
     }
 
@@ -49,7 +52,10 @@ public:
         m_directories.insert(path);
     }
 
-    bool removeFile(const std::string& path) { return m_files.erase(path) != 0; }
+    bool removeFile(const std::string& path) {
+        m_stamps.erase(path);
+        return m_files.erase(path) != 0;
+    }
 
     /// Paths readFile() was called with, in order.
     [[nodiscard]] const std::vector<std::string>& reads() const noexcept { return m_reads; }
@@ -72,6 +78,15 @@ public:
         return m_files.contains(path) || m_directories.contains(path);
     }
 
+    /// The file's size, and the number of the write that made it as the time.
+    [[nodiscard]] Result<platform::FileStamp> stamp(std::string_view path) override {
+        const auto found = m_files.find(path);
+        if (found == m_files.end()) {
+            return fail(ErrorCode::NotFound, Module::Platform, "File '{}' not found", path);
+        }
+        return platform::FileStamp{.modified = m_stamps.find(path)->second, .size = found->second.size()};
+    }
+
     [[nodiscard]] Result<std::string> executableDirectory() override { return m_executableDirectory; }
 
     [[nodiscard]] Result<std::string> userDataDirectory(std::string_view appName) override {
@@ -91,6 +106,8 @@ private:
     std::string m_executableDirectory;
     std::map<std::string, std::vector<std::byte>, std::less<>> m_files;
     std::set<std::string, std::less<>> m_directories;
+    std::map<std::string, i64, std::less<>> m_stamps;
+    i64 m_writes = 0;
     std::vector<std::string> m_reads;
 };
 

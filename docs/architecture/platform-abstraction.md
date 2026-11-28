@@ -72,6 +72,7 @@ classDiagram
         +readFile(path) Result~vector~byte~~
         +writeFile(path, bytes) Result~void~
         +exists(path) bool
+        +stamp(path) Result~FileStamp~
         +executableDirectory() Result~string~
         +userDataDirectory(appName) Result~string~
     }
@@ -100,8 +101,9 @@ classDiagram
   - **Paths** are UTF-8 `std::string_view`s at the API ([ADR-0015](../adr/0015-windows-first-platform-abstraction.md)). Inside, `std::filesystem::path` is built from a `std::u8string_view`, never from a `std::string`, which Windows would read in the ANSI code page. Invalid UTF-8, an empty path or a null character is `InvalidArgument`, checked before `std::filesystem` sees the path, so it never throws.
   - **Directories:** `executableDirectory()` and `userDataDirectory(appName)` (`%APPDATA%\<appName>` on Windows, created if missing) return absolute paths with `/` separators and no trailing separator, so `dir + "/save.dat"` works on every OS. `appName` must be one directory name that is valid on every supported OS.
   - **`writeFile`** writes `<path>.tmp` and renames it over the file, so a crash during the write keeps the previous content. It does not create parent directories.
+  - **`stamp`** returns a `FileStamp`: the last write time, in nanoseconds since an epoch the file system chooses, and the size. A change in either means the file was written. Asset hot reload compares stamps ([assets.md](assets.md#hot-reload)), which works the same on every OS without a change-notification API.
   - **Errors** name the path: `NotFound`, `AccessDenied`, `InvalidArgument` (also for a directory), `IoFailure`.
-  - **OS-specific** are only `executableDirectory()` and `userDataDirectory()`, in `src/windows/file_system_windows.cpp`; reading, writing and `exists()` are portable (`src/common/native_file_system.cpp`).
+  - **OS-specific** are only `executableDirectory()` and `userDataDirectory()`, in `src/windows/file_system_windows.cpp`; reading, writing, `exists()` and `stamp()` are portable (`src/common/native_file_system.cpp`).
 - **Threading:** use `std::thread`/`std::jthread`, `std::mutex`, `std::atomic`, `std::condition_variable` directly. The platform layer adds only `setCurrentThreadName()`. All window and event functions must be called on the main thread (asserted in debug builds).
 
 ## Selection mechanism
