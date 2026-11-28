@@ -20,7 +20,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -60,12 +59,6 @@ constexpr teserra::i16 kCoinLayer = 5;
 constexpr teserra::i16 kSlimeLayer = 8;
 constexpr teserra::i16 kHeroLayer = 10;
 constexpr teserra::i16 kHudLayer = 100;
-
-// A position rounded to whole art pixels, so pixel art never shimmers.
-Vec2 snapToPixels(Vec2 position) {
-    return Vec2{std::round(position.x * kPixelsPerUnit), std::round(position.y * kPixelsPerUnit)} /
-           kPixelsPerUnit;
-}
 
 // The tile of kLevel's (column, row) in the tilemap; rows count from the top, tile +Y is up.
 IVec2 tileOf(usize column, usize row) {
@@ -131,10 +124,10 @@ void movePlayer(ecs::SystemContext& ctx) {
         direction = math::normalize(direction);
     }
     for (auto [entity, transform, player, collider] :
-         ctx.view<scene::Transform, Player, const scene::Collider>()) {
-        const Aabb box = scene::colliderBounds(collider, Vec3{player.position, 0.0F});
-        player.position += moveInLevel(ctx, state, box, direction * player.speed * dt).moved;
-        transform.setPosition2D(snapToPixels(player.position));
+         ctx.view<scene::Transform, const Player, const scene::Collider>()) {
+        const Aabb box = scene::colliderBounds(collider, transform.position);
+        transform.setPosition2D(transform.position2D() +
+                                moveInLevel(ctx, state, box, direction * player.speed * dt).moved);
     }
 }
 
@@ -143,14 +136,13 @@ void patrol(ecs::SystemContext& ctx) {
     const f32 dt = ctx.resource<const scene::Time>().deltaSeconds();
     for (auto [entity, transform, walker, collider] :
          ctx.view<scene::Transform, Patrol, const scene::Collider>()) {
-        const Aabb box = scene::colliderBounds(collider, Vec3{walker.position, 0.0F});
+        const Aabb box = scene::colliderBounds(collider, transform.position);
         const scene::MoveResult moved =
             moveInLevel(ctx, state, box, {walker.direction * walker.speed * dt, 0.0F});
-        walker.position += moved.moved;
+        transform.setPosition2D(transform.position2D() + moved.moved);
         if (moved.hitX) {
             walker.direction = -walker.direction;
         }
-        transform.setPosition2D(snapToPixels(walker.position));
     }
 }
 
@@ -177,9 +169,6 @@ void react(ecs::SystemContext& ctx) {
         } else if (touched->kind == TouchKind::Hazard) {
             ++state.deaths;
             audio.play(sounds.hurt.get());
-            if (Player* player = ctx.tryGet<Player>(state.player)) {
-                player->position = state.start;
-            }
             if (scene::Transform* transform = ctx.tryGet<scene::Transform>(state.player)) {
                 transform->setPosition2D(state.start);
             }
@@ -210,10 +199,10 @@ void react(ecs::SystemContext& ctx) {
     }
 }
 
-// Keeps the camera on the hero, inside the level, on whole art pixels.
+// Keeps the camera on the hero, inside the level.
 void followPlayer(ecs::SystemContext& ctx) {
     const GameState& state = ctx.resource<const GameState>();
-    const Player* player = ctx.tryGet<const Player>(state.player);
+    const scene::Transform* player = ctx.tryGet<const scene::Transform>(state.player);
     if (player == nullptr) {
         return;
     }
@@ -223,7 +212,7 @@ void followPlayer(ecs::SystemContext& ctx) {
     const Vec2 target{clampAxis(player->position.x, kViewWidth, state.size.x),
                       clampAxis(player->position.y, kViewHeight, state.size.y)};
     for (auto [entity, transform, follow] : ctx.view<scene::Transform, const CameraFollow>()) {
-        transform.setPosition2D(snapToPixels(target));
+        transform.setPosition2D(target);
     }
 }
 
@@ -280,7 +269,7 @@ void buildLevel(scene::Scene& level, const scene::Tileset& tileset) {
                     level.add<scene::Collider>(
                         slime, scene::Collider{.size = {0.8F, 0.5F}, .offset = {0.0F, -0.2F}});
                     level.add<Touch>(slime, Touch{.kind = TouchKind::Hazard});
-                    level.add<Patrol>(slime, Patrol{.position = at});
+                    level.add<Patrol>(slime);
                     break;
                 }
                 case 'G': {
@@ -297,7 +286,7 @@ void buildLevel(scene::Scene& level, const scene::Tileset& tileset) {
 
     state.player = spawnSprite(level, tileset, Hero, state.start, kHeroLayer);
     level.add<scene::Collider>(state.player, scene::Collider{.size = Vec2{0.75F}});
-    level.add<Player>(state.player, Player{.position = state.start});
+    level.add<Player>(state.player);
 
     // The camera shows 320x180 art pixels; the HUD's coin slots are its children, so they stay on screen.
     const ecs::Entity camera = level.spawn();
@@ -321,7 +310,7 @@ void buildLevel(scene::Scene& level, const scene::Tileset& tileset) {
 void addGameplaySystems(scene::Scene& level) {
     level.systems()
         .add(ecs::Phase::Update, "move_player", movePlayer)
-        .writes<Player>()
+        .reads<Player>()
         .writes<scene::Transform>()
         .reads<scene::Collider>()
         .reads<scene::Tilemap>()
@@ -350,7 +339,6 @@ void addGameplaySystems(scene::Scene& level) {
         .add(ecs::Phase::PostUpdate, "react", react)
         .reads<Touch>()
         .reads<HudSlot>()
-        .writes<Player>()
         .writes<scene::Transform>()
         .writes<scene::SpriteRenderer>()
         .writesResource<GameState>()

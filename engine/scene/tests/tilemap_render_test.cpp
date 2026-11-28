@@ -141,6 +141,28 @@ TEST_CASE("Tilemap extraction: moving or tinting the map rebuilds its chunks", "
     CHECK(scene.extract().builtChunks == 4);
 }
 
+TEST_CASE("Tilemap extraction: PixelSnap places the map on whole art pixels", "[scene][render][tilemap]") {
+    TilemapScene scene;
+    scene.level.world().insertResource<PixelSnap>(PixelSnap{.pixelsPerUnit = 16.0F});
+    Tilemap tiles{.tileSize = {1.0F, 1.0F}};
+    tiles.addLayer("ground").setTile({0, 0}, 1);
+    const ecs::Entity map = scene.addMap(std::move(tiles), {}, {1.02F, -0.02F, 0.0F});
+
+    const RenderExtraction& extraction = scene.extract();
+    REQUIRE(extraction.packet.tilemapChunks.size() == 1);
+    std::array<renderer::SpriteVertex, 4> vertices{};
+    const std::span<const std::byte> bytes =
+        scene.device->bufferData(extraction.packet.tilemapChunks[0].vertexBuffer);
+    REQUIRE(bytes.size() >= sizeof(vertices));
+    std::memcpy(vertices.data(), bytes.data(), sizeof(vertices));
+    CHECK(vertices[1].position.x == Catch::Approx(1.0F)); // 16.32 px -> 16 px
+    CHECK(vertices[1].position.y == Catch::Approx(0.0F)); // -0.32 px -> 0 px
+
+    // A move smaller than half an art pixel lands on the same pixel: nothing rebuilds.
+    scene.level.world().get<Transform>(map).position.x = 1.01F; // 16.16 px -> 16 px
+    CHECK(scene.extract().builtChunks == 0);
+}
+
 TEST_CASE("Tilemap extraction: layers, spacing, visibility and no cache", "[scene][render][tilemap]") {
     TilemapScene scene;
     Tilemap tiles{.tileSize = {1.0F, 1.0F}};

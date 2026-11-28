@@ -246,7 +246,7 @@ Keys are physical positions named after the US layout, so `Key::W` is the key ab
 - Loading the same path again returns the same texture. It is unloaded when the last `Asset` handle to it goes away, so keep the handle alive as long as sprites show it.
 - A file that is missing or broken gives the fallback texture and an error in the log, never a crash.
 - Many small images belong in one sprite sheet: `renderer::SpriteSheet::grid(texture, {.cellSize = {16, 16}, .count = 3})` cuts one texture into cells (it returns a `Result`, an error if the cells do not fit), and `scene::spriteFromSheet(sheet, 2)` makes a `SpriteRenderer` for one cell. `examples/scene_sprites` uses it.
-- For crisp pixel art, set `.spritePass = {.filter = rhi::Filter::Nearest}` in the App's config, and render at a low resolution scaled by whole factors with `.sceneTarget = {.resolution = {320, 180}}` (`examples/pixel_perfect`).
+- For crisp pixel art, set `.spritePass = {.filter = rhi::Filter::Nearest}` in the App's config, and render at a low resolution scaled by whole factors with `.sceneTarget = {.resolution = {320, 180}}`, and give the scene a `scene::PixelSnap` resource so that moving sprites and cameras are drawn on whole art pixels (`examples/pixel_perfect`).
 
 ## 7. Where to go next
 

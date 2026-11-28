@@ -89,8 +89,23 @@ struct TilemapRenderer {
     bool visible = true;
 };
 
+/// Draws a pixel-art scene on whole art pixels, so it does not shimmer as things move, while Transforms keep
+/// exact positions. A resource of the scene: with it, extraction moves each sprite so that its quad's
+/// bottom-left corner is on a whole art pixel, and rounds the positions of orthographic cameras and tilemaps
+/// to whole art pixels. Only the FramePacket changes. Collisions and game logic still see exact positions.
+///
+///     level.world().insertResource<PixelSnap>(PixelSnap{.pixelsPerUnit = 16.0F});
+///
+/// A sprite whose size is a whole number of art pixels then has every edge on a pixel. Rotated sprites are
+/// moved the same way, though their edges cannot all be on pixels.
+struct PixelSnap {
+    /// Art pixels per world unit, as in the game's sprite sheets; above 0.
+    f32 pixelsPerUnit = renderer::kDefaultPixelsPerUnit;
+};
+
 } // namespace teserra::scene
 
 TESERRA_COMPONENT(teserra::renderer::Camera, "Camera");
 TESERRA_COMPONENT(teserra::scene::SpriteRenderer, "SpriteRenderer");
 TESERRA_COMPONENT(teserra::scene::TilemapRenderer, "TilemapRenderer");
+TESERRA_COMPONENT(teserra::scene::PixelSnap, "PixelSnap");

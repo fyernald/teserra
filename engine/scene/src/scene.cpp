@@ -68,6 +68,7 @@ Scene::Scene(std::string name)
         .reads<TilemapRenderer>()
         .writes<Tilemap>()
         .readsResource<Time>()
+        .readsResource<PixelSnap>()
         .writesResource<RenderExtraction>()
         .writesResource<renderer::DebugDrawList>();
 #endif

@@ -28,10 +28,9 @@ inline constexpr f32 kViewHeight = static_cast<f32>(kResolution.y) / kPixelsPerU
 
 // Components.
 
-/// The hero. `position` is exact; the Transform shows it rounded to whole art pixels.
+/// The hero.
 struct Player {
     f32 speed = 5.0F;
-    Vec2 position{0.0F};
 };
 /// What happens when the hero touches an entity.
 enum class TouchKind : teserra::u8 {
@@ -49,7 +48,6 @@ struct Touch {
 struct Patrol {
     f32 speed = 2.0F;
     f32 direction = 1.0F;
-    Vec2 position{0.0F};
 };
 /// The camera that follows the hero inside the level's bounds.
 struct CameraFollow {};

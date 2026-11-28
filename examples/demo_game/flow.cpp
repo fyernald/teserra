@@ -112,6 +112,8 @@ Flow::Flow(engine::App& app, const scene::Tileset& tileset)
     for (const Screen screen : {Screen::Menu, Screen::Level, Screen::Win}) {
         scene::Scene& target = sceneOf(screen);
         target.world().insertResource<ScreenRequest>();
+        // Every screen is pixel art: drawn on whole art pixels while Transforms stay exact (#248).
+        target.world().insertResource<scene::PixelSnap>(scene::PixelSnap{.pixelsPerUnit = kPixelsPerUnit});
         target.onEnter([this, screen](scene::Scene& /*entered*/) { build(screen); });
         target.onExit([](scene::Scene& left) {
             left.reset();
