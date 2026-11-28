@@ -16,6 +16,7 @@
 #include <random>
 #include <set>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace teserra;
@@ -75,6 +76,31 @@ struct Tracked {
     Tracked& operator=(const Tracked&) = delete;
     ~Tracked() { --live; }
 };
+
+// One of many component types, for worlds with more pools than the 64 bits of a component mask.
+template <usize N>
+struct Numbered {
+    usize value = N;
+};
+
+// Type-erased operations on Numbered<0> ... Numbered<kNumberedTypes - 1>, chosen at run time.
+constexpr usize kNumberedTypes = 70;
+struct NumberedOps {
+    void (*add)(World&, Entity);
+    void (*remove)(World&, Entity);
+    bool (*has)(const World&, Entity);
+    usize (*size)(World&);
+};
+template <usize... N>
+constexpr std::array<NumberedOps, sizeof...(N)> makeNumberedOps(std::index_sequence<N...> /*indices*/) {
+    return {NumberedOps{
+        .add = [](World& world, Entity entity) { world.add<Numbered<N>>(entity); },
+        .remove = [](World& world, Entity entity) { world.remove<Numbered<N>>(entity); },
+        .has = [](const World& world, Entity entity) { return world.has<Numbered<N>>(entity); },
+        .size = [](World& world) { return world.pool<Numbered<N>>().size(); },
+    }...};
+}
+constexpr std::array<NumberedOps, kNumberedTypes> kNumbered = makeNumberedOps(std::make_index_sequence<kNumberedTypes>{});
 
 } // namespace
 
@@ -318,6 +344,76 @@ TEST_CASE("World: random component operations match a reference model", "[ecs][c
         }
         const std::span<const Entity> tagged = world.pool<Frozen>().entities();
         REQUIRE(std::set<Entity>(tagged.begin(), tagged.end()) == frozen);
+    }
+}
+
+TEST_CASE("World::destroy removes every component, also from pools past the 64 in the masks",
+          "[ecs][components][model]") {
+    // Types are first used in a shuffled order, so the masks' bits do not follow the sorted pool order.
+    std::mt19937 random(145);
+    std::array<usize, kNumberedTypes> firstUse{};
+    for (usize i = 0; i < kNumberedTypes; ++i) {
+        firstUse[i] = i;
+    }
+    std::ranges::shuffle(firstUse, random);
+    World world;
+    const Entity first = world.create();
+    for (const usize type : firstUse) {
+        kNumbered[type].add(world, first);
+    }
+    REQUIRE(world.poolCount() == kNumberedTypes);
+    world.destroy(first);
+    for (usize type = 0; type < kNumberedTypes; ++type) {
+        CHECK(kNumbered[type].size(world) == 0);
+    }
+
+    // Random adds, removes and destroys over all 70 types match a reference.
+    std::vector<Entity> live;
+    std::map<Entity, std::set<usize>> reference;
+    const auto pick = [&] { return live[std::uniform_int_distribution<usize>(0, live.size() - 1)(random)]; };
+    const auto randomType = [&] { return std::uniform_int_distribution<usize>(0, kNumberedTypes - 1)(random); };
+    for (int step = 0; step < 20'000; ++step) {
+        const int operation = std::uniform_int_distribution<int>(0, 9)(random);
+        if (live.empty() || operation == 0) {
+            live.push_back(world.create()); // reuses the indices of destroyed entities
+            reference[live.back()];
+            continue;
+        }
+        const Entity entity = pick();
+        const usize type = randomType();
+        std::set<usize>& types = reference[entity];
+        if (operation == 1) {
+            world.destroy(entity);
+            std::erase(live, entity);
+            reference.erase(entity);
+        } else if (operation <= 6 && !types.contains(type)) {
+            kNumbered[type].add(world, entity);
+            types.insert(type);
+        } else if (types.contains(type)) {
+            kNumbered[type].remove(world, entity);
+            types.erase(type);
+        }
+    }
+    std::array<usize, kNumberedTypes> expectedSizes{};
+    for (const auto& [entity, types] : reference) {
+        for (usize type = 0; type < kNumberedTypes; ++type) {
+            REQUIRE(kNumbered[type].has(world, entity) == types.contains(type));
+        }
+        for (const usize type : types) {
+            ++expectedSizes[type];
+        }
+    }
+    for (usize type = 0; type < kNumberedTypes; ++type) {
+        REQUIRE(kNumbered[type].size(world) == expectedSizes[type]);
+    }
+
+    // A moved world keeps the masks.
+    World moved = std::move(world);
+    for (const Entity entity : live) {
+        moved.destroy(entity);
+    }
+    for (usize type = 0; type < kNumberedTypes; ++type) {
+        CHECK(kNumbered[type].size(moved) == 0);
     }
 }
 

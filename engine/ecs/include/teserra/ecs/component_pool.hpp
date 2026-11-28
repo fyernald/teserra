@@ -21,6 +21,8 @@
 
 namespace teserra::ecs {
 
+class World;
+
 /// The part of a pool that does not depend on the component type, for the world's type-erased work.
 class ComponentPoolBase {
 public:
@@ -145,13 +147,19 @@ private:
                        change, m_meta->name);
     }
 
+    friend class World;
+
     const ComponentMeta* m_meta;
     std::vector<std::unique_ptr<Page>> m_pages;
     std::vector<Entity> m_entities;
     mutable u32 m_locks = 0;
+    // The pool's position in its world's creation order, which is its bit in the world's per-entity component
+    // masks when below 64 (World::destroy() visits only the pools in the mask).
+    u32 m_order = 0;
 };
 
 /// The pool of component type T. Tags (empty types) store no components: only the entities that have them.
+/// Components are added and removed through the World, which keeps track of each entity's pools.
 template <Component T>
 class ComponentPool final : public ComponentPoolBase {
 public:
@@ -159,19 +167,6 @@ public:
 
     ComponentPool() noexcept
         : ComponentPoolBase(componentMeta<T>()) {}
-
-    /// Gives `entity` a component constructed from `args`; the entity must not have one yet (asserted by the
-    /// world). Returns the component, valid until the next add or remove on this pool.
-    template <typename... Args>
-    decltype(auto) add(Entity entity, Args&&... args) {
-        insertEntity(entity);
-        if constexpr (!kTag) {
-            return m_components.emplace_back(std::forward<Args>(args)...);
-        }
-    }
-
-    /// Removes the entity's component; the entity must have one (asserted by the world).
-    void remove(Entity entity) { removeAt(entity); }
 
     /// The entity's component; it must have one.
     [[nodiscard]] T& get(Entity entity) noexcept
@@ -212,6 +207,18 @@ public:
     }
 
 private:
+    friend class World;
+
+    // Gives `entity` a component constructed from `args`; the entity must not have one yet (asserted by the
+    // world). Returns the component, valid until the next add or remove on this pool.
+    template <typename... Args>
+    decltype(auto) add(Entity entity, Args&&... args) {
+        insertEntity(entity);
+        if constexpr (!kTag) {
+            return m_components.emplace_back(std::forward<Args>(args)...);
+        }
+    }
+
     void removeAt(Entity entity) override {
         const u32 index = eraseEntity(entity);
         if constexpr (!kTag) {

@@ -2,6 +2,7 @@
 
 #include <teserra/core/assert.hpp>
 
+#include <bit>
 #include <vector>
 
 namespace teserra::ecs {
@@ -17,8 +18,19 @@ void World::destroy(Entity entity) {
     if (!isAlive(entity)) {
         return;
     }
-    for (const PoolEntry& entry : m_pools) {
-        entry.pool->removeIfPresent(entity);
+    // Only the pools in the entity's mask, then those past the mask's 64 bits. The mask is cleared last: a
+    // locked pool asserts, and test assert handlers throw.
+    const u32 index = entity.index();
+    if (index < m_componentMasks.size()) {
+        for (u64 mask = m_componentMasks[index]; mask != 0; mask &= mask - 1) {
+            m_poolsInOrder[static_cast<usize>(std::countr_zero(mask))]->removeIfPresent(entity);
+        }
+    }
+    for (usize order = kMaskBits; order < m_poolsInOrder.size(); ++order) {
+        m_poolsInOrder[order]->removeIfPresent(entity);
+    }
+    if (index < m_componentMasks.size()) {
+        m_componentMasks[index] = 0;
     }
     m_entities.destroy(entity);
 }

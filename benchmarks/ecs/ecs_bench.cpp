@@ -10,6 +10,8 @@
 #include <catch2/benchmark/catch_benchmark.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
+#include <utility>
 #include <vector>
 
 using namespace teserra;
@@ -31,6 +33,12 @@ struct Health {
     i32 value = 100;
 };
 struct Selected {}; // a tag
+
+// One of many component types, for worlds with as many pools as a game's scene has (named by the compiler).
+template <usize N>
+struct Extra {
+    f32 value = static_cast<f32>(N);
+};
 
 } // namespace bench
 
@@ -54,6 +62,32 @@ std::vector<Entity> populate(World& world, usize count, usize velocityEvery) {
         if (velocityEvery != 0 && i % velocityEvery == 0) {
             world.add<bench::Velocity>(entity);
             world.add<bench::Health>(entity);
+        }
+        entities.push_back(entity);
+    }
+    return entities;
+}
+
+constexpr usize kExtraTypes = 32;
+constexpr usize kExtraPerEntity = 3;
+
+using AddExtra = void (*)(World&, Entity);
+
+template <usize... N>
+constexpr std::array<AddExtra, sizeof...(N)> makeAddExtra(std::index_sequence<N...> /*indices*/) {
+    return {[](World& world, Entity entity) { world.add<bench::Extra<N>>(entity); }...};
+}
+
+// `count` entities with kExtraPerEntity components each, out of kExtraTypes types, so the world has 32 pools
+// and an entity is in 3 of them, as in a game's scene.
+std::vector<Entity> populateManyTypes(World& world, usize count) {
+    static constexpr std::array<AddExtra, kExtraTypes> kAdd = makeAddExtra(std::make_index_sequence<kExtraTypes>{});
+    std::vector<Entity> entities;
+    entities.reserve(count);
+    for (usize i = 0; i < count; ++i) {
+        const Entity entity = world.create();
+        for (usize k = 0; k < kExtraPerEntity; ++k) {
+            kAdd[(i + k * 11) % kExtraTypes](world, entity);
         }
         entities.push_back(entity);
     }
@@ -85,6 +119,26 @@ TEST_CASE("ECS: destroy 100k entities", "[!benchmark][ecs]") {
         entities.reserve(worlds.size());
         for (World& world : worlds) {
             entities.push_back(populate(world, kEntities, 2));
+        }
+        meter.measure([&](int run) {
+            World& world = worlds[static_cast<usize>(run)];
+            for (const Entity entity : entities[static_cast<usize>(run)]) {
+                world.destroy(entity);
+            }
+            return world.entityCount();
+        });
+    };
+}
+
+// Destroying entities in a world with 32 component types, each entity with 3 of them: the destroy-heavy case
+// of a game's scene (#145). O(n * pools) when destroy visits every pool, O(n * components) with a mask.
+TEST_CASE("ECS: destroy 100k entities among 32 component types", "[!benchmark][ecs]") {
+    BENCHMARK_ADVANCED("destroy 100k, 32 types")(Catch::Benchmark::Chronometer meter) {
+        std::vector<World> worlds(static_cast<usize>(meter.runs()));
+        std::vector<std::vector<Entity>> entities;
+        entities.reserve(worlds.size());
+        for (World& world : worlds) {
+            entities.push_back(populateManyTypes(world, kEntities));
         }
         meter.measure([&](int run) {
             World& world = worlds[static_cast<usize>(run)];

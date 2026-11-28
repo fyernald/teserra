@@ -12,6 +12,7 @@
 #include <teserra/ecs/view.hpp>
 
 #include <algorithm>
+#include <limits>
 #include <memory>
 #include <string_view>
 #include <type_traits>
@@ -53,6 +54,8 @@ public:
             m_iterating = std::exchange(other.m_iterating, 0);
             m_visitingComponents = std::exchange(other.m_visitingComponents, 0);
             m_pools = std::move(other.m_pools);
+            m_poolsInOrder = std::move(other.m_poolsInOrder);
+            m_componentMasks = std::move(other.m_componentMasks);
             m_resources = std::move(other.m_resources);
         }
         return *this;
@@ -114,7 +117,9 @@ public:
     T& add(Entity entity, Args&&... args) {
         ComponentPool<T>& target = pool<T>();
         requireAbsent(entity, target);
-        return target.add(entity, std::forward<Args>(args)...);
+        T& component = target.add(entity, std::forward<Args>(args)...);
+        markComponent(entity, target); // after the pool's checks, which may throw in tests
+        return component;
     }
     /// Gives `entity` the tag T.
     template <Component T>
@@ -123,6 +128,7 @@ public:
         ComponentPool<T>& target = pool<T>();
         requireAbsent(entity, target);
         target.add(entity);
+        markComponent(entity, target);
     }
     /// Removes the entity's T, which it must have (asserted).
     template <Component T>
@@ -131,7 +137,8 @@ public:
         TESERRA_ASSERT(isAlive(entity) && target != nullptr && target->has(entity),
                        "Removing {} from entity {}, which does not have it", componentName<T>(), entity);
         if (target != nullptr && target->has(entity)) {
-            target->remove(entity);
+            target->removeAt(entity);
+            unmarkComponent(entity, *target);
         }
     }
     /// Whether the entity has a T, tags included.
@@ -167,9 +174,12 @@ public:
                        componentName<T>());
         auto created = std::make_unique<ComponentPool<T>>();
         ComponentPool<T>& result = *created;
+        result.m_order = static_cast<u32>(m_poolsInOrder.size());
+        m_poolsInOrder.reserve(m_poolsInOrder.size() + 1); // so that a throw cannot leave a dangling pointer
         const TypeKey key = componentMeta<T>().key;
         m_pools.insert(std::ranges::lower_bound(m_pools, key, {}, &PoolEntry::key),
                        PoolEntry{.key = key, .pool = std::move(created)});
+        m_poolsInOrder.push_back(&result);
         return result;
     }
     /// The pool of T, or nullptr if no entity of this world ever had a T.
@@ -312,6 +322,27 @@ private:
         return found->pool.get();
     }
 
+    // Per-entity component masks (#145): bit N says the entity has a component in the Nth pool this world
+    // created, so destroy() visits only those pools. Pools after the 64th are not in the masks and destroy()
+    // asks each of them. Indexed by entity index; zero for indices without components.
+    static constexpr u32 kMaskBits = std::numeric_limits<u64>::digits;
+
+    void markComponent(Entity entity, const ComponentPoolBase& target) {
+        if (target.m_order >= kMaskBits) {
+            return;
+        }
+        const u32 index = entity.index();
+        if (index >= m_componentMasks.size()) {
+            m_componentMasks.resize(static_cast<usize>(index) + 1);
+        }
+        m_componentMasks[index] |= u64{1} << target.m_order;
+    }
+    void unmarkComponent(Entity entity, const ComponentPoolBase& target) noexcept {
+        if (target.m_order < kMaskBits && entity.index() < m_componentMasks.size()) {
+            m_componentMasks[entity.index()] &= ~(u64{1} << target.m_order);
+        }
+    }
+
     void requireAbsent([[maybe_unused]] Entity entity,
                        [[maybe_unused]] const ComponentPoolBase& target) const {
         TESERRA_ASSERT(isAlive(entity), "Adding {} to entity {}, which is not alive", target.meta().name,
@@ -331,6 +362,9 @@ private:
         std::unique_ptr<ComponentPoolBase> pool;
     };
     std::vector<PoolEntry> m_pools;
+    // The same pools in creation order, the order of the bits in m_componentMasks.
+    std::vector<ComponentPoolBase*> m_poolsInOrder;
+    std::vector<u64> m_componentMasks;
 
     struct ResourceBase {
         ResourceBase() = default;
