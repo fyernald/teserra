@@ -14,7 +14,7 @@ Collect every coin in the cave, then reach the door. Spikes and slimes send you 
 ## Feature list (frozen for #104)
 
 - A 32x18 tile cave from an ASCII map (`gameplay.cpp`): a floor layer and a wall layer, solid through the tileset.
-- The hero moves against the walls with `scene::moveAgainstTiles()`, on whole art pixels.
+- The hero moves against the walls with `scene::moveInTilemap()` (#249), drawn on whole art pixels by `scene::PixelSnap` (#248).
 - 10 coins, collected on touch (`scene::CollisionStarted`), with a HUD row that fills up.
 - Hazards: spikes, and slimes that patrol left and right and turn at walls. Touching either resets the hero to the start.
 - The door opens once every coin is collected; entering it wins (logged with the time and the restart count).

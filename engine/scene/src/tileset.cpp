@@ -1,6 +1,8 @@
 #include <teserra/scene/tileset.hpp>
 
 #include <teserra/core/assert.hpp>
+#include <teserra/scene/render_components.hpp>
+#include <teserra/scene/transform.hpp>
 
 #include <utility>
 
@@ -39,6 +41,38 @@ const TileProperties& Tileset::properties(TileId tile) const noexcept {
         return kDefaultProperties;
     }
     return m_properties[tile - 1];
+}
+
+MoveResult moveInTilemap(ecs::SystemContext& context, ecs::Entity map, std::string_view layerName,
+                         const Tileset& tileset, const Aabb& box, Vec2 delta) {
+    const Tilemap* const tilemap = context.tryGet<const Tilemap>(map);
+    const GlobalTransform* const global = context.tryGet<const GlobalTransform>(map);
+    if (tilemap == nullptr || global == nullptr) {
+        return {.moved = delta};
+    }
+    const TilemapLayer* const layer = tilemap->findLayer(layerName);
+    TESERRA_ASSERT(layer != nullptr, "moveInTilemap: the tilemap of entity {} has no layer '{}'", map,
+                   layerName);
+    if (layer == nullptr) {
+        return {.moved = delta};
+    }
+    return moveAgainstTiles(
+        TilemapQuery(*tilemap, global->matrix), *layer, [&](TileId tile) { return tileset.isSolid(tile); },
+        box, delta);
+}
+
+MoveResult moveInTilemap(ecs::SystemContext& context, ecs::Entity map, std::string_view layerName,
+                         const Aabb& box, Vec2 delta) {
+    if (!context.isAlive(map) || !context.has<Tilemap>(map)) {
+        return {.moved = delta};
+    }
+    const TilemapRenderer* const renderer = context.tryGet<const TilemapRenderer>(map);
+    TESERRA_ASSERT(renderer != nullptr && renderer->tileset != nullptr,
+                   "moveInTilemap: entity {} has no TilemapRenderer with a tileset; pass the tileset", map);
+    if (renderer == nullptr || renderer->tileset == nullptr) {
+        return {.moved = delta};
+    }
+    return moveInTilemap(context, map, layerName, *renderer->tileset, box, delta);
 }
 
 } // namespace teserra::scene

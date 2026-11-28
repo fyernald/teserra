@@ -7,10 +7,15 @@
 #include <teserra/renderer/assets.hpp>
 #include <teserra/renderer/sprite_sheet.hpp>
 #include <teserra/rhi_null/null_device.hpp>
+#include <teserra/scene/render_components.hpp>
+#include <teserra/scene/scene.hpp>
+#include <teserra/scene/transform.hpp>
 #include <teserra/test/assert.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <format>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -110,4 +115,102 @@ TEST_CASE("Tileset: solid tile queries", "[scene][tilemap]") {
     CHECK(overlapsSolid(query, layer, tileset, box(-0.5F, 0.1F)));
     CHECK_FALSE(overlapsSolid(query, layer, tileset, box(-0.9F, 0.0F))); // touches the solid tile's edge
     CHECK_FALSE(overlapsSolid(query, layer, tileset, box(1.0F, 3.0F)));
+}
+
+namespace {
+
+// A level with a map entity at (10, 0): tiles (0, 0) and (2, 0) of layer "walls" are solid, the rest open.
+struct MoveFixture {
+    explicit MoveFixture(bool withRenderer = true) {
+        tileset = std::make_unique<Tileset>(
+            Tileset::grid(textures.texture({32, 16}), {.cellSize = {16, 16}}, {{}, {.solid = true}}).value());
+        Tilemap tiles{.tileSize = {1.0F, 1.0F}, .layers = {}};
+        TilemapLayer& walls = tiles.addLayer("walls");
+        walls.setTile({0, 0}, 2);
+        walls.setTile({1, 0}, 1);
+        walls.setTile({2, 0}, 2);
+        map = level.spawn();
+        level.add<Transform>(map, Transform{.position = {10.0F, 0.0F, 0.0F}});
+        level.add<Tilemap>(map, std::move(tiles));
+        if (withRenderer) {
+            level.add<TilemapRenderer>(map, TilemapRenderer{.tileset = tileset.get()});
+        }
+        level.run(ecs::Phase::PostUpdate); // the map's GlobalTransform
+    }
+
+    // Runs `body` as an Update system with the access moveInTilemap() needs.
+    void inSystem(std::function<void(ecs::SystemContext&)> body) {
+        level.systems()
+            .add(ecs::Phase::Update, "move", [body = std::move(body)](ecs::SystemContext& ctx) { body(ctx); })
+            .reads<Tilemap>()
+            .reads<TilemapRenderer>()
+            .reads<GlobalTransform>();
+        level.run(ecs::Phase::Update);
+    }
+
+    TextureFixture textures;
+    std::unique_ptr<Tileset> tileset;
+    Scene level{"level"};
+    ecs::Entity map{};
+};
+
+// A 0.5 x 0.5 box centered at (x, 0.5).
+Aabb boxAt(f32 x) {
+    return {.min = {x - 0.25F, 0.25F, 0.0F}, .max = {x + 0.25F, 0.75F, 0.0F}};
+}
+
+} // namespace
+
+TEST_CASE("moveInTilemap: moves a box against a map's solid tiles in one call", "[scene][tilemap]") {
+    MoveFixture fixture;
+    fixture.inSystem([&](ecs::SystemContext& ctx) {
+        // From the open tile (1, 0), at world x = 11.5, to the right: stopped flush at the wall at x = 12.
+        const MoveResult right = moveInTilemap(ctx, fixture.map, "walls", boxAt(11.5F), {2.0F, 0.0F});
+        CHECK(right.moved.x == 0.25F);
+        CHECK(right.hitX);
+        CHECK_FALSE(right.hitY);
+        // Up is open.
+        const MoveResult up = moveInTilemap(ctx, fixture.map, "walls", boxAt(11.5F), {0.0F, 3.0F});
+        CHECK(up.moved.y == 3.0F);
+        CHECK_FALSE(up.hitY);
+        // With another tileset, where nothing is solid.
+        const Tileset nothingSolid =
+            Tileset::grid(fixture.tileset->sheet().texture(), {.cellSize = {16, 16}}).value();
+        const MoveResult through =
+            moveInTilemap(ctx, fixture.map, "walls", nothingSolid, boxAt(11.5F), {2.0F, 0.0F});
+        CHECK(through.moved.x == 2.0F);
+    });
+}
+
+TEST_CASE("moveInTilemap: a missing map moves freely; misuse asserts", "[scene][tilemap][validation]") {
+    SECTION("a destroyed map") {
+        MoveFixture fixture;
+        fixture.level.world().destroy(fixture.map);
+        fixture.inSystem([&](ecs::SystemContext& ctx) {
+            const MoveResult moved = moveInTilemap(ctx, fixture.map, "walls", boxAt(11.5F), {2.0F, 0.0F});
+            CHECK(moved.moved.x == 2.0F);
+            CHECK_FALSE(moved.hitX);
+        });
+    }
+#if TESERRA_ENABLE_ASSERTS
+    SECTION("a misspelled layer") {
+        MoveFixture fixture;
+        fixture.inSystem([&](ecs::SystemContext& ctx) {
+            CHECK(test::requireAssert([&] {
+                      static_cast<void>(moveInTilemap(ctx, fixture.map, "wals", boxAt(11.5F), {1.0F, 0.0F}));
+                  }).message() ==
+                  std::format("moveInTilemap: the tilemap of entity {} has no layer 'wals'", fixture.map));
+        });
+    }
+    SECTION("no tileset to take") {
+        MoveFixture fixture(false);
+        fixture.inSystem([&](ecs::SystemContext& ctx) {
+            REQUIRE_ASSERTS(
+                static_cast<void>(moveInTilemap(ctx, fixture.map, "walls", boxAt(11.5F), {1.0F, 0.0F})));
+            // With the tileset given, it works.
+            CHECK(
+                moveInTilemap(ctx, fixture.map, "walls", *fixture.tileset, boxAt(11.5F), {2.0F, 0.0F}).hitX);
+        });
+    }
+#endif
 }
