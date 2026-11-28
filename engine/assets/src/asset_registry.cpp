@@ -313,22 +313,22 @@ AssetRegistry::FileStamps AssetRegistry::readStamps(std::string_view normalizedP
     return stamps;
 }
 
-void AssetRegistry::watch(AssetHandle handle, ReloadFunction reload, const FileStamps& stamps) {
+void AssetRegistry::watch(AssetHandle handle, ReloadFunction reloadFunction, const FileStamps& stamps) {
     Slot& slot = m_slots.get(handle);
-    slot.reload = reload;
+    slot.reload = reloadFunction;
     slot.stamps = stamps;
     m_watched.reserve(m_slots.size());
 }
 
 Result<void> AssetRegistry::reloadSlot(AssetHandle handle) {
     const Slot& slot = m_slots.get(handle);
-    const ReloadFunction reload = slot.reload;
-    if (reload == nullptr) {
+    const ReloadFunction reloadFunction = slot.reload;
+    if (reloadFunction == nullptr) {
         return fail(ErrorCode::Unsupported, Module::Assets,
                     "Asset '{}' was not loaded from a file through a loader, so it cannot be reloaded",
                     slot.path);
     }
-    Result<void> reloaded = reload(*this, handle);
+    Result<void> reloaded = reloadFunction(*this, handle);
     Slot& current = m_slots.get(handle); // the reload may have loaded dependencies, which can move the slots
     if (!reloaded) {
         TESERRA_LOG_WARN(LogCategory::Assets, "Cannot reload '{}', which keeps what it had: {}", current.path,
