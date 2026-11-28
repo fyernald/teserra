@@ -59,6 +59,10 @@ public:
     /// name the virtual path.
     [[nodiscard]] Result<std::vector<std::byte>> readFile(std::string_view virtualPath) const;
 
+    /// When the file at `virtualPath` was last written and its size: resolve(), then FileSystem::stamp(). Its
+    /// errors name the virtual path.
+    [[nodiscard]] Result<platform::FileStamp> stamp(std::string_view virtualPath) const;
+
     /// The file system the table reads through.
     [[nodiscard]] platform::FileSystem& fileSystem() const noexcept { return *m_fileSystem; }
 

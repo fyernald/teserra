@@ -6,6 +6,7 @@
 #include "common/file_system_paths.hpp"
 
 #include <cerrno>
+#include <chrono>
 #include <cstdint>
 #include <fstream>
 #include <ios>
@@ -191,6 +192,34 @@ bool NativeFileSystem::exists(std::string_view path) {
     const Result<std::filesystem::path> file = toPath(path);
     std::error_code error;
     return file.has_value() && std::filesystem::exists(*file, error);
+}
+
+Result<FileStamp> NativeFileSystem::stamp(std::string_view path) {
+    TESERRA_TRY_ASSIGN(const std::filesystem::path file, toPath(path));
+    std::error_code error;
+    const std::filesystem::file_status status = std::filesystem::status(file, error);
+    if (error) {
+        return fileError(error, "check", path);
+    }
+    if (std::filesystem::is_directory(status)) {
+        return fail(ErrorCode::InvalidArgument, Module::Platform, "Cannot check '{}': it is a directory",
+                    path);
+    }
+    if (!std::filesystem::exists(status)) {
+        return fileError(std::make_error_code(std::errc::no_such_file_or_directory), "check", path);
+    }
+    const std::filesystem::file_time_type modified = std::filesystem::last_write_time(file, error);
+    if (error) {
+        return fileError(error, "check", path);
+    }
+    const std::uintmax_t size = std::filesystem::file_size(file, error);
+    if (error) {
+        return fileError(error, "check", path);
+    }
+    return FileStamp{
+        .modified = std::chrono::duration_cast<std::chrono::nanoseconds>(modified.time_since_epoch()).count(),
+        .size = static_cast<u64>(size),
+    };
 }
 
 } // namespace teserra::platform

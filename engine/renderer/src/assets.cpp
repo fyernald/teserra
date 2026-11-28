@@ -64,7 +64,7 @@ Result<Texture> Texture::create(rhi::Device& device, UVec2 size, std::span<const
         const rhi::TextureHandle handle,
         device.createTexture({.format = format, .width = size.x, .height = size.y, .debugName = debugName}));
     device.writeTexture(handle, {.width = size.x, .height = size.y}, texels);
-    return Texture(device, handle, size);
+    return Texture(device, handle, size, format);
 }
 
 std::span<const std::string_view> TextureLoader::extensions() const {
@@ -76,19 +76,43 @@ Result<Texture> TextureLoader::load(assets::AssetLoadContext& context, std::span
     TESERRA_TRY_ASSIGN(const assets::ImageData image, assets::decodeImage(bytes, m_config));
     const assets::AssetImportSettings& settings = context.settings();
     const bool mipmaps = settings.mipmaps && (image.width > 1 || image.height > 1);
-    TESERRA_TRY_ASSIGN(const rhi::TextureHandle texture,
-                       m_device->createTexture({
-                           .format = settings.srgb ? rhi::Format::Rgba8Srgb : rhi::Format::Rgba8Unorm,
-                           .width = image.width,
-                           .height = image.height,
-                           .mipLevels = mipmaps ? rhi::kAllMips : 1,
-                           .debugName = context.path(),
-                       }));
+    const rhi::Format format = settings.srgb ? rhi::Format::Rgba8Srgb : rhi::Format::Rgba8Unorm;
+    TESERRA_TRY_ASSIGN(const rhi::TextureHandle texture, m_device->createTexture({
+                                                             .format = format,
+                                                             .width = image.width,
+                                                             .height = image.height,
+                                                             .mipLevels = mipmaps ? rhi::kAllMips : 1,
+                                                             .debugName = context.path(),
+                                                         }));
     m_device->writeTexture(texture, {.width = image.width, .height = image.height}, image.pixels);
     if (mipmaps) {
         m_device->generateMipmaps(texture);
     }
-    return Texture(*m_device, texture, UVec2{image.width, image.height});
+    return Texture(*m_device, texture, UVec2{image.width, image.height}, format, mipmaps);
+}
+
+Result<void> TextureLoader::reload(assets::AssetLoadContext& context, std::span<const std::byte> bytes,
+                                   Texture& asset) {
+    TESERRA_TRY_ASSIGN(const assets::ImageData image, assets::decodeImage(bytes, m_config));
+    const assets::AssetImportSettings& settings = context.settings();
+    const UVec2 size{image.width, image.height};
+    const bool mipmaps = settings.mipmaps && (image.width > 1 || image.height > 1);
+    const rhi::Format format = settings.srgb ? rhi::Format::Rgba8Srgb : rhi::Format::Rgba8Unorm;
+    // Sprites and materials hold the texture's handle, so only the texels can change.
+    if (size != asset.size()) {
+        return fail(ErrorCode::Unsupported, Module::Renderer,
+                    "Its size changed from {}x{} to {}x{} texels; restart the game to load the new size",
+                    asset.size().x, asset.size().y, size.x, size.y);
+    }
+    if (format != asset.format() || mipmaps != asset.mipmapped()) {
+        return fail(ErrorCode::Unsupported, Module::Renderer,
+                    "Its import settings changed (srgb or mipmaps); restart the game to load them");
+    }
+    m_device->writeTexture(asset.handle(), {.width = image.width, .height = image.height}, image.pixels);
+    if (mipmaps) {
+        m_device->generateMipmaps(asset.handle());
+    }
+    return {};
 }
 
 std::span<const std::string_view> ShaderLoader::extensions() const {

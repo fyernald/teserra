@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <functional>
 #include <memory>
@@ -219,4 +220,56 @@ TEST_CASE("App: a missing texture shows the fallback and logs exactly one error"
     const auto errors = std::ranges::count_if(
         logs.records(), [](const test::CapturedLog& record) { return record.level >= LogLevel::Error; });
     CHECK(errors == 1);
+}
+
+namespace {
+
+// Runs an App on the null device, 100 ms per frame, that loads assets://hero.png on its first frame and
+// overwrites the file with a blue one on its second; returns the frame on which the texture's version went
+// up (0: never in 20 frames).
+u64 frameOfReload(HotReloadSettings hotReload, CommandLine args = {}) {
+    auto platform = std::make_unique<test::HeadlessPlatform>();
+    platform->setFrameTimes({std::chrono::milliseconds{100}});
+    test::MemoryFileSystem& files =
+        platform->useFileSystem(std::make_unique<test::MemoryFileSystem>("/game"));
+    files.addFile("/game/assets/hero.png", redPng());
+    App app({.title = "Hot reload test", .backend = rhi::Backend::Null, .hotReload = hotReload, .args = args},
+            std::move(platform));
+    REQUIRE(app.isInitialized());
+    assets::Asset<renderer::Texture> hero;
+    u64 reloadedOn = 0;
+    const int exitCode = app.run({.update = [&](App& self, f32) {
+        if (self.frameCount() == 0) {
+            hero = self.assets().load<renderer::Texture>("assets://hero.png");
+        } else if (self.frameCount() == 1) {
+            constexpr std::array<u8, 4> kBlue{0, 0, 255, 255};
+            files.addFile("/game/assets/hero.png", test::writePng(1, 1, test::PngColor::Rgba, kBlue));
+        } else if (reloadedOn == 0 && hero.version() == 1) {
+            reloadedOn = self.frameCount();
+            const auto& device = static_cast<const rhi::null::NullDevice&>(self.device());
+            CHECK(device.textureData(hero.get().handle())[2] == std::byte{255});
+        }
+        if (self.frameCount() == 20) {
+            self.quit();
+        }
+    }});
+    CHECK(exitCode == 0);
+    hero = {};
+    return reloadedOn;
+}
+
+} // namespace
+
+TEST_CASE("App: hot reload shows an edited texture within a second", "[engine][app][assets][hot_reload]") {
+    // Checked every 250 ms, read once unchanged for one more check: at most 0.5 s plus a frame.
+    const u64 frame = frameOfReload({.enabled = true});
+    CHECK(frame >= 3);
+    CHECK(frame <= 1 + 6);
+}
+
+TEST_CASE("App: hot reload is off when disabled, and --hot-reload turns it on",
+          "[engine][app][assets][hot_reload]") {
+    CHECK(frameOfReload({.enabled = false}) == 0);
+    const std::array<const char*, 2> argv{"game", "--hot-reload"};
+    CHECK(frameOfReload({.enabled = false}, {.argc = 2, .argv = argv.data()}) != 0);
 }

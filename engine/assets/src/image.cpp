@@ -9,6 +9,7 @@
 #include <memory>
 #include <new>
 #include <string_view>
+#include <utility>
 
 namespace {
 
@@ -138,6 +139,13 @@ std::span<const std::string_view> ImageLoader::extensions() const {
 
 Result<ImageData> ImageLoader::load(AssetLoadContext& /*context*/, std::span<const std::byte> bytes) {
     return decodeImage(bytes, m_config);
+}
+
+Result<void> ImageLoader::reload(AssetLoadContext& /*context*/, std::span<const std::byte> bytes,
+                                 ImageData& asset) {
+    TESERRA_TRY_ASSIGN(ImageData image, decodeImage(bytes, m_config));
+    asset = std::move(image);
+    return {};
 }
 
 } // namespace teserra::assets

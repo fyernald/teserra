@@ -67,9 +67,11 @@ private:
 /// A texture asset: a GPU texture, destroyed when the asset unloads.
 class Texture {
 public:
-    /// Takes ownership of `handle`, a texture of `device` of `size` texels.
-    Texture(rhi::Device& device, rhi::TextureHandle handle, UVec2 size) noexcept
-        : m_texture(device, handle), m_size(size) {}
+    /// Takes ownership of `handle`, a texture of `device` of `size` texels in `format`, with a full mip chain
+    /// if `mipmapped`.
+    Texture(rhi::Device& device, rhi::TextureHandle handle, UVec2 size,
+            rhi::Format format = rhi::Format::Rgba8Srgb, bool mipmapped = false) noexcept
+        : m_texture(device, handle), m_size(size), m_format(format), m_mipmapped(mipmapped) {}
 
     /// A texture of `size` texels of `format` (one mip level, sampled) filled with `texels`: rows top row
     /// first, tightly packed. For art made in code:
@@ -87,10 +89,15 @@ public:
     [[nodiscard]] rhi::TextureHandle handle() const noexcept { return m_texture.handle(); }
     /// Width and height in texels.
     [[nodiscard]] UVec2 size() const noexcept { return m_size; }
+    [[nodiscard]] rhi::Format format() const noexcept { return m_format; }
+    /// Whether the texture has a full mip chain.
+    [[nodiscard]] bool mipmapped() const noexcept { return m_mipmapped; }
 
 private:
     detail::OwnedGpuObject<rhi::TextureHandle> m_texture;
     UVec2 m_size;
+    rhi::Format m_format;
+    bool m_mipmapped;
 };
 
 /// A shader asset: one compiled stage as a shader module, destroyed when the asset unloads, and the
@@ -117,6 +124,10 @@ private:
 /// Loads Texture assets from PNG files, named after the path: Rgba8Srgb with one mip level by default. The
 /// import settings of the `.asset.json` sidecar choose Rgba8Unorm ("srgb": false) and a full mip chain
 /// generated on the GPU ("mipmaps": true).
+///
+/// Hot reload writes the changed image into the same GPU texture, so every copy of its handle (sprites,
+/// materials) shows it at once. A change of size, color space or mipmaps cannot be made in place: it is
+/// refused with a message, and the texture keeps its content until the game restarts.
 class TextureLoader final : public assets::AssetLoader<Texture> {
 public:
     /// `device` must outlive the loader and the textures it loads.
@@ -129,6 +140,10 @@ public:
     [[nodiscard]] std::span<const std::string_view> extensions() const override;
     [[nodiscard]] Result<Texture> load(assets::AssetLoadContext& context,
                                        std::span<const std::byte> bytes) override;
+    /// Writes the changed image into `asset`'s texture and regenerates its mips. Unsupported if the size,
+    /// color space or mipmaps changed.
+    [[nodiscard]] Result<void> reload(assets::AssetLoadContext& context, std::span<const std::byte> bytes,
+                                      Texture& asset) override;
 
 private:
     rhi::Device* m_device;

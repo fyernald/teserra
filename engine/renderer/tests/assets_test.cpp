@@ -106,6 +106,64 @@ TEST_CASE("Renderer assets: import settings make a linear texture with mipmaps",
     CHECK(fixture.device->texture(mask.get().handle())->mipLevels == 1);
 }
 
+TEST_CASE("Renderer assets: a changed PNG is written into the same texture", "[renderer][assets]") {
+    Fixture fixture;
+    const assets::Asset<Texture> hero = fixture.registry.load<Texture>("assets://hero.png");
+    REQUIRE(hero.isLoaded());
+    const rhi::TextureHandle handle = hero.get().handle();
+    CHECK(hero.get().format() == rhi::Format::Rgba8Srgb);
+    CHECK_FALSE(hero.get().mipmapped());
+
+    constexpr std::array<u8, 8> kChanged{0, 255, 0, 255, 255, 255, 255, 255};
+    fixture.files.addFile("/game/assets/hero.png", test::writePng(2, 1, test::PngColor::Rgba, kChanged));
+    CHECK(fixture.registry.reloadChanged() == 0);
+    CHECK(fixture.registry.reloadChanged() == 1);
+    CHECK(hero.get().handle() == handle); // sprites holding the handle see the new texels
+    CHECK(hero.version() == 1);
+    CHECK(std::ranges::equal(fixture.device->textureData(handle), kChanged,
+                             [](std::byte texel, u8 pixel) { return texel == std::byte{pixel}; }));
+
+    SECTION("a new size is refused, and the texture keeps its texels") {
+        const test::LogCapture logs;
+        const std::array<u8, 16> bigger{};
+        fixture.files.addFile("/game/assets/hero.png", test::writePng(2, 2, test::PngColor::Rgba, bigger));
+        CHECK(fixture.registry.reloadChanged() == 0);
+        CHECK(fixture.registry.reloadChanged() == 0);
+        CHECK(hero.version() == 1);
+        CHECK(fixture.device->textureData(handle).size() == kChanged.size());
+        CHECK(std::ranges::count_if(logs.records(), [](const test::CapturedLog& record) {
+                  return record.level == LogLevel::Warn &&
+                         record.message.find("size changed from 2x1 to 2x2") != std::string::npos;
+              }) == 1);
+    }
+    SECTION("new import settings are refused") {
+        fixture.files.addTextFile("/game/assets/hero.png.asset.json", R"({"srgb": false})");
+        CHECK(fixture.registry.reloadChanged() == 0);
+        CHECK(fixture.registry.reloadChanged() == 0);
+        CHECK(hero.version() == 1);
+        CHECK(fixture.device->texture(handle)->format == rhi::Format::Rgba8Srgb);
+    }
+}
+
+// The null device validates generateMipmaps() but computes no levels, so only level 0 is compared.
+TEST_CASE("Renderer assets: a texture with mipmaps reloads in place", "[renderer][assets]") {
+    Fixture fixture;
+    const std::array<u8, 16> black{};
+    fixture.files.addFile("/game/assets/tiles.png", test::writePng(2, 2, test::PngColor::Rgba, black));
+    fixture.files.addTextFile("/game/assets/tiles.png.asset.json", R"({"mipmaps": true})");
+    const assets::Asset<Texture> tiles = fixture.registry.load<Texture>("assets://tiles.png");
+    REQUIRE(tiles.isLoaded());
+    CHECK(tiles.get().mipmapped());
+
+    std::array<u8, 16> white{};
+    white.fill(255);
+    fixture.files.addFile("/game/assets/tiles.png", test::writePng(2, 2, test::PngColor::Rgba, white));
+    REQUIRE(fixture.registry.reload(tiles.id()));
+    const std::span<const std::byte> texels = fixture.device->textureData(tiles.get().handle());
+    REQUIRE(texels.size() == white.size());
+    CHECK(std::ranges::all_of(texels, [](std::byte texel) { return texel == std::byte{255}; }));
+}
+
 TEST_CASE("Renderer assets: ShaderLoader creates a shader module of the blob's stage", "[renderer][assets]") {
     Fixture fixture;
 

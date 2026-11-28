@@ -78,6 +78,9 @@ public:
     [[nodiscard]] std::span<const std::string_view> extensions() const override;
     [[nodiscard]] Result<ImageData> load(AssetLoadContext& context,
                                          std::span<const std::byte> bytes) override;
+    /// Decodes the changed file into `asset`; on failure `asset` keeps its pixels.
+    [[nodiscard]] Result<void> reload(AssetLoadContext& context, std::span<const std::byte> bytes,
+                                      ImageData& asset) override;
 
 private:
     ImageDecodeConfig m_config;
