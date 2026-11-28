@@ -40,6 +40,7 @@ Baseline from #114, 50 samples, mean on the reference machine:
 |---|---|---|
 | create 100k | `World::create()` x 100 000 | 1.42 ms |
 | destroy 100k | `World::destroy()` x 100 000; half have three components | 1.92 ms |
+| destroy 100k, 32 types | `World::destroy()` x 100 000 in a world with 32 component types, each entity with 3 (#145); varies about 20% between runs | 8–10 ms |
 | iterate Position | a one-component view over 100 000 | 538 µs |
 | iterate Position, Velocity, Health | a three-component view over 100 000, writing one | 1.10 ms |
 | add + remove Selected x 10k | a tag added to 10 000 of 100 000 entities, then removed | 162 µs |

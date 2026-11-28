@@ -37,7 +37,7 @@ flowchart LR
 - The registry stores one `u32 generation` per index and a FIFO free list of indices.
 - `create()` pops a free index (or appends) and returns `{index, generation}`. Live generations start at 1.
 - `destroy(e)` removes all of the entity's components, increments the generation and enqueues the index. Destroying a stale entity is a programmer error (assert); `isAlive(e)` checks without asserting.
-- v1 destroys by asking each pool to remove the entity (O(number of pools)). A per-entity component bitmask is a planned optimization if benchmarks show it matters.
+- `destroy(e)` asks each pool to remove the entity (O(number of pools)). A per-entity component bitmask, so that destroy visits only the entity's pools, was measured in #145 and not adopted: adding and removing a component got 25% slower and destroying with 3 pools 15% slower, while destroying among 32 component types showed no gain beyond the run-to-run noise. The pool visits are sequential sparse-array lookups (destroy walks entities in index order), so they cost little.
 - `World` (`<teserra/ecs/world.hpp>`): `create()`, `destroy(e)`, `isAlive(e)`, `entityCount()` and `forEachEntity(f)` over the live entities in index order. `ecs::Entity` (`<teserra/ecs/entity.hpp>`) is `Handle<EntityTag>`, and the registry is core's `HandlePool` (FIFO reuse, generations from 1, an index retired at the maximum generation instead of wrapping). `create()` and `destroy()` assert while `forEachEntity()` runs: structural changes during iteration go through `Commands`. `forEachComponent(e, f)` (#300) visits an entity's components as `(const ComponentMeta&, const void* data)`, read-only, for debug tools such as the inspector; `data` is null for tags, and creating or destroying entities, changing the visited type's pool, or adding a type the world has never seen asserts meanwhile.
 
 ## Component storage
@@ -240,6 +240,6 @@ A weapon in a hand, a turret on a ship: `<teserra/scene/hierarchy.hpp>` (#98).
 | add + remove a tag on 10k of 100k | 162 µs | 8 ns per operation |
 | view with 50% overlap over 100k | 412 µs | 8.2 ns per match |
 
-Stage 4 starts from these. A one-component view walks a dense array, yet costs 5.4 ns per entity, which points at per-element overhead in the view iterator; destroy visits every pool (#145).
+Stage 4 starts from these. A one-component view walks a dense array, yet costs 5.4 ns per entity, which points at per-element overhead in the view iterator. Destroy visits every pool, and a per-entity mask did not make it faster (#145).
 
 Reference reading (not dependencies): Michele Caini's "ECS back and forth" series (EnTT), Sander Mertens' "Building an ECS" series (flecs), Bevy ECS documentation.
