@@ -8,6 +8,7 @@ teserra_add_module(renderer LAYER 3
         include/teserra/renderer/chunk_mesh_cache.hpp
         include/teserra/renderer/debug_draw.hpp
         include/teserra/renderer/debug_pass.hpp
+        include/teserra/renderer/font.hpp
         include/teserra/renderer/font_data.hpp
         include/teserra/renderer/frame_packet.hpp
         include/teserra/renderer/material.hpp
@@ -27,6 +28,7 @@ teserra_add_module(renderer LAYER 3
         src/composite_pass.cpp
         src/composite_pass.hpp
         src/debug_pass.cpp
+        src/font.cpp
         src/font_data.cpp
         src/material.cpp
         src/pipeline_cache.cpp
@@ -41,7 +43,7 @@ teserra_add_module(renderer LAYER 3
 
 # The built-in materials' shaders and the fallbacks of shader assets, compiled at build time and embedded:
 # <teserra_renderer/shaders.hpp> declares teserra::renderer::shaders::kSpriteUnlitVert, kSpriteUnlitFrag,
-# kDebugLinesVert, kDebugLinesFrag, kCompositeVert, kCompositeFrag, kErrorVert and kErrorFrag. shaders/ also holds the includes every engine shader uses (teserra/camera.glsl).
+# kDebugLinesVert, kDebugLinesFrag, kCompositeVert, kCompositeFrag, kErrorVert, kErrorFrag, kTextMsdfFrag and kTextBitmapFrag. shaders/ also holds the includes every engine shader uses (teserra/camera.glsl).
 teserra_add_shaders(teserra_renderer EMBED
     NAMESPACE teserra::renderer::shaders
     HEADER teserra_renderer/shaders.hpp
@@ -55,6 +57,8 @@ teserra_add_shaders(teserra_renderer EMBED
         shaders/error.frag
         shaders/sprite_unlit.vert
         shaders/sprite_unlit.frag
+        shaders/text_bitmap.frag
+        shaders/text_msdf.frag
 )
 
 # Debug draw compiles to empty inline functions without TESERRA_WITH_DEBUG_DRAW (docs/architecture/

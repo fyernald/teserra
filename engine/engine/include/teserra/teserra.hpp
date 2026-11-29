@@ -25,12 +25,14 @@
 #include <teserra/ecs/type_key.hpp>
 #include <teserra/ecs/world.hpp>
 #include <teserra/engine/app.hpp>
+#include <teserra/engine/default_font.hpp>
 #include <teserra/platform/gamepad.hpp>
 #include <teserra/platform/input.hpp>
 #include <teserra/platform/key.hpp>
 #include <teserra/platform/mouse_button.hpp>
 #include <teserra/renderer/assets.hpp>
 #include <teserra/renderer/debug_draw.hpp>
+#include <teserra/renderer/font.hpp>
 #include <teserra/renderer/material.hpp>
 #include <teserra/renderer/sprite_sheet.hpp>
 #include <teserra/scene/audio_components.hpp>
@@ -38,6 +40,7 @@
 #include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/scene.hpp>
+#include <teserra/scene/text.hpp>
 #include <teserra/scene/tile_queries.hpp>
 #include <teserra/scene/tilemap.hpp>
 #include <teserra/scene/tileset.hpp>
@@ -101,6 +104,8 @@ using scene::Parent;
 using scene::Perspective;
 using scene::Scene;
 using scene::SpriteRenderer;
+using scene::Text;
+using scene::TextAlign;
 using scene::Tilemap;
 using scene::TilemapRenderer;
 using scene::Tileset;
@@ -118,6 +123,7 @@ using platform::MouseButton;
 using assets::Asset;
 using audio::AudioClip;
 using renderer::DebugDrawList;
+using renderer::Font;
 using renderer::Material;
 using renderer::MaterialInstance;
 using renderer::SpriteSheet;

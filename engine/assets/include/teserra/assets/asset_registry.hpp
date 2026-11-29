@@ -181,6 +181,16 @@ public:
     template <typename T>
     [[nodiscard]] Asset<T> load(std::string_view virtualPath);
 
+    /// A dependency made by `create`, like AssetRegistry::load<T>(path, create): data shared by the assets of
+    /// a type, such as the material every font draws with, made once and deduplicated by its path.
+    template <typename T, typename Create>
+        requires std::invocable<Create&> && std::same_as<std::invoke_result_t<Create&>, Result<T>>
+    [[nodiscard]] Asset<T> load(std::string_view virtualPath, Create&& create);
+
+    /// The registry loading the asset: for code that makes an asset with its dependencies outside a loader
+    /// too (renderer::Font::create()).
+    [[nodiscard]] AssetRegistry& registry() const noexcept { return *m_registry; }
+
     /// The whole content of another file, read through the registry's mount points.
     [[nodiscard]] Result<std::vector<std::byte>> readFile(std::string_view virtualPath) const;
 
@@ -567,6 +577,12 @@ Result<void> AssetRegistry::reloadWithLoader(AssetRegistry& registry, AssetHandl
 template <typename T>
 Asset<T> AssetLoadContext::load(std::string_view virtualPath) {
     return m_registry->load<T>(virtualPath);
+}
+
+template <typename T, typename Create>
+    requires std::invocable<Create&> && std::same_as<std::invoke_result_t<Create&>, Result<T>>
+Asset<T> AssetLoadContext::load(std::string_view virtualPath, Create&& create) {
+    return m_registry->load<T>(virtualPath, std::forward<Create>(create));
 }
 
 template <typename T, typename Create>
