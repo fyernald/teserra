@@ -224,6 +224,8 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
         m_debugUi->addWindow("Renderer", [this] { drawRendererWindow(); }, /*open=*/false);
         m_debugUi->addWindow(
             "Jobs", [this] { m_jobsWindow.draw(*m_jobs, &m_parallelSystems); }, /*open=*/false);
+        m_debugUi->addWindow(
+            "Profiler", [this] { m_profilerWindow.draw(Profiler::instance()); }, /*open=*/false);
         setDebugUiOpen(m_config.debugUi.startOpen);
     }
 #endif
