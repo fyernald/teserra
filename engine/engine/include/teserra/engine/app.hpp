@@ -305,6 +305,7 @@ private:
     void beginFrame();
     // Handles the frame's events, updates, renders and ends the frame; nothing if no frame is open.
     void finishFrame(const AppCallbacks& callbacks);
+    void advanceOfflineMix();
     void updateAndRender(const AppCallbacks& callbacks);
     // The platform's live-resize handler: finishes the frame whose poll is underway and begins the next.
     void liveResizeFrame(const AppCallbacks& callbacks);
@@ -353,6 +354,8 @@ private:
     // After the assets, so it is destroyed first: no voice plays once the frame loop is gone. Voices share
     // their clips' samples, so the order is not needed for memory safety.
     std::unique_ptr<audio::AudioEngine> m_audio;
+    // Each frame's samples of the offline mix, read and dropped so that voices end without a sound device.
+    std::vector<f32> m_offlineMix;
     // After the device, so it is destroyed before it.
     std::unique_ptr<renderer::Renderer> m_renderer;
     // The meshes of tilemap chunks of the active scene, built during its Extract; after the device.
@@ -374,6 +377,8 @@ private:
 #if TESERRA_WITH_DEBUG_UI
     // Frame times in milliseconds for the Stats window, a ring of the last kFrameTimeCount frames.
     static constexpr usize kFrameTimeCount = 120;
+    // The most of the offline mix one frame reads: a longer stall skips ahead, as a device would.
+    static constexpr f32 kMaxOfflineMixSeconds = 0.25F;
     std::unique_ptr<debugui::DebugUi> m_debugUi;
     std::unique_ptr<debugui::LogConsole> m_logConsole;
     debugui::EntityInspector m_entityInspector;
