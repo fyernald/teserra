@@ -29,6 +29,20 @@ struct Enemy {
     f32 health = 10.0F;
     f32 speed = 2.0F;
     u32 xp = 1;
+    /// Seconds until embers can burn it again.
+    f32 burnCooldown = 0.0F;
+};
+
+/// An ember circling the bearer; `index` places it on the circle.
+struct Ember {
+    u32 index = 0;
+};
+
+/// A ring of light expanding from where the bearer stood.
+struct Pulse {
+    f32 radius = 0.0F;
+    f32 maxRadius = 5.0F;
+    f32 damage = 18.0F;
 };
 
 /// A bolt of lantern light, flying straight.
@@ -76,6 +90,8 @@ enum class Upgrade : teserra::u8 {
     Reach,
     Pierce,
     Vigor,
+    Embers,
+    Pulse,
     Count,
 };
 
@@ -100,8 +116,15 @@ struct GameState {
     u32 bolts = 1;
     u32 pierce = 0;
     f32 pickupRadius = 2.5F;
+    u32 embers = 0;
+    f32 emberDamage = 8.0F;
+    f32 emberAngle = 0.0F;
+    u32 pulseLevel = 0;
+    f32 pulseTimer = 0.0F;
     // Timers and counters.
     f32 fireTimer = 0.0F;
+    /// Seconds until the next sound may start.
+    f32 soundTimer = 0.0F;
     f32 spawnBudget = 0.0F;
     u32 enemies = 0;
     u32 floating = 0;
@@ -109,6 +132,8 @@ struct GameState {
     std::array<Upgrade, 3> choices{};
     /// Spawns this many enemies right away, then keeps the count there (--stress).
     u32 stressEnemies = 0;
+    /// The bearer wanders on its own and cannot die (--autoplay).
+    bool autoplay = false;
 
     /// XP needed for the next level.
     [[nodiscard]] u32 xpForNextLevel() const noexcept { return 4 + (level * 3); }
@@ -120,10 +145,13 @@ struct GameState {
 inline constexpr f32 kArenaHalfSize = 32.0F;
 
 /// Builds the arena, the player, the camera and the HUD in `level`, and adds the systems.
-void buildArena(teserra::scene::Scene& level, const Art& art, teserra::u32 stressEnemies);
+void buildArena(teserra::scene::Scene& level, const Art& art, teserra::u32 stressEnemies, bool autoplay);
 
 /// Applies choice `index` (0 to 2) of the level-up on offer and resumes the round.
 void chooseUpgrade(teserra::ecs::World& world, teserra::usize index);
+
+/// The demo mode (--autoplay): the bearer cannot die and has every weapon from the start.
+void startAutoplay(teserra::ecs::World& world);
 
 /// Clears the round's enemies, bolts and sparks and starts again.
 void restart(teserra::ecs::World& world);
@@ -133,6 +161,8 @@ void restart(teserra::ecs::World& world);
 TESERRA_COMPONENT(lantern::Player, "LanternPlayer");
 TESERRA_COMPONENT(lantern::Enemy, "LanternEnemy");
 TESERRA_COMPONENT(lantern::Bolt, "LanternBolt");
+TESERRA_COMPONENT(lantern::Ember, "LanternEmber");
+TESERRA_COMPONENT(lantern::Pulse, "LanternPulse");
 TESERRA_COMPONENT(lantern::Spark, "LanternSpark");
 TESERRA_COMPONENT(lantern::Floating, "LanternFloating");
 TESERRA_COMPONENT(lantern::Hud, "LanternHud");

@@ -4,6 +4,10 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- Lantern Rush: two more weapons, chosen through level-up upgrades (#399): **embers** that circle the bearer and burn the shades they touch, and a **light pulse**, a ring that sweeps out from the bearer every few seconds. `--autoplay` runs a demo in which the bearer wanders, cannot die and has every weapon; the smoke runs use it. `teserra_add_smoke_run()` takes `ARGS` for a program's own flags.
+
 ### Fixed
 
 - Without a sound device (or with `--no-audio`), the App now advances the offline mix every frame, so voices end on time; before, they never ended and every sound after the 32nd failed with "Every voice of the audio engine is busy" (#403).
