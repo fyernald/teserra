@@ -1,5 +1,6 @@
 #include <teserra/renderer/assets.hpp>
 
+#include <teserra/renderer/font.hpp>
 #include <teserra/renderer/material.hpp>
 #include <teserra/renderer/sprite_sheet.hpp>
 #include <teserra/rhi/shader_blob.hpp>
@@ -144,6 +145,7 @@ Result<void> registerAssetLoaders(assets::AssetRegistry& registry, rhi::Device& 
     registry.registerLoader<SpriteSheet>(std::make_unique<SpriteSheetLoader>());
     registry.registerLoader<Material>(std::make_unique<MaterialLoader>(device));
     registry.registerLoader<MaterialInstance>(std::make_unique<MaterialInstanceLoader>(device));
+    registry.registerLoader<Font>(std::make_unique<FontLoader>(device));
     registry.setFallback(std::move(texture));
     registry.setFallback(std::move(vertex), ".vert.tshader");
     registry.setFallback(std::move(fragment), ".frag.tshader");

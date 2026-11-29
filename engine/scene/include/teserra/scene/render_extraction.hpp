@@ -10,7 +10,9 @@
 #include <teserra/renderer/chunk_mesh_cache.hpp>
 #include <teserra/renderer/frame_packet.hpp>
 #include <teserra/renderer/renderer.hpp>
+#include <teserra/renderer/text_layout.hpp>
 #include <teserra/scene/render_components.hpp>
+#include <teserra/scene/text.hpp>
 #include <teserra/scene/tilemap.hpp>
 
 #include <string_view>
@@ -46,6 +48,8 @@ struct RenderExtraction {
     usize builtChunks = 0;
     /// The vertices of the chunk being built; reused.
     std::vector<renderer::SpriteVertex> chunkVertices;
+    /// The layout of the text being extracted; reused.
+    renderer::TextLayout textLayout;
 };
 
 /// `world` moved so that its translation's x and y are whole multiples of 1 / pixelsPerUnit.

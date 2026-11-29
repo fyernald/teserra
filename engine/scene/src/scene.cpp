@@ -67,9 +67,11 @@ Scene::Scene(std::string name)
         .reads<GlobalTransform>()
         .reads<SpriteRenderer>()
         .reads<TilemapRenderer>()
+        .reads<Text>()
         .writes<Tilemap>()
         .readsResource<Time>()
         .readsResource<PixelSnap>()
+        .readsResource<DefaultFont>()
         .writesResource<RenderExtraction>()
         .writesResource<renderer::DebugDrawList>();
 #endif

@@ -7,6 +7,7 @@ if(TARGET teserra_renderer)
         include/teserra/scene/collision_debug.hpp
         include/teserra/scene/render_components.hpp
         include/teserra/scene/render_extraction.hpp
+        include/teserra/scene/text.hpp
         include/teserra/scene/tiled.hpp
         include/teserra/scene/tileset.hpp
     )

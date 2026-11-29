@@ -17,6 +17,7 @@
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/scene.hpp>
+#include <teserra/scene/text.hpp>
 #include <teserra/scene/tilemap.hpp>
 #include <teserra/scene/tileset.hpp>
 #include <teserra/scene/transform.hpp>
@@ -255,6 +256,50 @@ TEST_CASE("Snapshot: tilemap", "[snapshot][gpu]") {
             app.renderer().render(extraction.packet, snapshot.output(), commands);
         });
         checkSnapshot("tilemap", image);
+    }
+    app.device().waitIdle();
+}
+
+TEST_CASE("Snapshot: text from the default font's MSDF atlas", "[snapshot][gpu]") {
+    SnapshotRenderer snapshot;
+    engine::App& app = snapshot.app();
+    REQUIRE(app.defaultFont().isLoaded());
+    {
+        scene::Scene level("text");
+        level.world().insertResource<scene::DefaultFont>(scene::DefaultFont{.font = app.defaultFont()});
+        const ecs::Entity camera = level.spawn();
+        level.add<scene::Transform>(camera);
+        level.add<scene::Camera>(camera,
+                                 scene::Camera{.projection = scene::Orthographic{.height = 9.0F},
+                                               .clearColor = {.r = 0.05F, .g = 0.05F, .b = 0.1F, .a = 1.0F}});
+        const auto add = [&](Vec3 position, scene::Text text) {
+            const ecs::Entity entity = level.spawn();
+            level.add<scene::Transform>(entity, scene::Transform{.position = position});
+            level.add<scene::Text>(entity, std::move(text));
+        };
+        add({0.0F, 3.8F, 0.0F},
+            scene::Text{
+                .text = "Teserra", .size = 2.5F, .align = scene::TextAlign::Center, .pivot = {0.5F, 0.0F}});
+        add({-7.5F, 0.4F, 0.0F}, scene::Text{.text = "Small text, 0.6 units per em",
+                                             .size = 0.6F,
+                                             .color = {.r = 1.0F, .g = 0.8F, .b = 0.3F, .a = 1.0F}});
+        add({-7.5F, -1.2F, 0.0F}, scene::Text{.text = "AV To Wa: kerning, wrapping at a width of nine units",
+                                              .size = 0.8F,
+                                              .color = {.r = 0.6F, .g = 0.85F, .b = 1.0F, .a = 1.0F},
+                                              .wrapWidth = 9.0F});
+
+        auto& extraction = level.world().resource<scene::RenderExtraction>();
+        extraction.targetSize = kSnapshotSize;
+        level.run(ecs::Phase::PostUpdate);
+        level.run(ecs::Phase::Extract);
+        REQUIRE(extraction.packet.sprites.size() > 60);
+
+        const Image image = snapshot.render([&](rhi::CommandList& commands) {
+            app.renderer().render(extraction.packet, snapshot.output(), commands);
+        });
+        // Text edges are all anti-aliasing from fwidth(), which software (llvmpipe) and hardware rasterizers
+        // compute slightly differently: about 0.5% of the pixels differ by up to 6/255 between them.
+        checkSnapshot("text", image, {.channel = 10, .maxDifferingRatio = 0.02});
     }
     app.device().waitIdle();
 }

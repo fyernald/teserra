@@ -217,6 +217,65 @@ Aabb chunkBounds(IVec2 chunkCoord, Vec2 tileSize, const Mat4& world) noexcept {
     return box;
 }
 
+namespace {
+
+// Every visible Text becomes one sprite per glyph, drawn with its font's material (#381).
+void extractTexts(ecs::SystemContext& context, RenderExtraction& extraction) {
+    const DefaultFont* const fallback = context.tryResource<const DefaultFont>();
+    for (const auto& [entity, text, global] : context.view<const Text, const GlobalTransform>()) {
+        if (!text.visible || text.text.empty()) {
+            continue;
+        }
+        const assets::Asset<renderer::Font>& asset =
+            !text.font.isNull() ? text.font : (fallback != nullptr ? fallback->font : text.font);
+        if (!asset.isReady()) {
+            continue;
+        }
+        const renderer::Font& font = asset.get();
+        if (!font.atlas().isReady()) {
+            continue;
+        }
+        renderer::TextLayout& layout = extraction.textLayout;
+        renderer::layoutText(font.data(), text.text,
+                             {.size = text.size,
+                              .align = text.align,
+                              .wrapWidth = text.wrapWidth,
+                              .lineSpacing = text.lineSpacing},
+                             layout);
+        // The block's top-left corner is at -pivot * size from the origin (y up, so the block goes down).
+        const Vec2 offset{-text.pivot.x * layout.size.x, text.pivot.y * layout.size.y};
+        Aabb block = emptyBox();
+        for (const Vec2 corner :
+             std::array{offset, offset + Vec2{layout.size.x, 0.0F}, offset + Vec2{0.0F, -layout.size.y},
+                        offset + Vec2{layout.size.x, -layout.size.y}}) {
+            grow(block, Vec3{global.matrix * Vec4{corner, 0.0F, 1.0F}});
+        }
+        if (!seenByAnyView(block, extraction.viewBounds)) {
+            continue;
+        }
+        const rhi::TextureHandle atlas = font.atlas().get().handle();
+        for (const renderer::PositionedGlyph& glyph : layout.glyphs) {
+            const Vec2 bottomLeft = glyph.min + offset;
+            Mat4 place{1.0F};
+            place[3] = Vec4{bottomLeft, 0.0F, 1.0F};
+            extraction.packet.sprites.push_back({
+                .world = global.matrix * place,
+                .uv = glyph.uv,
+                .size = glyph.max - glyph.min,
+                .pivot = {0.0F, 1.0F}, // the quad's bottom-left corner at the glyph's position
+                .tint = text.color,
+                .texture = atlas,
+                .blend = renderer::SpriteBlend::Alpha,
+                .material = &font.material(),
+                .layer = text.layer,
+                .sortDepth = text.sortDepth,
+            });
+        }
+    }
+}
+
+} // namespace
+
 void renderExtractionSystem(ecs::SystemContext& context) {
     RenderExtraction& extraction = context.resource<RenderExtraction>();
     extraction.packet.clear();
@@ -308,6 +367,7 @@ void renderExtractionSystem(ecs::SystemContext& context) {
         });
     }
 
+    extractTexts(context, extraction);
     if (extraction.chunkMeshes != nullptr) {
         extractTilemaps(context, extraction, pixelsPerUnit);
     }

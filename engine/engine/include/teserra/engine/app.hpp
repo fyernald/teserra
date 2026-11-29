@@ -20,6 +20,7 @@
 #include <teserra/platform/window.hpp>
 #include <teserra/renderer/chunk_mesh_cache.hpp>
 #include <teserra/renderer/debug_pass.hpp>
+#include <teserra/renderer/font.hpp>
 #include <teserra/renderer/renderer.hpp>
 #include <teserra/renderer/sprite_pass.hpp>
 #include <teserra/rhi/command_list.hpp>
@@ -247,6 +248,9 @@ public:
     /// service may use it. The active scene's schedule runs its parallel() systems with it, and systems reach
     /// it as SystemContext::jobs().
     [[nodiscard]] JobSystem& jobs();
+    /// The embedded default font (engine::defaultFontBytes()), which texts without a font of their own draw
+    /// with (every scene's world has it as the scene::DefaultFont resource); a null asset without a device.
+    [[nodiscard]] const assets::Asset<renderer::Font>& defaultFont() const noexcept { return m_defaultFont; }
     /// The GPU device; AppConfig::backend must not be std::nullopt (asserted).
     [[nodiscard]] rhi::Device& device();
     /// The renderer that draws scenes when there is no render callback, with AppConfig::sceneTarget, its
@@ -344,6 +348,8 @@ private:
     std::unique_ptr<rhi::Device> m_device;
     // After the device: assets hold GPU objects of it. Before the scenes, whose components hold assets.
     std::optional<assets::AssetRegistry> m_assets;
+    // The embedded default font (with a device), released before the assets.
+    assets::Asset<renderer::Font> m_defaultFont;
     // After the assets, so it is destroyed first: no voice plays once the frame loop is gone. Voices share
     // their clips' samples, so the order is not needed for memory safety.
     std::unique_ptr<audio::AudioEngine> m_audio;

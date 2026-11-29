@@ -5,11 +5,14 @@
 #include <teserra/core/assert.hpp>
 #include <teserra/core/log.hpp>
 #include <teserra/core/profile.hpp>
+#include <teserra/engine/default_font.hpp>
 #include <teserra/renderer/assets.hpp>
 #include <teserra/renderer/debug_pass.hpp>
+#include <teserra/renderer/font.hpp>
 #include <teserra/renderer/sprite_pass.hpp>
 #include <teserra/rhi_null/null_device.hpp>
 #include <teserra/scene/render_extraction.hpp>
+#include <teserra/scene/text.hpp>
 #if TESERRA_HAS_RHI_OPENGL
 #include <teserra/rhi_opengl/opengl_backend.hpp>
 #endif
@@ -201,13 +204,22 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
     }
 
     m_assets.emplace(assets::AssetRegistryConfig{.mounts = &*m_mounts});
-    m_assets->registerLoader<assets::ImageData>(std::make_unique<assets::ImageLoader>());
-    m_assets->registerLoader<assets::TiledMap>(std::make_unique<assets::TiledMapLoader>());
+    assets::AssetRegistry& registry = *m_assets; // checked right after emplace(), unlike after a TESERRA_TRY
+    registry.registerLoader<assets::ImageData>(std::make_unique<assets::ImageLoader>());
+    registry.registerLoader<assets::TiledMap>(std::make_unique<assets::TiledMapLoader>());
     if (m_device) {
-        TESERRA_TRY(renderer::registerAssetLoaders(*m_assets, *m_device));
+        TESERRA_TRY(renderer::registerAssetLoaders(registry, *m_device));
         TESERRA_TRY(createRenderer());
+        // The embedded default font, which texts without a font of their own draw with (ADR-0031).
+        rhi::Device& device = *m_device;
+        m_defaultFont = registry.load<renderer::Font>(
+            "engine://fonts/default.tfont", [&registry, &device]() -> Result<renderer::Font> {
+                TESERRA_TRY_ASSIGN(renderer::FontData data, renderer::FontData::read(defaultFontBytes()));
+                return renderer::Font::create(registry, device, std::move(data),
+                                              "engine://fonts/default.tfont");
+            });
     }
-    audio::registerAssetLoaders(*m_assets);
+    audio::registerAssetLoaders(registry);
     TESERRA_TRY_ASSIGN(m_audio, createAudio(m_config.audio));
 
 #if TESERRA_WITH_DEBUG_UI
@@ -415,6 +427,9 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         }
         if (world.tryResource<audio::Audio>() == nullptr) {
             world.insertResource<audio::Audio>(audio::Audio{.engine = m_audio.get()});
+        }
+        if (world.tryResource<scene::DefaultFont>() == nullptr) {
+            world.insertResource<scene::DefaultFont>(scene::DefaultFont{.font = m_defaultFont});
         }
         // Waves of parallel() systems run on the App's workers (threading.md); the Jobs window can turn it
         // off.

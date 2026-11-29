@@ -75,6 +75,7 @@ _EXAMPLE = re.compile(r"^[a-z][a-z0-9_]*$")
 PACKAGED_EXAMPLES = (
     "demo_game",
     "sound",
+    "text",
     "pixel_perfect",
     "tilemap",
     "scene_sprites",
@@ -93,6 +94,11 @@ DESCRIPTIONS = {
         "reach the door; spikes and slimes send you back to the start. WASD or the arrows move, F1 shows the\n"
         "colliders, M mutes the music, Escape goes back to the menu and quits from there. You should hear a\n"
         "tune, and a sound for each coin, each restart, the door opening and the win."
+    ),
+    "text": (
+        "What you should see: lines of text from the engine's default font at several sizes, a centered title, a\n"
+        "wrapped paragraph and a frame-time counter, while the camera zooms in and out. The letters should stay\n"
+        "sharp at every zoom. Space pauses the zoom, O outlines the text, Escape quits."
     ),
     "sound": (
         "What you should hear: a looping tune from the start. Space plays a blip; Left and Right move it\n"
