@@ -203,7 +203,7 @@ set(CMAKE_CXX_SCAN_FOR_MODULES OFF)  # no C++20 modules: Clang would need clang-
 include(FetchContent)
 FetchContent_Declare(teserra
     GIT_REPOSITORY https://github.com/fyernald/teserra.git
-    GIT_TAG v0.2.0
+    GIT_TAG v0.3.0
     GIT_SHALLOW TRUE
     SYSTEM)                          # Teserra's headers do not get the game's warning flags
 FetchContent_MakeAvailable(teserra)
@@ -236,12 +236,12 @@ cmake --install build/windows-msvc-release --prefix C:/sdk/teserra
 ```
 
 ```cmake
-find_package(Teserra 0.2 REQUIRED)                       # CMAKE_PREFIX_PATH holds C:/sdk/teserra
+find_package(Teserra 0.3 REQUIRED)                       # CMAKE_PREFIX_PATH holds C:/sdk/teserra
 target_link_libraries(game PRIVATE Teserra::Engine)
 ```
 
 - **What is installed** (GNUInstallDirs layout): the static libraries of every module and of the vendored OpenGL loader in `lib/`, the public headers (and the generated `<teserra/core/version.hpp>`) in `include/`, `lib/cmake/Teserra/` with `TeserraConfig.cmake`, `TeserraConfigVersion.cmake` and `TeserraTargets.cmake`, and `LICENSE` and `THIRD_PARTY_NOTICES.md` in `share/doc/teserra/`. The targets have the build tree's names: `Teserra::Core`, ..., `Teserra::Engine`.
-- **Versions.** Before 1.0 a minor version may break the API, so `find_package(Teserra 0.2)` accepts 0.2.x only (`SameMinorVersion`).
+- **Versions.** Before 1.0 a minor version may break the API, so `find_package(Teserra 0.3)` accepts 0.3.x only (`SameMinorVersion`).
 - **Dependencies.** The libraries are static, so the game links what they link: `TeserraConfig.cmake` finds the packages this build used (glm, tl-expected, spdlog, glfw3, yyjson, imgui with the debug UI, Tracy with profiling, Threads on Linux). They must be where the game looks for packages: the same vcpkg triplet and baseline Teserra was built with (the game's `vcpkg.json` lists them, as [the template](#using-teserra-in-your-game) does), or the system's. stb and miniaudio are compiled into the libraries.
 - **Same configuration.** Install the configuration the game builds: MSVC does not mix Debug and Release libraries. On Windows, vcpkg's GLFW, spdlog, fmt and yyjson are DLLs; copy them next to the game, for example with `$<TARGET_RUNTIME_DLLS:game>` in a post-build step.
 - `Teserra_WITH_DEBUG_UI` tells whether the installed engine has the debug UI; `TESERRA_WITH_DEBUG_UI` is a compile definition of `Teserra::Engine` as in the build tree.

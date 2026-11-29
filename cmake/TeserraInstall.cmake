@@ -1,7 +1,7 @@
 # Install rules and the CMake package (#143): `cmake --install <build> --prefix <dir>` installs the engine's
 # static libraries, their public headers and lib/cmake/Teserra/, so that a game finds it with
 #
-#   find_package(Teserra 0.2 REQUIRED)
+#   find_package(Teserra 0.3 REQUIRED)
 #   target_link_libraries(game PRIVATE Teserra::Engine)
 #
 # The layout follows GNUInstallDirs. The targets keep the names of the build tree (Teserra::Core, ...,
