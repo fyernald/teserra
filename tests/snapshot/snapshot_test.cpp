@@ -146,7 +146,7 @@ TEST_CASE("Snapshot: textured quad", "[snapshot][gpu]") {
     packet.sprites.push_back({.world = at(0.0F, 0.0F), .size = {6.0F, 6.0F}, .texture = checker});
 
     const Image image = snapshot.render([&](rhi::CommandList& commands) {
-        snapshot.app().renderer()->render(packet, snapshot.output(), commands);
+        snapshot.app().renderer().render(packet, snapshot.output(), commands);
     });
     checkSnapshot("textured_quad", image);
     device.destroy(checker);
@@ -189,7 +189,7 @@ TEST_CASE("Snapshot: sprites with blending and layers", "[snapshot][gpu]") {
     };
 
     const Image image = snapshot.render([&](rhi::CommandList& commands) {
-        snapshot.app().renderer()->render(packet, snapshot.output(), commands);
+        snapshot.app().renderer().render(packet, snapshot.output(), commands);
     });
     checkSnapshot("sprites", image);
     device.destroy(white);
@@ -251,7 +251,7 @@ TEST_CASE("Snapshot: tilemap", "[snapshot][gpu]") {
         REQUIRE(extraction.packet.tilemapChunks.size() == 1);
 
         const Image image = snapshot.render([&](rhi::CommandList& commands) {
-            app.renderer()->render(extraction.packet, snapshot.output(), commands);
+            app.renderer().render(extraction.packet, snapshot.output(), commands);
         });
         checkSnapshot("tilemap", image);
     }

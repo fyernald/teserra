@@ -18,7 +18,7 @@ using namespace teserra::snapshot;
 
 TEST_CASE("Snapshot: debug UI window", "[snapshot][gpu][debug_ui]") {
     SnapshotRenderer snapshot;
-    renderer::Renderer& renderer = *snapshot.app().renderer();
+    renderer::Renderer& renderer = snapshot.app().renderer();
     auto created = debugui::ImGuiPass::create(snapshot.device());
     REQUIRE(created.has_value());
     debugui::ImGuiPass& pass = **created;
