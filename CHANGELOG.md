@@ -4,10 +4,14 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-11-29
+
+Text rendering, collision at scale and the showcase game: sharp MSDF text from fonts compiled at build time (and bitmap fonts for pixel art), collision layers with a grid broadphase and spatial queries, and **Lantern Rush**, an original survivors-like that keeps 5,000 enemies in 2.5 ms a frame.
+
 ### Added
 
-- Bitmap fonts for pixel art (#382, [renderer.md](docs/architecture/renderer.md#text)): BMFont text files (`.fnt`, from AngelCode BMFont, Hiero and compatible tools) and their page image load as `Font` assets (`BitmapFontLoader`, `parseBmFont()`, `bmFontPageFile()`) and draw with nearest sampling through the same `Text` component and layout. One page per font.
 - **Lantern Rush** (#395, #396, [examples/README.md](examples/README.md)), the showcase game: an original survivors-like built only on the public API, with waves of chasing shades, an auto-aiming lantern, XP sparks, level-up upgrades, a HUD and damage numbers in `Text`, and art and sounds made in code. Its gameplay runs on collision radius queries. `--stress N` keeps N shades alive without vsync and logs the frame time: 5,000 shades take 2.5 ms a frame in Release on an i7-14700KF. It is in the release zip.
+- Bitmap fonts for pixel art (#382, [renderer.md](docs/architecture/renderer.md#text)): BMFont text files (`.fnt`, from AngelCode BMFont, Hiero and compatible tools) and their page image load as `Font` assets (`BitmapFontLoader`, `parseBmFont()`, `bmFontPageFile()`) and draw with nearest sampling through the same `Text` component and layout. One page per font.
 - Text in scenes (#381, [renderer.md](docs/architecture/renderer.md#text)): a `scene::Text` component (font, UTF-8 string, size in world units per em, color, alignment, wrap width, line spacing, pivot, layer) draws at its entity's transform, sharp at any zoom, sorted with sprites by layer and shown by every camera. Texts without a font use the embedded default font (`App::defaultFont()`, the `scene::DefaultFont` resource). Fonts load from `.tfont` files as `renderer::Font` assets (`FontLoader`), with `Font::setOutline()`. The `text` example shows sizes, alignment, wrap, an outline and a zooming camera; a GPU snapshot test covers it. `Text`, `TextAlign` and `Font` are in the prelude. New: `AssetLoadContext::registry()` and `load(path, create)`.
 - The font compiler (#380, [build-and-ci.md](docs/guides/build-and-ci.md#font-compiler)): `teserra_fontc` turns TrueType / OpenType fonts into `.tfont` MSDF glyph atlases with kerning (stb_truetype and msdfgen's core, in the tool only), and `teserra_add_fonts(<target> SOURCES ... [EMBED] [RANGES ...])` runs it at build time, writing `assets/fonts/<name>.tfont` or embedding the font. The engine embeds a default font, Atkinson Hyperlegible (SIL OFL 1.1): `engine::defaultFontBytes()`. **Games that fetch Teserra add `msdfgen` (without default features) to their `vcpkg.json`**, as the template does. Packages ship the font's license as `OFL-AtkinsonHyperlegible.txt`.
 - Font data and text layout (#379, [ADR-0031](docs/adr/0031-text-msdf-fonts.md), [renderer.md](docs/architecture/renderer.md#text)): `renderer::FontData` holds a font's metrics, glyphs, kerning and atlas, and reads and writes the `.tfont` format; `renderer::layoutText()` turns UTF-8 text into positioned glyph quads with kerning, line breaks, word wrap and left / center / right alignment, without allocating when its `TextLayout` is reused; `measureText()`, `decodeUtf8()`. The font tool and the text component that use them follow.
@@ -253,7 +257,8 @@ The first public release: a 2D engine for C++ developers on Windows, consumed fr
 - `teserra_add_shaders()` works in deep build directories on Windows (#192): generated blobs and sources moved from `generated/teserra_shaders/<target>/blobs/` and `.../src/` to `tsh/<hash of the target>/`, which saves about 45 characters, and a generated path that Windows could not write (260 characters or more) now fails configuration with a message that names it, instead of failing the build.
 - `tools/scripts/package_example.py` includes the example's `assets/` folder, so a packaged `textured_quad` finds its image, and its README describes what `textured_quad` testers should see.
 
-[Unreleased]: https://github.com/fyernald/teserra/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/fyernald/teserra/compare/v0.3.3...HEAD
+[0.3.3]: https://github.com/fyernald/teserra/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/fyernald/teserra/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/fyernald/teserra/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/fyernald/teserra/compare/v0.2.0...v0.3.0
