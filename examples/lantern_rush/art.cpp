@@ -87,6 +87,38 @@ Rgba shade(f32 x, f32 y, bool brute) {
         .r = skin.r + (0.8F * eyes), .g = skin.g + (0.85F * eyes), .b = skin.b + (0.6F * eyes), .a = body};
 }
 
+// A swift wisp: a pale teardrop trailing downward, with dark eyes.
+Rgba wisp(f32 x, f32 y) {
+    const f32 stretched =
+        std::sqrt((x * x * 2.2F) + ((y - 0.15F) * (y - 0.15F) * (y < 0.15F ? 0.35F : 1.0F)));
+    const f32 body = smoothEdge(stretched, 0.6F);
+    const f32 eyeLeft =
+        smoothEdge(std::sqrt(((x + 0.15F) * (x + 0.15F)) + ((y - 0.25F) * (y - 0.25F))), 0.08F);
+    const f32 eyeRight =
+        smoothEdge(std::sqrt(((x - 0.15F) * (x - 0.15F)) + ((y - 0.25F) * (y - 0.25F))), 0.08F);
+    const f32 eyes = std::max(eyeLeft, eyeRight);
+    return {
+        .r = 0.6F - (0.5F * eyes), .g = 0.85F - (0.7F * eyes), .b = 0.95F - (0.7F * eyes), .a = body * 0.9F};
+}
+
+// The Shade Lord: a large spiked darkness with burning red eyes and a pale crown of points.
+Rgba lord(f32 x, f32 y) {
+    const f32 angle = std::atan2(y, x);
+    const f32 d = std::sqrt((x * x) + (y * y));
+    const f32 spikes = 0.12F * std::max(0.0F, std::sin(angle * 9.0F));
+    const f32 body = smoothEdge(d, 0.72F + spikes);
+    const f32 crown = y > 0.3F ? smoothEdge(std::abs(d - 0.62F), 0.05F) : 0.0F;
+    const f32 eyeLeft =
+        smoothEdge(std::sqrt(((x + 0.22F) * (x + 0.22F)) + ((y - 0.05F) * (y - 0.05F))), 0.1F);
+    const f32 eyeRight =
+        smoothEdge(std::sqrt(((x - 0.22F) * (x - 0.22F)) + ((y - 0.05F) * (y - 0.05F))), 0.1F);
+    const f32 eyes = std::max(eyeLeft, eyeRight);
+    return {.r = 0.12F + (0.88F * eyes) + (0.7F * crown),
+            .g = 0.05F + (0.15F * eyes) + (0.65F * crown),
+            .b = 0.18F + (0.05F * eyes) + (0.4F * crown),
+            .a = body};
+}
+
 // A bolt of lantern light: a bright core with a soft halo.
 Rgba bolt(f32 x, f32 y) {
     const f32 d = std::sqrt((x * x) + (y * y));
@@ -169,6 +201,8 @@ bool loadArt(App& app, Art& art) {
     art.bearer = texture("bearer", bearer);
     art.shade = texture("shade", [](f32 x, f32 y) { return shade(x, y, false); });
     art.brute = texture("brute", [](f32 x, f32 y) { return shade(x, y, true); });
+    art.wisp = texture("wisp", wisp);
+    art.lord = texture("lord", lord);
     art.bolt = texture("bolt", bolt);
     art.spark = texture("spark", spark);
     art.glow = texture("glow", glow);
@@ -193,10 +227,12 @@ bool loadArt(App& app, Art& art) {
     art.levelUp = sound("level-up", tone(0.4F, 440.0F, 1320.0F, 0.2F, false));
     art.hurt = sound("hurt", tone(0.25F, 260.0F, 60.0F, 0.25F, true));
     art.pulse = sound("pulse", tone(0.35F, 220.0F, 660.0F, 0.15F, false));
-    return art.bearer.isLoaded() && art.shade.isLoaded() && art.brute.isLoaded() && art.bolt.isLoaded() &&
-           art.spark.isLoaded() && art.glow.isLoaded() && art.ember.isLoaded() && art.ring.isLoaded() &&
-           art.ground.isLoaded() && art.shoot.isLoaded() && art.hit.isLoaded() && art.pickup.isLoaded() &&
-           art.levelUp.isLoaded() && art.hurt.isLoaded() && art.pulse.isLoaded();
+    art.lordRoar = sound("lord-roar", tone(1.2F, 110.0F, 55.0F, 0.3F, true));
+    return art.bearer.isLoaded() && art.shade.isLoaded() && art.brute.isLoaded() && art.wisp.isLoaded() &&
+           art.lord.isLoaded() && art.bolt.isLoaded() && art.spark.isLoaded() && art.glow.isLoaded() &&
+           art.ember.isLoaded() && art.ring.isLoaded() && art.ground.isLoaded() && art.shoot.isLoaded() &&
+           art.hit.isLoaded() && art.pickup.isLoaded() && art.levelUp.isLoaded() && art.hurt.isLoaded() &&
+           art.pulse.isLoaded() && art.lordRoar.isLoaded();
 }
 
 } // namespace lantern

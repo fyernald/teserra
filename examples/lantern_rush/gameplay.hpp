@@ -25,8 +25,17 @@ inline constexpr u32 kSparkLayer = 1U << 2U;
 
 struct Player {};
 
+enum class EnemyKind : teserra::u8 {
+    Shade,
+    Wisp,  ///< small, fast and fragile, from 30 seconds
+    Brute, ///< large and tough, from 45 seconds
+    Lord,  ///< the Shade Lord, a boss every two minutes
+};
+
 struct Enemy {
+    EnemyKind kind = EnemyKind::Shade;
     f32 health = 10.0F;
+    f32 maxHealth = 10.0F;
     f32 speed = 2.0F;
     u32 xp = 1;
     /// Seconds until embers can burn it again.
@@ -69,6 +78,7 @@ enum class HudKind : teserra::u8 {
     Stats,
     Timer,
     Message,
+    Boss,
 };
 
 struct Hud {
@@ -119,6 +129,9 @@ struct GameState {
     u32 embers = 0;
     f32 emberDamage = 8.0F;
     f32 emberAngle = 0.0F;
+    /// The living Shade Lord, if any, and when the next one comes.
+    teserra::ecs::Entity lord{};
+    f32 nextLordSeconds = 120.0F;
     u32 pulseLevel = 0;
     f32 pulseTimer = 0.0F;
     // Timers and counters.

@@ -12,6 +12,8 @@ struct Art {
     teserra::assets::Asset<teserra::renderer::Texture> bearer;
     teserra::assets::Asset<teserra::renderer::Texture> shade;
     teserra::assets::Asset<teserra::renderer::Texture> brute;
+    teserra::assets::Asset<teserra::renderer::Texture> wisp;
+    teserra::assets::Asset<teserra::renderer::Texture> lord;
     teserra::assets::Asset<teserra::renderer::Texture> bolt;
     teserra::assets::Asset<teserra::renderer::Texture> spark;
     teserra::assets::Asset<teserra::renderer::Texture> glow;
@@ -24,6 +26,7 @@ struct Art {
     teserra::assets::Asset<teserra::audio::AudioClip> levelUp;
     teserra::assets::Asset<teserra::audio::AudioClip> hurt;
     teserra::assets::Asset<teserra::audio::AudioClip> pulse;
+    teserra::assets::Asset<teserra::audio::AudioClip> lordRoar;
 };
 
 /// Draws and loads everything; false if a texture or sound could not be created (logged by the registry).

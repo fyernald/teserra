@@ -142,30 +142,68 @@ void followPlayer(ecs::SystemContext& ctx) {
     }
 }
 
-void spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, Vec2 around) {
+// What each kind of enemy is like; health grows with time (toughness).
+struct EnemySpec {
+    const teserra::assets::Asset<teserra::renderer::Texture>* texture;
+    f32 size;
+    f32 health;
+    f32 speed;
+    u32 xp;
+};
+
+EnemySpec specOf(EnemyKind kind, const Art& art) {
+    switch (kind) {
+        case EnemyKind::Wisp:
+            return {.texture = &art.wisp, .size = 0.65F, .health = 5.0F, .speed = 4.2F, .xp = 1};
+        case EnemyKind::Brute:
+            return {.texture = &art.brute, .size = kBruteSize, .health = 40.0F, .speed = 1.6F, .xp = 5};
+        case EnemyKind::Lord:
+            return {.texture = &art.lord, .size = 3.2F, .health = 900.0F, .speed = 1.5F, .xp = 0};
+        case EnemyKind::Shade:
+            break;
+    }
+    return {.texture = &art.shade, .size = kEnemySize, .health = 10.0F, .speed = 2.3F, .xp = 1};
+}
+
+ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, Vec2 around,
+                       EnemyKind kind) {
     // On a circle just outside the view (the camera shows about 32 x 18 units).
     const f32 angle = state.random() * 6.2831853F;
     const f32 distance = 19.0F + (state.random() * 4.0F);
     Vec2 at = around + (Vec2{std::cos(angle), std::sin(angle)} * distance);
     at = {std::clamp(at.x, -kArenaHalfSize, kArenaHalfSize),
           std::clamp(at.y, -kArenaHalfSize, kArenaHalfSize)};
-    const bool brute = state.seconds > 45.0F && state.random() < 0.12F;
-    const f32 toughness = 1.0F + (state.seconds / 90.0F);
-    const f32 size = brute ? kBruteSize : kEnemySize;
+    const EnemySpec spec = specOf(kind, art);
+    const f32 health = spec.health * (1.0F + (state.seconds / 90.0F));
     ecs::Commands& commands = ctx.commands();
     const ecs::Entity enemy = commands.create();
     commands.add<scene::Transform>(enemy, scene::Transform{.position = {at, 0.0F}});
     commands.add<scene::SpriteRenderer>(enemy, scene::SpriteRenderer{
-                                                   .texture = brute ? art.brute : art.shade,
-                                                   .size = Vec2{size},
+                                                   .texture = *spec.texture,
+                                                   .size = Vec2{spec.size},
                                                    .layer = 3,
                                                });
     commands.add<scene::Collider>(
-        enemy, scene::Collider{.size = Vec2{size * 0.8F}, .layer = kEnemyLayer, .mask = 0});
-    commands.add<Enemy>(enemy, Enemy{.health = (brute ? 40.0F : 10.0F) * toughness,
-                                     .speed = (brute ? 1.6F : 2.3F) + (state.random() * 0.4F),
-                                     .xp = brute ? 5U : 1U});
+        enemy, scene::Collider{.size = Vec2{spec.size * 0.8F}, .layer = kEnemyLayer, .mask = 0});
+    commands.add<Enemy>(enemy, Enemy{.kind = kind,
+                                     .health = health,
+                                     .maxHealth = health,
+                                     .speed = spec.speed + (state.random() * 0.4F),
+                                     .xp = spec.xp});
     ++state.enemies;
+    return enemy;
+}
+
+// The mix of the crowd by time: shades, then wisps from 30 seconds and brutes from 45.
+EnemyKind nextKind(GameState& state) {
+    const f32 roll = state.random();
+    if (state.seconds > 45.0F && roll < 0.12F) {
+        return EnemyKind::Brute;
+    }
+    if (state.seconds > 30.0F && roll < 0.35F) {
+        return EnemyKind::Wisp;
+    }
+    return EnemyKind::Shade;
 }
 
 void spawnWaves(ecs::SystemContext& ctx) {
@@ -177,7 +215,7 @@ void spawnWaves(ecs::SystemContext& ctx) {
     const Vec2 around = playerPosition(ctx, state);
     if (state.stressEnemies > 0) {
         while (state.enemies < state.stressEnemies) {
-            spawnEnemy(ctx, state, art, around);
+            spawnEnemy(ctx, state, art, around, EnemyKind::Shade);
         }
         return;
     }
@@ -186,7 +224,13 @@ void spawnWaves(ecs::SystemContext& ctx) {
     state.spawnBudget += perSecond * ctx.resource<const scene::Time>().deltaSeconds();
     while (state.spawnBudget >= 1.0F && state.enemies < kMaxEnemies) {
         state.spawnBudget -= 1.0F;
-        spawnEnemy(ctx, state, art, around);
+        spawnEnemy(ctx, state, art, around, nextKind(state));
+    }
+    // The Shade Lord, one at a time.
+    if (state.seconds >= state.nextLordSeconds && state.lord == ecs::Entity{}) {
+        state.lord = spawnEnemy(ctx, state, art, around, EnemyKind::Lord);
+        state.nextLordSeconds = state.seconds + 120.0F;
+        play(ctx, state, art.lordRoar, 0.8F, true);
     }
     state.spawnBudget = std::min(state.spawnBudget, 1.0F);
 }
@@ -305,14 +349,28 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
     commands.destroy(target);
     --state.enemies;
     ++state.kills;
-    const ecs::Entity spark = commands.create();
-    commands.add<scene::Transform>(spark, scene::Transform{.position = {where, 0.0F}});
-    commands.add<scene::SpriteRenderer>(
-        spark,
-        scene::SpriteRenderer{.texture = art.spark, .size = Vec2{enemy.xp > 1 ? 0.7F : 0.45F}, .layer = 2});
-    commands.add<scene::Collider>(spark,
-                                  scene::Collider{.size = Vec2{0.4F}, .layer = kSparkLayer, .mask = 0});
-    commands.add<Spark>(spark, Spark{.xp = enemy.xp});
+    const auto dropSpark = [&](Vec2 at, u32 xp) {
+        const ecs::Entity spark = commands.create();
+        commands.add<scene::Transform>(spark, scene::Transform{.position = {at, 0.0F}});
+        commands.add<scene::SpriteRenderer>(
+            spark,
+            scene::SpriteRenderer{.texture = art.spark, .size = Vec2{xp > 1 ? 0.7F : 0.45F}, .layer = 2});
+        commands.add<scene::Collider>(spark,
+                                      scene::Collider{.size = Vec2{0.4F}, .layer = kSparkLayer, .mask = 0});
+        commands.add<Spark>(spark, Spark{.xp = xp});
+    };
+    if (enemy.kind == EnemyKind::Lord) {
+        // A burst of 24 big sparks in a ring.
+        for (u32 i = 0; i < 24; ++i) {
+            const f32 angle = 6.2831853F * static_cast<f32>(i) / 24.0F;
+            dropSpark(
+                where + (Vec2{std::cos(angle), std::sin(angle)} * (1.0F + (0.6F * static_cast<f32>(i % 3)))),
+                5);
+        }
+        state.lord = {};
+        return;
+    }
+    dropSpark(where, enemy.xp);
 }
 
 void hitEnemies(ecs::SystemContext& ctx) {
@@ -560,6 +618,14 @@ void showHud(ecs::SystemContext& ctx) {
                 text.text = std::format("{:02}:{:02}", seconds / 60, seconds % 60);
                 break;
             }
+            case HudKind::Boss: {
+                const Enemy* lord =
+                    state.lord == ecs::Entity{} ? nullptr : ctx.tryGet<const Enemy>(state.lord);
+                text.text = lord != nullptr ? std::format("Shade Lord  {:.0f} / {:.0f}",
+                                                          std::max(lord->health, 0.0F), lord->maxHealth)
+                                            : std::string{};
+                break;
+            }
             case HudKind::Message:
                 if (state.phase == RoundPhase::LevelUp) {
                     text.text = std::format("Level {}! Choose one:\n1  {}\n2  {}\n3  {}", state.level,
@@ -645,6 +711,14 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
                            .pivot = {0.5F, 1.0F},
                            .layer = 20},
                HudKind::Timer);
+    addHudText(level, state.camera, {0.0F, 6.6F, 0.0F},
+               scene::Text{.text = {},
+                           .size = 0.55F,
+                           .color = {.r = 1.0F, .g = 0.35F, .b = 0.3F, .a = 1.0F},
+                           .align = scene::TextAlign::Center,
+                           .pivot = {0.5F, 1.0F},
+                           .layer = 20},
+               HudKind::Boss);
     addHudText(level, state.camera, {0.0F, 2.5F, 0.0F},
                scene::Text{.text = {},
                            .size = 0.7F,
@@ -675,6 +749,7 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .after("lantern_move_player");
     systems.add(Phase::Update, "lantern_spawn_waves", spawnWaves)
         .writesResource<GameState>()
+        .readsResource<teserra::audio::Audio>()
         .readsResource<Art>()
         .readsResource<scene::Time>()
         .reads<scene::Transform>()
@@ -750,6 +825,7 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .after("lantern_hurt_player");
     systems.add(Phase::Update, "lantern_show_hud", showHud)
         .readsResource<GameState>()
+        .reads<Enemy>()
         .writes<scene::Text>()
         .writes<scene::SpriteRenderer>()
         .reads<Hud>()
@@ -822,6 +898,7 @@ void startAutoplay(ecs::World& world) {
     applyUpgrade(world, state, Upgrade::Embers);
     applyUpgrade(world, state, Upgrade::Embers);
     applyUpgrade(world, state, Upgrade::Pulse);
+    state.nextLordSeconds = 8.0F; // the Shade Lord early, so a demo (and a smoke run) meets it
 }
 
 void restart(ecs::World& world) {
@@ -853,6 +930,9 @@ void restart(ecs::World& world) {
                                             .seed = old.seed,
                                             .stressEnemies = old.stressEnemies,
                                             .autoplay = old.autoplay};
+    if (old.autoplay) {
+        startAutoplay(world);
+    }
     if (auto* transform = world.tryGet<scene::Transform>(old.player)) {
         transform->setPosition2D({});
     }
