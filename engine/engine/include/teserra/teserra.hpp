@@ -41,6 +41,7 @@
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/scene.hpp>
+#include <teserra/scene/sprite_animation.hpp>
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/tile_queries.hpp>
 #include <teserra/scene/tilemap.hpp>
@@ -94,6 +95,8 @@ using ecs::SystemContext;
 using ecs::World;
 
 // Scenes and their components.
+using scene::AnimationFinished;
+using scene::AnimationMode;
 using scene::AudioListener;
 using scene::AudioSource;
 using scene::Camera;
@@ -105,6 +108,7 @@ using scene::Parent;
 using scene::ParticleEmitter;
 using scene::Perspective;
 using scene::Scene;
+using scene::SpriteAnimation;
 using scene::SpriteRenderer;
 using scene::Text;
 using scene::TextAlign;

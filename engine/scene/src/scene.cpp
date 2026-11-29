@@ -13,6 +13,7 @@
 #include <teserra/scene/collision_debug.hpp>
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/render_extraction.hpp>
+#include <teserra/scene/sprite_animation.hpp>
 #endif
 
 #include <algorithm>
@@ -63,6 +64,12 @@ Scene::Scene(std::string name)
         .readsResource<CollisionState>()
         .writesResource<renderer::DebugDrawList>()
         .after(kCollisionSystemName);
+    ecs::addEvents<AnimationFinished>(m_world);
+    m_schedule.add(ecs::Phase::PostUpdate, std::string(kSpriteAnimationSystemName), spriteAnimationSystem)
+        .writes<SpriteAnimation>()
+        .writes<SpriteRenderer>()
+        .readsResource<Time>()
+        .sendsEvents<AnimationFinished>();
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kParticleSystemName), particleSystem)
         .writes<ParticleEmitter>()
         .reads<GlobalTransform>()
