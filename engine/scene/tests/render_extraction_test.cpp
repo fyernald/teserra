@@ -40,12 +40,15 @@ ecs::Entity addCamera(Scene& scene, Vec3 position = Vec3{0.0F}, i32 order = 0) {
 // A 1x1 texture on a null device, shared by the tests' sprites: a sprite without a ready texture is not
 // drawn.
 struct TestTextures {
+    TestTextures() {
+        constexpr std::array kWhite{std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}};
+        white = registry.load<renderer::Texture>(
+            "test://white", [&] { return renderer::Texture::create(*device, {1, 1}, kWhite); });
+    }
+
     std::unique_ptr<rhi::null::NullDevice> device = rhi::null::createHeadlessDevice({});
     assets::AssetRegistry registry;
-    assets::Asset<renderer::Texture> white = registry.load<renderer::Texture>("test://white", [this] {
-        constexpr std::array kWhite{std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}};
-        return renderer::Texture::create(*device, {1, 1}, kWhite);
-    });
+    assets::Asset<renderer::Texture> white;
 };
 
 const assets::Asset<renderer::Texture>& testTexture() {
