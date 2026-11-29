@@ -356,6 +356,8 @@ private:
     std::unique_ptr<audio::AudioEngine> m_audio;
     // Each frame's samples of the offline mix, read and dropped so that voices end without a sound device.
     std::vector<f32> m_offlineMix;
+    // The most of the offline mix one frame reads: a longer stall skips ahead, as a device would.
+    static constexpr f32 kMaxOfflineMixSeconds = 0.25F;
     // After the device, so it is destroyed before it.
     std::unique_ptr<renderer::Renderer> m_renderer;
     // The meshes of tilemap chunks of the active scene, built during its Extract; after the device.
@@ -377,8 +379,6 @@ private:
 #if TESERRA_WITH_DEBUG_UI
     // Frame times in milliseconds for the Stats window, a ring of the last kFrameTimeCount frames.
     static constexpr usize kFrameTimeCount = 120;
-    // The most of the offline mix one frame reads: a longer stall skips ahead, as a device would.
-    static constexpr f32 kMaxOfflineMixSeconds = 0.25F;
     std::unique_ptr<debugui::DebugUi> m_debugUi;
     std::unique_ptr<debugui::LogConsole> m_logConsole;
     debugui::EntityInspector m_entityInspector;

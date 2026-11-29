@@ -197,7 +197,9 @@ TEST_CASE("App: without a sound device, more sounds than voices play over time w
                  // Two sounds a frame: 240 over the run, far more than the 32 voices.
                  audio::AudioEngine& engine = *ctx.resource<audio::Audio>().engine;
                  for (int i = 0; i < 2; ++i) {
-                     failed += engine.play(clip).isNull() ? 1 : 0;
+                     if (engine.play(clip).isNull()) {
+                         ++failed;
+                     }
                  }
              })
         .writesResource<audio::Audio>();
