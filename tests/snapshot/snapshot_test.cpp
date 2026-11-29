@@ -297,7 +297,9 @@ TEST_CASE("Snapshot: text from the default font's MSDF atlas", "[snapshot][gpu]"
         const Image image = snapshot.render([&](rhi::CommandList& commands) {
             app.renderer().render(extraction.packet, snapshot.output(), commands);
         });
-        checkSnapshot("text", image);
+        // Text edges are all anti-aliasing from fwidth(), which software (llvmpipe) and hardware rasterizers
+        // compute slightly differently: about 0.5% of the pixels differ by up to 6/255 between them.
+        checkSnapshot("text", image, {.channel = 10, .maxDifferingRatio = 0.02});
     }
     app.device().waitIdle();
 }
