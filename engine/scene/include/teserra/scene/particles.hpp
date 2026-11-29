@@ -90,7 +90,7 @@ struct ParticleEmitter {
     [[nodiscard]] std::span<const Particle> live() const noexcept { return particles; }
 
     // State of the particle system; games read it through live() and leave it alone.
-    std::vector<Particle> particles;
+    std::vector<Particle> particles{};
     u32 pendingBurst = 0;
     f32 emitDebt = 0.0F;
     u32 random = 0;
