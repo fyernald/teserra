@@ -69,6 +69,13 @@ struct Spark {
     bool homing = false;
 };
 
+/// One of a small pool of emitters that puff smoke where shades are banished (`index` in the pool); the Shade
+/// Lord's fall has its own (`lord`).
+struct Puff {
+    teserra::u32 index = 0;
+    bool lord = false;
+};
+
 /// A floating damage number.
 struct Floating {
     f32 life = 0.6F;
@@ -149,6 +156,12 @@ struct GameState {
     u32 floating = 0;
     u32 seed = 0x2545F491U;
     std::array<Upgrade, 3> choices{};
+    /// Where shades were banished this frame, for the puffs (at most kMaxPuffs; the rest go without).
+    std::array<Vec2, 64> puffs{};
+    teserra::u32 puffCount = 0;
+    /// Where the Shade Lord fell this frame, if it did.
+    bool lordFell = false;
+    Vec2 lordFellAt{};
     /// Spawns this many enemies right away, then keeps the count there (--stress).
     u32 stressEnemies = 0;
     /// The bearer wanders on its own and cannot die (--autoplay).
@@ -184,5 +197,6 @@ TESERRA_COMPONENT(lantern::Ember, "LanternEmber");
 TESERRA_COMPONENT(lantern::Pulse, "LanternPulse");
 TESERRA_COMPONENT(lantern::Spark, "LanternSpark");
 TESERRA_COMPONENT(lantern::Floating, "LanternFloating");
+TESERRA_COMPONENT(lantern::Puff, "LanternPuff");
 TESERRA_COMPONENT(lantern::Hud, "LanternHud");
 TESERRA_COMPONENT(lantern::GameState, "LanternGameState");

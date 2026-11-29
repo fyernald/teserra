@@ -65,6 +65,7 @@ constexpr u32 kMaxFloating = 48;
 // numbers.
 
 constexpr f32 kEmberOrbit = 2.2F;
+constexpr u32 kPuffPool = 32;
 constexpr f32 kPulseSpeed = 9.0F;
 
 f32 pulseInterval(u32 level) {
@@ -349,6 +350,9 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
     commands.destroy(target);
     --state.enemies;
     ++state.kills;
+    if (state.puffCount < state.puffs.size()) {
+        state.puffs[state.puffCount++] = where;
+    }
     const auto dropSpark = [&](Vec2 at, u32 xp) {
         const ecs::Entity spark = commands.create();
         commands.add<scene::Transform>(spark, scene::Transform{.position = {at, 0.0F}});
@@ -368,6 +372,8 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
                 5);
         }
         state.lord = {};
+        state.lordFell = true;
+        state.lordFellAt = where;
         return;
     }
     dropSpark(where, enemy.xp);
@@ -586,6 +592,29 @@ void hurtPlayer(ecs::SystemContext& ctx) {
     }
 }
 
+// Hands this frame's banish spots to the puff emitters, one each, round the pool: an emitter moves there and
+// bursts; its particles live in the world, so the puffs it made before stay where they were.
+void puffSmoke(ecs::SystemContext& ctx) {
+    GameState& state = ctx.resource<GameState>();
+    for (auto [entity, transform, emitter, puff] :
+         ctx.view<scene::Transform, scene::ParticleEmitter, const Puff>()) {
+        if (puff.lord) {
+            if (state.lordFell) {
+                transform.setPosition2D(state.lordFellAt);
+                emitter.burst(160);
+            }
+            continue;
+        }
+        // Spots beyond the pool's size share emitters; the pool is large enough that few do.
+        for (u32 spot = puff.index; spot < state.puffCount; spot += kPuffPool) {
+            transform.setPosition2D(state.puffs[spot]);
+            emitter.burst(10);
+        }
+    }
+    state.puffCount = 0;
+    state.lordFell = false;
+}
+
 void floatNumbers(ecs::SystemContext& ctx) {
     GameState& state = ctx.resource<GameState>();
     const f32 dt = ctx.resource<const scene::Time>().deltaSeconds();
@@ -714,7 +743,46 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
     level.add<scene::Transform>(state.camera);
     level.add<scene::Camera>(state.camera,
                              scene::Camera{.projection = scene::Orthographic{.height = 18.0F},
-                                           .clearColor = {.r = 0.02F, .g = 0.02F, .b = 0.04F, .a = 1.0F}});
+                                           .clearColor = {.r = 0.003F, .g = 0.003F, .b = 0.006F, .a = 1.0F}});
+
+    // The puff pool: dark smoke where shades are banished, and a great flare for the Shade Lord.
+    for (u32 i = 0; i < kPuffPool; ++i) {
+        const ecs::Entity puff = level.spawn();
+        level.add<scene::Transform>(puff);
+        level.add<scene::ParticleEmitter>(
+            puff, scene::ParticleEmitter{.texture = art.glow,
+                                         .rate = 0.0F,
+                                         .maxParticles = 64,
+                                         .lifetime = 0.55F,
+                                         .lifetimeJitter = 0.15F,
+                                         .speed = 1.6F,
+                                         .speedJitter = 0.8F,
+                                         .drag = 2.5F,
+                                         .startSize = 0.7F,
+                                         .endSize = 1.3F,
+                                         .startColor = {.r = 0.35F, .g = 0.25F, .b = 0.55F, .a = 0.55F},
+                                         .endColor = {.r = 0.1F, .g = 0.05F, .b = 0.2F, .a = 0.0F},
+                                         .blend = scene::SpriteBlend::Alpha,
+                                         .layer = 2});
+        level.add<Puff>(puff, Puff{.index = i});
+    }
+    const ecs::Entity flare = level.spawn();
+    level.add<scene::Transform>(flare);
+    level.add<scene::ParticleEmitter>(
+        flare, scene::ParticleEmitter{.texture = art.glow,
+                                      .rate = 0.0F,
+                                      .maxParticles = 200,
+                                      .lifetime = 1.2F,
+                                      .lifetimeJitter = 0.4F,
+                                      .speed = 7.0F,
+                                      .speedJitter = 3.0F,
+                                      .drag = 1.8F,
+                                      .startSize = 0.9F,
+                                      .endSize = 0.1F,
+                                      .startColor = {.r = 1.0F, .g = 0.85F, .b = 0.5F, .a = 1.0F},
+                                      .endColor = {.r = 1.0F, .g = 0.3F, .b = 0.1F, .a = 0.0F},
+                                      .layer = 5});
+    level.add<Puff>(flare, Puff{.lord = true});
 
     // The HUD rides on the camera.
     addHudText(level, state.camera, {-15.5F, 7.9F, 0.0F},
@@ -848,13 +916,19 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .readsResource<teserra::audio::Audio>()
         .reads<scene::Transform>()
         .after("lantern_collect_sparks");
+    systems.add(Phase::Update, "lantern_puff_smoke", puffSmoke)
+        .writesResource<GameState>()
+        .writes<scene::Transform>()
+        .writes<scene::ParticleEmitter>()
+        .reads<Puff>()
+        .after("lantern_hurt_player");
     systems.add(Phase::Update, "lantern_float_numbers", floatNumbers)
         .writesResource<GameState>()
         .readsResource<scene::Time>()
         .writes<scene::Transform>()
         .writes<scene::Text>()
         .writes<Floating>()
-        .after("lantern_hurt_player");
+        .after("lantern_puff_smoke");
     systems.add(Phase::Update, "lantern_show_hud", showHud)
         .readsResource<GameState>()
         .reads<Enemy>()
@@ -900,6 +974,18 @@ void applyUpgrade(ecs::World& world, GameState& state, Upgrade upgrade) {
                                                                    .blend = scene::SpriteBlend::Additive,
                                                                    .layer = 5});
             world.add<Ember>(ember, Ember{.index = state.embers});
+            // A faint trail of sparks behind it, left in the world as it circles.
+            world.add<scene::ParticleEmitter>(
+                ember, scene::ParticleEmitter{.texture = world.resource<Art>().glow,
+                                              .rate = 45.0F,
+                                              .maxParticles = 48,
+                                              .lifetime = 0.35F,
+                                              .speed = 0.3F,
+                                              .startSize = 0.45F,
+                                              .endSize = 0.05F,
+                                              .startColor = {.r = 1.0F, .g = 0.55F, .b = 0.15F, .a = 0.6F},
+                                              .endColor = {.r = 1.0F, .g = 0.2F, .b = 0.0F, .a = 0.0F},
+                                              .layer = 4});
             ++state.embers;
             state.emberDamage += state.embers > 1 ? 2.0F : 0.0F;
             break;
