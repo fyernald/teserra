@@ -61,6 +61,12 @@ bool dense(const CollisionState& state) noexcept {
     return !state.cellStart.empty();
 }
 
+// The index of cell (x, y) in the dense grid; (x, y) must lie inside it.
+u64 denseKey(const CollisionState& state, i32 x, i32 y) noexcept {
+    return static_cast<u64>(((static_cast<i64>(y) - state.gridY) * state.gridWidth) +
+                            (static_cast<i64>(x) - state.gridX));
+}
+
 // The key cell (x, y) has in `state.cells`, or nothing if it cannot hold entries.
 std::optional<u64> keyFor(const CollisionState& state, i32 x, i32 y) noexcept {
     if (!dense(state)) {
@@ -71,7 +77,7 @@ std::optional<u64> keyFor(const CollisionState& state, i32 x, i32 y) noexcept {
     if (column < 0 || row < 0 || column >= state.gridWidth || row >= state.gridHeight) {
         return std::nullopt;
     }
-    return static_cast<u64>((row * state.gridWidth) + column);
+    return denseKey(state, x, y);
 }
 
 std::span<const CollisionState::CellEntry> entriesOf(const CollisionState& state, i32 x, i32 y) {
@@ -148,7 +154,7 @@ void buildGrid(CollisionState& state) {
             const CellRange& range = state.boxCells[index];
             for (i32 y = range[1]; y <= range[3]; ++y) {
                 for (i32 x = range[0]; x <= range[2]; ++x) {
-                    ++state.cellStart[*keyFor(state, x, y) + 1];
+                    ++state.cellStart[denseKey(state, x, y) + 1];
                 }
             }
         }
@@ -163,7 +169,7 @@ void buildGrid(CollisionState& state) {
             const CellRange& range = state.boxCells[index];
             for (i32 y = range[1]; y <= range[3]; ++y) {
                 for (i32 x = range[0]; x <= range[2]; ++x) {
-                    const u64 key = *keyFor(state, x, y);
+                    const u64 key = denseKey(state, x, y);
                     state.cells[state.cellStart[key]++] = {.cell = key, .box = index};
                 }
             }
