@@ -31,6 +31,7 @@
 #include <teserra/debug_ui/asset_list.hpp>
 #include <teserra/debug_ui/debug_ui.hpp>
 #include <teserra/debug_ui/entity_inspector.hpp>
+#include <teserra/debug_ui/jobs_window.hpp>
 #include <teserra/debug_ui/log_console.hpp>
 #endif
 
@@ -360,6 +361,7 @@ private:
     std::unique_ptr<debugui::LogConsole> m_logConsole;
     debugui::EntityInspector m_entityInspector;
     debugui::AssetList m_assetList;
+    debugui::JobsWindow m_jobsWindow;
     // The passes of m_renderer, for the Renderer window; owned by m_renderer.
     const renderer::SpritePass* m_spritePass = nullptr;
     const renderer::DebugPass* m_debugPass = nullptr;

@@ -7,6 +7,7 @@ teserra_add_module(debug_ui LAYER 6
         include/teserra/debug_ui/debug_ui.hpp
         include/teserra/debug_ui/entity_inspector.hpp
         include/teserra/debug_ui/imgui_pass.hpp
+        include/teserra/debug_ui/jobs_window.hpp
         include/teserra/debug_ui/log_console.hpp
     SOURCES
         src/asset_list.cpp
@@ -14,6 +15,7 @@ teserra_add_module(debug_ui LAYER 6
         src/entity_inspector.cpp
         src/imgui_input.cpp
         src/imgui_pass.cpp
+        src/jobs_window.cpp
         src/log_console.cpp
 )
 

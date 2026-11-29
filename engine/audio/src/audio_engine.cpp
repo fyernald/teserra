@@ -262,6 +262,8 @@ u32 AudioEngine::voiceCount() const noexcept {
 }
 
 VoiceHandle AudioEngine::play(const AudioClip& clip, const PlayParams& params) {
+    TESERRA_ASSERT(std::this_thread::get_id() == m_owner,
+                   "AudioEngine::play() only on the thread that created the engine, not from a job");
     TESERRA_ASSERT(params.pitch > 0.0F, "a voice's pitch is greater than 0, not {}", params.pitch);
     if (clip.isEmpty()) {
         return {};
@@ -409,6 +411,8 @@ std::string_view busName(Bus bus) noexcept {
 }
 
 void AudioEngine::update() {
+    TESERRA_ASSERT(std::this_thread::get_id() == m_owner,
+                   "AudioEngine::update() only on the thread that created it");
     for (u32 index = 0; index < m_impl->voiceCapacity; ++index) {
         Voice& voice = m_impl->voices[index];
         if (!voice.handle.isNull() && ma_sound_at_end(&voice.sound) == MA_TRUE) {
