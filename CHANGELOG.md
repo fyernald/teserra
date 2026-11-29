@@ -4,6 +4,10 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-29
+
+The v0.3 API conventions ([ADR-0028](docs/adr/0028-public-api-conventions-v0-3.md)): components hold the assets they show, the backend API leaves the headers games use, `App::renderer()` is a reference, descriptors are `XxxDesc`, and small games get `teserra::prelude`. Every breaking change has a migration line. From here on, Teserra ships small patch releases (0.3.1, 0.3.2, ...) as features land ([release process](docs/process/release-process.md#patch-release-checklist-v0xy)).
+
 ### Added
 
 - `teserra::prelude` (#343, [ADR-0028](docs/adr/0028-public-api-conventions-v0-3.md)): `using namespace teserra::prelude;` lets a small game write `App`, `Scene`, `Transform`, `SpriteRenderer`, `Camera`, `SystemContext`, `Phase`, `Key`, `Input`, `Time`, `Asset`, `Texture`, `AudioClip` and the other names it uses most without their namespaces, plus `math::` and `log::`. It only adds using-declarations, so prelude and qualified names are the same types and mix freely. The game template, the getting-started guide, the README and the public API example use it; `<teserra/teserra.hpp>` now also includes the audio components, gamepad and mouse button headers.
@@ -218,6 +222,7 @@ The first public release: a 2D engine for C++ developers on Windows, consumed fr
 - `teserra_add_shaders()` works in deep build directories on Windows (#192): generated blobs and sources moved from `generated/teserra_shaders/<target>/blobs/` and `.../src/` to `tsh/<hash of the target>/`, which saves about 45 characters, and a generated path that Windows could not write (260 characters or more) now fails configuration with a message that names it, instead of failing the build.
 - `tools/scripts/package_example.py` includes the example's `assets/` folder, so a packaged `textured_quad` finds its image, and its README describes what `textured_quad` testers should see.
 
-[Unreleased]: https://github.com/fyernald/teserra/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/fyernald/teserra/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/fyernald/teserra/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/fyernald/teserra/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/fyernald/teserra/releases/tag/v0.1.0
