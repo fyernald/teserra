@@ -77,6 +77,7 @@ PACKAGED_EXAMPLES = (
     "demo_game",
     "sound",
     "text",
+    "particles",
     "pixel_perfect",
     "tilemap",
     "scene_sprites",
@@ -104,6 +105,12 @@ DESCRIPTIONS = {
         "reach the door; spikes and slimes send you back to the start. WASD or the arrows move, F1 shows the\n"
         "colliders, M mutes the music, Escape goes back to the menu and quits from there. You should hear a\n"
         "tune, and a sound for each coin, each restart, the door opening and the win."
+    ),
+    "particles": (
+        "What you should see: a blue fountain arcing on the left, grey smoke rising and spreading on the right,\n"
+        "and an orange torch circling the middle with its flames trailing behind it. Click anywhere for a burst\n"
+        "of sparks there. Hold Space to pause the fountain; T makes the torch's flames ride along with it. The\n"
+        "count of live particles is in the top-left corner. Escape quits."
     ),
     "text": (
         "What you should see: lines of text from the engine's default font at several sizes, a centered title, a\n"

@@ -10,6 +10,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 - Lantern Rush: enemy kinds (#400): swift wisps from 30 seconds, brutes from 45, and the **Shade Lord**, a boss every two minutes with its health in the HUD, who bursts into a ring of sparks.
 - Lantern Rush: a title screen, a pause menu (Esc or Start), the session's best time and kills on the game-over screen, and a music loop made in code on the Music bus, muted with M (#401).
 - Particles (#408, [renderer.md](docs/architecture/renderer.md#particles)): a `scene::ParticleEmitter` component (rate and bursts, lifetime, speed, direction and spread, spawn area, gravity, drag, size and color over life, texture, blend, layer, world or local space, a cap, a seed), simulated on the CPU in PostUpdate and drawn as sprites. 10,000 live particles: about 20 µs to simulate and 100 µs to extract in Release. In the prelude.
+- A `particles` example (#409): a fountain, smoke, a circling torch in world or local space, and click-to-burst sparks; a GPU snapshot test of a fountain and smoke after two fixed seconds.
 
 ### Fixed
 

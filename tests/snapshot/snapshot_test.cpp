@@ -14,6 +14,7 @@
 #include <teserra/rhi/pipeline.hpp>
 #include <teserra/rhi/shader.hpp>
 #include <teserra/rhi/texture.hpp>
+#include <teserra/scene/particles.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/scene.hpp>
@@ -25,7 +26,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <snapshot_tests/shaders.hpp>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <initializer_list>
 #include <span>
@@ -300,6 +303,83 @@ TEST_CASE("Snapshot: text from the default font's MSDF atlas", "[snapshot][gpu]"
         // Text edges are all anti-aliasing from fwidth(), which software (llvmpipe) and hardware rasterizers
         // compute slightly differently: about 0.5% of the pixels differ by up to 6/255 between them.
         checkSnapshot("text", image, {.channel = 10, .maxDifferingRatio = 0.02});
+    }
+    app.device().waitIdle();
+}
+
+TEST_CASE("Snapshot: particles, additive and alpha, over their lives", "[snapshot][gpu]") {
+    SnapshotRenderer snapshot;
+    engine::App& app = snapshot.app();
+    // A soft round dot, 16 x 16, brightest at the center.
+    std::vector<u8> texels;
+    for (u32 y = 0; y < 16; ++y) {
+        for (u32 x = 0; x < 16; ++x) {
+            const f32 dx = (static_cast<f32>(x) + 0.5F - 8.0F) / 8.0F;
+            const f32 dy = (static_cast<f32>(y) + 0.5F - 8.0F) / 8.0F;
+            const f32 falloff = std::max(0.0F, 1.0F - std::sqrt((dx * dx) + (dy * dy)));
+            texels.insert(texels.end(), {255, 255, 255, static_cast<u8>(falloff * 255.0F)});
+        }
+    }
+    const assets::Asset<renderer::Texture> dot = app.assets().load<renderer::Texture>("snapshot://dot", [&] {
+        return renderer::Texture::create(app.device(), {16, 16}, std::as_bytes(std::span(texels)),
+                                         rhi::Format::Rgba8Unorm, "Dot");
+    });
+    REQUIRE(dot.isReady());
+    {
+        scene::Scene level("particles");
+        const ecs::Entity camera = level.spawn();
+        level.add<scene::Transform>(camera);
+        level.add<scene::Camera>(
+            camera, scene::Camera{.projection = scene::Orthographic{.height = 9.0F},
+                                  .clearColor = {.r = 0.05F, .g = 0.05F, .b = 0.08F, .a = 1.0F}});
+        // An additive fountain under gravity on the left, alpha-blended smoke rising on the right.
+        const ecs::Entity fountain = level.spawn();
+        level.add<scene::Transform>(fountain, scene::Transform{.position = {-3.5F, -3.0F, 0.0F}});
+        level.add<scene::ParticleEmitter>(
+            fountain, scene::ParticleEmitter{.texture = dot,
+                                             .rate = 60.0F,
+                                             .lifetime = 1.6F,
+                                             .speed = 6.0F,
+                                             .speedJitter = 1.0F,
+                                             .direction = math::radians(90.0F),
+                                             .spread = math::radians(30.0F),
+                                             .gravity = {0.0F, -6.0F},
+                                             .startSize = 0.5F,
+                                             .endSize = 0.1F,
+                                             .startColor = {.r = 0.3F, .g = 0.7F, .b = 1.0F, .a = 1.0F},
+                                             .endColor = {.r = 0.1F, .g = 0.2F, .b = 1.0F, .a = 0.0F},
+                                             .seed = 7});
+        const ecs::Entity smoke = level.spawn();
+        level.add<scene::Transform>(smoke, scene::Transform{.position = {3.5F, -3.0F, 0.0F}});
+        level.add<scene::ParticleEmitter>(
+            smoke, scene::ParticleEmitter{.texture = dot,
+                                          .rate = 25.0F,
+                                          .lifetime = 2.5F,
+                                          .speed = 1.2F,
+                                          .direction = math::radians(90.0F),
+                                          .spread = math::radians(40.0F),
+                                          .spawnArea = {0.4F, 0.0F},
+                                          .startSize = 0.6F,
+                                          .endSize = 2.2F,
+                                          .startColor = {.r = 0.6F, .g = 0.6F, .b = 0.6F, .a = 0.7F},
+                                          .endColor = {.r = 0.3F, .g = 0.3F, .b = 0.3F, .a = 0.0F},
+                                          .blend = renderer::SpriteBlend::Alpha,
+                                          .seed = 11});
+        // Two seconds at a fixed 60 Hz: the same particles on every machine.
+        for (int frame = 0; frame < 120; ++frame) {
+            level.time().advance(1.0F / 60.0F, 1.0F / 60.0F);
+            level.run(ecs::Phase::PostUpdate);
+        }
+        auto& extraction = level.world().resource<scene::RenderExtraction>();
+        extraction.targetSize = kSnapshotSize;
+        level.run(ecs::Phase::Extract);
+        REQUIRE(extraction.packet.sprites.size() > 100);
+
+        const Image image = snapshot.render([&](rhi::CommandList& commands) {
+            app.renderer().render(extraction.packet, snapshot.output(), commands);
+        });
+        // Soft, overlapping, blended dots: rasterizers differ by a step or two on their edges.
+        checkSnapshot("particles", image, {.channel = 6, .maxDifferingRatio = 0.02});
     }
     app.device().waitIdle();
 }
