@@ -4,14 +4,18 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-11-30
+
+Particles and a bigger showcase game: a `ParticleEmitter` component simulated on the CPU and drawn as sprites (10,000 particles in about 0.1 ms), and Lantern Rush with embers and a light pulse, wisps and a Shade Lord boss, a title screen, pause and music, and particle effects. Without a sound device, voices now end on time.
+
 ### Added
 
-- Lantern Rush: two more weapons, chosen through level-up upgrades (#399): **embers** that circle the bearer and burn the shades they touch, and a **light pulse**, a ring that sweeps out from the bearer every few seconds. `--autoplay` runs a demo in which the bearer wanders, cannot die and has every weapon; the smoke runs use it. `teserra_add_smoke_run()` takes `ARGS` for a program's own flags.
-- Lantern Rush: enemy kinds (#400): swift wisps from 30 seconds, brutes from 45, and the **Shade Lord**, a boss every two minutes with its health in the HUD, who bursts into a ring of sparks.
-- Lantern Rush particle effects (#410): dark smoke puffs where shades are banished (a pool of 32 world-space emitters, moved and burst), a flare when the Shade Lord falls, and spark trails behind the embers. `--stress 5000` stays at 3.6 ms a frame.
-- Lantern Rush: a title screen, a pause menu (Esc or Start), the session's best time and kills on the game-over screen, and a music loop made in code on the Music bus, muted with M (#401).
 - Particles (#408, [renderer.md](docs/architecture/renderer.md#particles)): a `scene::ParticleEmitter` component (rate and bursts, lifetime, speed, direction and spread, spawn area, gravity, drag, size and color over life, texture, blend, layer, world or local space, a cap, a seed), simulated on the CPU in PostUpdate and drawn as sprites. 10,000 live particles: about 20 µs to simulate and 100 µs to extract in Release. In the prelude.
 - A `particles` example (#409): a fountain, smoke, a circling torch in world or local space, and click-to-burst sparks; a GPU snapshot test of a fountain and smoke after two fixed seconds.
+- Lantern Rush: two more weapons, chosen through level-up upgrades (#399): **embers** that circle the bearer and burn the shades they touch, and a **light pulse**, a ring that sweeps out from the bearer every few seconds. `--autoplay` runs a demo in which the bearer wanders, cannot die and has every weapon; the smoke runs use it. `teserra_add_smoke_run()` takes `ARGS` for a program's own flags.
+- Lantern Rush: enemy kinds (#400): swift wisps from 30 seconds, brutes from 45, and the **Shade Lord**, a boss every two minutes with its health in the HUD, who bursts into a ring of sparks.
+- Lantern Rush: a title screen, a pause menu (Esc or Start), the session's best time and kills on the game-over screen, and a music loop made in code on the Music bus, muted with M (#401).
+- Lantern Rush particle effects (#410): dark smoke puffs where shades are banished (a pool of 32 world-space emitters, moved and burst), a flare when the Shade Lord falls, and spark trails behind the embers. `--stress 5000` stays at 3.6 ms a frame.
 
 ### Fixed
 
@@ -270,7 +274,8 @@ The first public release: a 2D engine for C++ developers on Windows, consumed fr
 - `teserra_add_shaders()` works in deep build directories on Windows (#192): generated blobs and sources moved from `generated/teserra_shaders/<target>/blobs/` and `.../src/` to `tsh/<hash of the target>/`, which saves about 45 characters, and a generated path that Windows could not write (260 characters or more) now fails configuration with a message that names it, instead of failing the build.
 - `tools/scripts/package_example.py` includes the example's `assets/` folder, so a packaged `textured_quad` finds its image, and its README describes what `textured_quad` testers should see.
 
-[Unreleased]: https://github.com/fyernald/teserra/compare/v0.3.3...HEAD
+[Unreleased]: https://github.com/fyernald/teserra/compare/v0.3.4...HEAD
+[0.3.4]: https://github.com/fyernald/teserra/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/fyernald/teserra/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/fyernald/teserra/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/fyernald/teserra/compare/v0.3.0...v0.3.1
