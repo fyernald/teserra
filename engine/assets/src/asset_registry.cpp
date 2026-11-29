@@ -46,26 +46,45 @@ AssetRegistry::~AssetRegistry() {
 }
 
 void AssetRegistry::endFrame() {
+    assertOwner("endFrame()");
     // Unloading an asset may release the assets it holds (a material's textures). Those land in
     // m_unreferenced and are unloaded by the next round, in this same call.
-    while (!m_unreferenced.empty()) {
-        std::swap(m_unreferenced, m_unloading);
+    while (true) {
+        {
+            const std::lock_guard lock(m_referencesMutex);
+            if (m_unreferenced.empty()) {
+                break;
+            }
+            std::swap(m_unreferenced, m_unloading);
+        }
         for (const AssetHandle handle : m_unloading) {
-            Slot& slot = m_slots.get(handle);
-            slot.queued = false;
-            if (slot.references != 0) { // loaded again since it was released
-                continue;
+            detail::ErasedObject unloaded;
+            {
+                const std::lock_guard lock(m_referencesMutex);
+                Slot& slot = m_slots.get(handle);
+                slot.queued = false;
+                if (slot.references != 0) { // loaded again since it was released
+                    continue;
+                }
+                // Only when the ID maps to this slot: with assertions off, a dependency cycle leaves a second
+                // slot for one ID.
+                if (const auto mapped = m_byId.find(slot.id);
+                    mapped != m_byId.end() && mapped->second == handle) {
+                    m_byId.erase(mapped);
+                }
+                unloaded = std::move(slot.object);
+                m_slots.destroy(handle);
             }
-            // Only when the ID maps to this slot: with assertions off, a dependency cycle leaves a second
-            // slot for one ID.
-            if (const auto mapped = m_byId.find(slot.id);
-                mapped != m_byId.end() && mapped->second == handle) {
-                m_byId.erase(mapped);
-            }
-            m_slots.destroy(handle);
+            // `unloaded` is destroyed here, outside the lock: its destructor may release other assets.
         }
         m_unloading.clear();
     }
+}
+
+void AssetRegistry::assertOwner([[maybe_unused]] std::string_view operation) const {
+    TESERRA_ASSERT(std::this_thread::get_id() == m_owner,
+                   "AssetRegistry::{} only on the thread that created the registry, not from a job",
+                   operation);
 }
 
 std::string_view AssetRegistry::path(AssetId id) const noexcept {
@@ -79,10 +98,12 @@ AssetId AssetRegistry::idOf(std::string_view normalizedPath) const noexcept {
 }
 
 AssetHandle AssetRegistry::acquire(AssetId id, std::string_view normalizedPath, detail::AssetTypeId type) {
+    assertOwner("load()");
     const auto found = m_byId.find(id);
     if (found == m_byId.end()) {
         return AssetHandle{};
     }
+    const std::lock_guard lock(m_referencesMutex);
     Slot& slot = m_slots.get(found->second);
     TESERRA_ASSERT(slot.path == normalizedPath, "Asset paths '{}' and '{}' have the same AssetId {}",
                    slot.path, normalizedPath, id);
@@ -97,6 +118,7 @@ AssetHandle AssetRegistry::insert(AssetId id, std::string normalizedPath, detail
     TESERRA_ASSERT(!m_byId.contains(id),
                    "Asset '{}' was loaded while it was being loaded (a dependency cycle)", normalizedPath);
     const void* fallback = object.get() == nullptr ? findFallback(type, normalizedPath) : nullptr;
+    const std::lock_guard lock(m_referencesMutex); // the slot table may grow
     const AssetHandle handle = m_slots.create(Slot{.id = id,
                                                    .path = std::move(normalizedPath),
                                                    .type = type,
@@ -120,6 +142,7 @@ std::string_view AssetRegistry::typeNameOf(detail::AssetTypeId type) const {
 
 void AssetRegistry::addLoader(detail::AssetTypeId type, std::span<const std::string_view> extensions,
                               std::unique_ptr<detail::AssetLoaderBase> loader) {
+    assertOwner("registerLoader()");
     for (const std::string_view extension : extensions) {
         TESERRA_ASSERT(!extension.empty() && std::ranges::none_of(extension,
                                                                   [](char character) {
@@ -167,6 +190,7 @@ Result<std::vector<std::byte>> AssetRegistry::readFile(std::string_view virtualP
 
 void AssetRegistry::addFallback(detail::AssetTypeId type, std::string_view pathSuffix,
                                 detail::ErasedObject fallback) {
+    assertOwner("setFallback()");
     std::string suffix;
     suffix.reserve(pathSuffix.size());
     std::ranges::transform(pathSuffix, std::back_inserter(suffix), toLower);
@@ -265,12 +289,14 @@ Result<std::vector<std::byte>> AssetLoadContext::readFile(std::string_view virtu
     return m_registry->readFile(virtualPath);
 }
 
-void AssetRegistry::retain(AssetHandle handle) noexcept {
+void AssetRegistry::retain(AssetHandle handle) noexcept { // NOLINT(bugprone-exception-escape)
+    const std::lock_guard lock(m_referencesMutex);
     ++m_slots.get(handle).references;
 }
 
 // push_back() cannot allocate here: insert() reserved a place for every slot.
 void AssetRegistry::release(AssetHandle handle) noexcept { // NOLINT(bugprone-exception-escape)
+    const std::lock_guard lock(m_referencesMutex);
     Slot& slot = m_slots.get(handle);
     TESERRA_ASSERT(slot.references > 0, "Asset '{}' released more often than referenced", slot.path);
     if (--slot.references == 0 && !slot.queued) {
@@ -341,6 +367,7 @@ Result<void> AssetRegistry::reloadSlot(AssetHandle handle) {
 }
 
 usize AssetRegistry::reloadChanged() {
+    assertOwner("reloadChanged()");
     m_watched.clear();
     m_slots.forEach([&](AssetHandle handle, const Slot& slot) {
         if (slot.reload != nullptr) {
@@ -372,6 +399,7 @@ usize AssetRegistry::reloadChanged() {
 }
 
 Result<void> AssetRegistry::reload(AssetId id) {
+    assertOwner("reload()");
     const auto found = m_byId.find(id);
     if (found == m_byId.end()) {
         return fail(ErrorCode::NotFound, Module::Assets, "No asset has the ID {:016x}", id.value);

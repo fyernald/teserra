@@ -11,6 +11,7 @@
 #include <memory>
 #include <span>
 #include <string_view>
+#include <thread>
 
 namespace teserra::audio {
 
@@ -72,7 +73,9 @@ struct PlayParams {
 };
 
 /// Mixes voices into the sound device, or offline for render(). miniaudio does the mixing, resampling and
-/// panning on its own audio thread; every function here is for the main thread only.
+/// panning on its own audio thread; every function here is for the thread that created the engine (the App's
+/// main thread) only, not for jobs (play() and update() assert it). Systems reach it through the audio::Audio
+/// resource, which they declare with writesResource<audio::Audio>(), so two of them never run at once.
 ///
 ///     auto engine = audio::AudioEngine::create({});                 // the default device
 ///     audio::VoiceHandle voice = engine->play(clip, {.volume = 0.5F, .loop = true});
@@ -151,6 +154,8 @@ private:
     u32 m_sampleRate;
     u32 m_channels;
     Vec3 m_listener{};
+    // The thread that created the engine, the only one that may play and update voices (asserted).
+    std::thread::id m_owner = std::this_thread::get_id();
 };
 
 /// The App's audio engine for scene systems: the App puts it in every scene's world as a resource.

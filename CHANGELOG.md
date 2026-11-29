@@ -7,6 +7,8 @@ All notable user-visible changes to Teserra are documented here. The format foll
 ### Added
 
 - A job system (#353, [ADR-0029](docs/adr/0029-job-system.md), [threading.md](docs/architecture/threading.md)): `JobSystem` runs jobs on a pool of worker threads (hardware threads - 1 by default) from one queue guarded by a `std::mutex` with `std::lock_guard`. `submit(group, job)` and `wait(group)` with a `WaitGroup`, and `parallelFor(begin, end, grain, body)`, whose slices each write their own output, so results don't depend on the worker count. Waiting threads run queued jobs, jobs may wait for jobs of their own, and submitting allocates nothing. The App owns one: `App::jobs()`, `AppConfig::workerThreads`, `--workers N` (0 runs every job on the main thread). On a 28-thread i7-14700KF a `parallelFor` over 1,000,000 items runs 11× faster than serial; `teserra_core_bench "[jobs]"` measures it.
+- The debug UI's **Jobs** window (#354): each worker's load as a bar (and the main thread's, while it helps in `wait()`), a graph of the mean load, jobs per second, and a slider that changes the worker count between frames (**Serial** runs everything on the main thread). `debugui::JobsWindow`, `JobsMonitor`.
+- Thread-safety rules for every engine service (#354, [threading.md](docs/architecture/threading.md#services-one-by-one)). `Asset<T>` handles may be copied and dropped from jobs: the registry's reference counts are guarded by a `std::mutex` with `std::lock_guard`. Loading, reloading and `endFrame()` assert they run on the thread that created the registry, and `AudioEngine::play()` and `update()` on the engine's.
 
 ## [0.3.0] - 2026-11-29
 

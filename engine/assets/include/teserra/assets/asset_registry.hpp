@@ -16,8 +16,14 @@
 // logged once and leaves a failed slot, deduplicated like a loaded one: it resolves to the fallback of its
 // type (setFallback()), or is not ready without one. Copying an
 // Asset<T> adds a reference and destroying one removes it; a slot without references is unloaded by the
-// next endFrame(), so an asset dropped and loaded again within one frame is not loaded twice. Not
-// thread-safe: loading is single-threaded in v1.
+// next endFrame(), so an asset dropped and loaded again within one frame is not loaded twice.
+//
+// Threads (docs/architecture/threading.md#what-runs-where): loading, reloading, endFrame(), forEach() and
+// registering loaders and fallbacks happen on the thread that created the registry (asserted), while no job
+// uses assets. Copying, moving and destroying Asset<T>s is thread-safe: the reference counts are guarded by a
+// std::mutex, so jobs may hold and drop handles. Reading a ready asset (isReady(), get(), id(), version())
+// from jobs is safe while the creating thread does not load or unload, which the frame guarantees: the App
+// loads in systems and callbacks and unloads at the end of the frame, not while a parallelFor runs.
 //
 // Hot reload (docs/architecture/assets.md#hot-reload): reloadChanged() loads again the assets whose file or
 // sidecar changed since it was read, through their loader's reload(), and bumps their version():
@@ -36,10 +42,12 @@
 #include <cstddef>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -474,6 +482,8 @@ private:
     [[nodiscard]] const void* findFallback(detail::AssetTypeId type,
                                            std::string_view normalizedPath) const noexcept;
 
+    // Asserts that the calling thread created the registry.
+    void assertOwner(std::string_view operation) const;
     void retain(AssetHandle handle) noexcept;
     void release(AssetHandle handle) noexcept;
     [[nodiscard]] bool isReady(AssetHandle handle) const noexcept;
@@ -496,6 +506,12 @@ private:
     std::vector<AssetHandle> m_unloading;
     // reloadChanged()'s working list: the slots to check, taken before any reload may add slots.
     std::vector<AssetHandle> m_watched;
+    // The thread that loads and unloads (asserted).
+    std::thread::id m_owner = std::this_thread::get_id();
+    // Guards every slot's `references` and `queued`, m_unreferenced, and the slot table while slots are added
+    // or removed: always taken with std::lock_guard. Never held while an asset object is created or
+    // destroyed, because those may load or release other assets.
+    mutable std::mutex m_referencesMutex;
 };
 
 template <typename T>

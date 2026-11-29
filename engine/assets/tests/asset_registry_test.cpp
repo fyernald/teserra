@@ -1,8 +1,9 @@
 // AssetRegistry and Asset<T>: deduplication, reference counts, unloading at the end of the frame, failed
-// loads and the assertions for collisions, types and cycles.
+// loads, the assertions for collisions, types and cycles, and handles used from jobs.
 
 #include <teserra/assets/asset_registry.hpp>
 
+#include <teserra/core/job_system.hpp>
 #include <teserra/core/result.hpp>
 #include <teserra/test/allocation_counter.hpp>
 #include <teserra/test/assert.hpp>
@@ -11,7 +12,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <atomic>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -316,3 +319,78 @@ TEST_CASE("AssetRegistry: an asset that loads itself asserts", "[assets][registr
 }
 
 #endif // TESERRA_ENABLE_ASSERTS
+
+TEST_CASE("Asset: jobs copy and drop handles concurrently, the counts stay exact",
+          "[assets][registry][jobs]") {
+    AssetRegistry registry;
+    int calls = 0;
+    const Asset<Payload> first = registry.load<Payload>("mem://first", Create{.calls = &calls, .value = 1});
+    const Asset<Payload> second = registry.load<Payload>("mem://second", Create{.calls = &calls, .value = 2});
+    REQUIRE(first.isReady());
+    const int aliveBefore = Payload::alive;
+
+    JobSystem jobs({.workerThreads = 4});
+    std::atomic<int> sum{0};
+    jobs.parallelFor(0, 20'000, 64, [&](usize begin, usize end) {
+        for (usize i = begin; i < end; ++i) {
+            const Asset<Payload> copy = (i % 2 == 0) ? first : second; // retain
+            Asset<Payload> moved = copy;                               // retain
+            sum.fetch_add(moved.get().value, std::memory_order_relaxed);
+            moved = {}; // release
+        }
+    });
+
+    CHECK(sum.load() == (10'000 * 1) + (10'000 * 2));
+    u32 references = 0;
+    registry.forEach([&](const AssetInfo& info) { references += info.references; });
+    CHECK(references == 2); // `first` and `second`
+    registry.endFrame();    // nothing to unload: the counts are back where they were
+    CHECK(Payload::alive == aliveBefore);
+}
+
+TEST_CASE("Asset: the last handle may be dropped in a job; endFrame() unloads it",
+          "[assets][registry][jobs]") {
+    AssetRegistry registry;
+    int calls = 0;
+    std::vector<Asset<Payload>> handles(
+        64, registry.load<Payload>("mem://shared", Create{.calls = &calls, .value = 7}));
+    const int aliveBefore = Payload::alive;
+
+    JobSystem jobs({.workerThreads = 4});
+    jobs.parallelFor(0, handles.size(), 1, [&](usize begin, usize end) {
+        for (usize i = begin; i < end; ++i) {
+            handles[i] = {}; // each job drops its own slot's handle
+        }
+    });
+    registry.endFrame();
+
+    CHECK(Payload::alive == aliveBefore - 1);
+    CHECK(registry.size() == 0);
+}
+
+#if TESERRA_ENABLE_ASSERTS
+TEST_CASE("AssetRegistry: loading and endFrame() assert outside the creating thread",
+          "[assets][registry][jobs]") {
+    AssetRegistry registry;
+    bool loadAsserted = false;
+    bool endFrameAsserted = false;
+    // REQUIRE_ASSERTS reports through Catch2, which is not thread-safe: catch the test handler's exception on
+    // the other thread and check after joining. (A job could run on this thread, which helps while it waits.)
+    std::thread other([&] {
+        int calls = 0;
+        try {
+            static_cast<void>(registry.load<Payload>("mem://job", Create{.calls = &calls, .value = 1}));
+        } catch (const test::AssertionFailure&) {
+            loadAsserted = true;
+        }
+        try {
+            registry.endFrame();
+        } catch (const test::AssertionFailure&) {
+            endFrameAsserted = true;
+        }
+    });
+    other.join();
+    CHECK(loadAsserted);
+    CHECK(endFrameAsserted);
+}
+#endif

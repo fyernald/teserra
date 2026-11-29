@@ -222,6 +222,7 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
             "Inspector", [this] { m_entityInspector.drawInspector(m_scenes); }, /*open=*/false);
         m_debugUi->addWindow("Assets", [this] { m_assetList.draw(*m_assets); }, /*open=*/false);
         m_debugUi->addWindow("Renderer", [this] { drawRendererWindow(); }, /*open=*/false);
+        m_debugUi->addWindow("Jobs", [this] { m_jobsWindow.draw(*m_jobs); }, /*open=*/false);
         setDebugUiOpen(m_config.debugUi.startOpen);
     }
 #endif
@@ -316,6 +317,14 @@ void App::finishFrame(const AppCallbacks& callbacks) {
 }
 
 void App::updateAndRender(const AppCallbacks& callbacks) {
+#if TESERRA_WITH_DEBUG_UI
+    // The Jobs window's worker count, applied between frames: no job runs now.
+    if (const std::optional<u32> workers = m_jobsWindow.takeRequestedWorkerCount()) {
+        TESERRA_LOG_INFO(LogCategory::App, "Job system: {} worker threads (was {})", *workers,
+                         m_jobs->workerCount());
+        m_jobs->setWorkerCount(*workers);
+    }
+#endif
     scene::Scene* const active = m_scenes.active();
     const auto runPhase = [active](ecs::Phase phase) {
         if (active != nullptr) {

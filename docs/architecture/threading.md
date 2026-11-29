@@ -40,10 +40,31 @@ jobs.wait(group);
 
 | Thread | What |
 |---|---|
-| Main thread only | Window, events and `Input` (the OS requires it); the RHI device and every command list (one OpenGL context); the App, `SceneManager` and scene lifetimes; structural ECS changes (`spawn`, `add`, `remove`, `despawn`) and applying `Commands`; `AssetRegistry` loads and reloads; the debug UI |
-| Any thread, jobs included | `JobSystem::submit()`, `wait()`, `parallelFor()`; logging (`TESERRA_LOG_*`, thread-safe since ADR-0011); `AssertHandler` (installed thread-safely); reading components and resources the job's system declared, writing only its own slice |
+| Main thread only | Window, events and `Input` (the OS requires it); the RHI device and every command list (one OpenGL context); the App, `SceneManager` and scene lifetimes; structural ECS changes (`spawn`, `add`, `remove`, `despawn`) and applying `Commands`; loading and unloading assets; audio; the debug UI |
+| Any thread, jobs included | `JobSystem::submit()`, `wait()`, `parallelFor()`; logging; copying and dropping `Asset<T>` handles; reading components and resources the job's system declared, writing only its own slice |
 
-The [thread-safety audit (#354)](https://github.com/fyernald/teserra/issues/354) extends this table service by service.
+### Services, one by one
+
+The audit of #354. "Main thread" means the thread that created the service, which for the App's services is the main thread; the ones marked *asserted* check it with `TESERRA_ASSERT`.
+
+| Service | Threads | Guarded by |
+|---|---|---|
+| `JobSystem` | Any thread; `setWorkerCount()` only on the creating thread, with no job running (asserted) | One `std::mutex`, `std::lock_guard` |
+| Logging (`TESERRA_LOG_*`, `log::` functions) | Any thread | spdlog's sinks; category registration under a `std::mutex` |
+| Assert handler (`setAssertHandler()`) | Any thread | Atomic pointer |
+| `debugui::LogBuffer` | `push()` from any thread (the log's callback runs on the logging thread); drawing on the main thread | A `std::mutex`, `std::lock_guard` |
+| `assets::AssetRegistry` | `load()`, `reload()`, `reloadChanged()`, `endFrame()`, `registerLoader()`, `setFallback()` on the main thread (asserted); `forEach()` on the main thread | — |
+| `assets::Asset<T>` | Copy, move and destroy from any thread; `isReady()`, `get()`, `id()`, `version()` from jobs while nothing loads or unloads (the frame guarantees it: no load or unload runs during a `parallelFor`) | Reference counts, the list of unreferenced assets and the slot table under a `std::mutex`, `std::lock_guard`; never held while an asset is created or destroyed |
+| `audio::AudioEngine` | Main thread (`play()`, `update()` asserted); systems reach it through the `audio::Audio` resource with `writesResource<audio::Audio>()` | miniaudio guards its own mixing thread |
+| `ecs::World`, `SystemContext` | Structural changes and `Commands` on the main thread; a job inside a system reads and writes the components its system declared, each job its own entities | Declared access (`reads<T>()`, `writes<T>()`) |
+| `ecs::Events<E>` | The systems that declare `sendsEvents<E>()` / `readsEvents<E>()`; not from jobs | Declared access |
+| `renderer::DebugDrawList` | The systems that declare `writesResource<DebugDrawList>()`; a job collects its shapes in its own slice and the system adds them after `wait()` | Declared access |
+| `renderer::Renderer`, `rhi::Device`, command lists | Main thread (the OpenGL device asserts it) | — |
+| `platform::Platform`, `Window`, `Input` | Main thread (window functions asserted) | — |
+| `debugui::DebugUi` and its windows | Main thread | — |
+| `engine::App` | Created, run and destroyed on the main thread | — |
+
+A job must not call a main-thread service. If it needs one, it records what to do in its own slice and the system acts on it after `wait()`, on the main thread.
 
 ## Future
 
