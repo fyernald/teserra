@@ -9,6 +9,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 - Lantern Rush: two more weapons, chosen through level-up upgrades (#399): **embers** that circle the bearer and burn the shades they touch, and a **light pulse**, a ring that sweeps out from the bearer every few seconds. `--autoplay` runs a demo in which the bearer wanders, cannot die and has every weapon; the smoke runs use it. `teserra_add_smoke_run()` takes `ARGS` for a program's own flags.
 - Lantern Rush: enemy kinds (#400): swift wisps from 30 seconds, brutes from 45, and the **Shade Lord**, a boss every two minutes with its health in the HUD, who bursts into a ring of sparks.
 - Lantern Rush: a title screen, a pause menu (Esc or Start), the session's best time and kills on the game-over screen, and a music loop made in code on the Music bus, muted with M (#401).
+- Particles (#408, [renderer.md](docs/architecture/renderer.md#particles)): a `scene::ParticleEmitter` component (rate and bursts, lifetime, speed, direction and spread, spawn area, gravity, drag, size and color over life, texture, blend, layer, world or local space, a cap, a seed), simulated on the CPU in PostUpdate and drawn as sprites. 10,000 live particles: about 20 µs to simulate and 100 µs to extract in Release. In the prelude.
 
 ### Fixed
 

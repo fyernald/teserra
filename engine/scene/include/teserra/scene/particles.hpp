@@ -1,0 +1,107 @@
+#pragma once
+
+// Particles (#408): a ParticleEmitter component spawns small sprites that move, grow or shrink and fade over
+// their lifetime: sparks, smoke, dust, magic. The particle system simulates them on the CPU in PostUpdate,
+// after the transforms, and render extraction draws each live particle as a sprite item, so they sort with
+// sprites by layer. Steady state allocates nothing: an emitter's storage is reserved to its cap on its first
+// update.
+//
+//   const ecs::Entity torch = level.spawn();
+//   level.add<Transform>(torch, Transform{.position = {2.0F, 0.0F, 0.0F}});
+//   level.add<ParticleEmitter>(torch, ParticleEmitter{.texture = glow,
+//                                                     .rate = 40.0F,
+//                                                     .speed = 1.5F,
+//                                                     .direction = math::radians(90.0F), // up
+//                                                     .spread = 0.6F,
+//                                                     .startColor = {1.0F, 0.7F, 0.2F, 1.0F},
+//                                                     .endColor = {1.0F, 0.2F, 0.0F, 0.0F}});
+//   ...
+//   ctx.tryGet<ParticleEmitter>(enemy)->burst(30); // a one-off burst, on the next update
+
+#include <teserra/assets/asset_registry.hpp>
+#include <teserra/core/math.hpp>
+#include <teserra/core/types.hpp>
+#include <teserra/ecs/type_key.hpp>
+#include <teserra/renderer/assets.hpp>
+#include <teserra/renderer/frame_packet.hpp>
+
+#include <numbers>
+#include <span>
+#include <string_view>
+#include <vector>
+
+namespace teserra::ecs {
+class SystemContext;
+}
+
+namespace teserra::scene {
+
+/// One live particle, in the emitter's space: the world, or the emitter's local space with `localSpace`.
+struct Particle {
+    Vec2 position{};
+    Vec2 velocity{};
+    f32 age = 0.0F;
+    f32 lifetime = 1.0F;
+};
+
+/// Spawns and draws particles at the entity's GlobalTransform. The settings are plain fields; the live
+/// particles and the emission state belong to the particle system.
+struct ParticleEmitter {
+    /// The image of every particle; a texture that is not ready draws nothing (the particles still move).
+    assets::Asset<renderer::Texture> texture{};
+    /// Particles a second while `emitting`.
+    f32 rate = 10.0F;
+    bool emitting = true;
+    /// The most particles alive at once; emission beyond it is dropped. Storage for this many is reserved.
+    u32 maxParticles = 256;
+    /// Seconds a particle lives, plus or minus up to `lifetimeJitter`.
+    f32 lifetime = 1.0F;
+    f32 lifetimeJitter = 0.0F;
+    /// Units a second at spawn, plus or minus up to `speedJitter`.
+    f32 speed = 1.0F;
+    f32 speedJitter = 0.0F;
+    /// The direction of emission in radians in the emitter's space (0 along +x, pi/2 up), and the width of
+    /// the cone around it; 2 pi emits in every direction.
+    f32 direction = 0.0F;
+    f32 spread = 2.0F * std::numbers::pi_v<f32>;
+    /// Particles start anywhere in this box around the emitter (half extents); zero starts them at its
+    /// origin.
+    Vec2 spawnArea{0.0F};
+    /// Acceleration in units a second squared, and the share of velocity lost per second (0 to 1).
+    Vec2 gravity{0.0F};
+    f32 drag = 0.0F;
+    /// Size in world units and color over a particle's life, interpolated linearly from start to end.
+    f32 startSize = 0.2F;
+    f32 endSize = 0.0F;
+    Color startColor{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    Color endColor{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 0.0F};
+    renderer::SpriteBlend blend = renderer::SpriteBlend::Additive;
+    i16 layer = 0;
+    f32 sortDepth = 0.0F;
+    /// False (the default): particles live in the world and stay where they were emitted when the emitter
+    /// moves. True: they live in the emitter's space and move, turn and scale with it.
+    bool localSpace = false;
+    /// The random sequence's seed; 0 derives one from the entity, so emitters differ.
+    u32 seed = 0;
+
+    /// Emits `count` particles at once on the next update, besides the rate.
+    void burst(u32 count) noexcept { pendingBurst += count; }
+    /// The live particles.
+    [[nodiscard]] std::span<const Particle> live() const noexcept { return particles; }
+
+    // State of the particle system; games read it through live() and leave it alone.
+    std::vector<Particle> particles;
+    u32 pendingBurst = 0;
+    f32 emitDebt = 0.0F;
+    u32 random = 0;
+};
+
+inline constexpr std::string_view kParticleSystemName = "teserra.particles";
+
+/// Ages, moves and removes particles, then emits new ones (rate and bursts), for every ParticleEmitter with a
+/// GlobalTransform. Registered by Scene in PostUpdate, after the transforms.
+void particleSystem(ecs::SystemContext& context);
+
+} // namespace teserra::scene
+
+TESERRA_COMPONENT(teserra::scene::ParticleEmitter, "ParticleEmitter");

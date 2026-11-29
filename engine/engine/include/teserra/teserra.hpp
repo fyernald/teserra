@@ -38,6 +38,7 @@
 #include <teserra/scene/audio_components.hpp>
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/hierarchy.hpp>
+#include <teserra/scene/particles.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/text.hpp>
@@ -101,6 +102,7 @@ using scene::Collider;
 using scene::GlobalTransform;
 using scene::Orthographic;
 using scene::Parent;
+using scene::ParticleEmitter;
 using scene::Perspective;
 using scene::Scene;
 using scene::SpriteRenderer;

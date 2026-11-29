@@ -1,0 +1,96 @@
+#include <teserra/scene/particles.hpp>
+
+#include <teserra/core/profile.hpp>
+#include <teserra/ecs/system_context.hpp>
+#include <teserra/scene/time.hpp>
+#include <teserra/scene/transform.hpp>
+
+#include <algorithm>
+#include <cmath>
+
+namespace teserra::scene {
+
+namespace {
+
+// xorshift32: fast, and the same sequence for the same seed on every platform.
+f32 nextRandom(u32& state) noexcept {
+    state ^= state << 13U;
+    state ^= state >> 17U;
+    state ^= state << 5U;
+    return static_cast<f32>(state >> 8U) / static_cast<f32>(1U << 24U);
+}
+
+// A value in [center - jitter, center + jitter].
+f32 jittered(u32& state, f32 center, f32 jitter) noexcept {
+    return center + (((nextRandom(state) * 2.0F) - 1.0F) * jitter);
+}
+
+void spawn(ParticleEmitter& emitter, Vec2 origin, f32 turn) {
+    u32& random = emitter.random;
+    const f32 angle = turn + emitter.direction + ((nextRandom(random) - 0.5F) * emitter.spread);
+    const f32 speed = std::max(0.0F, jittered(random, emitter.speed, emitter.speedJitter));
+    const Vec2 area{jittered(random, 0.0F, emitter.spawnArea.x), jittered(random, 0.0F, emitter.spawnArea.y)};
+    // The spawn box turns with the emitter in world space, as the direction does.
+    const f32 cosine = std::cos(turn);
+    const f32 sine = std::sin(turn);
+    const Vec2 offset{(area.x * cosine) - (area.y * sine), (area.x * sine) + (area.y * cosine)};
+    emitter.particles.push_back({
+        .position = origin + offset,
+        .velocity = Vec2{std::cos(angle), std::sin(angle)} * speed,
+        .age = 0.0F,
+        .lifetime = std::max(1.0e-3F, jittered(random, emitter.lifetime, emitter.lifetimeJitter)),
+    });
+}
+
+} // namespace
+
+void particleSystem(ecs::SystemContext& context) {
+    TESERRA_PROFILE_FUNCTION();
+    const f32 dt = context.resource<const Time>().deltaSeconds();
+    for (auto [entity, emitter, global] : context.view<ParticleEmitter, const GlobalTransform>()) {
+        if (emitter.particles.capacity() < emitter.maxParticles) {
+            emitter.particles.reserve(emitter.maxParticles);
+        }
+        if (emitter.random == 0) {
+            const u32 seed = emitter.seed != 0 ? emitter.seed : (entity.index() * 0x9E3779B9U) ^ 0x2545F491U;
+            emitter.random = seed != 0 ? seed : 1U;
+        }
+
+        // Age and move the live particles; the dead are replaced by the last one (order does not matter).
+        const f32 keep = std::clamp(1.0F - (emitter.drag * dt), 0.0F, 1.0F);
+        for (usize i = 0; i < emitter.particles.size();) {
+            Particle& particle = emitter.particles[i];
+            particle.age += dt;
+            if (particle.age >= particle.lifetime) {
+                particle = emitter.particles.back();
+                emitter.particles.pop_back();
+                continue;
+            }
+            particle.velocity = (particle.velocity + (emitter.gravity * dt)) * keep;
+            particle.position += particle.velocity * dt;
+            ++i;
+        }
+
+        // Emit: the rate's share of this frame (carried over in fractions) and any burst, up to the cap.
+        if (emitter.emitting) {
+            emitter.emitDebt += emitter.rate * dt;
+        }
+        const auto fromRate = static_cast<u32>(std::max(0.0F, std::floor(emitter.emitDebt)));
+        emitter.emitDebt -= static_cast<f32>(fromRate);
+        const u32 wanted = fromRate + emitter.pendingBurst;
+        emitter.pendingBurst = 0;
+        // World-space particles start at the emitter's position and turn with its rotation; local-space ones
+        // start at the origin of its space, which the extraction places with its matrix.
+        const Vec2 origin = emitter.localSpace ? Vec2{0.0F} : Vec2{global.matrix[3]};
+        const f32 turn = emitter.localSpace ? 0.0F : std::atan2(global.matrix[0][1], global.matrix[0][0]);
+        const usize room = emitter.maxParticles > emitter.particles.size()
+                               ? emitter.maxParticles - emitter.particles.size()
+                               : 0;
+        const usize count = std::min<usize>(wanted, room);
+        for (usize i = 0; i < count; ++i) {
+            spawn(emitter, origin, turn);
+        }
+    }
+}
+
+} // namespace teserra::scene
