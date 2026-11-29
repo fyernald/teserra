@@ -329,9 +329,9 @@ TEST_CASE("Materials: sprites draw with a material instance", "[renderer][materi
         CHECK(fixture.device->liveObjectCount() == objects);
     }
     SECTION("an instance with an empty texture slot is left out") {
-        Material::Desc desc{.vertex = fixture.registry.load<Shader>("assets://shaders/glow.vert.tshader"),
-                            .fragment = fixture.registry.load<Shader>("assets://shaders/glow.frag.tshader"),
-                            .debugName = "Bare"};
+        MaterialDesc desc{.vertex = fixture.registry.load<Shader>("assets://shaders/glow.vert.tshader"),
+                          .fragment = fixture.registry.load<Shader>("assets://shaders/glow.frag.tshader"),
+                          .debugName = "Bare"};
         const assets::Asset<Material> bare = fixture.registry.load<Material>(
             "game://bare", [&]() { return Material::create(*fixture.device, std::move(desc)); });
         REQUIRE(bare.isReady());
