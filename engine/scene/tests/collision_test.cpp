@@ -14,6 +14,8 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <utility>
 #include <vector>
 
 using namespace teserra;
@@ -222,4 +224,120 @@ TEST_CASE("Collision: layers and masks filter the pairs", "[scene][collision]") 
     CHECK(has(player, enemy));
     CHECK(has(bullet, enemy));
     CHECK_FALSE(has(player, bullet));
+}
+
+namespace {
+
+// A deterministic scatter of colliders of mixed sizes (some spanning many cells, one huge) and layers.
+struct RandomScene {
+    explicit RandomScene(u32 count, f32 cellSize = 2.0F) {
+        level.world().insertResource<CollisionSettings>(CollisionSettings{.cellSize = cellSize});
+        u32 seed = 12345;
+        const auto next = [&seed] {
+            seed = (seed * 1103515245U) + 12345U;
+            return static_cast<f32>((seed >> 8U) & 0xFFFFU) / 65535.0F;
+        };
+        for (u32 i = 0; i < count; ++i) {
+            const ecs::Entity entity = level.spawn();
+            level.add<Transform>(
+                entity, Transform{.position = {(next() * 60.0F) - 30.0F, (next() * 40.0F) - 20.0F, 0.0F}});
+            const f32 size = i == 0 ? 50.0F : (i % 17 == 0 ? 6.0F : 0.3F + (next() * 1.5F));
+            level.add<Collider>(entity, Collider{.size = {size, size * (0.5F + next())},
+                                                 .layer = 1U << (i % 3U),
+                                                 .mask = (i % 5U == 0) ? 0b011U : ~0U});
+        }
+        level.run(ecs::Phase::PostUpdate); // adds the GlobalTransforms
+        level.run(ecs::Phase::PostUpdate);
+    }
+
+    // Every pair by testing all of them.
+    [[nodiscard]] std::vector<std::pair<u32, u32>> bruteForce() const {
+        const auto& boxes = level.world().resource<CollisionState>().boxes;
+        std::vector<std::pair<u32, u32>> pairs;
+        for (usize i = 0; i < boxes.size(); ++i) {
+            for (usize j = i + 1; j < boxes.size(); ++j) {
+                const auto& a = boxes[i];
+                const auto& b = boxes[j];
+                const bool meet = (a.layer & b.mask) != 0 && (b.layer & a.mask) != 0;
+                const bool overlap = a.bounds.min.x < b.bounds.max.x && b.bounds.min.x < a.bounds.max.x &&
+                                     a.bounds.min.y < b.bounds.max.y && b.bounds.min.y < a.bounds.max.y;
+                if (meet && overlap) {
+                    pairs.emplace_back(std::min(a.entity.index(), b.entity.index()),
+                                       std::max(a.entity.index(), b.entity.index()));
+                }
+            }
+        }
+        std::ranges::sort(pairs);
+        return pairs;
+    }
+
+    [[nodiscard]] std::vector<std::pair<u32, u32>> found() const {
+        std::vector<std::pair<u32, u32>> pairs;
+        for (const auto& [a, b] : level.world().resource<CollisionState>().overlapping) {
+            pairs.emplace_back(std::min(a.index(), b.index()), std::max(a.index(), b.index()));
+        }
+        std::ranges::sort(pairs);
+        return pairs;
+    }
+
+    Scene level{"random"};
+};
+
+} // namespace
+
+TEST_CASE("Collision grid: the same pairs as testing every pair, once each", "[scene][collision][grid]") {
+    for (const f32 cellSize : {0.5F, 2.0F, 7.0F}) {
+        const RandomScene scene(600, cellSize);
+        const std::vector<std::pair<u32, u32>> found = scene.found();
+        CHECK(std::ranges::adjacent_find(found) == found.end()); // no duplicates
+        CHECK(found == scene.bruteForce());
+        if (cellSize <= 2.0F) {
+            CHECK_FALSE(scene.level.world().resource<CollisionState>().large.empty()); // the 50-unit box
+        }
+    }
+}
+
+TEST_CASE("Collision grid: box and radius queries", "[scene][collision][grid]") {
+    const RandomScene scene(400);
+    const CollisionState& state = scene.level.world().resource<CollisionState>();
+    std::vector<ecs::Entity> found;
+    const Aabb area{.min = {-5.0F, -3.0F, 0.0F}, .max = {4.0F, 6.0F, 0.0F}};
+    queryBox(state, area, ~0U, found);
+    usize expected = 0;
+    for (const auto& box : state.boxes) {
+        expected += box.bounds.min.x < area.max.x && area.min.x < box.bounds.max.x &&
+                            box.bounds.min.y < area.max.y && area.min.y < box.bounds.max.y
+                        ? 1
+                        : 0;
+    }
+    CHECK(found.size() == expected);
+    std::ranges::sort(found, {}, [](ecs::Entity e) { return e.index(); });
+    CHECK(std::ranges::adjacent_find(found) == found.end());
+
+    found.clear();
+    queryRadius(state, {1.0F, 1.0F}, 3.0F, 0b010U, found);
+    usize inCircle = 0;
+    for (const auto& box : state.boxes) {
+        const f32 dx = std::max({box.bounds.min.x - 1.0F, 0.0F, 1.0F - box.bounds.max.x});
+        const f32 dy = std::max({box.bounds.min.y - 1.0F, 0.0F, 1.0F - box.bounds.max.y});
+        inCircle += (box.layer & 0b010U) != 0 && (dx * dx) + (dy * dy) < 9.0F ? 1 : 0;
+    }
+    CHECK(found.size() == inCircle);
+
+    found.clear();
+    queryBox(state, Aabb{.min = {-100.0F, -100.0F, 0.0F}, .max = {100.0F, 100.0F, 0.0F}}, ~0U,
+             found); // many cells
+    CHECK(found.size() == state.boxes.size());
+}
+
+TEST_CASE("Collision grid: steady-state updates and queries allocate nothing",
+          "[scene][collision][grid][allocation]") {
+    RandomScene scene(500);
+    std::vector<ecs::Entity> found;
+    found.reserve(512);
+    scene.level.run(ecs::Phase::PostUpdate);
+    const test::AllocationCounter counter;
+    scene.level.run(ecs::Phase::PostUpdate);
+    queryRadius(scene.level.world().resource<CollisionState>(), {0.0F, 0.0F}, 5.0F, ~0U, found);
+    CHECK(counter.count() == 0);
 }

@@ -1,9 +1,12 @@
 #include <teserra/scene/collision.hpp>
 
+#include <teserra/core/profile.hpp>
 #include <teserra/scene/transform.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
+#include <span>
 
 namespace teserra::scene {
 
@@ -23,37 +26,297 @@ bool overlaps(const Aabb& a, const Aabb& b) noexcept {
     return a.min.x < b.max.x && b.min.x < a.max.x && a.min.y < b.max.y && b.min.y < a.max.y;
 }
 
+bool layersMeet(const CollisionState::Box& a, const CollisionState::Box& b) noexcept {
+    return (a.layer & b.mask) != 0 && (b.layer & a.mask) != 0;
+}
+
+// The grid cell of a coordinate; clamped, so huge or non-finite positions cannot overflow.
+i32 cellCoord(f32 value, f32 cellSize) noexcept {
+    const f32 cell = std::floor(value / cellSize);
+    constexpr f32 kLimit = 1.0e8F;
+    if (!(cell == cell)) { // NaN
+        return 0;
+    }
+    return static_cast<i32>(std::clamp(cell, -kLimit, kLimit));
+}
+
+u64 sparseKey(i32 x, i32 y) noexcept {
+    return (u64{static_cast<u32>(x)} << 32U) | static_cast<u32>(y);
+}
+
+// A grid cell's range of colliders: min x, min y, max x, max y.
+using CellRange = std::array<i32, 4>;
+
+CellRange cellsOf(const Aabb& box, f32 cellSize) noexcept {
+    return {cellCoord(box.min.x, cellSize), cellCoord(box.min.y, cellSize), cellCoord(box.max.x, cellSize),
+            cellCoord(box.max.y, cellSize)};
+}
+
+u64 cellCount(const CellRange& range) noexcept {
+    return static_cast<u64>(static_cast<i64>(range[2]) - range[0] + 1) *
+           static_cast<u64>(static_cast<i64>(range[3]) - range[1] + 1);
+}
+
+bool dense(const CollisionState& state) noexcept {
+    return !state.cellStart.empty();
+}
+
+// The index of cell (x, y) in the dense grid; (x, y) must lie inside it.
+u64 denseKey(const CollisionState& state, i32 x, i32 y) noexcept {
+    return static_cast<u64>(((static_cast<i64>(y) - state.gridY) * state.gridWidth) +
+                            (static_cast<i64>(x) - state.gridX));
+}
+
+// The key cell (x, y) has in `state.cells`, or nothing if it cannot hold entries.
+std::optional<u64> keyFor(const CollisionState& state, i32 x, i32 y) noexcept {
+    if (!dense(state)) {
+        return sparseKey(x, y);
+    }
+    const i64 column = static_cast<i64>(x) - state.gridX;
+    const i64 row = static_cast<i64>(y) - state.gridY;
+    if (column < 0 || row < 0 || column >= state.gridWidth || row >= state.gridHeight) {
+        return std::nullopt;
+    }
+    return denseKey(state, x, y);
+}
+
+std::span<const CollisionState::CellEntry> entriesOf(const CollisionState& state, i32 x, i32 y) {
+    const std::optional<u64> key = keyFor(state, x, y);
+    if (!key) {
+        return {};
+    }
+    if (dense(state)) {
+        return std::span(state.cells)
+            .subspan(state.cellStart[*key], state.cellStart[*key + 1] - state.cellStart[*key]);
+    }
+    const auto first =
+        static_cast<usize>(std::ranges::lower_bound(state.cells, *key, {}, &CollisionState::CellEntry::cell) -
+                           state.cells.begin());
+    usize last = first;
+    while (last < state.cells.size() && state.cells[last].cell == *key) {
+        ++last;
+    }
+    return std::span(state.cells).subspan(first, last - first);
+}
+
+bool isLarge(const CollisionState& state, u32 index) noexcept {
+    return std::ranges::binary_search(state.large, index);
+}
+
+// Places every collider that fits the grid in its cells: a counting sort into a dense rectangle of cells when
+// the colliders cover it closely enough, otherwise a sort by cell key.
+void buildGrid(CollisionState& state) {
+    state.cells.clear();
+    state.cellStart.clear();
+    i32 minX = 0;
+    i32 minY = 0;
+    i32 maxX = -1;
+    i32 maxY = -1;
+    usize entries = 0;
+    bool any = false;
+    for (u32 index = 0; index < state.boxes.size(); ++index) {
+        if (isLarge(state, index)) {
+            continue;
+        }
+        const CellRange& range = state.boxCells[index];
+        if (!any) {
+            minX = range[0];
+            minY = range[1];
+            maxX = range[2];
+            maxY = range[3];
+            any = true;
+        } else {
+            minX = std::min(minX, range[0]);
+            minY = std::min(minY, range[1]);
+            maxX = std::max(maxX, range[2]);
+            maxY = std::max(maxY, range[3]);
+        }
+        entries += cellCount(range);
+    }
+    if (!any) {
+        return;
+    }
+    const u64 width = static_cast<u64>(static_cast<i64>(maxX) - minX + 1);
+    const u64 height = static_cast<u64>(static_cast<i64>(maxY) - minY + 1);
+    const u64 gridCells = width * height;
+    state.cells.resize(entries);
+    if (gridCells <= std::max<u64>(4096, u64{entries} * 4)) {
+        // Dense: count the entries per cell, then place them, in box order within a cell.
+        state.gridX = minX;
+        state.gridY = minY;
+        state.gridWidth = static_cast<i32>(width);
+        state.gridHeight = static_cast<i32>(height);
+        state.cellStart.assign(gridCells + 1, 0);
+        for (u32 index = 0; index < state.boxes.size(); ++index) {
+            if (isLarge(state, index)) {
+                continue;
+            }
+            const CellRange& range = state.boxCells[index];
+            for (i32 y = range[1]; y <= range[3]; ++y) {
+                for (i32 x = range[0]; x <= range[2]; ++x) {
+                    ++state.cellStart[denseKey(state, x, y) + 1];
+                }
+            }
+        }
+        for (usize cell = 1; cell < state.cellStart.size(); ++cell) {
+            state.cellStart[cell] += state.cellStart[cell - 1];
+        }
+        // Fill with a running cursor per cell; cellStart is restored afterwards.
+        for (u32 index = 0; index < state.boxes.size(); ++index) {
+            if (isLarge(state, index)) {
+                continue;
+            }
+            const CellRange& range = state.boxCells[index];
+            for (i32 y = range[1]; y <= range[3]; ++y) {
+                for (i32 x = range[0]; x <= range[2]; ++x) {
+                    const u64 key = denseKey(state, x, y);
+                    state.cells[state.cellStart[key]++] = {.cell = key, .box = index};
+                }
+            }
+        }
+        for (usize cell = state.cellStart.size() - 1; cell > 0; --cell) {
+            state.cellStart[cell] = state.cellStart[cell - 1];
+        }
+        state.cellStart[0] = 0;
+        return;
+    }
+    // Sparse: keys of the coordinates, sorted.
+    usize at = 0;
+    for (u32 index = 0; index < state.boxes.size(); ++index) {
+        if (isLarge(state, index)) {
+            continue;
+        }
+        const CellRange& range = state.boxCells[index];
+        for (i32 y = range[1]; y <= range[3]; ++y) {
+            for (i32 x = range[0]; x <= range[2]; ++x) {
+                state.cells[at++] = {.cell = sparseKey(x, y), .box = index};
+            }
+        }
+    }
+    std::ranges::sort(state.cells, {}, [](const CollisionState::CellEntry& entry) {
+        return std::pair(entry.cell, entry.box);
+    });
+}
+
+void addPair(CollisionState& state, ecs::Entity a, ecs::Entity b) {
+    if (keyOf(b) < keyOf(a)) {
+        std::swap(a, b);
+    }
+    state.overlapping.emplace_back(a, b);
+}
+
+// Every overlapping pair, once: two colliders sharing several cells are reported in the cell holding the
+// lower-left corner of their intersection only.
+void findPairs(CollisionState& state) {
+    const f32 cellSize = state.cellSize;
+    for (usize first = 0; first < state.cells.size();) {
+        usize last = first + 1;
+        while (last < state.cells.size() && state.cells[last].cell == state.cells[first].cell) {
+            ++last;
+        }
+        const u64 cell = state.cells[first].cell;
+        for (usize i = first; i < last; ++i) {
+            const CollisionState::Box& a = state.boxes[state.cells[i].box];
+            for (usize j = i + 1; j < last; ++j) {
+                const CollisionState::Box& b = state.boxes[state.cells[j].box];
+                if (!layersMeet(a, b) || !overlaps(a.bounds, b.bounds)) {
+                    continue;
+                }
+                const i32 cornerX = cellCoord(std::max(a.bounds.min.x, b.bounds.min.x), cellSize);
+                const i32 cornerY = cellCoord(std::max(a.bounds.min.y, b.bounds.min.y), cellSize);
+                if (keyFor(state, cornerX, cornerY) == cell) {
+                    addPair(state, a.entity, b.entity);
+                }
+            }
+        }
+        first = last;
+    }
+    // Colliders too large for the grid against every collider (each large pair once).
+    for (const u32 index : state.large) {
+        const CollisionState::Box& big = state.boxes[index];
+        for (u32 other = 0; other < state.boxes.size(); ++other) {
+            if (other == index || (other < index && isLarge(state, other))) {
+                continue; // itself, or a large pair reported from the other one
+            }
+            const CollisionState::Box& box = state.boxes[other];
+            if (layersMeet(big, box) && overlaps(big.bounds, box.bounds)) {
+                addPair(state, big.entity, box.entity);
+            }
+        }
+    }
+}
+
+template <typename Accept>
+void query(const CollisionState& state, const Aabb& area, u32 mask, std::vector<ecs::Entity>& out,
+           Accept&& accept) {
+    const f32 cellSize = state.cellSize;
+    const auto test = [&](const CollisionState::Box& box) {
+        return (box.layer & mask) != 0 && overlaps(box.bounds, area) && accept(box.bounds);
+    };
+    CellRange range = cellsOf(area, cellSize);
+    if (dense(state)) {
+        // Only the cells of the grid can hold colliders.
+        range = {std::max(range[0], state.gridX), std::max(range[1], state.gridY),
+                 std::min(range[2], state.gridX + state.gridWidth - 1),
+                 std::min(range[3], state.gridY + state.gridHeight - 1)};
+    }
+    if (range[0] <= range[2] && range[1] <= range[3]) {
+        if (cellCount(range) <= u64{CollisionSettings::kMaxCellsPerCollider} * 4) {
+            for (i32 y = range[1]; y <= range[3]; ++y) {
+                for (i32 x = range[0]; x <= range[2]; ++x) {
+                    for (const CollisionState::CellEntry& entry : entriesOf(state, x, y)) {
+                        const CollisionState::Box& box = state.boxes[entry.box];
+                        // Once per collider: in the cell of the lower-left corner of its intersection with
+                        // the area.
+                        if (cellCoord(std::max(box.bounds.min.x, area.min.x), cellSize) == x &&
+                            cellCoord(std::max(box.bounds.min.y, area.min.y), cellSize) == y && test(box)) {
+                            out.push_back(box.entity);
+                        }
+                    }
+                }
+            }
+        } else {
+            // An area of many cells: scanning the colliders is cheaper than visiting the cells.
+            for (u32 index = 0; index < state.boxes.size(); ++index) {
+                if (!isLarge(state, index) && test(state.boxes[index])) {
+                    out.push_back(state.boxes[index].entity);
+                }
+            }
+        }
+    }
+    for (const u32 index : state.large) {
+        if (test(state.boxes[index])) {
+            out.push_back(state.boxes[index].entity);
+        }
+    }
+}
+
 } // namespace
 
 void collisionSystem(ecs::SystemContext& context) {
+    TESERRA_PROFILE_FUNCTION();
     CollisionState& state = context.resource<CollisionState>();
+    const CollisionSettings* settings = context.tryResource<const CollisionSettings>();
+    state.cellSize =
+        settings != nullptr && settings->cellSize > 0.0F ? settings->cellSize : CollisionSettings{}.cellSize;
     state.boxes.clear();
+    state.boxCells.clear();
+    state.large.clear();
     for (const auto& [entity, collider, global] : context.view<const Collider, const GlobalTransform>()) {
+        const auto index = static_cast<u32>(state.boxes.size());
         state.boxes.push_back({.entity = entity,
                                .bounds = colliderBounds(collider, global.translation()),
                                .layer = collider.layer,
                                .mask = collider.mask});
-    }
-    // Sort and sweep along x: only boxes whose x ranges overlap are compared.
-    std::ranges::sort(state.boxes, {}, [](const CollisionState::Box& box) { return box.bounds.min.x; });
-    std::swap(state.previous, state.overlapping);
-    state.overlapping.clear();
-    for (usize i = 0; i < state.boxes.size(); ++i) {
-        for (usize j = i + 1;
-             j < state.boxes.size() && state.boxes[j].bounds.min.x < state.boxes[i].bounds.max.x; ++j) {
-            const CollisionState::Box& first = state.boxes[i];
-            const CollisionState::Box& second = state.boxes[j];
-            if ((first.layer & second.mask) != 0 && (second.layer & first.mask) != 0 &&
-                overlaps(first.bounds, second.bounds)) {
-                ecs::Entity a = state.boxes[i].entity;
-                ecs::Entity b = state.boxes[j].entity;
-                if (keyOf(b) < keyOf(a)) {
-                    std::swap(a, b);
-                }
-                state.overlapping.emplace_back(a, b);
-            }
+        state.boxCells.push_back(cellsOf(state.boxes.back().bounds, state.cellSize));
+        if (cellCount(state.boxCells.back()) > CollisionSettings::kMaxCellsPerCollider) {
+            state.large.push_back(index); // in index order, so binary_search finds them
         }
     }
+    buildGrid(state);
+    std::swap(state.previous, state.overlapping);
+    state.overlapping.clear();
+    findPairs(state);
     std::ranges::sort(state.overlapping, pairLess);
 
     // Both lists are sorted: walk them together.
@@ -75,6 +338,22 @@ void collisionSystem(ecs::SystemContext& context) {
             ++before;
         }
     }
+}
+
+void queryBox(const CollisionState& state, const Aabb& box, u32 mask, std::vector<ecs::Entity>& out) {
+    query(state, box, mask, out, [](const Aabb&) { return true; });
+}
+
+void queryRadius(const CollisionState& state, Vec2 center, f32 radius, u32 mask,
+                 std::vector<ecs::Entity>& out) {
+    const Aabb area{.min = {center - Vec2{radius}, 0.0F}, .max = {center + Vec2{radius}, 0.0F}};
+    const f32 radiusSquared = radius * radius;
+    query(state, area, mask, out, [&](const Aabb& bounds) {
+        // The closest point of the box to the center.
+        const f32 dx = std::max({bounds.min.x - center.x, 0.0F, center.x - bounds.max.x});
+        const f32 dy = std::max({bounds.min.y - center.y, 0.0F, center.y - bounds.max.y});
+        return (dx * dx) + (dy * dy) < radiusSquared;
+    });
 }
 
 } // namespace teserra::scene
