@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -176,6 +177,47 @@ TEST_CASE("App: a malformed --frames fails initialization and run() returns 1", 
     }));
 }
 
+TEST_CASE("App: owns a job system with AppConfig::workerThreads workers", "[engine][app][jobs]") {
+    AppConfig config = headlessConfig();
+    config.workerThreads = 2;
+    HeadlessApp fixture{config};
+    REQUIRE(fixture.app.isInitialized());
+    CHECK(fixture.app.jobs().workerCount() == 2);
+
+    std::vector<u32> squares(1000);
+    fixture.app.jobs().parallelFor(0, squares.size(), 64, [&](usize first, usize last) {
+        for (usize i = first; i < last; ++i) {
+            squares[i] = static_cast<u32>(i * i);
+        }
+    });
+    CHECK(squares[999] == 998'001U);
+}
+
+TEST_CASE("App: --workers N sets the worker count, 0 included", "[engine][app][jobs]") {
+    const char* const count = GENERATE("0", "3");
+    const std::array argv{"game", "--workers", count};
+    AppConfig config = headlessConfig();
+    config.args = {static_cast<int>(argv.size()), argv.data()};
+    HeadlessApp fixture{config};
+
+    REQUIRE(fixture.app.isInitialized());
+    CHECK(fixture.app.jobs().workerCount() == (std::string_view{count} == "0" ? 0U : 3U));
+}
+
+TEST_CASE("App: a malformed --workers fails initialization", "[engine][app][jobs]") {
+    const auto badArguments = GENERATE(std::vector<const char*>{"game", "--workers", "-1"},
+                                       std::vector<const char*>{"game", "--workers", "many"},
+                                       std::vector<const char*>{"game", "--workers"});
+    AppConfig config = headlessConfig();
+    config.args = {static_cast<int>(badArguments.size()), badArguments.data()};
+    const test::LogCapture logs;
+    HeadlessApp fixture{config};
+
+    CHECK_FALSE(fixture.app.isInitialized());
+    REQUIRE(fixture.app.initError() != nullptr);
+    CHECK(fixture.app.initError()->code == ErrorCode::InvalidArgument);
+}
+
 #if TESERRA_ENABLE_ASSERTS
 TEST_CASE("App: services assert when initialization failed", "[engine][app]") {
     const std::array argv{"game", "--frames", "x"};
@@ -186,6 +228,7 @@ TEST_CASE("App: services assert when initialization failed", "[engine][app]") {
     REQUIRE_ASSERTS(static_cast<void>(fixture.app.window()));
     REQUIRE_ASSERTS(static_cast<void>(fixture.app.platform()));
     REQUIRE_ASSERTS(static_cast<void>(fixture.app.mounts()));
+    REQUIRE_ASSERTS(static_cast<void>(fixture.app.jobs()));
     REQUIRE_ASSERTS(static_cast<void>(fixture.app.device()));
     REQUIRE_ASSERTS(static_cast<void>(fixture.app.renderer()));
 }

@@ -4,6 +4,10 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- A job system (#353, [ADR-0029](docs/adr/0029-job-system.md), [threading.md](docs/architecture/threading.md)): `JobSystem` runs jobs on a pool of worker threads (hardware threads - 1 by default) from one queue guarded by a `std::mutex` with `std::lock_guard`. `submit(group, job)` and `wait(group)` with a `WaitGroup`, and `parallelFor(begin, end, grain, body)`, whose slices each write their own output, so results don't depend on the worker count. Waiting threads run queued jobs, jobs may wait for jobs of their own, and submitting allocates nothing. The App owns one: `App::jobs()`, `AppConfig::workerThreads`, `--workers N` (0 runs every job on the main thread). On a 28-thread i7-14700KF a `parallelFor` over 1,000,000 items runs 11× faster than serial; `teserra_core_bench "[jobs]"` measures it.
+
 ## [0.3.0] - 2026-11-29
 
 The v0.3 API conventions ([ADR-0028](docs/adr/0028-public-api-conventions-v0-3.md)): components hold the assets they show, the backend API leaves the headers games use, `App::renderer()` is a reference, descriptors are `XxxDesc`, and small games get `teserra::prelude`. Every breaking change has a migration line. From here on, Teserra ships small patch releases (0.3.1, 0.3.2, ...) as features land ([release process](docs/process/release-process.md#patch-release-checklist-v0xy)).

@@ -8,9 +8,10 @@ cmake --build --preset windows-msvc-bench
 build/windows-msvc-bench/benchmarks/teserra_ecs_bench "[ecs]" --benchmark-samples 50
 build/windows-msvc-bench/benchmarks/teserra_core_bench "[arena]" --benchmark-samples 50
 build/windows-msvc-bench/benchmarks/teserra_scene_bench "[scene]" --benchmark-samples 50
+build/windows-msvc-bench/benchmarks/teserra_core_bench "[jobs]" --benchmark-samples 50
 ```
 
-Benchmarks are tagged `[!benchmark]`, so a plain run lists nothing; select them by tag (`[ecs]`, `[arena]`) or by name. Compare numbers only from the same machine. The `Benchmarks` workflow runs them on CI for reference, but CI runners are too noisy for thresholds.
+Benchmarks are tagged `[!benchmark]`, so a plain run lists nothing; select them by tag (`[ecs]`, `[arena]`, `[jobs]`) or by name. Compare numbers only from the same machine. The `Benchmarks` workflow runs them on CI for reference, but CI runners are too noisy for thresholds.
 
 ## Reference machine
 
@@ -36,6 +37,19 @@ The numbers in the docs and in optimization PRs come from this machine unless a 
 ## Scene (`scene/extraction_bench.cpp`)
 
 Render extraction of 10,000 `SpriteRenderer`s, all in view, sharing one texture (#339): the Extract phase only. Not yet measured on the reference machine; on a laptop (Intel Core with UHD Graphics, Release) it took 290-550 µs depending on the CPU's clock, and holding textures as `Asset<Texture>` cost +1.6 % to +2.3 % against raw handles (medians of 10 alternating runs).
+
+## Job system (`core/job_system_bench.cpp`)
+
+`JobSystem` (#353, [ADR-0029](../docs/adr/0029-job-system.md#measurements)), 50 samples, mean, on **Desktop A** (Intel Core i7-14700KF, 8 P + 12 E cores, 28 threads, 32 GB, RTX 4090, Windows 11). `parallelFor` items cost about 140 ns each, grain 1,024; each sample is one call, so it includes waking the workers. The reference machine's row is still to be filled in (#357).
+
+| Workers | 1,000 empty jobs | 10,000 items | 100,000 items | 1,000,000 items |
+|---|---|---|---|---|
+| 0 (serial) | 35 µs | 1.48 ms | 15.0 ms | 138 ms |
+| 1 | 130 µs | 0.82 ms | 7.51 ms | 72.5 ms |
+| 2 | 231 µs | 0.72 ms | 5.23 ms | 48.1 ms |
+| 4 | 292 µs | 0.80 ms | 3.19 ms | 28.8 ms |
+| 8 | 183 µs | 0.86 ms | 2.28 ms | 16.2 ms |
+| 27 (default) | 161 µs | 0.67 ms | 1.85 ms | 12.2 ms |
 
 ## ECS (`ecs/ecs_bench.cpp`)
 

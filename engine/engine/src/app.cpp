@@ -77,6 +77,18 @@ Result<void> applyCommandLine(AppConfig& config) {
                             "--frames needs a positive frame count, got '{}'", count);
             }
             config.maxFrames = frames;
+        } else if (arg == "--workers") {
+            if (i + 1 >= args.argc) {
+                return fail(ErrorCode::InvalidArgument, Module::App, "--workers needs a worker count");
+            }
+            const std::string_view count = args.argv[++i];
+            u32 workers = 0;
+            const auto [end, error] = std::from_chars(count.data(), count.data() + count.size(), workers);
+            if (error != std::errc{} || end != count.data() + count.size()) {
+                return fail(ErrorCode::InvalidArgument, Module::App,
+                            "--workers needs a worker count (0 or more), got '{}'", count);
+            }
+            config.workerThreads = workers;
         }
     }
     return {};
@@ -167,6 +179,8 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
     TESERRA_TRY_ASSIGN(m_platform, std::move(platform));
     configureLog(m_config.logFile, m_platform->fileSystem()); // first, so a failed start is in the file
     TESERRA_TRY(applyCommandLine(m_config));
+    m_jobs = std::make_unique<JobSystem>(JobSystemConfig{.workerThreads = m_config.workerThreads});
+    TESERRA_LOG_DEBUG(LogCategory::App, "Job system: {} worker threads", m_jobs->workerCount());
     TESERRA_TRY(mountAssets());
 
     TESERRA_TRY_ASSIGN(m_window, m_platform->createWindow({
@@ -520,6 +534,11 @@ platform::Platform& App::platform() {
 assets::AssetRegistry& App::assets() {
     TESERRA_ASSERT(isInitialized(), "The App failed to initialize: {}", *m_initError);
     return *m_assets;
+}
+
+JobSystem& App::jobs() {
+    TESERRA_ASSERT(isInitialized(), "The App failed to initialize: {}", *m_initError);
+    return *m_jobs;
 }
 
 audio::AudioEngine& App::audio() {

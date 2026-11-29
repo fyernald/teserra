@@ -7,6 +7,7 @@
 #include <teserra/assets/mount_table.hpp>
 #include <teserra/audio/audio_engine.hpp>
 #include <teserra/core/config.hpp>
+#include <teserra/core/job_system.hpp>
 #include <teserra/core/math.hpp>
 #include <teserra/core/result.hpp>
 #include <teserra/core/types.hpp>
@@ -99,6 +100,7 @@ struct AssetMount {
 ///   --hidden-window   windowVisible = false
 ///   --debug-ui        debugUi.startOpen = true
 ///   --no-audio        audio.enabled = false
+///   --workers N       workerThreads = N (0 runs every job on the main thread)
 /// Other arguments are left to the game.
 struct AppConfig {
     std::string title = "Teserra";
@@ -130,6 +132,9 @@ struct AppConfig {
     /// runs nothing else: no fixed steps, updates, scene phases or rendering, and scene Time stands still.
     /// The frame after it gets an image back resumes with at most this much time to catch up.
     std::chrono::nanoseconds minimizedEventWait = std::chrono::milliseconds{100};
+    /// Worker threads of App::jobs() (docs/architecture/threading.md). std::nullopt: hardware threads - 1. 0
+    /// runs every job on the main thread, as the engine did before the job system.
+    std::optional<u32> workerThreads{};
     DebugUiSettings debugUi{};
     AudioSettings audio{};
     HotReloadSettings hotReload{};
@@ -235,6 +240,10 @@ public:
     /// or with AppConfig::audio.enabled false, so a game runs the same on a machine without sound. Every
     /// scene's world has it as the audio::Audio resource, for systems. The App calls its update() each frame.
     [[nodiscard]] audio::AudioEngine& audio();
+    /// The job system: AppConfig::workerThreads worker threads that parallelFor() and submit() hand work to,
+    /// from the main thread or from jobs (docs/architecture/threading.md). Created first, so every other
+    /// service may use it.
+    [[nodiscard]] JobSystem& jobs();
     /// The GPU device; AppConfig::backend must not be std::nullopt (asserted).
     [[nodiscard]] rhi::Device& device();
     /// The renderer that draws scenes when there is no render callback, with AppConfig::sceneTarget, its
@@ -311,6 +320,9 @@ private:
 
     AppConfig m_config;
     std::optional<Error> m_initError;
+    // Before every other service, so it is destroyed last: no job runs across frames, but services may
+    // hand work to it while they are destroyed.
+    std::unique_ptr<JobSystem> m_jobs;
     // Services in dependency order: members are destroyed in reverse, the device before the window
     // before the platform.
     std::unique_ptr<platform::Platform> m_platform;
