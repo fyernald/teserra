@@ -4,10 +4,10 @@
 
 [![CI](https://github.com/fyernald/teserra/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fyernald/teserra/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Release: v0.3.1](https://img.shields.io/badge/release-v0.3.1-blue.svg)](https://github.com/fyernald/teserra/releases/tag/v0.3.1)
+[![Release: v0.3.2](https://img.shields.io/badge/release-v0.3.2-blue.svg)](https://github.com/fyernald/teserra/releases/tag/v0.3.2)
 ![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)
 
-> **Status: [v0.3.1](https://github.com/fyernald/teserra/releases/tag/v0.3.1) is out:** multithreading with a job system and parallel ECS systems, on top of v0.3.0's API conventions (components hold their assets, `teserra::prelude` for small games) and v0.2's Linux, sound and in-game debug tools. Patch releases (0.3.1, 0.3.2, ...) follow as features land. Tell us how it went in the [feedback request](https://github.com/fyernald/teserra/issues?q=is%3Aissue+is%3Aopen+label%3Afeedback). The 2D engine works on Windows and Linux: sprites, tilemaps, scenes with an ECS, assets, input and a pixel-perfect render path, shown by a [small demo game](examples/demo_game/main.cpp). Try the examples from the release's zip, or [make a game](docs/guides/getting-started.md) with it. The API can still change before 1.0. Follow progress on the **[GitHub Project](https://github.com/users/fyernald/projects/3)**.
+> **Status: [v0.3.2](https://github.com/fyernald/teserra/releases/tag/v0.3.2) is out:** an in-engine visual profiler (CPU zones per thread, GPU time per render pass) and, since v0.3.1, multithreading with a job system and parallel ECS systems, on top of v0.3.0's API conventions (components hold their assets, `teserra::prelude` for small games) and v0.2's Linux, sound and in-game debug tools. Patch releases (0.3.1, 0.3.2, ...) follow as features land. Tell us how it went in the [feedback request](https://github.com/fyernald/teserra/issues?q=is%3Aissue+is%3Aopen+label%3Afeedback). The 2D engine works on Windows and Linux: sprites, tilemaps, scenes with an ECS, assets, input and a pixel-perfect render path, shown by a [small demo game](examples/demo_game/main.cpp). Try the examples from the release's zip, or [make a game](docs/guides/getting-started.md) with it. The API can still change before 1.0. Follow progress on the **[GitHub Project](https://github.com/users/fyernald/projects/3)**.
 
 ## Vision
 
@@ -23,7 +23,7 @@ Teserra aims to be an engine you can **read, understand and ship games with**:
 |---|---|
 | **v0.1** (first public release) | OpenGL 4.5 backend behind an explicit RHI, build-time shader pipeline (GLSL → SPIR-V), sprites with batching, 2D camera, custom ECS with scenes and systems, asset system, tilemaps (Tiled import), debug draw, a demo game, Windows x64 |
 | **v0.2** (released) | Dear ImGui debug tools, Linux support, audio, an installable CMake package |
-| **v0.3** (released; 0.3.x patches follow) | API conventions (ADR-0028), `teserra::prelude`; next as patches: multithreading with a job system, a visual profiler, text rendering |
+| **v0.3** (released; 0.3.x patches follow) | API conventions (ADR-0028), `teserra::prelude`; 0.3.1 multithreading with a job system; 0.3.2 a visual profiler; next: text rendering |
 | v0.4 → v1.0 | Editor, 2D physics integration, API stabilization |
 | v2.0 | Vulkan backend, 3D renderer |
 | v3.0+ | Scripting |
