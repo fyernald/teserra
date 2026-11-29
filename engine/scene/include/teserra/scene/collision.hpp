@@ -127,7 +127,18 @@ struct CollisionEnded {
     }
 };
 
-/// The overlapping pairs of the last collision update, and reused memory: a resource of every scene.
+/// How the collision system works, an optional resource of a scene (the defaults without one).
+struct CollisionSettings {
+    /// The side of the broadphase grid's square cells, in world units: about the size of the common
+    /// colliders. Colliders spanning more than kMaxCellsPerCollider cells are tested against every other one
+    /// instead.
+    f32 cellSize = 2.0F;
+    /// The most grid cells one collider is placed in.
+    static constexpr u32 kMaxCellsPerCollider = 64;
+};
+
+/// The overlapping pairs of the last collision update, the colliders and the grid they were found with, and
+/// reused memory: a resource of every scene. queryBox() and queryRadius() read it.
 struct CollisionState {
     struct Box {
         ecs::Entity entity{};
@@ -135,23 +146,55 @@ struct CollisionState {
         u32 layer = 1;
         u32 mask = ~0U;
     };
+    /// A collider in a grid cell: the cell's key and the collider's index in `boxes`.
+    struct CellEntry {
+        u64 cell = 0;
+        u32 box = 0;
+    };
     std::vector<std::pair<ecs::Entity, ecs::Entity>> overlapping;
     std::vector<std::pair<ecs::Entity, ecs::Entity>> previous;
     std::vector<Box> boxes;
+    /// Grouped by cell, by box within a cell. In a dense grid `cell` is the cell's index in the grid's
+    /// rectangle and cellStart gives each cell's entries; otherwise it is a key of the cell's coordinates,
+    /// sorted.
+    std::vector<CellEntry> cells;
+    /// Colliders too large for the grid (more than kMaxCellsPerCollider cells), by index in `boxes`.
+    std::vector<u32> large;
+    /// The cell size the grid was built with.
+    f32 cellSize = 2.0F;
+    /// The dense grid: the rectangle of cells the colliders cover, and where each cell's entries start in
+    /// `cells` (one more than the cells). Empty when the colliders are spread too thin for a dense grid.
+    i32 gridX = 0;
+    i32 gridY = 0;
+    i32 gridWidth = 0;
+    i32 gridHeight = 0;
+    std::vector<u32> cellStart;
+    /// Scratch memory: each box's cell range and the dense grid's counts.
+    std::vector<std::array<i32, 4>> boxCells;
 };
 
 /// The name every scene's Schedule gives collisionSystem(), in PostUpdate after the transforms.
 inline constexpr std::string_view kCollisionSystemName = "teserra.collisions";
 
 /// Finds the overlapping pairs of entities with a Collider and a GlobalTransform whose layers collide
-/// (layersCollide(); sort and sweep along x),
-/// and sends CollisionStarted for new pairs and CollisionEnded for pairs that ended. Boxes that only touch
-/// do not overlap. Reads Collider and GlobalTransform; writes the CollisionState resource; sends both events.
+/// (layersCollide()) with a uniform grid (CollisionSettings), and sends CollisionStarted for new pairs and
+/// CollisionEnded for pairs that ended. Boxes that only touch do not overlap. Reads Collider, GlobalTransform
+/// and CollisionSettings; writes the CollisionState resource; sends both events. Does not allocate once warm.
 void collisionSystem(ecs::SystemContext& context);
+
+/// The entities whose colliders overlapped `box` (on the XY plane) at the last collision update and whose
+/// layer meets `mask`, appended to `out` once each, in no particular order. Uses the update's grid.
+void queryBox(const CollisionState& state, const Aabb& box, u32 mask, std::vector<ecs::Entity>& out);
+
+/// Like queryBox() for the circle of `radius` around `center`: colliders whose box comes closer than
+/// `radius`.
+void queryRadius(const CollisionState& state, Vec2 center, f32 radius, u32 mask,
+                 std::vector<ecs::Entity>& out);
 
 } // namespace teserra::scene
 
 TESERRA_COMPONENT(teserra::scene::Collider, "Collider");
+TESERRA_COMPONENT(teserra::scene::CollisionSettings, "CollisionSettings");
 
 template <>
 struct teserra::ecs::ComponentFields<teserra::scene::Collider> {
