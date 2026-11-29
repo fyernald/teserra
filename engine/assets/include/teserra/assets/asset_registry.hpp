@@ -248,6 +248,10 @@ public:
     /// The asset, or the fallback its failed load resolved to. Asserts isReady().
     [[nodiscard]] const T& get() const;
 
+    /// The asset, to change in place, e.g. a material instance's parameters: every Asset<T> that refers to it
+    /// sees the change. Asserts isLoaded(), so that the fallback every failed load shares is never changed.
+    [[nodiscard]] T& edit() const;
+
     /// The ID of the asset's path; null for a null asset.
     [[nodiscard]] AssetId id() const noexcept;
 
@@ -616,6 +620,13 @@ template <typename T>
 const T& Asset<T>::get() const {
     TESERRA_ASSERT(m_registry != nullptr, "Asset::get() on a null asset");
     return *static_cast<const T*>(m_registry->object(m_handle, detail::assetTypeId<T>()));
+}
+
+template <typename T>
+T& Asset<T>::edit() const {
+    TESERRA_ASSERT(isLoaded(), "Asset::edit() needs a loaded asset, not a null asset or a fallback");
+    // The registry owns the object as a T; get() only hands it out as const.
+    return const_cast<T&>(get()); // NOLINT(cppcoreguidelines-pro-type-const-cast)
 }
 
 template <typename T>

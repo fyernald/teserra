@@ -70,13 +70,13 @@ int main(int argc, char** argv) {
 
     const ecs::Entity hero = level.spawn();
     level.add<scene::Transform>(hero);
-    level.add<scene::SpriteRenderer>(hero, scene::SpriteRenderer{.texture = heroTexture.get().handle(), .layer = 10});
+    level.add<scene::SpriteRenderer>(hero, scene::SpriteRenderer{.texture = heroTexture, .layer = 10});
     level.add<Player>(hero);
 
     for (int i = 0; i < 20; ++i) {
         const ecs::Entity coin = level.spawn();
         level.add<scene::Transform>(coin, scene::Transform{.position = {static_cast<f32>(i - 10), 4.0F, 0.0F}});
-        level.add<scene::SpriteRenderer>(coin, scene::SpriteRenderer{.texture = coinTexture.get().handle(), .layer = 5});
+        level.add<scene::SpriteRenderer>(coin, scene::SpriteRenderer{.texture = coinTexture, .layer = 5});
         level.add<Coin>(coin);
     }
 
@@ -137,7 +137,7 @@ The findings of the v0.1 API review that needed a decision (#264) are decided in
 
 | Finding | Decision | Until v0.3 |
 |---|---|---|
-| Components reference assets by raw handle or pointer | Components hold `assets::Asset<T>` (`scene::AudioSource` already does), if `sprite_stress` keeps 95 % of its frame rate | The game keeps textures, tilesets and material instances alive while components use them |
+| Components reference assets by raw handle or pointer | Components hold `assets::Asset<T>` (`scene::AudioSource` already does), if `sprite_stress` keeps 95 % of its frame rate | Done (#339), measured with `teserra_scene_bench`; `SpriteRenderer::renderTarget` shows camera targets |
 | Backend headers are public | `<teserra/rhi/commands.hpp>` and `validation.hpp` move to `teserra/rhi/backend/`, the documented backend API that games do not include | Done (#340): the command arguments are in `<teserra/rhi/command_args.hpp>`, and the include check refuses `backend/` |
 | `App::renderer()` returns a pointer | A reference; the renderer is created at initialization | Done (#341) |
 | `Material::Desc` is nested, other descriptors are top-level | Top-level `XxxDesc`: `renderer::MaterialDesc`; services keep `XxxConfig` | Done (#342) |

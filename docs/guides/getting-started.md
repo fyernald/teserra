@@ -180,7 +180,7 @@ int main(int argc, char** argv) {
     level.add<scene::Transform>(hero);
     // Higher layers draw on top: the hero walks over the coins.
     level.add<scene::SpriteRenderer>(
-        hero, scene::SpriteRenderer{.texture = heroTexture.get().handle(), .layer = 1});
+        hero, scene::SpriteRenderer{.texture = heroTexture, .layer = 1});
     level.add<Player>(hero);
 
     constexpr int kCoins = 12;
@@ -190,7 +190,7 @@ int main(int argc, char** argv) {
         level.add<scene::Transform>(
             coin, scene::Transform{.position = {std::cos(angle) * 3.5F, std::sin(angle) * 3.5F, 0.0F}});
         level.add<scene::SpriteRenderer>(
-            coin, scene::SpriteRenderer{.texture = coinTexture.get().handle(), .size = Vec2{0.6F}});
+            coin, scene::SpriteRenderer{.texture = coinTexture, .size = Vec2{0.6F}});
         level.add<Coin>(coin);
     }
 
@@ -243,7 +243,7 @@ Keys are physical positions named after the US layout, so `Key::W` is the key ab
 
 `app.assets().load<renderer::Texture>("assets://coin.png")` reads a PNG through the mount `assets://`, which points at the `assets` folder next to the executable. The template's `teserra_copy_assets(minimal_game)` copies your project's `assets/` folder there on every build, and only the files that changed, so an edited image needs only `cmake --build`.
 
-- Loading the same path again returns the same texture. It is unloaded when the last `Asset` handle to it goes away, so keep the handle alive as long as sprites show it.
+- Loading the same path again returns the same texture. It is unloaded when the last `Asset` handle to it goes away; a `SpriteRenderer` holds one, so sprites keep their texture loaded.
 - A file that is missing or broken gives the fallback texture and an error in the log, never a crash.
 - Many small images belong in one sprite sheet: `renderer::SpriteSheet::grid(texture, {.cellSize = {16, 16}, .count = 3})` cuts one texture into cells (it returns a `Result`, an error if the cells do not fit), and `scene::spriteFromSheet(sheet, 2)` makes a `SpriteRenderer` for one cell. `examples/scene_sprites` uses it.
 - For crisp pixel art, set `.spritePass = {.filter = rhi::Filter::Nearest}` in the App's config, and render at a low resolution scaled by whole factors with `.sceneTarget = {.resolution = {320, 180}}`, and give the scene a `scene::PixelSnap` resource so that moving sprites and cameras are drawn on whole art pixels (`examples/pixel_perfect`).

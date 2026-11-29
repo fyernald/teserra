@@ -45,8 +45,8 @@ struct ScreenFont {
 
 class Flow {
 public:
-    /// Creates the three scenes and adds their systems. `tileset` must outlive the App's scenes.
-    Flow(teserra::engine::App& app, const scene::Tileset& tileset);
+    /// Creates the three scenes and adds their systems.
+    Flow(teserra::engine::App& app, assets::Asset<scene::Tileset> tileset);
 
     /// The scene to run first: the menu, which its enter hook builds when the App runs it.
     [[nodiscard]] scene::Scene& start();
@@ -65,7 +65,7 @@ private:
     void logCounts(const char* moment);
 
     teserra::engine::App& m_app;
-    const scene::Tileset& m_tileset;
+    assets::Asset<scene::Tileset> m_tileset;
     scene::Scene& m_menu;
     scene::Scene& m_level;
     scene::Scene& m_win;

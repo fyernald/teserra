@@ -3,9 +3,8 @@
 namespace teserra::scene {
 
 SpriteRenderer spriteFromSheet(const renderer::SpriteSheet& sheet, usize region) {
-    const assets::Asset<renderer::Texture>& texture = sheet.texture();
     return {
-        .texture = texture.isReady() ? texture.get().handle() : rhi::TextureHandle{},
+        .texture = sheet.texture(),
         .uv = sheet.uv(region),
         .size = sheet.worldSize(region),
     };

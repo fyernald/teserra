@@ -100,9 +100,9 @@ void spawnArt(scene::Scene& scene, const scene::Tileset& tileset, Cell cell, Vec
 
 } // namespace
 
-Flow::Flow(engine::App& app, const scene::Tileset& tileset)
+Flow::Flow(engine::App& app, assets::Asset<scene::Tileset> tileset)
     : m_app(app),
-      m_tileset(tileset),
+      m_tileset(std::move(tileset)),
       m_menu(app.scenes().create("menu")),
       m_level(app.scenes().create("level")),
       m_win(app.scenes().create("win")),
@@ -235,9 +235,9 @@ void Flow::build(Screen screen) {
     spawnCamera(target);
     if (screen == Screen::Menu) {
         spawnText(target, sheet, "COIN CAVE", {0.0F, 2.5F}, 3.0F, kTitleColor);
-        spawnArt(target, m_tileset, Hero, {-1.0F, 0.0F});
-        spawnArt(target, m_tileset, Coin, {0.0F, 0.0F});
-        spawnArt(target, m_tileset, Slime, {1.0F, 0.0F});
+        spawnArt(target, m_tileset.get(), Hero, {-1.0F, 0.0F});
+        spawnArt(target, m_tileset.get(), Coin, {0.0F, 0.0F});
+        spawnArt(target, m_tileset.get(), Slime, {1.0F, 0.0F});
         spawnText(target, sheet, "PRESS ENTER", {0.0F, -2.0F}, 2.0F, kTextColor);
         spawnText(target, sheet, "ESC: QUIT", {0.0F, -4.0F}, 1.0F, kHintColor);
         return;

@@ -44,16 +44,15 @@ usize countOf(const std::string& text, const std::string& word) {
 }
 
 // A white 1x1 texture on the App's device.
-rhi::TextureHandle whiteTexture(App& app) {
-    const rhi::TextureHandle texture =
-        *app.device().createTexture({.width = 1, .height = 1, .debugName = "White"});
-    constexpr std::array kWhite{std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}};
-    app.device().writeTexture(texture, {.width = 1, .height = 1}, kWhite);
-    return texture;
+assets::Asset<renderer::Texture> whiteTexture(App& app) {
+    return app.assets().load<renderer::Texture>("game://white", [&] {
+        constexpr std::array kWhite{std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}};
+        return renderer::Texture::create(app.device(), {1, 1}, kWhite, rhi::Format::Rgba8Srgb, "White");
+    });
 }
 
 // A camera showing 10 units vertically and `sprites` sprites in a row from x = 0 on, one unit apart.
-void buildScene(scene::Scene& level, rhi::TextureHandle texture, int sprites) {
+void buildScene(scene::Scene& level, const assets::Asset<renderer::Texture>& texture, int sprites) {
     const ecs::Entity camera = level.spawn();
     level.add<scene::Transform>(camera);
     level.add<scene::Camera>(camera, scene::Camera{.projection = scene::Orthographic{.height = 10.0F}});
@@ -75,7 +74,7 @@ TEST_CASE("App: the active scene's sprites are drawn without a render callback",
     // Far outside the view: culled.
     const ecs::Entity far = level.spawn();
     level.add<scene::Transform>(far, scene::Transform{.position = {500.0F, 0.0F, 0.0F}});
-    level.add<scene::SpriteRenderer>(far);
+    level.add<scene::SpriteRenderer>(far, scene::SpriteRenderer{.texture = whiteTexture(app)});
 
     CHECK(app.run(level) == 0);
 
@@ -103,7 +102,8 @@ TEST_CASE("App: the active scene's tilemaps are drawn from cached chunk meshes",
         app.assets().load<renderer::Texture>("game://tiles", [&]() -> Result<renderer::Texture> {
             return renderer::Texture(app.device(), tiles, {16, 16});
         });
-    const scene::Tileset tileset = scene::Tileset::grid(texture, {.cellSize = {16, 16}}).value();
+    const assets::Asset<scene::Tileset> tileset = app.assets().load<scene::Tileset>(
+        "game://tileset", [&] { return scene::Tileset::grid(texture, {.cellSize = {16, 16}}); });
 
     const ecs::Entity map = level.spawn();
     level.add<scene::Transform>(map);
@@ -111,7 +111,7 @@ TEST_CASE("App: the active scene's tilemaps are drawn from cached chunk meshes",
     tilemap.addLayer("ground").setTile({-1, 0}, 1);
     tilemap.layers[0].setTile({0, 0}, 1);
     level.add<scene::Tilemap>(map, std::move(tilemap));
-    level.add<scene::TilemapRenderer>(map, scene::TilemapRenderer{.tileset = &tileset});
+    level.add<scene::TilemapRenderer>(map, scene::TilemapRenderer{.tileset = tileset});
 
     CHECK(app.run(level) == 0);
     const auto& extraction = level.world().resource<scene::RenderExtraction>();
@@ -216,8 +216,7 @@ TEST_CASE("App: a camera renders into a render target that a sprite shows",
     // The minimap on screen.
     const ecs::Entity map = level.spawn();
     level.add<scene::Transform>(map, scene::Transform{.position = {-3.0F, 0.0F, 0.0F}});
-    level.add<scene::SpriteRenderer>(
-        map, scene::SpriteRenderer{.texture = app.renderer().renderTarget(minimap)->texture});
+    level.add<scene::SpriteRenderer>(map, scene::SpriteRenderer{.renderTarget = minimap});
 
     CHECK(app.run(level) == 0);
     const auto& extraction = level.world().resource<scene::RenderExtraction>();
@@ -241,4 +240,19 @@ TEST_CASE("App: creates its renderer with the device, before the first frame", "
     // Ready for a game to create camera targets before run(), with the configured scene target.
     CHECK(app.renderer().sceneTarget().resolution == UVec2{320, 180});
     CHECK(app.renderer().createRenderTarget({.size = {64, 64}}).has_value());
+}
+
+TEST_CASE("App: a sprite showing a destroyed render target is not drawn", "[engine][app][scene][render]") {
+    App app(nullConfig(1), std::make_unique<test::HeadlessPlatform>());
+    REQUIRE(app.isInitialized());
+    scene::Scene& level = app.scenes().create("level");
+    buildScene(level, whiteTexture(app), 1);
+    const renderer::RenderTargetHandle gone = *app.renderer().createRenderTarget({.size = {64, 64}});
+    app.renderer().destroyRenderTarget(gone);
+    const ecs::Entity screen = level.spawn();
+    level.add<scene::Transform>(screen);
+    level.add<scene::SpriteRenderer>(screen, scene::SpriteRenderer{.renderTarget = gone});
+
+    CHECK(app.run(level) == 0);
+    CHECK(level.world().resource<scene::RenderExtraction>().packet.sprites.size() == 1); // only the white one
 }

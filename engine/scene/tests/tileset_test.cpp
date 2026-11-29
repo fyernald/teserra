@@ -122,8 +122,9 @@ namespace {
 // A level with a map entity at (10, 0): tiles (0, 0) and (2, 0) of layer "walls" are solid, the rest open.
 struct MoveFixture {
     explicit MoveFixture(bool withRenderer = true) {
-        tileset = std::make_unique<Tileset>(
-            Tileset::grid(textures.texture({32, 16}), {.cellSize = {16, 16}}, {{}, {.solid = true}}).value());
+        tileset = textures.registry.load<Tileset>("game://tileset", [&] {
+            return Tileset::grid(textures.texture({32, 16}), {.cellSize = {16, 16}}, {{}, {.solid = true}});
+        });
         Tilemap tiles{.tileSize = {1.0F, 1.0F}, .layers = {}};
         TilemapLayer& walls = tiles.addLayer("walls");
         walls.setTile({0, 0}, 2);
@@ -133,7 +134,7 @@ struct MoveFixture {
         level.add<Transform>(map, Transform{.position = {10.0F, 0.0F, 0.0F}});
         level.add<Tilemap>(map, std::move(tiles));
         if (withRenderer) {
-            level.add<TilemapRenderer>(map, TilemapRenderer{.tileset = tileset.get()});
+            level.add<TilemapRenderer>(map, TilemapRenderer{.tileset = tileset});
         }
         level.run(ecs::Phase::PostUpdate); // the map's GlobalTransform
     }
@@ -149,7 +150,7 @@ struct MoveFixture {
     }
 
     TextureFixture textures;
-    std::unique_ptr<Tileset> tileset;
+    assets::Asset<Tileset> tileset;
     Scene level{"level"};
     ecs::Entity map{};
 };
@@ -175,7 +176,7 @@ TEST_CASE("moveInTilemap: moves a box against a map's solid tiles in one call", 
         CHECK_FALSE(up.hitY);
         // With another tileset, where nothing is solid.
         const Tileset nothingSolid =
-            Tileset::grid(fixture.tileset->sheet().texture(), {.cellSize = {16, 16}}).value();
+            Tileset::grid(fixture.tileset.get().sheet().texture(), {.cellSize = {16, 16}}).value();
         const MoveResult through =
             moveInTilemap(ctx, fixture.map, "walls", nothingSolid, boxAt(11.5F), {2.0F, 0.0F});
         CHECK(through.moved.x == 2.0F);
@@ -208,8 +209,8 @@ TEST_CASE("moveInTilemap: a missing map moves freely; misuse asserts", "[scene][
             REQUIRE_ASSERTS(
                 static_cast<void>(moveInTilemap(ctx, fixture.map, "walls", boxAt(11.5F), {1.0F, 0.0F})));
             // With the tileset given, it works.
-            CHECK(
-                moveInTilemap(ctx, fixture.map, "walls", *fixture.tileset, boxAt(11.5F), {2.0F, 0.0F}).hitX);
+            CHECK(moveInTilemap(ctx, fixture.map, "walls", fixture.tileset.get(), boxAt(11.5F), {2.0F, 0.0F})
+                      .hitX);
         });
     }
 #endif

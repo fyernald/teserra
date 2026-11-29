@@ -56,7 +56,7 @@ constexpr u64 kCountedFrames = 30;
 // What the busy scene keeps alive while the App runs.
 struct BusyScene {
     assets::Asset<renderer::Texture> atlas;
-    std::optional<scene::Tileset> tileset;
+    assets::Asset<scene::Tileset> tileset;
     ecs::Entity player{};
 };
 
@@ -65,7 +65,8 @@ void buildBusyScene(App& app, scene::Scene& level, BusyScene& keep) {
     const std::vector<std::byte> texels(usize{16} * 8 * 4, std::byte{200});
     keep.atlas = app.assets().load<renderer::Texture>(
         "test://atlas", [&] { return renderer::Texture::create(app.device(), {16, 8}, texels); });
-    keep.tileset = *scene::Tileset::grid(keep.atlas, {.cellSize = {8, 8}, .count = 2});
+    keep.tileset = app.assets().load<scene::Tileset>(
+        "test://tileset", [&] { return scene::Tileset::grid(keep.atlas, {.cellSize = {8, 8}, .count = 2}); });
 
     // A 48x40 map over four 32x32 chunks, two layers.
     scene::Tilemap map;
@@ -85,10 +86,10 @@ void buildBusyScene(App& app, scene::Scene& level, BusyScene& keep) {
     const ecs::Entity tiles = level.spawn();
     level.add<scene::Transform>(tiles);
     level.add<scene::Tilemap>(tiles, std::move(map));
-    level.add<scene::TilemapRenderer>(tiles, scene::TilemapRenderer{.tileset = &*keep.tileset});
+    level.add<scene::TilemapRenderer>(tiles, scene::TilemapRenderer{.tileset = keep.tileset});
 
     // Sprites with colliders in a band the player sweeps through.
-    const rhi::TextureHandle sprites = keep.atlas.get().handle();
+    const assets::Asset<renderer::Texture>& sprites = keep.atlas;
     for (int i = 0; i < 150; ++i) {
         const ecs::Entity coin = level.spawn();
         level.add<scene::Transform>(coin,

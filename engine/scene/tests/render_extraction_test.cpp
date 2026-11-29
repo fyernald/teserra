@@ -4,6 +4,8 @@
 
 #include <teserra/scene/render_extraction.hpp>
 
+#include <teserra/assets/asset_registry.hpp>
+#include <teserra/renderer/assets.hpp>
 #include <teserra/renderer/debug_draw.hpp>
 #include <teserra/renderer/renderer.hpp>
 #include <teserra/rhi_null/null_device.hpp>
@@ -17,6 +19,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
+#include <memory>
 
 using namespace teserra;
 using namespace teserra::scene;
@@ -32,7 +37,30 @@ ecs::Entity addCamera(Scene& scene, Vec3 position = Vec3{0.0F}, i32 order = 0) {
     return camera;
 }
 
+// A 1x1 texture on a null device, shared by the tests' sprites: a sprite without a ready texture is not
+// drawn.
+struct TestTextures {
+    TestTextures() {
+        constexpr std::array kWhite{std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}};
+        white = registry.load<renderer::Texture>(
+            "test://white", [&] { return renderer::Texture::create(*device, {1, 1}, kWhite); });
+    }
+
+    std::unique_ptr<rhi::null::NullDevice> device = rhi::null::createHeadlessDevice({});
+    assets::AssetRegistry registry;
+    assets::Asset<renderer::Texture> white;
+};
+
+const assets::Asset<renderer::Texture>& testTexture() {
+    static const TestTextures kTextures;
+    return kTextures.white;
+}
+
+// A sprite at `position`; one without a texture gets testTexture().
 ecs::Entity addSprite(Scene& scene, Vec3 position, SpriteRenderer sprite = {}) {
+    if (sprite.texture.isNull() && sprite.renderTarget.isNull()) {
+        sprite.texture = testTexture();
+    }
     const ecs::Entity entity = scene.spawn();
     scene.add<Transform>(entity, Transform{.position = position});
     scene.add<SpriteRenderer>(entity, sprite);
@@ -104,16 +132,16 @@ TEST_CASE("Render extraction: cameras become views and visible sprites draw item
     Scene level("level");
     level.time().advance(0.25F, 0.01F);
     addCamera(level, Vec3{0.0F}, 3);
-    const rhi::TextureHandle texture{7, 1};
-    addSprite(level, {1.0F, 2.0F, 0.0F},
-              {.texture = texture,
-               .uv = {.min = {0.0F, 0.5F}, .max = {0.5F, 1.0F}},
-               .size = {2.0F, 3.0F},
-               .pivot = {0.5F, 1.0F},
-               .tint = {.r = 1.0F, .g = 0.5F, .b = 0.25F, .a = 1.0F},
-               .blend = SpriteBlend::Additive,
-               .layer = 10,
-               .sortDepth = -2.0F});
+    const assets::Asset<renderer::Texture>& texture = testTexture();
+    const ecs::Entity first = addSprite(level, {1.0F, 2.0F, 0.0F},
+                                        {.texture = texture,
+                                         .uv = {.min = {0.0F, 0.5F}, .max = {0.5F, 1.0F}},
+                                         .size = {2.0F, 3.0F},
+                                         .pivot = {0.5F, 1.0F},
+                                         .tint = {.r = 1.0F, .g = 0.5F, .b = 0.25F, .a = 1.0F},
+                                         .blend = SpriteBlend::Additive,
+                                         .layer = 10,
+                                         .sortDepth = -2.0F});
     addSprite(level, {50.0F, 0.0F, 0.0F});                    // outside the view
     addSprite(level, {10.4F, 0.0F, 0.0F});                    // 0.1 inside its right edge
     addSprite(level, {0.0F, 0.0F, 0.0F}, {.visible = false}); // hidden
@@ -130,7 +158,7 @@ TEST_CASE("Render extraction: cameras become views and visible sprites draw item
 
     const renderer::SpriteDrawItem& item = extraction.packet.sprites[0];
     CHECK(item.world == Transform{.position = {1.0F, 2.0F, 0.0F}}.matrix());
-    CHECK(item.texture == texture);
+    CHECK(item.texture == texture.get().handle());
     CHECK(item.uv.min == Vec2{0.0F, 0.5F});
     CHECK(item.size == Vec2{2.0F, 3.0F});
     CHECK(item.pivot == Vec2{0.5F, 1.0F});
@@ -140,11 +168,7 @@ TEST_CASE("Render extraction: cameras become views and visible sprites draw item
     CHECK(item.sortDepth == -2.0F);
 
     // The next Extract starts over: hiding the first sprite leaves only the one at the edge.
-    for (auto [entity, sprite] : level.world().view<SpriteRenderer>()) {
-        if (sprite.texture == texture) {
-            sprite.visible = false;
-        }
-    }
+    level.world().get<SpriteRenderer>(first).visible = false;
     const RenderExtraction& next = extract(level);
     CHECK(next.packet.views.size() == 1);
     CHECK(next.packet.sprites.size() == 1);
@@ -219,13 +243,49 @@ TEST_CASE("Render extraction: nothing without a target or a camera", "[scene][re
     }
 }
 
+TEST_CASE("Render extraction: a sprite without a ready texture is not drawn", "[scene][render]") {
+    Scene level("level");
+    addCamera(level);
+    const ecs::Entity entity = level.spawn();
+    level.add<Transform>(entity);
+    level.add<SpriteRenderer>(entity); // a null texture and no render target
+
+    const RenderExtraction& extraction = extract(level);
+    CHECK(extraction.packet.sprites.empty());
+    CHECK(extraction.culledSprites == 0);
+}
+
+TEST_CASE("SpriteRenderer: keeps its texture loaded while it shows it", "[scene][render]") {
+    const std::unique_ptr<rhi::null::NullDevice> device = rhi::null::createHeadlessDevice({});
+    assets::AssetRegistry registry;
+    Scene level("level");
+    addCamera(level);
+    const ecs::Entity entity = level.spawn();
+    level.add<Transform>(entity);
+    {
+        constexpr std::array kWhite{std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}};
+        level.add<SpriteRenderer>(
+            entity, SpriteRenderer{.texture = registry.load<renderer::Texture>("game://hero", [&] {
+                return renderer::Texture::create(*device, {1, 1}, kWhite);
+            })});
+    } // the game's own handle is gone
+
+    registry.endFrame(); // unloads assets nothing refers to
+    CHECK(level.world().get<SpriteRenderer>(entity).texture.isLoaded());
+    CHECK(extract(level).packet.sprites.size() == 1);
+
+    level.world().destroy(entity);
+    registry.endFrame();
+    CHECK(registry.size() == 0); // the last reference went with the entity
+}
+
 TEST_CASE("Render extraction: entities spawned this frame are drawn this frame", "[scene][render]") {
     Scene level("level");
     addCamera(level);
     level.systems().add(ecs::Phase::Update, "spawn", [](ecs::SystemContext& ctx) {
         const ecs::Entity entity = ctx.commands().create();
         ctx.commands().add<Transform>(entity);
-        ctx.commands().add<SpriteRenderer>(entity);
+        ctx.commands().add<SpriteRenderer>(entity, SpriteRenderer{.texture = testTexture()});
     });
     level.run(ecs::Phase::Update);
     CHECK(extract(level).packet.sprites.size() == 1);

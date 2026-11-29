@@ -63,15 +63,16 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
         });
     std::vector<scene::TileProperties> properties(demo::CellCount);
     properties[demo::Wall].solid = true;
-    Result<scene::Tileset> tileset = scene::Tileset::grid(
-        texture, {.cellSize = {demo::kCellSize, demo::kCellSize}, .count = demo::CellCount},
-        std::move(properties));
-    if (!tileset) {
-        TESERRA_LOG_ERROR(LogCategory::App, "Cannot cut the atlas: {}", tileset.error());
-        return 1;
+    const assets::Asset<scene::Tileset> tileset = app.assets().load<scene::Tileset>("game://tileset", [&] {
+        return scene::Tileset::grid(
+            texture, {.cellSize = {demo::kCellSize, demo::kCellSize}, .count = demo::CellCount},
+            std::move(properties));
+    });
+    if (!tileset.isLoaded()) {
+        return 1; // the registry logged why
     }
 
-    demo::Flow flow(app, *tileset);
+    demo::Flow flow(app, tileset);
 
 #if TESERRA_WITH_DEBUG_UI
     // The game's own debug window, listed in the debug UI's View menu next to the engine's.
