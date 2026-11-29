@@ -262,6 +262,8 @@ Outputs& outputs() {
     return instance;
 }
 
+constinit std::atomic<bool> configured{false};
+
 } // namespace
 
 LogCategory registerCategory(std::string_view name) {
@@ -316,12 +318,17 @@ Result<void> configure(const LogConfig& config) {
     }
 
     outputs().setSinks(std::move(sinks));
+    configured.store(true, std::memory_order_release);
 
     if (!fileError.empty()) {
         return fail(ErrorCode::IoFailure, Module::Core, "Cannot open log file '{}': {}",
                     toUtf8(config.filePath), fileError);
     }
     return {};
+}
+
+bool isConfigured() noexcept {
+    return configured.load(std::memory_order_acquire);
 }
 
 void flush() {

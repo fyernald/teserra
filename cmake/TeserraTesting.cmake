@@ -262,4 +262,19 @@ function(teserra_add_smoke_run name)
         SKIP_REGULAR_EXPRESSION "${TESERRA_SMOKE_SKIP_REGEX}"
         LABELS "examples"
     )
+
+    # The App writes teserra.log next to the executable (AppConfig::logFile), which testers attach to their
+    # reports: a stale one is deleted before the run and the new one must exist after it (#337).
+    set(log_file "$<TARGET_FILE_DIR:${arg_TARGET}>/teserra.log")
+    add_test(NAME examples.${name}.log_file.clear COMMAND ${CMAKE_COMMAND} -E rm -f ${log_file})
+    add_test(NAME examples.${name}.log_file COMMAND ${CMAKE_COMMAND} -E cat ${log_file})
+    set_tests_properties(examples.${name}.log_file.clear PROPERTIES FIXTURES_SETUP examples.${name}.log_cleared)
+    set_tests_properties(examples.${name} PROPERTIES
+        FIXTURES_REQUIRED examples.${name}.log_cleared
+        FIXTURES_SETUP examples.${name}.log_written)
+    set_tests_properties(examples.${name}.log_file PROPERTIES FIXTURES_REQUIRED examples.${name}.log_written)
+    # Every run of the example writes the same file, so none of them runs while it is deleted or checked.
+    set_tests_properties(${runs} examples.${name}.log_file.clear examples.${name}.log_file PROPERTIES
+        RESOURCE_LOCK examples.${name}.log
+        LABELS "examples")
 endfunction()

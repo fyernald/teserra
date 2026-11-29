@@ -274,6 +274,16 @@ TEST_CASE("log: configure reports a log file that cannot be opened", "[core][log
     CHECK(result.error().message.starts_with("Cannot open log file '"));
     // Logged by the caller that handles it, not by configure() (ADR-0016).
     CHECK(capture.records().empty());
+    // The other outputs are set up, so the log counts as configured.
+    CHECK(log::isConfigured());
+
+    config.filePath.clear();
+    REQUIRE(log::configure(config));
+}
+
+TEST_CASE("log: isConfigured is true once configure has been called", "[core][log]") {
+    // The test runner configures the log before any test (test_support.cpp), as a game may before its App.
+    CHECK(log::isConfigured());
 }
 
 #if TESERRA_ENABLE_ASSERTS

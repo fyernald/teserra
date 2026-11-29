@@ -6,7 +6,8 @@
 //   teserra_rhi_triangle                               runs until Escape or close
 //   teserra_rhi_triangle --frames 120 --hidden-window  smoke run: 120 frames in a hidden window
 //
-// Everything that is logged also goes to teserra.log in the working directory, for hardware-check reports.
+// Everything that is logged also goes to teserra.log next to the executable (the App writes it), for
+// hardware-check reports.
 
 #include <teserra/core/log.hpp>
 #include <teserra/core/math.hpp>
@@ -205,10 +206,6 @@ private:
 } // namespace
 
 int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
-    if (const Result<void> logged = log::configure({.filePath = "teserra.log"}); !logged) {
-        TESERRA_LOG_WARN(LogCategory::App, "No log file: {}", logged.error());
-    }
-
     engine::App app{{.title = "Teserra: RHI triangle", .args = {argc, argv}}};
     if (!app.isInitialized()) {
         log::flush();

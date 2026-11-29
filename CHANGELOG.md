@@ -4,6 +4,10 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ## [Unreleased]
 
+### Fixed
+
+- Every App writes `teserra.log` next to its executable, as the docs and the release READMEs say (#337); only `rhi_triangle` and `sprite_stress` did, in the working directory. `AppConfig::logFile` names the file (relative to the executable's directory, empty for none). The App sets up the log only if the game hasn't called `log::configure()` first (new `log::isConfigured()`). A file that can't be opened logs a warning, and the game still starts. Each example's smoke run now checks that the file exists, and so does the Linux archive's.
+
 ## [0.2.0] - 2026-11-28
 
 Linux, sound and in-game debug tools: Teserra runs on Windows and Ubuntu, plays sound, and has a Dear ImGui debug overlay. Games can also use it as an installed CMake package.

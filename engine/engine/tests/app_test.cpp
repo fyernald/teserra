@@ -1,5 +1,7 @@
 #include <teserra/engine/app.hpp>
 
+#include <teserra/core/log.hpp>
+#include <teserra/platform/file_system.hpp>
 #include <teserra/test/assert.hpp>
 #include <teserra/test/log_capture.hpp>
 
@@ -11,7 +13,9 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <filesystem>
 #include <memory>
+#include <string>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -390,4 +394,23 @@ TEST_CASE("App: several Apps can exist side by side", "[engine][app]") {
     CHECK(a.app.frameCount() == 2);
     CHECK(b.app.frameCount() == 5);
     CHECK(&a.app.window() != &b.app.window());
+}
+
+TEST_CASE("App: leaves a log configured before it alone and writes no log file", "[engine][app]") {
+    // The test runner configures the log before any test (test_support.cpp), as a game may before its App.
+    REQUIRE(log::isConfigured());
+    platform::NativeFileSystem fileSystem;
+    const Result<std::string> executableDirectory = fileSystem.executableDirectory();
+    REQUIRE(executableDirectory);
+    const std::string logFile = "teserra_app_log_test.log";
+    const std::string path = *executableDirectory + '/' + logFile;
+    std::filesystem::remove(std::filesystem::path{
+        std::u8string_view{reinterpret_cast<const char8_t*>(path.data()), path.size()}});
+
+    AppConfig config = headlessConfig();
+    config.logFile = logFile;
+    HeadlessApp headless{config};
+    REQUIRE(headless.app.isInitialized());
+
+    CHECK_FALSE(fileSystem.exists(path));
 }
