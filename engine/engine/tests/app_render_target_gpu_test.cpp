@@ -93,8 +93,7 @@ TEST_CASE("Renderer: a fixed-resolution scene is scaled crisply into the output 
                               .texture = white});
 
     const int exitCode = app.run({.render = [&](App& running, rhi::CommandList& commands) {
-        REQUIRE(running.renderer() != nullptr);
-        running.renderer()->render(
+        running.renderer().render(
             packet, {.texture = output, .format = rhi::Format::Rgba8Unorm, .size = kOutputSize}, commands);
         // After the composite: render to texture, then sample it, then copy, with no barrier in the renderer.
         commands.copyTextureToBuffer(
@@ -182,8 +181,7 @@ TEST_CASE("Renderer: a sprite with a custom material draws with its parameters o
                                   .material = &green});
 
         const int exitCode = app.run({.render = [&](App& running, rhi::CommandList& commands) {
-            REQUIRE(running.renderer() != nullptr);
-            running.renderer()->render(
+            running.renderer().render(
                 packet, {.texture = output, .format = rhi::Format::Rgba8Unorm, .size = kOutputSize},
                 commands);
             commands.copyTextureToBuffer(

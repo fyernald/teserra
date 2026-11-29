@@ -187,13 +187,15 @@ TEST_CASE("App: services assert when initialization failed", "[engine][app]") {
     REQUIRE_ASSERTS(static_cast<void>(fixture.app.platform()));
     REQUIRE_ASSERTS(static_cast<void>(fixture.app.mounts()));
     REQUIRE_ASSERTS(static_cast<void>(fixture.app.device()));
+    REQUIRE_ASSERTS(static_cast<void>(fixture.app.renderer()));
 }
 
-TEST_CASE("App: without a backend there is no device", "[engine][app]") {
+TEST_CASE("App: without a backend there is no device and no renderer", "[engine][app]") {
     HeadlessApp fixture;
 
     REQUIRE(fixture.app.isInitialized());
     REQUIRE_ASSERTS(static_cast<void>(fixture.app.device()));
+    REQUIRE_ASSERTS(static_cast<void>(fixture.app.renderer()));
     CHECK(fixture.app.backbuffer().isNull());
 }
 #endif

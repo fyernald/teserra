@@ -196,8 +196,7 @@ TEST_CASE("App: a fixed scene resolution sizes extraction and is scaled to the w
     CHECK(extraction.targetSize == UVec2{320, 180});
     REQUIRE(extraction.packet.views.size() == 1);
     CHECK(extraction.packet.views[0].camera.viewportSize == Vec2{320.0F, 180.0F});
-    REQUIRE(app.renderer() != nullptr);
-    CHECK(app.renderer()->composite({640, 360}).scale == 2.0F);
+    CHECK(app.renderer().composite({640, 360}).scale == 2.0F);
     const auto& device = static_cast<rhi::null::NullDevice&>(app.device());
     REQUIRE(device.submitted().size() == 1);
     const std::string commands = rhi::describeCommands(*device.submitted()[0]);
@@ -210,8 +209,7 @@ TEST_CASE("App: a camera renders into a render target that a sprite shows",
     REQUIRE(app.isInitialized());
     scene::Scene& level = app.scenes().create("level");
     buildScene(level, whiteTexture(app), 1);
-    REQUIRE(app.renderer() != nullptr);
-    const renderer::RenderTargetHandle minimap = *app.renderer()->createRenderTarget({.size = {64, 64}});
+    const renderer::RenderTargetHandle minimap = *app.renderer().createRenderTarget({.size = {64, 64}});
     const ecs::Entity mapCamera = level.spawn();
     level.add<scene::Transform>(mapCamera);
     level.add<scene::Camera>(mapCamera, scene::Camera{.order = -1, .target = minimap});
@@ -219,7 +217,7 @@ TEST_CASE("App: a camera renders into a render target that a sprite shows",
     const ecs::Entity map = level.spawn();
     level.add<scene::Transform>(map, scene::Transform{.position = {-3.0F, 0.0F, 0.0F}});
     level.add<scene::SpriteRenderer>(
-        map, scene::SpriteRenderer{.texture = app.renderer()->renderTarget(minimap)->texture});
+        map, scene::SpriteRenderer{.texture = app.renderer().renderTarget(minimap)->texture});
 
     CHECK(app.run(level) == 0);
     const auto& extraction = level.world().resource<scene::RenderExtraction>();
@@ -230,6 +228,17 @@ TEST_CASE("App: a camera renders into a render target that a sprite shows",
     // Sprites: the minimap's pass, then the scene's; then the composite.
     CHECK(countOf(commands, "BeginRenderPass") == 3);
     CHECK(commands.find(
-              std::format("BeginRenderPass color0={}", app.renderer()->renderTarget(minimap)->texture)) <
+              std::format("BeginRenderPass color0={}", app.renderer().renderTarget(minimap)->texture)) <
           commands.find("PushDebugGroup \"Composite\""));
+}
+
+TEST_CASE("App: creates its renderer with the device, before the first frame", "[engine][app][renderer]") {
+    AppConfig config = nullConfig(1);
+    config.sceneTarget = {.resolution = UVec2{320, 180}};
+    App app(config, std::make_unique<test::HeadlessPlatform>());
+    REQUIRE(app.isInitialized());
+
+    // Ready for a game to create camera targets before run(), with the configured scene target.
+    CHECK(app.renderer().sceneTarget().resolution == UVec2{320, 180});
+    CHECK(app.renderer().createRenderTarget({.size = {64, 64}}).has_value());
 }

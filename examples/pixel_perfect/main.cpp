@@ -152,10 +152,7 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
     if (!app.isInitialized()) {
         return 1;
     }
-    renderer::Renderer* const renderer = app.renderer();
-    if (renderer == nullptr) {
-        return 1; // logged
-    }
+    renderer::Renderer& renderer = app.renderer();
 
     // The art, as a texture asset that the sprite sheet keeps loaded.
     const std::vector<std::byte> art = drawArt();
@@ -170,7 +167,7 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
     }
 
     // The minimap's target: a camera renders the whole field into it every frame.
-    auto minimap = renderer->createRenderTarget({.size = kMinimapSize, .debugName = "Minimap"});
+    auto minimap = renderer.createRenderTarget({.size = kMinimapSize, .debugName = "Minimap"});
     if (!minimap) {
         TESERRA_LOG_ERROR(LogCategory::App, "Cannot create the minimap: {}", minimap.error());
         return 1;
@@ -232,7 +229,7 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
                                                  (kViewHeight * 0.5F) - (mapSize.y * 0.5F) - 0.25F, 0.0F}});
     level.add<scene::SpriteRenderer>(
         mapSprite, scene::SpriteRenderer{
-                       .texture = renderer->renderTarget(*minimap)->texture, .size = mapSize, .layer = 100});
+                       .texture = renderer.renderTarget(*minimap)->texture, .size = mapSize, .layer = 100});
     scene::setParent(level.world(), mapSprite, camera);
 
     level.systems()
@@ -260,9 +257,9 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
                         debug.setEnabled(!debug.isEnabled());
                     }
                     if (input.wasPressed(platform::Key::F2)) {
-                        renderer::SceneTargetConfig target = renderer->sceneTarget();
+                        renderer::SceneTargetConfig target = renderer.sceneTarget();
                         target.resolution = target.resolution.x == 0 ? kResolution : UVec2{0U};
-                        renderer->setSceneTarget(target);
+                        renderer.setSceneTarget(target);
                         TESERRA_LOG_INFO(LogCategory::App, "Scene resolution: {}",
                                          target.resolution.x == 0 ? "the window's" : "320x180");
                     }

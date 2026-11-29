@@ -191,6 +191,7 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
     m_assets->registerLoader<assets::TiledMap>(std::make_unique<assets::TiledMapLoader>());
     if (m_device) {
         TESERRA_TRY(renderer::registerAssetLoaders(*m_assets, *m_device));
+        TESERRA_TRY(createRenderer());
     }
     audio::registerAssetLoaders(*m_assets);
     TESERRA_TRY_ASSIGN(m_audio, createAudio(m_config.audio));
@@ -391,7 +392,7 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
             const rhi::Swapchain* swapchain = m_device ? m_device->swapchain() : nullptr;
             const UVec2 outputSize = swapchain != nullptr ? swapchain->size() : UVec2{0U};
             // The App's renderer draws the scene unless the game renders itself.
-            const renderer::Renderer* drawer = m_device && !callbacks.render ? renderer() : nullptr;
+            const renderer::Renderer* drawer = m_device && !callbacks.render ? &renderer() : nullptr;
             extraction->targetSize = drawer != nullptr ? drawer->sceneSize(outputSize) : outputSize;
             extraction->renderer = drawer;
             if (m_device && !m_chunkMeshes) {
@@ -423,7 +424,7 @@ void App::render(const AppCallbacks& callbacks, scene::Scene* active) {
         rhi::CommandList& commands = device.acquireCommandList();
         const scene::RenderExtraction* extraction =
             active != nullptr ? active->world().tryResource<scene::RenderExtraction>() : nullptr;
-        renderer::Renderer* sceneDrawer = !callbacks.render && extraction != nullptr ? renderer() : nullptr;
+        renderer::Renderer* sceneDrawer = !callbacks.render && extraction != nullptr ? &renderer() : nullptr;
         if (callbacks.render) {
             callbacks.render(*this, commands);
         } else if (sceneDrawer != nullptr) {
@@ -454,38 +455,32 @@ bool App::hasNoImage() const noexcept {
     return swapchain != nullptr && (swapchain->size().x == 0 || swapchain->size().y == 0);
 }
 
-renderer::Renderer* App::renderer() {
-    TESERRA_ASSERT(m_device != nullptr, "App::renderer() needs a device (AppConfig::backend)");
-    if (m_renderer != nullptr || m_rendererFailed || m_device == nullptr) {
-        return m_renderer.get();
-    }
-    const auto create = [&]() -> Result<std::unique_ptr<renderer::Renderer>> {
-        TESERRA_TRY_ASSIGN(std::unique_ptr<renderer::Renderer> created,
-                           renderer::Renderer::create(*m_device, {.scene = m_config.sceneTarget}));
-        TESERRA_TRY_ASSIGN(
-            std::unique_ptr<renderer::SpritePass> sprites,
-            renderer::SpritePass::create(*m_device, created->frameGroupLayout(), m_config.spritePass));
+renderer::Renderer& App::renderer() {
+    // The message is formatted only when the assertion fails, and then m_initError holds the error.
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
+    TESERRA_ASSERT(isInitialized(), "The App failed to initialize: {}", *m_initError);
+    TESERRA_ASSERT(m_renderer != nullptr, "The App has no renderer: AppConfig::backend is std::nullopt");
+    return *m_renderer;
+}
+
+Result<void> App::createRenderer() {
+    TESERRA_TRY_ASSIGN(std::unique_ptr<renderer::Renderer> created,
+                       renderer::Renderer::create(*m_device, {.scene = m_config.sceneTarget}));
+    TESERRA_TRY_ASSIGN(
+        std::unique_ptr<renderer::SpritePass> sprites,
+        renderer::SpritePass::create(*m_device, created->frameGroupLayout(), m_config.spritePass));
 #if TESERRA_WITH_DEBUG_UI
-        m_spritePass = sprites.get();
+    m_spritePass = sprites.get();
 #endif
-        created->addPass(std::move(sprites));
-        TESERRA_TRY_ASSIGN(std::unique_ptr<renderer::DebugPass> debug,
-                           renderer::DebugPass::create(*m_device, created->frameGroupLayout()));
+    created->addPass(std::move(sprites));
+    TESERRA_TRY_ASSIGN(std::unique_ptr<renderer::DebugPass> debug,
+                       renderer::DebugPass::create(*m_device, created->frameGroupLayout()));
 #if TESERRA_WITH_DEBUG_UI
-        m_debugPass = debug.get();
+    m_debugPass = debug.get();
 #endif
-        created->addPass(std::move(debug));
-        return created;
-    };
-    if (Result<std::unique_ptr<renderer::Renderer>> created = create(); created) {
-        m_renderer = std::move(*created);
-    } else {
-        // A game that cannot draw its scene ends with an error instead of showing a black window.
-        TESERRA_LOG_ERROR(LogCategory::App, "Cannot create the scene renderer: {}", created.error());
-        m_rendererFailed = true;
-        quit(1);
-    }
-    return m_renderer.get();
+    created->addPass(std::move(debug));
+    m_renderer = std::move(created);
+    return {};
 }
 
 void App::quit(int exitCode) noexcept {

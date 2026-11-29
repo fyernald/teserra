@@ -237,11 +237,11 @@ public:
     [[nodiscard]] audio::AudioEngine& audio();
     /// The GPU device; AppConfig::backend must not be std::nullopt (asserted).
     [[nodiscard]] rhi::Device& device();
-    /// The renderer that draws scenes when there is no render callback, created on first use with
-    /// AppConfig::sceneTarget, its sprite pass and its debug pass; nullptr if it could not be created
-    /// (logged, and run() then ends with 1). Games create the render targets of cameras with it. Needs a
-    /// device (asserted).
-    [[nodiscard]] renderer::Renderer* renderer();
+    /// The renderer that draws scenes when there is no render callback, with AppConfig::sceneTarget, its
+    /// sprite pass and its debug pass. Created during initialization with the device; if it cannot be
+    /// created, initialization fails. Games create the render targets of cameras with it. Needs a device
+    /// (asserted).
+    [[nodiscard]] renderer::Renderer& renderer();
     /// The swapchain image of the current frame, to render into during AppCallbacks::render; a null handle
     /// outside it.
     [[nodiscard]] rhi::TextureHandle backbuffer() const noexcept { return m_backbuffer; }
@@ -281,6 +281,8 @@ private:
     Result<void> initialize(Result<std::unique_ptr<platform::Platform>> platform);
     // Mounts AppConfig::mounts and the defaults on the platform's file system.
     Result<void> mountAssets();
+    // Creates m_renderer with its sprite and debug passes on the device.
+    Result<void> createRenderer();
     // One frame of the main loop: beginFrame(), the poll, finishFrame().
     void runFrame(const AppCallbacks& callbacks);
     // The frame boundary (scene switch, Startup) and a fresh input state and event queue.
@@ -323,7 +325,6 @@ private:
     std::unique_ptr<audio::AudioEngine> m_audio;
     // After the device, so it is destroyed before it.
     std::unique_ptr<renderer::Renderer> m_renderer;
-    bool m_rendererFailed = false;
     // The meshes of tilemap chunks of the active scene, built during its Extract; after the device.
     std::unique_ptr<renderer::ChunkMeshCache> m_chunkMeshes;
     // After the device: scenes are destroyed first, so GPU resources they hold go before the device.
