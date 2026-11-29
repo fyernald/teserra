@@ -4,6 +4,10 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- Font data and text layout (#379, [ADR-0031](docs/adr/0031-text-msdf-fonts.md), [renderer.md](docs/architecture/renderer.md#text)): `renderer::FontData` holds a font's metrics, glyphs, kerning and atlas, and reads and writes the `.tfont` format; `renderer::layoutText()` turns UTF-8 text into positioned glyph quads with kerning, line breaks, word wrap and left / center / right alignment, without allocating when its `TextLayout` is reused; `measureText()`, `decodeUtf8()`. The font tool and the text component that use them follow.
+
 ## [0.3.2] - 2026-11-29
 
 An in-engine visual profiler: the frame's CPU zones on every thread and the GPU time of every render pass, in a Profiler window of the debug UI, without Tracy.

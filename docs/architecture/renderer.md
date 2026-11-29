@@ -201,6 +201,13 @@ Shapes accumulate in a `DebugDrawList` (line vertices in 3D) and are drawn in th
 - **Targets:** the pass loads each view's target, color and depth, one render pass per run of views with the same target, with pipelines per target layout.
 - **Not yet:** depth testing. Scene targets have a depth attachment since #95, but nothing in 2D writes depth yet, so the option waits for a material that does.
 
+## Text
+
+Text follows [ADR-0031](../adr/0031-text-msdf-fonts.md): fonts are MSDF glyph atlases made at build time (or bitmap fonts for pixel art), laid out on the CPU and drawn as glyph quads.
+
+- **`renderer::FontData`** (`<teserra/renderer/font_data.hpp>`, #379): the font as data, independent of the GPU. Metrics in ems (ascender, descender, line height), glyphs sorted by code point (advance, quad around the pen, atlas UVs), kerning pairs, and the RGBA8 atlas. `write()` / `read()` are the `.tfont` binary format the font tool produces.
+- **`renderer::layoutText()`** (`<teserra/renderer/text_layout.hpp>`): UTF-8 in (invalid bytes become U+FFFD), positioned quads out, in the units of the text's size per em: kerning, `\n`, word wrap at a width (at the last space, or inside a word longer than a line), left / center / right alignment in the block's width, and the font's fallback glyph (U+FFFD or `?`) for missing code points. The block's origin is the top-left corner of its first line, y up. A reused `TextLayout` allocates nothing. No shaping.
+
 ## 3D readiness checklist
 
 Apply this checklist to **every** 2D renderer or scene feature. Issues that touch rendering quote the relevant rows in their acceptance criteria.
