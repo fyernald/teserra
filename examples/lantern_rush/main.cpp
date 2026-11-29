@@ -3,10 +3,11 @@
 // on its own. Banished shades leave sparks of XP; every level offers a choice of three upgrades. Survive as
 // long as you can.
 //
+//   Enter (or Start)             begin on the title screen, resume, try again after the lantern goes out
 //   WASD / arrows / left stick   move
 //   1, 2, 3 (or X, A, B)         choose an upgrade on level-up
-//   Enter (or Start)             try again after the lantern goes out
-//   Esc                          quit
+//   Esc (or Back, Start)         pause; Esc again (or on the title and game-over screens) quits
+//   M                            mute or unmute the music
 //   `                            the debug UI
 //
 //   teserra_lantern_rush                                  until Escape or close
@@ -77,31 +78,55 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
     // Frame times for --stress: the mean over 5 seconds.
     f64 stressSeconds = 0.0;
     u32 stressFrames = 0;
+    bool musicMuted = false;
     const int exitCode = app.run(
         level, {.update = [&](App& running, f32 dt) {
             const Input& input = running.input();
-            if (input.wasPressed(Key::Escape)) {
-                running.quit();
-            }
             World& world = level.world();
-            const lantern::GameState& state = world.resource<lantern::GameState>();
+            lantern::GameState& state = world.resource<lantern::GameState>();
             const std::optional<u32> pad = input.firstGamepad();
             const auto pressed = [&](Key key, GamepadButton button) {
                 return input.wasPressed(key) || (pad && input.wasPressed(*pad, button));
             };
-            if (autoplay && state.phase == lantern::RoundPhase::LevelUp) {
-                lantern::chooseUpgrade(world, state.level % 3);
-            } else if (state.phase == lantern::RoundPhase::LevelUp) {
-                if (pressed(Key::Digit1, GamepadButton::West)) {
-                    lantern::chooseUpgrade(world, 0);
-                } else if (pressed(Key::Digit2, GamepadButton::South)) {
-                    lantern::chooseUpgrade(world, 1);
-                } else if (pressed(Key::Digit3, GamepadButton::East)) {
-                    lantern::chooseUpgrade(world, 2);
-                }
-            } else if (state.phase == lantern::RoundPhase::GameOver &&
-                       pressed(Key::Enter, GamepadButton::Start)) {
-                lantern::restart(world);
+            const bool confirm = pressed(Key::Enter, GamepadButton::Start);
+            const bool back = pressed(Key::Escape, GamepadButton::Back);
+            if (input.wasPressed(Key::M)) {
+                musicMuted = !musicMuted;
+                running.audio().setBusMuted(teserra::audio::Bus::Music, musicMuted);
+            }
+            using lantern::RoundPhase;
+            switch (state.phase) {
+                case RoundPhase::Title:
+                case RoundPhase::Paused:
+                    if (confirm) {
+                        state.phase = RoundPhase::Playing;
+                    } else if (back) {
+                        running.quit();
+                    }
+                    break;
+                case RoundPhase::Playing:
+                    if (back || (pad && input.wasPressed(*pad, GamepadButton::Start))) {
+                        state.phase = RoundPhase::Paused;
+                    }
+                    break;
+                case RoundPhase::LevelUp:
+                    if (autoplay) {
+                        lantern::chooseUpgrade(world, state.level % 3);
+                    } else if (pressed(Key::Digit1, GamepadButton::West)) {
+                        lantern::chooseUpgrade(world, 0);
+                    } else if (pressed(Key::Digit2, GamepadButton::South)) {
+                        lantern::chooseUpgrade(world, 1);
+                    } else if (pressed(Key::Digit3, GamepadButton::East)) {
+                        lantern::chooseUpgrade(world, 2);
+                    }
+                    break;
+                case RoundPhase::GameOver:
+                    if (confirm) {
+                        lantern::restart(world);
+                    } else if (back) {
+                        running.quit();
+                    }
+                    break;
             }
             if (stress > 0) {
                 stressSeconds += dt;

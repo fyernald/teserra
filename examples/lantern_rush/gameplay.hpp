@@ -79,6 +79,7 @@ enum class HudKind : teserra::u8 {
     Timer,
     Message,
     Boss,
+    Title,
 };
 
 struct Hud {
@@ -86,7 +87,9 @@ struct Hud {
 };
 
 enum class RoundPhase : teserra::u8 {
+    Title,
     Playing,
+    Paused,
     LevelUp,
     GameOver,
 };
@@ -119,6 +122,9 @@ struct GameState {
     u32 level = 1;
     u32 xp = 0;
     u32 kills = 0;
+    /// The session's best round, kept across restarts.
+    f32 bestSeconds = 0.0F;
+    u32 bestKills = 0;
     // Stats the upgrades raise.
     f32 speed = 4.5F;
     f32 damage = 10.0F;
