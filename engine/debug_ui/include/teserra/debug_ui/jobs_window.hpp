@@ -34,6 +34,14 @@ struct JobsLoad {
     f64 inlinePerSecond = 0.0;
 };
 
+/// The counters of a JobSystem at one moment, for JobsMonitor. (At namespace scope: Clang 18 cannot emplace
+/// an std::optional of a nested struct with member initializers inside its enclosing class.)
+struct JobsSnapshot {
+    f64 seconds = 0.0;
+    JobSystemStats stats{};
+    std::vector<JobThreadStats> workers;
+};
+
 /// Turns snapshots of a JobSystem's counters into its load. Separate from drawing, so it can be tested.
 class JobsMonitor {
 public:
@@ -49,16 +57,10 @@ public:
     [[nodiscard]] const JobsLoad& load() const noexcept { return m_load; }
 
 private:
-    struct Snapshot {
-        f64 seconds = 0.0;
-        JobSystemStats stats{};
-        std::vector<JobThreadStats> workers;
-    };
+    void take(const JobSystem& jobs, f64 nowSeconds, JobsSnapshot& into) const;
 
-    void take(const JobSystem& jobs, f64 nowSeconds, Snapshot& into) const;
-
-    std::optional<Snapshot> m_previous;
-    Snapshot m_current;
+    std::optional<JobsSnapshot> m_previous;
+    JobsSnapshot m_current;
     JobsLoad m_load;
 };
 

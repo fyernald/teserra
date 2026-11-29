@@ -43,7 +43,7 @@ void loadBar(const char* label, f32 load) {
 
 } // namespace
 
-void JobsMonitor::take(const JobSystem& jobs, f64 nowSeconds, Snapshot& into) const {
+void JobsMonitor::take(const JobSystem& jobs, f64 nowSeconds, JobsSnapshot& into) const {
     into.seconds = nowSeconds;
     into.stats = jobs.stats();
     into.workers.resize(jobs.workerCount());
@@ -58,7 +58,7 @@ bool JobsMonitor::sample(const JobSystem& jobs, f64 nowSeconds) {
         take(jobs, nowSeconds, *m_previous);
         return false;
     }
-    Snapshot& previous = *m_previous;
+    JobsSnapshot& previous = *m_previous;
     const bool restarted =
         jobs.workerCount() != previous.workers.size() || jobs.stats().submitted < previous.stats.submitted;
     if (restarted) {
