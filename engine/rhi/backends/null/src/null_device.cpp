@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <memory>
 #include <optional>
@@ -419,6 +420,18 @@ void NullDevice::beginFrame() {
     }
     m_commandListsInUse = 0;
     m_submitted.clear();
+    // The slot's previous frame is complete: its timings are results now.
+    TimedFrame& timed = m_timedFrames[frameSlot()];
+    if (timed.timed) {
+        for (const backend::GpuTimingFrame::Group& group : timed.groups.groups()) {
+            if (group.closed) {
+                m_gpuResults.add(timed.groups.name(group), group.begin, group.end, group.depth,
+                                 timed.groups.frame());
+            }
+        }
+    }
+    timed.timed = m_gpuTiming;
+    timed.groups.reset(m_frame, 0);
     m_inFrame = true;
 }
 
@@ -450,6 +463,19 @@ void NullDevice::submit(CommandList& commands) {
         validateCommands(commands, NullLookup(*this), m_limits);
     }
     m_submitted.push_back(&commands);
+    TimedFrame& timed = m_timedFrames[frameSlot()];
+    if (m_inFrame && timed.timed) {
+        for (const Command command : commands.commands()) {
+            const auto now = static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                                  std::chrono::steady_clock::now().time_since_epoch())
+                                                  .count());
+            if (command.type() == CommandType::PushDebugGroup) {
+                static_cast<void>(timed.groups.begin(command.debugLabel(), now));
+            } else if (command.type() == CommandType::PopDebugGroup) {
+                timed.groups.end(now);
+            }
+        }
+    }
 }
 
 usize NullDevice::liveObjectCount() const noexcept {

@@ -276,10 +276,34 @@ void App::runFrame(const AppCallbacks& callbacks) {
     finishFrame(callbacks);
 }
 
+#if TESERRA_WITH_PROFILER
+void App::collectGpuTimings() {
+    if (!m_device) {
+        return;
+    }
+    // Timings arrive a few frames late; each goes to the profiler frame its device frame was recorded in, if
+    // that frame is still in the history.
+    Profiler& profiler = Profiler::instance();
+    m_device->forEachGpuTiming([&](const rhi::GpuTiming& timing) {
+        ProfileFrame* const frame = profiler.frameByIndex(
+            m_profilerFrameOfDeviceFrame[timing.frame % m_profilerFrameOfDeviceFrame.size()]);
+        if (frame == nullptr || frame->gpuZones.size() == Profiler::kMaxGpuZones) {
+            return;
+        }
+        frame->gpuZones.push_back(ProfileZone{.startNs = timing.startNs,
+                                              .endNs = timing.endNs,
+                                              .name = profiler.intern(timing.name),
+                                              .depth = timing.depth,
+                                              .thread = Profiler::kGpuThread});
+    });
+}
+#endif
+
 void App::beginFrame() {
     TESERRA_PROFILE_FRAME_MARK();
 #if TESERRA_WITH_PROFILER
     Profiler::instance().endFrame(); // the engine profiler's frame boundary, read by the Profiler window
+    collectGpuTimings();
 #endif
     // The frame boundary: a scene switch requested during the previous frame takes effect here. The active
     // scene stays the same for the rest of the frame, whatever is requested during it.
@@ -450,6 +474,12 @@ void App::render(const AppCallbacks& callbacks, scene::Scene* active) {
     TESERRA_PROFILE_SCOPE("Render");
     rhi::Device& device = *m_device;
     rhi::Swapchain* swapchain = device.swapchain();
+#if TESERRA_WITH_PROFILER
+    // GPU timings of this device frame belong to the profiler frame being recorded now (#371).
+    device.setGpuTiming(Profiler::instance().isRecording());
+    m_profilerFrameOfDeviceFrame[device.frameNumber() % m_profilerFrameOfDeviceFrame.size()] =
+        Profiler::instance().currentFrameIndex();
+#endif
     device.beginFrame();
     m_backbuffer = swapchain != nullptr ? swapchain->acquireNextImage() : rhi::TextureHandle{};
     // Without an image (minimized window), there is nothing to render into or present this frame.

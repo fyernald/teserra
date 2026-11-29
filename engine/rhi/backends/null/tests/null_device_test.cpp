@@ -19,6 +19,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace teserra;
@@ -626,4 +627,58 @@ TEST_CASE("Null backend: without validation, anything is kept", "[rhi_null]") {
     });
 
     CHECK(device->submitted().size() == 1);
+}
+
+TEST_CASE("Null backend: GPU timings of debug groups arrive when their frame slot is reused",
+          "[rhi_null][timing]") {
+    const auto device = null::createHeadlessDevice();
+    REQUIRE(device->isGpuTimingSupported());
+    CHECK_FALSE(device->isGpuTiming());
+    const auto frameWithGroups = [&](int groups) {
+        device->beginFrame();
+        CommandList& cmd = device->acquireCommandList();
+        cmd.pushDebugGroup("Pass");
+        for (int i = 0; i < groups; ++i) {
+            cmd.pushDebugGroup("Inner");
+            cmd.popDebugGroup();
+        }
+        cmd.popDebugGroup();
+        device->submit(cmd);
+        device->endFrame();
+    };
+    std::vector<std::pair<std::string, GpuTiming>> seen;
+    const auto read = [&] {
+        device->forEachGpuTiming(
+            [&](const GpuTiming& timing) { seen.emplace_back(std::string(timing.name), timing); });
+    };
+
+    frameWithGroups(1); // timing off: nothing
+    device->setGpuTiming(true);
+    for (u32 frame = 0; frame < kMaxFramesInFlight + 1; ++frame) {
+        frameWithGroups(1);
+    }
+    read();
+    // Frame 1 (the first timed one) came back when its slot was reused, at the last beginFrame().
+    REQUIRE(seen.size() == 2);
+    CHECK(seen[0].first == "Pass");
+    CHECK(seen[0].second.depth == 0);
+    CHECK(seen[0].second.frame == 1);
+    CHECK(seen[1].first == "Inner");
+    CHECK(seen[1].second.depth == 1);
+    CHECK(seen[0].second.startNs <= seen[1].second.startNs);
+    CHECK(seen[1].second.endNs <= seen[0].second.endNs);
+    seen.clear();
+    read();
+    CHECK(seen.empty()); // read once
+
+    // A frame times at most kMaxGpuTimingsPerFrame groups.
+    frameWithGroups(static_cast<int>(Device::kMaxGpuTimingsPerFrame) + 20);
+    for (u32 frame = 0; frame < kMaxFramesInFlight; ++frame) {
+        frameWithGroups(0);
+    }
+    seen.clear();
+    read();
+    CHECK(std::ranges::count_if(seen, [](const auto& entry) {
+              return entry.second.frame == kMaxFramesInFlight + 2;
+          }) == static_cast<std::ptrdiff_t>(Device::kMaxGpuTimingsPerFrame));
 }

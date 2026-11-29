@@ -10,6 +10,7 @@
 #include <teserra/rhi/binding.hpp>
 #include <teserra/rhi/buffer.hpp>
 #include <teserra/rhi/command_list.hpp>
+#include <teserra/rhi/gpu_timing.hpp>
 #include <teserra/rhi/handles.hpp>
 #include <teserra/rhi/limits.hpp>
 #include <teserra/rhi/pipeline.hpp>
@@ -22,6 +23,7 @@
 #include <memory>
 #include <span>
 #include <string_view>
+#include <type_traits>
 
 namespace teserra::platform {
 class Window;
@@ -138,6 +140,33 @@ public:
     /// Waits until the GPU has finished all submitted work: for shutdown, resizing and tests. Outside a
     /// frame, it also releases every destroyed object.
     virtual void waitIdle() = 0;
+
+    /// Frames ended since the device was created: the frame being recorded is frameNumber().
+    [[nodiscard]] virtual u64 frameNumber() const noexcept { return 0; }
+
+    /// Whether the backend can time debug groups on the GPU (<teserra/rhi/gpu_timing.hpp>). Backends without
+    /// it keep these defaults.
+    [[nodiscard]] virtual bool isGpuTimingSupported() const noexcept { return false; }
+    /// Times every debug group of the command lists submitted from the next frame on (off by default). Each
+    /// frame times at most kMaxGpuTimingsPerFrame groups.
+    virtual void setGpuTiming(bool /*enabled*/) {}
+    [[nodiscard]] virtual bool isGpuTiming() const noexcept { return false; }
+    /// Calls `visit(context, timing)` for every timed group whose results arrived since the last call (frames
+    /// the GPU has finished), oldest frame first. Results not read are dropped when newer ones replace them.
+    virtual void readGpuTimings(GpuTimingVisitor /*visit*/, void* /*context*/) {}
+
+    /// readGpuTimings() with any callable taking `const GpuTiming&`.
+    template <typename Visit>
+    void forEachGpuTiming(Visit&& visit) {
+        readGpuTimings(
+            [](void* context, const GpuTiming& timing) {
+                (*static_cast<std::remove_reference_t<Visit>*>(context))(timing);
+            },
+            &visit);
+    }
+
+    /// The groups one frame times, at most.
+    static constexpr usize kMaxGpuTimingsPerFrame = 128;
 };
 
 /// A backend's device constructor. `window` is null for a headless device; a backend that needs a window

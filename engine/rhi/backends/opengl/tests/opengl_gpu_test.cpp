@@ -1145,3 +1145,55 @@ TEST_CASE("OpenGL backend (GPU): push constants reach both stages, also after th
     device.destroy(fragment);
     checkNoWarnings(log);
 }
+
+TEST_CASE("OpenGL backend (GPU): debug groups are timed with timestamp queries",
+          "[rhi_opengl][gpu][timing]") {
+    const GpuWindow gpu = createGpuWindowOrSkip();
+    auto created = createDevice({.backend = Backend::OpenGL, .enableValidation = true}, gpu.window.get(),
+                                std::array{opengl::backendFactory()});
+    REQUIRE(created.has_value());
+    Device& device = **created;
+    if (!device.isGpuTimingSupported()) {
+        SKIP("The driver has no timestamp queries");
+    }
+    device.setGpuTiming(true);
+    Swapchain& swapchain = *device.swapchain();
+
+    struct Seen {
+        std::string name;
+        GpuTiming timing;
+    };
+    std::vector<Seen> seen;
+    for (int frame = 0; frame < 6; ++frame) {
+        device.beginFrame();
+        const TextureHandle image = swapchain.acquireNextImage();
+        REQUIRE_FALSE(image.isNull());
+        CommandList& cmd = device.acquireCommandList();
+        cmd.pushDebugGroup("Outer");
+        cmd.pushDebugGroup("Clear");
+        cmd.beginRenderPass({.colorAttachments = {{.texture = image, .loadOp = LoadOp::Clear}}});
+        cmd.endRenderPass();
+        cmd.popDebugGroup();
+        cmd.popDebugGroup();
+        device.submit(cmd);
+        swapchain.present();
+        device.endFrame();
+        device.forEachGpuTiming([&](const GpuTiming& timing) {
+            seen.push_back({.name = std::string(timing.name), .timing = timing});
+        });
+    }
+    device.waitIdle();
+
+    // The first frames' results came back while later frames were recorded.
+    REQUIRE(seen.size() >= 4);
+    for (const Seen& entry : seen) {
+        CHECK(entry.timing.endNs >= entry.timing.startNs);
+        CHECK(entry.timing.frame < 6);
+    }
+    CHECK(seen[0].name == "Outer"); // in the order the groups were opened
+    CHECK(seen[0].timing.depth == 0);
+    CHECK(seen[1].name == "Clear");
+    CHECK(seen[1].timing.depth == 1);
+    CHECK(seen[0].timing.startNs <= seen[1].timing.startNs);
+    CHECK(seen[1].timing.endNs <= seen[0].timing.endNs);
+}
