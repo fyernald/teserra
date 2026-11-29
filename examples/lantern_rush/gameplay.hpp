@@ -1,0 +1,139 @@
+#pragma once
+
+// Lantern Rush's rules: components, the game state resource and the systems that play a round. Everything
+// that touches other entities asks the collision grid (scene::queryRadius()) instead of reading collision
+// events, so a bolt hits on the frame it arrives and enemies need no pairs of their own.
+
+#include <teserra/teserra.hpp>
+
+#include "art.hpp"
+
+#include <array>
+#include <string_view>
+
+namespace lantern {
+
+using teserra::f32;
+using teserra::u32;
+using teserra::Vec2;
+
+/// Collision layers. Nothing has a mask: the game finds what it needs with queries, so the collision update
+/// computes no pairs at all.
+inline constexpr u32 kPlayerLayer = 1U << 0U;
+inline constexpr u32 kEnemyLayer = 1U << 1U;
+inline constexpr u32 kSparkLayer = 1U << 2U;
+
+struct Player {};
+
+struct Enemy {
+    f32 health = 10.0F;
+    f32 speed = 2.0F;
+    u32 xp = 1;
+};
+
+/// A bolt of lantern light, flying straight.
+struct Bolt {
+    Vec2 velocity{};
+    f32 life = 1.2F;
+    f32 damage = 10.0F;
+    u32 pierce = 0; ///< enemies it passes through before it fades
+    teserra::ecs::Entity lastHit{};
+};
+
+/// An XP spark an enemy dropped; it flies to the player once inside the pickup radius.
+struct Spark {
+    u32 xp = 1;
+    bool homing = false;
+};
+
+/// A floating damage number.
+struct Floating {
+    f32 life = 0.6F;
+};
+
+enum class HudKind : teserra::u8 {
+    Stats,
+    Timer,
+    Message,
+};
+
+struct Hud {
+    HudKind kind = HudKind::Stats;
+};
+
+enum class RoundPhase : teserra::u8 {
+    Playing,
+    LevelUp,
+    GameOver,
+};
+
+/// One of the choices of a level-up.
+enum class Upgrade : teserra::u8 {
+    Damage,
+    FireRate,
+    ExtraBolt,
+    Speed,
+    Reach,
+    Pierce,
+    Vigor,
+    Count,
+};
+
+[[nodiscard]] std::string_view upgradeName(Upgrade upgrade);
+
+/// The round: the player's stats, progress and the level-up on offer (a world resource).
+struct GameState {
+    RoundPhase phase = RoundPhase::Playing;
+    teserra::ecs::Entity player{};
+    teserra::ecs::Entity camera{};
+    f32 seconds = 0.0F;
+    f32 health = 100.0F;
+    f32 maxHealth = 100.0F;
+    f32 hurtCooldown = 0.0F;
+    u32 level = 1;
+    u32 xp = 0;
+    u32 kills = 0;
+    // Stats the upgrades raise.
+    f32 speed = 4.5F;
+    f32 damage = 10.0F;
+    f32 fireInterval = 0.6F;
+    u32 bolts = 1;
+    u32 pierce = 0;
+    f32 pickupRadius = 2.5F;
+    // Timers and counters.
+    f32 fireTimer = 0.0F;
+    f32 spawnBudget = 0.0F;
+    u32 enemies = 0;
+    u32 floating = 0;
+    u32 seed = 0x2545F491U;
+    std::array<Upgrade, 3> choices{};
+    /// Spawns this many enemies right away, then keeps the count there (--stress).
+    u32 stressEnemies = 0;
+
+    /// XP needed for the next level.
+    [[nodiscard]] u32 xpForNextLevel() const noexcept { return 4 + (level * 3); }
+    /// A random number in [0, 1).
+    f32 random() noexcept;
+};
+
+/// The half-size of the square arena, in world units.
+inline constexpr f32 kArenaHalfSize = 32.0F;
+
+/// Builds the arena, the player, the camera and the HUD in `level`, and adds the systems.
+void buildArena(teserra::scene::Scene& level, const Art& art, teserra::u32 stressEnemies);
+
+/// Applies choice `index` (0 to 2) of the level-up on offer and resumes the round.
+void chooseUpgrade(teserra::ecs::World& world, teserra::usize index);
+
+/// Clears the round's enemies, bolts and sparks and starts again.
+void restart(teserra::ecs::World& world);
+
+} // namespace lantern
+
+TESERRA_COMPONENT(lantern::Player, "LanternPlayer");
+TESERRA_COMPONENT(lantern::Enemy, "LanternEnemy");
+TESERRA_COMPONENT(lantern::Bolt, "LanternBolt");
+TESERRA_COMPONENT(lantern::Spark, "LanternSpark");
+TESERRA_COMPONENT(lantern::Floating, "LanternFloating");
+TESERRA_COMPONENT(lantern::Hud, "LanternHud");
+TESERRA_COMPONENT(lantern::GameState, "LanternGameState");

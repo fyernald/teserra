@@ -1,0 +1,105 @@
+// Lantern Rush (#395): the engine's showcase game, an original survivors-like built only on the public API.
+// Shades pour out of the dark toward the lantern bearer; the lantern fires bolts of light at the nearest one
+// on its own. Banished shades leave sparks of XP; every level offers a choice of three upgrades. Survive as
+// long as you can.
+//
+//   WASD / arrows / left stick   move
+//   1, 2, 3 (or X, A, B)         choose an upgrade on level-up
+//   Enter (or Start)             try again after the lantern goes out
+//   Esc                          quit
+//   `                            the debug UI
+//
+//   teserra_lantern_rush                                  until Escape or close
+//   teserra_lantern_rush --frames 600 --hidden-window     smoke run
+//   teserra_lantern_rush --stress 3000                    keep 3,000 shades alive, invulnerable, without
+//                                                         vsync, and log the frame time every 5 seconds
+//                                                         (#396)
+//
+// Art and sounds are made in code (art.cpp); the rules are components and systems (gameplay.cpp). Collision
+// uses the grid broadphase's radius queries for aiming, hits, pickups and crowding.
+
+#include <teserra/teserra.hpp>
+
+#include "art.hpp"
+#include "gameplay.hpp"
+
+#include <charconv>
+#include <string_view>
+
+using namespace teserra::prelude;
+
+namespace {
+
+// The number after --stress, or 0.
+u32 stressArgument(const teserra::engine::CommandLine& args) {
+    for (int i = 1; i + 1 < args.argc; ++i) {
+        if (std::string_view(args.argv[i]) == "--stress") {
+            const std::string_view value = args.argv[i + 1];
+            u32 count = 0;
+            const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), count);
+            if (error == std::errc{} && end == value.data() + value.size()) {
+                return count;
+            }
+            TESERRA_LOG_WARN(LogCategory::App, "--stress needs a number of shades, not '{}'", value);
+        }
+    }
+    return 0;
+}
+
+} // namespace
+
+int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
+    const u32 stress = stressArgument({argc, argv});
+    // A stress run measures the frame time, so it must not wait for the display.
+    App app{{.title = "Lantern Rush", .windowSize = {1280, 720}, .vsync = stress == 0, .args = {argc, argv}}};
+    if (!app.isInitialized()) {
+        return 1;
+    }
+    lantern::Art art;
+    if (!lantern::loadArt(app, art)) {
+        return 1; // the registry logged why
+    }
+    Scene& level = app.scenes().create("lantern-rush");
+    lantern::buildArena(level, art, stress);
+
+    // Frame times for --stress: the mean over 5 seconds.
+    f64 stressSeconds = 0.0;
+    u32 stressFrames = 0;
+    const int exitCode = app.run(
+        level, {.update = [&](App& running, f32 dt) {
+            const Input& input = running.input();
+            if (input.wasPressed(Key::Escape)) {
+                running.quit();
+            }
+            World& world = level.world();
+            const lantern::GameState& state = world.resource<lantern::GameState>();
+            const std::optional<u32> pad = input.firstGamepad();
+            const auto pressed = [&](Key key, GamepadButton button) {
+                return input.wasPressed(key) || (pad && input.wasPressed(*pad, button));
+            };
+            if (state.phase == lantern::RoundPhase::LevelUp) {
+                if (pressed(Key::Digit1, GamepadButton::West)) {
+                    lantern::chooseUpgrade(world, 0);
+                } else if (pressed(Key::Digit2, GamepadButton::South)) {
+                    lantern::chooseUpgrade(world, 1);
+                } else if (pressed(Key::Digit3, GamepadButton::East)) {
+                    lantern::chooseUpgrade(world, 2);
+                }
+            } else if (state.phase == lantern::RoundPhase::GameOver &&
+                       pressed(Key::Enter, GamepadButton::Start)) {
+                lantern::restart(world);
+            }
+            if (stress > 0) {
+                stressSeconds += dt;
+                ++stressFrames;
+                if (stressSeconds >= 5.0) {
+                    TESERRA_LOG_INFO(LogCategory::App, "Lantern Rush stress: {} shades, {:.2f} ms a frame",
+                                     state.enemies, stressSeconds * 1000.0 / stressFrames);
+                    stressSeconds = 0.0;
+                    stressFrames = 0;
+                }
+            }
+        }});
+    log::flush();
+    return exitCode;
+}

@@ -73,6 +73,7 @@ _EXAMPLE = re.compile(r"^[a-z][a-z0-9_]*$")
 # The examples of the release zip, in the order its README lists them: the ones with a window. The console
 # examples (CONSOLE_EXAMPLES) only print, which a double-click shows as a flashing console window.
 PACKAGED_EXAMPLES = (
+    "lantern_rush",
     "demo_game",
     "sound",
     "text",
@@ -89,6 +90,13 @@ CONSOLE_EXAMPLES = ("hello", "core_sandbox", "ecs_sandbox")
 
 # What testers should see, by example; shown in the README.
 DESCRIPTIONS = {
+    "lantern_rush": (
+        "What you should see: Lantern Rush, the engine's showcase game. A pale lantern bearer in a pool of warm\n"
+        "light on dark stone; shades drift in from every side, and the lantern fires bolts at the nearest one on\n"
+        "its own. WASD, the arrows or a gamepad's left stick move. Banished shades drop cyan sparks: walk near\n"
+        "them to collect XP. Each level pauses with three upgrades; press 1, 2 or 3. When your health runs out,\n"
+        "Enter tries again. Escape quits. You should hear a blip for each shot, hit, spark and level."
+    ),
     "demo_game": (
         "What you should see: a small top-down cave game. Press Enter on the menu, collect every coin, then\n"
         "reach the door; spikes and slimes send you back to the start. WASD or the arrows move, F1 shows the\n"
