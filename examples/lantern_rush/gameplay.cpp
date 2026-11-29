@@ -42,6 +42,10 @@ std::string_view upgradeName(Upgrade upgrade) {
             return "Piercing light: bolts pass one more shade";
         case Upgrade::Vigor:
             return "Vigor: +25 max health, healed";
+        case Upgrade::Embers:
+            return "Embers: one more ember circling you";
+        case Upgrade::Pulse:
+            return "Light pulse: a ring of light, stronger each time";
         case Upgrade::Count:
             break;
     }
@@ -60,6 +64,17 @@ constexpr u32 kMaxFloating = 48;
 // Sprite layers, bottom to top: the ground (0), the lantern's glow, sparks, shades, the bearer, bolts,
 // numbers.
 
+constexpr f32 kEmberOrbit = 2.2F;
+constexpr f32 kPulseSpeed = 9.0F;
+
+f32 pulseInterval(u32 level) {
+    return 3.2F * std::pow(0.85F, static_cast<f32>(level - 1));
+}
+
+f32 pulseRadius(u32 level) {
+    return 4.0F + static_cast<f32>(level);
+}
+
 const Color kWhite{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
 const Color kGold{.r = 1.0F, .g = 0.8F, .b = 0.3F, .a = 1.0F};
 
@@ -68,11 +83,17 @@ Vec2 normalizedOr(Vec2 v, Vec2 fallback) {
     return length > 1.0e-4F ? v / length : fallback;
 }
 
-void play(ecs::SystemContext& ctx, const teserra::assets::Asset<teserra::audio::AudioClip>& clip,
-          f32 volume = 1.0F) {
+// Plays a sound, at most one every 40 ms: a crowd hit at once would otherwise take every voice of the mixer.
+// Level-ups and hurts always play.
+void play(ecs::SystemContext& ctx, GameState& state,
+          const teserra::assets::Asset<teserra::audio::AudioClip>& clip, f32 volume, bool always = false) {
+    if (!always && state.soundTimer > 0.0F) {
+        return;
+    }
     const auto* audio = ctx.tryResource<const teserra::audio::Audio>();
     if (audio != nullptr && audio->engine != nullptr && clip.isLoaded()) {
         (void)audio->engine->play(clip.get(), {.volume = volume});
+        state.soundTimer = 0.04F;
     }
 }
 
@@ -91,12 +112,17 @@ void movePlayer(ecs::SystemContext& ctx) {
     }
     state.seconds += dt;
     state.hurtCooldown = std::max(0.0F, state.hurtCooldown - dt);
+    state.soundTimer -= dt;
     const auto& input = ctx.resource<const platform::Input>();
     Vec2 direction =
         input.axis2D(platform::Key::A, platform::Key::D, platform::Key::S, platform::Key::W) +
         input.axis2D(platform::Key::Left, platform::Key::Right, platform::Key::Down, platform::Key::Up);
     if (const std::optional<u32> pad = input.firstGamepad()) {
         direction += input.stick(*pad, platform::GamepadStick::Left);
+    }
+    if (state.autoplay) {
+        // A slow loop around the arena's center.
+        direction = {std::cos(state.seconds * 0.45F), std::sin(state.seconds * 0.3F)};
     }
     if (teserra::math::length(direction) > 1.0F) {
         direction = teserra::math::normalize(direction);
@@ -245,7 +271,7 @@ void fire(ecs::SystemContext& ctx) {
                                       .damage = state.damage,
                                       .pierce = state.pierce});
     }
-    play(ctx, art.shoot, 0.6F);
+    play(ctx, state, art.shoot, 0.6F);
 }
 
 void spawnNumber(ecs::SystemContext& ctx, GameState& state, Vec2 at, f32 damage) {
@@ -263,6 +289,30 @@ void spawnNumber(ecs::SystemContext& ctx, GameState& state, Vec2 at, f32 damage)
                                                   .pivot = {0.5F, 0.0F},
                                                   .layer = 6});
     commands.add<Floating>(number);
+}
+
+// Damages a shade and shows the number; at zero health the shade is banished and drops a spark worth its XP.
+void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs::Entity target, Enemy& enemy,
+                 f32 damage) {
+    enemy.health -= damage;
+    const scene::Transform* transform = ctx.tryGet<const scene::Transform>(target);
+    const Vec2 where = transform != nullptr ? transform->position2D() : Vec2{};
+    spawnNumber(ctx, state, where, damage);
+    if (enemy.health > 0.0F) {
+        return;
+    }
+    ecs::Commands& commands = ctx.commands();
+    commands.destroy(target);
+    --state.enemies;
+    ++state.kills;
+    const ecs::Entity spark = commands.create();
+    commands.add<scene::Transform>(spark, scene::Transform{.position = {where, 0.0F}});
+    commands.add<scene::SpriteRenderer>(
+        spark,
+        scene::SpriteRenderer{.texture = art.spark, .size = Vec2{enemy.xp > 1 ? 0.7F : 0.45F}, .layer = 2});
+    commands.add<scene::Collider>(spark,
+                                  scene::Collider{.size = Vec2{0.4F}, .layer = kSparkLayer, .mask = 0});
+    commands.add<Spark>(spark, Spark{.xp = enemy.xp});
 }
 
 void hitEnemies(ecs::SystemContext& ctx) {
@@ -288,24 +338,9 @@ void hitEnemies(ecs::SystemContext& ctx) {
             if (spent || enemy == nullptr || enemy->health <= 0.0F || target == bolt.lastHit) {
                 continue; // dead already this frame, or the shade this bolt just passed through
             }
-            enemy->health -= bolt.damage;
+            damageEnemy(ctx, state, art, target, *enemy, bolt.damage);
             bolt.lastHit = target;
             hit = true;
-            const Vec2 where = ctx.tryGet<const scene::Transform>(target)->position2D();
-            spawnNumber(ctx, state, where, bolt.damage);
-            if (enemy->health <= 0.0F) {
-                commands.destroy(target);
-                --state.enemies;
-                ++state.kills;
-                const ecs::Entity spark = commands.create();
-                commands.add<scene::Transform>(spark, scene::Transform{.position = {where, 0.0F}});
-                commands.add<scene::SpriteRenderer>(
-                    spark, scene::SpriteRenderer{
-                               .texture = art.spark, .size = Vec2{enemy->xp > 1 ? 0.7F : 0.45F}, .layer = 2});
-                commands.add<scene::Collider>(
-                    spark, scene::Collider{.size = Vec2{0.4F}, .layer = kSparkLayer, .mask = 0});
-                commands.add<Spark>(spark, Spark{.xp = enemy->xp});
-            }
             if (bolt.pierce == 0) {
                 spent = true;
             } else {
@@ -317,7 +352,101 @@ void hitEnemies(ecs::SystemContext& ctx) {
         }
     }
     if (hit) {
-        play(ctx, art.hit, 0.5F);
+        play(ctx, state, art.hit, 0.5F);
+    }
+}
+
+// Embers circle the bearer and burn the shades they touch, each shade at most every 0.4 seconds.
+void burnWithEmbers(ecs::SystemContext& ctx) {
+    GameState& state = ctx.resource<GameState>();
+    if (state.phase != RoundPhase::Playing) {
+        return;
+    }
+    const f32 dt = ctx.resource<const scene::Time>().deltaSeconds();
+    if (state.embers == 0) {
+        return;
+    }
+    for (auto [entity, enemy] : ctx.view<Enemy>()) {
+        enemy.burnCooldown = std::max(0.0F, enemy.burnCooldown - dt);
+    }
+    state.emberAngle += 3.2F * dt;
+    const Vec2 center = playerPosition(ctx, state);
+    const auto& grid = ctx.resource<const scene::CollisionState>();
+    const Art& art = ctx.resource<const Art>();
+    std::vector<ecs::Entity> touched;
+    bool hit = false;
+    for (auto [entity, transform, ember] : ctx.view<scene::Transform, const Ember>()) {
+        const f32 angle =
+            state.emberAngle + (6.2831853F * static_cast<f32>(ember.index) / static_cast<f32>(state.embers));
+        const Vec2 at = center + (Vec2{std::cos(angle), std::sin(angle)} * kEmberOrbit);
+        transform.setPosition2D(at);
+        touched.clear();
+        scene::queryRadius(grid, at, 0.5F, kEnemyLayer, touched);
+        for (const ecs::Entity target : touched) {
+            Enemy* enemy = ctx.tryGet<Enemy>(target);
+            if (enemy == nullptr || enemy->health <= 0.0F || enemy->burnCooldown > 0.0F) {
+                continue;
+            }
+            enemy->burnCooldown = 0.4F;
+            damageEnemy(ctx, state, art, target, *enemy, state.emberDamage);
+            hit = true;
+        }
+    }
+    if (hit) {
+        play(ctx, state, art.hit, 0.3F);
+    }
+}
+
+// Every few seconds a ring of light expands from the bearer and strikes each shade it sweeps over, once.
+void pulse(ecs::SystemContext& ctx) {
+    GameState& state = ctx.resource<GameState>();
+    if (state.phase != RoundPhase::Playing) {
+        return;
+    }
+    const f32 dt = ctx.resource<const scene::Time>().deltaSeconds();
+    const Art& art = ctx.resource<const Art>();
+    ecs::Commands& commands = ctx.commands();
+    if (state.pulseLevel > 0) {
+        state.pulseTimer -= dt;
+        if (state.pulseTimer <= 0.0F) {
+            state.pulseTimer = pulseInterval(state.pulseLevel);
+            const ecs::Entity ring = commands.create();
+            commands.add<scene::Transform>(ring,
+                                           scene::Transform{.position = {playerPosition(ctx, state), 0.0F}});
+            commands.add<scene::SpriteRenderer>(
+                ring, scene::SpriteRenderer{.texture = art.ring,
+                                            .size = Vec2{0.1F},
+                                            .tint = {.r = 1.0F, .g = 0.9F, .b = 0.6F, .a = 0.9F},
+                                            .blend = scene::SpriteBlend::Additive,
+                                            .layer = 1});
+            commands.add<Pulse>(ring, Pulse{.maxRadius = pulseRadius(state.pulseLevel),
+                                            .damage = 12.0F + (6.0F * static_cast<f32>(state.pulseLevel))});
+            play(ctx, state, art.pulse, 0.5F);
+        }
+    }
+    const auto& grid = ctx.resource<const scene::CollisionState>();
+    std::vector<ecs::Entity> touched;
+    for (auto [entity, transform, sprite, ring] :
+         ctx.view<const scene::Transform, scene::SpriteRenderer, Pulse>()) {
+        const f32 inner = ring.radius;
+        ring.radius = std::min(ring.maxRadius, ring.radius + (kPulseSpeed * dt));
+        sprite.size = Vec2{ring.radius * 2.0F};
+        sprite.tint.a = 0.9F * (1.0F - (ring.radius / ring.maxRadius));
+        const Vec2 center = transform.position2D();
+        touched.clear();
+        scene::queryRadius(grid, center, ring.radius, kEnemyLayer, touched);
+        for (const ecs::Entity target : touched) {
+            Enemy* enemy = ctx.tryGet<Enemy>(target);
+            const scene::Transform* at = ctx.tryGet<const scene::Transform>(target);
+            if (enemy == nullptr || at == nullptr || enemy->health <= 0.0F ||
+                teserra::math::length(at->position2D() - center) < inner) {
+                continue; // dead, or swept by an earlier frame of this ring
+            }
+            damageEnemy(ctx, state, art, target, *enemy, ring.damage);
+        }
+        if (ring.radius >= ring.maxRadius) {
+            commands.destroy(entity);
+        }
     }
 }
 
@@ -355,7 +484,7 @@ void collectSparks(ecs::SystemContext& ctx) {
     }
     const Art& art = ctx.resource<const Art>();
     if (collected) {
-        play(ctx, art.pickup, 0.5F);
+        play(ctx, state, art.pickup, 0.5F);
     }
     if (state.xp >= state.xpForNextLevel() && state.stressEnemies == 0) { // a stress run never pauses
         state.xp -= state.xpForNextLevel();
@@ -372,13 +501,14 @@ void collectSparks(ecs::SystemContext& ctx) {
             state.choices[i] = all[i];
         }
         state.phase = RoundPhase::LevelUp;
-        play(ctx, art.levelUp, 0.7F);
+        play(ctx, state, art.levelUp, 0.7F, true);
     }
 }
 
 void hurtPlayer(ecs::SystemContext& ctx) {
     GameState& state = ctx.resource<GameState>();
-    if (state.phase != RoundPhase::Playing || state.hurtCooldown > 0.0F || state.stressEnemies > 0) {
+    if (state.phase != RoundPhase::Playing || state.hurtCooldown > 0.0F || state.stressEnemies > 0 ||
+        state.autoplay) {
         return;
     }
     std::vector<ecs::Entity> touching;
@@ -389,7 +519,7 @@ void hurtPlayer(ecs::SystemContext& ctx) {
     }
     state.health -= 5.0F + static_cast<f32>(std::min<usize>(touching.size(), 5));
     state.hurtCooldown = 0.6F;
-    play(ctx, ctx.resource<const Art>().hurt, 0.8F);
+    play(ctx, state, ctx.resource<const Art>().hurt, 0.8F, true);
     if (state.health <= 0.0F) {
         state.health = 0.0F;
         state.phase = RoundPhase::GameOver;
@@ -459,9 +589,9 @@ ecs::Entity addHudText(scene::Scene& level, ecs::Entity camera, Vec3 offset, sce
 
 } // namespace
 
-void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies) {
+void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool autoplay) {
     ecs::World& world = level.world();
-    GameState state{.stressEnemies = stressEnemies};
+    GameState state{.stressEnemies = stressEnemies, .autoplay = autoplay};
 
     // The ground: mossy stone with patches of darker stone.
     scene::Tilemap map;
@@ -526,6 +656,9 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies) {
 
     world.insertResource<GameState>(state);
     world.insertResource<Art>(art);
+    if (autoplay) {
+        startAutoplay(world);
+    }
     // 2-unit cells hold about four shades each when they crowd.
     world.insertResource<scene::CollisionSettings>(scene::CollisionSettings{.cellSize = 2.0F});
 
@@ -571,6 +704,27 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies) {
         .writes<Bolt>()
         .writes<Enemy>()
         .after("lantern_fire");
+    systems.add(Phase::Update, "lantern_embers", burnWithEmbers)
+        .writesResource<GameState>()
+        .readsResource<Art>()
+        .readsResource<scene::Time>()
+        .readsResource<scene::CollisionState>()
+        .readsResource<teserra::audio::Audio>()
+        .writes<scene::Transform>()
+        .writes<Enemy>()
+        .reads<Ember>()
+        .after("lantern_hit_enemies");
+    systems.add(Phase::Update, "lantern_pulse", pulse)
+        .writesResource<GameState>()
+        .readsResource<Art>()
+        .readsResource<scene::Time>()
+        .readsResource<scene::CollisionState>()
+        .readsResource<teserra::audio::Audio>()
+        .reads<scene::Transform>()
+        .writes<scene::SpriteRenderer>()
+        .writes<Enemy>()
+        .writes<Pulse>()
+        .after("lantern_embers");
     systems.add(Phase::Update, "lantern_collect_sparks", collectSparks)
         .writesResource<GameState>()
         .readsResource<Art>()
@@ -579,7 +733,7 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies) {
         .readsResource<teserra::audio::Audio>()
         .writes<scene::Transform>()
         .writes<Spark>()
-        .after("lantern_hit_enemies");
+        .after("lantern_pulse");
     systems.add(Phase::Update, "lantern_hurt_player", hurtPlayer)
         .writesResource<GameState>()
         .readsResource<Art>()
@@ -602,12 +756,10 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies) {
         .after("lantern_float_numbers");
 }
 
-void chooseUpgrade(ecs::World& world, usize index) {
-    GameState& state = world.resource<GameState>();
-    if (state.phase != RoundPhase::LevelUp || index >= state.choices.size()) {
-        return;
-    }
-    switch (state.choices[index]) {
+namespace {
+
+void applyUpgrade(ecs::World& world, GameState& state, Upgrade upgrade) {
+    switch (upgrade) {
         case Upgrade::Damage:
             state.damage *= 1.35F;
             break;
@@ -630,10 +782,46 @@ void chooseUpgrade(ecs::World& world, usize index) {
             state.maxHealth += 25.0F;
             state.health = state.maxHealth;
             break;
+        case Upgrade::Embers: {
+            // One more ember; they share the circle evenly.
+            const ecs::Entity ember = world.create();
+            world.add<scene::Transform>(ember);
+            world.add<scene::SpriteRenderer>(ember,
+                                             scene::SpriteRenderer{.texture = world.resource<Art>().ember,
+                                                                   .size = Vec2{0.7F},
+                                                                   .blend = scene::SpriteBlend::Additive,
+                                                                   .layer = 5});
+            world.add<Ember>(ember, Ember{.index = state.embers});
+            ++state.embers;
+            state.emberDamage += state.embers > 1 ? 2.0F : 0.0F;
+            break;
+        }
+        case Upgrade::Pulse:
+            ++state.pulseLevel;
+            state.pulseTimer = std::min(state.pulseTimer, 0.5F);
+            break;
         case Upgrade::Count:
             break;
     }
+}
+
+} // namespace
+
+void chooseUpgrade(ecs::World& world, usize index) {
+    GameState& state = world.resource<GameState>();
+    if (state.phase != RoundPhase::LevelUp || index >= state.choices.size()) {
+        return;
+    }
+    applyUpgrade(world, state, state.choices[index]);
     state.phase = RoundPhase::Playing;
+}
+
+void startAutoplay(ecs::World& world) {
+    GameState& state = world.resource<GameState>();
+    // Every weapon from the start, so a demo (and a smoke run) shows them all.
+    applyUpgrade(world, state, Upgrade::Embers);
+    applyUpgrade(world, state, Upgrade::Embers);
+    applyUpgrade(world, state, Upgrade::Pulse);
 }
 
 void restart(ecs::World& world) {
@@ -650,12 +838,21 @@ void restart(ecs::World& world) {
     for (const auto& [entity, floating] : world.view<const Floating>()) {
         doomed.push_back(entity);
     }
+    for (const auto& [entity, ember] : world.view<const Ember>()) {
+        doomed.push_back(entity);
+    }
+    for (const auto& [entity, ring] : world.view<const Pulse>()) {
+        doomed.push_back(entity);
+    }
     for (const ecs::Entity entity : doomed) {
         world.destroy(entity);
     }
     const GameState old = world.resource<GameState>();
-    world.resource<GameState>() = GameState{
-        .player = old.player, .camera = old.camera, .seed = old.seed, .stressEnemies = old.stressEnemies};
+    world.resource<GameState>() = GameState{.player = old.player,
+                                            .camera = old.camera,
+                                            .seed = old.seed,
+                                            .stressEnemies = old.stressEnemies,
+                                            .autoplay = old.autoplay};
     if (auto* transform = world.tryGet<scene::Transform>(old.player)) {
         transform->setPosition2D({});
     }

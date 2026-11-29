@@ -15,12 +15,15 @@ struct Art {
     teserra::assets::Asset<teserra::renderer::Texture> bolt;
     teserra::assets::Asset<teserra::renderer::Texture> spark;
     teserra::assets::Asset<teserra::renderer::Texture> glow;
+    teserra::assets::Asset<teserra::renderer::Texture> ember;
+    teserra::assets::Asset<teserra::renderer::Texture> ring;
     teserra::assets::Asset<teserra::scene::Tileset> ground;
     teserra::assets::Asset<teserra::audio::AudioClip> shoot;
     teserra::assets::Asset<teserra::audio::AudioClip> hit;
     teserra::assets::Asset<teserra::audio::AudioClip> pickup;
     teserra::assets::Asset<teserra::audio::AudioClip> levelUp;
     teserra::assets::Asset<teserra::audio::AudioClip> hurt;
+    teserra::assets::Asset<teserra::audio::AudioClip> pulse;
 };
 
 /// Draws and loads everything; false if a texture or sound could not be created (logged by the registry).

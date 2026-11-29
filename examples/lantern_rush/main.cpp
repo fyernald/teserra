@@ -11,6 +11,8 @@
 //
 //   teserra_lantern_rush                                  until Escape or close
 //   teserra_lantern_rush --frames 600 --hidden-window     smoke run
+//   teserra_lantern_rush --autoplay                       a demo: the bearer wanders, cannot die, has every
+//                                                         weapon and picks its upgrades
 //   teserra_lantern_rush --stress 3000                    keep 3,000 shades alive, invulnerable, without
 //                                                         vsync, and log the frame time every 5 seconds
 //                                                         (#396)
@@ -29,6 +31,15 @@
 using namespace teserra::prelude;
 
 namespace {
+
+bool hasFlag(const teserra::engine::CommandLine& args, std::string_view flag) {
+    for (int i = 1; i < args.argc; ++i) {
+        if (std::string_view(args.argv[i]) == flag) {
+            return true;
+        }
+    }
+    return false;
+}
 
 // The number after --stress, or 0.
 u32 stressArgument(const teserra::engine::CommandLine& args) {
@@ -50,6 +61,7 @@ u32 stressArgument(const teserra::engine::CommandLine& args) {
 
 int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
     const u32 stress = stressArgument({argc, argv});
+    const bool autoplay = hasFlag({argc, argv}, "--autoplay");
     // A stress run measures the frame time, so it must not wait for the display.
     App app{{.title = "Lantern Rush", .windowSize = {1280, 720}, .vsync = stress == 0, .args = {argc, argv}}};
     if (!app.isInitialized()) {
@@ -60,7 +72,7 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
         return 1; // the registry logged why
     }
     Scene& level = app.scenes().create("lantern-rush");
-    lantern::buildArena(level, art, stress);
+    lantern::buildArena(level, art, stress, autoplay);
 
     // Frame times for --stress: the mean over 5 seconds.
     f64 stressSeconds = 0.0;
@@ -77,7 +89,9 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
             const auto pressed = [&](Key key, GamepadButton button) {
                 return input.wasPressed(key) || (pad && input.wasPressed(*pad, button));
             };
-            if (state.phase == lantern::RoundPhase::LevelUp) {
+            if (autoplay && state.phase == lantern::RoundPhase::LevelUp) {
+                lantern::chooseUpgrade(world, state.level % 3);
+            } else if (state.phase == lantern::RoundPhase::LevelUp) {
                 if (pressed(Key::Digit1, GamepadButton::West)) {
                     lantern::chooseUpgrade(world, 0);
                 } else if (pressed(Key::Digit2, GamepadButton::South)) {

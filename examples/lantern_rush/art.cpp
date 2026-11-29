@@ -96,6 +96,20 @@ Rgba bolt(f32 x, f32 y) {
         .r = 1.0F, .g = 0.85F + (0.15F * core), .b = 0.4F + (0.5F * core), .a = std::max(core, halo * halo)};
 }
 
+// An ember: a hot orange core fading to red.
+Rgba ember(f32 x, f32 y) {
+    const f32 d = std::sqrt((x * x) + (y * y));
+    const f32 core = std::max(0.0F, 1.0F - (d / 0.8F));
+    return {.r = 1.0F, .g = 0.35F + (0.55F * core), .b = 0.1F + (0.3F * core * core), .a = core};
+}
+
+// A thin bright ring for the light pulse, drawn scaled to its radius.
+Rgba ring(f32 x, f32 y) {
+    const f32 d = std::sqrt((x * x) + (y * y));
+    const f32 band = std::max(0.0F, 1.0F - (std::abs(d - 0.92F) / 0.08F));
+    return {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = band};
+}
+
 // An XP spark: a small cyan diamond.
 Rgba spark(f32 x, f32 y) {
     const f32 diamond = std::abs(x) + std::abs(y);
@@ -158,6 +172,8 @@ bool loadArt(App& app, Art& art) {
     art.bolt = texture("bolt", bolt);
     art.spark = texture("spark", spark);
     art.glow = texture("glow", glow);
+    art.ember = texture("ember", ember);
+    art.ring = texture("ring", ring);
 
     const std::vector<std::byte> tiles = groundTiles();
     const Asset<Texture> groundTexture = registry.load<Texture>("lantern://ground", [&] {
@@ -176,9 +192,11 @@ bool loadArt(App& app, Art& art) {
     art.pickup = sound("pickup", tone(0.07F, 1200.0F, 1800.0F, 0.1F, false));
     art.levelUp = sound("level-up", tone(0.4F, 440.0F, 1320.0F, 0.2F, false));
     art.hurt = sound("hurt", tone(0.25F, 260.0F, 60.0F, 0.25F, true));
+    art.pulse = sound("pulse", tone(0.35F, 220.0F, 660.0F, 0.15F, false));
     return art.bearer.isLoaded() && art.shade.isLoaded() && art.brute.isLoaded() && art.bolt.isLoaded() &&
-           art.spark.isLoaded() && art.glow.isLoaded() && art.ground.isLoaded() && art.shoot.isLoaded() &&
-           art.hit.isLoaded() && art.pickup.isLoaded() && art.levelUp.isLoaded() && art.hurt.isLoaded();
+           art.spark.isLoaded() && art.glow.isLoaded() && art.ember.isLoaded() && art.ring.isLoaded() &&
+           art.ground.isLoaded() && art.shoot.isLoaded() && art.hit.isLoaded() && art.pickup.isLoaded() &&
+           art.levelUp.isLoaded() && art.hurt.isLoaded() && art.pulse.isLoaded();
 }
 
 } // namespace lantern
