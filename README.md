@@ -4,10 +4,10 @@
 
 [![CI](https://github.com/fyernald/teserra/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/fyernald/teserra/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Release: v0.3.0](https://img.shields.io/badge/release-v0.3.0-blue.svg)](https://github.com/fyernald/teserra/releases/tag/v0.3.0)
+[![Release: v0.3.1](https://img.shields.io/badge/release-v0.3.1-blue.svg)](https://github.com/fyernald/teserra/releases/tag/v0.3.1)
 ![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)
 
-> **Status: [v0.3.0](https://github.com/fyernald/teserra/releases/tag/v0.3.0) is out:** the v0.3 API conventions (components hold their assets, `teserra::prelude` for small games), on top of v0.2's Linux, sound and in-game debug tools. Patch releases (0.3.1, 0.3.2, ...) follow as features land. Tell us how it went in the [feedback request](https://github.com/fyernald/teserra/issues?q=is%3Aissue+is%3Aopen+label%3Afeedback). The 2D engine works on Windows and Linux: sprites, tilemaps, scenes with an ECS, assets, input and a pixel-perfect render path, shown by a [small demo game](examples/demo_game/main.cpp). Try the examples from the release's zip, or [make a game](docs/guides/getting-started.md) with it. The API can still change before 1.0. Follow progress on the **[GitHub Project](https://github.com/users/fyernald/projects/3)**.
+> **Status: [v0.3.1](https://github.com/fyernald/teserra/releases/tag/v0.3.1) is out:** multithreading with a job system and parallel ECS systems, on top of v0.3.0's API conventions (components hold their assets, `teserra::prelude` for small games) and v0.2's Linux, sound and in-game debug tools. Patch releases (0.3.1, 0.3.2, ...) follow as features land. Tell us how it went in the [feedback request](https://github.com/fyernald/teserra/issues?q=is%3Aissue+is%3Aopen+label%3Afeedback). The 2D engine works on Windows and Linux: sprites, tilemaps, scenes with an ECS, assets, input and a pixel-perfect render path, shown by a [small demo game](examples/demo_game/main.cpp). Try the examples from the release's zip, or [make a game](docs/guides/getting-started.md) with it. The API can still change before 1.0. Follow progress on the **[GitHub Project](https://github.com/users/fyernald/projects/3)**.
 
 ## Vision
 
