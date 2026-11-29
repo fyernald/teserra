@@ -5,6 +5,7 @@ teserra_add_module(core LAYER 0
         include/teserra/core/flags.hpp
         include/teserra/core/handle.hpp
         include/teserra/core/handle_pool.hpp
+        include/teserra/core/job_system.hpp
         include/teserra/core/linear_arena.hpp
         include/teserra/core/log.hpp
         include/teserra/core/math.hpp
@@ -13,6 +14,7 @@ teserra_add_module(core LAYER 0
         include/teserra/core/types.hpp
     SOURCES
         src/assert.cpp
+        src/job_system.cpp
         src/linear_arena.cpp
         src/log.cpp
         src/version.cpp
@@ -22,6 +24,10 @@ teserra_add_module(core LAYER 0
 # users of teserra_core. The header check in tests/ verifies it.
 find_package(spdlog CONFIG REQUIRED)
 teserra_link_third_party(core PRIVATE spdlog::spdlog)
+
+# The job system's worker threads (std::jthread) need the platform's thread library on Linux.
+find_package(Threads REQUIRED)
+teserra_link_third_party(core PRIVATE Threads::Threads)
 
 # glm is PUBLIC: engine headers use its types through <teserra/core/math.hpp> (ADR-0008). Its
 # configuration is fixed here, once, as PUBLIC definitions; nothing else may define GLM_* macros, because

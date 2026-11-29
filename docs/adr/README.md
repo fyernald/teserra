@@ -50,3 +50,4 @@ Small, reversible decisions belong in the issue's design note instead. A larger 
 | [0026](0026-linux-support-targets.md) | Linux support targets: Ubuntu 24.04 and 26.04 LTS, GCC 14.3+ or Clang 18+, X11 and Wayland | Accepted |
 | [0027](0027-audio-miniaudio.md) | Audio with miniaudio, decoded or streamed clips | Accepted |
 | [0028](0028-public-api-conventions-v0-3.md) | Public API conventions from the v0.2 review | Accepted |
+| [0029](0029-job-system.md) | A job system with one mutex-guarded queue and bounded spinning | Accepted |
