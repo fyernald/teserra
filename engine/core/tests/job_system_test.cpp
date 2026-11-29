@@ -110,10 +110,12 @@ TEST_CASE("JobSystem: parallelFor of an empty range calls nothing", "[core][jobs
     CHECK(JobSystem::sliceCount(0, 0, 30) == 0);
 }
 
+#if TESERRA_ENABLE_ASSERTS
 TEST_CASE("JobSystem: parallelFor asserts on a grain of 0", "[core][jobs]") {
     JobSystem jobs({.workerThreads = 1});
     REQUIRE_ASSERTS(jobs.parallelFor(0, 10, 0, [](usize, usize) {}));
 }
+#endif
 
 TEST_CASE("JobSystem: jobs may wait for jobs of their own without deadlocking", "[core][jobs]") {
     // Two workers, eight outer jobs that each wait for inner jobs: only possible because waiting helps.

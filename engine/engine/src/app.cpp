@@ -537,6 +537,8 @@ assets::AssetRegistry& App::assets() {
 }
 
 JobSystem& App::jobs() {
+    // The message is formatted only when the assertion fails, and then m_initError holds the error.
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
     TESERRA_ASSERT(isInitialized(), "The App failed to initialize: {}", *m_initError);
     return *m_jobs;
 }
