@@ -3,7 +3,7 @@
 # by hand or in the non-blocking bench workflow, and compare numbers only from the same machine.
 find_package(Catch2 3 CONFIG REQUIRED)
 
-add_executable(teserra_ecs_bench ecs/ecs_bench.cpp)
+add_executable(teserra_ecs_bench ecs/ecs_bench.cpp ecs/parallel_systems_bench.cpp)
 target_link_libraries(teserra_ecs_bench PRIVATE teserra_ecs Catch2::Catch2WithMain)
 target_compile_features(teserra_ecs_bench PRIVATE cxx_std_20)
 teserra_set_warnings(teserra_ecs_bench)

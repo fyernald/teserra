@@ -243,7 +243,8 @@ public:
     [[nodiscard]] audio::AudioEngine& audio();
     /// The job system: AppConfig::workerThreads worker threads that parallelFor() and submit() hand work to,
     /// from the main thread or from jobs (docs/architecture/threading.md). Created first, so every other
-    /// service may use it.
+    /// service may use it. The active scene's schedule runs its parallel() systems with it, and systems reach
+    /// it as SystemContext::jobs().
     [[nodiscard]] JobSystem& jobs();
     /// The GPU device; AppConfig::backend must not be std::nullopt (asserted).
     [[nodiscard]] rhi::Device& device();
@@ -324,6 +325,8 @@ private:
     // Before every other service, so it is destroyed last: no job runs across frames, but services may
     // hand work to it while they are destroyed.
     std::unique_ptr<JobSystem> m_jobs;
+    // Whether the active scene runs its waves of parallel() systems in parallel (the Jobs window's checkbox).
+    bool m_parallelSystems = true;
     // Services in dependency order: members are destroyed in reverse, the device before the window
     // before the platform.
     std::unique_ptr<platform::Platform> m_platform;

@@ -2,6 +2,7 @@
     SOURCES
         commands_test.cpp
         events_test.cpp
+        parallel_schedule_test.cpp
         component_test.cpp
         resource_test.cpp
         schedule_test.cpp

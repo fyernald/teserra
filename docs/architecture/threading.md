@@ -36,6 +36,21 @@ jobs.wait(group);
 - **Idle workers** check the queue for 50 µs after their last job before they sleep on the condition variable, so consecutive `parallelFor`s in a frame don't pay the wake-up each time.
 - **Failure:** jobs must not throw. An exception that leaves a job on a worker ends the program (`std::terminate`), the same as on the main thread under the [error-handling policy](../adr/0016-error-handling-policy.md).
 
+## Parallel systems
+
+A system marked `.parallel()` may run on a worker, at the same time as the other parallel systems of its phase (#355):
+
+```cpp
+level.systems().add(ecs::Phase::Update, "steer", steer).reads<Target>().writes<Velocity>().parallel();
+level.systems().add(ecs::Phase::Update, "animate", animate).writes<SpriteRenderer>().parallel();
+```
+
+- **Waves.** In the phase's order, consecutive parallel systems join one wave while none of them writes what another reads or writes (components or resources) and none is ordered against another with `before()`/`after()`. A wave runs on the workers and the main thread; the next wave starts when it has finished. A system without `.parallel()` is a wave of its own and runs on the main thread. `Schedule::waves(phase)` lists them.
+- **Same result.** Each system records into its own `Commands`, and the buffers are applied after the phase in the systems' order, so the world ends the phase exactly as when the systems run one by one (tested).
+- **The promise.** A parallel system touches only what it declared, plus thread-safe services: no audio, no asset loading, no App calls, nothing captured by reference that another system writes. It may not create entities (`commands().create()` changes the entity table the others read; asserted); destroying, adding and removing through commands is fine. Mark a system parallel only when it keeps this promise; leave it off when unsure.
+- **Turning it off.** `Schedule::setParallel(false)` (or the Jobs window's **Parallel systems** checkbox for the App's active scene) runs every system one by one; `--workers 0` runs everything on the main thread.
+- Before a wave, the schedule creates the component pools its systems declared, because a view creates a missing pool, which would change the world while other systems read it.
+
 ## What runs where
 
 | Thread | What |
@@ -56,7 +71,7 @@ The audit of #354. "Main thread" means the thread that created the service, whic
 | `assets::AssetRegistry` | `load()`, `reload()`, `reloadChanged()`, `endFrame()`, `registerLoader()`, `setFallback()` on the main thread (asserted); `forEach()` on the main thread | — |
 | `assets::Asset<T>` | Copy, move and destroy from any thread; `isReady()`, `get()`, `id()`, `version()` from jobs while nothing loads or unloads (the frame guarantees it: no load or unload runs during a `parallelFor`) | Reference counts, the list of unreferenced assets and the slot table under a `std::mutex`, `std::lock_guard`; never held while an asset is created or destroyed |
 | `audio::AudioEngine` | Main thread (`play()`, `update()` asserted); systems reach it through the `audio::Audio` resource with `writesResource<audio::Audio>()` | miniaudio guards its own mixing thread |
-| `ecs::World`, `SystemContext` | Structural changes and `Commands` on the main thread; a job inside a system reads and writes the components its system declared, each job its own entities | Declared access (`reads<T>()`, `writes<T>()`) |
+| `ecs::World`, `SystemContext` | Structural changes and applying `Commands` on the main thread; `.parallel()` systems and jobs inside a system read and write the components their system declared (a job only its own entities) | Declared access (`reads<T>()`, `writes<T>()`); pool locks are atomic |
 | `ecs::Events<E>` | The systems that declare `sendsEvents<E>()` / `readsEvents<E>()`; not from jobs | Declared access |
 | `renderer::DebugDrawList` | The systems that declare `writesResource<DebugDrawList>()`; a job collects its shapes in its own slice and the system adds them after `wait()` | Declared access |
 | `renderer::Renderer`, `rhi::Device`, command lists | Main thread (the OpenGL device asserts it) | — |

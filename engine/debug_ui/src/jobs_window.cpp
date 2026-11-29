@@ -88,7 +88,7 @@ bool JobsMonitor::sample(const JobSystem& jobs, f64 nowSeconds) {
     return true;
 }
 
-void JobsWindow::draw(const JobSystem& jobs) {
+void JobsWindow::draw(const JobSystem& jobs, bool* parallelSystems) {
     if (m_monitor.sample(jobs, steadySeconds())) {
         m_history[m_historyNext] = m_monitor.load().average * 100.0F;
         m_historyNext = (m_historyNext + 1) % kHistory;
@@ -119,6 +119,13 @@ void JobsWindow::draw(const JobSystem& jobs) {
     }
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("0 workers: every job runs on the main thread, as without the job system");
+    }
+    if (parallelSystems != nullptr) {
+        ImGui::Checkbox("Parallel systems", parallelSystems);
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip(
+                "Run waves of .parallel() ECS systems at the same time; off runs them one by one");
+        }
     }
 
     ImGui::SeparatorText("Load");

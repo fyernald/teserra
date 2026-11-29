@@ -38,6 +38,9 @@ void World::destroyAll() {
 }
 
 Entity World::reserve() {
+    TESERRA_ASSERT(!m_parallelSystems,
+                   "commands().create() in a system that runs in parallel: entities are created from systems "
+                   "without .parallel(), which run alone");
     ++m_pendingCount;
     return m_entities.create(EntityRecord{.pending = true});
 }
