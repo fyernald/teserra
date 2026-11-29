@@ -1,0 +1,259 @@
+// Particles (#408): emission by rate and burst, lifetimes, the cap, motion, world and local space, the same
+// sequence for the same seed, extraction into sprite items, and no allocation in steady state.
+
+#include <teserra/scene/particles.hpp>
+
+#include <teserra/assets/asset_registry.hpp>
+#include <teserra/renderer/assets.hpp>
+#include <teserra/rhi_null/null_device.hpp>
+#include <teserra/scene/render_extraction.hpp>
+#include <teserra/scene/scene.hpp>
+#include <teserra/scene/transform.hpp>
+#include <teserra/test/allocation_counter.hpp>
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <array>
+#include <cstddef>
+#include <memory>
+
+using namespace teserra;
+using namespace teserra::scene;
+using Catch::Approx;
+
+namespace {
+
+struct Fixture {
+    Fixture() {
+        constexpr std::array kWhite{std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}};
+        white = registry.load<renderer::Texture>(
+            "test://white", [&] { return renderer::Texture::create(*device, {1, 1}, kWhite); });
+        const ecs::Entity camera = level.spawn();
+        level.add<Transform>(camera);
+        // With a 200 x 100 target: x in [-10, 10], y in [-5, 5].
+        level.add<Camera>(camera, Camera{.projection = Orthographic{.height = 10.0F}});
+    }
+
+    ecs::Entity addEmitter(ParticleEmitter emitter, Vec3 position = Vec3{0.0F}) {
+        if (emitter.texture.isNull()) {
+            emitter.texture = white;
+        }
+        const ecs::Entity entity = level.spawn();
+        level.add<Transform>(entity, Transform{.position = position});
+        level.add<ParticleEmitter>(entity, std::move(emitter));
+        // The transform system gives the entity its GlobalTransform at the end of this PostUpdate; the
+        // emitter runs from the next one. Time has not advanced, so nothing is emitted yet.
+        level.run(ecs::Phase::PostUpdate);
+        return entity;
+    }
+
+    ParticleEmitter& emitter(ecs::Entity entity) { return level.world().get<ParticleEmitter>(entity); }
+
+    // One frame of `dt` seconds: PostUpdate (transforms, then particles).
+    void step(f32 dt = 0.1F) {
+        level.time().advance(dt, dt);
+        level.run(ecs::Phase::PostUpdate);
+    }
+
+    RenderExtraction& extract() {
+        RenderExtraction& extraction = level.world().resource<RenderExtraction>();
+        extraction.targetSize = {200U, 100U};
+        level.run(ecs::Phase::Extract);
+        return extraction;
+    }
+
+    std::unique_ptr<rhi::null::NullDevice> device = rhi::null::createHeadlessDevice({});
+    assets::AssetRegistry registry;
+    assets::Asset<renderer::Texture> white;
+    Scene level{"particles"};
+};
+
+} // namespace
+
+TEST_CASE("Particles: a rate emits its share of each frame, carrying fractions over", "[scene][particles]") {
+    Fixture fixture;
+    const ecs::Entity entity = fixture.addEmitter({.rate = 15.0F, .lifetime = 100.0F});
+    fixture.step(0.1F); // 1.5 particles: 1, carrying 0.5
+    CHECK(fixture.emitter(entity).live().size() == 1);
+    fixture.step(0.1F); // 0.5 + 1.5 = 2: 2 more
+    CHECK(fixture.emitter(entity).live().size() == 3);
+    for (int i = 0; i < 8; ++i) {
+        fixture.step(0.1F);
+    }
+    CHECK(fixture.emitter(entity).live().size() == 15); // one second at 15 a second
+
+    fixture.emitter(entity).emitting = false;
+    fixture.step(0.1F);
+    CHECK(fixture.emitter(entity).live().size() == 15);
+}
+
+TEST_CASE("Particles: bursts, lifetimes and the cap", "[scene][particles]") {
+    Fixture fixture;
+    const ecs::Entity entity = fixture.addEmitter({.rate = 0.0F, .maxParticles = 8, .lifetime = 0.25F});
+    fixture.emitter(entity).burst(5);
+    fixture.step();
+    CHECK(fixture.emitter(entity).live().size() == 5);
+    CHECK(fixture.emitter(entity).particles.capacity() >= 8);
+    fixture.step(); // age 0.1
+    fixture.step(); // age 0.2
+    CHECK(fixture.emitter(entity).live().size() == 5);
+    fixture.step(); // age 0.3: past the lifetime
+    CHECK(fixture.emitter(entity).live().empty());
+
+    // More than the cap: the rest is dropped, not queued.
+    fixture.emitter(entity).burst(20);
+    fixture.step();
+    CHECK(fixture.emitter(entity).live().size() == 8);
+    fixture.step();
+    CHECK(fixture.emitter(entity).live().size() == 8);
+    CHECK(fixture.emitter(entity).pendingBurst == 0);
+}
+
+TEST_CASE("Particles: velocity, gravity and drag move them", "[scene][particles]") {
+    Fixture fixture;
+    const ecs::Entity entity = fixture.addEmitter(
+        {.rate = 0.0F, .lifetime = 10.0F, .speed = 2.0F, .spread = 0.0F, .gravity = {0.0F, -10.0F}});
+    fixture.emitter(entity).burst(1);
+    fixture.step(); // spawned at the origin moving +x at 2 units a second
+    const Particle first = fixture.emitter(entity).live()[0];
+    CHECK(first.position.x == Approx(0.0F));
+    CHECK(first.velocity.x == Approx(2.0F));
+    fixture.step(0.5F);
+    const Particle moved = fixture.emitter(entity).live()[0];
+    CHECK(moved.velocity.y == Approx(-5.0F));
+    CHECK(moved.position.x == Approx(1.0F));
+    CHECK(moved.position.y == Approx(-2.5F));
+
+    // Drag 1 a second removes half the velocity in half a second.
+    fixture.emitter(entity).gravity = {};
+    fixture.emitter(entity).drag = 1.0F;
+    fixture.step(0.5F);
+    CHECK(fixture.emitter(entity).live()[0].velocity.x == Approx(1.0F));
+}
+
+TEST_CASE("Particles: direction and spread aim them, the spawn area spreads their start",
+          "[scene][particles]") {
+    Fixture fixture;
+    const ecs::Entity up = fixture.addEmitter({.rate = 0.0F,
+                                               .lifetime = 10.0F,
+                                               .speed = 1.0F,
+                                               .direction = math::radians(90.0F),
+                                               .spread = math::radians(20.0F),
+                                               .spawnArea = {2.0F, 0.0F}});
+    fixture.emitter(up).burst(64);
+    fixture.step();
+    for (const Particle& particle : fixture.emitter(up).live()) {
+        CHECK(particle.velocity.y > 0.98F); // within 10 degrees of straight up
+        CHECK(std::abs(particle.position.x) <= 2.0F);
+        CHECK(particle.position.y == Approx(0.0F).margin(1.0e-5F));
+    }
+}
+
+TEST_CASE("Particles: world space stays put, local space follows the emitter", "[scene][particles]") {
+    Fixture fixture;
+    const ParticleEmitter settings{.rate = 0.0F, .lifetime = 10.0F, .speed = 0.0F, .startSize = 0.5F};
+    const ecs::Entity world = fixture.addEmitter(settings, {1.0F, 0.0F, 0.0F});
+    ParticleEmitter localSettings = settings;
+    localSettings.localSpace = true;
+    const ecs::Entity local = fixture.addEmitter(localSettings, {1.0F, 0.0F, 0.0F});
+    fixture.emitter(world).burst(1);
+    fixture.emitter(local).burst(1);
+    fixture.step();
+    CHECK(fixture.emitter(world).live()[0].position.x == Approx(1.0F)); // in the world, at the emitter
+    CHECK(fixture.emitter(local).live()[0].position.x == Approx(0.0F)); // at the origin of its space
+
+    // Both emitters move 3 units right.
+    fixture.level.world().get<Transform>(world).position.x = 4.0F;
+    fixture.level.world().get<Transform>(local).position.x = 4.0F;
+    fixture.step();
+    const RenderExtraction& extraction = fixture.extract();
+    REQUIRE(extraction.packet.sprites.size() == 2);
+    std::array<f32, 2> xs{extraction.packet.sprites[0].world[3].x, extraction.packet.sprites[1].world[3].x};
+    std::ranges::sort(xs);
+    CHECK(xs[0] == Approx(1.0F)); // the world-space particle stayed
+    CHECK(xs[1] == Approx(4.0F)); // the local one moved with its emitter
+}
+
+TEST_CASE("Particles: the same seed gives the same particles", "[scene][particles]") {
+    const auto run = [] {
+        Fixture fixture;
+        const ecs::Entity entity = fixture.addEmitter(
+            {.rate = 30.0F, .lifetime = 2.0F, .speed = 1.0F, .speedJitter = 0.5F, .seed = 42});
+        for (int i = 0; i < 10; ++i) {
+            fixture.step();
+        }
+        const auto live = fixture.emitter(entity).live();
+        return std::vector<Particle>(live.begin(), live.end());
+    };
+    const std::vector<Particle> a = run();
+    const std::vector<Particle> b = run();
+    REQUIRE(a.size() == b.size());
+    for (usize i = 0; i < a.size(); ++i) {
+        CHECK(a[i].position == b[i].position);
+        CHECK(a[i].velocity == b[i].velocity);
+    }
+}
+
+TEST_CASE("Particles: extraction draws each live particle with its size and color over life",
+          "[scene][particles]") {
+    Fixture fixture;
+    const ecs::Entity entity = fixture.addEmitter({.rate = 0.0F,
+                                                   .lifetime = 1.0F,
+                                                   .speed = 0.0F,
+                                                   .startSize = 1.0F,
+                                                   .endSize = 0.0F,
+                                                   .startColor = {.r = 1.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F},
+                                                   .endColor = {.r = 0.0F, .g = 0.0F, .b = 1.0F, .a = 0.0F},
+                                                   .layer = 7});
+    fixture.emitter(entity).burst(3);
+    fixture.step();
+    fixture.step(0.25F); // a quarter of the way through their life
+    const RenderExtraction& extraction = fixture.extract();
+    REQUIRE(extraction.packet.sprites.size() == 3);
+    for (const renderer::SpriteDrawItem& item : extraction.packet.sprites) {
+        CHECK(item.size.x == Approx(0.75F));
+        CHECK(item.tint.r == Approx(0.75F));
+        CHECK(item.tint.b == Approx(0.25F));
+        CHECK(item.tint.a == Approx(0.75F));
+        CHECK(item.layer == 7);
+        CHECK(item.blend == renderer::SpriteBlend::Additive);
+    }
+}
+
+TEST_CASE("Particles: off-screen emitters and missing textures draw nothing", "[scene][particles]") {
+    Fixture fixture;
+    const ecs::Entity far =
+        fixture.addEmitter({.rate = 0.0F, .lifetime = 10.0F, .speed = 0.0F}, {50.0F, 0.0F, 0.0F});
+    fixture.emitter(far).burst(4);
+    ParticleEmitter noTexture{.rate = 0.0F, .lifetime = 10.0F, .speed = 0.0F};
+    noTexture.texture = assets::Asset<renderer::Texture>{};
+    const ecs::Entity bare = fixture.level.spawn();
+    fixture.level.add<Transform>(bare);
+    fixture.level.add<ParticleEmitter>(bare, noTexture);
+    fixture.level.run(ecs::Phase::PostUpdate);
+    fixture.emitter(bare).burst(4);
+    fixture.step();
+    CHECK(fixture.emitter(bare).live().size() == 4); // they still live
+    const RenderExtraction& extraction = fixture.extract();
+    CHECK(extraction.packet.sprites.empty());
+    CHECK(extraction.culledSprites == 4); // the far emitter's, culled with one test
+}
+
+TEST_CASE("Particles: steady state allocates nothing", "[scene][particles][allocation]") {
+    Fixture fixture;
+    fixture.addEmitter(
+        {.rate = 2000.0F, .maxParticles = 2048, .lifetime = 0.5F, .speed = 1.0F, .startSize = 0.1F});
+    for (int i = 0; i < 20; ++i) { // warm-up: storage reserved, the packet grows
+        fixture.step(0.05F);
+        static_cast<void>(fixture.extract());
+    }
+    u64 allocations = 0;
+    {
+        const test::AllocationCounter counter;
+        fixture.step(0.05F);
+        static_cast<void>(fixture.extract());
+        allocations = counter.count();
+    }
+    CHECK(allocations == 0);
+}

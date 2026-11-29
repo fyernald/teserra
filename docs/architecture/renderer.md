@@ -211,6 +211,15 @@ Text follows [ADR-0031](../adr/0031-text-msdf-fonts.md): fonts are MSDF glyph at
 - **Bitmap fonts** (`<teserra/renderer/bitmap_font.hpp>`, #382): a BMFont text file (`.fnt`) and its page image (read from the `.fnt`'s directory) load as a `Font` of kind Bitmap through `BitmapFontLoader`, in ems of the font's `info size` pixels. They draw with `engine://materials/text_bitmap` (the atlas color times the tint, nearest sampling, `Rgba8Srgb`), so a size of `info size / pixelsPerUnit` world units per em puts each glyph texel on one art pixel. One page per font.
 - **Text draws as sprites.** Extraction turns each visible `scene::Text` (font, string, size in world units per em, color, alignment, wrap width, line spacing, pivot, layer, sort depth) into one `SpriteDrawItem` per glyph with the font's atlas and material instance. Text therefore sorts with sprites by layer, batches like sprite materials, and shows in every camera and render target. A text is culled as one block. Texts without a font use the `scene::DefaultFont` resource, which the App fills with its embedded font (`App::defaultFont()`).
 
+## Particles
+
+`scene::ParticleEmitter` (#408) spawns particles at its entity: a rate and one-off `burst(n)`s, lifetime, speed and the cone they leave in (`direction`, `spread`), a spawn box, gravity and drag, size and color interpolated over life, a texture, a blend mode (additive by default) and a layer. Particles live in the world by default, so they stay where they were emitted when the emitter moves; `localSpace` keeps them in the emitter's space instead.
+
+- **Simulation on the CPU**, in the `teserra.particles` system (PostUpdate, after the transforms): age and move each particle, swap-remove the dead, then emit up to `maxParticles`. A per-emitter xorshift sequence (`seed`, or one derived from the entity) makes runs repeatable.
+- **Drawn as sprites.** Render extraction adds one `SpriteDrawItem` per live particle, after the texts; an emitter is culled as a whole, on the box around its particles. They batch and sort with every other sprite, so no pass or pipeline of their own.
+- **No allocation in steady state:** an emitter reserves storage for its cap on its first update.
+- 10,000 live particles take about 20 µs to simulate and 100 µs to extract in Release on Desktop A ([benchmarks](../../benchmarks/README.md)). GPU particles (compute) wait for a backend with storage buffers (#190).
+
 ## 3D readiness checklist
 
 Apply this checklist to **every** 2D renderer or scene feature. Issues that touch rendering quote the relevant rows in their acceptance criteria.

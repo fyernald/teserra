@@ -11,6 +11,7 @@
 #endif
 #if TESERRA_HAS_RENDERER
 #include <teserra/scene/collision_debug.hpp>
+#include <teserra/scene/particles.hpp>
 #include <teserra/scene/render_extraction.hpp>
 #endif
 
@@ -62,12 +63,18 @@ Scene::Scene(std::string name)
         .readsResource<CollisionState>()
         .writesResource<renderer::DebugDrawList>()
         .after(kCollisionSystemName);
+    m_schedule.add(ecs::Phase::PostUpdate, std::string(kParticleSystemName), particleSystem)
+        .writes<ParticleEmitter>()
+        .reads<GlobalTransform>()
+        .readsResource<Time>()
+        .after(kTransformSystemName);
     m_schedule.add(ecs::Phase::Extract, std::string(kRenderExtractionSystemName), renderExtractionSystem)
         .reads<Camera>()
         .reads<GlobalTransform>()
         .reads<SpriteRenderer>()
         .reads<TilemapRenderer>()
         .reads<Text>()
+        .reads<ParticleEmitter>()
         .writes<Tilemap>()
         .readsResource<Time>()
         .readsResource<PixelSnap>()

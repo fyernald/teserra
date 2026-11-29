@@ -2,6 +2,7 @@
 
 #include <teserra/core/log.hpp>
 #include <teserra/renderer/debug_draw.hpp>
+#include <teserra/scene/particles.hpp>
 #include <teserra/scene/time.hpp>
 #include <teserra/scene/transform.hpp>
 
@@ -274,6 +275,46 @@ void extractTexts(ecs::SystemContext& context, RenderExtraction& extraction) {
     }
 }
 
+// Every live particle as a sprite item: one culling test per emitter, on the box around its particles.
+void extractParticles(ecs::SystemContext& context, RenderExtraction& extraction) {
+    for (const auto& [entity, emitter, global] :
+         context.view<const ParticleEmitter, const GlobalTransform>()) {
+        if (emitter.particles.empty() || !emitter.texture.isReady()) {
+            continue;
+        }
+        const f32 z = global.matrix[3].z;
+        const f32 reach = std::max(emitter.startSize, emitter.endSize) * 0.5F;
+        Aabb box = emptyBox();
+        for (const Particle& particle : emitter.particles) {
+            const Vec3 at = emitter.localSpace ? Vec3{global.matrix * Vec4{particle.position, 0.0F, 1.0F}}
+                                               : Vec3{particle.position, z};
+            grow(box, at);
+        }
+        box.min -= Vec3{reach, reach, 0.0F};
+        box.max += Vec3{reach, reach, 0.0F};
+        if (!seenByAnyView(box, extraction.viewBounds)) {
+            extraction.culledSprites += emitter.particles.size();
+            continue;
+        }
+        const rhi::TextureHandle texture = emitter.texture.get().handle();
+        for (const Particle& particle : emitter.particles) {
+            const f32 t = particle.age / particle.lifetime;
+            Mat4 place{1.0F};
+            place[3] =
+                emitter.localSpace ? Vec4{particle.position, 0.0F, 1.0F} : Vec4{particle.position, z, 1.0F};
+            extraction.packet.sprites.push_back({
+                .world = emitter.localSpace ? global.matrix * place : place,
+                .size = Vec2{math::lerp(emitter.startSize, emitter.endSize, t)},
+                .tint = math::lerp(emitter.startColor, emitter.endColor, t),
+                .texture = texture,
+                .blend = emitter.blend,
+                .layer = emitter.layer,
+                .sortDepth = emitter.sortDepth,
+            });
+        }
+    }
+}
+
 } // namespace
 
 void renderExtractionSystem(ecs::SystemContext& context) {
@@ -368,6 +409,7 @@ void renderExtractionSystem(ecs::SystemContext& context) {
     }
 
     extractTexts(context, extraction);
+    extractParticles(context, extraction);
     if (extraction.chunkMeshes != nullptr) {
         extractTilemaps(context, extraction, pixelsPerUnit);
     }
