@@ -15,6 +15,10 @@
     },
     "glslang",
     "miniaudio",
+    {
+      "name": "msdfgen",
+      "default-features": false
+    },
     "spdlog",
     "spirv-cross",
     "stb",

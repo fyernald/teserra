@@ -20,6 +20,7 @@ class PackageExampleTest(TreeTestCase):
         super().setUp()
         self.write("LICENSE", "MIT License\n")
         self.write("THIRD_PARTY_NOTICES.md", "| [GLFW](https://www.glfw.org/) |\n| [spdlog](x) |\n")
+        self.write("engine/engine/fonts/OFL.txt", "SIL Open Font License\n")
         self.write("tools/packaging/README.txt.in", """
             $title
             $underline
@@ -64,7 +65,7 @@ class PackageExampleTest(TreeTestCase):
             self.assertEqual(archive.namelist(), [
                 f"teserra-0.1.0-alpha.5-windows-x64-rhi_triangle/{name}" for name in [
                     "teserra_rhi_triangle.exe", "glfw3.dll", "spdlog.dll", "msvcp140.dll", "vcruntime140.dll",
-                    "vcruntime140_1.dll", "LICENSE", "THIRD_PARTY_NOTICES.md", "README.txt",
+                    "vcruntime140_1.dll", "LICENSE", "THIRD_PARTY_NOTICES.md", "OFL-AtkinsonHyperlegible.txt", "README.txt",
                 ]
             ])
             readme = archive.read("teserra-0.1.0-alpha.5-windows-x64-rhi_triangle/README.txt").decode("utf-8")
@@ -146,7 +147,7 @@ class PackageExampleTest(TreeTestCase):
         self.assertEqual(made.path, self.root / "dist/teserra-0.1.0-rc.1-windows-x64-examples.zip")
         runtime = list(package_example.VC_RUNTIME_DLLS)
         self.assertEqual(list(made.files), [
-            "README.txt", "LICENSE", "THIRD_PARTY_NOTICES.md",
+            "README.txt", "LICENSE", "THIRD_PARTY_NOTICES.md", "OFL-AtkinsonHyperlegible.txt",
             *[f"rhi_triangle/{name}" for name in ["teserra_rhi_triangle.exe", "glfw3.dll", "spdlog.dll", *runtime]],
             *[f"rhi_clear/{name}" for name in ["teserra_rhi_clear.exe", "glfw3.dll", "assets/clear.png", *runtime]],
         ])
@@ -173,7 +174,7 @@ class PackageExampleTest(TreeTestCase):
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             self.assertEqual(package_example.main(arguments + ["--version", "0.1.0"]), 0)
-        self.assertIn("teserra-0.1.0-windows-x64-rhi_triangle.zip (9 files)", output.getvalue())
+        self.assertIn("teserra-0.1.0-windows-x64-rhi_triangle.zip (10 files)", output.getvalue())
 
         errors = io.StringIO()
         with contextlib.redirect_stderr(errors):
@@ -211,6 +212,7 @@ class LinuxPackageTest(TreeTestCase):
         super().setUp()
         self.write("LICENSE", "MIT License\n")
         self.write("THIRD_PARTY_NOTICES.md", "| [GLFW](https://www.glfw.org/) |\n")
+        self.write("engine/engine/fonts/OFL.txt", "SIL Open Font License\n")
         self.write("tools/packaging/README-linux.txt.in", """
             $title
             $underline
@@ -252,7 +254,7 @@ class LinuxPackageTest(TreeTestCase):
         with tarfile.open(made.path) as archive:
             members = {member.name: member for member in archive.getmembers()}
             self.assertEqual(list(members), [f"{prefix}/{name}" for name in [
-                "README.txt", "LICENSE", "THIRD_PARTY_NOTICES.md", "rhi_triangle/teserra_rhi_triangle",
+                "README.txt", "LICENSE", "THIRD_PARTY_NOTICES.md", "OFL-AtkinsonHyperlegible.txt", "rhi_triangle/teserra_rhi_triangle",
                 "rhi_clear/teserra_rhi_clear", "rhi_clear/assets/clear.png",
             ]])
             self.assertEqual(members[f"{prefix}/rhi_triangle/teserra_rhi_triangle"].mode, 0o755)
@@ -272,7 +274,7 @@ class LinuxPackageTest(TreeTestCase):
         made = package_example.package(**self.arguments(example="rhi_triangle"))  # type: ignore[arg-type]
 
         self.assertEqual(made.path, self.root / "dist/teserra-0.2.0-linux-x64-rhi_triangle.tar.gz")
-        self.assertEqual(made.files, ("teserra_rhi_triangle", "LICENSE", "THIRD_PARTY_NOTICES.md", "README.txt"))
+        self.assertEqual(made.files, ("teserra_rhi_triangle", "LICENSE", "THIRD_PARTY_NOTICES.md", "OFL-AtkinsonHyperlegible.txt", "README.txt"))
         with tarfile.open(made.path) as archive:
             readme_file = archive.extractfile("teserra-0.2.0-linux-x64-rhi_triangle/README.txt")
             assert readme_file is not None
