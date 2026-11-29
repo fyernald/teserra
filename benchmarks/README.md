@@ -51,6 +51,10 @@ Render extraction of 10,000 `SpriteRenderer`s, all in view, sharing one texture 
 | 8 | 183 µs | 0.86 ms | 2.28 ms | 16.2 ms |
 | 27 (default) | 161 µs | 0.67 ms | 1.85 ms | 12.2 ms |
 
+## Profiler (`core/profiler_bench.cpp`)
+
+The engine profiler's overhead (#369, [ADR-0030](../docs/adr/0030-engine-profiler.md)), 50 samples, mean, Desktop A: 2,000 zones (1,000 nested pairs) recorded and collected by `endFrame()` take 85.6 µs (43 ns per zone); with recording off, 3.3 µs (1.6 ns per zone).
+
 ## Parallel systems (`ecs/parallel_systems_bench.cpp`)
 
 Eight `.parallel()` systems that each write their own component of 100,000 entities (about 22 ns of arithmetic per entity), one wave (#355). 50 samples, mean, Desktop A (i7-14700KF, 28 threads).

@@ -276,6 +276,9 @@ void App::runFrame(const AppCallbacks& callbacks) {
 
 void App::beginFrame() {
     TESERRA_PROFILE_FRAME_MARK();
+#if TESERRA_WITH_PROFILER
+    Profiler::instance().endFrame(); // the engine profiler's frame boundary, read by the Profiler window
+#endif
     // The frame boundary: a scene switch requested during the previous frame takes effect here. The active
     // scene stays the same for the rest of the frame, whatever is requested during it.
     m_scenes.beginFrame();

@@ -77,6 +77,9 @@ endif()
 # Tracy behind the TESERRA_PROFILE_* macros (ADR-0023); the profile presets turn it on. OFF builds do not
 # link Tracy at all.
 option(TESERRA_ENABLE_PROFILING "Profile with Tracy through the TESERRA_PROFILE_* macros (ADR-0023)" OFF)
+# The engine's own profiler behind the same macros (ADR-0030), read by the debug UI's Profiler window. OFF compiles
+# the macros' engine part out.
+option(TESERRA_WITH_PROFILER "Record TESERRA_PROFILE_* zones in the engine profiler (ADR-0030)" ON)
 # AddressSanitizer (and UBSan on Clang/GCC) for every target, for the asan presets and the sanitizer job (#113).
 option(TESERRA_ENABLE_SANITIZERS "Build with AddressSanitizer (MSVC) or ASan + UBSan (Clang, GCC)" OFF)
 option(TESERRA_SHADER_VALIDATION

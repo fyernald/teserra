@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <format>
 
 namespace teserra {
 
@@ -86,6 +87,9 @@ void JobSystem::stop() {
 
 void JobSystem::workerLoop(u32 index) {
     TESERRA_PROFILE_THREAD_NAME("Teserra worker");
+#if TESERRA_WITH_PROFILER
+    Profiler::instance().setThreadName(std::format("Worker {}", index)); // its lane in the Profiler window
+#endif
     currentSystem = this;
     currentWorkerIndex = index;
     ThreadCounters& counters = m_workerCounters[index];
