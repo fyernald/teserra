@@ -4,6 +4,10 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-11-29
+
+Multithreading: a job system with a `std::mutex`-guarded queue, parallel ECS systems, thread-safety rules for every engine service, and a Jobs window in the debug UI to watch and control it.
+
 ### Added
 
 - A job system (#353, [ADR-0029](docs/adr/0029-job-system.md), [threading.md](docs/architecture/threading.md)): `JobSystem` runs jobs on a pool of worker threads (hardware threads - 1 by default) from one queue guarded by a `std::mutex` with `std::lock_guard`. `submit(group, job)` and `wait(group)` with a `WaitGroup`, and `parallelFor(begin, end, grain, body)`, whose slices each write their own output, so results don't depend on the worker count. Waiting threads run queued jobs, jobs may wait for jobs of their own, and submitting allocates nothing. The App owns one: `App::jobs()`, `AppConfig::workerThreads`, `--workers N` (0 runs every job on the main thread). On a 28-thread i7-14700KF a `parallelFor` over 1,000,000 items runs 11× faster than serial; `teserra_core_bench "[jobs]"` measures it.
@@ -229,7 +233,8 @@ The first public release: a 2D engine for C++ developers on Windows, consumed fr
 - `teserra_add_shaders()` works in deep build directories on Windows (#192): generated blobs and sources moved from `generated/teserra_shaders/<target>/blobs/` and `.../src/` to `tsh/<hash of the target>/`, which saves about 45 characters, and a generated path that Windows could not write (260 characters or more) now fails configuration with a message that names it, instead of failing the build.
 - `tools/scripts/package_example.py` includes the example's `assets/` folder, so a packaged `textured_quad` finds its image, and its README describes what `textured_quad` testers should see.
 
-[Unreleased]: https://github.com/fyernald/teserra/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/fyernald/teserra/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/fyernald/teserra/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/fyernald/teserra/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/fyernald/teserra/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/fyernald/teserra/releases/tag/v0.1.0
