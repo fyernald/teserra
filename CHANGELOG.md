@@ -4,6 +4,10 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- Sprite animation (#416, [renderer.md](docs/architecture/renderer.md#sprite-animation)): a `scene::SpriteAnimation` component flips a `SpriteRenderer` through a sprite sheet's frames at a frame rate (loop, once with an `AnimationFinished` event, or ping-pong), with `framesNamed()` and `animationFrame()`. 10,000 animated sprites take about 0.2 ms a frame in Release. In the prelude.
+
 ## [0.3.4] - 2026-11-30
 
 Particles and a bigger showcase game: a `ParticleEmitter` component simulated on the CPU and drawn as sprites (10,000 particles in about 0.1 ms), and Lantern Rush with embers and a light pulse, wisps and a Shade Lord boss, a title screen, pause and music, and particle effects. Without a sound device, voices now end on time.
