@@ -54,6 +54,8 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 NOTICES = "THIRD_PARTY_NOTICES.md"
 ROOT_FILES = ("LICENSE", NOTICES)
+# Licenses of third-party content compiled into the engine, by their name in a package (THIRD_PARTY_NOTICES.md).
+LICENSE_FILES = {"OFL-AtkinsonHyperlegible.txt": "engine/engine/fonts/OFL.txt"}
 # The Visual C++ runtime the engine's executables and DLLs import (the Universal CRT is part of Windows 10+).
 VC_RUNTIME_DLLS = ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
 # The DLLs a Release build puts next to the examples, and the name of their row in THIRD_PARTY_NOTICES.md.
@@ -265,7 +267,7 @@ def _check_arguments(root: Path, build_dir: Path, version: str, templates: tuple
     kind = build_type(build_dir)
     if kind not in PACKAGED_BUILD_TYPES:
         raise PackageError(f"{build_dir} is a '{kind or 'unknown'}' build; package a Release build")
-    for required in ROOT_FILES + tuple(str(template) for template in templates):
+    for required in ROOT_FILES + tuple(LICENSE_FILES.values()) + tuple(str(template) for template in templates):
         if not (root / required).is_file():
             raise PackageError(f"{root / required} is missing")
 
@@ -352,6 +354,7 @@ def package(root: Path, build_dir: Path, example: str, version: str, out_dir: Pa
 
     entries = _example_entries(build_dir, example, platform, runtime, noticed, ldd)
     entries += [(file, root / file) for file in ROOT_FILES]
+    entries += [(name, root / source) for name, source in LICENSE_FILES.items()]
     executable = executable_name(example, platform)
     entries.append(("README.txt", readme(root, example, version, executable, feedback_url, platform)))
     name = f"teserra-{version}-{platform.name}-{example}"
@@ -369,6 +372,7 @@ def package_examples(root: Path, build_dir: Path, version: str, out_dir: Path,
 
     entries: Entries = [("README.txt", examples_readme(root, examples, version, feedback_url, platform))]
     entries += [(file, root / file) for file in ROOT_FILES]
+    entries += [(name, root / source) for name, source in LICENSE_FILES.items()]
     for example in examples:
         entries += [(f"{example}/{entry}", source)
                     for entry, source in _example_entries(build_dir, example, platform, runtime, noticed, ldd)]

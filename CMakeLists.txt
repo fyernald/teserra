@@ -41,6 +41,7 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(TeserraWarnings)
 include(TeserraModule)
 include(TeserraShaders)
+include(TeserraFonts)
 include(TeserraAssets)
 
 # Options (docs/guides/build-and-ci.md#options). Each option is added together with the feature it
@@ -96,6 +97,8 @@ endif()
 # the .tshader format.
 if(NOT TESERRA_PORTABLE_ONLY)
     add_subdirectory(tools/shaderc)
+    # The font compiler (ADR-0031); it links teserra_renderer for the .tfont format.
+    add_subdirectory(tools/fontc)
 endif()
 
 # Engine modules, in layer order (docs/architecture/overview.md#layers). A module can only depend on

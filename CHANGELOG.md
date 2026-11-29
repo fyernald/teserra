@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- The font compiler (#380, [build-and-ci.md](docs/guides/build-and-ci.md#font-compiler)): `teserra_fontc` turns TrueType / OpenType fonts into `.tfont` MSDF glyph atlases with kerning (stb_truetype and msdfgen's core, in the tool only), and `teserra_add_fonts(<target> SOURCES ... [EMBED] [RANGES ...])` runs it at build time, writing `assets/fonts/<name>.tfont` or embedding the font. The engine embeds a default font, Atkinson Hyperlegible (SIL OFL 1.1): `engine::defaultFontBytes()`. **Games that fetch Teserra add `msdfgen` (without default features) to their `vcpkg.json`**, as the template does. Packages ship the font's license as `OFL-AtkinsonHyperlegible.txt`.
 - Font data and text layout (#379, [ADR-0031](docs/adr/0031-text-msdf-fonts.md), [renderer.md](docs/architecture/renderer.md#text)): `renderer::FontData` holds a font's metrics, glyphs, kerning and atlas, and reads and writes the `.tfont` format; `renderer::layoutText()` turns UTF-8 text into positioned glyph quads with kerning, line breaks, word wrap and left / center / right alignment, without allocating when its `TextLayout` is reused; `measureText()`, `decodeUtf8()`. The font tool and the text component that use them follow.
 
 ## [0.3.2] - 2026-11-29

@@ -15,7 +15,7 @@
   ],
   "features": {
     "engine": {
-      "description": "The window system, the shader compiler, image decoding and audio: everything but the portable modules (TESERRA_PORTABLE_ONLY=OFF)",
+      "description": "The window system, the shader and font compilers, image decoding and audio: everything but the portable modules (TESERRA_PORTABLE_ONLY=OFF)",
       "dependencies": [
         {
           "name": "glfw3",
@@ -23,6 +23,10 @@
         },
         "glslang",
         "miniaudio",
+        {
+          "name": "msdfgen",
+          "default-features": false
+        },
         "spirv-cross",
         "stb",
         "yyjson"

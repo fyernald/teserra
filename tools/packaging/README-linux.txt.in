@@ -28,4 +28,4 @@ and the teserra.log file from this folder (it lists the GPU and OpenGL version a
 
 Licenses
 --------
-Teserra is MIT-licensed (LICENSE). Third-party software in this package is listed in THIRD_PARTY_NOTICES.md.
+Teserra is MIT-licensed (LICENSE). Third-party software in this package is listed in THIRD_PARTY_NOTICES.md; the default font's license is OFL-AtkinsonHyperlegible.txt.

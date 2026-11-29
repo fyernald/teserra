@@ -164,7 +164,7 @@ Personal tweaks go in `CMakeUserPresets.json` next to `CMakePresets.json`. It is
 
 ### vcpkg
 
-- `vcpkg.json` lists dependencies; optional ones are features mapped to CMake options before `project()` (`tests` → catch2 when `TESERRA_BUILD_TESTS` is on, `shader-validation` → spirv-tools when `TESERRA_SHADER_VALIDATION` is on; `profiling` → tracy when `TESERRA_ENABLE_PROFILING` is on). The shader compiler's glslang and SPIRV-Cross are always needed.
+- `vcpkg.json` lists dependencies; optional ones are features mapped to CMake options before `project()` (`tests` → catch2 when `TESERRA_BUILD_TESTS` is on, `shader-validation` → spirv-tools when `TESERRA_SHADER_VALIDATION` is on; `profiling` → tracy when `TESERRA_ENABLE_PROFILING` is on). The shader compiler's glslang and SPIRV-Cross and the font compiler's msdfgen are always needed.
 - `vcpkg-configuration.json` pins the baseline: the default registry is the `microsoft/vcpkg` git repository at a fixed commit, so every machine resolves the same port versions whether it uses the Visual Studio copy of vcpkg or a standalone clone of any age. Updating it is a separate PR titled `build: bump vcpkg baseline` with a full CI run.
 - Presets reach vcpkg through `cmake/TeserraToolchain.cmake`, which checks `VCPKG_ROOT` and then includes `$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake`.
 - Never add a dependency without an ADR ([ADR index](../adr/README.md#when-an-adr-is-required)).
@@ -298,6 +298,25 @@ teserra_add_shaders(<target>
 - embedded blobs in `tsh/<hash>/`.
 
 `cmake.shaders.path_length` (Windows) checks that a generated path of 259 characters passes and one of 260 fails configuration with the message.
+
+## Font compiler
+
+`teserra_fontc` (`tools/fontc/`, #380, [ADR-0031](../adr/0031-text-msdf-fonts.md)) turns a TrueType or OpenType font into a `.tfont` file: an MSDF glyph atlas (32 px per em, a 4-pixel distance range, a one-texel gutter) with the metrics, glyphs and kerning of `renderer::FontData`. It reads outlines with stb_truetype and generates the distance fields with msdfgen's core (vcpkg `msdfgen` without default features); games do not link either.
+
+```
+teserra_fontc <input.ttf|.otf> -o <output.tfont> [--ranges 32-126,160-255,0xFFFD] [--px 32] [--range 4] [--atlas-width 1024]
+```
+
+Exit codes: 0 success, 1 the font could not be read or compiled (the reason on stderr as `file: error: message`), 2 bad arguments or an unwritable file. A failure removes the output, so the build never sees a stale `.tfont`.
+
+### Fonts in CMake
+
+```cmake
+teserra_add_fonts(my_game SOURCES fonts/Title.ttf)                     # -> assets://fonts/Title.tfont
+teserra_add_fonts(my_game EMBED SOURCES fonts/Hud.ttf RANGES "32-126")  # -> fonts::kHudTtf in <my_game/fonts.hpp>
+```
+
+Without `EMBED` the `.tfont` files go to `assets/fonts` in the target's output directory (or `OUTPUT_DIRECTORY`); with `EMBED` they are compiled into the target, and a generated header declares one `std::span<const std::byte>` per font, named after the file, for `renderer::FontData::read()`. A font is recompiled when it or the tool changes. The engine embeds its default font, Atkinson Hyperlegible (SIL OFL 1.1, `engine/engine/fonts/OFL.txt`), this way: `engine::defaultFontBytes()`.
 
 ## Layer and leak checks
 

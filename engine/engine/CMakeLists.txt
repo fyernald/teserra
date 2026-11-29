@@ -6,9 +6,19 @@ teserra_add_module(engine LAYER 7
     OPTIONAL_DEPENDS rhi_opengl debug_ui
     PUBLIC_HEADERS
         include/teserra/engine/app.hpp
+        include/teserra/engine/default_font.hpp
         include/teserra/teserra.hpp
     SOURCES
         src/app.cpp
+        src/default_font.cpp
+)
+
+# The default font (ADR-0031): Atkinson Hyperlegible (SIL OFL 1.1, fonts/OFL.txt), compiled to an MSDF atlas and
+# embedded, so text works without any asset file.
+teserra_add_fonts(teserra_engine EMBED
+    NAMESPACE teserra::engine::fonts
+    HEADER teserra_engine/fonts.hpp
+    SOURCES fonts/AtkinsonHyperlegible-Regular.ttf
 )
 
 # Public, so that games can wrap their own debug windows in #if TESERRA_WITH_DEBUG_UI and build both ways.

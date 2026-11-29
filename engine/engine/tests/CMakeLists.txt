@@ -9,6 +9,7 @@ teserra_add_test(engine
         app_scene_test.cpp
         app_test.cpp
         app_window_test.cpp
+        default_font_test.cpp
         prelude_test.cpp
     DEPENDS engine
 )
