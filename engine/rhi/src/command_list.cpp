@@ -11,6 +11,8 @@
 
 namespace teserra::rhi {
 
+using namespace teserra::rhi::backend;
+
 namespace {
 
 static_assert(static_cast<usize>(CommandType::PushConstants) + 1 == kCommandTypeCount,
@@ -200,7 +202,7 @@ void describeCommand(Output out, const Command command) {
 
 } // namespace
 
-std::string_view commandTypeName(CommandType type) noexcept {
+std::string_view backend::commandTypeName(CommandType type) noexcept {
     switch (type) {
         case CommandType::BeginRenderPass:
             return "BeginRenderPass";

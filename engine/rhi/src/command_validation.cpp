@@ -2,9 +2,9 @@
 // (docs/architecture/rhi.md#validation-layer).
 
 #include <teserra/core/assert.hpp>
-#include <teserra/rhi/commands.hpp>
+#include <teserra/rhi/backend/commands.hpp>
+#include <teserra/rhi/backend/validation.hpp>
 #include <teserra/rhi/format.hpp>
-#include <teserra/rhi/validation.hpp>
 
 #include <algorithm>
 #include <array>
@@ -14,7 +14,7 @@
 #include <string_view>
 #include <utility>
 
-namespace teserra::rhi {
+namespace teserra::rhi::backend {
 
 namespace {
 
@@ -370,4 +370,4 @@ void validateCommands(const CommandList& commands, const ResourceLookup& objects
     }
 }
 
-} // namespace teserra::rhi
+} // namespace teserra::rhi::backend

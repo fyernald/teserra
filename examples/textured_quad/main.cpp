@@ -21,8 +21,8 @@
 #include <teserra/platform/platform.hpp>
 #include <teserra/platform/window.hpp>
 #include <teserra/rhi/binding.hpp>
+#include <teserra/rhi/command_args.hpp>
 #include <teserra/rhi/command_list.hpp>
-#include <teserra/rhi/commands.hpp>
 #include <teserra/rhi/device.hpp>
 #include <teserra/rhi/pipeline.hpp>
 #include <teserra/rhi/render_pass.hpp>

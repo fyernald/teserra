@@ -20,6 +20,7 @@
 
 using namespace teserra;
 using namespace teserra::rhi;
+using namespace teserra::rhi::backend;
 
 namespace {
 
@@ -177,7 +178,7 @@ TEST_CASE("OpenGL backend: buffer misuse asserts", "[rhi_opengl][validation]") {
     device->destroy(stale);
     const auto failureOf = [](auto&& call) { return test::requireAssert(call).message(); };
 
-    // The shared checks of <teserra/rhi/validation.hpp>, which null-backend tests cover in full.
+    // The shared checks of <teserra/rhi/backend/validation.hpp>, which null-backend tests cover in full.
     CHECK(failureOf([&] { device->writeBuffer(vertices, 6, bytes({1, 2, 3, 4})); }) ==
           "writeBuffer of 4 bytes at offset 6 is outside buffer 'Vertices' (8 bytes)");
     CHECK(failureOf([&] { static_cast<void>(device->map(vertices)); }) ==

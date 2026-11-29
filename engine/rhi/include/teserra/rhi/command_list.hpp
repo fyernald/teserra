@@ -6,7 +6,8 @@
 // replays (OpenGL) or translates (Vulkan) the stream.
 
 #include <teserra/core/types.hpp>
-#include <teserra/rhi/commands.hpp>
+#include <teserra/rhi/backend/commands.hpp>
+#include <teserra/rhi/command_args.hpp>
 #include <teserra/rhi/format.hpp>
 #include <teserra/rhi/handles.hpp>
 #include <teserra/rhi/render_pass.hpp>
@@ -125,14 +126,16 @@ public:
     [[nodiscard]] usize capacityInBytes() const noexcept { return m_bytes.size(); }
 
     /// The recorded commands, in order.
-    [[nodiscard]] CommandRange commands() const noexcept { return CommandRange({m_bytes.data(), m_size}); }
+    [[nodiscard]] backend::CommandRange commands() const noexcept {
+        return backend::CommandRange({m_bytes.data(), m_size});
+    }
 
 private:
     // Appends a record with `payloadSize` bytes of `payload` and room for `trailingSize` bytes after it;
     // returns the start of that room.
-    std::byte* append(CommandType type, const void* payload, usize payloadSize, usize trailingSize);
+    std::byte* append(backend::CommandType type, const void* payload, usize payloadSize, usize trailingSize);
 
-    template <CommandPayload T>
+    template <backend::CommandPayload T>
     std::byte* append(const T& payload, usize trailingSize = 0) {
         return append(T::kType, &payload, sizeof(T), trailingSize);
     }

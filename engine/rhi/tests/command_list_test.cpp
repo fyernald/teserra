@@ -20,6 +20,7 @@
 
 using namespace teserra;
 using namespace teserra::rhi;
+using namespace teserra::rhi::backend;
 
 namespace {
 

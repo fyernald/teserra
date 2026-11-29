@@ -1,6 +1,7 @@
 add_executable(teserra_rhi_triangle main.cpp)
 target_link_libraries(teserra_rhi_triangle PRIVATE Teserra::Engine)
 teserra_set_warnings(teserra_rhi_triangle)
+teserra_check_public_includes(teserra_rhi_triangle)
 
 # The shaders are compiled at build time and embedded: <rhi_triangle/shaders.hpp> declares
 # teserra::examples::shaders::kTriangleVert and kTriangleFrag.

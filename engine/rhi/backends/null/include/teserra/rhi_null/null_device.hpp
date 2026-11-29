@@ -15,11 +15,11 @@
 #include <teserra/core/handle_pool.hpp>
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
+#include <teserra/rhi/backend/validation.hpp>
 #include <teserra/rhi/command_list.hpp>
 #include <teserra/rhi/device.hpp>
 #include <teserra/rhi/limits.hpp>
 #include <teserra/rhi/shader_blob.hpp>
-#include <teserra/rhi/validation.hpp>
 
 #include <array>
 #include <deque>
@@ -174,10 +174,10 @@ public:
     [[nodiscard]] const ShaderReflection* shaderReflection(ShaderModuleHandle handle) const noexcept;
     /// What validation keeps of a pipeline layout, a bind group, or the layout of a pipeline; nullptr if the
     /// handle is not alive.
-    [[nodiscard]] const StoredPipelineLayout*
+    [[nodiscard]] const backend::StoredPipelineLayout*
     storedPipelineLayout(PipelineLayoutHandle handle) const noexcept;
-    [[nodiscard]] const StoredBindGroup* storedBindGroup(BindGroupHandle handle) const noexcept;
-    [[nodiscard]] const StoredPipelineLayout*
+    [[nodiscard]] const backend::StoredBindGroup* storedBindGroup(BindGroupHandle handle) const noexcept;
+    [[nodiscard]] const backend::StoredPipelineLayout*
     storedGraphicsPipelineLayout(GraphicsPipelineHandle handle) const noexcept;
     /// The memory of a buffer, zero-initialized at creation and written by writeBuffer() and through map();
     /// empty if the handle is not alive.
@@ -205,10 +205,10 @@ private:
         std::vector<VertexBufferLayout> vertexBuffers;
         std::vector<VertexAttribute> vertexAttributes;
         ShaderReflection reflection;                     // a shader module's, from its .tshader blob
-        StoredBindGroupLayout layout;                    // a bind group layout's entries
+        backend::StoredBindGroupLayout layout;           // a bind group layout's entries
         std::vector<BindGroupLayoutHandle> groupLayouts; // a pipeline layout's handles
-        StoredPipelineLayout pipelineLayout; // a pipeline layout's groups, or a pipeline's layout's
-        StoredBindGroup group;               // a bind group's entries and its layout's
+        backend::StoredPipelineLayout pipelineLayout; // a pipeline layout's groups, or a pipeline's layout's
+        backend::StoredBindGroup group;               // a bind group's entries and its layout's
     };
     template <typename Desc>
     using Object = std::unique_ptr<Stored<Desc>>;

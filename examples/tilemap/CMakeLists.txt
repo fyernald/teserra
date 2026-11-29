@@ -1,6 +1,7 @@
 add_executable(teserra_tilemap main.cpp)
 target_link_libraries(teserra_tilemap PRIVATE Teserra::Engine)
 teserra_set_warnings(teserra_tilemap)
+teserra_check_public_includes(teserra_tilemap)
 
 # The example reads its tileset as assets://tiles.png, which the App mounts at assets/ next to the
 # executable. The copy runs on every build and only writes when the file changed.
