@@ -29,7 +29,10 @@ void collisionSystem(ecs::SystemContext& context) {
     CollisionState& state = context.resource<CollisionState>();
     state.boxes.clear();
     for (const auto& [entity, collider, global] : context.view<const Collider, const GlobalTransform>()) {
-        state.boxes.push_back({.entity = entity, .bounds = colliderBounds(collider, global.translation())});
+        state.boxes.push_back({.entity = entity,
+                               .bounds = colliderBounds(collider, global.translation()),
+                               .layer = collider.layer,
+                               .mask = collider.mask});
     }
     // Sort and sweep along x: only boxes whose x ranges overlap are compared.
     std::ranges::sort(state.boxes, {}, [](const CollisionState::Box& box) { return box.bounds.min.x; });
@@ -38,7 +41,10 @@ void collisionSystem(ecs::SystemContext& context) {
     for (usize i = 0; i < state.boxes.size(); ++i) {
         for (usize j = i + 1;
              j < state.boxes.size() && state.boxes[j].bounds.min.x < state.boxes[i].bounds.max.x; ++j) {
-            if (overlaps(state.boxes[i].bounds, state.boxes[j].bounds)) {
+            const CollisionState::Box& first = state.boxes[i];
+            const CollisionState::Box& second = state.boxes[j];
+            if ((first.layer & second.mask) != 0 && (second.layer & first.mask) != 0 &&
+                overlaps(first.bounds, second.bounds)) {
                 ecs::Entity a = state.boxes[i].entity;
                 ecs::Entity b = state.boxes[j].entity;
                 if (keyOf(b) < keyOf(a)) {

@@ -189,3 +189,37 @@ TEST_CASE("Collision: events name the other entity of a pair", "[scene][collisio
     CHECK(ended.other(coin) == hero);
     CHECK_FALSE(ended.other(bystander).has_value());
 }
+
+TEST_CASE("Collision: layers and masks filter the pairs", "[scene][collision]") {
+    constexpr u32 kPlayer = 1U << 0U;
+    constexpr u32 kEnemy = 1U << 1U;
+    constexpr u32 kBullet = 1U << 2U;
+    CHECK(layersCollide(Collider{}, Collider{}));
+    CHECK_FALSE(layersCollide(Collider{.layer = kEnemy, .mask = kPlayer},
+                              Collider{.layer = kEnemy, .mask = kPlayer}));
+
+    Scene level("level");
+    const auto spawn = [&](Collider collider) {
+        const ecs::Entity entity = level.spawn();
+        level.add<Transform>(entity); // all at the origin: every box overlaps every other
+        level.add<Collider>(entity, collider);
+        return entity;
+    };
+    const ecs::Entity player = spawn({.layer = kPlayer, .mask = kEnemy});
+    const ecs::Entity enemy = spawn({.layer = kEnemy, .mask = kPlayer | kBullet});
+    spawn({.layer = kEnemy, .mask = kPlayer | kBullet});                  // enemies ignore each other
+    const ecs::Entity bullet = spawn({.layer = kBullet, .mask = kEnemy}); // bullets ignore the player
+    level.run(ecs::Phase::PostUpdate);                                    // adds the GlobalTransforms
+    level.run(ecs::Phase::PostUpdate);
+
+    const auto& overlapping = level.world().resource<CollisionState>().overlapping;
+    CHECK(overlapping.size() == 4); // player with 2 enemies, bullet with 2 enemies
+    const auto has = [&](ecs::Entity a, ecs::Entity b) {
+        return std::ranges::any_of(overlapping, [&](const auto& pair) {
+            return (pair.first == a && pair.second == b) || (pair.first == b && pair.second == a);
+        });
+    };
+    CHECK(has(player, enemy));
+    CHECK(has(bullet, enemy));
+    CHECK_FALSE(has(player, bullet));
+}
