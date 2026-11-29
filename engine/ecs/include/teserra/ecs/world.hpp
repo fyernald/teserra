@@ -52,6 +52,7 @@ public:
             m_pendingCount = std::exchange(other.m_pendingCount, 0);
             m_iterating = std::exchange(other.m_iterating, 0);
             m_visitingComponents = std::exchange(other.m_visitingComponents, 0);
+            m_parallelSystems = std::exchange(other.m_parallelSystems, false);
             m_pools = std::move(other.m_pools);
             m_resources = std::move(other.m_resources);
         }
@@ -271,6 +272,10 @@ private:
     // would have, from the same free list, but pending. It is allowed during forEachEntity(): HandlePool
     // walks its slots by index, and the callback above holds no reference across the user's function.
     [[nodiscard]] Entity reserve();
+    // Set by the Schedule while systems run on several threads: reserve() changes the entity table that the
+    // other systems read, so it asserts then.
+    friend class Schedule;
+    bool m_parallelSystems = false;
     // Makes a reserved entity alive.
     void commitReserved(Entity entity);
     // Releases a reserved entity that was never committed; copies of it become stale.

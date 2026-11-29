@@ -4,6 +4,7 @@
 // (docs/architecture/ecs.md#systems-and-scheduling).
 
 #include <teserra/core/assert.hpp>
+#include <teserra/core/job_system.hpp>
 #include <teserra/core/types.hpp>
 #include <teserra/ecs/commands.hpp>
 #include <teserra/ecs/events.hpp>
@@ -20,8 +21,8 @@
 namespace teserra::ecs {
 
 /// The data a system declared it uses: sorted TypeKeys of components and resources it reads and writes. A
-/// write implies a read. In debug builds SystemContext asserts on anything else; a parallel executor will
-/// use the same declarations to decide which systems can run together.
+/// write implies a read. In debug builds SystemContext asserts on anything else; the Schedule uses the same
+/// declarations to decide which parallel systems can run together.
 struct SystemAccess {
     std::vector<TypeKey> componentReads;
     std::vector<TypeKey> componentWrites;
@@ -81,14 +82,16 @@ private:
 ///     }
 class SystemContext {
 public:
-    /// `cursors` holds the system's event cursors; without one, readEvents() asserts.
+    /// `cursors` holds the system's event cursors; without one, readEvents() asserts. `jobs` is the job
+    /// system the schedule runs with, or null.
     SystemContext(World& world, Commands& commands, std::string_view systemName, const SystemAccess& access,
-                  EventCursors* cursors = nullptr) noexcept
+                  EventCursors* cursors = nullptr, JobSystem* jobs = nullptr) noexcept
         : m_world(&world),
           m_commands(&commands),
           m_systemName(systemName),
           m_access(&access),
-          m_cursors(cursors) {}
+          m_cursors(cursors),
+          m_jobs(jobs) {}
 
     /// world.view<Included...>(exclude<Excluded...>). A const included type needs reads<T>() or writes<T>(),
     /// a mutable one writes<T>(), an excluded one reads<T>() (asserted).
@@ -162,6 +165,14 @@ public:
 
     [[nodiscard]] std::string_view systemName() const noexcept { return m_systemName; }
 
+    /// The job system the schedule runs with (the App's), or nullptr without one: for a system that splits
+    /// its own loop with parallelFor(). Each slice may only read and write what the system declared, and only
+    /// its own entities.
+    ///
+    ///     if (JobSystem* jobs = ctx.jobs()) { jobs->parallelFor(0, count, 1024, [&](usize first, usize last)
+    ///     {...}); }
+    [[nodiscard]] JobSystem* jobs() const noexcept { return m_jobs; }
+
 private:
     template <typename T>
     void requireComponent() const {
@@ -196,6 +207,7 @@ private:
     std::string_view m_systemName;
     const SystemAccess* m_access;
     EventCursors* m_cursors;
+    JobSystem* m_jobs;
 };
 
 } // namespace teserra::ecs

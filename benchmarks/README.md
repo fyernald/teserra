@@ -51,6 +51,17 @@ Render extraction of 10,000 `SpriteRenderer`s, all in view, sharing one texture 
 | 8 | 183 µs | 0.86 ms | 2.28 ms | 16.2 ms |
 | 27 (default) | 161 µs | 0.67 ms | 1.85 ms | 12.2 ms |
 
+## Parallel systems (`ecs/parallel_systems_bench.cpp`)
+
+Eight `.parallel()` systems that each write their own component of 100,000 entities (about 22 ns of arithmetic per entity), one wave (#355). 50 samples, mean, Desktop A (i7-14700KF, 28 threads).
+
+| | One by one | 1 worker | 2 | 4 | 8 | 27 |
+|---|---|---|---|---|---|---|
+| Time | 18.0 ms | 17.7 ms | 13.2 ms | 9.2 ms | 6.5 ms | 5.3 ms |
+| Speedup | 1× | 1.0× | 1.4× | 2.0× | 2.8× | 3.4× |
+
+The job statistics show the work split evenly (with 1 worker, the main thread and the worker each ran half the systems), so the low gain with few workers comes from where Windows places the threads on this hybrid CPU: a worker on the main thread's hyperthread sibling or on an E-core runs this compute-bound loop at about half speed. Eight systems cap the speedup at 8×.
+
 ## ECS (`ecs/ecs_bench.cpp`)
 
 Baseline from #114, 50 samples, mean on the reference machine:

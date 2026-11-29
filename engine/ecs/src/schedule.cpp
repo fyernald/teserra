@@ -41,8 +41,21 @@ SystemConfig& SystemConfig::after(std::string_view name) {
     return *this;
 }
 
+SystemConfig& SystemConfig::parallel() {
+    m_schedule->m_systems[m_index].parallel = true;
+    m_schedule->m_dirty = true;
+    return *this;
+}
+
 SystemAccess& SystemConfig::access() {
     return m_schedule->m_systems[m_index].access;
+}
+
+void SystemConfig::addPool(void (*ensure)(World& world)) {
+    std::vector<void (*)(World&)>& pools = m_schedule->m_systems[m_index].pools;
+    if (std::ranges::find(pools, ensure) == pools.end()) {
+        pools.push_back(ensure);
+    }
 }
 
 Schedule::Schedule() = default;
@@ -58,7 +71,10 @@ SystemConfig Schedule::add(Phase phase, std::string name, SystemFunction functio
                          .access = {},
                          .before = {},
                          .after = {},
-                         .cursors = {}});
+                         .cursors = {},
+                         .parallel = false,
+                         .pools = {},
+                         .commands = {}});
     m_dirty = true;
     return {*this, m_systems.size() - 1};
 }
@@ -156,7 +172,67 @@ Result<void> Schedule::buildPhase(Phase phase) {
         }
     }
     m_order[static_cast<usize>(phase)] = std::move(order);
+    buildWaves(phase);
     return {};
+}
+
+void Schedule::buildWaves(Phase phase) {
+    // Greedy and in order: a parallel system joins the current wave unless it must not run with one of its
+    // systems; anything else starts a new wave. Keeping the order means conflicting systems keep theirs.
+    const std::vector<usize>& order = m_order[static_cast<usize>(phase)];
+    std::vector<usize>& starts = m_waveStarts[static_cast<usize>(phase)];
+    starts.clear();
+    for (usize position = 0; position < order.size(); ++position) {
+        const usize system = order[position];
+        bool joins =
+            !starts.empty() && m_systems[system].parallel && m_systems[order[starts.back()]].parallel;
+        for (usize member = joins ? starts.back() : position; joins && member < position; ++member) {
+            joins = !mustSerialize(order[member], system);
+        }
+        if (!joins) {
+            starts.push_back(position);
+        }
+    }
+}
+
+namespace {
+
+// Whether the sorted key lists share a key.
+[[nodiscard]] bool intersects(const std::vector<TypeKey>& a, const std::vector<TypeKey>& b) noexcept {
+    auto first = a.begin();
+    auto second = b.begin();
+    while (first != a.end() && second != b.end()) {
+        if (*first < *second) {
+            ++first;
+        } else if (*second < *first) {
+            ++second;
+        } else {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether `writer` writes something `other` reads or writes.
+[[nodiscard]] bool writesWhatOtherUses(const SystemAccess& writer, const SystemAccess& other) noexcept {
+    return intersects(writer.componentWrites, other.componentReads) ||
+           intersects(writer.componentWrites, other.componentWrites) ||
+           intersects(writer.resourceWrites, other.resourceReads) ||
+           intersects(writer.resourceWrites, other.resourceWrites);
+}
+
+} // namespace
+
+bool Schedule::mustSerialize(usize a, usize b) const {
+    const System& first = m_systems[a];
+    const System& second = m_systems[b];
+    const auto names = [](const std::vector<std::string>& list, const std::string& name) {
+        return std::ranges::find(list, name) != list.end();
+    };
+    return writesWhatOtherUses(first.access, second.access) ||
+           writesWhatOtherUses(second.access, first.access) || names(first.before, second.name) ||
+           names(first.after, second.name) || names(second.before, first.name) ||
+           names(second.after, first.name);
 }
 
 void Schedule::ensureBuilt() {
@@ -173,21 +249,36 @@ void Schedule::ensureBuilt() {
         for (usize index = 0; index < m_systems.size(); ++index) {
             m_order[static_cast<usize>(m_systems[index].phase)].push_back(index);
         }
+        for (usize phase = 0; phase < kPhaseCount; ++phase) {
+            buildWaves(static_cast<Phase>(phase));
+        }
         m_dirty = false;
     }
 }
 
-Commands& Schedule::commandsFor(World& world) {
-    if (!m_commands || &m_commands->world() != &world) {
-        m_commands = std::make_unique<Commands>(world);
+Commands& Schedule::commandsOf(usize index, World& world) {
+    std::unique_ptr<Commands>& commands = m_systems[index].commands;
+    if (!commands || &commands->world() != &world) {
+        commands = std::make_unique<Commands>(world);
     }
-    return *m_commands;
+    return *commands;
+}
+
+void Schedule::runSystem(usize index, World& world) {
+    System& system = m_systems[index];
+    TESERRA_PROFILE_SCOPE_DYNAMIC(std::string_view(system.name));
+    SystemContext context(world, *system.commands, system.name, system.access, &system.cursors, m_jobs);
+    system.function(context);
+}
+
+void Schedule::setJobSystem(JobSystem* jobs) {
+    TESERRA_ASSERT(!m_running, "Schedule::setJobSystem() while the schedule runs");
+    m_jobs = jobs;
 }
 
 void Schedule::run(Phase phase, World& world) {
     TESERRA_ASSERT(!m_running, "Schedule::run() inside a system of the same schedule");
     ensureBuilt();
-    Commands& commands = commandsFor(world);
     // Reset also when a system throws (test assert handlers do).
     class RunningScope {
     public:
@@ -204,14 +295,62 @@ void Schedule::run(Phase phase, World& world) {
     private:
         bool& m_flag;
     } scope(m_running);
-    for (const usize index : m_order[static_cast<usize>(phase)]) {
-        System& system = m_systems[index];
-        TESERRA_PROFILE_SCOPE_DYNAMIC(std::string_view(system.name));
-        SystemContext context(world, commands, system.name, system.access, &system.cursors);
-        system.function(context);
+
+    const std::vector<usize>& order = m_order[static_cast<usize>(phase)];
+    for (const usize index : order) {
+        static_cast<void>(commandsOf(index, world));
     }
+    const std::vector<usize>& starts = m_waveStarts[static_cast<usize>(phase)];
+    const bool parallel = m_parallel && m_jobs != nullptr;
+    for (usize wave = 0; wave < starts.size(); ++wave) {
+        const usize first = starts[wave];
+        const usize last = wave + 1 < starts.size() ? starts[wave + 1] : order.size();
+        if (!parallel || last - first == 1) {
+            for (usize position = first; position < last; ++position) {
+                runSystem(order[position], world);
+            }
+            continue;
+        }
+        runWave(order, first, last, world);
+    }
+
     TESERRA_PROFILE_SCOPE("Commands");
-    commands.apply(); // the sync point
+    for (const usize index : order) {
+        m_systems[index].commands->apply(); // the sync point, in the order the systems are listed
+    }
+}
+
+void Schedule::runWave(const std::vector<usize>& order, usize first, usize last, World& world) {
+    TESERRA_PROFILE_SCOPE("Parallel systems");
+    // Views create the pools they need; create them now, so the systems only read the pool table.
+    for (usize position = first; position < last; ++position) {
+        for (void (*const ensure)(World&) : m_systems[order[position]].pools) {
+            ensure(world);
+        }
+    }
+    // Cleared also when a system throws.
+    class ParallelScope {
+    public:
+        explicit ParallelScope(World& target) noexcept
+            : m_world(target) {
+            m_world.m_parallelSystems = true;
+        }
+        ParallelScope(const ParallelScope&) = delete;
+        ParallelScope& operator=(const ParallelScope&) = delete;
+        ParallelScope(ParallelScope&&) = delete;
+        ParallelScope& operator=(ParallelScope&&) = delete;
+        ~ParallelScope() { m_world.m_parallelSystems = false; }
+
+    private:
+        World& m_world;
+    } parallelScope(world);
+    WaitGroup group;
+    for (usize position = first + 1; position < last; ++position) {
+        const usize index = order[position];
+        m_jobs->submit(group, [this, &world, index] { runSystem(index, world); });
+    }
+    runSystem(order[first], world); // the calling thread takes the first, then helps with the rest
+    m_jobs->wait(group);
 }
 
 std::vector<std::string_view> Schedule::order(Phase phase) {
@@ -221,6 +360,21 @@ std::vector<std::string_view> Schedule::order(Phase phase) {
         names.emplace_back(m_systems[index].name);
     }
     return names;
+}
+
+std::vector<std::vector<std::string_view>> Schedule::waves(Phase phase) {
+    ensureBuilt();
+    const std::vector<usize>& order = m_order[static_cast<usize>(phase)];
+    const std::vector<usize>& starts = m_waveStarts[static_cast<usize>(phase)];
+    std::vector<std::vector<std::string_view>> result;
+    for (usize wave = 0; wave < starts.size(); ++wave) {
+        const usize last = wave + 1 < starts.size() ? starts[wave + 1] : order.size();
+        std::vector<std::string_view>& names = result.emplace_back();
+        for (usize position = starts[wave]; position < last; ++position) {
+            names.emplace_back(m_systems[order[position]].name);
+        }
+    }
+    return result;
 }
 
 } // namespace teserra::ecs

@@ -69,7 +69,8 @@ class JobsWindow {
 public:
     /// Draws into the current ImGui window: the worker count with a slider and an Apply button, a bar per
     /// worker (and one for the waiting threads) with its load, a graph of the mean load, and the job rates.
-    void draw(const JobSystem& jobs);
+    /// With `parallelSystems`, also a checkbox for it: whether waves of parallel ECS systems run in parallel.
+    void draw(const JobSystem& jobs, bool* parallelSystems = nullptr);
 
     /// The worker count Apply asked for since the last call, once. The owner applies it between frames with
     /// JobSystem::setWorkerCount(), never while jobs run.

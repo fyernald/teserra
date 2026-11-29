@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <limits>
 #include <memory>
 #include <span>
@@ -58,11 +59,11 @@ public:
     public:
         explicit Lock(const ComponentPoolBase& pool) noexcept
             : m_pool(&pool) {
-            ++pool.m_locks;
+            pool.m_locks.fetch_add(1, std::memory_order_relaxed);
         }
         ~Lock() {
             if (m_pool != nullptr) {
-                --m_pool->m_locks;
+                m_pool->m_locks.fetch_sub(1, std::memory_order_relaxed);
             }
         }
         Lock(Lock&& other) noexcept
@@ -76,7 +77,7 @@ public:
     };
     /// Locks the pool: adding or removing components while a lock lives asserts.
     [[nodiscard]] Lock lock() const noexcept { return Lock(*this); }
-    [[nodiscard]] bool isLocked() const noexcept { return m_locks > 0; }
+    [[nodiscard]] bool isLocked() const noexcept { return m_locks.load(std::memory_order_relaxed) > 0; }
     /// Pages of the sparse array allocated so far: one per range of kPageSize entity indices that ever had
     /// the component.
     [[nodiscard]] usize allocatedPages() const noexcept {
@@ -141,14 +142,16 @@ private:
     }
 
     void requireUnlocked([[maybe_unused]] const char* change) const {
-        TESERRA_ASSERT(m_locks == 0, "Cannot {} {} while the pool is iterated; use Commands to defer it",
-                       change, m_meta->name);
+        TESERRA_ASSERT(m_locks.load(std::memory_order_relaxed) == 0,
+                       "Cannot {} {} while the pool is iterated; use Commands to defer it", change,
+                       m_meta->name);
     }
 
     const ComponentMeta* m_meta;
     std::vector<std::unique_ptr<Page>> m_pages;
     std::vector<Entity> m_entities;
-    mutable u32 m_locks = 0;
+    // Views of systems that run in parallel lock the same pool from several threads: atomic.
+    mutable std::atomic<u32> m_locks{0};
 };
 
 /// The pool of component type T. Tags (empty types) store no components: only the entities that have them.

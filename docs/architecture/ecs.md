@@ -161,10 +161,10 @@ level.systems().add(ecs::Phase::Update, "move_player", movePlayer)
   - `view<const T>()` and excluded types need a read, `view<T>()` a write;
   - `resource<const T>()` needs a resource read, `resource<T>()` a write;
   - a failure asserts naming the system, the type and the missing declaration: "System 'move' reads Velocity without declaring it (.reads<Velocity>())".
-  The declarations are kept in every build: v1 executes systems **sequentially** on the main thread, and they are the contract a future parallel executor relies on.
+  The declarations are kept in every build: they are the contract the parallel executor relies on. Systems run one by one on the main thread unless marked `.parallel()`, in which case non-conflicting ones run together on the App's job system ([threading.md: parallel systems](threading.md#parallel-systems), #355).
 - **Sync points:** the Schedule owns one `Commands` for the World it runs. Every system of a phase records into `ctx.commands()`, and the buffer is applied after the phase, so structural changes never happen in the middle of one and every system of a phase sees the same entities.
 - `FixedUpdate` runs zero or more times per frame from the fixed-step accumulator (platform `Clock` + engine loop); its commands apply after each step.
-- Events, run conditions and the parallel executor come later. Time and input are resources (`scene::Time`), not `SystemContext` members: the context lives in `ecs`, which cannot see scene or platform types.
+- Run conditions come later. Time and input are resources (`scene::Time`), not `SystemContext` members: the context lives in `ecs`, which cannot see scene or platform types.
 
 ## Scenes own worlds
 

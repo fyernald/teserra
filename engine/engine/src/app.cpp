@@ -222,7 +222,8 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
             "Inspector", [this] { m_entityInspector.drawInspector(m_scenes); }, /*open=*/false);
         m_debugUi->addWindow("Assets", [this] { m_assetList.draw(*m_assets); }, /*open=*/false);
         m_debugUi->addWindow("Renderer", [this] { drawRendererWindow(); }, /*open=*/false);
-        m_debugUi->addWindow("Jobs", [this] { m_jobsWindow.draw(*m_jobs); }, /*open=*/false);
+        m_debugUi->addWindow(
+            "Jobs", [this] { m_jobsWindow.draw(*m_jobs, &m_parallelSystems); }, /*open=*/false);
         setDebugUiOpen(m_config.debugUi.startOpen);
     }
 #endif
@@ -386,6 +387,10 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         if (world.tryResource<audio::Audio>() == nullptr) {
             world.insertResource<audio::Audio>(audio::Audio{.engine = m_audio.get()});
         }
+        // Waves of parallel() systems run on the App's workers (threading.md); the Jobs window can turn it
+        // off.
+        active->systems().setJobSystem(m_jobs.get());
+        active->systems().setParallel(m_parallelSystems);
     }
     runPhase(ecs::Phase::PreUpdate);
 
