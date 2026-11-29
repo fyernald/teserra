@@ -4,6 +4,10 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- An engine profiler (#369, [ADR-0030](docs/adr/0030-engine-profiler.md)): the `TESERRA_PROFILE_*` macros now also record into `teserra::Profiler` on every thread (worker threads named "Worker N"), and the App ends a profiler frame per main loop iteration, keeping the last 300 frames. It never allocates while recording (fixed buffers sized by `ProfilerConfig`), costs about 43 ns per zone, and can be paused or turned off (`setRecording(false)`: about 2 ns per zone). `TESERRA_WITH_PROFILER` (ON) compiles it in; Tracy still gets the same zones in profile builds.
+
 ## [0.3.1] - 2026-11-29
 
 Multithreading: a job system with a `std::mutex`-guarded queue, parallel ECS systems, thread-safety rules for every engine service, and a Jobs window in the debug UI to watch and control it.

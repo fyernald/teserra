@@ -10,6 +10,7 @@ teserra_add_module(core LAYER 0
         include/teserra/core/log.hpp
         include/teserra/core/math.hpp
         include/teserra/core/profile.hpp
+        include/teserra/core/profiler.hpp
         include/teserra/core/result.hpp
         include/teserra/core/types.hpp
     SOURCES
@@ -17,6 +18,7 @@ teserra_add_module(core LAYER 0
         src/job_system.cpp
         src/linear_arena.cpp
         src/log.cpp
+        src/profiler.cpp
         src/version.cpp
 )
 
@@ -46,6 +48,12 @@ if(TESERRA_ENABLE_PROFILING)
     find_package(Tracy CONFIG REQUIRED)
     teserra_link_third_party(core PUBLIC Tracy::TracyClient)
     target_compile_definitions(teserra_core PUBLIC TESERRA_ENABLE_PROFILING=1)
+endif()
+
+# TESERRA_WITH_PROFILER is PUBLIC: the TESERRA_PROFILE_* macros expand in every module and game, and must agree
+# on whether they record into the engine profiler (ADR-0030).
+if(TESERRA_WITH_PROFILER)
+    target_compile_definitions(teserra_core PUBLIC TESERRA_WITH_PROFILER=1)
 endif()
 
 # TESERRA_ENABLE_ASSERTS is PUBLIC: TESERRA_ASSERT expands in the code of every module and game that uses

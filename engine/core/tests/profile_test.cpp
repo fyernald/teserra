@@ -32,7 +32,7 @@ TEST_CASE("profile: macros record Tracy zones when profiling is on", "[core][pro
     TESERRA_PROFILE_FREE(&block);
 }
 
-#else
+#elif !TESERRA_WITH_PROFILER
 
 namespace {
 
