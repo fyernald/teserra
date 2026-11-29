@@ -2,6 +2,7 @@
 // SpriteRenderer components into draw items. The world is built and its GlobalTransforms computed outside the
 // measured part, so only the Extract phase is timed. Run the Release build: `teserra_scene_bench`.
 
+#include <teserra/assets/asset_registry.hpp>
 #include <teserra/core/types.hpp>
 #include <teserra/renderer/assets.hpp>
 #include <teserra/rhi_null/null_device.hpp>
@@ -24,9 +25,9 @@ namespace {
 
 constexpr u32 kSide = 100; // 100 x 100 sprites, all inside the camera's view
 
-renderer::Texture makeTexture(rhi::Device& device) {
+Result<renderer::Texture> makeTexture(rhi::Device& device) {
     const std::array<std::byte, 4> white{std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}};
-    return *renderer::Texture::create(device, {1, 1}, white, rhi::Format::Rgba8Srgb, "White");
+    return renderer::Texture::create(device, {1, 1}, white, rhi::Format::Rgba8Srgb, "White");
 }
 
 void addSprites(Scene& scene, const SpriteRenderer& sprite) {
@@ -36,7 +37,8 @@ void addSprites(Scene& scene, const SpriteRenderer& sprite) {
     for (u32 y = 0; y < kSide; ++y) {
         for (u32 x = 0; x < kSide; ++x) {
             const ecs::Entity entity = scene.spawn();
-            const Vec3 position{static_cast<f32>(x), static_cast<f32>(y) - static_cast<f32>(kSide) / 2.0F, 0.0F};
+            const Vec3 position{static_cast<f32>(x), static_cast<f32>(y) - static_cast<f32>(kSide) / 2.0F,
+                                0.0F};
             scene.add<Transform>(entity, Transform{.position = position});
             scene.add<SpriteRenderer>(entity, sprite);
         }
@@ -51,9 +53,11 @@ void addSprites(Scene& scene, const SpriteRenderer& sprite) {
 
 TEST_CASE("Render extraction of 10 000 sprites", "[scene][!benchmark]") {
     const std::unique_ptr<rhi::null::NullDevice> device = rhi::null::createHeadlessDevice({});
-    const renderer::Texture texture = makeTexture(*device);
+    assets::AssetRegistry registry;
+    const assets::Asset<renderer::Texture> texture =
+        registry.load<renderer::Texture>("bench://white", [&] { return makeTexture(*device); });
     Scene level("bench");
-    addSprites(level, SpriteRenderer{.texture = texture.handle()});
+    addSprites(level, SpriteRenderer{.texture = texture});
     REQUIRE(level.world().resource<RenderExtraction>().packet.sprites.size() == usize{kSide} * kSide);
 
     BENCHMARK("Extract") {

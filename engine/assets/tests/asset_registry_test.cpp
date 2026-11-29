@@ -167,6 +167,33 @@ TEST_CASE("Asset<T>: a null asset is not ready and has no ID", "[assets][registr
     CHECK(none == Asset<Payload>{});
 }
 
+TEST_CASE("Asset<T>: edit() changes the asset every holder sees", "[assets][registry]") {
+    AssetRegistry assets;
+    int calls = 0;
+    const Asset<Payload> first = assets.load<Payload>("game://payload", Create{&calls, 1});
+    const Holder second{.dependency = first}; // e.g. two sprites with one material instance
+
+    first.edit().value = 7;
+
+    CHECK(second.dependency.get().value == 7);
+    CHECK(assets.load<Payload>("game://payload", Create{&calls, 2}).get().value == 7);
+    CHECK(calls == 1);
+}
+
+#if TESERRA_ENABLE_ASSERTS
+TEST_CASE("Asset<T>: edit() asserts on a null asset and on a fallback", "[assets][registry]") {
+    AssetRegistry assets;
+    assets.setFallback(Payload(0));
+    test::LogCapture log; // the failed load's error
+    const Asset<Payload> failed = assets.load<Payload>("assets://missing.png", failToLoad);
+    REQUIRE(failed.isFallback());
+
+    REQUIRE_ASSERTS(static_cast<void>(failed.edit()));
+    REQUIRE_ASSERTS(static_cast<void>(Asset<Payload>{}.edit()));
+    CHECK(failed.get().value == 0);
+}
+#endif
+
 TEST_CASE("AssetRegistry: a failed load is logged once and deduplicated", "[assets][registry]") {
     AssetRegistry assets;
     test::LogCapture log;

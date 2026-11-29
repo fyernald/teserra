@@ -3,6 +3,7 @@
 // The demo game's rules: components, the game state and the systems that move the hero and the slimes,
 // collect coins, reset the hero on hazards, open the door and end the level at the goal.
 
+#include <teserra/assets/asset_registry.hpp>
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
 #include <teserra/ecs/entity.hpp>
@@ -12,6 +13,7 @@
 
 namespace demo {
 
+namespace assets = teserra::assets;
 namespace ecs = teserra::ecs;
 namespace scene = teserra::scene;
 using teserra::f32;
@@ -72,9 +74,9 @@ struct GameState {
 };
 
 /// Spawns the level into `level`: the tilemap, the hero, coins, spikes, slimes, the door, the camera and the
-/// HUD, and inserts its GameState. `tileset` (whose sheet holds every Cell of art.hpp) must outlive the
-/// scene.
-void buildLevel(scene::Scene& level, const scene::Tileset& tileset);
+/// HUD, and inserts its GameState. `tileset`'s sheet holds every Cell of art.hpp;
+/// the tilemap keeps it loaded.
+void buildLevel(scene::Scene& level, const assets::Asset<scene::Tileset>& tileset);
 
 /// Adds the game's systems to `level`.
 void addGameplaySystems(scene::Scene& level);

@@ -28,7 +28,7 @@ TEST_CASE("Scene: spriteFromSheet() shows a region's texture, UVs and world size
                                                 {.name = "coin", .position = {48, 16}, .size = {16, 16}}});
 
     const SpriteRenderer hero = spriteFromSheet(sheet, 0);
-    CHECK(hero.texture == texture.get().handle());
+    CHECK(hero.texture == texture);
     CHECK(hero.uv == renderer::UvRect{.min = {0.0F, 0.0F}, .max = {0.25F, 1.0F}});
     CHECK(hero.size == Vec2{1.0F, 2.0F});
     CHECK(hero.pivot == Vec2{0.5F});

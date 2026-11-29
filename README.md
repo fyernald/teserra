@@ -89,7 +89,7 @@ int main(int argc, char** argv) {
 
     const ecs::Entity hero = level.spawn();
     level.add<scene::Transform>(hero);
-    level.add<scene::SpriteRenderer>(hero, scene::SpriteRenderer{.texture = heroTexture.get().handle()});
+    level.add<scene::SpriteRenderer>(hero, scene::SpriteRenderer{.texture = heroTexture});
     level.add<Player>(hero);
 
     level.systems()

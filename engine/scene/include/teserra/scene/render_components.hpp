@@ -3,13 +3,16 @@
 // The components that make a scene visible: cameras and sprites (docs/architecture/renderer.md#inputs-render-
 // data-not-entities). The extraction system turns them into the renderer's FramePacket.
 
+#include <teserra/assets/asset_registry.hpp>
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
 #include <teserra/ecs/type_key.hpp>
+#include <teserra/renderer/assets.hpp>
 #include <teserra/renderer/camera.hpp>
 #include <teserra/renderer/frame_packet.hpp>
+#include <teserra/renderer/material.hpp>
+#include <teserra/renderer/render_target.hpp>
 #include <teserra/renderer/sprite_sheet.hpp>
-#include <teserra/rhi/handles.hpp>
 #include <teserra/scene/tileset.hpp>
 
 #include <optional>
@@ -31,13 +34,18 @@ using renderer::SpriteBlend;
 using renderer::UvRect;
 
 /// Draws a textured quad at an entity's GlobalTransform. The fields are those of renderer::SpriteDrawItem
-/// without the world matrix, which comes from the entity.
+/// without the world matrix, which comes from the entity. The sprite keeps its texture and material loaded.
 ///
-///     level.add<SpriteRenderer>(hero, SpriteRenderer{.texture = heroTexture, .layer = 10});
+///     level.add<SpriteRenderer>(hero, SpriteRenderer{.texture =
+///     app.assets().load<Texture>("assets://hero.png"),
+///                                                    .layer = 10});
 struct SpriteRenderer {
-    /// The texture: a renderer::Texture asset's handle() or one created on the App's device. The game keeps
-    /// the asset (or the sprite sheet) alive while sprites show it.
-    rhi::TextureHandle texture{};
+    /// The texture. Textures made in code are assets too: `assets.load<renderer::Texture>(path, create)`. A
+    /// sprite whose texture is not ready (a null asset, or a failed load without a fallback) is not drawn.
+    assets::Asset<renderer::Texture> texture{};
+    /// Shows the texture of this camera render target (renderer::Renderer::createRenderTarget()) instead of
+    /// `texture`, e.g. a minimap. A destroyed target is not drawn.
+    renderer::RenderTargetHandle renderTarget{};
     /// The part of the texture shown, top-left origin.
     UvRect uv{};
     /// World units, before the transform's scale.
@@ -48,9 +56,9 @@ struct SpriteRenderer {
     /// Multiplies the texture, in linear values.
     Color tint{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
     SpriteBlend blend = SpriteBlend::Alpha;
-    /// Draws with this material instead of the built-in one (renderer::SpriteDrawItem::material). The game
-    /// keeps the instance alive while sprites use it.
-    const renderer::MaterialInstance* material = nullptr;
+    /// Draws with this material instance instead of the built-in one (renderer::SpriteDrawItem::material);
+    /// a null asset uses the built-in one. Change its parameters with `material.edit().set(...)`.
+    assets::Asset<renderer::MaterialInstance> material{};
     /// Higher layers draw over lower ones.
     i16 layer = 0;
     /// Orders sprites within a layer: higher values draw later, on top. Top-down games use -y.
@@ -60,7 +68,7 @@ struct SpriteRenderer {
 };
 
 /// A SpriteRenderer that shows region `region` of `sheet`: the sheet's texture, the region's UVs and its size
-/// in world units. The other fields keep their defaults. The sheet must outlive the sprites that show it.
+/// in world units. The other fields keep their defaults. The sprite keeps the sheet's texture loaded.
 ///
 ///     level.add<SpriteRenderer>(coin, spriteFromSheet(sheet, *sheet.find("coin")));
 [[nodiscard]] SpriteRenderer spriteFromSheet(const renderer::SpriteSheet& sheet, usize region);
@@ -74,10 +82,11 @@ struct SpriteRenderer {
 /// spacing above 1 leaves layers for sprites between tile layers.
 ///
 ///     level.add<Tilemap>(map, std::move(tiles));
-///     level.add<TilemapRenderer>(map, TilemapRenderer{.tileset = &tileset, .layerSpacing = 10});
+///     level.add<TilemapRenderer>(map, TilemapRenderer{.tileset = tileset, .layerSpacing = 10});
 struct TilemapRenderer {
-    /// The tiles' art. The game keeps the tileset alive while the tilemap shows it.
-    const Tileset* tileset = nullptr;
+    /// The tiles' art, kept loaded. A tileset made in code is an asset too: `assets.load<Tileset>(path,
+    /// create)`. A tilemap whose tileset is not ready is not drawn.
+    assets::Asset<Tileset> tileset{};
     /// Multiplies every tile, in linear values.
     Color tint{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
     SpriteBlend blend = SpriteBlend::Alpha;

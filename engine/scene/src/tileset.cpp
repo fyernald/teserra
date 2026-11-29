@@ -67,12 +67,12 @@ MoveResult moveInTilemap(ecs::SystemContext& context, ecs::Entity map, std::stri
         return {.moved = delta};
     }
     const TilemapRenderer* const renderer = context.tryGet<const TilemapRenderer>(map);
-    TESERRA_ASSERT(renderer != nullptr && renderer->tileset != nullptr,
+    TESERRA_ASSERT(renderer != nullptr && renderer->tileset.isReady(),
                    "moveInTilemap: entity {} has no TilemapRenderer with a tileset; pass the tileset", map);
-    if (renderer == nullptr || renderer->tileset == nullptr) {
+    if (renderer == nullptr || !renderer->tileset.isReady()) {
         return {.moved = delta};
     }
-    return moveInTilemap(context, map, layerName, *renderer->tileset, box, delta);
+    return moveInTilemap(context, map, layerName, renderer->tileset.get(), box, delta);
 }
 
 } // namespace teserra::scene

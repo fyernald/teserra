@@ -42,7 +42,7 @@ u64 hashCombine(u64 seed, u64 value) noexcept {
 
 // What a tilemap's chunk meshes are made from besides their tiles and placement: a change rebuilds them.
 u64 meshTag(const TilemapRenderer& tilemap, rhi::TextureHandle texture, Vec2 tileSize) noexcept {
-    u64 tag = std::hash<const void*>{}(tilemap.tileset);
+    u64 tag = std::hash<const void*>{}(&tilemap.tileset.get());
     tag = hashCombine(tag, std::hash<rhi::TextureHandle>{}(texture));
     for (const f32 value :
          {tilemap.tint.r, tilemap.tint.g, tilemap.tint.b, tilemap.tint.a, tileSize.x, tileSize.y}) {
@@ -100,13 +100,14 @@ void extractTilemaps(ecs::SystemContext& context, RenderExtraction& extraction, 
     renderer::ChunkMeshCache& cache = *extraction.chunkMeshes;
     for (auto [entity, map, tilemap, globalTransform] :
          context.view<Tilemap, const TilemapRenderer, const GlobalTransform>()) {
-        if (!tilemap.visible || tilemap.tileset == nullptr) {
+        if (!tilemap.visible || !tilemap.tileset.isReady()) {
             continue;
         }
         const GlobalTransform global{.matrix = pixelsPerUnit > 0.0F
                                                    ? snapToPixels(globalTransform.matrix, pixelsPerUnit)
                                                    : globalTransform.matrix};
-        const assets::Asset<renderer::Texture>& texture = tilemap.tileset->sheet().texture();
+        const Tileset& tileset = tilemap.tileset.get();
+        const assets::Asset<renderer::Texture>& texture = tileset.sheet().texture();
         if (!texture.isReady()) {
             continue;
         }
@@ -135,8 +136,8 @@ void extractTilemaps(ecs::SystemContext& context, RenderExtraction& extraction, 
                     .scope = &extraction, .owner = owner, .layer = layerIndex, .chunk = chunkCoord};
                 const renderer::ChunkMesh* mesh = cache.find(key);
                 if (mesh == nullptr || chunk.dirty || mesh->tag != tag || mesh->world != global.matrix) {
-                    writeChunkVertices(chunk, chunkCoord, map.tileSize, global.matrix, *tilemap.tileset,
-                                       uvInset, color, extraction.chunkVertices);
+                    writeChunkVertices(chunk, chunkCoord, map.tileSize, global.matrix, tileset, uvInset,
+                                       color, extraction.chunkVertices);
                     Result<const renderer::ChunkMesh*> built =
                         cache.build(key, extraction.chunkVertices, global.matrix, tag);
                     if (!built) {
@@ -261,8 +262,30 @@ void renderExtractionSystem(ecs::SystemContext& context) {
         return;
     }
 
+    // Sprites mostly share textures: the last texture asset resolved in this pass is remembered, so a run of
+    // sprites with the same one asks the registry once (#339).
+    assets::AssetHandle lastAsset{};
+    rhi::TextureHandle lastTexture{};
     for (const auto& [entity, sprite, global] : context.view<const SpriteRenderer, const GlobalTransform>()) {
         if (!sprite.visible) {
+            continue;
+        }
+        rhi::TextureHandle texture{};
+        if (sprite.renderTarget.isNull() && !lastAsset.isNull() && sprite.texture.handle() == lastAsset) {
+            texture = lastTexture;
+        } else if (!sprite.renderTarget.isNull()) {
+            const renderer::FrameTarget* const target =
+                extraction.renderer != nullptr ? extraction.renderer->renderTarget(sprite.renderTarget)
+                                               : nullptr;
+            if (target == nullptr) {
+                continue; // destroyed, or no renderer to resolve it
+            }
+            texture = target->texture;
+        } else if (sprite.texture.isReady()) {
+            texture = sprite.texture.get().handle();
+            lastAsset = sprite.texture.handle();
+            lastTexture = texture;
+        } else {
             continue;
         }
         const Mat4 world =
@@ -277,9 +300,9 @@ void renderExtractionSystem(ecs::SystemContext& context) {
             .size = sprite.size,
             .pivot = sprite.pivot,
             .tint = sprite.tint,
-            .texture = sprite.texture,
+            .texture = texture,
             .blend = sprite.blend,
-            .material = sprite.material,
+            .material = sprite.material.isReady() ? &sprite.material.get() : nullptr,
             .layer = sprite.layer,
             .sortDepth = sprite.sortDepth,
         });

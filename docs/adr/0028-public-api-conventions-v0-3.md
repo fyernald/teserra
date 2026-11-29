@@ -1,6 +1,6 @@
 # ADR-0028: Public API conventions from the v0.2 review
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-11-29, with #339's measurement)
 - **Date:** 2026-11-27
 - **Related:** #264 (the findings), #119 (the v0.1 review), [public API](../architecture/public-api.md), [ADR-0020 handles](0020-generational-handles.md), [ADR-0021 naming](0021-naming-conventions.md)
 
@@ -28,6 +28,12 @@ Iteration 19 already took one side of finding 1: `scene::AudioSource` holds an `
 | `App::renderer()` returning `Result<Renderer&>` | Every call site would unwrap it, for a failure that only happens at startup. |
 | Nested `Desc` types everywhere | 14 types would move instead of one; top-level names read better in signatures. |
 | No prelude, qualified names always | Explicit, but the dream-code example is noticeably longer than it needs to be for a small game. |
+
+## Implementation notes (#339)
+
+- **The measurement.** `sprite_stress` submits `SpriteDrawItem`s to the renderer directly and never uses `SpriteRenderer`, so it cannot show finding 1's cost. It was measured with `teserra_scene_bench` instead: the Extract phase of 10 000 `SpriteRenderer`s, Release, the build before and after run in alternation on the same laptop (Intel Core with UHD Graphics). Reading `isReady()` and `get()` per sprite cost 8.5 % of extraction. Extraction now remembers the last texture asset it resolved in a pass, so a run of sprites with one texture asks the registry once: +1.6 % to +2.3 % (medians of 10 runs), inside the 5 %. The cached handle in the component was not needed.
+- **Render targets.** A sprite that shows a camera's render target (a minimap) uses the new `SpriteRenderer::renderTarget`; the renderer owns those textures, so they are not assets. A destroyed target is not drawn.
+- **Changing an instance.** `Asset<T>::edit()` returns the asset to change in place (a material instance's parameters), which every holder sees; it asserts on a fallback.
 
 ## Consequences
 

@@ -228,8 +228,7 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
         mapSprite, scene::Transform{.position = {(kViewWidth * 0.5F) - (mapSize.x * 0.5F) - 0.25F,
                                                  (kViewHeight * 0.5F) - (mapSize.y * 0.5F) - 0.25F, 0.0F}});
     level.add<scene::SpriteRenderer>(
-        mapSprite, scene::SpriteRenderer{
-                       .texture = renderer.renderTarget(*minimap)->texture, .size = mapSize, .layer = 100});
+        mapSprite, scene::SpriteRenderer{.renderTarget = *minimap, .size = mapSize, .layer = 100});
     scene::setParent(level.world(), mapSprite, camera);
 
     level.systems()

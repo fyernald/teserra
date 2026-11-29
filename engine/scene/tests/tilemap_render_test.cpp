@@ -37,7 +37,8 @@ struct TilemapScene {
                                    device->createTexture({.width = 32, .height = 16}));
                 return renderer::Texture(*device, handle, {32, 16});
             });
-        tileset = std::make_unique<Tileset>(Tileset::grid(texture, {.cellSize = {16, 16}}).value());
+        tileset = registry.load<Tileset>("game://tileset",
+                                         [&] { return Tileset::grid(texture, {.cellSize = {16, 16}}); });
         const ecs::Entity camera = level.spawn();
         level.add<Transform>(camera);
         level.add<Camera>(camera, Camera{.projection = Orthographic{.height = 10.0F}});
@@ -50,7 +51,7 @@ struct TilemapScene {
         const ecs::Entity entity = level.spawn();
         level.add<Transform>(entity, Transform{.position = position});
         level.add<Tilemap>(entity, std::move(map));
-        renderer.tileset = tileset.get();
+        renderer.tileset = tileset;
         level.add<TilemapRenderer>(entity, renderer);
         return entity;
     }
@@ -65,7 +66,7 @@ struct TilemapScene {
 
     std::unique_ptr<rhi::null::NullDevice> device = rhi::null::createHeadlessDevice({});
     assets::AssetRegistry registry;
-    std::unique_ptr<Tileset> tileset;
+    assets::Asset<Tileset> tileset;
     renderer::ChunkMeshCache cache{*device};
     Scene level{"level"};
 };
@@ -93,7 +94,7 @@ TEST_CASE("Tilemap extraction: chunks in view are drawn, the rest culled", "[sce
     for (const renderer::TilemapChunkDrawItem& chunk : extraction.packet.tilemapChunks) {
         CHECK(chunk.quadCount == 1);
         CHECK(chunk.layer == 3);
-        CHECK(chunk.texture == scene.tileset->sheet().texture().get().handle());
+        CHECK(chunk.texture == scene.tileset.get().sheet().texture().get().handle());
         CHECK_FALSE(chunk.vertexBuffer.isNull());
     }
     CHECK(extraction.culledChunks == 1);

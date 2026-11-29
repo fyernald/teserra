@@ -213,17 +213,12 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
     }
 
     // Tiles 4 and up are drawn over the ground, and walls are solid (for tile queries).
-    const std::optional<scene::Tileset> tileset = [&]() -> std::optional<scene::Tileset> {
-        auto made = scene::Tileset::grid(app.assets().load<renderer::Texture>("assets://tiles.png"),
-                                         {.cellSize = {16, 16}, .count = 7}, {{}, {}, {}, {.solid = true}});
-        if (!made) {
-            TESERRA_LOG_ERROR(LogCategory::App, "Cannot cut the tileset: {}", made.error());
-            return std::nullopt;
-        }
-        return std::move(made).value();
-    }();
-    if (!tileset) {
-        return 1;
+    const assets::Asset<scene::Tileset> tileset = app.assets().load<scene::Tileset>("game://tiles", [&] {
+        return scene::Tileset::grid(app.assets().load<renderer::Texture>("assets://tiles.png"),
+                                    {.cellSize = {16, 16}, .count = 7}, {{}, {}, {}, {.solid = true}});
+    });
+    if (!tileset.isLoaded()) {
+        return 1; // the registry logged why
     }
 
     scene::Scene& level = app.scenes().create("level");
@@ -237,26 +232,26 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
     const ecs::Entity map = level.spawn();
     level.add<scene::Transform>(map);
     level.add<scene::Tilemap>(map, buildMap());
-    level.add<scene::TilemapRenderer>(map, scene::TilemapRenderer{.tileset = &*tileset});
+    level.add<scene::TilemapRenderer>(map, scene::TilemapRenderer{.tileset = tileset});
 
     // The island from Tiled, centered on the origin and drawn over the generated map. Without the file the
     // registry logs one error and the example runs without it.
     const assets::Asset<assets::TiledMap> island = app.assets().load<assets::TiledMap>("assets://island.tmj");
-    std::optional<scene::Tileset> islandTileset;
     if (island.isLoaded() && !island.get().tilesets.empty()) {
-        Result<scene::Tileset> madeTileset = scene::tilesetFromTiled(island.get().tilesets[0], app.assets());
+        const assets::Asset<scene::Tileset> islandTileset =
+            app.assets().load<scene::Tileset>("game://island_tiles", [&] {
+                return scene::tilesetFromTiled(island.get().tilesets[0], app.assets());
+            });
         Result<scene::Tilemap> madeMap = scene::tilemapFromTiled(island.get());
-        if (madeTileset && madeMap) {
-            islandTileset = std::move(madeTileset).value();
+        if (islandTileset.isLoaded() && madeMap) {
             const ecs::Entity islandMap = level.spawn();
             const Vec2 size = Vec2{island.get().size} * madeMap->tileSize;
             level.add<scene::Transform>(islandMap, scene::Transform{.position = Vec3{-size / 2.0F, 0.0F}});
             level.add<scene::Tilemap>(islandMap, std::move(madeMap).value());
-            level.add<scene::TilemapRenderer>(
-                islandMap, scene::TilemapRenderer{.tileset = &*islandTileset, .layer = 10});
-        } else {
-            TESERRA_LOG_ERROR(LogCategory::App, "Cannot use the island: {}",
-                              madeTileset ? madeMap.error() : madeTileset.error());
+            level.add<scene::TilemapRenderer>(islandMap,
+                                              scene::TilemapRenderer{.tileset = islandTileset, .layer = 10});
+        } else if (!madeMap) {
+            TESERRA_LOG_ERROR(LogCategory::App, "Cannot use the island: {}", madeMap.error());
         }
     }
 

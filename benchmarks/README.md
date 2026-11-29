@@ -7,6 +7,7 @@ cmake --preset windows-msvc-bench
 cmake --build --preset windows-msvc-bench
 build/windows-msvc-bench/benchmarks/teserra_ecs_bench "[ecs]" --benchmark-samples 50
 build/windows-msvc-bench/benchmarks/teserra_core_bench "[arena]" --benchmark-samples 50
+build/windows-msvc-bench/benchmarks/teserra_scene_bench "[scene]" --benchmark-samples 50
 ```
 
 Benchmarks are tagged `[!benchmark]`, so a plain run lists nothing; select them by tag (`[ecs]`, `[arena]`) or by name. Compare numbers only from the same machine. The `Benchmarks` workflow runs them on CI for reference, but CI runners are too noisy for thresholds.
@@ -31,6 +32,10 @@ The numbers in the docs and in optimization PRs come from this machine unless a 
 |---|---|---|---|---|---|
 | grid of per-cell lists | 1,024 lists of about 5 ids filled and read, O(ids + cells) | 252 µs | 10.2 µs | 57.5 µs | 56.2 µs |
 | collect and sort | 2,500 of 5,000 ids collected into one list and sorted, O(n log n) | 20.7 µs | 18.6 µs | 21.9 µs | 23.2 µs |
+
+## Scene (`scene/extraction_bench.cpp`)
+
+Render extraction of 10,000 `SpriteRenderer`s, all in view, sharing one texture (#339): the Extract phase only. Not yet measured on the reference machine; on a laptop (Intel Core with UHD Graphics, Release) it took 290-550 µs depending on the CPU's clock, and holding textures as `Asset<Texture>` cost +1.6 % to +2.3 % against raw handles (medians of 10 alternating runs).
 
 ## ECS (`ecs/ecs_bench.cpp`)
 

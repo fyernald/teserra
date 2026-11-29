@@ -219,7 +219,8 @@ TEST_CASE("Snapshot: tilemap", "[snapshot][gpu]") {
                                              rhi::Format::Rgba8Unorm, "Tiles");
         });
     REQUIRE(atlas.isReady());
-    const scene::Tileset tileset = *scene::Tileset::grid(atlas, {.cellSize = {8, 8}, .count = 2});
+    const assets::Asset<scene::Tileset> tileset = app.assets().load<scene::Tileset>(
+        "snapshot://tileset", [&] { return scene::Tileset::grid(atlas, {.cellSize = {8, 8}, .count = 2}); });
     renderer::ChunkMeshCache chunkMeshes(app.device());
     {
         scene::Scene level("tilemap");
@@ -241,7 +242,7 @@ TEST_CASE("Snapshot: tilemap", "[snapshot][gpu]") {
         const ecs::Entity tiles = level.spawn();
         level.add<scene::Transform>(tiles, scene::Transform{.position = {-10.0F, -5.0F, 0.0F}});
         level.add<scene::Tilemap>(tiles, std::move(map));
-        level.add<scene::TilemapRenderer>(tiles, scene::TilemapRenderer{.tileset = &tileset});
+        level.add<scene::TilemapRenderer>(tiles, scene::TilemapRenderer{.tileset = tileset});
 
         auto& extraction = level.world().resource<scene::RenderExtraction>();
         extraction.targetSize = kSnapshotSize;
