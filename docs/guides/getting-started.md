@@ -67,33 +67,35 @@ The log of each run is also written to `teserra.log` next to the executable.
 ## 3. What is in `main.cpp`
 
 ```cpp
-engine::App app{{.title = "Minimal game", .windowSize = {1280, 720}, .args = {argc, argv}}};
+App app{{.title = "Minimal game", .windowSize = {1280, 720}, .args = {argc, argv}}};
 ```
+
+`main.cpp` starts with `using namespace teserra::prelude;`, which lets it write `App`, `Scene` or `Key` instead of `engine::App`, `scene::Scene` or `platform::Key`: the names a small game uses most, without their namespaces. They are the same types, so the qualified names in the [architecture pages](../architecture/overview.md) and the examples work too.
 
 The **App** owns the window, the GPU device, input, the asset registry, the audio engine and the scenes, and runs the main loop. `.args` lets it read the engine's flags, such as `--frames 120` (stop after 120 frames), `--hidden-window`, `--debug-ui`, `--no-audio` and `--hot-reload`. In debug builds, an image saved while the game runs shows up in it within half a second ([hot reload](../architecture/assets.md#hot-reload)). `app.audio()` plays sounds: clips load with `app.assets().load<audio::AudioClip>("assets://coin.wav")` ([audio](../architecture/audio.md)). The backtick key (`` ` ``) opens the debug UI, with frame stats and room for windows of your own (`app.debugUi().addWindow()`).
 
 ```cpp
-scene::Scene& level = app.scenes().create("level");
-const ecs::Entity camera = level.spawn();
-level.add<scene::Transform>(camera);
-level.add<scene::Camera>(camera, scene::Camera{.projection = scene::Orthographic{.height = 10.0F}});
+Scene& level = app.scenes().create("level");
+const Entity camera = level.spawn();
+level.add<Transform>(camera);
+level.add<Camera>(camera, Camera{.projection = Orthographic{.height = 10.0F}});
 ```
 
 A **scene** holds a world of **entities**. An entity is only an ID; what it is comes from its **components**, which are plain structs. A `Transform` places it, a `Camera` makes it look at the world (here 10 world units tall, so 1 unit is 72 pixels in a 720-pixel window), and a `SpriteRenderer` draws a texture at its position, 1 by 1 unit by default. The game adds its own components the same way: `Player` is a struct with a speed.
 
 ```cpp
 level.systems()
-    .add(ecs::Phase::Update, "move_player", movePlayer)
+    .add(Phase::Update, "move_player", movePlayer)
     .reads<Player>()
-    .writes<scene::Transform>()
-    .readsResource<platform::Input>()
-    .readsResource<scene::Time>();
+    .writes<Transform>()
+    .readsResource<Input>()
+    .readsResource<Time>();
 ```
 
-**Systems** are functions that run every frame in a phase (`PreUpdate`, `Update`, `PostUpdate`, ...). They see the world through their `SystemContext`: `ctx.view<A, const B>()` loops over the entities that have both components, and `ctx.resource<T>()` reads a world-wide value such as `platform::Input` or `scene::Time`, which the App keeps current. Each system declares what it reads and writes; debug builds stop with an assertion when a system touches something it did not declare, which keeps the scheduler free to order and, later, parallelize them.
+**Systems** are functions that run every frame in a phase (`PreUpdate`, `Update`, `PostUpdate`, ...). They see the world through their `SystemContext`: `ctx.view<A, const B>()` loops over the entities that have both components, and `ctx.resource<T>()` reads a world-wide value such as `Input` or `Time`, which the App keeps current. Each system declares what it reads and writes; debug builds stop with an assertion when a system touches something it did not declare, which keeps the scheduler free to order and, later, parallelize them.
 
 ```cpp
-const int exitCode = app.run(level, {.update = [](engine::App& running, f32) { ... }});
+const int exitCode = app.run(level, {.update = [](App& running, f32) { ... }});
 ```
 
 `run()` shows `level` and loops until the window closes or `quit()` is called. The `update` callback runs once per frame outside any scene, a good place for app-wide keys such as Escape.
@@ -116,7 +118,8 @@ Draw a 16x16 `coin.png` and put it in `assets/`, or copy `hero.png` to try it ou
 
 #include <cmath>
 
-using namespace teserra;
+// The prelude: App, Scene, Transform, SpriteRenderer, Key, ... without their namespaces.
+using namespace teserra::prelude;
 
 struct Player {
     f32 speed = 4.0F; // world units per second
@@ -128,23 +131,23 @@ struct Score {  // a world resource
 
 namespace {
 
-void movePlayer(ecs::SystemContext& ctx) {
-    const auto& input = ctx.resource<const platform::Input>();
+void movePlayer(SystemContext& ctx) {
+    const auto& input = ctx.resource<const Input>();
     Vec2 direction =
-        input.axis2D(platform::Key::A, platform::Key::D, platform::Key::S, platform::Key::W) +
-        input.axis2D(platform::Key::Left, platform::Key::Right, platform::Key::Down, platform::Key::Up);
+        input.axis2D(Key::A, Key::D, Key::S, Key::W) +
+        input.axis2D(Key::Left, Key::Right, Key::Down, Key::Up);
     if (math::length(direction) > 1.0F) {
         direction = math::normalize(direction);
     }
-    const f32 dt = ctx.resource<const scene::Time>().deltaSeconds();
-    for (auto [entity, transform, player] : ctx.view<scene::Transform, const Player>()) {
+    const f32 dt = ctx.resource<const Time>().deltaSeconds();
+    for (auto [entity, transform, player] : ctx.view<Transform, const Player>()) {
         transform.setPosition2D(transform.position2D() + (direction * player.speed * dt));
     }
 }
 
-void collectCoins(ecs::SystemContext& ctx) {
-    for (const auto [hero, heroTransform, player] : ctx.view<const scene::Transform, const Player>()) {
-        for (const auto [coin, coinTransform, tag] : ctx.view<const scene::Transform, const Coin>()) {
+void collectCoins(SystemContext& ctx) {
+    for (const auto [hero, heroTransform, player] : ctx.view<const Transform, const Player>()) {
+        for (const auto [coin, coinTransform, tag] : ctx.view<const Transform, const Coin>()) {
             if (math::length(coinTransform.position2D() - heroTransform.position2D()) < 0.6F) {
                 ctx.commands().destroy(coin); // applied at the end of the phase
                 Score& score = ctx.resource<Score>();
@@ -158,58 +161,58 @@ void collectCoins(ecs::SystemContext& ctx) {
 } // namespace
 
 int main(int argc, char** argv) {
-    engine::App app{{.title = "Coin collector", .windowSize = {1280, 720}, .args = {argc, argv}}};
+    App app{{.title = "Coin collector", .windowSize = {1280, 720}, .args = {argc, argv}}};
     if (!app.isInitialized()) {
         return 1;
     }
 
-    scene::Scene& level = app.scenes().create("level");
+    Scene& level = app.scenes().create("level");
     level.world().insertResource<Score>();
 
     // Textures stay loaded while their Asset handles live: here, until main() returns.
-    const auto heroTexture = app.assets().load<renderer::Texture>("assets://hero.png");
-    const auto coinTexture = app.assets().load<renderer::Texture>("assets://coin.png");
+    const auto heroTexture = app.assets().load<Texture>("assets://hero.png");
+    const auto coinTexture = app.assets().load<Texture>("assets://coin.png");
 
-    const ecs::Entity camera = level.spawn();
-    level.add<scene::Transform>(camera);
-    level.add<scene::Camera>(camera,
-                             scene::Camera{.projection = scene::Orthographic{.height = 10.0F},
+    const Entity camera = level.spawn();
+    level.add<Transform>(camera);
+    level.add<Camera>(camera,
+                             Camera{.projection = Orthographic{.height = 10.0F},
                                            .clearColor = {.r = 0.1F, .g = 0.12F, .b = 0.16F, .a = 1.0F}});
 
-    const ecs::Entity hero = level.spawn();
-    level.add<scene::Transform>(hero);
+    const Entity hero = level.spawn();
+    level.add<Transform>(hero);
     // Higher layers draw on top: the hero walks over the coins.
-    level.add<scene::SpriteRenderer>(
-        hero, scene::SpriteRenderer{.texture = heroTexture, .layer = 1});
+    level.add<SpriteRenderer>(
+        hero, SpriteRenderer{.texture = heroTexture, .layer = 1});
     level.add<Player>(hero);
 
     constexpr int kCoins = 12;
     for (int i = 0; i < kCoins; ++i) {
         const f32 angle = static_cast<f32>(i) * 6.2831853F / static_cast<f32>(kCoins);
-        const ecs::Entity coin = level.spawn();
-        level.add<scene::Transform>(
-            coin, scene::Transform{.position = {std::cos(angle) * 3.5F, std::sin(angle) * 3.5F, 0.0F}});
-        level.add<scene::SpriteRenderer>(
-            coin, scene::SpriteRenderer{.texture = coinTexture, .size = Vec2{0.6F}});
+        const Entity coin = level.spawn();
+        level.add<Transform>(
+            coin, Transform{.position = {std::cos(angle) * 3.5F, std::sin(angle) * 3.5F, 0.0F}});
+        level.add<SpriteRenderer>(
+            coin, SpriteRenderer{.texture = coinTexture, .size = Vec2{0.6F}});
         level.add<Coin>(coin);
     }
 
     level.systems()
-        .add(ecs::Phase::Update, "move_player", movePlayer)
+        .add(Phase::Update, "move_player", movePlayer)
         .reads<Player>()
-        .writes<scene::Transform>()
-        .readsResource<platform::Input>()
-        .readsResource<scene::Time>();
+        .writes<Transform>()
+        .readsResource<Input>()
+        .readsResource<Time>();
     level.systems()
-        .add(ecs::Phase::Update, "collect_coins", collectCoins)
-        .reads<scene::Transform>()
+        .add(Phase::Update, "collect_coins", collectCoins)
+        .reads<Transform>()
         .reads<Player>()
         .reads<Coin>()
         .writesResource<Score>()
         .after("move_player");
 
-    const int exitCode = app.run(level, {.update = [](engine::App& running, f32) {
-                                     if (running.input().wasPressed(platform::Key::Escape)) {
+    const int exitCode = app.run(level, {.update = [](App& running, f32) {
+                                     if (running.input().wasPressed(Key::Escape)) {
                                          running.quit();
                                      }
                                  }});

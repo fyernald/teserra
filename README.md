@@ -62,42 +62,43 @@ A game in Teserra looks like this:
 ```cpp
 #include <teserra/teserra.hpp>
 
-using namespace teserra;
+// The prelude: App, Scene, Transform, SpriteRenderer, Key, ... without their namespaces.
+using namespace teserra::prelude;
 
 struct Player {
     f32 speed = 4.0F;
 };
 
-void movePlayer(ecs::SystemContext& ctx) {
-    const auto& input = ctx.resource<const platform::Input>();
+void movePlayer(SystemContext& ctx) {
+    const auto& input = ctx.resource<const Input>();
     const Vec2 direction =
-        input.axis2D(platform::Key::A, platform::Key::D, platform::Key::S, platform::Key::W);
-    const f32 dt = ctx.resource<const scene::Time>().deltaSeconds();
-    for (auto [entity, transform, player] : ctx.view<scene::Transform, const Player>()) {
+        input.axis2D(Key::A, Key::D, Key::S, Key::W);
+    const f32 dt = ctx.resource<const Time>().deltaSeconds();
+    for (auto [entity, transform, player] : ctx.view<Transform, const Player>()) {
         transform.setPosition2D(transform.position2D() + (direction * player.speed * dt));
     }
 }
 
 int main(int argc, char** argv) {
-    engine::App app{{.title = "My game", .windowSize = {1280, 720}, .args = {argc, argv}}};
-    scene::Scene& level = app.scenes().create("level");
-    const auto heroTexture = app.assets().load<renderer::Texture>("assets://hero.png");
+    App app{{.title = "My game", .windowSize = {1280, 720}, .args = {argc, argv}}};
+    Scene& level = app.scenes().create("level");
+    const auto heroTexture = app.assets().load<Texture>("assets://hero.png");
 
-    const ecs::Entity camera = level.spawn();
-    level.add<scene::Transform>(camera);
-    level.add<scene::Camera>(camera, scene::Camera{.projection = scene::Orthographic{.height = 10.0F}});
+    const Entity camera = level.spawn();
+    level.add<Transform>(camera);
+    level.add<Camera>(camera, Camera{.projection = Orthographic{.height = 10.0F}});
 
-    const ecs::Entity hero = level.spawn();
-    level.add<scene::Transform>(hero);
-    level.add<scene::SpriteRenderer>(hero, scene::SpriteRenderer{.texture = heroTexture});
+    const Entity hero = level.spawn();
+    level.add<Transform>(hero);
+    level.add<SpriteRenderer>(hero, SpriteRenderer{.texture = heroTexture});
     level.add<Player>(hero);
 
     level.systems()
-        .add(ecs::Phase::Update, "move_player", movePlayer)
+        .add(Phase::Update, "move_player", movePlayer)
         .reads<Player>()
-        .writes<scene::Transform>()
-        .readsResource<platform::Input>()
-        .readsResource<scene::Time>();
+        .writes<Transform>()
+        .readsResource<Input>()
+        .readsResource<Time>();
     return app.run(level);
 }
 ```

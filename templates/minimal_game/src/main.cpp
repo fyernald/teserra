@@ -7,7 +7,8 @@
 
 #include <teserra/teserra.hpp>
 
-using namespace teserra;
+// The prelude: App, Scene, Transform, SpriteRenderer, Key, ... without their namespaces (ADR-0028).
+using namespace teserra::prelude;
 
 // Components are plain data.
 struct Player {
@@ -19,16 +20,15 @@ TESERRA_COMPONENT(Player, "Player");
 namespace {
 
 // Systems are free functions that see the world through their context.
-void movePlayer(ecs::SystemContext& ctx) {
-    const auto& input = ctx.resource<const platform::Input>();
-    Vec2 direction =
-        input.axis2D(platform::Key::A, platform::Key::D, platform::Key::S, platform::Key::W) +
-        input.axis2D(platform::Key::Left, platform::Key::Right, platform::Key::Down, platform::Key::Up);
+void movePlayer(SystemContext& ctx) {
+    const auto& input = ctx.resource<const Input>();
+    Vec2 direction = input.axis2D(Key::A, Key::D, Key::S, Key::W) +
+                     input.axis2D(Key::Left, Key::Right, Key::Down, Key::Up);
     if (math::length(direction) > 1.0F) {
         direction = math::normalize(direction);
     }
-    const f32 dt = ctx.resource<const scene::Time>().deltaSeconds();
-    for (auto [entity, transform, player] : ctx.view<scene::Transform, const Player>()) {
+    const f32 dt = ctx.resource<const Time>().deltaSeconds();
+    for (auto [entity, transform, player] : ctx.view<Transform, const Player>()) {
         transform.setPosition2D(transform.position2D() + (direction * player.speed * dt));
     }
 }
@@ -36,39 +36,38 @@ void movePlayer(ecs::SystemContext& ctx) {
 } // namespace
 
 int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
-    engine::App app{{.title = "Minimal game", .windowSize = {1280, 720}, .args = {argc, argv}}};
+    App app{{.title = "Minimal game", .windowSize = {1280, 720}, .args = {argc, argv}}};
     if (!app.isInitialized()) {
         return 1;
     }
 
-    scene::Scene& level = app.scenes().create("level");
+    Scene& level = app.scenes().create("level");
 
     // A missing file shows the magenta and black fallback texture and logs an error; the game keeps running.
     // The texture stays loaded while `heroTexture` lives.
-    const auto heroTexture = app.assets().load<renderer::Texture>("assets://hero.png");
+    const auto heroTexture = app.assets().load<Texture>("assets://hero.png");
 
     // Camera: 10 world units tall, orthographic.
-    const ecs::Entity camera = level.spawn();
-    level.add<scene::Transform>(camera);
-    level.add<scene::Camera>(camera,
-                             scene::Camera{.projection = scene::Orthographic{.height = 10.0F},
-                                           .clearColor = {.r = 0.1F, .g = 0.12F, .b = 0.16F, .a = 1.0F}});
+    const Entity camera = level.spawn();
+    level.add<Transform>(camera);
+    level.add<Camera>(camera, Camera{.projection = Orthographic{.height = 10.0F},
+                                     .clearColor = {.r = 0.1F, .g = 0.12F, .b = 0.16F, .a = 1.0F}});
 
     // The hero: one world unit square.
-    const ecs::Entity hero = level.spawn();
-    level.add<scene::Transform>(hero);
-    level.add<scene::SpriteRenderer>(hero, scene::SpriteRenderer{.texture = heroTexture});
+    const Entity hero = level.spawn();
+    level.add<Transform>(hero);
+    level.add<SpriteRenderer>(hero, SpriteRenderer{.texture = heroTexture});
     level.add<Player>(hero);
 
     level.systems()
-        .add(ecs::Phase::Update, "move_player", movePlayer)
+        .add(Phase::Update, "move_player", movePlayer)
         .reads<Player>()
-        .writes<scene::Transform>()
-        .readsResource<platform::Input>()
-        .readsResource<scene::Time>();
+        .writes<Transform>()
+        .readsResource<Input>()
+        .readsResource<Time>();
 
-    const int exitCode = app.run(level, {.update = [](engine::App& running, f32) {
-                                     if (running.input().wasPressed(platform::Key::Escape)) {
+    const int exitCode = app.run(level, {.update = [](App& running, f32) {
+                                     if (running.input().wasPressed(Key::Escape)) {
                                          running.quit();
                                      }
                                  }});
