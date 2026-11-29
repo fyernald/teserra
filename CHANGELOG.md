@@ -4,6 +4,10 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ## [Unreleased]
 
+### Added
+
+- `teserra::prelude` (#343, [ADR-0028](docs/adr/0028-public-api-conventions-v0-3.md)): `using namespace teserra::prelude;` lets a small game write `App`, `Scene`, `Transform`, `SpriteRenderer`, `Camera`, `SystemContext`, `Phase`, `Key`, `Input`, `Time`, `Asset`, `Texture`, `AudioClip` and the other names it uses most without their namespaces, plus `math::` and `log::`. It only adds using-declarations, so prelude and qualified names are the same types and mix freely. The game template, the getting-started guide, the README and the public API example use it; `<teserra/teserra.hpp>` now also includes the audio components, gamepad and mouse button headers.
+
 ### Changed
 
 - **BREAKING:** the backend API moved out of the headers games use (#340, [ADR-0028](docs/adr/0028-public-api-conventions-v0-3.md)): the command records are in `<teserra/rhi/backend/commands.hpp>` and the shared validation in `<teserra/rhi/backend/validation.hpp>`, namespace `teserra::rhi::backend`. The arguments of `CommandList` (`Viewport`, `ScissorRect`, `DrawArgs`, `DrawIndexedArgs`, `VertexBufferBinding`, `BufferCopy`, `BufferTextureCopy`) stay in `teserra::rhi`, in the new `<teserra/rhi/command_args.hpp>`. `teserra_check_public_includes()` refuses `backend/` headers, and every example now runs it. **Migration:** a game that included `<teserra/rhi/commands.hpp>` for an argument struct includes `<teserra/rhi/command_args.hpp>`; a custom backend includes the `backend/` headers and names `rhi::backend::` types.

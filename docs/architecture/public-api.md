@@ -21,7 +21,7 @@ This is the shape of the v0.1 API: a complete game in one file. **It compiles**:
 ```cpp
 #include <teserra/teserra.hpp>
 
-using namespace teserra;
+using namespace teserra::prelude; // App, Scene, Transform, ... without their namespaces
 
 // Components: plain data.
 struct Player {
@@ -33,18 +33,18 @@ struct Score {  // used as a world resource
 };
 
 // Systems: free functions that see the world through their context.
-void movePlayer(ecs::SystemContext& ctx) {
-    const auto& input = ctx.resource<const platform::Input>();
-    const Vec2 direction = input.axis2D(platform::Key::A, platform::Key::D, platform::Key::S, platform::Key::W);
-    const f32 dt = ctx.resource<const scene::Time>().deltaSeconds();
-    for (auto [entity, transform, player] : ctx.view<scene::Transform, const Player>()) {
+void movePlayer(SystemContext& ctx) {
+    const auto& input = ctx.resource<const Input>();
+    const Vec2 direction = input.axis2D(Key::A, Key::D, Key::S, Key::W);
+    const f32 dt = ctx.resource<const Time>().deltaSeconds();
+    for (auto [entity, transform, player] : ctx.view<Transform, const Player>()) {
         transform.position += Vec3{direction * player.speed * dt, 0.0F};
     }
 }
 
-void collectCoins(ecs::SystemContext& ctx) {
-    for (const auto [player, playerTransform, p] : ctx.view<const scene::Transform, const Player>()) {
-        for (const auto [coin, coinTransform, tag] : ctx.view<const scene::Transform, const Coin>()) {
+void collectCoins(SystemContext& ctx) {
+    for (const auto [player, playerTransform, p] : ctx.view<const Transform, const Player>()) {
+        for (const auto [coin, coinTransform, tag] : ctx.view<const Transform, const Coin>()) {
             if (math::length(coinTransform.position - playerTransform.position) < 0.5F) {
                 ctx.commands().destroy(coin); // applied at the end of the phase
                 ctx.resource<Score>().value += 1;
@@ -54,41 +54,41 @@ void collectCoins(ecs::SystemContext& ctx) {
 }
 
 int main(int argc, char** argv) {
-    engine::App app{{.title = "Coin Hunt", .windowSize = {1280, 720}, .args = {argc, argv}}};
+    App app{{.title = "Coin Hunt", .windowSize = {1280, 720}, .args = {argc, argv}}};
 
-    scene::Scene& level = app.scenes().create("level");
+    Scene& level = app.scenes().create("level");
     level.world().insertResource<Score>();
 
     // A missing file shows the magenta fallback texture and logs an error; the game keeps running.
-    const auto heroTexture = app.assets().load<renderer::Texture>("assets://sprites/hero.png");
-    const auto coinTexture = app.assets().load<renderer::Texture>("assets://sprites/coin.png");
+    const auto heroTexture = app.assets().load<Texture>("assets://sprites/hero.png");
+    const auto coinTexture = app.assets().load<Texture>("assets://sprites/coin.png");
 
     // Camera: 18 world units tall, orthographic.
-    const ecs::Entity camera = level.spawn();
-    level.add<scene::Transform>(camera);
-    level.add<scene::Camera>(camera, scene::Camera{.projection = scene::Orthographic{.height = 18.0F}});
+    const Entity camera = level.spawn();
+    level.add<Transform>(camera);
+    level.add<Camera>(camera, Camera{.projection = Orthographic{.height = 18.0F}});
 
-    const ecs::Entity hero = level.spawn();
-    level.add<scene::Transform>(hero);
-    level.add<scene::SpriteRenderer>(hero, scene::SpriteRenderer{.texture = heroTexture, .layer = 10});
+    const Entity hero = level.spawn();
+    level.add<Transform>(hero);
+    level.add<SpriteRenderer>(hero, SpriteRenderer{.texture = heroTexture, .layer = 10});
     level.add<Player>(hero);
 
     for (int i = 0; i < 20; ++i) {
-        const ecs::Entity coin = level.spawn();
-        level.add<scene::Transform>(coin, scene::Transform{.position = {static_cast<f32>(i - 10), 4.0F, 0.0F}});
-        level.add<scene::SpriteRenderer>(coin, scene::SpriteRenderer{.texture = coinTexture, .layer = 5});
+        const Entity coin = level.spawn();
+        level.add<Transform>(coin, Transform{.position = {static_cast<f32>(i - 10), 4.0F, 0.0F}});
+        level.add<SpriteRenderer>(coin, SpriteRenderer{.texture = coinTexture, .layer = 5});
         level.add<Coin>(coin);
     }
 
     level.systems()
-        .add(ecs::Phase::Update, "move_player", movePlayer)
+        .add(Phase::Update, "move_player", movePlayer)
         .reads<Player>()
-        .writes<scene::Transform>()
-        .readsResource<platform::Input>()
-        .readsResource<scene::Time>();
+        .writes<Transform>()
+        .readsResource<Input>()
+        .readsResource<Time>();
     level.systems()
-        .add(ecs::Phase::Update, "collect_coins", collectCoins)
-        .reads<scene::Transform>()
+        .add(Phase::Update, "collect_coins", collectCoins)
+        .reads<Transform>()
         .reads<Player>()
         .reads<Coin>()
         .writesResource<Score>()
@@ -100,7 +100,7 @@ int main(int argc, char** argv) {
 
 Notes on the example:
 
-- `#include <teserra/teserra.hpp>` brings in everything a game usually needs; names keep their namespaces (`engine::App`, `scene::Transform`, `ecs::SystemContext`), so it is always clear which layer a type belongs to.
+- `#include <teserra/teserra.hpp>` brings in everything a game usually needs. Names keep their namespaces (`engine::App`, `scene::Transform`, `ecs::SystemContext`), so it is always clear which layer a type belongs to; `using namespace teserra::prelude;` (#343, [ADR-0028](../adr/0028-public-api-conventions-v0-3.md)) drops them for the names a small game uses most. It only adds using-declarations, so `App` and `engine::App` are the same type and both spellings mix. Engine code and the examples that show the layers keep qualified names.
 - `Transform` is 3D even in 2D games (3D readiness); `Vec3{vec2, z}` keeps 2D code short.
 - Input and time are world resources (`platform::Input`, `scene::Time`) that the App keeps current. Systems declare what they read and write, and debug builds assert on anything undeclared.
 - A tag (`Coin`) joins a view like any component; `SystemContext::has<T>()` tests one entity.
@@ -141,4 +141,4 @@ The findings of the v0.1 API review that needed a decision (#264) are decided in
 | Backend headers are public | `<teserra/rhi/commands.hpp>` and `validation.hpp` move to `teserra/rhi/backend/`, the documented backend API that games do not include | Done (#340): the command arguments are in `<teserra/rhi/command_args.hpp>`, and the include check refuses `backend/` |
 | `App::renderer()` returns a pointer | A reference; the renderer is created at initialization | Done (#341) |
 | `Material::Desc` is nested, other descriptors are top-level | Top-level `XxxDesc`: `renderer::MaterialDesc`; services keep `XxxConfig` | Done (#342) |
-| Qualified names are verbose in small games | `teserra::prelude` in `<teserra/teserra.hpp>` | Qualified names |
+| Qualified names are verbose in small games | `teserra::prelude` in `<teserra/teserra.hpp>` | Done (#343) |

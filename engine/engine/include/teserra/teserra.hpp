@@ -4,6 +4,14 @@
 // ECS, components for sprites, cameras, tilemaps and collision, input, assets, debug draw and math. Link
 // Teserra::Engine. Lower-level headers (<teserra/rhi/...>, <teserra/renderer/...>) stay available for
 // advanced use. Names keep their namespaces: engine::App, scene::Transform, ecs::SystemContext.
+//
+// Small games can drop the namespaces of the names they use most with the prelude (ADR-0028), which only adds
+// using-declarations and never renames:
+//
+//   using namespace teserra::prelude;
+//   App app{{.title = "Game", .args = {argc, argv}}};
+//   level.add<SpriteRenderer>(hero, SpriteRenderer{.texture =
+//   app.assets().load<Texture>("assets://hero.png")});
 
 #include <teserra/audio/audio_clip.hpp>
 #include <teserra/audio/audio_engine.hpp>
@@ -17,12 +25,15 @@
 #include <teserra/ecs/type_key.hpp>
 #include <teserra/ecs/world.hpp>
 #include <teserra/engine/app.hpp>
+#include <teserra/platform/gamepad.hpp>
 #include <teserra/platform/input.hpp>
 #include <teserra/platform/key.hpp>
+#include <teserra/platform/mouse_button.hpp>
 #include <teserra/renderer/assets.hpp>
 #include <teserra/renderer/debug_draw.hpp>
 #include <teserra/renderer/material.hpp>
 #include <teserra/renderer/sprite_sheet.hpp>
+#include <teserra/scene/audio_components.hpp>
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/render_components.hpp>
@@ -32,3 +43,84 @@
 #include <teserra/scene/tileset.hpp>
 #include <teserra/scene/time.hpp>
 #include <teserra/scene/transform.hpp>
+
+/// The names a small game uses most, without their namespaces: `using namespace teserra::prelude;`. Every
+/// name is the engine's own entity (a using-declaration), so qualified and unqualified names mix freely.
+/// Engine code and the examples that show the layers keep qualified names.
+namespace teserra::prelude {
+
+// Scalars, vectors and colors, log categories, and the math and log functions as math::length(),
+// log::flush().
+using teserra::Aabb;
+using teserra::Color;
+using teserra::f32;
+using teserra::f64;
+using teserra::i16;
+using teserra::i32;
+using teserra::i64;
+using teserra::i8;
+using teserra::IVec2;
+using teserra::LogCategory;
+using teserra::Mat3;
+using teserra::Mat4;
+using teserra::Quat;
+using teserra::Rect;
+using teserra::u16;
+using teserra::u32;
+using teserra::u64;
+using teserra::u8;
+using teserra::usize;
+using teserra::UVec2;
+using teserra::Vec2;
+using teserra::Vec3;
+using teserra::Vec4;
+namespace math = teserra::math;
+namespace log = teserra::log;
+
+// The App.
+using engine::App;
+using engine::AppCallbacks;
+using engine::AppConfig;
+
+// The ECS.
+using ecs::Commands;
+using ecs::Entity;
+using ecs::Phase;
+using ecs::SystemContext;
+using ecs::World;
+
+// Scenes and their components.
+using scene::AudioListener;
+using scene::AudioSource;
+using scene::Camera;
+using scene::Children;
+using scene::Collider;
+using scene::GlobalTransform;
+using scene::Orthographic;
+using scene::Parent;
+using scene::Perspective;
+using scene::Scene;
+using scene::SpriteRenderer;
+using scene::Tilemap;
+using scene::TilemapRenderer;
+using scene::Tileset;
+using scene::Time;
+using scene::Transform;
+
+// Input.
+using platform::GamepadAxis;
+using platform::GamepadButton;
+using platform::Input;
+using platform::Key;
+using platform::MouseButton;
+
+// Assets.
+using assets::Asset;
+using audio::AudioClip;
+using renderer::DebugDrawList;
+using renderer::Material;
+using renderer::MaterialInstance;
+using renderer::SpriteSheet;
+using renderer::Texture;
+
+} // namespace teserra::prelude
