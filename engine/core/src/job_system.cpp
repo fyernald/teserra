@@ -169,7 +169,26 @@ void JobSystem::spin(const Ready& ready) {
     }
 }
 
+// Finishes a job's group when the job returns, and also when it throws: an inline job's exception then
+// reaches the submitting thread (a test's assert handler) with the group consistent, instead of a group that
+// never finishes.
+class JobSystem::FinishGuard {
+public:
+    FinishGuard(JobSystem& system, WaitGroup& group) noexcept
+        : m_system(system), m_group(group) {}
+    FinishGuard(const FinishGuard&) = delete;
+    FinishGuard& operator=(const FinishGuard&) = delete;
+    FinishGuard(FinishGuard&&) = delete;
+    FinishGuard& operator=(FinishGuard&&) = delete;
+    ~FinishGuard() { m_system.finish(m_group); }
+
+private:
+    JobSystem& m_system;
+    WaitGroup& m_group;
+};
+
 void JobSystem::run(const Job& job, ThreadCounters& counters) {
+    const FinishGuard finishing(*this, *job.group);
     const u64 start = nowNanoseconds();
     {
         TESERRA_PROFILE_SCOPE("Job");
@@ -177,16 +196,15 @@ void JobSystem::run(const Job& job, ThreadCounters& counters) {
     }
     counters.busyNanoseconds.fetch_add(nowNanoseconds() - start, std::memory_order_relaxed);
     counters.jobs.fetch_add(1, std::memory_order_relaxed);
-    finish(*job.group);
 }
 
 void JobSystem::runInline(const Job& job) {
     m_ranInline.fetch_add(1, std::memory_order_relaxed);
+    const FinishGuard finishing(*this, *job.group);
     job.invoke(job.storage.data());
-    finish(*job.group);
 }
 
-void JobSystem::finish(WaitGroup& group) {
+void JobSystem::finish(WaitGroup& group) noexcept { // NOLINT(bugprone-exception-escape)
     if (group.m_pending.fetch_sub(1, std::memory_order_acq_rel) == 1) {
         // Taking the mutex orders this against a waiter that checked isDone() under it and is about to sleep,
         // so the notification cannot be lost. The group may be destroyed as soon as the count is zero: only

@@ -1,5 +1,6 @@
 #include <teserra/core/job_system.hpp>
 
+#include <teserra/core/assert.hpp>
 #include <teserra/core/types.hpp>
 #include <teserra/test/allocation_counter.hpp>
 #include <teserra/test/assert.hpp>
@@ -248,6 +249,16 @@ TEST_CASE("JobSystem: submitting and waiting allocate nothing", "[core][jobs][al
     frame();
     CHECK(allocations.count() == 0);
 }
+
+#if TESERRA_ENABLE_ASSERTS
+TEST_CASE("JobSystem: an inline job that throws still finishes its group", "[core][jobs]") {
+    // Without workers the job runs in submit(), so the test handler's exception reaches this thread.
+    JobSystem jobs({.workerThreads = 0});
+    WaitGroup group;
+    REQUIRE_ASSERTS(jobs.submit(group, [] { TESERRA_ASSERT(false, "inside a job"); }));
+    CHECK(group.isDone());
+}
+#endif
 
 TEST_CASE("WaitGroup: a group without jobs is done", "[core][jobs]") {
     const WaitGroup idle;

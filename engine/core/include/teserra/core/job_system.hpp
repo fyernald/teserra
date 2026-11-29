@@ -17,7 +17,8 @@
 // no workers, submit() runs the job at once on the calling thread: work is never dropped or reordered against
 // wait().
 //
-// Rules for jobs: they must not throw (an exception leaving a job on a worker ends the program), must not
+// Rules for jobs: they must not throw (an exception leaving a job on a worker ends the program; one leaving a
+// job that runs inline reaches the submitting thread, with the job's group finished), must not
 // wait for something only the main thread does, and may submit and wait for jobs of their own (nested waits
 // help too, so they cannot deadlock on a full pool). Which engine services jobs may call: threading.md.
 
@@ -180,7 +181,10 @@ private:
     // Runs `job`, counts it on `counters` and finishes its group.
     void run(const Job& job, ThreadCounters& counters);
     void runInline(const Job& job);
-    void finish(WaitGroup& group);
+    // Counts a job of `group` as finished and wakes its waiters. The mutex is only taken to order the
+    // wake-up.
+    void finish(WaitGroup& group) noexcept;
+    class FinishGuard;
     static void assertGrain(usize grain);
 
     std::vector<std::jthread> m_workers;
