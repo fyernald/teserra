@@ -1,0 +1,662 @@
+#include "gameplay.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <optional>
+#include <vector>
+
+namespace lantern {
+
+namespace ecs = teserra::ecs;
+namespace scene = teserra::scene;
+namespace platform = teserra::platform;
+using teserra::Color;
+using teserra::IVec2;
+using teserra::u64;
+using teserra::u8;
+using teserra::usize;
+using teserra::Vec3;
+
+f32 GameState::random() noexcept {
+    // xorshift32: deterministic, so smoke runs play the same round every time.
+    seed ^= seed << 13U;
+    seed ^= seed >> 17U;
+    seed ^= seed << 5U;
+    return static_cast<f32>(seed >> 8U) / static_cast<f32>(1U << 24U);
+}
+
+std::string_view upgradeName(Upgrade upgrade) {
+    switch (upgrade) {
+        case Upgrade::Damage:
+            return "Brighter flame: +35% damage";
+        case Upgrade::FireRate:
+            return "Quick hands: fire 20% faster";
+        case Upgrade::ExtraBolt:
+            return "Split light: +1 bolt";
+        case Upgrade::Speed:
+            return "Swift feet: +12% speed";
+        case Upgrade::Reach:
+            return "Long reach: +40% pickup radius";
+        case Upgrade::Pierce:
+            return "Piercing light: bolts pass one more shade";
+        case Upgrade::Vigor:
+            return "Vigor: +25 max health, healed";
+        case Upgrade::Count:
+            break;
+    }
+    return "";
+}
+
+namespace {
+
+constexpr f32 kEnemySize = 0.9F;
+constexpr f32 kBruteSize = 1.4F;
+constexpr f32 kBoltSpeed = 14.0F;
+constexpr f32 kAimRange = 11.0F;
+constexpr u32 kMaxEnemies = 2000;
+constexpr u32 kMaxFloating = 48;
+
+// Sprite layers, bottom to top: the ground (0), the lantern's glow, sparks, shades, the bearer, bolts,
+// numbers.
+
+const Color kWhite{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+const Color kGold{.r = 1.0F, .g = 0.8F, .b = 0.3F, .a = 1.0F};
+
+Vec2 normalizedOr(Vec2 v, Vec2 fallback) {
+    const f32 length = teserra::math::length(v);
+    return length > 1.0e-4F ? v / length : fallback;
+}
+
+void play(ecs::SystemContext& ctx, const teserra::assets::Asset<teserra::audio::AudioClip>& clip,
+          f32 volume = 1.0F) {
+    const auto* audio = ctx.tryResource<const teserra::audio::Audio>();
+    if (audio != nullptr && audio->engine != nullptr && clip.isLoaded()) {
+        (void)audio->engine->play(clip.get(), {.volume = volume});
+    }
+}
+
+Vec2 playerPosition(ecs::SystemContext& ctx, const GameState& state) {
+    const scene::Transform* transform = ctx.tryGet<const scene::Transform>(state.player);
+    return transform != nullptr ? transform->position2D() : Vec2{};
+}
+
+// --- Systems, in the order they run in Update -------------------------------------------------------------
+
+void movePlayer(ecs::SystemContext& ctx) {
+    GameState& state = ctx.resource<GameState>();
+    const f32 dt = ctx.resource<const scene::Time>().deltaSeconds();
+    if (state.phase != RoundPhase::Playing) {
+        return;
+    }
+    state.seconds += dt;
+    state.hurtCooldown = std::max(0.0F, state.hurtCooldown - dt);
+    const auto& input = ctx.resource<const platform::Input>();
+    Vec2 direction =
+        input.axis2D(platform::Key::A, platform::Key::D, platform::Key::S, platform::Key::W) +
+        input.axis2D(platform::Key::Left, platform::Key::Right, platform::Key::Down, platform::Key::Up);
+    if (const std::optional<u32> pad = input.firstGamepad()) {
+        direction += input.stick(*pad, platform::GamepadStick::Left);
+    }
+    if (teserra::math::length(direction) > 1.0F) {
+        direction = teserra::math::normalize(direction);
+    }
+    if (scene::Transform* transform = ctx.tryGet<scene::Transform>(state.player)) {
+        const Vec2 next = transform->position2D() + (direction * state.speed * dt);
+        const f32 limit = kArenaHalfSize - 0.5F;
+        transform->setPosition2D({std::clamp(next.x, -limit, limit), std::clamp(next.y, -limit, limit)});
+    }
+}
+
+void followPlayer(ecs::SystemContext& ctx) {
+    const GameState& state = ctx.resource<const GameState>();
+    const Vec2 at = playerPosition(ctx, state);
+    if (scene::Transform* camera = ctx.tryGet<scene::Transform>(state.camera)) {
+        camera->setPosition2D(at);
+    }
+}
+
+void spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, Vec2 around) {
+    // On a circle just outside the view (the camera shows about 32 x 18 units).
+    const f32 angle = state.random() * 6.2831853F;
+    const f32 distance = 19.0F + (state.random() * 4.0F);
+    Vec2 at = around + (Vec2{std::cos(angle), std::sin(angle)} * distance);
+    at = {std::clamp(at.x, -kArenaHalfSize, kArenaHalfSize),
+          std::clamp(at.y, -kArenaHalfSize, kArenaHalfSize)};
+    const bool brute = state.seconds > 45.0F && state.random() < 0.12F;
+    const f32 toughness = 1.0F + (state.seconds / 90.0F);
+    const f32 size = brute ? kBruteSize : kEnemySize;
+    ecs::Commands& commands = ctx.commands();
+    const ecs::Entity enemy = commands.create();
+    commands.add<scene::Transform>(enemy, scene::Transform{.position = {at, 0.0F}});
+    commands.add<scene::SpriteRenderer>(enemy, scene::SpriteRenderer{
+                                                   .texture = brute ? art.brute : art.shade,
+                                                   .size = Vec2{size},
+                                                   .layer = 3,
+                                               });
+    commands.add<scene::Collider>(
+        enemy, scene::Collider{.size = Vec2{size * 0.8F}, .layer = kEnemyLayer, .mask = 0});
+    commands.add<Enemy>(enemy, Enemy{.health = (brute ? 40.0F : 10.0F) * toughness,
+                                     .speed = (brute ? 1.6F : 2.3F) + (state.random() * 0.4F),
+                                     .xp = brute ? 5U : 1U});
+    ++state.enemies;
+}
+
+void spawnWaves(ecs::SystemContext& ctx) {
+    GameState& state = ctx.resource<GameState>();
+    if (state.phase != RoundPhase::Playing) {
+        return;
+    }
+    const Art& art = ctx.resource<const Art>();
+    const Vec2 around = playerPosition(ctx, state);
+    if (state.stressEnemies > 0) {
+        while (state.enemies < state.stressEnemies) {
+            spawnEnemy(ctx, state, art, around);
+        }
+        return;
+    }
+    // Two shades a second at the start, one more every eight seconds.
+    const f32 perSecond = std::min(2.0F + (state.seconds / 8.0F), 80.0F);
+    state.spawnBudget += perSecond * ctx.resource<const scene::Time>().deltaSeconds();
+    while (state.spawnBudget >= 1.0F && state.enemies < kMaxEnemies) {
+        state.spawnBudget -= 1.0F;
+        spawnEnemy(ctx, state, art, around);
+    }
+    state.spawnBudget = std::min(state.spawnBudget, 1.0F);
+}
+
+void chase(ecs::SystemContext& ctx) {
+    const GameState& state = ctx.resource<const GameState>();
+    if (state.phase != RoundPhase::Playing) {
+        return;
+    }
+    const f32 dt = ctx.resource<const scene::Time>().deltaSeconds();
+    const Vec2 target = playerPosition(ctx, state);
+    const auto& grid = ctx.resource<const scene::CollisionState>();
+    const u64 frame = ctx.resource<const scene::Time>().frame();
+    std::vector<ecs::Entity> near;
+    usize index = 0;
+    for (auto [entity, transform, enemy] : ctx.view<scene::Transform, const Enemy>()) {
+        const Vec2 at = transform.position2D();
+        Vec2 step = normalizedOr(target - at, {}) * enemy.speed;
+        // A quarter of the crowd each frame pushes away from its neighbors, so the shades spread out instead
+        // of collapsing into one point; four frames cover everyone.
+        if ((index++ & 3U) == (frame & 3U)) {
+            near.clear();
+            scene::queryRadius(grid, at, kEnemySize * 0.9F, kEnemyLayer, near);
+            Vec2 push{};
+            for (const ecs::Entity other : near) {
+                if (other == entity) {
+                    continue;
+                }
+                if (const scene::Transform* neighbor = ctx.tryGet<const scene::Transform>(other)) {
+                    push += normalizedOr(at - neighbor->position2D(), {1.0F, 0.0F});
+                }
+            }
+            step += push * 4.0F;
+        }
+        transform.setPosition2D(at + (step * dt));
+    }
+}
+
+void fire(ecs::SystemContext& ctx) {
+    GameState& state = ctx.resource<GameState>();
+    if (state.phase != RoundPhase::Playing) {
+        return;
+    }
+    state.fireTimer -= ctx.resource<const scene::Time>().deltaSeconds();
+    if (state.fireTimer > 0.0F) {
+        return;
+    }
+    // The nearest shade in range.
+    const Vec2 from = playerPosition(ctx, state);
+    std::vector<ecs::Entity> inRange;
+    scene::queryRadius(ctx.resource<const scene::CollisionState>(), from, kAimRange, kEnemyLayer, inRange);
+    std::optional<Vec2> nearest;
+    f32 best = kAimRange * kAimRange;
+    for (const ecs::Entity enemy : inRange) {
+        if (const scene::Transform* transform = ctx.tryGet<const scene::Transform>(enemy)) {
+            const Vec2 offset = transform->position2D() - from;
+            const f32 distance = teserra::math::dot(offset, offset);
+            if (distance < best) {
+                best = distance;
+                nearest = offset;
+            }
+        }
+    }
+    if (!nearest) {
+        state.fireTimer = 0.0F; // fire as soon as something comes in range
+        return;
+    }
+    state.fireTimer = state.fireInterval;
+    const Art& art = ctx.resource<const Art>();
+    const f32 aim = std::atan2(nearest->y, nearest->x);
+    ecs::Commands& commands = ctx.commands();
+    for (u32 i = 0; i < state.bolts; ++i) {
+        // Extra bolts fan out around the aim.
+        const f32 angle = aim + ((static_cast<f32>(i) - (static_cast<f32>(state.bolts - 1) * 0.5F)) * 0.18F);
+        const ecs::Entity bolt = commands.create();
+        commands.add<scene::Transform>(bolt, scene::Transform{.position = {from, 0.0F}});
+        commands.add<scene::SpriteRenderer>(bolt, scene::SpriteRenderer{.texture = art.bolt,
+                                                                        .size = Vec2{0.6F},
+                                                                        .blend = scene::SpriteBlend::Additive,
+                                                                        .layer = 5});
+        commands.add<Bolt>(bolt, Bolt{.velocity = Vec2{std::cos(angle), std::sin(angle)} * kBoltSpeed,
+                                      .damage = state.damage,
+                                      .pierce = state.pierce});
+    }
+    play(ctx, art.shoot, 0.6F);
+}
+
+void spawnNumber(ecs::SystemContext& ctx, GameState& state, Vec2 at, f32 damage) {
+    if (state.floating >= kMaxFloating) {
+        return;
+    }
+    ++state.floating;
+    ecs::Commands& commands = ctx.commands();
+    const ecs::Entity number = commands.create();
+    commands.add<scene::Transform>(number, scene::Transform{.position = {at + Vec2{0.0F, 0.4F}, 0.0F}});
+    commands.add<scene::Text>(number, scene::Text{.text = std::format("{:.0f}", damage),
+                                                  .size = 0.45F,
+                                                  .color = kGold,
+                                                  .align = scene::TextAlign::Center,
+                                                  .pivot = {0.5F, 0.0F},
+                                                  .layer = 6});
+    commands.add<Floating>(number);
+}
+
+void hitEnemies(ecs::SystemContext& ctx) {
+    GameState& state = ctx.resource<GameState>();
+    if (state.phase != RoundPhase::Playing) {
+        return;
+    }
+    const f32 dt = ctx.resource<const scene::Time>().deltaSeconds();
+    const auto& grid = ctx.resource<const scene::CollisionState>();
+    const Art& art = ctx.resource<const Art>();
+    ecs::Commands& commands = ctx.commands();
+    std::vector<ecs::Entity> touched;
+    bool hit = false;
+    for (auto [entity, transform, bolt] : ctx.view<scene::Transform, Bolt>()) {
+        const Vec2 at = transform.position2D() + (bolt.velocity * dt);
+        transform.setPosition2D(at);
+        bolt.life -= dt;
+        bool spent = bolt.life <= 0.0F;
+        touched.clear();
+        scene::queryRadius(grid, at, 0.4F, kEnemyLayer, touched);
+        for (const ecs::Entity target : touched) {
+            Enemy* enemy = ctx.tryGet<Enemy>(target);
+            if (spent || enemy == nullptr || enemy->health <= 0.0F || target == bolt.lastHit) {
+                continue; // dead already this frame, or the shade this bolt just passed through
+            }
+            enemy->health -= bolt.damage;
+            bolt.lastHit = target;
+            hit = true;
+            const Vec2 where = ctx.tryGet<const scene::Transform>(target)->position2D();
+            spawnNumber(ctx, state, where, bolt.damage);
+            if (enemy->health <= 0.0F) {
+                commands.destroy(target);
+                --state.enemies;
+                ++state.kills;
+                const ecs::Entity spark = commands.create();
+                commands.add<scene::Transform>(spark, scene::Transform{.position = {where, 0.0F}});
+                commands.add<scene::SpriteRenderer>(
+                    spark, scene::SpriteRenderer{
+                               .texture = art.spark, .size = Vec2{enemy->xp > 1 ? 0.7F : 0.45F}, .layer = 2});
+                commands.add<scene::Collider>(
+                    spark, scene::Collider{.size = Vec2{0.4F}, .layer = kSparkLayer, .mask = 0});
+                commands.add<Spark>(spark, Spark{.xp = enemy->xp});
+            }
+            if (bolt.pierce == 0) {
+                spent = true;
+            } else {
+                --bolt.pierce;
+            }
+        }
+        if (spent) {
+            commands.destroy(entity);
+        }
+    }
+    if (hit) {
+        play(ctx, art.hit, 0.5F);
+    }
+}
+
+void collectSparks(ecs::SystemContext& ctx) {
+    GameState& state = ctx.resource<GameState>();
+    if (state.phase != RoundPhase::Playing) {
+        return;
+    }
+    const f32 dt = ctx.resource<const scene::Time>().deltaSeconds();
+    const Vec2 player = playerPosition(ctx, state);
+    // Sparks inside the pickup radius start flying to the player.
+    std::vector<ecs::Entity> inReach;
+    scene::queryRadius(ctx.resource<const scene::CollisionState>(), player, state.pickupRadius, kSparkLayer,
+                       inReach);
+    for (const ecs::Entity entity : inReach) {
+        if (Spark* spark = ctx.tryGet<Spark>(entity)) {
+            spark->homing = true;
+        }
+    }
+    bool collected = false;
+    for (auto [entity, transform, spark] : ctx.view<scene::Transform, Spark>()) {
+        if (!spark.homing) {
+            continue;
+        }
+        const Vec2 offset = player - transform.position2D();
+        const f32 distance = teserra::math::length(offset);
+        if (distance < 0.4F) {
+            ctx.commands().destroy(entity);
+            state.xp += spark.xp;
+            collected = true;
+            continue;
+        }
+        transform.setPosition2D(transform.position2D() +
+                                (offset / distance * std::min(distance, 12.0F * dt)));
+    }
+    const Art& art = ctx.resource<const Art>();
+    if (collected) {
+        play(ctx, art.pickup, 0.5F);
+    }
+    if (state.xp >= state.xpForNextLevel() && state.stressEnemies == 0) { // a stress run never pauses
+        state.xp -= state.xpForNextLevel();
+        ++state.level;
+        // Three different upgrades.
+        constexpr auto kCount = static_cast<u32>(Upgrade::Count);
+        std::array<Upgrade, kCount> all{};
+        for (u32 i = 0; i < kCount; ++i) {
+            all[i] = static_cast<Upgrade>(i);
+        }
+        for (u32 i = 0; i < 3; ++i) {
+            const u32 pick = i + static_cast<u32>(state.random() * static_cast<f32>(kCount - i));
+            std::swap(all[i], all[std::min(pick, kCount - 1)]);
+            state.choices[i] = all[i];
+        }
+        state.phase = RoundPhase::LevelUp;
+        play(ctx, art.levelUp, 0.7F);
+    }
+}
+
+void hurtPlayer(ecs::SystemContext& ctx) {
+    GameState& state = ctx.resource<GameState>();
+    if (state.phase != RoundPhase::Playing || state.hurtCooldown > 0.0F || state.stressEnemies > 0) {
+        return;
+    }
+    std::vector<ecs::Entity> touching;
+    scene::queryRadius(ctx.resource<const scene::CollisionState>(), playerPosition(ctx, state), 0.5F,
+                       kEnemyLayer, touching);
+    if (touching.empty()) {
+        return;
+    }
+    state.health -= 5.0F + static_cast<f32>(std::min<usize>(touching.size(), 5));
+    state.hurtCooldown = 0.6F;
+    play(ctx, ctx.resource<const Art>().hurt, 0.8F);
+    if (state.health <= 0.0F) {
+        state.health = 0.0F;
+        state.phase = RoundPhase::GameOver;
+    }
+}
+
+void floatNumbers(ecs::SystemContext& ctx) {
+    GameState& state = ctx.resource<GameState>();
+    const f32 dt = ctx.resource<const scene::Time>().deltaSeconds();
+    for (auto [entity, transform, text, floating] : ctx.view<scene::Transform, scene::Text, Floating>()) {
+        floating.life -= dt;
+        transform.position.y += 1.5F * dt;
+        text.color.a = std::clamp(floating.life / 0.3F, 0.0F, 1.0F);
+        if (floating.life <= 0.0F) {
+            ctx.commands().destroy(entity);
+            --state.floating;
+        }
+    }
+}
+
+void showHud(ecs::SystemContext& ctx) {
+    const GameState& state = ctx.resource<const GameState>();
+    if (scene::SpriteRenderer* sprite = ctx.tryGet<scene::SpriteRenderer>(state.player)) {
+        // The bearer flickers while hurt.
+        const bool flicker =
+            state.hurtCooldown > 0.0F && (static_cast<int>(state.hurtCooldown * 20.0F) % 2 == 0);
+        sprite->tint.a = flicker ? 0.3F : 1.0F;
+    }
+    for (auto [entity, text, hud] : ctx.view<scene::Text, const Hud>()) {
+        switch (hud.kind) {
+            case HudKind::Stats:
+                text.text =
+                    std::format("Health {:.0f}/{:.0f}   Level {}   XP {}/{}   Kills {}", state.health,
+                                state.maxHealth, state.level, state.xp, state.xpForNextLevel(), state.kills);
+                break;
+            case HudKind::Timer: {
+                const int seconds = static_cast<int>(state.seconds);
+                text.text = std::format("{:02}:{:02}", seconds / 60, seconds % 60);
+                break;
+            }
+            case HudKind::Message:
+                if (state.phase == RoundPhase::LevelUp) {
+                    text.text = std::format("Level {}! Choose one:\n1  {}\n2  {}\n3  {}", state.level,
+                                            upgradeName(state.choices[0]), upgradeName(state.choices[1]),
+                                            upgradeName(state.choices[2]));
+                } else if (state.phase == RoundPhase::GameOver) {
+                    text.text =
+                        std::format("The lantern went out.\nYou lasted {} seconds and banished {} shades.\n"
+                                    "Enter: try again",
+                                    static_cast<int>(state.seconds), state.kills);
+                } else {
+                    text.text.clear();
+                }
+                break;
+        }
+    }
+}
+
+ecs::Entity addHudText(scene::Scene& level, ecs::Entity camera, Vec3 offset, scene::Text text, HudKind kind) {
+    const ecs::Entity entity = level.spawn();
+    level.add<scene::Transform>(entity, scene::Transform{.position = offset});
+    level.add<scene::Text>(entity, std::move(text));
+    level.add<Hud>(entity, Hud{.kind = kind});
+    scene::setParent(level.world(), entity, camera);
+    return entity;
+}
+
+} // namespace
+
+void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies) {
+    ecs::World& world = level.world();
+    GameState state{.stressEnemies = stressEnemies};
+
+    // The ground: mossy stone with patches of darker stone.
+    scene::Tilemap map;
+    scene::TilemapLayer& ground = map.addLayer("ground");
+    const auto half = static_cast<int>(kArenaHalfSize);
+    for (int y = -half; y < half; ++y) {
+        for (int x = -half; x < half; ++x) {
+            const f32 patch = std::sin(static_cast<f32>(x) * 0.9F) + std::cos(static_cast<f32>(y) * 0.7F) +
+                              std::sin(static_cast<f32>(x - y) * 0.43F);
+            ground.setTile(IVec2{x, y}, patch > 1.3F ? 2U : 1U);
+        }
+    }
+    const ecs::Entity arena = level.spawn();
+    level.add<scene::Transform>(arena);
+    level.add<scene::Tilemap>(arena, std::move(map));
+    level.add<scene::TilemapRenderer>(arena, scene::TilemapRenderer{.tileset = art.ground});
+
+    state.player = level.spawn();
+    level.add<scene::Transform>(state.player);
+    level.add<scene::SpriteRenderer>(
+        state.player, scene::SpriteRenderer{.texture = art.bearer, .size = Vec2{1.1F}, .layer = 4});
+    level.add<scene::Collider>(state.player,
+                               scene::Collider{.size = Vec2{0.7F}, .layer = kPlayerLayer, .mask = 0});
+    level.add<Player>(state.player);
+    // The lantern's light: a large soft glow that rides on the bearer.
+    const ecs::Entity glow = level.spawn();
+    level.add<scene::Transform>(glow);
+    level.add<scene::SpriteRenderer>(
+        glow, scene::SpriteRenderer{.texture = art.glow,
+                                    .size = Vec2{9.0F},
+                                    .tint = {.r = 1.0F, .g = 0.75F, .b = 0.4F, .a = 0.35F},
+                                    .blend = scene::SpriteBlend::Additive,
+                                    .layer = 1});
+    scene::setParent(world, glow, state.player);
+
+    state.camera = level.spawn();
+    level.add<scene::Transform>(state.camera);
+    level.add<scene::Camera>(state.camera,
+                             scene::Camera{.projection = scene::Orthographic{.height = 18.0F},
+                                           .clearColor = {.r = 0.02F, .g = 0.02F, .b = 0.04F, .a = 1.0F}});
+
+    // The HUD rides on the camera.
+    addHudText(level, state.camera, {-15.5F, 7.9F, 0.0F},
+               scene::Text{.size = 0.55F, .color = kWhite, .pivot = {0.0F, 1.0F}, .layer = 20},
+               HudKind::Stats);
+    addHudText(level, state.camera, {0.0F, 7.6F, 0.0F},
+               scene::Text{.size = 0.8F,
+                           .color = kGold,
+                           .align = scene::TextAlign::Center,
+                           .pivot = {0.5F, 1.0F},
+                           .layer = 20},
+               HudKind::Timer);
+    addHudText(level, state.camera, {0.0F, 2.5F, 0.0F},
+               scene::Text{.size = 0.7F,
+                           .color = kWhite,
+                           .align = scene::TextAlign::Center,
+                           .pivot = {0.5F, 1.0F},
+                           .layer = 20},
+               HudKind::Message);
+
+    world.insertResource<GameState>(state);
+    world.insertResource<Art>(art);
+    // 2-unit cells hold about four shades each when they crowd.
+    world.insertResource<scene::CollisionSettings>(scene::CollisionSettings{.cellSize = 2.0F});
+
+    using ecs::Phase;
+    auto& systems = level.systems();
+    systems.add(Phase::Update, "lantern_move_player", movePlayer)
+        .writesResource<GameState>()
+        .readsResource<scene::Time>()
+        .readsResource<platform::Input>()
+        .writes<scene::Transform>();
+    systems.add(Phase::Update, "lantern_follow_player", followPlayer)
+        .readsResource<GameState>()
+        .writes<scene::Transform>()
+        .after("lantern_move_player");
+    systems.add(Phase::Update, "lantern_spawn_waves", spawnWaves)
+        .writesResource<GameState>()
+        .readsResource<Art>()
+        .readsResource<scene::Time>()
+        .reads<scene::Transform>()
+        .after("lantern_follow_player");
+    systems.add(Phase::Update, "lantern_chase", chase)
+        .readsResource<GameState>()
+        .readsResource<scene::Time>()
+        .readsResource<scene::CollisionState>()
+        .writes<scene::Transform>()
+        .reads<Enemy>()
+        .after("lantern_spawn_waves");
+    systems.add(Phase::Update, "lantern_fire", fire)
+        .writesResource<GameState>()
+        .readsResource<Art>()
+        .readsResource<scene::Time>()
+        .readsResource<scene::CollisionState>()
+        .readsResource<teserra::audio::Audio>()
+        .reads<scene::Transform>()
+        .after("lantern_chase");
+    systems.add(Phase::Update, "lantern_hit_enemies", hitEnemies)
+        .writesResource<GameState>()
+        .readsResource<Art>()
+        .readsResource<scene::Time>()
+        .readsResource<scene::CollisionState>()
+        .readsResource<teserra::audio::Audio>()
+        .writes<scene::Transform>()
+        .writes<Bolt>()
+        .writes<Enemy>()
+        .after("lantern_fire");
+    systems.add(Phase::Update, "lantern_collect_sparks", collectSparks)
+        .writesResource<GameState>()
+        .readsResource<Art>()
+        .readsResource<scene::Time>()
+        .readsResource<scene::CollisionState>()
+        .readsResource<teserra::audio::Audio>()
+        .writes<scene::Transform>()
+        .writes<Spark>()
+        .after("lantern_hit_enemies");
+    systems.add(Phase::Update, "lantern_hurt_player", hurtPlayer)
+        .writesResource<GameState>()
+        .readsResource<Art>()
+        .readsResource<scene::CollisionState>()
+        .readsResource<teserra::audio::Audio>()
+        .reads<scene::Transform>()
+        .after("lantern_collect_sparks");
+    systems.add(Phase::Update, "lantern_float_numbers", floatNumbers)
+        .writesResource<GameState>()
+        .readsResource<scene::Time>()
+        .writes<scene::Transform>()
+        .writes<scene::Text>()
+        .writes<Floating>()
+        .after("lantern_hurt_player");
+    systems.add(Phase::Update, "lantern_show_hud", showHud)
+        .readsResource<GameState>()
+        .writes<scene::Text>()
+        .writes<scene::SpriteRenderer>()
+        .reads<Hud>()
+        .after("lantern_float_numbers");
+}
+
+void chooseUpgrade(ecs::World& world, usize index) {
+    GameState& state = world.resource<GameState>();
+    if (state.phase != RoundPhase::LevelUp || index >= state.choices.size()) {
+        return;
+    }
+    switch (state.choices[index]) {
+        case Upgrade::Damage:
+            state.damage *= 1.35F;
+            break;
+        case Upgrade::FireRate:
+            state.fireInterval *= 0.8F;
+            break;
+        case Upgrade::ExtraBolt:
+            ++state.bolts;
+            break;
+        case Upgrade::Speed:
+            state.speed *= 1.12F;
+            break;
+        case Upgrade::Reach:
+            state.pickupRadius *= 1.4F;
+            break;
+        case Upgrade::Pierce:
+            ++state.pierce;
+            break;
+        case Upgrade::Vigor:
+            state.maxHealth += 25.0F;
+            state.health = state.maxHealth;
+            break;
+        case Upgrade::Count:
+            break;
+    }
+    state.phase = RoundPhase::Playing;
+}
+
+void restart(ecs::World& world) {
+    std::vector<ecs::Entity> doomed;
+    for (const auto& [entity, enemy] : world.view<const Enemy>()) {
+        doomed.push_back(entity);
+    }
+    for (const auto& [entity, bolt] : world.view<const Bolt>()) {
+        doomed.push_back(entity);
+    }
+    for (const auto& [entity, spark] : world.view<const Spark>()) {
+        doomed.push_back(entity);
+    }
+    for (const auto& [entity, floating] : world.view<const Floating>()) {
+        doomed.push_back(entity);
+    }
+    for (const ecs::Entity entity : doomed) {
+        world.destroy(entity);
+    }
+    const GameState old = world.resource<GameState>();
+    world.resource<GameState>() = GameState{
+        .player = old.player, .camera = old.camera, .seed = old.seed, .stressEnemies = old.stressEnemies};
+    if (auto* transform = world.tryGet<scene::Transform>(old.player)) {
+        transform->setPosition2D({});
+    }
+}
+
+} // namespace lantern
