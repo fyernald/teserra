@@ -34,6 +34,17 @@ The numbers in the docs and in optimization PRs come from this machine unless a 
 | grid of per-cell lists | 1,024 lists of about 5 ids filled and read, O(ids + cells) | 252 µs | 10.2 µs | 57.5 µs | 56.2 µs |
 | collect and sort | 2,500 of 5,000 ids collected into one list and sorted, O(n log n) | 20.7 µs | 18.6 µs | 21.9 µs | 23.2 µs |
 
+## Collision (`scene/collision_bench.cpp`)
+
+A survivors-like crowd (#391): 5,000 enemies (0.7 units, on a layer that ignores other enemies) in a ring 3 to 25 units around a player, and 200 bullets, all circling the player a little every frame so the density stays constant. 30 samples, mean, Desktop A (i7-14700KF, Release):
+
+| Benchmark | Sort and sweep along x (to 0.3.2) | Uniform grid, 2-unit cells (#390) |
+|---|---|---|
+| move + PostUpdate (transforms and collisions) | 0.80 ms | 0.41 ms |
+| 100 radius queries of 2 units, enemy mask | n/a | 0.24 ms |
+
+`teserra_scene_bench "[collision]"`.
+
 ## Scene (`scene/extraction_bench.cpp`)
 
 Render extraction of 10,000 `SpriteRenderer`s, all in view, sharing one texture (#339): the Extract phase only. Not yet measured on the reference machine; on a laptop (Intel Core with UHD Graphics, Release) it took 290-550 µs depending on the CPU's clock, and holding textures as `Asset<Texture>` cost +1.6 % to +2.3 % against raw handles (medians of 10 alternating runs).
