@@ -8,6 +8,7 @@ teserra_add_module(renderer LAYER 3
         include/teserra/renderer/chunk_mesh_cache.hpp
         include/teserra/renderer/debug_draw.hpp
         include/teserra/renderer/debug_pass.hpp
+        include/teserra/renderer/font_data.hpp
         include/teserra/renderer/frame_packet.hpp
         include/teserra/renderer/material.hpp
         include/teserra/renderer/pipeline_cache.hpp
@@ -17,6 +18,7 @@ teserra_add_module(renderer LAYER 3
         include/teserra/renderer/sprite_batcher.hpp
         include/teserra/renderer/sprite_pass.hpp
         include/teserra/renderer/sprite_sheet.hpp
+        include/teserra/renderer/text_layout.hpp
         include/teserra/renderer/upload_ring.hpp
     SOURCES
         src/assets.cpp
@@ -25,6 +27,7 @@ teserra_add_module(renderer LAYER 3
         src/composite_pass.cpp
         src/composite_pass.hpp
         src/debug_pass.cpp
+        src/font_data.cpp
         src/material.cpp
         src/pipeline_cache.cpp
         src/render_target.cpp
@@ -32,6 +35,7 @@ teserra_add_module(renderer LAYER 3
         src/sprite_batcher.cpp
         src/sprite_pass.cpp
         src/sprite_sheet.cpp
+        src/text_layout.cpp
         src/upload_ring.cpp
 )
 
