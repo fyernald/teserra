@@ -1,0 +1,365 @@
+#include <teserra/debug_ui/profiler_window.hpp>
+
+#include <imgui.h>
+
+#include <algorithm>
+#include <array>
+#include <cstdio>
+#include <span>
+#include <string_view>
+
+namespace teserra::debugui {
+
+namespace {
+
+constexpr f64 kNsPerMs = 1e6;
+constexpr f32 kBudget60 = 1000.0F / 60.0F;
+constexpr f32 kBudget30 = 1000.0F / 30.0F;
+
+[[nodiscard]] f64 toMs(u64 nanoseconds) noexcept {
+    return static_cast<f64>(nanoseconds) / kNsPerMs;
+}
+
+// A color per name, stable across frames: the hue comes from the name's ID.
+[[nodiscard]] ImU32 zoneColor(u32 name, bool gpu) noexcept {
+    const f32 hue = static_cast<f32>((name * 2654435761U) % 360U) / 360.0F;
+    f32 r = 0.0F;
+    f32 g = 0.0F;
+    f32 b = 0.0F;
+    ImGui::ColorConvertHSVtoRGB(hue, gpu ? 0.35F : 0.55F, gpu ? 0.75F : 0.85F, r, g, b);
+    return ImGui::GetColorU32(ImVec4(r, g, b, 1.0F));
+}
+
+// Longer frames turn from green to yellow to red against the 60 and 30 FPS budgets.
+[[nodiscard]] ImU32 frameColor(f32 ms) noexcept {
+    if (ms <= kBudget60) {
+        return IM_COL32(90, 190, 110, 255);
+    }
+    return ms <= kBudget30 ? IM_COL32(220, 190, 70, 255) : IM_COL32(220, 80, 70, 255);
+}
+
+[[nodiscard]] bool lessBy(ZoneSort sort, const Profiler& profiler, const ZoneStats& a, const ZoneStats& b) {
+    switch (sort) {
+        case ZoneSort::Name:
+            return profiler.name(a.name) < profiler.name(b.name);
+        case ZoneSort::Calls:
+            return a.calls > b.calls;
+        case ZoneSort::Average:
+            return a.averageNs() > b.averageNs();
+        case ZoneSort::Max:
+            return a.maxNs > b.maxNs;
+        case ZoneSort::Total:
+            break;
+    }
+    return a.totalNs > b.totalNs;
+}
+
+} // namespace
+
+void aggregateZones(const Profiler& profiler, const ProfileFrame& frame, ZoneSort sort,
+                    std::vector<ZoneStats>& rows, std::vector<u32>& slots) {
+    rows.clear();
+    // slots[name] is the row index + 1 of a name, per lane kind; names are below Profiler::kMaxNames.
+    slots.assign(Profiler::kMaxNames * 2, 0);
+    const auto add = [&](std::span<const ProfileZone> zones, bool gpu) {
+        for (const ProfileZone& zone : zones) {
+            const usize slot = (zone.name % Profiler::kMaxNames) + (gpu ? Profiler::kMaxNames : 0);
+            if (slots[slot] == 0) {
+                rows.push_back(ZoneStats{.name = zone.name, .gpu = gpu});
+                slots[slot] = static_cast<u32>(rows.size());
+            }
+            ZoneStats& row = rows[slots[slot] - 1];
+            ++row.calls;
+            row.totalNs += zone.durationNs();
+            row.maxNs = std::max(row.maxNs, zone.durationNs());
+        }
+    };
+    add(profiler.zones(frame), false);
+    add(frame.gpuZones, true);
+    std::ranges::stable_sort(rows, [&](const ZoneStats& a, const ZoneStats& b) {
+        if (a.gpu != b.gpu) {
+            return !a.gpu; // CPU rows first
+        }
+        return lessBy(sort, profiler, a, b);
+    });
+}
+
+void ProfilerWindow::draw(Profiler& profiler) {
+    refreshThreadNames(profiler);
+    const ProfileFrame* frame = m_selected ? profiler.frameByIndex(*m_selected) : profiler.frame(0);
+    if (frame == nullptr && m_selected) {
+        m_selected.reset(); // the picked frame left the history
+        frame = profiler.frame(0);
+    }
+    if (frame == nullptr) {
+        ImGui::TextDisabled(profiler.isRecording() ? "No frames recorded yet." : "Recording is off.");
+        bool recording = profiler.isRecording();
+        if (ImGui::Checkbox("Record", &recording)) {
+            profiler.setRecording(recording);
+        }
+        return;
+    }
+    drawToolbar(profiler, *frame);
+    drawHistory(profiler, frame->index);
+    ImGui::SeparatorText("Timeline");
+    drawTimeline(profiler, *frame);
+    ImGui::SeparatorText("Zones");
+    drawTable(profiler, *frame);
+}
+
+void ProfilerWindow::refreshThreadNames(const Profiler& profiler) {
+    const u16 count = profiler.threadCount();
+    if (m_threadNames.size() == count) {
+        return;
+    }
+    m_threadNames.resize(count);
+    for (u16 thread = 0; thread < count; ++thread) {
+        m_threadNames[thread] = profiler.threadName(thread);
+    }
+}
+
+void ProfilerWindow::drawToolbar(Profiler& profiler, const ProfileFrame& frame) {
+    bool paused = profiler.isPaused();
+    if (ImGui::Checkbox("Pause", &paused)) {
+        profiler.setPaused(paused);
+    }
+    ImGui::SameLine();
+    bool recording = profiler.isRecording();
+    if (ImGui::Checkbox("Record", &recording)) {
+        profiler.setRecording(recording);
+    }
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!m_selected.has_value());
+    if (ImGui::Button("Latest")) {
+        m_selected.reset();
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button("Reset zoom")) {
+        m_viewStart = 0.0;
+        m_viewLength = 1.0;
+    }
+    ImGui::Text("Frame %llu: %.2f ms, %u zones", static_cast<unsigned long long>(frame.index),
+                toMs(frame.durationNs()), static_cast<unsigned>(profiler.zones(frame).size()));
+    if (profiler.droppedZones() != 0) {
+        ImGui::SameLine();
+        ImGui::TextColored(ImVec4(0.9F, 0.7F, 0.3F, 1.0F), "(%llu zones dropped)",
+                           static_cast<unsigned long long>(profiler.droppedZones()));
+    }
+}
+
+void ProfilerWindow::drawHistory(const Profiler& profiler, u64 shownIndex) {
+    const usize count = std::min(profiler.frameCount(), m_historyValues.size());
+    f32 longest = kBudget30;
+    for (usize age = 0; age < count; ++age) {
+        longest = std::max(longest, static_cast<f32>(toMs(profiler.frame(age)->durationNs())));
+    }
+    const f32 width = ImGui::GetContentRegionAvail().x;
+    const f32 height = ImGui::GetFontSize() * 4.0F;
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    ImGui::InvisibleButton("##history", ImVec2(std::max(width, 1.0F), height));
+    const bool hovered = ImGui::IsItemHovered();
+    ImDrawList& draw = *ImGui::GetWindowDrawList();
+    draw.AddRectFilled(origin, ImVec2(origin.x + width, origin.y + height), IM_COL32(25, 25, 30, 255));
+
+    const f32 barWidth = width / static_cast<f32>(m_historyValues.size());
+    const auto yOf = [&](f32 ms) { return origin.y + height - (ms / longest * height); };
+    for (usize age = 0; age < count; ++age) {
+        const ProfileFrame& frame = *profiler.frame(age);
+        const f32 ms = static_cast<f32>(toMs(frame.durationNs()));
+        const f32 right = origin.x + width - (static_cast<f32>(age) * barWidth);
+        const f32 left = right - std::max(barWidth - 1.0F, 1.0F);
+        const bool shown = frame.index == shownIndex;
+        draw.AddRectFilled(ImVec2(left, yOf(ms)), ImVec2(right, origin.y + height),
+                           shown ? IM_COL32(240, 240, 255, 255) : frameColor(ms));
+        if (hovered && ImGui::GetMousePos().x >= left && ImGui::GetMousePos().x < right) {
+            ImGui::SetTooltip("Frame %llu: %.2f ms", static_cast<unsigned long long>(frame.index),
+                              static_cast<f64>(ms));
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                m_selected = frame.index;
+            }
+        }
+    }
+    for (const f32 budget : {kBudget60, kBudget30}) {
+        draw.AddLine(ImVec2(origin.x, yOf(budget)), ImVec2(origin.x + width, yOf(budget)),
+                     IM_COL32(255, 255, 255, 60));
+    }
+    std::array<char, 48> label{};
+    std::snprintf(label.data(), label.size(), "%.1f ms", static_cast<f64>(longest));
+    draw.AddText(ImVec2(origin.x + 4.0F, origin.y + 2.0F), IM_COL32(200, 200, 200, 255), label.data());
+}
+
+void ProfilerWindow::drawTimeline(const Profiler& profiler, const ProfileFrame& frame) {
+    const std::span<const ProfileZone> zones = profiler.zones(frame);
+    // Lanes: the threads with zones in this frame, in thread order, then the GPU; each as deep as its zones.
+    std::array<u16, 64> depthOf{};
+    std::array<bool, 64> present{};
+    for (const ProfileZone& zone : zones) {
+        if (zone.thread < depthOf.size()) {
+            present[zone.thread] = true;
+            depthOf[zone.thread] = std::max<u16>(depthOf[zone.thread], static_cast<u16>(zone.depth + 1));
+        }
+    }
+    u16 gpuDepth = 0;
+    for (const ProfileZone& zone : frame.gpuZones) {
+        gpuDepth = std::max<u16>(gpuDepth, static_cast<u16>(zone.depth + 1));
+    }
+
+    const f32 row = ImGui::GetFontSize() + 4.0F;
+    const f32 laneLabel = row;
+    f32 height = 0.0F;
+    for (usize thread = 0; thread < present.size(); ++thread) {
+        height += present[thread] ? laneLabel + (static_cast<f32>(depthOf[thread]) * row) : 0.0F;
+    }
+    height += gpuDepth != 0 ? laneLabel + (static_cast<f32>(gpuDepth) * row) : 0.0F;
+    height = std::max(height, row * 2.0F);
+
+    const f32 width = std::max(ImGui::GetContentRegionAvail().x, 1.0F);
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    ImGui::InvisibleButton("##timeline", ImVec2(width, height));
+    const bool hovered = ImGui::IsItemHovered();
+    const ImGuiIO& io = ImGui::GetIO();
+
+    // Zoom around the mouse with the wheel, pan by dragging, reset with a double click.
+    if (hovered && io.MouseWheel != 0.0F) {
+        const f64 mouse = static_cast<f64>((io.MousePos.x - origin.x) / width);
+        const f64 at = m_viewStart + (mouse * m_viewLength);
+        m_viewLength = std::clamp(m_viewLength * (io.MouseWheel > 0.0F ? 0.8 : 1.25), 1e-5, 1.0);
+        m_viewStart = at - (mouse * m_viewLength);
+    }
+    if (ImGui::IsItemActive() && ImGui::IsMouseDragging(ImGuiMouseButton_Left)) {
+        m_viewStart -= static_cast<f64>(io.MouseDelta.x / width) * m_viewLength;
+    }
+    if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+        m_viewStart = 0.0;
+        m_viewLength = 1.0;
+    }
+    m_viewStart = std::clamp(m_viewStart, 0.0, 1.0 - m_viewLength);
+
+    ImDrawList& draw = *ImGui::GetWindowDrawList();
+    const ImVec2 end(origin.x + width, origin.y + height);
+    draw.AddRectFilled(origin, end, IM_COL32(20, 20, 24, 255));
+    draw.PushClipRect(origin, end, true);
+    const f64 duration = static_cast<f64>(std::max<u64>(frame.durationNs(), 1));
+    const auto xOf = [&](u64 ns) {
+        const f64 fraction = (static_cast<f64>(ns) - static_cast<f64>(frame.startNs)) / duration;
+        return origin.x + static_cast<f32>((fraction - m_viewStart) / m_viewLength * static_cast<f64>(width));
+    };
+    ImFont* const font = ImGui::GetFont();
+    const f32 fontSize = ImGui::GetFontSize();
+    const ImVec2 mouse = io.MousePos;
+    const ProfileZone* hoveredZone = nullptr;
+
+    const auto drawLane = [&](std::string_view label, f32 top, std::span<const ProfileZone> laneZones,
+                              u16 thread, bool gpu) {
+        draw.AddText(font, fontSize, ImVec2(origin.x + 4.0F, top + 2.0F), IM_COL32(170, 170, 180, 255),
+                     label.data(), label.data() + label.size());
+        const f32 zonesTop = top + laneLabel;
+        for (const ProfileZone& zone : laneZones) {
+            if (!gpu && zone.thread != thread) {
+                continue;
+            }
+            const f32 left = std::max(xOf(zone.startNs), origin.x);
+            const f32 right = std::min(std::max(xOf(zone.endNs), left + 1.0F), end.x);
+            if (right < origin.x || left > end.x) {
+                continue;
+            }
+            const f32 y = zonesTop + (static_cast<f32>(zone.depth) * row);
+            const ImVec2 min(left, y);
+            const ImVec2 max(right, y + row - 1.0F);
+            draw.AddRectFilled(min, max, zoneColor(zone.name, gpu));
+            if (right - left > fontSize * 2.0F) {
+                const std::string_view name = profiler.name(zone.name);
+                const ImVec4 clip(left + 2.0F, y, right - 2.0F, y + row);
+                draw.AddText(font, fontSize, ImVec2(left + 3.0F, y + 2.0F), IM_COL32(15, 15, 15, 255),
+                             name.data(), name.data() + name.size(), 0.0F, &clip);
+            }
+            if (hovered && mouse.x >= min.x && mouse.x < max.x && mouse.y >= min.y && mouse.y < max.y) {
+                hoveredZone = &zone;
+            }
+        }
+        return zonesTop;
+    };
+
+    f32 top = origin.y;
+    for (usize thread = 0; thread < present.size(); ++thread) {
+        if (!present[thread]) {
+            continue;
+        }
+        const std::string_view label = thread < m_threadNames.size() ? std::string_view(m_threadNames[thread])
+                                                                     : std::string_view("Thread");
+        drawLane(label, top, zones, static_cast<u16>(thread), false);
+        top += laneLabel + (static_cast<f32>(depthOf[thread]) * row);
+        draw.AddLine(ImVec2(origin.x, top), ImVec2(end.x, top), IM_COL32(255, 255, 255, 25));
+    }
+    if (gpuDepth != 0) {
+        drawLane("GPU", top, frame.gpuZones, Profiler::kGpuThread, true);
+    }
+    draw.PopClipRect();
+
+    if (hoveredZone != nullptr) {
+        const std::string_view name = profiler.name(hoveredZone->name);
+        ImGui::BeginTooltip();
+        ImGui::Text("%.*s", static_cast<int>(name.size()), name.data());
+        ImGui::Text("%.3f ms", toMs(hoveredZone->durationNs()));
+        ImGui::TextDisabled("starts at %.3f ms of the frame",
+                            (static_cast<f64>(hoveredZone->startNs) - static_cast<f64>(frame.startNs)) /
+                                kNsPerMs);
+        ImGui::EndTooltip();
+    }
+    ImGui::TextDisabled("Wheel: zoom   Drag: pan   Double-click: whole frame   (%.3f ms visible)",
+                        toMs(frame.durationNs()) * m_viewLength);
+}
+
+void ProfilerWindow::drawTable(const Profiler& profiler, const ProfileFrame& frame) {
+    constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_Sortable | ImGuiTableFlags_RowBg |
+                                       ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY |
+                                       ImGuiTableFlags_SizingStretchProp;
+    if (!ImGui::BeginTable("##zones", 6, kFlags, ImVec2(0.0F, ImGui::GetFontSize() * 14.0F))) {
+        return;
+    }
+    ImGui::TableSetupScrollFreeze(0, 1);
+    ImGui::TableSetupColumn("Zone", ImGuiTableColumnFlags_WidthStretch, 3.0F,
+                            static_cast<ImGuiID>(ZoneSort::Name));
+    ImGui::TableSetupColumn("Calls", ImGuiTableColumnFlags_None, 1.0F, static_cast<ImGuiID>(ZoneSort::Calls));
+    ImGui::TableSetupColumn("Total ms",
+                            ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortDescending,
+                            1.2F, static_cast<ImGuiID>(ZoneSort::Total));
+    ImGui::TableSetupColumn("Avg ms", ImGuiTableColumnFlags_PreferSortDescending, 1.2F,
+                            static_cast<ImGuiID>(ZoneSort::Average));
+    ImGui::TableSetupColumn("Max ms", ImGuiTableColumnFlags_PreferSortDescending, 1.2F,
+                            static_cast<ImGuiID>(ZoneSort::Max));
+    ImGui::TableSetupColumn("% frame", ImGuiTableColumnFlags_NoSort, 1.0F);
+    ImGui::TableHeadersRow();
+    if (const ImGuiTableSortSpecs* specs = ImGui::TableGetSortSpecs();
+        specs != nullptr && specs->SpecsCount > 0) {
+        m_sort = static_cast<ZoneSort>(specs->Specs[0].ColumnUserID);
+    }
+
+    aggregateZones(profiler, frame, m_sort, m_rows, m_slots);
+    const f64 frameMs = std::max(toMs(frame.durationNs()), 1e-6);
+    for (const ZoneStats& stats : m_rows) {
+        ImGui::TableNextRow();
+        ImGui::TableNextColumn();
+        const std::string_view name = profiler.name(stats.name);
+        if (stats.gpu) {
+            ImGui::TextColored(ImVec4(0.6F, 0.8F, 1.0F, 1.0F), "GPU %.*s", static_cast<int>(name.size()),
+                               name.data());
+        } else {
+            ImGui::Text("%.*s", static_cast<int>(name.size()), name.data());
+        }
+        ImGui::TableNextColumn();
+        ImGui::Text("%u", stats.calls);
+        ImGui::TableNextColumn();
+        ImGui::Text("%.3f", toMs(stats.totalNs));
+        ImGui::TableNextColumn();
+        ImGui::Text("%.3f", toMs(stats.averageNs()));
+        ImGui::TableNextColumn();
+        ImGui::Text("%.3f", toMs(stats.maxNs));
+        ImGui::TableNextColumn();
+        ImGui::Text("%.1f", toMs(stats.totalNs) / frameMs * 100.0);
+    }
+    ImGui::EndTable();
+}
+
+} // namespace teserra::debugui

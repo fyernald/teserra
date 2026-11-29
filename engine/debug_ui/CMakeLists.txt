@@ -9,6 +9,7 @@ teserra_add_module(debug_ui LAYER 6
         include/teserra/debug_ui/imgui_pass.hpp
         include/teserra/debug_ui/jobs_window.hpp
         include/teserra/debug_ui/log_console.hpp
+        include/teserra/debug_ui/profiler_window.hpp
     SOURCES
         src/asset_list.cpp
         src/debug_ui.cpp
@@ -17,6 +18,7 @@ teserra_add_module(debug_ui LAYER 6
         src/imgui_pass.cpp
         src/jobs_window.cpp
         src/log_console.cpp
+        src/profiler_window.cpp
 )
 
 # PUBLIC: games write their own debug windows with ImGui:: calls (ADR-0013); no module below this one sees

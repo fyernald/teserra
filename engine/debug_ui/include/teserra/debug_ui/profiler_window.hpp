@@ -1,0 +1,73 @@
+#pragma once
+
+// The debug UI's Profiler window (#370, ADR-0030): the engine profiler's last frames as a frame-time graph to
+// pick a frame from, a timeline of the picked frame with a lane per thread (and the GPU's, #371), and a table
+// of its zones by name.
+//
+//   ProfilerWindow profilerWindow;
+//   debugUi.addWindow("Profiler", [&] { profilerWindow.draw(Profiler::instance()); });
+
+#include <teserra/core/profiler.hpp>
+#include <teserra/core/types.hpp>
+
+#include <array>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace teserra::debugui {
+
+/// One row of the zone table: every zone of a frame with one name, on any thread.
+struct ZoneStats {
+    u32 name = 0;
+    /// The zones with this name; on the GPU lane they are counted separately (`gpu`).
+    u32 calls = 0;
+    u64 totalNs = 0;
+    u64 maxNs = 0;
+    bool gpu = false;
+
+    [[nodiscard]] u64 averageNs() const noexcept { return calls != 0 ? totalNs / calls : 0; }
+};
+
+/// How the zone table is sorted.
+enum class ZoneSort : u8 {
+    Name,
+    Calls,
+    Total,
+    Average,
+    Max,
+};
+
+/// The rows of `frame`'s zones (CPU, then GPU), grouped by name and sorted by `sort` (descending, except
+/// Name), into `rows`, whose memory is reused. `slots` is scratch memory, reused too.
+void aggregateZones(const Profiler& profiler, const ProfileFrame& frame, ZoneSort sort,
+                    std::vector<ZoneStats>& rows, std::vector<u32>& slots);
+
+/// The frames' bar graph, timeline and table, and what is selected and how far the timeline is zoomed.
+class ProfilerWindow {
+public:
+    /// Draws into the current ImGui window. Reads `profiler` on the thread that calls its endFrame().
+    void draw(Profiler& profiler);
+
+    /// The frame picked in the graph, or std::nullopt while the window follows the newest frame.
+    [[nodiscard]] std::optional<u64> selectedFrame() const noexcept { return m_selected; }
+
+private:
+    void drawToolbar(Profiler& profiler, const ProfileFrame& frame);
+    void drawHistory(const Profiler& profiler, u64 shownIndex);
+    void drawTimeline(const Profiler& profiler, const ProfileFrame& frame);
+    void drawTable(const Profiler& profiler, const ProfileFrame& frame);
+    void refreshThreadNames(const Profiler& profiler);
+
+    std::optional<u64> m_selected;
+    // The visible part of the frame in the timeline, as fractions of its duration.
+    f64 m_viewStart = 0.0;
+    f64 m_viewLength = 1.0;
+    ZoneSort m_sort = ZoneSort::Total;
+    std::vector<ZoneStats> m_rows;
+    std::vector<u32> m_slots;
+    std::vector<std::string> m_threadNames;
+    std::array<f32, 512> m_historyValues{};
+};
+
+} // namespace teserra::debugui

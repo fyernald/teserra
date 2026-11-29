@@ -7,6 +7,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 ### Added
 
 - An engine profiler (#369, [ADR-0030](docs/adr/0030-engine-profiler.md)): the `TESERRA_PROFILE_*` macros now also record into `teserra::Profiler` on every thread (worker threads named "Worker N"), and the App ends a profiler frame per main loop iteration, keeping the last 300 frames. It never allocates while recording (fixed buffers sized by `ProfilerConfig`), costs about 43 ns per zone, and can be paused or turned off (`setRecording(false)`: about 2 ns per zone). `TESERRA_WITH_PROFILER` (ON) compiles it in; Tracy still gets the same zones in profile builds.
+- The debug UI's **Profiler** window (#370): the engine profiler's last 300 frames as a frame-time bar graph (60 and 30 FPS budget lines; click a bar to inspect that frame), a timeline of the frame with a lane per thread (main thread, workers) and nested zones named and colored per name (mouse wheel zooms, dragging pans, double-click shows the whole frame, hovering shows the duration), and a sortable table of the frame's zones by name: calls, total, average, max and share of the frame. Pause freezes the history; Record turns recording off. `debugui::ProfilerWindow`, `aggregateZones()`.
 
 ## [0.3.1] - 2026-11-29
 
