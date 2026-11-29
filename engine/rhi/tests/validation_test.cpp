@@ -1,6 +1,6 @@
-// The descriptor checks every backend runs at creation (<teserra/rhi/validation.hpp>).
+// The descriptor checks every backend runs at creation (<teserra/rhi/backend/validation.hpp>).
 
-#include <teserra/rhi/validation.hpp>
+#include <teserra/rhi/backend/validation.hpp>
 
 #include <teserra/test/assert.hpp>
 
@@ -13,6 +13,7 @@
 
 using namespace teserra;
 using namespace teserra::rhi;
+using namespace teserra::rhi::backend;
 
 namespace {
 

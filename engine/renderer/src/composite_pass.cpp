@@ -3,8 +3,8 @@
 #include <teserra/core/log.hpp>
 #include <teserra/renderer/render_target.hpp>
 #include <teserra/rhi/binding.hpp>
+#include <teserra/rhi/command_args.hpp>
 #include <teserra/rhi/command_list.hpp>
-#include <teserra/rhi/commands.hpp>
 #include <teserra/rhi/pipeline.hpp>
 #include <teserra/rhi/render_pass.hpp>
 #include <teserra/rhi/sampler.hpp>

@@ -137,7 +137,7 @@ The findings of the v0.1 API review that needed a decision (#264) are decided in
 | Finding | Decision | Until v0.3 |
 |---|---|---|
 | Components reference assets by raw handle or pointer | Components hold `assets::Asset<T>` (`scene::AudioSource` already does), if `sprite_stress` keeps 95 % of its frame rate | The game keeps textures, tilesets and material instances alive while components use them |
-| Backend headers are public | `<teserra/rhi/commands.hpp>` and `validation.hpp` move to `teserra/rhi/backend/`, the documented backend API that games do not include | Games do not include them |
+| Backend headers are public | `<teserra/rhi/commands.hpp>` and `validation.hpp` move to `teserra/rhi/backend/`, the documented backend API that games do not include | Done (#340): the command arguments are in `<teserra/rhi/command_args.hpp>`, and the include check refuses `backend/` |
 | `App::renderer()` returns a pointer | A reference; the renderer is created at initialization | Check for `nullptr` |
 | `Material::Desc` is nested, other descriptors are top-level | Top-level `XxxDesc`: `renderer::MaterialDesc`; services keep `XxxConfig` | - |
 | Qualified names are verbose in small games | `teserra::prelude` in `<teserra/teserra.hpp>` | Qualified names |

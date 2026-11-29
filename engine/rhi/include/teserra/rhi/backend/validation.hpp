@@ -1,6 +1,7 @@
 #pragma once
 
-// Validation shared by every backend (docs/architecture/rhi.md#validation-layer). Backends call it when
+// Backend API (docs/architecture/rhi.md#backend-api): validation shared by every backend
+// (docs/architecture/rhi.md#validation-layer). Backends call it when
 // DeviceDesc::enableValidation is set: the descriptor checks at the start of their create* functions, the
 // upload and mapping checks in writeBuffer() and map(), and validateCommands() in submit(). A violation is a
 // bug in the caller: it triggers TESERRA_ASSERT with the object's debug name, and does nothing in builds
@@ -25,7 +26,7 @@
 #include <string_view>
 #include <vector>
 
-namespace teserra::rhi {
+namespace teserra::rhi::backend {
 
 /// A size above 0, a usage, and Readback memory only for copy destinations.
 void validateBufferDesc(const BufferDesc& desc);
@@ -222,4 +223,4 @@ void validateGraphicsPipelineDesc(const GraphicsPipelineDesc& desc);
 /// least the input's components. Shaders that are not alive are left to the device.
 void validateGraphicsPipelineResources(const GraphicsPipelineDesc& desc, const ResourceLookup& objects);
 
-} // namespace teserra::rhi
+} // namespace teserra::rhi::backend

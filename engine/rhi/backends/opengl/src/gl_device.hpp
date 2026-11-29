@@ -8,11 +8,11 @@
 #include <teserra/core/math.hpp>
 #include <teserra/core/result.hpp>
 #include <teserra/core/types.hpp>
+#include <teserra/rhi/backend/validation.hpp>
 #include <teserra/rhi/command_list.hpp>
 #include <teserra/rhi/device.hpp>
 #include <teserra/rhi/limits.hpp>
 #include <teserra/rhi/shader_blob.hpp>
-#include <teserra/rhi/validation.hpp>
 
 #include "gl_gpu_profiler.hpp"
 #include "gl_pipeline_state.hpp"
@@ -80,7 +80,7 @@ struct GlPipeline {
     /// The descriptor without its views (vertex layouts, attributes, name), for validation; see desc().
     GraphicsPipelineDesc stored{};
     // The layout the pipeline was created with: its groups for validation, its push-constant range for draws.
-    StoredPipelineLayout layout;
+    backend::StoredPipelineLayout layout;
     std::string debugName;
 
     /// The descriptor the pipeline was created with, with its vertex buffer layouts but not its attributes.
@@ -250,15 +250,17 @@ public:
         return m_buffers.tryGet(handle);
     }
     /// The bind group layout behind `handle`, or nullptr if the handle is not live.
-    [[nodiscard]] const StoredBindGroupLayout* bindGroupLayout(BindGroupLayoutHandle handle) const noexcept {
+    [[nodiscard]] const backend::StoredBindGroupLayout*
+    bindGroupLayout(BindGroupLayoutHandle handle) const noexcept {
         return m_bindGroupLayouts.tryGet(handle);
     }
     /// The pipeline layout behind `handle`, or nullptr if the handle is not live.
-    [[nodiscard]] const StoredPipelineLayout* pipelineLayout(PipelineLayoutHandle handle) const noexcept {
+    [[nodiscard]] const backend::StoredPipelineLayout*
+    pipelineLayout(PipelineLayoutHandle handle) const noexcept {
         return m_pipelineLayouts.tryGet(handle);
     }
     /// The bind group behind `handle`, or nullptr if the handle is not live.
-    [[nodiscard]] const StoredBindGroup* bindGroup(BindGroupHandle handle) const noexcept {
+    [[nodiscard]] const backend::StoredBindGroup* bindGroup(BindGroupHandle handle) const noexcept {
         return m_bindGroups.tryGet(handle);
     }
     /// The framebuffer object with `texture` as its only color attachment.
@@ -319,7 +321,7 @@ private:
     // the dynamic offsets applied.
     void applyBindGroup(u32 set, BindGroupHandle handle, std::span<const u32> dynamicOffsets);
     void bindVertexBuffers(u32 firstSlot, std::span<const VertexBufferBinding> bindings);
-    void bindIndexBuffer(const BindIndexBufferCommand& bind);
+    void bindIndexBuffer(const backend::BindIndexBufferCommand& bind);
     // Applies the pass's buffer bindings to the bound pipeline's vertex array if they or the vertex array
     // changed since the last draw. False if there is no pipeline to draw with.
     [[nodiscard]] bool flushVertexInput();
@@ -339,9 +341,9 @@ private:
 
     HandlePool<GlBuffer, BufferTag> m_buffers;
     HandlePool<GlShaderModule, ShaderModuleTag> m_shaderModules;
-    HandlePool<StoredBindGroupLayout, BindGroupLayoutTag> m_bindGroupLayouts;
-    HandlePool<StoredPipelineLayout, PipelineLayoutTag> m_pipelineLayouts;
-    HandlePool<StoredBindGroup, BindGroupTag> m_bindGroups;
+    HandlePool<backend::StoredBindGroupLayout, BindGroupLayoutTag> m_bindGroupLayouts;
+    HandlePool<backend::StoredPipelineLayout, PipelineLayoutTag> m_pipelineLayouts;
+    HandlePool<backend::StoredBindGroup, BindGroupTag> m_bindGroups;
     HandlePool<GlPipeline, GraphicsPipelineTag> m_pipelines;
     std::vector<CachedProgram> m_programs;
     GlStateCache m_stateCache{m_gl};

@@ -2,8 +2,8 @@
 
 #include <teserra/core/assert.hpp>
 #include <teserra/platform/window.hpp>
+#include <teserra/rhi/backend/validation.hpp>
 #include <teserra/rhi/format.hpp>
-#include <teserra/rhi/validation.hpp>
 
 #include <algorithm>
 #include <array>
@@ -15,6 +15,8 @@
 #include <utility>
 
 namespace teserra::rhi::null {
+
+using namespace teserra::rhi::backend;
 
 namespace {
 

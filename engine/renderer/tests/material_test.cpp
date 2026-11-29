@@ -10,7 +10,6 @@
 #include <teserra/renderer/assets.hpp>
 #include <teserra/renderer/renderer.hpp>
 #include <teserra/renderer/sprite_pass.hpp>
-#include <teserra/rhi/commands.hpp>
 #include <teserra/rhi_null/null_device.hpp>
 #include <teserra/test/allocation_counter.hpp>
 #include <teserra/test/log_capture.hpp>

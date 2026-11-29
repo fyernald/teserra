@@ -160,13 +160,18 @@ function(teserra_check_public_includes target)
     get_target_property(directory ${target} SOURCE_DIR)
     file(GLOB public_roots LIST_DIRECTORIES true
         "${Teserra_SOURCE_DIR}/engine/*/include"
-        "${Teserra_BINARY_DIR}/engine/*/include")
+        "${Teserra_BINARY_DIR}/engine/*/generated/include")
     foreach(source IN LISTS sources)
         cmake_path(ABSOLUTE_PATH source BASE_DIRECTORY "${directory}" OUTPUT_VARIABLE path)
         file(STRINGS "${path}" includes REGEX "^[ \t]*#[ \t]*include")
         foreach(line IN LISTS includes)
             if(line MATCHES "<(teserra/[^>]+)>")
                 set(header "${CMAKE_MATCH_1}")
+                if(header MATCHES "^teserra/rhi/backend/")
+                    message(FATAL_ERROR "${path}: <${header}> is the backend API, for RHI backends only; games "
+                                        "use <teserra/rhi/command_list.hpp> and <teserra/rhi/command_args.hpp> "
+                                        "(docs/architecture/rhi.md#backend-api)")
+                endif()
                 set(found FALSE)
                 foreach(root IN LISTS public_roots)
                     if(EXISTS "${root}/${header}")

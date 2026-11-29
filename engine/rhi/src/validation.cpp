@@ -1,4 +1,4 @@
-#include <teserra/rhi/validation.hpp>
+#include <teserra/rhi/backend/validation.hpp>
 
 #include <teserra/core/assert.hpp>
 #include <teserra/rhi/format.hpp>
@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace teserra::rhi {
+namespace teserra::rhi::backend {
 
 namespace {
 
@@ -607,4 +607,4 @@ void validateGraphicsPipelineDesc(const GraphicsPipelineDesc& desc) {
                    desc.debugName);
 }
 
-} // namespace teserra::rhi
+} // namespace teserra::rhi::backend

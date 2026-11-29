@@ -4,6 +4,10 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ## [Unreleased]
 
+### Changed
+
+- **BREAKING:** the backend API moved out of the headers games use (#340, [ADR-0028](docs/adr/0028-public-api-conventions-v0-3.md)): the command records are in `<teserra/rhi/backend/commands.hpp>` and the shared validation in `<teserra/rhi/backend/validation.hpp>`, namespace `teserra::rhi::backend`. The arguments of `CommandList` (`Viewport`, `ScissorRect`, `DrawArgs`, `DrawIndexedArgs`, `VertexBufferBinding`, `BufferCopy`, `BufferTextureCopy`) stay in `teserra::rhi`, in the new `<teserra/rhi/command_args.hpp>`. `teserra_check_public_includes()` refuses `backend/` headers, and every example now runs it. **Migration:** a game that included `<teserra/rhi/commands.hpp>` for an argument struct includes `<teserra/rhi/command_args.hpp>`; a custom backend includes the `backend/` headers and names `rhi::backend::` types.
+
 ### Fixed
 
 - Every App writes `teserra.log` next to its executable, as the docs and the release READMEs say (#337); only `rhi_triangle` and `sprite_stress` did, in the working directory. `AppConfig::logFile` names the file (relative to the executable's directory, empty for none). The App sets up the log only if the game hasn't called `log::configure()` first (new `log::isConfigured()`). A file that can't be opened logs a warning, and the game still starts. Each example's smoke run now checks that the file exists, and so does the Linux archive's.

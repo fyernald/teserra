@@ -5,8 +5,8 @@
 #include <teserra/core/profile.hpp>
 #include <teserra/platform/opengl_context.hpp>
 #include <teserra/platform/window.hpp>
+#include <teserra/rhi/backend/validation.hpp>
 #include <teserra/rhi/shader_blob.hpp>
-#include <teserra/rhi/validation.hpp>
 
 #include "gl_debug.hpp"
 #include "gl_format.hpp"
@@ -21,6 +21,8 @@
 #include <string_view>
 
 namespace teserra::rhi::opengl {
+
+using namespace teserra::rhi::backend;
 
 namespace {
 
