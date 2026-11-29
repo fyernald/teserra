@@ -203,7 +203,8 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
         TESERRA_TRY_ASSIGN(m_device, rhi::createDevice(desc, m_window.get(), compiledBackends()));
     }
 
-    assets::AssetRegistry& registry = m_assets.emplace(assets::AssetRegistryConfig{.mounts = &*m_mounts});
+    m_assets.emplace(assets::AssetRegistryConfig{.mounts = &*m_mounts});
+    assets::AssetRegistry& registry = *m_assets; // checked right after emplace(), unlike after a TESERRA_TRY
     registry.registerLoader<assets::ImageData>(std::make_unique<assets::ImageLoader>());
     registry.registerLoader<assets::TiledMap>(std::make_unique<assets::TiledMapLoader>());
     if (m_device) {
