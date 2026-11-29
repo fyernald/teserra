@@ -30,10 +30,25 @@ namespace teserra::scene {
 
 /// An axis-aligned box around an entity, in world units on the XY plane: centered on the entity's world
 /// position plus `offset`. Rotation and scale do not change it.
+///
+/// Two colliders overlap only if each one's `layer` shares a bit with the other's `mask` (#389): with
+///   enum : u32 { kPlayer = 1U << 0U, kEnemy = 1U << 1U, kPlayerBullet = 1U << 2U };
+/// enemies with {.layer = kEnemy, .mask = kPlayer | kPlayerBullet} collide with the player and its bullets
+/// but not with each other. The defaults (layer 1, every mask bit) make every collider overlap every other
+/// one.
 struct Collider {
     Vec2 size{1.0F};
     Vec2 offset{0.0F};
+    /// The layers the collider is in: one bit per layer, usually one bit.
+    u32 layer = 1;
+    /// The layers it collides with.
+    u32 mask = ~0U;
 };
+
+/// Whether colliders `a` and `b` may overlap: each one's layer meets the other's mask.
+[[nodiscard]] constexpr bool layersCollide(const Collider& a, const Collider& b) noexcept {
+    return (a.layer & b.mask) != 0 && (b.layer & a.mask) != 0;
+}
 
 /// The world box of `collider` on an entity at `position` (z keeps the position's).
 [[nodiscard]] inline Aabb colliderBounds(const Collider& collider, const Vec3& position) noexcept {
@@ -117,6 +132,8 @@ struct CollisionState {
     struct Box {
         ecs::Entity entity{};
         Aabb bounds{};
+        u32 layer = 1;
+        u32 mask = ~0U;
     };
     std::vector<std::pair<ecs::Entity, ecs::Entity>> overlapping;
     std::vector<std::pair<ecs::Entity, ecs::Entity>> previous;
@@ -126,7 +143,8 @@ struct CollisionState {
 /// The name every scene's Schedule gives collisionSystem(), in PostUpdate after the transforms.
 inline constexpr std::string_view kCollisionSystemName = "teserra.collisions";
 
-/// Finds the overlapping pairs of entities with a Collider and a GlobalTransform (sort and sweep along x),
+/// Finds the overlapping pairs of entities with a Collider and a GlobalTransform whose layers collide
+/// (layersCollide(); sort and sweep along x),
 /// and sends CollisionStarted for new pairs and CollisionEnded for pairs that ended. Boxes that only touch
 /// do not overlap. Reads Collider and GlobalTransform; writes the CollisionState resource; sends both events.
 void collisionSystem(ecs::SystemContext& context);
@@ -137,8 +155,10 @@ TESERRA_COMPONENT(teserra::scene::Collider, "Collider");
 
 template <>
 struct teserra::ecs::ComponentFields<teserra::scene::Collider> {
-    static constexpr std::array<FieldDescriptor, 2> kFields{{
+    static constexpr std::array<FieldDescriptor, 4> kFields{{
         {.name = "size", .offset = offsetof(teserra::scene::Collider, size), .type = FieldType::Vec2},
         {.name = "offset", .offset = offsetof(teserra::scene::Collider, offset), .type = FieldType::Vec2},
+        {.name = "layer", .offset = offsetof(teserra::scene::Collider, layer), .type = FieldType::U32},
+        {.name = "mask", .offset = offsetof(teserra::scene::Collider, mask), .type = FieldType::U32},
     }};
 };
