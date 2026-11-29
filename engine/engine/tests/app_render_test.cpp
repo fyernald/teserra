@@ -1,6 +1,7 @@
 // App rendering without a GPU: the Null backend on the headless platform. The App records, submits and
 // presents as with a real device, and the null device keeps the frame's command lists for inspection.
 
+#include <teserra/core/profiler.hpp>
 #include <teserra/engine/app.hpp>
 #include <teserra/rhi/shader.hpp>
 #include <teserra/rhi/shader_blob.hpp>
@@ -301,7 +302,7 @@ TEST_CASE("App on the Null backend: GPU timings of debug groups land in their pr
             CHECK(profiler.name(zone.name) == "Clear");
             CHECK(zone.thread == Profiler::kGpuThread);
         }
-        framesWithGpu += frame.gpuZones.empty() ? 0 : 1;
+        framesWithGpu += frame.gpuZones.empty() ? usize{0} : usize{1};
     }
     CHECK(framesWithGpu >= 4);
     profiler.configure({});
