@@ -7,6 +7,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 ### Changed
 
 - **BREAKING:** the backend API moved out of the headers games use (#340, [ADR-0028](docs/adr/0028-public-api-conventions-v0-3.md)): the command records are in `<teserra/rhi/backend/commands.hpp>` and the shared validation in `<teserra/rhi/backend/validation.hpp>`, namespace `teserra::rhi::backend`. The arguments of `CommandList` (`Viewport`, `ScissorRect`, `DrawArgs`, `DrawIndexedArgs`, `VertexBufferBinding`, `BufferCopy`, `BufferTextureCopy`) stay in `teserra::rhi`, in the new `<teserra/rhi/command_args.hpp>`. `teserra_check_public_includes()` refuses `backend/` headers, and every example now runs it. **Migration:** a game that included `<teserra/rhi/commands.hpp>` for an argument struct includes `<teserra/rhi/command_args.hpp>`; a custom backend includes the `backend/` headers and names `rhi::backend::` types.
+- **BREAKING:** `renderer::Material::Desc` is now the top-level `renderer::MaterialDesc` (#342, [ADR-0028](docs/adr/0028-public-api-conventions-v0-3.md)), like every other descriptor. **Migration:** rename `Material::Desc` to `MaterialDesc`; `Material::create()` takes it as before.
 
 ### Fixed
 

@@ -11,7 +11,8 @@ Related: [ECS](ecs.md), [renderer](renderer.md), [assets](assets.md), [overview]
 3. **Explicit context, no globals.** Systems receive a `SystemContext&` with the world, time, input, assets, debug draw and commands.
 4. **Safe by default.** Handles instead of pointers, fallback assets instead of crashes, assertions with readable messages in debug builds.
 5. **Small surface in v0.1.** Every public function is documented (`///` comments) and covered by an example or test. Anything not ready stays in a `detail` or `experimental` namespace.
-6. **Stable within a minor version.** Breaking changes are listed in the changelog with migration notes ([release process](../process/release-process.md)).
+6. **Descriptors and configs.** A `Desc` describes an object to create: a top-level `XxxDesc` passed to its `create` (`rhi::TextureDesc`, `renderer::MaterialDesc`). A `Config` says how a service runs (`AppConfig`, `audio::AudioEngineConfig`).
+7. **Stable within a minor version.** Breaking changes are listed in the changelog with migration notes ([release process](../process/release-process.md)).
 
 ## "Dream code": a tiny 2D game
 
@@ -139,5 +140,5 @@ The findings of the v0.1 API review that needed a decision (#264) are decided in
 | Components reference assets by raw handle or pointer | Components hold `assets::Asset<T>` (`scene::AudioSource` already does), if `sprite_stress` keeps 95 % of its frame rate | The game keeps textures, tilesets and material instances alive while components use them |
 | Backend headers are public | `<teserra/rhi/commands.hpp>` and `validation.hpp` move to `teserra/rhi/backend/`, the documented backend API that games do not include | Done (#340): the command arguments are in `<teserra/rhi/command_args.hpp>`, and the include check refuses `backend/` |
 | `App::renderer()` returns a pointer | A reference; the renderer is created at initialization | Check for `nullptr` |
-| `Material::Desc` is nested, other descriptors are top-level | Top-level `XxxDesc`: `renderer::MaterialDesc`; services keep `XxxConfig` | - |
+| `Material::Desc` is nested, other descriptors are top-level | Top-level `XxxDesc`: `renderer::MaterialDesc`; services keep `XxxConfig` | Done (#342) |
 | Qualified names are verbose in small games | `teserra::prelude` in `<teserra/teserra.hpp>` | Qualified names |

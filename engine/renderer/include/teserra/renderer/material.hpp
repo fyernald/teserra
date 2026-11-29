@@ -101,28 +101,28 @@ struct MaterialLayout {
     [[nodiscard]] bool empty() const noexcept { return !blockBinding && textures.empty(); }
 };
 
+/// What a material is made of (Material::create()).
+struct MaterialDesc {
+    assets::Asset<Shader> vertex;
+    assets::Asset<Shader> fragment;
+    MaterialState state{};
+    /// How the material's textures are filtered.
+    rhi::Filter filter = rhi::Filter::Linear;
+    /// Textures that instances start with, by slot name. Parameter defaults are zero; setDefault()
+    /// changes them.
+    std::vector<std::pair<std::string, assets::Asset<Texture>>> textures{};
+    std::string_view debugName{};
+};
+
 /// A shader pair with its state and parameter layout. Created from Shader assets, which it keeps loaded,
 /// or loaded from a `.material.json` file (MaterialLoader).
 class Material {
 public:
-    /// What a material is made of.
-    struct Desc {
-        assets::Asset<Shader> vertex;
-        assets::Asset<Shader> fragment;
-        MaterialState state{};
-        /// How the material's textures are filtered.
-        rhi::Filter filter = rhi::Filter::Linear;
-        /// Textures that instances start with, by slot name. Parameter defaults are zero; setDefault()
-        /// changes them.
-        std::vector<std::pair<std::string, assets::Asset<Texture>>> textures{};
-        std::string_view debugName{};
-    };
-
     /// Builds the parameter layout from the shaders' reflection, and creates the bind group layout of set 2
     /// and the sampler of its textures. The shaders must be ready (Asset::isReady()). Fails if the layout is
     /// invalid (MaterialLayout::fromReflection()), a texture names no slot, or a GPU object cannot be
     /// created.
-    [[nodiscard]] static Result<Material> create(rhi::Device& device, Desc desc);
+    [[nodiscard]] static Result<Material> create(rhi::Device& device, MaterialDesc desc);
 
     Material(Material&&) noexcept = default;
     Material& operator=(Material&&) noexcept = default;

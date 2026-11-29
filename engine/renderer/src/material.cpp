@@ -308,7 +308,7 @@ bool writeParameter(const MaterialParameter& parameter, std::span<std::byte> blo
 
 // Material
 
-Result<Material> Material::create(rhi::Device& device, Desc desc) {
+Result<Material> Material::create(rhi::Device& device, MaterialDesc desc) {
     if (!desc.vertex.isReady() || !desc.fragment.isReady()) {
         return Unexpected(invalidData(std::format("Material '{}' needs loaded shaders", desc.debugName)));
     }
@@ -473,7 +473,7 @@ Result<Material> MaterialLoader::load(assets::AssetLoadContext& context, std::sp
         return loaded;
     };
     // Every member is named: Clang's -Wmissing-designated-field-initializers (in -Wextra) flags the rest.
-    Material::Desc desc{.vertex = {}, .fragment = {}, .debugName = context.path()};
+    MaterialDesc desc{.vertex = {}, .fragment = {}, .debugName = context.path()};
     TESERRA_TRY_ASSIGN(desc.vertex, shader("vertex"));
     TESERRA_TRY_ASSIGN(desc.fragment, shader("fragment"));
     if (root["blend"].exists()) {
