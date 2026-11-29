@@ -456,6 +456,8 @@ bool App::hasNoImage() const noexcept {
 }
 
 renderer::Renderer& App::renderer() {
+    // The message is formatted only when the assertion fails, and then m_initError holds the error.
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
     TESERRA_ASSERT(isInitialized(), "The App failed to initialize: {}", *m_initError);
     TESERRA_ASSERT(m_renderer != nullptr, "The App has no renderer: AppConfig::backend is std::nullopt");
     return *m_renderer;
