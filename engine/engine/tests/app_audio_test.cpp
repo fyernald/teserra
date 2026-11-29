@@ -149,6 +149,62 @@ TEST_CASE("App: scene systems play sounds through the audio::Audio resource", "[
         .writesResource<audio::Audio>();
     CHECK(app.run(level) == 0);
     CHECK(&*level.world().resource<audio::Audio>().engine == &app.audio());
-    // Offline output that nothing pulls: the voice stays, and the App does not reclaim a playing voice.
+    // A one-second clip is still playing after three 16 ms frames: the App does not reclaim a playing voice.
     CHECK(voicesSeen == std::vector<u32>{1, 1, 1});
+}
+
+TEST_CASE("App: without a sound device, voices end on time and free up (#403)", "[engine][app][audio]") {
+    AppConfig config = headlessConfig(false);
+    config.maxFrames = 4;
+    auto platform = std::make_unique<test::HeadlessPlatform>();
+    platform->setFrameTimes({std::chrono::milliseconds{16}});
+    App app(config, std::move(platform));
+    REQUIRE(app.isInitialized());
+    REQUIRE(app.audio().output() == audio::Output::Offline);
+    // 20 ms clips: each ends during the second frame after it starts.
+    const std::vector<f32> samples(960, 0.0F);
+    const audio::AudioClip clip = *audio::AudioClip::create(48'000, 1, samples);
+    scene::Scene& level = app.scenes().create("level");
+    std::vector<u32> voicesSeen;
+    level.systems()
+        .add(ecs::Phase::Update, "play",
+             [&](ecs::SystemContext& ctx) {
+                 audio::AudioEngine& engine = *ctx.resource<audio::Audio>().engine;
+                 voicesSeen.push_back(engine.voiceCount());
+                 if (app.frameCount() == 0) {
+                     CHECK_FALSE(engine.play(clip).isNull());
+                 }
+             })
+        .writesResource<audio::Audio>();
+    CHECK(app.run(level) == 0);
+    // Played in frame 0; 16 ms of mix after it, then 32 ms: freed by the end of frame 1.
+    CHECK(voicesSeen == std::vector<u32>{0, 1, 0, 0});
+}
+
+TEST_CASE("App: without a sound device, more sounds than voices play over time without a warning",
+          "[engine][app][audio]") {
+    AppConfig config = headlessConfig(false);
+    config.maxFrames = 120;
+    App app(config, std::make_unique<test::HeadlessPlatform>());
+    REQUIRE(app.isInitialized());
+    const std::vector<f32> samples(2400, 0.0F); // 50 ms
+    const audio::AudioClip clip = *audio::AudioClip::create(48'000, 1, samples);
+    scene::Scene& level = app.scenes().create("level");
+    usize failed = 0;
+    level.systems()
+        .add(ecs::Phase::Update, "play",
+             [&](ecs::SystemContext& ctx) {
+                 // Two sounds a frame: 240 over the run, far more than the 32 voices.
+                 audio::AudioEngine& engine = *ctx.resource<audio::Audio>().engine;
+                 for (int i = 0; i < 2; ++i) {
+                     if (engine.play(clip).isNull()) {
+                         ++failed;
+                     }
+                 }
+             })
+        .writesResource<audio::Audio>();
+    const test::LogCapture logs;
+    CHECK(app.run(level) == 0);
+    CHECK(failed == 0);
+    CHECK(warningsAbout(logs, LogCategory::Audio) == 0);
 }

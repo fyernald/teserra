@@ -109,7 +109,7 @@ level.add<scene::AudioListener>(camera);
 | Output | Use |
 |---|---|
 | `Output::Device` | The system's default sound device (WASAPI on Windows; PulseAudio, PipeWire or ALSA on Linux, opened at run time). `create()` fails with `DeviceFailure` without one. The mix is converted to the device's format if it differs. |
-| `Output::Offline` | No device. `render(frames)` mixes the next frames on demand, interleaved. Tests check exact samples this way; the App uses it on a machine without sound. |
+| `Output::Offline` | No device. `render(frames)` mixes the next frames on demand, interleaved. Tests check exact samples this way; the App uses it on a machine without sound and with `--no-audio`, and reads each frame's worth of samples (at most 0.25 s) and drops them, so voices end and free up on time as on a device (#403). |
 
 The mix format is `AudioEngineConfig::sampleRate` (default 48 kHz) and `channels` (1 or 2, default 2). A mono clip plays on both channels.
 

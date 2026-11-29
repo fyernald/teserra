@@ -4,6 +4,10 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ## [Unreleased]
 
+### Fixed
+
+- Without a sound device (or with `--no-audio`), the App now advances the offline mix every frame, so voices end on time; before, they never ended and every sound after the 32nd failed with "Every voice of the audio engine is busy" (#403).
+
 ## [0.3.3] - 2026-11-29
 
 Text rendering, collision at scale and the showcase game: sharp MSDF text from fonts compiled at build time (and bitmap fonts for pixel art), collision layers with a grid broadphase and spatial queries, and **Lantern Rush**, an original survivors-like that keeps 5,000 enemies in 2.5 ms a frame.

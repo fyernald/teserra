@@ -221,6 +221,11 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
     }
     audio::registerAssetLoaders(registry);
     TESERRA_TRY_ASSIGN(m_audio, createAudio(m_config.audio));
+    if (m_audio->output() == audio::Output::Offline) {
+        m_offlineMix.reserve(
+            static_cast<usize>(kMaxOfflineMixSeconds * static_cast<f32>(m_audio->sampleRate())) *
+            m_audio->channels());
+    }
 
 #if TESERRA_WITH_DEBUG_UI
     if (m_config.debugUi.enabled) {
@@ -340,12 +345,28 @@ void App::liveResizeFrame(const AppCallbacks& callbacks) {
     }
 }
 
+// Without a sound device the mix advances only when it is read: read the frame's worth of samples and drop
+// them, so voices reach their end and free up on time, as they would on a device (#403). A long stall reads
+// at most kMaxOfflineMixSeconds, like a device that skips ahead.
+void App::advanceOfflineMix() {
+    if (m_audio->output() != audio::Output::Offline) {
+        return;
+    }
+    const f32 seconds = std::min(m_frameTimer.deltaSeconds(), kMaxOfflineMixSeconds);
+    const auto frames = static_cast<usize>(seconds * static_cast<f32>(m_audio->sampleRate()));
+    m_offlineMix.resize(frames * m_audio->channels()); // within the capacity reserved at initialization
+    if (!m_offlineMix.empty()) {
+        m_audio->render(m_offlineMix);
+    }
+}
+
 void App::finishFrame(const AppCallbacks& callbacks) {
     if (!m_frameOpen) {
         return;
     }
     m_frameOpen = false;
     updateAndRender(callbacks);
+    advanceOfflineMix();
     m_audio->update();
     // After the frame's work was submitted: the device keeps GPU objects past the frames in flight.
     {
