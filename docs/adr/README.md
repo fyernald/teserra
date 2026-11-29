@@ -52,3 +52,4 @@ Small, reversible decisions belong in the issue's design note instead. A larger 
 | [0028](0028-public-api-conventions-v0-3.md) | Public API conventions from the v0.2 review | Accepted |
 | [0029](0029-job-system.md) | A job system with one mutex-guarded queue and bounded spinning | Accepted |
 | [0030](0030-engine-profiler.md) | An engine profiler behind the existing profile macros, next to Tracy | Accepted |
+| [0031](0031-text-msdf-fonts.md) | Text with MSDF glyph atlases, generated at build time | Accepted |
