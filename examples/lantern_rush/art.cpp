@@ -48,17 +48,45 @@ std::vector<std::byte> paint(const std::function<Rgba(f32 x, f32 y)>& shader) {
     return texels;
 }
 
+constexpr u32 kFrames = 4; // frames in an animation strip
+
+// kFrames images of kSize x kSize side by side, from `shader(x, y, phase)` with phase in [0, 1) by frame.
+std::vector<std::byte> paintStrip(const std::function<Rgba(f32 x, f32 y, f32 phase)>& shader) {
+    const u32 width = kSize * kFrames;
+    std::vector<std::byte> texels(usize{width} * kSize * 4);
+    const auto toByte = [](f32 value) {
+        return static_cast<std::byte>(static_cast<u8>(std::lround(std::clamp(value, 0.0F, 1.0F) * 255.0F)));
+    };
+    for (u32 row = 0; row < kSize; ++row) {
+        for (u32 column = 0; column < width; ++column) {
+            const u32 frame = column / kSize; // which image of the strip
+            const f32 phase = static_cast<f32>(frame) / static_cast<f32>(kFrames);
+            const f32 x = ((static_cast<f32>(column % kSize) + 0.5F) / kSize * 2.0F) - 1.0F;
+            const f32 y = 1.0F - ((static_cast<f32>(row) + 0.5F) / kSize * 2.0F);
+            const Rgba color = shader(x, y, phase);
+            std::byte* out = &texels[((usize{row} * width) + column) * 4];
+            out[0] = toByte(color.r);
+            out[1] = toByte(color.g);
+            out[2] = toByte(color.b);
+            out[3] = toByte(color.a);
+        }
+    }
+    return texels;
+}
+
+constexpr f32 kTau = 6.2831853F;
+
 f32 smoothEdge(f32 distance, f32 radius) {
     return std::clamp((radius - distance) * 12.0F, 0.0F, 1.0F);
 }
 
 // The lantern bearer: a pale hooded figure seen from above, ringed in gold, the lantern burning at its
 // center.
-Rgba bearer(f32 x, f32 y) {
+Rgba bearer(f32 x, f32 y, f32 phase = 0.0F) {
     const f32 d = std::sqrt((x * x) + (y * y));
     const f32 body = smoothEdge(d, 0.8F);
     const f32 ring = smoothEdge(std::abs(d - 0.68F), 0.08F);
-    const f32 flame = std::max(0.0F, 1.0F - (d / 0.4F));
+    const f32 flame = std::max(0.0F, 1.0F - (d / (0.4F * (1.0F + (0.18F * std::sin(phase * kTau))))));
     return {.r = 0.75F + (0.25F * std::max(ring, flame)),
             .g = 0.7F + (0.2F * flame) - (0.05F * ring),
             .b = 0.8F - (0.5F * std::max(ring, flame)),
@@ -72,8 +100,8 @@ Rgba glow(f32 x, f32 y) {
 }
 
 // A shade: a dark wisp with two pale eyes; brutes are larger and redder.
-Rgba shade(f32 x, f32 y, bool brute) {
-    const f32 wobble = 0.08F * std::sin((std::atan2(y, x) * 5.0F));
+Rgba shade(f32 x, f32 y, bool brute, f32 phase = 0.0F) {
+    const f32 wobble = 0.08F * std::sin((std::atan2(y, x) * 5.0F) + (phase * kTau));
     const f32 d = std::sqrt((x * x) + (y * y));
     const f32 body = smoothEdge(d, 0.7F + wobble);
     const f32 eyeLeft =
@@ -88,7 +116,8 @@ Rgba shade(f32 x, f32 y, bool brute) {
 }
 
 // A swift wisp: a pale teardrop trailing downward, with dark eyes.
-Rgba wisp(f32 x, f32 y) {
+Rgba wisp(f32 x, f32 y, f32 phase = 0.0F) {
+    x -= 0.12F * std::sin(phase * kTau) * std::max(0.0F, 0.15F - y); // the tail sways
     const f32 stretched =
         std::sqrt((x * x * 2.2F) + ((y - 0.15F) * (y - 0.15F) * (y < 0.15F ? 0.35F : 1.0F)));
     const f32 body = smoothEdge(stretched, 0.6F);
@@ -143,9 +172,9 @@ Rgba ring(f32 x, f32 y) {
 }
 
 // An XP spark: a small cyan diamond.
-Rgba spark(f32 x, f32 y) {
+Rgba spark(f32 x, f32 y, f32 phase = 0.0F) {
     const f32 diamond = std::abs(x) + std::abs(y);
-    const f32 alpha = smoothEdge(diamond, 0.7F);
+    const f32 alpha = smoothEdge(diamond, 0.7F * (0.8F + (0.2F * std::cos(phase * kTau))));
     return {.r = 0.4F, .g = 0.95F, .b = 1.0F - (0.3F * diamond), .a = alpha};
 }
 
@@ -238,13 +267,29 @@ bool loadArt(App& app, Art& art) {
             return Texture::create(device, {kSize, kSize}, texels, teserra::rhi::Format::Rgba8Srgb, name);
         });
     };
-    art.bearer = texture("bearer", bearer);
+    art.bearer = texture("bearer", [](f32 x, f32 y) { return bearer(x, y); });
     art.shade = texture("shade", [](f32 x, f32 y) { return shade(x, y, false); });
     art.brute = texture("brute", [](f32 x, f32 y) { return shade(x, y, true); });
-    art.wisp = texture("wisp", wisp);
+    art.wisp = texture("wisp", [](f32 x, f32 y) { return wisp(x, y); });
     art.lord = texture("lord", lord);
     art.bolt = texture("bolt", bolt);
-    art.spark = texture("spark", spark);
+    art.spark = texture("spark", [](f32 x, f32 y) { return spark(x, y); });
+    const auto strip = [&](const std::string& name, const std::function<Rgba(f32, f32, f32)>& shader) {
+        const std::vector<std::byte> texels = paintStrip(shader);
+        const Asset<Texture> stripTexture = registry.load<Texture>("lantern://" + name, [&] {
+            return Texture::create(device, {kSize * kFrames, kSize}, texels, teserra::rhi::Format::Rgba8Srgb,
+                                   name);
+        });
+        return registry.load<SpriteSheet>("lantern://" + name + ".sheet", [&] {
+            return SpriteSheet::grid(stripTexture, {.cellSize = {kSize, kSize}, .count = kFrames});
+        });
+    };
+    art.shadeFrames =
+        strip("shade-frames", [](f32 x, f32 y, f32 phase) { return shade(x, y, false, phase); });
+    art.bruteFrames = strip("brute-frames", [](f32 x, f32 y, f32 phase) { return shade(x, y, true, phase); });
+    art.wispFrames = strip("wisp-frames", [](f32 x, f32 y, f32 phase) { return wisp(x, y, phase); });
+    art.bearerFrames = strip("bearer-frames", [](f32 x, f32 y, f32 phase) { return bearer(x, y, phase); });
+    art.sparkFrames = strip("spark-frames", [](f32 x, f32 y, f32 phase) { return spark(x, y, phase); });
     art.glow = texture("glow", glow);
     art.ember = texture("ember", ember);
     art.ring = texture("ring", ring);
@@ -270,10 +315,12 @@ bool loadArt(App& app, Art& art) {
     art.music = sound("music", musicLoop());
     art.lordRoar = sound("lord-roar", tone(1.2F, 110.0F, 55.0F, 0.3F, true));
     return art.bearer.isLoaded() && art.shade.isLoaded() && art.brute.isLoaded() && art.wisp.isLoaded() &&
-           art.lord.isLoaded() && art.bolt.isLoaded() && art.spark.isLoaded() && art.glow.isLoaded() &&
-           art.ember.isLoaded() && art.ring.isLoaded() && art.ground.isLoaded() && art.shoot.isLoaded() &&
-           art.hit.isLoaded() && art.pickup.isLoaded() && art.levelUp.isLoaded() && art.hurt.isLoaded() &&
-           art.pulse.isLoaded() && art.lordRoar.isLoaded() && art.music.isLoaded();
+           art.lord.isLoaded() && art.bolt.isLoaded() && art.spark.isLoaded() && art.shadeFrames.isLoaded() &&
+           art.bruteFrames.isLoaded() && art.wispFrames.isLoaded() && art.bearerFrames.isLoaded() &&
+           art.sparkFrames.isLoaded() && art.glow.isLoaded() && art.ember.isLoaded() && art.ring.isLoaded() &&
+           art.ground.isLoaded() && art.shoot.isLoaded() && art.hit.isLoaded() && art.pickup.isLoaded() &&
+           art.levelUp.isLoaded() && art.hurt.isLoaded() && art.pulse.isLoaded() && art.lordRoar.isLoaded() &&
+           art.music.isLoaded();
 }
 
 } // namespace lantern
