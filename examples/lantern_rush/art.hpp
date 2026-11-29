@@ -27,6 +27,8 @@ struct Art {
     teserra::assets::Asset<teserra::audio::AudioClip> hurt;
     teserra::assets::Asset<teserra::audio::AudioClip> pulse;
     teserra::assets::Asset<teserra::audio::AudioClip> lordRoar;
+    /// An eight-second loop for the Music bus.
+    teserra::assets::Asset<teserra::audio::AudioClip> music;
 };
 
 /// Draws and loads everything; false if a texture or sound could not be created (logged by the registry).

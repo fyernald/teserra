@@ -187,6 +187,46 @@ std::vector<f32> tone(f32 seconds, f32 from, f32 to, f32 volume, bool square) {
     return samples;
 }
 
+// An eight-second loop at 120 beats a minute: a plucked bass on the beat and a soft arpeggio in eighths, over
+// four chords (A minor, F, C, G), all triangle waves so it sits under the effects.
+std::vector<f32> musicLoop() {
+    constexpr u32 kRate = 22'050;
+    constexpr f32 kBeat = 0.5F;
+    std::vector<f32> samples(static_cast<usize>(16.0F * kBeat * kRate), 0.0F);
+    const auto note = [](int semitonesFromA4) {
+        return 440.0F * std::pow(2.0F, static_cast<f32>(semitonesFromA4) / 12.0F);
+    };
+    const auto pluck = [&](f32 start, f32 length, f32 frequency, f32 volume) {
+        const auto first = static_cast<usize>(start * kRate);
+        const auto count = static_cast<usize>(length * kRate);
+        f32 phase = 0.0F;
+        for (usize i = 0; i < count && first + i < samples.size(); ++i) {
+            const f32 t = static_cast<f32>(i) / static_cast<f32>(count);
+            phase += frequency / kRate;
+            phase -= std::floor(phase);
+            const f32 triangle = phase < 0.5F ? (4.0F * phase) - 1.0F : 3.0F - (4.0F * phase);
+            const f32 attack = std::min(1.0F, static_cast<f32>(i) / (0.01F * kRate));
+            samples[first + i] += volume * attack * (1.0F - t) * (1.0F - t) * triangle;
+        }
+    };
+    // Chord roots below A4 and the arpeggio's three notes, per bar of four beats.
+    const std::array<int, 4> roots{-24, -28, -21, -26}; // A2, F2, C3, G2
+    const std::array<std::array<int, 3>, 4> chords{
+        {{0, 3, 7}, {-4, 0, 3}, {3, 7, 10}, {-2, 2, 5}}}; // Am F C G
+    for (usize bar = 0; bar < 4; ++bar) {
+        const f32 barStart = static_cast<f32>(bar) * 4.0F * kBeat;
+        for (int beat = 0; beat < 4; ++beat) {
+            pluck(barStart + (static_cast<f32>(beat) * kBeat), kBeat * 0.9F, note(roots[bar]), 0.22F);
+        }
+        for (int eighth = 0; eighth < 8; ++eighth) {
+            const int step = eighth % 4 == 3 ? 1 : eighth % 4; // up and back: 0 1 2 1
+            pluck(barStart + (static_cast<f32>(eighth) * kBeat * 0.5F), kBeat * 0.45F,
+                  note(chords[bar][static_cast<usize>(step)]), 0.07F);
+        }
+    }
+    return samples;
+}
+
 } // namespace
 
 bool loadArt(App& app, Art& art) {
@@ -227,12 +267,13 @@ bool loadArt(App& app, Art& art) {
     art.levelUp = sound("level-up", tone(0.4F, 440.0F, 1320.0F, 0.2F, false));
     art.hurt = sound("hurt", tone(0.25F, 260.0F, 60.0F, 0.25F, true));
     art.pulse = sound("pulse", tone(0.35F, 220.0F, 660.0F, 0.15F, false));
+    art.music = sound("music", musicLoop());
     art.lordRoar = sound("lord-roar", tone(1.2F, 110.0F, 55.0F, 0.3F, true));
     return art.bearer.isLoaded() && art.shade.isLoaded() && art.brute.isLoaded() && art.wisp.isLoaded() &&
            art.lord.isLoaded() && art.bolt.isLoaded() && art.spark.isLoaded() && art.glow.isLoaded() &&
            art.ember.isLoaded() && art.ring.isLoaded() && art.ground.isLoaded() && art.shoot.isLoaded() &&
            art.hit.isLoaded() && art.pickup.isLoaded() && art.levelUp.isLoaded() && art.hurt.isLoaded() &&
-           art.pulse.isLoaded() && art.lordRoar.isLoaded();
+           art.pulse.isLoaded() && art.lordRoar.isLoaded() && art.music.isLoaded();
 }
 
 } // namespace lantern

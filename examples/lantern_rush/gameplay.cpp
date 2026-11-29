@@ -581,6 +581,8 @@ void hurtPlayer(ecs::SystemContext& ctx) {
     if (state.health <= 0.0F) {
         state.health = 0.0F;
         state.phase = RoundPhase::GameOver;
+        state.bestSeconds = std::max(state.bestSeconds, state.seconds);
+        state.bestKills = std::max(state.bestKills, state.kills);
     }
 }
 
@@ -609,15 +611,20 @@ void showHud(ecs::SystemContext& ctx) {
     for (auto [entity, text, hud] : ctx.view<scene::Text, const Hud>()) {
         switch (hud.kind) {
             case HudKind::Stats:
+                text.visible = state.phase != RoundPhase::Title;
                 text.text =
                     std::format("Health {:.0f}/{:.0f}   Level {}   XP {}/{}   Kills {}", state.health,
                                 state.maxHealth, state.level, state.xp, state.xpForNextLevel(), state.kills);
                 break;
             case HudKind::Timer: {
+                text.visible = state.phase != RoundPhase::Title;
                 const int seconds = static_cast<int>(state.seconds);
                 text.text = std::format("{:02}:{:02}", seconds / 60, seconds % 60);
                 break;
             }
+            case HudKind::Title:
+                text.visible = state.phase == RoundPhase::Title;
+                break;
             case HudKind::Boss: {
                 const Enemy* lord =
                     state.lord == ecs::Entity{} ? nullptr : ctx.tryGet<const Enemy>(state.lord);
@@ -632,10 +639,17 @@ void showHud(ecs::SystemContext& ctx) {
                                             upgradeName(state.choices[0]), upgradeName(state.choices[1]),
                                             upgradeName(state.choices[2]));
                 } else if (state.phase == RoundPhase::GameOver) {
+                    text.text = std::format(
+                        "The lantern went out.\nYou lasted {} seconds and banished {} shades.\n"
+                        "Best this session: {} seconds, {} shades.\n\nEnter: try again   Esc: quit",
+                        static_cast<int>(state.seconds), state.kills, static_cast<int>(state.bestSeconds),
+                        state.bestKills);
+                } else if (state.phase == RoundPhase::Title) {
                     text.text =
-                        std::format("The lantern went out.\nYou lasted {} seconds and banished {} shades.\n"
-                                    "Enter: try again",
-                                    static_cast<int>(state.seconds), state.kills);
+                        "The shades are coming. Keep the lantern lit.\nWASD or the left stick to move; "
+                        "the lantern aims itself.\nEnter: begin   M: music   Esc: quit";
+                } else if (state.phase == RoundPhase::Paused) {
+                    text.text = "Paused\n\nEnter: resume   Esc: quit";
                 } else {
                     text.text.clear();
                 }
@@ -657,7 +671,10 @@ ecs::Entity addHudText(scene::Scene& level, ecs::Entity camera, Vec3 offset, sce
 
 void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool autoplay) {
     ecs::World& world = level.world();
-    GameState state{.stressEnemies = stressEnemies, .autoplay = autoplay};
+    // A demo and a stress run start at once; a player starts on the title screen.
+    GameState state{.phase = autoplay || stressEnemies > 0 ? RoundPhase::Playing : RoundPhase::Title,
+                    .stressEnemies = stressEnemies,
+                    .autoplay = autoplay};
 
     // The ground: mossy stone with patches of darker stone.
     scene::Tilemap map;
@@ -719,6 +736,21 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
                            .pivot = {0.5F, 1.0F},
                            .layer = 20},
                HudKind::Boss);
+    // The block's bottom edge sits at the anchor (pivot y 1), above the title screen's three lines of text.
+    addHudText(level, state.camera, {0.0F, 5.6F, 0.0F},
+               scene::Text{.text = "LANTERN RUSH",
+                           .size = 2.0F,
+                           .color = kGold,
+                           .align = scene::TextAlign::Center,
+                           .pivot = {0.5F, 1.0F},
+                           .layer = 20},
+               HudKind::Title);
+
+    // The music, looping on the Music bus for the whole session.
+    const ecs::Entity music = level.spawn();
+    level.add<scene::AudioSource>(
+        music, scene::AudioSource{
+                   .clip = art.music, .bus = teserra::audio::Bus::Music, .volume = 0.5F, .loop = true});
     addHudText(level, state.camera, {0.0F, 2.5F, 0.0F},
                scene::Text{.text = {},
                            .size = 0.7F,
@@ -927,6 +959,8 @@ void restart(ecs::World& world) {
     const GameState old = world.resource<GameState>();
     world.resource<GameState>() = GameState{.player = old.player,
                                             .camera = old.camera,
+                                            .bestSeconds = old.bestSeconds,
+                                            .bestKills = old.bestKills,
                                             .seed = old.seed,
                                             .stressEnemies = old.stressEnemies,
                                             .autoplay = old.autoplay};
