@@ -3,6 +3,7 @@ teserra_add_module(renderer LAYER 3
     DEPENDS core rhi assets
     PUBLIC_HEADERS
         include/teserra/renderer/assets.hpp
+        include/teserra/renderer/bitmap_font.hpp
         include/teserra/renderer/camera.hpp
         include/teserra/renderer/camera_data.hpp
         include/teserra/renderer/chunk_mesh_cache.hpp
@@ -23,6 +24,7 @@ teserra_add_module(renderer LAYER 3
         include/teserra/renderer/upload_ring.hpp
     SOURCES
         src/assets.cpp
+        src/bitmap_font.cpp
         src/camera.cpp
         src/chunk_mesh_cache.cpp
         src/composite_pass.cpp
