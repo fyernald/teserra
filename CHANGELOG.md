@@ -4,6 +4,10 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-11-29
+
+An in-engine visual profiler: the frame's CPU zones on every thread and the GPU time of every render pass, in a Profiler window of the debug UI, without Tracy.
+
 ### Added
 
 - An engine profiler (#369, [ADR-0030](docs/adr/0030-engine-profiler.md)): the `TESERRA_PROFILE_*` macros now also record into `teserra::Profiler` on every thread (worker threads named "Worker N"), and the App ends a profiler frame per main loop iteration, keeping the last 300 frames. It never allocates while recording (fixed buffers sized by `ProfilerConfig`), costs about 43 ns per zone, and can be paused or turned off (`setRecording(false)`: about 2 ns per zone). `TESERRA_WITH_PROFILER` (ON) compiles it in; Tracy still gets the same zones in profile builds.
@@ -239,7 +243,8 @@ The first public release: a 2D engine for C++ developers on Windows, consumed fr
 - `teserra_add_shaders()` works in deep build directories on Windows (#192): generated blobs and sources moved from `generated/teserra_shaders/<target>/blobs/` and `.../src/` to `tsh/<hash of the target>/`, which saves about 45 characters, and a generated path that Windows could not write (260 characters or more) now fails configuration with a message that names it, instead of failing the build.
 - `tools/scripts/package_example.py` includes the example's `assets/` folder, so a packaged `textured_quad` finds its image, and its README describes what `textured_quad` testers should see.
 
-[Unreleased]: https://github.com/fyernald/teserra/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/fyernald/teserra/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/fyernald/teserra/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/fyernald/teserra/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/fyernald/teserra/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/fyernald/teserra/compare/v0.1.0...v0.2.0

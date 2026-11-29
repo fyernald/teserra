@@ -16,7 +16,7 @@ set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 include(FetchContent)
 FetchContent_Declare(teserra
     GIT_REPOSITORY https://github.com/fyernald/teserra.git
-    GIT_TAG v0.3.1
+    GIT_TAG v0.3.2
     GIT_SHALLOW TRUE
     # Teserra's headers are system headers for this project: your warning flags do not apply to them.
     SYSTEM
