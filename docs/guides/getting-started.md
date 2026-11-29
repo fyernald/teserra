@@ -106,7 +106,7 @@ Replace `src/main.cpp` with the program below. It adds coins in a ring around th
 - **A resource.** `Score` is a world resource: one value for the whole scene rather than one per entity.
 - **Commands.** A system must not destroy entities while it loops over them; `ctx.commands().destroy()` records the change and applies it at the end of the phase.
 - **Ordering.** `.after("move_player")` makes the check see this frame's hero position.
-- **Logging.** `TESERRA_LOG_INFO` writes to the console and to `teserra.log`.
+- **Logging.** `TESERRA_LOG_INFO` writes to the console and to `teserra.log` next to the executable (`AppConfig::logFile`).
 
 Draw a 16x16 `coin.png` and put it in `assets/`, or copy `hero.png` to try it out. A missing file shows a magenta and black checkerboard and logs an error, and the game keeps running.
 

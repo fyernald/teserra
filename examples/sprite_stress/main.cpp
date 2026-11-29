@@ -9,7 +9,7 @@
 //
 // Keys: 1 / 2 switch between 1000 and 10 000 sprites; WASD or the arrows pan; the mouse wheel zooms around
 // the cursor, + and - around the center; R resets the camera; Escape quits. Vsync is off, so the FPS counter
-// shows what the machine can do. Everything that is logged also goes to teserra.log.
+// shows what the machine can do. Everything that is logged also goes to teserra.log next to the executable.
 
 #include <teserra/core/log.hpp>
 #include <teserra/core/math.hpp>
@@ -282,10 +282,6 @@ private:
 } // namespace
 
 int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
-    if (const Result<void> logged = log::configure({.filePath = "teserra.log"}); !logged) {
-        TESERRA_LOG_WARN(LogCategory::App, "No log file: {}", logged.error());
-    }
-
     engine::App app{{.title = "Teserra: sprite stress", .vsync = false, .args = {argc, argv}}};
     if (!app.isInitialized()) {
         log::flush();

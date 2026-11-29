@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -107,6 +108,30 @@ constexpr std::array<std::string_view, 2> kDefaultMounts{"assets", "engine"};
            ((drive >= 'A' && drive <= 'Z') || (drive >= 'a' && drive <= 'z'));
 }
 
+// Sends the log to the console and to AppConfig::logFile, unless the game (or a test runner) configured it
+// before the App. Without a log file the game still runs, so failures only warn.
+void configureLog(const std::string& logFile, platform::FileSystem& fileSystem) {
+    if (log::isConfigured()) {
+        return;
+    }
+    std::string path = logFile;
+    if (!path.empty() && !isAbsoluteDirectory(path)) {
+        Result<std::string> executableDirectory = fileSystem.executableDirectory();
+        if (!executableDirectory) {
+            static_cast<void>(log::configure({}));
+            TESERRA_LOG_WARN(LogCategory::App, "No log file: {}", executableDirectory.error());
+            return;
+        }
+        path = *executableDirectory + '/' + path;
+    }
+    // The path is UTF-8; a path made from a plain std::string would read it in the ANSI code page on Windows.
+    const std::filesystem::path file{
+        std::u8string_view{reinterpret_cast<const char8_t*>(path.data()), path.size()}};
+    if (const Result<void> configured = log::configure({.filePath = file}); !configured) {
+        TESERRA_LOG_WARN(LogCategory::App, "No log file: {}", configured.error());
+    }
+}
+
 // The graphics context a window needs for `backend`.
 platform::GraphicsApi graphicsApiFor(const std::optional<rhi::Backend>& backend) noexcept {
     return backend == rhi::Backend::OpenGL ? platform::GraphicsApi::OpenGL : platform::GraphicsApi::None;
@@ -140,6 +165,7 @@ void App::start(Result<std::unique_ptr<platform::Platform>> platform) {
 Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platform) {
     // The App owns the platform from here on, even if a later step fails.
     TESERRA_TRY_ASSIGN(m_platform, std::move(platform));
+    configureLog(m_config.logFile, m_platform->fileSystem()); // first, so a failed start is in the file
     TESERRA_TRY(applyCommandLine(m_config));
     TESERRA_TRY(mountAssets());
 

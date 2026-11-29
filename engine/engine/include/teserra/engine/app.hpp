@@ -138,6 +138,11 @@ struct AppConfig {
     /// those defaults may be missing. Initialization fails if a listed directory does not exist, or a scheme
     /// is invalid or listed twice.
     std::vector<AssetMount> mounts{};
+    /// The log file the App writes beside the console output, so a tester has a log to attach; relative
+    /// to the executable's directory unless absolute, empty for none. The App sets up the log only if
+    /// nothing has called log::configure() before it (log::isConfigured()). A file that cannot be opened
+    /// logs a warning and does not fail initialization.
+    std::string logFile = "teserra.log";
     CommandLine args{};
 };
 

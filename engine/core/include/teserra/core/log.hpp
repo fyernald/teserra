@@ -118,6 +118,11 @@ struct LogConfig {
 /// Thread-safe, but meant to be called once at startup.
 [[nodiscard]] Result<void> configure(const LogConfig& config);
 
+/// True once configure() has been called, even if it failed to open the file. engine::App sets up the
+/// log only while this is false, so a game (or a test runner) that configures it first keeps its outputs.
+/// Thread-safe.
+[[nodiscard]] bool isConfigured() noexcept;
+
 /// Writes buffered output (the log file) to disk. Thread-safe.
 void flush();
 
