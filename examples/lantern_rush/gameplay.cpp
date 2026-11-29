@@ -505,17 +505,19 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies) {
 
     // The HUD rides on the camera.
     addHudText(level, state.camera, {-15.5F, 7.9F, 0.0F},
-               scene::Text{.size = 0.55F, .color = kWhite, .pivot = {0.0F, 1.0F}, .layer = 20},
+               scene::Text{.text = {}, .size = 0.55F, .color = kWhite, .pivot = {0.0F, 1.0F}, .layer = 20},
                HudKind::Stats);
     addHudText(level, state.camera, {0.0F, 7.6F, 0.0F},
-               scene::Text{.size = 0.8F,
+               scene::Text{.text = {},
+                           .size = 0.8F,
                            .color = kGold,
                            .align = scene::TextAlign::Center,
                            .pivot = {0.5F, 1.0F},
                            .layer = 20},
                HudKind::Timer);
     addHudText(level, state.camera, {0.0F, 2.5F, 0.0F},
-               scene::Text{.size = 0.7F,
+               scene::Text{.text = {},
+                           .size = 0.7F,
                            .color = kWhite,
                            .align = scene::TextAlign::Center,
                            .pivot = {0.5F, 1.0F},
