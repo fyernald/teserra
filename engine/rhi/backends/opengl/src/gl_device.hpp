@@ -8,6 +8,7 @@
 #include <teserra/core/math.hpp>
 #include <teserra/core/result.hpp>
 #include <teserra/core/types.hpp>
+#include <teserra/rhi/backend/gpu_timing_store.hpp>
 #include <teserra/rhi/backend/validation.hpp>
 #include <teserra/rhi/command_list.hpp>
 #include <teserra/rhi/device.hpp>
@@ -221,6 +222,13 @@ public:
     /// glFinish(); the fences of every slot are signaled then and are deleted.
     void waitIdle() override;
 
+    [[nodiscard]] u64 frameNumber() const noexcept override { return m_frame; }
+    /// Debug groups timed with GL_TIMESTAMP queries (glQueryCounter), read when the frame's slot is reused.
+    [[nodiscard]] bool isGpuTimingSupported() const noexcept override;
+    void setGpuTiming(bool enabled) override { m_gpuTiming = enabled; }
+    [[nodiscard]] bool isGpuTiming() const noexcept override { return m_gpuTiming; }
+    void readGpuTimings(GpuTimingVisitor visit, void* context) override { m_gpuResults.read(visit, context); }
+
     // For the swapchain and tests within the backend.
 
     [[nodiscard]] const GladGLContext& gl() const noexcept { return m_gl; }
@@ -335,6 +343,20 @@ private:
     // Tracy GPU zones per debug group; empty calls without TESERRA_ENABLE_PROFILING. After m_gl, so it is
     // destroyed first.
     std::unique_ptr<GpuProfiler> m_gpuProfiler;
+    // GPU timings (#371): per frame slot, the groups timed in the frame that used it and two queries per
+    // group (begin at 2i, end at 2i + 1), created on first use; finished results until readGpuTimings().
+    struct TimedFrame {
+        backend::GpuTimingFrame groups;
+        std::vector<GLuint> queries;
+        bool timed = false;
+    };
+    bool m_gpuTiming = false;
+    std::array<TimedFrame, kMaxFramesInFlight> m_timedFrames;
+    backend::GpuTimingResults m_gpuResults;
+    // Reads the slot's finished timings into m_gpuResults and prepares it for the frame starting now.
+    void collectGpuTimings(u32 slot);
+    void beginTimedGroup(std::string_view label);
+    void endTimedGroup();
     DeviceLimits m_limits{};
     bool m_validate = false;
     std::thread::id m_thread;

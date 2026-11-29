@@ -273,3 +273,37 @@ TEST_CASE("App on the Null backend: the rhi_triangle frame is recorded and valid
     device.destroy(indices);
     device.destroy(vertices);
 }
+
+#if TESERRA_WITH_PROFILER
+TEST_CASE("App on the Null backend: GPU timings of debug groups land in their profiler frames",
+          "[engine][app][render][profiler]") {
+    Profiler& profiler = Profiler::instance();
+    profiler.setRecording(true);
+    profiler.setPaused(false);
+    profiler.configure({.historyFrames = 32});
+    NullApp fixture(nullConfig(8));
+    REQUIRE(fixture.app.isInitialized());
+    const int exitCode = fixture.app.run({.render = [](App& app, rhi::CommandList& commands) {
+        commands.pushDebugGroup("Clear");
+        commands.beginRenderPass(
+            {.colorAttachments = {{.texture = app.backbuffer(), .loadOp = rhi::LoadOp::Clear}}});
+        commands.endRenderPass();
+        commands.popDebugGroup();
+    }});
+    CHECK(exitCode == 0);
+    CHECK(fixture.device().isGpuTiming());
+
+    // The early frames' timings came back while later frames ran, each into the frame it was recorded in.
+    usize framesWithGpu = 0;
+    for (usize age = 0; age < profiler.frameCount(); ++age) {
+        const ProfileFrame& frame = *profiler.frame(age);
+        for (const ProfileZone& zone : frame.gpuZones) {
+            CHECK(profiler.name(zone.name) == "Clear");
+            CHECK(zone.thread == Profiler::kGpuThread);
+        }
+        framesWithGpu += frame.gpuZones.empty() ? 0 : 1;
+    }
+    CHECK(framesWithGpu >= 4);
+    profiler.configure({});
+}
+#endif

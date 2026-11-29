@@ -240,9 +240,16 @@ void ProfilerWindow::drawTimeline(const Profiler& profiler, const ProfileFrame& 
     const ImVec2 end(origin.x + width, origin.y + height);
     draw.AddRectFilled(origin, end, IM_COL32(20, 20, 24, 255));
     draw.PushClipRect(origin, end, true);
-    const f64 duration = static_cast<f64>(std::max<u64>(frame.durationNs(), 1));
+    // The frame, widened to the GPU work it submitted, which runs on after the CPU's frame ends.
+    u64 rangeStart = frame.startNs;
+    u64 rangeEnd = frame.endNs;
+    for (const ProfileZone& zone : frame.gpuZones) {
+        rangeStart = std::min(rangeStart, zone.startNs);
+        rangeEnd = std::max(rangeEnd, zone.endNs);
+    }
+    const f64 duration = static_cast<f64>(std::max<u64>(rangeEnd - rangeStart, 1));
     const auto xOf = [&](u64 ns) {
-        const f64 fraction = (static_cast<f64>(ns) - static_cast<f64>(frame.startNs)) / duration;
+        const f64 fraction = (static_cast<f64>(ns) - static_cast<f64>(rangeStart)) / duration;
         return origin.x + static_cast<f32>((fraction - m_viewStart) / m_viewLength * static_cast<f64>(width));
     };
     ImFont* const font = ImGui::GetFont();
@@ -308,7 +315,7 @@ void ProfilerWindow::drawTimeline(const Profiler& profiler, const ProfileFrame& 
         ImGui::EndTooltip();
     }
     ImGui::TextDisabled("Wheel: zoom   Drag: pan   Double-click: whole frame   (%.3f ms visible)",
-                        toMs(frame.durationNs()) * m_viewLength);
+                        toMs(rangeEnd - rangeStart) * m_viewLength);
 }
 
 void ProfilerWindow::drawTable(const Profiler& profiler, const ProfileFrame& frame) {

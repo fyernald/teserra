@@ -9,6 +9,7 @@ teserra_add_module(rhi LAYER 2
         include/teserra/rhi/command_list.hpp
         include/teserra/rhi/device.hpp
         include/teserra/rhi/format.hpp
+        include/teserra/rhi/gpu_timing.hpp
         include/teserra/rhi/handles.hpp
         include/teserra/rhi/limits.hpp
         include/teserra/rhi/pipeline.hpp

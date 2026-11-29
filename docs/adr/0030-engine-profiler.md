@@ -44,7 +44,7 @@ We will keep the macros as the only instrumentation and give them a second consu
 - One global instance: tests that use it share it (they `configure()` it first).
 
 **Follow-up work**
-- #370: the Profiler window. #371: GPU timestamp queries, added to frames as GPU zones.
+- #370: the Profiler window. #371: GPU timings of debug groups (timestamp queries in the RHI), added to frames as GPU zones: since every pass already opens a debug group, the RHI times debug groups rather than asking the renderer to place timestamps ([rhi.md: GPU timings](../architecture/rhi.md#gpu-timings)).
 
 ## Revisit if
 

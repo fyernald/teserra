@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <format>
 #include <optional>
@@ -173,6 +174,11 @@ GlDevice::~GlDevice() {
     requireContextThread();
     m_context.makeCurrent();
     m_swapchain.reset();
+    for (const TimedFrame& timed : m_timedFrames) {
+        if (!timed.queries.empty()) {
+            m_gl.DeleteQueries(static_cast<GLsizei>(timed.queries.size()), timed.queries.data());
+        }
+    }
     for (const GLsync fence : m_fences) {
         if (fence != nullptr) {
             m_gl.DeleteSync(fence);
@@ -876,7 +882,74 @@ void GlDevice::beginFrame() {
         list.reset();
     }
     m_commandListsInUse = 0;
+    collectGpuTimings(frameSlot());
     m_inFrame = true;
+}
+
+bool GlDevice::isGpuTimingSupported() const noexcept {
+    return m_gl.QueryCounter != nullptr && m_gl.GenQueries != nullptr &&
+           m_gl.GetQueryObjectui64v != nullptr && m_gl.GetInteger64v != nullptr;
+}
+
+void GlDevice::collectGpuTimings(u32 slot) {
+    TimedFrame& timed = m_timedFrames[slot];
+    if (timed.timed) {
+        // waitForFrameSlot() waited for this slot's fence, so the GPU has written every query of its frame.
+        for (const backend::GpuTimingFrame::Group& group : timed.groups.groups()) {
+            if (!group.closed) {
+                continue;
+            }
+            GLuint64 begin = 0;
+            GLuint64 end = 0;
+            m_gl.GetQueryObjectui64v(timed.queries[group.begin], GL_QUERY_RESULT, &begin);
+            m_gl.GetQueryObjectui64v(timed.queries[group.end], GL_QUERY_RESULT, &end);
+            const i64 offset = timed.groups.offsetNs();
+            m_gpuResults.add(timed.groups.name(group), static_cast<u64>(static_cast<i64>(begin) + offset),
+                             static_cast<u64>(static_cast<i64>(end) + offset), group.depth,
+                             timed.groups.frame());
+        }
+    }
+    timed.timed = m_gpuTiming && isGpuTimingSupported();
+    i64 offset = 0;
+    if (timed.timed) {
+        if (timed.queries.empty()) {
+            timed.queries.resize(Device::kMaxGpuTimingsPerFrame * 2);
+            m_gl.GenQueries(static_cast<GLsizei>(timed.queries.size()), timed.queries.data());
+        }
+        // The GPU's clock now against the CPU's steady clock: converts this frame's timestamps.
+        GLint64 gpuNow = 0;
+        m_gl.GetInteger64v(GL_TIMESTAMP, &gpuNow);
+        const auto cpuNow = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                std::chrono::steady_clock::now().time_since_epoch())
+                                .count();
+        offset = static_cast<i64>(cpuNow) - static_cast<i64>(gpuNow);
+    }
+    timed.groups.reset(m_frame, offset);
+}
+
+void GlDevice::beginTimedGroup(std::string_view label) {
+    TimedFrame& timed = m_timedFrames[frameSlot()];
+    if (!m_inFrame || !timed.timed) {
+        return;
+    }
+    const usize index = timed.groups.groups().size();
+    if (timed.groups.begin(label, index * 2)) {
+        m_gl.QueryCounter(timed.queries[index * 2], GL_TIMESTAMP);
+    }
+}
+
+void GlDevice::endTimedGroup() {
+    TimedFrame& timed = m_timedFrames[frameSlot()];
+    if (!m_inFrame || !timed.timed) {
+        return;
+    }
+    if (timed.groups.endIsTimed()) {
+        const usize index = timed.groups.closingGroup();
+        m_gl.QueryCounter(timed.queries[(index * 2) + 1], GL_TIMESTAMP);
+        timed.groups.end((index * 2) + 1);
+    } else {
+        timed.groups.end(0);
+    }
 }
 
 void GlDevice::endFrame() {
@@ -972,9 +1045,11 @@ void GlDevice::replay(const CommandList& commands) {
                 if (m_gpuProfiler) {
                     m_gpuProfiler->begin(label);
                 }
+                beginTimedGroup(label);
                 break;
             }
             case CommandType::PopDebugGroup:
+                endTimedGroup();
                 if (m_gpuProfiler) {
                     m_gpuProfiler->end();
                 }

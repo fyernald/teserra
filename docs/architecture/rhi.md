@@ -409,6 +409,15 @@ device.endFrame();
 - `Upload` and `Readback` buffers are **persistently mapped**: `device.map(buffer)` returns the same `std::span<std::byte>` of the whole buffer for its lifetime, and there is no `unmap`. The renderer's per-frame ring buffers write through it; the caller is responsible for not overwriting regions still in flight (the ring buffer partitions by frame slot). `GpuOnly` buffers cannot be mapped.
 - Readback: `cmd.copyTextureToBuffer({.buffer = readback, .texture = target, .width = w, .height = h})` (a `BufferTextureCopy`, which also describes uploads with `copyBufferToTexture`), then after the frame's fence (or `waitIdle()` in tests), `map()` the readback buffer. Row 0 is the top row. Depth textures cannot be copied in either direction in v1: Vulkan copies one aspect of a depth-stencil image at a time, and `BufferTextureCopy` has no aspect yet.
 
+## GPU timings
+
+`Device::setGpuTiming(true)` times every debug group of the submitted command lists on the GPU (#371, [ADR-0030](../adr/0030-engine-profiler.md)): the renderer already wraps each pass in one, so every pass is measured without extra calls. Results come back once the GPU has finished the frame (when its slot is reused, so nothing waits) through `readGpuTimings()` / `forEachGpuTiming()`: name, depth, the frame number it was submitted in, and start and end on the CPU's steady clock (converted from the GPU's clock at the start of each frame). At most `kMaxGpuTimingsPerFrame` (128) groups per frame are timed. The App feeds them to the engine profiler, whose Profiler window shows a GPU lane.
+
+- **OpenGL:** two `GL_TIMESTAMP` queries per group (`glQueryCounter`), a pool per frame slot, read with `glGetQueryObjectui64v` after the slot's fence; the clock offset from `glGetInteger64v(GL_TIMESTAMP)`.
+- **Null:** the CPU's time at submission (durations near zero), delivered with the same delay, for tests.
+- **Vulkan (future):** `vkCmdWriteTimestamp` at the debug label's begin and end into a query pool per frame slot, `vkGetQueryPoolResults`, and `VK_EXT_calibrated_timestamps` for the clock.
+- Backends store groups and results in `rhi::backend::GpuTimingFrame` and `GpuTimingResults` (fixed memory). The `Device` functions have defaults (unsupported), so custom backends keep compiling.
+
 ## Validation layer
 
 With `enableValidation`, the RHI's common code checks before anything reaches a backend:

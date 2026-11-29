@@ -15,6 +15,7 @@
 #include <teserra/core/handle_pool.hpp>
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
+#include <teserra/rhi/backend/gpu_timing_store.hpp>
 #include <teserra/rhi/backend/validation.hpp>
 #include <teserra/rhi/command_list.hpp>
 #include <teserra/rhi/device.hpp>
@@ -145,6 +146,14 @@ public:
     /// Completes every ended frame on the fake GPU. Outside a frame, that releases every destroyed object.
     void waitIdle() override;
 
+    [[nodiscard]] u64 frameNumber() const noexcept override { return m_frame; }
+    /// GPU timings on the null device: the CPU's time when each debug group is submitted, so durations are
+    /// near zero; the results arrive when the frame's slot is reused, as with a real GPU.
+    [[nodiscard]] bool isGpuTimingSupported() const noexcept override { return true; }
+    void setGpuTiming(bool enabled) override { m_gpuTiming = enabled; }
+    [[nodiscard]] bool isGpuTiming() const noexcept override { return m_gpuTiming; }
+    void readGpuTimings(GpuTimingVisitor visit, void* context) override { m_gpuResults.read(visit, context); }
+
     // Inspection, for tests.
 
     /// The lists submitted since the last beginFrame(), in order. They stay valid until their frame slot is
@@ -237,6 +246,14 @@ private:
 
     u64 m_frame = 0;
     bool m_inFrame = false;
+    bool m_gpuTiming = false;
+    // Per frame slot, the groups timed in the frame that used it (when `timed`), and the finished results.
+    struct TimedFrame {
+        backend::GpuTimingFrame groups;
+        bool timed = false;
+    };
+    std::array<TimedFrame, kMaxFramesInFlight> m_timedFrames;
+    backend::GpuTimingResults m_gpuResults;
     u64 m_completedFrames = 0;
     // A destroyed object and the last frame that may use it; type-erased, so one queue holds every kind.
     struct Retired {

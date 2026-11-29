@@ -328,6 +328,13 @@ private:
     std::unique_ptr<JobSystem> m_jobs;
     // Whether the active scene runs its waves of parallel() systems in parallel (the Jobs window's checkbox).
     bool m_parallelSystems = true;
+#if TESERRA_WITH_PROFILER
+    // The profiler frame each recent device frame was recorded in, by device frame number modulo the size:
+    // GPU timings come back a few frames later and are added to that frame.
+    std::array<u64, 16> m_profilerFrameOfDeviceFrame{};
+    // Adds the GPU timings the device has finished to their profiler frames.
+    void collectGpuTimings();
+#endif
     // Services in dependency order: members are destroyed in reverse, the device before the window
     // before the platform.
     std::unique_ptr<platform::Platform> m_platform;
