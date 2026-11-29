@@ -203,14 +203,13 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
         TESERRA_TRY_ASSIGN(m_device, rhi::createDevice(desc, m_window.get(), compiledBackends()));
     }
 
-    m_assets.emplace(assets::AssetRegistryConfig{.mounts = &*m_mounts});
-    m_assets->registerLoader<assets::ImageData>(std::make_unique<assets::ImageLoader>());
-    m_assets->registerLoader<assets::TiledMap>(std::make_unique<assets::TiledMapLoader>());
+    assets::AssetRegistry& registry = m_assets.emplace(assets::AssetRegistryConfig{.mounts = &*m_mounts});
+    registry.registerLoader<assets::ImageData>(std::make_unique<assets::ImageLoader>());
+    registry.registerLoader<assets::TiledMap>(std::make_unique<assets::TiledMapLoader>());
     if (m_device) {
-        TESERRA_TRY(renderer::registerAssetLoaders(*m_assets, *m_device));
+        TESERRA_TRY(renderer::registerAssetLoaders(registry, *m_device));
         TESERRA_TRY(createRenderer());
         // The embedded default font, which texts without a font of their own draw with (ADR-0031).
-        assets::AssetRegistry& registry = *m_assets;
         rhi::Device& device = *m_device;
         m_defaultFont = registry.load<renderer::Font>(
             "engine://fonts/default.tfont", [&registry, &device]() -> Result<renderer::Font> {
@@ -219,7 +218,7 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
                                               "engine://fonts/default.tfont");
             });
     }
-    audio::registerAssetLoaders(*m_assets);
+    audio::registerAssetLoaders(registry);
     TESERRA_TRY_ASSIGN(m_audio, createAudio(m_config.audio));
 
 #if TESERRA_WITH_DEBUG_UI
