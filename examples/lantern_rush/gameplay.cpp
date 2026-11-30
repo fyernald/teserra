@@ -146,6 +146,8 @@ void followPlayer(ecs::SystemContext& ctx) {
 // What each kind of enemy is like; health grows with time (toughness).
 struct EnemySpec {
     const teserra::assets::Asset<teserra::renderer::Texture>* texture;
+    /// The animation strip; none for the Shade Lord.
+    const teserra::assets::Asset<teserra::renderer::SpriteSheet>* frames;
     f32 size;
     f32 health;
     f32 speed;
@@ -155,15 +157,35 @@ struct EnemySpec {
 EnemySpec specOf(EnemyKind kind, const Art& art) {
     switch (kind) {
         case EnemyKind::Wisp:
-            return {.texture = &art.wisp, .size = 0.65F, .health = 5.0F, .speed = 4.2F, .xp = 1};
+            return {.texture = &art.wisp,
+                    .frames = &art.wispFrames,
+                    .size = 0.65F,
+                    .health = 5.0F,
+                    .speed = 4.2F,
+                    .xp = 1};
         case EnemyKind::Brute:
-            return {.texture = &art.brute, .size = kBruteSize, .health = 40.0F, .speed = 1.6F, .xp = 5};
+            return {.texture = &art.brute,
+                    .frames = &art.bruteFrames,
+                    .size = kBruteSize,
+                    .health = 40.0F,
+                    .speed = 1.6F,
+                    .xp = 5};
         case EnemyKind::Lord:
-            return {.texture = &art.lord, .size = 3.2F, .health = 900.0F, .speed = 1.5F, .xp = 0};
+            return {.texture = &art.lord,
+                    .frames = nullptr,
+                    .size = 3.2F,
+                    .health = 900.0F,
+                    .speed = 1.5F,
+                    .xp = 0};
         case EnemyKind::Shade:
             break;
     }
-    return {.texture = &art.shade, .size = kEnemySize, .health = 10.0F, .speed = 2.3F, .xp = 1};
+    return {.texture = &art.shade,
+            .frames = &art.shadeFrames,
+            .size = kEnemySize,
+            .health = 10.0F,
+            .speed = 2.3F,
+            .xp = 1};
 }
 
 ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, Vec2 around,
@@ -191,6 +213,12 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
                                      .maxHealth = health,
                                      .speed = spec.speed + (state.random() * 0.4F),
                                      .xp = spec.xp});
+    if (spec.frames != nullptr) {
+        // Each starts somewhere in its wobble, so a crowd does not move in step.
+        commands.add<scene::SpriteAnimation>(
+            enemy, scene::SpriteAnimation{
+                       .sheet = *spec.frames, .fps = 7.0F, .setSize = false, .time = state.random()});
+    }
     ++state.enemies;
     return enemy;
 }
@@ -362,6 +390,9 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
         commands.add<scene::Collider>(spark,
                                       scene::Collider{.size = Vec2{0.4F}, .layer = kSparkLayer, .mask = 0});
         commands.add<Spark>(spark, Spark{.xp = xp});
+        commands.add<scene::SpriteAnimation>(
+            spark, scene::SpriteAnimation{
+                       .sheet = art.sparkFrames, .fps = 8.0F, .setSize = false, .time = state.random()});
     };
     if (enemy.kind == EnemyKind::Lord) {
         // A burst of 24 big sparks in a ring.
@@ -728,6 +759,11 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
     level.add<scene::Collider>(state.player,
                                scene::Collider{.size = Vec2{0.7F}, .layer = kPlayerLayer, .mask = 0});
     level.add<Player>(state.player);
+    level.add<scene::SpriteAnimation>(state.player,
+                                      scene::SpriteAnimation{.sheet = art.bearerFrames,
+                                                             .fps = 10.0F,
+                                                             .mode = scene::AnimationMode::PingPong,
+                                                             .setSize = false});
     // The lantern's light: a large soft glow that rides on the bearer.
     const ecs::Entity glow = level.spawn();
     level.add<scene::Transform>(glow);

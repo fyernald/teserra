@@ -16,6 +16,13 @@ struct Art {
     teserra::assets::Asset<teserra::renderer::Texture> lord;
     teserra::assets::Asset<teserra::renderer::Texture> bolt;
     teserra::assets::Asset<teserra::renderer::Texture> spark;
+    /// Four-frame strips for SpriteAnimation: the shades' wobble, the wisps' sway, the bearer's flickering
+    /// flame, the sparks' twinkle.
+    teserra::assets::Asset<teserra::renderer::SpriteSheet> shadeFrames;
+    teserra::assets::Asset<teserra::renderer::SpriteSheet> bruteFrames;
+    teserra::assets::Asset<teserra::renderer::SpriteSheet> wispFrames;
+    teserra::assets::Asset<teserra::renderer::SpriteSheet> bearerFrames;
+    teserra::assets::Asset<teserra::renderer::SpriteSheet> sparkFrames;
     teserra::assets::Asset<teserra::renderer::Texture> glow;
     teserra::assets::Asset<teserra::renderer::Texture> ember;
     teserra::assets::Asset<teserra::renderer::Texture> ring;
