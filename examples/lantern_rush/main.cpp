@@ -14,6 +14,7 @@
 //   teserra_lantern_rush --frames 600 --hidden-window     smoke run
 //   teserra_lantern_rush --autoplay                       a demo: the archer wanders, cannot die, has every
 //                                                         weapon and picks its upgrades
+//   teserra_lantern_rush --autoplay --seconds 600         the demo, quitting after that much play
 //   teserra_lantern_rush --stress 3000                    keep 3,000 goblins alive, invulnerable, without
 //                                                         vsync, and log the frame time every 5 seconds
 //                                                         (#396)
@@ -45,17 +46,17 @@ bool hasFlag(const teserra::engine::CommandLine& args, std::string_view flag) {
     return false;
 }
 
-// The number after --stress, or 0.
-u32 stressArgument(const teserra::engine::CommandLine& args) {
+// The number after `flag`, or 0.
+u32 numberArgument(const teserra::engine::CommandLine& args, std::string_view flag) {
     for (int i = 1; i + 1 < args.argc; ++i) {
-        if (std::string_view(args.argv[i]) == "--stress") {
+        if (std::string_view(args.argv[i]) == flag) {
             const std::string_view value = args.argv[i + 1];
             u32 count = 0;
             const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), count);
             if (error == std::errc{} && end == value.data() + value.size()) {
                 return count;
             }
-            TESERRA_LOG_WARN(LogCategory::App, "--stress needs a number of goblins, not '{}'", value);
+            TESERRA_LOG_WARN(LogCategory::App, "{} needs a number, not '{}'", flag, value);
         }
     }
     return 0;
@@ -64,7 +65,8 @@ u32 stressArgument(const teserra::engine::CommandLine& args) {
 } // namespace
 
 int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
-    const u32 stress = stressArgument({argc, argv});
+    const u32 stress = numberArgument({argc, argv}, "--stress");
+    const u32 seconds = numberArgument({argc, argv}, "--seconds");
     const bool autoplay = hasFlag({argc, argv}, "--autoplay");
     // A stress run measures the frame time, so it must not wait for the display.
     // Nearest filtering: the sprites are pixel art.
@@ -160,7 +162,7 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
             if (requests.volumesChanged) {
                 applyVolumes(running, state);
             }
-            if (requests.quit) {
+            if (requests.quit || (seconds > 0 && state.seconds >= static_cast<f32>(seconds))) {
                 running.quit();
             }
             if (stress > 0) {

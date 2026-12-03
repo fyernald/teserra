@@ -57,6 +57,11 @@ constexpr f32 kKnockDecay = 12.0F;
 constexpr f32 kPopSeconds = 0.14F;
 // The width of the bearer's feet, for walking.
 constexpr f32 kBearerWidth = 0.6F;
+// A flying bag's box against the walls: walk()'s foot box, centered on the bag.
+constexpr f32 kGoldWidth = 0.3F;
+constexpr f32 kGoldFeet = 0.2F;
+// How near a trunk something has to come to shake the tree.
+constexpr f32 kBrush = 1.15F;
 // Goblins closer than this head straight for the bearer instead of following the flow field.
 constexpr f32 kDirectRange = 1.5F;
 // How fast crowding goblins are pushed apart at most, in units a second.
@@ -85,6 +90,12 @@ void play(ecs::SystemContext& ctx, GameState& state,
         (void)audio->engine->play(clip.get(), {.volume = volume});
         state.soundTimer = 0.04F;
     }
+}
+
+// The demo's promise that nothing ends a frame in a wall: asserted in Debug, counted for its report.
+void checkGround(GameState& state, bool free) {
+    state.inWalls += free ? 0U : 1U;
+    TESERRA_ASSERT(free, "something ended a frame inside a wall");
 }
 
 Vec2 playerPosition(ecs::SystemContext& ctx, const GameState& state) {
@@ -173,6 +184,9 @@ void movePlayer(ecs::SystemContext& ctx) {
     transform->setPosition2D(next);
     if (scene::SpriteRenderer* sprite = ctx.tryGet<scene::SpriteRenderer>(state.player)) {
         sprite->sortDepth = -(next.y - kFeet);
+    }
+    if (state.autoplay) {
+        checkGround(state, canStand(island, next, kBearerWidth, kFeet, -0.01F));
     }
 }
 
@@ -303,13 +317,13 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
     return enemy;
 }
 
-// The mix of the crowd by its level: torches, then TNT goblins and later barrels.
-EnemyKind nextKind(GameState& state, u32 crowd) {
+// The mix of the crowd by how hot the round is: torches, then TNT goblins and later barrels.
+EnemyKind nextKind(GameState& state, f32 hot) {
     const f32 roll = state.random();
-    if (crowd >= balance::kBrutesFromLevel && roll < balance::kBruteShare) {
+    if (hot >= balance::kBrutesFromHeat && roll < balance::kBruteShare) {
         return EnemyKind::Brute;
     }
-    if (crowd >= balance::kWispsFromLevel && roll < balance::kWispShare) {
+    if (hot >= balance::kWispsFromHeat && roll < balance::kWispShare) {
         return EnemyKind::Wisp;
     }
     return EnemyKind::Shade;
@@ -333,13 +347,13 @@ void spawnWaves(ecs::SystemContext& ctx) {
         }
         return;
     }
-    // Thin at first; the crowd and how many of it live at once grow with the bearer's level.
-    const u32 crowd = balance::crowdLevel(state.level, state.seconds);
-    const u32 cap = std::min(balance::maxAlive(crowd), kMaxEnemies);
-    state.spawnBudget += balance::spawnsPerSecond(crowd) * ctx.resource<const scene::Time>().deltaSeconds();
+    // Thin at first; the crowd and how many of it live at once grow with time and the bearer's level.
+    const f32 hot = balance::heat(state.level, state.seconds);
+    const u32 cap = std::min(balance::maxAlive(hot), kMaxEnemies);
+    state.spawnBudget += balance::spawnsPerSecond(hot) * ctx.resource<const scene::Time>().deltaSeconds();
     while (state.spawnBudget >= 1.0F && state.enemies < cap) {
         state.spawnBudget -= 1.0F;
-        const EnemyKind kind = nextKind(state, crowd);
+        const EnemyKind kind = nextKind(state, hot);
         if (const std::optional<Vec2> at = spawnPoint(state, island, around, specOf(kind))) {
             spawnEnemy(ctx, state, art, *at, kind);
         }
@@ -408,8 +422,8 @@ void chase(ecs::SystemContext& ctx) {
         const Vec2 next = walk(query, *walls, at, step, spec.width, spec.feet());
         transform.setPosition2D(next);
         sprite.sortDepth = -(next.y - spec.feet());
-        if (state.autoplay && !canStand(island, next, spec.width, spec.feet(), -0.01F)) {
-            ++state.inWalls;
+        if (state.autoplay) {
+            checkGround(state, canStand(island, next, spec.width, spec.feet(), -0.01F));
         }
         // It looks where it goes, and swings once it is there.
         const f32 look = distance < kDirectRange ? toBearer.x : heading.x;
@@ -590,10 +604,12 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
         state.puffs[state.puffCount++] = where;
     }
     const Island& island = ctx.resource<const Island>();
+    // Where it stood: its feet are on free ground, which the middle of its sprite may not be.
+    const Vec2 stood = footing(where, specOf(enemy.kind).feet());
     const auto dropGold = [&](Vec2 at, u32 xp) {
         // Never out of reach in the water or behind a wall.
         if (island.walk.blocked(island.walk.cellAt(at))) {
-            at = where;
+            at = stood;
         }
         // A bag already lying there takes it, so a long fight does not leave thousands of them.
         std::vector<ecs::Entity> lying;
@@ -628,7 +644,7 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
         // A burst of 24 big bags in a ring.
         for (u32 i = 0; i < 24; ++i) {
             const f32 angle = 6.2831853F * static_cast<f32>(i) / 24.0F;
-            dropGold(where +
+            dropGold(stood +
                          (Vec2{std::cos(angle), std::sin(angle)} * (1.0F + (0.6F * static_cast<f32>(i % 3)))),
                      5);
         }
@@ -637,7 +653,7 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
         state.lordFellAt = where;
         return;
     }
-    dropGold(where, enemy.xp);
+    dropGold(stood, enemy.xp);
 }
 
 void hitEnemies(ecs::SystemContext& ctx) {
@@ -649,15 +665,13 @@ void hitEnemies(ecs::SystemContext& ctx) {
     const auto& grid = ctx.resource<const scene::CollisionState>();
     const Art& art = ctx.resource<const Art>();
     ecs::Commands& commands = ctx.commands();
-    const scene::Tilemap* map = mapOf(ctx, ctx.resource<const Island>());
-    const scene::TilemapLayer* walls = map != nullptr ? map->findLayer("collision") : nullptr;
     std::vector<ecs::Entity> touched;
     bool hit = false;
     for (auto [entity, transform, bolt] : ctx.view<scene::Transform, Bolt>()) {
         const Vec2 at = transform.position2D() + (bolt.velocity * dt);
         transform.setPosition2D(at);
         bolt.life -= dt;
-        bool spent = bolt.life <= 0.0F || (walls != nullptr && stopsArrows(*walls, at));
+        bool spent = bolt.life <= 0.0F; // arrows fly over whatever stands: any goblin can be shot
         touched.clear();
         scene::queryRadius(grid, at, 0.4F, kEnemyLayer, touched);
         for (const ecs::Entity target : touched) {
@@ -818,6 +832,13 @@ void collectSparks(ecs::SystemContext& ctx) {
         }
     }
     bool collected = false;
+    const Island& island = ctx.resource<const Island>();
+    const scene::Tilemap* map = mapOf(ctx, island);
+    const scene::TilemapLayer* walls = map != nullptr ? map->findLayer("collision") : nullptr;
+    if (walls == nullptr) {
+        return;
+    }
+    const scene::TilemapQuery query(*map, teserra::Mat4{1.0F});
     for (auto [entity, transform, spark] : ctx.view<scene::Transform, Spark>()) {
         if (spark.popping >= 0.0F) {
             // Squashing on the bearer.
@@ -845,8 +866,17 @@ void collectSparks(ecs::SystemContext& ctx) {
             collected = true;
             continue;
         }
-        transform.setPosition2D(transform.position2D() +
-                                (offset / distance * std::min(distance, 12.0F * dt)));
+        // Straight to the bearer; where something stands between, round it the way the goblins walk.
+        const Vec2 at = transform.position2D();
+        const f32 reach = std::min(distance, 12.0F * dt);
+        Vec2 next = walk(query, *walls, at, offset / distance * reach, kGoldWidth, kGoldFeet);
+        if (teserra::math::length(next - at) < reach * 0.5F) {
+            next = walk(query, *walls, at, island.way->field().sample(at) * reach, kGoldWidth, kGoldFeet);
+        }
+        transform.setPosition2D(next);
+        if (state.autoplay) {
+            checkGround(state, !island.walk.blocked(island.walk.cellAt(next)));
+        }
     }
     const Art& art = ctx.resource<const Art>();
     if (collected) {
@@ -876,8 +906,7 @@ void hurtPlayer(ecs::SystemContext& ctx) {
     if (touching.empty()) {
         return;
     }
-    const auto crowd = static_cast<f32>(std::min<usize>(touching.size(), balance::kContactCrowd));
-    state.health -= balance::kContactDamage + (balance::kContactDamagePerShade * crowd);
+    state.health -= balance::contactDamage(static_cast<u32>(touching.size()), state.seconds);
     state.hurtCooldown = balance::kHurtCooldown;
     play(ctx, state, ctx.resource<const Art>().hurt, 0.8F, true);
     state.shakeRequest += 0.45F;
@@ -1032,6 +1061,44 @@ void animateBearer(ecs::SystemContext& ctx) {
 }
 
 // Skulls and blasts go once they have played.
+// A tree shakes once when the bearer, a goblin or an arrow comes to its trunk.
+void rustleTrees(ecs::SystemContext& ctx) {
+    const GameState& state = ctx.resource<const GameState>();
+    if (state.phase != RoundPhase::Playing) {
+        return;
+    }
+    const Island& island = ctx.resource<const Island>();
+    const auto brush = [&](Vec2 at) {
+        const teserra::IVec2 cell = island.walk.cellAt(at);
+        for (teserra::i32 y = -1; y <= 1; ++y) {
+            for (teserra::i32 x = -1; x <= 1; ++x) {
+                const ecs::Entity entity = island.treeAt(cell + teserra::IVec2{x, y});
+                if (entity == ecs::Entity{}) {
+                    continue;
+                }
+                if (Tree* tree = ctx.tryGet<Tree>(entity);
+                    tree != nullptr && teserra::math::length(at - tree->trunk) < kBrush) {
+                    tree->touched = true;
+                }
+            }
+        }
+    };
+    brush(footing(playerPosition(ctx, state), kFeet));
+    for (auto [entity, transform, enemy] : ctx.view<const scene::Transform, const Enemy>()) {
+        brush(footing(transform.position2D(), specOf(enemy.kind).feet()));
+    }
+    for (auto [entity, transform, bolt] : ctx.view<const scene::Transform, const Bolt>()) {
+        brush(footing(transform.position2D(), kFeet));
+    }
+    for (auto [entity, tree, animation] : ctx.view<Tree, scene::SpriteAnimation>()) {
+        if (tree.touched && !tree.occupied && !animation.playing) {
+            animation.play();
+        }
+        tree.occupied = tree.touched;
+        tree.touched = false;
+    }
+}
+
 void clearRemains(ecs::SystemContext& ctx) {
     GameState& state = ctx.resource<GameState>();
     const f32 dt = ctx.resource<const scene::Time>().deltaSeconds();
@@ -1203,7 +1270,6 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .writes<Spark>()
         .writesResource<GameState>()
         .readsResource<Island>()
-        .reads<scene::Tilemap>()
         .readsResource<Art>()
         .readsResource<scene::Time>()
         .readsResource<scene::CollisionState>()
@@ -1212,6 +1278,15 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .writes<Bolt>()
         .writes<Enemy>()
         .after("lantern_fire");
+    systems.add(Phase::Update, "lantern_rustle_trees", rustleTrees)
+        .readsResource<GameState>()
+        .readsResource<Island>()
+        .reads<scene::Transform>()
+        .reads<Enemy>()
+        .reads<Bolt>()
+        .writes<Tree>()
+        .writes<scene::SpriteAnimation>()
+        .after("lantern_hit_enemies");
     systems.add(Phase::Update, "lantern_embers", burnWithEmbers)
         .writes<Spark>()
         .writesResource<GameState>()
@@ -1239,6 +1314,8 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .after("lantern_embers");
     systems.add(Phase::Update, "lantern_collect_sparks", collectSparks)
         .writesResource<GameState>()
+        .readsResource<Island>()
+        .reads<scene::Tilemap>()
         .readsResource<Art>()
         .readsResource<scene::Time>()
         .readsResource<scene::CollisionState>()

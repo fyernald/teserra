@@ -108,33 +108,33 @@ inline constexpr f32 kEmberBurnInterval = 0.6F;
     return std::min(6.0F, 3.5F + (0.5F * static_cast<f32>(level)));
 }
 
-// The crowd grows with the bearer's level, so it is thin at first and a horde only much later. Time sets a
-// slow floor under that level, for a player who leaves the XP lying.
-inline constexpr f32 kSecondsPerCrowdLevel = 40.0F;
-[[nodiscard]] constexpr u32 crowdLevel(u32 level, f32 seconds) {
-    return std::max(level, 1U + static_cast<u32>(std::max(0.0F, seconds) / kSecondsPerCrowdLevel));
+// How hot the round is. A minute played is one step and six of the bearer's levels another, so the opening is
+// calm whatever the bearer does and the horde comes later, sooner for one who grows fast.
+inline constexpr f32 kSecondsPerHeat = 60.0F;
+inline constexpr f32 kLevelsPerHeat = 6.0F;
+[[nodiscard]] constexpr f32 heat(u32 level, f32 seconds) {
+    return (std::max(0.0F, seconds) / kSecondsPerHeat) +
+           (static_cast<f32>(std::max(level, 1U) - 1) / kLevelsPerHeat);
 }
 /// Enemies that arrive a second.
-[[nodiscard]] constexpr f32 spawnsPerSecond(u32 crowd) {
-    const auto n = static_cast<f32>(std::max(crowd, 1U) - 1);
-    return std::min(30.0F, 0.9F + (0.2F * n) + (0.025F * n * n));
+[[nodiscard]] constexpr f32 spawnsPerSecond(f32 hot) {
+    return std::min(30.0F, 0.4F + (0.1F * hot) + (0.12F * hot * hot));
 }
 /// Enemies alive at once at most; no more arrive until some fall.
-[[nodiscard]] constexpr u32 maxAlive(u32 crowd) {
-    const auto n = static_cast<f32>(std::max(crowd, 1U) - 1);
-    return static_cast<u32>(std::min(600.0F, 18.0F + (7.0F * n) + (0.4F * n * n)));
+[[nodiscard]] constexpr u32 maxAlive(f32 hot) {
+    return static_cast<u32>(std::min(600.0F, 8.0F + (4.0F * hot) + (2.5F * hot * hot)));
 }
 /// From this time on, health grows by one base health every kToughnessSeconds. Before it, one bolt takes a
 /// Shade.
-inline constexpr f32 kToughnessFrom = 20.0F;
-inline constexpr f32 kToughnessSeconds = 45.0F;
-/// The crowd levels from which wisps (the TNT goblins) and brutes (the barrels) join.
-inline constexpr u32 kWispsFromLevel = 4;
-inline constexpr u32 kBrutesFromLevel = 7;
+inline constexpr f32 kToughnessFrom = 60.0F;
+inline constexpr f32 kToughnessSeconds = 60.0F;
+/// The heat from which wisps (the TNT goblins) and brutes (the barrels) join.
+inline constexpr f32 kWispsFromHeat = 2.5F;
+inline constexpr f32 kBrutesFromHeat = 5.0F;
 inline constexpr f32 kWispShare = 0.35F; ///< of the crowd once wisps come, brutes included
 inline constexpr f32 kBruteShare = 0.14F;
-inline constexpr f32 kFirstLordSeconds = 90.0F;
-inline constexpr f32 kLordEverySeconds = 90.0F;
+inline constexpr f32 kFirstLordSeconds = 150.0F;
+inline constexpr f32 kLordEverySeconds = 120.0F;
 
 struct EnemyStats {
     f32 size;
@@ -153,10 +153,18 @@ inline constexpr f32 kContactDamage = 7.0F;
 inline constexpr f32 kContactDamagePerShade = 1.5F;
 inline constexpr u32 kContactCrowd = 6; ///< shades beyond this many do not add damage
 inline constexpr f32 kHurtCooldown = 0.6F;
+/// The crowd hits harder by this share for every minute played.
+inline constexpr f32 kContactGrowthPerMinute = 0.1F;
+[[nodiscard]] constexpr f32 contactDamage(u32 touching, f32 seconds) {
+    const auto crowd = static_cast<f32>(std::min(touching, kContactCrowd));
+    return (kContactDamage + (kContactDamagePerShade * crowd)) *
+           (1.0F + (kContactGrowthPerMinute * std::max(0.0F, seconds) / 60.0F));
+}
 
 [[nodiscard]] constexpr u32 xpForNextLevel(u32 level) {
-    // Grows faster than linearly, so a horde's gold does not race the level, and with it the horde, away.
-    return 4 + (level * 3) + ((level * level) / 6);
+    // Cheap at first, while goblins are few; then faster than linearly, so a horde's gold does not race the
+    // level away.
+    return 3 + (level * 2) + ((level * level) / 4);
 }
 
 } // namespace balance

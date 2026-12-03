@@ -23,9 +23,6 @@ using teserra::LogCategory;
 using teserra::u32;
 using teserra::Vec2;
 
-// The tile of the collision layer that stops arrows: make_assets.py's WALL (36), and a layer stores a
-// tile's id in its tileset plus one. The sea is the next one.
-constexpr scene::TileId kWallTile = 37;
 // The height of the box under a character's feet.
 constexpr f32 kFootHeight = 0.4F;
 
@@ -35,9 +32,6 @@ f32 numberOf(const assets::TiledObject& object, std::string_view name, f32 fallb
 
 // The clip a moving prop plays; nullptr for a still one.
 const Art::Clip* clipOf(const Art& art, std::string_view name) {
-    if (name == "tree") {
-        return &art.tree;
-    }
     if (name.starts_with("rock") && name.size() == 5 && name[4] >= '1' && name[4] <= '4') {
         return &art.rocks[static_cast<teserra::usize>(name[4] - '1')];
     }
@@ -56,7 +50,7 @@ f32 baseOf(std::string_view name) {
     return 0.2F;
 }
 
-void placeProps(scene::Scene& level, const Art& art, const assets::TiledMap& map) {
+void placeProps(scene::Scene& level, const Art& art, const assets::TiledMap& map, Island& island) {
     const assets::TiledObjectLayer* props = map.findObjectLayer("props");
     if (props == nullptr) {
         return;
@@ -85,8 +79,18 @@ void placeProps(scene::Scene& level, const Art& art, const assets::TiledMap& map
                       .pivot = {numberOf(object, "pivot_x", 0.5F), numberOf(object, "pivot_y", 0.5F)},
                       .layer = water ? layer::water : layer::actor,
                       .sortDepth = water ? 0.0F : -(at.y - baseOf(object.name))});
-        if (const Art::Clip* clip = clipOf(art, object.name)) {
-            // Each starts elsewhere in its cycle, so a grove does not sway in step.
+        if (object.name == "tree") {
+            // Still until something brushes past (rustleTrees).
+            level.add<scene::SpriteAnimation>(
+                prop, scene::SpriteAnimation{.clip = art.tree, .playing = false, .setSize = false});
+            level.add<Tree>(prop, Tree{.trunk = at});
+            const IVec2 cell = island.walk.cellAt(at);
+            if (island.walk.contains(cell)) {
+                island.trees[(static_cast<teserra::usize>(cell.y) * island.walk.width()) +
+                             static_cast<teserra::usize>(cell.x)] = prop;
+            }
+        } else if (const Art::Clip* clip = clipOf(art, object.name)) {
+            // Each starts elsewhere in its cycle, so the rocks do not bob in step.
             level.add<scene::SpriteAnimation>(
                 prop, scene::SpriteAnimation{
                           .clip = *clip, .setSize = false, .time = static_cast<f32>(index++ % 11U) * 0.13F});
@@ -147,7 +151,8 @@ bool buildIsland(scene::Scene& level, const Art& art, Island& island) {
     }
 
     placeFoam(level, art, *grass, size);
-    placeProps(level, art, source);
+    island.trees.assign(static_cast<teserra::usize>(island.walk.width()) * island.walk.height(), {});
+    placeProps(level, art, source, island);
 
     // The map stands at the world's origin, so its cells are the world's units.
     island.map = level.spawn();
@@ -185,13 +190,6 @@ Vec2 walk(const scene::TilemapQuery& query, const scene::TilemapLayer& collision
         result += moveFrom(result, {nudge, 0.0F}).moved;
     }
     return result;
-}
-
-bool stopsArrows(const scene::TilemapLayer& collision, Vec2 position) noexcept {
-    // An arrow flies at bow height: the ground below it is a little lower.
-    const Vec2 under = footing(position, kFeet);
-    return collision.tile({static_cast<i32>(std::floor(under.x)), static_cast<i32>(std::floor(under.y))}) ==
-           kWallTile;
 }
 
 bool canStand(const Island& island, Vec2 position, f32 width, f32 feet, f32 slack) noexcept {

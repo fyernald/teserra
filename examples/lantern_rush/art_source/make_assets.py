@@ -179,8 +179,9 @@ def make_world(pack, out):
 
     tree = pack / "Resources/Trees/Tree.png"
     sway = frames_of(tree, 192, row=0, count=4) + frames_of(tree, 192, row=1, count=2)
-    world.add_strip("tree", standing("tree", sway, (96, 162)))
-    clip(folder, "tree", "world", "tree", 8)
+    # A tree shakes once when something brushes past, and ends as it began.
+    world.add_strip("tree", standing("tree", sway + [sway[0]], (96, 162)))
+    clip(folder, "tree", "world", "tree", 12, "once")
 
     stills = {
         # name: (file, anchor): the anchor is the middle of the cells the prop blocks.
@@ -486,7 +487,7 @@ class Arena:
             self.building(name, 2, 2, lambda x, y: x < WIDTH * 0.4 and y > HEIGHT * 0.4)
         for w, h in ((6, 3), (5, 2), (4, 3), (7, 1), (3, 2), (4, 2), (3, 3), (5, 1), (3, 1)):
             self.plateau(w, h)
-        for trees in (9, 8, 7, 7, 6, 6, 5, 5, 4, 4, 3, 3):
+        for trees in (6, 5, 4, 4, 3, 3, 2, 2):
             self.forest(trees)
         for x, y in self.place(34, 2000, 1, 1, 3):
             self.props.append(("deco06", x + 0.5, y + 0.5, None))  # a boulder
