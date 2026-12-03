@@ -879,10 +879,10 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
     level.add<ScreenFlash>(veil);
     scene::setParent(world, veil, state.camera);
     const ecs::Entity panel = level.spawn();
-    level.add<scene::Transform>(panel, scene::Transform{.position = {0.0F, 0.35F, 0.0F}});
+    level.add<scene::Transform>(panel, scene::Transform{.position = {0.0F, 1.1F, 0.0F}});
     level.add<scene::SpriteRenderer>(
         panel, scene::SpriteRenderer{.texture = art.white,
-                                     .size = Vec2{21.0F, 5.2F},
+                                     .size = Vec2{21.0F, 5.0F},
                                      .tint = {.r = 0.004F, .g = 0.002F, .b = 0.01F, .a = 0.85F},
                                      .layer = 19,
                                      .visible = false});
