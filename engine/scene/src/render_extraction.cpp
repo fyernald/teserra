@@ -1,3 +1,4 @@
+#include <teserra/core/profile.hpp>
 #include <teserra/scene/render_extraction.hpp>
 
 #include <teserra/core/log.hpp>
@@ -382,6 +383,7 @@ std::pair<Vec2, Vec2> filledPart(const Rect& rect, f32 value, UiFillDirection di
 // The game UI (docs/adr/0032-game-ui.md): every visible UiRect's SpriteRenderer fills it, and its Text is
 // laid out inside it, in a list of their own drawn through the UI view.
 void extractUi(ecs::SystemContext& context, RenderExtraction& extraction) {
+    TESERRA_PROFILE_FUNCTION();
     const UiScreen& screen = context.resource<const UiScreen>();
     const Vec2 size = uiScreenSize(context.resource<const UiSettings>(), screen.outputSize);
     if (size.x <= 0.0F || size.y <= 0.0F) {
