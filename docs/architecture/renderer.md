@@ -221,6 +221,7 @@ Text follows [ADR-0031](../adr/0031-text-msdf-fonts.md): fonts are MSDF glyph at
 
 `scene::ParticleEmitter` (#408) spawns particles at its entity: a rate and one-off `burst(n)`s, lifetime, speed and the cone they leave in (`direction`, `spread`), a spawn box, gravity and drag, size and color interpolated over life, a texture, a blend mode (additive by default) and a layer. Particles live in the world by default, so they stay where they were emitted when the emitter moves; `localSpace` keeps them in the emitter's space instead.
 
+- **Turning, sway and wind** (#457): particles spawn at `startAngle` and turn at `angularVelocity` (each plus or minus a jitter); `swayAmplitude` and `swayFrequency` swing them along x, each from a random point of the swing; the `scene::Wind` resource (units a second) carries world-space particles by their `windInfluence`; `snapToPixels` draws them on the `PixelSnap` grid.
 - **Simulation on the CPU**, in the `teserra.particles` system (PostUpdate, after the transforms): age and move each particle, swap-remove the dead, then emit up to `maxParticles`. A per-emitter xorshift sequence (`seed`, or one derived from the entity) makes runs repeatable.
 - **Drawn as sprites.** Render extraction adds one `SpriteDrawItem` per live particle, after the texts; an emitter is culled as a whole, on the box around its particles. They batch and sort with every other sprite, so no pass or pipeline of their own.
 - **No allocation in steady state:** an emitter reserves storage for its cap on its first update.

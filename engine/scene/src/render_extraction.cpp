@@ -17,6 +17,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <numbers>
 #include <span>
 #include <utility>
 #include <variant>
@@ -491,13 +492,18 @@ void extractUi(ecs::SystemContext& context, RenderExtraction& extraction) {
 
 // Every live particle as a sprite item: one culling test per emitter, on the box around its particles.
 void extractParticles(ecs::SystemContext& context, RenderExtraction& extraction) {
+    const f32 pixelsPerUnit = snapPixelsPerUnit(context);
     for (const auto& [entity, emitter, global] :
          context.view<const ParticleEmitter, const GlobalTransform>()) {
         if (emitter.particles.empty() || !emitter.texture.isReady()) {
             continue;
         }
         const f32 z = global.matrix[3].z;
-        const f32 reach = std::max(emitter.startSize, emitter.endSize) * 0.5F;
+        // A turning square reaches as far as its diagonal.
+        const bool turns = emitter.startAngle != 0.0F || emitter.startAngleJitter != 0.0F ||
+                           emitter.angularVelocity != 0.0F || emitter.angularVelocityJitter != 0.0F;
+        const f32 reach =
+            std::max(emitter.startSize, emitter.endSize) * (turns ? std::numbers::sqrt2_v<f32> : 1.0F) * 0.5F;
         Aabb box = emptyBox();
         for (const Particle& particle : emitter.particles) {
             const Vec3 at = emitter.localSpace ? Vec3{global.matrix * Vec4{particle.position, 0.0F, 1.0F}}
@@ -516,8 +522,18 @@ void extractParticles(ecs::SystemContext& context, RenderExtraction& extraction)
             Mat4 place{1.0F};
             place[3] =
                 emitter.localSpace ? Vec4{particle.position, 0.0F, 1.0F} : Vec4{particle.position, z, 1.0F};
+            if (particle.angle != 0.0F) {
+                const f32 cosine = std::cos(particle.angle);
+                const f32 sine = std::sin(particle.angle);
+                place[0] = Vec4{cosine, sine, 0.0F, 0.0F};
+                place[1] = Vec4{-sine, cosine, 0.0F, 0.0F};
+            }
+            Mat4 world = emitter.localSpace ? global.matrix * place : place;
+            if (emitter.snapToPixels && pixelsPerUnit > 0.0F) {
+                world = snapToPixels(world, pixelsPerUnit);
+            }
             extraction.packet.sprites.push_back({
-                .world = emitter.localSpace ? global.matrix * place : place,
+                .world = world,
                 .size = Vec2{math::lerp(emitter.startSize, emitter.endSize, t)},
                 .tint = math::lerp(emitter.startColor, emitter.endColor, t),
                 .texture = texture,

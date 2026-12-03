@@ -147,6 +147,7 @@ using scene::UiRect;
 using scene::UiSettings;
 using scene::UiSlider;
 using scene::UiValueChanged;
+using scene::Wind;
 
 // Input.
 using platform::GamepadAxis;

@@ -136,10 +136,12 @@ Scene::Scene(std::string name)
         .writes<SpriteRenderer>()
         .readsResource<Time>()
         .sendsEvents<AnimationFinished>();
+    m_world.insertResource<Wind>();
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kParticleSystemName), particleSystem)
         .writes<ParticleEmitter>()
         .reads<GlobalTransform>()
         .readsResource<Time>()
+        .readsResource<Wind>()
         .after(kTransformSystemName);
     m_schedule.add(ecs::Phase::Extract, std::string(kRenderExtractionSystemName), renderExtractionSystem)
         .reads<Camera>()
