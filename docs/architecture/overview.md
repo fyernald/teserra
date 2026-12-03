@@ -3,7 +3,7 @@
 Teserra is a layered C++20 engine. v1 ships a 2D engine; every layer is designed so that 3D rendering, a Vulkan backend and a Linux port are **additions**, not rewrites.
 
 This page is the map. Each layer has its own document:
-[RHI](rhi.md) · [renderer](renderer.md) · [platform](platform-abstraction.md) · [ECS](ecs.md) · [assets](assets.md) · [audio](audio.md) · [memory and performance](memory-and-performance.md) · [editor and scripting (future)](editor-and-scripting-future.md).
+[RHI](rhi.md) · [renderer](renderer.md) · [game UI](ui.md) · [platform](platform-abstraction.md) · [ECS](ecs.md) · [assets](assets.md) · [audio](audio.md) · [memory and performance](memory-and-performance.md) · [editor and scripting (future)](editor-and-scripting-future.md).
 
 ## Design goals
 

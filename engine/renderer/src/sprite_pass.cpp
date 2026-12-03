@@ -398,6 +398,60 @@ void SpritePass::execute(PassContext& context, rhi::CommandList& commands) {
     }
 }
 
+void SpritePass::drawOverlay(PassContext& context, rhi::CommandList& commands,
+                             std::span<const SpriteDrawItem> sprites, const CameraData& camera,
+                             const FrameTarget& target) {
+    if (sprites.empty()) {
+        return;
+    }
+    m_batcher.prepare(sprites);
+    const std::optional<UploadRing::Allocation> vertices =
+        context.uploads().allocate(m_batcher.vertexBytes(), kVertexAlignment);
+    if (!vertices) {
+        return; // allocate() asserted
+    }
+    m_batcher.writeVertices(sprites, vertices->memory);
+    m_stats.uiSprites = static_cast<u32>(sprites.size());
+
+    commands.beginRenderPass(
+        {.colorAttachments = {
+             {.texture = target.texture, .loadOp = rhi::LoadOp::Load, .storeOp = rhi::StoreOp::Store}}});
+    const auto width = static_cast<f32>(target.size.x);
+    const auto height = static_cast<f32>(target.size.y);
+    commands.setViewport({.x = 0.0F, .y = 0.0F, .width = width, .height = height});
+    commands.setScissor({.x = 0, .y = 0, .width = target.size.x, .height = target.size.y});
+    context.bindCamera(commands, camera);
+    commands.bindIndexBuffer(m_indices, rhi::IndexType::Uint16);
+    Bound bound;
+    const std::span<const u32> order = m_batcher.order();
+    for (const SpriteBatch& batch : m_batcher.batches()) {
+        const bool ready =
+            batch.texture != target.texture &&
+            (batch.material != nullptr ? bindMaterialDraw(commands, bound, target, *batch.material,
+                                                          batch.texture, vertices->buffer, vertices->offset)
+                                       : bindDraw(commands, bound, target, batch.blend, batch.texture, false,
+                                                  vertices->buffer, vertices->offset));
+        if (ready) {
+            commands.drawIndexed({.indexCount = batch.spriteCount * 6,
+                                  .vertexOffset = static_cast<i32>(batch.firstSprite * 4)});
+            ++m_stats.drawCalls;
+        }
+    }
+    commands.endRenderPass();
+}
+
+void UiPass::declare(PassBuilder& builder) {
+    builder.writes(PassResource::Output);
+}
+
+void UiPass::execute(PassContext& context, rhi::CommandList& commands) {
+    const FramePacket& packet = context.packet();
+    if (packet.uiView && !packet.uiSprites.empty()) {
+        m_sprites.drawOverlay(context, commands, packet.uiSprites, packet.uiView->camera,
+                              context.target(PassResource::Output));
+    }
+}
+
 void SpritePass::drawView(PassContext& context, rhi::CommandList& commands, usize view,
                           const FrameTarget& target, std::span<const SpriteBatch> batches,
                           std::span<const u32> order, const UploadRing::Allocation* spriteVertices,

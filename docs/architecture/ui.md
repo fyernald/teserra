@@ -1,0 +1,29 @@
+# Game UI
+
+The HUDs, menus and cards of a game (#431, decided in [ADR-0032](../adr/0032-game-ui.md)). Dear ImGui stays the debug UI ([ADR-0013](../adr/0013-dear-imgui-debug-ui-and-editor.md)).
+
+## Elements and layout
+
+A UI element is an entity with a `scene::UiRect` (`<teserra/scene/ui.hpp>`). Its parent rect is that of the nearest ancestor (`Parent`) with a `UiRect`, or the screen.
+
+- **UI space** has its origin at the bottom-left and +Y up, like the world. One unit is a pixel at `UiSettings::referenceHeight` (720): the scale is output height / reference height, rounded down to a whole number with `integerScale` for pixel art. The width follows the window's aspect.
+- **Anchors** (`anchorMin`, `anchorMax`, 0 to 1 of the parent) fix the corners; `size` is added to the anchored span, so point anchors give a fixed size and `UiRect::filled()` stretches. `pivot` is the point `position` places. `UiRect::anchored(anchor, position, size)` covers the common case of a corner or an edge.
+- **Visual transform:** an entity's `Transform`, if any, moves, scales and turns the laid-out rect around its pivot, with its children. Tweens animate UI through it without changing the layout.
+- **Layout** (`teserra.ui_layout`, PostUpdate) resolves parents before children into a `UiResolved` (rect, visual matrix, clip, layer, depth). A new element gets its `UiResolved` at the sync point, so it shows from the same frame's render.
+
+## Drawing
+
+Render extraction puts UI items in `FramePacket::uiSprites` with a `uiView` in UI units, and the renderer's `UiPass` (an overlay pass the App adds) draws them **after** the composite pass into the output at the output's resolution. Camera shake, zoom and a fixed-resolution scene target never affect the UI.
+
+- A `SpriteRenderer` on a UI element **fills its rect** (its `size`, `pivot` and `layer` are not used); tint, flash, UVs, blend and material work as in the world.
+- A `Text` is laid out inside the rect: its `pivot` (top-left origin, as for world text) maps that point of the text block onto the same point of the rect. `size` is in UI units.
+- **Order:** the rect's `layer` (children add theirs to their parent's), then depth in the hierarchy, then text over images. Siblings at one depth that overlap should use different layers.
+- **Clipping** (`clipChildren`) cuts axis-aligned quads on the CPU, so batches need no scissor state; rotated children are left whole.
+
+## Input
+
+The App fills the `UiScreen` resource (output and window sizes, mouse position). `teserra.ui_pointer` (PreUpdate, from last frame's layout) sets `UiPointer`: the mouse in UI units, the topmost visible rect with `blocksInput` under it (by layer, then depth), and `overUi`, which tells the game to ignore the click. `uiHitTest(world, point)` is the same test.
+
+## Performance
+
+Layout of 1,000 nested rects (100 chains of 10, with clips) takes about 0.17 ms a frame in Release on the reference machine (`teserra_scene_bench "[ui]"`), without allocating after the first frames.

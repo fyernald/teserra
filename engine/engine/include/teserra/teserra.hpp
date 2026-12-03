@@ -52,6 +52,7 @@
 #include <teserra/scene/time.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/scene/tween.hpp>
+#include <teserra/scene/ui.hpp>
 
 /// The names a small game uses most, without their namespaces: `using namespace teserra::prelude;`. Every
 /// name is the engine's own entity (a using-declaration), so qualified and unqualified names mix freely.
@@ -128,6 +129,9 @@ using scene::TweenFinished;
 using scene::TweenMode;
 using scene::TweenTarget;
 using scene::TweenTrack;
+using scene::UiPointer;
+using scene::UiRect;
+using scene::UiSettings;
 
 // Input.
 using platform::GamepadAxis;

@@ -10,6 +10,7 @@
 #include <teserra/renderer/render_target.hpp>
 #include <teserra/rhi/handles.hpp>
 
+#include <optional>
 #include <vector>
 
 namespace teserra::renderer {
@@ -102,6 +103,12 @@ struct FramePacket {
     /// Debug lines in world space, two vertices each (DebugDrawList), drawn over everything by the debug
     /// pass.
     std::vector<DebugVertex> debugLines;
+    /// Game UI (docs/adr/0032-game-ui.md): drawn into the output after the scene is composited, through
+    /// uiView, sorted like sprites. Neither is affected by the scene target or the cameras.
+    std::vector<SpriteDrawItem> uiSprites;
+    /// The UI's view; without it the UI is not drawn. Its viewport and clear color are ignored: the UI covers
+    /// the output and draws over it.
+    std::optional<RenderView> uiView;
 
     /// Empties every array, keeping the memory.
     void clear() noexcept {
@@ -109,6 +116,8 @@ struct FramePacket {
         sprites.clear();
         tilemapChunks.clear();
         debugLines.clear();
+        uiSprites.clear();
+        uiView.reset();
     }
 };
 

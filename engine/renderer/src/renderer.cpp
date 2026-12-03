@@ -100,6 +100,17 @@ void PassContext::bindView(rhi::CommandList& commands, usize view) const {
     }
 }
 
+void PassContext::bindCamera(rhi::CommandList& commands, const CameraData& camera) const {
+    const std::optional<UploadRing::Allocation> uploaded =
+        m_uploads->allocate(sizeof(CameraData), m_device->limits().uniformBufferOffsetAlignment);
+    if (!uploaded) {
+        return; // allocate() asserted
+    }
+    std::memcpy(uploaded->memory.data(), &camera, sizeof(CameraData));
+    const std::array offset{static_cast<u32>(uploaded->offset)}; // the ring is smaller than 4 GiB
+    commands.bindGroup(rhi::kFrameGroup, m_frameGroup, offset);
+}
+
 Result<std::unique_ptr<Renderer>> Renderer::create(rhi::Device& device, const RendererConfig& config) {
     TESERRA_TRY_ASSIGN(UploadRing uploads, UploadRing::create(device, config.uploadBytesPerFrame));
     // The constructor is private, so make_unique cannot reach it.
@@ -257,6 +268,7 @@ void Renderer::runOverlays(const FramePacket& packet, const FrameTarget& output,
     context.m_device = &m_device;
     context.m_packet = &packet;
     context.m_uploads = &m_uploads;
+    context.m_frameGroup = m_frameGroup;
     context.m_output = &output;
     for (const Pass& overlay : m_overlays) {
         runPass(context, *overlay.pass, overlay.declared, commands);

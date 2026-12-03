@@ -13,6 +13,7 @@
 #include <teserra/rhi_null/null_device.hpp>
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/text.hpp>
+#include <teserra/scene/ui.hpp>
 #if TESERRA_HAS_RHI_OPENGL
 #include <teserra/rhi_opengl/opengl_backend.hpp>
 #endif
@@ -446,6 +447,13 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         } else {
             world.insertResource<platform::Input>(m_input);
         }
+        // What the UI lays out on and where the mouse is.
+        if (scene::UiScreen* screen = world.tryResource<scene::UiScreen>()) {
+            const rhi::Swapchain* swapchain = m_device ? m_device->swapchain() : nullptr;
+            screen->outputSize = swapchain != nullptr ? swapchain->size() : UVec2{0U};
+            screen->windowSize = m_window ? m_window->windowSize() : UVec2{0U};
+            screen->mousePosition = m_input.mousePosition();
+        }
         if (world.tryResource<audio::Audio>() == nullptr) {
             world.insertResource<audio::Audio>(audio::Audio{.engine = m_audio.get()});
         }
@@ -577,7 +585,10 @@ Result<void> App::createRenderer() {
 #if TESERRA_WITH_DEBUG_UI
     m_spritePass = sprites.get();
 #endif
+    // The game UI draws with the sprite pass's pipelines, after the scene is composited.
+    auto ui = std::make_unique<renderer::UiPass>(*sprites);
     created->addPass(std::move(sprites));
+    created->addOverlayPass(std::move(ui));
     TESERRA_TRY_ASSIGN(std::unique_ptr<renderer::DebugPass> debug,
                        renderer::DebugPass::create(*m_device, created->frameGroupLayout()));
 #if TESERRA_WITH_DEBUG_UI
