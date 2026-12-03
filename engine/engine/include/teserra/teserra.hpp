@@ -15,6 +15,7 @@
 
 #include <teserra/audio/audio_clip.hpp>
 #include <teserra/audio/audio_engine.hpp>
+#include <teserra/core/easing.hpp>
 #include <teserra/core/log.hpp>
 #include <teserra/core/math.hpp>
 #include <teserra/core/result.hpp>
@@ -49,6 +50,7 @@
 #include <teserra/scene/tileset.hpp>
 #include <teserra/scene/time.hpp>
 #include <teserra/scene/transform.hpp>
+#include <teserra/scene/tween.hpp>
 
 /// The names a small game uses most, without their namespaces: `using namespace teserra::prelude;`. Every
 /// name is the engine's own entity (a using-declaration), so qualified and unqualified names mix freely.
@@ -59,6 +61,7 @@ namespace teserra::prelude {
 // log::flush().
 using teserra::Aabb;
 using teserra::Color;
+using teserra::Ease;
 using teserra::f32;
 using teserra::f64;
 using teserra::i16;
@@ -118,6 +121,11 @@ using scene::TilemapRenderer;
 using scene::Tileset;
 using scene::Time;
 using scene::Transform;
+using scene::Tween;
+using scene::TweenFinished;
+using scene::TweenMode;
+using scene::TweenTarget;
+using scene::TweenTrack;
 
 // Input.
 using platform::GamepadAxis;

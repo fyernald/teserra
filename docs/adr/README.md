@@ -53,3 +53,4 @@ Small, reversible decisions belong in the issue's design note instead. A larger 
 | [0029](0029-job-system.md) | A job system with one mutex-guarded queue and bounded spinning | Accepted |
 | [0030](0030-engine-profiler.md) | An engine profiler behind the existing profile macros, next to Tracy | Accepted |
 | [0031](0031-text-msdf-fonts.md) | Text with MSDF glyph atlases, generated at build time | Accepted |
+| [0032](0032-game-ui.md) | Game UI as entities, anchored rects in a UI view after the scene | Accepted |

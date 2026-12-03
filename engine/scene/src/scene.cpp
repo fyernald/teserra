@@ -6,6 +6,7 @@
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/scene_manager.hpp>
 #include <teserra/scene/transform.hpp>
+#include <teserra/scene/tween.hpp>
 #if TESERRA_HAS_AUDIO
 #include <teserra/scene/audio_components.hpp>
 #endif
@@ -14,6 +15,7 @@
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/sprite_animation.hpp>
+#include <teserra/scene/text.hpp>
 #endif
 
 #include <algorithm>
@@ -31,6 +33,23 @@ Scene::Scene(std::string name)
         .writes<GlobalTransform>()
         .writes<Children>()
         .writesResource<TransformHierarchyScratch>();
+    ecs::addEvents<TweenFinished>(m_world);
+    // In Update and added first, so the game's own Update systems see tweened values and run after it.
+#if TESERRA_HAS_RENDERER
+    m_schedule.add(ecs::Phase::Update, std::string(kTweenSystemName), tweenSystem)
+        .writes<Tween>()
+        .writes<Transform>()
+        .writes<SpriteRenderer>()
+        .writes<Text>()
+        .readsResource<Time>()
+        .sendsEvents<TweenFinished>();
+#else
+    m_schedule.add(ecs::Phase::Update, std::string(kTweenSystemName), tweenSystem)
+        .writes<Tween>()
+        .writes<Transform>()
+        .readsResource<Time>()
+        .sendsEvents<TweenFinished>();
+#endif
     m_world.insertResource<CollisionState>();
     ecs::addEvents<CollisionStarted>(m_world);
     ecs::addEvents<CollisionEnded>(m_world);

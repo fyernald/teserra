@@ -17,6 +17,7 @@ teserra_add_test(scene
         tile_queries_test.cpp
         tilemap_test.cpp
         transform_test.cpp
+        tween_test.cpp
         ${scene_render_tests}
         ${scene_audio_tests}
     # The null backend gives the sprite sheet tests a device for their texture assets.
