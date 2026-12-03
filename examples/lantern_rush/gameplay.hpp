@@ -8,6 +8,7 @@
 
 #include "art.hpp"
 #include "balance.hpp"
+#include "offer.hpp"
 
 #include <array>
 
@@ -74,7 +75,15 @@ struct Spark {
 struct Puff {
     teserra::u32 index = 0;
     bool lord = false;
+    /// The burst around the bearer when an epic card is offered.
+    bool epic = false;
 };
+
+/// The screen-wide flash of an epic offer: a sprite on the camera, faded by GameState::flashSeconds.
+struct ScreenFlash {};
+
+/// The dark panel behind the level-up's cards.
+struct LevelUpPanel {};
 
 /// A floating damage number.
 struct Floating {
@@ -87,10 +96,12 @@ enum class HudKind : teserra::u8 {
     Message,
     Boss,
     Title,
+    Choice, ///< one card of the level-up, Hud::index
 };
 
 struct Hud {
     HudKind kind = HudKind::Stats;
+    teserra::u32 index = 0;
 };
 
 enum class RoundPhase : teserra::u8 {
@@ -143,9 +154,11 @@ struct GameState {
     u32 enemies = 0;
     u32 floating = 0;
     u32 seed = 0x2545F491U;
-    /// The level-up on offer: the first choiceCount of choices (fewer than three once upgrades are maxed).
-    std::array<Upgrade, 3> choices{};
-    u32 choiceCount = 0;
+    /// The level-up on offer (fewer than three cards once upgrades are maxed).
+    Offer offer{};
+    /// Real seconds the epic screen flash still fades, and whether the burst around the bearer is due.
+    f32 flashSeconds = 0.0F;
+    bool epicBurst = false;
     /// Where shades were banished this frame, for the puffs (at most kMaxPuffs; the rest go without).
     std::array<Vec2, 64> puffs{};
     teserra::u32 puffCount = 0;
@@ -169,7 +182,7 @@ inline constexpr f32 kArenaHalfSize = 32.0F;
 /// Builds the arena, the player, the camera and the HUD in `level`, and adds the systems.
 void buildArena(teserra::scene::Scene& level, const Art& art, teserra::u32 stressEnemies, bool autoplay);
 
-/// Applies choice `index` (below GameState::choiceCount) of the level-up on offer and resumes the round.
+/// Applies card `index` (below GameState::offer.count) of the level-up on offer and resumes the round.
 void chooseUpgrade(teserra::ecs::World& world, teserra::usize index);
 
 /// The demo mode (--autoplay): the bearer cannot die and has every weapon from the start.
@@ -188,5 +201,7 @@ TESERRA_COMPONENT(lantern::Pulse, "LanternPulse");
 TESERRA_COMPONENT(lantern::Spark, "LanternSpark");
 TESERRA_COMPONENT(lantern::Floating, "LanternFloating");
 TESERRA_COMPONENT(lantern::Puff, "LanternPuff");
+TESERRA_COMPONENT(lantern::ScreenFlash, "LanternScreenFlash");
+TESERRA_COMPONENT(lantern::LevelUpPanel, "LanternLevelUpPanel");
 TESERRA_COMPONENT(lantern::Hud, "LanternHud");
 TESERRA_COMPONENT(lantern::GameState, "LanternGameState");

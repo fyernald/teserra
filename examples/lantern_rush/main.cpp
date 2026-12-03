@@ -117,7 +117,7 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
                     break;
                 case RoundPhase::LevelUp:
                     if (autoplay) {
-                        lantern::chooseUpgrade(world, state.level % state.choiceCount);
+                        lantern::chooseUpgrade(world, state.level % state.offer.count);
                     } else if (pressed(Key::Digit1, GamepadButton::West)) {
                         lantern::chooseUpgrade(world, 0);
                     } else if (pressed(Key::Digit2, GamepadButton::South)) {
