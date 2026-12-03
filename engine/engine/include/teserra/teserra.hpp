@@ -40,6 +40,7 @@
 #include <teserra/scene/audio_components.hpp>
 #include <teserra/scene/camera_shake.hpp>
 #include <teserra/scene/collision.hpp>
+#include <teserra/scene/flow_field.hpp>
 #include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/lights.hpp>
 #include <teserra/scene/particles.hpp>
@@ -106,13 +107,16 @@ using ecs::World;
 using scene::AmbientLight;
 using scene::AnimationFinished;
 using scene::AnimationMode;
+using scene::AsyncFlowField;
 using scene::AudioListener;
 using scene::AudioSource;
 using scene::Camera;
 using scene::CameraShake;
 using scene::Children;
 using scene::Collider;
+using scene::FlowField;
 using scene::GlobalTransform;
+using scene::NavGrid;
 using scene::Orthographic;
 using scene::Parent;
 using scene::ParticleEmitter;
