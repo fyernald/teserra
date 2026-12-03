@@ -83,13 +83,13 @@ inline constexpr f32 kEmberBurnInterval = 0.6F;
 }
 
 // The crowd: spawns per second grow with the round's time, and so does health.
-inline constexpr f32 kSpawnPerSecond = 3.0F;
-inline constexpr f32 kSecondsPerExtraSpawn = 6.0F;
+inline constexpr f32 kSpawnPerSecond = 2.5F;
+inline constexpr f32 kSecondsPerExtraSpawn = 7.0F;
 inline constexpr f32 kMaxSpawnPerSecond = 90.0F;
 /// Health grows by one base health every this many seconds.
-inline constexpr f32 kToughnessSeconds = 55.0F;
-inline constexpr f32 kWispsFrom = 20.0F;
-inline constexpr f32 kBrutesFrom = 35.0F;
+inline constexpr f32 kToughnessSeconds = 60.0F;
+inline constexpr f32 kWispsFrom = 25.0F;
+inline constexpr f32 kBrutesFrom = 40.0F;
 inline constexpr f32 kWispShare = 0.35F; ///< of the crowd once wisps come, brutes included
 inline constexpr f32 kBruteShare = 0.14F;
 inline constexpr f32 kFirstLordSeconds = 90.0F;
@@ -103,15 +103,15 @@ struct EnemyStats {
 };
 
 inline constexpr EnemyStats kShade{.size = 0.9F, .health = 10.0F, .speed = 2.5F, .xp = 1};
-inline constexpr EnemyStats kWisp{.size = 0.65F, .health = 5.0F, .speed = 4.3F, .xp = 1};
+inline constexpr EnemyStats kWisp{.size = 0.65F, .health = 5.0F, .speed = 4.1F, .xp = 1};
 inline constexpr EnemyStats kBrute{.size = 1.4F, .health = 45.0F, .speed = 1.8F, .xp = 5};
 inline constexpr EnemyStats kLord{.size = 3.2F, .health = 1200.0F, .speed = 1.7F, .xp = 0};
 
 // Touching the crowd: a hit, plus a little per shade touching, then a moment of safety.
-inline constexpr f32 kContactDamage = 8.0F;
-inline constexpr f32 kContactDamagePerShade = 2.0F;
+inline constexpr f32 kContactDamage = 7.0F;
+inline constexpr f32 kContactDamagePerShade = 1.5F;
 inline constexpr u32 kContactCrowd = 6; ///< shades beyond this many do not add damage
-inline constexpr f32 kHurtCooldown = 0.55F;
+inline constexpr f32 kHurtCooldown = 0.6F;
 
 [[nodiscard]] constexpr u32 xpForNextLevel(u32 level) {
     return 5 + (level * 4);
