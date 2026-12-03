@@ -6,6 +6,7 @@
 
 #include <teserra/teserra.hpp>
 
+#include "arena.hpp"
 #include "art.hpp"
 #include "balance.hpp"
 #include "offer.hpp"
@@ -26,11 +27,12 @@ inline constexpr u32 kSparkLayer = 1U << 2U;
 
 struct Player {};
 
+/// The goblins (art.hpp's enemy sheets are in this order).
 enum class EnemyKind : teserra::u8 {
-    Shade,
-    Wisp,  ///< small, fast and fragile, joins early
-    Brute, ///< large and tough, joins later
-    Lord,  ///< the Shade Lord, a boss that comes back on a timer
+    Shade, ///< the torch goblin
+    Wisp,  ///< the TNT goblin: small, fast and fragile, joins early
+    Brute, ///< the barrel: large and tough, joins later
+    Lord,  ///< the Goblin Chief, a boss that comes back on a timer
 };
 
 struct Enemy {
@@ -44,6 +46,9 @@ struct Enemy {
     /// Seconds its white hit flash still shows, and the push of the last hit (units a second), decaying.
     f32 flash = 0.0F;
     Vec2 knock{};
+    /// What its clip shows.
+    Facing facing = Facing::Right;
+    EnemyAction action = EnemyAction::Run;
     /// Whether it has its health bar (from its first hit).
     bool bar = false;
 };
@@ -53,19 +58,24 @@ struct EnemyBar {
     teserra::ecs::Entity owner{};
 };
 
-/// An ember circling the bearer; `index` places it on the circle.
+/// A one-shot effect (a skull, a blast) that is removed when its animation ends.
+struct Remains {
+    f32 seconds = 0.0F;
+};
+
+/// A fire spirit circling the bearer; `index` places it on the circle.
 struct Ember {
     u32 index = 0;
 };
 
-/// A ring of light expanding from where the bearer stood.
+/// A shockwave expanding from where the bearer stood.
 struct Pulse {
     f32 radius = 0.0F;
     f32 maxRadius = balance::pulseRadius(1);
     f32 damage = balance::pulseDamage(1);
 };
 
-/// A bolt of lantern light, flying straight.
+/// An arrow, flying straight.
 struct Bolt {
     Vec2 velocity{};
     f32 life = 1.2F;
@@ -74,7 +84,7 @@ struct Bolt {
     teserra::ecs::Entity lastHit{};
 };
 
-/// An XP spark an enemy dropped; it flies to the player once inside the pickup radius.
+/// A bag of gold (XP) an enemy dropped; it flies to the player once inside the pickup radius.
 struct Spark {
     u32 xp = 1;
     bool homing = false;
@@ -82,8 +92,8 @@ struct Spark {
     f32 popping = -1.0F;
 };
 
-/// One of a small pool of emitters that puff smoke where shades are banished (`index` in the pool); the Shade
-/// Lord's fall has its own (`lord`).
+/// One of a small pool of emitters that puff dust where goblins fall (`index` in the pool); the Goblin
+/// Chief's fall has its own (`lord`).
 struct Puff {
     teserra::u32 index = 0;
     bool lord = false;
@@ -133,14 +143,20 @@ struct GameState {
     u32 embers = 0;
     f32 emberDamage = balance::kEmberDamage;
     f32 emberAngle = 0.0F;
-    /// The living Shade Lord, if any, and when the next one comes.
+    /// The living Goblin Chief, if any, and when the next one comes.
     teserra::ecs::Entity lord{};
     f32 nextLordSeconds = balance::kFirstLordSeconds;
     u32 pulseLevel = 0;
     f32 pulseTimer = 0.0F;
     /// Which way the bearer looks and whether it walks: what its clip shows.
-    Facing facing = Facing::Down;
+    Facing facing = Facing::Right;
     bool moving = false;
+    /// The shot being shown: its seconds left, its clip (art.hpp's knightShoot) and a count, so each shot
+    /// starts the clip again.
+    f32 shootSeconds = 0.0F;
+    u32 shot = 2;
+    u32 shotSerial = 0;
+    u32 shownShot = 0;
     // Timers and counters.
     f32 fireTimer = 0.0F;
     /// Seconds until the next sound may start.
@@ -148,6 +164,12 @@ struct GameState {
     f32 spawnBudget = 0.0F;
     u32 enemies = 0;
     u32 floating = 0;
+    u32 remains = 0;
+    /// Bags of gold lying, and the XP waiting for one while too many do.
+    u32 gold = 0;
+    u32 bankedXp = 0;
+    /// Enemies seen standing in a wall, which never should happen (counted by --autoplay runs).
+    u32 inWalls = 0;
     u32 seed = 0x2545F491U;
     /// The level-up on offer (fewer than three cards once upgrades are maxed).
     Offer offer{};
@@ -166,10 +188,10 @@ struct GameState {
     bool muted = false;
     f32 musicVolume = 0.7F;
     f32 effectsVolume = 1.0F;
-    /// Where shades were banished this frame, for the puffs (at most kMaxPuffs; the rest go without).
+    /// Where goblins fell this frame, for the puffs (at most kMaxPuffs; the rest go without).
     std::array<Vec2, 64> puffs{};
     teserra::u32 puffCount = 0;
-    /// Where the Shade Lord fell this frame, if it did.
+    /// Where the Goblin Chief fell this frame, if it did.
     bool lordFell = false;
     Vec2 lordFellAt{};
     /// Spawns this many enemies right away, then keeps the count there (--stress).
@@ -183,20 +205,18 @@ struct GameState {
     f32 random() noexcept;
 };
 
-/// The half-size of the square arena, in world units.
-inline constexpr f32 kArenaHalfSize = 32.0F;
-
-/// Builds the arena, the player and the camera in `level`, and adds the rules' systems (hud.hpp builds the
-/// screens).
-void buildArena(teserra::scene::Scene& level, const Art& art, teserra::u32 stressEnemies, bool autoplay);
+/// Builds the island, the player and the camera in `level`, and adds the rules' systems (hud.hpp builds the
+/// screens). False if the island could not be built (logged).
+[[nodiscard]] bool buildArena(teserra::scene::Scene& level, const Art& art, teserra::u32 stressEnemies,
+                              bool autoplay);
 
 /// Applies card `index` (below GameState::offer.count) of the level-up on offer and resumes the round.
 void chooseUpgrade(teserra::ecs::World& world, teserra::usize index);
 
-/// The demo mode (--autoplay): the bearer cannot die and has every weapon from the start.
+/// The demo mode (--autoplay): the bearer cannot die, has every weapon and starts in a mid-game crowd.
 void startAutoplay(teserra::ecs::World& world);
 
-/// Clears the round's enemies, bolts and sparks and starts again.
+/// Clears the round's enemies, arrows and drops and starts again.
 void restart(teserra::ecs::World& world);
 
 } // namespace lantern
@@ -205,6 +225,7 @@ TESERRA_COMPONENT(lantern::Player, "LanternPlayer");
 TESERRA_COMPONENT(lantern::Enemy, "LanternEnemy");
 TESERRA_COMPONENT(lantern::Bolt, "LanternBolt");
 TESERRA_COMPONENT(lantern::Ember, "LanternEmber");
+TESERRA_COMPONENT(lantern::Remains, "LanternRemains");
 TESERRA_COMPONENT(lantern::Pulse, "LanternPulse");
 TESERRA_COMPONENT(lantern::Spark, "LanternSpark");
 TESERRA_COMPONENT(lantern::Floating, "LanternFloating");

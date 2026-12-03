@@ -61,15 +61,15 @@ struct UpgradeSpec {
 
 /// In the order of Upgrade.
 inline constexpr std::array<UpgradeSpec, kUpgradeCount> kUpgrades{{
-    {.text = "Brighter flame: +25% damage", .maxLevel = 5},
-    {.text = "Quick hands: fire 15% faster", .maxLevel = 5},
-    {.text = "Split light: +1 bolt", .maxLevel = 3, .rarity = Rarity::Epic},
+    {.text = "Sharp arrows: +25% damage", .maxLevel = 5},
+    {.text = "Quick draw: shoot 15% faster", .maxLevel = 5},
+    {.text = "Multishot: +1 arrow", .maxLevel = 3, .rarity = Rarity::Epic},
     {.text = "Swift feet: +8% speed", .maxLevel = 4},
     {.text = "Long reach: +30% pickup radius", .maxLevel = 4},
-    {.text = "Piercing light: bolts pass one more shade", .maxLevel = 3, .rarity = Rarity::Rare},
+    {.text = "Piercing arrows: pass one more goblin", .maxLevel = 3, .rarity = Rarity::Rare},
     {.text = "Vigor: +20 max health, heal 40", .maxLevel = 5},
-    {.text = "Embers: one more ember circling you", .maxLevel = 4, .rarity = Rarity::Rare},
-    {.text = "Light pulse: a ring of light, wider and sooner", .maxLevel = 5, .rarity = Rarity::Epic},
+    {.text = "Fire spirits: one more flame circling you", .maxLevel = 4, .rarity = Rarity::Rare},
+    {.text = "Shockwave: a ring of force, wider and sooner", .maxLevel = 5, .rarity = Rarity::Epic},
 }};
 
 namespace balance {
@@ -108,16 +108,29 @@ inline constexpr f32 kEmberBurnInterval = 0.6F;
     return std::min(6.0F, 3.5F + (0.5F * static_cast<f32>(level)));
 }
 
-// The crowd: spawns per second grow with the round's time, and so does health.
-inline constexpr f32 kSpawnPerSecond = 2.0F;
-inline constexpr f32 kSecondsPerExtraSpawn = 7.0F;
-inline constexpr f32 kMaxSpawnPerSecond = 90.0F;
+// The crowd grows with the bearer's level, so it is thin at first and a horde only much later. Time sets a
+// slow floor under that level, for a player who leaves the XP lying.
+inline constexpr f32 kSecondsPerCrowdLevel = 40.0F;
+[[nodiscard]] constexpr u32 crowdLevel(u32 level, f32 seconds) {
+    return std::max(level, 1U + static_cast<u32>(std::max(0.0F, seconds) / kSecondsPerCrowdLevel));
+}
+/// Enemies that arrive a second.
+[[nodiscard]] constexpr f32 spawnsPerSecond(u32 crowd) {
+    const auto n = static_cast<f32>(std::max(crowd, 1U) - 1);
+    return std::min(30.0F, 0.9F + (0.2F * n) + (0.025F * n * n));
+}
+/// Enemies alive at once at most; no more arrive until some fall.
+[[nodiscard]] constexpr u32 maxAlive(u32 crowd) {
+    const auto n = static_cast<f32>(std::max(crowd, 1U) - 1);
+    return static_cast<u32>(std::min(600.0F, 18.0F + (7.0F * n) + (0.4F * n * n)));
+}
 /// From this time on, health grows by one base health every kToughnessSeconds. Before it, one bolt takes a
 /// Shade.
 inline constexpr f32 kToughnessFrom = 20.0F;
 inline constexpr f32 kToughnessSeconds = 45.0F;
-inline constexpr f32 kWispsFrom = 25.0F;
-inline constexpr f32 kBrutesFrom = 40.0F;
+/// The crowd levels from which wisps (the TNT goblins) and brutes (the barrels) join.
+inline constexpr u32 kWispsFromLevel = 4;
+inline constexpr u32 kBrutesFromLevel = 7;
 inline constexpr f32 kWispShare = 0.35F; ///< of the crowd once wisps come, brutes included
 inline constexpr f32 kBruteShare = 0.14F;
 inline constexpr f32 kFirstLordSeconds = 90.0F;
@@ -142,7 +155,8 @@ inline constexpr u32 kContactCrowd = 6; ///< shades beyond this many do not add 
 inline constexpr f32 kHurtCooldown = 0.6F;
 
 [[nodiscard]] constexpr u32 xpForNextLevel(u32 level) {
-    return 4 + (level * 3);
+    // Grows faster than linearly, so a horde's gold does not race the level, and with it the horde, away.
+    return 4 + (level * 3) + ((level * level) / 6);
 }
 
 } // namespace balance
