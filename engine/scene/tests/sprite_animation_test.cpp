@@ -5,6 +5,7 @@
 #include <teserra/scene/sprite_animation.hpp>
 
 #include <teserra/assets/asset_registry.hpp>
+#include <teserra/assets/mount_table.hpp>
 #include <teserra/ecs/events.hpp>
 #include <teserra/renderer/assets.hpp>
 #include <teserra/rhi_null/null_device.hpp>
@@ -12,6 +13,8 @@
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/test/allocation_counter.hpp>
+#include <teserra/test/memory_file_system.hpp>
+#include <teserra/test/png.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -177,4 +180,81 @@ TEST_CASE("SpriteAnimation: steady state allocates nothing", "[scene][animation]
         allocations = counter.count();
     }
     CHECK(allocations == 0);
+}
+
+TEST_CASE("animationFrame: frames with their own durations", "[scene][animation]") {
+    const std::vector<f32> durations{0.5F, 0.25F, 1.0F};
+    CHECK(animationFrame(0.0F, durations, AnimationMode::Loop) == 0);
+    CHECK(animationFrame(0.49F, durations, AnimationMode::Loop) == 0);
+    CHECK(animationFrame(0.5F, durations, AnimationMode::Loop) == 1);
+    CHECK(animationFrame(0.75F, durations, AnimationMode::Loop) == 2);
+    CHECK(animationFrame(1.75F, durations, AnimationMode::Loop) == 0); // 1.75 s is one whole loop
+    CHECK(animationFrame(9.0F, durations, AnimationMode::Once) == 2);
+    // Ping-pong: 0 1 2, back through 1, then 0 again after 2 s.
+    CHECK(animationFrame(1.0F, durations, AnimationMode::PingPong) == 2);
+    CHECK(animationFrame(1.8F, durations, AnimationMode::PingPong) == 1);
+    CHECK(animationFrame(2.1F, durations, AnimationMode::PingPong) == 0);
+    CHECK(animationFrame(3.0F, std::vector<f32>{0.1F}, AnimationMode::Loop) == 0);
+}
+
+TEST_CASE("SpriteAnimation: plays a clip file, and a changed one without starting over",
+          "[scene][animation][hot_reload]") {
+    test::MemoryFileSystem files;
+    assets::MountTable mounts{files};
+    REQUIRE(mounts.mount("assets", "/game/assets"));
+    const std::vector<u8> texels(usize{64} * 16 * 4, 255);
+    files.addFile("/game/assets/strip.png", test::writePng(64, 16, test::PngColor::Rgba, texels));
+    files.addTextFile("/game/assets/strip.sheet.json",
+                      R"({"texture": "strip.png", "grid": {"cellSize": [16, 16]}})");
+    files.addTextFile("/game/assets/blink.anim.json",
+                      R"({"sheet": "strip.sheet.json", "frames": [3, 1], "durations": [500, 250]})");
+
+    const std::unique_ptr<rhi::null::NullDevice> device = rhi::null::createHeadlessDevice({});
+    assets::AssetRegistry registry{{.mounts = &mounts}};
+    REQUIRE(renderer::registerAssetLoaders(registry, *device));
+    Scene level{"clips"};
+    const ecs::Entity entity = level.spawn();
+    level.add<Transform>(entity);
+    level.add<SpriteRenderer>(entity);
+    level.add<SpriteAnimation>(
+        entity, SpriteAnimation{.clip = registry.load<renderer::AnimationClip>("assets://blink.anim.json")});
+    const auto step = [&](f32 dt) {
+        level.time().advance(dt, dt);
+        level.run(ecs::Phase::PostUpdate);
+    };
+    const auto uvOfCell = [](f32 cell) { return cell / 4.0F; };
+    const auto sprite = [&]() -> const SpriteRenderer& { return level.world().get<SpriteRenderer>(entity); };
+
+    step(0.125F);
+    CHECK(sprite().uv.min.x == Approx(uvOfCell(3)));
+    CHECK(sprite().size.x == Approx(1.0F));
+    step(0.5F); // 0.625 s: the second frame
+    CHECK(sprite().uv.min.x == Approx(uvOfCell(1)));
+
+    // Retimed on disk: 4 a second from the same moment. 0.875 s is then the fourth step, the second frame.
+    files.addTextFile("/game/assets/blink.anim.json",
+                      R"({"sheet": "strip.sheet.json", "frames": [0, 2], "fps": 4})");
+    static_cast<void>(registry.reloadChanged());
+    REQUIRE(registry.reloadChanged() == 1);
+    step(0.25F);
+    CHECK(sprite().uv.min.x == Approx(uvOfCell(2)));
+    CHECK(level.world().get<SpriteAnimation>(entity).time == Approx(0.875F));
+}
+
+TEST_CASE("SpriteAnimation: a one-shot clip ends after its durations", "[scene][animation]") {
+    Fixture fixture;
+    const assets::Asset<renderer::AnimationClip> clip =
+        fixture.registry.load<renderer::AnimationClip>("test://once.anim", [&] {
+            return Result<renderer::AnimationClip>(renderer::AnimationClip{.sheet = fixture.sheet,
+                                                                           .frames = {0, 1},
+                                                                           .durations = {0.5F, 0.5F},
+                                                                           .mode = AnimationMode::Once});
+        });
+    const ecs::Entity entity = fixture.add({.clip = clip});
+    fixture.step(0.75F);
+    CHECK_FALSE(fixture.animation(entity).finished);
+    fixture.step(0.5F);
+    CHECK(fixture.animation(entity).finished);
+    CHECK_FALSE(fixture.animation(entity).playing);
+    CHECK(fixture.animation(entity).frame == 1);
 }

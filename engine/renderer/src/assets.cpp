@@ -1,5 +1,6 @@
 #include <teserra/renderer/assets.hpp>
 
+#include <teserra/renderer/animation_clip.hpp>
 #include <teserra/renderer/bitmap_font.hpp>
 #include <teserra/renderer/font.hpp>
 #include <teserra/renderer/material.hpp>
@@ -144,6 +145,7 @@ Result<void> registerAssetLoaders(assets::AssetRegistry& registry, rhi::Device& 
     registry.registerLoader<Texture>(std::make_unique<TextureLoader>(device));
     registry.registerLoader<Shader>(std::make_unique<ShaderLoader>(device));
     registry.registerLoader<SpriteSheet>(std::make_unique<SpriteSheetLoader>());
+    registry.registerLoader<AnimationClip>(std::make_unique<AnimationClipLoader>());
     registry.registerLoader<Material>(std::make_unique<MaterialLoader>(device));
     registry.registerLoader<MaterialInstance>(std::make_unique<MaterialInstanceLoader>(device));
     registry.registerLoader<Font>(std::make_unique<FontLoader>(device));

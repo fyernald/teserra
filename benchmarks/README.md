@@ -49,6 +49,8 @@ A survivors-like crowd (#391): 5,000 enemies (0.7 units, on a layer that ignores
 
 10,000 `SpriteAnimation`s on a four-frame sheet, half looping, half ping-pong (#416). 50 samples, mean, Desktop A (Release): the animation system alone, **199 µs** a frame. `teserra_scene_bench "[animation]"`.
 
+With clips (#437), reference machine, runs alternated with the build before it: the frame-strip case 0.37 ms (0.36 ms before), and 10,000 playing a clip with per-frame durations **0.47 ms**.
+
 ## Particles (`scene/particles_bench.cpp`)
 
 10,000 live particles in 20 emitters of 500, kept steady by emission (#408). 50 samples, mean, Desktop A (i7-14700KF, Release): a frame's simulation (PostUpdate: transforms and particles) **19.9 µs**; their extraction into sprite items **98.0 µs**. `teserra_scene_bench "[particles]"`.

@@ -11,13 +11,21 @@
 //                                                      .fps = 12.0F});
 //   ...
 //   ctx.tryGet<SpriteAnimation>(entity)->play(); // from the first frame again
+//
+// Or an artist keeps the timing in a file (renderer::AnimationClip, docs/architecture/assets.md):
+//
+//   level.add<SpriteAnimation>(entity,
+//                              SpriteAnimation{.clip =
+//                              assets.load<AnimationClip>("assets://walk.anim.json")});
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/core/types.hpp>
 #include <teserra/ecs/entity.hpp>
 #include <teserra/ecs/type_key.hpp>
+#include <teserra/renderer/animation_clip.hpp>
 #include <teserra/renderer/sprite_sheet.hpp>
 
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -27,15 +35,15 @@ class SystemContext;
 
 namespace teserra::scene {
 
-/// How an animation goes on after its last frame.
-enum class AnimationMode : u8 {
-    Loop,     ///< back to the first frame
-    Once,     ///< stops on the last frame and sends AnimationFinished
-    PingPong, ///< backwards to the first frame, then forwards again
-};
+/// How an animation goes on after its last frame: Loop, Once (which sends AnimationFinished) or PingPong.
+using AnimationMode = renderer::AnimationMode;
 
 /// Flips the entity's SpriteRenderer through frames of a sprite sheet.
 struct SpriteAnimation {
+    /// A clip from a file. When set, the sheet, frames, durations, rate and mode come from it and are read
+    /// every frame, so a hot-reloaded clip shows at once; the fields below that name them are ignored. A clip
+    /// that is not ready leaves the sprite alone.
+    assets::Asset<renderer::AnimationClip> clip{};
     /// The sheet; one that is not ready leaves the sprite alone.
     assets::Asset<renderer::SpriteSheet> sheet{};
     /// The frames, as region indices of the sheet, in order; empty plays every region in order.
@@ -69,12 +77,15 @@ struct AnimationFinished {
 };
 
 /// The indices of the regions of `sheet` whose names start with `prefix`, in the sheet's order:
-/// framesNamed(sheet, "walk") for "walk0", "walk1", ...
+/// framesNamed(sheet, "walk") for "walk0", "walk1", ... (renderer::regionsNamed()).
 [[nodiscard]] std::vector<u32> framesNamed(const renderer::SpriteSheet& sheet, std::string_view prefix);
 
 /// The frame index (into the frames) that `time` seconds at `fps` show, for `count` frames in `mode`; for
 /// Once, the last frame from the end on.
 [[nodiscard]] u32 animationFrame(f32 time, f32 fps, u32 count, AnimationMode mode) noexcept;
+
+/// The same for frames that each show for their own time: `durations` holds one per frame, in seconds.
+[[nodiscard]] u32 animationFrame(f32 time, std::span<const f32> durations, AnimationMode mode) noexcept;
 
 inline constexpr std::string_view kSpriteAnimationSystemName = "teserra.sprite_animation";
 
