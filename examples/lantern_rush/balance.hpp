@@ -86,7 +86,8 @@ inline constexpr f32 kEmberBurnInterval = 0.6F;
 inline constexpr f32 kSpawnPerSecond = 2.0F;
 inline constexpr f32 kSecondsPerExtraSpawn = 7.0F;
 inline constexpr f32 kMaxSpawnPerSecond = 90.0F;
-/// From this time on, health grows by one base health every kToughnessSeconds. Before it, one bolt takes a Shade.
+/// From this time on, health grows by one base health every kToughnessSeconds. Before it, one bolt takes a
+/// Shade.
 inline constexpr f32 kToughnessFrom = 20.0F;
 inline constexpr f32 kToughnessSeconds = 45.0F;
 inline constexpr f32 kWispsFrom = 25.0F;
