@@ -28,10 +28,10 @@ constexpr Color kRed{.r = 0.75F, .g = 0.06F, .b = 0.08F, .a = 1.0F};
 constexpr f32 kCardWidth = 250.0F;
 constexpr f32 kCardHeight = 320.0F;
 constexpr f32 kCardSpacing = 280.0F;
-constexpr f32 kCardDrop = -760.0F;     // below the screen
-constexpr f32 kEnterSeconds = 0.35F;   // one card's way up
-constexpr f32 kEnterStagger = 0.09F;   // between cards
-constexpr f32 kEpicBeat = 0.35F;       // the pause before an epic card arrives
+constexpr f32 kCardDrop = -760.0F;   // below the screen
+constexpr f32 kEnterSeconds = 0.35F; // one card's way up
+constexpr f32 kEnterStagger = 0.09F; // between cards
+constexpr f32 kEpicBeat = 0.35F;     // the pause before an epic card arrives
 constexpr f32 kHoverLift = 18.0F;
 constexpr f32 kHoverScale = 1.06F;
 constexpr f32 kPickSeconds = 0.4F;
@@ -93,7 +93,8 @@ struct Cards {
     std::array<bool, kOfferSize> lifted{};
 };
 
-// --- Building -----------------------------------------------------------------------------------------------
+// --- Building
+// -----------------------------------------------------------------------------------------------
 
 struct Builder {
     scene::Scene& level;
@@ -122,13 +123,13 @@ struct Builder {
     ecs::Entity label(ecs::Entity parent, const scene::UiRect& place, std::string text, f32 size, Color color,
                       Vec2 pivot = {0.5F, 0.5F}) {
         const ecs::Entity entity = rect(parent, place);
-        level.add<scene::Text>(entity, scene::Text{.text = std::move(text),
-                                                   .size = size,
-                                                   .color = color,
-                                                   .align = pivot.x == 0.5F ? scene::TextAlign::Center
-                                                                            : scene::TextAlign::Left,
-                                                   .wrapWidth = place.size.x > 0.0F ? place.size.x : 0.0F,
-                                                   .pivot = pivot});
+        level.add<scene::Text>(
+            entity, scene::Text{.text = std::move(text),
+                                .size = size,
+                                .color = color,
+                                .align = pivot.x == 0.5F ? scene::TextAlign::Center : scene::TextAlign::Left,
+                                .wrapWidth = place.size.x > 0.0F ? place.size.x : 0.0F,
+                                .pivot = pivot});
         return entity;
     }
     // A bar: a dark back, and the fill with its lagging trail over it.
@@ -141,11 +142,11 @@ struct Builder {
     ecs::Entity button(ecs::Entity parent, const scene::UiRect& place, std::string text, MenuAction action,
                        u32 index = 0) {
         const ecs::Entity entity = image(parent, place, art.button, kWhite);
-        level.add<scene::UiNineSlice>(entity, scene::UiNineSlice{.border = Vec4{4.0F}, .unitsPerTexel = 3.0F});
-        level.add<scene::UiButton>(entity, scene::UiButton{.normal = kWhite,
-                                                           .hovered = kWhite,
-                                                           .focused = kWhite,
-                                                           .disabledColor = kDim});
+        level.add<scene::UiNineSlice>(entity,
+                                      scene::UiNineSlice{.border = Vec4{4.0F}, .unitsPerTexel = 3.0F});
+        level.add<scene::UiButton>(
+            entity,
+            scene::UiButton{.normal = kWhite, .hovered = kWhite, .focused = kWhite, .disabledColor = kDim});
         level.add<MenuButton>(entity, MenuButton{.action = action, .index = index});
         if (!text.empty()) {
             label(entity, scene::UiRect::filled(), std::move(text), 28.0F, kWhite);
@@ -206,19 +207,21 @@ void buildCards(Builder& build, Hud& hud) {
 void buildScreens(Builder& build, Hud& hud) {
     // The HUD.
     hud.hud = build.screen(0.0F, 0);
-    hud.healthBar = build.bar(hud.hud, scene::UiRect::anchored({0.0F, 1.0F}, {20.0F, -20.0F}, {300.0F, 24.0F}),
-                              kRed);
+    hud.healthBar =
+        build.bar(hud.hud, scene::UiRect::anchored({0.0F, 1.0F}, {20.0F, -20.0F}, {300.0F, 24.0F}), kRed);
     hud.healthText = build.label(hud.healthBar, scene::UiRect::filled(), "", 18.0F, kWhite);
     hud.xpBar = build.bar(hud.hud, scene::UiRect::anchored({0.0F, 1.0F}, {20.0F, -50.0F}, {300.0F, 12.0F}),
                           {.r = 0.1F, .g = 0.55F, .b = 0.9F, .a = 1.0F});
-    hud.levelText = build.label(hud.hud, scene::UiRect::anchored({0.0F, 1.0F}, {20.0F, -68.0F}, {300.0F, 24.0F}),
-                                "", 20.0F, kWhite, {0.0F, 0.5F});
-    hud.timer = build.label(hud.hud, scene::UiRect::anchored({0.5F, 1.0F}, {0.0F, -12.0F}, {200.0F, 40.0F}), "",
-                            36.0F, kGold);
+    hud.levelText =
+        build.label(hud.hud, scene::UiRect::anchored({0.0F, 1.0F}, {20.0F, -68.0F}, {300.0F, 24.0F}), "",
+                    20.0F, kWhite, {0.0F, 0.5F});
+    hud.timer = build.label(hud.hud, scene::UiRect::anchored({0.5F, 1.0F}, {0.0F, -12.0F}, {200.0F, 40.0F}),
+                            "", 36.0F, kGold);
     hud.kills = build.label(hud.hud, scene::UiRect::anchored({1.0F, 1.0F}, {-80.0F, -20.0F}, {240.0F, 28.0F}),
                             "", 22.0F, kWhite, {1.0F, 0.5F});
-    hud.pauseButton = build.image(hud.hud, scene::UiRect::anchored({1.0F, 1.0F}, {-16.0F, -16.0F}, {48.0F, 48.0F}),
-                                  build.art.pause, kWhite);
+    hud.pauseButton =
+        build.image(hud.hud, scene::UiRect::anchored({1.0F, 1.0F}, {-16.0F, -16.0F}, {48.0F, 48.0F}),
+                    build.art.pause, kWhite);
     build.level.add<scene::UiButton>(hud.pauseButton,
                                      scene::UiButton{.normal = kWhite, .hovered = kWhite, .focused = kWhite});
     build.level.add<MenuButton>(hud.pauseButton, MenuButton{.action = MenuAction::Pause});
@@ -228,23 +231,26 @@ void buildScreens(Builder& build, Hud& hud) {
     hud.bossBar = build.bar(hud.boss, scene::UiRect::anchored({0.5F, 0.0F}, {0.0F, 0.0F}, {520.0F, 16.0F}),
                             {.r = 0.45F, .g = 0.05F, .b = 0.5F, .a = 1.0F});
     // The weapons and their levels, bottom left.
-    const std::array<usize, 3> icons{static_cast<usize>(Upgrade::ExtraBolt), static_cast<usize>(Upgrade::Embers),
-                                     static_cast<usize>(Upgrade::Pulse)};
+    const std::array<usize, 3> icons{static_cast<usize>(Upgrade::ExtraBolt),
+                                     static_cast<usize>(Upgrade::Embers), static_cast<usize>(Upgrade::Pulse)};
     for (usize i = 0; i < icons.size(); ++i) {
-        hud.weapons[i] = build.image(
-            hud.hud, scene::UiRect::anchored({0.0F, 0.0F}, {20.0F + (static_cast<f32>(i) * 70.0F), 20.0F},
-                                             {52.0F, 52.0F}),
-            build.art.icons[icons[i]], kWhite);
-        hud.weaponTexts[i] = build.label(
-            hud.weapons[i], scene::UiRect::anchored({1.0F, 0.0F}, {8.0F, -4.0F}, {30.0F, 22.0F}), "", 18.0F, kGold);
+        hud.weapons[i] =
+            build.image(hud.hud,
+                        scene::UiRect::anchored({0.0F, 0.0F}, {20.0F + (static_cast<f32>(i) * 70.0F), 20.0F},
+                                                {52.0F, 52.0F}),
+                        build.art.icons[icons[i]], kWhite);
+        hud.weaponTexts[i] =
+            build.label(hud.weapons[i], scene::UiRect::anchored({1.0F, 0.0F}, {8.0F, -4.0F}, {30.0F, 22.0F}),
+                        "", 18.0F, kGold);
     }
 
     // Title.
     hud.title = build.screen(0.35F, 10);
     build.label(hud.title, centered({0.0F, 200.0F}, {900.0F, 90.0F}), "LANTERN RUSH", 80.0F, kGold);
-    build.label(hud.title, centered({0.0F, 110.0F}, {900.0F, 60.0F}),
-                "The shades are coming. Keep the lantern lit.\nMove with WASD, the stick or by holding the mouse.",
-                22.0F, kWhite);
+    build.label(
+        hud.title, centered({0.0F, 110.0F}, {900.0F, 60.0F}),
+        "The shades are coming. Keep the lantern lit.\nMove with WASD, the stick or by holding the mouse.",
+        22.0F, kWhite);
     hud.play = build.button(hud.title, centered({0.0F, 0.0F}, {280.0F, 60.0F}), "Play", MenuAction::Play);
     build.button(hud.title, centered({0.0F, -75.0F}, {280.0F, 60.0F}), "Settings", MenuAction::Settings);
     build.button(hud.title, centered({0.0F, -150.0F}, {280.0F, 60.0F}), "Quit", MenuAction::Quit);
@@ -252,16 +258,19 @@ void buildScreens(Builder& build, Hud& hud) {
     // Pause.
     hud.pause = build.screen(0.6F, 10);
     build.label(hud.pause, centered({0.0F, 150.0F}, {600.0F, 60.0F}), "Paused", 56.0F, kWhite);
-    hud.resume = build.button(hud.pause, centered({0.0F, 30.0F}, {280.0F, 60.0F}), "Resume", MenuAction::Resume);
+    hud.resume =
+        build.button(hud.pause, centered({0.0F, 30.0F}, {280.0F, 60.0F}), "Resume", MenuAction::Resume);
     build.button(hud.pause, centered({0.0F, -45.0F}, {280.0F, 60.0F}), "Settings", MenuAction::Settings);
     build.button(hud.pause, centered({0.0F, -120.0F}, {280.0F, 60.0F}), "Title", MenuAction::Title);
     build.button(hud.pause, centered({0.0F, -195.0F}, {280.0F, 60.0F}), "Quit", MenuAction::Quit);
 
     // Game over.
     hud.gameOver = build.screen(0.6F, 10);
-    build.label(hud.gameOver, centered({0.0F, 190.0F}, {900.0F, 60.0F}), "The lantern went out", 52.0F, kGold);
+    build.label(hud.gameOver, centered({0.0F, 190.0F}, {900.0F, 60.0F}), "The lantern went out", 52.0F,
+                kGold);
     hud.overStats = build.label(hud.gameOver, centered({0.0F, 90.0F}, {900.0F, 90.0F}), "", 24.0F, kWhite);
-    hud.retry = build.button(hud.gameOver, centered({0.0F, -30.0F}, {280.0F, 60.0F}), "Try again", MenuAction::Retry);
+    hud.retry =
+        build.button(hud.gameOver, centered({0.0F, -30.0F}, {280.0F, 60.0F}), "Try again", MenuAction::Retry);
     build.button(hud.gameOver, centered({0.0F, -105.0F}, {280.0F, 60.0F}), "Title", MenuAction::Title);
     build.button(hud.gameOver, centered({0.0F, -180.0F}, {280.0F, 60.0F}), "Quit", MenuAction::Quit);
 
@@ -270,8 +279,9 @@ void buildScreens(Builder& build, Hud& hud) {
     build.label(hud.settings, centered({0.0F, 170.0F}, {600.0F, 60.0F}), "Settings", 48.0F, kWhite);
     const auto slider = [&](f32 y, std::string_view name, f32 value) {
         build.label(hud.settings, centered({-220.0F, y}, {160.0F, 30.0F}), std::string(name), 24.0F, kWhite);
-        const ecs::Entity entity = build.image(hud.settings, centered({60.0F, y}, {340.0F, 22.0F}), build.art.white,
-                                               {.r = 0.05F, .g = 0.08F, .b = 0.1F, .a = 1.0F});
+        const ecs::Entity entity =
+            build.image(hud.settings, centered({60.0F, y}, {340.0F, 22.0F}), build.art.white,
+                        {.r = 0.05F, .g = 0.08F, .b = 0.1F, .a = 1.0F});
         build.level.add<scene::UiButton>(
             entity, scene::UiButton{.normal = {.r = 0.05F, .g = 0.08F, .b = 0.1F, .a = 1.0F},
                                     .hovered = {.r = 0.1F, .g = 0.2F, .b = 0.22F, .a = 1.0F},
@@ -292,7 +302,8 @@ void buildScreens(Builder& build, Hud& hud) {
     buildCards(build, hud);
 }
 
-// --- Systems ------------------------------------------------------------------------------------------------
+// --- Systems
+// ------------------------------------------------------------------------------------------------
 
 void setText(ecs::SystemContext& ctx, ecs::Entity entity, std::string value) {
     if (scene::Text* text = ctx.tryGet<scene::Text>(entity)) {
@@ -428,8 +439,9 @@ void updateHud(ecs::SystemContext& ctx) {
         setText(ctx, hud.weaponTexts[i], std::format("{}", levels[i]));
     }
     setText(ctx, hud.overStats,
-            std::format("You lasted {} seconds and banished {} shades.\nBest this session: {} seconds, {} shades.",
-                        seconds, state.kills, static_cast<int>(state.bestSeconds), state.bestKills));
+            std::format(
+                "You lasted {} seconds and banished {} shades.\nBest this session: {} seconds, {} shades.",
+                seconds, state.kills, static_cast<int>(state.bestSeconds), state.bestKills));
     setText(ctx, hud.muteText, state.muted ? "Unmute" : "Mute");
 }
 
@@ -467,17 +479,22 @@ void dealCards(ecs::SystemContext& ctx, GameState& state, const Hud& hud, Cards&
         const usize colon = spec.text.find(':');
         setText(ctx, card.tier, std::string(tier.name));
         setText(ctx, card.name, std::string(spec.text.substr(0, colon)));
-        setText(ctx, card.detail,
-                std::string(colon == std::string_view::npos ? std::string_view{} : spec.text.substr(colon + 2)));
-        setText(ctx, card.level, std::format("level {} / {}", state.upgradeLevels[upgrade] + 1, spec.maxLevel));
+        setText(
+            ctx, card.detail,
+            std::string(colon == std::string_view::npos ? std::string_view{} : spec.text.substr(colon + 2)));
+        setText(ctx, card.level,
+                std::format("level {} / {}", state.upgradeLevels[upgrade] + 1, spec.maxLevel));
         if (scene::Text* text = ctx.tryGet<scene::Text>(card.tier)) {
             text->color = tier.color;
         }
         if (scene::SpriteRenderer* icon = ctx.tryGet<scene::SpriteRenderer>(card.icon)) {
             icon->texture = art.icons[upgrade];
             icon->uv = art.iconUvs[upgrade];
-            // The dark boots are brightened, and piercing light's arrow is tinted apart from the extra bolt's.
-            icon->flash = {.r = 0.7F, .g = 0.8F, .b = 0.85F,
+            // The dark boots are brightened, and piercing light's arrow is tinted apart from the extra
+            // bolt's.
+            icon->flash = {.r = 0.7F,
+                           .g = 0.8F,
+                           .b = 0.85F,
                            .a = state.offer.choices[i] == Upgrade::Speed ? 0.7F : 0.0F};
             icon->tint = state.offer.choices[i] == Upgrade::Pierce
                              ? Color{.r = 0.4F, .g = 0.75F, .b = 1.0F, .a = 1.0F}
@@ -601,8 +618,8 @@ void buttonLooks(ecs::SystemContext& ctx) {
         const bool lit = button.state == scene::UiButtonState::Hovered ||
                          button.state == scene::UiButtonState::Focused ||
                          button.state == scene::UiButtonState::Pressed;
-        const Art::Image& look =
-            entity == hud.pauseButton ? (lit ? art.pauseSelected : art.pause) : (lit ? art.buttonSelected : art.button);
+        const Art::Image& look = entity == hud.pauseButton ? (lit ? art.pauseSelected : art.pause)
+                                                           : (lit ? art.buttonSelected : art.button);
         if (sprite.texture != look) {
             sprite.texture = look;
         }
@@ -679,8 +696,8 @@ void buildHud(scene::Scene& level, const Art& art) {
 void pickCard(ecs::World& world, usize index) {
     const GameState& state = world.resource<GameState>();
     Cards& cards = world.resource<Cards>();
-    if (state.phase == RoundPhase::LevelUp && cards.serial == state.offerSerial && cards.time >= cards.ready &&
-        cards.picked == -1 && index < state.offer.count) {
+    if (state.phase == RoundPhase::LevelUp && cards.serial == state.offerSerial &&
+        cards.time >= cards.ready && cards.picked == -1 && index < state.offer.count) {
         cards.picked = static_cast<int>(index);
         cards.pickTime = 0.0F;
     }
@@ -689,8 +706,8 @@ void pickCard(ecs::World& world, usize index) {
 bool cardsReady(const ecs::World& world) {
     const GameState& state = world.resource<GameState>();
     const Cards& cards = world.resource<Cards>();
-    return state.phase == RoundPhase::LevelUp && cards.serial == state.offerSerial && cards.time >= cards.ready &&
-           cards.picked == -1;
+    return state.phase == RoundPhase::LevelUp && cards.serial == state.offerSerial &&
+           cards.time >= cards.ready && cards.picked == -1;
 }
 
 bool closeSettings(ecs::World& world) {

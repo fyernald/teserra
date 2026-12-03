@@ -185,9 +185,9 @@ bool loadArt(App& app, Art& art) {
     art.buttonSelected = ui("button_selected");
     art.pause = ui("pause");
     art.pauseSelected = ui("pause_selected");
-    constexpr std::array<std::string_view, 9> kIcons{"icon_damage", "icon_fire_rate", "icon_bolt",
-                                                     "icon_speed",  "",               "icon_bolt",
-                                                     "icon_vigor",  "icon_embers",    "icon_pulse"};
+    constexpr std::array<std::string_view, 9> kIcons{
+        "icon_damage", "icon_fire_rate", "icon_bolt",   "icon_speed", "",
+        "icon_bolt",   "icon_vigor",     "icon_embers", "icon_pulse"};
     for (usize i = 0; i < kIcons.size(); ++i) {
         if (!kIcons[i].empty()) {
             art.icons[i] = ui(kIcons[i]);
@@ -239,7 +239,8 @@ bool loadArt(App& app, Art& art) {
                   art.lord.isLoaded() && art.coin.isLoaded() && art.ground.isLoaded() &&
                   art.bolt.isLoaded() && art.glow.isLoaded() && art.ember.isLoaded() && art.ring.isLoaded() &&
                   art.white.isLoaded() && floor.isLoaded();
-    for (const Art::Image* each : {&art.panel, &art.button, &art.buttonSelected, &art.pause, &art.pauseSelected}) {
+    for (const Art::Image* each :
+         {&art.panel, &art.button, &art.buttonSelected, &art.pause, &art.pauseSelected}) {
         loaded = loaded && each->isLoaded();
     }
     loaded = loaded && std::ranges::all_of(art.icons, [](const Art::Image& icon) { return icon.isLoaded(); });
