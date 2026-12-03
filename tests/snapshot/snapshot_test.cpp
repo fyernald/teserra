@@ -476,16 +476,15 @@ TEST_CASE("Snapshot: particles turned and spinning", "[snapshot][gpu]") {
             level.add<scene::Transform>(
                 still, scene::Transform{.position = {(static_cast<f32>(i) * 2.2F) - 5.5F, 1.5F, 0.0F}});
             level.add<scene::ParticleEmitter>(
-                still, scene::ParticleEmitter{
-                           .texture = corner,
-                           .rate = 0.0F,
-                           .lifetime = 10.0F,
-                           .speed = 0.0F,
-                           .startSize = 1.4F,
-                           .endSize = 1.4F,
-                           .endColor = {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F},
-                           .blend = renderer::SpriteBlend::Alpha,
-                           .startAngle = math::radians(45.0F) * static_cast<f32>(i)});
+                still, scene::ParticleEmitter{.texture = corner,
+                                              .rate = 0.0F,
+                                              .lifetime = 10.0F,
+                                              .speed = 0.0F,
+                                              .startSize = 1.4F,
+                                              .endSize = 1.4F,
+                                              .endColor = {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F},
+                                              .blend = renderer::SpriteBlend::Alpha,
+                                              .startAngle = math::radians(45.0F) * static_cast<f32>(i)});
         }
         const ecs::Entity spinning = level.spawn();
         level.add<scene::Transform>(spinning, scene::Transform{.position = {0.0F, -1.8F, 0.0F}});
