@@ -18,8 +18,9 @@
 //                                                         vsync, and log the frame time every 5 seconds
 //                                                         (#396)
 //
-// Art and sounds are made in code (art.cpp); the rules are components and systems (gameplay.cpp). Collision
-// uses the grid broadphase's radius queries for aiming, hits, pickups and crowding.
+// Sprites, clips, tiles and sounds are files in assets/ (art.cpp, README.md); the rules are components and
+// systems (gameplay.cpp) with their numbers in balance.hpp. Collision uses the grid broadphase's radius
+// queries for aiming, hits, pickups and crowding.
 
 #include <teserra/teserra.hpp>
 
@@ -64,7 +65,12 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
     const u32 stress = stressArgument({argc, argv});
     const bool autoplay = hasFlag({argc, argv}, "--autoplay");
     // A stress run measures the frame time, so it must not wait for the display.
-    App app{{.title = "Lantern Rush", .windowSize = {1280, 720}, .vsync = stress == 0, .args = {argc, argv}}};
+    // Nearest filtering: the sprites are pixel art.
+    App app{{.title = "Lantern Rush",
+             .windowSize = {1280, 720},
+             .vsync = stress == 0,
+             .spritePass = {.filter = teserra::rhi::Filter::Nearest},
+             .args = {argc, argv}}};
     if (!app.isInitialized()) {
         return 1;
     }
