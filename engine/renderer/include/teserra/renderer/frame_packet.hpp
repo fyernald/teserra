@@ -61,6 +61,10 @@ struct SpriteDrawItem {
     Vec2 pivot{0.5F};
     /// Multiplies the texture, in linear values.
     Color tint{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    /// A flash over the sprite, in linear values: its color goes to flash.rgb by flash.a (0 none, 1 only the
+    /// flash color), keeping the alpha. A multiplying tint cannot make a sprite white; this can. Custom
+    /// materials receive it at vertex location 3 and may apply it.
+    Color flash{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 0.0F};
     rhi::TextureHandle texture{};
     SpriteBlend blend = SpriteBlend::Alpha;
     /// Draws with this material instead of sprite_unlit (docs/architecture/renderer.md#sprite-materials):

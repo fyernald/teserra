@@ -383,3 +383,38 @@ TEST_CASE("Snapshot: particles, additive and alpha, over their lives", "[snapsho
     }
     app.device().waitIdle();
 }
+
+TEST_CASE("Snapshot: sprite flash", "[snapshot][gpu]") {
+    SnapshotRenderer snapshot;
+    rhi::Device& device = snapshot.device();
+    // A 2x2 texture: opaque white on one diagonal, nothing on the other.
+    const rhi::TextureHandle checks =
+        texture(device, 2, 2, {255, 255, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 255, 255, 255, 255});
+    const Color blue{.r = 0.1F, .g = 0.2F, .b = 0.8F, .a = 1.0F};
+    renderer::FramePacket packet;
+    packet.views.push_back(view(10.0F, {.r = 0.05F, .g = 0.05F, .b = 0.08F, .a = 1.0F}));
+    const auto sprite = [&](f32 x, f32 y, Color tint, Color flash, renderer::SpriteBlend blend) {
+        packet.sprites.push_back({.world = at(x, y),
+                                  .size = {3.0F, 3.0F},
+                                  .tint = tint,
+                                  .flash = flash,
+                                  .texture = checks,
+                                  .blend = blend});
+    };
+    const renderer::SpriteBlend alpha = renderer::SpriteBlend::Alpha;
+    // No flash, half a red one, a full white one.
+    sprite(-5.0F, 2.0F, blue, {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 0.0F}, alpha);
+    sprite(0.0F, 2.0F, blue, {.r = 1.0F, .g = 0.0F, .b = 0.0F, .a = 0.5F}, alpha);
+    sprite(5.0F, 2.0F, blue, {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F}, alpha);
+    // The flash keeps the sprite's alpha, straight and premultiplied.
+    sprite(-5.0F, -2.0F, {.r = 0.1F, .g = 0.2F, .b = 0.8F, .a = 0.5F},
+           {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F}, alpha);
+    sprite(0.0F, -2.0F, {.r = 0.05F, .g = 0.1F, .b = 0.4F, .a = 0.5F},
+           {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F}, renderer::SpriteBlend::Premultiplied);
+
+    const Image image = snapshot.render([&](rhi::CommandList& commands) {
+        snapshot.app().renderer().render(packet, snapshot.output(), commands);
+    });
+    checkSnapshot("flash", image);
+    device.destroy(checks);
+}

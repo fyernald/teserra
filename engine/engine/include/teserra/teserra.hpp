@@ -38,6 +38,7 @@
 #include <teserra/renderer/material.hpp>
 #include <teserra/renderer/sprite_sheet.hpp>
 #include <teserra/scene/audio_components.hpp>
+#include <teserra/scene/camera_shake.hpp>
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/particles.hpp>
@@ -104,6 +105,7 @@ using scene::AnimationMode;
 using scene::AudioListener;
 using scene::AudioSource;
 using scene::Camera;
+using scene::CameraShake;
 using scene::Children;
 using scene::Collider;
 using scene::GlobalTransform;

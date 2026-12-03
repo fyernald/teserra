@@ -91,6 +91,10 @@ Result<std::unique_ptr<SpritePass>> SpritePass::create(rhi::Device& device,
                        device.createShaderModule({.stage = rhi::ShaderStage::Fragment,
                                                   .blob = shaders::kSpriteUnlitFrag,
                                                   .debugName = "sprite_unlit fragment"}));
+    TESERRA_TRY_ASSIGN(pass->m_premultipliedShader,
+                       device.createShaderModule({.stage = rhi::ShaderStage::Fragment,
+                                                  .blob = shaders::kSpriteUnlitPremultipliedFrag,
+                                                  .debugName = "sprite_unlit premultiplied fragment"}));
     constexpr std::array kMaterialEntries{rhi::BindGroupLayoutEntry{
         .binding = 0, .type = rhi::BindingType::SampledTexture, .visibility = rhi::ShaderStage::Fragment}};
     TESERRA_TRY_ASSIGN(
@@ -150,6 +154,7 @@ SpritePass::~SpritePass() {
     m_device.destroy(m_drawLayout);
     m_device.destroy(m_materialLayout);
     m_device.destroy(m_fragmentShader);
+    m_device.destroy(m_premultipliedShader);
     m_device.destroy(m_vertexShader);
 }
 
@@ -245,7 +250,7 @@ rhi::GraphicsPipelineHandle SpritePass::pipeline(const FrameTarget& target, Spri
     }
     Result<rhi::GraphicsPipelineHandle> created = m_device.createGraphicsPipeline({
         .vertexShader = m_vertexShader,
-        .fragmentShader = m_fragmentShader,
+        .fragmentShader = blend == SpriteBlend::Premultiplied ? m_premultipliedShader : m_fragmentShader,
         .layout = m_pipelineLayout,
         .vertexBuffers = std::span(&kSpriteVertexBuffer, 1),
         .vertexAttributes = kSpriteVertexAttributes,

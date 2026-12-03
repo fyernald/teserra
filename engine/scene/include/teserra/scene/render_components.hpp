@@ -55,6 +55,9 @@ struct SpriteRenderer {
     Vec2 pivot{0.5F};
     /// Multiplies the texture, in linear values.
     Color tint{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    /// A flash over the sprite: toward flash.rgb by flash.a (renderer::SpriteDrawItem::flash). A white hit
+    /// flash is {1, 1, 1, 1}, fading by lowering a.
+    Color flash{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 0.0F};
     SpriteBlend blend = SpriteBlend::Alpha;
     /// Draws with this material instance instead of the built-in one (renderer::SpriteDrawItem::material);
     /// a null asset uses the built-in one. Change its parameters with `material.edit().set(...)`.

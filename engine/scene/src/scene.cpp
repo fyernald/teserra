@@ -3,6 +3,7 @@
 #include <teserra/core/assert.hpp>
 #include <teserra/core/profile.hpp>
 #include <teserra/ecs/events.hpp>
+#include <teserra/scene/camera_shake.hpp>
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/scene_manager.hpp>
 #include <teserra/scene/transform.hpp>
@@ -50,6 +51,9 @@ Scene::Scene(std::string name)
         .readsResource<Time>()
         .sendsEvents<TweenFinished>();
 #endif
+    m_schedule.add(ecs::Phase::PostUpdate, std::string(kCameraShakeSystemName), cameraShakeSystem)
+        .writes<CameraShake>()
+        .readsResource<Time>();
     m_world.insertResource<CollisionState>();
     ecs::addEvents<CollisionStarted>(m_world);
     ecs::addEvents<CollisionEnded>(m_world);
@@ -96,6 +100,7 @@ Scene::Scene(std::string name)
         .after(kTransformSystemName);
     m_schedule.add(ecs::Phase::Extract, std::string(kRenderExtractionSystemName), renderExtractionSystem)
         .reads<Camera>()
+        .reads<CameraShake>()
         .reads<GlobalTransform>()
         .reads<SpriteRenderer>()
         .reads<TilemapRenderer>()

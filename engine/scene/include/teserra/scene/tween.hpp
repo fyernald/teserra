@@ -53,11 +53,19 @@ struct TweenTrack {
     f32 delay = 0.0F;
     /// Seconds since the track was added, the delay included.
     f32 time = 0.0F;
+    /// Runs on real time (Time::unscaledDeltaSeconds()): menus and UI over a paused or frozen game.
+    bool unscaled = false;
 
     /// A copy that starts after `seconds`.
     [[nodiscard]] TweenTrack delayed(f32 seconds) const noexcept {
         TweenTrack track = *this;
         track.delay = seconds;
+        return track;
+    }
+    /// A copy that runs on real time.
+    [[nodiscard]] TweenTrack onRealTime() const noexcept {
+        TweenTrack track = *this;
+        track.unscaled = true;
         return track;
     }
     /// A copy with another mode.
@@ -138,7 +146,8 @@ struct TweenFinished {
 
 inline constexpr std::string_view kTweenSystemName = "teserra.tween";
 
-/// Advances every Tween by the Time resource's delta and writes the properties. Registered by Scene in
+/// Advances every Tween by the Time resource's delta (the real one for unscaled tracks) and writes the
+/// properties. Registered by Scene in
 /// Update, before the game's systems.
 void tweenSystem(ecs::SystemContext& context);
 

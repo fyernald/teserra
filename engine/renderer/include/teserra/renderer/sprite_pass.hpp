@@ -141,6 +141,7 @@ private:
     PipelineCache m_materialPipelines;
     rhi::ShaderModuleHandle m_vertexShader;
     rhi::ShaderModuleHandle m_fragmentShader;
+    rhi::ShaderModuleHandle m_premultipliedShader;
     rhi::BindGroupLayoutHandle m_materialLayout;
     rhi::PipelineLayoutHandle m_pipelineLayout;
     rhi::SamplerHandle m_sampler;
