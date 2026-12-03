@@ -176,6 +176,30 @@ bool loadArt(App& app, Art& art) {
     art.lord = clip("lord");
     art.coin = clip("coin");
 
+    // The UI's pieces and the upgrades' icons, in the order of Upgrade.
+    const auto ui = [&](std::string_view name) {
+        return registry.load<Texture>(std::format("assets://ui/{}.png", name));
+    };
+    art.panel = ui("panel");
+    art.button = ui("button");
+    art.buttonSelected = ui("button_selected");
+    art.pause = ui("pause");
+    art.pauseSelected = ui("pause_selected");
+    constexpr std::array<std::string_view, 9> kIcons{"icon_damage", "icon_fire_rate", "icon_bolt",
+                                                     "icon_speed",  "",               "icon_bolt",
+                                                     "icon_vigor",  "icon_embers",    "icon_pulse"};
+    for (usize i = 0; i < kIcons.size(); ++i) {
+        if (!kIcons[i].empty()) {
+            art.icons[i] = ui(kIcons[i]);
+        }
+    }
+    // Reach picks up coins: the coin of the monster sheet (cell 16).
+    const auto monsters = registry.load<renderer::SpriteSheet>("assets://sprites/monsters.sheet.json");
+    if (monsters.isLoaded()) {
+        art.icons[4] = monsters.get().texture();
+        art.iconUvs[4] = monsters.get().uv(16);
+    }
+
     const auto floor = registry.load<Texture>("assets://tiles/floor.png");
     art.ground = registry.load<Tileset>(
         "lantern://floor-tiles", [&] { return Tileset::grid(floor, {.cellSize = {16, 16}, .count = 4}); });
@@ -215,6 +239,10 @@ bool loadArt(App& app, Art& art) {
                   art.lord.isLoaded() && art.coin.isLoaded() && art.ground.isLoaded() &&
                   art.bolt.isLoaded() && art.glow.isLoaded() && art.ember.isLoaded() && art.ring.isLoaded() &&
                   art.white.isLoaded() && floor.isLoaded();
+    for (const Art::Image* each : {&art.panel, &art.button, &art.buttonSelected, &art.pause, &art.pauseSelected}) {
+        loaded = loaded && each->isLoaded();
+    }
+    loaded = loaded && std::ranges::all_of(art.icons, [](const Art::Image& icon) { return icon.isLoaded(); });
     for (const auto& pose : art.bearer) {
         loaded = loaded && std::ranges::all_of(pose, [](const Art::Clip& c) { return c.isLoaded(); });
     }

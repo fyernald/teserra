@@ -50,6 +50,15 @@ struct Art {
     /// One white texel, for screen flashes.
     Image white;
     teserra::assets::Asset<teserra::scene::Tileset> ground;
+    // The UI (assets/ui/): the nine-slice panel (3-texel borders) and button (4), the pause button, and an
+    // icon per upgrade, indexed by Upgrade (the coin's is a cell of the monster sheet: iconUv).
+    Image panel;
+    Image button;
+    Image buttonSelected;
+    Image pause;
+    Image pauseSelected;
+    std::array<Image, 9> icons;
+    std::array<teserra::renderer::UvRect, 9> iconUvs{};
     Sound shoot;
     Sound hit;
     Sound pickup;
