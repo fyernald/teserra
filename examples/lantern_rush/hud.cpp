@@ -1,0 +1,703 @@
+#include "hud.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <format>
+#include <string>
+#include <string_view>
+
+namespace lantern {
+
+namespace {
+
+namespace ecs = teserra::ecs;
+namespace scene = teserra::scene;
+using teserra::Color;
+using teserra::i16;
+using teserra::usize;
+using teserra::Vec3;
+using teserra::Vec4;
+
+constexpr Color kWhite{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+constexpr Color kGold{.r = 1.0F, .g = 0.8F, .b = 0.3F, .a = 1.0F};
+constexpr Color kDim{.r = 0.6F, .g = 0.62F, .b = 0.68F, .a = 1.0F};
+constexpr Color kRed{.r = 0.75F, .g = 0.06F, .b = 0.08F, .a = 1.0F};
+
+// The level-up's cards.
+constexpr f32 kCardWidth = 250.0F;
+constexpr f32 kCardHeight = 320.0F;
+constexpr f32 kCardSpacing = 280.0F;
+constexpr f32 kCardDrop = -760.0F;     // below the screen
+constexpr f32 kEnterSeconds = 0.35F;   // one card's way up
+constexpr f32 kEnterStagger = 0.09F;   // between cards
+constexpr f32 kEpicBeat = 0.35F;       // the pause before an epic card arrives
+constexpr f32 kHoverLift = 18.0F;
+constexpr f32 kHoverScale = 1.06F;
+constexpr f32 kPickSeconds = 0.4F;
+
+struct Card {
+    ecs::Entity slot;
+    ecs::Entity glow;
+    ecs::Entity frame;
+    ecs::Entity face;
+    ecs::Entity tier;
+    ecs::Entity icon;
+    ecs::Entity name;
+    ecs::Entity detail;
+    ecs::Entity level;
+    ecs::Entity key;
+};
+
+// The entities the HUD systems write, a world resource.
+struct Hud {
+    ecs::Entity play;
+    ecs::Entity hud;
+    ecs::Entity title;
+    ecs::Entity pause;
+    ecs::Entity levelUp;
+    ecs::Entity gameOver;
+    ecs::Entity settings;
+    ecs::Entity healthBar;
+    ecs::Entity healthText;
+    ecs::Entity xpBar;
+    ecs::Entity levelText;
+    ecs::Entity timer;
+    ecs::Entity kills;
+    ecs::Entity boss;
+    ecs::Entity bossBar;
+    std::array<ecs::Entity, 3> weapons;
+    std::array<ecs::Entity, 3> weaponTexts;
+    ecs::Entity heading;
+    std::array<Card, kOfferSize> cards;
+    ecs::Entity overStats;
+    ecs::Entity resume;
+    ecs::Entity retry;
+    ecs::Entity music;
+    ecs::Entity effects;
+    ecs::Entity muteText;
+    ecs::Entity pauseButton;
+    // The screen shown last frame, to focus a button when it changes.
+    int screen = -1;
+};
+
+// The level-up's animation state, a world resource.
+struct Cards {
+    u32 serial = 0;     ///< the offer shown
+    f32 time = 0.0F;    ///< real seconds since it appeared
+    f32 ready = 0.0F;   ///< when the entrance is over
+    f32 epicAt = -1.0F; ///< when the epic card is revealed, or negative
+    bool revealed = false;
+    int picked = -1;
+    f32 pickTime = 0.0F;
+    std::array<bool, kOfferSize> lifted{};
+};
+
+// --- Building -----------------------------------------------------------------------------------------------
+
+struct Builder {
+    scene::Scene& level;
+    const Art& art;
+
+    ecs::Entity rect(ecs::Entity parent, const scene::UiRect& place) {
+        const ecs::Entity entity = level.spawn();
+        level.add<scene::UiRect>(entity, place);
+        if (!parent.isNull()) {
+            scene::setParent(level.world(), entity, parent);
+        }
+        return entity;
+    }
+    ecs::Entity image(ecs::Entity parent, const scene::UiRect& place, const Art::Image& texture, Color tint) {
+        const ecs::Entity entity = rect(parent, place);
+        level.add<scene::SpriteRenderer>(entity, scene::SpriteRenderer{.texture = texture, .tint = tint});
+        return entity;
+    }
+    ecs::Entity panel(ecs::Entity parent, const scene::UiRect& place, Color tint = kWhite, f32 border = 3.0F,
+                      f32 unit = 6.0F) {
+        const ecs::Entity entity = image(parent, place, art.panel, tint);
+        level.add<scene::UiNineSlice>(entity,
+                                      scene::UiNineSlice{.border = Vec4{border}, .unitsPerTexel = unit});
+        return entity;
+    }
+    ecs::Entity label(ecs::Entity parent, const scene::UiRect& place, std::string text, f32 size, Color color,
+                      Vec2 pivot = {0.5F, 0.5F}) {
+        const ecs::Entity entity = rect(parent, place);
+        level.add<scene::Text>(entity, scene::Text{.text = std::move(text),
+                                                   .size = size,
+                                                   .color = color,
+                                                   .align = pivot.x == 0.5F ? scene::TextAlign::Center
+                                                                            : scene::TextAlign::Left,
+                                                   .wrapWidth = place.size.x > 0.0F ? place.size.x : 0.0F,
+                                                   .pivot = pivot});
+        return entity;
+    }
+    // A bar: a dark back, and the fill with its lagging trail over it.
+    ecs::Entity bar(ecs::Entity parent, const scene::UiRect& place, Color fill) {
+        const ecs::Entity entity =
+            image(parent, place, art.white, {.r = 0.01F, .g = 0.02F, .b = 0.03F, .a = 0.85F});
+        level.add<scene::UiProgressBar>(entity, scene::UiProgressBar{.fill = fill});
+        return entity;
+    }
+    ecs::Entity button(ecs::Entity parent, const scene::UiRect& place, std::string text, MenuAction action,
+                       u32 index = 0) {
+        const ecs::Entity entity = image(parent, place, art.button, kWhite);
+        level.add<scene::UiNineSlice>(entity, scene::UiNineSlice{.border = Vec4{4.0F}, .unitsPerTexel = 3.0F});
+        level.add<scene::UiButton>(entity, scene::UiButton{.normal = kWhite,
+                                                           .hovered = kWhite,
+                                                           .focused = kWhite,
+                                                           .disabledColor = kDim});
+        level.add<MenuButton>(entity, MenuButton{.action = action, .index = index});
+        if (!text.empty()) {
+            label(entity, scene::UiRect::filled(), std::move(text), 28.0F, kWhite);
+        }
+        return entity;
+    }
+    // A screen covering the output, with a veil behind its menu that takes the mouse.
+    ecs::Entity screen(f32 veil, i16 layer) {
+        scene::UiRect place = scene::UiRect::filled();
+        place.layer = layer;
+        place.blocksInput = veil > 0.0F;
+        const ecs::Entity entity = rect({}, place);
+        if (veil > 0.0F) {
+            level.add<scene::SpriteRenderer>(
+                entity, scene::SpriteRenderer{.texture = art.white,
+                                              .tint = {.r = 0.004F, .g = 0.002F, .b = 0.01F, .a = veil}});
+        }
+        return entity;
+    }
+};
+
+scene::UiRect centered(Vec2 position, Vec2 size) {
+    return {.position = position, .size = size};
+}
+
+void buildCards(Builder& build, Hud& hud) {
+    hud.heading = build.label(hud.levelUp, centered({0.0F, 230.0F}, {800.0F, 50.0F}), "", 40.0F, kWhite);
+    for (u32 i = 0; i < kOfferSize; ++i) {
+        Card& card = hud.cards[i];
+        // The slot moves (entrance, lift, pick); the glow, the frame and the face ride on it.
+        card.slot = build.rect(hud.levelUp, centered({(static_cast<f32>(i) - 1.0F) * kCardSpacing, -30.0F},
+                                                     {kCardWidth, kCardHeight}));
+        build.level.add<scene::Transform>(card.slot);
+        card.glow = build.image(card.slot, centered({}, {kCardWidth * 1.9F, kCardHeight * 1.6F}),
+                                build.art.glow, kWhite);
+        build.level.world().get<scene::SpriteRenderer>(card.glow).blend = scene::SpriteBlend::Additive;
+        card.frame = build.image(card.slot, centered({}, {kCardWidth + 10.0F, kCardHeight + 10.0F}),
+                                 build.art.white, kWhite);
+        scene::UiRect faceRect = scene::UiRect::filled();
+        faceRect.layer = 1;
+        card.face = build.panel(card.slot, faceRect);
+        build.level.add<scene::UiButton>(card.face, scene::UiButton{.normal = kWhite,
+                                                                    .hovered = kWhite,
+                                                                    .pressed = kDim,
+                                                                    .focused = kWhite,
+                                                                    .disabledColor = kWhite});
+        build.level.add<MenuButton>(card.face, MenuButton{.action = MenuAction::Choose, .index = i});
+        card.tier = build.label(card.face, centered({0.0F, 125.0F}, {230.0F, 30.0F}), "", 24.0F, kWhite);
+        card.icon = build.image(card.face, centered({0.0F, 55.0F}, {96.0F, 96.0F}), build.art.panel, kWhite);
+        card.name = build.label(card.face, centered({0.0F, -30.0F}, {220.0F, 60.0F}), "", 26.0F, kWhite);
+        card.detail = build.label(card.face, centered({0.0F, -90.0F}, {220.0F, 60.0F}), "", 19.0F, kDim);
+        card.level = build.label(card.face, centered({0.0F, -135.0F}, {220.0F, 24.0F}), "", 18.0F, kDim);
+        card.key = build.label(card.face, centered({-100.0F, 135.0F}, {30.0F, 30.0F}),
+                               std::format("{}", i + 1), 20.0F, kDim);
+    }
+}
+
+void buildScreens(Builder& build, Hud& hud) {
+    // The HUD.
+    hud.hud = build.screen(0.0F, 0);
+    hud.healthBar = build.bar(hud.hud, scene::UiRect::anchored({0.0F, 1.0F}, {20.0F, -20.0F}, {300.0F, 24.0F}),
+                              kRed);
+    hud.healthText = build.label(hud.healthBar, scene::UiRect::filled(), "", 18.0F, kWhite);
+    hud.xpBar = build.bar(hud.hud, scene::UiRect::anchored({0.0F, 1.0F}, {20.0F, -50.0F}, {300.0F, 12.0F}),
+                          {.r = 0.1F, .g = 0.55F, .b = 0.9F, .a = 1.0F});
+    hud.levelText = build.label(hud.hud, scene::UiRect::anchored({0.0F, 1.0F}, {20.0F, -68.0F}, {300.0F, 24.0F}),
+                                "", 20.0F, kWhite, {0.0F, 0.5F});
+    hud.timer = build.label(hud.hud, scene::UiRect::anchored({0.5F, 1.0F}, {0.0F, -12.0F}, {200.0F, 40.0F}), "",
+                            36.0F, kGold);
+    hud.kills = build.label(hud.hud, scene::UiRect::anchored({1.0F, 1.0F}, {-80.0F, -20.0F}, {240.0F, 28.0F}),
+                            "", 22.0F, kWhite, {1.0F, 0.5F});
+    hud.pauseButton = build.image(hud.hud, scene::UiRect::anchored({1.0F, 1.0F}, {-16.0F, -16.0F}, {48.0F, 48.0F}),
+                                  build.art.pause, kWhite);
+    build.level.add<scene::UiButton>(hud.pauseButton,
+                                     scene::UiButton{.normal = kWhite, .hovered = kWhite, .focused = kWhite});
+    build.level.add<MenuButton>(hud.pauseButton, MenuButton{.action = MenuAction::Pause});
+    hud.boss = build.rect(hud.hud, scene::UiRect::anchored({0.5F, 1.0F}, {0.0F, -56.0F}, {520.0F, 44.0F}));
+    build.label(hud.boss, scene::UiRect::anchored({0.5F, 1.0F}, {0.0F, 0.0F}, {300.0F, 22.0F}), "Shade Lord",
+                20.0F, {.r = 1.0F, .g = 0.35F, .b = 0.3F, .a = 1.0F});
+    hud.bossBar = build.bar(hud.boss, scene::UiRect::anchored({0.5F, 0.0F}, {0.0F, 0.0F}, {520.0F, 16.0F}),
+                            {.r = 0.45F, .g = 0.05F, .b = 0.5F, .a = 1.0F});
+    // The weapons and their levels, bottom left.
+    const std::array<usize, 3> icons{static_cast<usize>(Upgrade::ExtraBolt), static_cast<usize>(Upgrade::Embers),
+                                     static_cast<usize>(Upgrade::Pulse)};
+    for (usize i = 0; i < icons.size(); ++i) {
+        hud.weapons[i] = build.image(
+            hud.hud, scene::UiRect::anchored({0.0F, 0.0F}, {20.0F + (static_cast<f32>(i) * 70.0F), 20.0F},
+                                             {52.0F, 52.0F}),
+            build.art.icons[icons[i]], kWhite);
+        hud.weaponTexts[i] = build.label(
+            hud.weapons[i], scene::UiRect::anchored({1.0F, 0.0F}, {8.0F, -4.0F}, {30.0F, 22.0F}), "", 18.0F, kGold);
+    }
+
+    // Title.
+    hud.title = build.screen(0.35F, 10);
+    build.label(hud.title, centered({0.0F, 200.0F}, {900.0F, 90.0F}), "LANTERN RUSH", 80.0F, kGold);
+    build.label(hud.title, centered({0.0F, 110.0F}, {900.0F, 60.0F}),
+                "The shades are coming. Keep the lantern lit.\nMove with WASD, the stick or by holding the mouse.",
+                22.0F, kWhite);
+    hud.play = build.button(hud.title, centered({0.0F, 0.0F}, {280.0F, 60.0F}), "Play", MenuAction::Play);
+    build.button(hud.title, centered({0.0F, -75.0F}, {280.0F, 60.0F}), "Settings", MenuAction::Settings);
+    build.button(hud.title, centered({0.0F, -150.0F}, {280.0F, 60.0F}), "Quit", MenuAction::Quit);
+
+    // Pause.
+    hud.pause = build.screen(0.6F, 10);
+    build.label(hud.pause, centered({0.0F, 150.0F}, {600.0F, 60.0F}), "Paused", 56.0F, kWhite);
+    hud.resume = build.button(hud.pause, centered({0.0F, 30.0F}, {280.0F, 60.0F}), "Resume", MenuAction::Resume);
+    build.button(hud.pause, centered({0.0F, -45.0F}, {280.0F, 60.0F}), "Settings", MenuAction::Settings);
+    build.button(hud.pause, centered({0.0F, -120.0F}, {280.0F, 60.0F}), "Title", MenuAction::Title);
+    build.button(hud.pause, centered({0.0F, -195.0F}, {280.0F, 60.0F}), "Quit", MenuAction::Quit);
+
+    // Game over.
+    hud.gameOver = build.screen(0.6F, 10);
+    build.label(hud.gameOver, centered({0.0F, 190.0F}, {900.0F, 60.0F}), "The lantern went out", 52.0F, kGold);
+    hud.overStats = build.label(hud.gameOver, centered({0.0F, 90.0F}, {900.0F, 90.0F}), "", 24.0F, kWhite);
+    hud.retry = build.button(hud.gameOver, centered({0.0F, -30.0F}, {280.0F, 60.0F}), "Try again", MenuAction::Retry);
+    build.button(hud.gameOver, centered({0.0F, -105.0F}, {280.0F, 60.0F}), "Title", MenuAction::Title);
+    build.button(hud.gameOver, centered({0.0F, -180.0F}, {280.0F, 60.0F}), "Quit", MenuAction::Quit);
+
+    // Settings, over the title or the pause screen.
+    hud.settings = build.screen(0.92F, 20);
+    build.label(hud.settings, centered({0.0F, 170.0F}, {600.0F, 60.0F}), "Settings", 48.0F, kWhite);
+    const auto slider = [&](f32 y, std::string_view name, f32 value) {
+        build.label(hud.settings, centered({-220.0F, y}, {160.0F, 30.0F}), std::string(name), 24.0F, kWhite);
+        const ecs::Entity entity = build.image(hud.settings, centered({60.0F, y}, {340.0F, 22.0F}), build.art.white,
+                                               {.r = 0.05F, .g = 0.08F, .b = 0.1F, .a = 1.0F});
+        build.level.add<scene::UiButton>(
+            entity, scene::UiButton{.normal = {.r = 0.05F, .g = 0.08F, .b = 0.1F, .a = 1.0F},
+                                    .hovered = {.r = 0.1F, .g = 0.2F, .b = 0.22F, .a = 1.0F},
+                                    .pressed = {.r = 0.1F, .g = 0.2F, .b = 0.22F, .a = 1.0F},
+                                    .focused = {.r = 0.15F, .g = 0.35F, .b = 0.25F, .a = 1.0F}});
+        build.level.add<scene::UiSlider>(entity, scene::UiSlider{.value = value, .step = 0.1F});
+        return entity;
+    };
+    hud.music = slider(60.0F, "Music", 0.7F);
+    hud.effects = slider(0.0F, "Effects", 1.0F);
+    const ecs::Entity mute =
+        build.button(hud.settings, centered({0.0F, -80.0F}, {280.0F, 60.0F}), "", MenuAction::Mute);
+    hud.muteText = build.label(mute, scene::UiRect::filled(), "Mute", 28.0F, kWhite);
+    build.button(hud.settings, centered({0.0F, -165.0F}, {280.0F, 60.0F}), "Back", MenuAction::Back);
+
+    // The level-up: its flash first, then the veil and the cards.
+    hud.levelUp = build.screen(0.55F, 5);
+    buildCards(build, hud);
+}
+
+// --- Systems ------------------------------------------------------------------------------------------------
+
+void setText(ecs::SystemContext& ctx, ecs::Entity entity, std::string value) {
+    if (scene::Text* text = ctx.tryGet<scene::Text>(entity)) {
+        text->text = std::move(value);
+    }
+}
+
+void setVisible(ecs::SystemContext& ctx, ecs::Entity entity, bool visible) {
+    if (scene::UiRect* rect = ctx.tryGet<scene::UiRect>(entity)) {
+        rect->visible = visible;
+    }
+}
+
+// Clicks become requests; the cards' picks go through pickCard().
+void menuActions(ecs::SystemContext& ctx) {
+    GameState& state = ctx.resource<GameState>();
+    MenuRequests& requests = ctx.resource<MenuRequests>();
+    Cards& cards = ctx.resource<Cards>();
+    ctx.readEvents<scene::UiClicked>([&](const scene::UiClicked& click) {
+        const MenuButton* button = ctx.tryGet<const MenuButton>(click.entity);
+        if (button == nullptr) {
+            return;
+        }
+        switch (button->action) {
+            case MenuAction::Play:
+                requests.play = true;
+                break;
+            case MenuAction::Resume:
+                requests.resume = true;
+                break;
+            case MenuAction::Retry:
+                requests.retry = true;
+                break;
+            case MenuAction::Title:
+                requests.title = true;
+                break;
+            case MenuAction::Quit:
+                requests.quit = true;
+                break;
+            case MenuAction::Settings:
+                state.settingsOpen = true;
+                break;
+            case MenuAction::Back:
+                state.settingsOpen = false;
+                break;
+            case MenuAction::Mute:
+                state.muted = !state.muted;
+                requests.volumesChanged = true;
+                break;
+            case MenuAction::Pause:
+                requests.pause = true;
+                break;
+            case MenuAction::Choose:
+                if (state.phase == RoundPhase::LevelUp && cards.time >= cards.ready && cards.picked < 0 &&
+                    button->index < state.offer.count) {
+                    cards.picked = static_cast<int>(button->index);
+                    cards.pickTime = 0.0F;
+                }
+                break;
+        }
+    });
+    ctx.readEvents<scene::UiValueChanged>([&](const scene::UiValueChanged& change) {
+        const Hud& hud = ctx.resource<const Hud>();
+        if (change.entity == hud.music) {
+            state.musicVolume = change.value;
+            requests.volumesChanged = true;
+        } else if (change.entity == hud.effects) {
+            state.effectsVolume = change.value;
+            requests.volumesChanged = true;
+        }
+    });
+}
+
+// Which screen shows, and which button the keyboard and gamepad start on.
+void showScreens(ecs::SystemContext& ctx) {
+    const GameState& state = ctx.resource<const GameState>();
+    Hud& hud = ctx.resource<Hud>();
+    const bool settings = state.settingsOpen;
+    setVisible(ctx, hud.hud, state.phase != RoundPhase::Title);
+    setVisible(ctx, hud.title, state.phase == RoundPhase::Title && !settings);
+    setVisible(ctx, hud.pause, state.phase == RoundPhase::Paused && !settings);
+    setVisible(ctx, hud.gameOver, state.phase == RoundPhase::GameOver);
+    setVisible(ctx, hud.settings, settings);
+    setVisible(ctx, hud.levelUp, state.phase == RoundPhase::LevelUp);
+
+    scene::UiFocus& focus = ctx.resource<scene::UiFocus>();
+    const int screen = settings ? 100 : static_cast<int>(state.phase);
+    if (screen != hud.screen) {
+        hud.screen = screen;
+        if (settings) {
+            focus.focused = hud.music;
+        } else if (state.phase == RoundPhase::Title) {
+            focus.focused = hud.play;
+        } else if (state.phase == RoundPhase::Paused) {
+            focus.focused = hud.resume;
+        } else if (state.phase == RoundPhase::GameOver) {
+            focus.focused = hud.retry;
+        } else {
+            focus.focused = {};
+        }
+    }
+    if (state.phase == RoundPhase::Playing) {
+        focus.focused = {}; // confirm never presses the pause button by accident
+    }
+}
+
+void updateHud(ecs::SystemContext& ctx) {
+    const GameState& state = ctx.resource<const GameState>();
+    const Hud& hud = ctx.resource<const Hud>();
+    if (scene::UiProgressBar* health = ctx.tryGet<scene::UiProgressBar>(hud.healthBar)) {
+        health->value = state.health / state.maxHealth;
+    }
+    setText(ctx, hud.healthText, std::format("{:.0f} / {:.0f}", std::ceil(state.health), state.maxHealth));
+    if (scene::UiProgressBar* xp = ctx.tryGet<scene::UiProgressBar>(hud.xpBar)) {
+        xp->value = static_cast<f32>(state.xp) / static_cast<f32>(state.xpForNextLevel());
+    }
+    setText(ctx, hud.levelText, std::format("Level {}", state.level));
+    const int seconds = static_cast<int>(state.seconds);
+    setText(ctx, hud.timer, std::format("{:02}:{:02}", seconds / 60, seconds % 60));
+    setText(ctx, hud.kills, std::format("{} banished", state.kills));
+
+    const Enemy* lord = state.lord == ecs::Entity{} ? nullptr : ctx.tryGet<const Enemy>(state.lord);
+    setVisible(ctx, hud.boss, lord != nullptr);
+    if (lord != nullptr) {
+        if (scene::UiProgressBar* bar = ctx.tryGet<scene::UiProgressBar>(hud.bossBar)) {
+            bar->value = std::max(lord->health, 0.0F) / lord->maxHealth;
+        }
+    }
+
+    const std::array<u32, 3> levels{state.bolts, state.embers, state.pulseLevel};
+    for (usize i = 0; i < levels.size(); ++i) {
+        setVisible(ctx, hud.weapons[i], levels[i] > 0);
+        setText(ctx, hud.weaponTexts[i], std::format("{}", levels[i]));
+    }
+    setText(ctx, hud.overStats,
+            std::format("You lasted {} seconds and banished {} shades.\nBest this session: {} seconds, {} shades.",
+                        seconds, state.kills, static_cast<int>(state.bestSeconds), state.bestKills));
+    setText(ctx, hud.muteText, state.muted ? "Unmute" : "Mute");
+}
+
+// Fills the cards with the new offer and sends them up from below, the epic ones last.
+void dealCards(ecs::SystemContext& ctx, GameState& state, const Hud& hud, Cards& cards) {
+    const Art& art = ctx.resource<const Art>();
+    cards = Cards{.serial = state.offerSerial};
+    setText(ctx, hud.heading, std::format("Level {}!  Choose one", state.level));
+    // The common and rare cards come first, then, after a beat, the epic ones.
+    u32 order = 0;
+    std::array<f32, kOfferSize> delays{};
+    for (int epicPass = 0; epicPass < 2; ++epicPass) {
+        for (u32 i = 0; i < state.offer.count; ++i) {
+            const bool epic = kUpgrades[static_cast<usize>(state.offer.choices[i])].rarity == Rarity::Epic;
+            if (epic != (epicPass == 1)) {
+                continue;
+            }
+            delays[i] = (static_cast<f32>(order++) * kEnterStagger) + (epic ? kEpicBeat : 0.0F);
+            if (epic && cards.epicAt < 0.0F) {
+                cards.epicAt = delays[i] + (kEnterSeconds * 0.5F);
+            }
+        }
+    }
+    for (u32 i = 0; i < kOfferSize; ++i) {
+        const Card& card = hud.cards[i];
+        const bool dealt = i < state.offer.count;
+        setVisible(ctx, card.slot, dealt);
+        if (!dealt) {
+            continue;
+        }
+        cards.ready = std::max(cards.ready, delays[i] + kEnterSeconds);
+        const auto upgrade = static_cast<usize>(state.offer.choices[i]);
+        const UpgradeSpec& spec = kUpgrades[upgrade];
+        const RaritySpec& tier = kRarities[static_cast<usize>(spec.rarity)];
+        const usize colon = spec.text.find(':');
+        setText(ctx, card.tier, std::string(tier.name));
+        setText(ctx, card.name, std::string(spec.text.substr(0, colon)));
+        setText(ctx, card.detail,
+                std::string(colon == std::string_view::npos ? std::string_view{} : spec.text.substr(colon + 2)));
+        setText(ctx, card.level, std::format("level {} / {}", state.upgradeLevels[upgrade] + 1, spec.maxLevel));
+        if (scene::Text* text = ctx.tryGet<scene::Text>(card.tier)) {
+            text->color = tier.color;
+        }
+        if (scene::SpriteRenderer* icon = ctx.tryGet<scene::SpriteRenderer>(card.icon)) {
+            icon->texture = art.icons[upgrade];
+            icon->uv = art.iconUvs[upgrade];
+            // The dark boots are brightened, and piercing light's arrow is tinted apart from the extra bolt's.
+            icon->flash = {.r = 0.7F, .g = 0.8F, .b = 0.85F,
+                           .a = state.offer.choices[i] == Upgrade::Speed ? 0.7F : 0.0F};
+            icon->tint = state.offer.choices[i] == Upgrade::Pierce
+                             ? Color{.r = 0.4F, .g = 0.75F, .b = 1.0F, .a = 1.0F}
+                             : kWhite;
+        }
+        if (scene::SpriteRenderer* frame = ctx.tryGet<scene::SpriteRenderer>(card.frame)) {
+            frame->tint = tier.color;
+        }
+        if (scene::SpriteRenderer* glow = ctx.tryGet<scene::SpriteRenderer>(card.glow)) {
+            glow->tint = tier.color;
+            glow->tint.a = spec.rarity == Rarity::Epic ? 0.55F : 0.3F;
+            glow->visible = spec.rarity != Rarity::Common;
+        }
+        if (scene::Transform* slot = ctx.tryGet<scene::Transform>(card.slot)) {
+            slot->position = {0.0F, kCardDrop, 0.0F};
+            slot->scale = Vec3{1.0F};
+        }
+        const scene::TweenTrack rise = scene::TweenTrack::position({0.0F, kCardDrop, 0.0F}, Vec3{0.0F},
+                                                                   kEnterSeconds, teserra::Ease::BackOut)
+                                           .delayed(delays[i])
+                                           .onRealTime();
+        // The slot keeps its Tween from the last level-up: its tracks are replaced.
+        if (scene::Tween* tween = ctx.tryGet<scene::Tween>(card.slot)) {
+            tween->count = 0;
+            static_cast<void>(tween->add(rise));
+        } else {
+            scene::Tween first;
+            static_cast<void>(first.add(rise));
+            ctx.commands().add<scene::Tween>(card.slot, first);
+        }
+    }
+}
+
+// Moves a card from where it is to `position` and `scale` over `seconds`, on real time.
+void moveCard(ecs::SystemContext& ctx, ecs::Entity slot, Vec3 position, f32 scale, f32 seconds,
+              teserra::Ease curve) {
+    const scene::Transform* at = ctx.tryGet<const scene::Transform>(slot);
+    scene::Tween* tween = ctx.tryGet<scene::Tween>(slot);
+    if (at == nullptr || tween == nullptr) {
+        return;
+    }
+    static_cast<void>(
+        tween->add(scene::TweenTrack::position(at->position, position, seconds, curve).onRealTime()));
+    static_cast<void>(tween->add(
+        scene::TweenTrack::scale(at->scale, Vec3{scale, scale, 1.0F}, seconds, curve).onRealTime()));
+}
+
+void animateCards(ecs::SystemContext& ctx) {
+    GameState& state = ctx.resource<GameState>();
+    Cards& cards = ctx.resource<Cards>();
+    if (state.phase != RoundPhase::LevelUp) {
+        return;
+    }
+    const Hud& hud = ctx.resource<const Hud>();
+    if (cards.serial != state.offerSerial) {
+        dealCards(ctx, state, hud, cards);
+        return; // the new tweens run from the next frame
+    }
+    const f32 dt = ctx.resource<const scene::Time>().unscaledDeltaSeconds();
+    cards.time += dt;
+    const bool ready = cards.time >= cards.ready;
+
+    // The epic card's arrival: its fanfare, a flash, a burst around the bearer and a shake.
+    if (!cards.revealed && cards.epicAt >= 0.0F && cards.time >= cards.epicAt) {
+        cards.revealed = true;
+        state.epicReveal = true;
+    }
+
+    scene::UiFocus& focus = ctx.resource<scene::UiFocus>();
+    if (ready && focus.focused.isNull() && cards.picked < 0) {
+        focus.focused = hud.cards[0].face;
+    }
+    for (u32 i = 0; i < state.offer.count; ++i) {
+        const Card& card = hud.cards[i];
+        scene::UiButton* button = ctx.tryGet<scene::UiButton>(card.face);
+        if (button == nullptr) {
+            continue;
+        }
+        button->disabled = !ready || cards.picked >= 0;
+        // The card under the mouse or the focus lifts, and settles back when left.
+        const bool lift = ready && cards.picked < 0 &&
+                          (button->state == scene::UiButtonState::Hovered ||
+                           button->state == scene::UiButtonState::Focused ||
+                           button->state == scene::UiButtonState::Pressed);
+        if (lift != cards.lifted[i] && ready && cards.picked < 0) {
+            cards.lifted[i] = lift;
+            moveCard(ctx, card.slot, {0.0F, lift ? kHoverLift : 0.0F, 0.0F}, lift ? kHoverScale : 1.0F, 0.12F,
+                     teserra::Ease::CubicOut);
+        }
+    }
+    if (cards.picked < 0) {
+        return;
+    }
+    // The pick: the chosen card pops, the others drop away, then the round goes on.
+    if (cards.pickTime == 0.0F) {
+        for (u32 i = 0; i < state.offer.count; ++i) {
+            if (static_cast<int>(i) == cards.picked) {
+                moveCard(ctx, hud.cards[i].slot, {0.0F, kHoverLift * 2.0F, 0.0F}, 1.16F, 0.18F,
+                         teserra::Ease::BackOut);
+            } else {
+                moveCard(ctx, hud.cards[i].slot, {0.0F, kCardDrop, 0.0F}, 1.0F, 0.3F, teserra::Ease::BackIn);
+            }
+        }
+    }
+    cards.pickTime += std::max(dt, 1.0e-4F);
+    if (cards.pickTime >= kPickSeconds) {
+        ctx.resource<MenuRequests>().choose = static_cast<usize>(cards.picked);
+        cards.picked = -2; // chosen: nothing else until the next offer
+    }
+}
+
+// Buttons swap to their lit art when the mouse or the focus is on them.
+void buttonLooks(ecs::SystemContext& ctx) {
+    const Art& art = ctx.resource<const Art>();
+    const Hud& hud = ctx.resource<const Hud>();
+    for (auto [entity, sprite, button, menu] :
+         ctx.view<scene::SpriteRenderer, const scene::UiButton, const MenuButton>()) {
+        if (menu.action == MenuAction::Choose) {
+            continue;
+        }
+        const bool lit = button.state == scene::UiButtonState::Hovered ||
+                         button.state == scene::UiButtonState::Focused ||
+                         button.state == scene::UiButtonState::Pressed;
+        const Art::Image& look =
+            entity == hud.pauseButton ? (lit ? art.pauseSelected : art.pause) : (lit ? art.buttonSelected : art.button);
+        if (sprite.texture != look) {
+            sprite.texture = look;
+        }
+    }
+}
+
+} // namespace
+
+} // namespace lantern
+
+TESERRA_COMPONENT(lantern::Hud, "LanternHudEntities");
+TESERRA_COMPONENT(lantern::Cards, "LanternCards");
+
+namespace lantern {
+
+void buildHud(scene::Scene& level, const Art& art) {
+    Builder build{.level = level, .art = art};
+    Hud hud;
+    buildScreens(build, hud);
+    ecs::World& world = level.world();
+    world.insertResource<Hud>(hud);
+    world.insertResource<Cards>();
+    world.insertResource<MenuRequests>();
+
+    using ecs::Phase;
+    auto& systems = level.systems();
+    systems.add(Phase::Update, "lantern_menu_actions", menuActions)
+        .writesResource<GameState>()
+        .writesResource<MenuRequests>()
+        .writesResource<Cards>()
+        .readsResource<Hud>()
+        .reads<MenuButton>()
+        .readsEvents<scene::UiClicked>()
+        .readsEvents<scene::UiValueChanged>()
+        .after("lantern_feel");
+    systems.add(Phase::Update, "lantern_screens", showScreens)
+        .readsResource<GameState>()
+        .writesResource<Hud>()
+        .writesResource<scene::UiFocus>()
+        .writes<scene::UiRect>()
+        .after("lantern_menu_actions");
+    systems.add(Phase::Update, "lantern_hud", updateHud)
+        .readsResource<GameState>()
+        .readsResource<Hud>()
+        .reads<Enemy>()
+        .writes<scene::Text>()
+        .writes<scene::UiRect>()
+        .writes<scene::UiProgressBar>()
+        .after("lantern_screens");
+    systems.add(Phase::Update, "lantern_cards", animateCards)
+        .writesResource<GameState>()
+        .writesResource<Cards>()
+        .writesResource<MenuRequests>()
+        .writesResource<scene::UiFocus>()
+        .readsResource<Hud>()
+        .readsResource<Art>()
+        .readsResource<scene::Time>()
+        .writes<scene::Text>()
+        .writes<scene::SpriteRenderer>()
+        .writes<scene::UiRect>()
+        .writes<scene::UiButton>()
+        .writes<scene::Transform>()
+        .writes<scene::Tween>()
+        .after("lantern_hud");
+    systems.add(Phase::Update, "lantern_button_looks", buttonLooks)
+        .readsResource<Art>()
+        .readsResource<Hud>()
+        .writes<scene::SpriteRenderer>()
+        .reads<scene::UiButton>()
+        .reads<MenuButton>()
+        .after("lantern_cards");
+}
+
+void pickCard(ecs::World& world, usize index) {
+    const GameState& state = world.resource<GameState>();
+    Cards& cards = world.resource<Cards>();
+    if (state.phase == RoundPhase::LevelUp && cards.serial == state.offerSerial && cards.time >= cards.ready &&
+        cards.picked == -1 && index < state.offer.count) {
+        cards.picked = static_cast<int>(index);
+        cards.pickTime = 0.0F;
+    }
+}
+
+bool cardsReady(const ecs::World& world) {
+    const GameState& state = world.resource<GameState>();
+    const Cards& cards = world.resource<Cards>();
+    return state.phase == RoundPhase::LevelUp && cards.serial == state.offerSerial && cards.time >= cards.ready &&
+           cards.picked == -1;
+}
+
+bool closeSettings(ecs::World& world) {
+    GameState& state = world.resource<GameState>();
+    const bool open = state.settingsOpen;
+    state.settingsOpen = false;
+    return open;
+}
+
+} // namespace lantern

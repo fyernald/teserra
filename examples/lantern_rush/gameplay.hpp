@@ -41,6 +41,16 @@ struct Enemy {
     u32 xp = 1;
     /// Seconds until embers can burn it again.
     f32 burnCooldown = 0.0F;
+    /// Seconds its white hit flash still shows, and the push of the last hit (units a second), decaying.
+    f32 flash = 0.0F;
+    Vec2 knock{};
+    /// Whether it has its health bar (from its first hit).
+    bool bar = false;
+};
+
+/// The fill of a damaged enemy's health bar: a child of the enemy, scaled by its health.
+struct EnemyBar {
+    teserra::ecs::Entity owner{};
 };
 
 /// An ember circling the bearer; `index` places it on the circle.
@@ -68,6 +78,8 @@ struct Bolt {
 struct Spark {
     u32 xp = 1;
     bool homing = false;
+    /// Seconds left of its squash once collected; negative while it is on the floor.
+    f32 popping = -1.0F;
 };
 
 /// One of a small pool of emitters that puff smoke where shades are banished (`index` in the pool); the Shade
@@ -79,29 +91,12 @@ struct Puff {
     bool epic = false;
 };
 
-/// The screen-wide flash of an epic offer: a sprite on the camera, faded by GameState::flashSeconds.
+/// The screen-wide flash of an epic reveal: a sprite on the camera, faded by GameState::flashSeconds.
 struct ScreenFlash {};
-
-/// The dark panel behind the level-up's cards.
-struct LevelUpPanel {};
 
 /// A floating damage number.
 struct Floating {
     f32 life = 0.6F;
-};
-
-enum class HudKind : teserra::u8 {
-    Stats,
-    Timer,
-    Message,
-    Boss,
-    Title,
-    Choice, ///< one card of the level-up, Hud::index
-};
-
-struct Hud {
-    HudKind kind = HudKind::Stats;
-    teserra::u32 index = 0;
 };
 
 enum class RoundPhase : teserra::u8 {
@@ -159,6 +154,18 @@ struct GameState {
     /// Real seconds the epic screen flash still fades, and whether the burst around the bearer is due.
     f32 flashSeconds = 0.0F;
     bool epicBurst = false;
+    /// Which offer the cards show, so a new one is dealt.
+    u32 offerSerial = 0;
+    /// The epic card has just arrived: its sound, flash, burst and shake are due.
+    bool epicReveal = false;
+    /// Feedback asked for this frame, applied by lantern_feel: frozen seconds and camera trauma.
+    f32 hitStopRequest = 0.0F;
+    f32 shakeRequest = 0.0F;
+    /// The menus' settings, kept across rounds.
+    bool settingsOpen = false;
+    bool muted = false;
+    f32 musicVolume = 0.7F;
+    f32 effectsVolume = 1.0F;
     /// Where shades were banished this frame, for the puffs (at most kMaxPuffs; the rest go without).
     std::array<Vec2, 64> puffs{};
     teserra::u32 puffCount = 0;
@@ -179,7 +186,8 @@ struct GameState {
 /// The half-size of the square arena, in world units.
 inline constexpr f32 kArenaHalfSize = 32.0F;
 
-/// Builds the arena, the player, the camera and the HUD in `level`, and adds the systems.
+/// Builds the arena, the player and the camera in `level`, and adds the rules' systems (hud.hpp builds the
+/// screens).
 void buildArena(teserra::scene::Scene& level, const Art& art, teserra::u32 stressEnemies, bool autoplay);
 
 /// Applies card `index` (below GameState::offer.count) of the level-up on offer and resumes the round.
@@ -202,6 +210,5 @@ TESERRA_COMPONENT(lantern::Spark, "LanternSpark");
 TESERRA_COMPONENT(lantern::Floating, "LanternFloating");
 TESERRA_COMPONENT(lantern::Puff, "LanternPuff");
 TESERRA_COMPONENT(lantern::ScreenFlash, "LanternScreenFlash");
-TESERRA_COMPONENT(lantern::LevelUpPanel, "LanternLevelUpPanel");
-TESERRA_COMPONENT(lantern::Hud, "LanternHud");
+TESERRA_COMPONENT(lantern::EnemyBar, "LanternEnemyBar");
 TESERRA_COMPONENT(lantern::GameState, "LanternGameState");

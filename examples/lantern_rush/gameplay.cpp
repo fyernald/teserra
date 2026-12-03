@@ -45,8 +45,15 @@ constexpr f32 kPulseSpeed = 9.0F;
 constexpr f32 kHurtPoseSeconds = 0.3F;
 constexpr f32 kEpicFlashSeconds = 0.6F;
 constexpr f32 kEpicFlashAlpha = 0.28F;
+// The view's height in world units.
+constexpr f32 kViewHeight = 18.0F;
+// A hit: how long the enemy flashes white, and the push by kind (units a second), which decays.
+constexpr f32 kHitFlashSeconds = 0.09F;
+constexpr f32 kKnockShade = 7.0F;
+constexpr f32 kKnockBrute = 3.0F;
+constexpr f32 kKnockDecay = 12.0F;
+constexpr f32 kPopSeconds = 0.14F;
 
-const Color kWhite{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
 const Color kGold{.r = 1.0F, .g = 0.8F, .b = 0.3F, .a = 1.0F};
 
 Vec2 normalizedOr(Vec2 v, Vec2 fallback) {
@@ -90,6 +97,20 @@ void movePlayer(ecs::SystemContext& ctx) {
         input.axis2D(platform::Key::Left, platform::Key::Right, platform::Key::Down, platform::Key::Up);
     if (const std::optional<u32> pad = input.firstGamepad()) {
         direction += input.stick(*pad, platform::GamepadStick::Left);
+    }
+    // Holding the left button walks toward the mouse, for a game played with the mouse alone.
+    const auto& screen = ctx.resource<const scene::UiScreen>();
+    const auto& pointer = ctx.resource<const scene::UiPointer>();
+    if (screen.mouseDown && !pointer.overUi) {
+        const Vec2 size = scene::uiScreenSize(ctx.resource<const scene::UiSettings>(), screen.outputSize);
+        const scene::Transform* camera = ctx.tryGet<const scene::Transform>(state.camera);
+        if (size.y > 0.0F && camera != nullptr) {
+            const Vec2 aim = camera->position2D() + ((pointer.position - (size * 0.5F)) * (kViewHeight / size.y));
+            const Vec2 offset = aim - playerPosition(ctx, state);
+            if (teserra::math::length(offset) > 0.3F) {
+                direction += teserra::math::normalize(offset);
+            }
+        }
     }
     if (state.autoplay) {
         // A slow loop around the arena's center.
@@ -167,6 +188,15 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
     // Each starts somewhere in its idle, so a crowd does not move in step.
     commands.add<scene::SpriteAnimation>(
         enemy, scene::SpriteAnimation{.clip = *spec.clip, .setSize = false, .time = state.random()});
+    if (state.stressEnemies > 0) {
+        // Every shade breathes: the tween system at thousands of entities.
+        scene::Tween tween;
+        static_cast<void>(tween.add(scene::TweenTrack::scale(Vec3{1.0F}, Vec3{1.15F, 1.15F, 1.0F},
+                                                             0.4F + (0.4F * state.random()),
+                                                             teserra::Ease::SineInOut)
+                                        .repeating(scene::TweenMode::PingPong)));
+        commands.add<scene::Tween>(enemy, tween);
+    }
     ++state.enemies;
     return enemy;
 }
@@ -209,6 +239,7 @@ void spawnWaves(ecs::SystemContext& ctx) {
         state.lord = spawnEnemy(ctx, state, art, around, EnemyKind::Lord);
         state.nextLordSeconds = state.seconds + balance::kLordEverySeconds;
         play(ctx, state, art.lordRoar, 0.8F, true);
+        state.shakeRequest += 0.5F;
     }
     state.spawnBudget = std::min(state.spawnBudget, 1.0F);
 }
@@ -224,9 +255,11 @@ void chase(ecs::SystemContext& ctx) {
     const u64 frame = ctx.resource<const scene::Time>().frame();
     std::vector<ecs::Entity> near;
     usize index = 0;
-    for (auto [entity, transform, enemy] : ctx.view<scene::Transform, const Enemy>()) {
+    for (auto [entity, transform, enemy] : ctx.view<scene::Transform, Enemy>()) {
         const Vec2 at = transform.position2D();
         Vec2 step = normalizedOr(target - at, {}) * enemy.speed;
+        step += enemy.knock;
+        enemy.knock *= std::max(0.0F, 1.0F - (kKnockDecay * dt));
         // A quarter of the crowd each frame pushes away from its neighbors, so the shades spread out instead
         // of collapsing into one point; four frames cover everyone.
         if ((index++ & 3U) == (frame & 3U)) {
@@ -311,17 +344,63 @@ void spawnNumber(ecs::SystemContext& ctx, GameState& state, Vec2 at, f32 damage)
                                                   .pivot = {0.5F, 0.0F},
                                                   .layer = 6});
     commands.add<Floating>(number);
+    // A pop out of the hit, then a drift upward that slows.
+    const Vec3 from{at + Vec2{0.0F, 0.4F}, 0.0F};
+    scene::Tween tween;
+    static_cast<void>(tween.add(scene::TweenTrack::scale(Vec3{1.9F, 1.9F, 1.0F}, Vec3{1.0F}, 0.18F,
+                                                         teserra::Ease::BackOut)));
+    static_cast<void>(tween.add(
+        scene::TweenTrack::position(from, from + Vec3{0.0F, 1.1F, 0.0F}, 0.6F, teserra::Ease::ExpoOut)));
+    commands.add<scene::Tween>(number, tween);
+}
+
+// A thin health bar over an enemy, children of it so they follow and go with it.
+void addHealthBar(ecs::SystemContext& ctx, const Art& art, ecs::Entity owner, f32 size) {
+    ecs::Commands& commands = ctx.commands();
+    const f32 width = size * 0.8F;
+    const Vec3 above{0.0F, (size * 0.5F) + 0.12F, 0.0F};
+    const ecs::Entity back = commands.create();
+    commands.add<scene::Transform>(back, scene::Transform{.position = above});
+    commands.add<scene::SpriteRenderer>(back, scene::SpriteRenderer{.texture = art.white,
+                                                                    .size = Vec2{width + 0.06F, 0.16F},
+                                                                    .tint = {.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 0.8F},
+                                                                    .layer = 5});
+    commands.add<scene::Parent>(back, scene::Parent{owner});
+    const ecs::Entity fill = commands.create();
+    commands.add<scene::Transform>(fill, scene::Transform{.position = above - Vec3{width * 0.5F, 0.0F, 0.0F}});
+    commands.add<scene::SpriteRenderer>(fill, scene::SpriteRenderer{.texture = art.white,
+                                                                    .size = Vec2{width, 0.1F},
+                                                                    .pivot = {0.0F, 0.5F},
+                                                                    .tint = {.r = 0.9F, .g = 0.12F, .b = 0.1F, .a = 1.0F},
+                                                                    .layer = 5,
+                                                                    .sortDepth = 1.0F});
+    commands.add<scene::Parent>(fill, scene::Parent{owner});
+    commands.add<EnemyBar>(fill, EnemyBar{.owner = owner});
 }
 
 // Damages a shade and shows the number; at zero health the shade is banished and drops a spark worth its XP.
 void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs::Entity target, Enemy& enemy,
-                 f32 damage) {
+                 f32 damage, Vec2 away) {
     enemy.health -= damage;
     const scene::Transform* transform = ctx.tryGet<const scene::Transform>(target);
     const Vec2 where = transform != nullptr ? transform->position2D() : Vec2{};
     spawnNumber(ctx, state, where, damage);
+    enemy.flash = kHitFlashSeconds;
+    if (enemy.kind != EnemyKind::Lord) {
+        enemy.knock = normalizedOr(away, {}) * (enemy.kind == EnemyKind::Brute ? kKnockBrute : kKnockShade);
+    }
     if (enemy.health > 0.0F) {
+        if (!enemy.bar && enemy.kind != EnemyKind::Lord) {
+            enemy.bar = true;
+            addHealthBar(ctx, art, target, specOf(enemy.kind, art).stats.size);
+        }
         return;
+    }
+    if (enemy.kind == EnemyKind::Brute) {
+        state.hitStopRequest = std::max(state.hitStopRequest, 0.04F);
+    } else if (enemy.kind == EnemyKind::Lord) {
+        state.hitStopRequest = std::max(state.hitStopRequest, 0.22F);
+        state.shakeRequest += 0.9F;
     }
     ecs::Commands& commands = ctx.commands();
     commands.destroy(target);
@@ -380,7 +459,7 @@ void hitEnemies(ecs::SystemContext& ctx) {
             if (spent || enemy == nullptr || enemy->health <= 0.0F || target == bolt.lastHit) {
                 continue; // dead already this frame, or the shade this bolt just passed through
             }
-            damageEnemy(ctx, state, art, target, *enemy, bolt.damage);
+            damageEnemy(ctx, state, art, target, *enemy, bolt.damage, bolt.velocity);
             bolt.lastHit = target;
             hit = true;
             if (bolt.pierce == 0) {
@@ -430,7 +509,9 @@ void burnWithEmbers(ecs::SystemContext& ctx) {
                 continue;
             }
             enemy->burnCooldown = balance::kEmberBurnInterval;
-            damageEnemy(ctx, state, art, target, *enemy, state.emberDamage);
+            const scene::Transform* burnt = ctx.tryGet<const scene::Transform>(target);
+            damageEnemy(ctx, state, art, target, *enemy, state.emberDamage,
+                        burnt != nullptr ? burnt->position2D() - center : Vec2{});
             hit = true;
         }
     }
@@ -464,6 +545,7 @@ void pulse(ecs::SystemContext& ctx) {
             commands.add<Pulse>(ring, Pulse{.maxRadius = balance::pulseRadius(state.pulseLevel),
                                             .damage = balance::pulseDamage(state.pulseLevel)});
             play(ctx, state, art.pulse, 0.5F);
+            state.shakeRequest += 0.18F;
         }
     }
     const auto& grid = ctx.resource<const scene::CollisionState>();
@@ -484,7 +566,7 @@ void pulse(ecs::SystemContext& ctx) {
                 teserra::math::length(at->position2D() - center) < inner) {
                 continue; // dead, or swept by an earlier frame of this ring
             }
-            damageEnemy(ctx, state, art, target, *enemy, ring.damage);
+            damageEnemy(ctx, state, art, target, *enemy, ring.damage, at->position2D() - center);
         }
         if (ring.radius >= ring.maxRadius) {
             commands.destroy(entity);
@@ -499,15 +581,9 @@ bool offerUpgrades(ecs::SystemContext& ctx, GameState& state) {
     if (state.offer.count == 0) {
         return false;
     }
+    ++state.offerSerial;
     const Art& art = ctx.resource<const Art>();
-    const Rarity best = state.offer.best();
-    if (best == Rarity::Epic) {
-        play(ctx, state, art.epicOffer, 0.9F, true);
-        state.epicBurst = true;
-        state.flashSeconds = kEpicFlashSeconds;
-    } else {
-        play(ctx, state, best == Rarity::Rare ? art.rareOffer : art.levelUp, 0.7F, true);
-    }
+    play(ctx, state, state.offer.best() == Rarity::Rare ? art.rareOffer : art.levelUp, 0.7F, true);
     if (state.autoplay) {
         std::string line;
         for (u32 i = 0; i < state.offer.count; ++i) {
@@ -538,13 +614,27 @@ void collectSparks(ecs::SystemContext& ctx) {
     }
     bool collected = false;
     for (auto [entity, transform, spark] : ctx.view<scene::Transform, Spark>()) {
+        if (spark.popping >= 0.0F) {
+            // Squashing on the bearer.
+            transform.setPosition2D(player);
+            spark.popping -= dt;
+            if (spark.popping < 0.0F) {
+                ctx.commands().destroy(entity);
+            }
+            continue;
+        }
         if (!spark.homing) {
             continue;
         }
         const Vec2 offset = player - transform.position2D();
         const f32 distance = teserra::math::length(offset);
         if (distance < 0.4F) {
-            ctx.commands().destroy(entity);
+            spark.popping = kPopSeconds;
+            scene::Tween tween;
+            static_cast<void>(tween.add(scene::TweenTrack::scale(Vec3{1.7F, 0.5F, 1.0F}, Vec3{0.3F, 1.6F, 1.0F},
+                                                                 kPopSeconds, teserra::Ease::QuadOut)));
+            ctx.commands().add<scene::Tween>(entity, tween);
+            ctx.commands().remove<scene::Collider>(entity);
             state.xp += spark.xp;
             collected = true;
             continue;
@@ -584,6 +674,7 @@ void hurtPlayer(ecs::SystemContext& ctx) {
     state.health -= balance::kContactDamage + (balance::kContactDamagePerShade * crowd);
     state.hurtCooldown = balance::kHurtCooldown;
     play(ctx, state, ctx.resource<const Art>().hurt, 0.8F, true);
+    state.shakeRequest += 0.45F;
     if (state.health <= 0.0F) {
         state.health = 0.0F;
         state.phase = RoundPhase::GameOver;
@@ -627,7 +718,7 @@ void puffSmoke(ecs::SystemContext& ctx) {
 void screenFlash(ecs::SystemContext& ctx) {
     GameState& state = ctx.resource<GameState>();
     state.flashSeconds =
-        std::max(0.0F, state.flashSeconds - ctx.resource<const scene::Time>().deltaSeconds());
+        std::max(0.0F, state.flashSeconds - ctx.resource<const scene::Time>().unscaledDeltaSeconds());
     const f32 left = state.flashSeconds / kEpicFlashSeconds;
     Color color = kRarities[static_cast<usize>(Rarity::Epic)].color;
     color.a = kEpicFlashAlpha * left * left;
@@ -635,18 +726,13 @@ void screenFlash(ecs::SystemContext& ctx) {
         sprite.tint = color;
         sprite.visible = left > 0.0F;
     }
-    // The dark panel behind the level-up's cards, so they read over any scene and over the flash.
-    for (auto [entity, sprite, panel] : ctx.view<scene::SpriteRenderer, const LevelUpPanel>()) {
-        sprite.visible = state.phase == RoundPhase::LevelUp;
-    }
 }
 
 void floatNumbers(ecs::SystemContext& ctx) {
     GameState& state = ctx.resource<GameState>();
     const f32 dt = ctx.resource<const scene::Time>().deltaSeconds();
-    for (auto [entity, transform, text, floating] : ctx.view<scene::Transform, scene::Text, Floating>()) {
+    for (auto [entity, text, floating] : ctx.view<scene::Text, Floating>()) {
         floating.life -= dt;
-        transform.position.y += 1.5F * dt;
         text.color.a = std::clamp(floating.life / 0.3F, 0.0F, 1.0F);
         if (floating.life <= 0.0F) {
             ctx.commands().destroy(entity);
@@ -655,74 +741,60 @@ void floatNumbers(ecs::SystemContext& ctx) {
     }
 }
 
-void showHud(ecs::SystemContext& ctx) {
+// The white flash of hit enemies, the bearer's red flash and flicker when hurt, and the enemies' health bars.
+void hitLooks(ecs::SystemContext& ctx) {
     const GameState& state = ctx.resource<const GameState>();
+    const f32 dt = ctx.resource<const scene::Time>().deltaSeconds();
+    for (auto [entity, enemy, sprite] : ctx.view<Enemy, scene::SpriteRenderer>()) {
+        if (enemy.flash > 0.0F) {
+            enemy.flash -= dt;
+            sprite.flash.a = enemy.flash > 0.0F ? 1.0F : 0.0F;
+        }
+    }
     if (scene::SpriteRenderer* sprite = ctx.tryGet<scene::SpriteRenderer>(state.player)) {
-        // The bearer flickers while hurt.
+        const bool struck = state.hurtCooldown > balance::kHurtCooldown - 0.12F;
+        sprite->flash = {.r = 1.0F, .g = 0.1F, .b = 0.1F, .a = struck ? 0.85F : 0.0F};
+        // The bearer flickers while safe after a hit.
         const bool flicker =
             state.hurtCooldown > 0.0F && (static_cast<int>(state.hurtCooldown * 20.0F) % 2 == 0);
         sprite->tint.a = flicker ? 0.3F : 1.0F;
     }
-    for (auto [entity, text, hud] : ctx.view<scene::Text, const Hud>()) {
-        switch (hud.kind) {
-            case HudKind::Stats:
-                text.visible = state.phase != RoundPhase::Title;
-                text.text =
-                    std::format("Health {:.0f}/{:.0f}   Level {}   XP {}/{}   Kills {}", state.health,
-                                state.maxHealth, state.level, state.xp, state.xpForNextLevel(), state.kills);
-                break;
-            case HudKind::Timer: {
-                text.visible = state.phase != RoundPhase::Title;
-                const int seconds = static_cast<int>(state.seconds);
-                text.text = std::format("{:02}:{:02}", seconds / 60, seconds % 60);
-                break;
-            }
-            case HudKind::Title:
-                text.visible = state.phase == RoundPhase::Title;
-                break;
-            case HudKind::Boss: {
-                const Enemy* lord =
-                    state.lord == ecs::Entity{} ? nullptr : ctx.tryGet<const Enemy>(state.lord);
-                text.text = lord != nullptr ? std::format("Shade Lord  {:.0f} / {:.0f}",
-                                                          std::max(lord->health, 0.0F), lord->maxHealth)
-                                            : std::string{};
-                break;
-            }
-            case HudKind::Choice: {
-                text.visible = state.phase == RoundPhase::LevelUp && hud.index < state.offer.count;
-                if (!text.visible) {
-                    break;
-                }
-                const auto upgrade = static_cast<usize>(state.offer.choices[hud.index]);
-                const UpgradeSpec& spec = kUpgrades[upgrade];
-                const RaritySpec& tier = kRarities[static_cast<usize>(spec.rarity)];
-                text.text = std::format("{}  [{}]  {}  ({}/{})", hud.index + 1, tier.name, spec.text,
-                                        state.upgradeLevels[upgrade] + 1, spec.maxLevel);
-                text.color = tier.color;
-                // An epic card is larger than the rest.
-                text.size = spec.rarity == Rarity::Epic ? 0.85F : 0.65F;
-                break;
-            }
-            case HudKind::Message:
-                if (state.phase == RoundPhase::LevelUp) {
-                    text.text = std::format("Level {}! Choose one:", state.level);
-                } else if (state.phase == RoundPhase::GameOver) {
-                    text.text = std::format(
-                        "The lantern went out.\nYou lasted {} seconds and banished {} shades.\n"
-                        "Best this session: {} seconds, {} shades.\n\nEnter: try again   Esc: quit",
-                        static_cast<int>(state.seconds), state.kills, static_cast<int>(state.bestSeconds),
-                        state.bestKills);
-                } else if (state.phase == RoundPhase::Title) {
-                    text.text =
-                        "The shades are coming. Keep the lantern lit.\nWASD or the left stick to move; "
-                        "the lantern aims itself.\nEnter: begin   M: music   Esc: quit";
-                } else if (state.phase == RoundPhase::Paused) {
-                    text.text = "Paused\n\nEnter: resume   Esc: quit";
-                } else {
-                    text.text.clear();
-                }
-                break;
+    for (auto [entity, transform, bar] : ctx.view<scene::Transform, const EnemyBar>()) {
+        if (const Enemy* owner = ctx.tryGet<const Enemy>(bar.owner)) {
+            transform.scale.x = std::clamp(owner->health / owner->maxHealth, 0.0F, 1.0F);
         }
+    }
+}
+
+// Game time and the camera: menus stop or slow time, hits freeze it for a moment and shake the view, and an
+// epic card's arrival is celebrated.
+void feel(ecs::SystemContext& ctx) {
+    GameState& state = ctx.resource<GameState>();
+    scene::Time& time = ctx.resource<scene::Time>();
+    f32 scale = 1.0F;
+    if (state.phase == RoundPhase::Paused) {
+        scale = 0.0F;
+    } else if (state.phase == RoundPhase::LevelUp) {
+        // The level-up stops the world; an epic reveal lets it crawl while its burst flies.
+        scale = state.flashSeconds > 0.0F ? 0.25F : 0.0F;
+    }
+    time.setTimeScale(scale);
+    if (state.epicReveal) {
+        state.epicReveal = false;
+        state.epicBurst = true;
+        state.flashSeconds = kEpicFlashSeconds;
+        state.shakeRequest += 0.5F;
+        play(ctx, state, ctx.resource<const Art>().epicOffer, 0.9F, true);
+    }
+    if (state.hitStopRequest > 0.0F) {
+        time.hitStop(state.hitStopRequest);
+        state.hitStopRequest = 0.0F;
+    }
+    if (state.shakeRequest > 0.0F) {
+        if (scene::CameraShake* shake = ctx.tryGet<scene::CameraShake>(state.camera)) {
+            shake->add(state.shakeRequest);
+        }
+        state.shakeRequest = 0.0F;
     }
 }
 
@@ -746,16 +818,6 @@ void animateBearer(ecs::SystemContext& ctx) {
         animation->clip = clip;
         animation->play();
     }
-}
-
-ecs::Entity addHudText(scene::Scene& level, ecs::Entity camera, Vec3 offset, scene::Text text, HudKind kind,
-                       u32 index = 0) {
-    const ecs::Entity entity = level.spawn();
-    level.add<scene::Transform>(entity, scene::Transform{.position = offset});
-    level.add<scene::Text>(entity, std::move(text));
-    level.add<Hud>(entity, Hud{.kind = kind, .index = index});
-    scene::setParent(level.world(), entity, camera);
-    return entity;
 }
 
 } // namespace
@@ -810,8 +872,9 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
 
     state.camera = level.spawn();
     level.add<scene::Transform>(state.camera);
+    level.add<scene::CameraShake>(state.camera, scene::CameraShake{.maxOffset = 0.5F, .maxRoll = 0.03F});
     level.add<scene::Camera>(state.camera,
-                             scene::Camera{.projection = scene::Orthographic{.height = 18.0F},
+                             scene::Camera{.projection = scene::Orthographic{.height = kViewHeight},
                                            .clearColor = {.r = 0.003F, .g = 0.003F, .b = 0.006F, .a = 1.0F}});
 
     // The puff pool: dark smoke where shades are banished, and a great flare for the Shade Lord.
@@ -878,74 +941,11 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
                                                                  .visible = false});
     level.add<ScreenFlash>(veil);
     scene::setParent(world, veil, state.camera);
-    const ecs::Entity panel = level.spawn();
-    level.add<scene::Transform>(panel, scene::Transform{.position = {0.0F, 1.1F, 0.0F}});
-    level.add<scene::SpriteRenderer>(
-        panel, scene::SpriteRenderer{.texture = art.white,
-                                     .size = Vec2{21.0F, 5.0F},
-                                     .tint = {.r = 0.004F, .g = 0.002F, .b = 0.01F, .a = 0.85F},
-                                     .layer = 19,
-                                     .visible = false});
-    level.add<LevelUpPanel>(panel);
-    scene::setParent(world, panel, state.camera);
-
-    // The HUD rides on the camera.
-    addHudText(level, state.camera, {-15.5F, 7.9F, 0.0F},
-               scene::Text{.text = {}, .size = 0.55F, .color = kWhite, .pivot = {0.0F, 1.0F}, .layer = 20},
-               HudKind::Stats);
-    addHudText(level, state.camera, {0.0F, 7.6F, 0.0F},
-               scene::Text{.text = {},
-                           .size = 0.8F,
-                           .color = kGold,
-                           .align = scene::TextAlign::Center,
-                           .pivot = {0.5F, 1.0F},
-                           .layer = 20},
-               HudKind::Timer);
-    addHudText(level, state.camera, {0.0F, 6.6F, 0.0F},
-               scene::Text{.text = {},
-                           .size = 0.55F,
-                           .color = {.r = 1.0F, .g = 0.35F, .b = 0.3F, .a = 1.0F},
-                           .align = scene::TextAlign::Center,
-                           .pivot = {0.5F, 1.0F},
-                           .layer = 20},
-               HudKind::Boss);
-    // The block's bottom edge sits at the anchor (pivot y 1), above the title screen's three lines of text.
-    addHudText(level, state.camera, {0.0F, 5.6F, 0.0F},
-               scene::Text{.text = "LANTERN RUSH",
-                           .size = 2.0F,
-                           .color = kGold,
-                           .align = scene::TextAlign::Center,
-                           .pivot = {0.5F, 1.0F},
-                           .layer = 20},
-               HudKind::Title);
-
     // The music, looping on the Music bus for the whole session.
     const ecs::Entity music = level.spawn();
     level.add<scene::AudioSource>(
         music, scene::AudioSource{
                    .clip = art.music, .bus = teserra::audio::Bus::Music, .volume = 0.5F, .loop = true});
-    addHudText(level, state.camera, {0.0F, 2.5F, 0.0F},
-               scene::Text{.text = {},
-                           .size = 0.7F,
-                           .color = kWhite,
-                           .align = scene::TextAlign::Center,
-                           .pivot = {0.5F, 1.0F},
-                           .layer = 20},
-               HudKind::Message);
-
-    // The level-up's cards, under its heading.
-    for (u32 card = 0; card < kOfferSize; ++card) {
-        addHudText(level, state.camera, {0.0F, 1.3F - (1.1F * static_cast<f32>(card)), 0.0F},
-                   scene::Text{.text = {},
-                               .size = 0.65F,
-                               .color = kWhite,
-                               .align = scene::TextAlign::Center,
-                               .pivot = {0.5F, 1.0F},
-                               .layer = 21,
-                               .visible = false},
-                   HudKind::Choice, card);
-    }
-
     world.insertResource<GameState>(state);
     world.insertResource<Art>(art);
     if (autoplay) {
@@ -960,6 +960,9 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .writesResource<GameState>()
         .readsResource<scene::Time>()
         .readsResource<platform::Input>()
+        .readsResource<scene::UiScreen>()
+        .readsResource<scene::UiSettings>()
+        .readsResource<scene::UiPointer>()
         .writes<scene::Transform>();
     systems.add(Phase::Update, "lantern_follow_player", followPlayer)
         .readsResource<GameState>()
@@ -977,7 +980,7 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .readsResource<scene::Time>()
         .readsResource<scene::CollisionState>()
         .writes<scene::Transform>()
-        .reads<Enemy>()
+        .writes<Enemy>()
         .after("lantern_spawn_waves");
     systems.add(Phase::Update, "lantern_fire", fire)
         .writesResource<GameState>()
@@ -1026,6 +1029,7 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .readsResource<teserra::audio::Audio>()
         .writes<scene::Transform>()
         .writes<Spark>()
+        .writes<scene::Collider>()
         .after("lantern_pulse");
     systems.add(Phase::Update, "lantern_hurt_player", hurtPlayer)
         .writesResource<GameState>()
@@ -1043,29 +1047,35 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
     systems.add(Phase::Update, "lantern_float_numbers", floatNumbers)
         .writesResource<GameState>()
         .readsResource<scene::Time>()
-        .writes<scene::Transform>()
         .writes<scene::Text>()
         .writes<Floating>()
         .after("lantern_puff_smoke");
-    systems.add(Phase::Update, "lantern_show_hud", showHud)
+    systems.add(Phase::Update, "lantern_hit_looks", hitLooks)
         .readsResource<GameState>()
-        .reads<Enemy>()
-        .writes<scene::Text>()
+        .readsResource<scene::Time>()
+        .writes<Enemy>()
         .writes<scene::SpriteRenderer>()
-        .reads<Hud>()
+        .writes<scene::Transform>()
+        .reads<EnemyBar>()
         .after("lantern_float_numbers");
     systems.add(Phase::Update, "lantern_screen_flash", screenFlash)
         .writesResource<GameState>()
         .readsResource<scene::Time>()
         .writes<scene::SpriteRenderer>()
         .reads<ScreenFlash>()
-        .reads<LevelUpPanel>()
-        .after("lantern_show_hud");
+        .after("lantern_hit_looks");
     systems.add(Phase::Update, "lantern_animate_bearer", animateBearer)
         .readsResource<GameState>()
         .readsResource<Art>()
         .writes<scene::SpriteAnimation>()
-        .after("lantern_show_hud");
+        .after("lantern_hit_looks");
+    systems.add(Phase::Update, "lantern_feel", feel)
+        .writesResource<GameState>()
+        .writesResource<scene::Time>()
+        .readsResource<Art>()
+        .readsResource<teserra::audio::Audio>()
+        .writes<scene::CameraShake>()
+        .after("lantern_screen_flash");
 }
 
 namespace {
@@ -1156,6 +1166,9 @@ void restart(ecs::World& world) {
     for (const auto& [entity, enemy] : world.view<const Enemy>()) {
         doomed.push_back(entity);
     }
+    for (const auto& [entity, bar] : world.view<const EnemyBar>()) {
+        doomed.push_back(entity);
+    }
     for (const auto& [entity, bolt] : world.view<const Bolt>()) {
         doomed.push_back(entity);
     }
@@ -1180,6 +1193,10 @@ void restart(ecs::World& world) {
                                             .bestSeconds = old.bestSeconds,
                                             .bestKills = old.bestKills,
                                             .seed = old.seed,
+                                            .offerSerial = old.offerSerial,
+                                            .muted = old.muted,
+                                            .musicVolume = old.musicVolume,
+                                            .effectsVolume = old.effectsVolume,
                                             .stressEnemies = old.stressEnemies,
                                             .autoplay = old.autoplay};
     if (old.autoplay) {
