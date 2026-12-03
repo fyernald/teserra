@@ -22,6 +22,8 @@
 
 namespace teserra::renderer {
 
+class Lighting2D;
+
 /// Creation parameters of the sprite pass.
 struct SpritePassConfig {
     /// How sprite textures are filtered when scaled; pixel art wants Nearest.
@@ -41,6 +43,8 @@ struct SpritePassStats {
     u32 drawCalls = 0;
     /// UI sprites of the packet (drawOverlay()).
     u32 uiSprites = 0;
+    /// 2D lights of a lit frame.
+    u32 lights = 0;
 };
 
 /// Draws the frame's sprites for every view, in SpriteBatcher order, and its tilemap chunks: each before the
@@ -139,7 +143,7 @@ private:
     void drawView(PassContext& context, rhi::CommandList& commands, usize view, const FrameTarget& target,
                   std::span<const SpriteBatch> batches, std::span<const u32> order,
                   const UploadRing::Allocation* spriteVertices, std::span<const SpriteDrawItem> sprites,
-                  std::span<const TilemapChunkDrawItem> chunks);
+                  std::span<const TilemapChunkDrawItem> chunks, bool lit);
 
     rhi::Device& m_device;
     SpriteBatcher m_batcher;
@@ -156,6 +160,7 @@ private:
     rhi::SamplerHandle m_tilemapSampler;
     rhi::BufferHandle m_indices;
     std::vector<Pipeline> m_pipelines;
+    std::unique_ptr<Lighting2D> m_lighting;
     std::vector<TextureGroup> m_textureGroups;
     // The packet's tilemap chunks with quads, ordered by layer; reused every frame.
     std::vector<u32> m_chunkOrder;

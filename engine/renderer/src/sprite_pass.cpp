@@ -11,6 +11,7 @@
 #include <teserra/rhi/render_pass.hpp>
 #include <teserra/rhi/shader.hpp>
 
+#include "lighting2d.hpp"
 #include <teserra_renderer/shaders.hpp>
 
 #include <algorithm>
@@ -104,6 +105,13 @@ Result<std::unique_ptr<SpritePass>> SpritePass::create(rhi::Device& device,
     TESERRA_TRY_ASSIGN(pass->m_drawLayout, device.createBindGroupLayout(
                                                {.entries = kMaterialEntries, .debugName = "Sprite texture"}));
     pass->m_frameLayout = frameLayout;
+    // 2D lighting is optional: without it the frame is drawn unlit, never not at all.
+    if (Result<std::unique_ptr<Lighting2D>> lighting =
+            Lighting2D::create(device, frameLayout, pass->m_materialLayout)) {
+        pass->m_lighting = std::move(*lighting);
+    } else {
+        TESERRA_LOG_ERROR(LogCategory::Renderer, "2D lighting is off: {}", lighting.error());
+    }
     const std::array groups{frameLayout, rhi::BindGroupLayoutHandle{}, pass->m_materialLayout};
     TESERRA_TRY_ASSIGN(pass->m_pipelineLayout,
                        device.createPipelineLayout({.groups = groups, .debugName = "Sprites"}));
@@ -138,6 +146,7 @@ SpritePass::SpritePass(rhi::Device& device)
 }
 
 SpritePass::~SpritePass() {
+    m_lighting.reset(); // before the layouts it uses
     for (const TextureGroup& group : m_textureGroups) {
         m_device.destroy(group.group);
     }
@@ -326,7 +335,8 @@ void SpritePass::execute(PassContext& context, rhi::CommandList& commands) {
     const std::span<const RenderView> views = context.views();
     m_stats = {.sprites = static_cast<u32>(sprites.size())};
 
-    m_batcher.prepare(sprites);
+    const bool lit = m_lighting != nullptr && context.packet().lit();
+    m_batcher.prepare(sprites, lit);
     std::optional<UploadRing::Allocation> vertices;
     if (!sprites.empty()) {
         vertices = context.uploads().allocate(m_batcher.vertexBytes(), kVertexAlignment);
@@ -374,6 +384,25 @@ void SpritePass::execute(PassContext& context, rhi::CommandList& commands) {
                                                    .depthStoreOp = rhi::StoreOp::Store}});
     };
 
+    // The light buffers of the scene target's views, before their render pass.
+    const FrameTarget& sceneColor = context.target(PassResource::SceneColor);
+    if (lit) {
+        commands.pushDebugGroup("Lights");
+        m_stats.lights = static_cast<u32>(context.packet().lights.size());
+        m_lighting->prepare(context.uploads(), context.packet().lights);
+        for (usize each = 0; each < views.size(); ++each) {
+            if (context.viewTarget(each).texture != sceneColor.texture) {
+                continue; // camera render targets are not lit
+            }
+            const rhi::Viewport area = viewportOf(views[each], sceneColor.size);
+            const f32 scale = std::clamp(context.packet().lightScale, 0.05F, 1.0F);
+            const UVec2 size{std::max(static_cast<u32>(area.width * scale), 1U),
+                             std::max(static_cast<u32>(area.height * scale), 1U)};
+            m_lighting->renderBuffer(context, commands, each, size, context.packet().ambient);
+        }
+        commands.popDebugGroup();
+    }
+
     usize view = 0;
     while (view < views.size()) {
         // The views before runEnd render into the same target, in one render pass.
@@ -384,8 +413,10 @@ void SpritePass::execute(PassContext& context, rhi::CommandList& commands) {
         }
         beginTarget(target, views[view].clearColor);
         for (; view < runEnd; ++view) {
-            if (anything) {
-                drawView(context, commands, view, target, batches, order, spriteVertices, sprites, chunks);
+            const bool viewLit = lit && target.texture == sceneColor.texture;
+            if (anything || viewLit) {
+                drawView(context, commands, view, target, batches, order, spriteVertices, sprites, chunks,
+                         viewLit);
             }
         }
         commands.endRenderPass();
@@ -455,7 +486,7 @@ void SpritePass::drawView(PassContext& context, rhi::CommandList& commands, usiz
                           const FrameTarget& target, std::span<const SpriteBatch> batches,
                           std::span<const u32> order, const UploadRing::Allocation* spriteVertices,
                           std::span<const SpriteDrawItem> sprites,
-                          std::span<const TilemapChunkDrawItem> chunks) {
+                          std::span<const TilemapChunkDrawItem> chunks, bool lit) {
     const rhi::Viewport area = viewportOf(context.views()[view], target.size);
     commands.setViewport(area);
     commands.setScissor({.x = static_cast<u32>(std::max(area.x, 0.0F)),
@@ -479,7 +510,20 @@ void SpritePass::drawView(PassContext& context, rhi::CommandList& commands, usiz
             }
         }
     };
+    // A lit view: what is lit, then the light buffer over it, then the emissive sprites.
+    bool applied = false;
+    const auto applyLights = [&] {
+        drawChunksUpTo(std::numeric_limits<i32>::max());
+        m_lighting->apply(commands, view, target, context.packet().showLightBuffer);
+        boundState = {};
+        context.bindView(commands, view);
+        commands.bindIndexBuffer(m_indices, rhi::IndexType::Uint16);
+        applied = true;
+    };
     for (const SpriteBatch& batch : batches) {
+        if (lit && batch.emissive && !applied) {
+            applyLights();
+        }
         u32 first = batch.firstSprite;
         const u32 end = batch.firstSprite + batch.spriteCount;
         while (first < end) {
@@ -509,6 +553,9 @@ void SpritePass::drawView(PassContext& context, rhi::CommandList& commands, usiz
             }
             first = last;
         }
+    }
+    if (lit && !applied) {
+        applyLights();
     }
     drawChunksUpTo(std::numeric_limits<i32>::max());
 }

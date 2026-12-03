@@ -39,6 +39,7 @@ struct SpriteDrawItem {
     const MaterialInstance* material;  // null: sprite_unlit; else the material's shaders, state and parameters
     i16 layer;                  // explicit sort layer
     f32 sortDepth;              // tie-breaker inside a layer (e.g. -y for top-down games)
+    bool emissive;              // not darkened by 2D lighting
 };
 
 struct FramePacket {
@@ -46,7 +47,8 @@ struct FramePacket {
     std::vector<SpriteDrawItem> sprites;
     std::vector<TilemapChunkDrawItem> tilemapChunks;
     DebugDrawList debug;
-    // future: meshes, lights, particles
+    std::vector<LightDrawItem> lights;  // 2D point lights, with ambient, lightScale, showLightBuffer
+    // future: meshes
 };
 ```
 
@@ -223,6 +225,21 @@ Text follows [ADR-0031](../adr/0031-text-msdf-fonts.md): fonts are MSDF glyph at
 - **Drawn as sprites.** Render extraction adds one `SpriteDrawItem` per live particle, after the texts; an emitter is culled as a whole, on the box around its particles. They batch and sort with every other sprite, so no pass or pipeline of their own.
 - **No allocation in steady state:** an emitter reserves storage for its cap on its first update.
 - 10,000 live particles take about 20 µs to simulate and 100 µs to extract in Release on Desktop A ([benchmarks](../../benchmarks/README.md)). GPU particles (compute) wait for a backend with storage buffers (#190).
+
+## 2D lighting
+
+2D lighting (#434) darkens a scene to an ambient color and lights it back up with point lights. It is off until a game asks for it: with a white ambient and no lights, a frame is drawn exactly as without lighting.
+
+- **Lights** are `scene::PointLight2D` components on entities with a `Transform`: color, intensity, radius, falloff, `flicker` (the share of the intensity that varies) with its rate, and `visible`. The radius is in world units before the transform's scale (the larger of x and y), so a tween of the scale pulses a light.
+- **The darkness** is the `scene::AmbientLight` resource, which every `Scene` has: its color (white by default), `bufferScale` and `showBuffer`.
+- **Extraction** leaves out hidden lights, lights without intensity or radius, and lights whose square misses every view (`RenderExtraction::culledLights`). It folds intensity and flicker into the color and puts the rest in `FramePacket::lights` and `FramePacket::ambient`. Flicker is smooth value noise of the scene's game time, seeded by the entity, so it stops with the game and repeats between runs.
+- **When it runs:** when the packet has lights or an ambient other than white (`FramePacket::lit()`).
+- **The light buffer** is one `Rgba16Float` texture per view of the scene target, `bufferScale` (0.5) of the view's size, cleared to the ambient color. The sprite pass renders it before the scene's render pass, in a `Lights` debug group: every light is one instance (32 bytes) drawn as a square that adds `color × (1 − distance / radius)^falloff`.
+- **Applying it:** within a view the lit sprites and tilemap chunks draw first, then one full-view multiply by the buffer (`Light apply` debug group; the target's alpha is kept), then the **emissive** sprites. `emissive` is a field of `SpriteRenderer`, `Text`, `ParticleEmitter` and `SpriteDrawItem`. Emissive sprites therefore draw above every lit one, whatever their layers: bolts, embers, glows.
+- **Not lit:** camera render targets (a minimap stays readable), the UI view and debug lines.
+- **Limits:** no shadows or normal maps. The scene target holds 8 bits a channel, so the buffer counts as at most 1 when applied: lights reveal colors, they do not overexpose them, and lights over a white ambient change nothing visible. An HDR scene target (#435) lifts that without changing the buffer. If the lighting pipelines cannot be created, the error is logged and frames are drawn unlit.
+- **Debugging:** the debug UI's Renderer window shows the lights drawn and culled and can show the light buffer instead of applying it; the Profiler shows the GPU time of `Lights` and `Light apply` inside the sprite pass.
+- **Cost** at 1080p on the reference machine: 5,000 small lights take about 0.23 ms of GPU time to render and 125 µs of CPU time to extract; applying the buffer takes about 0.02 ms ([benchmarks](../../benchmarks/README.md)). GPU time grows with the lights' area, not only their number.
 
 ## 3D readiness checklist
 

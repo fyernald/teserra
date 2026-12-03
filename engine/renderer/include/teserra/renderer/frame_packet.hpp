@@ -75,6 +75,20 @@ struct SpriteDrawItem {
     i16 layer = 0;
     /// Orders sprites within a layer: higher values draw later, on top. Top-down games use -y.
     f32 sortDepth = 0.0F;
+    /// Not darkened by 2D lighting (docs/architecture/renderer.md#2d-lighting): drawn after the lights are
+    /// applied, so above every lit sprite whatever its layer. Bolts, embers, glows.
+    bool emissive = false;
+};
+
+/// A 2D point light (docs/architecture/renderer.md#2d-lighting): adds color * (1 - distance / radius)^falloff
+/// to the light buffer around its position.
+struct LightDrawItem {
+    Vec3 position{0.0F};
+    /// World units.
+    f32 radius = 4.0F;
+    /// Linear, times intensity; may exceed 1.
+    Vec3 color{1.0F};
+    f32 falloff = 2.0F;
 };
 
 /// One built tilemap chunk to draw this frame (docs/architecture/renderer.md#tilemaps): a static vertex
@@ -109,6 +123,19 @@ struct FramePacket {
     /// The UI's view; without it the UI is not drawn. Its viewport and clear color are ignored: the UI covers
     /// the output and draws over it.
     std::optional<RenderView> uiView;
+    /// 2D lighting of the scene target's views: with lights, or an ambient other than white, they are
+    /// darkened to `ambient` and lit by `lights`; without both, drawing is unchanged.
+    std::vector<LightDrawItem> lights;
+    Color ambient{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    /// The light buffer's size as a fraction of each view's.
+    f32 lightScale = 0.5F;
+    /// Shows the light buffer instead of applying it, for debugging.
+    bool showLightBuffer = false;
+
+    /// Whether the lighting applies.
+    [[nodiscard]] bool lit() const noexcept {
+        return !lights.empty() || ambient.r != 1.0F || ambient.g != 1.0F || ambient.b != 1.0F;
+    }
 
     /// Empties every array, keeping the memory.
     void clear() noexcept {
@@ -118,6 +145,10 @@ struct FramePacket {
         debugLines.clear();
         uiSprites.clear();
         uiView.reset();
+        lights.clear();
+        ambient = {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+        lightScale = 0.5F;
+        showLightBuffer = false;
     }
 };
 

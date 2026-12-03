@@ -186,6 +186,124 @@ TEST_CASE("Sprite pass: steady-state frames create nothing and allocate nothing"
     CHECK(scene.device->liveObjectCount() == objects);
 }
 
+namespace {
+
+// The index of the first line that is `wanted`, or the number of lines.
+usize lineOf(const std::vector<std::string>& lines, std::string_view wanted) {
+    return static_cast<usize>(std::distance(lines.begin(), std::ranges::find(lines, wanted)));
+}
+
+} // namespace
+
+TEST_CASE("2D lighting: white ambient without lights draws as without lighting", "[renderer][lights]") {
+    // Two scenes alike, each rendering its first frame, so their commands compare line by line.
+    Scene plain(2);
+    plain.packet.sprites = {{.texture = plain.textures[0]}, {.texture = plain.textures[1], .layer = 1}};
+    const std::vector<std::string> unlit = plain.render();
+
+    // Emissive sprites change nothing while the frame is not lit, not even the order.
+    Scene scene(2);
+    scene.packet.sprites = {{.texture = scene.textures[0], .emissive = true},
+                            {.texture = scene.textures[1], .layer = 1}};
+    CHECK_FALSE(scene.packet.lit());
+    const std::vector<std::string> lines = scene.render();
+
+    CHECK(lines == unlit);
+    CHECK(countStartingWith(lines, R"(PushDebugGroup "Light)") == 0);
+    CHECK(countStartingWith(lines, "BeginRenderPass") == 1);
+    CHECK(scene.sprites->stats().lights == 0);
+}
+
+TEST_CASE("2D lighting: lights fill a buffer, which is applied before the emissive sprites",
+          "[renderer][lights]") {
+    Scene scene(2);
+    // The emissive sprite is on the lower layer: it still draws after the lights.
+    scene.packet.sprites = {{.texture = scene.textures[0], .emissive = true},
+                            {.texture = scene.textures[1], .layer = 5}};
+    scene.packet.lights = {{.radius = 2.0F}, {.position = {1.0F, 0.0F, 0.0F}, .radius = 3.0F}};
+
+    const std::vector<std::string> lines = scene.render();
+
+    // The light buffer's pass, then the scene's.
+    CHECK(countStartingWith(lines, "BeginRenderPass") == 2);
+    CHECK(countStartingWith(lines, "Draw vertexCount=6 instanceCount=2") == 1);
+    CHECK(scene.sprites->stats().lights == 2);
+
+    const std::vector<std::string> draws = linesStartingWith(lines, "Draw");
+    REQUIRE(draws.size() == 4);
+    CHECK(draws[0].starts_with("Draw vertexCount=6"));           // the lights, into their buffer
+    CHECK(draws[1].ends_with("vertexOffset=0 firstInstance=0")); // the lit sprite, sorted first
+    CHECK(draws[2].starts_with("Draw vertexCount=3"));           // the buffer over the view
+    CHECK(draws[3].ends_with("vertexOffset=4 firstInstance=0")); // the emissive sprite
+    CHECK(lineOf(lines, R"(PushDebugGroup "Lights")") < lineOf(lines, R"(PushDebugGroup "Light apply")"));
+    // Applying the lights binds its own pipeline: the sprites' is bound again after it.
+    CHECK(countStartingWith(lines, "BindPipeline") == 4);
+}
+
+TEST_CASE("2D lighting: a dark ambient darkens without any light", "[renderer][lights]") {
+    Scene scene(1);
+    scene.packet.sprites = {{.texture = scene.textures[0]}};
+    scene.packet.ambient = {.r = 0.2F, .g = 0.2F, .b = 0.3F, .a = 1.0F};
+
+    const std::vector<std::string> lines = scene.render();
+
+    CHECK(countStartingWith(lines, "BeginRenderPass") == 2);
+    CHECK(countStartingWith(lines, "Draw vertexCount=6") == 0);
+    CHECK(countStartingWith(lines, "Draw vertexCount=3") == 1);
+}
+
+TEST_CASE("2D lighting: camera render targets are not lit", "[renderer][lights]") {
+    Scene scene(1);
+    const Result<RenderTargetHandle> minimap = scene.renderer->createRenderTarget({.size = {64U, 64U}});
+    REQUIRE(minimap.has_value());
+    scene.packet.sprites = {{.texture = scene.textures[0]}};
+    scene.packet.lights = {{.radius = 2.0F}};
+    scene.packet.views = {RenderView{.target = *minimap}, RenderView{.order = 1}};
+
+    const std::vector<std::string> lines = scene.render();
+
+    // One light buffer (the scene view's), the minimap's pass and the scene's.
+    CHECK(countStartingWith(lines, "BeginRenderPass") == 3);
+    CHECK(countStartingWith(lines, "Draw vertexCount=6") == 1);
+    CHECK(countStartingWith(lines, "Draw vertexCount=3") == 1);
+    scene.renderer->destroyRenderTarget(*minimap);
+}
+
+TEST_CASE("2D lighting: steady-state lit frames create nothing and allocate nothing",
+          "[renderer][lights][allocation]") {
+    Scene scene(4);
+    for (u32 i = 0; i < 100; ++i) {
+        scene.packet.sprites.push_back({.texture = scene.textures[i % 4], .emissive = i % 3 == 0});
+        scene.packet.lights.push_back({.radius = 1.0F});
+    }
+    const auto frame = [&] {
+        scene.device->beginFrame();
+        rhi::CommandList& commands = scene.device->acquireCommandList();
+        scene.renderer->render(scene.packet, scene.target, commands);
+        scene.device->submit(commands);
+        scene.device->endFrame();
+    };
+    for (int warmUp = 0; warmUp < 3; ++warmUp) {
+        frame();
+    }
+    const usize objects = scene.device->liveObjectCount();
+
+    u64 allocations = 0;
+    {
+        const test::AllocationCounter counter;
+        frame();
+        frame();
+        allocations = counter.count();
+    }
+    CHECK(allocations == 0);
+    CHECK(scene.device->liveObjectCount() == objects);
+
+    // A new light buffer size replaces the buffer.
+    scene.packet.lightScale = 0.25F;
+    frame();
+    CHECK(scene.device->liveObjectCount() == objects);
+}
+
 TEST_CASE("Sprite pass: forgetTexture destroys the texture's bind group", "[renderer][sprites]") {
     Scene scene(1);
     scene.packet.sprites = {{.texture = scene.textures[0]}};

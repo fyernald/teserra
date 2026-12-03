@@ -59,6 +59,9 @@ struct SpriteRenderer {
     /// flash is {1, 1, 1, 1}, fading by lowering a.
     Color flash{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 0.0F};
     SpriteBlend blend = SpriteBlend::Alpha;
+    /// Not darkened by 2D lighting (renderer::SpriteDrawItem::emissive): it draws above every lit sprite,
+    /// whatever their layers.
+    bool emissive = false;
     /// Draws with this material instance instead of the built-in one (renderer::SpriteDrawItem::material);
     /// a null asset uses the built-in one. Change its parameters with `material.edit().set(...)`.
     assets::Asset<renderer::MaterialInstance> material{};

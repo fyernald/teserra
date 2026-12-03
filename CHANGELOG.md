@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- 2D lighting (#434, [renderer.md](docs/architecture/renderer.md#2d-lighting)): `scene::PointLight2D` (color, intensity, radius, falloff, flicker) lights a scene darkened by the `scene::AmbientLight` resource, through a light buffer. `SpriteRenderer`, `Text` and `ParticleEmitter` get `emissive` to stay bright. The debug UI's Renderer window counts the lights and can show the buffer. Without lights and with a white ambient, frames are unchanged. In the prelude. 5,000 lights at 1080p: about 0.23 ms of GPU time on an RTX 3080.
 - UI widgets (#432, [ui.md](docs/architecture/ui.md#widgets)): buttons with states and `UiClicked`, sliders, progress bars with a lagging trail, nine-slice panels (sheet files give `"border"`), and keyboard and gamepad focus navigation.
 - A game UI layer (#431, [ui.md](docs/architecture/ui.md), [ADR-0032](docs/adr/0032-game-ui.md)): entities with a `scene::UiRect` anchored to the screen or a parent, their sprites and texts drawn after the scene at the output's resolution, clipping, hit testing and a `UiPointer` resource.
 - Game feel (#429, [ecs.md](docs/architecture/ecs.md#game-feel)): `scene::Time` has a time scale and `hitStop()` with an unscaled delta for menus; a `scene::CameraShake` component shakes a camera's view from decaying trauma; `SpriteRenderer::flash` turns a sprite toward a color. In the prelude.

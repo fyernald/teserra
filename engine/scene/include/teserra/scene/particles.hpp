@@ -76,6 +76,8 @@ struct ParticleEmitter {
     Color startColor{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
     Color endColor{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 0.0F};
     renderer::SpriteBlend blend = renderer::SpriteBlend::Additive;
+    /// Not darkened by 2D lighting, like SpriteRenderer::emissive: sparks and embers.
+    bool emissive = false;
     i16 layer = 0;
     f32 sortDepth = 0.0F;
     /// False (the default): particles live in the world and stay where they were emitted when the emitter

@@ -56,6 +56,8 @@ struct SpriteBatch {
     /// Index of the batch's first sprite in draw order; its first vertex is firstSprite * 4.
     u32 firstSprite = 0;
     u32 spriteCount = 0;
+    /// The batch's sprites are emissive (only when prepared with emissive last).
+    bool emissive = false;
 };
 
 /// Sorts and batches a frame's sprites and writes their vertices. Reuse one batcher: its arrays keep their
@@ -67,7 +69,8 @@ public:
 
     /// Sorts `sprites` by spriteSortKey() (equal keys keep their order) and builds the batches. A batch
     /// breaks where the texture, blend or material instance changes, or when it is full.
-    void prepare(std::span<const SpriteDrawItem> sprites);
+    /// With `emissiveLast`, emissive sprites come after every other one, in batches marked emissive.
+    void prepare(std::span<const SpriteDrawItem> sprites, bool emissiveLast = false);
 
     /// The batches of the last prepare(), in draw order.
     [[nodiscard]] std::span<const SpriteBatch> batches() const noexcept { return m_batches; }

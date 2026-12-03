@@ -50,6 +50,8 @@ static_assert(std::is_same_v<prelude::MaterialInstance, renderer::MaterialInstan
 static_assert(std::is_same_v<prelude::DebugDrawList, renderer::DebugDrawList>);
 static_assert(std::is_same_v<prelude::Text, scene::Text>);
 static_assert(std::is_same_v<prelude::TextAlign, renderer::TextAlign>);
+static_assert(std::is_same_v<prelude::PointLight2D, scene::PointLight2D>);
+static_assert(std::is_same_v<prelude::AmbientLight, scene::AmbientLight>);
 static_assert(std::is_same_v<prelude::Font, renderer::Font>);
 static_assert(std::is_same_v<prelude::Vec2, teserra::Vec2>);
 static_assert(std::is_same_v<prelude::Color, teserra::Color>);

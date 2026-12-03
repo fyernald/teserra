@@ -9,6 +9,9 @@
 #include <teserra/engine/app.hpp>
 #include <teserra/rhi/command_list.hpp>
 #include <teserra/rhi_null/null_device.hpp>
+#include <teserra/scene/lights.hpp>
+#include <teserra/scene/render_components.hpp>
+#include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/transform.hpp>
 
@@ -302,6 +305,28 @@ TEST_CASE("App debug UI: the inspector shows a selected entity of the running sc
                                 }
                             }}) == 0);
     CHECK(selected == std::vector<bool>{true, true, false, false});
+}
+
+TEST_CASE("App debug UI on the null backend: a lit scene draws, with the Renderer window open",
+          "[engine][app][debug_ui]") {
+    AppConfig config{.title = "Debug UI lighting test", .backend = rhi::Backend::Null, .maxFrames = 3};
+    config.debugUi.startOpen = true;
+    HeadlessApp fixture(std::move(config));
+    REQUIRE(fixture.app.isInitialized());
+    scene::Scene& level = fixture.app.scenes().create("night");
+    const ecs::Entity camera = level.spawn();
+    level.add<scene::Transform>(camera);
+    level.add<scene::Camera>(camera);
+    const ecs::Entity torch = level.spawn();
+    level.add<scene::Transform>(torch);
+    level.add<scene::PointLight2D>(torch);
+    level.world().resource<scene::AmbientLight>().color = {.r = 0.1F, .g = 0.1F, .b = 0.1F, .a = 1.0F};
+    REQUIRE(fixture.app.debugUi().setWindowOpen("Renderer", true));
+
+    REQUIRE(fixture.app.run(level) == 0);
+
+    CHECK(level.world().resource<scene::RenderExtraction>().packet.lights.size() == 1);
+    CHECK(fixture.app.debugUi().drawData()->TotalVtxCount > 0);
 }
 
 TEST_CASE("App debug UI on the null backend: the Assets, Renderer, Jobs and Profiler windows draw",

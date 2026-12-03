@@ -41,6 +41,7 @@
 #include <teserra/scene/camera_shake.hpp>
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/hierarchy.hpp>
+#include <teserra/scene/lights.hpp>
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/scene.hpp>
@@ -102,6 +103,7 @@ using ecs::SystemContext;
 using ecs::World;
 
 // Scenes and their components.
+using scene::AmbientLight;
 using scene::AnimationFinished;
 using scene::AnimationMode;
 using scene::AudioListener;
@@ -115,6 +117,7 @@ using scene::Orthographic;
 using scene::Parent;
 using scene::ParticleEmitter;
 using scene::Perspective;
+using scene::PointLight2D;
 using scene::Scene;
 using scene::SpriteAnimation;
 using scene::SpriteRenderer;

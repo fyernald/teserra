@@ -11,6 +11,7 @@
 #include <teserra/renderer/font.hpp>
 #include <teserra/renderer/sprite_pass.hpp>
 #include <teserra/rhi_null/null_device.hpp>
+#include <teserra/scene/lights.hpp>
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/ui.hpp>
@@ -857,6 +858,15 @@ void App::drawRendererWindow() {
         ImGui::Text("Draw calls: %u", sprites.drawCalls);
         ImGui::Text("Material pipelines: %llu",
                     static_cast<unsigned long long>(m_spritePass->materialPipelineCount()));
+        if (scene::Scene* const active = m_scenes.active()) {
+            ImGui::SeparatorText("2D lighting");
+            const auto* extraction = active->world().tryResource<scene::RenderExtraction>();
+            ImGui::Text("Lights: %u drawn, %zu culled", sprites.lights,
+                        extraction != nullptr ? extraction->culledLights : 0);
+            if (auto* ambient = active->world().tryResource<scene::AmbientLight>()) {
+                ImGui::Checkbox("Show light buffer", &ambient->showBuffer);
+            }
+        }
         const renderer::DebugPassStats& debug = m_debugPass->stats();
         ImGui::SeparatorText("Debug pass");
         ImGui::Text("Lines: %u, draw calls: %u", debug.lines, debug.drawCalls);

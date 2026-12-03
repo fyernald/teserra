@@ -59,13 +59,16 @@ SpriteBatcher::SpriteBatcher(u32 maxSpritesPerBatch)
                    kMaxSpritesPerBatch);
 }
 
-void SpriteBatcher::prepare(std::span<const SpriteDrawItem> sprites) {
+void SpriteBatcher::prepare(std::span<const SpriteDrawItem> sprites, bool emissiveLast) {
     m_keys.clear();
     for (u32 index = 0; index < sprites.size(); ++index) {
         m_keys.push_back({.key = spriteSortKey(sprites[index]), .index = index});
     }
     // The index breaks ties, so equal keys keep their order and the frame does not flicker.
-    std::ranges::sort(m_keys, [](const Keyed& a, const Keyed& b) {
+    std::ranges::sort(m_keys, [&](const Keyed& a, const Keyed& b) {
+        if (emissiveLast && sprites[a.index].emissive != sprites[b.index].emissive) {
+            return sprites[b.index].emissive;
+        }
         return a.key != b.key ? a.key < b.key : a.index < b.index;
     });
 
@@ -75,10 +78,12 @@ void SpriteBatcher::prepare(std::span<const SpriteDrawItem> sprites) {
         const SpriteDrawItem& sprite = sprites[keyed.index];
         const auto position = static_cast<u32>(m_order.size());
         m_order.push_back(keyed.index);
+        const bool emissive = emissiveLast && sprite.emissive;
         if (!m_batches.empty()) {
             SpriteBatch& last = m_batches.back();
             if (last.texture == sprite.texture && last.blend == sprite.blend &&
-                last.material == sprite.material && last.spriteCount < m_maxSpritesPerBatch) {
+                last.material == sprite.material && last.emissive == emissive &&
+                last.spriteCount < m_maxSpritesPerBatch) {
                 ++last.spriteCount;
                 continue;
             }
@@ -87,7 +92,8 @@ void SpriteBatcher::prepare(std::span<const SpriteDrawItem> sprites) {
                              .blend = sprite.blend,
                              .material = sprite.material,
                              .firstSprite = position,
-                             .spriteCount = 1});
+                             .spriteCount = 1,
+                             .emissive = emissive});
     }
 }
 
