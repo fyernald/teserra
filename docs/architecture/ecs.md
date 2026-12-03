@@ -205,7 +205,18 @@ Simple, robust collision without a physics engine (`<teserra/scene/collision.hpp
 - **Between entities:** the collision system (`kCollisionSystemName` = `"teserra.collisions"`, PostUpdate after the transforms) finds overlapping pairs with a uniform grid (#390): each collider goes into the cells of `CollisionSettings::cellSize` (default 2 units, an optional resource) it covers, a counting sort groups them by cell when they cover a compact rectangle (a key sort otherwise), colliders of one cell are compared, and a pair sharing several cells is reported only in the cell of its intersection's lower-left corner. Colliders spanning more than 64 cells are tested against every other one. On 5,000 enemies and 200 bullets it is about twice as fast as the former sort and sweep along x (benchmarks/README.md). `queryBox()` and `queryRadius()` find the colliders in an area, filtered by a layer mask, from the same grid: what gameplay asks for targets, pickups and splash damage. It sends `CollisionStarted {a, b}` for new pairs and `CollisionEnded {a, b}` for pairs that stopped overlapping, including when an entity died or lost its collider (`a` has the lower id; `other(self)` gives the entity `self` collided with, #251). Boxes that only touch do not overlap. Colliders filter by **layers and masks** (#389): two overlap only if each one's `layer` bits meet the other's `mask` (`layersCollide()`); the defaults (layer 1, all mask bits) collide with everything, so enemies that should not push or hit each other get a layer their own mask leaves out. Every scene registers both event types; the pairs of the last update are in the `CollisionState` resource, and a steady-state update allocates nothing.
 - **Debug drawing:** with the renderer, the `CollisionDebug` resource (off by default) makes `"teserra.collision_debug"` outline every collider in the scene's `DebugDrawList`, in another color while it overlaps something.
 
-### Transform hierarchies
+### Flow fields
+
+Thousands of agents chasing one target around obstacles share one search instead of finding a path each (`scene/flow_field.hpp`):
+
+- **`NavGrid`:** a rectangle of square cells, each free or blocked. `navGridFromTiles()` makes one from a tilemap layer: any tile blocks, or a predicate such as `Tileset::isSolid` decides. It is in the portable part of the module: no renderer.
+- **`FlowField::build()`:** Dijkstra from one or more goal cells with a bucket per cost (10 a straight step, 14 a diagonal one), so the search is linear in the cells. A diagonal step needs both cells beside it free: no way cuts a corner. Then each cell's direction is its cheapest neighbor, computed on the job system's workers when one is given. Walled-off cells are `kUnreachable`; a blocked cell points out to a free neighbor, so an agent pushed into a wall leaves it.
+- **`sample(position)`:** the directions of the four nearest cells, blended, as a unit vector. It only reads, so a parallel system can call it from every worker.
+- **`AsyncFlowField`:** rebuilds when the goal enters another cell or the grid changes (`NavGrid::revision()`), on a worker, while agents keep reading the previous field. Only the first field is built on the calling thread.
+- **Debugging:** `drawFlowField()` (`scene/flow_field_debug.hpp`) draws arrows colored by distance and outlines the walls.
+
+The field leads a point: an agent with a size moves with `moveAgainstTiles()` and slides along what it clips. Agents are not obstacles; keeping them apart is the game's job (radius queries).
+
 
 A weapon in a hand, a turret on a ship: `<teserra/scene/hierarchy.hpp>` (#98).
 

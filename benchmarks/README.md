@@ -76,6 +76,18 @@ With clips (#437), reference machine, runs alternated with the build before it: 
 
 The sprite pass includes the two groups. Extracting flickering lights (culling, flicker and the draw items) takes **26 µs** for 1,000 and **125 µs** for 5,000 (50 samples, mean). The other machines (#357) are not measured yet. `teserra_renderer_bench "[lights]"`.
 
+## Flow fields (`scene/flow_field_bench.cpp`)
+
+Grids with 3 × 3 obstacles over about an eighth of the cells, one goal in the middle (#439). Reference machine, Release, means of 100 samples:
+
+| Case | One thread | Job system |
+|---|---|---|
+| Build 128 × 128 | 1.2 ms | 0.74 ms |
+| Build 256 × 256 | 4.8 ms | 3.0 ms |
+| 5,000 agents sample a 128 × 128 field | 187 µs | 45 µs (512 a job) |
+
+The search itself runs on one thread; only the directions use the workers. `AsyncFlowField` runs the whole build on a worker, so a frame does not wait for it. The other machines (#357) are not measured yet. `teserra_scene_bench "[flow_field]"`.
+
 ## Scene (`scene/extraction_bench.cpp`)
 
 Render extraction of 10,000 `SpriteRenderer`s, all in view, sharing one texture (#339): the Extract phase only. Not yet measured on the reference machine; on a laptop (Intel Core with UHD Graphics, Release) it took 290-550 µs depending on the CPU's clock, and holding textures as `Asset<Texture>` cost +1.6 % to +2.3 % against raw handles (medians of 10 alternating runs).
