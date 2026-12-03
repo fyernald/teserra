@@ -171,7 +171,7 @@ level.systems().add(ecs::Phase::Update, "move_player", movePlayer)
 - `scene::Scene` owns one `ecs::World`, one `ecs::Schedule`, and scene-level resources (in its World).
 - `scene::SceneManager` (owned by `App`) holds the active scene and switches scenes **at frame boundaries** (never in the middle of a schedule).
 - Today (`teserra_scene`, layer 5, iteration 10):
-  - `Scene` owns its `ecs::World` and has `spawn()` and `add<T>()` shortcuts. Every scene's World has a `scene::Time` resource: `deltaSeconds()`, `fixedStepSeconds()`, and `elapsedSeconds()` and `frame()` while the scene was active.
+  - `Scene` owns its `ecs::World` and has `spawn()` and `add<T>()` shortcuts. Every scene's World has a `scene::Time` resource: `deltaSeconds()` (game time), `unscaledDeltaSeconds()` (real time), `fixedStepSeconds()`, and `elapsedSeconds()` and `frame()` while the scene was active ([game feel](#game-feel)).
   - `App::scenes()` creates scenes (unique names, stable references) and `App::run(scene)` activates one before the first frame.
   - `scenes().switchTo(other)` takes effect at the start of the next frame, wherever in a frame it is called.
   - **Enter and exit hooks** (#253): `Scene::onEnter(f)` and `Scene::onExit(f)` take a `void(Scene&)` that the SceneManager calls at that frame boundary: first the exit hook of the scene that stops being active, then the enter hook of the new one (the first scene of `App::run(scene)` gets its enter hook before the first frame). Neither scene runs during the hooks, so they build and clear content directly, without commands. `switchTo()` of the active scene runs both on it: a restart.
@@ -227,6 +227,14 @@ Pops, slides and fades are data, not callbacks (#428, `<teserra/scene/tween.hpp>
 - **Easing** is `teserra::Ease` and `ease(curve, t)` (`<teserra/core/easing.hpp>`): linear and the sine, quad, cubic, quart, expo, back, elastic and bounce curves of easings.net, each in, out and in-out. Pure functions of core, so anything can use them.
 - **Modes:** once (writes `to`, sends `TweenFinished {entity, target}` once and frees the slot; the component stays), loop and ping-pong. A step longer than the duration lands where it should.
 - **The system** (`teserra.tween`, Update, on the scene's `Time`) is added to every scene before the game's systems, declares its access (`Tween`, `Transform`, `SpriteRenderer`, `Text`) and so runs in the parallel schedule. 10,000 one-track tweens take about 0.37 ms a frame in Release on the reference machine.
+
+### Game feel
+
+Hits land with three small primitives (#429):
+
+- **Game time.** `Time::setTimeScale()` slows or stops game time and `hitStop(seconds)` freezes it for a moment of real time; `deltaSeconds()` and `elapsedSeconds()` are game time, `unscaledDeltaSeconds()` stays real. Tweens, sprite animations, particles and `FixedUpdate` steps follow game time. Menus and UI use the unscaled delta (`TweenTrack::unscaled` for their tweens). `AppCallbacks::update` receives the real delta, as before.
+- **Camera shake.** A `CameraShake` next to a `Camera` holds a trauma from 0 to 1 that decays on real time, so it keeps shaking through a hit-stop. Offset and roll are trauma² times seeded value noise (`shakeOffset()`, pure and deterministic). Render extraction moves only the view; the camera's `Transform` is the game's.
+- **Flash.** `SpriteRenderer::flash` turns a sprite toward a color, white for a hit ([renderer.md](renderer.md#sprite-batcher)).
 
 ## Roadmap: from simple and correct to benchmarked and optimized
 

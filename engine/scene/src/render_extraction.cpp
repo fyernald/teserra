@@ -2,6 +2,7 @@
 
 #include <teserra/core/log.hpp>
 #include <teserra/renderer/debug_draw.hpp>
+#include <teserra/scene/camera_shake.hpp>
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/time.hpp>
 #include <teserra/scene/transform.hpp>
@@ -354,7 +355,16 @@ void renderExtractionSystem(ecs::SystemContext& context) {
             size = target->size;
         }
         const bool snap = pixelsPerUnit > 0.0F && std::holds_alternative<Orthographic>(camera.projection);
-        const Mat4 world = snap ? snapToPixels(global.matrix, pixelsPerUnit) : global.matrix;
+        // Shake moves only the view: the camera's Transform stays as the game set it.
+        Mat4 shaken = global.matrix;
+        if (const CameraShake* const shake = context.tryGet<const CameraShake>(entity);
+            shake != nullptr && shake->trauma > 0.0F) {
+            const ShakeOffset offset = shakeOffset(*shake);
+            Transform local{.position = {offset.offset, 0.0F}};
+            local.setRotation2D(offset.roll);
+            shaken = shaken * local.matrix();
+        }
+        const Mat4 world = snap ? snapToPixels(shaken, pixelsPerUnit) : shaken;
         extraction.packet.views.push_back(renderer::renderView(camera, world, size, time));
         extraction.viewBounds.push_back(viewBounds(extraction.packet.views.back().camera));
     }
@@ -400,6 +410,7 @@ void renderExtractionSystem(ecs::SystemContext& context) {
             .size = sprite.size,
             .pivot = sprite.pivot,
             .tint = sprite.tint,
+            .flash = sprite.flash,
             .texture = texture,
             .blend = sprite.blend,
             .material = sprite.material.isReady() ? &sprite.material.get() : nullptr,

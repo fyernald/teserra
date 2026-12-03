@@ -107,6 +107,8 @@ void SpriteBatcher::writeVertices(std::span<const SpriteDrawItem> sprites,
         const SpriteDrawItem& sprite = sprites[index];
         const std::array<u8, 4> color{unorm8(sprite.tint.r), unorm8(sprite.tint.g), unorm8(sprite.tint.b),
                                       unorm8(sprite.tint.a)};
+        const std::array<u8, 4> flash{unorm8(sprite.flash.r), unorm8(sprite.flash.g), unorm8(sprite.flash.b),
+                                      unorm8(sprite.flash.a)};
         for (const Vec2& corner : kCorners) {
             // Local space has +Y up while the image's rows go down.
             const Vec2 local{(corner.x - sprite.pivot.x) * sprite.size.x,
@@ -115,6 +117,7 @@ void SpriteBatcher::writeVertices(std::span<const SpriteDrawItem> sprites,
                 .position = Vec3(sprite.world * Vec4(local, 0.0F, 1.0F)),
                 .uv = sprite.uv.min + (corner * (sprite.uv.max - sprite.uv.min)),
                 .color = color,
+                .flash = flash,
             };
             std::memcpy(out, &vertex, sizeof(vertex));
             out += sizeof(vertex); // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): checked above

@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- Game feel (#429, [ecs.md](docs/architecture/ecs.md#game-feel)): `scene::Time` has a time scale and `hitStop()` with an unscaled delta for menus; a `scene::CameraShake` component shakes a camera's view from decaying trauma; `SpriteRenderer::flash` turns a sprite toward a color. In the prelude.
 - Tweens (#428, [ecs.md](docs/architecture/ecs.md#tweens)): a `scene::Tween` component moves position, scale, rotation, sprite tint or text color along an easing curve (`teserra::ease()`, `<teserra/core/easing.hpp>`), once, looping or back and forth, with delays and a `TweenFinished` event. In the prelude.
 - Lantern Rush art and sounds from files (#438): imported pixel-art packs as sprite sheets and animation clips mounted as `assets://` (the bearer walks, flinches and falls in four directions; skeletons, a flaming skull, a vampire lord and coins), floor tiles, CC0 sound effects, nearest filtering, hot reload in debug builds, and the assets in the package. Credits in `THIRD_PARTY_NOTICES.md`.
 - Animation clips from files (#437, [assets.md](docs/architecture/assets.md#animation-clips)): `renderer::AnimationClip` loads from `*.anim.json` (frames by index, name prefix or sheet tag, with per-frame durations), `scene::SpriteAnimation` plays one through its `clip` field, and an Aseprite JSON export loads as a sprite sheet whose frame tags are clips. Clip and sprite sheet files hot reload.

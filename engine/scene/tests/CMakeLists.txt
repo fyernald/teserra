@@ -10,7 +10,9 @@ endif()
 
 teserra_add_test(scene
     SOURCES
+        camera_shake_test.cpp
         collision_test.cpp
+        time_test.cpp
         hierarchy_test.cpp
         scene_systems_test.cpp
         scene_test.cpp

@@ -459,7 +459,13 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
     }
     runPhase(ecs::Phase::PreUpdate);
 
-    const u32 steps = m_fixedStep.advance(m_frameTimer.delta());
+    // Fixed steps run on game time: slowed, stopped or frozen like the scene's.
+    std::chrono::nanoseconds gameDelta = m_frameTimer.delta();
+    if (active != nullptr && active->time().deltaSeconds() != active->time().unscaledDeltaSeconds()) {
+        gameDelta = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::duration<f32>(active->time().deltaSeconds()));
+    }
+    const u32 steps = m_fixedStep.advance(gameDelta);
 #if TESERRA_WITH_DEBUG_UI
     m_lastFixedSteps = steps;
 #endif

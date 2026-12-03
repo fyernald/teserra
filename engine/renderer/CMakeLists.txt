@@ -61,6 +61,7 @@ teserra_add_shaders(teserra_renderer EMBED
         shaders/error.frag
         shaders/sprite_unlit.vert
         shaders/sprite_unlit.frag
+        shaders/sprite_unlit_premultiplied.frag
         shaders/text_bitmap.frag
         shaders/text_msdf.frag
 )

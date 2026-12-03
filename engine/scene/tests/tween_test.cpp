@@ -154,3 +154,14 @@ TEST_CASE("Tween: no allocation in steady state", "[scene][tween]") {
     fixture.level.run(ecs::Phase::Update);
     CHECK(allocations.count() == 0);
 }
+
+TEST_CASE("Tween: an unscaled track runs while game time is stopped", "[scene][tween]") {
+    Fixture fixture;
+    const ecs::Entity game = fixture.add(one(slide()));
+    const ecs::Entity menu = fixture.add(one(slide().onRealTime()));
+    fixture.level.time().setTimeScale(0.0F);
+    fixture.level.time().advance(0.5F, 0.02F);
+    fixture.level.run(ecs::Phase::Update);
+    CHECK(fixture.transform(game).position.x == 0.0F);
+    CHECK(fixture.transform(menu).position.x == Approx(5.0F));
+}
