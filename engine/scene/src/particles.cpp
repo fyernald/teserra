@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace teserra::scene {
 
@@ -25,6 +26,8 @@ f32 jittered(u32& state, f32 center, f32 jitter) noexcept {
     return center + (((nextRandom(state) * 2.0F) - 1.0F) * jitter);
 }
 
+constexpr f32 kTau = 2.0F * std::numbers::pi_v<f32>;
+
 void spawn(ParticleEmitter& emitter, Vec2 origin, f32 turn) {
     u32& random = emitter.random;
     const f32 angle = turn + emitter.direction + ((nextRandom(random) - 0.5F) * emitter.spread);
@@ -34,11 +37,22 @@ void spawn(ParticleEmitter& emitter, Vec2 origin, f32 turn) {
     const f32 cosine = std::cos(turn);
     const f32 sine = std::sin(turn);
     const Vec2 offset{(area.x * cosine) - (area.y * sine), (area.x * sine) + (area.y * cosine)};
+    const f32 lifetime = std::max(1.0e-3F, jittered(random, emitter.lifetime, emitter.lifetimeJitter));
+    // Drawn only for what the emitter uses, so one without turning or sway keeps its old sequence.
+    const auto varied = [&](f32 center, f32 jitter) {
+        return jitter != 0.0F ? jittered(random, center, jitter) : center;
+    };
+    const f32 startAngle = varied(emitter.startAngle, emitter.startAngleJitter);
+    const f32 spin = varied(emitter.angularVelocity, emitter.angularVelocityJitter);
+    const f32 phase = emitter.swayAmplitude != 0.0F ? nextRandom(random) * kTau : 0.0F;
     emitter.particles.push_back({
         .position = origin + offset,
         .velocity = Vec2{std::cos(angle), std::sin(angle)} * speed,
         .age = 0.0F,
-        .lifetime = std::max(1.0e-3F, jittered(random, emitter.lifetime, emitter.lifetimeJitter)),
+        .lifetime = lifetime,
+        .angle = startAngle + turn,
+        .spin = spin,
+        .phase = phase,
     });
 }
 
@@ -47,6 +61,7 @@ void spawn(ParticleEmitter& emitter, Vec2 origin, f32 turn) {
 void particleSystem(ecs::SystemContext& context) {
     TESERRA_PROFILE_FUNCTION();
     const f32 dt = context.resource<const Time>().deltaSeconds();
+    const Wind* const wind = context.tryResource<const Wind>();
     for (auto [entity, emitter, global] : context.view<ParticleEmitter, const GlobalTransform>()) {
         if (emitter.particles.capacity() < emitter.maxParticles) {
             emitter.particles.reserve(emitter.maxParticles);
@@ -58,6 +73,10 @@ void particleSystem(ecs::SystemContext& context) {
 
         // Age and move the live particles; the dead are replaced by the last one (order does not matter).
         const f32 keep = std::clamp(1.0F - (emitter.drag * dt), 0.0F, 1.0F);
+        const Vec2 drift = wind != nullptr && !emitter.localSpace
+                               ? wind->velocity * (emitter.windInfluence * dt)
+                               : Vec2{0.0F};
+        const f32 swing = emitter.swayFrequency * kTau;
         for (usize i = 0; i < emitter.particles.size();) {
             Particle& particle = emitter.particles[i];
             particle.age += dt;
@@ -67,7 +86,14 @@ void particleSystem(ecs::SystemContext& context) {
                 continue;
             }
             particle.velocity = (particle.velocity + (emitter.gravity * dt)) * keep;
-            particle.position += particle.velocity * dt;
+            particle.position += (particle.velocity * dt) + drift;
+            if (emitter.swayAmplitude != 0.0F) {
+                // The step of the swing's sine since last frame, so the position stays where the particle is.
+                particle.position.x +=
+                    emitter.swayAmplitude * (std::sin((swing * particle.age) + particle.phase) -
+                                             std::sin((swing * (particle.age - dt)) + particle.phase));
+            }
+            particle.angle += particle.spin * dt;
             ++i;
         }
 

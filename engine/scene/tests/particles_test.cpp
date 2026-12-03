@@ -1,11 +1,13 @@
 // Particles (#408): emission by rate and burst, lifetimes, the cap, motion, world and local space, the same
-// sequence for the same seed, extraction into sprite items, and no allocation in steady state.
+// sequence for the same seed, extraction into sprite items, and no allocation in steady state. Turning, sway,
+// wind and pixel snapping (#457).
 
 #include <teserra/scene/particles.hpp>
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/renderer/assets.hpp>
 #include <teserra/rhi_null/null_device.hpp>
+#include <teserra/scene/render_components.hpp>
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/transform.hpp>
@@ -256,4 +258,110 @@ TEST_CASE("Particles: steady state allocates nothing", "[scene][particles][alloc
         allocations = counter.count();
     }
     CHECK(allocations == 0);
+}
+
+TEST_CASE("Particles: they spawn turned and spin on", "[scene][particles]") {
+    Fixture fixture;
+    const ecs::Entity entity = fixture.addEmitter({.rate = 0.0F,
+                                                   .lifetime = 10.0F,
+                                                   .speed = 0.0F,
+                                                   .startAngle = math::radians(30.0F),
+                                                   .angularVelocity = math::radians(90.0F)});
+    fixture.emitter(entity).burst(1);
+    fixture.step();
+    CHECK(fixture.emitter(entity).live()[0].angle == Approx(math::radians(30.0F)));
+    fixture.step(0.5F);
+    CHECK(fixture.emitter(entity).live()[0].angle == Approx(math::radians(75.0F)));
+
+    const RenderExtraction& extraction = fixture.extract();
+    REQUIRE(extraction.packet.sprites.size() == 1);
+    const Mat4& world = extraction.packet.sprites[0].world;
+    CHECK(world[0].x == Approx(std::cos(math::radians(75.0F))));
+    CHECK(world[0].y == Approx(std::sin(math::radians(75.0F))));
+    CHECK(world[1].x == Approx(-std::sin(math::radians(75.0F))));
+}
+
+TEST_CASE("Particles: jitters spread the start angle and the spin, the same for the same seed",
+          "[scene][particles]") {
+    const auto run = [] {
+        Fixture fixture;
+        const ecs::Entity entity = fixture.addEmitter({.rate = 0.0F,
+                                                       .lifetime = 10.0F,
+                                                       .seed = 7,
+                                                       .startAngleJitter = 1.0F,
+                                                       .angularVelocity = 2.0F,
+                                                       .angularVelocityJitter = 0.5F});
+        fixture.emitter(entity).burst(32);
+        fixture.step();
+        const auto live = fixture.emitter(entity).live();
+        return std::vector<Particle>(live.begin(), live.end());
+    };
+    const std::vector<Particle> a = run();
+    const std::vector<Particle> b = run();
+    REQUIRE(a.size() == 32);
+    bool differ = false;
+    for (usize i = 0; i < a.size(); ++i) {
+        CHECK(std::abs(a[i].angle) <= 1.0F);
+        CHECK(a[i].spin >= 1.5F);
+        CHECK(a[i].spin <= 2.5F);
+        CHECK(a[i].angle == b[i].angle);
+        CHECK(a[i].spin == b[i].spin);
+        differ = differ || a[i].angle != a[0].angle;
+    }
+    CHECK(differ);
+}
+
+TEST_CASE("Particles: sway swings them from side to side and back", "[scene][particles]") {
+    Fixture fixture;
+    const ecs::Entity entity = fixture.addEmitter(
+        {.rate = 0.0F, .lifetime = 100.0F, .speed = 0.0F, .swayAmplitude = 0.5F, .swayFrequency = 1.0F});
+    fixture.emitter(entity).burst(1);
+    fixture.step();
+    const Particle first = fixture.emitter(entity).live()[0];
+    CHECK(first.position.x == Approx(0.0F).margin(1.0e-6F));
+    f32 lowest = 0.0F;
+    f32 highest = 0.0F;
+    for (int i = 0; i < 20; ++i) { // one swing, a second
+        fixture.step(0.05F);
+        const Particle now = fixture.emitter(entity).live()[0];
+        CHECK(now.position.y == 0.0F);
+        lowest = std::min(lowest, now.position.x);
+        highest = std::max(highest, now.position.x);
+    }
+    CHECK(fixture.emitter(entity).live()[0].position.x ==
+          Approx(0.0F).margin(1.0e-4F));                   // back where it began
+    CHECK(highest - lowest == Approx(1.0F).margin(0.05F)); // twice the amplitude
+}
+
+TEST_CASE("Particles: the wind carries those it influences", "[scene][particles]") {
+    Fixture fixture;
+    const ecs::Entity half =
+        fixture.addEmitter({.rate = 0.0F, .lifetime = 100.0F, .speed = 0.0F, .windInfluence = 0.5F});
+    const ecs::Entity none = fixture.addEmitter({.rate = 0.0F, .lifetime = 100.0F, .speed = 0.0F});
+    fixture.emitter(half).burst(1);
+    fixture.emitter(none).burst(1);
+    fixture.step();
+    fixture.level.world().resource<Wind>().velocity = {2.0F, -1.0F};
+    fixture.step(1.0F);
+    CHECK(fixture.emitter(half).live()[0].position.x == Approx(1.0F));
+    CHECK(fixture.emitter(half).live()[0].position.y == Approx(-0.5F));
+    CHECK(fixture.emitter(none).live()[0].position == Vec2{0.0F});
+}
+
+TEST_CASE("Particles: snapping draws them on the pixel grid", "[scene][particles]") {
+    Fixture fixture;
+    fixture.level.world().insertResource<PixelSnap>(PixelSnap{.pixelsPerUnit = 4.0F});
+    const ecs::Entity snapped = fixture.addEmitter(
+        {.rate = 0.0F, .lifetime = 100.0F, .speed = 0.0F, .snapToPixels = true}, {1.13F, 0.0F, 0.0F});
+    const ecs::Entity free =
+        fixture.addEmitter({.rate = 0.0F, .lifetime = 100.0F, .speed = 0.0F}, {-1.13F, 0.0F, 0.0F});
+    fixture.emitter(snapped).burst(1);
+    fixture.emitter(free).burst(1);
+    fixture.step();
+    const RenderExtraction& extraction = fixture.extract();
+    REQUIRE(extraction.packet.sprites.size() == 2);
+    std::array<f32, 2> xs{extraction.packet.sprites[0].world[3].x, extraction.packet.sprites[1].world[3].x};
+    std::ranges::sort(xs);
+    CHECK(xs[0] == Approx(-1.13F));
+    CHECK(xs[1] == Approx(1.25F));
 }

@@ -1,7 +1,7 @@
 // Particles (#408): 10,000 live particles in 20 emitters of 500, the cost of a frame's simulation
 // (PostUpdate: transforms and particles) and of their extraction into sprite items, measured apart. Emission
 // keeps the count steady (a 0.5 s lifetime at 1,000 a second per emitter). Run the Release build:
-// `teserra_scene_bench "[particles]"`.
+// `teserra_scene_bench "[particles]"`. The second case turns, swings and winds every particle (#457).
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/core/types.hpp>
@@ -22,7 +22,10 @@
 using namespace teserra;
 using namespace teserra::scene;
 
-TEST_CASE("Particles: 10,000 live in 20 emitters", "[scene][particles][!benchmark]") {
+namespace {
+
+// `drifting`: every particle also turns, swings and drifts with the wind.
+void measure(bool drifting) {
     const std::unique_ptr<rhi::null::NullDevice> device = rhi::null::createHeadlessDevice({});
     assets::AssetRegistry registry;
     const assets::Asset<renderer::Texture> texture = registry.load<renderer::Texture>("bench://white", [&] {
@@ -38,15 +41,23 @@ TEST_CASE("Particles: 10,000 live in 20 emitters", "[scene][particles][!benchmar
         emitter = level.spawn();
         level.add<Transform>(emitter, Transform{.position = {static_cast<f32>((i % 5) * 8) - 16.0F,
                                                              static_cast<f32>((i / 5) * 8) - 12.0F, 0.0F}});
-        level.add<ParticleEmitter>(emitter, ParticleEmitter{.texture = texture,
-                                                            .rate = 1000.0F,
-                                                            .maxParticles = 500,
-                                                            .lifetime = 0.5F,
-                                                            .speed = 3.0F,
-                                                            .speedJitter = 1.0F,
-                                                            .gravity = {0.0F, -4.0F},
-                                                            .drag = 0.2F});
+        ParticleEmitter settings{.texture = texture,
+                                 .rate = 1000.0F,
+                                 .maxParticles = 500,
+                                 .lifetime = 0.5F,
+                                 .speed = 3.0F,
+                                 .speedJitter = 1.0F,
+                                 .gravity = {0.0F, -4.0F},
+                                 .drag = 0.2F};
+        if (drifting) {
+            settings.startAngleJitter = 3.0F;
+            settings.angularVelocityJitter = 4.0F;
+            settings.swayAmplitude = 0.4F;
+            settings.windInfluence = 1.0F;
+        }
+        level.add<ParticleEmitter>(emitter, settings);
     }
+    level.world().resource<Wind>().velocity = {1.0F, 0.0F};
     auto& extraction = level.world().resource<RenderExtraction>();
     extraction.targetSize = {1600U, 900U};
     const auto frame = [&] {
@@ -67,4 +78,14 @@ TEST_CASE("Particles: 10,000 live in 20 emitters", "[scene][particles][!benchmar
         level.run(ecs::Phase::Extract);
         return extraction.packet.sprites.size();
     };
+}
+
+} // namespace
+
+TEST_CASE("Particles: 10,000 live in 20 emitters", "[scene][particles][!benchmark]") {
+    measure(false);
+}
+
+TEST_CASE("Particles: 10,000 turning and swaying in the wind", "[scene][particles][!benchmark]") {
+    measure(true);
 }

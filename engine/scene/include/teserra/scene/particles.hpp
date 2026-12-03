@@ -4,7 +4,8 @@
 // their lifetime: sparks, smoke, dust, magic. The particle system simulates them on the CPU in PostUpdate,
 // after the transforms, and render extraction draws each live particle as a sprite item, so they sort with
 // sprites by layer. Steady state allocates nothing: an emitter's storage is reserved to its cap on its first
-// update.
+// update. Particles can turn, swing from side to side and drift with the scene's Wind (#457): leaves, rain,
+// blown dust.
 //
 //   const ecs::Entity torch = level.spawn();
 //   level.add<Transform>(torch, Transform{.position = {2.0F, 0.0F, 0.0F}});
@@ -42,6 +43,17 @@ struct Particle {
     Vec2 velocity{};
     f32 age = 0.0F;
     f32 lifetime = 1.0F;
+    /// Radians counter-clockwise, and how fast it turns on, in radians a second.
+    f32 angle = 0.0F;
+    f32 spin = 0.0F;
+    /// Where in its sway the particle started, in radians.
+    f32 phase = 0.0F;
+};
+
+/// The air of a scene, a resource of every Scene: carries the particles of emitters with a windInfluence.
+struct Wind {
+    /// Units a second.
+    Vec2 velocity{};
 };
 
 /// Spawns and draws particles at the entity's GlobalTransform. The settings are plain fields; the live
@@ -85,6 +97,20 @@ struct ParticleEmitter {
     bool localSpace = false;
     /// The random sequence's seed; 0 derives one from the entity, so emitters differ.
     u32 seed = 0;
+    /// How a particle is turned when it spawns (radians counter-clockwise) and how fast it turns on (radians
+    /// a second), each plus or minus up to its jitter.
+    f32 startAngle = 0.0F;
+    f32 startAngleJitter = 0.0F;
+    f32 angularVelocity = 0.0F;
+    f32 angularVelocityJitter = 0.0F;
+    /// A swing from side to side along x, up to `swayAmplitude` units each way, `swayFrequency` times a
+    /// second; each particle starts elsewhere in it.
+    f32 swayAmplitude = 0.0F;
+    f32 swayFrequency = 1.0F;
+    /// How much of the scene's Wind carries world-space particles: 0 none, 1 at the wind's speed.
+    f32 windInfluence = 0.0F;
+    /// Draws particles on the PixelSnap grid, if the scene has one, so pixel art does not shimmer.
+    bool snapToPixels = false;
 
     /// Emits `count` particles at once on the next update, besides the rate.
     void burst(u32 count) noexcept { pendingBurst += count; }
@@ -100,10 +126,11 @@ struct ParticleEmitter {
 
 inline constexpr std::string_view kParticleSystemName = "teserra.particles";
 
-/// Ages, moves and removes particles, then emits new ones (rate and bursts), for every ParticleEmitter with a
-/// GlobalTransform. Registered by Scene in PostUpdate, after the transforms.
+/// Ages, moves, turns and removes particles, then emits new ones (rate and bursts), for every ParticleEmitter
+/// with a GlobalTransform. Registered by Scene in PostUpdate, after the transforms.
 void particleSystem(ecs::SystemContext& context);
 
 } // namespace teserra::scene
 
 TESERRA_COMPONENT(teserra::scene::ParticleEmitter, "ParticleEmitter");
+TESERRA_COMPONENT(teserra::scene::Wind, "Wind");
