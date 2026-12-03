@@ -2,13 +2,16 @@
 
 The engine's showcase game: an original survivors-like built only on Teserra's public API. Shades pour out of the dark toward the lantern bearer, whose lantern fires at the nearest one on its own. Banished shades drop coins of XP, and every level offers a choice of upgrades. Survive as long as you can.
 
-| Key | Action |
+It plays with the mouse alone, the keyboard alone or a gamepad alone.
+
+| Input | Action |
 |---|---|
-| Enter (gamepad: Start) | Begin, resume, or try again |
+| Mouse | Menus and cards: click. In a round: hold the left button to walk toward the cursor; the pause button is top right |
 | WASD / arrows (left stick) | Move |
-| 1, 2, 3 (X, A, B) | Choose an upgrade |
-| Esc (Back, Start) | Pause; quits from the title and game-over screens |
-| M | Music on or off |
+| Arrows or d-pad, then Enter or A | Move the focus in menus and press |
+| 1, 2, 3 | Choose a level-up card |
+| Esc (Back, Start) | Pause and resume; Esc quits from the title and game-over screens |
+| M | Mute |
 | ` | Debug UI |
 
 `--autoplay` runs a demo (the bearer wanders, cannot die and has every weapon), `--stress N` keeps N shades alive and logs the frame time, `--frames N --hidden-window` is the smoke run.
@@ -18,7 +21,8 @@ The engine's showcase game: an original survivors-like built only on Teserra's p
 | | |
 |---|---|
 | `main.cpp` | The App, the input and the flow between title, round, level-up and game over |
-| `gameplay.cpp` | Components and systems: the rules |
+| `gameplay.cpp` | Components and systems: the rules, and the game feel (hit flash and push, hit-stop, shake, popping numbers) |
+| `hud.cpp` | The screens on the engine's UI layer: HUD, level-up cards and their animations, menus and settings |
 | `balance.hpp` | The numbers: upgrades with their rarity and maximum levels, weapons, the crowd |
 | `offer.hpp` | The level-up draw by rarity; `offer_test.cpp` checks it |
 | `art.cpp` | Loads `assets/`; makes the light effects, the Shade Lord's roar and the music in code |
