@@ -83,6 +83,17 @@ struct UiScreen {
     UVec2 windowSize{0U};
     /// The mouse in window coordinates, origin at the top-left.
     Vec2 mousePosition{0.0F};
+    /// The left mouse button.
+    bool mouseDown = false;
+    bool mousePressed = false;
+    bool mouseReleased = false;
+    /// Menu input of this frame: arrows, the d-pad and the left stick to move the focus (UiFocus), Enter and
+    /// the gamepad's South button to confirm.
+    bool navUp = false;
+    bool navDown = false;
+    bool navLeft = false;
+    bool navRight = false;
+    bool confirm = false;
 };
 
 /// How UI units map to pixels, a resource of every Scene.

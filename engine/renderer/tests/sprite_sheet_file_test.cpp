@@ -16,6 +16,7 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -149,4 +150,27 @@ TEST_CASE("Sprite sheet files: malformed sheets fail once, with the path and the
     failure(R"({"texture": "characters.png", "regions": [{"position": [0, 0], "size": [16, 16]}]})",
             "region 0: 'name' must be a string");
     failure(R"({"texture": "../../escape.png", "regions": []})", "leaves the root of the mount point");
+}
+
+TEST_CASE("Sprite sheet files: nine-slice borders of regions and grids", "[renderer][sprite_sheet]") {
+    Fixture fixture;
+    fixture.addSheet("panels.sheet.json", R"({"texture": "characters.png",
+        "regions": [{"name": "panel", "position": [0, 0], "size": [9, 9], "border": [3, 2, 3, 4]},
+                    {"name": "plain", "position": [9, 0], "size": [9, 9]}]})");
+    fixture.addSheet(
+        "grid.sheet.json",
+        R"({"texture": "characters.png", "grid": {"cellSize": [16, 16], "border": [4, 4, 4, 4]}})");
+    const auto panels = fixture.registry.load<SpriteSheet>("assets://sprites/panels.sheet.json");
+    REQUIRE(panels.isLoaded());
+    CHECK(panels.get().regions()[0].border == std::array<u32, 4>{3, 2, 3, 4});
+    CHECK(panels.get().regions()[1].border == std::array<u32, 4>{});
+    const auto grid = fixture.registry.load<SpriteSheet>("assets://sprites/grid.sheet.json");
+    REQUIRE(grid.isLoaded());
+    CHECK(grid.get().regions()[1].border == std::array<u32, 4>{4, 4, 4, 4});
+
+    test::LogCapture logs;
+    fixture.addSheet("bad.sheet.json",
+                     R"({"texture": "characters.png", "grid": {"cellSize": [16, 16], "border": [4, 4]}})");
+    CHECK_FALSE(fixture.registry.load<SpriteSheet>("assets://sprites/bad.sheet.json").isReady());
+    CHECK(errorsMentioning(logs, "'border'") == 1);
 }

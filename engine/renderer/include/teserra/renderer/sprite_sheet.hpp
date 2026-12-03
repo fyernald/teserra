@@ -42,6 +42,9 @@ struct SpriteRegion {
     UVec2 position{0U};
     /// Width and height in texels.
     UVec2 size{0U};
+    /// Nine-slice borders in texels (left, top, right, bottom), from a sheet file's "border"; all zero
+    /// without.
+    std::array<u32, 4> border{};
 
     friend bool operator==(const SpriteRegion&, const SpriteRegion&) = default;
 };
@@ -148,6 +151,9 @@ private:
 /// An Aseprite JSON export (`--format json-array`, without trimming or rotation) is recognized by its "meta"
 /// and "frames": the image beside it is the texture, each frame a region named by its "filename", and each of
 /// its frame tags a SheetClip with the frames' durations. Reloading a sheet file replaces the sheet in place.
+///
+/// A region, or the grid for every cell, may give nine-slice borders in texels, "border": [left, top, right,
+/// bottom] (scene::UiNineSlice).
 ///
 /// "texture" is a virtual path or a path relative to the sheet file. "pixelsPerUnit" (default 16), and the
 /// grid's "margin", "spacing", "count" and "namePrefix" are optional. A missing texture gives its fallback,

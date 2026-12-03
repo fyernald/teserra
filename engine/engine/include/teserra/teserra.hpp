@@ -53,6 +53,7 @@
 #include <teserra/scene/transform.hpp>
 #include <teserra/scene/tween.hpp>
 #include <teserra/scene/ui.hpp>
+#include <teserra/scene/ui_widgets.hpp>
 
 /// The names a small game uses most, without their namespaces: `using namespace teserra::prelude;`. Every
 /// name is the engine's own entity (a using-declaration), so qualified and unqualified names mix freely.
@@ -129,9 +130,16 @@ using scene::TweenFinished;
 using scene::TweenMode;
 using scene::TweenTarget;
 using scene::TweenTrack;
+using scene::UiButton;
+using scene::UiClicked;
+using scene::UiFocus;
+using scene::UiNineSlice;
 using scene::UiPointer;
+using scene::UiProgressBar;
 using scene::UiRect;
 using scene::UiSettings;
+using scene::UiSlider;
+using scene::UiValueChanged;
 
 // Input.
 using platform::GamepadAxis;

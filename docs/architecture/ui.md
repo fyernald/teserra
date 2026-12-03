@@ -24,6 +24,19 @@ Render extraction puts UI items in `FramePacket::uiSprites` with a `uiView` in U
 
 The App fills the `UiScreen` resource (output and window sizes, mouse position). `teserra.ui_pointer` (PreUpdate, from last frame's layout) sets `UiPointer`: the mouse in UI units, the topmost visible rect with `blocksInput` under it (by layer, then depth), and `overUi`, which tells the game to ignore the click. `uiHitTest(world, point)` is the same test.
 
+## Widgets
+
+`<teserra/scene/ui_widgets.hpp>` (#432). Images are `SpriteRenderer`s and labels are `Text`s; the rest are components next to them.
+
+| Component | What it does |
+|---|---|
+| `UiNineSlice` | Draws the sprite as nine pieces, so borders (in texels, from a sheet region's `"border"` with `uiNineSliceOf()`) keep their size at any rect size |
+| `UiButton` | States normal, hovered, pressed, focused, disabled, shown as the sprite's tint; a click (press and release on it) or confirm while focused sends `UiClicked` once. Buttons take the mouse without `blocksInput` |
+| `UiSlider` | With a `UiButton`: a 0 to 1 value dragged with the mouse or stepped with left and right while focused; sends `UiValueChanged` |
+| `UiProgressBar` | A fill over the sprite, left, right or up, and a trail that holds and then eases down after the value drops (lost health) |
+
+**Focus:** `UiFocus` is the button the keyboard and gamepad act on. Arrows, the d-pad and the left stick (once per push) move it to the nearest button in that direction (straight ahead counts less than sideways); the first press focuses the top-left one. The mouse takes the focus when it enters a button. Enter or the gamepad's South confirms. The App fills these from input into `UiScreen`; `teserra.ui_widgets` (PreUpdate) applies them.
+
 ## Performance
 
-Layout of 1,000 nested rects (100 chains of 10, with clips) takes about 0.17 ms a frame in Release on the reference machine (`teserra_scene_bench "[ui]"`), without allocating after the first frames.
+Layout of 1,000 nested rects (100 chains of 10, with clips) takes about 0.17 ms a frame in Release on the reference machine (`teserra_scene_bench "[ui]"`), without allocating after the first frames. A frame of 200 widgets, their systems and extraction takes about 0.06 ms.

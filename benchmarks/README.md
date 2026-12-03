@@ -57,7 +57,7 @@ With clips (#437), reference machine, runs alternated with the build before it: 
 
 ## UI layout (`scene/ui_bench.cpp`)
 
-1,000 nested rects, 100 chains of 10 with clips (#431), 50 samples, mean on the reference machine: **0.17 ms** a frame. `teserra_scene_bench "[ui]"`.
+1,000 nested rects, 100 chains of 10 with clips (#431), 50 samples, mean on the reference machine: **0.17 ms** a frame. A frame of 200 widgets (buttons, sliders, progress bars, nine-slice panels; systems and extraction, #432): **0.06 ms**. `teserra_scene_bench "[ui]"`.
 
 ## Particles (`scene/particles_bench.cpp`)
 

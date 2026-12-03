@@ -1,0 +1,218 @@
+#include <teserra/scene/ui_widgets.hpp>
+
+#include <teserra/core/profile.hpp>
+#include <teserra/ecs/events.hpp>
+#include <teserra/ecs/system_context.hpp>
+#include <teserra/scene/render_components.hpp>
+#include <teserra/scene/time.hpp>
+#include <teserra/scene/ui.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace teserra::scene {
+
+namespace {
+
+// The candidate nearest to `from` in direction `direction`: straight ahead counts less than sideways.
+ecs::Entity neighbor(const std::vector<UiWidgetState::Candidate>& candidates, ecs::Entity from, Vec2 center,
+                     Vec2 direction) noexcept {
+    ecs::Entity best{};
+    f32 bestScore = std::numeric_limits<f32>::max();
+    for (const UiWidgetState::Candidate& candidate : candidates) {
+        if (candidate.entity == from) {
+            continue;
+        }
+        const Vec2 offset = candidate.center - center;
+        const f32 ahead = math::dot(offset, direction);
+        if (ahead <= 0.5F) {
+            continue;
+        }
+        const f32 aside = math::length(offset - (direction * ahead));
+        const f32 score = ahead + (2.0F * aside);
+        if (score < bestScore) {
+            bestScore = score;
+            best = candidate.entity;
+        }
+    }
+    return best;
+}
+
+// The topmost candidate, then the leftmost: where focus starts.
+ecs::Entity first(const std::vector<UiWidgetState::Candidate>& candidates) noexcept {
+    const auto found = std::ranges::min_element(
+        candidates, [](const UiWidgetState::Candidate& a, const UiWidgetState::Candidate& b) {
+            return a.center.y != b.center.y ? a.center.y > b.center.y : a.center.x < b.center.x;
+        });
+    return found != candidates.end() ? found->entity : ecs::Entity{};
+}
+
+const UiWidgetState::Candidate* findCandidate(const std::vector<UiWidgetState::Candidate>& candidates,
+                                              ecs::Entity entity) noexcept {
+    const auto found = std::ranges::find(candidates, entity, &UiWidgetState::Candidate::entity);
+    return found != candidates.end() ? &*found : nullptr;
+}
+
+void setSlider(ecs::SystemContext& context, ecs::Entity entity, UiSlider& slider, f32 value) {
+    const f32 next = std::clamp(value, 0.0F, 1.0F);
+    if (next != slider.value) {
+        slider.value = next;
+        context.resource<ecs::Events<UiValueChanged>>().send({.entity = entity, .value = next});
+    }
+}
+
+} // namespace
+
+UiNineSlice uiNineSliceOf(const renderer::SpriteRegion& region, f32 unitsPerTexel) noexcept {
+    const auto& [left, top, right, bottom] = region.border;
+    return {.border = {static_cast<f32>(left), static_cast<f32>(top), static_cast<f32>(right),
+                       static_cast<f32>(bottom)},
+            .unitsPerTexel = unitsPerTexel};
+}
+
+void uiWidgetSystem(ecs::SystemContext& context) {
+    TESERRA_PROFILE_FUNCTION();
+    const UiScreen& screen = context.resource<const UiScreen>();
+    UiFocus& focus = context.resource<UiFocus>();
+    UiWidgetState& state = context.resource<UiWidgetState>();
+    UiPointer& pointer = context.resource<UiPointer>();
+    auto& clicks = context.resource<ecs::Events<UiClicked>>();
+
+    // The buttons that can be used, and the one under the mouse: buttons take the mouse by themselves.
+    state.candidates.clear();
+    ecs::Entity hovered{};
+    i16 hoveredLayer = 0;
+    u16 hoveredDepth = 0;
+    for (const auto& [entity, resolved, button] : context.view<const UiResolved, const UiButton>()) {
+        if (!resolved.visible || button.disabled) {
+            continue;
+        }
+        const Vec2 center = resolved.rect.position + (resolved.rect.size * 0.5F);
+        state.candidates.push_back(
+            {.entity = entity, .center = Vec2{resolved.visual * Vec4{center, 0.0F, 1.0F}}});
+        const Vec2 local = Vec2{math::inverse(resolved.visual) * Vec4{pointer.position, 0.0F, 1.0F}};
+        const bool inside = local.x >= resolved.rect.position.x && local.y >= resolved.rect.position.y &&
+                            local.x < resolved.rect.position.x + resolved.rect.size.x &&
+                            local.y < resolved.rect.position.y + resolved.rect.size.y;
+        const bool above = hovered.isNull() || resolved.layer > hoveredLayer ||
+                           (resolved.layer == hoveredLayer && resolved.depth >= hoveredDepth);
+        if (inside && above) {
+            hovered = entity;
+            hoveredLayer = resolved.layer;
+            hoveredDepth = resolved.depth;
+        }
+    }
+    if (!hovered.isNull()) {
+        pointer.overUi = true;
+        pointer.hovered = hovered;
+    }
+    // The mouse takes the focus when it enters a button, not while it rests there.
+    if (!hovered.isNull() && hovered != state.hovered) {
+        focus.focused = hovered;
+    }
+    state.hovered = hovered;
+
+    const UiWidgetState::Candidate* current = findCandidate(state.candidates, focus.focused);
+    if (current == nullptr) {
+        focus.focused = {};
+    }
+    const bool sideways = screen.navLeft || screen.navRight;
+    if (screen.navUp || screen.navDown || sideways) {
+        UiSlider* slider = current != nullptr ? context.tryGet<UiSlider>(focus.focused) : nullptr;
+        if (current == nullptr) {
+            focus.focused = first(state.candidates);
+        } else if (slider != nullptr && sideways) {
+            setSlider(context, focus.focused, *slider,
+                      slider->value + (screen.navRight ? slider->step : -slider->step));
+        } else {
+            const Vec2 direction = screen.navUp     ? Vec2{0.0F, 1.0F}
+                                   : screen.navDown ? Vec2{0.0F, -1.0F}
+                                   : screen.navLeft ? Vec2{-1.0F, 0.0F}
+                                                    : Vec2{1.0F, 0.0F};
+            const ecs::Entity next = neighbor(state.candidates, focus.focused, current->center, direction);
+            if (!next.isNull()) {
+                focus.focused = next;
+            }
+        }
+    }
+
+    // A click is a press and a release on the same button.
+    if (screen.mousePressed) {
+        state.armed = hovered;
+    }
+    ecs::Entity clicked{};
+    if (!state.armed.isNull() && !hovered.isNull() && screen.mouseReleased && hovered == state.armed) {
+        clicked = hovered;
+    }
+    if (screen.mouseDown && !state.armed.isNull()) {
+        if (UiSlider* slider = context.tryGet<UiSlider>(state.armed)) {
+            if (const UiResolved* resolved = context.tryGet<const UiResolved>(state.armed);
+                resolved != nullptr && resolved->rect.size.x > 0.0F) {
+                const Vec2 local = Vec2{math::inverse(resolved->visual) * Vec4{pointer.position, 0.0F, 1.0F}};
+                setSlider(context, state.armed, *slider,
+                          (local.x - resolved->rect.position.x) / resolved->rect.size.x);
+            }
+        }
+    }
+    if (clicked.isNull() && screen.confirm && !focus.focused.isNull()) {
+        clicked = focus.focused;
+    }
+    if (!clicked.isNull()) {
+        clicks.send({.entity = clicked});
+    }
+
+    for (auto [entity, button] : context.view<UiButton>()) {
+        if (button.disabled) {
+            button.state = UiButtonState::Disabled;
+        } else if (entity == clicked || (entity == state.armed && entity == hovered && screen.mouseDown)) {
+            button.state = UiButtonState::Pressed;
+        } else if (entity == hovered) {
+            button.state = UiButtonState::Hovered;
+        } else if (entity == focus.focused) {
+            button.state = UiButtonState::Focused;
+        } else {
+            button.state = UiButtonState::Normal;
+        }
+        if (SpriteRenderer* sprite = context.tryGet<SpriteRenderer>(entity)) {
+            switch (button.state) {
+                case UiButtonState::Normal:
+                    sprite->tint = button.normal;
+                    break;
+                case UiButtonState::Hovered:
+                    sprite->tint = button.hovered;
+                    break;
+                case UiButtonState::Pressed:
+                    sprite->tint = button.pressed;
+                    break;
+                case UiButtonState::Focused:
+                    sprite->tint = button.focused;
+                    break;
+                case UiButtonState::Disabled:
+                    sprite->tint = button.disabledColor;
+                    break;
+            }
+        }
+    }
+    if (screen.mouseReleased) {
+        state.armed = {};
+    }
+}
+
+void uiProgressSystem(ecs::SystemContext& context) {
+    TESERRA_PROFILE_FUNCTION();
+    const f32 dt = context.resource<const Time>().unscaledDeltaSeconds();
+    for (auto [entity, bar] : context.view<UiProgressBar>()) {
+        bar.value = std::clamp(bar.value, 0.0F, 1.0F);
+        if (bar.value >= bar.trail) {
+            bar.trail = bar.value;
+            bar.hold = bar.trailDelay;
+        } else if (bar.hold > 0.0F) {
+            bar.hold -= dt;
+        } else {
+            bar.trail = std::max(bar.value, bar.trail - (bar.trailSpeed * dt));
+        }
+    }
+}
+
+} // namespace teserra::scene

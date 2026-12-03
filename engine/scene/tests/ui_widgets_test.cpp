@@ -1,0 +1,253 @@
+// UI widgets (#432): button states and exactly one UiClicked per click or confirm, focus navigation over a
+// grid and a list, sliders by key and drag, progress bar trails, and nine-slice corners that keep their size.
+
+#include <teserra/scene/ui_widgets.hpp>
+
+#include <teserra/assets/asset_registry.hpp>
+#include <teserra/ecs/events.hpp>
+#include <teserra/renderer/assets.hpp>
+#include <teserra/rhi_null/null_device.hpp>
+#include <teserra/scene/render_components.hpp>
+#include <teserra/scene/render_extraction.hpp>
+#include <teserra/scene/scene.hpp>
+#include <teserra/scene/ui.hpp>
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <array>
+#include <cstddef>
+#include <memory>
+#include <set>
+#include <vector>
+
+using namespace teserra;
+using namespace teserra::scene;
+using Catch::Approx;
+
+namespace {
+
+// A 720-unit tall screen, one unit per window coordinate.
+struct Fixture {
+    Fixture() { screen() = {.outputSize = {1280, 720}, .windowSize = {1280, 720}}; }
+
+    UiScreen& screen() { return level.world().resource<UiScreen>(); }
+
+    ecs::Entity button(Vec2 position, Vec2 size = {80.0F, 40.0F}) {
+        const ecs::Entity entity = level.spawn();
+        level.add<UiRect>(entity, UiRect::anchored({0.0F, 0.0F}, position, size));
+        level.add<UiButton>(entity);
+        return entity;
+    }
+
+    void layout() {
+        level.run(ecs::Phase::PostUpdate);
+        level.run(ecs::Phase::PostUpdate);
+    }
+
+    // A frame's input: the UI reads it, and this frame's events are gathered.
+    void frame() {
+        level.run(ecs::Phase::PreUpdate);
+        level.world().resource<ecs::Events<UiClicked>>().read(
+            clickCursor, [this](const UiClicked& event) { clicks.push_back(event.entity); });
+        level.world().resource<ecs::Events<UiValueChanged>>().read(
+            valueCursor, [this](const UiValueChanged& event) { values.push_back(event.value); });
+        screen().navUp = screen().navDown = screen().navLeft = screen().navRight = screen().confirm = false;
+        screen().mousePressed = screen().mouseReleased = false;
+    }
+
+    // The window position of a UI point.
+    void mouse(Vec2 ui) { screen().mousePosition = {ui.x, 720.0F - ui.y}; }
+
+    ecs::Entity focused() { return level.world().resource<UiFocus>().focused; }
+    UiButtonState stateOf(ecs::Entity entity) { return level.world().get<UiButton>(entity).state; }
+
+    Scene level{"widgets"};
+    ecs::EventCursor clickCursor;
+    ecs::EventCursor valueCursor;
+    std::vector<ecs::Entity> clicks;
+    std::vector<f32> values;
+};
+
+} // namespace
+
+TEST_CASE("UI widgets: a click is a press and release on the same button, sent once", "[scene][ui]") {
+    Fixture fixture;
+    const ecs::Entity first = fixture.button({100.0F, 100.0F});
+    const ecs::Entity second = fixture.button({300.0F, 100.0F});
+    fixture.layout();
+
+    fixture.mouse({120.0F, 110.0F});
+    fixture.frame();
+    CHECK(fixture.stateOf(first) == UiButtonState::Hovered);
+    CHECK(fixture.focused() == first);
+
+    fixture.screen().mousePressed = true;
+    fixture.screen().mouseDown = true;
+    fixture.frame();
+    CHECK(fixture.stateOf(first) == UiButtonState::Pressed);
+    CHECK(fixture.clicks.empty());
+    fixture.screen().mouseDown = false;
+    fixture.screen().mouseReleased = true;
+    fixture.frame();
+    REQUIRE(fixture.clicks == std::vector<ecs::Entity>{first});
+    fixture.frame();
+    CHECK(fixture.clicks.size() == 1);
+
+    // Pressed on one, released on the other: no click.
+    fixture.screen().mousePressed = true;
+    fixture.screen().mouseDown = true;
+    fixture.frame();
+    fixture.mouse({320.0F, 110.0F});
+    fixture.screen().mouseDown = false;
+    fixture.screen().mouseReleased = true;
+    fixture.frame();
+    CHECK(fixture.clicks.size() == 1);
+    CHECK(fixture.focused() == second);
+
+    // Confirm clicks the focused button; a disabled one cannot be hovered or focused.
+    fixture.mouse({0.0F, 0.0F});
+    fixture.screen().confirm = true;
+    fixture.frame();
+    REQUIRE(fixture.clicks.size() == 2);
+    CHECK(fixture.clicks[1] == second);
+    fixture.level.world().get<UiButton>(second).disabled = true;
+    fixture.screen().confirm = true;
+    fixture.frame();
+    CHECK(fixture.clicks.size() == 2);
+    CHECK(fixture.stateOf(second) == UiButtonState::Disabled);
+    CHECK(fixture.level.world().resource<UiPointer>().overUi == false);
+}
+
+TEST_CASE("UI widgets: navigation reaches every button of a 3x3 grid and a list", "[scene][ui]") {
+    Fixture fixture;
+    std::array<ecs::Entity, 9> grid{};
+    for (int row = 0; row < 3; ++row) {
+        for (int column = 0; column < 3; ++column) {
+            grid[(static_cast<usize>(row) * 3) + static_cast<usize>(column)] = fixture.button(
+                {100.0F + (100.0F * static_cast<f32>(column)), 500.0F - (60.0F * static_cast<f32>(row))});
+        }
+    }
+    fixture.layout();
+    fixture.screen().navDown = true;
+    fixture.frame();
+    CHECK(fixture.focused() == grid[0]); // focus starts at the top-left
+    std::set<ecs::Entity, decltype([](ecs::Entity a, ecs::Entity b) { return a.index() < b.index(); })>
+        reached;
+    reached.insert(fixture.focused());
+    const auto move = [&](bool UiScreen::* direction) {
+        fixture.screen().*direction = true;
+        fixture.frame();
+        reached.insert(fixture.focused());
+    };
+    move(&UiScreen::navRight);
+    move(&UiScreen::navRight);
+    CHECK(fixture.focused() == grid[2]);
+    move(&UiScreen::navRight); // nothing further right
+    CHECK(fixture.focused() == grid[2]);
+    move(&UiScreen::navDown);
+    move(&UiScreen::navLeft);
+    move(&UiScreen::navLeft);
+    move(&UiScreen::navDown);
+    move(&UiScreen::navRight);
+    move(&UiScreen::navRight);
+    CHECK(reached.size() == 9);
+    CHECK(fixture.focused() == grid[8]);
+    move(&UiScreen::navUp);
+    CHECK(fixture.focused() == grid[5]);
+
+    Fixture list;
+    std::array<ecs::Entity, 5> items{};
+    for (usize i = 0; i < items.size(); ++i) {
+        items[i] = list.button({600.0F, 600.0F - (60.0F * static_cast<f32>(i))});
+    }
+    list.layout();
+    list.screen().navDown = true;
+    list.frame();
+    for (usize i = 1; i < items.size(); ++i) {
+        list.screen().navDown = true;
+        list.frame();
+        CHECK(list.focused() == items[i]);
+    }
+}
+
+TEST_CASE("UI widgets: sliders move with left and right and with a drag", "[scene][ui]") {
+    Fixture fixture;
+    const ecs::Entity entity = fixture.button({100.0F, 100.0F}, {200.0F, 20.0F});
+    fixture.level.add<UiSlider>(entity, UiSlider{.value = 0.5F, .step = 0.25F});
+    fixture.layout();
+    fixture.level.world().resource<UiFocus>().focused = entity;
+    fixture.screen().navRight = true;
+    fixture.frame();
+    fixture.screen().navRight = true;
+    fixture.frame();
+    fixture.screen().navRight = true; // already full: no event
+    fixture.frame();
+    CHECK(fixture.values == std::vector<f32>{0.75F, 1.0F});
+
+    fixture.mouse({150.0F, 110.0F});
+    fixture.screen().mousePressed = true;
+    fixture.screen().mouseDown = true;
+    fixture.frame();
+    CHECK(fixture.level.world().get<UiSlider>(entity).value == Approx(0.25F));
+    fixture.mouse({500.0F, 110.0F}); // dragging past the end, outside the slider
+    fixture.frame();
+    CHECK(fixture.level.world().get<UiSlider>(entity).value == Approx(1.0F));
+}
+
+TEST_CASE("UI widgets: a progress bar's trail holds, then eases down to the value", "[scene][ui]") {
+    Scene level("bar");
+    const ecs::Entity entity = level.spawn();
+    level.add<UiProgressBar>(entity, UiProgressBar{.trailDelay = 0.25F, .trailSpeed = 1.0F});
+    const auto step = [&](f32 dt) {
+        level.time().advance(dt, dt);
+        level.run(ecs::Phase::PostUpdate);
+    };
+    step(0.1F);
+    level.world().get<UiProgressBar>(entity).value = 0.5F;
+    step(0.25F);
+    CHECK(level.world().get<UiProgressBar>(entity).trail == Approx(1.0F));
+    step(0.25F);
+    CHECK(level.world().get<UiProgressBar>(entity).trail == Approx(0.75F));
+    step(1.0F);
+    CHECK(level.world().get<UiProgressBar>(entity).trail == Approx(0.5F));
+    level.world().get<UiProgressBar>(entity).value = 0.9F; // rising: no trail
+    step(0.1F);
+    CHECK(level.world().get<UiProgressBar>(entity).trail == Approx(0.9F));
+}
+
+TEST_CASE("UI widgets: nine-slice corners keep their size at any panel size", "[scene][ui]") {
+    const std::unique_ptr<rhi::null::NullDevice> device = rhi::null::createHeadlessDevice({});
+    assets::AssetRegistry registry;
+    const std::vector<std::byte> texels(usize{9} * 9 * 4, std::byte{255});
+    const auto texture = registry.load<renderer::Texture>(
+        "test://panel", [&] { return renderer::Texture::create(*device, {9, 9}, texels); });
+    for (const Vec2 size : {Vec2{40.0F, 30.0F}, Vec2{600.0F, 200.0F}}) {
+        Scene level("slice");
+        level.world().resource<UiScreen>() = {.outputSize = {1280, 720}, .windowSize = {1280, 720}};
+        const ecs::Entity panel = level.spawn();
+        level.add<UiRect>(panel, UiRect::anchored({0.0F, 0.0F}, {10.0F, 20.0F}, size));
+        level.add<SpriteRenderer>(panel, SpriteRenderer{.texture = texture});
+        level.add<UiNineSlice>(panel, UiNineSlice{.border = Vec4{3.0F}, .unitsPerTexel = 4.0F});
+        level.run(ecs::Phase::PostUpdate);
+        level.run(ecs::Phase::PostUpdate);
+        level.world().resource<RenderExtraction>().targetSize = {1280, 720};
+        level.run(ecs::Phase::Extract);
+        const auto& sprites = level.world().resource<RenderExtraction>().packet.uiSprites;
+        REQUIRE(sprites.size() == 9);
+        int corners = 0;
+        for (const renderer::SpriteDrawItem& piece : sprites) {
+            const Vec2 origin = Vec2{piece.world * Vec4{0.0F, 0.0F, 0.0F, 1.0F}};
+            const bool cornerX = origin.x == Approx(10.0F) || origin.x == Approx(10.0F + size.x - 12.0F);
+            const bool cornerY = origin.y == Approx(20.0F) || origin.y == Approx(20.0F + size.y - 12.0F);
+            if (cornerX && cornerY) {
+                ++corners;
+                CHECK(piece.size.x == Approx(12.0F));
+                CHECK(piece.size.y == Approx(12.0F));
+                CHECK(piece.uv.max.x - piece.uv.min.x == Approx(3.0F / 9.0F));
+                CHECK(piece.uv.max.y - piece.uv.min.y == Approx(3.0F / 9.0F));
+            }
+        }
+        CHECK(corners == 4);
+    }
+}
