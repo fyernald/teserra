@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <format>
 #include <functional>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -99,6 +100,18 @@ std::vector<f32> tone(f32 seconds, f32 from, f32 to, f32 volume, bool square) {
     return samples;
 }
 
+// Notes one after another, `step` seconds apart, the last held for `last` seconds: a chime or a fanfare.
+std::vector<f32> notes(std::initializer_list<f32> frequencies, f32 step, f32 last, f32 volume) {
+    std::vector<f32> samples;
+    usize index = 0;
+    for (const f32 frequency : frequencies) {
+        const bool held = ++index == frequencies.size();
+        const std::vector<f32> note = tone(held ? last : step, frequency, frequency, volume, false);
+        samples.insert(samples.end(), note.begin(), note.end());
+    }
+    return samples;
+}
+
 // An eight-second loop at 120 beats a minute: a plucked bass on the beat and a soft arpeggio in eighths, over
 // four chords (A minor, F, C, G), all triangle waves so it sits under the effects.
 std::vector<f32> musicLoop() {
@@ -178,6 +191,7 @@ bool loadArt(App& app, Art& art) {
     art.glow = effect("glow", 256, glow);
     art.ember = effect("ember", 64, ember);
     art.ring = effect("ring", 256, ring);
+    art.white = effect("white", 4, [](f32, f32) { return Rgba{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F}; });
 
     const auto soundFile = [&](std::string_view name) {
         return registry.load<AudioClip>(std::format("assets://sounds/{}.wav", name));
@@ -193,17 +207,19 @@ bool loadArt(App& app, Art& art) {
                                         [&] { return AudioClip::create(22'050, 1, samples); });
     };
     art.music = sound("music", musicLoop());
+    art.rareOffer = sound("rare-offer", notes({660.0F, 990.0F}, 0.12F, 0.35F, 0.25F));
+    art.epicOffer = sound("epic-offer", notes({523.25F, 659.25F, 783.99F, 1046.5F}, 0.11F, 0.8F, 0.3F));
     art.lordRoar = sound("lord-roar", tone(1.2F, 110.0F, 55.0F, 0.3F, true));
 
     bool loaded = art.shade.isLoaded() && art.brute.isLoaded() && art.wisp.isLoaded() &&
                   art.lord.isLoaded() && art.coin.isLoaded() && art.ground.isLoaded() &&
                   art.bolt.isLoaded() && art.glow.isLoaded() && art.ember.isLoaded() && art.ring.isLoaded() &&
-                  floor.isLoaded();
+                  art.white.isLoaded() && floor.isLoaded();
     for (const auto& pose : art.bearer) {
         loaded = loaded && std::ranges::all_of(pose, [](const Art::Clip& c) { return c.isLoaded(); });
     }
     for (const Art::Sound* each : {&art.shoot, &art.hit, &art.pickup, &art.levelUp, &art.hurt, &art.pulse,
-                                   &art.lordRoar, &art.music}) {
+                                   &art.lordRoar, &art.music, &art.rareOffer, &art.epicOffer}) {
         loaded = loaded && each->isLoaded();
     }
     const std::chrono::duration<f64, std::milli> elapsed = std::chrono::steady_clock::now() - started;

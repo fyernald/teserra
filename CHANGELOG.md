@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- Lantern Rush upgrade rarity (#445): Common, Rare and Epic cards (75 / 20 / 5), each with its color and level-up sound; an epic offer bursts purple light around the bearer and flashes the screen.
 - Lantern Rush art and sounds from files (#438): imported pixel-art packs as sprite sheets and animation clips mounted as `assets://` (the bearer walks, flinches and falls in four directions; skeletons, a flaming skull, a vampire lord and coins), floor tiles, CC0 sound effects, nearest filtering, hot reload in debug builds, and the assets in the package. Credits in `THIRD_PARTY_NOTICES.md`.
 - Animation clips from files (#437, [assets.md](docs/architecture/assets.md#animation-clips)): `renderer::AnimationClip` loads from `*.anim.json` (frames by index, name prefix or sheet tag, with per-frame durations), `scene::SpriteAnimation` plays one through its `clip` field, and an Aseprite JSON export loads as a sprite sheet whose frame tags are clips. Clip and sprite sheet files hot reload.
 - Sprite animation (#416, [renderer.md](docs/architecture/renderer.md#sprite-animation)): a `scene::SpriteAnimation` component flips a `SpriteRenderer` through a sprite sheet's frames at a frame rate (loop, once with an `AnimationFinished` event, or ping-pong), with `framesNamed()` and `animationFrame()`. 10,000 animated sprites take about 0.2 ms a frame in Release. In the prelude.

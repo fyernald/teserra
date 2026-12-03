@@ -47,11 +47,16 @@ struct Art {
     Image glow;
     Image ember;
     Image ring;
+    /// One white texel, for screen flashes.
+    Image white;
     teserra::assets::Asset<teserra::scene::Tileset> ground;
     Sound shoot;
     Sound hit;
     Sound pickup;
     Sound levelUp;
+    /// The level-up sounds of rarer offers: a chime, and a rising fanfare.
+    Sound rareOffer;
+    Sound epicOffer;
     Sound hurt;
     Sound pulse;
     Sound lordRoar;
