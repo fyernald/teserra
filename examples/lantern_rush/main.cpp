@@ -3,11 +3,11 @@
 // on its own. Banished shades leave sparks of XP; every level offers a choice of three upgrades. Survive as
 // long as you can.
 //
-//   Enter (or Start)             begin on the title screen, resume, try again after the lantern goes out
-//   WASD / arrows / left stick   move
-//   1, 2, 3 (or X, A, B)         choose an upgrade on level-up
-//   Esc (or Back, Start)         pause; Esc again (or on the title and game-over screens) quits
-//   M                            mute or unmute the music
+//   mouse, arrows, d-pad         menus: click, or move the focus and press Enter (gamepad A)
+//   WASD / arrows / left stick   move; or hold the left mouse button to walk toward the cursor
+//   1, 2, 3                      choose a level-up card
+//   Esc (or Back, Start)         pause and resume; Esc on the title and game-over screens quits
+//   M                            mute or unmute
 //   `                            the debug UI
 //
 //   teserra_lantern_rush                                  until Escape or close
@@ -26,6 +26,7 @@
 
 #include "art.hpp"
 #include "gameplay.hpp"
+#include "hud.hpp"
 
 #include <charconv>
 #include <string_view>
@@ -80,59 +81,84 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
     }
     Scene& level = app.scenes().create("lantern-rush");
     lantern::buildArena(level, art, stress, autoplay);
+    lantern::buildHud(level, art);
 
     // Frame times for --stress: the mean over 5 seconds.
     f64 stressSeconds = 0.0;
     u32 stressFrames = 0;
-    bool musicMuted = false;
+    // The buses follow the menus' settings.
+    const auto applyVolumes = [](App& running, const lantern::GameState& state) {
+        const f32 on = state.muted ? 0.0F : 1.0F;
+        running.audio().setBusVolume(teserra::audio::Bus::Music, state.musicVolume * on);
+        running.audio().setBusVolume(teserra::audio::Bus::Effects, state.effectsVolume * on);
+    };
+    applyVolumes(app, level.world().resource<lantern::GameState>());
     const int exitCode = app.run(
         level, {.update = [&](App& running, f32 dt) {
             const Input& input = running.input();
             World& world = level.world();
             lantern::GameState& state = world.resource<lantern::GameState>();
+            lantern::MenuRequests requests = world.resource<lantern::MenuRequests>();
+            world.resource<lantern::MenuRequests>() = {};
             const std::optional<u32> pad = input.firstGamepad();
             const auto pressed = [&](Key key, GamepadButton button) {
                 return input.wasPressed(key) || (pad && input.wasPressed(*pad, button));
             };
-            const bool confirm = pressed(Key::Enter, GamepadButton::Start);
             const bool back = pressed(Key::Escape, GamepadButton::Back);
+            const bool start = pad && input.wasPressed(*pad, GamepadButton::Start);
             if (input.wasPressed(Key::M)) {
-                musicMuted = !musicMuted;
-                running.audio().setBusMuted(teserra::audio::Bus::Music, musicMuted);
+                state.muted = !state.muted;
+                requests.volumesChanged = true;
             }
             using lantern::RoundPhase;
-            switch (state.phase) {
-                case RoundPhase::Title:
-                case RoundPhase::Paused:
-                    if (confirm) {
-                        state.phase = RoundPhase::Playing;
-                    } else if (back) {
-                        running.quit();
+            // Esc, Back and Start; the menus' buttons come as requests.
+            if ((back || start) && !lantern::closeSettings(world)) {
+                if (state.phase == RoundPhase::Playing) {
+                    state.phase = RoundPhase::Paused;
+                } else if (state.phase == RoundPhase::Paused) {
+                    state.phase = RoundPhase::Playing;
+                } else if (state.phase == RoundPhase::Title && start) {
+                    requests.play = true;
+                } else if (state.phase == RoundPhase::GameOver && start) {
+                    requests.retry = true;
+                } else if (back && state.phase != RoundPhase::LevelUp) {
+                    requests.quit = true;
+                }
+            }
+            if (state.phase == RoundPhase::LevelUp) {
+                if (autoplay) {
+                    if (lantern::cardsReady(world)) {
+                        lantern::pickCard(world, state.level % state.offer.count);
                     }
-                    break;
-                case RoundPhase::Playing:
-                    if (back || (pad && input.wasPressed(*pad, GamepadButton::Start))) {
-                        state.phase = RoundPhase::Paused;
-                    }
-                    break;
-                case RoundPhase::LevelUp:
-                    if (autoplay) {
-                        lantern::chooseUpgrade(world, state.level % state.offer.count);
-                    } else if (pressed(Key::Digit1, GamepadButton::West)) {
-                        lantern::chooseUpgrade(world, 0);
-                    } else if (pressed(Key::Digit2, GamepadButton::South)) {
-                        lantern::chooseUpgrade(world, 1);
-                    } else if (pressed(Key::Digit3, GamepadButton::East)) {
-                        lantern::chooseUpgrade(world, 2);
-                    }
-                    break;
-                case RoundPhase::GameOver:
-                    if (confirm) {
-                        lantern::restart(world);
-                    } else if (back) {
-                        running.quit();
-                    }
-                    break;
+                } else if (input.wasPressed(Key::Digit1)) {
+                    lantern::pickCard(world, 0);
+                } else if (input.wasPressed(Key::Digit2)) {
+                    lantern::pickCard(world, 1);
+                } else if (input.wasPressed(Key::Digit3)) {
+                    lantern::pickCard(world, 2);
+                }
+            }
+            if (requests.choose) {
+                lantern::chooseUpgrade(world, *requests.choose);
+            }
+            if (requests.play && state.phase == RoundPhase::Title) {
+                state.phase = RoundPhase::Playing;
+            }
+            if (requests.resume && state.phase == RoundPhase::Paused) {
+                state.phase = RoundPhase::Playing;
+            }
+            if (requests.pause && state.phase == RoundPhase::Playing) {
+                state.phase = RoundPhase::Paused;
+            }
+            if (requests.retry || requests.title) {
+                lantern::restart(world);
+                state.phase = requests.title ? RoundPhase::Title : RoundPhase::Playing;
+            }
+            if (requests.volumesChanged) {
+                applyVolumes(running, state);
+            }
+            if (requests.quit) {
+                running.quit();
             }
             if (stress > 0) {
                 stressSeconds += dt;
