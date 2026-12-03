@@ -41,6 +41,7 @@ teserra_add_module(scene LAYER 5
         include/teserra/scene/time.hpp
         include/teserra/scene/transform.hpp
         include/teserra/scene/tween.hpp
+        include/teserra/scene/ui.hpp
         ${scene_render_headers}
         ${scene_audio_headers}
     SOURCES
@@ -52,6 +53,7 @@ teserra_add_module(scene LAYER 5
         src/tilemap.cpp
         src/transform.cpp
         src/tween.cpp
+        src/ui.cpp
         ${scene_render_sources}
         ${scene_audio_sources}
 )

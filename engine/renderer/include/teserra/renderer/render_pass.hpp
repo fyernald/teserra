@@ -95,6 +95,9 @@ public:
     /// Binds the camera of view `view` (an index into views()) at set 0, rhi::kFrameGroup. Pipelines include
     /// Renderer::frameGroupLayout() at set 0 of their layout. Call it inside a render pass.
     void bindView(rhi::CommandList& commands, usize view) const;
+    /// Binds `camera` at set 0 like bindView(), for a pass that draws through a camera of its own, such as
+    /// the UI. It is uploaded now. Call it inside a render pass.
+    void bindCamera(rhi::CommandList& commands, const CameraData& camera) const;
 
 private:
     friend class Renderer;

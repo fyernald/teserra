@@ -8,6 +8,7 @@
 #include <teserra/scene/scene_manager.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/scene/tween.hpp>
+#include <teserra/scene/ui.hpp>
 #if TESERRA_HAS_AUDIO
 #include <teserra/scene/audio_components.hpp>
 #endif
@@ -54,6 +55,24 @@ Scene::Scene(std::string name)
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kCameraShakeSystemName), cameraShakeSystem)
         .writes<CameraShake>()
         .readsResource<Time>();
+    m_world.insertResource<UiScreen>();
+    m_world.insertResource<UiSettings>();
+    m_world.insertResource<UiPointer>();
+    m_world.insertResource<UiLayoutScratch>();
+    m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiPointerSystemName), uiPointerSystem)
+        .reads<UiRect>()
+        .reads<UiResolved>()
+        .readsResource<UiScreen>()
+        .readsResource<UiSettings>()
+        .writesResource<UiPointer>();
+    m_schedule.add(ecs::Phase::PostUpdate, std::string(kUiLayoutSystemName), uiLayoutSystem)
+        .reads<UiRect>()
+        .reads<Transform>()
+        .reads<Parent>()
+        .writes<UiResolved>()
+        .readsResource<UiScreen>()
+        .readsResource<UiSettings>()
+        .writesResource<UiLayoutScratch>();
     m_world.insertResource<CollisionState>();
     ecs::addEvents<CollisionStarted>(m_world);
     ecs::addEvents<CollisionEnded>(m_world);
@@ -106,6 +125,10 @@ Scene::Scene(std::string name)
         .reads<TilemapRenderer>()
         .reads<Text>()
         .reads<ParticleEmitter>()
+        .reads<UiRect>()
+        .reads<UiResolved>()
+        .readsResource<UiScreen>()
+        .readsResource<UiSettings>()
         .writes<Tilemap>()
         .readsResource<Time>()
         .readsResource<PixelSnap>()
@@ -136,6 +159,7 @@ void Scene::reset() {
     m_world.destroyAll();
     m_world.resource<Time>() = Time{};
     m_world.resource<CollisionState>() = CollisionState{};
+    m_world.resource<UiPointer>() = UiPointer{};
     // Each update moves the current events to the previous ones and drops the previous ones: after two,
     // none are left.
     ecs::updateEvents(m_world);

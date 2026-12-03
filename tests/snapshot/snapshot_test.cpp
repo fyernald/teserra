@@ -14,6 +14,7 @@
 #include <teserra/rhi/pipeline.hpp>
 #include <teserra/rhi/shader.hpp>
 #include <teserra/rhi/texture.hpp>
+#include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/render_extraction.hpp>
@@ -22,6 +23,7 @@
 #include <teserra/scene/tilemap.hpp>
 #include <teserra/scene/tileset.hpp>
 #include <teserra/scene/transform.hpp>
+#include <teserra/scene/ui.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <snapshot_tests/shaders.hpp>
@@ -417,4 +419,52 @@ TEST_CASE("Snapshot: sprite flash", "[snapshot][gpu]") {
     });
     checkSnapshot("flash", image);
     device.destroy(checks);
+}
+
+TEST_CASE("Snapshot: UI anchored layout with clipping", "[snapshot][gpu]") {
+    SnapshotRenderer snapshot;
+    engine::App& app = snapshot.app();
+    scene::Scene level("ui");
+    const auto white = app.assets().load<renderer::Texture>("snapshot://ui-white", [&] {
+        const std::array<std::byte, 4> texel{std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}};
+        return renderer::Texture::create(snapshot.device(), {1, 1}, texel);
+    });
+    // 90 UI units tall: one unit is a pixel of the 160x90 output.
+    level.world().resource<scene::UiScreen>() = {.outputSize = kSnapshotSize, .windowSize = kSnapshotSize};
+    level.world().resource<scene::UiSettings>() = {.referenceHeight = 90.0F};
+    const auto add = [&](const scene::UiRect& rect, Color color, ecs::Entity parent = {}) {
+        const ecs::Entity entity = level.spawn();
+        level.add<scene::UiRect>(entity, rect);
+        level.add<scene::SpriteRenderer>(entity, scene::SpriteRenderer{.texture = white, .tint = color});
+        if (!parent.isNull()) {
+            scene::setParent(level.world(), entity, parent);
+        }
+        return entity;
+    };
+    // A rect in each corner, and a panel in the middle that clips an overflowing child.
+    add(scene::UiRect::anchored({0.0F, 1.0F}, {4.0F, -4.0F}, {30.0F, 12.0F}),
+        {.r = 1.0F, .g = 0.0F, .b = 0.0F});
+    add(scene::UiRect::anchored({1.0F, 1.0F}, {-4.0F, -4.0F}, {20.0F, 20.0F}),
+        {.r = 0.0F, .g = 1.0F, .b = 0.0F});
+    add(scene::UiRect::anchored({0.0F, 0.0F}, {4.0F, 4.0F}, {20.0F, 8.0F}),
+        {.r = 0.0F, .g = 0.0F, .b = 1.0F});
+    add(scene::UiRect::anchored({1.0F, 0.0F}, {-4.0F, 4.0F}, {40.0F, 6.0F}),
+        {.r = 1.0F, .g = 1.0F, .b = 0.0F});
+    scene::UiRect panel{.size = {60.0F, 30.0F}};
+    panel.clipChildren = true;
+    const ecs::Entity window = add(panel, {.r = 0.1F, .g = 0.1F, .b = 0.1F});
+    add(scene::UiRect::anchored({1.0F, 0.0F}, {10.0F, -10.0F}, {30.0F, 25.0F}),
+        {.r = 1.0F, .g = 1.0F, .b = 1.0F}, window);
+    level.run(ecs::Phase::PostUpdate); // lays out; new UiResolved components
+    level.run(ecs::Phase::PostUpdate);
+    auto& extraction = level.world().resource<scene::RenderExtraction>();
+    extraction.targetSize = kSnapshotSize;
+    level.run(ecs::Phase::Extract);
+    // The scene behind: cleared dark by a world view.
+    extraction.packet.views.push_back(view(10.0F, {.r = 0.02F, .g = 0.02F, .b = 0.05F, .a = 1.0F}));
+
+    const Image image = snapshot.render([&](rhi::CommandList& commands) {
+        app.renderer().render(extraction.packet, snapshot.output(), commands);
+    });
+    checkSnapshot("ui_layout", image);
 }

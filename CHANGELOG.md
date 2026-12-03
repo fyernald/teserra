@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- A game UI layer (#431, [ui.md](docs/architecture/ui.md), [ADR-0032](docs/adr/0032-game-ui.md)): entities with a `scene::UiRect` anchored to the screen or a parent, their sprites and texts drawn after the scene at the output's resolution, clipping, hit testing and a `UiPointer` resource.
 - Game feel (#429, [ecs.md](docs/architecture/ecs.md#game-feel)): `scene::Time` has a time scale and `hitStop()` with an unscaled delta for menus; a `scene::CameraShake` component shakes a camera's view from decaying trauma; `SpriteRenderer::flash` turns a sprite toward a color. In the prelude.
 - Tweens (#428, [ecs.md](docs/architecture/ecs.md#tweens)): a `scene::Tween` component moves position, scale, rotation, sprite tint or text color along an easing curve (`teserra::ease()`, `<teserra/core/easing.hpp>`), once, looping or back and forth, with delays and a `TweenFinished` event. In the prelude.
 - Lantern Rush upgrade rarity (#445): Common, Rare and Epic cards (75 / 20 / 5), each with its color and level-up sound; an epic offer bursts purple light around the bearer and flashes the screen.

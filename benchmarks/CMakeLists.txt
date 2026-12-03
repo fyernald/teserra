@@ -13,7 +13,7 @@ target_link_libraries(teserra_core_bench PRIVATE teserra_core Catch2::Catch2With
 target_compile_features(teserra_core_bench PRIVATE cxx_std_20)
 teserra_set_warnings(teserra_core_bench)
 
-add_executable(teserra_scene_bench scene/collision_bench.cpp scene/extraction_bench.cpp scene/particles_bench.cpp scene/animation_bench.cpp scene/tween_bench.cpp)
+add_executable(teserra_scene_bench scene/collision_bench.cpp scene/extraction_bench.cpp scene/particles_bench.cpp scene/animation_bench.cpp scene/tween_bench.cpp scene/ui_bench.cpp)
 target_link_libraries(teserra_scene_bench PRIVATE teserra_scene teserra_rhi_null Catch2::Catch2WithMain)
 target_compile_features(teserra_scene_bench PRIVATE cxx_std_20)
 teserra_set_warnings(teserra_scene_bench)
