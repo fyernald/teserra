@@ -517,23 +517,10 @@ void extractParticles(ecs::SystemContext& context, RenderExtraction& extraction)
             continue;
         }
         const rhi::TextureHandle texture = emitter.texture.get().handle();
+        const bool snapping = emitter.snapToPixels && pixelsPerUnit > 0.0F;
         for (const Particle& particle : emitter.particles) {
             const f32 t = particle.age / particle.lifetime;
-            Mat4 place{1.0F};
-            place[3] =
-                emitter.localSpace ? Vec4{particle.position, 0.0F, 1.0F} : Vec4{particle.position, z, 1.0F};
-            if (particle.angle != 0.0F) {
-                const f32 cosine = std::cos(particle.angle);
-                const f32 sine = std::sin(particle.angle);
-                place[0] = Vec4{cosine, sine, 0.0F, 0.0F};
-                place[1] = Vec4{-sine, cosine, 0.0F, 0.0F};
-            }
-            Mat4 world = emitter.localSpace ? global.matrix * place : place;
-            if (emitter.snapToPixels && pixelsPerUnit > 0.0F) {
-                world = snapToPixels(world, pixelsPerUnit);
-            }
             extraction.packet.sprites.push_back({
-                .world = world,
                 .size = Vec2{math::lerp(emitter.startSize, emitter.endSize, t)},
                 .tint = math::lerp(emitter.startColor, emitter.endColor, t),
                 .texture = texture,
@@ -542,6 +529,23 @@ void extractParticles(ecs::SystemContext& context, RenderExtraction& extraction)
                 .sortDepth = emitter.sortDepth,
                 .emissive = emitter.emissive,
             });
+            // The matrix is written where it lies, not built apart and copied in: there are thousands of
+            // these (benchmarks/scene/particles_bench.cpp).
+            Mat4& world = extraction.packet.sprites.back().world;
+            world[3] =
+                emitter.localSpace ? Vec4{particle.position, 0.0F, 1.0F} : Vec4{particle.position, z, 1.0F};
+            if (particle.angle != 0.0F) {
+                const f32 cosine = std::cos(particle.angle);
+                const f32 sine = std::sin(particle.angle);
+                world[0] = Vec4{cosine, sine, 0.0F, 0.0F};
+                world[1] = Vec4{-sine, cosine, 0.0F, 0.0F};
+            }
+            if (emitter.localSpace) {
+                world = global.matrix * world;
+            }
+            if (snapping) {
+                world = snapToPixels(world, pixelsPerUnit);
+            }
         }
     }
 }
