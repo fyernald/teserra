@@ -7,8 +7,13 @@ All notable user-visible changes to Teserra are documented here. The format foll
 ### Added
 
 - Tweens (#428, [ecs.md](docs/architecture/ecs.md#tweens)): a `scene::Tween` component moves position, scale, rotation, sprite tint or text color along an easing curve (`teserra::ease()`, `<teserra/core/easing.hpp>`), once, looping or back and forth, with delays and a `TweenFinished` event. In the prelude.
+- Animation clips from files (#437, [assets.md](docs/architecture/assets.md#animation-clips)): `renderer::AnimationClip` loads from `*.anim.json` (frames by index, name prefix or sheet tag, with per-frame durations), `scene::SpriteAnimation` plays one through its `clip` field, and an Aseprite JSON export loads as a sprite sheet whose frame tags are clips. Clip and sprite sheet files hot reload.
 - Sprite animation (#416, [renderer.md](docs/architecture/renderer.md#sprite-animation)): a `scene::SpriteAnimation` component flips a `SpriteRenderer` through a sprite sheet's frames at a frame rate (loop, once with an `AnimationFinished` event, or ping-pong), with `framesNamed()` and `animationFrame()`. 10,000 animated sprites take about 0.2 ms a frame in Release. In the prelude.
 - Lantern Rush animated sprites (#417): four-frame strips made in code, played with `SpriteAnimation`: the shades wobble and wisps sway (each from a random point), sparks twinkle and the bearer's flame flickers. `--stress 5000` is at 3.7 ms a frame.
+
+### Changed
+
+- Lantern Rush is harder and its light pulse is no longer a one-shot (#444): the pulse does less damage, comes less often, stops growing at level 5 and never one-shots a Shade; embers burn less; every upgrade has a maximum level; the crowd grows and toughens faster and hits harder. The numbers are in `examples/lantern_rush/balance.hpp`.
 
 ## [0.3.4] - 2026-11-30
 

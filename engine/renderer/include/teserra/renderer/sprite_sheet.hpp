@@ -12,6 +12,11 @@
 // Sheets can also be files, loaded as assets (SpriteSheetLoader):
 //
 //   Asset<SpriteSheet> heroes = assets.load<SpriteSheet>("assets://sprites/characters.sheet.json");
+//
+// An Aseprite JSON export loads as a sheet too, and brings its frame tags along as clips():
+//
+//   Asset<SpriteSheet> hero = assets.load<SpriteSheet>("assets://sprites/hero.aseprite.json");
+//   const SheetClip* walk = hero.get().findClip("walk");
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/core/math.hpp>
@@ -62,6 +67,25 @@ struct SpriteGrid {
 /// Default texels per world unit: 16-pixel art fills one unit.
 inline constexpr f32 kDefaultPixelsPerUnit = 16.0F;
 
+/// How an animation goes on after its last frame.
+enum class AnimationMode : u8 {
+    Loop,     ///< back to the first frame
+    Once,     ///< stops on the last frame
+    PingPong, ///< backwards to the first frame, then forwards again
+};
+
+/// An animation a sheet file brings along, such as an Aseprite frame tag.
+struct SheetClip {
+    std::string name;
+    /// Region indices, in the order played.
+    std::vector<u32> frames;
+    /// Seconds each frame shows; one per frame.
+    std::vector<f32> durations;
+    AnimationMode mode = AnimationMode::Loop;
+
+    friend bool operator==(const SheetClip&, const SheetClip&) = default;
+};
+
 /// Named regions of one texture. Region indices are stable: they follow the order of the regions given.
 /// The sheet holds its texture: while it lives, the texture stays loaded. Region rectangles are texels of the
 /// texture the sheet was made for; when the texture is a fallback (its file is missing), every region shows
@@ -70,7 +94,7 @@ class SpriteSheet {
 public:
     /// A sheet of `regions` of `texture`. `pixelsPerUnit` must be positive.
     SpriteSheet(assets::Asset<Texture> texture, std::vector<SpriteRegion> regions,
-                f32 pixelsPerUnit = kDefaultPixelsPerUnit);
+                f32 pixelsPerUnit = kDefaultPixelsPerUnit, std::vector<SheetClip> clips = {});
 
     /// A sheet of the cells of `grid`, which needs a ready texture to know its size.
     ///
@@ -89,6 +113,11 @@ public:
     /// The index of the first region named `name`, or std::nullopt.
     [[nodiscard]] std::optional<usize> find(std::string_view name) const noexcept;
 
+    /// The animations the sheet's file brought along; empty for sheets made in code or from .sheet.json.
+    [[nodiscard]] std::span<const SheetClip> clips() const noexcept { return m_clips; }
+    /// The first clip named `name`, or nullptr.
+    [[nodiscard]] const SheetClip* findClip(std::string_view name) const noexcept;
+
     /// The UVs of region `region` (asserted to exist); the whole texture when it is a fallback or not ready.
     [[nodiscard]] UvRect uv(usize region) const;
 
@@ -99,7 +128,12 @@ private:
     assets::Asset<Texture> m_texture;
     std::vector<SpriteRegion> m_regions;
     f32 m_pixelsPerUnit;
+    std::vector<SheetClip> m_clips;
 };
+
+/// The indices of the regions of `sheet` whose names start with `prefix`, in the sheet's order:
+/// regionsNamed(sheet, "walk") for "walk0", "walk1", ...
+[[nodiscard]] std::vector<u32> regionsNamed(const SpriteSheet& sheet, std::string_view prefix);
 
 /// Loads SpriteSheets from JSON files (by convention `<name>.sheet.json`): the texture, loaded as a
 /// dependency, and either a grid or a list of named regions, in texels from the top-left corner.
@@ -110,6 +144,10 @@ private:
 ///
 ///     {"texture": "characters.png",
 ///      "regions": [{"name": "idle", "position": [0, 0], "size": [16, 32]}]}
+///
+/// An Aseprite JSON export (`--format json-array`, without trimming or rotation) is recognized by its "meta"
+/// and "frames": the image beside it is the texture, each frame a region named by its "filename", and each of
+/// its frame tags a SheetClip with the frames' durations. Reloading a sheet file replaces the sheet in place.
 ///
 /// "texture" is a virtual path or a path relative to the sheet file. "pixelsPerUnit" (default 16), and the
 /// grid's "margin", "spacing", "count" and "namePrefix" are optional. A missing texture gives its fallback,
@@ -122,6 +160,8 @@ public:
     [[nodiscard]] std::span<const std::string_view> extensions() const override { return kExtensions; }
     [[nodiscard]] Result<SpriteSheet> load(assets::AssetLoadContext& context,
                                            std::span<const std::byte> bytes) override;
+    [[nodiscard]] Result<void> reload(assets::AssetLoadContext& context, std::span<const std::byte> bytes,
+                                      SpriteSheet& asset) override;
 
 private:
     static constexpr std::array<std::string_view, 1> kExtensions{"json"};

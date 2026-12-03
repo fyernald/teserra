@@ -7,9 +7,9 @@
 #include <teserra/teserra.hpp>
 
 #include "art.hpp"
+#include "balance.hpp"
 
 #include <array>
-#include <string_view>
 
 namespace lantern {
 
@@ -27,9 +27,9 @@ struct Player {};
 
 enum class EnemyKind : teserra::u8 {
     Shade,
-    Wisp,  ///< small, fast and fragile, from 30 seconds
-    Brute, ///< large and tough, from 45 seconds
-    Lord,  ///< the Shade Lord, a boss every two minutes
+    Wisp,  ///< small, fast and fragile, joins early
+    Brute, ///< large and tough, joins later
+    Lord,  ///< the Shade Lord, a boss that comes back on a timer
 };
 
 struct Enemy {
@@ -50,8 +50,8 @@ struct Ember {
 /// A ring of light expanding from where the bearer stood.
 struct Pulse {
     f32 radius = 0.0F;
-    f32 maxRadius = 5.0F;
-    f32 damage = 18.0F;
+    f32 maxRadius = balance::pulseRadius(1);
+    f32 damage = balance::pulseDamage(1);
 };
 
 /// A bolt of lantern light, flying straight.
@@ -101,30 +101,14 @@ enum class RoundPhase : teserra::u8 {
     GameOver,
 };
 
-/// One of the choices of a level-up.
-enum class Upgrade : teserra::u8 {
-    Damage,
-    FireRate,
-    ExtraBolt,
-    Speed,
-    Reach,
-    Pierce,
-    Vigor,
-    Embers,
-    Pulse,
-    Count,
-};
-
-[[nodiscard]] std::string_view upgradeName(Upgrade upgrade);
-
 /// The round: the player's stats, progress and the level-up on offer (a world resource).
 struct GameState {
     RoundPhase phase = RoundPhase::Playing;
     teserra::ecs::Entity player{};
     teserra::ecs::Entity camera{};
     f32 seconds = 0.0F;
-    f32 health = 100.0F;
-    f32 maxHealth = 100.0F;
+    f32 health = balance::kHealth;
+    f32 maxHealth = balance::kHealth;
     f32 hurtCooldown = 0.0F;
     u32 level = 1;
     u32 xp = 0;
@@ -132,19 +116,20 @@ struct GameState {
     /// The session's best round, kept across restarts.
     f32 bestSeconds = 0.0F;
     u32 bestKills = 0;
-    // Stats the upgrades raise.
-    f32 speed = 4.5F;
-    f32 damage = 10.0F;
-    f32 fireInterval = 0.6F;
+    // Stats the upgrades raise, and how often each was taken (indexed by Upgrade).
+    std::array<u32, kUpgradeCount> upgradeLevels{};
+    f32 speed = balance::kSpeed;
+    f32 damage = balance::kBoltDamage;
+    f32 fireInterval = balance::kFireInterval;
     u32 bolts = 1;
     u32 pierce = 0;
-    f32 pickupRadius = 2.5F;
+    f32 pickupRadius = balance::kPickupRadius;
     u32 embers = 0;
-    f32 emberDamage = 8.0F;
+    f32 emberDamage = balance::kEmberDamage;
     f32 emberAngle = 0.0F;
     /// The living Shade Lord, if any, and when the next one comes.
     teserra::ecs::Entity lord{};
-    f32 nextLordSeconds = 120.0F;
+    f32 nextLordSeconds = balance::kFirstLordSeconds;
     u32 pulseLevel = 0;
     f32 pulseTimer = 0.0F;
     // Timers and counters.
@@ -155,7 +140,9 @@ struct GameState {
     u32 enemies = 0;
     u32 floating = 0;
     u32 seed = 0x2545F491U;
+    /// The level-up on offer: the first choiceCount of choices (fewer than three once upgrades are maxed).
     std::array<Upgrade, 3> choices{};
+    u32 choiceCount = 0;
     /// Where shades were banished this frame, for the puffs (at most kMaxPuffs; the rest go without).
     std::array<Vec2, 64> puffs{};
     teserra::u32 puffCount = 0;
@@ -168,7 +155,7 @@ struct GameState {
     bool autoplay = false;
 
     /// XP needed for the next level.
-    [[nodiscard]] u32 xpForNextLevel() const noexcept { return 4 + (level * 3); }
+    [[nodiscard]] u32 xpForNextLevel() const noexcept { return balance::xpForNextLevel(level); }
     /// A random number in [0, 1).
     f32 random() noexcept;
 };
@@ -179,7 +166,7 @@ inline constexpr f32 kArenaHalfSize = 32.0F;
 /// Builds the arena, the player, the camera and the HUD in `level`, and adds the systems.
 void buildArena(teserra::scene::Scene& level, const Art& art, teserra::u32 stressEnemies, bool autoplay);
 
-/// Applies choice `index` (0 to 2) of the level-up on offer and resumes the round.
+/// Applies choice `index` (below GameState::choiceCount) of the level-up on offer and resumes the round.
 void chooseUpgrade(teserra::ecs::World& world, teserra::usize index);
 
 /// The demo mode (--autoplay): the bearer cannot die and has every weapon from the start.

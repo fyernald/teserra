@@ -1,4 +1,4 @@
-add_executable(teserra_lantern_rush main.cpp art.cpp art.hpp gameplay.cpp gameplay.hpp)
+add_executable(teserra_lantern_rush main.cpp art.cpp art.hpp balance.hpp gameplay.cpp gameplay.hpp)
 target_link_libraries(teserra_lantern_rush PRIVATE Teserra::Engine)
 teserra_set_warnings(teserra_lantern_rush)
 # The showcase game is dogfooding: it may use only the public API.

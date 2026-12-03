@@ -49,6 +49,8 @@ A survivors-like crowd (#391): 5,000 enemies (0.7 units, on a layer that ignores
 
 10,000 `SpriteAnimation`s on a four-frame sheet, half looping, half ping-pong (#416). 50 samples, mean, Desktop A (Release): the animation system alone, **199 µs** a frame. `teserra_scene_bench "[animation]"`.
 
+With clips (#437), reference machine, runs alternated with the build before it: the frame-strip case 0.37 ms (0.36 ms before), and 10,000 playing a clip with per-frame durations **0.47 ms**.
+
 ## Tweens (`scene/tween_bench.cpp`)
 
 10,000 entities with ping-pong and looping tweens (#428), 50 samples, mean on the reference machine: the tween system alone takes **0.37 ms** a frame with one scale track each, **1.04 ms** with position, scale and rotation tracks each. `teserra_scene_bench "[tween]"`.

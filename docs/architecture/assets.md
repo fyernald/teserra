@@ -13,7 +13,7 @@ Related: [ADR-0010 stb_image](../adr/0010-stb-image-decoding.md), [ADR-0020 hand
 | Loader registry by asset type and file extension | Dependency graph (material → textures) with batched loading |
 | Virtual mount points (`assets://`, `engine://`) | Packed archives for shipping, mod mount points |
 | Fallback assets for missing/failed loads; hot reload of edited files (v0.3, [below](#hot-reload)) | Directory-wide change notifications for the editor (new and renamed files) |
-| Asset types: `ImageData` (CPU), `Texture`, `Shader`, `Material`, `SpriteSheet`, `Tileset`, `TilemapData`; `AudioClip` (v0.2) | Meshes, fonts, animations, prefabs |
+| Asset types: `ImageData` (CPU), `Texture`, `Shader`, `Material`, `SpriteSheet`, `Tileset`, `TilemapData`; `AudioClip` (v0.2); `AnimationClip` (v0.3) | Meshes, fonts, prefabs |
 | Source formats loaded directly (PNG, `.tshader`, Tiled `.tmj` JSON) | Offline importer/cooker to runtime formats (KTX2/BasisU textures, binary maps) |
 
 ## Handles and IDs
@@ -102,6 +102,21 @@ level.add<SpriteRenderer>(hero, scene::spriteFromSheet(sheet, *sheet.find("hero3
   {"texture": "characters.png", "pixelsPerUnit": 16,
    "grid": {"cellSize": [16, 16], "count": 6, "namePrefix": "hero"}}
   ```
+
+- **Aseprite exports** (#437): the same loader reads the JSON that `aseprite --format json-array --sheet hero.png --data hero.aseprite.json --list-tags` writes, recognized by its `meta` and `frames`. The image beside it is the texture, each frame a region named by its `filename`, and each frame tag a `SheetClip` (`clips()`, `findClip(name)`) with the frames' durations: forward and reverse loop, ping-pong tags ping-pong, and a tag that repeats once plays once. Rotated and trimmed frames are refused. `pixelsPerUnit` is the default 16.
+
+## Animation clips
+
+An animation clip names which regions of a sheet play, in what order and how fast (`renderer::AnimationClip`, `<teserra/renderer/animation_clip.hpp>`, #437), so an artist retimes a walk cycle without a rebuild. `scene::SpriteAnimation::clip` plays one ([sprite animation](renderer.md#sprite-animation)).
+
+- **Clip files**, by convention `<name>.anim.json`, name their `sheet` (a `.sheet.json` or an Aseprite export, relative to the clip file or a virtual path) and at most one of `frames` (region indices), `prefix` (region names starting with it) or `tag` (a sheet clip, with its durations and mode); none of them plays every region. Optional: `fps` (default 10; with a tag it replaces the durations), `mode` (`"loop"`, `"once"`, `"pingpong"`) and `durations` in milliseconds, one per frame.
+
+  ```json
+  {"sheet": "hero.sheet.json", "prefix": "walk", "fps": 8}
+  {"sheet": "hero.aseprite.json", "tag": "hurt", "mode": "once"}
+  ```
+
+- **Resolved at load:** a clip stores region indices, so playing it costs no names. A sheet whose regions change does not re-resolve its clips until their own files change; a frame that names no region is skipped.
 
 ## Import settings
 
@@ -194,7 +209,8 @@ An asset file edited while the game runs shows up in the game within half a seco
 |---|---|
 | `Texture` | The new texels are written into the same GPU texture, and its mips are generated again, so every copy of its handle (`SpriteRenderer::texture`, materials, tilesets) shows the change. A new size, color space or mip setting cannot be made in place: it is refused with a message until the game restarts. |
 | `ImageData` | Decoded again into the same object. |
-| `Shader`, `Material`, `MaterialInstance`, `SpriteSheet`, `TiledMap`, `AudioClip` | Not yet. Pipelines and bind groups built from shaders and materials would need rebuilding, and a sound may be playing while it changes. |
+| `SpriteSheet`, `AnimationClip` | Parsed again into the same object (#437): sprites animating them show the new regions, frames and timing on the next frame. Sprites that copied a sheet region by hand keep their UVs. |
+| `Shader`, `Material`, `MaterialInstance`, `TiledMap`, `AudioClip` | Not yet. Pipelines and bind groups built from shaders and materials would need rebuilding, and a sound may be playing while it changes. |
 
 - **Why polling, not change notifications:** comparing stamps of the files that are loaded needs no OS API (ReadDirectoryChangesW, inotify), handles editors that save by replacing the file, and costs two `stat`s per asset every 250 ms. The editor will need notifications for new and renamed files in whole directories. They can feed the same `reload()` path later.
 
@@ -217,7 +233,7 @@ stateDiagram-v2
 
 ## Future
 
-- **Hot reload of more types:** shaders and materials rebuilding their pipelines when a dependency's version changes, sprite sheets and Tiled maps; directory-wide change notifications for the editor.
+- **Hot reload of more types:** shaders and materials rebuilding their pipelines when a dependency's version changes, Tiled maps; directory-wide change notifications for the editor.
 - **Async loading:** `load()` returns immediately with `isReady() == false`; loaders run on worker threads; GPU uploads are finalized on the main thread.
 - **GUIDs and `.meta` files:** needed once the editor can rename/move assets.
 - **Cooker:** offline conversion, texture compression, atlas packing, binary tilemaps, archive packing.

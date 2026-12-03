@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <iterator>
 #include <optional>
 #include <vector>
 
@@ -26,36 +27,8 @@ f32 GameState::random() noexcept {
     return static_cast<f32>(seed >> 8U) / static_cast<f32>(1U << 24U);
 }
 
-std::string_view upgradeName(Upgrade upgrade) {
-    switch (upgrade) {
-        case Upgrade::Damage:
-            return "Brighter flame: +35% damage";
-        case Upgrade::FireRate:
-            return "Quick hands: fire 20% faster";
-        case Upgrade::ExtraBolt:
-            return "Split light: +1 bolt";
-        case Upgrade::Speed:
-            return "Swift feet: +12% speed";
-        case Upgrade::Reach:
-            return "Long reach: +40% pickup radius";
-        case Upgrade::Pierce:
-            return "Piercing light: bolts pass one more shade";
-        case Upgrade::Vigor:
-            return "Vigor: +25 max health, healed";
-        case Upgrade::Embers:
-            return "Embers: one more ember circling you";
-        case Upgrade::Pulse:
-            return "Light pulse: a ring of light, stronger each time";
-        case Upgrade::Count:
-            break;
-    }
-    return "";
-}
-
 namespace {
 
-constexpr f32 kEnemySize = 0.9F;
-constexpr f32 kBruteSize = 1.4F;
 constexpr f32 kBoltSpeed = 14.0F;
 constexpr f32 kAimRange = 11.0F;
 constexpr u32 kMaxEnemies = 2000;
@@ -67,14 +40,6 @@ constexpr u32 kMaxFloating = 48;
 constexpr f32 kEmberOrbit = 2.2F;
 constexpr u32 kPuffPool = 32;
 constexpr f32 kPulseSpeed = 9.0F;
-
-f32 pulseInterval(u32 level) {
-    return 3.2F * std::pow(0.85F, static_cast<f32>(level - 1));
-}
-
-f32 pulseRadius(u32 level) {
-    return 4.0F + static_cast<f32>(level);
-}
 
 const Color kWhite{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
 const Color kGold{.r = 1.0F, .g = 0.8F, .b = 0.3F, .a = 1.0F};
@@ -148,44 +113,21 @@ struct EnemySpec {
     const teserra::assets::Asset<teserra::renderer::Texture>* texture;
     /// The animation strip; none for the Shade Lord.
     const teserra::assets::Asset<teserra::renderer::SpriteSheet>* frames;
-    f32 size;
-    f32 health;
-    f32 speed;
-    u32 xp;
+    balance::EnemyStats stats;
 };
 
 EnemySpec specOf(EnemyKind kind, const Art& art) {
     switch (kind) {
         case EnemyKind::Wisp:
-            return {.texture = &art.wisp,
-                    .frames = &art.wispFrames,
-                    .size = 0.65F,
-                    .health = 5.0F,
-                    .speed = 4.2F,
-                    .xp = 1};
+            return {.texture = &art.wisp, .frames = &art.wispFrames, .stats = balance::kWisp};
         case EnemyKind::Brute:
-            return {.texture = &art.brute,
-                    .frames = &art.bruteFrames,
-                    .size = kBruteSize,
-                    .health = 40.0F,
-                    .speed = 1.6F,
-                    .xp = 5};
+            return {.texture = &art.brute, .frames = &art.bruteFrames, .stats = balance::kBrute};
         case EnemyKind::Lord:
-            return {.texture = &art.lord,
-                    .frames = nullptr,
-                    .size = 3.2F,
-                    .health = 900.0F,
-                    .speed = 1.5F,
-                    .xp = 0};
+            return {.texture = &art.lord, .frames = nullptr, .stats = balance::kLord};
         case EnemyKind::Shade:
             break;
     }
-    return {.texture = &art.shade,
-            .frames = &art.shadeFrames,
-            .size = kEnemySize,
-            .health = 10.0F,
-            .speed = 2.3F,
-            .xp = 1};
+    return {.texture = &art.shade, .frames = &art.shadeFrames, .stats = balance::kShade};
 }
 
 ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, Vec2 around,
@@ -197,22 +139,23 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
     at = {std::clamp(at.x, -kArenaHalfSize, kArenaHalfSize),
           std::clamp(at.y, -kArenaHalfSize, kArenaHalfSize)};
     const EnemySpec spec = specOf(kind, art);
-    const f32 health = spec.health * (1.0F + (state.seconds / 90.0F));
+    const f32 toughening = std::max(0.0F, state.seconds - balance::kToughnessFrom);
+    const f32 health = spec.stats.health * (1.0F + (toughening / balance::kToughnessSeconds));
     ecs::Commands& commands = ctx.commands();
     const ecs::Entity enemy = commands.create();
     commands.add<scene::Transform>(enemy, scene::Transform{.position = {at, 0.0F}});
     commands.add<scene::SpriteRenderer>(enemy, scene::SpriteRenderer{
                                                    .texture = *spec.texture,
-                                                   .size = Vec2{spec.size},
+                                                   .size = Vec2{spec.stats.size},
                                                    .layer = 3,
                                                });
     commands.add<scene::Collider>(
-        enemy, scene::Collider{.size = Vec2{spec.size * 0.8F}, .layer = kEnemyLayer, .mask = 0});
+        enemy, scene::Collider{.size = Vec2{spec.stats.size * 0.8F}, .layer = kEnemyLayer, .mask = 0});
     commands.add<Enemy>(enemy, Enemy{.kind = kind,
                                      .health = health,
                                      .maxHealth = health,
-                                     .speed = spec.speed + (state.random() * 0.4F),
-                                     .xp = spec.xp});
+                                     .speed = spec.stats.speed + (state.random() * 0.4F),
+                                     .xp = spec.stats.xp});
     if (spec.frames != nullptr) {
         // Each starts somewhere in its wobble, so a crowd does not move in step.
         commands.add<scene::SpriteAnimation>(
@@ -223,13 +166,13 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
     return enemy;
 }
 
-// The mix of the crowd by time: shades, then wisps from 30 seconds and brutes from 45.
+// The mix of the crowd by time: shades, then wisps and later brutes.
 EnemyKind nextKind(GameState& state) {
     const f32 roll = state.random();
-    if (state.seconds > 45.0F && roll < 0.12F) {
+    if (state.seconds > balance::kBrutesFrom && roll < balance::kBruteShare) {
         return EnemyKind::Brute;
     }
-    if (state.seconds > 30.0F && roll < 0.35F) {
+    if (state.seconds > balance::kWispsFrom && roll < balance::kWispShare) {
         return EnemyKind::Wisp;
     }
     return EnemyKind::Shade;
@@ -248,8 +191,9 @@ void spawnWaves(ecs::SystemContext& ctx) {
         }
         return;
     }
-    // Two shades a second at the start, one more every eight seconds.
-    const f32 perSecond = std::min(2.0F + (state.seconds / 8.0F), 80.0F);
+    const f32 perSecond =
+        std::min(balance::kSpawnPerSecond + (state.seconds / balance::kSecondsPerExtraSpawn),
+                 balance::kMaxSpawnPerSecond);
     state.spawnBudget += perSecond * ctx.resource<const scene::Time>().deltaSeconds();
     while (state.spawnBudget >= 1.0F && state.enemies < kMaxEnemies) {
         state.spawnBudget -= 1.0F;
@@ -258,7 +202,7 @@ void spawnWaves(ecs::SystemContext& ctx) {
     // The Shade Lord, one at a time.
     if (state.seconds >= state.nextLordSeconds && state.lord == ecs::Entity{}) {
         state.lord = spawnEnemy(ctx, state, art, around, EnemyKind::Lord);
-        state.nextLordSeconds = state.seconds + 120.0F;
+        state.nextLordSeconds = state.seconds + balance::kLordEverySeconds;
         play(ctx, state, art.lordRoar, 0.8F, true);
     }
     state.spawnBudget = std::min(state.spawnBudget, 1.0F);
@@ -282,7 +226,7 @@ void chase(ecs::SystemContext& ctx) {
         // of collapsing into one point; four frames cover everyone.
         if ((index++ & 3U) == (frame & 3U)) {
             near.clear();
-            scene::queryRadius(grid, at, kEnemySize * 0.9F, kEnemyLayer, near);
+            scene::queryRadius(grid, at, balance::kShade.size * 0.9F, kEnemyLayer, near);
             Vec2 push{};
             for (const ecs::Entity other : near) {
                 if (other == entity) {
@@ -451,7 +395,7 @@ void hitEnemies(ecs::SystemContext& ctx) {
     }
 }
 
-// Embers circle the bearer and burn the shades they touch, each shade at most every 0.4 seconds.
+// Embers circle the bearer and burn the shades they touch, each shade at most once per burn interval.
 void burnWithEmbers(ecs::SystemContext& ctx) {
     GameState& state = ctx.resource<GameState>();
     if (state.phase != RoundPhase::Playing) {
@@ -482,7 +426,7 @@ void burnWithEmbers(ecs::SystemContext& ctx) {
             if (enemy == nullptr || enemy->health <= 0.0F || enemy->burnCooldown > 0.0F) {
                 continue;
             }
-            enemy->burnCooldown = 0.4F;
+            enemy->burnCooldown = balance::kEmberBurnInterval;
             damageEnemy(ctx, state, art, target, *enemy, state.emberDamage);
             hit = true;
         }
@@ -504,7 +448,7 @@ void pulse(ecs::SystemContext& ctx) {
     if (state.pulseLevel > 0) {
         state.pulseTimer -= dt;
         if (state.pulseTimer <= 0.0F) {
-            state.pulseTimer = pulseInterval(state.pulseLevel);
+            state.pulseTimer = balance::pulseInterval(state.pulseLevel);
             const ecs::Entity ring = commands.create();
             commands.add<scene::Transform>(ring,
                                            scene::Transform{.position = {playerPosition(ctx, state), 0.0F}});
@@ -514,8 +458,8 @@ void pulse(ecs::SystemContext& ctx) {
                                             .tint = {.r = 1.0F, .g = 0.9F, .b = 0.6F, .a = 0.9F},
                                             .blend = scene::SpriteBlend::Additive,
                                             .layer = 1});
-            commands.add<Pulse>(ring, Pulse{.maxRadius = pulseRadius(state.pulseLevel),
-                                            .damage = 12.0F + (6.0F * static_cast<f32>(state.pulseLevel))});
+            commands.add<Pulse>(ring, Pulse{.maxRadius = balance::pulseRadius(state.pulseLevel),
+                                            .damage = balance::pulseDamage(state.pulseLevel)});
             play(ctx, state, art.pulse, 0.5F);
         }
     }
@@ -543,6 +487,24 @@ void pulse(ecs::SystemContext& ctx) {
             commands.destroy(entity);
         }
     }
+}
+
+// Puts up to three different upgrades that are not maxed on offer; false when every upgrade is maxed.
+bool offerUpgrades(GameState& state) {
+    std::array<Upgrade, kUpgradeCount> open{};
+    u32 count = 0;
+    for (usize i = 0; i < kUpgradeCount; ++i) {
+        if (state.upgradeLevels[i] < kUpgrades[i].maxLevel) {
+            open[count++] = static_cast<Upgrade>(i);
+        }
+    }
+    state.choiceCount = std::min(count, static_cast<u32>(state.choices.size()));
+    for (u32 i = 0; i < state.choiceCount; ++i) {
+        const u32 pick = i + static_cast<u32>(state.random() * static_cast<f32>(count - i));
+        std::swap(open[i], open[std::min(pick, count - 1)]);
+        state.choices[i] = open[i];
+    }
+    return state.choiceCount > 0;
 }
 
 void collectSparks(ecs::SystemContext& ctx) {
@@ -584,18 +546,11 @@ void collectSparks(ecs::SystemContext& ctx) {
     if (state.xp >= state.xpForNextLevel() && state.stressEnemies == 0) { // a stress run never pauses
         state.xp -= state.xpForNextLevel();
         ++state.level;
-        // Three different upgrades.
-        constexpr auto kCount = static_cast<u32>(Upgrade::Count);
-        std::array<Upgrade, kCount> all{};
-        for (u32 i = 0; i < kCount; ++i) {
-            all[i] = static_cast<Upgrade>(i);
+        if (offerUpgrades(state)) {
+            state.phase = RoundPhase::LevelUp;
+        } else {
+            state.health = std::min(state.maxHealth, state.health + balance::kMaxedHeal);
         }
-        for (u32 i = 0; i < 3; ++i) {
-            const u32 pick = i + static_cast<u32>(state.random() * static_cast<f32>(kCount - i));
-            std::swap(all[i], all[std::min(pick, kCount - 1)]);
-            state.choices[i] = all[i];
-        }
-        state.phase = RoundPhase::LevelUp;
         play(ctx, state, art.levelUp, 0.7F, true);
     }
 }
@@ -612,8 +567,9 @@ void hurtPlayer(ecs::SystemContext& ctx) {
     if (touching.empty()) {
         return;
     }
-    state.health -= 5.0F + static_cast<f32>(std::min<usize>(touching.size(), 5));
-    state.hurtCooldown = 0.6F;
+    const auto crowd = static_cast<f32>(std::min<usize>(touching.size(), balance::kContactCrowd));
+    state.health -= balance::kContactDamage + (balance::kContactDamagePerShade * crowd);
+    state.hurtCooldown = balance::kHurtCooldown;
     play(ctx, state, ctx.resource<const Art>().hurt, 0.8F, true);
     if (state.health <= 0.0F) {
         state.health = 0.0F;
@@ -695,9 +651,13 @@ void showHud(ecs::SystemContext& ctx) {
             }
             case HudKind::Message:
                 if (state.phase == RoundPhase::LevelUp) {
-                    text.text = std::format("Level {}! Choose one:\n1  {}\n2  {}\n3  {}", state.level,
-                                            upgradeName(state.choices[0]), upgradeName(state.choices[1]),
-                                            upgradeName(state.choices[2]));
+                    text.text = std::format("Level {}! Choose one:", state.level);
+                    for (u32 i = 0; i < state.choiceCount; ++i) {
+                        const auto upgrade = static_cast<usize>(state.choices[i]);
+                        std::format_to(std::back_inserter(text.text), "\n{}  {}  ({}/{})", i + 1,
+                                       kUpgrades[upgrade].text, state.upgradeLevels[upgrade] + 1,
+                                       kUpgrades[upgrade].maxLevel);
+                    }
                 } else if (state.phase == RoundPhase::GameOver) {
                     text.text = std::format(
                         "The lantern went out.\nYou lasted {} seconds and banished {} shades.\n"
@@ -977,28 +937,29 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
 namespace {
 
 void applyUpgrade(ecs::World& world, GameState& state, Upgrade upgrade) {
+    ++state.upgradeLevels[static_cast<usize>(upgrade)];
     switch (upgrade) {
         case Upgrade::Damage:
-            state.damage *= 1.35F;
+            state.damage *= balance::kDamageStep;
             break;
         case Upgrade::FireRate:
-            state.fireInterval *= 0.8F;
+            state.fireInterval *= balance::kFireIntervalStep;
             break;
         case Upgrade::ExtraBolt:
             ++state.bolts;
             break;
         case Upgrade::Speed:
-            state.speed *= 1.12F;
+            state.speed *= balance::kSpeedStep;
             break;
         case Upgrade::Reach:
-            state.pickupRadius *= 1.4F;
+            state.pickupRadius *= balance::kReachStep;
             break;
         case Upgrade::Pierce:
             ++state.pierce;
             break;
         case Upgrade::Vigor:
-            state.maxHealth += 25.0F;
-            state.health = state.maxHealth;
+            state.maxHealth += balance::kVigorHealth;
+            state.health = std::min(state.maxHealth, state.health + balance::kVigorHeal);
             break;
         case Upgrade::Embers: {
             // One more ember; they share the circle evenly.
@@ -1023,7 +984,8 @@ void applyUpgrade(ecs::World& world, GameState& state, Upgrade upgrade) {
                                               .endColor = {.r = 1.0F, .g = 0.2F, .b = 0.0F, .a = 0.0F},
                                               .layer = 4});
             ++state.embers;
-            state.emberDamage += state.embers > 1 ? 2.0F : 0.0F;
+            state.emberDamage =
+                balance::kEmberDamage + (balance::kEmberDamagePerExtra * static_cast<f32>(state.embers - 1));
             break;
         }
         case Upgrade::Pulse:
@@ -1039,7 +1001,7 @@ void applyUpgrade(ecs::World& world, GameState& state, Upgrade upgrade) {
 
 void chooseUpgrade(ecs::World& world, usize index) {
     GameState& state = world.resource<GameState>();
-    if (state.phase != RoundPhase::LevelUp || index >= state.choices.size()) {
+    if (state.phase != RoundPhase::LevelUp || index >= state.choiceCount) {
         return;
     }
     applyUpgrade(world, state, state.choices[index]);
