@@ -18,6 +18,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -206,11 +207,12 @@ TEST_CASE("Animation clips: Aseprite exports that cannot be a sheet are refused"
           "[renderer][animation_clip]") {
     Fixture fixture;
     test::LogCapture logs;
-    fixture.add("hash.aseprite.json", R"({"frames": {}, "meta": {"image": "hero.png"}})");
-    fixture.add(
-        "trimmed.aseprite.json",
-        R"({"frames": [{"frame": {"x": 0, "y": 0, "w": 8, "h": 8}, "trimmed": true, "duration": 100}],
-                    "meta": {"image": "hero.png"}})");
+    constexpr std::string_view kHash = R"({"frames": {}, "meta": {"image": "hero.png"}})";
+    constexpr std::string_view kFrame =
+        R"({"frame": {"x": 0, "y": 0, "w": 8, "h": 8}, "trimmed": true, "duration": 100})";
+    fixture.add("hash.aseprite.json", kHash);
+    fixture.add("trimmed.aseprite.json",
+                std::format(R"({{"frames": [{}], "meta": {{"image": "hero.png"}}}})", kFrame));
     CHECK_FALSE(fixture.registry.load<SpriteSheet>("assets://hash.aseprite.json").isReady());
     CHECK_FALSE(fixture.registry.load<SpriteSheet>("assets://trimmed.aseprite.json").isReady());
     CHECK(errorsMentioning(logs, "json-array") == 1);
