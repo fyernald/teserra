@@ -446,6 +446,81 @@ TEST_CASE("Snapshot: particles, additive and alpha, over their lives", "[snapsho
     app.device().waitIdle();
 }
 
+TEST_CASE("Snapshot: particles turned and spinning", "[snapshot][gpu]") {
+    SnapshotRenderer snapshot;
+    engine::App& app = snapshot.app();
+    // A 4 x 4 corner shape, so a turn shows: the left column and the bottom row.
+    std::vector<u8> texels;
+    for (u32 y = 0; y < 4; ++y) {
+        for (u32 x = 0; x < 4; ++x) {
+            const bool solid = x == 0 || y == 3;
+            texels.insert(texels.end(), {255, 200, 80, static_cast<u8>(solid ? 255 : 0)});
+        }
+    }
+    const assets::Asset<renderer::Texture> corner =
+        app.assets().load<renderer::Texture>("snapshot://corner", [&] {
+            return renderer::Texture::create(app.device(), {4, 4}, std::as_bytes(std::span(texels)),
+                                             rhi::Format::Rgba8Unorm, "Corner");
+        });
+    REQUIRE(corner.isReady());
+    {
+        scene::Scene level("turned particles");
+        const ecs::Entity camera = level.spawn();
+        level.add<scene::Transform>(camera);
+        level.add<scene::Camera>(
+            camera, scene::Camera{.projection = scene::Orthographic{.height = 9.0F},
+                                  .clearColor = {.r = 0.05F, .g = 0.05F, .b = 0.08F, .a = 1.0F}});
+        // A row of still particles, each turned an eighth further, and one that has been spinning.
+        for (int i = 0; i < 6; ++i) {
+            const ecs::Entity still = level.spawn();
+            level.add<scene::Transform>(
+                still, scene::Transform{.position = {(static_cast<f32>(i) * 2.2F) - 5.5F, 1.5F, 0.0F}});
+            level.add<scene::ParticleEmitter>(
+                still, scene::ParticleEmitter{
+                           .texture = corner,
+                           .rate = 0.0F,
+                           .lifetime = 10.0F,
+                           .speed = 0.0F,
+                           .startSize = 1.4F,
+                           .endSize = 1.4F,
+                           .endColor = {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F},
+                           .blend = renderer::SpriteBlend::Alpha,
+                           .startAngle = math::radians(45.0F) * static_cast<f32>(i)});
+        }
+        const ecs::Entity spinning = level.spawn();
+        level.add<scene::Transform>(spinning, scene::Transform{.position = {0.0F, -1.8F, 0.0F}});
+        level.add<scene::ParticleEmitter>(
+            spinning, scene::ParticleEmitter{.texture = corner,
+                                             .rate = 0.0F,
+                                             .lifetime = 10.0F,
+                                             .speed = 0.0F,
+                                             .startSize = 2.0F,
+                                             .endSize = 2.0F,
+                                             .endColor = {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F},
+                                             .blend = renderer::SpriteBlend::Alpha,
+                                             .angularVelocity = math::radians(60.0F)});
+        level.run(ecs::Phase::PostUpdate); // the transforms
+        for (auto [entity, emitter] : level.world().view<scene::ParticleEmitter>()) {
+            emitter.burst(1);
+        }
+        // Half a second at a fixed 60 Hz: the spinning one is 29 or 30 degrees along on every machine.
+        for (int frame = 0; frame < 31; ++frame) {
+            level.time().advance(1.0F / 60.0F, 1.0F / 60.0F);
+            level.run(ecs::Phase::PostUpdate);
+        }
+        auto& extraction = level.world().resource<scene::RenderExtraction>();
+        extraction.targetSize = kSnapshotSize;
+        level.run(ecs::Phase::Extract);
+        REQUIRE(extraction.packet.sprites.size() == 7);
+
+        const Image image = snapshot.render([&](rhi::CommandList& commands) {
+            app.renderer().render(extraction.packet, snapshot.output(), commands);
+        });
+        checkSnapshot("particles_turned", image, {.channel = 6, .maxDifferingRatio = 0.02});
+    }
+    app.device().waitIdle();
+}
+
 TEST_CASE("Snapshot: sprite flash", "[snapshot][gpu]") {
     SnapshotRenderer snapshot;
     rhi::Device& device = snapshot.device();
