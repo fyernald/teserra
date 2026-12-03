@@ -11,6 +11,7 @@
 #include "crowd.hpp"
 
 #include <memory>
+#include <vector>
 
 namespace lantern {
 
@@ -31,6 +32,13 @@ inline constexpr teserra::i16 veil = 18;
 /// How far below its position the feet of a character drawn at its art's size are, in world units.
 inline constexpr teserra::f32 kFeet = 0.4F;
 
+/// A tree stands still until something brushes past its trunk.
+struct Tree {
+    teserra::Vec2 trunk{};
+    bool touched = false;  ///< something is at the trunk this frame
+    bool occupied = false; ///< something was there last frame, so staying does not shake it again
+};
+
 /// The island the round is played on (a world resource).
 struct Island {
     teserra::ecs::Entity map{};
@@ -44,10 +52,20 @@ struct Island {
     std::unique_ptr<teserra::scene::AsyncFlowField> way;
     /// Where the goblins stand this frame, for keeping them apart.
     CrowdGrid crowd;
+    /// The tree whose trunk fills each cell, row by row, or null: what to shake when something brushes past.
+    std::vector<teserra::ecs::Entity> trees;
     /// The way to where the demo's bearer wanders next (--autoplay), and the seconds until it picks anew.
     teserra::scene::FlowField wander;
     teserra::Vec2 wanderTo{};
     teserra::f32 wanderSeconds = 0.0F;
+
+    [[nodiscard]] teserra::ecs::Entity treeAt(teserra::IVec2 cell) const noexcept {
+        if (!walk.contains(cell)) {
+            return {};
+        }
+        return trees[(static_cast<teserra::usize>(cell.y) * walk.width()) +
+                     static_cast<teserra::usize>(cell.x)];
+    }
 };
 
 /// Builds the island's entities in `level` and fills `island`; false if the map has no usable layers
@@ -64,10 +82,6 @@ struct Island {
                                  const teserra::scene::TilemapLayer& collision, teserra::Vec2 position,
                                  teserra::Vec2 delta, teserra::f32 width, teserra::f32 feet);
 
-/// Whether the cell under an arrow at `position` holds something it hits (the sea does not stop arrows).
-[[nodiscard]] bool stopsArrows(const teserra::scene::TilemapLayer& collision,
-                               teserra::Vec2 position) noexcept;
-
 /// Whether the feet of a character at `position` are on free ground, with their box grown by `slack` on
 /// every side. Spawn with a positive slack: walk() only stops a character that is not already in a wall, so
 /// one that starts a hair inside could walk on through.
@@ -77,3 +91,4 @@ struct Island {
 } // namespace lantern
 
 TESERRA_COMPONENT(lantern::Island, "LanternIsland");
+TESERRA_COMPONENT(lantern::Tree, "LanternTree");
