@@ -43,6 +43,29 @@ Result<UVec2> readPair(assets::JsonValue object, std::string_view key, std::stri
     return UVec2{static_cast<u32>(numbers[0]), static_cast<u32>(numbers[1])};
 }
 
+// The optional "border": [left, top, right, bottom] of a region or a grid.
+Result<std::array<u32, 4>> readBorder(assets::JsonValue object, std::string_view context) {
+    std::array<u32, 4> border{};
+    const assets::JsonValue value = object["border"];
+    if (!value.exists()) {
+        return border;
+    }
+    usize index = 0;
+    bool valid = value.isArray() && value.size() == 4;
+    value.forEach([&](assets::JsonValue element) {
+        const i64 texels = element.asInt().value_or(-1);
+        valid = valid && texels >= 0 && texels <= (1 << 20);
+        if (valid && index < border.size()) {
+            border[index++] = static_cast<u32>(texels);
+        }
+        return valid;
+    });
+    if (!valid) {
+        return invalidSheet(std::format("{}'border' must be [left, top, right, bottom] texels", context));
+    }
+    return border;
+}
+
 // Cells of `cell` texels with `spacing` between them that fit whole in `available` texels.
 [[nodiscard]] u32 cellsThatFit(u32 available, u32 cell, u32 spacing) noexcept {
     if (available < cell) {
@@ -296,6 +319,7 @@ Result<SpriteSheet> SpriteSheetLoader::load(assets::AssetLoadContext& context,
         if (!prefix) {
             return invalidSheet("grid: 'namePrefix' must be a string");
         }
+        TESERRA_TRY_ASSIGN(const auto border, readBorder(grid, "grid: "));
         Result<SpriteSheet> sheet = SpriteSheet::grid(std::move(texture),
                                                       {.cellSize = cellSize,
                                                        .margin = margin,
@@ -305,6 +329,13 @@ Result<SpriteSheet> SpriteSheetLoader::load(assets::AssetLoadContext& context,
                                                       pixelsPerUnit);
         if (!sheet && sheet.error().code == ErrorCode::InvalidArgument) {
             return invalidSheet(std::format("grid: {}", sheet.error().message));
+        }
+        if (sheet && border != std::array<u32, 4>{}) {
+            std::vector<SpriteRegion> bordered(sheet->regions().begin(), sheet->regions().end());
+            for (SpriteRegion& region : bordered) {
+                region.border = border;
+            }
+            return SpriteSheet(sheet->texture(), std::move(bordered), pixelsPerUnit);
         }
         return sheet;
     }
@@ -342,7 +373,12 @@ Result<SpriteSheet> SpriteSheetLoader::load(assets::AssetLoadContext& context,
                                               textureSize->x, textureSize->y));
             return false;
         }
-        list.push_back({.name = std::string(*name), .position = *position, .size = *size});
+        const Result<std::array<u32, 4>> border = readBorder(item, where);
+        if (!border) {
+            result = Unexpected(border.error());
+            return false;
+        }
+        list.push_back({.name = std::string(*name), .position = *position, .size = *size, .border = *border});
         return true;
     });
     TESERRA_TRY(result);

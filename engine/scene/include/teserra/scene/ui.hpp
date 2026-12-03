@@ -1,0 +1,157 @@
+#pragma once
+
+// The game UI (docs/adr/0032-game-ui.md, docs/architecture/ui.md): entities with a UiRect, anchored to the
+// screen or to a parent rect, drawn after the scene in UI units with the origin at the bottom-left and +Y up.
+//
+//   const ecs::Entity panel = level.spawn();
+//   level.add<UiRect>(panel, UiRect::anchored({0.0F, 1.0F}, {16.0F, -16.0F}, {240.0F, 64.0F}));  // top-left
+//   level.add<SpriteRenderer>(panel, SpriteRenderer{.texture = white, .tint = dark});
+//   level.add<Text>(panel, Text{.text = "Health", .size = 24.0F, .pivot = {0.5F, 0.5F}});
+//
+// An entity's Transform, if it has one, moves, scales and turns the rect after layout, around its pivot,
+// with its children: tweens animate UI without touching the layout.
+
+#include <teserra/core/math.hpp>
+#include <teserra/core/types.hpp>
+#include <teserra/ecs/entity.hpp>
+#include <teserra/ecs/type_key.hpp>
+
+#include <string_view>
+#include <vector>
+
+namespace teserra::ecs {
+class SystemContext;
+class World;
+} // namespace teserra::ecs
+
+namespace teserra::scene {
+
+/// A UI element's place on the screen, or inside the UiRect of its nearest ancestor (Parent) that has one.
+struct UiRect {
+    /// The anchored span of the parent, 0 to 1 from its bottom-left: equal values anchor to a point, {0, 0}
+    /// and {1, 1} stretch with the parent.
+    Vec2 anchorMin{0.5F};
+    Vec2 anchorMax{0.5F};
+    /// The point of this rect that position places, 0 to 1 from its bottom-left.
+    Vec2 pivot{0.5F};
+    /// UI units from the anchors (at the pivot) to the pivot.
+    Vec2 position{0.0F};
+    /// The size, added to the anchored span: with point anchors it is the size itself; with stretched
+    /// anchors a negative size insets.
+    Vec2 size{100.0F};
+    /// Higher layers draw over lower ones and take the mouse first; children add theirs to their parent's.
+    i16 layer = 0;
+    /// Hidden rects and their children are not drawn or hit.
+    bool visible = true;
+    /// Takes the mouse: hit testing finds it, and UiPointer::overUi tells the game to ignore the click.
+    bool blocksInput = false;
+    /// Children are drawn and hit only inside this rect (rotated children are not cut).
+    bool clipChildren = false;
+
+    /// A rect of `size` whose pivot, at the same point as the anchor, sits `position` from it.
+    [[nodiscard]] static UiRect anchored(Vec2 anchor, Vec2 position, Vec2 size) noexcept {
+        return {
+            .anchorMin = anchor, .anchorMax = anchor, .pivot = anchor, .position = position, .size = size};
+    }
+    /// A rect covering its parent, inset by `inset` on every side.
+    [[nodiscard]] static UiRect filled(f32 inset = 0.0F) noexcept {
+        return {.anchorMin = Vec2{0.0F}, .anchorMax = Vec2{1.0F}, .size = Vec2{-2.0F * inset}};
+    }
+};
+
+/// Where a UiRect landed this frame, written by the layout system. Read it, do not write it.
+struct UiResolved {
+    /// The rect in UI units, before the visual transform.
+    Rect rect{};
+    /// The visual transforms of this rect and its ancestors, applied around their pivots.
+    Mat4 visual{1.0F};
+    /// What this rect is cut to, when an ancestor clips its children.
+    Rect clip{};
+    bool clipped = false;
+    /// This rect and every ancestor are visible.
+    bool visible = true;
+    i16 layer = 0;
+    /// How many UI ancestors it has: children draw over parents of the same layer.
+    u16 depth = 0;
+};
+
+/// The screen the UI is laid out on, a resource of every Scene that the App fills each frame.
+struct UiScreen {
+    /// The output's size in framebuffer pixels; zero lays nothing out.
+    UVec2 outputSize{0U};
+    /// The window's size in window coordinates, the units of the mouse position.
+    UVec2 windowSize{0U};
+    /// The mouse in window coordinates, origin at the top-left.
+    Vec2 mousePosition{0.0F};
+    /// The left mouse button.
+    bool mouseDown = false;
+    bool mousePressed = false;
+    bool mouseReleased = false;
+    /// Menu input of this frame: arrows, the d-pad and the left stick to move the focus (UiFocus), Enter and
+    /// the gamepad's South button to confirm.
+    bool navUp = false;
+    bool navDown = false;
+    bool navLeft = false;
+    bool navRight = false;
+    bool confirm = false;
+};
+
+/// How UI units map to pixels, a resource of every Scene.
+struct UiSettings {
+    /// The output height, in UI units, at which one unit is one pixel.
+    f32 referenceHeight = 720.0F;
+    /// Rounds the scale down to a whole number (at least 1), for pixel art.
+    bool integerScale = false;
+};
+
+/// Pixels per UI unit for an output of `outputSize`; 0 for an empty output.
+[[nodiscard]] f32 uiScale(const UiSettings& settings, UVec2 outputSize) noexcept;
+/// The screen in UI units: the output divided by uiScale().
+[[nodiscard]] Vec2 uiScreenSize(const UiSettings& settings, UVec2 outputSize) noexcept;
+/// A window position (top-left origin) in UI units (bottom-left origin).
+[[nodiscard]] Vec2 windowToUi(const UiSettings& settings, const UiScreen& screen, Vec2 window) noexcept;
+
+/// Where the mouse points in the UI, a resource of every Scene updated in PreUpdate from last frame's layout.
+struct UiPointer {
+    /// UI units.
+    Vec2 position{0.0F};
+    /// The topmost visible input-blocking rect under the mouse, or a null entity.
+    ecs::Entity hovered{};
+    /// Whether the mouse is over such a rect: the game should ignore clicks then.
+    bool overUi = false;
+};
+
+/// The topmost visible input-blocking rect containing `point` (UI units): the highest layer, then the
+/// deepest, then the newest entity. A null entity if there is none.
+[[nodiscard]] ecs::Entity uiHitTest(ecs::World& world, Vec2 point);
+
+/// The layout system's working memory, a resource so a steady-state frame allocates nothing.
+struct UiLayoutScratch {
+    struct Node {
+        u32 depth = 0;
+        ecs::Entity entity{};
+        ecs::Entity parent{}; ///< the nearest ancestor with a UiRect, or null
+    };
+    std::vector<Node> order;
+    /// Per entity index: 1 + the position in `resolved` of this frame's layout of it, or 0.
+    std::vector<u32> slots;
+    std::vector<UiResolved> resolved;
+};
+
+inline constexpr std::string_view kUiLayoutSystemName = "teserra.ui_layout";
+inline constexpr std::string_view kUiPointerSystemName = "teserra.ui_pointer";
+
+/// Resolves every UiRect into its UiResolved, parents first; new elements get one through commands.
+/// Registered by Scene in PostUpdate.
+void uiLayoutSystem(ecs::SystemContext& context);
+/// Updates UiPointer. Registered by Scene in PreUpdate.
+void uiPointerSystem(ecs::SystemContext& context);
+
+} // namespace teserra::scene
+
+TESERRA_COMPONENT(teserra::scene::UiRect, "UiRect");
+TESERRA_COMPONENT(teserra::scene::UiResolved, "UiResolved");
+TESERRA_COMPONENT(teserra::scene::UiScreen, "UiScreen");
+TESERRA_COMPONENT(teserra::scene::UiSettings, "UiSettings");
+TESERRA_COMPONENT(teserra::scene::UiPointer, "UiPointer");
+TESERRA_COMPONENT(teserra::scene::UiLayoutScratch, "UiLayoutScratch");

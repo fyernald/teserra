@@ -112,13 +112,15 @@ Vec4 tweenValue(const TweenTrack& track) noexcept {
 
 void tweenSystem(ecs::SystemContext& context) {
     TESERRA_PROFILE_FUNCTION();
-    const f32 dt = context.resource<const Time>().deltaSeconds();
+    const Time& time = context.resource<const Time>();
+    const f32 dt = time.deltaSeconds();
+    const f32 realDt = time.unscaledDeltaSeconds();
     auto& finished = context.resource<ecs::Events<TweenFinished>>();
     for (auto [entity, tween] : context.view<Tween>()) {
         u32 index = 0;
         while (index < tween.count) {
             TweenTrack& track = tween.tracks[index];
-            track.time += dt;
+            track.time += track.unscaled ? realDt : dt;
             // Repeating tracks keep their time within one period, so it never loses precision.
             if (track.mode != TweenMode::Once && track.duration > 0.0F) {
                 const f32 period = track.mode == TweenMode::PingPong ? 2.0F * track.duration : track.duration;

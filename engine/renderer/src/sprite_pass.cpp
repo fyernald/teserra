@@ -91,6 +91,10 @@ Result<std::unique_ptr<SpritePass>> SpritePass::create(rhi::Device& device,
                        device.createShaderModule({.stage = rhi::ShaderStage::Fragment,
                                                   .blob = shaders::kSpriteUnlitFrag,
                                                   .debugName = "sprite_unlit fragment"}));
+    TESERRA_TRY_ASSIGN(pass->m_premultipliedShader,
+                       device.createShaderModule({.stage = rhi::ShaderStage::Fragment,
+                                                  .blob = shaders::kSpriteUnlitPremultipliedFrag,
+                                                  .debugName = "sprite_unlit premultiplied fragment"}));
     constexpr std::array kMaterialEntries{rhi::BindGroupLayoutEntry{
         .binding = 0, .type = rhi::BindingType::SampledTexture, .visibility = rhi::ShaderStage::Fragment}};
     TESERRA_TRY_ASSIGN(
@@ -150,6 +154,7 @@ SpritePass::~SpritePass() {
     m_device.destroy(m_drawLayout);
     m_device.destroy(m_materialLayout);
     m_device.destroy(m_fragmentShader);
+    m_device.destroy(m_premultipliedShader);
     m_device.destroy(m_vertexShader);
 }
 
@@ -245,7 +250,7 @@ rhi::GraphicsPipelineHandle SpritePass::pipeline(const FrameTarget& target, Spri
     }
     Result<rhi::GraphicsPipelineHandle> created = m_device.createGraphicsPipeline({
         .vertexShader = m_vertexShader,
-        .fragmentShader = m_fragmentShader,
+        .fragmentShader = blend == SpriteBlend::Premultiplied ? m_premultipliedShader : m_fragmentShader,
         .layout = m_pipelineLayout,
         .vertexBuffers = std::span(&kSpriteVertexBuffer, 1),
         .vertexAttributes = kSpriteVertexAttributes,
@@ -390,6 +395,60 @@ void SpritePass::execute(PassContext& context, rhi::CommandList& commands) {
     if (std::ranges::find(m_clearedTargets, scene.texture) == m_clearedTargets.end()) {
         beginTarget(scene, Color{});
         commands.endRenderPass();
+    }
+}
+
+void SpritePass::drawOverlay(PassContext& context, rhi::CommandList& commands,
+                             std::span<const SpriteDrawItem> sprites, const CameraData& camera,
+                             const FrameTarget& target) {
+    if (sprites.empty()) {
+        return;
+    }
+    m_batcher.prepare(sprites);
+    const std::optional<UploadRing::Allocation> vertices =
+        context.uploads().allocate(m_batcher.vertexBytes(), kVertexAlignment);
+    if (!vertices) {
+        return; // allocate() asserted
+    }
+    m_batcher.writeVertices(sprites, vertices->memory);
+    m_stats.uiSprites = static_cast<u32>(sprites.size());
+
+    commands.beginRenderPass(
+        {.colorAttachments = {
+             {.texture = target.texture, .loadOp = rhi::LoadOp::Load, .storeOp = rhi::StoreOp::Store}}});
+    const auto width = static_cast<f32>(target.size.x);
+    const auto height = static_cast<f32>(target.size.y);
+    commands.setViewport({.x = 0.0F, .y = 0.0F, .width = width, .height = height});
+    commands.setScissor({.x = 0, .y = 0, .width = target.size.x, .height = target.size.y});
+    context.bindCamera(commands, camera);
+    commands.bindIndexBuffer(m_indices, rhi::IndexType::Uint16);
+    Bound bound;
+    const std::span<const u32> order = m_batcher.order();
+    for (const SpriteBatch& batch : m_batcher.batches()) {
+        const bool ready =
+            batch.texture != target.texture &&
+            (batch.material != nullptr ? bindMaterialDraw(commands, bound, target, *batch.material,
+                                                          batch.texture, vertices->buffer, vertices->offset)
+                                       : bindDraw(commands, bound, target, batch.blend, batch.texture, false,
+                                                  vertices->buffer, vertices->offset));
+        if (ready) {
+            commands.drawIndexed({.indexCount = batch.spriteCount * 6,
+                                  .vertexOffset = static_cast<i32>(batch.firstSprite * 4)});
+            ++m_stats.drawCalls;
+        }
+    }
+    commands.endRenderPass();
+}
+
+void UiPass::declare(PassBuilder& builder) {
+    builder.writes(PassResource::Output);
+}
+
+void UiPass::execute(PassContext& context, rhi::CommandList& commands) {
+    const FramePacket& packet = context.packet();
+    if (packet.uiView && !packet.uiSprites.empty()) {
+        m_sprites.drawOverlay(context, commands, packet.uiSprites, packet.uiView->camera,
+                              context.target(PassResource::Output));
     }
 }
 

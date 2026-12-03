@@ -51,6 +51,10 @@ class ImGuiPass;
 } // namespace teserra::debugui
 #endif
 
+namespace teserra::scene {
+struct UiScreen;
+}
+
 namespace teserra::engine {
 
 /// The program's arguments, as main() receives them: `.args = {argc, argv}`.
@@ -299,6 +303,8 @@ private:
     Result<void> mountAssets();
     // Creates m_renderer with its sprite and debug passes on the device.
     Result<void> createRenderer();
+    // Menu input for the UI: arrows, d-pad and left stick edges, Enter and South.
+    void fillUiNavigation(scene::UiScreen& screen);
     // One frame of the main loop: beginFrame(), the poll, finishFrame().
     void runFrame(const AppCallbacks& callbacks);
     // The frame boundary (scene switch, Startup) and a fresh input state and event queue.
@@ -370,6 +376,14 @@ private:
     platform::FrameTimer m_frameTimer;
     // When updateAndRender() last checked the asset files for hot reload.
     std::chrono::nanoseconds m_lastReloadCheck{};
+    // Which ways the left stick pointed last frame, so the UI's focus moves once per push.
+    struct StickDirections {
+        bool left = false;
+        bool up = false;
+        bool right = false;
+        bool down = false;
+    };
+    StickDirections m_uiStickWas{};
     platform::FixedStepAccumulator m_fixedStep;
     u64 m_frameCount = 0;
     bool m_frameOpen = false; // between beginFrame() and finishFrame()

@@ -13,6 +13,7 @@
 #include <teserra/rhi_null/null_device.hpp>
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/text.hpp>
+#include <teserra/scene/ui.hpp>
 #if TESERRA_HAS_RHI_OPENGL
 #include <teserra/rhi_opengl/opengl_backend.hpp>
 #endif
@@ -446,6 +447,17 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         } else {
             world.insertResource<platform::Input>(m_input);
         }
+        // What the UI lays out on and where the mouse is.
+        if (scene::UiScreen* screen = world.tryResource<scene::UiScreen>()) {
+            const rhi::Swapchain* swapchain = m_device ? m_device->swapchain() : nullptr;
+            screen->outputSize = swapchain != nullptr ? swapchain->size() : UVec2{0U};
+            screen->windowSize = m_window ? m_window->windowSize() : UVec2{0U};
+            screen->mousePosition = m_input.mousePosition();
+            screen->mouseDown = m_input.isDown(platform::MouseButton::Left);
+            screen->mousePressed = m_input.wasPressed(platform::MouseButton::Left);
+            screen->mouseReleased = m_input.wasReleased(platform::MouseButton::Left);
+            fillUiNavigation(*screen);
+        }
         if (world.tryResource<audio::Audio>() == nullptr) {
             world.insertResource<audio::Audio>(audio::Audio{.engine = m_audio.get()});
         }
@@ -459,7 +471,13 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
     }
     runPhase(ecs::Phase::PreUpdate);
 
-    const u32 steps = m_fixedStep.advance(m_frameTimer.delta());
+    // Fixed steps run on game time: slowed, stopped or frozen like the scene's.
+    std::chrono::nanoseconds gameDelta = m_frameTimer.delta();
+    if (active != nullptr && active->time().deltaSeconds() != active->time().unscaledDeltaSeconds()) {
+        gameDelta = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::duration<f32>(active->time().deltaSeconds()));
+    }
+    const u32 steps = m_fixedStep.advance(gameDelta);
 #if TESERRA_WITH_DEBUG_UI
     m_lastFixedSteps = steps;
 #endif
@@ -562,6 +580,29 @@ renderer::Renderer& App::renderer() {
     return *m_renderer;
 }
 
+void App::fillUiNavigation(scene::UiScreen& screen) {
+    const std::optional<u32> pad = m_input.firstGamepad();
+    const Vec2 stick = pad ? m_input.stick(*pad, platform::GamepadStick::Left) : Vec2{0.0F};
+    // The stick counts once when it goes past half way, until it comes back.
+    const auto held = [](f32 value) { return value > 0.5F; };
+    const bool up = held(stick.y);
+    const bool down = held(-stick.y);
+    const bool left = held(-stick.x);
+    const bool right = held(stick.x);
+    const auto pressed = [&](platform::Key key, platform::GamepadButton button) {
+        return m_input.wasPressed(key) || (pad && m_input.wasPressed(*pad, button));
+    };
+    screen.navUp = pressed(platform::Key::Up, platform::GamepadButton::DpadUp) || (up && !m_uiStickWas.up);
+    screen.navDown =
+        pressed(platform::Key::Down, platform::GamepadButton::DpadDown) || (down && !m_uiStickWas.down);
+    screen.navLeft =
+        pressed(platform::Key::Left, platform::GamepadButton::DpadLeft) || (left && !m_uiStickWas.left);
+    screen.navRight =
+        pressed(platform::Key::Right, platform::GamepadButton::DpadRight) || (right && !m_uiStickWas.right);
+    screen.confirm = pressed(platform::Key::Enter, platform::GamepadButton::South);
+    m_uiStickWas = {.left = left, .up = up, .right = right, .down = down};
+}
+
 Result<void> App::createRenderer() {
     TESERRA_TRY_ASSIGN(std::unique_ptr<renderer::Renderer> created,
                        renderer::Renderer::create(*m_device, {.scene = m_config.sceneTarget}));
@@ -571,7 +612,10 @@ Result<void> App::createRenderer() {
 #if TESERRA_WITH_DEBUG_UI
     m_spritePass = sprites.get();
 #endif
+    // The game UI draws with the sprite pass's pipelines, after the scene is composited.
+    auto ui = std::make_unique<renderer::UiPass>(*sprites);
     created->addPass(std::move(sprites));
+    created->addOverlayPass(std::move(ui));
     TESERRA_TRY_ASSIGN(std::unique_ptr<renderer::DebugPass> debug,
                        renderer::DebugPass::create(*m_device, created->frameGroupLayout()));
 #if TESERRA_WITH_DEBUG_UI

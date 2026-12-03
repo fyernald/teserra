@@ -1,6 +1,6 @@
 set(scene_render_tests "")
 if(TARGET teserra_renderer)
-    set(scene_render_tests render_extraction_test.cpp sprite_sheet_sprites_test.cpp tilemap_render_test.cpp tiled_scene_test.cpp tileset_test.cpp text_test.cpp particles_test.cpp sprite_animation_test.cpp)
+    set(scene_render_tests render_extraction_test.cpp sprite_sheet_sprites_test.cpp tilemap_render_test.cpp tiled_scene_test.cpp tileset_test.cpp text_test.cpp particles_test.cpp sprite_animation_test.cpp ui_widgets_test.cpp)
 endif()
 
 set(scene_audio_tests "")
@@ -10,7 +10,9 @@ endif()
 
 teserra_add_test(scene
     SOURCES
+        camera_shake_test.cpp
         collision_test.cpp
+        time_test.cpp
         hierarchy_test.cpp
         scene_systems_test.cpp
         scene_test.cpp
@@ -18,6 +20,7 @@ teserra_add_test(scene
         tilemap_test.cpp
         transform_test.cpp
         tween_test.cpp
+        ui_test.cpp
         ${scene_render_tests}
         ${scene_audio_tests}
     # The null backend gives the sprite sheet tests a device for their texture assets.

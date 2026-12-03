@@ -3,10 +3,15 @@
 #include <teserra/core/assert.hpp>
 #include <teserra/core/profile.hpp>
 #include <teserra/ecs/events.hpp>
+#include <teserra/scene/camera_shake.hpp>
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/scene_manager.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/scene/tween.hpp>
+#include <teserra/scene/ui.hpp>
+#if TESERRA_HAS_RENDERER
+#include <teserra/scene/ui_widgets.hpp>
+#endif
 #if TESERRA_HAS_AUDIO
 #include <teserra/scene/audio_components.hpp>
 #endif
@@ -50,6 +55,27 @@ Scene::Scene(std::string name)
         .readsResource<Time>()
         .sendsEvents<TweenFinished>();
 #endif
+    m_schedule.add(ecs::Phase::PostUpdate, std::string(kCameraShakeSystemName), cameraShakeSystem)
+        .writes<CameraShake>()
+        .readsResource<Time>();
+    m_world.insertResource<UiScreen>();
+    m_world.insertResource<UiSettings>();
+    m_world.insertResource<UiPointer>();
+    m_world.insertResource<UiLayoutScratch>();
+    m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiPointerSystemName), uiPointerSystem)
+        .reads<UiRect>()
+        .reads<UiResolved>()
+        .readsResource<UiScreen>()
+        .readsResource<UiSettings>()
+        .writesResource<UiPointer>();
+    m_schedule.add(ecs::Phase::PostUpdate, std::string(kUiLayoutSystemName), uiLayoutSystem)
+        .reads<UiRect>()
+        .reads<Transform>()
+        .reads<Parent>()
+        .writes<UiResolved>()
+        .readsResource<UiScreen>()
+        .readsResource<UiSettings>()
+        .writesResource<UiLayoutScratch>();
     m_world.insertResource<CollisionState>();
     ecs::addEvents<CollisionStarted>(m_world);
     ecs::addEvents<CollisionEnded>(m_world);
@@ -83,6 +109,25 @@ Scene::Scene(std::string name)
         .readsResource<CollisionState>()
         .writesResource<renderer::DebugDrawList>()
         .after(kCollisionSystemName);
+    m_world.insertResource<UiFocus>();
+    m_world.insertResource<UiWidgetState>();
+    ecs::addEvents<UiClicked>(m_world);
+    ecs::addEvents<UiValueChanged>(m_world);
+    m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiWidgetSystemName), uiWidgetSystem)
+        .reads<UiResolved>()
+        .writes<UiButton>()
+        .writes<UiSlider>()
+        .writes<SpriteRenderer>()
+        .readsResource<UiScreen>()
+        .writesResource<UiPointer>()
+        .writesResource<UiFocus>()
+        .writesResource<UiWidgetState>()
+        .sendsEvents<UiClicked>()
+        .sendsEvents<UiValueChanged>()
+        .after(kUiPointerSystemName);
+    m_schedule.add(ecs::Phase::PostUpdate, std::string(kUiProgressSystemName), uiProgressSystem)
+        .writes<UiProgressBar>()
+        .readsResource<Time>();
     ecs::addEvents<AnimationFinished>(m_world);
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kSpriteAnimationSystemName), spriteAnimationSystem)
         .writes<SpriteAnimation>()
@@ -96,11 +141,19 @@ Scene::Scene(std::string name)
         .after(kTransformSystemName);
     m_schedule.add(ecs::Phase::Extract, std::string(kRenderExtractionSystemName), renderExtractionSystem)
         .reads<Camera>()
+        .reads<CameraShake>()
         .reads<GlobalTransform>()
         .reads<SpriteRenderer>()
         .reads<TilemapRenderer>()
         .reads<Text>()
         .reads<ParticleEmitter>()
+        .reads<UiRect>()
+        .reads<UiResolved>()
+        .reads<UiNineSlice>()
+        .reads<UiProgressBar>()
+        .reads<UiSlider>()
+        .readsResource<UiScreen>()
+        .readsResource<UiSettings>()
         .writes<Tilemap>()
         .readsResource<Time>()
         .readsResource<PixelSnap>()
@@ -131,6 +184,7 @@ void Scene::reset() {
     m_world.destroyAll();
     m_world.resource<Time>() = Time{};
     m_world.resource<CollisionState>() = CollisionState{};
+    m_world.resource<UiPointer>() = UiPointer{};
     // Each update moves the current events to the previous ones and drops the previous ones: after two,
     // none are left.
     ecs::updateEvents(m_world);

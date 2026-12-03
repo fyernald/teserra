@@ -55,6 +55,10 @@ With clips (#437), reference machine, runs alternated with the build before it: 
 
 10,000 entities with ping-pong and looping tweens (#428), 50 samples, mean on the reference machine: the tween system alone takes **0.37 ms** a frame with one scale track each, **1.04 ms** with position, scale and rotation tracks each. `teserra_scene_bench "[tween]"`.
 
+## UI layout (`scene/ui_bench.cpp`)
+
+1,000 nested rects, 100 chains of 10 with clips (#431), 50 samples, mean on the reference machine: **0.17 ms** a frame. A frame of 200 widgets (buttons, sliders, progress bars, nine-slice panels; systems and extraction, #432): **0.06 ms**. `teserra_scene_bench "[ui]"`.
+
 ## Particles (`scene/particles_bench.cpp`)
 
 10,000 live particles in 20 emitters of 500, kept steady by emission (#408). 50 samples, mean, Desktop A (i7-14700KF, Release): a frame's simulation (PostUpdate: transforms and particles) **19.9 µs**; their extraction into sprite items **98.0 µs**. `teserra_scene_bench "[particles]"`.

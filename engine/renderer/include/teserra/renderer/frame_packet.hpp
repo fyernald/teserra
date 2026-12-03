@@ -10,6 +10,7 @@
 #include <teserra/renderer/render_target.hpp>
 #include <teserra/rhi/handles.hpp>
 
+#include <optional>
 #include <vector>
 
 namespace teserra::renderer {
@@ -61,6 +62,10 @@ struct SpriteDrawItem {
     Vec2 pivot{0.5F};
     /// Multiplies the texture, in linear values.
     Color tint{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    /// A flash over the sprite, in linear values: its color goes to flash.rgb by flash.a (0 none, 1 only the
+    /// flash color), keeping the alpha. A multiplying tint cannot make a sprite white; this can. Custom
+    /// materials receive it at vertex location 3 and may apply it.
+    Color flash{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 0.0F};
     rhi::TextureHandle texture{};
     SpriteBlend blend = SpriteBlend::Alpha;
     /// Draws with this material instead of sprite_unlit (docs/architecture/renderer.md#sprite-materials):
@@ -98,6 +103,12 @@ struct FramePacket {
     /// Debug lines in world space, two vertices each (DebugDrawList), drawn over everything by the debug
     /// pass.
     std::vector<DebugVertex> debugLines;
+    /// Game UI (docs/adr/0032-game-ui.md): drawn into the output after the scene is composited, through
+    /// uiView, sorted like sprites. Neither is affected by the scene target or the cameras.
+    std::vector<SpriteDrawItem> uiSprites;
+    /// The UI's view; without it the UI is not drawn. Its viewport and clear color are ignored: the UI covers
+    /// the output and draws over it.
+    std::optional<RenderView> uiView;
 
     /// Empties every array, keeping the memory.
     void clear() noexcept {
@@ -105,6 +116,8 @@ struct FramePacket {
         sprites.clear();
         tilemapChunks.clear();
         debugLines.clear();
+        uiSprites.clear();
+        uiView.reset();
     }
 };
 

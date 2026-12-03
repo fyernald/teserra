@@ -37,8 +37,10 @@ struct SpritePassStats {
     u32 batches = 0;
     /// Tilemap chunks of the packet with quads.
     u32 tilemapChunks = 0;
-    /// Sprite batches and tilemap chunks drawn, over all views.
+    /// Sprite batches and tilemap chunks drawn, over all views, and the UI's batches.
     u32 drawCalls = 0;
+    /// UI sprites of the packet (drawOverlay()).
+    u32 uiSprites = 0;
 };
 
 /// Draws the frame's sprites for every view, in SpriteBatcher order, and its tilemap chunks: each before the
@@ -69,6 +71,12 @@ public:
     [[nodiscard]] std::string_view name() const override { return "Sprites"; }
     void declare(PassBuilder& builder) override;
     void execute(PassContext& context, rhi::CommandList& commands) override;
+
+    /// Draws `sprites` through `camera` over what `target` holds, covering it: the UI, after the scene is
+    /// composited (UiPass). Its stats add to execute()'s.
+    void drawOverlay(PassContext& context, rhi::CommandList& commands,
+                     std::span<const SpriteDrawItem> sprites, const CameraData& camera,
+                     const FrameTarget& target);
 
     /// Destroys the bind groups kept for `texture`. Call it before destroying a texture that sprites used.
     void forgetTexture(rhi::TextureHandle texture);
@@ -141,6 +149,7 @@ private:
     PipelineCache m_materialPipelines;
     rhi::ShaderModuleHandle m_vertexShader;
     rhi::ShaderModuleHandle m_fragmentShader;
+    rhi::ShaderModuleHandle m_premultipliedShader;
     rhi::BindGroupLayoutHandle m_materialLayout;
     rhi::PipelineLayoutHandle m_pipelineLayout;
     rhi::SamplerHandle m_sampler;
@@ -153,6 +162,22 @@ private:
     // The targets cleared this frame; reused every frame.
     std::vector<rhi::TextureHandle> m_clearedTargets;
     SpritePassStats m_stats;
+};
+
+/// Draws the packet's UI (FramePacket::uiSprites through uiView) into the output, after the composite pass:
+/// an overlay pass (Renderer::addOverlayPass()) that draws with the sprite pass's pipelines.
+class UiPass final : public RenderPass {
+public:
+    /// `sprites` must outlive the pass.
+    explicit UiPass(SpritePass& sprites) noexcept
+        : m_sprites(sprites) {}
+
+    [[nodiscard]] std::string_view name() const override { return "UI"; }
+    void declare(PassBuilder& builder) override;
+    void execute(PassContext& context, rhi::CommandList& commands) override;
+
+private:
+    SpritePass& m_sprites;
 };
 
 } // namespace teserra::renderer

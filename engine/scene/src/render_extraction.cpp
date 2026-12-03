@@ -2,9 +2,12 @@
 
 #include <teserra/core/log.hpp>
 #include <teserra/renderer/debug_draw.hpp>
+#include <teserra/scene/camera_shake.hpp>
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/time.hpp>
 #include <teserra/scene/transform.hpp>
+#include <teserra/scene/ui.hpp>
+#include <teserra/scene/ui_widgets.hpp>
 
 #include <algorithm>
 #include <array>
@@ -13,6 +16,7 @@
 #include <functional>
 #include <limits>
 #include <span>
+#include <utility>
 #include <variant>
 
 namespace teserra::scene {
@@ -224,7 +228,7 @@ namespace {
 void extractTexts(ecs::SystemContext& context, RenderExtraction& extraction) {
     const DefaultFont* const fallback = context.tryResource<const DefaultFont>();
     for (const auto& [entity, text, global] : context.view<const Text, const GlobalTransform>()) {
-        if (!text.visible || text.text.empty()) {
+        if (!text.visible || text.text.empty() || context.has<UiRect>(entity)) {
             continue;
         }
         const assets::Asset<renderer::Font>& asset =
@@ -272,6 +276,212 @@ void extractTexts(ecs::SystemContext& context, RenderExtraction& extraction) {
                 .sortDepth = text.sortDepth,
             });
         }
+    }
+}
+
+// An axis-aligned UI quad from `min` to `max` showing `uv`, cut to `clip`: false when nothing is left.
+bool clipQuad(const Rect& clip, Vec2& min, Vec2& max, renderer::UvRect& uv) noexcept {
+    const Vec2 cutMin{std::max(min.x, clip.position.x), std::max(min.y, clip.position.y)};
+    const Vec2 cutMax{std::min(max.x, clip.position.x + clip.size.x),
+                      std::min(max.y, clip.position.y + clip.size.y)};
+    if (cutMin.x >= cutMax.x || cutMin.y >= cutMax.y) {
+        return false;
+    }
+    const Vec2 size = max - min;
+    const Vec2 uvSize = uv.max - uv.min;
+    // The image's rows go down from the top of the quad.
+    uv = {.min = {uv.min.x + (((cutMin.x - min.x) / size.x) * uvSize.x),
+                  uv.min.y + (((max.y - cutMax.y) / size.y) * uvSize.y)},
+          .max = {uv.min.x + (((cutMax.x - min.x) / size.x) * uvSize.x),
+                  uv.min.y + (((max.y - cutMin.y) / size.y) * uvSize.y)}};
+    min = cutMin;
+    max = cutMax;
+    return true;
+}
+
+// Adds the UI quad at `corner` (bottom-left, before the visual transform) of `size` to the UI sprites, cut to
+// the clip of `resolved` when its visual transform keeps it axis-aligned.
+void pushUiQuad(std::vector<renderer::SpriteDrawItem>& sprites, const UiResolved& resolved, Vec2 corner,
+                Vec2 size, renderer::SpriteDrawItem item) {
+    item.pivot = {0.0F, 1.0F}; // the quad's bottom-left corner at its origin
+    item.layer = resolved.layer;
+    const Mat4& visual = resolved.visual;
+    const bool axisAligned =
+        visual[0][1] == 0.0F && visual[1][0] == 0.0F && visual[0][0] > 0.0F && visual[1][1] > 0.0F;
+    if (resolved.clipped && axisAligned) {
+        Vec2 min = Vec2{visual * Vec4{corner, 0.0F, 1.0F}};
+        Vec2 max = Vec2{visual * Vec4{corner + size, 0.0F, 1.0F}};
+        if (!clipQuad(resolved.clip, min, max, item.uv)) {
+            return;
+        }
+        item.world = Mat4{1.0F};
+        item.world[3] = Vec4{min, 0.0F, 1.0F};
+        item.size = max - min;
+    } else {
+        Mat4 place{1.0F};
+        place[3] = Vec4{corner, 0.0F, 1.0F};
+        item.world = visual * place;
+        item.size = size;
+    }
+    sprites.push_back(item);
+}
+
+// The nine pieces of `item` over the rect at `corner` of `size` (UI units), from borders in texels of a
+// texture `texture` texels large: corners keep their size, edges and the middle stretch.
+void pushNineSlice(std::vector<renderer::SpriteDrawItem>& sprites, const UiResolved& resolved, Vec2 corner,
+                   Vec2 size, const UiNineSlice& slice, Vec2 texture, const renderer::SpriteDrawItem& item) {
+    const f32 unit = slice.unitsPerTexel;
+    Vec4 units = slice.border * unit; // left, top, right, bottom
+    // A rect smaller than its borders shrinks them in proportion.
+    const f32 across = units.x + units.z;
+    const f32 down = units.y + units.w;
+    if (across > size.x && across > 0.0F) {
+        units.x *= size.x / across;
+        units.z *= size.x / across;
+    }
+    if (down > size.y && down > 0.0F) {
+        units.y *= size.y / down;
+        units.w *= size.y / down;
+    }
+    const std::array<f32, 4> xs{0.0F, units.x, size.x - units.z, size.x};
+    const std::array<f32, 4> ys{0.0F, units.w, size.y - units.y, size.y}; // bottom to top
+    const renderer::UvRect uv = item.uv;
+    const std::array<f32, 4> us{uv.min.x, uv.min.x + (slice.border.x / texture.x),
+                                uv.max.x - (slice.border.z / texture.x), uv.max.x};
+    // The image's rows go down from the top: the bottom of the rect shows the bottom of the region.
+    const std::array<f32, 4> vs{uv.max.y, uv.max.y - (slice.border.w / texture.y),
+                                uv.min.y + (slice.border.y / texture.y), uv.min.y};
+    for (usize row = 0; row < 3; ++row) {
+        for (usize column = 0; column < 3; ++column) {
+            const Vec2 piece{xs[column + 1] - xs[column], ys[row + 1] - ys[row]};
+            if (piece.x <= 0.0F || piece.y <= 0.0F) {
+                continue;
+            }
+            renderer::SpriteDrawItem part = item;
+            part.uv = {.min = {us[column], vs[row + 1]}, .max = {us[column + 1], vs[row]}};
+            pushUiQuad(sprites, resolved, corner + Vec2{xs[column], ys[row]}, piece, part);
+        }
+    }
+}
+
+// The part of the rect a bar filled to `value` covers.
+std::pair<Vec2, Vec2> filledPart(const Rect& rect, f32 value, UiFillDirection direction) noexcept {
+    const f32 amount = std::clamp(value, 0.0F, 1.0F);
+    switch (direction) {
+        case UiFillDirection::LeftToRight:
+            break;
+        case UiFillDirection::RightToLeft:
+            return {{rect.position.x + (rect.size.x * (1.0F - amount)), rect.position.y},
+                    {rect.size.x * amount, rect.size.y}};
+        case UiFillDirection::BottomToTop:
+            return {rect.position, {rect.size.x, rect.size.y * amount}};
+    }
+    return {rect.position, {rect.size.x * amount, rect.size.y}};
+}
+
+// The game UI (docs/adr/0032-game-ui.md): every visible UiRect's SpriteRenderer fills it, and its Text is
+// laid out inside it, in a list of their own drawn through the UI view.
+void extractUi(ecs::SystemContext& context, RenderExtraction& extraction) {
+    const UiScreen& screen = context.resource<const UiScreen>();
+    const Vec2 size = uiScreenSize(context.resource<const UiSettings>(), screen.outputSize);
+    if (size.x <= 0.0F || size.y <= 0.0F) {
+        return;
+    }
+    std::vector<renderer::SpriteDrawItem>& sprites = extraction.packet.uiSprites;
+    const DefaultFont* const fallback = context.tryResource<const DefaultFont>();
+    for (const auto& [entity, resolved, rect] : context.view<const UiResolved, const UiRect>()) {
+        if (!resolved.visible ||
+            (resolved.clipped && (resolved.clip.size.x <= 0.0F || resolved.clip.size.y <= 0.0F))) {
+            continue;
+        }
+        const f32 depth = static_cast<f32>(resolved.depth) * 4.0F;
+        if (const SpriteRenderer* sprite = context.tryGet<const SpriteRenderer>(entity);
+            sprite != nullptr && sprite->visible) {
+            rhi::TextureHandle texture{};
+            if (!sprite->renderTarget.isNull()) {
+                const renderer::FrameTarget* const target =
+                    extraction.renderer != nullptr ? extraction.renderer->renderTarget(sprite->renderTarget)
+                                                   : nullptr;
+                texture = target != nullptr ? target->texture : rhi::TextureHandle{};
+            } else if (sprite->texture.isReady()) {
+                texture = sprite->texture.get().handle();
+            }
+            if (!texture.isNull()) {
+                const renderer::SpriteDrawItem item{
+                    .uv = sprite->uv,
+                    .tint = sprite->tint,
+                    .flash = sprite->flash,
+                    .texture = texture,
+                    .blend = sprite->blend,
+                    .material = sprite->material.isReady() ? &sprite->material.get() : nullptr,
+                    .sortDepth = depth};
+                const UiNineSlice* slice = context.tryGet<const UiNineSlice>(entity);
+                if (slice != nullptr && sprite->texture.isLoaded()) {
+                    pushNineSlice(sprites, resolved, resolved.rect.position, resolved.rect.size, *slice,
+                                  Vec2{sprite->texture.get().size()}, item);
+                } else if (item.tint.a > 0.0F) {
+                    pushUiQuad(sprites, resolved, resolved.rect.position, resolved.rect.size, item);
+                }
+                // Bars and sliders fill part of the rect over the sprite, with its texture.
+                const auto fill = [&](f32 value, UiFillDirection direction, Color color, f32 above) {
+                    const auto [corner, part] = filledPart(resolved.rect, value, direction);
+                    if (part.x > 0.0F && part.y > 0.0F) {
+                        renderer::SpriteDrawItem filled = item;
+                        filled.tint = color;
+                        filled.sortDepth = depth + above;
+                        pushUiQuad(sprites, resolved, corner, part, filled);
+                    }
+                };
+                if (const UiProgressBar* bar = context.tryGet<const UiProgressBar>(entity)) {
+                    if (bar->trail > bar->value) {
+                        fill(bar->trail, bar->direction, bar->trailColor, 0.25F);
+                    }
+                    fill(bar->value, bar->direction, bar->fill, 0.5F);
+                }
+                if (const UiSlider* slider = context.tryGet<const UiSlider>(entity)) {
+                    fill(slider->value, UiFillDirection::LeftToRight, slider->fill, 0.5F);
+                }
+            }
+        }
+        const Text* text = context.tryGet<const Text>(entity);
+        if (text == nullptr || !text->visible || text->text.empty()) {
+            continue;
+        }
+        const assets::Asset<renderer::Font>& asset =
+            !text->font.isNull() ? text->font : (fallback != nullptr ? fallback->font : text->font);
+        if (!asset.isReady() || !asset.get().atlas().isReady()) {
+            continue;
+        }
+        const renderer::Font& font = asset.get();
+        renderer::TextLayout& layout = extraction.textLayout;
+        renderer::layoutText(font.data(), text->text,
+                             {.size = text->size,
+                              .align = text->align,
+                              .wrapWidth = text->wrapWidth,
+                              .lineSpacing = text->lineSpacing},
+                             layout);
+        // text.pivot (top-left origin) maps that point of the block onto the same point of the rect.
+        const Vec2 anchor{resolved.rect.position.x + (text->pivot.x * resolved.rect.size.x),
+                          resolved.rect.position.y + resolved.rect.size.y -
+                              (text->pivot.y * resolved.rect.size.y)};
+        const Vec2 offset{-text->pivot.x * layout.size.x, text->pivot.y * layout.size.y};
+        const rhi::TextureHandle atlas = font.atlas().get().handle();
+        for (const renderer::PositionedGlyph& glyph : layout.glyphs) {
+            pushUiQuad(sprites, resolved, anchor + offset + glyph.min, glyph.max - glyph.min,
+                       {.uv = glyph.uv,
+                        .tint = text->color,
+                        .texture = atlas,
+                        .blend = renderer::SpriteBlend::Alpha,
+                        .material = &font.material(),
+                        .sortDepth = depth + 1.0F});
+        }
+    }
+    if (!sprites.empty()) {
+        Mat4 world{1.0F};
+        world[3] = Vec4{size * 0.5F, 0.0F, 1.0F};
+        extraction.packet.uiView = renderer::renderView(
+            renderer::Camera{.projection = Orthographic{.height = size.y}}, world, screen.outputSize,
+            static_cast<f32>(context.resource<const Time>().elapsedSeconds()));
     }
 }
 
@@ -354,10 +564,20 @@ void renderExtractionSystem(ecs::SystemContext& context) {
             size = target->size;
         }
         const bool snap = pixelsPerUnit > 0.0F && std::holds_alternative<Orthographic>(camera.projection);
-        const Mat4 world = snap ? snapToPixels(global.matrix, pixelsPerUnit) : global.matrix;
+        // Shake moves only the view: the camera's Transform stays as the game set it.
+        Mat4 shaken = global.matrix;
+        if (const CameraShake* const shake = context.tryGet<const CameraShake>(entity);
+            shake != nullptr && shake->trauma > 0.0F) {
+            const ShakeOffset offset = shakeOffset(*shake);
+            Transform local{.position = {offset.offset, 0.0F}};
+            local.setRotation2D(offset.roll);
+            shaken = shaken * local.matrix();
+        }
+        const Mat4 world = snap ? snapToPixels(shaken, pixelsPerUnit) : shaken;
         extraction.packet.views.push_back(renderer::renderView(camera, world, size, time));
         extraction.viewBounds.push_back(viewBounds(extraction.packet.views.back().camera));
     }
+    extractUi(context, extraction);
     if (extraction.viewBounds.empty()) {
         return;
     }
@@ -367,7 +587,7 @@ void renderExtractionSystem(ecs::SystemContext& context) {
     assets::AssetHandle lastAsset{};
     rhi::TextureHandle lastTexture{};
     for (const auto& [entity, sprite, global] : context.view<const SpriteRenderer, const GlobalTransform>()) {
-        if (!sprite.visible) {
+        if (!sprite.visible || context.has<UiRect>(entity)) {
             continue;
         }
         rhi::TextureHandle texture{};
@@ -400,6 +620,7 @@ void renderExtractionSystem(ecs::SystemContext& context) {
             .size = sprite.size,
             .pivot = sprite.pivot,
             .tint = sprite.tint,
+            .flash = sprite.flash,
             .texture = texture,
             .blend = sprite.blend,
             .material = sprite.material.isReady() ? &sprite.material.get() : nullptr,
