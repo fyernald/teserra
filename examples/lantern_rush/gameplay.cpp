@@ -6,6 +6,7 @@
 #include <iterator>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace lantern {
@@ -34,27 +35,38 @@ constexpr f32 kBoltSpeed = 14.0F;
 constexpr f32 kAimRange = 11.0F;
 constexpr u32 kMaxEnemies = 2000;
 constexpr u32 kMaxFloating = 48;
+constexpr u32 kMaxRemains = 60;
+// A bag takes the XP of drops this close to it, and no more than this many lie around.
+constexpr f32 kGoldMergeRadius = 1.2F;
+constexpr u32 kMaxGold = 250;
 
-// Sprite layers, bottom to top: the ground (0), the lantern's glow, sparks, shades, the bearer, bolts,
-// numbers.
-
-constexpr f32 kEmberOrbit = 2.2F;
+constexpr f32 kEmberOrbit = 2.0F;
 constexpr u32 kPuffPool = 32;
 constexpr f32 kPulseSpeed = 9.0F;
-// How long the hurt pose shows after a hit.
-constexpr f32 kHurtPoseSeconds = 0.3F;
+// How long the shooting clip takes: eight frames at 24 a second.
+constexpr f32 kShootSeconds = 8.0F / 24.0F;
 constexpr f32 kEpicFlashSeconds = 0.6F;
 constexpr f32 kEpicFlashAlpha = 0.28F;
 // The view's height in world units.
-constexpr f32 kViewHeight = 18.0F;
+constexpr f32 kViewHeight = 13.5F;
 // A hit: how long the enemy flashes white, and the push by kind (units a second), which decays.
 constexpr f32 kHitFlashSeconds = 0.09F;
 constexpr f32 kKnockShade = 7.0F;
 constexpr f32 kKnockBrute = 3.0F;
 constexpr f32 kKnockDecay = 12.0F;
 constexpr f32 kPopSeconds = 0.14F;
+// The width of the bearer's feet, for walking.
+constexpr f32 kBearerWidth = 0.6F;
+// Goblins closer than this head straight for the bearer instead of following the flow field.
+constexpr f32 kDirectRange = 1.5F;
+// How fast crowding goblins are pushed apart at most, in units a second.
+constexpr f32 kPushSpeed = 6.0F;
+// The neighbors a goblin is pushed out of at most.
+constexpr u32 kNeighbors = 12;
+// The sea around the island, the color of the pack's water (#47ABA9), linear.
+const Color kSea{.r = 0.063F, .g = 0.407F, .b = 0.397F, .a = 1.0F};
 
-const Color kGold{.r = 1.0F, .g = 0.8F, .b = 0.3F, .a = 1.0F};
+const Color kGold{.r = 1.0F, .g = 0.93F, .b = 0.55F, .a = 1.0F};
 
 Vec2 normalizedOr(Vec2 v, Vec2 fallback) {
     const f32 length = teserra::math::length(v);
@@ -82,6 +94,30 @@ Vec2 playerPosition(ecs::SystemContext& ctx, const GameState& state) {
 
 // --- Systems, in the order they run in Update -------------------------------------------------------------
 
+// The island's walls, for whatever walks or flies; nullptr before it is there.
+const scene::Tilemap* mapOf(ecs::SystemContext& ctx, const Island& island) {
+    return ctx.tryGet<const scene::Tilemap>(island.map);
+}
+
+// The demo's bearer strolls to one place after another around the start, along the walkable way there.
+Vec2 wander(GameState& state, Island& island, Vec2 at, f32 dt) {
+    const Vec2 feet = footing(at, kFeet);
+    island.wanderSeconds -= dt;
+    if (island.wanderSeconds <= 0.0F || teserra::math::length(island.wanderTo - feet) < 1.0F) {
+        for (int tries = 0; tries < 20; ++tries) {
+            const Vec2 to =
+                island.spawn + Vec2{(state.random() - 0.5F) * 40.0F, (state.random() - 0.5F) * 24.0F};
+            if (!island.walk.blocked(island.walk.cellAt(to))) {
+                island.wanderTo = to;
+                island.wander.build(island.walk, to);
+                island.wanderSeconds = 12.0F;
+                break;
+            }
+        }
+    }
+    return island.wander.empty() ? Vec2{} : island.wander.sample(feet);
+}
+
 void movePlayer(ecs::SystemContext& ctx) {
     GameState& state = ctx.resource<GameState>();
     const f32 dt = ctx.resource<const scene::Time>().deltaSeconds();
@@ -90,6 +126,7 @@ void movePlayer(ecs::SystemContext& ctx) {
     }
     state.seconds += dt;
     state.hurtCooldown = std::max(0.0F, state.hurtCooldown - dt);
+    state.shootSeconds = std::max(0.0F, state.shootSeconds - dt);
     state.soundTimer -= dt;
     const auto& input = ctx.resource<const platform::Input>();
     Vec2 direction =
@@ -113,87 +150,151 @@ void movePlayer(ecs::SystemContext& ctx) {
             }
         }
     }
+    Island& island = ctx.resource<Island>();
     if (state.autoplay) {
-        // A slow loop around the arena's center.
-        direction = {std::cos(state.seconds * 0.45F), std::sin(state.seconds * 0.3F)};
+        direction = wander(state, island, playerPosition(ctx, state), dt);
     }
     if (teserra::math::length(direction) > 1.0F) {
         direction = teserra::math::normalize(direction);
     }
     state.moving = teserra::math::length(direction) > 0.1F;
-    if (state.moving) {
-        if (std::abs(direction.x) > std::abs(direction.y)) {
-            state.facing = direction.x < 0.0F ? Facing::Left : Facing::Right;
-        } else {
-            state.facing = direction.y < 0.0F ? Facing::Down : Facing::Up;
-        }
+    if (state.moving && std::abs(direction.x) > 0.1F) {
+        state.facing = direction.x < 0.0F ? Facing::Left : Facing::Right;
     }
-    if (scene::Transform* transform = ctx.tryGet<scene::Transform>(state.player)) {
-        const Vec2 next = transform->position2D() + (direction * state.speed * dt);
-        const f32 limit = kArenaHalfSize - 0.5F;
-        transform->setPosition2D({std::clamp(next.x, -limit, limit), std::clamp(next.y, -limit, limit)});
+    const scene::Tilemap* map = mapOf(ctx, island);
+    const scene::TilemapLayer* walls = map != nullptr ? map->findLayer("collision") : nullptr;
+    scene::Transform* transform = ctx.tryGet<scene::Transform>(state.player);
+    if (walls == nullptr || transform == nullptr) {
+        return;
+    }
+    const scene::TilemapQuery query(*map, teserra::Mat4{1.0F});
+    const Vec2 next =
+        walk(query, *walls, transform->position2D(), direction * state.speed * dt, kBearerWidth, kFeet);
+    transform->setPosition2D(next);
+    if (scene::SpriteRenderer* sprite = ctx.tryGet<scene::SpriteRenderer>(state.player)) {
+        sprite->sortDepth = -(next.y - kFeet);
     }
 }
 
+// The camera follows the bearer and stops at the map's edges.
 void followPlayer(ecs::SystemContext& ctx) {
     const GameState& state = ctx.resource<const GameState>();
+    const Island& island = ctx.resource<const Island>();
+    const teserra::UVec2 output = ctx.resource<const scene::UiScreen>().outputSize;
+    const f32 halfHeight = kViewHeight * 0.5F;
+    const f32 halfWidth =
+        output.y > 0 ? halfHeight * static_cast<f32>(output.x) / static_cast<f32>(output.y) : halfHeight;
+    const auto within = [](f32 value, f32 half, f32 size) {
+        return size > 2.0F * half ? std::clamp(value, half, size - half) : size * 0.5F;
+    };
     const Vec2 at = playerPosition(ctx, state);
     if (scene::Transform* camera = ctx.tryGet<scene::Transform>(state.camera)) {
-        camera->setPosition2D(at);
+        camera->setPosition2D(
+            {within(at.x, halfWidth, island.size.x), within(at.y, halfHeight, island.size.y)});
     }
 }
 
-// What each kind of enemy is like; health grows with time (toughness).
+// What each kind of goblin is like; health grows with time (toughness).
 struct EnemySpec {
-    const Art::Clip* clip;
     balance::EnemyStats stats;
+    /// How large it draws, relative to its art.
+    f32 scale;
+    /// Its body: what keeps goblins apart.
+    f32 radius;
+    /// The width of its feet, for walking (below a cell, so every way is open to it).
+    f32 width;
+    /// Its collider's side.
+    f32 body;
+
+    /// How far below its position its feet are.
+    [[nodiscard]] constexpr f32 feet() const noexcept { return kFeet * scale; }
 };
 
-EnemySpec specOf(EnemyKind kind, const Art& art) {
+EnemySpec specOf(EnemyKind kind) {
     switch (kind) {
         case EnemyKind::Wisp:
-            return {.clip = &art.wisp, .stats = balance::kWisp};
+            return {.stats = balance::kWisp, .scale = 0.9F, .radius = 0.3F, .width = 0.55F, .body = 0.65F};
         case EnemyKind::Brute:
-            return {.clip = &art.brute, .stats = balance::kBrute};
+            return {.stats = balance::kBrute, .scale = 1.4F, .radius = 0.55F, .width = 0.8F, .body = 1.2F};
         case EnemyKind::Lord:
-            return {.clip = &art.lord, .stats = balance::kLord};
+            return {.stats = balance::kLord, .scale = 2.2F, .radius = 0.9F, .width = 0.85F, .body = 2.0F};
         case EnemyKind::Shade:
             break;
     }
-    return {.clip = &art.shade, .stats = balance::kShade};
+    return {.stats = balance::kShade, .scale = 1.0F, .radius = 0.36F, .width = 0.6F, .body = 0.8F};
 }
 
-ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, Vec2 around,
-                       EnemyKind kind) {
-    // On a circle just outside the view (the camera shows about 32 x 18 units).
-    const f32 angle = state.random() * 6.2831853F;
-    const f32 distance = 19.0F + (state.random() * 4.0F);
-    Vec2 at = around + (Vec2{std::cos(angle), std::sin(angle)} * distance);
-    at = {std::clamp(at.x, -kArenaHalfSize, kArenaHalfSize),
-          std::clamp(at.y, -kArenaHalfSize, kArenaHalfSize)};
-    const EnemySpec spec = specOf(kind, art);
+const Art::Clip& enemyClip(const Art& art, EnemyKind kind, EnemyAction action, Facing facing) {
+    return art.enemies[static_cast<usize>(kind)][static_cast<usize>(action)][static_cast<usize>(facing)];
+}
+
+// Whether a goblin may appear at `at`: free ground with a way to the bearer.
+bool canSpawn(const Island& island, Vec2 at, const EnemySpec& spec) {
+    if (!canStand(island, at, spec.width, spec.feet(), 0.02F)) {
+        return false;
+    }
+    const scene::FlowField& field = island.way->field();
+    return field.empty() ||
+           field.cost(field.grid().cellAt(footing(at, spec.feet()))) != scene::FlowField::kUnreachable;
+}
+
+// Just outside the view (13.5 units high, about 24 wide) around `around`; nothing if a few tries find no
+// ground there.
+std::optional<Vec2> spawnPoint(GameState& state, const Island& island, Vec2 around, const EnemySpec& spec) {
+    const Vec2 half{kViewHeight * 0.5F * 16.0F / 9.0F, kViewHeight * 0.5F};
+    for (int tries = 0; tries < 16; ++tries) {
+        const f32 margin = 1.2F + (state.random() * 2.5F);
+        const f32 along = (state.random() * 2.0F) - 1.0F;
+        const f32 side = state.random() < 0.5F ? -1.0F : 1.0F;
+        const Vec2 outer = half + Vec2{margin};
+        const Vec2 offset = state.random() < half.x / (half.x + half.y)
+                                ? Vec2{along * outer.x, side * outer.y}
+                                : Vec2{side * outer.x, along * outer.y};
+        if (canSpawn(island, around + offset, spec)) {
+            return around + offset;
+        }
+    }
+    return std::nullopt;
+}
+
+// Anywhere on the island but next to the bearer, for the stress run's crowd.
+std::optional<Vec2> stressPoint(GameState& state, const Island& island, Vec2 around, const EnemySpec& spec) {
+    for (int tries = 0; tries < 32; ++tries) {
+        const Vec2 at{state.random() * island.size.x, state.random() * island.size.y};
+        if (teserra::math::length(at - around) > 4.0F && canSpawn(island, at, spec)) {
+            return at;
+        }
+    }
+    return std::nullopt;
+}
+
+ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, Vec2 at, EnemyKind kind) {
+    const EnemySpec spec = specOf(kind);
     const f32 toughening = std::max(0.0F, state.seconds - balance::kToughnessFrom);
     const f32 health = spec.stats.health * (1.0F + (toughening / balance::kToughnessSeconds));
     ecs::Commands& commands = ctx.commands();
     const ecs::Entity enemy = commands.create();
-    commands.add<scene::Transform>(enemy, scene::Transform{.position = {at, 0.0F}});
-    commands.add<scene::SpriteRenderer>(enemy,
-                                        scene::SpriteRenderer{.size = Vec2{spec.stats.size}, .layer = 3});
-    commands.add<scene::Collider>(
-        enemy, scene::Collider{.size = Vec2{spec.stats.size * 0.8F}, .layer = kEnemyLayer, .mask = 0});
+    commands.add<scene::Transform>(
+        enemy, scene::Transform{.position = {at, 0.0F}, .scale = {spec.scale, spec.scale, 1.0F}});
+    commands.add<scene::SpriteRenderer>(
+        enemy, scene::SpriteRenderer{.layer = layer::actor, .sortDepth = -(at.y - spec.feet())});
+    commands.add<scene::Collider>(enemy,
+                                  scene::Collider{.size = Vec2{spec.body}, .layer = kEnemyLayer, .mask = 0});
     commands.add<Enemy>(enemy, Enemy{.kind = kind,
                                      .health = health,
                                      .maxHealth = health,
                                      .speed = spec.stats.speed + (state.random() * 0.4F),
                                      .xp = spec.stats.xp});
-    // Each starts somewhere in its idle, so a crowd does not move in step.
+    // Each starts somewhere in its run, so a crowd does not move in step.
     commands.add<scene::SpriteAnimation>(
-        enemy, scene::SpriteAnimation{.clip = *spec.clip, .setSize = false, .time = state.random()});
+        enemy, scene::SpriteAnimation{.clip = enemyClip(art, kind, EnemyAction::Run, Facing::Right),
+                                      .time = state.random()});
     if (state.stressEnemies > 0) {
-        // Every shade breathes: the tween system at thousands of entities.
+        // Every goblin breathes: the tween system at thousands of entities.
         scene::Tween tween;
         static_cast<void>(
-            tween.add(scene::TweenTrack::scale(Vec3{1.0F}, Vec3{1.15F, 1.15F, 1.0F},
+            tween.add(scene::TweenTrack::scale(Vec3{spec.scale, spec.scale, 1.0F},
+                                               Vec3{spec.scale * 1.15F, spec.scale * 1.15F, 1.0F},
                                                0.4F + (0.4F * state.random()), teserra::Ease::SineInOut)
                           .repeating(scene::TweenMode::PingPong)));
         commands.add<scene::Tween>(enemy, tween);
@@ -202,13 +303,13 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
     return enemy;
 }
 
-// The mix of the crowd by time: shades, then wisps and later brutes.
-EnemyKind nextKind(GameState& state) {
+// The mix of the crowd by its level: torches, then TNT goblins and later barrels.
+EnemyKind nextKind(GameState& state, u32 crowd) {
     const f32 roll = state.random();
-    if (state.seconds > balance::kBrutesFrom && roll < balance::kBruteShare) {
+    if (crowd >= balance::kBrutesFromLevel && roll < balance::kBruteShare) {
         return EnemyKind::Brute;
     }
-    if (state.seconds > balance::kWispsFrom && roll < balance::kWispShare) {
+    if (crowd >= balance::kWispsFromLevel && roll < balance::kWispShare) {
         return EnemyKind::Wisp;
     }
     return EnemyKind::Shade;
@@ -220,64 +321,106 @@ void spawnWaves(ecs::SystemContext& ctx) {
         return;
     }
     const Art& art = ctx.resource<const Art>();
+    const Island& island = ctx.resource<const Island>();
     const Vec2 around = playerPosition(ctx, state);
     if (state.stressEnemies > 0) {
         while (state.enemies < state.stressEnemies) {
-            spawnEnemy(ctx, state, art, around, EnemyKind::Shade);
+            const std::optional<Vec2> at = stressPoint(state, island, around, specOf(EnemyKind::Shade));
+            if (!at) {
+                break;
+            }
+            spawnEnemy(ctx, state, art, *at, EnemyKind::Shade);
         }
         return;
     }
-    const f32 perSecond =
-        std::min(balance::kSpawnPerSecond + (state.seconds / balance::kSecondsPerExtraSpawn),
-                 balance::kMaxSpawnPerSecond);
-    state.spawnBudget += perSecond * ctx.resource<const scene::Time>().deltaSeconds();
-    while (state.spawnBudget >= 1.0F && state.enemies < kMaxEnemies) {
+    // Thin at first; the crowd and how many of it live at once grow with the bearer's level.
+    const u32 crowd = balance::crowdLevel(state.level, state.seconds);
+    const u32 cap = std::min(balance::maxAlive(crowd), kMaxEnemies);
+    state.spawnBudget += balance::spawnsPerSecond(crowd) * ctx.resource<const scene::Time>().deltaSeconds();
+    while (state.spawnBudget >= 1.0F && state.enemies < cap) {
         state.spawnBudget -= 1.0F;
-        spawnEnemy(ctx, state, art, around, nextKind(state));
-    }
-    // The Shade Lord, one at a time.
-    if (state.seconds >= state.nextLordSeconds && state.lord == ecs::Entity{}) {
-        state.lord = spawnEnemy(ctx, state, art, around, EnemyKind::Lord);
-        state.nextLordSeconds = state.seconds + balance::kLordEverySeconds;
-        play(ctx, state, art.lordRoar, 0.8F, true);
-        state.shakeRequest += 0.5F;
+        const EnemyKind kind = nextKind(state, crowd);
+        if (const std::optional<Vec2> at = spawnPoint(state, island, around, specOf(kind))) {
+            spawnEnemy(ctx, state, art, *at, kind);
+        }
     }
     state.spawnBudget = std::min(state.spawnBudget, 1.0F);
+    // The Goblin Chief, one at a time.
+    if (state.seconds >= state.nextLordSeconds && state.lord == ecs::Entity{}) {
+        if (const std::optional<Vec2> at = spawnPoint(state, island, around, specOf(EnemyKind::Lord))) {
+            state.lord = spawnEnemy(ctx, state, art, *at, EnemyKind::Lord);
+            state.nextLordSeconds = state.seconds + balance::kLordEverySeconds;
+            play(ctx, state, art.lordRoar, 0.8F, true);
+            state.shakeRequest += 0.5F;
+        }
+    }
 }
 
+// Goblins follow the flow field around water, cliffs and trees to the bearer, push each other apart so they
+// never pile into one spot, and attack once there.
 void chase(ecs::SystemContext& ctx) {
-    const GameState& state = ctx.resource<const GameState>();
+    GameState& state = ctx.resource<GameState>();
     if (state.phase != RoundPhase::Playing) {
         return;
     }
     const f32 dt = ctx.resource<const scene::Time>().deltaSeconds();
     const Vec2 target = playerPosition(ctx, state);
-    const auto& grid = ctx.resource<const scene::CollisionState>();
-    const u64 frame = ctx.resource<const scene::Time>().frame();
-    std::vector<ecs::Entity> near;
-    usize index = 0;
-    for (auto [entity, transform, enemy] : ctx.view<scene::Transform, Enemy>()) {
+    Island& island = ctx.resource<Island>();
+    const scene::Tilemap* map = mapOf(ctx, island);
+    const scene::TilemapLayer* walls = map != nullptr ? map->findLayer("collision") : nullptr;
+    if (walls == nullptr) {
+        return;
+    }
+    island.way->update(island.walk, footing(target, kFeet), ctx.jobs());
+    const scene::FlowField& field = island.way->field();
+    const scene::TilemapQuery query(*map, teserra::Mat4{1.0F});
+    const Art& art = ctx.resource<const Art>();
+    // Where everyone stands first, so each can be pushed out of its neighbors. One view for both passes:
+    // they visit the goblins in the same order.
+    auto goblins = ctx.view<scene::Transform, Enemy, scene::SpriteRenderer, scene::SpriteAnimation>();
+    CrowdGrid& crowd = island.crowd;
+    crowd.clear();
+    for (auto [entity, transform, enemy, sprite, animation] : goblins) {
+        crowd.add(transform.position2D(), specOf(enemy.kind).radius);
+    }
+    crowd.build(island.size);
+    u32 index = 0;
+    for (auto [entity, transform, enemy, sprite, animation] : goblins) {
+        const EnemySpec spec = specOf(enemy.kind);
         const Vec2 at = transform.position2D();
-        Vec2 step = normalizedOr(target - at, {}) * enemy.speed;
-        step += enemy.knock;
-        enemy.knock *= std::max(0.0F, 1.0F - (kKnockDecay * dt));
-        // A quarter of the crowd each frame pushes away from its neighbors, so the shades spread out instead
-        // of collapsing into one point; four frames cover everyone.
-        if ((index++ & 3U) == (frame & 3U)) {
-            near.clear();
-            scene::queryRadius(grid, at, balance::kShade.size * 0.9F, kEnemyLayer, near);
-            Vec2 push{};
-            for (const ecs::Entity other : near) {
-                if (other == entity) {
-                    continue;
-                }
-                if (const scene::Transform* neighbor = ctx.tryGet<const scene::Transform>(other)) {
-                    push += normalizedOr(at - neighbor->position2D(), {1.0F, 0.0F});
-                }
+        const Vec2 toBearer = target - at;
+        const f32 distance = teserra::math::length(toBearer);
+        Vec2 heading = normalizedOr(toBearer, {});
+        if (distance > kDirectRange) {
+            const Vec2 flow = field.sample(footing(at, spec.feet()));
+            if (teserra::math::dot(flow, flow) > 0.25F) {
+                heading = flow;
             }
-            step += push * 4.0F;
         }
-        transform.setPosition2D(at + (step * dt));
+        const f32 stop = 0.45F + (spec.radius * 0.5F);
+        Vec2 step = distance > stop ? heading * (enemy.speed * dt) : Vec2{};
+        const Vec2 push = crowd.push(index++, kNeighbors);
+        const f32 pushed = teserra::math::length(push);
+        const f32 most = kPushSpeed * dt;
+        step += pushed > most ? push * (most / pushed) : push;
+        step += enemy.knock * dt;
+        enemy.knock *= std::max(0.0F, 1.0F - (kKnockDecay * dt));
+        const Vec2 next = walk(query, *walls, at, step, spec.width, spec.feet());
+        transform.setPosition2D(next);
+        sprite.sortDepth = -(next.y - spec.feet());
+        if (state.autoplay && !canStand(island, next, spec.width, spec.feet(), -0.01F)) {
+            ++state.inWalls;
+        }
+        // It looks where it goes, and swings once it is there.
+        const f32 look = distance < kDirectRange ? toBearer.x : heading.x;
+        if (std::abs(look) > 0.2F) {
+            enemy.facing = look < 0.0F ? Facing::Left : Facing::Right;
+        }
+        enemy.action = distance < stop + 0.3F ? EnemyAction::Attack : EnemyAction::Run;
+        const Art::Clip& clip = enemyClip(art, enemy.kind, enemy.action, enemy.facing);
+        if (animation.clip != clip) {
+            animation.clip = clip;
+        }
     }
 }
 
@@ -290,7 +433,7 @@ void fire(ecs::SystemContext& ctx) {
     if (state.fireTimer > 0.0F) {
         return;
     }
-    // The nearest shade in range.
+    // The nearest goblin in range.
     const Vec2 from = playerPosition(ctx, state);
     std::vector<ecs::Entity> inRange;
     scene::queryRadius(ctx.resource<const scene::CollisionState>(), from, kAimRange, kEnemyLayer, inRange);
@@ -313,16 +456,26 @@ void fire(ecs::SystemContext& ctx) {
     state.fireTimer = state.fireInterval;
     const Art& art = ctx.resource<const Art>();
     const f32 aim = std::atan2(nearest->y, nearest->x);
+    // The archer's clip for this direction, from straight up (0) to straight down (4).
+    const f32 elevation = std::atan2(nearest->y, std::abs(nearest->x));
+    state.shot = static_cast<u32>(std::clamp(2.0F - std::round(elevation / 0.7853982F), 0.0F, 4.0F));
+    state.shootSeconds = kShootSeconds;
+    ++state.shotSerial;
+    if (!state.moving) {
+        state.facing = nearest->x < 0.0F ? Facing::Left : Facing::Right;
+    }
     ecs::Commands& commands = ctx.commands();
     for (u32 i = 0; i < state.bolts; ++i) {
         // Extra bolts fan out around the aim.
         const f32 angle = aim + ((static_cast<f32>(i) - (static_cast<f32>(state.bolts - 1) * 0.5F)) * 0.18F);
         const ecs::Entity bolt = commands.create();
-        commands.add<scene::Transform>(bolt, scene::Transform{.position = {from, 0.0F}});
-        commands.add<scene::SpriteRenderer>(bolt, scene::SpriteRenderer{.texture = art.bolt,
-                                                                        .size = Vec2{0.6F},
-                                                                        .blend = scene::SpriteBlend::Additive,
-                                                                        .layer = 5});
+        scene::Transform transform{.position = {from, 0.0F}};
+        transform.setRotation2D(angle);
+        commands.add<scene::Transform>(bolt, transform);
+        commands.add<scene::SpriteRenderer>(bolt, scene::SpriteRenderer{.texture = art.arrow.texture,
+                                                                        .uv = art.arrow.uv,
+                                                                        .size = art.arrow.size,
+                                                                        .layer = layer::shot});
         commands.add<Bolt>(bolt, Bolt{.velocity = Vec2{std::cos(angle), std::sin(angle)} * kBoltSpeed,
                                       .damage = state.damage,
                                       .pierce = state.pierce});
@@ -343,7 +496,7 @@ void spawnNumber(ecs::SystemContext& ctx, GameState& state, Vec2 at, f32 damage)
                                                   .color = kGold,
                                                   .align = scene::TextAlign::Center,
                                                   .pivot = {0.5F, 0.0F},
-                                                  .layer = 6});
+                                                  .layer = layer::number});
     commands.add<Floating>(number);
     // A pop out of the hit, then a drift upward that slows.
     const Vec3 from{at + Vec2{0.0F, 0.4F}, 0.0F};
@@ -355,34 +508,51 @@ void spawnNumber(ecs::SystemContext& ctx, GameState& state, Vec2 at, f32 damage)
     commands.add<scene::Tween>(number, tween);
 }
 
-// A thin health bar over an enemy, children of it so they follow and go with it.
-void addHealthBar(ecs::SystemContext& ctx, const Art& art, ecs::Entity owner, f32 size) {
+// A thin health bar over an enemy, children of it so they follow, scale and go with it.
+void addHealthBar(ecs::SystemContext& ctx, const Art& art, ecs::Entity owner) {
     ecs::Commands& commands = ctx.commands();
-    const f32 width = size * 0.8F;
-    const Vec3 above{0.0F, (size * 0.5F) + 0.12F, 0.0F};
+    constexpr f32 kWidth = 0.8F;
+    const Vec3 above{0.0F, 0.8F, 0.0F};
     const ecs::Entity back = commands.create();
     commands.add<scene::Transform>(back, scene::Transform{.position = above});
     commands.add<scene::SpriteRenderer>(
         back, scene::SpriteRenderer{.texture = art.white,
-                                    .size = Vec2{width + 0.06F, 0.16F},
+                                    .size = Vec2{kWidth + 0.06F, 0.14F},
                                     .tint = {.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 0.8F},
-                                    .layer = 5});
+                                    .layer = layer::bar});
     commands.add<scene::Parent>(back, scene::Parent{owner});
     const ecs::Entity fill = commands.create();
     commands.add<scene::Transform>(fill,
-                                   scene::Transform{.position = above - Vec3{width * 0.5F, 0.0F, 0.0F}});
+                                   scene::Transform{.position = above - Vec3{kWidth * 0.5F, 0.0F, 0.0F}});
     commands.add<scene::SpriteRenderer>(
         fill, scene::SpriteRenderer{.texture = art.white,
-                                    .size = Vec2{width, 0.1F},
+                                    .size = Vec2{kWidth, 0.08F},
                                     .pivot = {0.0F, 0.5F},
                                     .tint = {.r = 0.9F, .g = 0.12F, .b = 0.1F, .a = 1.0F},
-                                    .layer = 5,
+                                    .layer = layer::bar,
                                     .sortDepth = 1.0F});
     commands.add<scene::Parent>(fill, scene::Parent{owner});
     commands.add<EnemyBar>(fill, EnemyBar{.owner = owner});
 }
 
-// Damages a shade and shows the number; at zero health the shade is banished and drops a spark worth its XP.
+// A one-shot effect at `at`, gone when its clip ends.
+void spawnRemains(ecs::SystemContext& ctx, GameState& state, const Art::Clip& clip, Vec2 at, f32 scale,
+                  teserra::i16 on) {
+    if (state.remains >= kMaxRemains) {
+        return;
+    }
+    ++state.remains;
+    ecs::Commands& commands = ctx.commands();
+    const ecs::Entity remains = commands.create();
+    commands.add<scene::Transform>(remains,
+                                   scene::Transform{.position = {at, 0.0F}, .scale = {scale, scale, 1.0F}});
+    commands.add<scene::SpriteRenderer>(
+        remains, scene::SpriteRenderer{.layer = on, .sortDepth = -(at.y - (kFeet * scale))});
+    commands.add<scene::SpriteAnimation>(remains, scene::SpriteAnimation{.clip = clip});
+    commands.add<Remains>(remains);
+}
+
+// Damages a goblin and shows the number; at zero health it falls and drops a bag of gold worth its XP.
 void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs::Entity target, Enemy& enemy,
                  f32 damage, Vec2 away) {
     enemy.health -= damage;
@@ -394,18 +564,24 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
         enemy.knock = normalizedOr(away, {}) * (enemy.kind == EnemyKind::Brute ? kKnockBrute : kKnockShade);
     }
     if (enemy.health > 0.0F) {
-        if (!enemy.bar && enemy.kind != EnemyKind::Lord) {
+        // Only the barrels outlast a few arrows; a bar over every goblin would double the entities of a
+        // horde.
+        if (!enemy.bar && enemy.kind == EnemyKind::Brute) {
             enemy.bar = true;
-            addHealthBar(ctx, art, target, specOf(enemy.kind, art).stats.size);
+            addHealthBar(ctx, art, target);
         }
         return;
     }
+    const f32 size = specOf(enemy.kind).scale;
     if (enemy.kind == EnemyKind::Brute) {
         state.hitStopRequest = std::max(state.hitStopRequest, 0.04F);
+        spawnRemains(ctx, state, art.boom, where, 0.8F, layer::burst); // the powder in the barrel
     } else if (enemy.kind == EnemyKind::Lord) {
         state.hitStopRequest = std::max(state.hitStopRequest, 0.22F);
         state.shakeRequest += 0.9F;
+        spawnRemains(ctx, state, art.boom, where, 1.8F, layer::burst);
     }
+    spawnRemains(ctx, state, art.skull, where, size, layer::actor);
     ecs::Commands& commands = ctx.commands();
     commands.destroy(target);
     --state.enemies;
@@ -413,31 +589,55 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
     if (state.puffCount < state.puffs.size()) {
         state.puffs[state.puffCount++] = where;
     }
-    const auto dropSpark = [&](Vec2 at, u32 xp) {
-        const ecs::Entity spark = commands.create();
-        commands.add<scene::Transform>(spark, scene::Transform{.position = {at, 0.0F}});
+    const Island& island = ctx.resource<const Island>();
+    const auto dropGold = [&](Vec2 at, u32 xp) {
+        // Never out of reach in the water or behind a wall.
+        if (island.walk.blocked(island.walk.cellAt(at))) {
+            at = where;
+        }
+        // A bag already lying there takes it, so a long fight does not leave thousands of them.
+        std::vector<ecs::Entity> lying;
+        scene::queryRadius(ctx.resource<const scene::CollisionState>(), at, kGoldMergeRadius, kSparkLayer,
+                           lying);
+        for (const ecs::Entity other : lying) {
+            if (Spark* bag = ctx.tryGet<Spark>(other);
+                bag != nullptr && !bag->homing && bag->popping < 0.0F) {
+                bag->xp += xp;
+                return;
+            }
+        }
+        if (state.gold >= kMaxGold) {
+            state.bankedXp += xp; // in the next bag that does drop
+            return;
+        }
+        ++state.gold;
+        xp += std::exchange(state.bankedXp, 0U);
+        const f32 width = xp > 1 ? 0.75F : 0.5F;
+        const ecs::Entity gold = commands.create();
+        commands.add<scene::Transform>(gold, scene::Transform{.position = {at, 0.0F}});
         commands.add<scene::SpriteRenderer>(
-            spark, scene::SpriteRenderer{.size = Vec2{xp > 1 ? 0.9F : 0.6F}, .layer = 2});
-        commands.add<scene::Collider>(spark,
+            gold, scene::SpriteRenderer{.texture = art.gold.texture,
+                                        .uv = art.gold.uv,
+                                        .size = {width, width * art.gold.size.y / art.gold.size.x},
+                                        .layer = layer::loot});
+        commands.add<scene::Collider>(gold,
                                       scene::Collider{.size = Vec2{0.4F}, .layer = kSparkLayer, .mask = 0});
-        commands.add<Spark>(spark, Spark{.xp = xp});
-        commands.add<scene::SpriteAnimation>(
-            spark, scene::SpriteAnimation{.clip = art.coin, .setSize = false, .time = state.random()});
+        commands.add<Spark>(gold, Spark{.xp = xp});
     };
     if (enemy.kind == EnemyKind::Lord) {
-        // A burst of 24 big sparks in a ring.
+        // A burst of 24 big bags in a ring.
         for (u32 i = 0; i < 24; ++i) {
             const f32 angle = 6.2831853F * static_cast<f32>(i) / 24.0F;
-            dropSpark(
-                where + (Vec2{std::cos(angle), std::sin(angle)} * (1.0F + (0.6F * static_cast<f32>(i % 3)))),
-                5);
+            dropGold(where +
+                         (Vec2{std::cos(angle), std::sin(angle)} * (1.0F + (0.6F * static_cast<f32>(i % 3)))),
+                     5);
         }
         state.lord = {};
         state.lordFell = true;
         state.lordFellAt = where;
         return;
     }
-    dropSpark(where, enemy.xp);
+    dropGold(where, enemy.xp);
 }
 
 void hitEnemies(ecs::SystemContext& ctx) {
@@ -449,19 +649,21 @@ void hitEnemies(ecs::SystemContext& ctx) {
     const auto& grid = ctx.resource<const scene::CollisionState>();
     const Art& art = ctx.resource<const Art>();
     ecs::Commands& commands = ctx.commands();
+    const scene::Tilemap* map = mapOf(ctx, ctx.resource<const Island>());
+    const scene::TilemapLayer* walls = map != nullptr ? map->findLayer("collision") : nullptr;
     std::vector<ecs::Entity> touched;
     bool hit = false;
     for (auto [entity, transform, bolt] : ctx.view<scene::Transform, Bolt>()) {
         const Vec2 at = transform.position2D() + (bolt.velocity * dt);
         transform.setPosition2D(at);
         bolt.life -= dt;
-        bool spent = bolt.life <= 0.0F;
+        bool spent = bolt.life <= 0.0F || (walls != nullptr && stopsArrows(*walls, at));
         touched.clear();
         scene::queryRadius(grid, at, 0.4F, kEnemyLayer, touched);
         for (const ecs::Entity target : touched) {
             Enemy* enemy = ctx.tryGet<Enemy>(target);
             if (spent || enemy == nullptr || enemy->health <= 0.0F || target == bolt.lastHit) {
-                continue; // dead already this frame, or the shade this bolt just passed through
+                continue; // dead already this frame, or the goblin this arrow just passed through
             }
             damageEnemy(ctx, state, art, target, *enemy, bolt.damage, bolt.velocity);
             bolt.lastHit = target;
@@ -481,7 +683,7 @@ void hitEnemies(ecs::SystemContext& ctx) {
     }
 }
 
-// Embers circle the bearer and burn the shades they touch, each shade at most once per burn interval.
+// Fire spirits circle the bearer and burn the goblins they touch, each at most once per burn interval.
 void burnWithEmbers(ecs::SystemContext& ctx) {
     GameState& state = ctx.resource<GameState>();
     if (state.phase != RoundPhase::Playing) {
@@ -524,7 +726,7 @@ void burnWithEmbers(ecs::SystemContext& ctx) {
     }
 }
 
-// Every few seconds a ring of light expands from the bearer and strikes each shade it sweeps over, once.
+// Every few seconds a shockwave expands from the bearer and strikes each goblin it sweeps over, once.
 void pulse(ecs::SystemContext& ctx) {
     GameState& state = ctx.resource<GameState>();
     if (state.phase != RoundPhase::Playing) {
@@ -543,9 +745,8 @@ void pulse(ecs::SystemContext& ctx) {
             commands.add<scene::SpriteRenderer>(
                 ring, scene::SpriteRenderer{.texture = art.ring,
                                             .size = Vec2{0.1F},
-                                            .tint = {.r = 1.0F, .g = 0.9F, .b = 0.6F, .a = 0.9F},
-                                            .blend = scene::SpriteBlend::Additive,
-                                            .layer = 1});
+                                            .tint = {.r = 1.0F, .g = 0.96F, .b = 0.8F, .a = 0.9F},
+                                            .layer = layer::ring});
             commands.add<Pulse>(ring, Pulse{.maxRadius = balance::pulseRadius(state.pulseLevel),
                                             .damage = balance::pulseDamage(state.pulseLevel)});
             play(ctx, state, art.pulse, 0.5F);
@@ -624,6 +825,7 @@ void collectSparks(ecs::SystemContext& ctx) {
             spark.popping -= dt;
             if (spark.popping < 0.0F) {
                 ctx.commands().destroy(entity);
+                --state.gold;
             }
             continue;
         }
@@ -802,86 +1004,77 @@ void feel(ecs::SystemContext& ctx) {
     }
 }
 
-// The bearer's clip follows what it does and where it looks; a new one starts from its first frame.
+// The archer's clip follows what it does and where it looks: it runs, draws its bow standing, or waits, and
+// is a skull once fallen. A new clip, and each shot, starts from the first frame.
 void animateBearer(ecs::SystemContext& ctx) {
-    const GameState& state = ctx.resource<const GameState>();
+    GameState& state = ctx.resource<GameState>();
     scene::SpriteAnimation* animation = ctx.tryGet<scene::SpriteAnimation>(state.player);
     if (animation == nullptr) {
         return;
     }
-    BearerPose pose = BearerPose::Idle;
+    const Art& art = ctx.resource<const Art>();
+    const auto facing = static_cast<usize>(state.facing);
+    const Art::Clip* clip = &art.knightIdle[facing];
+    bool again = false;
     if (state.phase == RoundPhase::GameOver) {
-        pose = BearerPose::Death;
-    } else if (state.hurtCooldown > balance::kHurtCooldown - kHurtPoseSeconds) {
-        pose = BearerPose::Hurt;
+        clip = &art.knightDeath;
     } else if (state.moving && state.phase == RoundPhase::Playing) {
-        pose = BearerPose::Walk;
+        clip = &art.knightRun[facing];
+    } else if (state.shootSeconds > 0.0F) {
+        clip = &art.knightShoot[state.shot][facing];
+        again = state.shownShot != state.shotSerial;
     }
-    const Art::Clip& clip = ctx.resource<const Art>().bearerClip(pose, state.facing);
-    if (animation->clip != clip) {
-        animation->clip = clip;
+    state.shownShot = state.shotSerial;
+    if (animation->clip != *clip || again) {
+        animation->clip = *clip;
         animation->play();
+    }
+}
+
+// Skulls and blasts go once they have played.
+void clearRemains(ecs::SystemContext& ctx) {
+    GameState& state = ctx.resource<GameState>();
+    const f32 dt = ctx.resource<const scene::Time>().deltaSeconds();
+    for (auto [entity, animation, remains] : ctx.view<const scene::SpriteAnimation, Remains>()) {
+        remains.seconds += dt;
+        if (animation.finished || remains.seconds > 3.0F) {
+            ctx.commands().destroy(entity);
+            --state.remains;
+        }
     }
 }
 
 } // namespace
 
-void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool autoplay) {
+bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool autoplay) {
     ecs::World& world = level.world();
     // A demo and a stress run start at once; a player starts on the title screen.
     GameState state{.phase = autoplay || stressEnemies > 0 ? RoundPhase::Playing : RoundPhase::Title,
                     .stressEnemies = stressEnemies,
                     .autoplay = autoplay};
-
-    // The ground: plain stone with speckled, cracked and bricked tiles scattered over it.
-    scene::Tilemap map;
-    scene::TilemapLayer& ground = map.addLayer("ground");
-    const auto half = static_cast<int>(kArenaHalfSize);
-    for (int y = -half; y < half; ++y) {
-        for (int x = -half; x < half; ++x) {
-            // The same pattern every run: a hash of the cell picks the variant.
-            const u32 hash =
-                (static_cast<u32>(x + half) * 73856093U) ^ (static_cast<u32>(y + half) * 19349663U);
-            const u32 roll = (hash >> 4U) % 100U;
-            ground.setTile(IVec2{x, y}, roll < 76U ? 1U : (roll < 84U ? 2U : (roll < 92U ? 3U : 4U)));
-        }
+    Island island;
+    if (!buildIsland(level, art, island)) {
+        return false;
     }
-    const ecs::Entity arena = level.spawn();
-    level.add<scene::Transform>(arena);
-    level.add<scene::Tilemap>(arena, std::move(map));
-    // Darkened, so the lantern's light and the crowd stand out.
-    level.add<scene::TilemapRenderer>(
-        arena, scene::TilemapRenderer{.tileset = art.ground, .tint = {.r = 0.45F, .g = 0.45F, .b = 0.5F}});
 
+    // The bearer: the blue archer.
     state.player = level.spawn();
-    level.add<scene::Transform>(state.player);
-    // 32 texels at 16 per unit: the bearer's cell is two units, its body about one.
-    level.add<scene::SpriteRenderer>(state.player, scene::SpriteRenderer{.size = Vec2{2.0F}, .layer = 4});
+    level.add<scene::Transform>(state.player, scene::Transform{.position = {island.spawn, 0.0F}});
+    level.add<scene::SpriteRenderer>(
+        state.player, scene::SpriteRenderer{.layer = layer::actor, .sortDepth = -(island.spawn.y - kFeet)});
     level.add<scene::Collider>(state.player,
                                scene::Collider{.size = Vec2{0.7F}, .layer = kPlayerLayer, .mask = 0});
     level.add<Player>(state.player);
-    level.add<scene::SpriteAnimation>(
-        state.player,
-        scene::SpriteAnimation{.clip = art.bearerClip(BearerPose::Idle, Facing::Down), .setSize = false});
-    // The lantern's light: a large soft glow that rides on the bearer.
-    const ecs::Entity glow = level.spawn();
-    level.add<scene::Transform>(glow);
-    level.add<scene::SpriteRenderer>(
-        glow, scene::SpriteRenderer{.texture = art.glow,
-                                    .size = Vec2{9.0F},
-                                    .tint = {.r = 1.0F, .g = 0.75F, .b = 0.4F, .a = 0.35F},
-                                    .blend = scene::SpriteBlend::Additive,
-                                    .layer = 1});
-    scene::setParent(world, glow, state.player);
+    level.add<scene::SpriteAnimation>(state.player, scene::SpriteAnimation{.clip = art.knightIdle[0]});
 
     state.camera = level.spawn();
-    level.add<scene::Transform>(state.camera);
-    level.add<scene::CameraShake>(state.camera, scene::CameraShake{.maxOffset = 0.5F, .maxRoll = 0.03F});
-    level.add<scene::Camera>(state.camera,
-                             scene::Camera{.projection = scene::Orthographic{.height = kViewHeight},
-                                           .clearColor = {.r = 0.003F, .g = 0.003F, .b = 0.006F, .a = 1.0F}});
+    level.add<scene::Transform>(state.camera, scene::Transform{.position = {island.spawn, 0.0F}});
+    level.add<scene::CameraShake>(state.camera, scene::CameraShake{.maxOffset = 0.35F, .maxRoll = 0.012F});
+    level.add<scene::Camera>(
+        state.camera,
+        scene::Camera{.projection = scene::Orthographic{.height = kViewHeight}, .clearColor = kSea});
 
-    // The puff pool: dark smoke where shades are banished, and a great flare for the Shade Lord.
+    // The puff pool: dust where goblins fall, and a great flare for the Goblin Chief.
     for (u32 i = 0; i < kPuffPool; ++i) {
         const ecs::Entity puff = level.spawn();
         level.add<scene::Transform>(puff);
@@ -896,10 +1089,10 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
                                          .drag = 2.5F,
                                          .startSize = 0.7F,
                                          .endSize = 1.3F,
-                                         .startColor = {.r = 0.35F, .g = 0.25F, .b = 0.55F, .a = 0.55F},
-                                         .endColor = {.r = 0.1F, .g = 0.05F, .b = 0.2F, .a = 0.0F},
+                                         .startColor = {.r = 0.6F, .g = 0.45F, .b = 0.25F, .a = 0.5F},
+                                         .endColor = {.r = 0.4F, .g = 0.3F, .b = 0.2F, .a = 0.0F},
                                          .blend = scene::SpriteBlend::Alpha,
-                                         .layer = 2});
+                                         .layer = layer::loot});
         level.add<Puff>(puff, Puff{.index = i});
     }
     const ecs::Entity flare = level.spawn();
@@ -917,7 +1110,7 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
                                       .endSize = 0.1F,
                                       .startColor = {.r = 1.0F, .g = 0.85F, .b = 0.5F, .a = 1.0F},
                                       .endColor = {.r = 1.0F, .g = 0.3F, .b = 0.1F, .a = 0.0F},
-                                      .layer = 5});
+                                      .layer = layer::burst});
     level.add<Puff>(flare, Puff{.lord = true});
     const ecs::Entity epic = level.spawn();
     level.add<scene::Transform>(epic);
@@ -934,14 +1127,14 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
                                      .endSize = 0.1F,
                                      .startColor = {.r = 0.85F, .g = 0.4F, .b = 1.0F, .a = 1.0F},
                                      .endColor = {.r = 0.35F, .g = 0.1F, .b = 1.0F, .a = 0.0F},
-                                     .layer = 7});
+                                     .layer = layer::burst});
     level.add<Puff>(epic, Puff{.epic = true});
     const ecs::Entity veil = level.spawn();
     level.add<scene::Transform>(veil);
     level.add<scene::SpriteRenderer>(veil, scene::SpriteRenderer{.texture = art.white,
                                                                  .size = Vec2{40.0F, 24.0F},
                                                                  .blend = scene::SpriteBlend::Additive,
-                                                                 .layer = 18,
+                                                                 .layer = layer::veil,
                                                                  .visible = false});
     level.add<ScreenFlash>(veil);
     scene::setParent(world, veil, state.camera);
@@ -952,16 +1145,20 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
                    .clip = art.music, .bus = teserra::audio::Bus::Music, .volume = 0.5F, .loop = true});
     world.insertResource<GameState>(state);
     world.insertResource<Art>(art);
+    world.insertResource<Island>(std::move(island));
     if (autoplay) {
         startAutoplay(world);
     }
-    // 2-unit cells hold about four shades each when they crowd.
+    // 2-unit cells hold about four goblins each when they crowd.
     world.insertResource<scene::CollisionSettings>(scene::CollisionSettings{.cellSize = 2.0F});
 
     using ecs::Phase;
     auto& systems = level.systems();
     systems.add(Phase::Update, "lantern_move_player", movePlayer)
         .writesResource<GameState>()
+        .writesResource<Island>()
+        .reads<scene::Tilemap>()
+        .writes<scene::SpriteRenderer>()
         .readsResource<scene::Time>()
         .readsResource<platform::Input>()
         .readsResource<scene::UiScreen>()
@@ -970,20 +1167,28 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .writes<scene::Transform>();
     systems.add(Phase::Update, "lantern_follow_player", followPlayer)
         .readsResource<GameState>()
+        .readsResource<Island>()
+        .readsResource<scene::UiScreen>()
         .writes<scene::Transform>()
         .after("lantern_move_player");
     systems.add(Phase::Update, "lantern_spawn_waves", spawnWaves)
         .writesResource<GameState>()
+        .readsResource<Island>()
         .readsResource<teserra::audio::Audio>()
         .readsResource<Art>()
         .readsResource<scene::Time>()
         .reads<scene::Transform>()
         .after("lantern_follow_player");
     systems.add(Phase::Update, "lantern_chase", chase)
-        .readsResource<GameState>()
+        .writesResource<GameState>()
+        .writesResource<Island>()
+        .readsResource<Art>()
         .readsResource<scene::Time>()
         .readsResource<scene::CollisionState>()
+        .reads<scene::Tilemap>()
         .writes<scene::Transform>()
+        .writes<scene::SpriteRenderer>()
+        .writes<scene::SpriteAnimation>()
         .writes<Enemy>()
         .after("lantern_spawn_waves");
     systems.add(Phase::Update, "lantern_fire", fire)
@@ -995,7 +1200,10 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .reads<scene::Transform>()
         .after("lantern_chase");
     systems.add(Phase::Update, "lantern_hit_enemies", hitEnemies)
+        .writes<Spark>()
         .writesResource<GameState>()
+        .readsResource<Island>()
+        .reads<scene::Tilemap>()
         .readsResource<Art>()
         .readsResource<scene::Time>()
         .readsResource<scene::CollisionState>()
@@ -1005,7 +1213,9 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .writes<Enemy>()
         .after("lantern_fire");
     systems.add(Phase::Update, "lantern_embers", burnWithEmbers)
+        .writes<Spark>()
         .writesResource<GameState>()
+        .readsResource<Island>()
         .readsResource<Art>()
         .readsResource<scene::Time>()
         .readsResource<scene::CollisionState>()
@@ -1015,7 +1225,9 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .reads<Ember>()
         .after("lantern_hit_enemies");
     systems.add(Phase::Update, "lantern_pulse", pulse)
+        .writes<Spark>()
         .writesResource<GameState>()
+        .readsResource<Island>()
         .readsResource<Art>()
         .readsResource<scene::Time>()
         .readsResource<scene::CollisionState>()
@@ -1069,10 +1281,16 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .reads<ScreenFlash>()
         .after("lantern_hit_looks");
     systems.add(Phase::Update, "lantern_animate_bearer", animateBearer)
-        .readsResource<GameState>()
+        .writesResource<GameState>()
         .readsResource<Art>()
         .writes<scene::SpriteAnimation>()
         .after("lantern_hit_looks");
+    systems.add(Phase::Update, "lantern_clear_remains", clearRemains)
+        .writesResource<GameState>()
+        .readsResource<scene::Time>()
+        .reads<scene::SpriteAnimation>()
+        .writes<Remains>()
+        .after("lantern_animate_bearer");
     systems.add(Phase::Update, "lantern_feel", feel)
         .writesResource<GameState>()
         .writesResource<scene::Time>()
@@ -1080,6 +1298,7 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .readsResource<teserra::audio::Audio>()
         .writes<scene::CameraShake>()
         .after("lantern_screen_flash");
+    return true;
 }
 
 namespace {
@@ -1113,13 +1332,12 @@ void applyUpgrade(ecs::World& world, GameState& state, Upgrade upgrade) {
             // One more ember; they share the circle evenly.
             const ecs::Entity ember = world.create();
             world.add<scene::Transform>(ember);
-            world.add<scene::SpriteRenderer>(ember,
-                                             scene::SpriteRenderer{.texture = world.resource<Art>().ember,
-                                                                   .size = Vec2{0.7F},
-                                                                   .blend = scene::SpriteBlend::Additive,
-                                                                   .layer = 5});
+            world.add<scene::SpriteRenderer>(ember, scene::SpriteRenderer{.layer = layer::shot});
+            world.add<scene::SpriteAnimation>(
+                ember, scene::SpriteAnimation{.clip = world.resource<Art>().fire,
+                                              .time = 0.17F * static_cast<f32>(state.embers)});
             world.add<Ember>(ember, Ember{.index = state.embers});
-            // A faint trail of sparks behind it, left in the world as it circles.
+            // A faint trail of smoke behind it, left in the world as it circles.
             world.add<scene::ParticleEmitter>(
                 ember, scene::ParticleEmitter{.texture = world.resource<Art>().glow,
                                               .rate = 45.0F,
@@ -1128,9 +1346,10 @@ void applyUpgrade(ecs::World& world, GameState& state, Upgrade upgrade) {
                                               .speed = 0.3F,
                                               .startSize = 0.45F,
                                               .endSize = 0.05F,
-                                              .startColor = {.r = 1.0F, .g = 0.55F, .b = 0.15F, .a = 0.6F},
-                                              .endColor = {.r = 1.0F, .g = 0.2F, .b = 0.0F, .a = 0.0F},
-                                              .layer = 4});
+                                              .startColor = {.r = 1.0F, .g = 0.4F, .b = 0.05F, .a = 0.35F},
+                                              .endColor = {.r = 0.3F, .g = 0.1F, .b = 0.0F, .a = 0.0F},
+                                              .blend = scene::SpriteBlend::Alpha,
+                                              .layer = layer::loot});
             ++state.embers;
             state.emberDamage =
                 balance::kEmberDamage + (balance::kEmberDamagePerExtra * static_cast<f32>(state.embers - 1));
@@ -1162,7 +1381,11 @@ void startAutoplay(ecs::World& world) {
     applyUpgrade(world, state, Upgrade::Embers);
     applyUpgrade(world, state, Upgrade::Embers);
     applyUpgrade(world, state, Upgrade::Pulse);
-    state.nextLordSeconds = 8.0F; // the Shade Lord early, so a demo (and a smoke run) meets it
+    // A mid-game crowd, a level-up three kills away and the Goblin Chief early, so a demo (and a smoke run)
+    // meets them.
+    state.level = 10;
+    state.xp = state.xpForNextLevel() - 3;
+    state.nextLordSeconds = 8.0F;
 }
 
 void restart(ecs::World& world) {
@@ -1188,6 +1411,9 @@ void restart(ecs::World& world) {
     for (const auto& [entity, ring] : world.view<const Pulse>()) {
         doomed.push_back(entity);
     }
+    for (const auto& [entity, remains] : world.view<const Remains>()) {
+        doomed.push_back(entity);
+    }
     for (const ecs::Entity entity : doomed) {
         world.destroy(entity);
     }
@@ -1206,8 +1432,13 @@ void restart(ecs::World& world) {
     if (old.autoplay) {
         startAutoplay(world);
     }
+    Island& island = world.resource<Island>();
+    island.wanderSeconds = 0.0F;
     if (auto* transform = world.tryGet<scene::Transform>(old.player)) {
-        transform->setPosition2D({});
+        transform->setPosition2D(island.spawn);
+    }
+    if (auto* sprite = world.tryGet<scene::SpriteRenderer>(old.player)) {
+        sprite->sortDepth = -(island.spawn.y - kFeet);
     }
 }
 

@@ -1,5 +1,7 @@
 #include "art.hpp"
 
+#include <teserra/scene/tiled.hpp>
+
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -8,6 +10,7 @@
 #include <format>
 #include <functional>
 #include <initializer_list>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -59,22 +62,6 @@ f32 smoothEdge(f32 distance, f32 radius) {
 Rgba glow(f32 x, f32 y) {
     const f32 falloff = std::max(0.0F, 1.0F - std::sqrt((x * x) + (y * y)));
     return {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = falloff * falloff};
-}
-
-// A bolt of lantern light: a bright core with a soft halo.
-Rgba bolt(f32 x, f32 y) {
-    const f32 d = std::sqrt((x * x) + (y * y));
-    const f32 core = smoothEdge(d, 0.35F);
-    const f32 halo = std::max(0.0F, 1.0F - d) * 0.6F;
-    return {
-        .r = 1.0F, .g = 0.85F + (0.15F * core), .b = 0.4F + (0.5F * core), .a = std::max(core, halo * halo)};
-}
-
-// An ember: a hot orange core fading to red.
-Rgba ember(f32 x, f32 y) {
-    const f32 d = std::sqrt((x * x) + (y * y));
-    const f32 core = std::max(0.0F, 1.0F - (d / 0.8F));
-    return {.r = 1.0F, .g = 0.35F + (0.55F * core), .b = 0.1F + (0.3F * core * core), .a = core};
 }
 
 // A thin bright ring for the light pulse, drawn scaled to its radius.
@@ -159,50 +146,84 @@ bool loadArt(App& app, Art& art) {
     assets::AssetRegistry& registry = app.assets();
     teserra::rhi::Device& device = app.device();
 
-    // The bearer: one clip per pose and facing.
-    constexpr std::array<std::string_view, kPoseCount> kPoses{"idle", "walk", "hurt", "death"};
-    constexpr std::array<std::string_view, kFacingCount> kFacings{"down", "left", "right", "up"};
     const auto clip = [&](std::string_view name) {
-        return registry.load<renderer::AnimationClip>(std::format("assets://sprites/{}.anim.json", name));
+        return registry.load<renderer::AnimationClip>(
+            std::format("assets://tiny_swords/sprites/{}.anim.json", name));
     };
-    for (usize pose = 0; pose < kPoseCount; ++pose) {
-        for (usize facing = 0; facing < kFacingCount; ++facing) {
-            art.bearer[pose][facing] = clip(std::format("bearer_{}_{}", kPoses[pose], kFacings[facing]));
+    constexpr std::array<std::string_view, kFacingCount> kFacings{"right", "left"};
+    constexpr std::array<std::string_view, kShotCount> kShots{"up", "upside", "side", "downside", "down"};
+    // In the order of EnemyKind: the shade is the torch goblin, the wisp the TNT one, the brute the barrel.
+    constexpr std::array<std::string_view, kEnemyKindCount> kEnemies{"torch", "tnt", "barrel", "chief"};
+    constexpr std::array<std::string_view, kActionCount> kActions{"idle", "run", "attack"};
+    for (usize facing = 0; facing < kFacingCount; ++facing) {
+        art.knightIdle[facing] = clip(std::format("knight_idle_{}", kFacings[facing]));
+        art.knightRun[facing] = clip(std::format("knight_run_{}", kFacings[facing]));
+        for (usize shot = 0; shot < kShotCount; ++shot) {
+            art.knightShoot[shot][facing] =
+                clip(std::format("knight_shoot_{}_{}", kShots[shot], kFacings[facing]));
+        }
+        for (usize kind = 0; kind < kEnemyKindCount; ++kind) {
+            for (usize action = 0; action < kActionCount; ++action) {
+                art.enemies[kind][action][facing] =
+                    clip(std::format("{}_{}_{}", kEnemies[kind], kActions[action], kFacings[facing]));
+            }
         }
     }
-    art.shade = clip("shade");
-    art.brute = clip("brute");
-    art.wisp = clip("wisp");
-    art.lord = clip("lord");
-    art.coin = clip("coin");
+    art.knightDeath = clip("knight_death");
+    art.fire = clip("fire");
+    art.boom = clip("boom");
+    art.skull = clip("skull");
+    art.foam = clip("foam");
+    art.tree = clip("tree");
+    for (usize i = 0; i < art.rocks.size(); ++i) {
+        art.rocks[i] = clip(std::format("rock{}", i + 1));
+    }
 
-    // The UI's pieces and the upgrades' icons, in the order of Upgrade.
+    const auto effects =
+        registry.load<renderer::SpriteSheet>("assets://tiny_swords/sprites/effects.sheet.json");
+    art.world = registry.load<renderer::SpriteSheet>("assets://tiny_swords/sprites/world.sheet.json");
+    const auto still = [&](std::string_view name, Still& out) {
+        if (!effects.isLoaded()) {
+            return false;
+        }
+        const std::optional<usize> region = effects.get().find(name);
+        if (!region) {
+            TESERRA_LOG_ERROR(LogCategory::App, "Lantern Rush: effects sheet has no '{}'", name);
+            return false;
+        }
+        out = {.texture = effects.get().texture(),
+               .uv = effects.get().uv(*region),
+               .size = effects.get().worldSize(*region)};
+        return true;
+    };
+    const bool stills = still("arrow", art.arrow) && still("gold", art.gold);
+
+    art.map = registry.load<assets::TiledMap>("assets://tiny_swords/maps/arena.tmj");
+    if (!art.map.isLoaded() || art.map.get().tilesets.empty()) {
+        return false;
+    }
+    art.ground = registry.load<Tileset>("lantern://terrain", [&] {
+        return scene::tilesetFromTiled(art.map.get().tilesets.front(), registry, kTexelsPerUnit);
+    });
+
     const auto ui = [&](std::string_view name) {
-        return registry.load<Texture>(std::format("assets://ui/{}.png", name));
+        return registry.load<Texture>(std::format("assets://tiny_swords/ui/{}.png", name));
     };
     art.panel = ui("panel");
     art.button = ui("button");
     art.buttonSelected = ui("button_selected");
+    art.buttonPressed = ui("button_pressed");
+    art.ribbonBlue = ui("ribbon_blue");
+    art.ribbonRed = ui("ribbon_red");
+    art.ribbonYellow = ui("ribbon_yellow");
     art.pause = ui("pause");
     art.pauseSelected = ui("pause_selected");
-    constexpr std::array<std::string_view, 9> kIcons{
-        "icon_damage", "icon_fire_rate", "icon_bolt",   "icon_speed", "",
-        "icon_bolt",   "icon_vigor",     "icon_embers", "icon_pulse"};
+    // In the order of Upgrade.
+    constexpr std::array<std::string_view, 9> kIcons{"damage", "fire_rate", "bolt",   "speed", "reach",
+                                                     "pierce", "vigor",     "embers", "pulse"};
     for (usize i = 0; i < kIcons.size(); ++i) {
-        if (!kIcons[i].empty()) {
-            art.icons[i] = ui(kIcons[i]);
-        }
+        art.icons[i] = ui(std::format("icon_{}", kIcons[i]));
     }
-    // Reach picks up coins: the coin of the monster sheet (cell 16).
-    const auto monsters = registry.load<renderer::SpriteSheet>("assets://sprites/monsters.sheet.json");
-    if (monsters.isLoaded()) {
-        art.icons[4] = monsters.get().texture();
-        art.iconUvs[4] = monsters.get().uv(16);
-    }
-
-    const auto floor = registry.load<Texture>("assets://tiles/floor.png");
-    art.ground = registry.load<Tileset>(
-        "lantern://floor-tiles", [&] { return Tileset::grid(floor, {.cellSize = {16, 16}, .count = 4}); });
 
     // The light effects, in code.
     const auto effect = [&](const std::string& name, u32 size, const std::function<Rgba(f32, f32)>& shader) {
@@ -211,9 +232,7 @@ bool loadArt(App& app, Art& art) {
                                    name);
         });
     };
-    art.bolt = effect("bolt", 32, bolt);
     art.glow = effect("glow", 256, glow);
-    art.ember = effect("ember", 64, ember);
     art.ring = effect("ring", 256, ring);
     art.white = effect("white", 4, [](f32, f32) { return Rgba{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F}; });
 
@@ -235,21 +254,30 @@ bool loadArt(App& app, Art& art) {
     art.epicOffer = sound("epic-offer", notes({523.25F, 659.25F, 783.99F, 1046.5F}, 0.11F, 0.8F, 0.3F));
     art.lordRoar = sound("lord-roar", tone(1.2F, 110.0F, 55.0F, 0.3F, true));
 
-    bool loaded = art.shade.isLoaded() && art.brute.isLoaded() && art.wisp.isLoaded() &&
-                  art.lord.isLoaded() && art.coin.isLoaded() && art.ground.isLoaded() &&
-                  art.bolt.isLoaded() && art.glow.isLoaded() && art.ember.isLoaded() && art.ring.isLoaded() &&
-                  art.white.isLoaded() && floor.isLoaded();
+    bool loaded = stills && art.world.isLoaded() && art.ground.isLoaded();
+    const auto ready = [](const auto& asset) { return asset.isLoaded(); };
+    for (const Art::Clip* each : {&art.knightDeath, &art.fire, &art.boom, &art.skull, &art.foam, &art.tree}) {
+        loaded = loaded && ready(*each);
+    }
+    loaded = loaded && std::ranges::all_of(art.knightIdle, ready) &&
+             std::ranges::all_of(art.knightRun, ready) && std::ranges::all_of(art.rocks, ready);
+    for (const auto& shot : art.knightShoot) {
+        loaded = loaded && std::ranges::all_of(shot, ready);
+    }
+    for (const auto& kind : art.enemies) {
+        for (const auto& action : kind) {
+            loaded = loaded && std::ranges::all_of(action, ready);
+        }
+    }
     for (const Art::Image* each :
-         {&art.panel, &art.button, &art.buttonSelected, &art.pause, &art.pauseSelected}) {
-        loaded = loaded && each->isLoaded();
+         {&art.glow, &art.ring, &art.white, &art.panel, &art.button, &art.buttonSelected, &art.buttonPressed,
+          &art.ribbonBlue, &art.ribbonRed, &art.ribbonYellow, &art.pause, &art.pauseSelected}) {
+        loaded = loaded && ready(*each);
     }
-    loaded = loaded && std::ranges::all_of(art.icons, [](const Art::Image& icon) { return icon.isLoaded(); });
-    for (const auto& pose : art.bearer) {
-        loaded = loaded && std::ranges::all_of(pose, [](const Art::Clip& c) { return c.isLoaded(); });
-    }
+    loaded = loaded && std::ranges::all_of(art.icons, ready);
     for (const Art::Sound* each : {&art.shoot, &art.hit, &art.pickup, &art.levelUp, &art.hurt, &art.pulse,
                                    &art.lordRoar, &art.music, &art.rareOffer, &art.epicOffer}) {
-        loaded = loaded && each->isLoaded();
+        loaded = loaded && ready(*each);
     }
     const std::chrono::duration<f64, std::milli> elapsed = std::chrono::steady_clock::now() - started;
     TESERRA_LOG_INFO(LogCategory::App, "Lantern Rush: art and sounds loaded in {:.1f} ms", elapsed.count());

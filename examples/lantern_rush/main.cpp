@@ -1,6 +1,6 @@
 // Lantern Rush (#395): the engine's showcase game, an original survivors-like built only on the public API.
-// Shades pour out of the dark toward the lantern bearer; the lantern fires bolts of light at the nearest one
-// on its own. Banished shades leave sparks of XP; every level offers a choice of three upgrades. Survive as
+// Goblins come for an archer on an island, around its ponds, cliffs and woods; the archer shoots the nearest
+// one on its own. Fallen goblins drop gold (XP); every level offers a choice of three upgrades. Survive as
 // long as you can.
 //
 //   mouse, arrows, d-pad         menus: click, or move the focus and press Enter (gamepad A)
@@ -12,15 +12,16 @@
 //
 //   teserra_lantern_rush                                  until Escape or close
 //   teserra_lantern_rush --frames 600 --hidden-window     smoke run
-//   teserra_lantern_rush --autoplay                       a demo: the bearer wanders, cannot die, has every
+//   teserra_lantern_rush --autoplay                       a demo: the archer wanders, cannot die, has every
 //                                                         weapon and picks its upgrades
-//   teserra_lantern_rush --stress 3000                    keep 3,000 shades alive, invulnerable, without
+//   teserra_lantern_rush --stress 3000                    keep 3,000 goblins alive, invulnerable, without
 //                                                         vsync, and log the frame time every 5 seconds
 //                                                         (#396)
 //
-// Sprites, clips, tiles and sounds are files in assets/ (art.cpp, README.md); the rules are components and
-// systems (gameplay.cpp) with their numbers in balance.hpp. Collision uses the grid broadphase's radius
-// queries for aiming, hits, pickups and crowding.
+// Sprites, clips, the island's map and sounds are files in assets/ (art.cpp, README.md); the rules are
+// components and systems (gameplay.cpp) with their numbers in balance.hpp. Collision uses the grid
+// broadphase's radius queries for aiming, hits, pickups and keeping apart; goblins find their way with a flow
+// field over the map (arena.cpp).
 
 #include <teserra/teserra.hpp>
 
@@ -54,7 +55,7 @@ u32 stressArgument(const teserra::engine::CommandLine& args) {
             if (error == std::errc{} && end == value.data() + value.size()) {
                 return count;
             }
-            TESERRA_LOG_WARN(LogCategory::App, "--stress needs a number of shades, not '{}'", value);
+            TESERRA_LOG_WARN(LogCategory::App, "--stress needs a number of goblins, not '{}'", value);
         }
     }
     return 0;
@@ -80,7 +81,9 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
         return 1; // the registry logged why
     }
     Scene& level = app.scenes().create("lantern-rush");
-    lantern::buildArena(level, art, stress, autoplay);
+    if (!lantern::buildArena(level, art, stress, autoplay)) {
+        return 1;
+    }
     lantern::buildHud(level, art);
 
     // Frame times for --stress: the mean over 5 seconds.
@@ -164,13 +167,20 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
                 stressSeconds += dt;
                 ++stressFrames;
                 if (stressSeconds >= 5.0) {
-                    TESERRA_LOG_INFO(LogCategory::App, "Lantern Rush stress: {} shades, {:.2f} ms a frame",
+                    TESERRA_LOG_INFO(LogCategory::App, "Lantern Rush stress: {} goblins, {:.2f} ms a frame",
                                      state.enemies, stressSeconds * 1000.0 / stressFrames);
                     stressSeconds = 0.0;
                     stressFrames = 0;
                 }
             }
         }});
+    if (autoplay) {
+        const lantern::GameState& state = level.world().resource<lantern::GameState>();
+        TESERRA_LOG_INFO(LogCategory::App,
+                         "Lantern Rush demo: {:.0f} s played, level {}, {} goblins alive, {} fallen, "
+                         "{} times one stood in a wall",
+                         state.seconds, state.level, state.enemies, state.kills, state.inWalls);
+    }
     log::flush();
     return exitCode;
 }

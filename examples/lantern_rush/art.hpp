@@ -1,9 +1,10 @@
 #pragma once
 
-// Lantern Rush's art and sounds. The sprites, animation clips, floor tiles and effects' sounds are files in
-// assets/ (imported pixel-art and CC0 packs, see README.md); the light effects, the Shade Lord's roar and the
-// music are still made in code.
+// Lantern Rush's art and sounds. The sprites, animation clips, arena, UI and effects' sounds are files in
+// assets/ (the Tiny Swords pack, built by art_source/make_assets.py, and CC0 sounds; see README.md); the glow
+// of the pulse and the cards, the chief's roar and the music are still made in code.
 
+#include <teserra/assets/tiled.hpp>
 #include <teserra/teserra.hpp>
 
 #include <array>
@@ -11,22 +12,34 @@
 
 namespace lantern {
 
-/// What the bearer is doing, and where it looks: which of its clips plays.
-enum class BearerPose : teserra::u8 {
-    Idle,
-    Walk,
-    Hurt,
-    Death
-};
-enum class Facing : teserra::u8 {
-    Down,
-    Left,
-    Right,
-    Up
-};
+/// The pack's art: 64 texels to a tile and to a world unit.
+inline constexpr teserra::f32 kTexelsPerUnit = 64.0F;
 
-inline constexpr teserra::usize kPoseCount = 4;
-inline constexpr teserra::usize kFacingCount = 4;
+/// Which way a character looks: which side of its sheet plays.
+enum class Facing : teserra::u8 {
+    Right,
+    Left
+};
+inline constexpr teserra::usize kFacingCount = 2;
+
+/// What an enemy is doing: which of its clips plays.
+enum class EnemyAction : teserra::u8 {
+    Idle,
+    Run,
+    Attack
+};
+inline constexpr teserra::usize kActionCount = 3;
+inline constexpr teserra::usize kEnemyKindCount = 4;
+
+/// The archer's shots by where they aim, from straight up to straight down (its left side is mirrored).
+inline constexpr teserra::usize kShotCount = 5;
+
+/// One region of a sheet as a still sprite.
+struct Still {
+    teserra::assets::Asset<teserra::renderer::Texture> texture;
+    teserra::renderer::UvRect uv{};
+    teserra::Vec2 size{1.0F};
+};
 
 /// Every texture, clip and sound of the game, loaded once and shared by the scene's systems (a world
 /// resource).
@@ -34,31 +47,47 @@ struct Art {
     using Clip = teserra::assets::Asset<teserra::renderer::AnimationClip>;
     using Image = teserra::assets::Asset<teserra::renderer::Texture>;
     using Sound = teserra::assets::Asset<teserra::audio::AudioClip>;
+    using Sheet = teserra::assets::Asset<teserra::renderer::SpriteSheet>;
 
-    /// assets://sprites/bearer_<pose>_<facing>.anim.json
-    std::array<std::array<Clip, kFacingCount>, kPoseCount> bearer;
-    Clip shade;
-    Clip brute;
-    Clip wisp;
-    Clip lord;
-    /// The XP the shades drop.
-    Clip coin;
-    Image bolt;
-    Image glow;
-    Image ember;
-    Image ring;
-    /// One white texel, for screen flashes.
-    Image white;
+    // The archer (the bearer), by Facing.
+    std::array<Clip, kFacingCount> knightIdle;
+    std::array<Clip, kFacingCount> knightRun;
+    std::array<std::array<Clip, kFacingCount>, kShotCount> knightShoot;
+    /// The skull every fallen leaves.
+    Clip knightDeath;
+    /// The goblins by EnemyKind, EnemyAction and Facing.
+    std::array<std::array<std::array<Clip, kFacingCount>, kActionCount>, kEnemyKindCount> enemies;
+    Clip fire;
+    Clip boom;
+    Clip skull;
+    Clip foam;
+    /// The scenery that moves: the swaying tree and the four rocks in the sea.
+    Clip tree;
+    std::array<Clip, 4> rocks;
+    Still arrow;
+    /// What fallen goblins drop.
+    Still gold;
+    /// The scenery's sheet (assets/sprites/world.sheet.json).
+    Sheet world;
+    /// The arena, made by art_source/make_assets.py and editable in Tiled, and its tiles.
+    teserra::assets::Asset<teserra::assets::TiledMap> map;
     teserra::assets::Asset<teserra::scene::Tileset> ground;
-    // The UI (assets/ui/): the nine-slice panel (3-texel borders) and button (4), the pause button, and an
-    // icon per upgrade, indexed by Upgrade (the coin's is a cell of the monster sheet: iconUv).
+    Image glow;
+    Image ring;
+    /// One white texel, for screen flashes and bars.
+    Image white;
+    // The UI (assets/ui/): nine-slices, three-slice ribbons, the pause button and an icon per upgrade,
+    // indexed by Upgrade.
     Image panel;
     Image button;
     Image buttonSelected;
+    Image buttonPressed;
+    Image ribbonBlue;
+    Image ribbonRed;
+    Image ribbonYellow;
     Image pause;
     Image pauseSelected;
     std::array<Image, 9> icons;
-    std::array<teserra::renderer::UvRect, 9> iconUvs{};
     Sound shoot;
     Sound hit;
     Sound pickup;
@@ -71,10 +100,6 @@ struct Art {
     Sound lordRoar;
     /// An eight-second loop for the Music bus.
     Sound music;
-
-    [[nodiscard]] const Clip& bearerClip(BearerPose pose, Facing facing) const noexcept {
-        return bearer[static_cast<teserra::usize>(pose)][static_cast<teserra::usize>(facing)];
-    }
 };
 
 /// Loads the files and makes the rest; false if anything could not be loaded (logged by the registry).
