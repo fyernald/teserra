@@ -1,7 +1,7 @@
-#include <teserra/core/profile.hpp>
 #include <teserra/scene/render_extraction.hpp>
 
 #include <teserra/core/log.hpp>
+#include <teserra/core/profile.hpp>
 #include <teserra/renderer/debug_draw.hpp>
 #include <teserra/scene/camera_shake.hpp>
 #include <teserra/scene/particles.hpp>
