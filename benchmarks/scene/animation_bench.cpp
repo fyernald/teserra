@@ -26,14 +26,12 @@ using namespace teserra::scene;
 namespace {
 
 // The animation system alone, in a schedule of its own with the same access as Scene's.
-ecs::Schedule animationSchedule() {
-    ecs::Schedule schedule;
+void addAnimationSystem(ecs::Schedule& schedule) {
     schedule.add(ecs::Phase::PostUpdate, "animation", spriteAnimationSystem)
         .writes<SpriteAnimation>()
         .writes<SpriteRenderer>()
         .readsResource<Time>()
         .sendsEvents<AnimationFinished>();
-    return schedule;
 }
 
 } // namespace
@@ -58,7 +56,8 @@ TEST_CASE("Sprite animation: 10,000 sprites playing clips", "[scene][animation][
         level.add<SpriteAnimation>(
             entity, SpriteAnimation{.clip = clip, .speed = 1.0F + (0.1F * static_cast<f32>(i % 5))});
     }
-    ecs::Schedule schedule = animationSchedule();
+    ecs::Schedule schedule;
+    addAnimationSystem(schedule);
     level.time().advance(1.0F / 60.0F, 1.0F / 60.0F);
     schedule.run(ecs::Phase::PostUpdate, level.world());
 
@@ -86,7 +85,8 @@ TEST_CASE("Sprite animation: 10,000 animated sprites", "[scene][animation][!benc
                                     .fps = 8.0F + static_cast<f32>(i % 5),
                                     .mode = i % 2 == 0 ? AnimationMode::Loop : AnimationMode::PingPong});
     }
-    ecs::Schedule schedule = animationSchedule();
+    ecs::Schedule schedule;
+    addAnimationSystem(schedule);
     level.time().advance(1.0F / 60.0F, 1.0F / 60.0F);
     schedule.run(ecs::Phase::PostUpdate, level.world());
 
