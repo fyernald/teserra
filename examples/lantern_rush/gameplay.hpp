@@ -82,6 +82,9 @@ struct Puff {
 /// The screen-wide flash of an epic offer: a sprite on the camera, faded by GameState::flashSeconds.
 struct ScreenFlash {};
 
+/// The dark panel behind the level-up's cards.
+struct LevelUpPanel {};
+
 /// A floating damage number.
 struct Floating {
     f32 life = 0.6F;
@@ -199,5 +202,6 @@ TESERRA_COMPONENT(lantern::Spark, "LanternSpark");
 TESERRA_COMPONENT(lantern::Floating, "LanternFloating");
 TESERRA_COMPONENT(lantern::Puff, "LanternPuff");
 TESERRA_COMPONENT(lantern::ScreenFlash, "LanternScreenFlash");
+TESERRA_COMPONENT(lantern::LevelUpPanel, "LanternLevelUpPanel");
 TESERRA_COMPONENT(lantern::Hud, "LanternHud");
 TESERRA_COMPONENT(lantern::GameState, "LanternGameState");

@@ -43,7 +43,8 @@ constexpr u32 kPuffPool = 32;
 constexpr f32 kPulseSpeed = 9.0F;
 // How long the hurt pose shows after a hit.
 constexpr f32 kHurtPoseSeconds = 0.3F;
-constexpr f32 kEpicFlashSeconds = 0.7F;
+constexpr f32 kEpicFlashSeconds = 0.6F;
+constexpr f32 kEpicFlashAlpha = 0.28F;
 
 const Color kWhite{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
 const Color kGold{.r = 1.0F, .g = 0.8F, .b = 0.3F, .a = 1.0F};
@@ -629,10 +630,14 @@ void screenFlash(ecs::SystemContext& ctx) {
         std::max(0.0F, state.flashSeconds - ctx.resource<const scene::Time>().deltaSeconds());
     const f32 left = state.flashSeconds / kEpicFlashSeconds;
     Color color = kRarities[static_cast<usize>(Rarity::Epic)].color;
-    color.a = 0.65F * left * left;
+    color.a = kEpicFlashAlpha * left * left;
     for (auto [entity, sprite, flash] : ctx.view<scene::SpriteRenderer, const ScreenFlash>()) {
         sprite.tint = color;
         sprite.visible = left > 0.0F;
+    }
+    // The dark panel behind the level-up's cards, so they read over any scene and over the flash.
+    for (auto [entity, sprite, panel] : ctx.view<scene::SpriteRenderer, const LevelUpPanel>()) {
+        sprite.visible = state.phase == RoundPhase::LevelUp;
     }
 }
 
@@ -869,10 +874,20 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
     level.add<scene::SpriteRenderer>(veil, scene::SpriteRenderer{.texture = art.white,
                                                                  .size = Vec2{40.0F, 24.0F},
                                                                  .blend = scene::SpriteBlend::Additive,
-                                                                 .layer = 19,
+                                                                 .layer = 18,
                                                                  .visible = false});
     level.add<ScreenFlash>(veil);
     scene::setParent(world, veil, state.camera);
+    const ecs::Entity panel = level.spawn();
+    level.add<scene::Transform>(panel, scene::Transform{.position = {0.0F, 0.35F, 0.0F}});
+    level.add<scene::SpriteRenderer>(
+        panel, scene::SpriteRenderer{.texture = art.white,
+                                     .size = Vec2{21.0F, 5.2F},
+                                     .tint = {.r = 0.004F, .g = 0.002F, .b = 0.01F, .a = 0.85F},
+                                     .layer = 19,
+                                     .visible = false});
+    level.add<LevelUpPanel>(panel);
+    scene::setParent(world, panel, state.camera);
 
     // The HUD rides on the camera.
     addHudText(level, state.camera, {-15.5F, 7.9F, 0.0F},
@@ -1044,6 +1059,7 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .readsResource<scene::Time>()
         .writes<scene::SpriteRenderer>()
         .reads<ScreenFlash>()
+        .reads<LevelUpPanel>()
         .after("lantern_show_hud");
     systems.add(Phase::Update, "lantern_animate_bearer", animateBearer)
         .readsResource<GameState>()
