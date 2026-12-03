@@ -17,3 +17,6 @@
 *.wav  binary
 *.ogg  binary
 *.spv  binary
+
+# Aseprite sources (binary)
+*.aseprite binary
