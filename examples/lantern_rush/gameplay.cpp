@@ -152,7 +152,8 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
     ecs::Commands& commands = ctx.commands();
     const ecs::Entity enemy = commands.create();
     commands.add<scene::Transform>(enemy, scene::Transform{.position = {at, 0.0F}});
-    commands.add<scene::SpriteRenderer>(enemy, scene::SpriteRenderer{.size = Vec2{spec.stats.size}, .layer = 3});
+    commands.add<scene::SpriteRenderer>(enemy,
+                                        scene::SpriteRenderer{.size = Vec2{spec.stats.size}, .layer = 3});
     commands.add<scene::Collider>(
         enemy, scene::Collider{.size = Vec2{spec.stats.size * 0.8F}, .layer = kEnemyLayer, .mask = 0});
     commands.add<Enemy>(enemy, Enemy{.kind = kind,
@@ -724,7 +725,8 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
     for (int y = -half; y < half; ++y) {
         for (int x = -half; x < half; ++x) {
             // The same pattern every run: a hash of the cell picks the variant.
-            const u32 hash = (static_cast<u32>(x + half) * 73856093U) ^ (static_cast<u32>(y + half) * 19349663U);
+            const u32 hash =
+                (static_cast<u32>(x + half) * 73856093U) ^ (static_cast<u32>(y + half) * 19349663U);
             const u32 roll = (hash >> 4U) % 100U;
             ground.setTile(IVec2{x, y}, roll < 76U ? 1U : (roll < 84U ? 2U : (roll < 92U ? 3U : 4U)));
         }

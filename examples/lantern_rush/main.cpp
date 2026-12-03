@@ -19,8 +19,8 @@
 //                                                         (#396)
 //
 // Sprites, clips, tiles and sounds are files in assets/ (art.cpp, README.md); the rules are components and
-// systems (gameplay.cpp) with their numbers in balance.hpp. Collision uses the grid broadphase's radius queries
-// for aiming, hits, pickups and crowding.
+// systems (gameplay.cpp) with their numbers in balance.hpp. Collision uses the grid broadphase's radius
+// queries for aiming, hits, pickups and crowding.
 
 #include <teserra/teserra.hpp>
 

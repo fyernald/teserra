@@ -12,13 +12,24 @@
 namespace lantern {
 
 /// What the bearer is doing, and where it looks: which of its clips plays.
-enum class BearerPose : teserra::u8 { Idle, Walk, Hurt, Death };
-enum class Facing : teserra::u8 { Down, Left, Right, Up };
+enum class BearerPose : teserra::u8 {
+    Idle,
+    Walk,
+    Hurt,
+    Death
+};
+enum class Facing : teserra::u8 {
+    Down,
+    Left,
+    Right,
+    Up
+};
 
 inline constexpr teserra::usize kPoseCount = 4;
 inline constexpr teserra::usize kFacingCount = 4;
 
-/// Every texture, clip and sound of the game, loaded once and shared by the scene's systems (a world resource).
+/// Every texture, clip and sound of the game, loaded once and shared by the scene's systems (a world
+/// resource).
 struct Art {
     using Clip = teserra::assets::Asset<teserra::renderer::AnimationClip>;
     using Image = teserra::assets::Asset<teserra::renderer::Texture>;

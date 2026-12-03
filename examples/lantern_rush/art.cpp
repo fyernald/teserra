@@ -21,7 +21,6 @@ namespace audio = teserra::audio;
 
 namespace {
 
-
 struct Rgba {
     f32 r = 0.0F;
     f32 g = 0.0F;
@@ -165,9 +164,8 @@ bool loadArt(App& app, Art& art) {
     art.coin = clip("coin");
 
     const auto floor = registry.load<Texture>("assets://tiles/floor.png");
-    art.ground = registry.load<Tileset>("lantern://floor-tiles", [&] {
-        return Tileset::grid(floor, {.cellSize = {16, 16}, .count = 4});
-    });
+    art.ground = registry.load<Tileset>(
+        "lantern://floor-tiles", [&] { return Tileset::grid(floor, {.cellSize = {16, 16}, .count = 4}); });
 
     // The light effects, in code.
     const auto effect = [&](const std::string& name, u32 size, const std::function<Rgba(f32, f32)>& shader) {
@@ -198,8 +196,9 @@ bool loadArt(App& app, Art& art) {
     art.lordRoar = sound("lord-roar", tone(1.2F, 110.0F, 55.0F, 0.3F, true));
 
     bool loaded = art.shade.isLoaded() && art.brute.isLoaded() && art.wisp.isLoaded() &&
-                  art.lord.isLoaded() && art.coin.isLoaded() && art.ground.isLoaded() && art.bolt.isLoaded() &&
-                  art.glow.isLoaded() && art.ember.isLoaded() && art.ring.isLoaded() && floor.isLoaded();
+                  art.lord.isLoaded() && art.coin.isLoaded() && art.ground.isLoaded() &&
+                  art.bolt.isLoaded() && art.glow.isLoaded() && art.ember.isLoaded() && art.ring.isLoaded() &&
+                  floor.isLoaded();
     for (const auto& pose : art.bearer) {
         loaded = loaded && std::ranges::all_of(pose, [](const Art::Clip& c) { return c.isLoaded(); });
     }
