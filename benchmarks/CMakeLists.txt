@@ -13,6 +13,14 @@ target_link_libraries(teserra_core_bench PRIVATE teserra_core Catch2::Catch2With
 target_compile_features(teserra_core_bench PRIVATE cxx_std_20)
 teserra_set_warnings(teserra_core_bench)
 
+# Benchmarks that draw: they need the whole engine, and a GPU for their GPU cases.
+if(TARGET teserra_engine)
+    add_executable(teserra_renderer_bench renderer/lights_bench.cpp)
+    target_link_libraries(teserra_renderer_bench PRIVATE teserra_engine Catch2::Catch2WithMain)
+    target_compile_features(teserra_renderer_bench PRIVATE cxx_std_20)
+    teserra_set_warnings(teserra_renderer_bench)
+endif()
+
 add_executable(teserra_scene_bench scene/collision_bench.cpp scene/extraction_bench.cpp scene/particles_bench.cpp scene/animation_bench.cpp scene/tween_bench.cpp scene/ui_bench.cpp)
 target_link_libraries(teserra_scene_bench PRIVATE teserra_scene teserra_rhi_null Catch2::Catch2WithMain)
 target_compile_features(teserra_scene_bench PRIVATE cxx_std_20)

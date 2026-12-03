@@ -35,6 +35,7 @@ teserra_add_module(scene LAYER 5
         include/teserra/scene/camera_shake.hpp
         include/teserra/scene/collision.hpp
         include/teserra/scene/hierarchy.hpp
+        include/teserra/scene/lights.hpp
         include/teserra/scene/scene.hpp
         include/teserra/scene/scene_manager.hpp
         include/teserra/scene/tile_queries.hpp
@@ -49,6 +50,7 @@ teserra_add_module(scene LAYER 5
         src/camera_shake.cpp
         src/collision.cpp
         src/hierarchy.cpp
+        src/lights.cpp
         src/scene.cpp
         src/tile_queries.cpp
         src/tilemap.cpp

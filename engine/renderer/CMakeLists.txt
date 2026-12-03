@@ -40,6 +40,8 @@ teserra_add_module(renderer LAYER 3
         src/sprite_batcher.cpp
         src/sprite_pass.cpp
         src/animation_clip.cpp
+        src/lighting2d.cpp
+        src/lighting2d.hpp
         src/sprite_sheet.cpp
         src/text_layout.cpp
         src/upload_ring.cpp
@@ -58,6 +60,9 @@ teserra_add_shaders(teserra_renderer EMBED
         shaders/debug_lines.vert
         shaders/debug_lines.frag
         shaders/error.vert
+        shaders/light2d.vert
+        shaders/light2d.frag
+        shaders/light_apply.frag
         shaders/error.frag
         shaders/sprite_unlit.vert
         shaders/sprite_unlit.frag

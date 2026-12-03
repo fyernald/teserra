@@ -158,6 +158,28 @@ TEST_CASE("Sprite vertices follow the pivot", "[renderer][sprites]") {
     CHECK(near(quad[2].position, {4.0F, 0.0F, 0.0F})); // bottom-right
 }
 
+TEST_CASE("With emissive last, emissive sprites come after every lit one", "[renderer][sprites]") {
+    std::vector<SpriteDrawItem> sprites{sprite(texture(1), 0), sprite(texture(1), 5), sprite(texture(1), 1),
+                                        sprite(texture(1), 2)};
+    sprites[0].emissive = true;
+    sprites[3].emissive = true;
+    SpriteBatcher batcher;
+
+    batcher.prepare(sprites, true);
+    // The lit sprites by layer, then the emissive ones by layer, in their own batch.
+    CHECK(std::vector<u32>(batcher.order().begin(), batcher.order().end()) == std::vector<u32>{2, 1, 0, 3});
+    REQUIRE(batcher.batches().size() == 2);
+    CHECK_FALSE(batcher.batches()[0].emissive);
+    CHECK(batcher.batches()[1].emissive);
+    CHECK(batcher.batches()[1].firstSprite == 2);
+
+    // Without it, emissive changes nothing: the layers decide.
+    batcher.prepare(sprites);
+    CHECK(std::vector<u32>(batcher.order().begin(), batcher.order().end()) == std::vector<u32>{0, 2, 3, 1});
+    REQUIRE(batcher.batches().size() == 1);
+    CHECK_FALSE(batcher.batches()[0].emissive);
+}
+
 TEST_CASE("Sprite batching allocates nothing in steady state", "[renderer][sprites][allocation]") {
     std::vector<SpriteDrawItem> sprites;
     sprites.reserve(10'000);

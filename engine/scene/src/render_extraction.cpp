@@ -4,6 +4,7 @@
 #include <teserra/core/profile.hpp>
 #include <teserra/renderer/debug_draw.hpp>
 #include <teserra/scene/camera_shake.hpp>
+#include <teserra/scene/lights.hpp>
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/time.hpp>
 #include <teserra/scene/transform.hpp>
@@ -275,6 +276,7 @@ void extractTexts(ecs::SystemContext& context, RenderExtraction& extraction) {
                 .material = &font.material(),
                 .layer = text.layer,
                 .sortDepth = text.sortDepth,
+                .emissive = text.emissive,
             });
         }
     }
@@ -522,8 +524,42 @@ void extractParticles(ecs::SystemContext& context, RenderExtraction& extraction)
                 .blend = emitter.blend,
                 .layer = emitter.layer,
                 .sortDepth = emitter.sortDepth,
+                .emissive = emitter.emissive,
             });
         }
+    }
+}
+
+// The ambient light, and every visible PointLight2D that reaches a view, flickered and scaled.
+void extractLights(ecs::SystemContext& context, RenderExtraction& extraction) {
+    if (const AmbientLight* const ambient = context.tryResource<const AmbientLight>()) {
+        extraction.packet.ambient = ambient->color;
+        extraction.packet.lightScale = ambient->bufferScale;
+        extraction.packet.showLightBuffer = ambient->showBuffer;
+    }
+    const f64 seconds = context.resource<const Time>().elapsedSeconds();
+    for (const auto& [entity, light, global] : context.view<const PointLight2D, const GlobalTransform>()) {
+        if (!light.visible) {
+            continue;
+        }
+        const f32 scale =
+            std::max(math::length(Vec3{global.matrix[0]}), math::length(Vec3{global.matrix[1]}));
+        const f32 radius = light.radius * scale;
+        const f32 intensity = light.intensity * flickerFactor(light, entity.index(), seconds);
+        if (!(radius > 0.0F) || !(intensity > 0.0F)) {
+            continue; // nothing to add; also leaves out NaN
+        }
+        const Vec3 position{global.matrix[3]};
+        const Vec3 reach{radius, radius, 0.0F};
+        if (!seenByAnyView({.min = position - reach, .max = position + reach}, extraction.viewBounds)) {
+            ++extraction.culledLights;
+            continue;
+        }
+        extraction.packet.lights.push_back(
+            {.position = position,
+             .radius = radius,
+             .color = Vec3{light.color.r, light.color.g, light.color.b} * intensity,
+             .falloff = std::max(light.falloff, kMinLightFalloff)});
     }
 }
 
@@ -534,6 +570,7 @@ void renderExtractionSystem(ecs::SystemContext& context) {
     extraction.packet.clear();
     extraction.viewBounds.clear();
     extraction.culledSprites = 0;
+    extraction.culledLights = 0;
     extraction.culledChunks = 0;
     extraction.builtChunks = 0;
     if (extraction.chunkMeshes != nullptr) {
@@ -628,9 +665,11 @@ void renderExtractionSystem(ecs::SystemContext& context) {
             .material = sprite.material.isReady() ? &sprite.material.get() : nullptr,
             .layer = sprite.layer,
             .sortDepth = sprite.sortDepth,
+            .emissive = sprite.emissive,
         });
     }
 
+    extractLights(context, extraction);
     extractTexts(context, extraction);
     extractParticles(context, extraction);
     if (extraction.chunkMeshes != nullptr) {

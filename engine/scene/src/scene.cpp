@@ -5,6 +5,7 @@
 #include <teserra/ecs/events.hpp>
 #include <teserra/scene/camera_shake.hpp>
 #include <teserra/scene/collision.hpp>
+#include <teserra/scene/lights.hpp>
 #include <teserra/scene/scene_manager.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/scene/tween.hpp>
@@ -109,6 +110,7 @@ Scene::Scene(std::string name)
         .readsResource<CollisionState>()
         .writesResource<renderer::DebugDrawList>()
         .after(kCollisionSystemName);
+    m_world.insertResource<AmbientLight>();
     m_world.insertResource<UiFocus>();
     m_world.insertResource<UiWidgetState>();
     ecs::addEvents<UiClicked>(m_world);
@@ -147,6 +149,8 @@ Scene::Scene(std::string name)
         .reads<TilemapRenderer>()
         .reads<Text>()
         .reads<ParticleEmitter>()
+        .reads<PointLight2D>()
+        .readsResource<AmbientLight>()
         .reads<UiRect>()
         .reads<UiResolved>()
         .reads<UiNineSlice>()

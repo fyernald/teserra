@@ -46,6 +46,8 @@ struct Text {
     i16 layer = 0;
     /// Orders texts and sprites within a layer: higher values draw later, on top.
     f32 sortDepth = 0.0F;
+    /// Not darkened by 2D lighting, like SpriteRenderer::emissive.
+    bool emissive = false;
     bool visible = true;
 };
 

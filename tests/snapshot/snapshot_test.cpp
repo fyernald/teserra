@@ -199,6 +199,65 @@ TEST_CASE("Snapshot: sprites with blending and layers", "[snapshot][gpu]") {
         snapshot.app().renderer().render(packet, snapshot.output(), commands);
     });
     checkSnapshot("sprites", image);
+
+    // Without lights and with a white ambient there is no lighting: emissive sprites change nothing, and
+    // the frame is the same to the pixel.
+    for (renderer::SpriteDrawItem& sprite : packet.sprites) {
+        sprite.emissive = sprite.layer > 0;
+    }
+    REQUIRE_FALSE(packet.lit());
+    const Image unlit = snapshot.render([&](rhi::CommandList& commands) {
+        snapshot.app().renderer().render(packet, snapshot.output(), commands);
+    });
+    CHECK(unlit.rgba == image.rgba);
+    device.destroy(white);
+}
+
+TEST_CASE("Snapshot: 2D lights, colored and overlapping, over an arena in the dark", "[snapshot][gpu]") {
+    SnapshotRenderer snapshot;
+    rhi::Device& device = snapshot.device();
+    const rhi::TextureHandle white = texture(device, 1, 1, {255, 255, 255, 255});
+    const auto quad = [&](Vec2 position, Vec2 size, Color tint, bool emissive = false, i16 layer = 0) {
+        return renderer::SpriteDrawItem{.world = at(position.x, position.y),
+                                        .size = size,
+                                        .tint = tint,
+                                        .texture = white,
+                                        .layer = layer,
+                                        .emissive = emissive};
+    };
+    renderer::FramePacket packet;
+    packet.views.push_back(view(10.0F, {.r = 0.6F, .g = 0.6F, .b = 0.6F, .a = 1.0F}));
+    packet.sprites = {
+        // The ground, so the lights show on a sprite as well as on the cleared background.
+        quad({0.0F, -1.0F}, {14.0F, 5.0F}, {.r = 0.8F, .g = 0.8F, .b = 0.8F, .a = 1.0F}),
+        // Two posts alike but for emissive, outside every light.
+        quad({4.5F, -1.0F}, {1.0F, 3.0F}, {.r = 0.9F, .g = 0.7F, .b = 0.2F, .a = 1.0F}, false, 1),
+        quad({6.0F, -1.0F}, {1.0F, 3.0F}, {.r = 0.9F, .g = 0.7F, .b = 0.2F, .a = 1.0F}, true, 1),
+    };
+    packet.ambient = {.r = 0.08F, .g = 0.08F, .b = 0.12F, .a = 1.0F};
+    packet.lightScale = 1.0F;
+    // Off the center on purpose: a flipped light buffer shows.
+    packet.lights = {
+        {.position = {-4.0F, 1.5F, 0.0F}, .radius = 3.5F, .color = {1.0F, 0.1F, 0.1F}, .falloff = 1.0F},
+        {.position = {-2.0F, 1.5F, 0.0F}, .radius = 3.5F, .color = {0.1F, 1.0F, 0.1F}, .falloff = 1.0F},
+        {.position = {-3.0F, -0.5F, 0.0F}, .radius = 3.5F, .color = {0.2F, 0.2F, 1.0F}, .falloff = 1.0F},
+        // Brighter than 1 and sharper: a hot center that the 8-bit scene target cuts off at its own color.
+        {.position = {2.0F, -2.0F, 0.0F}, .radius = 2.0F, .color = {3.0F, 2.5F, 1.5F}, .falloff = 2.0F},
+    };
+
+    const Image image = snapshot.render([&](rhi::CommandList& commands) {
+        snapshot.app().renderer().render(packet, snapshot.output(), commands);
+    });
+    // Smooth gradients: rasterizers and blending differ by a step or two.
+    checkSnapshot("lights", image, {.channel = 6, .maxDifferingRatio = 0.02});
+
+    // The debug view: the light buffer itself, at the default half size.
+    packet.lightScale = 0.5F;
+    packet.showLightBuffer = true;
+    const Image buffer = snapshot.render([&](rhi::CommandList& commands) {
+        snapshot.app().renderer().render(packet, snapshot.output(), commands);
+    });
+    checkSnapshot("light_buffer", buffer, {.channel = 6, .maxDifferingRatio = 0.02});
     device.destroy(white);
 }
 

@@ -38,6 +38,8 @@ struct RenderExtraction {
     std::vector<Aabb> viewBounds;
     /// Visible sprites left out this frame because they were outside every view.
     usize culledSprites = 0;
+    /// Visible lights left out this frame because they reached no view.
+    usize culledLights = 0;
 
     /// Where tilemap chunks are built, set by the App (its renderer's device); without one, tilemaps are not
     /// extracted.

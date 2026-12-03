@@ -63,6 +63,19 @@ With clips (#437), reference machine, runs alternated with the build before it: 
 
 10,000 live particles in 20 emitters of 500, kept steady by emission (#408). 50 samples, mean, Desktop A (i7-14700KF, Release): a frame's simulation (PostUpdate: transforms and particles) **19.9 µs**; their extraction into sprite items **98.0 µs**. `teserra_scene_bench "[particles]"`.
 
+## 2D lights (`renderer/lights_bench.cpp`)
+
+1920 × 1080 with the light buffer at half size, over 720 lit sprites in a view 20 world units tall; every light has radius 1, so it spans about a tenth of the view's height (#434). Reference machine, Release, means of 200 frames (GPU timer queries per debug group):
+
+| Frame | GPU: `Lights` | GPU: `Light apply` | GPU: sprite pass | CPU: record and submit |
+|---|---|---|---|---|
+| Unlit | - | - | 0.03 ms | 0.13 ms |
+| Dark ambient, no lights | 0.005 ms | 0.03 ms | 0.07 ms | 0.14 ms |
+| 1,000 lights | 0.05 ms | 0.03 ms | 0.12 ms | 0.13 ms |
+| 5,000 lights | 0.23 ms | 0.02 ms | 0.29 ms | 0.13 ms |
+
+The sprite pass includes the two groups. Extracting flickering lights (culling, flicker and the draw items) takes **26 µs** for 1,000 and **125 µs** for 5,000 (50 samples, mean). The other machines (#357) are not measured yet. `teserra_renderer_bench "[lights]"`.
+
 ## Scene (`scene/extraction_bench.cpp`)
 
 Render extraction of 10,000 `SpriteRenderer`s, all in view, sharing one texture (#339): the Extract phase only. Not yet measured on the reference machine; on a laptop (Intel Core with UHD Graphics, Release) it took 290-550 µs depending on the CPU's clock, and holding textures as `Asset<Texture>` cost +1.6 % to +2.3 % against raw handles (medians of 10 alternating runs).
