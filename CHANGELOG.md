@@ -18,6 +18,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Changed
 
+- Lantern Rush hits land and its screens are real UI (#430, #433, #446): hits flash white and push, the big ones freeze and shake the view, numbers pop and coins squash; the HUD, menus (with volume settings) and level-up cards are on the UI layer and play with mouse, keyboard or gamepad alone; cards rise one after another, an epic one last, lift under the mouse or focus and pop when picked.
 - Lantern Rush is harder and its light pulse is no longer a one-shot (#444): the pulse does less damage, comes less often, stops growing at level 5 and never one-shots a Shade; embers burn less; every upgrade has a maximum level; the crowd grows and toughens faster and hits harder. The numbers are in `examples/lantern_rush/balance.hpp`.
 
 ## [0.3.4] - 2026-11-30
