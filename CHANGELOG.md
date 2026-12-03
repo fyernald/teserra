@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- Tweens (#428, [ecs.md](docs/architecture/ecs.md#tweens)): a `scene::Tween` component moves position, scale, rotation, sprite tint or text color along an easing curve (`teserra::ease()`, `<teserra/core/easing.hpp>`), once, looping or back and forth, with delays and a `TweenFinished` event. In the prelude.
 - Sprite animation (#416, [renderer.md](docs/architecture/renderer.md#sprite-animation)): a `scene::SpriteAnimation` component flips a `SpriteRenderer` through a sprite sheet's frames at a frame rate (loop, once with an `AnimationFinished` event, or ping-pong), with `framesNamed()` and `animationFrame()`. 10,000 animated sprites take about 0.2 ms a frame in Release. In the prelude.
 - Lantern Rush animated sprites (#417): four-frame strips made in code, played with `SpriteAnimation`: the shades wobble and wisps sway (each from a random point), sparks twinkle and the bearer's flame flickers. `--stress 5000` is at 3.7 ms a frame.
 

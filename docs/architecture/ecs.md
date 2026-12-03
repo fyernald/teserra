@@ -219,6 +219,15 @@ A weapon in a hand, a turret on a ship: `<teserra/scene/hierarchy.hpp>` (#98).
 - **Destruction:** an entity whose parent, or any ancestor, is no longer alive is destroyed through commands. Destroying a parent (directly or through commands) destroys its whole subtree at the next PostUpdate's sync point.
 - **Memory:** the system's scratch (`TransformHierarchyScratch`) is a resource of every scene, so a steady-state PostUpdate allocates nothing. `SystemContext::tryGet<T>(entity)`, `has<T>(entity)` (tags included, #247) and `isAlive(entity)` give systems checked random access, such as a child reading its parent or a collision reader testing the other entity for a tag.
 
+### Tweens
+
+Pops, slides and fades are data, not callbacks (#428, `<teserra/scene/tween.hpp>`), so a crowd can tween at once and a scene can be saved or inspected mid-motion.
+
+- **`Tween`** is one component with up to four `TweenTrack`s (a fixed array: no allocation). A track moves one target of its entity (position, scale, rotation around Z, sprite tint or text color) from `from` to `to` over `duration` seconds, after an optional `delay` during which the property holds `from`. `add()` replaces the track of the same target, so restarting a pop never stacks.
+- **Easing** is `teserra::Ease` and `ease(curve, t)` (`<teserra/core/easing.hpp>`): linear and the sine, quad, cubic, quart, expo, back, elastic and bounce curves of easings.net, each in, out and in-out. Pure functions of core, so anything can use them.
+- **Modes:** once (writes `to`, sends `TweenFinished {entity, target}` once and frees the slot; the component stays), loop and ping-pong. A step longer than the duration lands where it should.
+- **The system** (`teserra.tween`, Update, on the scene's `Time`) is added to every scene before the game's systems, declares its access (`Tween`, `Transform`, `SpriteRenderer`, `Text`) and so runs in the parallel schedule. 10,000 one-track tweens take about 0.37 ms a frame in Release on the reference machine.
+
 ## Roadmap: from simple and correct to benchmarked and optimized
 
 | Stage | Content | Exit criterion |
