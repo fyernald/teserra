@@ -33,8 +33,10 @@ struct AudioEngineConfig {
     u32 sampleRate = 48'000;
     /// The mix's channels: 1 (mono) or 2 (stereo).
     u32 channels = 2;
-    /// Voices that can play at once; play() fails beyond it.
+    /// Voices that can play at once; beyond it, play() takes the place of a less important voice or fails.
     u32 maxVoices = 32;
+    /// The seed of the pitch and volume variations (PlayParams), so a run can be repeated.
+    u32 seed = 0x2545F491U;
 };
 
 /// A volume group that voices play into: Music and Effects feed Master, so players can turn the music down
@@ -70,6 +72,18 @@ struct PlayParams {
     /// silent from maxDistance on.
     f32 minDistance = 1.0F;
     f32 maxDistance = 20.0F;
+    /// How much the voice matters. When every voice is busy, a new one stops the least important, oldest
+    /// voice and takes its place, if its own priority is higher; otherwise it is not played.
+    u8 priority = 128;
+    /// The most voices of this clip playing at once, 0 for no limit; beyond it the new one is not played.
+    u32 maxInstances = 0;
+    /// The shortest time in seconds between two starts of this clip, 0 for none; sooner, the new one is not
+    /// played.
+    f32 minInterval = 0.0F;
+    /// Each start varies the pitch and the volume by up to this share either way (0.1: 90% to 110%), so a
+    /// sound repeated often does not tick like a clock.
+    f32 pitchVariation = 0.0F;
+    f32 volumeVariation = 0.0F;
 };
 
 /// Mixes voices into the sound device, or offline for render(). miniaudio does the mixing, resampling and
@@ -105,8 +119,9 @@ public:
     [[nodiscard]] u32 voiceCount() const noexcept;
 
     /// Starts a voice of `clip` with `params`. The voice shares the clip's samples, so `clip` may be
-    /// released while it plays. Returns a null handle when every voice is busy (a warning is logged
-    /// once until a voice is free again) or the clip is empty.
+    /// released while it plays. Returns a null handle when the clip is empty, when `params` holds it back
+    /// (maxInstances, minInterval), or when every voice is busy with sounds at least as important (a warning
+    /// is logged once until a voice is free again).
     VoiceHandle play(const AudioClip& clip, const PlayParams& params = {});
     /// Stops a voice at once; nothing for a stale or null handle.
     void stop(VoiceHandle voice);
@@ -115,6 +130,9 @@ public:
     /// Whether the voice is still playing: false once it reached the end of a clip it does not loop, after
     /// stop(), and for stale or null handles.
     [[nodiscard]] bool isPlaying(VoiceHandle voice) const;
+    /// A voice's volume and pitch, with what its start varied them by; 0 for a stale or null handle.
+    [[nodiscard]] f32 volume(VoiceHandle voice) const;
+    [[nodiscard]] f32 pitch(VoiceHandle voice) const;
     // A voice's settings, as in PlayParams; nothing for a stale or null handle.
     void setVolume(VoiceHandle voice, f32 volume);
     void setPitch(VoiceHandle voice, f32 pitch);

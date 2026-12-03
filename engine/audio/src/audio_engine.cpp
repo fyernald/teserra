@@ -10,6 +10,7 @@
 #include <array>
 #include <memory>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -58,6 +59,9 @@ struct Voice {
     // Keeps the clip's data alive while the audio thread reads it.
     std::shared_ptr<const ClipData> data;
     VoiceHandle handle;
+    // What a new voice compares to take this one's place: the priority, then the order of starting.
+    u8 priority = 0;
+    u64 order = 0;
 };
 
 struct AudioEngine::Impl {
@@ -97,6 +101,45 @@ struct AudioEngine::Impl {
     [[nodiscard]] const Voice* find(VoiceHandle handle) const {
         const u32* index = handles.tryGet(handle);
         return index != nullptr ? &voices[*index] : nullptr;
+    }
+
+    // How many voices of `data` are playing.
+    [[nodiscard]] u32 instances(const ClipData* data) const {
+        u32 count = 0;
+        for (u32 index = 0; index < voiceCapacity; ++index) {
+            const Voice& voice = voices[index];
+            if (!voice.handle.isNull() && voice.data.get() == data &&
+                ma_sound_at_end(&voice.sound) == MA_FALSE) {
+                ++count;
+            }
+        }
+        return count;
+    }
+
+    // The least important voice, the oldest of those; nullptr without any.
+    [[nodiscard]] Voice* weakest() {
+        Voice* found = nullptr;
+        for (u32 index = 0; index < voiceCapacity; ++index) {
+            Voice& voice = voices[index];
+            if (!voice.handle.isNull() &&
+                (found == nullptr || voice.priority < found->priority ||
+                 (voice.priority == found->priority && voice.order < found->order))) {
+                found = &voice;
+            }
+        }
+        return found;
+    }
+
+    // `value` moved by up to `share` of itself either way; xorshift32, drawn only when there is a share.
+    [[nodiscard]] f32 varied(f32 value, f32 share) {
+        if (!(share > 0.0F)) {
+            return value;
+        }
+        random ^= random << 13U;
+        random ^= random >> 17U;
+        random ^= random << 5U;
+        const f32 unit = static_cast<f32>(random >> 8U) / static_cast<f32>(1U << 24U);
+        return value * (1.0F + (((unit * 2.0F) - 1.0F) * share));
     }
 
     // Uninitializes the voice's sound, which detaches it from the graph before the audio thread can read it
@@ -181,6 +224,13 @@ struct AudioEngine::Impl {
     HandlePool<u32, VoiceTag> handles;
     // Whether the "every voice is busy" warning was logged since a voice was last freed.
     bool warnedFull = false;
+    // Voices started so far, which orders them by age.
+    u64 started = 0;
+    // When each clip was last started, in mixed frames, for PlayParams::minInterval. A clip's data keeps its
+    // address while anything holds it; one released and replaced at the same address waits at most once.
+    std::unordered_map<const ClipData*, u64> lastStart;
+    // The state of the variation sequence; never 0.
+    u32 random = 1;
     // Declared after the engine, so the groups are uninitialized first (~Impl does it explicitly).
     std::array<BusState, kBusCount> buses{};
 };
@@ -201,6 +251,7 @@ Result<std::unique_ptr<AudioEngine>> AudioEngine::create(const AudioEngineConfig
     }
 
     auto impl = std::make_unique<Impl>(config.maxVoices);
+    impl->random = config.seed != 0 ? config.seed : 1U;
     const ma_allocation_callbacks callbacks = detail::allocationCallbacks();
     if (ma_log_init(&callbacks, &impl->log) != MA_SUCCESS) {
         return fail(ErrorCode::Internal, Module::Audio, "could not create miniaudio's log");
@@ -269,18 +320,32 @@ VoiceHandle AudioEngine::play(const AudioClip& clip, const PlayParams& params) {
         return {};
     }
     Impl& impl = *m_impl;
-    if (impl.freeVoices.empty()) {
-        if (!impl.warnedFull) {
-            TESERRA_LOG_WARN(LogCategory::Audio,
-                             "Every voice of the audio engine is busy ({}): a sound is not played",
-                             impl.voiceCapacity);
-            impl.warnedFull = true;
-        }
+    const std::shared_ptr<const ClipData>& data = clip.data();
+    const u64 now = ma_engine_get_time_in_pcm_frames(&impl.engine);
+    const auto last = impl.lastStart.find(data.get());
+    if (params.minInterval > 0.0F && last != impl.lastStart.end() &&
+        static_cast<f64>(now - std::min(now, last->second)) <
+            static_cast<f64>(params.minInterval) * static_cast<f64>(m_sampleRate)) {
         return {};
+    }
+    if (params.maxInstances > 0 && impl.instances(data.get()) >= params.maxInstances) {
+        return {};
+    }
+    if (impl.freeVoices.empty()) {
+        Voice* const victim = impl.weakest();
+        if (victim == nullptr || victim->priority >= params.priority) {
+            if (!impl.warnedFull) {
+                TESERRA_LOG_WARN(LogCategory::Audio,
+                                 "Every voice of the audio engine is busy ({}): a sound is not played",
+                                 impl.voiceCapacity);
+                impl.warnedFull = true;
+            }
+            return {};
+        }
+        impl.release(*victim);
     }
     const u32 index = impl.freeVoices.back();
     Voice& voice = impl.voices[index];
-    const std::shared_ptr<const ClipData>& data = clip.data();
     if (const Result<void> opened = Impl::openSource(voice, *data); !opened) {
         TESERRA_LOG_ERROR(LogCategory::Audio, "Could not start a voice: {}", opened.error().message);
         return {};
@@ -295,8 +360,11 @@ VoiceHandle AudioEngine::play(const AudioClip& clip, const PlayParams& params) {
     impl.freeVoices.pop_back();
     voice.data = data;
     voice.handle = impl.handles.create(index);
-    ma_sound_set_volume(&voice.sound, std::max(params.volume, 0.0F));
-    ma_sound_set_pitch(&voice.sound, params.pitch);
+    voice.priority = params.priority;
+    voice.order = ++impl.started;
+    impl.lastStart.insert_or_assign(data.get(), now);
+    ma_sound_set_volume(&voice.sound, std::max(impl.varied(params.volume, params.volumeVariation), 0.0F));
+    ma_sound_set_pitch(&voice.sound, std::max(impl.varied(params.pitch, params.pitchVariation), 0.01F));
     ma_sound_set_pan(&voice.sound, std::clamp(params.pan, -1.0F, 1.0F));
     ma_sound_set_looping(&voice.sound, params.loop ? MA_TRUE : MA_FALSE);
     // Positional sound: linear distance attenuation, no Doppler (a moving 2D source would change pitch).
@@ -328,6 +396,16 @@ void AudioEngine::stopAll() {
 bool AudioEngine::isPlaying(VoiceHandle voice) const {
     const Voice* found = m_impl->find(voice);
     return found != nullptr && ma_sound_at_end(&found->sound) == MA_FALSE;
+}
+
+f32 AudioEngine::volume(VoiceHandle voice) const {
+    const Voice* found = m_impl->find(voice);
+    return found != nullptr ? ma_sound_get_volume(&found->sound) : 0.0F;
+}
+
+f32 AudioEngine::pitch(VoiceHandle voice) const {
+    const Voice* found = m_impl->find(voice);
+    return found != nullptr ? ma_sound_get_pitch(&found->sound) : 0.0F;
 }
 
 void AudioEngine::setVolume(VoiceHandle voice, f32 volume) {
