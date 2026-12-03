@@ -4,16 +4,27 @@
 // pause, game-over and settings menus. Everything works with the mouse, the keyboard or a gamepad on its own.
 // Clicks become MenuRequests; main.cpp acts on those that need the App.
 
-#include "gameplay.hpp"
-
 #include <teserra/teserra.hpp>
+
+#include "gameplay.hpp"
 
 #include <optional>
 
 namespace lantern {
 
 /// What a button of a menu does.
-enum class MenuAction : teserra::u8 { Play, Resume, Retry, Title, Quit, Settings, Back, Mute, Pause, Choose };
+enum class MenuAction : teserra::u8 {
+    Play,
+    Resume,
+    Retry,
+    Title,
+    Quit,
+    Settings,
+    Back,
+    Mute,
+    Pause,
+    Choose
+};
 
 struct MenuButton {
     MenuAction action = MenuAction::Play;

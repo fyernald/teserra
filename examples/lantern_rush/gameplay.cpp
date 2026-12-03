@@ -105,7 +105,8 @@ void movePlayer(ecs::SystemContext& ctx) {
         const Vec2 size = scene::uiScreenSize(ctx.resource<const scene::UiSettings>(), screen.outputSize);
         const scene::Transform* camera = ctx.tryGet<const scene::Transform>(state.camera);
         if (size.y > 0.0F && camera != nullptr) {
-            const Vec2 aim = camera->position2D() + ((pointer.position - (size * 0.5F)) * (kViewHeight / size.y));
+            const Vec2 aim =
+                camera->position2D() + ((pointer.position - (size * 0.5F)) * (kViewHeight / size.y));
             const Vec2 offset = aim - playerPosition(ctx, state);
             if (teserra::math::length(offset) > 0.3F) {
                 direction += teserra::math::normalize(offset);
@@ -191,10 +192,10 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
     if (state.stressEnemies > 0) {
         // Every shade breathes: the tween system at thousands of entities.
         scene::Tween tween;
-        static_cast<void>(tween.add(scene::TweenTrack::scale(Vec3{1.0F}, Vec3{1.15F, 1.15F, 1.0F},
-                                                             0.4F + (0.4F * state.random()),
-                                                             teserra::Ease::SineInOut)
-                                        .repeating(scene::TweenMode::PingPong)));
+        static_cast<void>(
+            tween.add(scene::TweenTrack::scale(Vec3{1.0F}, Vec3{1.15F, 1.15F, 1.0F},
+                                               0.4F + (0.4F * state.random()), teserra::Ease::SineInOut)
+                          .repeating(scene::TweenMode::PingPong)));
         commands.add<scene::Tween>(enemy, tween);
     }
     ++state.enemies;
@@ -347,8 +348,8 @@ void spawnNumber(ecs::SystemContext& ctx, GameState& state, Vec2 at, f32 damage)
     // A pop out of the hit, then a drift upward that slows.
     const Vec3 from{at + Vec2{0.0F, 0.4F}, 0.0F};
     scene::Tween tween;
-    static_cast<void>(tween.add(scene::TweenTrack::scale(Vec3{1.9F, 1.9F, 1.0F}, Vec3{1.0F}, 0.18F,
-                                                         teserra::Ease::BackOut)));
+    static_cast<void>(tween.add(
+        scene::TweenTrack::scale(Vec3{1.9F, 1.9F, 1.0F}, Vec3{1.0F}, 0.18F, teserra::Ease::BackOut)));
     static_cast<void>(tween.add(
         scene::TweenTrack::position(from, from + Vec3{0.0F, 1.1F, 0.0F}, 0.6F, teserra::Ease::ExpoOut)));
     commands.add<scene::Tween>(number, tween);
@@ -361,19 +362,22 @@ void addHealthBar(ecs::SystemContext& ctx, const Art& art, ecs::Entity owner, f3
     const Vec3 above{0.0F, (size * 0.5F) + 0.12F, 0.0F};
     const ecs::Entity back = commands.create();
     commands.add<scene::Transform>(back, scene::Transform{.position = above});
-    commands.add<scene::SpriteRenderer>(back, scene::SpriteRenderer{.texture = art.white,
-                                                                    .size = Vec2{width + 0.06F, 0.16F},
-                                                                    .tint = {.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 0.8F},
-                                                                    .layer = 5});
+    commands.add<scene::SpriteRenderer>(
+        back, scene::SpriteRenderer{.texture = art.white,
+                                    .size = Vec2{width + 0.06F, 0.16F},
+                                    .tint = {.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 0.8F},
+                                    .layer = 5});
     commands.add<scene::Parent>(back, scene::Parent{owner});
     const ecs::Entity fill = commands.create();
-    commands.add<scene::Transform>(fill, scene::Transform{.position = above - Vec3{width * 0.5F, 0.0F, 0.0F}});
-    commands.add<scene::SpriteRenderer>(fill, scene::SpriteRenderer{.texture = art.white,
-                                                                    .size = Vec2{width, 0.1F},
-                                                                    .pivot = {0.0F, 0.5F},
-                                                                    .tint = {.r = 0.9F, .g = 0.12F, .b = 0.1F, .a = 1.0F},
-                                                                    .layer = 5,
-                                                                    .sortDepth = 1.0F});
+    commands.add<scene::Transform>(fill,
+                                   scene::Transform{.position = above - Vec3{width * 0.5F, 0.0F, 0.0F}});
+    commands.add<scene::SpriteRenderer>(
+        fill, scene::SpriteRenderer{.texture = art.white,
+                                    .size = Vec2{width, 0.1F},
+                                    .pivot = {0.0F, 0.5F},
+                                    .tint = {.r = 0.9F, .g = 0.12F, .b = 0.1F, .a = 1.0F},
+                                    .layer = 5,
+                                    .sortDepth = 1.0F});
     commands.add<scene::Parent>(fill, scene::Parent{owner});
     commands.add<EnemyBar>(fill, EnemyBar{.owner = owner});
 }
@@ -631,8 +635,8 @@ void collectSparks(ecs::SystemContext& ctx) {
         if (distance < 0.4F) {
             spark.popping = kPopSeconds;
             scene::Tween tween;
-            static_cast<void>(tween.add(scene::TweenTrack::scale(Vec3{1.7F, 0.5F, 1.0F}, Vec3{0.3F, 1.6F, 1.0F},
-                                                                 kPopSeconds, teserra::Ease::QuadOut)));
+            static_cast<void>(tween.add(scene::TweenTrack::scale(
+                Vec3{1.7F, 0.5F, 1.0F}, Vec3{0.3F, 1.6F, 1.0F}, kPopSeconds, teserra::Ease::QuadOut)));
             ctx.commands().add<scene::Tween>(entity, tween);
             ctx.commands().remove<scene::Collider>(entity);
             state.xp += spark.xp;
