@@ -423,7 +423,6 @@ void SpritePass::drawOverlay(PassContext& context, rhi::CommandList& commands,
     context.bindCamera(commands, camera);
     commands.bindIndexBuffer(m_indices, rhi::IndexType::Uint16);
     Bound bound;
-    const std::span<const u32> order = m_batcher.order();
     for (const SpriteBatch& batch : m_batcher.batches()) {
         const bool ready =
             batch.texture != target.texture &&
