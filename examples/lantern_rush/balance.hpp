@@ -3,7 +3,8 @@
 // Lantern Rush's numbers in one place (#444): the upgrades with their maximum levels, the weapons, the crowd
 // and the bearer. A tuning pass edits this file, not the rules.
 
-#include <teserra/teserra.hpp>
+#include <teserra/core/math.hpp>
+#include <teserra/core/types.hpp>
 
 #include <algorithm>
 #include <array>
@@ -27,23 +28,48 @@ enum class Upgrade : teserra::u8 {
 
 inline constexpr teserra::usize kUpgradeCount = static_cast<teserra::usize>(Upgrade::Count);
 
+/// How rare an upgrade's card is (#445): the stronger, the rarer.
+enum class Rarity : teserra::u8 {
+    Common,
+    Rare,
+    Epic
+};
+
+inline constexpr teserra::usize kRarityCount = 3;
+
+struct RaritySpec {
+    std::string_view name;
+    /// The chance of this tier for one card, out of all the weights together.
+    teserra::u32 weight = 1;
+    /// The color of its cards and effects, linear.
+    teserra::Color color{};
+};
+
+/// In the order of Rarity.
+inline constexpr std::array<RaritySpec, kRarityCount> kRarities{{
+    {.name = "Common", .weight = 75, .color = {.r = 0.85F, .g = 0.85F, .b = 0.85F, .a = 1.0F}},
+    {.name = "Rare", .weight = 20, .color = {.r = 0.2F, .g = 0.55F, .b = 1.0F, .a = 1.0F}},
+    {.name = "EPIC", .weight = 5, .color = {.r = 0.8F, .g = 0.25F, .b = 1.0F, .a = 1.0F}},
+}};
+
 struct UpgradeSpec {
     std::string_view text;
     /// Times it can be taken in a round; a maxed upgrade is no longer offered.
     teserra::u32 maxLevel = 1;
+    Rarity rarity = Rarity::Common;
 };
 
 /// In the order of Upgrade.
 inline constexpr std::array<UpgradeSpec, kUpgradeCount> kUpgrades{{
     {.text = "Brighter flame: +25% damage", .maxLevel = 5},
     {.text = "Quick hands: fire 15% faster", .maxLevel = 5},
-    {.text = "Split light: +1 bolt", .maxLevel = 3},
+    {.text = "Split light: +1 bolt", .maxLevel = 3, .rarity = Rarity::Epic},
     {.text = "Swift feet: +8% speed", .maxLevel = 4},
     {.text = "Long reach: +30% pickup radius", .maxLevel = 4},
-    {.text = "Piercing light: bolts pass one more shade", .maxLevel = 3},
+    {.text = "Piercing light: bolts pass one more shade", .maxLevel = 3, .rarity = Rarity::Rare},
     {.text = "Vigor: +20 max health, heal 40", .maxLevel = 5},
-    {.text = "Embers: one more ember circling you", .maxLevel = 4},
-    {.text = "Light pulse: a ring of light, wider and sooner", .maxLevel = 5},
+    {.text = "Embers: one more ember circling you", .maxLevel = 4, .rarity = Rarity::Rare},
+    {.text = "Light pulse: a ring of light, wider and sooner", .maxLevel = 5, .rarity = Rarity::Epic},
 }};
 
 namespace balance {

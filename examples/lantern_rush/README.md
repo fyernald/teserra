@@ -19,7 +19,8 @@ The engine's showcase game: an original survivors-like built only on Teserra's p
 |---|---|
 | `main.cpp` | The App, the input and the flow between title, round, level-up and game over |
 | `gameplay.cpp` | Components and systems: the rules |
-| `balance.hpp` | The numbers: upgrades and their maximum levels, weapons, the crowd |
+| `balance.hpp` | The numbers: upgrades with their rarity and maximum levels, weapons, the crowd |
+| `offer.hpp` | The level-up draw by rarity; `offer_test.cpp` checks it |
 | `art.cpp` | Loads `assets/`; makes the light effects, the Shade Lord's roar and the music in code |
 | `assets/` | Sprite sheets (`.sheet.json`), animation clips (`.anim.json`), floor tiles and sounds, mounted as `assets://` |
 | `art_source/` | Aseprite sources of the bearer |

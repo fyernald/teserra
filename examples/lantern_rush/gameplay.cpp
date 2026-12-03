@@ -5,6 +5,7 @@
 #include <format>
 #include <iterator>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace lantern {
@@ -42,6 +43,8 @@ constexpr u32 kPuffPool = 32;
 constexpr f32 kPulseSpeed = 9.0F;
 // How long the hurt pose shows after a hit.
 constexpr f32 kHurtPoseSeconds = 0.3F;
+constexpr f32 kEpicFlashSeconds = 0.6F;
+constexpr f32 kEpicFlashAlpha = 0.28F;
 
 const Color kWhite{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
 const Color kGold{.r = 1.0F, .g = 0.8F, .b = 0.3F, .a = 1.0F};
@@ -489,22 +492,32 @@ void pulse(ecs::SystemContext& ctx) {
     }
 }
 
-// Puts up to three different upgrades that are not maxed on offer; false when every upgrade is maxed.
-bool offerUpgrades(GameState& state) {
-    std::array<Upgrade, kUpgradeCount> open{};
-    u32 count = 0;
-    for (usize i = 0; i < kUpgradeCount; ++i) {
-        if (state.upgradeLevels[i] < kUpgrades[i].maxLevel) {
-            open[count++] = static_cast<Upgrade>(i);
+// The level-up's cards, and what their rarity sets off: a sound per tier, and for an epic one a burst of
+// light around the bearer and a flash across the screen.
+bool offerUpgrades(ecs::SystemContext& ctx, GameState& state) {
+    state.offer = drawOffer(state.upgradeLevels, [&state] { return state.random(); });
+    if (state.offer.count == 0) {
+        return false;
+    }
+    const Art& art = ctx.resource<const Art>();
+    const Rarity best = state.offer.best();
+    if (best == Rarity::Epic) {
+        play(ctx, state, art.epicOffer, 0.9F, true);
+        state.epicBurst = true;
+        state.flashSeconds = kEpicFlashSeconds;
+    } else {
+        play(ctx, state, best == Rarity::Rare ? art.rareOffer : art.levelUp, 0.7F, true);
+    }
+    if (state.autoplay) {
+        std::string line;
+        for (u32 i = 0; i < state.offer.count; ++i) {
+            const UpgradeSpec& upgrade = kUpgrades[static_cast<usize>(state.offer.choices[i])];
+            std::format_to(std::back_inserter(line), "{}{} '{}'", i == 0 ? "" : ", ",
+                           kRarities[static_cast<usize>(upgrade.rarity)].name, upgrade.text);
         }
+        TESERRA_LOG_INFO(teserra::LogCategory::App, "Lantern Rush offer at level {}: {}", state.level, line);
     }
-    state.choiceCount = std::min(count, static_cast<u32>(state.choices.size()));
-    for (u32 i = 0; i < state.choiceCount; ++i) {
-        const u32 pick = i + static_cast<u32>(state.random() * static_cast<f32>(count - i));
-        std::swap(open[i], open[std::min(pick, count - 1)]);
-        state.choices[i] = open[i];
-    }
-    return state.choiceCount > 0;
+    return true;
 }
 
 void collectSparks(ecs::SystemContext& ctx) {
@@ -546,12 +559,12 @@ void collectSparks(ecs::SystemContext& ctx) {
     if (state.xp >= state.xpForNextLevel() && state.stressEnemies == 0) { // a stress run never pauses
         state.xp -= state.xpForNextLevel();
         ++state.level;
-        if (offerUpgrades(state)) {
+        if (offerUpgrades(ctx, state)) {
             state.phase = RoundPhase::LevelUp;
         } else {
             state.health = std::min(state.maxHealth, state.health + balance::kMaxedHeal);
+            play(ctx, state, art.levelUp, 0.7F, true);
         }
-        play(ctx, state, art.levelUp, 0.7F, true);
     }
 }
 
@@ -592,6 +605,13 @@ void puffSmoke(ecs::SystemContext& ctx) {
             }
             continue;
         }
+        if (puff.epic) {
+            if (state.epicBurst) {
+                transform.setPosition2D(playerPosition(ctx, state));
+                emitter.burst(150);
+            }
+            continue;
+        }
         // Spots beyond the pool's size share emitters; the pool is large enough that few do.
         for (u32 spot = puff.index; spot < state.puffCount; spot += kPuffPool) {
             transform.setPosition2D(state.puffs[spot]);
@@ -600,6 +620,25 @@ void puffSmoke(ecs::SystemContext& ctx) {
     }
     state.puffCount = 0;
     state.lordFell = false;
+    state.epicBurst = false;
+}
+
+// The epic flash: a purple veil across the view that fades out, over the world and under the text.
+void screenFlash(ecs::SystemContext& ctx) {
+    GameState& state = ctx.resource<GameState>();
+    state.flashSeconds =
+        std::max(0.0F, state.flashSeconds - ctx.resource<const scene::Time>().deltaSeconds());
+    const f32 left = state.flashSeconds / kEpicFlashSeconds;
+    Color color = kRarities[static_cast<usize>(Rarity::Epic)].color;
+    color.a = kEpicFlashAlpha * left * left;
+    for (auto [entity, sprite, flash] : ctx.view<scene::SpriteRenderer, const ScreenFlash>()) {
+        sprite.tint = color;
+        sprite.visible = left > 0.0F;
+    }
+    // The dark panel behind the level-up's cards, so they read over any scene and over the flash.
+    for (auto [entity, sprite, panel] : ctx.view<scene::SpriteRenderer, const LevelUpPanel>()) {
+        sprite.visible = state.phase == RoundPhase::LevelUp;
+    }
 }
 
 void floatNumbers(ecs::SystemContext& ctx) {
@@ -649,15 +688,24 @@ void showHud(ecs::SystemContext& ctx) {
                                             : std::string{};
                 break;
             }
+            case HudKind::Choice: {
+                text.visible = state.phase == RoundPhase::LevelUp && hud.index < state.offer.count;
+                if (!text.visible) {
+                    break;
+                }
+                const auto upgrade = static_cast<usize>(state.offer.choices[hud.index]);
+                const UpgradeSpec& spec = kUpgrades[upgrade];
+                const RaritySpec& tier = kRarities[static_cast<usize>(spec.rarity)];
+                text.text = std::format("{}  [{}]  {}  ({}/{})", hud.index + 1, tier.name, spec.text,
+                                        state.upgradeLevels[upgrade] + 1, spec.maxLevel);
+                text.color = tier.color;
+                // An epic card is larger than the rest.
+                text.size = spec.rarity == Rarity::Epic ? 0.85F : 0.65F;
+                break;
+            }
             case HudKind::Message:
                 if (state.phase == RoundPhase::LevelUp) {
                     text.text = std::format("Level {}! Choose one:", state.level);
-                    for (u32 i = 0; i < state.choiceCount; ++i) {
-                        const auto upgrade = static_cast<usize>(state.choices[i]);
-                        std::format_to(std::back_inserter(text.text), "\n{}  {}  ({}/{})", i + 1,
-                                       kUpgrades[upgrade].text, state.upgradeLevels[upgrade] + 1,
-                                       kUpgrades[upgrade].maxLevel);
-                    }
                 } else if (state.phase == RoundPhase::GameOver) {
                     text.text = std::format(
                         "The lantern went out.\nYou lasted {} seconds and banished {} shades.\n"
@@ -700,11 +748,12 @@ void animateBearer(ecs::SystemContext& ctx) {
     }
 }
 
-ecs::Entity addHudText(scene::Scene& level, ecs::Entity camera, Vec3 offset, scene::Text text, HudKind kind) {
+ecs::Entity addHudText(scene::Scene& level, ecs::Entity camera, Vec3 offset, scene::Text text, HudKind kind,
+                       u32 index = 0) {
     const ecs::Entity entity = level.spawn();
     level.add<scene::Transform>(entity, scene::Transform{.position = offset});
     level.add<scene::Text>(entity, std::move(text));
-    level.add<Hud>(entity, Hud{.kind = kind});
+    level.add<Hud>(entity, Hud{.kind = kind, .index = index});
     scene::setParent(level.world(), entity, camera);
     return entity;
 }
@@ -803,6 +852,42 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
                                       .endColor = {.r = 1.0F, .g = 0.3F, .b = 0.1F, .a = 0.0F},
                                       .layer = 5});
     level.add<Puff>(flare, Puff{.lord = true});
+    const ecs::Entity epic = level.spawn();
+    level.add<scene::Transform>(epic);
+    level.add<scene::ParticleEmitter>(
+        epic, scene::ParticleEmitter{.texture = art.glow,
+                                     .rate = 0.0F,
+                                     .maxParticles = 160,
+                                     .lifetime = 0.9F,
+                                     .lifetimeJitter = 0.3F,
+                                     .speed = 8.0F,
+                                     .speedJitter = 3.0F,
+                                     .drag = 2.5F,
+                                     .startSize = 1.0F,
+                                     .endSize = 0.1F,
+                                     .startColor = {.r = 0.85F, .g = 0.4F, .b = 1.0F, .a = 1.0F},
+                                     .endColor = {.r = 0.35F, .g = 0.1F, .b = 1.0F, .a = 0.0F},
+                                     .layer = 7});
+    level.add<Puff>(epic, Puff{.epic = true});
+    const ecs::Entity veil = level.spawn();
+    level.add<scene::Transform>(veil);
+    level.add<scene::SpriteRenderer>(veil, scene::SpriteRenderer{.texture = art.white,
+                                                                 .size = Vec2{40.0F, 24.0F},
+                                                                 .blend = scene::SpriteBlend::Additive,
+                                                                 .layer = 18,
+                                                                 .visible = false});
+    level.add<ScreenFlash>(veil);
+    scene::setParent(world, veil, state.camera);
+    const ecs::Entity panel = level.spawn();
+    level.add<scene::Transform>(panel, scene::Transform{.position = {0.0F, 1.1F, 0.0F}});
+    level.add<scene::SpriteRenderer>(
+        panel, scene::SpriteRenderer{.texture = art.white,
+                                     .size = Vec2{21.0F, 5.0F},
+                                     .tint = {.r = 0.004F, .g = 0.002F, .b = 0.01F, .a = 0.85F},
+                                     .layer = 19,
+                                     .visible = false});
+    level.add<LevelUpPanel>(panel);
+    scene::setParent(world, panel, state.camera);
 
     // The HUD rides on the camera.
     addHudText(level, state.camera, {-15.5F, 7.9F, 0.0F},
@@ -847,6 +932,19 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
                            .pivot = {0.5F, 1.0F},
                            .layer = 20},
                HudKind::Message);
+
+    // The level-up's cards, under its heading.
+    for (u32 card = 0; card < kOfferSize; ++card) {
+        addHudText(level, state.camera, {0.0F, 1.3F - (1.1F * static_cast<f32>(card)), 0.0F},
+                   scene::Text{.text = {},
+                               .size = 0.65F,
+                               .color = kWhite,
+                               .align = scene::TextAlign::Center,
+                               .pivot = {0.5F, 1.0F},
+                               .layer = 21,
+                               .visible = false},
+                   HudKind::Choice, card);
+    }
 
     world.insertResource<GameState>(state);
     world.insertResource<Art>(art);
@@ -956,6 +1054,13 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .writes<scene::SpriteRenderer>()
         .reads<Hud>()
         .after("lantern_float_numbers");
+    systems.add(Phase::Update, "lantern_screen_flash", screenFlash)
+        .writesResource<GameState>()
+        .readsResource<scene::Time>()
+        .writes<scene::SpriteRenderer>()
+        .reads<ScreenFlash>()
+        .reads<LevelUpPanel>()
+        .after("lantern_show_hud");
     systems.add(Phase::Update, "lantern_animate_bearer", animateBearer)
         .readsResource<GameState>()
         .readsResource<Art>()
@@ -1030,10 +1135,10 @@ void applyUpgrade(ecs::World& world, GameState& state, Upgrade upgrade) {
 
 void chooseUpgrade(ecs::World& world, usize index) {
     GameState& state = world.resource<GameState>();
-    if (state.phase != RoundPhase::LevelUp || index >= state.choiceCount) {
+    if (state.phase != RoundPhase::LevelUp || index >= state.offer.count) {
         return;
     }
-    applyUpgrade(world, state, state.choices[index]);
+    applyUpgrade(world, state, state.offer.choices[index]);
     state.phase = RoundPhase::Playing;
 }
 
