@@ -43,3 +43,14 @@ ships the shader compiler (an SDK package; the installable CMake package of #143
   generated from the unmodified font file.
 - The MIT, zlib and Khronos licenses require their copyright and permission notices to be kept with copies of
   the software: this file and the linked license texts are those notices.
+
+## Lantern Rush art and sounds
+
+The files under `examples/lantern_rush/assets/` and `examples/lantern_rush/art_source/` are third-party content for the example game. They are **not** covered by the MIT license of Teserra, and packages of the example carry them.
+
+| Content | Files | Author | Terms |
+|---|---|---|---|
+| [2D Pixel Dungeon Asset Pack](https://pixel-poem.itch.io/dungeon-assetpuck) (monsters, coin, floor tiles), repacked into sheets | `assets/sprites/monsters.png`, `assets/tiles/floor.png` | Pixel_Poem | The page's license: usable in free and commercial projects and may be modified; credit not required; no redistribution or resale. In the page's comments the author answered "Yes, you can" to including the assets, with credit, in a public GitHub repository of an MIT-licensed project. |
+| Player character (walk, idle, hurt, death and shadow), repacked into a sheet, with its Aseprite sources | `assets/sprites/bearer.png`, `art_source/bearer/` | to be added | Source and license to be added |
+| [Interface Sounds](https://kenney.nl/assets/interface-sounds) (six sounds, renamed), from [Calinou/kenney-interface-sounds](https://github.com/Calinou/kenney-interface-sounds) at `4596a49` | `assets/sounds/*.wav` | Kenney | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/); `assets/sounds/LICENSE.txt` |
+
