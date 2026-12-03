@@ -40,6 +40,8 @@ constexpr u32 kMaxFloating = 48;
 constexpr f32 kEmberOrbit = 2.2F;
 constexpr u32 kPuffPool = 32;
 constexpr f32 kPulseSpeed = 9.0F;
+// How long the hurt pose shows after a hit.
+constexpr f32 kHurtPoseSeconds = 0.3F;
 
 const Color kWhite{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
 const Color kGold{.r = 1.0F, .g = 0.8F, .b = 0.3F, .a = 1.0F};
@@ -93,6 +95,14 @@ void movePlayer(ecs::SystemContext& ctx) {
     if (teserra::math::length(direction) > 1.0F) {
         direction = teserra::math::normalize(direction);
     }
+    state.moving = teserra::math::length(direction) > 0.1F;
+    if (state.moving) {
+        if (std::abs(direction.x) > std::abs(direction.y)) {
+            state.facing = direction.x < 0.0F ? Facing::Left : Facing::Right;
+        } else {
+            state.facing = direction.y < 0.0F ? Facing::Down : Facing::Up;
+        }
+    }
     if (scene::Transform* transform = ctx.tryGet<scene::Transform>(state.player)) {
         const Vec2 next = transform->position2D() + (direction * state.speed * dt);
         const f32 limit = kArenaHalfSize - 0.5F;
@@ -110,24 +120,22 @@ void followPlayer(ecs::SystemContext& ctx) {
 
 // What each kind of enemy is like; health grows with time (toughness).
 struct EnemySpec {
-    const teserra::assets::Asset<teserra::renderer::Texture>* texture;
-    /// The animation strip; none for the Shade Lord.
-    const teserra::assets::Asset<teserra::renderer::SpriteSheet>* frames;
+    const Art::Clip* clip;
     balance::EnemyStats stats;
 };
 
 EnemySpec specOf(EnemyKind kind, const Art& art) {
     switch (kind) {
         case EnemyKind::Wisp:
-            return {.texture = &art.wisp, .frames = &art.wispFrames, .stats = balance::kWisp};
+            return {.clip = &art.wisp, .stats = balance::kWisp};
         case EnemyKind::Brute:
-            return {.texture = &art.brute, .frames = &art.bruteFrames, .stats = balance::kBrute};
+            return {.clip = &art.brute, .stats = balance::kBrute};
         case EnemyKind::Lord:
-            return {.texture = &art.lord, .frames = nullptr, .stats = balance::kLord};
+            return {.clip = &art.lord, .stats = balance::kLord};
         case EnemyKind::Shade:
             break;
     }
-    return {.texture = &art.shade, .frames = &art.shadeFrames, .stats = balance::kShade};
+    return {.clip = &art.shade, .stats = balance::kShade};
 }
 
 ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, Vec2 around,
@@ -144,11 +152,7 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
     ecs::Commands& commands = ctx.commands();
     const ecs::Entity enemy = commands.create();
     commands.add<scene::Transform>(enemy, scene::Transform{.position = {at, 0.0F}});
-    commands.add<scene::SpriteRenderer>(enemy, scene::SpriteRenderer{
-                                                   .texture = *spec.texture,
-                                                   .size = Vec2{spec.stats.size},
-                                                   .layer = 3,
-                                               });
+    commands.add<scene::SpriteRenderer>(enemy, scene::SpriteRenderer{.size = Vec2{spec.stats.size}, .layer = 3});
     commands.add<scene::Collider>(
         enemy, scene::Collider{.size = Vec2{spec.stats.size * 0.8F}, .layer = kEnemyLayer, .mask = 0});
     commands.add<Enemy>(enemy, Enemy{.kind = kind,
@@ -156,12 +160,9 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
                                      .maxHealth = health,
                                      .speed = spec.stats.speed + (state.random() * 0.4F),
                                      .xp = spec.stats.xp});
-    if (spec.frames != nullptr) {
-        // Each starts somewhere in its wobble, so a crowd does not move in step.
-        commands.add<scene::SpriteAnimation>(
-            enemy, scene::SpriteAnimation{
-                       .sheet = *spec.frames, .fps = 7.0F, .setSize = false, .time = state.random()});
-    }
+    // Each starts somewhere in its idle, so a crowd does not move in step.
+    commands.add<scene::SpriteAnimation>(
+        enemy, scene::SpriteAnimation{.clip = *spec.clip, .setSize = false, .time = state.random()});
     ++state.enemies;
     return enemy;
 }
@@ -329,14 +330,12 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
         const ecs::Entity spark = commands.create();
         commands.add<scene::Transform>(spark, scene::Transform{.position = {at, 0.0F}});
         commands.add<scene::SpriteRenderer>(
-            spark,
-            scene::SpriteRenderer{.texture = art.spark, .size = Vec2{xp > 1 ? 0.7F : 0.45F}, .layer = 2});
+            spark, scene::SpriteRenderer{.size = Vec2{xp > 1 ? 0.9F : 0.6F}, .layer = 2});
         commands.add<scene::Collider>(spark,
                                       scene::Collider{.size = Vec2{0.4F}, .layer = kSparkLayer, .mask = 0});
         commands.add<Spark>(spark, Spark{.xp = xp});
         commands.add<scene::SpriteAnimation>(
-            spark, scene::SpriteAnimation{
-                       .sheet = art.sparkFrames, .fps = 8.0F, .setSize = false, .time = state.random()});
+            spark, scene::SpriteAnimation{.clip = art.coin, .setSize = false, .time = state.random()});
     };
     if (enemy.kind == EnemyKind::Lord) {
         // A burst of 24 big sparks in a ring.
@@ -678,6 +677,28 @@ void showHud(ecs::SystemContext& ctx) {
     }
 }
 
+// The bearer's clip follows what it does and where it looks; a new one starts from its first frame.
+void animateBearer(ecs::SystemContext& ctx) {
+    const GameState& state = ctx.resource<const GameState>();
+    scene::SpriteAnimation* animation = ctx.tryGet<scene::SpriteAnimation>(state.player);
+    if (animation == nullptr) {
+        return;
+    }
+    BearerPose pose = BearerPose::Idle;
+    if (state.phase == RoundPhase::GameOver) {
+        pose = BearerPose::Death;
+    } else if (state.hurtCooldown > balance::kHurtCooldown - kHurtPoseSeconds) {
+        pose = BearerPose::Hurt;
+    } else if (state.moving && state.phase == RoundPhase::Playing) {
+        pose = BearerPose::Walk;
+    }
+    const Art::Clip& clip = ctx.resource<const Art>().bearerClip(pose, state.facing);
+    if (animation->clip != clip) {
+        animation->clip = clip;
+        animation->play();
+    }
+}
+
 ecs::Entity addHudText(scene::Scene& level, ecs::Entity camera, Vec3 offset, scene::Text text, HudKind kind) {
     const ecs::Entity entity = level.spawn();
     level.add<scene::Transform>(entity, scene::Transform{.position = offset});
@@ -696,34 +717,35 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
                     .stressEnemies = stressEnemies,
                     .autoplay = autoplay};
 
-    // The ground: mossy stone with patches of darker stone.
+    // The ground: plain stone with speckled, cracked and bricked tiles scattered over it.
     scene::Tilemap map;
     scene::TilemapLayer& ground = map.addLayer("ground");
     const auto half = static_cast<int>(kArenaHalfSize);
     for (int y = -half; y < half; ++y) {
         for (int x = -half; x < half; ++x) {
-            const f32 patch = std::sin(static_cast<f32>(x) * 0.9F) + std::cos(static_cast<f32>(y) * 0.7F) +
-                              std::sin(static_cast<f32>(x - y) * 0.43F);
-            ground.setTile(IVec2{x, y}, patch > 1.3F ? 2U : 1U);
+            // The same pattern every run: a hash of the cell picks the variant.
+            const u32 hash = (static_cast<u32>(x + half) * 73856093U) ^ (static_cast<u32>(y + half) * 19349663U);
+            const u32 roll = (hash >> 4U) % 100U;
+            ground.setTile(IVec2{x, y}, roll < 76U ? 1U : (roll < 84U ? 2U : (roll < 92U ? 3U : 4U)));
         }
     }
     const ecs::Entity arena = level.spawn();
     level.add<scene::Transform>(arena);
     level.add<scene::Tilemap>(arena, std::move(map));
-    level.add<scene::TilemapRenderer>(arena, scene::TilemapRenderer{.tileset = art.ground});
+    // Darkened, so the lantern's light and the crowd stand out.
+    level.add<scene::TilemapRenderer>(
+        arena, scene::TilemapRenderer{.tileset = art.ground, .tint = {.r = 0.45F, .g = 0.45F, .b = 0.5F}});
 
     state.player = level.spawn();
     level.add<scene::Transform>(state.player);
-    level.add<scene::SpriteRenderer>(
-        state.player, scene::SpriteRenderer{.texture = art.bearer, .size = Vec2{1.1F}, .layer = 4});
+    // 32 texels at 16 per unit: the bearer's cell is two units, its body about one.
+    level.add<scene::SpriteRenderer>(state.player, scene::SpriteRenderer{.size = Vec2{2.0F}, .layer = 4});
     level.add<scene::Collider>(state.player,
                                scene::Collider{.size = Vec2{0.7F}, .layer = kPlayerLayer, .mask = 0});
     level.add<Player>(state.player);
-    level.add<scene::SpriteAnimation>(state.player,
-                                      scene::SpriteAnimation{.sheet = art.bearerFrames,
-                                                             .fps = 10.0F,
-                                                             .mode = scene::AnimationMode::PingPong,
-                                                             .setSize = false});
+    level.add<scene::SpriteAnimation>(
+        state.player,
+        scene::SpriteAnimation{.clip = art.bearerClip(BearerPose::Idle, Facing::Down), .setSize = false});
     // The lantern's light: a large soft glow that rides on the bearer.
     const ecs::Entity glow = level.spawn();
     level.add<scene::Transform>(glow);
@@ -932,6 +954,11 @@ void buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .writes<scene::SpriteRenderer>()
         .reads<Hud>()
         .after("lantern_float_numbers");
+    systems.add(Phase::Update, "lantern_animate_bearer", animateBearer)
+        .readsResource<GameState>()
+        .readsResource<Art>()
+        .writes<scene::SpriteAnimation>()
+        .after("lantern_show_hud");
 }
 
 namespace {

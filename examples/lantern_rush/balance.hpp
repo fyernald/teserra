@@ -104,10 +104,10 @@ struct EnemyStats {
     u32 xp;
 };
 
-inline constexpr EnemyStats kShade{.size = 0.9F, .health = 10.0F, .speed = 2.5F, .xp = 1};
-inline constexpr EnemyStats kWisp{.size = 0.65F, .health = 5.0F, .speed = 4.1F, .xp = 1};
-inline constexpr EnemyStats kBrute{.size = 1.4F, .health = 45.0F, .speed = 1.8F, .xp = 5};
-inline constexpr EnemyStats kLord{.size = 3.2F, .health = 1200.0F, .speed = 1.7F, .xp = 0};
+inline constexpr EnemyStats kShade{.size = 1.0F, .health = 10.0F, .speed = 2.5F, .xp = 1};
+inline constexpr EnemyStats kWisp{.size = 0.8F, .health = 5.0F, .speed = 4.1F, .xp = 1};
+inline constexpr EnemyStats kBrute{.size = 1.5F, .health = 45.0F, .speed = 1.8F, .xp = 5};
+inline constexpr EnemyStats kLord{.size = 3.0F, .health = 1200.0F, .speed = 1.7F, .xp = 0};
 
 // Touching the crowd: a hit, plus a little per shade touching, then a moment of safety.
 inline constexpr f32 kContactDamage = 7.0F;

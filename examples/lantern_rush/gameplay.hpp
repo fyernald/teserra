@@ -132,6 +132,9 @@ struct GameState {
     f32 nextLordSeconds = balance::kFirstLordSeconds;
     u32 pulseLevel = 0;
     f32 pulseTimer = 0.0F;
+    /// Which way the bearer looks and whether it walks: what its clip shows.
+    Facing facing = Facing::Down;
+    bool moving = false;
     // Timers and counters.
     f32 fireTimer = 0.0F;
     /// Seconds until the next sound may start.
