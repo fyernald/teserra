@@ -7,6 +7,7 @@
 #include <teserra/scene/time.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/scene/ui.hpp>
+#include <teserra/scene/ui_widgets.hpp>
 
 #include <algorithm>
 #include <array>
@@ -15,6 +16,7 @@
 #include <functional>
 #include <limits>
 #include <span>
+#include <utility>
 #include <variant>
 
 namespace teserra::scene {
@@ -324,6 +326,59 @@ void pushUiQuad(std::vector<renderer::SpriteDrawItem>& sprites, const UiResolved
     sprites.push_back(item);
 }
 
+// The nine pieces of `item` over the rect at `corner` of `size` (UI units), from borders in texels of a
+// texture `texture` texels large: corners keep their size, edges and the middle stretch.
+void pushNineSlice(std::vector<renderer::SpriteDrawItem>& sprites, const UiResolved& resolved, Vec2 corner,
+                   Vec2 size, const UiNineSlice& slice, Vec2 texture, const renderer::SpriteDrawItem& item) {
+    const f32 unit = slice.unitsPerTexel;
+    Vec4 units = slice.border * unit; // left, top, right, bottom
+    // A rect smaller than its borders shrinks them in proportion.
+    const f32 across = units.x + units.z;
+    const f32 down = units.y + units.w;
+    if (across > size.x && across > 0.0F) {
+        units.x *= size.x / across;
+        units.z *= size.x / across;
+    }
+    if (down > size.y && down > 0.0F) {
+        units.y *= size.y / down;
+        units.w *= size.y / down;
+    }
+    const std::array<f32, 4> xs{0.0F, units.x, size.x - units.z, size.x};
+    const std::array<f32, 4> ys{0.0F, units.w, size.y - units.y, size.y}; // bottom to top
+    const renderer::UvRect uv = item.uv;
+    const std::array<f32, 4> us{uv.min.x, uv.min.x + (slice.border.x / texture.x),
+                                uv.max.x - (slice.border.z / texture.x), uv.max.x};
+    // The image's rows go down from the top: the bottom of the rect shows the bottom of the region.
+    const std::array<f32, 4> vs{uv.max.y, uv.max.y - (slice.border.w / texture.y),
+                                uv.min.y + (slice.border.y / texture.y), uv.min.y};
+    for (usize row = 0; row < 3; ++row) {
+        for (usize column = 0; column < 3; ++column) {
+            const Vec2 piece{xs[column + 1] - xs[column], ys[row + 1] - ys[row]};
+            if (piece.x <= 0.0F || piece.y <= 0.0F) {
+                continue;
+            }
+            renderer::SpriteDrawItem part = item;
+            part.uv = {.min = {us[column], vs[row + 1]}, .max = {us[column + 1], vs[row]}};
+            pushUiQuad(sprites, resolved, corner + Vec2{xs[column], ys[row]}, piece, part);
+        }
+    }
+}
+
+// The part of the rect a bar filled to `value` covers.
+std::pair<Vec2, Vec2> filledPart(const Rect& rect, f32 value, UiFillDirection direction) noexcept {
+    const f32 amount = std::clamp(value, 0.0F, 1.0F);
+    switch (direction) {
+        case UiFillDirection::LeftToRight:
+            break;
+        case UiFillDirection::RightToLeft:
+            return {{rect.position.x + (rect.size.x * (1.0F - amount)), rect.position.y},
+                    {rect.size.x * amount, rect.size.y}};
+        case UiFillDirection::BottomToTop:
+            return {rect.position, {rect.size.x, rect.size.y * amount}};
+    }
+    return {rect.position, {rect.size.x * amount, rect.size.y}};
+}
+
 // The game UI (docs/adr/0032-game-ui.md): every visible UiRect's SpriteRenderer fills it, and its Text is
 // laid out inside it, in a list of their own drawn through the UI view.
 void extractUi(ecs::SystemContext& context, RenderExtraction& extraction) {
@@ -352,14 +407,40 @@ void extractUi(ecs::SystemContext& context, RenderExtraction& extraction) {
                 texture = sprite->texture.get().handle();
             }
             if (!texture.isNull()) {
-                pushUiQuad(sprites, resolved, resolved.rect.position, resolved.rect.size,
-                           {.uv = sprite->uv,
-                            .tint = sprite->tint,
-                            .flash = sprite->flash,
-                            .texture = texture,
-                            .blend = sprite->blend,
-                            .material = sprite->material.isReady() ? &sprite->material.get() : nullptr,
-                            .sortDepth = depth});
+                const renderer::SpriteDrawItem item{
+                    .uv = sprite->uv,
+                    .tint = sprite->tint,
+                    .flash = sprite->flash,
+                    .texture = texture,
+                    .blend = sprite->blend,
+                    .material = sprite->material.isReady() ? &sprite->material.get() : nullptr,
+                    .sortDepth = depth};
+                const UiNineSlice* slice = context.tryGet<const UiNineSlice>(entity);
+                if (slice != nullptr && sprite->texture.isLoaded()) {
+                    pushNineSlice(sprites, resolved, resolved.rect.position, resolved.rect.size, *slice,
+                                  Vec2{sprite->texture.get().size()}, item);
+                } else if (item.tint.a > 0.0F) {
+                    pushUiQuad(sprites, resolved, resolved.rect.position, resolved.rect.size, item);
+                }
+                // Bars and sliders fill part of the rect over the sprite, with its texture.
+                const auto fill = [&](f32 value, UiFillDirection direction, Color color, f32 above) {
+                    const auto [corner, part] = filledPart(resolved.rect, value, direction);
+                    if (part.x > 0.0F && part.y > 0.0F) {
+                        renderer::SpriteDrawItem filled = item;
+                        filled.tint = color;
+                        filled.sortDepth = depth + above;
+                        pushUiQuad(sprites, resolved, corner, part, filled);
+                    }
+                };
+                if (const UiProgressBar* bar = context.tryGet<const UiProgressBar>(entity)) {
+                    if (bar->trail > bar->value) {
+                        fill(bar->trail, bar->direction, bar->trailColor, 0.25F);
+                    }
+                    fill(bar->value, bar->direction, bar->fill, 0.5F);
+                }
+                if (const UiSlider* slider = context.tryGet<const UiSlider>(entity)) {
+                    fill(slider->value, UiFillDirection::LeftToRight, slider->fill, 0.5F);
+                }
             }
         }
         const Text* text = context.tryGet<const Text>(entity);

@@ -1,0 +1,141 @@
+#pragma once
+
+// UI widgets (docs/architecture/ui.md#widgets): components on UiRect entities. Images are SpriteRenderers and
+// labels are Texts; these add buttons, sliders, progress bars, nine-slice panels and focus navigation, so
+// every menu works with the mouse, the keyboard or a gamepad.
+//
+//   level.add<UiRect>(play, UiRect::anchored({0.5F, 0.5F}, {}, {240.0F, 56.0F}));
+//   level.add<SpriteRenderer>(play, SpriteRenderer{.texture = panel});
+//   level.add<UiButton>(play);
+//   ...
+//   for (const UiClicked& clicked : ctx.readEvents<UiClicked>()) { ... }
+
+#include <teserra/core/math.hpp>
+#include <teserra/core/types.hpp>
+#include <teserra/ecs/entity.hpp>
+#include <teserra/ecs/type_key.hpp>
+#include <teserra/renderer/sprite_sheet.hpp>
+
+#include <string_view>
+#include <vector>
+
+namespace teserra::ecs {
+class SystemContext;
+} // namespace teserra::ecs
+
+namespace teserra::scene {
+
+/// What a button shows.
+enum class UiButtonState : u8 {
+    Normal,
+    Hovered,
+    Pressed,
+    Focused,
+    Disabled
+};
+
+/// A clickable rect: the mouse (press and release on it) or confirm while it has the focus sends UiClicked
+/// once. Its SpriteRenderer, if any, takes the tint of its state. It takes the mouse without
+/// UiRect::blocksInput.
+struct UiButton {
+    bool disabled = false;
+    Color normal{.r = 0.75F, .g = 0.75F, .b = 0.75F, .a = 1.0F};
+    Color hovered{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    Color pressed{.r = 0.5F, .g = 0.5F, .b = 0.5F, .a = 1.0F};
+    Color focused{.r = 1.0F, .g = 0.92F, .b = 0.7F, .a = 1.0F};
+    Color disabledColor{.r = 0.35F, .g = 0.35F, .b = 0.35F, .a = 1.0F};
+    /// Set by the widget system.
+    UiButtonState state = UiButtonState::Normal;
+};
+
+/// A button was clicked.
+struct UiClicked {
+    ecs::Entity entity{};
+};
+
+/// A value from 0 to 1 set with the mouse (drag) or, while focused, with left and right. Needs a UiButton on
+/// the same entity for focus. Its filled part is drawn with the SpriteRenderer's texture tinted `fill`.
+struct UiSlider {
+    f32 value = 0.5F;
+    /// What one press of left or right changes.
+    f32 step = 0.1F;
+    Color fill{.r = 1.0F, .g = 0.75F, .b = 0.3F, .a = 1.0F};
+};
+
+/// A slider's value changed.
+struct UiValueChanged {
+    ecs::Entity entity{};
+    f32 value = 0.0F;
+};
+
+enum class UiFillDirection : u8 {
+    LeftToRight,
+    RightToLeft,
+    BottomToTop
+};
+
+/// A bar over the entity's SpriteRenderer (its background, tinted by the sprite's tint): `value` filled in
+/// `fill`, and behind it a trail in `trailColor` that eases down after the value drops, such as lost health.
+struct UiProgressBar {
+    /// 0 to 1.
+    f32 value = 1.0F;
+    Color fill{.r = 0.9F, .g = 0.2F, .b = 0.2F, .a = 1.0F};
+    Color trailColor{.r = 1.0F, .g = 0.85F, .b = 0.6F, .a = 1.0F};
+    UiFillDirection direction = UiFillDirection::LeftToRight;
+    /// Seconds the trail holds after a drop, and how much of the bar it then loses per second.
+    f32 trailDelay = 0.35F;
+    f32 trailSpeed = 0.8F;
+    /// Set by the widget system.
+    f32 trail = 1.0F;
+    f32 hold = 0.0F;
+};
+
+/// Draws the entity's sprite as nine pieces, so the borders keep their size however large the rect is:
+/// corners as they are, edges stretched along one axis, the middle both ways.
+struct UiNineSlice {
+    /// The borders in texels of the sprite's region: left, top, right, bottom.
+    Vec4 border{0.0F};
+    /// UI units per texel of the borders.
+    f32 unitsPerTexel = 1.0F;
+};
+
+/// The nine-slice of a sheet region with a "border" in its sheet file.
+[[nodiscard]] UiNineSlice uiNineSliceOf(const renderer::SpriteRegion& region,
+                                        f32 unitsPerTexel = 1.0F) noexcept;
+
+/// The button the keyboard and gamepad act on, a resource of every Scene. Moved by navigation and by the
+/// mouse entering a button; set it to choose where a menu starts.
+struct UiFocus {
+    ecs::Entity focused{};
+};
+
+/// What the widget system remembers between frames, a resource.
+struct UiWidgetState {
+    ecs::Entity armed{};   ///< pressed with the mouse and not yet released
+    ecs::Entity hovered{}; ///< what the mouse was over last frame
+    /// This frame's buttons that can take the focus, for navigation.
+    struct Candidate {
+        ecs::Entity entity{};
+        Vec2 center{0.0F};
+    };
+    std::vector<Candidate> candidates;
+};
+
+inline constexpr std::string_view kUiWidgetSystemName = "teserra.ui_widgets";
+inline constexpr std::string_view kUiProgressSystemName = "teserra.ui_progress";
+
+/// Button states, clicks, sliders and focus navigation. Registered by Scene in PreUpdate after the pointer.
+void uiWidgetSystem(ecs::SystemContext& context);
+/// Eases progress bars' trails on real time. Registered by Scene in PostUpdate.
+void uiProgressSystem(ecs::SystemContext& context);
+
+} // namespace teserra::scene
+
+TESERRA_COMPONENT(teserra::scene::UiButton, "UiButton");
+TESERRA_COMPONENT(teserra::scene::UiClicked, "UiClicked");
+TESERRA_COMPONENT(teserra::scene::UiSlider, "UiSlider");
+TESERRA_COMPONENT(teserra::scene::UiValueChanged, "UiValueChanged");
+TESERRA_COMPONENT(teserra::scene::UiProgressBar, "UiProgressBar");
+TESERRA_COMPONENT(teserra::scene::UiNineSlice, "UiNineSlice");
+TESERRA_COMPONENT(teserra::scene::UiFocus, "UiFocus");
+TESERRA_COMPONENT(teserra::scene::UiWidgetState, "UiWidgetState");

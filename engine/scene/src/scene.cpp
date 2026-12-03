@@ -9,6 +9,9 @@
 #include <teserra/scene/transform.hpp>
 #include <teserra/scene/tween.hpp>
 #include <teserra/scene/ui.hpp>
+#if TESERRA_HAS_RENDERER
+#include <teserra/scene/ui_widgets.hpp>
+#endif
 #if TESERRA_HAS_AUDIO
 #include <teserra/scene/audio_components.hpp>
 #endif
@@ -106,6 +109,25 @@ Scene::Scene(std::string name)
         .readsResource<CollisionState>()
         .writesResource<renderer::DebugDrawList>()
         .after(kCollisionSystemName);
+    m_world.insertResource<UiFocus>();
+    m_world.insertResource<UiWidgetState>();
+    ecs::addEvents<UiClicked>(m_world);
+    ecs::addEvents<UiValueChanged>(m_world);
+    m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiWidgetSystemName), uiWidgetSystem)
+        .reads<UiResolved>()
+        .writes<UiButton>()
+        .writes<UiSlider>()
+        .writes<SpriteRenderer>()
+        .readsResource<UiScreen>()
+        .writesResource<UiPointer>()
+        .writesResource<UiFocus>()
+        .writesResource<UiWidgetState>()
+        .sendsEvents<UiClicked>()
+        .sendsEvents<UiValueChanged>()
+        .after(kUiPointerSystemName);
+    m_schedule.add(ecs::Phase::PostUpdate, std::string(kUiProgressSystemName), uiProgressSystem)
+        .writes<UiProgressBar>()
+        .readsResource<Time>();
     ecs::addEvents<AnimationFinished>(m_world);
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kSpriteAnimationSystemName), spriteAnimationSystem)
         .writes<SpriteAnimation>()
@@ -127,6 +149,9 @@ Scene::Scene(std::string name)
         .reads<ParticleEmitter>()
         .reads<UiRect>()
         .reads<UiResolved>()
+        .reads<UiNineSlice>()
+        .reads<UiProgressBar>()
+        .reads<UiSlider>()
         .readsResource<UiScreen>()
         .readsResource<UiSettings>()
         .writes<Tilemap>()
