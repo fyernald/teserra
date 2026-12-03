@@ -1,5 +1,6 @@
 teserra_add_test(renderer
     SOURCES
+        animation_clip_test.cpp
         assets_test.cpp
         bitmap_font_test.cpp
         camera_test.cpp
@@ -16,6 +17,10 @@ teserra_add_test(renderer
     # The null backend runs the renderer without a GPU (docs/guides/testing-strategy.md#rhi-and-renderer-tests).
     DEPENDS renderer rhi_null
 )
+
+# Sample asset files the loader tests read (#437).
+target_compile_definitions(teserra_renderer_tests PRIVATE
+    TESERRA_RENDERER_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
 
 # Shaders of the tests, compiled and embedded: <renderer_tests/shaders.hpp> declares
 # teserra::test::shaders::kCameraBlockVert, kGlowVert and kGlowFrag (a sprite material). ../shaders holds the

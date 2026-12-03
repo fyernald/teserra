@@ -30,6 +30,7 @@
 #include <teserra/platform/input.hpp>
 #include <teserra/platform/key.hpp>
 #include <teserra/platform/mouse_button.hpp>
+#include <teserra/renderer/animation_clip.hpp>
 #include <teserra/renderer/assets.hpp>
 #include <teserra/renderer/debug_draw.hpp>
 #include <teserra/renderer/font.hpp>
@@ -128,6 +129,7 @@ using platform::MouseButton;
 // Assets.
 using assets::Asset;
 using audio::AudioClip;
+using renderer::AnimationClip;
 using renderer::DebugDrawList;
 using renderer::Font;
 using renderer::Material;

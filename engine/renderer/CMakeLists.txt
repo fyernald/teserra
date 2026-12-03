@@ -19,6 +19,7 @@ teserra_add_module(renderer LAYER 3
         include/teserra/renderer/renderer.hpp
         include/teserra/renderer/sprite_batcher.hpp
         include/teserra/renderer/sprite_pass.hpp
+        include/teserra/renderer/animation_clip.hpp
         include/teserra/renderer/sprite_sheet.hpp
         include/teserra/renderer/text_layout.hpp
         include/teserra/renderer/upload_ring.hpp
@@ -38,6 +39,7 @@ teserra_add_module(renderer LAYER 3
         src/renderer.cpp
         src/sprite_batcher.cpp
         src/sprite_pass.cpp
+        src/animation_clip.cpp
         src/sprite_sheet.cpp
         src/text_layout.cpp
         src/upload_ring.cpp

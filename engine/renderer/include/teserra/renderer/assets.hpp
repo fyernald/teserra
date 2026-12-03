@@ -173,8 +173,8 @@ private:
 inline constexpr u32 kFallbackTextureSize = 8;
 inline constexpr u32 kFallbackCheckSize = 4;
 
-/// Registers the renderer's loaders (TextureLoader, ShaderLoader, SpriteSheetLoader, MaterialLoader,
-/// MaterialInstanceLoader) for `device` with
+/// Registers the renderer's loaders (TextureLoader, ShaderLoader, SpriteSheetLoader, AnimationClipLoader,
+/// MaterialLoader, MaterialInstanceLoader) for `device` with
 /// `registry`, and creates the fallbacks of their failed loads once:
 /// - Texture: kFallbackTextureSize² magenta and black checks (Rgba8Srgb), magenta at the top left.
 /// - Shader, for paths ending with ".vert.tshader": a vertex shader without inputs whose triangles are

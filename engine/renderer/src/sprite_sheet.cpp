@@ -51,6 +51,94 @@ Result<UVec2> readPair(assets::JsonValue object, std::string_view key, std::stri
     return (available - cell) / (cell + spacing) + 1;
 }
 
+// The "frames" and "meta" of an Aseprite export in the array format.
+Result<SpriteSheet> loadAseprite(assets::AssetLoadContext& context, assets::JsonValue root) {
+    const assets::JsonValue meta = root["meta"];
+    const assets::JsonValue frames = root["frames"];
+    if (!frames.isArray()) {
+        return invalidSheet("Aseprite: 'frames' must be an array (export with --format json-array)");
+    }
+    const std::optional<std::string_view> image = meta["image"].asString();
+    if (!image) {
+        return invalidSheet("Aseprite: 'meta.image' must be a string");
+    }
+    TESERRA_TRY_ASSIGN(const std::string resolved, assets::resolveRelativePath(context.path(), *image));
+    assets::Asset<Texture> texture = context.load<Texture>(resolved);
+    const std::optional<UVec2> textureSize =
+        texture.isLoaded() ? std::optional<UVec2>(texture.get().size()) : std::nullopt;
+
+    std::vector<SpriteRegion> regions;
+    std::vector<f32> durations;
+    Result<void> result;
+    frames.forEach([&](assets::JsonValue item) {
+        const std::string where = std::format("Aseprite frame {}: ", regions.size());
+        const assets::JsonValue rect = item["frame"];
+        const std::optional<i64> x = rect["x"].asInt();
+        const std::optional<i64> y = rect["y"].asInt();
+        const std::optional<i64> w = rect["w"].asInt();
+        const std::optional<i64> h = rect["h"].asInt();
+        constexpr auto kMax = static_cast<i64>(1U << 20U);
+        if (!x || !y || !w || !h || *x < 0 || *y < 0 || *w <= 0 || *h <= 0 || *x > kMax || *y > kMax ||
+            *w > kMax || *h > kMax) {
+            result = invalidSheet(std::format("{}'frame' needs x, y, w and h in texels", where));
+            return false;
+        }
+        if (item["rotated"].asBool().value_or(false) || item["trimmed"].asBool().value_or(false)) {
+            result = invalidSheet(std::format("{}export without rotation and trimming", where));
+            return false;
+        }
+        const std::optional<i64> milliseconds = item["duration"].asInt();
+        if (!milliseconds || *milliseconds <= 0) {
+            result = invalidSheet(std::format("{}'duration' must be a positive integer", where));
+            return false;
+        }
+        SpriteRegion region{.name = std::string(item["filename"].asString().value_or("")),
+                            .position = {static_cast<u32>(*x), static_cast<u32>(*y)},
+                            .size = {static_cast<u32>(*w), static_cast<u32>(*h)}};
+        if (textureSize && (region.position.x + region.size.x > textureSize->x ||
+                            region.position.y + region.size.y > textureSize->y)) {
+            result = invalidSheet(
+                std::format("{}outside the {}x{} texture", where, textureSize->x, textureSize->y));
+            return false;
+        }
+        regions.push_back(std::move(region));
+        durations.push_back(static_cast<f32>(*milliseconds) / 1000.0F);
+        return true;
+    });
+    TESERRA_TRY(result);
+
+    std::vector<SheetClip> clips;
+    meta["frameTags"].forEach([&](assets::JsonValue tag) {
+        const std::optional<std::string_view> name = tag["name"].asString();
+        const std::optional<i64> from = tag["from"].asInt();
+        const std::optional<i64> to = tag["to"].asInt();
+        if (!name || !from || !to || *from < 0 || *to < *from || *to >= static_cast<i64>(regions.size())) {
+            result = invalidSheet(std::format(
+                "Aseprite frame tag {} needs a name and a 'from' and 'to' within the frames", clips.size()));
+            return false;
+        }
+        const std::string_view direction = tag["direction"].asString().value_or("forward");
+        const bool pingPong = direction.starts_with("pingpong");
+        const bool reverse = direction == "reverse" || direction == "pingpong_reverse";
+        SheetClip clip{.name = std::string(*name),
+                       .frames = {},
+                       .durations = {},
+                       .mode = pingPong ? AnimationMode::PingPong : AnimationMode::Loop};
+        if (tag["repeat"].asString() == std::optional<std::string_view>("1")) {
+            clip.mode = AnimationMode::Once;
+        }
+        for (i64 index = *from; index <= *to; ++index) {
+            const auto frame = static_cast<u32>(reverse ? *to - (index - *from) : index);
+            clip.frames.push_back(frame);
+            clip.durations.push_back(durations[frame]);
+        }
+        clips.push_back(std::move(clip));
+        return true;
+    });
+    TESERRA_TRY(result);
+    return SpriteSheet(std::move(texture), std::move(regions), kDefaultPixelsPerUnit, std::move(clips));
+}
+
 } // namespace
 
 UvRect regionUv(UVec2 textureSize, UVec2 position, UVec2 size) noexcept {
@@ -59,8 +147,12 @@ UvRect regionUv(UVec2 textureSize, UVec2 position, UVec2 size) noexcept {
     return {.min = Vec2{position} / texels, .max = Vec2{position + size} / texels};
 }
 
-SpriteSheet::SpriteSheet(assets::Asset<Texture> texture, std::vector<SpriteRegion> regions, f32 pixelsPerUnit)
-    : m_texture(std::move(texture)), m_regions(std::move(regions)), m_pixelsPerUnit(pixelsPerUnit) {
+SpriteSheet::SpriteSheet(assets::Asset<Texture> texture, std::vector<SpriteRegion> regions, f32 pixelsPerUnit,
+                         std::vector<SheetClip> clips)
+    : m_texture(std::move(texture)),
+      m_regions(std::move(regions)),
+      m_pixelsPerUnit(pixelsPerUnit),
+      m_clips(std::move(clips)) {
     TESERRA_ASSERT(pixelsPerUnit > 0.0F, "A sprite sheet needs a positive pixelsPerUnit, not {}",
                    pixelsPerUnit);
 }
@@ -121,6 +213,22 @@ std::optional<usize> SpriteSheet::find(std::string_view name) const noexcept {
                                     : std::nullopt;
 }
 
+const SheetClip* SpriteSheet::findClip(std::string_view name) const noexcept {
+    const auto found = std::ranges::find(m_clips, name, &SheetClip::name);
+    return found != m_clips.end() ? &*found : nullptr;
+}
+
+std::vector<u32> regionsNamed(const SpriteSheet& sheet, std::string_view prefix) {
+    std::vector<u32> indices;
+    const std::span<const SpriteRegion> regions = sheet.regions();
+    for (usize index = 0; index < regions.size(); ++index) {
+        if (std::string_view(regions[index].name).starts_with(prefix)) {
+            indices.push_back(static_cast<u32>(index));
+        }
+    }
+    return indices;
+}
+
 UvRect SpriteSheet::uv(usize region) const {
     TESERRA_ASSERT(region < m_regions.size(), "Sprite sheet region {} of {}", region, m_regions.size());
     if (!m_texture.isLoaded()) {
@@ -145,6 +253,9 @@ Result<SpriteSheet> SpriteSheetLoader::load(assets::AssetLoadContext& context,
     const assets::JsonValue root = document->root();
     if (!root.isObject()) {
         return invalidSheet(std::format("A sprite sheet file holds an object, not {}", root.typeName()));
+    }
+    if (root["meta"].isObject() && root["frames"].exists()) {
+        return loadAseprite(context, root);
     }
 
     const std::optional<std::string_view> texturePath = root["texture"].asString();
@@ -236,6 +347,13 @@ Result<SpriteSheet> SpriteSheetLoader::load(assets::AssetLoadContext& context,
     });
     TESERRA_TRY(result);
     return SpriteSheet(std::move(texture), std::move(list), pixelsPerUnit);
+}
+
+Result<void> SpriteSheetLoader::reload(assets::AssetLoadContext& context, std::span<const std::byte> bytes,
+                                       SpriteSheet& asset) {
+    TESERRA_TRY_ASSIGN(SpriteSheet next, load(context, bytes));
+    asset = std::move(next);
+    return {};
 }
 
 } // namespace teserra::renderer
