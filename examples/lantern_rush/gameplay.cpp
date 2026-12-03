@@ -139,7 +139,8 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
     at = {std::clamp(at.x, -kArenaHalfSize, kArenaHalfSize),
           std::clamp(at.y, -kArenaHalfSize, kArenaHalfSize)};
     const EnemySpec spec = specOf(kind, art);
-    const f32 health = spec.stats.health * (1.0F + (state.seconds / balance::kToughnessSeconds));
+    const f32 toughening = std::max(0.0F, state.seconds - balance::kToughnessFrom);
+    const f32 health = spec.stats.health * (1.0F + (toughening / balance::kToughnessSeconds));
     ecs::Commands& commands = ctx.commands();
     const ecs::Entity enemy = commands.create();
     commands.add<scene::Transform>(enemy, scene::Transform{.position = {at, 0.0F}});

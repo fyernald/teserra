@@ -83,11 +83,12 @@ inline constexpr f32 kEmberBurnInterval = 0.6F;
 }
 
 // The crowd: spawns per second grow with the round's time, and so does health.
-inline constexpr f32 kSpawnPerSecond = 2.5F;
+inline constexpr f32 kSpawnPerSecond = 2.0F;
 inline constexpr f32 kSecondsPerExtraSpawn = 7.0F;
 inline constexpr f32 kMaxSpawnPerSecond = 90.0F;
-/// Health grows by one base health every this many seconds.
-inline constexpr f32 kToughnessSeconds = 60.0F;
+/// From this time on, health grows by one base health every kToughnessSeconds. Before it, one bolt takes a Shade.
+inline constexpr f32 kToughnessFrom = 20.0F;
+inline constexpr f32 kToughnessSeconds = 45.0F;
 inline constexpr f32 kWispsFrom = 25.0F;
 inline constexpr f32 kBrutesFrom = 40.0F;
 inline constexpr f32 kWispShare = 0.35F; ///< of the crowd once wisps come, brutes included
@@ -114,7 +115,7 @@ inline constexpr u32 kContactCrowd = 6; ///< shades beyond this many do not add 
 inline constexpr f32 kHurtCooldown = 0.6F;
 
 [[nodiscard]] constexpr u32 xpForNextLevel(u32 level) {
-    return 5 + (level * 4);
+    return 4 + (level * 3);
 }
 
 } // namespace balance
