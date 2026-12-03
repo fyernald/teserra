@@ -344,3 +344,82 @@ TEST_CASE("AudioEngine: spatial voices are panned and attenuated around the list
         CHECK(right(mix, 4'799) == Approx(0.5F).margin(1e-3));
     }
 }
+
+TEST_CASE("AudioEngine: a full mixer gives way to a more important sound, the oldest first",
+          "[audio][engine]") {
+    const auto engine = offlineEngine(2);
+    const AudioClip clip = constantClip(0.1F, 48'000);
+    const VoiceHandle first = engine->play(clip, {.priority = 100});
+    const VoiceHandle second = engine->play(clip, {.priority = 100});
+    {
+        const test::LogCapture log;
+        // As important as what plays: as before, it is not played.
+        CHECK(engine->play(clip, {.priority = 100}).isNull());
+        CHECK(engine->play(clip, {.priority = 20}).isNull());
+    }
+    const VoiceHandle third = engine->play(clip, {.priority = 200});
+    REQUIRE_FALSE(third.isNull());
+    CHECK_FALSE(engine->isPlaying(first));
+    CHECK(engine->isPlaying(second));
+    CHECK(engine->voiceCount() == 2);
+    // Now the least important one gives way, though it is not the oldest of all.
+    const VoiceHandle fourth = engine->play(clip, {.priority = 150});
+    REQUIRE_FALSE(fourth.isNull());
+    CHECK_FALSE(engine->isPlaying(second));
+    CHECK(engine->isPlaying(third));
+}
+
+TEST_CASE("AudioEngine: a clip can limit its voices", "[audio][engine]") {
+    const auto engine = offlineEngine();
+    const AudioClip hit = constantClip(0.1F, 480);
+    const AudioClip other = constantClip(0.2F, 48'000);
+    CHECK_FALSE(engine->play(hit, {.maxInstances = 2}).isNull());
+    CHECK_FALSE(engine->play(hit, {.maxInstances = 2}).isNull());
+    CHECK(engine->play(hit, {.maxInstances = 2}).isNull());
+    CHECK_FALSE(engine->play(other, {.maxInstances = 2}).isNull()); // another clip counts apart
+    static_cast<void>(render(*engine, 2048));                       // the short ones end
+    CHECK_FALSE(engine->play(hit, {.maxInstances = 2}).isNull());
+}
+
+TEST_CASE("AudioEngine: a clip can ask for time between its starts", "[audio][engine]") {
+    const auto engine = offlineEngine();
+    const AudioClip clip = constantClip(0.1F, 48'000);
+    const PlayParams spaced{.minInterval = 0.1F};
+    CHECK_FALSE(engine->play(clip, spaced).isNull());
+    CHECK(engine->play(clip, spaced).isNull());
+    static_cast<void>(render(*engine, kRate / 20)); // 50 ms
+    CHECK(engine->play(clip, spaced).isNull());
+    static_cast<void>(render(*engine, kRate / 16)); // past 100 ms
+    CHECK_FALSE(engine->play(clip, spaced).isNull());
+    CHECK_FALSE(engine->play(clip).isNull()); // without a minimum it starts at once
+}
+
+TEST_CASE("AudioEngine: pitch and volume vary within their share, the same for the same seed",
+          "[audio][engine]") {
+    const auto run = [] {
+        auto engine = AudioEngine::create({.output = Output::Offline, .maxVoices = 64, .seed = 11});
+        REQUIRE(engine.has_value());
+        const AudioClip clip = constantClip(0.1F, 48'000);
+        std::vector<f32> values;
+        for (int i = 0; i < 40; ++i) {
+            const VoiceHandle voice =
+                (*engine)->play(clip, {.volume = 0.5F, .pitchVariation = 0.2F, .volumeVariation = 0.1F});
+            values.push_back((*engine)->pitch(voice));
+            values.push_back((*engine)->volume(voice));
+        }
+        const VoiceHandle plain = (*engine)->play(clip, {.volume = 0.5F, .pitch = 1.5F});
+        CHECK((*engine)->pitch(plain) == 1.5F);
+        CHECK((*engine)->volume(plain) == 0.5F);
+        CHECK((*engine)->pitch(VoiceHandle{}) == 0.0F);
+        return values;
+    };
+    const std::vector<f32> a = run();
+    CHECK(a == run());
+    for (usize i = 0; i < a.size(); i += 2) {
+        CHECK(a[i] >= 0.8F);
+        CHECK(a[i] <= 1.2F);
+        CHECK(a[i + 1] >= 0.45F);
+        CHECK(a[i + 1] <= 0.55F);
+    }
+    CHECK(a[0] != a[2]);
+}

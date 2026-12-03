@@ -54,7 +54,8 @@ engine->stop(voice);
 
 - `play(clip, PlayParams)` starts a voice and returns its `VoiceHandle`: `volume` (linear gain), `pitch` (speed and pitch together, greater than 0), `pan` (-1 left to 1 right, balance) and `loop`.
 - A voice ends at the end of a clip it does not loop. `isPlaying()` is false from then on; `update()` reclaims the voice, which makes its handle stale. `stop()` ends a voice at once. Setters, `stop()` and `isPlaying()` ignore stale and null handles.
-- `AudioEngineConfig::maxVoices` (default 32) voices play at once. When every voice is busy, `play()` returns a null handle and logs a warning once until a voice is free again.
+- `AudioEngineConfig::maxVoices` (default 32) voices play at once. When every voice is busy, a new one stops the least important, oldest voice and takes its place if its `priority` (default 128) is higher; otherwise `play()` returns a null handle and logs a warning once until a voice is free again.
+- **Sounds that repeat** (#458): `maxInstances` caps the voices of one clip, `minInterval` spaces its starts, and `pitchVariation` and `volumeVariation` change each start by up to that share, from a sequence seeded by `AudioEngineConfig::seed`. `volume(voice)` and `pitch(voice)` read what a voice got.
 - **Threading:** miniaudio mixes on its own audio thread. Every `AudioEngine` function is for the main thread.
 - **Allocation:** starting a voice allocates a little (miniaudio's node for it, and a decoder for a streamed clip); a playing voice does not, and neither do `update()` and the setters. miniaudio allocates through `operator new`.
 
