@@ -1,18 +1,26 @@
 // The Profiler window (#370): zones grouped by name and sorted, with their self time (#423), GPU rows after
-// CPU rows, the frame time statistics of the history (#424), and the window draws, following the newest
-// frame until one is picked.
+// CPU rows, the frame time statistics of the history (#424), the CSV export (#426), and the window draws,
+// following the newest frame until one is picked.
 
 #include <teserra/debug_ui/profiler_window.hpp>
 
 #include <teserra/core/profiler.hpp>
 #include <teserra/debug_ui/debug_ui.hpp>
+#include <teserra/platform/file_system.hpp>
+#include <teserra/test/allocation_counter.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstddef>
+#include <filesystem>
+#include <format>
 #include <memory>
+#include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 using namespace teserra;
@@ -90,6 +98,42 @@ void fillHistory(Profiler& profiler, const std::vector<u64>& durationsMs) {
         ProfileFrame& added = *profiler.frameByIndex(frame);
         added.endNs = added.startNs + (durationsMs[frame] * 1'000'000);
     }
+}
+
+// A new empty directory, removed with its files at the end of the test.
+class TemporaryDirectory {
+public:
+    TemporaryDirectory()
+        : m_path(std::filesystem::temp_directory_path() /
+                 std::format("teserra_profiler_csv_test-{}",
+                             std::chrono::steady_clock::now().time_since_epoch().count())) {
+        std::filesystem::create_directories(m_path);
+    }
+    // Removing may allocate; running out of memory in a test ends the run anyway.
+    ~TemporaryDirectory() { // NOLINT(bugprone-exception-escape)
+        std::error_code ignored;
+        std::filesystem::remove_all(m_path, ignored);
+    }
+    TemporaryDirectory(const TemporaryDirectory&) = delete;
+    TemporaryDirectory& operator=(const TemporaryDirectory&) = delete;
+    TemporaryDirectory(TemporaryDirectory&&) = delete;
+    TemporaryDirectory& operator=(TemporaryDirectory&&) = delete;
+
+    [[nodiscard]] std::string file(std::string_view name) const {
+        const std::u8string path = (m_path / std::filesystem::path(name)).generic_u8string();
+        return {path.begin(), path.end()};
+    }
+
+private:
+    std::filesystem::path m_path;
+};
+
+// A GPU zone of `durationNs` on `frame`, named `name`.
+void addGpuZone(Profiler& profiler, ProfileFrame& frame, std::string_view name, u64 durationNs) {
+    frame.gpuZones.push_back(ProfileZone{.startNs = frame.startNs,
+                                         .endNs = frame.startNs + durationNs,
+                                         .name = profiler.intern(name),
+                                         .thread = Profiler::kGpuThread});
 }
 
 const ZoneStats* rowNamed(const Profiler& profiler, const std::vector<ZoneStats>& rows,
@@ -315,4 +359,113 @@ TEST_CASE("frameStats: updates while recording and holds still while paused", "[
     profiler.endFrame();
     CHECK(frameStats(profiler, scratch).frames == before.frames + 1);
     profiler.configure({});
+}
+
+TEST_CASE("profilerCsv: a row per frame, oldest first, then the zones of the shown frame",
+          "[debug_ui][profiler]") {
+    Profiler& profiler = Profiler::instance();
+    fillHistory(profiler, {10, 20, 30});
+    ProfileFrame& newest = *profiler.frameByIndex(2);
+    addGpuZone(profiler, newest, "sprites", 5'000'000);
+    addGpuZone(profiler, newest, "blit", 1'000'000);
+    addGpuZone(profiler, newest, "blit", 3'000'000);
+
+    CHECK(profilerCsv(profiler, newest, ZoneSort::Total) == "frame,ms\n"
+                                                            "0,10.000\n"
+                                                            "1,20.000\n"
+                                                            "2,30.000\n"
+                                                            "\n"
+                                                            "zone,calls,total_ms,avg_ms,max_ms\n"
+                                                            "GPU sprites,1,5.000,5.000,5.000\n"
+                                                            "GPU blit,2,4.000,2.000,3.000\n");
+    // The rows follow the window's sort, and a frame without zones leaves the table empty.
+    CHECK(profilerCsv(profiler, newest, ZoneSort::Name) == "frame,ms\n"
+                                                           "0,10.000\n"
+                                                           "1,20.000\n"
+                                                           "2,30.000\n"
+                                                           "\n"
+                                                           "zone,calls,total_ms,avg_ms,max_ms\n"
+                                                           "GPU blit,2,4.000,2.000,3.000\n"
+                                                           "GPU sprites,1,5.000,5.000,5.000\n");
+    CHECK(profilerCsv(profiler, *profiler.frameByIndex(0), ZoneSort::Total) ==
+          "frame,ms\n0,10.000\n1,20.000\n2,30.000\n\nzone,calls,total_ms,avg_ms,max_ms\n");
+    profiler.configure({});
+}
+
+TEST_CASE("profilerCsv: milliseconds are rounded to three decimals, names are quoted when needed",
+          "[debug_ui][profiler]") {
+    Profiler& profiler = Profiler::instance();
+    fillHistory(profiler, {1});
+    ProfileFrame& frame = *profiler.frameByIndex(0);
+    addGpuZone(profiler, frame, "a,\"b\"", 1'234'567);
+    addGpuZone(profiler, frame, "round up", 999'500);
+    addGpuZone(profiler, frame, "tiny", 4'000);
+
+    const std::string csv = profilerCsv(profiler, frame, ZoneSort::Total);
+    CHECK(csv.find("\"GPU a,\"\"b\"\"\",1,1.235,1.235,1.235\n") != std::string::npos);
+    CHECK(csv.find("GPU round up,1,1.000,1.000,1.000\n") != std::string::npos);
+    CHECK(csv.find("GPU tiny,1,0.004,0.004,0.004\n") != std::string::npos);
+    profiler.configure({});
+}
+
+TEST_CASE("exportProfilerCsv: writes the CSV to a file", "[debug_ui][profiler]") {
+    Profiler& profiler = Profiler::instance();
+    fillHistory(profiler, {10, 20});
+    ProfileFrame& frame = *profiler.frameByIndex(1);
+    addGpuZone(profiler, frame, "sprites", 5'000'000);
+    const TemporaryDirectory directory;
+    platform::NativeFileSystem fileSystem;
+
+    const std::string path = directory.file("profile.csv");
+    REQUIRE(exportProfilerCsv(profiler, frame, ZoneSort::Total, fileSystem, path).has_value());
+    const auto bytes = fileSystem.readFile(path);
+    REQUIRE(bytes.has_value());
+    const std::string written(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+    CHECK(written == profilerCsv(profiler, frame, ZoneSort::Total));
+    CHECK(written.starts_with("frame,ms\n0,10.000\n1,20.000\n"));
+
+    // A file in a directory that is not there is an error that names the path.
+    const auto missing =
+        exportProfilerCsv(profiler, frame, ZoneSort::Total, fileSystem, directory.file("none/profile.csv"));
+    REQUIRE_FALSE(missing.has_value());
+    CHECK(missing.error().code == ErrorCode::NotFound);
+    profiler.configure({});
+}
+
+TEST_CASE("profilerCsv: exporting leaves the recording path free of allocations",
+          "[debug_ui][profiler][allocation]") {
+    Profiler& profiler = Profiler::instance();
+    fillHistory(profiler, {10, 20});
+    const u32 name = profiler.intern("work");
+    const auto frame = [&] {
+        Profiler::ThreadState* const state = profiler.beginZone();
+        profiler.endZone(*state, name, Profiler::now());
+        profiler.endFrame();
+    };
+    frame(); // warm-up: the thread's buffer
+    static_cast<void>(profilerCsv(profiler, *profiler.frame(0), ZoneSort::Total));
+
+    const test::AllocationCounter allocations;
+    frame();
+    frame();
+    CHECK(allocations.count() == 0);
+    profiler.configure({});
+}
+
+TEST_CASE("ProfilerWindow: draws the export controls while paused and while recording",
+          "[debug_ui][profiler]") {
+    const OneFrame fixture;
+    const std::unique_ptr<DebugUi> debugUi = *DebugUi::create();
+    ProfilerWindow window;
+    debugUi->addWindow("Profiler", [&] { window.draw(fixture.profiler); });
+    for (const bool paused : {false, true}) {
+        fixture.profiler.setPaused(paused);
+        for (int frame = 0; frame < 2; ++frame) {
+            debugUi->beginFrame({1000.0F, 700.0F}, Vec2{1.0F}, 1.0F / 60.0F);
+            debugUi->drawWindows();
+            debugUi->endFrame();
+        }
+        CHECK(debugUi->drawData()->TotalVtxCount > 0);
+    }
+    fixture.profiler.setPaused(false);
 }

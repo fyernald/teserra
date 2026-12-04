@@ -3,18 +3,24 @@
 // The debug UI's Profiler window (#370, ADR-0030): the engine profiler's last frames as a frame-time graph to
 // pick a frame from, a timeline of the picked frame with a lane per thread (and the GPU's, #371), and a table
 // of its zones by name. A line above the graph gives the average, 99th percentile and worst frame time of
-// the history (#424).
+// the history (#424), and the history can be exported as CSV while paused (#426).
 //
 //   ProfilerWindow profilerWindow;
 //   debugUi.addWindow("Profiler", [&] { profilerWindow.draw(Profiler::instance()); });
 
 #include <teserra/core/profiler.hpp>
+#include <teserra/core/result.hpp>
 #include <teserra/core/types.hpp>
 
 #include <array>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
+
+namespace teserra::platform {
+class FileSystem;
+}
 
 namespace teserra::debugui {
 
@@ -69,6 +75,19 @@ struct FrameStats {
 void aggregateZones(const Profiler& profiler, const ProfileFrame& frame, ZoneSort sort,
                     std::vector<ZoneStats>& rows, std::vector<u32>& slots);
 
+/// The history as CSV text for a spreadsheet: a `frame,ms` row for every frame in the history, oldest first,
+/// then an empty line and a `zone,calls,total_ms,avg_ms,max_ms` row for every zone name of `frame` (the table
+/// of the Profiler window, sorted by `sort`; GPU zones are named "GPU <name>"). Times are in milliseconds
+/// with three decimals. `frame` is a frame of `profiler`'s history. Only reads the profiler, so recording
+/// goes on undisturbed.
+[[nodiscard]] std::string profilerCsv(const Profiler& profiler, const ProfileFrame& frame, ZoneSort sort);
+
+/// Writes profilerCsv() to the file at `path` through `fileSystem`, replacing it. The errors are
+/// FileSystem::writeFile()'s.
+[[nodiscard]] Result<void> exportProfilerCsv(const Profiler& profiler, const ProfileFrame& frame,
+                                             ZoneSort sort, platform::FileSystem& fileSystem,
+                                             std::string_view path);
+
 /// The frames' bar graph, timeline and table, and what is selected and how far the timeline is zoomed.
 class ProfilerWindow {
 public:
@@ -81,6 +100,8 @@ public:
 private:
     void drawToolbar(Profiler& profiler, const ProfileFrame& frame);
     void drawStats(const Profiler& profiler);
+    void drawExport(const Profiler& profiler, const ProfileFrame& frame);
+    void exportCsv(const Profiler& profiler, const ProfileFrame& frame);
     void drawHistory(const Profiler& profiler, u64 shownIndex);
     void drawTimeline(const Profiler& profiler, const ProfileFrame& frame);
     void drawTable(const Profiler& profiler, const ProfileFrame& frame);
@@ -94,6 +115,11 @@ private:
     std::vector<ZoneStats> m_rows;
     std::vector<u32> m_slots;
     std::vector<u64> m_frameTimes;
+    // Where Export CSV writes (empty: "teserra_profile.csv" next to the executable), and how the last export
+    // went.
+    std::array<char, 512> m_exportPath{};
+    std::string m_exportStatus;
+    bool m_exportFailed = false;
     std::vector<std::string> m_threadNames;
     std::array<f32, 512> m_historyValues{};
 };

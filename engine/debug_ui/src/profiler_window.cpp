@@ -1,12 +1,16 @@
 #include <teserra/debug_ui/profiler_window.hpp>
 
+#include <teserra/platform/file_system.hpp>
+
 #include <imgui.h>
 
 #include <algorithm>
 #include <array>
+#include <cfloat>
 #include <cstddef>
 #include <cstdio>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace teserra::debugui {
@@ -18,6 +22,34 @@ constexpr f32 kBudget60 = 1000.0F / 60.0F;
 constexpr f32 kBudget30 = 1000.0F / 30.0F;
 // Nesting levels whose children are tracked for the self time.
 constexpr usize kSelfDepths = 256;
+constexpr std::string_view kDefaultCsvName = "teserra_profile.csv";
+
+// `nanoseconds` as milliseconds with three decimals, rounded, without floating point or the locale.
+void appendMs(std::string& out, u64 nanoseconds) {
+    const u64 micros = (nanoseconds + 500) / 1000;
+    const u64 fraction = micros % 1000;
+    out += std::to_string(micros / 1000);
+    out += '.';
+    out += fraction < 100 ? "0" : "";
+    out += fraction < 10 ? "0" : "";
+    out += std::to_string(fraction);
+}
+
+// A CSV field: quoted, with its quotes doubled, if it has a comma, a quote or a line break.
+void appendField(std::string& out, std::string_view text) {
+    if (text.find_first_of(",\"\r\n") == std::string_view::npos) {
+        out += text;
+        return;
+    }
+    out += '"';
+    for (const char c : text) {
+        out += c;
+        if (c == '"') {
+            out += '"';
+        }
+    }
+    out += '"';
+}
 
 [[nodiscard]] f64 toMs(u64 nanoseconds) noexcept {
     return static_cast<f64>(nanoseconds) / kNsPerMs;
@@ -142,6 +174,43 @@ void aggregateZones(const Profiler& profiler, const ProfileFrame& frame, ZoneSor
     });
 }
 
+std::string profilerCsv(const Profiler& profiler, const ProfileFrame& frame, ZoneSort sort) {
+    std::string csv = "frame,ms\n";
+    for (usize age = profiler.frameCount(); age-- > 0;) { // oldest first
+        const ProfileFrame& past = *profiler.frame(age);
+        csv += std::to_string(past.index);
+        csv += ',';
+        appendMs(csv, past.durationNs());
+        csv += '\n';
+    }
+    csv += "\nzone,calls,total_ms,avg_ms,max_ms\n";
+    std::vector<ZoneStats> rows;
+    std::vector<u32> slots;
+    aggregateZones(profiler, frame, sort, rows, slots);
+    std::string name;
+    for (const ZoneStats& row : rows) {
+        name = row.gpu ? "GPU " : "";
+        name += profiler.name(row.name);
+        appendField(csv, name);
+        csv += ',';
+        csv += std::to_string(row.calls);
+        csv += ',';
+        appendMs(csv, row.totalNs);
+        csv += ',';
+        appendMs(csv, row.averageNs());
+        csv += ',';
+        appendMs(csv, row.maxNs);
+        csv += '\n';
+    }
+    return csv;
+}
+
+Result<void> exportProfilerCsv(const Profiler& profiler, const ProfileFrame& frame, ZoneSort sort,
+                               platform::FileSystem& fileSystem, std::string_view path) {
+    const std::string csv = profilerCsv(profiler, frame, sort);
+    return fileSystem.writeFile(path, std::as_bytes(std::span(csv)));
+}
+
 void ProfilerWindow::draw(Profiler& profiler) {
     refreshThreadNames(profiler);
     const ProfileFrame* frame = m_selected ? profiler.frameByIndex(*m_selected) : profiler.frame(0);
@@ -159,6 +228,7 @@ void ProfilerWindow::draw(Profiler& profiler) {
     }
     drawToolbar(profiler, *frame);
     drawStats(profiler);
+    drawExport(profiler, *frame);
     drawHistory(profiler, frame->index);
     ImGui::SeparatorText("Timeline");
     drawTimeline(profiler, *frame);
@@ -225,6 +295,53 @@ void ProfilerWindow::drawStats(const Profiler& profiler) {
     colored("   p99 ", stats.p99Ns);
     ImGui::SameLine();
     colored("   worst ", stats.worstNs);
+}
+
+void ProfilerWindow::drawExport(const Profiler& profiler, const ProfileFrame& frame) {
+    // Only while paused: the history stands still, so the file matches what the window shows.
+    const bool paused = profiler.isPaused();
+    ImGui::BeginDisabled(!paused);
+    const bool clicked = ImGui::Button("Export CSV");
+    ImGui::EndDisabled();
+    if (!paused && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip("Pause to export the frames in the history");
+    }
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    ImGui::InputTextWithHint("##csvPath", "file (empty: teserra_profile.csv next to the executable)",
+                             m_exportPath.data(), m_exportPath.size());
+    if (clicked) {
+        exportCsv(profiler, frame);
+    }
+    if (!m_exportStatus.empty()) {
+        if (m_exportFailed) {
+            ImGui::TextColored(ImVec4(0.9F, 0.4F, 0.3F, 1.0F), "%s", m_exportStatus.c_str());
+        } else {
+            ImGui::TextDisabled("%s", m_exportStatus.c_str());
+        }
+    }
+}
+
+void ProfilerWindow::exportCsv(const Profiler& profiler, const ProfileFrame& frame) {
+    platform::NativeFileSystem fileSystem;
+    std::string path = m_exportPath.data();
+    if (path.empty()) {
+        const Result<std::string> directory = fileSystem.executableDirectory();
+        if (!directory) {
+            m_exportFailed = true;
+            m_exportStatus = "Export failed: " + directory.error().message;
+            return;
+        }
+        path = *directory + "/" + std::string(kDefaultCsvName);
+    }
+    const Result<void> result = exportProfilerCsv(profiler, frame, m_sort, fileSystem, path);
+    m_exportFailed = !result;
+    if (result) {
+        m_exportStatus = "Exported " + std::to_string(profiler.frameCount()) +
+                         " frames and the zones of frame " + std::to_string(frame.index) + " to " + path;
+    } else {
+        m_exportStatus = "Export failed: " + result.error().message;
+    }
 }
 
 void ProfilerWindow::drawHistory(const Profiler& profiler, u64 shownIndex) {
