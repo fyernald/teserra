@@ -29,6 +29,10 @@ All notable user-visible changes to Teserra are documented here. The format foll
 - Lantern Rush hits land and its screens are real UI (#430, #433, #446): hits flash white and push, the big ones freeze and shake the view, numbers pop and coins squash; the HUD, menus (with volume settings) and level-up cards are on the UI layer and play with mouse, keyboard or gamepad alone; cards rise one after another, an epic one last, lift under the mouse or focus and pop when picked.
 - Lantern Rush is harder and its light pulse is no longer a one-shot (#444): the pulse does less damage, comes less often, stops growing at level 5 and never one-shots a Shade; embers burn less; every upgrade has a maximum level; the crowd grows and toughens faster and hits harder. The numbers are in `examples/lantern_rush/balance.hpp`.
 
+### Fixed
+
+- Packaged examples no longer include the shader depfiles (`*.tshader.d`) next to their blobs, which held the build machine's paths.
+
 ## [0.3.4] - 2026-11-30
 
 Particles and a bigger showcase game: a `ParticleEmitter` component simulated on the CPU and drawn as sprites (10,000 particles in about 0.1 ms), and Lantern Rush with embers and a light pulse, wisps and a Shade Lord boss, a title screen, pause and music, and particle effects. Without a sound device, voices now end on time.

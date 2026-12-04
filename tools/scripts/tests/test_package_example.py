@@ -88,6 +88,15 @@ class PackageExampleTest(TreeTestCase):
             self.assertEqual(
                 archive.read("teserra-0.1.0-alpha.5-windows-x64-rhi_triangle/assets/orientation_f.png"), b"png")
 
+    def test_shader_depfiles_are_left_out(self) -> None:
+        self.write("build/examples/rhi_triangle/assets/shaders/flame.frag.tshader", "blob")
+        self.write("build/examples/rhi_triangle/assets/shaders/flame.frag.tshader.d", "C:/build/flame.frag")
+
+        made = self.package()
+
+        self.assertEqual([name for name in made.files if name.startswith("assets/")],
+                         ["assets/shaders/flame.frag.tshader"])
+
     def test_the_runtime_is_found_through_the_developer_environment(self) -> None:
         with mock.patch.dict(os.environ, {"VCToolsRedistDir": str(self.root / "redist")}):
             made = self.package(vc_runtime=None)
