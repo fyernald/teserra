@@ -294,6 +294,11 @@ bool loadArt(App& app, Art& art) {
     art.cardGlow =
         effect("card-glow", kCardGlowTexels, [](f32 x, f32 y) { return glow(x, y, kCardGlowTexels); });
     art.ring = effect("ring", kRingTexels, ring);
+    const auto flame = registry.load<renderer::Material>("assets://materials/card_flame.material.json");
+    if (flame.isLoaded()) {
+        art.cardFlame = registry.load<renderer::MaterialInstance>(
+            "lantern://card-flame", [&] { return renderer::MaterialInstance::create(device, flame); });
+    }
     art.white = effect("white", 4, [](f32, f32) { return Rgba{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F}; });
     art.zap[0] = effect("zap-a", kZapTexels, [](f32 x, f32 y) { return zap(x, y, 1.0F); });
     art.zap[1] = effect("zap-b", kZapTexels, [](f32 x, f32 y) { return zap(x, y, -1.0F); });
@@ -339,7 +344,7 @@ bool loadArt(App& app, Art& art) {
         loaded = loaded && ready(*each);
     }
     loaded = loaded && std::ranges::all_of(art.icons, ready) && std::ranges::all_of(art.items, ready) &&
-             ready(art.chest) && ready(art.bossChest);
+             ready(art.chest) && ready(art.bossChest) && ready(art.cardFlame);
     for (const Art::Sound* each : {&art.shoot, &art.hit, &art.pickup, &art.levelUp, &art.hurt, &art.pulse,
                                    &art.lordRoar, &art.music, &art.rareOffer, &art.epicOffer}) {
         loaded = loaded && ready(*each);
