@@ -146,6 +146,16 @@ Rgba arrow(f32 x, f32 y) {
     return {.r = shade, .g = shade, .b = shade, .a = 1.0F};
 }
 
+// A raindrop's streak: one column of texels, fading toward its top.
+constexpr u32 kRainTexels = 16;
+Rgba raindrop(f32 x, f32 y) {
+    constexpr f32 kTexel = 2.0F / static_cast<f32>(kRainTexels);
+    if (x < 0.0F || x > kTexel) {
+        return {.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 0.0F};
+    }
+    return {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = y < 0.0F ? 1.0F : 0.45F};
+}
+
 // A chiptune blip: a tone gliding from `from` to `to` Hz with a fast decay.
 std::vector<f32> tone(f32 seconds, f32 from, f32 to, f32 volume, bool square) {
     constexpr u32 kRate = 22'050;
@@ -339,6 +349,7 @@ bool loadArt(App& app, Art& art) {
     art.zap[1] = effect("zap-b", kZapTexels, [](f32 x, f32 y) { return zap(x, y, -1.0F); });
     art.aura = effect("aura", kAuraTexels, aura);
     art.marker = effect("marker", kArrowTexels, arrow);
+    art.raindrop = effect("raindrop", kRainTexels, raindrop);
 
     // The effects from files (art_source/make_sounds.py): their variants, then volume, priority, how many at
     // once, how soon again and the pitch's variation.
@@ -396,9 +407,9 @@ bool loadArt(App& app, Art& art) {
         }
     }
     for (const Art::Image* each :
-         {&art.glow, &art.cardGlow, &art.ring, &art.leaf, &art.white, &art.aura, &art.marker, &art.zap[0],
-          &art.zap[1], &art.panel, &art.button, &art.buttonSelected, &art.buttonPressed, &art.ribbonBlue,
-          &art.ribbonRed, &art.ribbonYellow, &art.pause, &art.pauseSelected}) {
+         {&art.glow, &art.cardGlow, &art.ring, &art.leaf, &art.white, &art.aura, &art.marker, &art.raindrop,
+          &art.zap[0], &art.zap[1], &art.panel, &art.button, &art.buttonSelected, &art.buttonPressed,
+          &art.ribbonBlue, &art.ribbonRed, &art.ribbonYellow, &art.pause, &art.pauseSelected}) {
         loaded = loaded && ready(*each);
     }
     loaded = loaded && std::ranges::all_of(art.icons, ready) && std::ranges::all_of(art.items, ready) &&

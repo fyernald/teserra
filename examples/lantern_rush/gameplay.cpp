@@ -195,7 +195,7 @@ void movePlayer(ecs::SystemContext& ctx) {
     }
     // Space, the gamepad's A or a right click dashes the way the bearer walks (or faces, standing); the demo
     // dashes whenever it can.
-    state.dash.cool(dt);
+    state.dash.cool(state.sky.is(Weather::Wind) ? dt * balance::kWindDashRecovery : dt);
     if (dashPressed || state.autoplay) {
         Vec2 way = clicked ? toPointer : direction;
         if (teserra::math::length(way) < 0.1F) {
@@ -207,7 +207,8 @@ void movePlayer(ecs::SystemContext& ctx) {
         }
     }
     const scene::TilemapQuery query(*map, teserra::Mat4{1.0F});
-    const f32 pace = state.speed * (state.buffs.active(Item::Boots) ? balance::kBootsSpeed : 1.0F);
+    const f32 pace = state.speed * (state.buffs.active(Item::Boots) ? balance::kBootsSpeed : 1.0F) *
+                     (state.sky.is(Weather::Wind) ? balance::kWindPace : 1.0F);
     const Vec2 next = walk(query, *walls, transform->position2D(),
                            (direction * (pace * dt)) + state.dash.take(dt), kBearerWidth, kFeet);
     const bool walked = teserra::math::length(next - transform->position2D()) > 0.5F * dt;
@@ -402,6 +403,9 @@ void spawnWaves(ecs::SystemContext& ctx) {
             state.lord = spawnEnemy(ctx, state, art, *at, EnemyKind::Lord);
             state.nextLordSeconds = state.seconds + balance::kLordEverySeconds;
             playSound(ctx, state, art.lordRoar);
+            state.weatherDue = true;
+            addNightLight(ctx.commands(), state.lord, 4.0F, {.r = 1.0F, .g = 0.25F, .b = 0.12F, .a = 1.0F},
+                          1.0F);
             state.shakeRequest += 0.5F;
         }
     }
@@ -586,7 +590,8 @@ void fire(ecs::SystemContext& ctx) {
                                   .layer = layer::shot});
         const u32 ricochet = state.taken(Upgrade::Ricochet);
         commands.add<Bolt>(bolt, Bolt{.velocity = Vec2{std::cos(angle), std::sin(angle)} * kBoltSpeed,
-                                      .life = balance::arrowSeconds(ricochet),
+                                      .life = balance::arrowSeconds(ricochet) *
+                                              (state.sky.is(Weather::Night) ? balance::kNightArrows : 1.0F),
                                       .damage = state.damage,
                                       .pierce = state.pierce,
                                       .bounces = balance::bounces(ricochet)});
@@ -608,7 +613,8 @@ void spawnNumber(ecs::SystemContext& ctx, GameState& state, Vec2 at, f32 damage,
                                                   .color = color,
                                                   .align = scene::TextAlign::Center,
                                                   .pivot = {0.5F, 0.0F},
-                                                  .layer = layer::number});
+                                                  .layer = layer::number,
+                                                  .emissive = true});
     commands.add<Floating>(number);
     // A pop out of the hit, then a drift upward that slows.
     const Vec3 from{at + Vec2{0.0F, 0.4F}, 0.0F};
@@ -660,8 +666,10 @@ void spawnRemains(ecs::SystemContext& ctx, GameState& state, const Art::Clip& cl
     const ecs::Entity remains = commands.create();
     commands.add<scene::Transform>(remains,
                                    scene::Transform{.position = {at, 0.0F}, .scale = {scale, scale, 1.0F}});
+    // Blasts light themselves, even at night.
     commands.add<scene::SpriteRenderer>(
-        remains, scene::SpriteRenderer{.layer = on, .sortDepth = -(at.y - (kFeet * scale))});
+        remains, scene::SpriteRenderer{
+                     .emissive = on == layer::burst, .layer = on, .sortDepth = -(at.y - (kFeet * scale))});
     commands.add<scene::SpriteAnimation>(remains, scene::SpriteAnimation{.clip = clip});
     commands.add<Remains>(remains);
 }
@@ -1005,7 +1013,8 @@ void collectSparks(ecs::SystemContext& ctx) {
     const Vec2 player = playerPosition(ctx, state);
     // Sparks inside the pickup radius start flying to the player.
     std::vector<ecs::Entity> inReach;
-    scene::queryRadius(ctx.resource<const scene::CollisionState>(), player, state.pickupRadius, kSparkLayer,
+    const f32 pickupReach = state.pickupRadius * (state.sky.is(Weather::Night) ? balance::kNightReach : 1.0F);
+    scene::queryRadius(ctx.resource<const scene::CollisionState>(), player, pickupReach, kSparkLayer,
                        inReach);
     for (const ecs::Entity entity : inReach) {
         if (Spark* spark = ctx.tryGet<Spark>(entity)) {
@@ -1458,6 +1467,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
     level.add<scene::SpriteRenderer>(veil, scene::SpriteRenderer{.texture = art.white,
                                                                  .size = Vec2{40.0F, 24.0F},
                                                                  .blend = scene::SpriteBlend::Additive,
+                                                                 .emissive = true,
                                                                  .layer = layer::veil,
                                                                  .visible = false});
     level.add<ScreenFlash>(veil);
@@ -1657,6 +1667,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
     addPowers(level, art);
     addLoot(level);
     addEvents(level, art);
+    addWeather(level, art);
     return true;
 }
 
@@ -1695,7 +1706,9 @@ void applyUpgrade(ecs::World& world, GameState& state, Upgrade upgrade) {
             // One more ember; they share the circle evenly.
             const ecs::Entity ember = world.create();
             world.add<scene::Transform>(ember);
-            world.add<scene::SpriteRenderer>(ember, scene::SpriteRenderer{.layer = layer::shot});
+            world.add<scene::SpriteRenderer>(ember,
+                                             scene::SpriteRenderer{.emissive = true, .layer = layer::shot});
+            addNightLight(world, ember, 2.2F, {.r = 1.0F, .g = 0.5F, .b = 0.15F, .a = 1.0F}, 0.8F);
             world.add<scene::SpriteAnimation>(
                 ember, scene::SpriteAnimation{.clip = world.resource<Art>().fire,
                                               .time = 0.17F * static_cast<f32>(state.embers)});
@@ -1804,6 +1817,7 @@ void restart(ecs::World& world) {
     clearPowers(world);
     clearLoot(world);
     clearEvents(world);
+    clearWeather(world);
     const GameState old = world.resource<GameState>();
     world.resource<GameState>() = GameState{.player = old.player,
                                             .camera = old.camera,
@@ -1815,6 +1829,7 @@ void restart(ecs::World& world) {
                                             .fog = old.fog,
                                             .musicVolume = old.musicVolume,
                                             .effectsVolume = old.effectsVolume,
+                                            .forcedWeather = old.forcedWeather,
                                             .stressEnemies = old.stressEnemies,
                                             .autoplay = old.autoplay};
     if (old.autoplay) {

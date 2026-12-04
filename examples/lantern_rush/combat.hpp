@@ -55,6 +55,16 @@ void addEvents(teserra::scene::Scene& level, const Art& art);
 /// Stands every barrel up again and readies the mines.
 void clearEvents(teserra::ecs::World& world);
 
+/// Gives an entity a lantern's light that shines at night only (weather.cpp).
+void addNightLight(teserra::ecs::World& world, teserra::ecs::Entity entity, f32 radius, teserra::Color color,
+                   f32 intensity);
+void addNightLight(teserra::ecs::Commands& commands, teserra::ecs::Entity entity, f32 radius,
+                   teserra::Color color, f32 intensity);
+
+/// Adds the weather the chiefs bring: its lights, rain and gale, and their systems.
+void addWeather(teserra::scene::Scene& level, const Art& art);
+void clearWeather(teserra::ecs::World& world);
+
 /// Plays a cue's next variant, `volume` times as loud as the cue says.
 void playSound(teserra::ecs::SystemContext& ctx, GameState& state, const Art::Cue& cue, f32 volume = 1.0F);
 
