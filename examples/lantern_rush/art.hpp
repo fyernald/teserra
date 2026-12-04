@@ -75,7 +75,9 @@ struct Art {
     /// The arena, made by art_source/make_assets.py and editable in Tiled, and its tiles.
     teserra::assets::Asset<teserra::assets::TiledMap> map;
     teserra::assets::Asset<teserra::scene::Tileset> ground;
+    /// Pixel-art light effects made in code: a glow for particles, one for behind a card, and the shockwave.
     Image glow;
+    Image cardGlow;
     Image ring;
     /// One white texel, for screen flashes, bars and sparks.
     Image white;

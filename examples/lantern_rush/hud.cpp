@@ -212,7 +212,7 @@ void buildCards(Builder& build, Hud& hud) {
                                                      {kCardWidth, kCardHeight}));
         build.level.add<scene::Transform>(card.slot);
         card.glow = build.image(card.slot, centered({}, {kCardWidth * 1.9F, kCardHeight * 1.6F}),
-                                build.art.glow, kWhite);
+                                build.art.cardGlow, kWhite);
         build.level.world().get<scene::SpriteRenderer>(card.glow).blend = scene::SpriteBlend::Additive;
         scene::UiRect faceRect = scene::UiRect::filled();
         faceRect.layer = 1;
