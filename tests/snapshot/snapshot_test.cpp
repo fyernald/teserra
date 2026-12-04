@@ -261,6 +261,71 @@ TEST_CASE("Snapshot: 2D lights, colored and overlapping, over an arena in the da
     device.destroy(white);
 }
 
+TEST_CASE("Snapshot: pixel-art lights, in texels fixed in the world", "[snapshot][gpu]") {
+    SnapshotRenderer snapshot;
+    rhi::Device& device = snapshot.device();
+    const rhi::TextureHandle white = texture(device, 1, 1, {255, 255, 255, 255});
+    renderer::FramePacket packet;
+    // 10 pixels a unit, so light texels of half a unit are 5 pixels wide.
+    packet.views.push_back(view(10.0F, {.r = 0.6F, .g = 0.6F, .b = 0.6F, .a = 1.0F}));
+    packet.sprites = {{.world = at(0.0F, -1.0F),
+                       .size = {14.0F, 5.0F},
+                       .tint = {.r = 0.8F, .g = 0.8F, .b = 0.8F, .a = 1.0F},
+                       .texture = white}};
+    packet.ambient = {.r = 0.08F, .g = 0.08F, .b = 0.12F, .a = 1.0F};
+    packet.lightPixelsPerUnit = 2.0F;
+    // Off the center on purpose: a flipped or shifted light buffer shows.
+    packet.lights = {
+        {.position = {-4.0F, 1.5F, 0.0F}, .radius = 3.5F, .color = {1.0F, 0.3F, 0.1F}, .falloff = 1.0F},
+        {.position = {2.5F, -1.5F, 0.0F}, .radius = 3.0F, .color = {0.3F, 0.5F, 1.0F}, .falloff = 1.0F},
+    };
+    const auto render = [&] {
+        return snapshot.render([&](rhi::CommandList& commands) {
+            snapshot.app().renderer().render(packet, snapshot.output(), commands);
+        });
+    };
+    const Image smooth = render();
+    checkSnapshot("lights_pixel", smooth, {.channel = 6, .maxDifferingRatio = 0.02});
+
+    packet.lightBands = 4;
+    packet.lightDither = true;
+    const Image dithered = render();
+    checkSnapshot("lights_pixel_dithered", dithered, {.channel = 6, .maxDifferingRatio = 0.02});
+
+    // No shimmer: a camera moved by one screen pixel (a fifth of a light texel) moves the whole picture by
+    // one pixel, dither and all, because the texels stay where they are in the world.
+    renderer::RenderView moved =
+        renderer::renderView(renderer::Camera{.projection = renderer::Orthographic{.height = 9.0F}},
+                             at(0.1F, 0.0F), kSnapshotSize);
+    moved.clearColor = packet.views[0].clearColor;
+    for (const bool dither : {false, true}) {
+        packet.lightBands = dither ? 4U : 0U;
+        packet.lightDither = dither;
+        const Image& before = dither ? dithered : smooth;
+        const renderer::RenderView still = packet.views[0];
+        packet.views[0] = moved;
+        const Image after = render();
+        packet.views[0] = still;
+        REQUIRE(after.rgba.size() == before.rgba.size());
+        usize differing = 0;
+        for (u32 y = 0; y < after.height; ++y) {
+            for (u32 x = 0; x + 1 < after.width; ++x) {
+                for (u32 channel = 0; channel < 3; ++channel) {
+                    const usize now = ((((y * after.width) + x) * 4) + channel);
+                    const int difference =
+                        static_cast<int>(after.rgba[now]) - static_cast<int>(before.rgba[now + 4]);
+                    differing += std::abs(difference) > 2 ? 1U : 0U;
+                }
+            }
+        }
+        CAPTURE(dither);
+        // Only the odd pixel on a sprite's edge may round the other way.
+        CHECK(differing < 40);
+    }
+    device.waitIdle();
+    device.destroy(white);
+}
+
 TEST_CASE("Snapshot: tilemap", "[snapshot][gpu]") {
     SnapshotRenderer snapshot;
     engine::App& app = snapshot.app();

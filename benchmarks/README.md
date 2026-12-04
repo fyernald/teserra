@@ -88,6 +88,20 @@ Grids with 3 × 3 obstacles over about an eighth of the cells, one goal in the m
 
 The search itself runs on one thread; only the directions use the workers. `AsyncFlowField` runs the whole build on a worker, so a frame does not wait for it. The other machines (#357) are not measured yet. `teserra_scene_bench "[flow_field]"`.
 
+## Crowds (`scene/crowd_bench.cpp`)
+
+5,000 agents piled within 14 units of a target (#459). Reference machine, Release, means of 100 samples:
+
+| Case | Time |
+|---|---|
+| Add every body and build the grid | 0.15 ms |
+| Steering and separation of all, one thread | 1.56 ms |
+| Steering and separation of all, job system (256 a job) | 0.23 ms |
+| Congestion into a 64 × 64 nav grid | 0.05 ms |
+| Flow field over the priced 64 × 64 grid | 0.32 ms |
+
+Reading the cells' extra costs made a flow field's build 5 to 10 % slower on one thread than before #459 (128 × 128: 1.17 ms to about 1.26 ms). `teserra_scene_bench "[crowd]"`.
+
 ## Scene (`scene/extraction_bench.cpp`)
 
 Render extraction of 10,000 `SpriteRenderer`s, all in view, sharing one texture (#339): the Extract phase only. Not yet measured on the reference machine; on a laptop (Intel Core with UHD Graphics, Release) it took 290-550 µs depending on the CPU's clock, and holding textures as `Asset<Texture>` cost +1.6 % to +2.3 % against raw handles (medians of 10 alternating runs).

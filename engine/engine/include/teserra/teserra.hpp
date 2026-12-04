@@ -40,6 +40,7 @@
 #include <teserra/scene/audio_components.hpp>
 #include <teserra/scene/camera_shake.hpp>
 #include <teserra/scene/collision.hpp>
+#include <teserra/scene/crowd.hpp>
 #include <teserra/scene/flow_field.hpp>
 #include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/lights.hpp>
@@ -114,6 +115,10 @@ using scene::Camera;
 using scene::CameraShake;
 using scene::Children;
 using scene::Collider;
+using scene::CrowdBody;
+using scene::CrowdCongestion;
+using scene::CrowdGrid;
+using scene::CrowdSteering;
 using scene::FlowField;
 using scene::GlobalTransform;
 using scene::NavGrid;

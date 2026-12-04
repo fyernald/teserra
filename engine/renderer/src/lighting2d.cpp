@@ -23,6 +23,14 @@ static_assert(offsetof(LightDrawItem, radius) == 12 && offsetof(LightDrawItem, c
 constexpr rhi::Format kLightFormat = rhi::Format::Rgba16Float;
 constexpr u64 kInstanceAlignment = 4;
 constexpr u32 kVerticesPerLight = 6; // light2d.vert's two triangles
+constexpr u32 kVerticesPerGrid = 6;  // light_apply_pixel.vert's two triangles
+
+// light2d_pixel.frag's push constants.
+struct LightSteps {
+    f32 cellsPerUnit = 0.0F;
+    f32 bands = 0.0F;
+    f32 dither = 0.0F;
+};
 
 constexpr std::array<rhi::VertexAttribute, 2> kLightAttributes{{
     {.location = 0, .format = rhi::VertexFormat::Float4, .offset = 0},
@@ -65,21 +73,62 @@ Result<std::unique_ptr<Lighting2D>> Lighting2D::create(rhi::Device& device,
                                                                   .magFilter = rhi::Filter::Linear,
                                                                   .mipmapMode = rhi::MipmapMode::Nearest,
                                                                   .debugName = "Light buffer"}));
+    TESERRA_TRY_ASSIGN(lighting->m_lightPipeline,
+                       lighting->lightPipeline(lighting->m_lightVertex, lighting->m_lightFragment,
+                                               lighting->m_lightLayout, "light2d"));
+
+    TESERRA_TRY_ASSIGN(lighting->m_pixelLightVertex,
+                       device.createShaderModule({.stage = rhi::ShaderStage::Vertex,
+                                                  .blob = shaders::kLight2dPixelVert,
+                                                  .debugName = "pixel light vertex"}));
+    TESERRA_TRY_ASSIGN(lighting->m_pixelLightFragment,
+                       device.createShaderModule({.stage = rhi::ShaderStage::Fragment,
+                                                  .blob = shaders::kLight2dPixelFrag,
+                                                  .debugName = "pixel light fragment"}));
+    TESERRA_TRY_ASSIGN(lighting->m_pixelApplyVertex,
+                       device.createShaderModule({.stage = rhi::ShaderStage::Vertex,
+                                                  .blob = shaders::kLightApplyPixelVert,
+                                                  .debugName = "pixel light apply vertex"}));
     TESERRA_TRY_ASSIGN(
-        lighting->m_lightPipeline,
-        device.createGraphicsPipeline({.vertexShader = lighting->m_lightVertex,
-                                       .fragmentShader = lighting->m_lightFragment,
-                                       .layout = lighting->m_lightLayout,
-                                       .vertexBuffers = std::span(&kLightBuffer, 1),
-                                       .vertexAttributes = kLightAttributes,
-                                       .colorBlend = {rhi::BlendState{.enabled = true,
-                                                                      .srcColor = rhi::BlendFactor::One,
-                                                                      .dstColor = rhi::BlendFactor::One,
-                                                                      .srcAlpha = rhi::BlendFactor::One,
-                                                                      .dstAlpha = rhi::BlendFactor::One}},
-                                       .targets = {.colorFormats = {kLightFormat}},
-                                       .debugName = "light2d"}));
+        lighting->m_pixelLightLayout,
+        device.createPipelineLayout(
+            {.groups = lightGroups,
+             .pushConstants = {.size = sizeof(LightSteps), .visibility = rhi::ShaderStage::Fragment},
+             .debugName = "Pixel lights"}));
+    const std::array pixelApplyGroups{frameLayout, rhi::BindGroupLayoutHandle{}, textureLayout};
+    TESERRA_TRY_ASSIGN(lighting->m_pixelApplyLayout,
+                       device.createPipelineLayout(
+                           {.groups = pixelApplyGroups,
+                            .pushConstants = {.size = sizeof(Vec4), .visibility = rhi::ShaderStage::Vertex},
+                            .debugName = "Pixel light apply"}));
+    TESERRA_TRY_ASSIGN(lighting->m_pixelSampler, device.createSampler({.minFilter = rhi::Filter::Nearest,
+                                                                       .magFilter = rhi::Filter::Nearest,
+                                                                       .mipmapMode = rhi::MipmapMode::Nearest,
+                                                                       .debugName = "Pixel light buffer"}));
+    TESERRA_TRY_ASSIGN(lighting->m_pixelLightPipeline,
+                       lighting->lightPipeline(lighting->m_pixelLightVertex, lighting->m_pixelLightFragment,
+                                               lighting->m_pixelLightLayout, "light2d pixel"));
     return lighting;
+}
+
+Result<rhi::GraphicsPipelineHandle> Lighting2D::lightPipeline(rhi::ShaderModuleHandle vertex,
+                                                              rhi::ShaderModuleHandle fragment,
+                                                              rhi::PipelineLayoutHandle layout,
+                                                              const char* name) {
+    // Every light adds to the buffer.
+    return m_device.createGraphicsPipeline(
+        {.vertexShader = vertex,
+         .fragmentShader = fragment,
+         .layout = layout,
+         .vertexBuffers = std::span(&kLightBuffer, 1),
+         .vertexAttributes = kLightAttributes,
+         .colorBlend = {rhi::BlendState{.enabled = true,
+                                        .srcColor = rhi::BlendFactor::One,
+                                        .dstColor = rhi::BlendFactor::One,
+                                        .srcAlpha = rhi::BlendFactor::One,
+                                        .dstAlpha = rhi::BlendFactor::One}},
+         .targets = {.colorFormats = {kLightFormat}},
+         .debugName = name});
 }
 
 Lighting2D::~Lighting2D() {
@@ -89,6 +138,13 @@ Lighting2D::~Lighting2D() {
     for (const ApplyPipeline& each : m_applyPipelines) {
         m_device.destroy(each.pipeline);
     }
+    m_device.destroy(m_pixelLightPipeline);
+    m_device.destroy(m_pixelSampler);
+    m_device.destroy(m_pixelApplyLayout);
+    m_device.destroy(m_pixelLightLayout);
+    m_device.destroy(m_pixelApplyVertex);
+    m_device.destroy(m_pixelLightFragment);
+    m_device.destroy(m_pixelLightVertex);
     m_device.destroy(m_lightPipeline);
     m_device.destroy(m_sampler);
     m_device.destroy(m_applyLayout);
@@ -105,16 +161,17 @@ void Lighting2D::destroy(Buffer& each) {
     each = {};
 }
 
-Lighting2D::Buffer& Lighting2D::buffer(usize view, UVec2 size) {
+Lighting2D::Buffer& Lighting2D::buffer(usize view, UVec2 size, bool pixelated) {
     if (view >= m_buffers.size()) {
         m_buffers.resize(view + 1);
     }
     Buffer& each = m_buffers[view];
-    if (each.size == size && !each.texture.isNull()) {
+    if (each.size == size && each.pixelated == pixelated && !each.texture.isNull()) {
         return each;
     }
     destroy(each);
     each.size = size;
+    each.pixelated = pixelated;
     Result<rhi::TextureHandle> texture =
         m_device.createTexture({.format = kLightFormat,
                                 .width = size.x,
@@ -127,8 +184,8 @@ Lighting2D::Buffer& Lighting2D::buffer(usize view, UVec2 size) {
         return each;
     }
     each.texture = *texture;
-    const std::array entries{
-        rhi::BindGroupEntry{.binding = 0, .texture = each.texture, .sampler = m_sampler}};
+    const std::array entries{rhi::BindGroupEntry{
+        .binding = 0, .texture = each.texture, .sampler = pixelated ? m_pixelSampler : m_sampler}};
     Result<rhi::BindGroupHandle> group = m_device.createBindGroup(
         {.layout = m_textureLayout, .entries = entries, .debugName = "Light buffer"});
     if (group) {
@@ -158,10 +215,11 @@ void Lighting2D::prepare(UploadRing& uploads, std::span<const LightDrawItem> lig
 
 void Lighting2D::renderBuffer(PassContext& context, rhi::CommandList& commands, usize view, UVec2 size,
                               const Color& ambient) {
-    const Buffer& target = buffer(view, size);
+    Buffer& target = buffer(view, size, false);
     if (target.texture.isNull()) {
         return;
     }
+    target.grid.reset();
     commands.beginRenderPass({.colorAttachments = {{.texture = target.texture,
                                                     .loadOp = rhi::LoadOp::Clear,
                                                     .storeOp = rhi::StoreOp::Store,
@@ -178,10 +236,46 @@ void Lighting2D::renderBuffer(PassContext& context, rhi::CommandList& commands, 
     commands.endRenderPass();
 }
 
-rhi::GraphicsPipelineHandle Lighting2D::applyPipeline(const FrameTarget& target, bool show) {
+void Lighting2D::renderPixelBuffer(PassContext& context, rhi::CommandList& commands, usize view,
+                                   const LightGrid& grid, const Color& ambient, u32 bands, bool dither) {
+    Buffer& target = buffer(view, grid.size, true);
+    if (target.texture.isNull()) {
+        return;
+    }
+    target.grid = grid;
+    commands.beginRenderPass({.colorAttachments = {{.texture = target.texture,
+                                                    .loadOp = rhi::LoadOp::Clear,
+                                                    .storeOp = rhi::StoreOp::Store,
+                                                    .clearColor = {ambient.r, ambient.g, ambient.b, 1.0F}}}});
+    if (m_instances) {
+        commands.setViewport({.x = 0.0F,
+                              .y = 0.0F,
+                              .width = static_cast<f32>(grid.size.x),
+                              .height = static_cast<f32>(grid.size.y)});
+        commands.setScissor({.x = 0, .y = 0, .width = grid.size.x, .height = grid.size.y});
+        commands.bindPipeline(m_pixelLightPipeline);
+        // A camera of its own: straight down on exactly what the grid covers, one texel a cell.
+        const Vec2 max = grid.max();
+        CameraData camera;
+        camera.projection = math::orthographic(grid.min.x, max.x, grid.min.y, max.y, -1.0F, 1.0F);
+        camera.viewProjection = camera.projection;
+        camera.inverseViewProjection = math::inverse(camera.projection);
+        camera.viewportSize = Vec2{grid.size};
+        camera.time = context.views()[view].camera.time;
+        context.bindCamera(commands, camera);
+        commands.pushConstants(LightSteps{.cellsPerUnit = 1.0F / grid.cell,
+                                          .bands = static_cast<f32>(bands),
+                                          .dither = dither ? 1.0F : 0.0F});
+        commands.bindVertexBuffer(0, m_instances->buffer, m_instances->offset);
+        commands.draw({.vertexCount = kVerticesPerLight, .instanceCount = m_lightCount});
+    }
+    commands.endRenderPass();
+}
+
+rhi::GraphicsPipelineHandle Lighting2D::applyPipeline(const FrameTarget& target, bool show, bool pixelated) {
     const auto found = std::ranges::find_if(m_applyPipelines, [&](const ApplyPipeline& cached) {
         return cached.format == target.format && cached.depthFormat == target.depthFormat &&
-               cached.show == show;
+               cached.show == show && cached.pixelated == pixelated;
     });
     if (found != m_applyPipelines.end()) {
         return found->pipeline;
@@ -193,9 +287,9 @@ rhi::GraphicsPipelineHandle Lighting2D::applyPipeline(const FrameTarget& target,
                                    .srcAlpha = rhi::BlendFactor::Zero,
                                    .dstAlpha = rhi::BlendFactor::One};
     Result<rhi::GraphicsPipelineHandle> created =
-        m_device.createGraphicsPipeline({.vertexShader = m_applyVertex,
+        m_device.createGraphicsPipeline({.vertexShader = pixelated ? m_pixelApplyVertex : m_applyVertex,
                                          .fragmentShader = m_applyFragment,
-                                         .layout = m_applyLayout,
+                                         .layout = pixelated ? m_pixelApplyLayout : m_applyLayout,
                                          .colorBlend = {show ? rhi::BlendState{} : multiply},
                                          .targets = target.layout(),
                                          .debugName = "light apply"});
@@ -204,23 +298,35 @@ rhi::GraphicsPipelineHandle Lighting2D::applyPipeline(const FrameTarget& target,
                           created.error());
     }
     const rhi::GraphicsPipelineHandle handle = created.value_or(rhi::GraphicsPipelineHandle{});
-    m_applyPipelines.push_back(
-        {.format = target.format, .depthFormat = target.depthFormat, .show = show, .pipeline = handle});
+    m_applyPipelines.push_back({.format = target.format,
+                                .depthFormat = target.depthFormat,
+                                .show = show,
+                                .pixelated = pixelated,
+                                .pipeline = handle});
     return handle;
 }
 
-void Lighting2D::apply(rhi::CommandList& commands, usize view, const FrameTarget& target, bool show) {
+void Lighting2D::apply(PassContext& context, rhi::CommandList& commands, usize view,
+                       const FrameTarget& target, bool show) {
     if (view >= m_buffers.size() || m_buffers[view].group.isNull()) {
         return;
     }
-    const rhi::GraphicsPipelineHandle pipeline = applyPipeline(target, show);
+    const Buffer& each = m_buffers[view];
+    const rhi::GraphicsPipelineHandle pipeline = applyPipeline(target, show, each.grid.has_value());
     if (pipeline.isNull()) {
         return;
     }
     commands.pushDebugGroup("Light apply");
     commands.bindPipeline(pipeline);
-    commands.bindGroup(rhi::kMaterialGroup, m_buffers[view].group);
-    commands.draw({.vertexCount = 3});
+    u32 vertices = 3; // composite.vert's triangle over the viewport
+    if (each.grid) {
+        context.bindView(commands, view);
+        const Vec2 max = each.grid->max();
+        commands.pushConstants(Vec4{each.grid->min.x, each.grid->min.y, max.x, max.y});
+        vertices = kVerticesPerGrid;
+    }
+    commands.bindGroup(rhi::kMaterialGroup, each.group);
+    commands.draw({.vertexCount = vertices});
     commands.popDebugGroup();
 }
 
