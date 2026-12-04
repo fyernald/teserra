@@ -214,9 +214,17 @@ void applyElements(ecs::SystemContext& ctx, GameState& state, Powers& powers, co
             });
         }
         if (blaze > 0) {
-            afflict<Burning>(ctx, hit.enemy, [&](Burning& status) {
+            const auto light = [&](Burning& status) {
                 ignite(status, blaze, balance::kBurnSpreads, balance::kBurnSeconds);
-            });
+            };
+            if (ctx.tryGet<const Burning>(hit.enemy) != nullptr) {
+                afflict<Burning>(ctx, hit.enemy, light);
+            } else {
+                // Queued with the fire that spreads, which must not light the same goblin a second time.
+                Burning caught;
+                light(caught);
+                powers.ignitions.emplace_back(hit.enemy, caught);
+            }
         }
     }
     powers.hits.clear();
@@ -280,6 +288,7 @@ void elements(ecs::SystemContext& ctx) {
     for (std::vector<Vec2>& spots : powers.spots) {
         spots.clear();
     }
+    powers.ignitions.clear();
     applyElements(ctx, state, powers, art);
     const auto spot = [&](SparkElement element, ecs::Entity entity) {
         powers.spots[static_cast<usize>(element)].push_back(positionOf(ctx, entity));
@@ -290,7 +299,6 @@ void elements(ecs::SystemContext& ctx) {
             spot(SparkElement::Venom, entity);
         }
     }
-    powers.ignitions.clear();
     for (auto [entity, enemy, status] : ctx.view<Enemy, Burning>()) {
         const f32 damage = tick(status, dt);
         if (damage > 0.0F && status.spreads > 0 && enemy.health > 0.0F) {
