@@ -217,6 +217,13 @@ struct GameState {
     /// The bearer's dash, and how often it was used (the demo logs it).
     Dash dash;
     u32 dashes = 0;
+    /// The island's events (#472): a mine's door being held (the round runs hotter), where the nearest ready
+    /// one is (the demo goes there), and what the demo logs.
+    bool shrineCharging = false;
+    std::optional<Vec2> shrineAt;
+    u32 barrelsBlown = 0;
+    u32 blessings = 0;
+    u32 sheepGifts = 0;
     f32 spawnBudget = 0.0F;
     u32 enemies = 0;
     u32 floating = 0;

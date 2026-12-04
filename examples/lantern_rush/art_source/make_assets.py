@@ -183,6 +183,16 @@ def make_world(pack, out):
     world.add_strip("tree", standing("tree", sway + [sway[0]], (96, 162)))
     clip(folder, "tree", "world", "tree", 12, "once")
 
+    # The sheep: both its clips cropped alike, so switching between them does not move it.
+    sheep = pack / "Resources/Sheep/HappySheep_All.png"
+    flock = standing("sheep", frames_of(sheep, 128, row=0) + frames_of(sheep, 128, row=1, count=6), (64, 88))
+    world.add_strip("sheep_idle", flock[:8])
+    world.add_strip("sheep_bounce", flock[8:])
+    clip(folder, "sheep_idle", "world", "sheep_idle", 8)
+    clip(folder, "sheep_bounce", "world", "sheep_bounce", 12)
+    barrel = frames_of(pack / "Factions/Goblins/Troops/Barrel/Red/Barrel_Red.png", 128, row=0, count=1)
+    world.add("barrel_00", standing("barrel", barrel, (64, 90))[0])
+
     stills = {
         # name: (file, anchor): the anchor is the middle of the cells the prop blocks.
         "house": ("Factions/Goblins/Buildings/Wood_House/Goblin_House.png", (64, 134)),
@@ -191,6 +201,13 @@ def make_world(pack, out):
         "tower": ("Factions/Knights/Buildings/Tower/Tower_Blue.png", (64, 190)),
         "castle": ("Factions/Knights/Buildings/Castle/Castle_Blue.png", (160, 160)),
     }
+    # The gold mines are the island's shrines: dark while they rest, lit while they offer a blessing.
+    mines = [Image.open(pack / f"Resources/Gold Mine/GoldMine_{state}.png").convert("RGBA")
+             for state in ("Inactive", "Active")]
+    both = standing("mine", mines, (96, 64))
+    world.add("mine_00", both[0])
+    world.add("mine_lit_00", both[1])
+    pivots["mine_lit"] = pivots["mine"]
     stills.update({f"deco{i:02d}": (f"Deco/{i:02d}.png", None) for i in range(1, 19)})
     for name, (path, anchor) in stills.items():
         image = Image.open(pack / path).convert("RGBA")
@@ -640,10 +657,17 @@ class Arena:
             self.forest(trees)
         for x, y in self.place(150, 8000, 1, 1, 3):
             self.props.append(("deco06", x + 0.5, y + 0.5, None))  # a boulder
+        self.building("mine", 3, 2, lambda x, y: x < WIDTH / 2 and y < HEIGHT / 2)  # one in each quarter
+        self.building("mine", 3, 2, lambda x, y: x >= WIDTH / 2 and y < HEIGHT / 2)
+        self.building("mine", 3, 2, lambda x, y: x < WIDTH / 2 and y >= HEIGHT / 2)
+        self.building("mine", 3, 2, lambda x, y: x >= WIDTH / 2 and y >= HEIGHT / 2)
+        for _ in range(4):
+            self.building("mine", 3, 2)
         self.walls -= self.water
         self.open_up()
         self.beaches()
         self.scenery()
+        self.creatures()
         return self
 
     def open_up(self):
@@ -701,6 +725,25 @@ class Arena:
                 kind = f"rock{self.rng.randrange(1, 5)}"
                 self.props.append((kind, x + 0.5, y + 0.5, kind))
 
+    def creatures(self):
+        """Barrels and sheep, on ground of their own: the game makes them move and burst."""
+        taken = {(int(x), int(y)) for _, x, y, _ in self.props}
+        free = sorted(c for c in self.land - self.walls - taken
+                      if all(n in self.land and n not in self.walls for n in around(*c, 1))
+                      and abs(c[0] - WIDTH / 2) + abs(c[1] - HEIGHT / 2) > 8)
+        self.rng.shuffle(free)
+        barrels = []
+        for x, y in free:
+            if len(barrels) >= 200:
+                break
+            if all(abs(x - a) + abs(y - b) > 7 for a, b in barrels):
+                barrels.append((x, y))
+                self.props.append(("barrel", x + 0.5, y + 0.5, None))
+        flocks = [c for c in free if c not in barrels and c not in self.sand][:30]
+        for x, y in flocks:  # sheep in threes
+            for dx, dy in ((0.2, 0.3), (0.8, 0.6), (0.4, 0.9)):
+                self.props.append(("sheep", x + dx, y + dy, None))
+
     def tiled(self, tileset, pivots):
         def layer(index, name, tile_of):
             data = []
@@ -739,7 +782,9 @@ class Arena:
                           {"name": "pivot_y", "type": "float", "value": pivot_y}]
             if animation:
                 properties.append({"name": "clip", "type": "string", "value": animation})
-            point(name, "water" if name.startswith("rock") else "prop", x, y, properties)
+            kind = "water" if name.startswith("rock") else {"mine": "shrine", "barrel": "barrel",
+                                                            "sheep": "sheep"}.get(name, "prop")
+            point(name, kind, x, y, properties)
         layers.append({"id": 5, "name": "props", "type": "objectgroup", "draworder": "topdown", "opacity": 1,
                        "visible": True, "x": 0, "y": 0, "objects": objects})
         return {"type": "map", "version": "1.10", "tiledversion": "1.11.0", "orientation": "orthogonal",

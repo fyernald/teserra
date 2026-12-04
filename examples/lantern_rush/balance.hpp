@@ -152,6 +152,23 @@ inline constexpr f32 kDashSeconds = 0.15F;
 inline constexpr f32 kDashSafeSeconds = 0.35F;
 inline constexpr f32 kDashWaitSeconds = 3.0F;
 
+// The island's own (#472). A barrel's blast hurts goblins and, a little, the bearer; it stands again later.
+inline constexpr f32 kBarrelRadius = 2.2F;
+inline constexpr f32 kBarrelSelfRadius = 1.4F;
+inline constexpr f32 kBarrelSelfDamage = 15.0F;
+inline constexpr f32 kBarrelSeconds = 45.0F;
+/// What the blast takes of a goblin, growing with the round as goblins toughen.
+[[nodiscard]] constexpr f32 barrelDamage(f32 seconds) {
+    return 40.0F + (0.5F * seconds);
+}
+/// How long a mine's door must be held for its blessing, how long it rests after, and how much hotter the
+/// round runs while it is held.
+inline constexpr f32 kShrineSeconds = 4.0F;
+inline constexpr f32 kShrineRestSeconds = 60.0F;
+inline constexpr f32 kShrineHeat = 3.0F;
+/// A sheep near the bearer leaves a meal this often at most.
+inline constexpr f32 kSheepGiftSeconds = 30.0F;
+
 // Embers: each burns a shade at most once per interval.
 inline constexpr f32 kEmberDamage = 6.0F;
 inline constexpr f32 kEmberDamagePerExtra = 1.0F;

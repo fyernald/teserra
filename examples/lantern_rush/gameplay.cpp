@@ -383,7 +383,9 @@ void spawnWaves(ecs::SystemContext& ctx) {
         return;
     }
     // Thin at first; the crowd and how many of it live at once grow with time and the bearer's level.
-    const f32 hot = balance::heat(state.level, state.seconds);
+    // A mine's door held draws the horde in.
+    const f32 hot =
+        balance::heat(state.level, state.seconds) + (state.shrineCharging ? balance::kShrineHeat : 0.0F);
     const u32 cap = std::min(balance::maxAlive(hot), kMaxEnemies);
     state.spawnBudget += balance::spawnsPerSecond(hot) * ctx.resource<const scene::Time>().deltaSeconds();
     while (state.spawnBudget >= 1.0F && state.enemies < cap) {
@@ -645,6 +647,8 @@ void addHealthBar(ecs::SystemContext& ctx, const Art& art, ecs::Entity owner) {
     commands.add<EnemyBar>(fill, EnemyBar{.owner = owner});
 }
 
+} // namespace
+
 // A one-shot effect at `at`, gone when its clip ends.
 void spawnRemains(ecs::SystemContext& ctx, GameState& state, const Art::Clip& clip, Vec2 at, f32 scale,
                   teserra::i16 on) {
@@ -662,7 +666,22 @@ void spawnRemains(ecs::SystemContext& ctx, GameState& state, const Art::Clip& cl
     commands.add<Remains>(remains);
 }
 
-} // namespace
+void hurtBearer(ecs::SystemContext& ctx, GameState& state, f32 damage) {
+    if (state.phase != RoundPhase::Playing || state.hurtCooldown > 0.0F || state.dash.safe > 0.0F ||
+        state.stressEnemies > 0 || state.autoplay) {
+        return;
+    }
+    state.health -= damage;
+    state.hurtCooldown = balance::kHurtCooldown;
+    playSound(ctx, state, ctx.resource<const Art>().hurt);
+    state.shakeRequest += 0.45F;
+    if (state.health <= 0.0F) {
+        state.health = 0.0F;
+        state.phase = RoundPhase::GameOver;
+        state.bestSeconds = std::max(state.bestSeconds, state.seconds);
+        state.bestKills = std::max(state.bestKills, state.kills);
+    }
+}
 
 void playSound(ecs::SystemContext& ctx, GameState& state, const Art::Cue& cue, f32 volume) {
     const auto* audio = ctx.tryResource<const teserra::audio::Audio>();
@@ -1054,25 +1073,14 @@ void collectSparks(ecs::SystemContext& ctx) {
 
 void hurtPlayer(ecs::SystemContext& ctx) {
     GameState& state = ctx.resource<GameState>();
-    if (state.phase != RoundPhase::Playing || state.hurtCooldown > 0.0F || state.dash.safe > 0.0F ||
-        state.stressEnemies > 0 || state.autoplay) {
+    if (state.phase != RoundPhase::Playing || state.hurtCooldown > 0.0F || state.dash.safe > 0.0F) {
         return;
     }
     std::vector<ecs::Entity> touching;
     scene::queryRadius(ctx.resource<const scene::CollisionState>(), playerPosition(ctx, state), 0.5F,
                        kEnemyLayer, touching);
-    if (touching.empty()) {
-        return;
-    }
-    state.health -= balance::contactDamage(static_cast<u32>(touching.size()), state.seconds);
-    state.hurtCooldown = balance::kHurtCooldown;
-    playSound(ctx, state, ctx.resource<const Art>().hurt);
-    state.shakeRequest += 0.45F;
-    if (state.health <= 0.0F) {
-        state.health = 0.0F;
-        state.phase = RoundPhase::GameOver;
-        state.bestSeconds = std::max(state.bestSeconds, state.seconds);
-        state.bestKills = std::max(state.bestKills, state.kills);
+    if (!touching.empty()) {
+        hurtBearer(ctx, state, balance::contactDamage(static_cast<u32>(touching.size()), state.seconds));
     }
 }
 
@@ -1648,6 +1656,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .after("lantern_screen_flash");
     addPowers(level, art);
     addLoot(level);
+    addEvents(level, art);
     return true;
 }
 
@@ -1794,6 +1803,7 @@ void restart(ecs::World& world) {
     }
     clearPowers(world);
     clearLoot(world);
+    clearEvents(world);
     const GameState old = world.resource<GameState>();
     world.resource<GameState>() = GameState{.player = old.player,
                                             .camera = old.camera,

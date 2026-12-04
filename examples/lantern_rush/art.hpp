@@ -96,6 +96,8 @@ struct Art {
     std::array<Image, 2> zap;
     Image aura;
     Image marker; ///< the arrowhead at the screen's edge (#471)
+    Clip sheepIdle;
+    Clip sheepBounce;
     // The UI (assets/ui/): nine-slices, three-slice ribbons, the pause button and an icon per upgrade,
     // indexed by Upgrade.
     Image panel;

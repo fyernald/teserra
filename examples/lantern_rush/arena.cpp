@@ -44,7 +44,8 @@ bool anyTile(scene::TileId tile) {
 
 // How far below a prop's position it touches the ground: what it sorts by against the characters.
 f32 baseOf(std::string_view name) {
-    if (name == "castle" || name == "tower" || name == "house" || name == "home" || name == "ruin") {
+    if (name == "castle" || name == "tower" || name == "house" || name == "home" || name == "ruin" ||
+        name == "mine") {
         return 0.9F;
     }
     return 0.2F;
