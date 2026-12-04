@@ -98,6 +98,7 @@ void take(ecs::SystemContext& ctx, GameState& state, const Art& art, Item item, 
 // A boss chest deals cards with a better chance of the rare ones, without a level; any other holds an item.
 void open(ecs::SystemContext& ctx, GameState& state, const Art& art, const Chest& chest, Vec2 at) {
     state.shakeRequest += 0.25F;
+    playSound(ctx, state, art.latch);
     playSound(ctx, state, art.chestOpen);
     if (!chest.boss) {
         const Item item = state.autoplay ? static_cast<Item>(state.chestsOpened++ % kItemCount)

@@ -133,6 +133,7 @@ struct Art {
     Cue epicOffer;
     Cue item;
     Cue chestOpen;
+    Cue latch; ///< the click before a chest creaks open
     Cue card;
     Cue lordRoar;
     /// An eight-second loop for the Music bus.

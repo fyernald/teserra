@@ -348,6 +348,7 @@ bool loadArt(App& app, Art& art) {
     art.epicOffer = cue({"epic_offer"}, 0.9F, 250, 1, 0.0F, 0.0F);
     art.item = cue({"item"}, 0.7F, 200, 1, 0.1F, 0.03F);
     art.chestOpen = cue({"chest"}, 0.7F, 200, 1, 0.1F, 0.05F);
+    art.latch = cue({"latch"}, 0.6F, 205, 1, 0.1F, 0.05F);
     art.card = cue({"card"}, 0.7F, 210, 1, 0.0F, 0.0F);
     const auto sound = [&](const std::string& name, const std::vector<f32>& samples) {
         return registry.load<AudioClip>("lantern://" + name,
@@ -383,9 +384,10 @@ bool loadArt(App& app, Art& art) {
     loaded = loaded && std::ranges::all_of(art.icons, ready) && std::ranges::all_of(art.items, ready) &&
              ready(art.chest) && ready(art.bossChest) && ready(art.cardFlame) && ready(art.fog);
     loaded = loaded && ready(art.music);
-    for (const Art::Cue* each : {&art.shoot, &art.hit, &art.death, &art.blast, &art.pickup, &art.hurt,
-                                 &art.pulse, &art.step, &art.rustle, &art.levelUp, &art.rareOffer,
-                                 &art.epicOffer, &art.item, &art.chestOpen, &art.card, &art.lordRoar}) {
+    for (const Art::Cue* each :
+         {&art.shoot, &art.hit, &art.death, &art.blast, &art.pickup, &art.hurt, &art.pulse, &art.step,
+          &art.rustle, &art.levelUp, &art.rareOffer, &art.epicOffer, &art.item, &art.chestOpen, &art.latch,
+          &art.card, &art.lordRoar}) {
         loaded = loaded &&
                  std::ranges::all_of(each->variants.begin(), each->variants.begin() + each->count, ready);
     }
