@@ -205,7 +205,9 @@ struct GameState {
     // Timers and counters.
     f32 fireTimer = 0.0F;
     /// Seconds until the next sound may start.
-    f32 soundTimer = 0.0F;
+    /// Sounds played, which takes their variants in turn, and the time to the bearer's next step.
+    u32 soundCount = 0;
+    f32 stepSeconds = 0.0F;
     f32 spawnBudget = 0.0F;
     u32 enemies = 0;
     u32 floating = 0;

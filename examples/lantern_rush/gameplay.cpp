@@ -141,7 +141,6 @@ void movePlayer(ecs::SystemContext& ctx) {
     state.seconds += dt;
     state.hurtCooldown = std::max(0.0F, state.hurtCooldown - dt);
     state.shootSeconds = std::max(0.0F, state.shootSeconds - dt);
-    state.soundTimer -= dt;
     const auto& input = ctx.resource<const platform::Input>();
     Vec2 direction =
         input.axis2D(platform::Key::A, platform::Key::D, platform::Key::S, platform::Key::W) +
@@ -186,6 +185,12 @@ void movePlayer(ecs::SystemContext& ctx) {
         walk(query, *walls, transform->position2D(),
              direction * (state.speed * (state.buffs.active(Item::Boots) ? balance::kBootsSpeed : 1.0F) * dt),
              kBearerWidth, kFeet);
+    const bool walked = teserra::math::length(next - transform->position2D()) > 0.5F * dt;
+    state.stepSeconds = walked ? state.stepSeconds - dt : 0.0F;
+    if (walked && state.stepSeconds <= 0.0F) {
+        playSound(ctx, state, ctx.resource<const Art>().step);
+        state.stepSeconds = 0.3F;
+    }
     transform->setPosition2D(next);
     if (scene::SpriteRenderer* sprite = ctx.tryGet<scene::SpriteRenderer>(state.player)) {
         sprite->sortDepth = -(next.y - kFeet);
@@ -369,7 +374,7 @@ void spawnWaves(ecs::SystemContext& ctx) {
         if (const std::optional<Vec2> at = spawnPoint(state, island, around, specOf(EnemyKind::Lord))) {
             state.lord = spawnEnemy(ctx, state, art, *at, EnemyKind::Lord);
             state.nextLordSeconds = state.seconds + balance::kLordEverySeconds;
-            playSound(ctx, state, art.lordRoar, 0.8F, true);
+            playSound(ctx, state, art.lordRoar);
             state.shakeRequest += 0.5F;
         }
     }
@@ -559,7 +564,7 @@ void fire(ecs::SystemContext& ctx) {
                                       .pierce = state.pierce,
                                       .bounces = balance::bounces(ricochet)});
     }
-    playSound(ctx, state, art.shoot, 0.6F);
+    playSound(ctx, state, art.shoot);
 }
 
 void spawnNumber(ecs::SystemContext& ctx, GameState& state, Vec2 at, f32 damage, Color color,
@@ -634,16 +639,21 @@ void spawnRemains(ecs::SystemContext& ctx, GameState& state, const Art::Clip& cl
 
 } // namespace
 
-void playSound(ecs::SystemContext& ctx, GameState& state,
-               const teserra::assets::Asset<teserra::audio::AudioClip>& clip, f32 volume, bool always) {
-    // A crowd hit at once would otherwise take every voice of the mixer.
-    if (!always && state.soundTimer > 0.0F) {
+void playSound(ecs::SystemContext& ctx, GameState& state, const Art::Cue& cue, f32 volume) {
+    const auto* audio = ctx.tryResource<const teserra::audio::Audio>();
+    if (audio == nullptr || audio->engine == nullptr || cue.count == 0) {
         return;
     }
-    const auto* audio = ctx.tryResource<const teserra::audio::Audio>();
-    if (audio != nullptr && audio->engine != nullptr && clip.isLoaded()) {
-        (void)audio->engine->play(clip.get(), {.volume = volume});
-        state.soundTimer = 0.04F;
+    // The mixer keeps a crowd of the same sound apart: so many at once, so soon again, the less important
+    // giving way.
+    const Art::Sound& clip = cue.variants[state.soundCount++ % cue.count];
+    if (clip.isLoaded()) {
+        (void)audio->engine->play(clip.get(), {.volume = cue.volume * volume,
+                                               .priority = cue.priority,
+                                               .maxInstances = cue.most,
+                                               .minInterval = cue.interval,
+                                               .pitchVariation = cue.pitch,
+                                               .volumeVariation = cue.pitch});
     }
 }
 
@@ -677,12 +687,15 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
     if (enemy.kind == EnemyKind::Brute) {
         state.hitStopRequest = std::max(state.hitStopRequest, 0.04F);
         spawnRemains(ctx, state, art.boom, where, 0.8F, layer::burst); // the powder in the barrel
+        playSound(ctx, state, art.blast, 0.6F);
     } else if (enemy.kind == EnemyKind::Lord) {
         state.hitStopRequest = std::max(state.hitStopRequest, 0.22F);
         state.shakeRequest += 0.9F;
         spawnRemains(ctx, state, art.boom, where, 1.8F, layer::burst);
+        playSound(ctx, state, art.blast);
     }
     spawnRemains(ctx, state, art.skull, where, size, layer::actor);
+    playSound(ctx, state, art.death);
     ecs::Commands& commands = ctx.commands();
     commands.destroy(target);
     --state.enemies;
@@ -816,7 +829,7 @@ void hitEnemies(ecs::SystemContext& ctx) {
         }
     }
     if (hit) {
-        playSound(ctx, state, art.hit, 0.5F);
+        playSound(ctx, state, art.hit);
     }
 }
 
@@ -860,7 +873,7 @@ void burnWithEmbers(ecs::SystemContext& ctx) {
         }
     }
     if (hit) {
-        playSound(ctx, state, art.hit, 0.3F);
+        playSound(ctx, state, art.hit, 0.6F);
     }
 }
 
@@ -887,7 +900,7 @@ void pulse(ecs::SystemContext& ctx) {
                                             .layer = layer::ring});
             commands.add<Pulse>(ring, Pulse{.maxRadius = balance::pulseRadius(state.pulseLevel),
                                             .damage = balance::pulseDamage(state.pulseLevel)});
-            playSound(ctx, state, art.pulse, 0.5F);
+            playSound(ctx, state, art.pulse);
             state.shakeRequest += 0.18F;
         }
     }
@@ -925,7 +938,7 @@ void offerUpgrades(ecs::SystemContext& ctx, GameState& state) {
     ++state.offerSerial;
     state.chestOffer = false;
     const Art& art = ctx.resource<const Art>();
-    playSound(ctx, state, state.offer.best() == Rarity::Rare ? art.rareOffer : art.levelUp, 0.7F, true);
+    playSound(ctx, state, state.offer.best() == Rarity::Rare ? art.rareOffer : art.levelUp);
     if (state.autoplay) {
         std::string line;
         for (u32 i = 0; i < state.offer.count; ++i) {
@@ -1004,7 +1017,7 @@ void collectSparks(ecs::SystemContext& ctx) {
     }
     const Art& art = ctx.resource<const Art>();
     if (collected) {
-        playSound(ctx, state, art.pickup, 0.5F);
+        playSound(ctx, state, art.pickup);
     }
     if (state.xp >= state.xpForNextLevel() && state.stressEnemies == 0) { // a stress run never pauses
         state.xp -= state.xpForNextLevel();
@@ -1028,7 +1041,7 @@ void hurtPlayer(ecs::SystemContext& ctx) {
     }
     state.health -= balance::contactDamage(static_cast<u32>(touching.size()), state.seconds);
     state.hurtCooldown = balance::kHurtCooldown;
-    playSound(ctx, state, ctx.resource<const Art>().hurt, 0.8F, true);
+    playSound(ctx, state, ctx.resource<const Art>().hurt);
     state.shakeRequest += 0.45F;
     if (state.health <= 0.0F) {
         state.health = 0.0F;
@@ -1152,7 +1165,7 @@ void feel(ecs::SystemContext& ctx) {
         state.epicBurst = true;
         state.flashSeconds = kEpicFlashSeconds;
         state.shakeRequest += 0.5F;
-        playSound(ctx, state, ctx.resource<const Art>().epicOffer, 0.9F, true);
+        playSound(ctx, state, ctx.resource<const Art>().epicOffer);
     }
     if (state.hitStopRequest > 0.0F) {
         time.hitStop(state.hitStopRequest);
@@ -1196,7 +1209,7 @@ void animateBearer(ecs::SystemContext& ctx) {
 // Skulls and blasts go once they have played.
 // A tree shakes once when the bearer, a goblin or an arrow comes to its trunk.
 void rustleTrees(ecs::SystemContext& ctx) {
-    const GameState& state = ctx.resource<const GameState>();
+    GameState& state = ctx.resource<GameState>();
     if (state.phase != RoundPhase::Playing) {
         return;
     }
@@ -1216,7 +1229,8 @@ void rustleTrees(ecs::SystemContext& ctx) {
             }
         }
     };
-    brush(footing(playerPosition(ctx, state), kFeet));
+    const Vec2 bearer = playerPosition(ctx, state);
+    brush(footing(bearer, kFeet));
     for (auto [entity, transform, enemy] : ctx.view<const scene::Transform, const Enemy>()) {
         brush(footing(transform.position2D(), specOf(enemy.kind).feet()));
     }
@@ -1226,6 +1240,10 @@ void rustleTrees(ecs::SystemContext& ctx) {
     for (auto [entity, tree, animation] : ctx.view<Tree, scene::SpriteAnimation>()) {
         if (tree.touched && !tree.occupied && !animation.playing) {
             animation.play();
+            // Heard only near the bearer.
+            if (teserra::math::length(tree.trunk - bearer) < 7.0F) {
+                playSound(ctx, state, ctx.resource<const Art>().rustle);
+            }
         }
         tree.occupied = tree.touched;
         tree.touched = false;
@@ -1365,6 +1383,8 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
     using ecs::Phase;
     auto& systems = level.systems();
     systems.add(Phase::Update, "lantern_move_player", movePlayer)
+        .readsResource<Art>()
+        .readsResource<teserra::audio::Audio>()
         .writesResource<GameState>()
         .writesResource<Island>()
         .reads<scene::Tilemap>()
@@ -1423,7 +1443,9 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .writesResource<ArrowHits>()
         .after("lantern_fire");
     systems.add(Phase::Update, "lantern_rustle_trees", rustleTrees)
-        .readsResource<GameState>()
+        .writesResource<GameState>()
+        .readsResource<Art>()
+        .readsResource<teserra::audio::Audio>()
         .readsResource<Island>()
         .reads<scene::Transform>()
         .reads<Enemy>()
