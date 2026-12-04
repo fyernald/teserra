@@ -5,6 +5,7 @@
 // of the pulse and the cards, the chief's roar and the music are still made in code.
 
 #include <teserra/assets/tiled.hpp>
+#include <teserra/renderer/font.hpp>
 #include <teserra/renderer/material.hpp>
 #include <teserra/teserra.hpp>
 
@@ -53,6 +54,8 @@ struct Art {
     using Sound = teserra::assets::Asset<teserra::audio::AudioClip>;
     using Sheet = teserra::assets::Asset<teserra::renderer::SpriteSheet>;
 
+    /// The font of every text in the game (assets/fonts/, compiled by the build).
+    teserra::assets::Asset<teserra::renderer::Font> font;
     // The archer (the bearer), by Facing.
     std::array<Clip, kFacingCount> knightIdle;
     std::array<Clip, kFacingCount> knightRun;
@@ -99,8 +102,8 @@ struct Art {
     Clip sheepIdle;
     Image raindrop; ///< a falling streak (#465)
     Clip sheepBounce;
-    // The UI (assets/tiny_swords/ui/): nine-slices, three-slice ribbons, the pause button and an icon per upgrade,
-    // indexed by Upgrade.
+    // The UI (assets/tiny_swords/ui/): nine-slices, three-slice ribbons, the pause button and an icon per
+    // upgrade, indexed by Upgrade.
     Image panel;
     Image button;
     Image buttonSelected;

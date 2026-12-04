@@ -96,6 +96,8 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
         return 1; // the registry logged why
     }
     Scene& level = app.scenes().create("lantern-rush");
+    // Texts without a font of their own draw with this one; the App adds its default only where none is set.
+    level.world().insertResource<teserra::scene::DefaultFont>(teserra::scene::DefaultFont{.font = art.font});
     if (!lantern::buildArena(level, art, stress, autoplay)) {
         return 1;
     }

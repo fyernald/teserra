@@ -5,6 +5,10 @@ teserra_set_warnings(teserra_lantern_rush)
 teserra_check_public_includes(teserra_lantern_rush)
 # assets/ next to the executable, where the App finds it as assets://.
 teserra_copy_assets(teserra_lantern_rush)
+# The game's font, compiled to assets/fonts/ZeroCool.tfont there. The directory is given: the function's
+# default ($<TARGET_FILE_DIR>) does not generate.
+teserra_add_fonts(teserra_lantern_rush SOURCES assets/fonts/ZeroCool.ttf
+    OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/assets/fonts)
 # The shaders of the game's own materials, into assets/shaders/ there.
 teserra_add_shaders(teserra_lantern_rush OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/assets
     SOURCES shaders/card_flame.vert shaders/card_flame.frag shaders/fog.vert shaders/fog.frag)
