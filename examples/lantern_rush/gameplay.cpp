@@ -38,9 +38,6 @@ constexpr f32 kAimRange = 11.0F;
 constexpr u32 kMaxEnemies = 2000;
 constexpr u32 kMaxFloating = 48;
 constexpr u32 kMaxRemains = 60;
-// A bag takes the XP of drops this close to it, and no more than this many lie around.
-constexpr f32 kGoldMergeRadius = 1.2F;
-constexpr u32 kMaxGold = 250;
 
 constexpr f32 kEmberOrbit = 2.0F;
 constexpr u32 kPuffPool = 32;
@@ -56,10 +53,9 @@ constexpr f32 kHitFlashSeconds = 0.09F;
 constexpr f32 kKnockShade = 7.0F;
 constexpr f32 kKnockBrute = 3.0F;
 constexpr f32 kKnockDecay = 12.0F;
-constexpr f32 kPopSeconds = 0.14F;
 // The width of the bearer's feet, for walking.
 constexpr f32 kBearerWidth = 0.6F;
-// A flying bag's box against the walls: walk()'s foot box, centered on the bag.
+// The room a bag needs where it is left, so that none lies in the water or inside a wall.
 constexpr f32 kGoldWidth = 0.3F;
 constexpr f32 kGoldFeet = 0.2F;
 // How near a trunk something has to come to shake the tree.
@@ -758,48 +754,17 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
     const Island& island = ctx.resource<const Island>();
     // Where it stood: its feet are on free ground, which the middle of its sprite may not be.
     const Vec2 stood = footing(where, specOf(enemy.kind).feet());
-    const auto dropGold = [&](Vec2 at, u32 xp) {
-        // Never out of reach in the water or behind a wall. All of a bag's footing has to be free, not only
-        // its middle: tiles it already overlaps would not stop it on its way to the bearer.
-        if (!canStand(island, at, kGoldWidth, kGoldFeet, 0.02F)) {
-            at = stood;
-        }
-        // A bag already lying there takes it, so a long fight does not leave thousands of them.
-        std::vector<ecs::Entity> lying;
-        scene::queryRadius(ctx.resource<const scene::CollisionState>(), at, kGoldMergeRadius, kSparkLayer,
-                           lying);
-        for (const ecs::Entity other : lying) {
-            if (Spark* bag = ctx.tryGet<Spark>(other);
-                bag != nullptr && !bag->homing && bag->popping < 0.0F) {
-                bag->xp += xp;
-                return;
-            }
-        }
-        if (state.gold >= kMaxGold) {
-            state.bankedXp += xp; // in the next bag that does drop
-            return;
-        }
-        ++state.gold;
-        xp += std::exchange(state.bankedXp, 0U);
-        const f32 width = xp > 1 ? 0.75F : 0.5F;
-        const ecs::Entity gold = commands.create();
-        commands.add<scene::Transform>(gold, scene::Transform{.position = {at, 0.0F}});
-        commands.add<scene::SpriteRenderer>(
-            gold, scene::SpriteRenderer{.texture = art.gold.texture,
-                                        .uv = art.gold.uv,
-                                        .size = {width, width * art.gold.size.y / art.gold.size.x},
-                                        .layer = layer::kLoot});
-        commands.add<scene::Collider>(gold,
-                                      scene::Collider{.size = Vec2{0.4F}, .layer = kSparkLayer, .mask = 0});
-        commands.add<Spark>(gold, Spark{.xp = xp});
+    const auto leave = [&](Vec2 at, u32 xp) {
+        // Never in the water or behind a wall, where it could not be seen to be got.
+        dropGold(ctx, state, art, canStand(island, at, kGoldWidth, kGoldFeet, 0.02F) ? at : stood, xp);
     };
     if (enemy.kind == EnemyKind::Lord) {
         // A burst of 24 big bags in a ring.
         for (u32 i = 0; i < 24; ++i) {
             const f32 angle = 6.2831853F * static_cast<f32>(i) / 24.0F;
-            dropGold(stood +
-                         (Vec2{std::cos(angle), std::sin(angle)} * (1.0F + (0.6F * static_cast<f32>(i % 3)))),
-                     5);
+            leave(stood +
+                      (Vec2{std::cos(angle), std::sin(angle)} * (1.0F + (0.6F * static_cast<f32>(i % 3)))),
+                  5);
         }
         state.lord = {};
         state.lordFell = true;
@@ -807,7 +772,7 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
         dropLoot(ctx, state, art, enemy.kind, stood);
         return;
     }
-    dropGold(stood, enemy.xp);
+    leave(stood, enemy.xp);
     dropLoot(ctx, state, art, enemy.kind, stood);
 }
 
@@ -994,9 +959,11 @@ void pulse(ecs::SystemContext& ctx) {
     }
 }
 
+} // namespace
+
 // The level-up's cards, and what their rarity sets off: a sound per tier, and for an epic one a burst of
 // light around the bearer and a flash across the screen.
-void offerUpgrades(ecs::SystemContext& ctx, GameState& state) {
+void offerLevelUp(ecs::SystemContext& ctx, GameState& state) {
     state.offer = drawOffer([&state] { return state.random(); }, state.upgradeLevels);
     ++state.offerSerial;
     state.chestOffer = false;
@@ -1015,81 +982,7 @@ void offerUpgrades(ecs::SystemContext& ctx, GameState& state) {
     }
 }
 
-void collectSparks(ecs::SystemContext& ctx) {
-    GameState& state = ctx.resource<GameState>();
-    if (state.phase != RoundPhase::Playing) {
-        return;
-    }
-    const f32 dt = ctx.resource<const scene::Time>().deltaSeconds();
-    const Vec2 player = playerPosition(ctx, state);
-    // Sparks inside the pickup radius start flying to the player.
-    std::vector<ecs::Entity> inReach;
-    const f32 pickupReach = state.pickupRadius * (state.sky.is(Weather::Night) ? balance::kNightReach : 1.0F);
-    scene::queryRadius(ctx.resource<const scene::CollisionState>(), player, pickupReach, kSparkLayer,
-                       inReach);
-    for (const ecs::Entity entity : inReach) {
-        if (Spark* spark = ctx.tryGet<Spark>(entity)) {
-            spark->homing = true;
-        }
-    }
-    bool collected = false;
-    const Island& island = ctx.resource<const Island>();
-    const scene::Tilemap* map = mapOf(ctx, island);
-    const scene::TilemapLayer* walls = map != nullptr ? map->findLayer("collision") : nullptr;
-    if (walls == nullptr) {
-        return;
-    }
-    const scene::TilemapQuery query(*map, teserra::Mat4{1.0F});
-    for (auto [entity, transform, spark] : ctx.view<scene::Transform, Spark>()) {
-        if (spark.popping >= 0.0F) {
-            // Squashing on the bearer.
-            transform.setPosition2D(player);
-            spark.popping -= dt;
-            if (spark.popping < 0.0F) {
-                ctx.commands().destroy(entity);
-                --state.gold;
-            }
-            continue;
-        }
-        if (!spark.homing) {
-            continue;
-        }
-        const Vec2 offset = player - transform.position2D();
-        const f32 distance = teserra::math::length(offset);
-        if (distance < 0.4F) {
-            spark.popping = kPopSeconds;
-            scene::Tween tween;
-            static_cast<void>(tween.add(scene::TweenTrack::scale(
-                Vec3{1.7F, 0.5F, 1.0F}, Vec3{0.3F, 1.6F, 1.0F}, kPopSeconds, teserra::Ease::QuadOut)));
-            ctx.commands().add<scene::Tween>(entity, tween);
-            ctx.commands().remove<scene::Collider>(entity);
-            state.xp += spark.xp;
-            collected = true;
-            continue;
-        }
-        // Straight to the bearer; where something stands between, round it the way the goblins walk.
-        const Vec2 at = transform.position2D();
-        const f32 reach = std::min(distance, 12.0F * dt);
-        Vec2 next = walk(query, *walls, at, offset / distance * reach, kGoldWidth, kGoldFeet);
-        if (teserra::math::length(next - at) < reach * 0.5F) {
-            next = walk(query, *walls, at, island.way->field().sample(at) * reach, kGoldWidth, kGoldFeet);
-        }
-        transform.setPosition2D(next);
-        if (state.autoplay) {
-            checkGround(state, !island.walk.blocked(island.walk.cellAt(next)));
-        }
-    }
-    const Art& art = ctx.resource<const Art>();
-    if (collected) {
-        playSound(ctx, state, art.pickup);
-    }
-    if (state.xp >= state.xpForNextLevel() && state.stressEnemies == 0) { // a stress run never pauses
-        state.xp -= state.xpForNextLevel();
-        ++state.level;
-        offerUpgrades(ctx, state);
-        state.phase = RoundPhase::LevelUp;
-    }
-}
+namespace {
 
 void hurtPlayer(ecs::SystemContext& ctx) {
     GameState& state = ctx.resource<GameState>();
@@ -1606,18 +1499,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .writes<Enemy>()
         .writes<Pulse>()
         .after("lantern_embers");
-    systems.add(Phase::Update, "lantern_collect_sparks", collectSparks)
-        .writesResource<GameState>()
-        .readsResource<Island>()
-        .reads<scene::Tilemap>()
-        .readsResource<Art>()
-        .readsResource<scene::Time>()
-        .readsResource<scene::CollisionState>()
-        .readsResource<teserra::audio::Audio>()
-        .writes<scene::Transform>()
-        .writes<Spark>()
-        .writes<scene::Collider>()
-        .after("lantern_pulse");
+    addGold(level);
     systems.add(Phase::Update, "lantern_hurt_player", hurtPlayer)
         .writesResource<GameState>()
         .readsResource<Art>()

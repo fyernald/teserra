@@ -43,6 +43,15 @@ void hurtBearer(teserra::ecs::SystemContext& ctx, GameState& state, f32 damage);
 void spawnRemains(teserra::ecs::SystemContext& ctx, GameState& state, const Art::Clip& clip, Vec2 at,
                   f32 scale, teserra::i16 on);
 
+/// Leaves a bag with `xp` lying at `at` (gold.cpp).
+void dropGold(teserra::ecs::SystemContext& ctx, GameState& state, const Art& art, Vec2 at, teserra::u32 xp);
+
+/// Adds the system that draws the gold in, ages it and offers the level-ups it brings.
+void addGold(teserra::scene::Scene& level);
+
+/// Deals the cards of a level just reached.
+void offerLevelUp(teserra::ecs::SystemContext& ctx, GameState& state);
+
 /// Leaves an item lying at `at`, unless too many lie around already.
 bool leaveItem(teserra::ecs::SystemContext& ctx, GameState& state, const Art& art, Item item, Vec2 at);
 

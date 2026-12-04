@@ -1,6 +1,6 @@
 # Lantern Rush
 
-The engine's showcase game: an original survivors-like built only on Teserra's public API. Goblins come at the bearer across an island, and the bearer's bow shoots the nearest one on its own. Fallen goblins drop gold (XP), and every level offers a choice of upgrades; most have no last level, and a few strong ones (Multishot, Quick draw, Shockwave, Ricochet) stop at one. Chests, items and a Goblin Chief that keeps coming back add to it, with arrows at the screen's edge toward those out of view. The island helps and hurts: powder barrels burst when shot, a gold mine blesses whoever holds its door while the horde closes in, and now and then a sheep leaves a meal. Every Goblin Chief changes the sky: night (farther reach), a storm (twice as strong lightning) or a gale (faster feet and dashes). Survive as long as you can.
+The engine's showcase game: an original survivors-like built only on Teserra's public API. Goblins come at the bearer across an island, and the bearer's bow shoots the nearest one on its own. Every fallen goblin drops its own bag of gold (XP), which trembles and is gone if left lying; every level offers a choice of upgrades; most have no last level, and a few strong ones (Multishot, Quick draw, Shockwave, Ricochet) stop at one. Chests, items and a Goblin Chief that keeps coming back add to it, with arrows at the screen's edge toward those out of view. The island helps and hurts: powder barrels burst when shot, a gold mine blesses whoever holds its door while the horde closes in, and now and then a sheep leaves a meal. Every Goblin Chief changes the sky: night (farther reach), a storm (twice as strong lightning) or a gale (faster feet and dashes). Survive as long as you can.
 
 It plays with the mouse alone, the keyboard alone or a gamepad alone.
 
@@ -27,6 +27,7 @@ The settings (from the title or the pause screen) have the volumes, mute and a s
 | `gameplay.cpp` | Components and systems: the rules, the crowd (the engine's `CrowdGrid` and flow fields) and the game feel |
 | `powers.cpp` | The elements and cards: venom, frost, blaze, storm, sky strike, aura, leech and their effects |
 | `loot.cpp` | Chests, items and the buffs they give |
+| `gold.cpp`, `gold.hpp` | The bags of gold: their time on the ground and their flight to the bearer (`gold_test.cpp`) |
 | `events.cpp` | The island's own: barrels that arrows set off, mines that bless whoever holds their door, sheep that leave meals |
 | `dash.hpp` | The dash, tested on its own (`dash_test.cpp`) |
 | `weather.hpp`, `weather.cpp` | The night, rain or wind a Goblin Chief brings, each with a boon (`weather_test.cpp`), drawn with the engine's pixel-art 2D lights, particles and color grade |

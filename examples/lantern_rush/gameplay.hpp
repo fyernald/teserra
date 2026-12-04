@@ -10,6 +10,7 @@
 #include "art.hpp"
 #include "balance.hpp"
 #include "dash.hpp"
+#include "gold.hpp"
 #include "items.hpp"
 #include "offer.hpp"
 #include "weather.hpp"
@@ -122,12 +123,18 @@ struct Bolt {
     void remember(teserra::ecs::Entity enemy) noexcept { struck[strikes++ % struck.size()] = enemy; }
 };
 
-/// A bag of gold (XP) an enemy dropped; it flies to the player once inside the pickup radius.
+/// A bag of gold (XP) an enemy dropped. It lies a while, trembles and is gone (gold.hpp); inside the pickup
+/// radius it flies to the bearer instead, over anything.
 struct Spark {
     u32 xp = 1;
     bool homing = false;
     /// Seconds left of its squash once collected; negative while it is on the floor.
     f32 popping = -1.0F;
+    /// Seconds it still lies, where, how far along its tremble it is and how long it has flown.
+    f32 left = balance::kGoldSeconds;
+    Vec2 rest{};
+    f32 phase = 0.0F;
+    f32 flight = 0.0F;
 };
 
 /// One of a small pool of emitters that puff dust where goblins fall (`index` in the pool); the Goblin
@@ -234,9 +241,8 @@ struct GameState {
     u32 enemies = 0;
     u32 floating = 0;
     u32 remains = 0;
-    /// Bags of gold lying, and the XP waiting for one while too many do.
+    /// Bags of gold lying or flying.
     u32 gold = 0;
-    u32 bankedXp = 0;
     /// Enemies seen standing in a wall, which never should happen (counted by --autoplay runs).
     u32 inWalls = 0;
     u32 seed = 0x2545F491U;
