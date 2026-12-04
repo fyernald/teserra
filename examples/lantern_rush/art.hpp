@@ -102,6 +102,7 @@ struct Art {
     Image rays;  ///< the light turning behind an EPIC card (#491)
     Image rune;  ///< a rune stone, lit and dark (#494)
     Image runeDark;
+    Image wall;      ///< one cell of the trail wall (#497)
     Image mapBearer; ///< the map's marks (#495)
     Image mapChief;
     Image mapChest;

@@ -237,6 +237,9 @@ struct GameState {
     std::optional<Item> chosenItem{};
     /// The nearest chest or item, which the demo's bearer goes for.
     std::optional<Vec2> lootAt{};
+    /// Seconds until the next trail wall may be drawn (#496), and when the demo draws one.
+    f32 wallWait = 0.0F;
+    f32 wallDemoNext = 18.0F;
     /// The map kept up by the HUD's button (#495).
     bool mapPinned = false;
     /// The rune stone the demo walks to and waits by, and when it next does (#494).

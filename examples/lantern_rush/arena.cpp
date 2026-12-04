@@ -42,6 +42,11 @@ bool anyTile(scene::TileId tile) {
     return tile != scene::kNoTile;
 }
 
+// What stops the bearer's side, which passes the trail wall.
+bool notTheWall(scene::TileId tile) {
+    return tile != scene::kNoTile && tile != kRaisedTile;
+}
+
 // How far below a prop's position it touches the ground: what it sorts by against the characters.
 f32 baseOf(std::string_view name) {
     if (name == "castle" || name == "tower" || name == "house" || name == "home" || name == "ruin" ||
@@ -195,12 +200,12 @@ Vec2 footing(Vec2 position, f32 feet) noexcept {
 }
 
 Vec2 walk(const scene::TilemapQuery& query, const scene::TilemapLayer& collision, Vec2 position, Vec2 delta,
-          f32 width, f32 feet) {
+          f32 width, f32 feet, bool overWalls) {
     const Vec2 half{width * 0.5F, kFootHeight * 0.5F};
     const auto moveFrom = [&](Vec2 from, Vec2 by) {
         const Vec2 under = footing(from, feet);
         const teserra::Aabb box{{under - half, 0.0F}, {under + half, 0.0F}};
-        return scene::moveAgainstTiles(query, collision, anyTile, box, by);
+        return scene::moveAgainstTiles(query, collision, overWalls ? notTheWall : anyTile, box, by);
     };
     const scene::MoveResult moved = moveFrom(position, delta);
     Vec2 result = position + moved.moved;
@@ -219,13 +224,23 @@ Vec2 walk(const scene::TilemapQuery& query, const scene::TilemapLayer& collision
     return result;
 }
 
-bool canStand(const Island& island, Vec2 position, f32 width, f32 feet, f32 slack) noexcept {
+Vec2 pushedOut(const scene::TilemapQuery& query, const scene::TilemapLayer& collision, Vec2 position,
+               f32 width, f32 feet) {
+    const Vec2 half{width * 0.5F, kFootHeight * 0.5F};
+    const Vec2 under = footing(position, feet);
+    const teserra::Aabb box{{under - half, 0.0F}, {under + half, 0.0F}};
+    const std::optional<Vec2> way = scene::pushOutOfTiles(query, collision, anyTile, box, 4.0F);
+    return way ? position + *way : position;
+}
+
+bool canStand(const Island& island, Vec2 position, f32 width, f32 feet, f32 slack, bool overWalls) noexcept {
     // The box is narrower than a cell, so its corners cover it.
     const Vec2 under = footing(position, feet);
     const f32 x = (width * 0.5F) + slack;
     const f32 y = (kFootHeight * 0.5F) + slack;
     for (const Vec2 corner : {Vec2{-x, -y}, Vec2{x, -y}, Vec2{-x, y}, Vec2{x, y}}) {
-        if (island.walk.blocked(island.walk.cellAt(under + corner))) {
+        const teserra::IVec2 cell = island.walk.cellAt(under + corner);
+        if (island.walk.blocked(cell) && !(overWalls && island.isRaised(cell))) {
             return false;
         }
     }

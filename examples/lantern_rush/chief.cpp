@@ -413,6 +413,9 @@ void chiefs(ecs::SystemContext& ctx) {
         }
         if (!enemy.held) {
             chief.ground = transform.position2D(); // walking is the crowd's business
+        } else if (!island.raised.empty()) {
+            // Out of a wall that rose under it mid-move.
+            chief.ground = pushedOut(query, *walls, chief.ground, balance::kChiefWidth, kChiefFeet);
         }
         const Vec2 feet = footing(chief.ground, kChiefFeet);
         const ChiefStep step = tickChief(chief.mind, dt, length(bearerFeet - feet),

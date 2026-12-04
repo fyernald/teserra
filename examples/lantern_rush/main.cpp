@@ -8,6 +8,7 @@
 //   Space, right click, A        dash (#471)
 //   1, 2, 3                      choose a level-up card
 //   Tab, Y (held), the Map button  the island's map (#495)
+//   middle drag; Q, RB (held)    draw a trail wall; or lay one where the bearer walks (#496)
 //   Esc (or Back, Start)         pause and resume; Esc on the title and game-over screens quits
 //   M                            mute or unmute
 //   `                            the debug UI

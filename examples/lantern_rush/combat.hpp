@@ -8,6 +8,7 @@
 #include "gameplay.hpp"
 #include "status.hpp"
 
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -99,6 +100,14 @@ void dropLoot(teserra::ecs::SystemContext& ctx, GameState& state, const Art& art
 /// Adds the rune stones (runes.cpp) and removes them.
 void addRunes(teserra::scene::Scene& level);
 void clearRunes(teserra::ecs::World& world);
+
+/// Adds the trail wall (walls.cpp) and takes any that stands down.
+void addWalls(teserra::scene::Scene& level, const Art& art);
+void clearWalls(teserra::ecs::World& world);
+
+/// Where the mouse points on the ground; nothing without a camera.
+[[nodiscard]] std::optional<teserra::Vec2> cursorOnGround(teserra::ecs::SystemContext& ctx,
+                                                          const GameState& state);
 
 /// Adds the system of chests and items.
 void addLoot(teserra::scene::Scene& level);

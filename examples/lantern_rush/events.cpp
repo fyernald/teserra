@@ -247,7 +247,7 @@ void sheep(ecs::SystemContext& ctx, GameState& state, Happenings& happenings, co
             continue;
         }
         const Vec2 step = one.heading * ((shy ? kSheepFlee : kSheepStroll) * dt);
-        const Vec2 next = walk(query, *walls, at, step, kSheepWidth, kSheepFeet);
+        const Vec2 next = walk(query, *walls, at, step, kSheepWidth, kSheepFeet, true);
         transform.setPosition2D(next);
         transform.scale.x = one.heading.x < 0.0F ? -1.0F : 1.0F;
         sprite.sortDepth = -(next.y - kSheepFeet);

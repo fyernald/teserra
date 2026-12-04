@@ -10,6 +10,7 @@
 
 #include "art.hpp"
 
+#include <algorithm>
 #include <memory>
 #include <vector>
 
@@ -64,6 +65,8 @@ struct Island {
     teserra::Vec2 spawn{};
     /// One cell a world unit: the sea, the ponds and whatever stands block.
     teserra::scene::NavGrid walk;
+    /// The cells a trail wall stands on now (#496): blocked above and in the collision layer, for goblins.
+    std::vector<teserra::IVec2> raised;
     /// The way to the bearer, rebuilt on a worker as it moves.
     std::unique_ptr<teserra::scene::AsyncFlowField> way;
     /// Where the goblins stand this frame, for keeping them apart and moving them as a crowd.
@@ -77,6 +80,10 @@ struct Island {
     teserra::scene::FlowField wander;
     teserra::Vec2 wanderTo{};
     teserra::f32 wanderSeconds = 0.0F;
+
+    [[nodiscard]] bool isRaised(teserra::IVec2 cell) const noexcept {
+        return std::ranges::find(raised, cell) != raised.end();
+    }
 
     [[nodiscard]] teserra::ecs::Entity treeAt(teserra::IVec2 cell) const noexcept {
         if (!walk.contains(cell)) {
@@ -95,17 +102,28 @@ struct Island {
 /// ground.
 [[nodiscard]] teserra::Vec2 footing(teserra::Vec2 position, teserra::f32 feet) noexcept;
 
+/// The tile a trail wall puts in the collision layer: a blank one of the atlas.
+inline constexpr teserra::scene::TileId kRaisedTile = 40;
+
 /// Moves a character at `position` by `delta`: its feet, `feet` below it and `width` wide (below a cell),
-/// stop at what blocks, slide along it and round corners. Returns where it ends up.
+/// stop at what blocks, slide along it and round corners. `overWalls` passes the trail wall, as the bearer's
+/// side does. Returns where it ends up.
 [[nodiscard]] teserra::Vec2 walk(const teserra::scene::TilemapQuery& query,
                                  const teserra::scene::TilemapLayer& collision, teserra::Vec2 position,
-                                 teserra::Vec2 delta, teserra::f32 width, teserra::f32 feet);
+                                 teserra::Vec2 delta, teserra::f32 width, teserra::f32 feet,
+                                 bool overWalls = false);
+
+/// Where a character stands after being pushed out of what blocks its feet, by the shortest way; the same
+/// place if it is free. For a wall that rose around it.
+[[nodiscard]] teserra::Vec2 pushedOut(const teserra::scene::TilemapQuery& query,
+                                      const teserra::scene::TilemapLayer& collision, teserra::Vec2 position,
+                                      teserra::f32 width, teserra::f32 feet);
 
 /// Whether the feet of a character at `position` are on free ground, with their box grown by `slack` on
 /// every side. Spawn with a positive slack: walk() only stops a character that is not already in a wall, so
 /// one that starts a hair inside could walk on through.
 [[nodiscard]] bool canStand(const Island& island, teserra::Vec2 position, teserra::f32 width,
-                            teserra::f32 feet, teserra::f32 slack) noexcept;
+                            teserra::f32 feet, teserra::f32 slack, bool overWalls = false) noexcept;
 
 } // namespace lantern
 

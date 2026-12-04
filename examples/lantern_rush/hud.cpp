@@ -109,6 +109,7 @@ struct Hud {
     ecs::Entity muteText;
     ecs::Entity fogText;
     ecs::Entity pauseButton;
+    ecs::Entity wallText;
     // The screen shown last frame, to focus a button when it changes.
     int screen = -1;
 };
@@ -309,6 +310,10 @@ void buildScreens(Builder& build, Hud& hud) {
     // The map for a game played with the mouse alone (#495): a click pins it, another puts it away.
     build.button(hud.hud, scene::UiRect::anchored({1.0F, 1.0F}, {-12.0F, -72.0F}, {96.0F, 48.0F}), "Map",
                  MenuAction::Map);
+    // The trail wall (#496): ready, or how long until it is.
+    const ecs::Entity wall =
+        build.panel(hud.hud, scene::UiRect::anchored({1.0F, 1.0F}, {-12.0F, -128.0F}, {180.0F, 38.0F}), 0.4F);
+    hud.wallText = build.label(wall, scene::UiRect::filled(), "", 17.0F, kInk);
     hud.boss = build.rect(hud.hud, scene::UiRect::anchored({0.5F, 1.0F}, {0.0F, -68.0F}, {520.0F, 66.0F}));
     build.ribbon(hud.boss, scene::UiRect::anchored({0.5F, 1.0F}, {0.0F, 0.0F}, {280.0F, 44.0F}),
                  build.art.ribbonRed, "Goblin Chief", 20.0F);
@@ -531,6 +536,9 @@ void updateHud(ecs::SystemContext& ctx) {
         health->value = state.health / state.maxHealth;
     }
     setText(ctx, hud.healthText, std::format("{:.0f} / {:.0f}", std::ceil(state.health), state.maxHealth));
+    setText(ctx, hud.wallText,
+            state.wallWait > 0.0F ? std::format("Wall in {:.0f} s", std::ceil(state.wallWait))
+                                  : std::string("Wall ready"));
     if (scene::UiProgressBar* xp = ctx.tryGet<scene::UiProgressBar>(hud.xpBar)) {
         xp->value = static_cast<f32>(state.xp) / static_cast<f32>(state.xpForNextLevel());
     }

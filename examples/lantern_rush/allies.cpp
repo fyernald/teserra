@@ -85,7 +85,7 @@ void clones(ecs::SystemContext& ctx) {
             next = center;
         } else if (distance > 0.05F) {
             const f32 step = std::min(distance, state.speed * kCloneHurry * dt);
-            next = walk(query, *walls, at, offset / distance * step, kBearerWidth, kFeet);
+            next = walk(query, *walls, at, offset / distance * step, kBearerWidth, kFeet, true);
         }
         transform.setPosition2D(next);
         sprite = *look;

@@ -2,6 +2,7 @@
 
 #include "chief.hpp"
 #include "combat.hpp"
+#include "wall.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -159,12 +160,8 @@ void movePlayer(ecs::SystemContext& ctx) {
     const bool clicked = input.wasPressed(platform::MouseButton::Right) && !pointer.overUi;
     Vec2 toPointer{0.0F};
     if ((screen.mouseDown && !pointer.overUi) || clicked) {
-        const Vec2 size = scene::uiScreenSize(ctx.resource<const scene::UiSettings>(), screen.outputSize);
-        const scene::Transform* camera = ctx.tryGet<const scene::Transform>(state.camera);
-        if (size.y > 0.0F && camera != nullptr) {
-            const Vec2 aim =
-                camera->position2D() + ((pointer.position - (size * 0.5F)) * (kViewHeight / size.y));
-            const Vec2 offset = aim - playerPosition(ctx, state);
+        if (const std::optional<Vec2> aim = cursorOnGround(ctx, state)) {
+            const Vec2 offset = *aim - playerPosition(ctx, state);
             if (teserra::math::length(offset) > 0.3F) {
                 toPointer = teserra::math::normalize(offset);
             }
@@ -210,7 +207,7 @@ void movePlayer(ecs::SystemContext& ctx) {
     const f32 pace = state.speed * (state.buffs.active(Item::Boots) ? balance::kBootsSpeed : 1.0F) *
                      (state.sky.is(Weather::Wind) ? balance::kWindPace : 1.0F);
     const Vec2 next = walk(query, *walls, transform->position2D(),
-                           (direction * (pace * dt)) + state.dash.take(dt), kBearerWidth, kFeet);
+                           (direction * (pace * dt)) + state.dash.take(dt), kBearerWidth, kFeet, true);
     const bool walked = teserra::math::length(next - transform->position2D()) > 0.5F * dt;
     state.stepSeconds = walked ? state.stepSeconds - dt : 0.0F;
     if (walked && state.stepSeconds <= 0.0F) {
@@ -222,7 +219,7 @@ void movePlayer(ecs::SystemContext& ctx) {
         sprite->sortDepth = -(next.y - kFeet);
     }
     if (state.autoplay) {
-        checkGround(state, canStand(island, next, kBearerWidth, kFeet, -0.01F));
+        checkGround(state, canStand(island, next, kBearerWidth, kFeet, -0.01F, true));
     }
 }
 
@@ -452,7 +449,9 @@ void chase(ecs::SystemContext& ctx) {
         const f32 distance = teserra::math::length(toBearer);
         const f32 stop = 0.45F + (spec.radius * 0.5F);
         Wish wish{.moving = distance > stop};
-        if (distance > kDirectRange) {
+        const bool walled = distance <= kDirectRange && !island.raised.empty() &&
+                            crossesCells(feet, targetFeet, island.raised, spec.width * 0.5F);
+        if (distance > kDirectRange || (walled && wish.moving)) {
             const Vec2 flow = field.sample(feet);
             wish.desired = teserra::math::dot(flow, flow) > 0.25F ? flow : normalizedOr(toBearer, {});
         } else if (wish.moving) {
@@ -488,8 +487,17 @@ void chase(ecs::SystemContext& ctx) {
     usize index = 0;
     for (auto [entity, transform, enemy, sprite, animation] : goblins) {
         const EnemySpec spec = specOf(enemy.kind);
-        const Vec2 at = transform.position2D();
+        Vec2 at = transform.position2D();
         const Wish& wish = wishes[index++];
+        if (!island.raised.empty()) {
+            // A piece of the wall rose where it stands: out of it, whatever it was doing.
+            const Vec2 out = pushedOut(query, *walls, at, spec.width, spec.feet());
+            if (out != at) {
+                at = out;
+                transform.setPosition2D(at);
+                sprite.sortDepth = -(at.y - spec.feet());
+            }
+        }
         if (enemy.held) {
             continue; // a chief in a move of its own
         }
@@ -698,6 +706,17 @@ void spawnRemains(ecs::SystemContext& ctx, GameState& state, const Art::Clip& cl
                      .emissive = on == layer::kBurst, .layer = on, .sortDepth = -(at.y - (kFeet * scale))});
     commands.add<scene::SpriteAnimation>(remains, scene::SpriteAnimation{.clip = clip});
     commands.add<Remains>(remains);
+}
+
+std::optional<Vec2> cursorOnGround(ecs::SystemContext& ctx, const GameState& state) {
+    const auto& screen = ctx.resource<const scene::UiScreen>();
+    const auto& pointer = ctx.resource<const scene::UiPointer>();
+    const Vec2 size = scene::uiScreenSize(ctx.resource<const scene::UiSettings>(), screen.outputSize);
+    const scene::Transform* camera = ctx.tryGet<const scene::Transform>(state.camera);
+    if (size.y <= 0.0F || camera == nullptr) {
+        return std::nullopt;
+    }
+    return camera->position2D() + ((pointer.position - (size * 0.5F)) * (kViewHeight / size.y));
 }
 
 void checkGround(GameState& state, bool free) {
@@ -1615,6 +1634,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
     addPost(level);
     addChiefs(level);
     addRunes(level);
+    addWalls(level, art);
     return true;
 }
 
@@ -1756,6 +1776,7 @@ void restart(ecs::World& world) {
     clearAllies(world);
     clearChiefs(world);
     clearRunes(world);
+    clearWalls(world);
     clearLoot(world);
     clearEvents(world);
     clearWeather(world);

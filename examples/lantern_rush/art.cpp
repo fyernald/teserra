@@ -261,6 +261,15 @@ constexpr PixelArt kMapMineMark{
 };
 static_assert(isIcon(kMapMineMark));
 
+// One cell of the trail wall (#497): stacked stones with a lit top.
+constexpr PixelArt kWallStone{
+    "..oooooooooooo..", ".owwwwwwwwwwwwo.", "owggggggggggggwo", "oggggggggggggggo",
+    "okkkkkkkkkkkkkko", "oggggggkggggggko", "oggggggkggggggko", "okkkkkkkkkkkkkko",
+    "oggkggggggkggggo", "oggkggggggkggggo", "okkkkkkkkkkkkkko", "oggggggkggggggko",
+    "oggggggkggggggko", "okkkkkkkkkkkkkko", "okggggggggggggko", ".oooooooooooooo.",
+};
+static_assert(isIcon(kWallStone));
+
 // The edge marker (#471): a plump arrowhead pointing right, white with a dark rim to take any tint.
 constexpr u32 kArrowTexels = 12;
 Rgba arrow(f32 x, f32 y) {
@@ -482,6 +491,7 @@ bool loadArt(App& app, Art& art) {
     art.rune = effect("rune", kIconTexels, [](f32 x, f32 y) { return pixelArt(kRuneStone, x, y); });
     art.runeDark =
         effect("rune-dark", kIconTexels, [](f32 x, f32 y) { return pixelArt(kRuneStoneDark, x, y); });
+    art.wall = effect("wall", kIconTexels, [](f32 x, f32 y) { return pixelArt(kWallStone, x, y); });
     art.mapBearer =
         effect("map-bearer", kIconTexels, [](f32 x, f32 y) { return pixelArt(kMapBearerMark, x, y); });
     art.mapChief =
@@ -578,12 +588,12 @@ bool loadArt(App& app, Art& art) {
         }
     }
     for (const Art::Image* each :
-         {&art.glow,          &art.cardGlow,   &art.ring,      &art.rays,         &art.rune,
-          &art.runeDark,      &art.mapBearer,  &art.mapChief,  &art.mapChest,     &art.mapMine,
-          &art.leaf,          &art.white,      &art.aura,      &art.marker,       &art.raindrop,
-          &art.zap[0],        &art.zap[1],     &art.panel,     &art.button,       &art.buttonSelected,
-          &art.buttonPressed, &art.ribbonBlue, &art.ribbonRed, &art.ribbonYellow, &art.pause,
-          &art.pauseSelected}) {
+         {&art.glow,           &art.cardGlow,      &art.ring,       &art.rays,      &art.rune,
+          &art.runeDark,       &art.wall,          &art.mapBearer,  &art.mapChief,  &art.mapChest,
+          &art.mapMine,        &art.leaf,          &art.white,      &art.aura,      &art.marker,
+          &art.raindrop,       &art.zap[0],        &art.zap[1],     &art.panel,     &art.button,
+          &art.buttonSelected, &art.buttonPressed, &art.ribbonBlue, &art.ribbonRed, &art.ribbonYellow,
+          &art.pause,          &art.pauseSelected}) {
         loaded = loaded && ready(*each);
     }
     loaded = loaded && std::ranges::all_of(art.icons, ready) && std::ranges::all_of(art.items, ready) &&
