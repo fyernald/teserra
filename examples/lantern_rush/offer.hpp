@@ -14,7 +14,7 @@ namespace lantern {
 /// ones far more often.
 inline constexpr std::array<teserra::u32, kRarityCount> kLevelWeights{
     kRarities[0].weight, kRarities[1].weight, kRarities[2].weight};
-inline constexpr std::array<teserra::u32, kRarityCount> kBossWeights{20, 50, 30};
+inline constexpr std::array<teserra::u32, kRarityCount> kBossWeights{10, 45, 45};
 
 inline constexpr teserra::usize kOfferSize = 3;
 

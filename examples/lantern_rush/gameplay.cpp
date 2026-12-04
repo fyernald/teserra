@@ -312,7 +312,10 @@ std::optional<Vec2> stressPoint(GameState& state, const Island& island, Vec2 aro
 ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, Vec2 at, EnemyKind kind) {
     const EnemySpec spec = specOf(kind);
     const f32 toughening = std::max(0.0F, state.seconds - balance::kToughnessFrom);
-    const f32 health = spec.stats.health * (1.0F + (toughening / balance::kToughnessSeconds));
+    f32 health = spec.stats.health * (1.0F + (toughening / balance::kToughnessSeconds));
+    if (kind == EnemyKind::Lord) {
+        health *= balance::lordStrength(++state.lords);
+    }
     ecs::Commands& commands = ctx.commands();
     const ecs::Entity enemy = commands.create();
     commands.add<scene::Transform>(

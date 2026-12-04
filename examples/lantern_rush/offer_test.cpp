@@ -96,9 +96,9 @@ TEST_CASE("Level-up offer: a boss chest holds the rare ones far more often", "[o
     for (u32 draw = 0; draw < kDraws; ++draw) {
         ++first[static_cast<usize>(rarityOf(drawOffer(random, kNoneTaken, kBossWeights).choices[0]))];
     }
-    CHECK(static_cast<f32>(first[0]) / kDraws == Catch::Approx(0.20F).margin(0.01));
-    CHECK(static_cast<f32>(first[1]) / kDraws == Catch::Approx(0.50F).margin(0.01));
-    CHECK(static_cast<f32>(first[2]) / kDraws == Catch::Approx(0.30F).margin(0.01));
+    CHECK(static_cast<f32>(first[0]) / kDraws == Catch::Approx(0.10F).margin(0.01));
+    CHECK(static_cast<f32>(first[1]) / kDraws == Catch::Approx(0.45F).margin(0.01));
+    CHECK(static_cast<f32>(first[2]) / kDraws == Catch::Approx(0.45F).margin(0.01));
 }
 
 TEST_CASE("Level-up offer: five cards have a last level, the others have none", "[offer]") {

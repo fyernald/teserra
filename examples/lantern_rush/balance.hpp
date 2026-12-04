@@ -375,6 +375,16 @@ inline constexpr f32 kWispShare = 0.35F; ///< of the crowd once wisps come, brut
 inline constexpr f32 kBruteShare = 0.14F;
 inline constexpr f32 kFirstLordSeconds = 150.0F;
 inline constexpr f32 kLordEverySeconds = 120.0F;
+/// What the chief's health is multiplied by, by which chief of the round it is (1 and up): the first ones are
+/// far weaker (#483), the fourth is as strong as the crowd's toughening makes it, and later ones more.
+inline constexpr std::array<f32, 3> kEarlyLords{0.3F, 0.5F, 0.75F};
+inline constexpr f32 kLaterLordGain = 0.15F;
+[[nodiscard]] constexpr f32 lordStrength(u32 number) {
+    if (number <= kEarlyLords.size()) {
+        return kEarlyLords[number == 0 ? 0 : number - 1];
+    }
+    return 1.0F + (kLaterLordGain * static_cast<f32>(number - kEarlyLords.size() - 1));
+}
 
 struct EnemyStats {
     f32 size;

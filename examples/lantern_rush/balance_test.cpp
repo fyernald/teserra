@@ -160,3 +160,15 @@ TEST_CASE("Lantern Rush: arrows are removed just past the edge of the view", "[l
     CHECK_FALSE(balance::arrowOutOfView(14.0F, 0.0F, 16.0F, kHalfHeight));
     CHECK(balance::arrowOutOfView(14.0F, 0.0F, 12.0F, kHalfHeight));
 }
+
+TEST_CASE("Lantern Rush: the first chiefs are far weaker than later ones", "[lantern_rush][balance]") {
+    CHECK(balance::lordStrength(1) == 0.3F);
+    CHECK(balance::lordStrength(4) == 1.0F);
+    for (teserra::u32 number = 2; number < 10; ++number) {
+        CHECK(balance::lordStrength(number) > balance::lordStrength(number - 1));
+    }
+    // The first one, at 150 s, has under a thousand health instead of three thousand.
+    const float toughness =
+        1.0F + ((balance::kFirstLordSeconds - balance::kToughnessFrom) / balance::kToughnessSeconds);
+    CHECK(balance::kLord.health * toughness * balance::lordStrength(1) < 1000.0F);
+}

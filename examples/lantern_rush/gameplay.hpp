@@ -206,6 +206,8 @@ struct GameState {
     /// The living Goblin Chief, if any, and when the next one comes.
     teserra::ecs::Entity lord{};
     f32 nextLordSeconds = balance::kFirstLordSeconds;
+    /// Chiefs that have come this round.
+    u32 lords = 0;
     u32 pulseLevel = 0;
     f32 pulseTimer = 0.0F;
     /// Which way the bearer looks and whether it walks: what its clip shows.
