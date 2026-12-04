@@ -112,21 +112,21 @@ void growMark(ecs::SystemContext& ctx, ecs::Entity entity, f32 from, f32 seconds
     ctx.commands().add<scene::Tween>(entity, tween);
 }
 
-// A red fire on the ground, the chief's: a crawling head or what it leaves.
-ecs::Entity foeFire(ecs::SystemContext& ctx, GameState& state, const Art& art, const ChiefHazard& hazard,
-                    f32 size) {
+// A red fire on the ground, the chief's: a crawling head or what it leaves, drawn at `scale` of its clip
+// (which decides the sprite's size).
+void foeFire(ecs::SystemContext& ctx, GameState& state, const Art& art, const ChiefHazard& hazard,
+             f32 scale) {
     ecs::Commands& commands = ctx.commands();
     const ecs::Entity fire = commands.create();
     commands.add<scene::Transform>(fire,
-                                   scene::Transform{.position = {hazard.at + Vec2{0.0F, size * 0.3F}, 0.0F}});
+                                   scene::Transform{.position = {hazard.at + Vec2{0.0F, scale * 0.33F}, 0.0F},
+                                                    .scale = {scale, scale, 1.0F}});
     commands.add<scene::SpriteRenderer>(
-        fire,
-        scene::SpriteRenderer{.size = Vec2{size}, .tint = kFoeFire, .emissive = true, .layer = layer::kRing});
+        fire, scene::SpriteRenderer{.tint = kFoeFire, .emissive = true, .layer = layer::kRing});
     commands.add<scene::SpriteAnimation>(fire,
                                          scene::SpriteAnimation{.clip = art.fire, .time = state.random()});
     addNightLight(commands, fire, 1.5F, kFoeFire, 0.7F);
     commands.add<ChiefHazard>(fire, hazard);
-    return fire;
 }
 
 // The warning of a weather's attack, from the chief on the ground at `feet`; lightning's spots are laid now.
@@ -178,7 +178,7 @@ void release(ecs::SystemContext& ctx, GameState& state, const Art& art, const Ch
                      .at = feet,
                      .way = flameWay(chief.aim, i),
                      .time = balance::kFlameSeconds},
-                    1.1F);
+                    1.0F);
         }
         state.shakeRequest += 0.4F;
         playSound(ctx, state, art.blast, 0.5F, 0.9F);
@@ -236,7 +236,7 @@ void hazards(ecs::SystemContext& ctx, GameState& state, const Art& art, const Is
                 if (hazard.since >= balance::kFlameStep) {
                     hazard.since = 0.0F;
                     foeFire(ctx, state, art,
-                            {.kind = Hazard::Ember, .at = next, .time = balance::kEmberSeconds}, 0.8F);
+                            {.kind = Hazard::Ember, .at = next, .time = balance::kEmberSeconds}, 0.75F);
                 }
                 if (distance < balance::kFlameRadius) {
                     hurtBearer(ctx, state, balance::kFlameDamage);

@@ -352,18 +352,22 @@ void trail(ecs::SystemContext& ctx, GameState& state, Powers& powers, const Art&
         ++powers.patches;
         ecs::Commands& commands = ctx.commands();
         const ecs::Entity patch = commands.create();
-        commands.add<scene::Transform>(patch, scene::Transform{.position = {feet + Vec2{0.0F, 0.25F}, 0.0F}});
+        // Its clip decides the sprite's size, so it is the scale that keeps it small enough to see past.
+        const Vec3 size{0.55F, 0.55F, 1.0F};
+        commands.add<scene::Transform>(
+            patch, scene::Transform{.position = {feet + Vec2{0.0F, 0.2F}, 0.0F}, .scale = size});
         commands.add<scene::SpriteRenderer>(
-            patch, scene::SpriteRenderer{.size = Vec2{0.8F}, .emissive = true, .layer = layer::kRing});
+            patch, scene::SpriteRenderer{.tint = {.r = 1.0F, .g = 0.9F, .b = 0.8F, .a = 0.7F},
+                                         .emissive = true,
+                                         .layer = layer::kRing});
         // Each starts somewhere in its flicker, so the trail does not burn in step.
         commands.add<scene::SpriteAnimation>(
             patch, scene::SpriteAnimation{.clip = art.fire, .time = state.random()});
         const f32 life = balance::patchSeconds(level);
         constexpr f32 kOut = 0.4F;
         scene::Tween tween;
-        static_cast<void>(
-            tween.add(scene::TweenTrack::scale(Vec3{1.0F}, Vec3{0.0F}, kOut, teserra::Ease::QuadIn)
-                          .delayed(life - kOut)));
+        static_cast<void>(tween.add(
+            scene::TweenTrack::scale(size, Vec3{0.0F}, kOut, teserra::Ease::QuadIn).delayed(life - kOut)));
         commands.add<scene::Tween>(patch, tween);
         commands.add<FirePatch>(patch, FirePatch{.left = life});
     }
