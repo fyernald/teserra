@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <span>
 
 namespace teserra::renderer {
@@ -27,6 +28,11 @@ Vec2 texelSize(UVec2 size) noexcept {
     return {1.0F / static_cast<f32>(size.x), 1.0F / static_cast<f32>(size.y)};
 }
 
+template <typename T>
+std::span<const std::byte> bytesOf(const T& value) noexcept {
+    return std::as_bytes(std::span(&value, 1));
+}
+
 } // namespace
 
 Result<std::unique_ptr<PostChain>> PostChain::create(rhi::Device& device) {
@@ -37,7 +43,8 @@ Result<std::unique_ptr<PostChain>> PostChain::create(rhi::Device& device) {
                                                                    .debugName = "post vertex"}));
     // In the order of Step.
     const std::array blobs{std::span(shaders::kBloomDownFrag), std::span(shaders::kBloomUpFrag),
-                           std::span(shaders::kColorGradeFrag), std::span(shaders::kVignetteFrag)};
+                           std::span(shaders::kColorGradeFrag), std::span(shaders::kVignetteFrag),
+                           std::span(shaders::kLensFrag)};
     for (usize i = 0; i < blobs.size(); ++i) {
         TESERRA_TRY_ASSIGN(
             chain->m_fragments[i],
@@ -57,6 +64,15 @@ Result<std::unique_ptr<PostChain>> PostChain::create(rhi::Device& device) {
         device.createPipelineLayout({.groups = groups, .pushConstants = kConstants, .debugName = "Post"}));
     TESERRA_TRY_ASSIGN(chain->m_plainLayout,
                        device.createPipelineLayout({.pushConstants = kConstants, .debugName = "Post plain"}));
+    constexpr rhi::PushConstantRange kLensConstants{.size = sizeof(LensConstants),
+                                                    .visibility = rhi::ShaderStage::Fragment};
+    TESERRA_TRY_ASSIGN(chain->m_lensLayout,
+                       device.createPipelineLayout(
+                           {.groups = groups, .pushConstants = kLensConstants, .debugName = "Lens"}));
+    TESERRA_TRY_ASSIGN(chain->m_nearest, device.createSampler({.minFilter = rhi::Filter::Nearest,
+                                                               .magFilter = rhi::Filter::Nearest,
+                                                               .mipmapMode = rhi::MipmapMode::Nearest,
+                                                               .debugName = "Lens"}));
     TESERRA_TRY_ASSIGN(chain->m_sampler, device.createSampler({.minFilter = rhi::Filter::Linear,
                                                                .magFilter = rhi::Filter::Linear,
                                                                .mipmapMode = rhi::MipmapMode::Nearest,
@@ -69,11 +85,15 @@ PostChain::~PostChain() {
         destroy(mip);
     }
     destroy(m_graded);
+    destroy(m_lensed);
+    m_device.destroy(m_lensGroup);
     m_device.destroy(m_sceneGroup);
     for (const Pipeline& each : m_pipelines) {
         m_device.destroy(each.pipeline);
     }
     m_device.destroy(m_sampler);
+    m_device.destroy(m_nearest);
+    m_device.destroy(m_lensLayout);
     m_device.destroy(m_plainLayout);
     m_device.destroy(m_sampledLayout);
     m_device.destroy(m_textureLayout);
@@ -104,10 +124,13 @@ rhi::GraphicsPipelineHandle PostChain::pipeline(Step step, rhi::Format format) {
                  .srcAlpha = rhi::BlendFactor::Zero,
                  .dstAlpha = rhi::BlendFactor::One};
     }
+    const rhi::PipelineLayoutHandle layout = step == Step::Vignette ? m_plainLayout
+                                             : step == Step::Lens   ? m_lensLayout
+                                                                    : m_sampledLayout;
     Result<rhi::GraphicsPipelineHandle> created =
         m_device.createGraphicsPipeline({.vertexShader = m_vertex,
                                          .fragmentShader = m_fragments[static_cast<usize>(step)],
-                                         .layout = step == Step::Vignette ? m_plainLayout : m_sampledLayout,
+                                         .layout = layout,
                                          .colorBlend = {blend},
                                          .targets = {.colorFormats = {format}},
                                          .debugName = "post"});
@@ -122,8 +145,8 @@ rhi::GraphicsPipelineHandle PostChain::pipeline(Step step, rhi::Format format) {
     return handle;
 }
 
-rhi::BindGroupHandle PostChain::createGroup(rhi::TextureHandle texture) {
-    const std::array entries{rhi::BindGroupEntry{.binding = 0, .texture = texture, .sampler = m_sampler}};
+rhi::BindGroupHandle PostChain::createGroup(rhi::TextureHandle texture, rhi::SamplerHandle sampler) {
+    const std::array entries{rhi::BindGroupEntry{.binding = 0, .texture = texture, .sampler = sampler}};
     Result<rhi::BindGroupHandle> created =
         m_device.createBindGroup({.layout = m_textureLayout, .entries = entries, .debugName = "Post"});
     if (!created) {
@@ -139,7 +162,7 @@ rhi::BindGroupHandle PostChain::sceneGroup(rhi::TextureHandle texture) {
         // The device keeps the old group until the frames that use it are done.
         m_device.destroy(m_sceneGroup);
         m_sceneTexture = texture;
-        m_sceneGroup = createGroup(texture);
+        m_sceneGroup = createGroup(texture, m_sampler);
     }
     return m_sceneGroup;
 }
@@ -160,7 +183,7 @@ bool PostChain::resize(Image& image, UVec2 size, rhi::Format format, const char*
                           size.y, texture.error());
         return false;
     }
-    image = {.texture = *texture, .group = createGroup(*texture), .size = size, .format = format};
+    image = {.texture = *texture, .group = createGroup(*texture, m_sampler), .size = size, .format = format};
     return !image.group.isNull();
 }
 
@@ -172,7 +195,7 @@ void PostChain::destroy(Image& image) noexcept {
 
 void PostChain::draw(rhi::CommandList& commands, rhi::TextureHandle target, UVec2 size, rhi::LoadOp load,
                      rhi::GraphicsPipelineHandle drawPipeline, rhi::BindGroupHandle group,
-                     const Constants& constants) {
+                     std::span<const std::byte> constants) {
     commands.beginRenderPass(
         {.colorAttachments = {{.texture = target, .loadOp = load, .storeOp = rhi::StoreOp::Store}}});
     commands.setViewport(
@@ -182,7 +205,7 @@ void PostChain::draw(rhi::CommandList& commands, rhi::TextureHandle target, UVec
     if (!group.isNull()) {
         commands.bindGroup(rhi::kMaterialGroup, group);
     }
-    commands.pushConstants(constants);
+    commands.pushConstants(0, constants);
     commands.draw({.vertexCount = 3});
     commands.endRenderPass();
 }
@@ -215,19 +238,51 @@ void PostChain::bloom(rhi::CommandList& commands, const FrameTarget& scene, cons
             .first = {texel.x, texel.y, i == 0 ? 1.0F : 0.0F, 0.0F},
             .second = {std::max(settings.threshold, 0.0F), std::max(settings.knee, 0.0F), 0.0F, 0.0F}};
         draw(commands, m_mips[i].texture, m_mips[i].size, rhi::LoadOp::DontCare, down,
-             i == 0 ? source : m_mips[i - 1].group, constants);
+             i == 0 ? source : m_mips[i - 1].group, bytesOf(constants));
     }
     // Up: every level takes the blurred light of the smaller ones.
     for (u32 i = levels - 1; i > 0; --i) {
         const Vec2 texel = texelSize(m_mips[i].size);
         draw(commands, m_mips[i - 1].texture, m_mips[i - 1].size, rhi::LoadOp::Load, up, m_mips[i].group,
-             {.first = {texel.x, texel.y, 1.0F, 0.0F}});
+             bytesOf(Constants{.first = {texel.x, texel.y, 1.0F, 0.0F}}));
     }
     // Into the scene. The levels have added up, so the intensity does not depend on how many there are.
     const Vec2 texel = texelSize(m_mips[0].size);
-    draw(commands, scene.texture, scene.size, rhi::LoadOp::Load, apply, m_mips[0].group,
-         {.first = {texel.x, texel.y, std::max(settings.intensity, 0.0F) / static_cast<f32>(levels), 0.0F}});
+    const Constants add{
+        .first = {texel.x, texel.y, std::max(settings.intensity, 0.0F) / static_cast<f32>(levels), 0.0F}};
+    draw(commands, scene.texture, scene.size, rhi::LoadOp::Load, apply, m_mips[0].group, bytesOf(add));
     commands.popDebugGroup();
+}
+
+void PostChain::lens(rhi::CommandList& commands, FrameTarget& current, const PostProcess& settings) {
+    const rhi::GraphicsPipelineHandle drawPipeline = pipeline(Step::Lens, current.format);
+    if (current.texture != m_lensSource) {
+        // The device keeps the old group until the frames that use it are done.
+        m_device.destroy(m_lensGroup);
+        m_lensSource = current.texture;
+        m_lensGroup = createGroup(current.texture, m_nearest);
+    }
+    if (!resize(m_lensed, current.size, current.format, "Lensed") || drawPipeline.isNull() ||
+        m_lensGroup.isNull()) {
+        return;
+    }
+    LensConstants constants;
+    const Distortion& bent = settings.distortion;
+    constants.header = {static_cast<f32>(std::max(settings.pixelStep, 1U)), bent.time,
+                        settings.aberration.active() ? settings.aberration.offset : 0.0F,
+                        std::max(bent.ringWidth, 0.001F)};
+    if (bent.enabled) {
+        const auto pack = [](const auto& source) {
+            return Vec4{source.center.x, source.center.y, source.radius, source.strength};
+        };
+        std::ranges::transform(bent.shockwaves, constants.waves.begin(), pack);
+        std::ranges::transform(bent.hazes, constants.hazes.begin(), pack);
+    }
+    commands.pushDebugGroup("Lens");
+    draw(commands, m_lensed.texture, m_lensed.size, rhi::LoadOp::DontCare, drawPipeline, m_lensGroup,
+         bytesOf(constants));
+    commands.popDebugGroup();
+    current.texture = m_lensed.texture;
 }
 
 FrameTarget PostChain::run(rhi::CommandList& commands, const FrameTarget& scene,
@@ -249,22 +304,28 @@ FrameTarget PostChain::run(rhi::CommandList& commands, const FrameTarget& scene,
         if (resize(m_graded, scene.size, scene.format, "Color graded") && !drawPipeline.isNull() &&
             !source.isNull()) {
             commands.pushDebugGroup("Color grade");
+            const Constants graded{
+                .first = {grade.tint.r, grade.tint.g, grade.tint.b, std::exp2(grade.exposure)},
+                .second = {std::max(grade.contrast, 0.0F), std::max(grade.saturation, 0.0F), 0.0F, 0.0F}};
             draw(commands, m_graded.texture, m_graded.size, rhi::LoadOp::DontCare, drawPipeline, source,
-                 {.first = {grade.tint.r, grade.tint.g, grade.tint.b, std::exp2(grade.exposure)},
-                  .second = {std::max(grade.contrast, 0.0F), std::max(grade.saturation, 0.0F), 0.0F, 0.0F}});
+                 bytesOf(graded));
             commands.popDebugGroup();
             current.texture = m_graded.texture;
         }
+    }
+    if (settings.aberration.active() || settings.distortion.active()) {
+        lens(commands, current, settings);
     }
     if (const Vignette& vignette = settings.vignette; vignette.enabled) {
         const rhi::GraphicsPipelineHandle drawPipeline = pipeline(Step::Vignette, current.format);
         if (!drawPipeline.isNull()) {
             commands.pushDebugGroup("Vignette");
+            const Constants edges{
+                .first = {vignette.color.r, vignette.color.g, vignette.color.b,
+                          std::clamp(vignette.intensity, 0.0F, 1.0F)},
+                .second = {std::max(vignette.radius, 0.0F), std::max(vignette.softness, 0.001F), 0.0F, 0.0F}};
             draw(commands, current.texture, current.size, rhi::LoadOp::Load, drawPipeline, {},
-                 {.first = {vignette.color.r, vignette.color.g, vignette.color.b,
-                            std::clamp(vignette.intensity, 0.0F, 1.0F)},
-                  .second = {std::max(vignette.radius, 0.0F), std::max(vignette.softness, 0.001F), 0.0F,
-                             0.0F}});
+                 bytesOf(edges));
             commands.popDebugGroup();
         }
     }

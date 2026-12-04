@@ -248,14 +248,15 @@ Text follows [ADR-0031](../adr/0031-text-msdf-fonts.md): fonts are MSDF glyph at
 
 Effects over the main scene target (#435), run between the scene's passes and the composite. All are off by default, and a frame without them records what it did before they existed: no extra pass, texture or pipeline.
 
-- **Settings** are `renderer::PostProcess` (`<teserra/renderer/post_process.hpp>`): `bloom`, `colorGrade` and `vignette`, each with `enabled`. They travel in `FramePacket::post`. Every `Scene` has the same type as a resource, `scene::PostProcess`, which extraction copies, so a game turns effects on and animates them there:
+- **Settings** are `renderer::PostProcess` (`<teserra/renderer/post_process.hpp>`): `bloom`, `colorGrade`, `vignette`, `aberration` and `distortion`, each with `enabled`, and `pixelStep` for the last two. They travel in `FramePacket::post`. Every `Scene` has the same type as a resource, `scene::PostProcess`, which extraction copies, so a game turns effects on and animates them there:
 
   ```cpp
   auto& post = level.world().resource<scene::PostProcess>();
   post.colorGrade = {.enabled = true, .saturation = 0.6F, .tint = {.r = 0.8F, .g = 0.9F, .b = 1.0F, .a = 1.0F}};
   ```
 
-- **Order** is fixed: bloom, color grade, vignette, composite. Each effect records in its own debug group inside `Post process`.
+- **Order** is fixed: bloom, color grade, lens, vignette, composite. Each effect records in its own debug group inside `Post process`.
+- **Lens:** `aberration` (`ChromaticAberration`) parts red and blue by up to `offset` pixels at the corners, nothing in the middle. `distortion` bends the picture with up to 4 `Shockwave`s (a ring around `center`, in the target's UVs, with a `radius` as a share of the picture's height and a `strength` in pixels) and up to 3 `HeatHaze`s (round patches whose rows shimmer; the game advances `Distortion::time`). Both run in one pass that reads the picture and writes a copy, with every shift a whole multiple of `pixelStep` target pixels and the sampling nearest: with `pixelStep` the size of an art pixel on screen, pixel art moves without blurring. The pass is recorded only while something would move a pixel (`active()`).
 - **Bloom** keeps what is brighter than `threshold` (the largest channel, with a soft `knee`), halves it down a chain of up to `levels` (5, at most 8) `Rgba16Float` textures, blurs back up with a 3x3 tent and adds the result to the scene target, times `intensity / levels`.
 - **Color grade** applies, in linear light, `tint` and `exposure` (stops), `contrast` around middle gray (0.18) and `saturation`. It writes one copy of the scene target's size and format, which the following effects and the composite use.
 - **Vignette** blends `color` over the picture: nothing within `radius` of the way from the center to a corner, rising over `softness` to `intensity`.
@@ -264,7 +265,7 @@ Effects over the main scene target (#435), run between the scene's passes and th
 - **Resources** are created when an effect first needs them, follow the scene target's size and are kept until the renderer is destroyed. A steady-state frame creates and allocates nothing. If one cannot be created, the error is logged and the effect is left out.
 - **Debugging:** the debug UI's Renderer window turns the effects on and off; the Profiler shows the GPU time of `Post process` and of `Bloom`, `Color grade` and `Vignette` inside it.
 - **Cost** at 1080p on the reference machine: bloom about 0.33 ms of GPU time, color grade 0.05 ms, vignette 0.03 ms ([benchmarks](../../benchmarks/README.md#post-processing-rendererpost_benchcpp)).
-- **Not yet:** chromatic aberration, color lookup tables, a game's own effects (the render graph, #140).
+- **Not yet:** color lookup tables, a game's own effects (the render graph, #140).
 
 ## 3D readiness checklist
 

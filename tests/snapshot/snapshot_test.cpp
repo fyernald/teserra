@@ -359,6 +359,39 @@ TEST_CASE("Snapshot: bloom around light above 1 in an HDR scene, tone mapped", "
     device.destroy(white);
 }
 
+TEST_CASE("Snapshot: the lens bends the picture and parts red from blue in whole steps", "[snapshot][gpu]") {
+    SnapshotRenderer snapshot;
+    rhi::Device& device = snapshot.device();
+    const rhi::TextureHandle white = texture(device, 1, 1, {255, 255, 255, 255});
+    renderer::FramePacket packet;
+    packet.views.push_back(view(10.0F, {.r = 0.05F, .g = 0.05F, .b = 0.07F, .a = 1.0F}));
+    // Thin upright and level bars, so that every shift shows. At 10 pixels a unit their edges lie on whole
+    // pixels: an edge through a pixel's center would be rounded either way by different rasterizers.
+    for (int i = -7; i <= 7; ++i) {
+        packet.sprites.push_back({.world = at(static_cast<f32>(i) * 1.1F, 0.0F),
+                                  .size = {0.2F, 10.0F},
+                                  .tint = {.r = 0.9F, .g = 0.9F, .b = 0.9F, .a = 1.0F},
+                                  .texture = white});
+    }
+    for (int i = -3; i <= 3; ++i) {
+        packet.sprites.push_back({.world = at(0.0F, static_cast<f32>(i) * 1.2F),
+                                  .size = {18.0F, 0.2F},
+                                  .tint = {.r = 0.2F, .g = 0.7F, .b = 0.4F, .a = 1.0F},
+                                  .texture = white});
+    }
+    packet.post.pixelStep = 2;
+    packet.post.aberration = {.enabled = true, .offset = 8.0F};
+    packet.post.distortion.enabled = true;
+    packet.post.distortion.ringWidth = 0.1F;
+    packet.post.distortion.shockwaves[0] = {.center = {0.3F, 0.4F}, .radius = 0.22F, .strength = 14.0F};
+    packet.post.distortion.hazes[0] = {.center = {0.75F, 0.65F}, .radius = 0.3F, .strength = 8.0F};
+    const Image image = snapshot.render([&](rhi::CommandList& commands) {
+        snapshot.app().renderer().render(packet, snapshot.output(), commands);
+    });
+    checkSnapshot("lens", image, {.channel = 8, .maxDifferingRatio = 0.03});
+    device.destroy(white);
+}
+
 TEST_CASE("Snapshot: color grade and vignette over a scene", "[snapshot][gpu]") {
     SnapshotRenderer snapshot;
     rhi::Device& device = snapshot.device();

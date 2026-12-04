@@ -872,6 +872,8 @@ void App::drawRendererWindow() {
                 ImGui::Checkbox("Bloom", &post->bloom.enabled);
                 ImGui::Checkbox("Color grade", &post->colorGrade.enabled);
                 ImGui::Checkbox("Vignette", &post->vignette.enabled);
+                ImGui::Checkbox("Chromatic aberration", &post->aberration.enabled);
+                ImGui::Checkbox("Distortion", &post->distortion.enabled);
             }
         }
         const renderer::DebugPassStats& debug = m_debugPass->stats();
