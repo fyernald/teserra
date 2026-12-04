@@ -28,6 +28,15 @@ struct RenderTargetDesc {
     std::string_view debugName{};
 };
 
+/// How the composite brings an HDR scene target into the screen's range.
+enum class ToneMapping : u8 {
+    /// Narkowicz's fit of the ACES curve: bright light rolls off instead of clipping; it also changes the
+    /// colors below 1.
+    AcesFitted,
+    /// Cuts at 1: colors in the screen's range show as drawn.
+    Clamp
+};
+
 /// How the main scene target is sized and presented (RendererConfig::scene).
 struct SceneTargetConfig {
     /// A fixed resolution in pixels, such as {320, 180} for pixel art: the composite pass scales it to the
@@ -36,6 +45,11 @@ struct SceneTargetConfig {
     UVec2 resolution{0U};
     /// What the composite pass fills around the scaled scene, in linear values.
     Color letterboxColor{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
+    /// The scene is drawn in Rgba16Float instead of the output's format, so light above 1 survives to
+    /// bloom and tone mapping.
+    bool hdr = false;
+    /// With hdr: how the composite shows what is above 1.
+    ToneMapping toneMapping = ToneMapping::AcesFitted;
 };
 
 /// Where the composite pass puts the scene target in the output, in output pixels from the top-left corner.

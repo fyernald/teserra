@@ -15,7 +15,7 @@ teserra_set_warnings(teserra_core_bench)
 
 # Benchmarks that draw: they need the whole engine, and a GPU for their GPU cases.
 if(TARGET teserra_engine)
-    add_executable(teserra_renderer_bench renderer/lights_bench.cpp)
+    add_executable(teserra_renderer_bench renderer/lights_bench.cpp renderer/post_bench.cpp)
     target_link_libraries(teserra_renderer_bench PRIVATE teserra_engine Catch2::Catch2WithMain)
     target_compile_features(teserra_renderer_bench PRIVATE cxx_std_20)
     teserra_set_warnings(teserra_renderer_bench)

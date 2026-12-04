@@ -76,6 +76,19 @@ With clips (#437), reference machine, runs alternated with the build before it: 
 
 The sprite pass includes the two groups. Extracting flickering lights (culling, flicker and the draw items) takes **26 µs** for 1,000 and **125 µs** for 5,000 (50 samples, mean). The other machines (#357) are not measured yet. `teserra_renderer_bench "[lights]"`.
 
+## Post-processing (`renderer/post_bench.cpp`)
+
+A 1920 x 1080 frame of 720 sprites, one in seven bright enough to bloom, with an HDR scene target (#435). Reference machine, Release, means of 200 frames (GPU timer queries per debug group); the other effects off in each row:
+
+| Effect | GPU time |
+|---|---|
+| Bloom, 5 levels | 0.33 ms |
+| Color grade | 0.05 ms |
+| Vignette | 0.03 ms |
+| All three (`Post process`) | 0.41 ms |
+
+With an LDR scene target the same three take 0.39 ms. The composite takes 0.02 ms with or without tone mapping; the HDR target itself adds about 0.01 ms to the sprite pass. Bloom's cost follows the resolution, not the scene. The other machines (#357) are not measured yet. `teserra_renderer_bench "[post]"`.
+
 ## Flow fields (`scene/flow_field_bench.cpp`)
 
 Grids with 3 × 3 obstacles over about an eighth of the cells, one goal in the middle (#439). Reference machine, Release, means of 100 samples:

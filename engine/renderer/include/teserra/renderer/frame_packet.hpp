@@ -7,6 +7,7 @@
 #include <teserra/core/types.hpp>
 #include <teserra/renderer/camera_data.hpp>
 #include <teserra/renderer/debug_draw.hpp>
+#include <teserra/renderer/post_process.hpp>
 #include <teserra/renderer/render_target.hpp>
 #include <teserra/rhi/handles.hpp>
 
@@ -140,6 +141,9 @@ struct FramePacket {
     u32 lightBands = 0;
     bool lightDither = false;
 
+    /// The effects over the main scene target (docs/architecture/renderer.md#post-processing).
+    PostProcess post{};
+
     /// Whether the lighting applies.
     [[nodiscard]] bool lit() const noexcept {
         return !lights.empty() || ambient.r != 1.0F || ambient.g != 1.0F || ambient.b != 1.0F;
@@ -160,6 +164,7 @@ struct FramePacket {
         lightPixelsPerUnit = 0.0F;
         lightBands = 0;
         lightDither = false;
+        post = {};
     }
 };
 
