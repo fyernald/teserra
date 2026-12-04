@@ -109,7 +109,7 @@ void puffAt(GameState& state, Vec2 at);
 void addAllies(teserra::scene::Scene& level);
 /// The post-processing the game drives (post.cpp).
 void addPost(teserra::scene::Scene& level);
-/// The Goblin Chief's moves (chief.cpp), and the removal of their marks.
+/// The Goblin Chief's moves (chief.cpp), and the removal of their marks and hazards.
 void addChiefs(teserra::scene::Scene& level);
 void clearChiefs(teserra::ecs::World& world);
 /// The demo's promise that nothing ends a frame in a wall: asserted in Debug, counted for its report.

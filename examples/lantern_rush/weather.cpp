@@ -85,6 +85,7 @@ void turnSky(ecs::SystemContext& ctx) {
             state.sky.start(state.forcedWeather, balance::kWeatherSeconds);
             state.sky.shade = shade;
         }
+        state.lastWeather = state.forcedWeather; // the chiefs' attacks go by it
         state.sky.tick(dt, false);
         return;
     }
