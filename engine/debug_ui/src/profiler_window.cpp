@@ -15,6 +15,8 @@ namespace {
 constexpr f64 kNsPerMs = 1e6;
 constexpr f32 kBudget60 = 1000.0F / 60.0F;
 constexpr f32 kBudget30 = 1000.0F / 30.0F;
+// Nesting levels whose children are tracked for the self time.
+constexpr usize kSelfDepths = 256;
 
 [[nodiscard]] f64 toMs(u64 nanoseconds) noexcept {
     return static_cast<f64>(nanoseconds) / kNsPerMs;
@@ -48,6 +50,8 @@ constexpr f32 kBudget30 = 1000.0F / 30.0F;
             return a.averageNs() > b.averageNs();
         case ZoneSort::Max:
             return a.maxNs > b.maxNs;
+        case ZoneSort::Self:
+            return a.selfNs > b.selfNs;
         case ZoneSort::Total:
             break;
     }
@@ -61,21 +65,52 @@ void aggregateZones(const Profiler& profiler, const ProfileFrame& frame, ZoneSor
     rows.clear();
     // slots[name] is the row index + 1 of a name, per lane kind; names are below Profiler::kMaxNames.
     slots.assign(Profiler::kMaxNames * 2, 0);
-    const auto add = [&](std::span<const ProfileZone> zones, bool gpu) {
-        for (const ProfileZone& zone : zones) {
-            const usize slot = (zone.name % Profiler::kMaxNames) + (gpu ? Profiler::kMaxNames : 0);
-            if (slots[slot] == 0) {
-                rows.push_back(ZoneStats{.name = zone.name, .gpu = gpu});
-                slots[slot] = static_cast<u32>(rows.size());
-            }
-            ZoneStats& row = rows[slots[slot] - 1];
-            ++row.calls;
-            row.totalNs += zone.durationNs();
-            row.maxNs = std::max(row.maxNs, zone.durationNs());
+    const auto addZone = [&](const ProfileZone& zone, u64 selfNs, bool gpu) {
+        const usize slot = (zone.name % Profiler::kMaxNames) + (gpu ? Profiler::kMaxNames : 0);
+        if (slots[slot] == 0) {
+            rows.push_back(ZoneStats{.name = zone.name, .gpu = gpu});
+            slots[slot] = static_cast<u32>(rows.size());
         }
+        ZoneStats& row = rows[slots[slot] - 1];
+        ++row.calls;
+        row.totalNs += zone.durationNs();
+        row.selfNs += selfNs;
+        row.maxNs = std::max(row.maxNs, zone.durationNs());
     };
-    add(profiler.zones(frame), false);
-    add(frame.gpuZones, true);
+
+    // CPU zones of a thread come in the order they ended, so a zone's children come right before it: the time
+    // of the zones that ended at each depth since their parent ended is what a parent gives up.
+    std::array<u64, kSelfDepths> childNs{};
+    u16 thread = 0;
+    bool first = true;
+    for (const ProfileZone& zone : profiler.zones(frame)) {
+        if (first || zone.thread != thread) {
+            childNs.fill(0);
+            thread = zone.thread;
+            first = false;
+        }
+        const usize child = static_cast<usize>(zone.depth) + 1;
+        u64 children = 0;
+        if (child < kSelfDepths) {
+            children = childNs[child];
+            childNs[child] = 0;
+        }
+        if (zone.depth < kSelfDepths) {
+            childNs[zone.depth] += zone.durationNs();
+        }
+        addZone(zone, zone.durationNs() - std::min(children, zone.durationNs()), false);
+    }
+
+    // GPU zones can come in any order, so a zone's children are the zones one level deeper inside its time.
+    for (const ProfileZone& zone : frame.gpuZones) {
+        u64 children = 0;
+        for (const ProfileZone& other : frame.gpuZones) {
+            if (other.depth == zone.depth + 1 && other.startNs >= zone.startNs && other.endNs <= zone.endNs) {
+                children += other.durationNs();
+            }
+        }
+        addZone(zone, zone.durationNs() - std::min(children, zone.durationNs()), true);
+    }
     std::ranges::stable_sort(rows, [&](const ZoneStats& a, const ZoneStats& b) {
         if (a.gpu != b.gpu) {
             return !a.gpu; // CPU rows first
@@ -322,7 +357,7 @@ void ProfilerWindow::drawTable(const Profiler& profiler, const ProfileFrame& fra
     constexpr ImGuiTableFlags kFlags = ImGuiTableFlags_Sortable | ImGuiTableFlags_RowBg |
                                        ImGuiTableFlags_Borders | ImGuiTableFlags_ScrollY |
                                        ImGuiTableFlags_SizingStretchProp;
-    if (!ImGui::BeginTable("##zones", 6, kFlags, ImVec2(0.0F, ImGui::GetFontSize() * 14.0F))) {
+    if (!ImGui::BeginTable("##zones", 7, kFlags, ImVec2(0.0F, ImGui::GetFontSize() * 14.0F))) {
         return;
     }
     ImGui::TableSetupScrollFreeze(0, 1);
@@ -332,6 +367,8 @@ void ProfilerWindow::drawTable(const Profiler& profiler, const ProfileFrame& fra
     ImGui::TableSetupColumn("Total ms",
                             ImGuiTableColumnFlags_DefaultSort | ImGuiTableColumnFlags_PreferSortDescending,
                             1.2F, static_cast<ImGuiID>(ZoneSort::Total));
+    ImGui::TableSetupColumn("Self ms", ImGuiTableColumnFlags_PreferSortDescending, 1.2F,
+                            static_cast<ImGuiID>(ZoneSort::Self));
     ImGui::TableSetupColumn("Avg ms", ImGuiTableColumnFlags_PreferSortDescending, 1.2F,
                             static_cast<ImGuiID>(ZoneSort::Average));
     ImGui::TableSetupColumn("Max ms", ImGuiTableColumnFlags_PreferSortDescending, 1.2F,
@@ -359,6 +396,8 @@ void ProfilerWindow::drawTable(const Profiler& profiler, const ProfileFrame& fra
         ImGui::Text("%u", stats.calls);
         ImGui::TableNextColumn();
         ImGui::Text("%.3f", toMs(stats.totalNs));
+        ImGui::TableNextColumn();
+        ImGui::Text("%.3f", toMs(stats.selfNs));
         ImGui::TableNextColumn();
         ImGui::Text("%.3f", toMs(stats.averageNs()));
         ImGui::TableNextColumn();

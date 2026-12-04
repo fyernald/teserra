@@ -1,5 +1,5 @@
-// The Profiler window (#370): zones grouped by name and sorted, GPU rows after CPU rows, and the window
-// draws, following the newest frame until one is picked.
+// The Profiler window (#370): zones grouped by name and sorted, with their self time (#423), GPU rows after
+// CPU rows, and the window draws, following the newest frame until one is picked.
 
 #include <teserra/debug_ui/profiler_window.hpp>
 
@@ -46,6 +46,46 @@ struct OneFrame {
 
     Profiler& profiler = Profiler::instance();
 };
+
+// A history of one frame with nested zones: "frame" (about 10 ms) holds "update" (about 6 ms) and "render"
+// (about 2 ms), and "render" holds "draw" twice (about 1 ms each).
+struct NestedFrame {
+    NestedFrame() {
+        profiler.setRecording(true);
+        profiler.setPaused(false);
+        profiler.configure({.historyFrames = 4});
+        Profiler::ThreadState* const frameState = profiler.beginZone(); // "frame"
+        const u64 frameStart = Profiler::now() - 10'000'000;
+        static_cast<void>(profiler.beginZone()); // "update"
+        profiler.endZone(*frameState, profiler.intern("update"), Profiler::now() - 6'000'000);
+        const u64 renderStart = Profiler::now() - 2'000'000;
+        static_cast<void>(profiler.beginZone()); // "render"
+        static_cast<void>(profiler.beginZone()); // "draw"
+        profiler.endZone(*frameState, profiler.intern("draw"), Profiler::now() - 1'000'000);
+        static_cast<void>(profiler.beginZone()); // "draw"
+        profiler.endZone(*frameState, profiler.intern("draw"), Profiler::now() - 1'000'000);
+        profiler.endZone(*frameState, profiler.intern("render"), renderStart);
+        profiler.endZone(*frameState, profiler.intern("frame"), frameStart);
+        profiler.endFrame();
+    }
+    ~NestedFrame() { profiler.configure({}); }
+    NestedFrame(const NestedFrame&) = delete;
+    NestedFrame& operator=(const NestedFrame&) = delete;
+    NestedFrame(NestedFrame&&) = delete;
+    NestedFrame& operator=(NestedFrame&&) = delete;
+
+    Profiler& profiler = Profiler::instance();
+};
+
+const ZoneStats* rowNamed(const Profiler& profiler, const std::vector<ZoneStats>& rows,
+                          std::string_view name) {
+    for (const ZoneStats& row : rows) {
+        if (profiler.name(row.name) == name) {
+            return &row;
+        }
+    }
+    return nullptr;
+}
 
 std::vector<std::string_view> rowNames(const Profiler& profiler, const std::vector<ZoneStats>& rows) {
     std::vector<std::string_view> names;
@@ -106,4 +146,85 @@ TEST_CASE("ProfilerWindow: draws without frames", "[debug_ui][profiler]") {
     debugUi->endFrame();
     CHECK(debugUi->drawData()->TotalVtxCount > 0);
     profiler.configure({});
+}
+
+TEST_CASE("aggregateZones: self time is the total minus the zones nested directly inside",
+          "[debug_ui][profiler]") {
+    const NestedFrame fixture;
+    const Profiler& profiler = fixture.profiler;
+    std::vector<ZoneStats> rows;
+    std::vector<u32> slots;
+    aggregateZones(profiler, *profiler.frame(0), ZoneSort::Total, rows, slots);
+
+    const ZoneStats* const frame = rowNamed(profiler, rows, "frame");
+    const ZoneStats* const update = rowNamed(profiler, rows, "update");
+    const ZoneStats* const render = rowNamed(profiler, rows, "render");
+    const ZoneStats* const draw = rowNamed(profiler, rows, "draw");
+    REQUIRE((frame != nullptr && update != nullptr && render != nullptr && draw != nullptr));
+    CHECK(draw->calls == 2);
+
+    // A leaf's self time is its total.
+    CHECK(update->selfNs == update->totalNs);
+    CHECK(draw->selfNs == draw->totalNs);
+    // A parent's self time plus its children's totals is its total, and only direct children count: "draw" is
+    // inside "render", not "frame".
+    CHECK(render->selfNs + draw->totalNs == render->totalNs);
+    CHECK(frame->selfNs + update->totalNs + render->totalNs == frame->totalNs);
+    CHECK(frame->selfNs < frame->totalNs);
+}
+
+TEST_CASE("aggregateZones: sorted by self time", "[debug_ui][profiler]") {
+    const NestedFrame fixture;
+    const Profiler& profiler = fixture.profiler;
+    std::vector<ZoneStats> rows;
+    std::vector<u32> slots;
+    aggregateZones(profiler, *profiler.frame(0), ZoneSort::Self, rows, slots);
+    REQUIRE(rows.size() == 4);
+    for (usize row = 1; row < rows.size(); ++row) {
+        CHECK(rows[row - 1].selfNs >= rows[row].selfNs);
+    }
+    // "frame" has the longest total but gives most of it to its children: "update" costs the most itself.
+    CHECK(rowNames(profiler, rows).front() == "update");
+    aggregateZones(profiler, *profiler.frame(0), ZoneSort::Total, rows, slots);
+    CHECK(rowNames(profiler, rows).front() == "frame");
+}
+
+TEST_CASE("aggregateZones: GPU zones nest by depth and time", "[debug_ui][profiler]") {
+    const OneFrame fixture;
+    const Profiler& profiler = fixture.profiler;
+    ProfileFrame& frame = *fixture.profiler.frameByIndex(0);
+    const u64 start = frame.startNs;
+    // Not in end order: a pass of 5 ms with two 1 ms and 2 ms passes inside, and one outside it.
+    frame.gpuZones.clear();
+    frame.gpuZones.push_back({.startNs = start + 1'000'000,
+                              .endNs = start + 3'000'000,
+                              .name = 1,
+                              .depth = 1,
+                              .thread = Profiler::kGpuThread});
+    frame.gpuZones.push_back({.startNs = start,
+                              .endNs = start + 5'000'000,
+                              .name = 2,
+                              .depth = 0,
+                              .thread = Profiler::kGpuThread});
+    frame.gpuZones.push_back({.startNs = start + 3'000'000,
+                              .endNs = start + 4'000'000,
+                              .name = 3,
+                              .depth = 1,
+                              .thread = Profiler::kGpuThread});
+    frame.gpuZones.push_back({.startNs = start + 6'000'000,
+                              .endNs = start + 7'000'000,
+                              .name = 4,
+                              .depth = 1,
+                              .thread = Profiler::kGpuThread});
+
+    std::vector<ZoneStats> rows;
+    std::vector<u32> slots;
+    aggregateZones(profiler, frame, ZoneSort::Name, rows, slots);
+    u64 parentSelf = 0;
+    for (const ZoneStats& row : rows) {
+        if (row.gpu && row.name == 2) {
+            parentSelf = row.selfNs;
+        }
+    }
+    CHECK(parentSelf == 2'000'000);
 }

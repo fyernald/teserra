@@ -23,6 +23,9 @@ struct ZoneStats {
     /// The zones with this name; on the GPU lane they are counted separately (`gpu`).
     u32 calls = 0;
     u64 totalNs = 0;
+    /// The total minus the time of the zones nested directly inside (summed per name), so a parent such as
+    /// "Render" shows only what it spends itself.
+    u64 selfNs = 0;
     u64 maxNs = 0;
     bool gpu = false;
 
@@ -36,10 +39,13 @@ enum class ZoneSort : u8 {
     Total,
     Average,
     Max,
+    Self,
 };
 
 /// The rows of `frame`'s zones (CPU, then GPU), grouped by name and sorted by `sort` (descending, except
-/// Name), into `rows`, whose memory is reused. `slots` is scratch memory, reused too.
+/// Name), into `rows`, whose memory is reused. `slots` is scratch memory, reused too. A zone's self time is
+/// its duration minus its direct children's, found from the depth recorded per thread (zones nested deeper
+/// than 255 levels count as leaves).
 void aggregateZones(const Profiler& profiler, const ProfileFrame& frame, ZoneSort sort,
                     std::vector<ZoneStats>& rows, std::vector<u32>& slots);
 
