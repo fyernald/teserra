@@ -320,8 +320,9 @@ std::optional<Vec2> stressPoint(GameState& state, const Island& island, Vec2 aro
 
 ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, Vec2 at, EnemyKind kind) {
     const EnemySpec spec = specOf(kind);
-    const f32 toughening = std::max(0.0F, state.seconds - balance::kToughnessFrom);
-    const f32 health = spec.stats.health * (1.0F + (toughening / balance::kToughnessSeconds));
+    const f32 health = spec.stats.health * balance::healthFactor(state.level, state.seconds);
+    const f32 speed =
+        balance::enemySpeed(spec.stats.speed + (state.random() * 0.4F), state.level, state.seconds);
     ecs::Commands& commands = ctx.commands();
     const ecs::Entity enemy = commands.create();
     commands.add<scene::Transform>(
@@ -330,11 +331,9 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
         enemy, scene::SpriteRenderer{.layer = layer::kActor, .sortDepth = -(at.y - spec.feet())});
     commands.add<scene::Collider>(enemy,
                                   scene::Collider{.size = Vec2{spec.body}, .layer = kEnemyLayer, .mask = 0});
-    commands.add<Enemy>(enemy, Enemy{.kind = kind,
-                                     .health = health,
-                                     .maxHealth = health,
-                                     .speed = spec.stats.speed + (state.random() * 0.4F),
-                                     .xp = spec.stats.xp});
+    commands.add<Enemy>(
+        enemy,
+        Enemy{.kind = kind, .health = health, .maxHealth = health, .speed = speed, .xp = spec.stats.xp});
     // Each starts somewhere in its run, so a crowd does not move in step.
     commands.add<scene::SpriteAnimation>(
         enemy, scene::SpriteAnimation{.clip = enemyClip(art, kind, EnemyAction::Run, Facing::Right),
@@ -1100,7 +1099,8 @@ void hurtPlayer(ecs::SystemContext& ctx) {
     scene::queryRadius(ctx.resource<const scene::CollisionState>(), playerPosition(ctx, state), 0.5F,
                        kEnemyLayer, touching);
     if (!touching.empty()) {
-        hurtBearer(ctx, state, balance::contactDamage(static_cast<u32>(touching.size()), state.seconds));
+        hurtBearer(ctx, state,
+                   balance::contactDamage(static_cast<u32>(touching.size()), state.seconds, state.level));
     }
 }
 
