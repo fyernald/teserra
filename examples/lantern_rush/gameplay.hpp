@@ -187,14 +187,14 @@ struct GameState {
     f32 leech = 0.0F;
     f32 healBank = 0.0F;
     /// The items that last, the next chest, what lies around and whether the cards come from a boss chest.
-    Buffs buffs;
+    Buffs buffs{};
     f32 nextChestSeconds = balance::kFirstChestSeconds;
     u32 pickups = 0;
     bool chestOffer = false;
     /// Chests opened, which picks the demo's items in turn.
     u32 chestsOpened = 0;
     /// The nearest chest or item, which the demo's bearer goes for.
-    std::optional<Vec2> lootAt;
+    std::optional<Vec2> lootAt{};
     /// The living Goblin Chief, if any, and when the next one comes.
     teserra::ecs::Entity lord{};
     f32 nextLordSeconds = balance::kFirstLordSeconds;
@@ -216,17 +216,17 @@ struct GameState {
     u32 soundCount = 0;
     f32 stepSeconds = 0.0F;
     /// The bearer's dash, and how often it was used (the demo logs it).
-    Dash dash;
+    Dash dash{};
     u32 dashes = 0;
     /// The island's events (#472): a mine's door being held (the round runs hotter), where the nearest ready
     /// one is (the demo goes there), and what the demo logs.
     bool shrineCharging = false;
-    std::optional<Vec2> shrineAt;
+    std::optional<Vec2> shrineAt{};
     u32 barrelsBlown = 0;
     u32 blessings = 0;
     u32 sheepGifts = 0;
     /// The weather the chiefs bring (#465): whether a new chief just arrived, what came last and how many.
-    Sky sky;
+    Sky sky{};
     bool weatherDue = false;
     Weather lastWeather = Weather::Clear;
     u32 weathers = 0;

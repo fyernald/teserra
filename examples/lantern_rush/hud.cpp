@@ -22,7 +22,6 @@ using teserra::Vec3;
 using teserra::Vec4;
 
 constexpr Color kWhite{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
-constexpr Color kGold{.r = 1.0F, .g = 0.8F, .b = 0.3F, .a = 1.0F};
 constexpr Color kDim{.r = 0.6F, .g = 0.62F, .b = 0.68F, .a = 1.0F};
 constexpr Color kRed{.r = 0.75F, .g = 0.06F, .b = 0.08F, .a = 1.0F};
 // The pack's outline color, for text on parchment and buttons, and a faded one.
