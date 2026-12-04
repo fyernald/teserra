@@ -74,8 +74,10 @@ void addNightLight(teserra::ecs::Commands& commands, teserra::ecs::Entity entity
 void addWeather(teserra::scene::Scene& level, const Art& art);
 void clearWeather(teserra::ecs::World& world);
 
-/// Plays a cue's next variant, `volume` times as loud as the cue says.
-void playSound(teserra::ecs::SystemContext& ctx, GameState& state, const Art::Cue& cue, f32 volume = 1.0F);
+/// Plays a cue's next variant, `volume` times as loud as the cue says and at `pitch` times its own, within
+/// sound.hpp's limits.
+void playSound(teserra::ecs::SystemContext& ctx, GameState& state, const Art::Cue& cue, f32 volume = 1.0F,
+               f32 pitch = 1.0F);
 
 /// The goblins arrows hit this frame, for the elements (a world resource).
 struct ArrowHits {

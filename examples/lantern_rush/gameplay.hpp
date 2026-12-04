@@ -13,6 +13,7 @@
 #include "gold.hpp"
 #include "items.hpp"
 #include "offer.hpp"
+#include "sound.hpp"
 #include "view.hpp"
 #include "weather.hpp"
 
@@ -225,6 +226,8 @@ struct GameState {
     /// Sounds played, which takes their variants in turn, and the time to the bearer's next step.
     u32 soundCount = 0;
     f32 stepSeconds = 0.0F;
+    /// The climb of gold gathered in a row.
+    Climb goldClimb{};
     /// The bearer's dash, and how often it was used (the demo logs it).
     Dash dash{};
     u32 dashes = 0;

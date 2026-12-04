@@ -351,23 +351,27 @@ bool loadArt(App& app, Art& art) {
         }
         return made;
     };
-    art.shoot = cue({"shoot_1", "shoot_2"}, 0.45F, 80, 2, 0.06F, 0.12F);
-    art.hit = cue({"hit_1", "hit_2", "hit_3"}, 0.35F, 90, 2, 0.05F, 0.12F);
-    art.death = cue({"death_1", "death_2", "death_3"}, 0.55F, 100, 2, 0.07F, 0.15F);
-    art.blast = cue({"blast"}, 0.8F, 160, 3, 0.1F, 0.15F);
-    art.pickup = cue({"pickup_1", "pickup_2"}, 0.3F, 60, 2, 0.07F, 0.15F);
-    art.hurt = cue({"hurt_1", "hurt_2"}, 0.9F, 225, 1, 0.2F, 0.08F);
+    art.shoot = cue({"shoot_1", "shoot_2"}, 0.45F, 80, 2, 0.06F, 0.05F);
+    art.hit = cue({"hit_1", "hit_2", "hit_3"}, 0.35F, 90, 2, 0.05F, 0.05F);
+    art.death = cue({"death_1", "death_2", "death_3"}, 0.55F, 100, 2, 0.07F, 0.05F);
+    art.blast = cue({"blast"}, 0.8F, 160, 3, 0.1F, 0.05F);
+    art.pickup = cue({"pickup_1", "pickup_2"}, 0.3F, 60, 2, 0.07F, 0.03F);
+    art.hurt = cue({"hurt_1", "hurt_2"}, 0.9F, 225, 1, 0.2F, 0.05F);
     art.pulse = cue({"pulse"}, 0.4F, 140, 1, 0.2F, 0.04F);
-    art.step = cue({"step_1", "step_2", "step_3", "step_4", "step_5"}, 0.22F, 40, 1, 0.1F, 0.1F);
-    art.rustle = cue({"rustle"}, 0.35F, 50, 2, 0.2F, 0.2F);
+    art.step = cue({"step_1", "step_2", "step_3", "step_4", "step_5"}, 0.22F, 40, 1, 0.1F, 0.05F);
+    art.rustle = cue({"rustle"}, 0.35F, 50, 2, 0.2F, 0.05F);
     art.levelUp = cue({"level_up"}, 0.7F, 235, 1, 0.0F, 0.0F);
     art.rareOffer = cue({"rare_offer"}, 0.75F, 240, 1, 0.0F, 0.0F);
     art.epicOffer = cue({"epic_offer"}, 0.9F, 250, 1, 0.0F, 0.0F);
     art.item = cue({"item"}, 0.7F, 200, 1, 0.1F, 0.03F);
     art.chestOpen = cue({"chest"}, 0.7F, 200, 1, 0.1F, 0.05F);
     art.latch = cue({"latch"}, 0.6F, 205, 1, 0.1F, 0.05F);
-    art.dash = cue({"dash"}, 0.8F, 190, 1, 0.1F, 0.1F);
+    art.dash = cue({"dash"}, 0.8F, 190, 1, 0.1F, 0.05F);
     art.card = cue({"card"}, 0.7F, 210, 1, 0.0F, 0.0F);
+    for (Art::Cue* each : {&art.shoot, &art.hit, &art.death, &art.blast, &art.hurt, &art.step, &art.rustle,
+                           &art.dash, &art.chestOpen, &art.latch, &art.item}) {
+        each->tones = true;
+    }
     const auto sound = [&](const std::string& name, const std::vector<f32>& samples) {
         return registry.load<AudioClip>("lantern://" + name,
                                         [&] { return AudioClip::create(22'050, 1, samples); });

@@ -685,16 +685,18 @@ void hurtBearer(ecs::SystemContext& ctx, GameState& state, f32 damage) {
     }
 }
 
-void playSound(ecs::SystemContext& ctx, GameState& state, const Art::Cue& cue, f32 volume) {
+void playSound(ecs::SystemContext& ctx, GameState& state, const Art::Cue& cue, f32 volume, f32 pitch) {
     const auto* audio = ctx.tryResource<const teserra::audio::Audio>();
     if (audio == nullptr || audio->engine == nullptr || cue.count == 0) {
         return;
     }
     // The mixer keeps a crowd of the same sound apart: so many at once, so soon again, the less important
     // giving way.
+    const f32 tone = cue.tones ? toneOf(state.soundCount) : 1.0F;
     const Art::Sound& clip = cue.variants[state.soundCount++ % cue.count];
     if (clip.isLoaded()) {
         (void)audio->engine->play(clip.get(), {.volume = cue.volume * volume,
+                                               .pitch = safePitch(pitch * tone, cue.pitch),
                                                .priority = cue.priority,
                                                .maxInstances = cue.most,
                                                .minInterval = cue.interval,

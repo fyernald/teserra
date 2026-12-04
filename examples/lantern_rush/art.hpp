@@ -124,6 +124,8 @@ struct Art {
         teserra::u32 most = 0;
         teserra::f32 interval = 0.0F;
         teserra::f32 pitch = 0.0F;
+        /// Whether its plays walk through a few tones (sound.hpp), as effects may but jingles may not.
+        bool tones = false;
     };
     Cue shoot;
     Cue hit;

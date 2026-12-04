@@ -55,6 +55,7 @@ void collectGold(ecs::SystemContext& ctx) {
         }
     }
     bool collected = false;
+    state.goldClimb.tick(dt);
     // The bags that are not shrinking yet, with the seconds they have left.
     std::vector<std::pair<f32, ecs::Entity>> lying;
     for (auto [entity, transform, spark] : ctx.view<scene::Transform, Spark>()) {
@@ -110,7 +111,7 @@ void collectGold(ecs::SystemContext& ctx) {
     }
     retire(ctx, lying);
     if (collected) {
-        playSound(ctx, state, ctx.resource<const Art>().pickup);
+        playSound(ctx, state, ctx.resource<const Art>().pickup, 1.0F, state.goldClimb.next());
     }
     if (state.xp >= state.xpForNextLevel() && state.stressEnemies == 0) { // a stress run never pauses
         state.xp -= state.xpForNextLevel();
