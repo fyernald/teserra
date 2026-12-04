@@ -324,10 +324,13 @@ def _example_entries(build_dir: Path, example: str, platform: Platform, runtime:
                 f"{executable.name} links {', '.join(foreign)}, which a Linux desktop may not have: link it "
                 "statically, or open it at run time (LINUX_SYSTEM_LIBRARIES in package_example.py lists the "
                 "allowed ones)")
-    # Files the example loads at run time, from the assets/ folder its build copies next to the executable.
+    # Files the example loads at run time, from the assets/ folder its build copies next to the executable. The
+    # depfiles teserra_add_shaders writes next to its blobs stay out: only the build reads them, and they hold
+    # the build machine's paths.
     assets = example_dir / "assets"
     entries += [(file.relative_to(example_dir).as_posix(), file)
-                for file in sorted(assets.rglob("*"), key=lambda p: p.as_posix().lower()) if file.is_file()]
+                for file in sorted(assets.rglob("*"), key=lambda p: p.as_posix().lower())
+                if file.is_file() and not file.name.endswith(".tshader.d")]
     if runtime is not None:
         entries += [(dll, runtime / dll) for dll in VC_RUNTIME_DLLS]
     return entries
