@@ -1,9 +1,10 @@
-// The weather over the island (#465), drawn with the engine's pixel-art 2D lights and particles: at night the
-// ambient light sinks and lanterns light the bearer, chests and ready mines; rain falls from a darkened sky;
-// a gale carries dust and leaves across.
+// The weather over the island (#465), drawn with the engine's pixel-art 2D lights, particles and color grade:
+// at night the ambient light sinks and lanterns light the bearer, chests and ready mines; rain falls from a
+// darkened sky over a cold, washed-out island; a gale carries dust and leaves across under a dusty cast.
 
 #include <teserra/scene/lights.hpp>
 #include <teserra/scene/particles.hpp>
+#include <teserra/scene/post_process.hpp>
 
 #include "combat.hpp"
 
@@ -48,6 +49,17 @@ constexpr std::array<Color, static_cast<usize>(Weather::Count)> kSkies{{
     {.r = 0.07F, .g = 0.1F, .b = 0.27F, .a = 1.0F},
     {.r = 0.4F, .g = 0.48F, .b = 0.66F, .a = 1.0F},
     {.r = 1.0F, .g = 0.86F, .b = 0.62F, .a = 1.0F},
+}};
+/// How the picture is color graded under each weather, at its fullest (the HUD is not graded).
+struct Grade {
+    f32 saturation = 1.0F;
+    Color tint{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+};
+constexpr std::array<Grade, static_cast<usize>(Weather::Count)> kGrades{{
+    {},
+    {.saturation = 0.75F, .tint = {.r = 0.9F, .g = 0.97F, .b = 1.1F, .a = 1.0F}},   // moonlight
+    {.saturation = 0.45F, .tint = {.r = 0.88F, .g = 0.96F, .b = 1.08F, .a = 1.0F}}, // cold and grey
+    {.saturation = 0.75F, .tint = {.r = 1.08F, .g = 1.0F, .b = 0.84F, .a = 1.0F}},  // dust
 }};
 constexpr Vec2 kBreeze{0.22F, 0.0F};
 constexpr Vec2 kGale{4.5F, 0.5F};
@@ -108,6 +120,12 @@ void drawSky(ecs::SystemContext& ctx) {
     scene::AmbientLight& ambient = ctx.resource<scene::AmbientLight>();
     const auto toward = [&](f32 value) { return 1.0F + ((value - 1.0F) * sky.shade); };
     ambient.color = {.r = toward(under.r), .g = toward(under.g), .b = toward(under.b), .a = 1.0F};
+    // Written every frame, so that a clear sky (a new run, the title) never keeps a weather's grade.
+    const Grade& grade = kGrades[static_cast<usize>(sky.now)];
+    ctx.resource<scene::PostProcess>().colorGrade = {
+        .enabled = sky.now != Weather::Clear && sky.shade > 0.0F,
+        .saturation = toward(grade.saturation),
+        .tint = {.r = toward(grade.tint.r), .g = toward(grade.tint.g), .b = toward(grade.tint.b), .a = 1.0F}};
     scene::Wind& wind = ctx.resource<scene::Wind>();
     const f32 gale = sky.is(Weather::Wind) ? sky.shade : 0.0F;
     wind.velocity = kBreeze + ((kGale - kBreeze) * gale);
@@ -236,6 +254,7 @@ void addWeather(scene::Scene& level, const Art& art) {
         .add(ecs::Phase::Update, "lantern_draw_sky", drawSky)
         .readsResource<GameState>()
         .writesResource<scene::AmbientLight>()
+        .writesResource<scene::PostProcess>()
         .writesResource<scene::Wind>()
         .writes<scene::ParticleEmitter>()
         .writes<scene::PointLight2D>()
