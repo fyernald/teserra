@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- A **Self ms** column in the Profiler window's Zones table (#423): a zone's time without the zones nested directly inside it, summed per name and sortable, so a parent such as `Render` no longer hides the child that costs the time. `ZoneStats::selfNs`, `ZoneSort::Self`.
 - Lantern Rush island (#440, #470): the arena is a 256 x 192 island with ponds, cliffs, woods and villages that goblins walk around on a flow field, and the crowd grows with the time played and the bearer's level.
 - Lantern Rush play (#461-#464, #471, #472): elemental arrows whose statuses stack, spread and jump, upgrades without a level cap, a horde that flocks and surrounds (`CrowdGrid`), chests, items and timed buffs, a dash, arrows to what is out of view, powder barrels, gold mines that bless and sheep.
 - Lantern Rush sights and sounds (#465-#469): night, rain or a gale with each Goblin Chief, with 2D lights, particles and a color grade; bluish fog and falling leaves; pixel-art glows; burning frames for epic cards; livelier sounds.
