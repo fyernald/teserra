@@ -365,15 +365,16 @@ TEST_CASE("Snapshot: the lens bends the picture and parts red from blue in whole
     const rhi::TextureHandle white = texture(device, 1, 1, {255, 255, 255, 255});
     renderer::FramePacket packet;
     packet.views.push_back(view(10.0F, {.r = 0.05F, .g = 0.05F, .b = 0.07F, .a = 1.0F}));
-    // Thin upright and level bars, so that every shift shows.
-    for (int i = -8; i <= 8; ++i) {
+    // Thin upright and level bars, so that every shift shows. At 10 pixels a unit their edges lie on whole
+    // pixels: an edge through a pixel's center would be rounded either way by different rasterizers.
+    for (int i = -7; i <= 7; ++i) {
         packet.sprites.push_back({.world = at(static_cast<f32>(i) * 1.1F, 0.0F),
-                                  .size = {0.25F, 10.0F},
+                                  .size = {0.2F, 10.0F},
                                   .tint = {.r = 0.9F, .g = 0.9F, .b = 0.9F, .a = 1.0F},
                                   .texture = white});
     }
-    for (int i = -4; i <= 4; ++i) {
-        packet.sprites.push_back({.world = at(0.0F, static_cast<f32>(i) * 1.15F),
+    for (int i = -3; i <= 3; ++i) {
+        packet.sprites.push_back({.world = at(0.0F, static_cast<f32>(i) * 1.2F),
                                   .size = {18.0F, 0.2F},
                                   .tint = {.r = 0.2F, .g = 0.7F, .b = 0.4F, .a = 1.0F},
                                   .texture = white});
