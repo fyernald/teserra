@@ -87,7 +87,7 @@ void burst(ecs::SystemContext& ctx, GameState& state, Happenings& happenings, co
     if (state.autoplay) {
         TESERRA_LOG_INFO(LogCategory::App, "Lantern Rush event: a barrel burst");
     }
-    spawnRemains(ctx, state, art.boom, at + Vec2{0.0F, 0.2F}, 1.4F, layer::burst);
+    spawnRemains(ctx, state, art.boom, at + Vec2{0.0F, 0.2F}, 1.4F, layer::kBurst);
     playSound(ctx, state, art.blast);
     state.shakeRequest += 0.3F;
     happenings.near.clear();
@@ -112,7 +112,7 @@ void burst(ecs::SystemContext& ctx, GameState& state, Happenings& happenings, co
 void barrels(ecs::SystemContext& ctx, GameState& state, Happenings& happenings, const Art& art, Vec2 bearer,
              f32 dt) {
     happenings.arrows.clear();
-    for (auto [entity, transform, bolt] : ctx.view<const scene::Transform, const Bolt>()) {
+    for (const auto& [entity, transform, bolt] : ctx.view<const scene::Transform, const Bolt>()) {
         happenings.arrows.push_back(transform.position2D());
     }
     happenings.bursts.clear();
@@ -306,7 +306,7 @@ void addEvents(scene::Scene& level, const Art& art) {
             return static_cast<f32>(object.properties.getNumber(name).value_or(0.5));
         };
         scene::SpriteRenderer sprite{.pivot = {pivot("pivot_x"), pivot("pivot_y")},
-                                     .layer = layer::actor,
+                                     .layer = layer::kActor,
                                      .sortDepth = -(at.y - base)};
         if (found) {
             sprite.texture = sheet.texture();
@@ -342,7 +342,7 @@ void addEvents(scene::Scene& level, const Art& art) {
                     halo, scene::SpriteRenderer{.texture = filling ? art.aura : art.ring,
                                                 .size = Vec2{kDoorRadius * 2.0F},
                                                 .tint = kShrineGold,
-                                                .layer = layer::ring,
+                                                .layer = layer::kRing,
                                                 .visible = false});
                 level.add<Halo>(halo, Halo{.shrine = entity, .filling = filling});
             }

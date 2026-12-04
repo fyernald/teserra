@@ -17,18 +17,18 @@ namespace lantern {
 
 /// Sprite layers, bottom to top. The tilemap's own layers take the four from `ground`.
 namespace layer {
-inline constexpr teserra::i16 water = 0;  ///< water rocks and the foam along the coast
-inline constexpr teserra::i16 ground = 1; ///< grass, sand, cliffs, the invisible collision layer
-inline constexpr teserra::i16 ring = 5;
-inline constexpr teserra::i16 loot = 6;
-inline constexpr teserra::i16 actor = 10; ///< characters and everything that stands, sorted by their feet
-inline constexpr teserra::i16 bar = 11;
-inline constexpr teserra::i16 shot = 12;
-inline constexpr teserra::i16 number = 13;
-inline constexpr teserra::i16 burst = 14;
-inline constexpr teserra::i16 fog = 16;
-inline constexpr teserra::i16 marker = 17;
-inline constexpr teserra::i16 veil = 18;
+inline constexpr teserra::i16 kWater = 0;  ///< water rocks and the foam along the coast
+inline constexpr teserra::i16 kGround = 1; ///< grass, sand, cliffs, the invisible collision layer
+inline constexpr teserra::i16 kRing = 5;
+inline constexpr teserra::i16 kLoot = 6;
+inline constexpr teserra::i16 kActor = 10; ///< characters and everything that stands, sorted by their feet
+inline constexpr teserra::i16 kBar = 11;
+inline constexpr teserra::i16 kShot = 12;
+inline constexpr teserra::i16 kNumber = 13;
+inline constexpr teserra::i16 kBurst = 14;
+inline constexpr teserra::i16 kFog = 16;
+inline constexpr teserra::i16 kMarker = 17;
+inline constexpr teserra::i16 kVeil = 18;
 } // namespace layer
 
 /// How far below its position the feet of a character drawn at its art's size are, in world units.

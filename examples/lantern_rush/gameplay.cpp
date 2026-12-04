@@ -327,7 +327,7 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
     commands.add<scene::Transform>(
         enemy, scene::Transform{.position = {at, 0.0F}, .scale = {spec.scale, spec.scale, 1.0F}});
     commands.add<scene::SpriteRenderer>(
-        enemy, scene::SpriteRenderer{.layer = layer::actor, .sortDepth = -(at.y - spec.feet())});
+        enemy, scene::SpriteRenderer{.layer = layer::kActor, .sortDepth = -(at.y - spec.feet())});
     commands.add<scene::Collider>(enemy,
                                   scene::Collider{.size = Vec2{spec.body}, .layer = kEnemyLayer, .mask = 0});
     commands.add<Enemy>(enemy, Enemy{.kind = kind,
@@ -438,7 +438,7 @@ void chase(ecs::SystemContext& ctx) {
     std::vector<Wish>& wishes = island.wishes;
     crowd.clear();
     wishes.clear();
-    for (auto [entity, transform, enemy, sprite, animation] : goblins) {
+    for (const auto& [entity, transform, enemy, sprite, animation] : goblins) {
         const EnemySpec spec = specOf(enemy.kind);
         const Vec2 at = transform.position2D();
         const Vec2 feet = footing(at, spec.feet());
@@ -587,7 +587,7 @@ void fire(ecs::SystemContext& ctx) {
                                   .size = art.arrow.size,
                                   .tint = elements > 0 ? tints[(i + state.shotSerial) % elements]
                                                        : Color{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F},
-                                  .layer = layer::shot});
+                                  .layer = layer::kShot});
         const u32 ricochet = state.taken(Upgrade::Ricochet);
         commands.add<Bolt>(bolt, Bolt{.velocity = Vec2{std::cos(angle), std::sin(angle)} * kBoltSpeed,
                                       .life = balance::arrowSeconds(ricochet) *
@@ -613,7 +613,7 @@ void spawnNumber(ecs::SystemContext& ctx, GameState& state, Vec2 at, f32 damage,
                                                   .color = color,
                                                   .align = scene::TextAlign::Center,
                                                   .pivot = {0.5F, 0.0F},
-                                                  .layer = layer::number,
+                                                  .layer = layer::kNumber,
                                                   .emissive = true});
     commands.add<Floating>(number);
     // A pop out of the hit, then a drift upward that slows.
@@ -637,7 +637,7 @@ void addHealthBar(ecs::SystemContext& ctx, const Art& art, ecs::Entity owner) {
         back, scene::SpriteRenderer{.texture = art.white,
                                     .size = Vec2{kWidth + 0.06F, 0.14F},
                                     .tint = {.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 0.8F},
-                                    .layer = layer::bar});
+                                    .layer = layer::kBar});
     commands.add<scene::Parent>(back, scene::Parent{owner});
     const ecs::Entity fill = commands.create();
     commands.add<scene::Transform>(fill,
@@ -647,7 +647,7 @@ void addHealthBar(ecs::SystemContext& ctx, const Art& art, ecs::Entity owner) {
                                     .size = Vec2{kWidth, 0.08F},
                                     .pivot = {0.0F, 0.5F},
                                     .tint = {.r = 0.9F, .g = 0.12F, .b = 0.1F, .a = 1.0F},
-                                    .layer = layer::bar,
+                                    .layer = layer::kBar,
                                     .sortDepth = 1.0F});
     commands.add<scene::Parent>(fill, scene::Parent{owner});
     commands.add<EnemyBar>(fill, EnemyBar{.owner = owner});
@@ -669,7 +669,7 @@ void spawnRemains(ecs::SystemContext& ctx, GameState& state, const Art::Clip& cl
     // Blasts light themselves, even at night.
     commands.add<scene::SpriteRenderer>(
         remains, scene::SpriteRenderer{
-                     .emissive = on == layer::burst, .layer = on, .sortDepth = -(at.y - (kFeet * scale))});
+                     .emissive = on == layer::kBurst, .layer = on, .sortDepth = -(at.y - (kFeet * scale))});
     commands.add<scene::SpriteAnimation>(remains, scene::SpriteAnimation{.clip = clip});
     commands.add<Remains>(remains);
 }
@@ -738,15 +738,15 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
     const f32 size = specOf(enemy.kind).scale;
     if (enemy.kind == EnemyKind::Brute) {
         state.hitStopRequest = std::max(state.hitStopRequest, 0.04F);
-        spawnRemains(ctx, state, art.boom, where, 0.8F, layer::burst); // the powder in the barrel
+        spawnRemains(ctx, state, art.boom, where, 0.8F, layer::kBurst); // the powder in the barrel
         playSound(ctx, state, art.blast, 0.6F);
     } else if (enemy.kind == EnemyKind::Lord) {
         state.hitStopRequest = std::max(state.hitStopRequest, 0.22F);
         state.shakeRequest += 0.9F;
-        spawnRemains(ctx, state, art.boom, where, 1.8F, layer::burst);
+        spawnRemains(ctx, state, art.boom, where, 1.8F, layer::kBurst);
         playSound(ctx, state, art.blast);
     }
-    spawnRemains(ctx, state, art.skull, where, size, layer::actor);
+    spawnRemains(ctx, state, art.skull, where, size, layer::kActor);
     playSound(ctx, state, art.death);
     ecs::Commands& commands = ctx.commands();
     commands.destroy(target);
@@ -787,7 +787,7 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
             gold, scene::SpriteRenderer{.texture = art.gold.texture,
                                         .uv = art.gold.uv,
                                         .size = {width, width * art.gold.size.y / art.gold.size.x},
-                                        .layer = layer::loot});
+                                        .layer = layer::kLoot});
         commands.add<scene::Collider>(gold,
                                       scene::Collider{.size = Vec2{0.4F}, .layer = kSparkLayer, .mask = 0});
         commands.add<Spark>(gold, Spark{.xp = xp});
@@ -949,7 +949,7 @@ void pulse(ecs::SystemContext& ctx) {
                 ring, scene::SpriteRenderer{.texture = art.ring,
                                             .size = Vec2{0.1F},
                                             .tint = {.r = 1.0F, .g = 0.96F, .b = 0.8F, .a = 0.9F},
-                                            .layer = layer::ring});
+                                            .layer = layer::kRing});
             commands.add<Pulse>(ring, Pulse{.maxRadius = balance::pulseRadius(state.pulseLevel),
                                             .damage = balance::pulseDamage(state.pulseLevel)});
             playSound(ctx, state, art.pulse);
@@ -1119,7 +1119,7 @@ void pointAway(ecs::SystemContext& ctx) {
             }
         }
         for (const bool boss : {true, false}) {
-            for (auto [entity, transform, chest] : ctx.view<const scene::Transform, const Chest>()) {
+            for (const auto& [entity, transform, chest] : ctx.view<const scene::Transform, const Chest>()) {
                 if (chest.boss == boss) {
                     point(transform.position2D(), boss ? kBossMarker : kChestMarker);
                 }
@@ -1325,10 +1325,10 @@ void rustleTrees(ecs::SystemContext& ctx) {
     };
     const Vec2 bearer = playerPosition(ctx, state);
     brush(footing(bearer, kFeet));
-    for (auto [entity, transform, enemy] : ctx.view<const scene::Transform, const Enemy>()) {
+    for (const auto& [entity, transform, enemy] : ctx.view<const scene::Transform, const Enemy>()) {
         brush(footing(transform.position2D(), specOf(enemy.kind).feet()));
     }
-    for (auto [entity, transform, bolt] : ctx.view<const scene::Transform, const Bolt>()) {
+    for (const auto& [entity, transform, bolt] : ctx.view<const scene::Transform, const Bolt>()) {
         brush(footing(transform.position2D(), kFeet));
     }
     for (auto [entity, tree, animation] : ctx.view<Tree, scene::SpriteAnimation>()) {
@@ -1373,7 +1373,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
     state.player = level.spawn();
     level.add<scene::Transform>(state.player, scene::Transform{.position = {island.spawn, 0.0F}});
     level.add<scene::SpriteRenderer>(
-        state.player, scene::SpriteRenderer{.layer = layer::actor, .sortDepth = -(island.spawn.y - kFeet)});
+        state.player, scene::SpriteRenderer{.layer = layer::kActor, .sortDepth = -(island.spawn.y - kFeet)});
     level.add<scene::Collider>(state.player,
                                scene::Collider{.size = Vec2{0.7F}, .layer = kPlayerLayer, .mask = 0});
     level.add<Player>(state.player);
@@ -1404,7 +1404,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
                                          .startColor = {.r = 0.6F, .g = 0.45F, .b = 0.25F, .a = 0.5F},
                                          .endColor = {.r = 0.4F, .g = 0.3F, .b = 0.2F, .a = 0.0F},
                                          .blend = scene::SpriteBlend::Alpha,
-                                         .layer = layer::loot});
+                                         .layer = layer::kLoot});
         level.add<Puff>(puff, Puff{.index = i});
     }
     const ecs::Entity flare = level.spawn();
@@ -1422,7 +1422,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
                                       .endSize = 0.1F,
                                       .startColor = {.r = 1.0F, .g = 0.85F, .b = 0.5F, .a = 1.0F},
                                       .endColor = {.r = 1.0F, .g = 0.3F, .b = 0.1F, .a = 0.0F},
-                                      .layer = layer::burst});
+                                      .layer = layer::kBurst});
     level.add<Puff>(flare, Puff{.lord = true});
     const ecs::Entity epic = level.spawn();
     level.add<scene::Transform>(epic);
@@ -1439,14 +1439,15 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
                                      .endSize = 0.1F,
                                      .startColor = {.r = 1.0F, .g = 0.75F, .b = 0.25F, .a = 1.0F},
                                      .endColor = {.r = 0.9F, .g = 0.08F, .b = 0.05F, .a = 0.0F},
-                                     .layer = layer::burst});
+                                     .layer = layer::kBurst});
     level.add<Puff>(epic, Puff{.epic = true});
     // The fog drifts over the world, under the flash (#467).
     const ecs::Entity fog = level.spawn();
     level.add<scene::Transform>(fog);
-    level.add<scene::SpriteRenderer>(
-        fog, scene::SpriteRenderer{
-                 .texture = art.white, .size = Vec2{40.0F, 24.0F}, .material = art.fog, .layer = layer::fog});
+    level.add<scene::SpriteRenderer>(fog, scene::SpriteRenderer{.texture = art.white,
+                                                                .size = Vec2{40.0F, 24.0F},
+                                                                .material = art.fog,
+                                                                .layer = layer::kFog});
     level.add<Fog>(fog);
     scene::setParent(world, fog, state.camera);
     world.resource<scene::Wind>().velocity = {0.22F, 0.0F};
@@ -1457,7 +1458,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         level.add<scene::SpriteRenderer>(marker, scene::SpriteRenderer{.texture = art.marker,
                                                                        .size = Vec2{0.8F},
                                                                        .emissive = true,
-                                                                       .layer = layer::marker,
+                                                                       .layer = layer::kMarker,
                                                                        .visible = false});
         level.add<Marker>(marker, Marker{.index = i});
     }
@@ -1468,7 +1469,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
                                                                  .size = Vec2{40.0F, 24.0F},
                                                                  .blend = scene::SpriteBlend::Additive,
                                                                  .emissive = true,
-                                                                 .layer = layer::veil,
+                                                                 .layer = layer::kVeil,
                                                                  .visible = false});
     level.add<ScreenFlash>(veil);
     scene::setParent(world, veil, state.camera);
@@ -1707,7 +1708,7 @@ void applyUpgrade(ecs::World& world, GameState& state, Upgrade upgrade) {
             const ecs::Entity ember = world.create();
             world.add<scene::Transform>(ember);
             world.add<scene::SpriteRenderer>(ember,
-                                             scene::SpriteRenderer{.emissive = true, .layer = layer::shot});
+                                             scene::SpriteRenderer{.emissive = true, .layer = layer::kShot});
             addNightLight(world, ember, 2.2F, {.r = 1.0F, .g = 0.5F, .b = 0.15F, .a = 1.0F}, 0.8F);
             world.add<scene::SpriteAnimation>(
                 ember, scene::SpriteAnimation{.clip = world.resource<Art>().fire,
@@ -1725,7 +1726,7 @@ void applyUpgrade(ecs::World& world, GameState& state, Upgrade upgrade) {
                                               .startColor = {.r = 1.0F, .g = 0.4F, .b = 0.05F, .a = 0.35F},
                                               .endColor = {.r = 0.3F, .g = 0.1F, .b = 0.0F, .a = 0.0F},
                                               .blend = scene::SpriteBlend::Alpha,
-                                              .layer = layer::loot});
+                                              .layer = layer::kLoot});
             ++state.embers;
             break;
         }

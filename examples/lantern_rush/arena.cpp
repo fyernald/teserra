@@ -78,7 +78,7 @@ void placeProps(scene::Scene& level, const Art& art, const assets::TiledMap& map
                       .uv = sheet.uv(*region),
                       .size = sheet.worldSize(*region),
                       .pivot = {numberOf(object, "pivot_x", 0.5F), numberOf(object, "pivot_y", 0.5F)},
-                      .layer = water ? layer::water : layer::actor,
+                      .layer = water ? layer::kWater : layer::kActor,
                       .sortDepth = water ? 0.0F : -(at.y - baseOf(object.name))});
         if (object.name == "tree") {
             // Still until something brushes past (rustleTrees).
@@ -104,7 +104,7 @@ void placeProps(scene::Scene& level, const Art& art, const assets::TiledMap& map
                                                .startColor = {.r = 0.62F, .g = 0.68F, .b = 0.07F, .a = 1.0F},
                                                .endColor = {.r = 0.85F, .g = 0.3F, .b = 0.02F, .a = 0.75F},
                                                .blend = scene::SpriteBlend::Alpha,
-                                               .layer = layer::shot,
+                                               .layer = layer::kShot,
                                                .startAngleJitter = 3.14F,
                                                .angularVelocityJitter = 1.4F,
                                                .swayAmplitude = 0.28F,
@@ -142,7 +142,7 @@ void placeFoam(scene::Scene& level, const Art& art, const scene::TilemapLayer& g
             level.add<scene::Transform>(
                 foam,
                 scene::Transform{.position = {static_cast<f32>(x) + 0.5F, static_cast<f32>(y) + 0.5F, 0.0F}});
-            level.add<scene::SpriteRenderer>(foam, scene::SpriteRenderer{.layer = layer::water});
+            level.add<scene::SpriteRenderer>(foam, scene::SpriteRenderer{.layer = layer::kWater});
             level.add<scene::SpriteAnimation>(foam, scene::SpriteAnimation{.clip = art.foam});
         }
     }
@@ -186,7 +186,7 @@ bool buildIsland(scene::Scene& level, const Art& art, Island& island) {
     level.add<scene::Transform>(island.map);
     level.add<scene::Tilemap>(island.map, std::move(*tiles));
     level.add<scene::TilemapRenderer>(island.map,
-                                      scene::TilemapRenderer{.tileset = art.ground, .layer = layer::ground});
+                                      scene::TilemapRenderer{.tileset = art.ground, .layer = layer::kGround});
     return true;
 }
 

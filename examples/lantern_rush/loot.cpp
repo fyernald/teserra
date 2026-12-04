@@ -36,7 +36,7 @@ void spawnPickup(ecs::SystemContext& ctx, GameState& state, const Art& art, Item
     commands.add<scene::SpriteRenderer>(pickup,
                                         scene::SpriteRenderer{.texture = art.items[static_cast<usize>(item)],
                                                               .size = Vec2{0.7F},
-                                                              .layer = layer::loot,
+                                                              .layer = layer::kLoot,
                                                               .sortDepth = 1.0F});
     commands.add<scene::Collider>(pickup,
                                   scene::Collider{.size = Vec2{0.5F}, .layer = kItemLayer, .mask = 0});
@@ -56,7 +56,7 @@ void spawnChest(ecs::SystemContext& ctx, const Art& art, Vec2 at, bool boss) {
     commands.add<scene::SpriteRenderer>(chest,
                                         scene::SpriteRenderer{.texture = boss ? art.bossChest : art.chest,
                                                               .size = Vec2{boss ? 1.3F : 1.0F},
-                                                              .layer = layer::actor,
+                                                              .layer = layer::kActor,
                                                               .sortDepth = -(at.y - 0.3F)});
     commands.add<scene::Collider>(chest, scene::Collider{.size = Vec2{0.8F}, .layer = kItemLayer, .mask = 0});
     commands.add<Chest>(chest, Chest{.boss = boss});
@@ -77,7 +77,7 @@ void announce(ecs::SystemContext& ctx, GameState& state, Vec2 at, std::string_vi
                                                 .color = {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F},
                                                 .align = scene::TextAlign::Center,
                                                 .pivot = {0.5F, 0.0F},
-                                                .layer = layer::number,
+                                                .layer = layer::kNumber,
                                                 .emissive = true});
     commands.add<Floating>(text, Floating{.life = 1.2F});
     scene::Tween tween;
@@ -167,11 +167,11 @@ void loot(ecs::SystemContext& ctx) {
             nearest = at;
         }
     };
-    for (auto [entity, transform, chest] : ctx.view<const scene::Transform, const Chest>()) {
+    for (const auto& [entity, transform, chest] : ctx.view<const scene::Transform, const Chest>()) {
         chests += chest.boss ? 0U : 1U;
         consider(transform.position2D());
     }
-    for (auto [entity, transform, pickup] : ctx.view<const scene::Transform, const Pickup>()) {
+    for (const auto& [entity, transform, pickup] : ctx.view<const scene::Transform, const Pickup>()) {
         consider(transform.position2D());
     }
     // The demo also goes to a mine that is ready, to show its blessing.
