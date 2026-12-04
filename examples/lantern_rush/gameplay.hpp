@@ -31,6 +31,8 @@ inline constexpr u32 kSparkLayer = 1U << 2U;
 inline constexpr u32 kItemLayer = 1U << 3U;
 
 struct Player {};
+/// The quad the fog is drawn on.
+struct Fog {};
 
 /// The goblins (art.hpp's enemy sheets are in this order).
 enum class EnemyKind : teserra::u8 {
@@ -229,6 +231,8 @@ struct GameState {
     /// The menus' settings, kept across rounds.
     bool settingsOpen = false;
     bool muted = false;
+    /// The drifting fog, switched in the settings.
+    bool fog = true;
     f32 musicVolume = 0.7F;
     f32 effectsVolume = 1.0F;
     /// Where goblins fell this frame, for the puffs (at most kMaxPuffs; the rest go without).
@@ -275,6 +279,8 @@ TESERRA_COMPONENT(lantern::Ember, "LanternEmber");
 TESERRA_COMPONENT(lantern::Remains, "LanternRemains");
 TESERRA_COMPONENT(lantern::Pickup, "LanternPickup");
 TESERRA_COMPONENT(lantern::Chest, "LanternChest");
+TESERRA_COMPONENT(lantern::Fog, "LanternFog");
+TESERRA_COMPONENT(lantern::Leaves, "LanternLeaves");
 TESERRA_COMPONENT(lantern::Pulse, "LanternPulse");
 TESERRA_COMPONENT(lantern::Spark, "LanternSpark");
 TESERRA_COMPONENT(lantern::Floating, "LanternFloating");

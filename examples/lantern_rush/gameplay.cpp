@@ -1069,6 +1069,21 @@ void puffSmoke(ecs::SystemContext& ctx) {
     state.epicBurst = false;
 }
 
+// The fog shows while it is switched on, and leaves fall only from the trees the camera can see.
+void weather(ecs::SystemContext& ctx) {
+    const GameState& state = ctx.resource<const GameState>();
+    for (auto [entity, sprite, fog] : ctx.view<scene::SpriteRenderer, const Fog>()) {
+        sprite.visible = state.fog;
+    }
+    const scene::Transform* camera = ctx.tryGet<const scene::Transform>(state.camera);
+    const Vec2 center = camera != nullptr ? camera->position2D() : Vec2{};
+    for (auto [entity, transform, emitter, leaves] :
+         ctx.view<const scene::Transform, scene::ParticleEmitter, const Leaves>()) {
+        const Vec2 offset = transform.position2D() - center;
+        emitter.rate = std::abs(offset.x) < 14.0F && std::abs(offset.y) < 9.0F ? 0.9F : 0.0F;
+    }
+}
+
 // The epic flash: an ember-colored veil across the view that fades out, over the world and under the text.
 void screenFlash(ecs::SystemContext& ctx) {
     GameState& state = ctx.resource<GameState>();
@@ -1314,6 +1329,16 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
                                      .endColor = {.r = 0.9F, .g = 0.08F, .b = 0.05F, .a = 0.0F},
                                      .layer = layer::burst});
     level.add<Puff>(epic, Puff{.epic = true});
+    // The fog drifts over the world, under the flash (#467).
+    const ecs::Entity fog = level.spawn();
+    level.add<scene::Transform>(fog);
+    level.add<scene::SpriteRenderer>(
+        fog, scene::SpriteRenderer{
+                 .texture = art.white, .size = Vec2{40.0F, 24.0F}, .material = art.fog, .layer = layer::fog});
+    level.add<Fog>(fog);
+    scene::setParent(world, fog, state.camera);
+    world.resource<scene::Wind>().velocity = {0.22F, 0.0F};
+
     const ecs::Entity veil = level.spawn();
     level.add<scene::Transform>(veil);
     level.add<scene::SpriteRenderer>(veil, scene::SpriteRenderer{.texture = art.white,
@@ -1470,6 +1495,14 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .writes<scene::Transform>()
         .reads<EnemyBar>()
         .after("lantern_float_numbers");
+    systems.add(Phase::Update, "lantern_weather", weather)
+        .readsResource<GameState>()
+        .reads<scene::Transform>()
+        .writes<scene::SpriteRenderer>()
+        .writes<scene::ParticleEmitter>()
+        .reads<Fog>()
+        .reads<Leaves>()
+        .after("lantern_hit_looks");
     systems.add(Phase::Update, "lantern_screen_flash", screenFlash)
         .writesResource<GameState>()
         .readsResource<scene::Time>()
@@ -1650,6 +1683,7 @@ void restart(ecs::World& world) {
                                             .seed = old.seed,
                                             .offerSerial = old.offerSerial,
                                             .muted = old.muted,
+                                            .fog = old.fog,
                                             .musicVolume = old.musicVolume,
                                             .effectsVolume = old.effectsVolume,
                                             .stressEnemies = old.stressEnemies,

@@ -26,6 +26,7 @@ inline constexpr teserra::i16 bar = 11;
 inline constexpr teserra::i16 shot = 12;
 inline constexpr teserra::i16 number = 13;
 inline constexpr teserra::i16 burst = 14;
+inline constexpr teserra::i16 fog = 16;
 inline constexpr teserra::i16 veil = 18;
 } // namespace layer
 
@@ -38,6 +39,9 @@ struct Tree {
     bool touched = false;  ///< something is at the trunk this frame
     bool occupied = false; ///< something was there last frame, so staying does not shake it again
 };
+
+/// A tree's falling leaves: its emitter, which only runs while the camera is near.
+struct Leaves {};
 
 /// Where a goblin wants to go this frame, and where the crowd lets it.
 struct Wish {

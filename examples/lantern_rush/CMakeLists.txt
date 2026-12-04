@@ -7,7 +7,7 @@ teserra_check_public_includes(teserra_lantern_rush)
 teserra_copy_assets(teserra_lantern_rush)
 # The shaders of the game's own materials, into assets/shaders/ there.
 teserra_add_shaders(teserra_lantern_rush OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/assets
-    SOURCES shaders/card_flame.vert shaders/card_flame.frag)
+    SOURCES shaders/card_flame.vert shaders/card_flame.frag shaders/fog.vert shaders/fog.frag)
 
 # Smoke runs (docs/guides/testing-strategy.md#example-smoke-runs), also with the debug UI open: 1,200 frames of
 # the autoplay demo, in which the bearer wanders with every weapon and picks its level-up upgrades.

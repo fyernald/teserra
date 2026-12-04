@@ -84,6 +84,32 @@ void placeProps(scene::Scene& level, const Art& art, const assets::TiledMap& map
             level.add<scene::SpriteAnimation>(
                 prop, scene::SpriteAnimation{.clip = art.tree, .playing = false, .setSize = false});
             level.add<Tree>(prop, Tree{.trunk = at});
+            // Leaves come loose in the canopy, sway and turn on their way down (#467).
+            const teserra::ecs::Entity canopy = level.spawn();
+            level.add<scene::Transform>(canopy, scene::Transform{.position = {at + Vec2{0.0F, 0.45F}, 0.0F}});
+            level.add<scene::ParticleEmitter>(
+                canopy, scene::ParticleEmitter{.texture = art.leaf,
+                                               .rate = 0.0F,
+                                               .maxParticles = 8,
+                                               .lifetime = 3.2F,
+                                               .lifetimeJitter = 0.8F,
+                                               .speed = 0.15F,
+                                               .speedJitter = 0.1F,
+                                               .spawnArea = {0.6F, 0.5F},
+                                               .gravity = {0.0F, -0.55F},
+                                               .drag = 0.7F,
+                                               .startSize = 0.25F,
+                                               .endSize = 0.22F,
+                                               .startColor = {.r = 0.62F, .g = 0.68F, .b = 0.07F, .a = 1.0F},
+                                               .endColor = {.r = 0.85F, .g = 0.3F, .b = 0.02F, .a = 0.75F},
+                                               .blend = scene::SpriteBlend::Alpha,
+                                               .layer = layer::shot,
+                                               .startAngleJitter = 3.14F,
+                                               .angularVelocityJitter = 1.4F,
+                                               .swayAmplitude = 0.28F,
+                                               .swayFrequency = 0.55F,
+                                               .windInfluence = 1.0F});
+            level.add<Leaves>(canopy);
             const IVec2 cell = island.walk.cellAt(at);
             if (island.walk.contains(cell)) {
                 island.trees[(static_cast<teserra::usize>(cell.y) * island.walk.width()) +

@@ -22,6 +22,7 @@ enum class MenuAction : teserra::u8 {
     Settings,
     Back,
     Mute,
+    Fog,
     Pause,
     Choose
 };
