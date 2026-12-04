@@ -81,6 +81,9 @@ struct Hud {
     ecs::Entity kills;
     ecs::Entity boss;
     ecs::Entity bossBar;
+    /// The time until the next Goblin Chief, where the boss bar is while no chief lives (#510).
+    ecs::Entity countdown;
+    ecs::Entity countdownText;
     std::array<ecs::Entity, kWeapons.size()> weapons;
     std::array<ecs::Entity, kWeapons.size()> weaponTexts;
     /// The items that last, with their seconds left.
@@ -283,6 +286,9 @@ void buildScreens(Builder& build, Hud& hud) {
                  build.art.ribbonRed, "Goblin Chief", 20.0F);
     hud.bossBar =
         build.bar(hud.boss, scene::UiRect::anchored({0.5F, 0.0F}, {0.0F, 0.0F}, {520.0F, 16.0F}), kRed);
+    hud.countdown =
+        build.panel(hud.hud, scene::UiRect::anchored({0.5F, 1.0F}, {0.0F, -68.0F}, {250.0F, 32.0F}), 0.5F);
+    hud.countdownText = build.label(hud.countdown, scene::UiRect::filled(), "", 19.0F, kInk);
     hud.weather =
         build.panel(hud.hud, scene::UiRect::anchored({0.5F, 1.0F}, {0.0F, -140.0F}, {540.0F, 34.0F}), 0.55F);
     hud.weatherText = build.label(hud.weather, scene::UiRect::filled(), "", 19.0F, kInk);
@@ -507,6 +513,17 @@ void updateHud(ecs::SystemContext& ctx) {
 
     const Enemy* lord = state.lord == ecs::Entity{} ? nullptr : ctx.tryGet<const Enemy>(state.lord);
     setVisible(ctx, hud.boss, lord != nullptr);
+    // While no chief lives, the time until the next one takes the boss bar's place.
+    setVisible(ctx, hud.countdown, lord == nullptr);
+    if (lord == nullptr) {
+        const f32 left = balance::chiefDueIn(state.seconds, state.nextLordSeconds);
+        if (left > 0.0F) {
+            const u32 shown = balance::countdownSeconds(left);
+            setText(ctx, hud.countdownText, std::format("Chief in {}:{:02}", shown / 60, shown % 60));
+        } else {
+            setText(ctx, hud.countdownText, "A Goblin Chief is coming");
+        }
+    }
     if (lord != nullptr) {
         if (scene::UiProgressBar* bar = ctx.tryGet<scene::UiProgressBar>(hud.bossBar)) {
             bar->value = std::max(lord->health, 0.0F) / lord->maxHealth;

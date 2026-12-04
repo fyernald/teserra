@@ -398,7 +398,7 @@ void spawnWaves(ecs::SystemContext& ctx) {
     }
     state.spawnBudget = std::min(state.spawnBudget, 1.0F);
     // The Goblin Chief, one at a time.
-    if (state.seconds >= state.nextLordSeconds && state.lord == ecs::Entity{}) {
+    if (balance::chiefIsDue(state.seconds, state.nextLordSeconds) && state.lord == ecs::Entity{}) {
         if (const std::optional<Vec2> at = spawnPoint(state, island, around, specOf(EnemyKind::Lord))) {
             state.lord = spawnEnemy(ctx, state, art, *at, EnemyKind::Lord);
             state.nextLordSeconds = state.seconds + balance::kLordEverySeconds;
