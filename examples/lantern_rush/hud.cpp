@@ -112,6 +112,8 @@ struct Hud {
     ecs::Entity fogText;
     ecs::Entity pauseButton;
     ecs::Entity wallText;
+    ecs::Entity relic;
+    ecs::Entity relicText;
     // The screen shown last frame, to focus a button when it changes.
     int screen = -1;
 };
@@ -316,6 +318,10 @@ void buildScreens(Builder& build, Hud& hud) {
     const ecs::Entity wall =
         build.panel(hud.hud, scene::UiRect::anchored({1.0F, 1.0F}, {-12.0F, -128.0F}, {180.0F, 38.0F}), 0.4F);
     hud.wallText = build.label(wall, scene::UiRect::filled(), "", 17.0F, kInk);
+    // The relic taken (#499), under the items in effect.
+    hud.relic =
+        build.panel(hud.hud, scene::UiRect::anchored({0.0F, 1.0F}, {12.0F, -184.0F}, {208.0F, 38.0F}), 0.4F);
+    hud.relicText = build.label(hud.relic, scene::UiRect::filled(), "", 17.0F, kInk);
     hud.boss = build.rect(hud.hud, scene::UiRect::anchored({0.5F, 1.0F}, {0.0F, -68.0F}, {520.0F, 66.0F}));
     build.ribbon(hud.boss, scene::UiRect::anchored({0.5F, 1.0F}, {0.0F, 0.0F}, {280.0F, 44.0F}),
                  build.art.ribbonRed, "Goblin Chief", 20.0F);
@@ -564,6 +570,10 @@ void updateHud(ecs::SystemContext& ctx) {
         }
     }
 
+    setVisible(ctx, hud.relic, state.relic.has_value());
+    if (state.relic) {
+        setText(ctx, hud.relicText, std::string(kRelics[static_cast<usize>(*state.relic)].name));
+    }
     setVisible(ctx, hud.omen, state.bannerLeft > 0.0F);
     if (state.bannerLeft > 0.0F) {
         setText(ctx, hud.omenText, std::string(state.banner));

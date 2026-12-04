@@ -103,7 +103,8 @@ void take(ecs::SystemContext& ctx, GameState& state, const Art& art, Item item, 
     }
     state.buffs.take(item);
     if (item == Item::Meat) {
-        state.health = std::min(state.maxHealth, state.health + (state.maxHealth * balance::kMeatHeals));
+        state.health = std::min(state.maxHealth,
+                                state.health + (state.maxHealth * balance::kMeatHeals * state.boons.healing));
     }
     announce(ctx, state, at, kItems[static_cast<usize>(item)].name);
     playSound(ctx, state, art.item);

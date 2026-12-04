@@ -47,7 +47,8 @@ void collectGold(ecs::SystemContext& ctx) {
     const Vec2 player = bearer != nullptr ? bearer->position2D() : Vec2{};
     // Bags inside the pickup radius start flying to the bearer.
     std::vector<ecs::Entity> inReach;
-    const f32 reach = state.pickupRadius * (state.sky.is(Weather::Night) ? balance::kNightReach : 1.0F);
+    const f32 reach =
+        state.pickupRadius * state.boons.reach * (state.sky.is(Weather::Night) ? balance::kNightReach : 1.0F);
     scene::queryRadius(ctx.resource<const scene::CollisionState>(), player, reach, kSparkLayer, inReach);
     for (const ecs::Entity entity : inReach) {
         if (Spark* spark = ctx.tryGet<Spark>(entity)) {

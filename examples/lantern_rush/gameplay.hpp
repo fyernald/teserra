@@ -13,6 +13,7 @@
 #include "gold.hpp"
 #include "items.hpp"
 #include "offer.hpp"
+#include "relics.hpp"
 #include "sound.hpp"
 #include "view.hpp"
 #include "weather.hpp"
@@ -203,6 +204,7 @@ enum class Deal : teserra::u8 {
     BossChest, ///< upgrades, rarer ones far more often
     Chest,     ///< items to choose from (#486)
     Rune,      ///< upgrades already held, one level more (#494)
+    Relic,     ///< one for the round, as it starts (#499)
 };
 
 /// The round: the player's stats, progress and the level-up on offer (a world resource).
@@ -246,6 +248,13 @@ struct GameState {
     std::optional<Item> chosenItem{};
     /// The nearest chest or item, which the demo's bearer goes for.
     std::optional<Vec2> lootAt{};
+    /// The relic taken as the round started and what it changes (#499); whether it is still to be offered,
+    /// and whether its chest is still to be put down.
+    std::optional<lantern::Relic> relic{};
+    RelicEffects boons{};
+    std::array<lantern::Relic, kRelicChoices> relicCards{};
+    bool relicDue = true;
+    bool relicChest = false;
     /// The island's omens (#498): how many have come, when the next does (negative: not yet set), the goblins
     /// running their own way, the treasure goblin, and the banner naming what comes.
     u32 omens = 0;

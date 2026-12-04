@@ -6,7 +6,7 @@
 //   mouse, arrows, d-pad         menus: click, or move the focus and press Enter (gamepad A)
 //   WASD / arrows / left stick   move; or hold the left mouse button to walk toward the cursor
 //   Space, right click, A        dash (#471)
-//   1, 2, 3                      choose a level-up card
+//   1, 2, 3                      choose a card: a relic as the round starts (#499), upgrades, items
 //   Tab, Y (held), the Map button  the island's map (#495)
 //   middle drag; Q, RB (held)    draw a trail wall; or lay one where the bearer walks (#496)
 //   Esc (or Back, Start)         pause and resume; Esc on the title and game-over screens quits

@@ -123,6 +123,10 @@ teserra::ecs::Entity spawnEnemy(teserra::ecs::SystemContext& ctx, GameState& sta
 /// A chest on the ground at `at` (loot.cpp).
 void spawnChest(teserra::ecs::SystemContext& ctx, const Art& art, teserra::Vec2 at, bool boss);
 
+/// The relics (relics.cpp): the system that offers them, and what taking one changes.
+void addRelics(teserra::scene::Scene& level);
+void takeRelic(teserra::ecs::World& world, GameState& state, Relic relic);
+
 /// Adds the system of chests and items.
 void addLoot(teserra::scene::Scene& level);
 

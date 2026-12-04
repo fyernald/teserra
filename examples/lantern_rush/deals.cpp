@@ -1,5 +1,5 @@
-// The card screens (#445, #486, #494): what each deals, what its cards show and what choosing one does. The
-// rules of the draws are in offer.hpp and items.hpp.
+// The card screens (#445, #486, #494, #499): what each deals, what its cards show and what choosing one does.
+// The rules of the draws are in offer.hpp and items.hpp.
 
 #include "deals.hpp"
 
@@ -33,6 +33,10 @@ void drawCards(GameState& state) {
             break;
         case Deal::Rune:
             state.offer = drawOwned(state.upgradeLevels, random);
+            break;
+        case Deal::Relic:
+            state.relicCards = drawRelics(random);
+            state.offer = {.count = static_cast<teserra::u32>(kRelicChoices)};
             break;
         case Deal::Chest:
             state.itemCards = drawItems(random);
@@ -72,6 +76,24 @@ CardFace cardFace(const GameState& state, const Art& art, usize index) {
                 .rarity = rarity,
                 .icon = &art.icons[at]};
     }
+    if (state.deal == Deal::Relic) {
+        const Relic relic = state.relicCards[index];
+        const RelicSpec& spec = kRelics[static_cast<usize>(relic)];
+        // In the order of Relic.
+        const std::array<const Art::Image*, kRelicCount> icons{
+            &art.icons[static_cast<usize>(Upgrade::Might)],
+            &art.icons[static_cast<usize>(Upgrade::Reach)],
+            &art.icons[static_cast<usize>(Upgrade::Speed)],
+            &art.chest,
+            &art.icons[static_cast<usize>(Upgrade::Pierce)],
+            &art.icons[static_cast<usize>(Upgrade::BurnTrail)]};
+        return {.tier = "Relic",
+                .title = std::string(spec.name),
+                .detail = std::string(spec.good),
+                .footer = std::format("but {}", spec.price),
+                .rarity = Rarity::Rare,
+                .icon = icons[static_cast<usize>(relic)]};
+    }
     const auto at = static_cast<usize>(state.itemCards[index]);
     const ItemSpec& item = kItems[at];
     return {.tier = std::string(
@@ -91,6 +113,8 @@ std::string dealHeading(const GameState& state) {
             return "A chest!  Take one";
         case Deal::Rune:
             return "A rune!  Raise one";
+        case Deal::Relic:
+            return "Take a relic";
         case Deal::LevelUp:
             break;
     }
@@ -122,7 +146,7 @@ void deal(ecs::SystemContext& ctx, GameState& state, Deal kind) {
     const Art& art = ctx.resource<const Art>();
     if (kind == Deal::LevelUp) {
         playSound(ctx, state, state.offer.best() == Rarity::Rare ? art.rareOffer : art.levelUp);
-    } else if (kind == Deal::Rune) {
+    } else if (kind == Deal::Rune || kind == Deal::Relic) {
         playSound(ctx, state, art.rareOffer);
     } else if (kind == Deal::BossChest) {
         playSound(ctx, state, art.epicOffer, 0.8F);
@@ -156,6 +180,8 @@ void chooseCard(ecs::World& world, usize index) {
     }
     if (dealsUpgrades(state.deal)) {
         applyUpgrade(world, state, state.offer.choices[index]);
+    } else if (state.deal == Deal::Relic) {
+        takeRelic(world, state, state.relicCards[index]);
     } else {
         state.chosenItem = state.itemCards[index];
     }

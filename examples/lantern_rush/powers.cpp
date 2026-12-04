@@ -539,7 +539,7 @@ void cards(ecs::SystemContext& ctx) {
     // Leeched health trickles in, at most so much a second; no more than a second's worth waits.
     const f32 perSecond = balance::leechPerSecond(state.taken(Upgrade::Leech));
     const f32 healed = std::min(state.healBank, perSecond * dt);
-    state.health = std::min(state.maxHealth, state.health + healed);
+    state.health = std::min(state.maxHealth, state.health + (healed * state.boons.healing));
     state.healBank = std::min(state.healBank - healed, perSecond);
 }
 

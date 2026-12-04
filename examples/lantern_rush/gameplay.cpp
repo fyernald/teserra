@@ -201,7 +201,8 @@ void movePlayer(ecs::SystemContext& ctx) {
     }
     // Space, the gamepad's A or a right click dashes the way the bearer walks (or faces, standing); the demo
     // dashes whenever it can.
-    state.dash.cool(state.sky.is(Weather::Wind) ? dt * balance::kWindDashRecovery : dt);
+    state.dash.cool((state.sky.is(Weather::Wind) ? dt * balance::kWindDashRecovery : dt) *
+                    state.boons.dashRecovery);
     if (dashPressed || (state.autoplay && (state.moving || !state.runeGoal || state.chaseGoal))) {
         Vec2 way = clicked ? toPointer : direction;
         if (teserra::math::length(way) < 0.1F) {
@@ -213,7 +214,8 @@ void movePlayer(ecs::SystemContext& ctx) {
         }
     }
     const scene::TilemapQuery query(*map, teserra::Mat4{1.0F});
-    const f32 pace = state.speed * (state.buffs.active(Item::Boots) ? balance::kBootsSpeed : 1.0F) *
+    const f32 pace = state.speed * state.boons.speed *
+                     (state.buffs.active(Item::Boots) ? balance::kBootsSpeed : 1.0F) *
                      (state.sky.is(Weather::Wind) ? balance::kWindPace : 1.0F);
     const Vec2 next = walk(query, *walls, transform->position2D(),
                            (direction * (pace * dt)) + state.dash.take(dt), kBearerWidth, kFeet, true);
@@ -335,7 +337,8 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
                        f32 toughness) {
     const EnemySpec spec = specOf(kind);
     const f32 toughening = std::max(0.0F, state.seconds - balance::kToughnessFrom);
-    f32 health = spec.stats.health * (1.0F + (toughening / balance::kToughnessSeconds)) * toughness;
+    f32 health = spec.stats.health * (1.0F + (toughening / balance::kToughnessSeconds)) * toughness *
+                 state.boons.goblinHealth;
     if (kind == EnemyKind::Lord) {
         health *=
             balance::lordStrength(++state.lords) * (state.autoplay ? balance::kDemoChiefToughness : 1.0F);
@@ -348,11 +351,12 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
         enemy, scene::SpriteRenderer{.layer = layer::kActor, .sortDepth = -(at.y - spec.feet())});
     commands.add<scene::Collider>(enemy,
                                   scene::Collider{.size = Vec2{spec.body}, .layer = kEnemyLayer, .mask = 0});
-    commands.add<Enemy>(enemy, Enemy{.kind = kind,
-                                     .health = health,
-                                     .maxHealth = health,
-                                     .speed = spec.stats.speed + (state.random() * 0.4F),
-                                     .xp = spec.stats.xp});
+    commands.add<Enemy>(enemy,
+                        Enemy{.kind = kind,
+                              .health = health,
+                              .maxHealth = health,
+                              .speed = (spec.stats.speed + (state.random() * 0.4F)) * state.boons.goblinSpeed,
+                              .xp = spec.stats.xp});
     // Each starts somewhere in its run, so a crowd does not move in step.
     commands.add<scene::SpriteAnimation>(
         enemy, scene::SpriteAnimation{.clip = enemyClip(art, kind, EnemyAction::Run, Facing::Right),
@@ -793,8 +797,9 @@ void playSound(ecs::SystemContext& ctx, GameState& state, const Art::Cue& cue, f
 
 void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs::Entity target, Enemy& enemy,
                  const Blow& blow) {
-    const f32 damage =
-        blow.damage * state.might * (state.buffs.active(Item::Bracelet) ? balance::kBraceletDamage : 1.0F);
+    const f32 damage = blow.damage * state.might *
+                       (state.buffs.active(Item::Bracelet) ? balance::kBraceletDamage : 1.0F) *
+                       (enemy.kind == EnemyKind::Lord ? state.boons.chiefDamage : state.boons.damage);
     state.healBank += std::min(damage, std::max(enemy.health, 0.0F)) * state.leech;
     enemy.health -= damage;
     const scene::Transform* transform = ctx.tryGet<const scene::Transform>(target);
@@ -1685,6 +1690,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
     addRunes(level);
     addWalls(level, art);
     addOmens(level);
+    addRelics(level);
     return true;
 }
 
@@ -1710,8 +1716,9 @@ void applyUpgrade(ecs::World& world, GameState& state, Upgrade upgrade) {
             state.pierce = level;
             break;
         case Upgrade::Vigor:
-            state.maxHealth = balance::maxHealth(level);
-            state.health = std::min(state.maxHealth, state.health + balance::kVigorHeal);
+            state.maxHealth = balance::maxHealth(level) * state.boons.health;
+            state.health =
+                std::min(state.maxHealth, state.health + (balance::kVigorHeal * state.boons.healing));
             break;
         case Upgrade::Embers: {
             state.emberDamage = balance::emberDamage(level);
