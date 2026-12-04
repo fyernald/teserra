@@ -6,6 +6,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
+#include <cmath>
+#include <cstddef>
+#include <string>
 
 using namespace lantern;
 using Catch::Approx;
@@ -30,6 +33,16 @@ TEST_CASE("Lantern Rush: drops and chests hold items by their weights", "[lanter
     // A magnet is a rare find on the ground.
     CHECK(kItems[static_cast<std::size_t>(Item::Magnet)].dropWeight <
           kItems[static_cast<std::size_t>(Item::Meat)].dropWeight);
+}
+
+TEST_CASE("Lantern Rush: the item cards say what the rules do", "[lantern_rush][items]") {
+    const auto says = [](Item item, float share) {
+        const std::string percent = std::to_string(static_cast<int>(std::lround(share * 100.0F))) + "%";
+        return kItems[static_cast<std::size_t>(item)].detail.find(percent) != std::string_view::npos;
+    };
+    CHECK(says(Item::Meat, balance::kMeatHeals));
+    CHECK(says(Item::Bracelet, balance::kBraceletDamage - 1.0F));
+    CHECK(says(Item::Boots, balance::kBootsSpeed - 1.0F));
 }
 
 TEST_CASE("Lantern Rush: a chest offers different items", "[lantern_rush][items]") {
