@@ -958,31 +958,6 @@ void pulse(ecs::SystemContext& ctx) {
     }
 }
 
-} // namespace
-
-// The level-up's cards, and what their rarity sets off: a sound per tier, and for an epic one a burst of
-// light around the bearer and a flash across the screen.
-void offerLevelUp(ecs::SystemContext& ctx, GameState& state) {
-    state.offer = drawOffer([&state] { return state.random(); }, state.upgradeLevels);
-    ++state.offerSerial;
-    state.chestOffer = false;
-    const Art& art = ctx.resource<const Art>();
-    playSound(ctx, state, state.offer.best() == Rarity::Rare ? art.rareOffer : art.levelUp);
-    if (state.autoplay) {
-        std::string line;
-        for (u32 i = 0; i < state.offer.count; ++i) {
-            const Upgrade upgrade = state.offer.choices[i];
-            const auto at = static_cast<usize>(upgrade);
-            std::format_to(std::back_inserter(line), "{}{} '{}'", i == 0 ? "" : ", ",
-                           kRarities[static_cast<usize>(kUpgrades[at].rarity)].name,
-                           upgradeText(upgrade, state.upgradeLevels[at] + 1));
-        }
-        TESERRA_LOG_INFO(teserra::LogCategory::App, "Lantern Rush offer at level {}: {}", state.level, line);
-    }
-}
-
-namespace {
-
 void hurtPlayer(ecs::SystemContext& ctx) {
     GameState& state = ctx.resource<GameState>();
     if (state.phase != RoundPhase::Playing || state.hurtCooldown > 0.0F || state.dash.safe > 0.0F) {
@@ -1564,8 +1539,6 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
     return true;
 }
 
-namespace {
-
 void applyUpgrade(ecs::World& world, GameState& state, Upgrade upgrade) {
     const u32 level = ++state.upgradeLevels[static_cast<usize>(upgrade)];
     const auto taken = [&state](Upgrade of) { return state.upgradeLevels[static_cast<usize>(of)]; };
@@ -1646,17 +1619,6 @@ void applyUpgrade(ecs::World& world, GameState& state, Upgrade upgrade) {
         case Upgrade::Count:
             break;
     }
-}
-
-} // namespace
-
-void chooseUpgrade(ecs::World& world, usize index) {
-    GameState& state = world.resource<GameState>();
-    if (state.phase != RoundPhase::LevelUp || index >= state.offer.count) {
-        return;
-    }
-    applyUpgrade(world, state, state.offer.choices[index]);
-    state.phase = RoundPhase::Playing;
 }
 
 void startAutoplay(ecs::World& world) {

@@ -8,6 +8,7 @@
 #include <format>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace lantern {
@@ -108,25 +109,17 @@ void take(ecs::SystemContext& ctx, GameState& state, const Art& art, Item item, 
     playSound(ctx, state, art.item);
 }
 
-// A boss chest deals cards with a better chance of the rare ones, without a level; any other holds an item.
-void open(ecs::SystemContext& ctx, GameState& state, const Art& art, const Chest& chest, Vec2 at) {
+// A boss chest deals cards with a better chance of the rare ones, without a level; any other offers a choice
+// of items (#486).
+void open(ecs::SystemContext& ctx, GameState& state, const Art& art, const Chest& chest) {
     state.shakeRequest += 0.25F;
     playSound(ctx, state, art.latch);
     playSound(ctx, state, art.chestOpen);
-    if (!chest.boss) {
-        const Item item = state.autoplay ? static_cast<Item>(state.chestsOpened++ % kItemCount)
-                                         : pickItem(state.random(), &ItemSpec::chestWeight);
-        take(ctx, state, art, item, at);
-        return;
-    }
     if (state.autoplay) {
-        TESERRA_LOG_INFO(teserra::LogCategory::App, "Lantern Rush boss chest opened");
+        TESERRA_LOG_INFO(teserra::LogCategory::App, "Lantern Rush {} opened",
+                         chest.boss ? "boss chest" : "chest");
     }
-    state.offer = drawOffer([&state] { return state.random(); }, state.upgradeLevels, kBossWeights);
-    ++state.offerSerial;
-    state.chestOffer = true;
-    state.phase = RoundPhase::LevelUp;
-    playSound(ctx, state, art.epicOffer, 0.8F);
+    deal(ctx, state, chest.boss ? Deal::BossChest : Deal::Chest);
 }
 
 // Somewhere free to walk to, a way off from the bearer.
@@ -155,6 +148,9 @@ void loot(ecs::SystemContext& ctx) {
     const Island& island = ctx.resource<const Island>();
     const scene::Transform* bearer = ctx.tryGet<const scene::Transform>(state.player);
     const Vec2 center = bearer != nullptr ? bearer->position2D() : Vec2{};
+    if (const std::optional<Item> chosen = std::exchange(state.chosenItem, std::nullopt)) {
+        take(ctx, state, art, *chosen, center);
+    }
 
     u32 chests = 0;
     std::optional<Vec2> nearest;
@@ -194,7 +190,7 @@ void loot(ecs::SystemContext& ctx) {
             --state.pickups;
             ctx.commands().destroy(entity);
         } else if (const Chest* chest = ctx.tryGet<const Chest>(entity)) {
-            open(ctx, state, art, *chest, center);
+            open(ctx, state, art, *chest);
             ctx.commands().destroy(entity);
             if (state.phase != RoundPhase::Playing) {
                 break; // its cards are up

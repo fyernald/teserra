@@ -116,8 +116,7 @@ void collectGold(ecs::SystemContext& ctx) {
     if (state.xp >= state.xpForNextLevel() && state.stressEnemies == 0) { // a stress run never pauses
         state.xp -= state.xpForNextLevel();
         ++state.level;
-        offerLevelUp(ctx, state);
-        state.phase = RoundPhase::LevelUp;
+        deal(ctx, state, Deal::LevelUp);
     }
 }
 

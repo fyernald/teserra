@@ -1,0 +1,31 @@
+#pragma once
+
+// The card screens (#445, #486): a level-up's, a boss chest's and a chest's items. What each card shows;
+// deals.cpp also deals them (combat.hpp's deal()) and applies the chosen one (gameplay.hpp's chooseCard()).
+
+#include <teserra/teserra.hpp>
+
+#include "art.hpp"
+#include "gameplay.hpp"
+
+#include <string>
+
+namespace lantern {
+
+/// What one card of the screen on offer shows.
+struct CardFace {
+    std::string tier;   ///< on its ribbon
+    std::string title;  ///< its name
+    std::string detail; ///< what it does
+    std::string footer; ///< its level, or how long it lasts
+    Rarity rarity = Rarity::Common;
+    const Art::Image* icon = nullptr;
+};
+
+/// Card `index` (below GameState::offer.count) of the screen on offer.
+[[nodiscard]] CardFace cardFace(const GameState& state, const Art& art, teserra::usize index);
+
+/// The words above the cards.
+[[nodiscard]] std::string dealHeading(const GameState& state);
+
+} // namespace lantern

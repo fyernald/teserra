@@ -164,6 +164,13 @@ enum class RoundPhase : teserra::u8 {
     GameOver,
 };
 
+/// What a card screen offers.
+enum class Deal : teserra::u8 {
+    LevelUp,   ///< upgrades, at a level reached
+    BossChest, ///< upgrades, rarer ones far more often
+    Chest,     ///< items to choose from (#486)
+};
+
 /// The round: the player's stats, progress and the level-up on offer (a world resource).
 struct GameState {
     RoundPhase phase = RoundPhase::Playing;
@@ -195,13 +202,12 @@ struct GameState {
     f32 knockback = 1.0F;
     f32 leech = 0.0F;
     f32 healBank = 0.0F;
-    /// The items that last, the next chest, what lies around and whether the cards come from a boss chest.
+    /// The items that last, the next chest and what lies around.
     Buffs buffs{};
     f32 nextChestSeconds = balance::kFirstChestSeconds;
     u32 pickups = 0;
-    bool chestOffer = false;
-    /// Chests opened, which picks the demo's items in turn.
-    u32 chestsOpened = 0;
+    /// An item chosen from a chest, applied once the round goes on.
+    std::optional<Item> chosenItem{};
     /// The nearest chest or item, which the demo's bearer goes for.
     std::optional<Vec2> lootAt{};
     /// The living Goblin Chief, if any, and when the next one comes.
@@ -252,8 +258,10 @@ struct GameState {
     /// Enemies seen standing in a wall, which never should happen (counted by --autoplay runs).
     u32 inWalls = 0;
     u32 seed = 0x2545F491U;
-    /// The level-up on offer.
+    /// The card screen on offer: what it deals, how many cards (offer.count) and which upgrades or items.
+    Deal deal = Deal::LevelUp;
     Offer offer{};
+    std::array<Item, kChestChoices> itemCards{};
     /// Real seconds the epic screen flash still fades, and whether the burst around the bearer is due.
     f32 flashSeconds = 0.0F;
     bool epicBurst = false;
@@ -299,8 +307,8 @@ struct GameState {
 [[nodiscard]] bool buildArena(teserra::scene::Scene& level, const Art& art, teserra::u32 stressEnemies,
                               bool autoplay);
 
-/// Applies card `index` (below GameState::offer.count) of the level-up on offer and resumes the round.
-void chooseUpgrade(teserra::ecs::World& world, teserra::usize index);
+/// Applies card `index` (below GameState::offer.count) of the screen on offer and resumes the round.
+void chooseCard(teserra::ecs::World& world, teserra::usize index);
 
 /// The demo mode (--autoplay): the bearer cannot die, has every weapon and starts in a mid-game crowd.
 void startAutoplay(teserra::ecs::World& world);

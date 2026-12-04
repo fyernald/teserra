@@ -5,6 +5,8 @@
 
 #include <teserra/core/types.hpp>
 
+#include "balance.hpp"
+
 #include <algorithm>
 #include <array>
 #include <string_view>
@@ -25,6 +27,10 @@ inline constexpr teserra::usize kItemCount = static_cast<teserra::usize>(Item::C
 struct ItemSpec {
     /// What floats up when it is taken.
     std::string_view name;
+    /// Its card in a chest's choice (#486): the title, what it does and how rare it looks.
+    std::string_view title;
+    std::string_view detail;
+    Rarity rarity = Rarity::Common;
     /// How long it lasts; 0 for what acts at once.
     teserra::f32 seconds = 0.0F;
     /// How often a fallen goblin drops it, and a chest holds it, out of all the weights together.
@@ -34,11 +40,36 @@ struct ItemSpec {
 
 /// In the order of Item.
 inline constexpr std::array<ItemSpec, kItemCount> kItems{{
-    {.name = "Healed!", .dropWeight = 45, .chestWeight = 20},
-    {.name = "Magnet!", .seconds = 4.0F, .dropWeight = 5, .chestWeight = 20},
-    {.name = "More damage!", .seconds = 15.0F, .dropWeight = 15, .chestWeight = 20},
-    {.name = "Faster feet!", .seconds = 15.0F, .dropWeight = 20, .chestWeight = 20},
-    {.name = "Faster bow!", .seconds = 15.0F, .dropWeight = 15, .chestWeight = 20},
+    {.name = "Healed!",
+     .title = "Meat",
+     .detail = "Heal 30% of your health",
+     .dropWeight = 45,
+     .chestWeight = 20},
+    {.name = "Magnet!",
+     .title = "Magnet",
+     .detail = "All the gold flies to you",
+     .rarity = Rarity::Rare,
+     .seconds = 4.0F,
+     .dropWeight = 5,
+     .chestWeight = 20},
+    {.name = "More damage!",
+     .title = "Bracelet",
+     .detail = "+40% damage",
+     .seconds = 15.0F,
+     .dropWeight = 15,
+     .chestWeight = 20},
+    {.name = "Faster feet!",
+     .title = "Boots",
+     .detail = "Move 30% faster",
+     .seconds = 15.0F,
+     .dropWeight = 20,
+     .chestWeight = 20},
+    {.name = "Faster bow!",
+     .title = "Quiver",
+     .detail = "Shoot faster",
+     .seconds = 15.0F,
+     .dropWeight = 15,
+     .chestWeight = 20},
 }};
 
 namespace balance {
@@ -75,6 +106,36 @@ inline constexpr teserra::f32 kDemoChestEverySeconds = 8.0F;
         left -= kItems[i].*weight;
     }
     return Item::Meat;
+}
+
+/// How many items a chest offers to choose from.
+inline constexpr teserra::usize kChestChoices = 3;
+
+/// Different items for a chest's choice (#486), drawn by the chest weights; `random()` returns a number in
+/// [0, 1).
+template <typename Random>
+[[nodiscard]] std::array<Item, kChestChoices> drawItems(Random&& random) {
+    std::array<bool, kItemCount> taken{};
+    std::array<Item, kChestChoices> drawn{};
+    for (Item& slot : drawn) {
+        teserra::u32 total = 0;
+        for (teserra::usize i = 0; i < kItemCount; ++i) {
+            total += taken[i] ? 0U : kItems[i].chestWeight;
+        }
+        auto left = static_cast<teserra::u32>(random() * static_cast<teserra::f32>(total));
+        for (teserra::usize i = 0; i < kItemCount; ++i) {
+            if (taken[i]) {
+                continue;
+            }
+            slot = static_cast<Item>(i);
+            if (left < kItems[i].chestWeight) {
+                break;
+            }
+            left -= kItems[i].chestWeight;
+        }
+        taken[static_cast<teserra::usize>(slot)] = true;
+    }
+    return drawn;
 }
 
 /// The seconds left of every item that lasts.

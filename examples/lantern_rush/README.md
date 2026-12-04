@@ -1,6 +1,6 @@
 # Lantern Rush
 
-The engine's showcase game: an original survivors-like built only on Teserra's public API. Goblins come at the bearer across an island, and the bearer's bow shoots the nearest one on its own. Every fallen goblin drops its own bag of gold (XP), which trembles and is gone if left lying; every level offers a choice of upgrades; most have no last level, and a few strong ones (Multishot, Quick draw, Shockwave, Ricochet) stop at one. Chests, items and a Goblin Chief that keeps coming back add to it, with arrows at the screen's edge toward those out of view. The island helps and hurts: powder barrels burst when shot, a gold mine blesses whoever holds its door while the horde closes in, and now and then a sheep leaves a meal. Every Goblin Chief changes the sky: night (farther reach), a storm (twice as strong lightning) or a gale (faster feet and dashes). Survive as long as you can.
+The engine's showcase game: an original survivors-like built only on Teserra's public API. Goblins come at the bearer across an island, and the bearer's bow shoots the nearest one on its own. Every fallen goblin drops its own bag of gold (XP), which trembles and is gone if left lying; every level offers a choice of upgrades; most have no last level, and a few strong ones (Multishot, Quick draw, Shockwave, Ricochet) stop at one. A chest offers three items to choose one from, a Goblin Chief that keeps coming back leaves a chest of rarer cards, and arrows at the screen's edge point to those out of view. The first chiefs are far weaker than later ones. The island helps and hurts: powder barrels burst when shot, a gold mine blesses whoever holds its door while the horde closes in, and now and then a sheep leaves a meal. Every Goblin Chief changes the sky: night (farther reach), a storm (twice as strong lightning) or a gale (faster feet and dashes). Survive as long as you can.
 
 It plays with the mouse alone, the keyboard alone or a gamepad alone.
 
@@ -10,7 +10,7 @@ It plays with the mouse alone, the keyboard alone or a gamepad alone.
 | WASD / arrows (left stick) | Move |
 | Space, right click or A | Dash: a short burst nothing can hurt, then a wait (the blue bar under the health). A right click dashes toward the cursor |
 | Arrows or d-pad, then Enter or A | Move the focus in menus and press |
-| 1, 2, 3 | Choose a level-up card |
+| 1, 2, 3 | Choose a card, of a level-up or a chest |
 | Esc (Back, Start) | Pause and resume; Esc quits from the title and game-over screens |
 | M | Mute |
 | ` | Debug UI |
@@ -27,6 +27,7 @@ The settings (from the title or the pause screen) have the volumes, mute and a s
 | `gameplay.cpp` | Components and systems: the rules, the crowd (the engine's `CrowdGrid` and flow fields) and the game feel |
 | `powers.cpp` | The elements and cards: venom, frost, blaze, storm, sky strike, aura, leech and their effects |
 | `loot.cpp` | Chests, items and the buffs they give |
+| `deals.cpp`, `deals.hpp` | The card screens: what a level-up, a boss chest and a chest each deal, and what choosing a card does |
 | `gold.cpp`, `gold.hpp` | The bags of gold: their time on the ground and their flight to the bearer (`gold_test.cpp`) |
 | `events.cpp` | The island's own: barrels that arrows set off, mines that bless whoever holds their door, sheep that leave meals |
 | `dash.hpp` | The dash, tested on its own (`dash_test.cpp`) |
@@ -36,6 +37,7 @@ The settings (from the title or the pause screen) have the volumes, mute and a s
 | `combat.hpp` | What the systems share: damage, sounds and the arrows' hits |
 | `balance.hpp` | The numbers: upgrades with their rarity and what their levels add up to, weapons, the crowd |
 | `offer.hpp`, `items.hpp`, `status.hpp` | The level-up draw, the items' odds and times, the statuses; each tested on its own (`*_test.cpp`) |
+| `sound.hpp` | The tones that make more sounds of a few samples, kept from ever being shrill or muddy (`sound_test.cpp`) |
 | `art.cpp` | Loads `assets/`; makes the light effects, the chief's roar and the music in code |
 | `shaders/` | The game's own materials: the burning frame of an EPIC card and the fog |
 | `assets/` | Sprite sheets, animation clips, the map, UI, sounds, materials and the font (compiled to `.tfont` by the build), mounted as `assets://` |

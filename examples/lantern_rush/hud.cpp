@@ -1,6 +1,7 @@
 #include "hud.hpp"
 
 #include "combat.hpp"
+#include "deals.hpp"
 
 #include <algorithm>
 #include <array>
@@ -551,15 +552,13 @@ void updateHud(ecs::SystemContext& ctx) {
 void dealCards(ecs::SystemContext& ctx, GameState& state, const Hud& hud, Cards& cards) {
     const Art& art = ctx.resource<const Art>();
     cards = Cards{.serial = state.offerSerial};
-    setText(ctx, hud.heading,
-            state.chestOffer ? std::string("Boss chest!  Choose one")
-                             : std::format("Level {}!  Choose one", state.level));
+    setText(ctx, hud.heading, dealHeading(state));
     // The common and rare cards come first, then, after a beat, the epic ones.
     u32 order = 0;
     std::array<f32, kOfferSize> delays{};
     for (int epicPass = 0; epicPass < 2; ++epicPass) {
         for (u32 i = 0; i < state.offer.count; ++i) {
-            const bool epic = kUpgrades[static_cast<usize>(state.offer.choices[i])].rarity == Rarity::Epic;
+            const bool epic = cardFace(state, art, i).rarity == Rarity::Epic;
             if (epic != (epicPass == 1)) {
                 continue;
             }
@@ -577,31 +576,26 @@ void dealCards(ecs::SystemContext& ctx, GameState& state, const Hud& hud, Cards&
             continue;
         }
         cards.ready = std::max(cards.ready, delays[i] + kEnterSeconds);
-        const auto upgrade = static_cast<usize>(state.offer.choices[i]);
-        const UpgradeSpec& spec = kUpgrades[upgrade];
-        const RaritySpec& tier = kRarities[static_cast<usize>(spec.rarity)];
-        const u32 level = state.upgradeLevels[upgrade] + 1;
-        const std::string_view text = upgradeText(state.offer.choices[i], level);
-        const usize colon = text.find(':');
-        setText(ctx, card.tier, std::string(tier.name));
-        setText(ctx, card.name, std::string(text.substr(0, colon)));
-        setText(ctx, card.detail,
-                std::string(colon == std::string_view::npos ? std::string_view{} : text.substr(colon + 2)));
-        setText(ctx, card.level, std::format("level {}", level));
+        const CardFace face = cardFace(state, art, i);
+        const RaritySpec& tier = kRarities[static_cast<usize>(face.rarity)];
+        setText(ctx, card.tier, face.tier);
+        setText(ctx, card.name, face.title);
+        setText(ctx, card.detail, face.detail);
+        setText(ctx, card.level, face.footer);
         if (scene::SpriteRenderer* ribbon = ctx.tryGet<scene::SpriteRenderer>(card.ribbon)) {
-            ribbon->texture = spec.rarity == Rarity::Epic   ? art.ribbonRed
-                              : spec.rarity == Rarity::Rare ? art.ribbonYellow
+            ribbon->texture = face.rarity == Rarity::Epic   ? art.ribbonRed
+                              : face.rarity == Rarity::Rare ? art.ribbonYellow
                                                             : art.ribbonBlue;
         }
         if (scene::SpriteRenderer* icon = ctx.tryGet<scene::SpriteRenderer>(card.icon)) {
-            icon->texture = art.icons[upgrade];
+            icon->texture = *face.icon;
         }
-        const bool epic = spec.rarity == Rarity::Epic;
+        const bool epic = face.rarity == Rarity::Epic;
         setVisible(ctx, card.flame, epic);
         if (scene::SpriteRenderer* glow = ctx.tryGet<scene::SpriteRenderer>(card.glow)) {
             glow->tint = tier.color;
             glow->tint.a = epic ? 0.55F : 0.3F;
-            glow->visible = spec.rarity != Rarity::Common;
+            glow->visible = face.rarity != Rarity::Common;
         }
         if (scene::Transform* slot = ctx.tryGet<scene::Transform>(card.slot)) {
             slot->position = {0.0F, kCardDrop, 0.0F};

@@ -1,0 +1,117 @@
+// The card screens (#445, #486): what each deals, what its cards show and what choosing one does. The rules
+// of the draws are in offer.hpp and items.hpp.
+
+#include "deals.hpp"
+
+#include "combat.hpp"
+
+#include <format>
+#include <iterator>
+#include <string_view>
+
+namespace lantern {
+
+namespace ecs = teserra::ecs;
+using teserra::usize;
+
+namespace {
+
+bool dealsUpgrades(Deal kind) {
+    return kind == Deal::LevelUp || kind == Deal::BossChest;
+}
+
+// Fills the screen of GameState::deal with new cards.
+void drawCards(GameState& state) {
+    const auto random = [&state] { return state.random(); };
+    switch (state.deal) {
+        case Deal::LevelUp:
+            state.offer = drawOffer(random, state.upgradeLevels);
+            break;
+        case Deal::BossChest:
+            state.offer = drawOffer(random, state.upgradeLevels, kBossWeights);
+            break;
+        case Deal::Chest:
+            state.itemCards = drawItems(random);
+            state.offer = {.count = static_cast<teserra::u32>(kChestChoices)};
+            break;
+    }
+    ++state.offerSerial;
+}
+
+} // namespace
+
+CardFace cardFace(const GameState& state, const Art& art, usize index) {
+    if (dealsUpgrades(state.deal)) {
+        const Upgrade upgrade = state.offer.choices[index];
+        const auto at = static_cast<usize>(upgrade);
+        const u32 level = state.upgradeLevels[at] + 1;
+        const std::string_view text = upgradeText(upgrade, level);
+        const usize colon = text.find(':');
+        const Rarity rarity = kUpgrades[at].rarity;
+        return {.tier = std::string(kRarities[static_cast<usize>(rarity)].name),
+                .title = std::string(text.substr(0, colon)),
+                .detail = std::string(colon == std::string_view::npos ? std::string_view{}
+                                                                      : text.substr(colon + 2)),
+                .footer = std::format("level {}", level),
+                .rarity = rarity,
+                .icon = &art.icons[at]};
+    }
+    const auto at = static_cast<usize>(state.itemCards[index]);
+    const ItemSpec& item = kItems[at];
+    return {.tier = std::string(
+                item.rarity == Rarity::Common ? "Item" : kRarities[static_cast<usize>(item.rarity)].name),
+            .title = std::string(item.title),
+            .detail = std::string(item.detail),
+            .footer = item.seconds > 0.0F ? std::format("for {:.0f} seconds", item.seconds) : "at once",
+            .rarity = item.rarity,
+            .icon = &art.items[at]};
+}
+
+std::string dealHeading(const GameState& state) {
+    switch (state.deal) {
+        case Deal::BossChest:
+            return "Boss chest!  Choose one";
+        case Deal::Chest:
+            return "A chest!  Take one";
+        case Deal::LevelUp:
+            break;
+    }
+    return std::format("Level {}!  Choose one", state.level);
+}
+
+// The screen's cards, and what they set off: a sound by kind and rarity. An epic card's arrival is the HUD's.
+void deal(ecs::SystemContext& ctx, GameState& state, Deal kind) {
+    state.deal = kind;
+    drawCards(state);
+    state.phase = RoundPhase::LevelUp;
+    const Art& art = ctx.resource<const Art>();
+    if (kind == Deal::LevelUp) {
+        playSound(ctx, state, state.offer.best() == Rarity::Rare ? art.rareOffer : art.levelUp);
+    } else if (kind == Deal::BossChest) {
+        playSound(ctx, state, art.epicOffer, 0.8F);
+    }
+    if (state.autoplay) {
+        std::string line;
+        for (u32 i = 0; i < state.offer.count; ++i) {
+            const CardFace face = cardFace(state, art, i);
+            std::format_to(std::back_inserter(line), "{}{} '{}: {}'", i == 0 ? "" : ", ", face.tier,
+                           face.title, face.detail);
+        }
+        TESERRA_LOG_INFO(teserra::LogCategory::App, "Lantern Rush offer at level {}: {}", state.level, line);
+    }
+}
+
+void chooseCard(ecs::World& world, usize index) {
+    GameState& state = world.resource<GameState>();
+    if (state.phase != RoundPhase::LevelUp || index >= state.offer.count) {
+        return;
+    }
+    if (dealsUpgrades(state.deal)) {
+        applyUpgrade(world, state, state.offer.choices[index]);
+    } else {
+        state.chosenItem = state.itemCards[index];
+    }
+    state.phase = RoundPhase::Playing;
+}
+
+} // namespace lantern

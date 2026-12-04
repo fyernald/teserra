@@ -32,6 +32,23 @@ TEST_CASE("Lantern Rush: drops and chests hold items by their weights", "[lanter
           kItems[static_cast<std::size_t>(Item::Meat)].dropWeight);
 }
 
+TEST_CASE("Lantern Rush: a chest offers different items", "[lantern_rush][items]") {
+    for (int draw = 0; draw < 1000; ++draw) {
+        int step = draw;
+        const auto drawn = drawItems([&step] {
+            step = (step * 7919 + 13) % 1000;
+            return static_cast<float>(step) / 1000.0F;
+        });
+        CHECK(drawn[0] != drawn[1]);
+        CHECK(drawn[0] != drawn[2]);
+        CHECK(drawn[1] != drawn[2]);
+    }
+    // Even at the roll's very top.
+    const auto last = drawItems([] { return 0.999999F; });
+    CHECK(last[0] != last[1]);
+    CHECK(last[1] != last[2]);
+}
+
 TEST_CASE("Lantern Rush: a buff starts over when taken again and ends in its time", "[lantern_rush][items]") {
     Buffs buffs;
     buffs.take(Item::Boots);

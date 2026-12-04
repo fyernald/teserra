@@ -155,7 +155,7 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
             if (state.phase == RoundPhase::LevelUp) {
                 if (autoplay) {
                     if (lantern::cardsReady(world)) {
-                        lantern::pickCard(world, state.level % state.offer.count);
+                        lantern::pickCard(world, state.offerSerial % state.offer.count);
                     }
                 } else if (input.wasPressed(Key::Digit1)) {
                     lantern::pickCard(world, 0);
@@ -166,7 +166,7 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
                 }
             }
             if (requests.choose) {
-                lantern::chooseUpgrade(world, *requests.choose);
+                lantern::chooseCard(world, *requests.choose);
             }
             if (requests.play && state.phase == RoundPhase::Title) {
                 state.phase = RoundPhase::Playing;
