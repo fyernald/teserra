@@ -39,6 +39,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Fixed
 
+- Lantern Rush's arrows are removed once they are a short way past the edge of the view (#482), instead of flying on and felling goblins nobody sees, whose gold lay where it was no use.
 - Packaged examples no longer include the shader depfiles (`*.tshader.d`) next to their blobs, which held the build machine's paths.
 
 ## [0.3.4] - 2026-11-30

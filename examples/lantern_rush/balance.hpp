@@ -306,6 +306,16 @@ inline constexpr f32 kArrowSeconds = 1.2F;
 [[nodiscard]] constexpr f32 arrowSeconds(u32 ricochet) {
     return kArrowSeconds * saturating(ricochet, 0.125F, 1.5F);
 }
+/// How far past the edge of the view an arrow may fly, in world units, before it is removed (#482): what is
+/// shot beyond it is felled where nobody sees, and its gold lies where it is no use.
+inline constexpr f32 kArrowViewMargin = 1.0F;
+/// Whether an arrow `offsetX` and `offsetY` from the center of a view that is `halfWidth` and `halfHeight`
+/// from its center to its edges is past the edge by more than kArrowViewMargin.
+[[nodiscard]] constexpr bool arrowOutOfView(f32 offsetX, f32 offsetY, f32 halfWidth, f32 halfHeight) {
+    const f32 reachX = halfWidth + kArrowViewMargin;
+    const f32 reachY = halfHeight + kArrowViewMargin;
+    return offsetX > reachX || offsetX < -reachX || offsetY > reachY || offsetY < -reachY;
+}
 [[nodiscard]] constexpr f32 knockbackFactor(u32 level) {
     return saturating(level, 0.4F, 2.5F);
 }

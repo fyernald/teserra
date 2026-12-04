@@ -825,12 +825,22 @@ void hitEnemies(ecs::SystemContext& ctx) {
     std::vector<ecs::Entity> touched;
     std::vector<ecs::Entity> others;
     ArrowHits& arrows = ctx.resource<ArrowHits>();
+    // The view the arrows fly in: arrows that leave it by a margin are removed (#482).
+    const scene::Transform* camera = ctx.tryGet<const scene::Transform>(state.camera);
+    const Vec2 viewCenter = camera != nullptr ? camera->position2D() : Vec2{};
+    const teserra::UVec2 output = ctx.resource<const scene::UiScreen>().outputSize;
+    const f32 aspect = output.y > 0 ? static_cast<f32>(output.x) / static_cast<f32>(output.y) : 16.0F / 9.0F;
+    const Vec2 viewHalf{kViewHeight * 0.5F * aspect, kViewHeight * 0.5F};
     bool hit = false;
     for (auto [entity, transform, bolt] : ctx.view<scene::Transform, Bolt>()) {
         const Vec2 at = transform.position2D() + (bolt.velocity * dt);
         transform.setPosition2D(at);
         bolt.life -= dt;
-        bool spent = bolt.life <= 0.0F; // arrows fly over whatever stands: any goblin can be shot
+        // Arrows fly over whatever stands: any goblin can be shot. One past the view's margin is spent
+        // before it can hit anything.
+        bool spent = bolt.life <= 0.0F ||
+                     (camera != nullptr && balance::arrowOutOfView(at.x - viewCenter.x, at.y - viewCenter.y,
+                                                                   viewHalf.x, viewHalf.y));
         touched.clear();
         scene::queryRadius(grid, at, 0.4F, kEnemyLayer, touched);
         for (const ecs::Entity target : touched) {
@@ -1553,6 +1563,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .readsResource<Art>()
         .readsResource<scene::Time>()
         .readsResource<scene::CollisionState>()
+        .readsResource<scene::UiScreen>()
         .readsResource<teserra::audio::Audio>()
         .writes<scene::Transform>()
         .writes<Bolt>()
