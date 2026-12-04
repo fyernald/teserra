@@ -45,7 +45,7 @@ constexpr f32 kPulseSpeed = 9.0F;
 // How long the shooting clip takes: eight frames at 24 a second.
 constexpr f32 kShootSeconds = 8.0F / 24.0F;
 constexpr f32 kEpicFlashSeconds = 0.6F;
-constexpr f32 kEpicFlashAlpha = 0.28F;
+constexpr f32 kEpicFlashAlpha = 0.5F;
 // A hit: how long the enemy flashes white, and the push by kind (units a second), which decays.
 constexpr f32 kHitFlashSeconds = 0.09F;
 constexpr f32 kKnockShade = 7.0F;
@@ -1098,14 +1098,14 @@ void weather(ecs::SystemContext& ctx) {
     }
 }
 
-// The epic flash: an ember-colored veil across the view that fades out, over the world and under the text.
+// The epic flash: a veil of light across the view that fades out, over the world and under the text.
 void screenFlash(ecs::SystemContext& ctx) {
     GameState& state = ctx.resource<GameState>();
     state.flashSeconds =
         std::max(0.0F, state.flashSeconds - ctx.resource<const scene::Time>().unscaledDeltaSeconds());
     const f32 left = state.flashSeconds / kEpicFlashSeconds;
-    Color color = kRarities[static_cast<usize>(Rarity::Epic)].color;
-    color.a = kEpicFlashAlpha * left * left;
+    // White-gold, as if the sky opened.
+    Color color{.r = 1.0F, .g = 0.84F, .b = 0.5F, .a = kEpicFlashAlpha * left * left};
     for (auto [entity, sprite, flash] : ctx.view<scene::SpriteRenderer, const ScreenFlash>()) {
         sprite.tint = color;
         sprite.visible = left > 0.0F;
@@ -1161,12 +1161,23 @@ void feel(ecs::SystemContext& ctx) {
         scale = state.flashSeconds > 0.0F ? 0.25F : 0.0F;
     }
     time.setTimeScale(scale);
+    // The arrival's blaze, shake and light (#491) go with the card screen.
+    if (state.phase != RoundPhase::LevelUp) {
+        state.sinceArrival = -1.0F;
+    } else if (state.sinceArrival >= 0.0F) {
+        state.sinceArrival += time.unscaledDeltaSeconds();
+    }
     if (state.epicReveal) {
         state.epicReveal = false;
         state.epicBurst = true;
         state.flashSeconds = kEpicFlashSeconds;
-        state.shakeRequest += 0.5F;
+        state.sinceArrival = 0.0F;
+        state.shakeRequest += 0.9F;
         playSound(ctx, state, ctx.resource<const Art>().epicOffer);
+        playSound(ctx, state, ctx.resource<const Art>().epicBass);
+        if (state.autoplay) {
+            TESERRA_LOG_INFO(teserra::LogCategory::App, "Lantern Rush: an EPIC card arrived");
+        }
     }
     if (state.hitStopRequest > 0.0F) {
         time.hitStop(state.hitStopRequest);
@@ -1569,6 +1580,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
     addLoot(level);
     addEvents(level, art);
     addWeather(level, art);
+    addPost(level);
     return true;
 }
 

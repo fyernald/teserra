@@ -107,6 +107,8 @@ void puffAt(GameState& state, Vec2 at);
 
 /// Adds who fights beside the bearer (allies.cpp) and removes them.
 void addAllies(teserra::scene::Scene& level);
+/// The post-processing the game drives (post.cpp).
+void addPost(teserra::scene::Scene& level);
 void clearAllies(teserra::ecs::World& world);
 
 /// Adds what the elements and cards need (their sparks, the aura's circle) and their systems.

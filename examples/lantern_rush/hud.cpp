@@ -2,6 +2,7 @@
 
 #include "combat.hpp"
 #include "deals.hpp"
+#include "reveal.hpp"
 
 #include <algorithm>
 #include <array>
@@ -94,6 +95,8 @@ struct Hud {
     std::array<ecs::Entity, kItemCount> buffs;
     std::array<ecs::Entity, kItemCount> buffTexts;
     ecs::Entity heading;
+    /// The light turning behind the EPIC card (#491).
+    ecs::Entity rays;
     std::array<Card, kOfferSize> cards;
     /// The screen's one reroll, under the cards.
     ecs::Entity reroll;
@@ -116,6 +119,7 @@ struct Cards {
     f32 time = 0.0F;    ///< real seconds since it appeared
     f32 ready = 0.0F;   ///< when the entrance is over
     f32 epicAt = -1.0F; ///< when the epic card is revealed, or negative
+    u32 epicCard = 0;   ///< which card that is
     bool revealed = false;
     int picked = -1;
     f32 pickTime = 0.0F;
@@ -215,19 +219,34 @@ scene::UiRect centered(Vec2 position, Vec2 size) {
     return {.position = position, .size = size};
 }
 
+// The card screen's own things draw this far over the light behind an EPIC card (#491).
+constexpr teserra::i16 kOverRays = 2;
+
+// Where the card at `index` rests on the card screen.
+Vec2 cardPlace(u32 index) {
+    return {(static_cast<f32>(index) - 1.0F) * kCardSpacing, -30.0F};
+}
+
 void buildCards(Builder& build, Hud& hud) {
+    // Built first, so that everything else on the screen draws over it.
+    hud.rays = build.image(hud.levelUp, centered(cardPlace(1), {620.0F, 620.0F}), build.art.rays, kWhite);
+    build.level.add<scene::Transform>(hud.rays);
+    build.level.world().get<scene::SpriteRenderer>(hud.rays).blend = scene::SpriteBlend::Additive;
+    build.level.world().get<scene::UiRect>(hud.rays).visible = false;
     const ecs::Entity banner = build.sliced(hud.levelUp, centered({0.0F, 245.0F}, {640.0F, 86.0F}),
                                             build.art.ribbonBlue, kRibbonBorder, 86.0F / kRibbonTexels);
+    build.level.world().get<scene::UiRect>(banner).layer = kOverRays;
     hud.heading = build.label(banner, centered({0.0F, 10.0F}, {560.0F, 50.0F}), "", 36.0F, kWhite);
     hud.reroll =
         build.button(hud.levelUp, centered({0.0F, -248.0F}, {300.0F, 60.0F}), "", MenuAction::Reroll);
+    build.level.world().get<scene::UiRect>(hud.reroll).layer = kOverRays;
     hud.rerollText = build.label(hud.reroll, centered({0.0F, 3.0F}, {280.0F, 40.0F}), "", 24.0F, kInk);
     for (u32 i = 0; i < kOfferSize; ++i) {
         Card& card = hud.cards[i];
         // The slot moves (entrance, lift, pick); the glow and the face ride on it.
-        card.slot = build.rect(hud.levelUp, centered({(static_cast<f32>(i) - 1.0F) * kCardSpacing, -30.0F},
-                                                     {kCardWidth, kCardHeight}));
+        card.slot = build.rect(hud.levelUp, centered(cardPlace(i), {kCardWidth, kCardHeight}));
         build.level.add<scene::Transform>(card.slot);
+        build.level.world().get<scene::UiRect>(card.slot).layer = kOverRays;
         card.glow = build.image(card.slot, centered({}, {kCardWidth * 1.9F, kCardHeight * 1.6F}),
                                 build.art.cardGlow, kWhite);
         build.level.world().get<scene::SpriteRenderer>(card.glow).blend = scene::SpriteBlend::Additive;
@@ -575,6 +594,7 @@ void dealCards(ecs::SystemContext& ctx, GameState& state, const Hud& hud, Cards&
             delays[i] = (static_cast<f32>(order++) * kEnterStagger) + (epic ? kEpicBeat : 0.0F);
             if (epic && cards.epicAt < 0.0F) {
                 cards.epicAt = delays[i] + (kEnterSeconds * 0.5F);
+                cards.epicCard = i;
             }
         }
     }
@@ -648,6 +668,33 @@ void moveCard(ecs::SystemContext& ctx, ecs::Entity slot, Vec3 position, f32 scal
         scene::TweenTrack::scale(at->scale, Vec3{scale, scale, 1.0F}, seconds, curve).onRealTime()));
 }
 
+// An EPIC card's arrival on the cards themselves (#491): they shake, and light turns behind the one that
+// came, blazing at first and then staying while the screen is up.
+void showArrival(ecs::SystemContext& ctx, const GameState& state, const Hud& hud, const Cards& cards) {
+    const Vec2 quake = cardQuake(state.sinceArrival);
+    for (u32 i = 0; i < state.offer.count; ++i) {
+        if (scene::UiRect* rect = ctx.tryGet<scene::UiRect>(hud.cards[i].slot)) {
+            rect->position = cardPlace(i) + quake;
+        }
+    }
+    const bool lit = cards.revealed && cards.picked == -1;
+    setVisible(ctx, hud.rays, lit);
+    if (!lit) {
+        return;
+    }
+    const f32 blaze = arrivalPulse(state.sinceArrival);
+    if (scene::UiRect* rect = ctx.tryGet<scene::UiRect>(hud.rays)) {
+        rect->position = cardPlace(cards.epicCard) + quake;
+    }
+    if (scene::Transform* turn = ctx.tryGet<scene::Transform>(hud.rays)) {
+        turn->setRotation2D(std::fmod(cards.time * 0.45F, 6.2831853F) - 3.1415926F);
+        turn->setScale2D(Vec2{1.0F + (0.35F * blaze)});
+    }
+    if (scene::SpriteRenderer* sprite = ctx.tryGet<scene::SpriteRenderer>(hud.rays)) {
+        sprite->tint = {.r = 1.0F, .g = 0.72F, .b = 0.25F, .a = 0.3F + (0.6F * blaze)};
+    }
+}
+
 void animateCards(ecs::SystemContext& ctx) {
     GameState& state = ctx.resource<GameState>();
     Cards& cards = ctx.resource<Cards>();
@@ -676,6 +723,8 @@ void animateCards(ecs::SystemContext& ctx) {
         cards.revealed = true;
         state.epicReveal = true;
     }
+
+    showArrival(ctx, state, hud, cards);
 
     scene::UiFocus& focus = ctx.resource<scene::UiFocus>();
     if (ready && focus.focused.isNull() && cards.picked < 0) {

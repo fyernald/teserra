@@ -29,6 +29,7 @@ The settings (from the title or the pause screen) have the volumes, mute and a s
 | `powers.cpp` | The elements and cards: venom, frost, blaze, storm, sky strike, aura, leech and their effects |
 | `loot.cpp` | Chests, items and the buffs they give |
 | `allies.cpp` | Who fights beside the bearer: the clones and the ghost friends |
+| `post.cpp`, `reveal.hpp` | An EPIC card's arrival: the shake, the blaze and the bloom and vignette pulse (`reveal_test.cpp`) |
 | `deals.cpp`, `deals.hpp` | The card screens: what a level-up, a boss chest and a chest each deal, and what choosing a card does |
 | `gold.cpp`, `gold.hpp` | The bags of gold: their time on the ground and their flight to the bearer (`gold_test.cpp`) |
 | `events.cpp` | The island's own: barrels that arrows set off, mines that bless whoever holds their door, sheep that leave meals |

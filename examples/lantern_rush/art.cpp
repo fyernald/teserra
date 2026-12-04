@@ -89,6 +89,16 @@ Rgba ring(f32 x, f32 y) {
     return {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = alpha};
 }
 
+// The light behind an EPIC card (#491): twelve rays that thin out toward the rim, in dithered bands.
+constexpr u32 kRaysTexels = 160;
+Rgba rays(f32 x, f32 y) {
+    const f32 d = std::sqrt((x * x) + (y * y));
+    const f32 beam = std::clamp((std::cos(std::atan2(y, x) * 12.0F) - 0.3F) * 2.0F, 0.0F, 1.0F);
+    const f32 fade = std::clamp((1.0F - d) * 1.5F, 0.0F, 1.0F);
+    const f32 band = std::floor((beam * fade * 3.0F) + dither(x, y, kRaysTexels)) / 3.0F;
+    return {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = std::min(band, 1.0F)};
+}
+
 constexpr u32 kZapTexels = 16;
 constexpr u32 kAuraTexels = 96;
 
@@ -242,6 +252,33 @@ std::vector<f32> tone(f32 seconds, f32 from, f32 to, f32 volume, bool square) {
     return samples;
 }
 
+// The bass under an EPIC card's arrival (#491): a deep sine falling away, with its octave so that small
+// speakers carry it too, and a short thump of noise at the start.
+std::vector<f32> bassHit() {
+    constexpr u32 kRate = 22'050;
+    constexpr f32 kSeconds = 1.1F;
+    constexpr usize kThump = kRate / 20;
+    const auto count = static_cast<usize>(kSeconds * kRate);
+    std::vector<f32> samples(count);
+    f32 phase = 0.0F;
+    u32 noise = 0x2545F491U;
+    for (usize i = 0; i < count; ++i) {
+        const f32 t = static_cast<f32>(i) / static_cast<f32>(count);
+        phase += (100.0F - (62.0F * std::sqrt(t))) / kRate;
+        phase -= std::floor(phase);
+        const f32 wave = (0.62F * std::sin(phase * 6.2831853F)) + (0.2F * std::sin(phase * 12.5663706F));
+        const f32 envelope = std::min(1.0F, t * 80.0F) * (1.0F - t) * (1.0F - t);
+        noise ^= noise << 13U;
+        noise ^= noise >> 17U;
+        noise ^= noise << 5U;
+        const f32 grit = i < kThump ? (static_cast<f32>(noise % 2001U) / 1000.0F - 1.0F) *
+                                          (1.0F - (static_cast<f32>(i) / kThump)) * 0.18F
+                                    : 0.0F;
+        samples[i] = (wave * envelope) + grit;
+    }
+    return samples;
+}
+
 // An eight-second loop at 120 beats a minute: a plucked bass on the beat and a soft arpeggio in eighths, over
 // four chords (A minor, F, C, G), all triangle waves so it sits under the effects.
 std::vector<f32> musicLoop() {
@@ -391,6 +428,7 @@ bool loadArt(App& app, Art& art) {
     art.cardGlow =
         effect("card-glow", kCardGlowTexels, [](f32 x, f32 y) { return glow(x, y, kCardGlowTexels); });
     art.ring = effect("ring", kRingTexels, ring);
+    art.rays = effect("rays", kRaysTexels, rays);
     art.items[static_cast<usize>(Item::Clone)] =
         effect("item-clone", kIconTexels, [](f32 x, f32 y) { return pixelArt(kCloneIcon, x, y); });
     art.icons[static_cast<usize>(Upgrade::Bomb)] =
@@ -455,6 +493,7 @@ bool loadArt(App& app, Art& art) {
                                         [&] { return AudioClip::create(22'050, 1, samples); });
     };
     art.music = sound("music", musicLoop());
+    art.epicBass = {.variants = {sound("epic-bass", bassHit())}, .count = 1, .volume = 0.9F, .priority = 252};
     art.lordRoar = {.variants = {sound("lord-roar", tone(1.2F, 110.0F, 55.0F, 0.3F, true))},
                     .count = 1,
                     .volume = 0.8F,
@@ -479,9 +518,10 @@ bool loadArt(App& app, Art& art) {
         }
     }
     for (const Art::Image* each :
-         {&art.glow, &art.cardGlow, &art.ring, &art.leaf, &art.white, &art.aura, &art.marker, &art.raindrop,
-          &art.zap[0], &art.zap[1], &art.panel, &art.button, &art.buttonSelected, &art.buttonPressed,
-          &art.ribbonBlue, &art.ribbonRed, &art.ribbonYellow, &art.pause, &art.pauseSelected}) {
+         {&art.glow,       &art.cardGlow,  &art.ring,         &art.rays,           &art.leaf,
+          &art.white,      &art.aura,      &art.marker,       &art.raindrop,       &art.zap[0],
+          &art.zap[1],     &art.panel,     &art.button,       &art.buttonSelected, &art.buttonPressed,
+          &art.ribbonBlue, &art.ribbonRed, &art.ribbonYellow, &art.pause,          &art.pauseSelected}) {
         loaded = loaded && ready(*each);
     }
     loaded = loaded && std::ranges::all_of(art.icons, ready) && std::ranges::all_of(art.items, ready) &&
@@ -490,7 +530,7 @@ bool loadArt(App& app, Art& art) {
     for (const Art::Cue* each :
          {&art.shoot, &art.hit, &art.death, &art.blast, &art.pickup, &art.hurt, &art.pulse, &art.step,
           &art.rustle, &art.levelUp, &art.rareOffer, &art.epicOffer, &art.item, &art.chestOpen, &art.latch,
-          &art.dash, &art.card, &art.lordRoar}) {
+          &art.dash, &art.card, &art.lordRoar, &art.epicBass}) {
         loaded = loaded &&
                  std::ranges::all_of(each->variants.begin(), each->variants.begin() + each->count, ready);
     }

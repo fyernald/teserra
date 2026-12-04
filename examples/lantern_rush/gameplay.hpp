@@ -283,6 +283,8 @@ struct GameState {
     u32 offerSerial = 0;
     /// The epic card has just arrived: its sound, flash, burst and shake are due.
     bool epicReveal = false;
+    /// Real seconds since an EPIC card arrived on the screen now shown, or negative (#491).
+    f32 sinceArrival = -1.0F;
     /// Feedback asked for this frame, applied by lantern_feel: frozen seconds and camera trauma.
     f32 hitStopRequest = 0.0F;
     f32 shakeRequest = 0.0F;
