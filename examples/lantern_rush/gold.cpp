@@ -56,12 +56,18 @@ void collectGold(ecs::SystemContext& ctx) {
     }
     bool collected = false;
     state.goldClimb.tick(dt);
+    // Where a bag flies: to the ghost drawing it in, or else the bearer.
+    const auto drawnTo = [&](const Spark& spark) {
+        const scene::Transform* ghost =
+            spark.to.isNull() ? nullptr : ctx.tryGet<const scene::Transform>(spark.to);
+        return ghost != nullptr ? ghost->position2D() : player;
+    };
     // The bags that are not shrinking yet, with the seconds they have left.
     std::vector<std::pair<f32, ecs::Entity>> lying;
     for (auto [entity, transform, spark] : ctx.view<scene::Transform, Spark>()) {
         if (spark.popping >= 0.0F) {
-            // Squashing on the bearer.
-            transform.setPosition2D(player);
+            // Squashing on whoever drew it in.
+            transform.setPosition2D(drawnTo(spark));
             spark.popping -= dt;
             if (spark.popping < 0.0F) {
                 ctx.commands().destroy(entity);
@@ -90,8 +96,9 @@ void collectGold(ecs::SystemContext& ctx) {
             }
             continue;
         }
-        // Straight to the bearer, over water, walls and whatever stands: nothing may keep gold from them.
-        const Vec2 offset = player - transform.position2D();
+        // Straight to who draws it in, over water, walls and whatever stands: nothing may keep gold from
+        // them.
+        const Vec2 offset = drawnTo(spark) - transform.position2D();
         const f32 distance = teserra::math::length(offset);
         if (distance < kTaken) {
             spark.popping = kPopSeconds;

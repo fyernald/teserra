@@ -38,6 +38,7 @@ enum class Upgrade : teserra::u8 {
     // Round three's cards (#488-#490).
     Bomb,
     BurnTrail,
+    Ghost,
     Count,
 };
 
@@ -126,6 +127,10 @@ inline constexpr std::array<UpgradeSpec, kUpgradeCount> kUpgrades{{
     {.text = "Might: +15% damage of every kind"},
     {.text = "Bomb: the fallen burst, hurting those near", .rarity = Rarity::Rare},
     {.text = "Burning steps: leave fire where you walk", .rarity = Rarity::Rare},
+    {.text = "Ghost friend: gathers gold, haunts goblins",
+     .rarity = Rarity::Epic,
+     .beyond = "Ghost friend: reaches farther",
+     .fullLevels = 4},
 }};
 
 /// The text of the card that would bring `upgrade` to `level`: "name: what it does".
@@ -202,6 +207,23 @@ inline constexpr u32 kMaxPatches = 80;
 [[nodiscard]] constexpr f32 trailBurnSeconds(u32 level) {
     return std::min(1.5F + (0.3F * static_cast<f32>(level - 1)), 4.0F);
 }
+
+// Ghosts (#489): one more a level up to a few, each gathering bags from farther and haunting harder.
+inline constexpr u32 kMaxGhosts = 4;
+[[nodiscard]] constexpr u32 ghosts(u32 level) {
+    return std::min(level, kMaxGhosts);
+}
+[[nodiscard]] constexpr f32 ghostReach(u32 level) {
+    return std::min(2.5F + (0.5F * static_cast<f32>(level - 1)), 8.0F);
+}
+[[nodiscard]] constexpr f32 ghostDamage(u32 level) {
+    return 4.0F + (2.0F * static_cast<f32>(level));
+}
+/// How near a ghost haunts a goblin, how often, and how far from the bearer it strays.
+inline constexpr f32 kHauntReach = 0.9F;
+inline constexpr f32 kHauntSeconds = 0.6F;
+inline constexpr f32 kGhostStray = 6.0F;
+inline constexpr f32 kGhostSpeed = 3.8F;
 
 // Embers: each burns a shade at most once per interval.
 inline constexpr f32 kEmberDamage = 6.0F;

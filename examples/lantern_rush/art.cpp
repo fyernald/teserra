@@ -192,6 +192,15 @@ constexpr PixelArt kTrailIcon{
 };
 static_assert(isIcon(kTrailIcon));
 
+// A friendly ghost.
+constexpr PixelArt kGhostIcon{
+    "................", ".....oooooo.....", "...oowwwwwwoo...", "..owwwwwwwwwwo..",
+    "..owwwwwwwwwwo..", ".owwkkwwwwkkwwo.", ".owwkkwwwwkkwwo.", ".owwwwwwwwwwwwo.",
+    ".owwwwwkkwwwwwo.", ".owwwwwwwwwwwwo.", ".owwwwwwwwwwwwo.", ".owwwwwwwwwwwwo.",
+    ".owcwwcwwcwwcwo.", ".owowwowwowwowo.", "..o.oo.oo.oo.o..", "................",
+};
+static_assert(isIcon(kGhostIcon));
+
 // The edge marker (#471): a plump arrowhead pointing right, white with a dark rim to take any tint.
 constexpr u32 kArrowTexels = 12;
 Rgba arrow(f32 x, f32 y) {
@@ -388,6 +397,8 @@ bool loadArt(App& app, Art& art) {
         effect("icon-bomb", kIconTexels, [](f32 x, f32 y) { return pixelArt(kBombIcon, x, y); });
     art.icons[static_cast<usize>(Upgrade::BurnTrail)] =
         effect("icon-trail", kIconTexels, [](f32 x, f32 y) { return pixelArt(kTrailIcon, x, y); });
+    art.ghost = effect("ghost", kIconTexels, [](f32 x, f32 y) { return pixelArt(kGhostIcon, x, y); });
+    art.icons[static_cast<usize>(Upgrade::Ghost)] = art.ghost;
     const auto material = [&](const std::string& name) {
         const auto loaded =
             registry.load<renderer::Material>("assets://materials/" + name + ".material.json");

@@ -1641,6 +1641,7 @@ void applyUpgrade(ecs::World& world, GameState& state, Upgrade upgrade) {
         case Upgrade::Aura:
         case Upgrade::Bomb:
         case Upgrade::BurnTrail:
+        case Upgrade::Ghost:
             break; // read from the levels where they act
         case Upgrade::Knockback:
             state.knockback = balance::knockbackFactor(level);
@@ -1662,9 +1663,10 @@ void startAutoplay(ecs::World& world) {
     applyUpgrade(world, state, Upgrade::Embers);
     applyUpgrade(world, state, Upgrade::Embers);
     applyUpgrade(world, state, Upgrade::Pulse);
-    for (const Upgrade each : {Upgrade::Venom, Upgrade::Frost, Upgrade::Blaze, Upgrade::Storm,
-                               Upgrade::Strike, Upgrade::Aura, Upgrade::Ricochet, Upgrade::Knockback,
-                               Upgrade::Leech, Upgrade::Might, Upgrade::Bomb, Upgrade::BurnTrail}) {
+    for (const Upgrade each :
+         {Upgrade::Venom, Upgrade::Frost, Upgrade::Blaze, Upgrade::Storm, Upgrade::Strike, Upgrade::Aura,
+          Upgrade::Ricochet, Upgrade::Knockback, Upgrade::Leech, Upgrade::Might, Upgrade::Bomb,
+          Upgrade::BurnTrail, Upgrade::Ghost, Upgrade::Ghost}) {
         applyUpgrade(world, state, each);
     }
     // A mid-game crowd, a level-up three kills away and the Goblin Chief early, so a demo (and a smoke run)

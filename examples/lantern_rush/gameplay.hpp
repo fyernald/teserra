@@ -135,6 +135,8 @@ struct Clone {
 struct Spark {
     u32 xp = 1;
     bool homing = false;
+    /// Who draws it in when not the bearer: a ghost (#489).
+    teserra::ecs::Entity to{};
     /// Seconds left of its squash once collected; negative while it is on the floor.
     f32 popping = -1.0F;
     /// Seconds it still lies, where, how far along its tremble it is and how long it has flown.
@@ -303,6 +305,8 @@ struct GameState {
     u32 stressEnemies = 0;
     /// The bearer wanders on its own and cannot die (--autoplay).
     bool autoplay = false;
+    /// A demo says once that a ghost has gathered (#489).
+    bool ghostGathered = false;
 
     /// How often an upgrade was taken.
     [[nodiscard]] u32 taken(Upgrade upgrade) const noexcept {

@@ -192,3 +192,12 @@ TEST_CASE("Lantern Rush: the burning trail grows hotter, longer and longer lasti
         CHECK(balance::patchSeconds(level) <= 5.0F);
     }
 }
+
+TEST_CASE("Lantern Rush: ghosts come one by one up to a few, and reach farther", "[lantern_rush][balance]") {
+    CHECK(balance::ghosts(0) == 0);
+    CHECK(balance::ghosts(1) == 1);
+    CHECK(balance::ghosts(100) == balance::kMaxGhosts);
+    CHECK(balance::ghostReach(2) > balance::ghostReach(1));
+    CHECK(balance::ghostReach(100) == 8.0F);
+    CHECK(balance::ghostDamage(2) > balance::ghostDamage(1));
+}

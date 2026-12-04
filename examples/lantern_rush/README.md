@@ -1,6 +1,6 @@
 # Lantern Rush
 
-The engine's showcase game: an original survivors-like built only on Teserra's public API. Goblins come at the bearer across an island, and the bearer's bow shoots the nearest one on its own. Every fallen goblin drops its own bag of gold (XP), which trembles and is gone if left lying; every level offers a choice of upgrades, from sharper arrows to bombs that burst where goblins fall; most have no last level, and a few strong ones (Multishot, Quick draw, Shockwave, Ricochet) stop at one. A chest offers three items to choose one from (rarely the EPIC clones: two copies of the bearer that fight along for 15 seconds), a Goblin Chief that keeps coming back leaves a chest of rarer cards, and arrows at the screen's edge point to those out of view. The first chiefs are far weaker than later ones. The island helps and hurts: powder barrels burst when shot, a gold mine blesses whoever holds its door while the horde closes in, and now and then a sheep leaves a meal. Every Goblin Chief changes the sky: night (farther reach), a storm (twice as strong lightning) or a gale (faster feet and dashes). Survive as long as you can.
+The engine's showcase game: an original survivors-like built only on Teserra's public API. Goblins come at the bearer across an island, and the bearer's bow shoots the nearest one on its own. Every fallen goblin drops its own bag of gold (XP), which trembles and is gone if left lying; every level offers a choice of upgrades, from sharper arrows to bombs that burst where goblins fall, a burning trail and ghost friends that gather gold; most have no last level, and a few strong ones (Multishot, Quick draw, Shockwave, Ricochet, Ghost friend) stop at one. A chest offers three items to choose one from (rarely the EPIC clones: two copies of the bearer that fight along for 15 seconds), a Goblin Chief that keeps coming back leaves a chest of rarer cards, and arrows at the screen's edge point to those out of view. The first chiefs are far weaker than later ones. The island helps and hurts: powder barrels burst when shot, a gold mine blesses whoever holds its door while the horde closes in, and now and then a sheep leaves a meal. Every Goblin Chief changes the sky: night (farther reach), a storm (twice as strong lightning) or a gale (faster feet and dashes). Survive as long as you can.
 
 It plays with the mouse alone, the keyboard alone or a gamepad alone.
 
@@ -28,7 +28,7 @@ The settings (from the title or the pause screen) have the volumes, mute and a s
 | `gameplay.cpp` | Components and systems: the rules, the crowd (the engine's `CrowdGrid` and flow fields) and the game feel |
 | `powers.cpp` | The elements and cards: venom, frost, blaze, storm, sky strike, aura, leech and their effects |
 | `loot.cpp` | Chests, items and the buffs they give |
-| `allies.cpp` | Who fights beside the bearer: the clones |
+| `allies.cpp` | Who fights beside the bearer: the clones and the ghost friends |
 | `deals.cpp`, `deals.hpp` | The card screens: what a level-up, a boss chest and a chest each deal, and what choosing a card does |
 | `gold.cpp`, `gold.hpp` | The bags of gold: their time on the ground and their flight to the bearer (`gold_test.cpp`) |
 | `events.cpp` | The island's own: barrels that arrows set off, mines that bless whoever holds their door, sheep that leave meals |
