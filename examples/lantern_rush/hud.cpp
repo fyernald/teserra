@@ -112,6 +112,8 @@ struct Hud {
     ecs::Entity fogText;
     ecs::Entity pauseButton;
     ecs::Entity wallText;
+    ecs::Entity streak;
+    ecs::Entity streakText;
     ecs::Entity relic;
     ecs::Entity relicText;
     // The screen shown last frame, to focus a button when it changes.
@@ -318,6 +320,10 @@ void buildScreens(Builder& build, Hud& hud) {
     const ecs::Entity wall =
         build.panel(hud.hud, scene::UiRect::anchored({1.0F, 1.0F}, {-12.0F, -128.0F}, {180.0F, 38.0F}), 0.4F);
     hud.wallText = build.label(wall, scene::UiRect::filled(), "", 17.0F, kInk);
+    // The kill streak, and the frenzy (#500), under it.
+    hud.streak =
+        build.panel(hud.hud, scene::UiRect::anchored({1.0F, 1.0F}, {-12.0F, -172.0F}, {180.0F, 38.0F}), 0.4F);
+    hud.streakText = build.label(hud.streak, scene::UiRect::filled(), "", 18.0F, kInk);
     // The relic taken (#499), under the items in effect.
     hud.relic =
         build.panel(hud.hud, scene::UiRect::anchored({0.0F, 1.0F}, {12.0F, -184.0F}, {208.0F, 38.0F}), 0.4F);
@@ -570,6 +576,11 @@ void updateHud(ecs::SystemContext& ctx) {
         }
     }
 
+    const bool frenzied = state.streak.frenzied();
+    setVisible(ctx, hud.streak, frenzied || state.streak.kills >= balance::kStreakShown);
+    setText(ctx, hud.streakText,
+            frenzied ? std::format("FRENZY!  {:.0f} s", std::ceil(state.streak.frenzy))
+                     : std::format("{} in a row", state.streak.kills));
     setVisible(ctx, hud.relic, state.relic.has_value());
     if (state.relic) {
         setText(ctx, hud.relicText, std::string(kRelics[static_cast<usize>(*state.relic)].name));

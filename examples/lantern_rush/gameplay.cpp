@@ -637,8 +637,9 @@ void fire(ecs::SystemContext& ctx) {
         state.fireTimer = 0.0F; // fire as soon as something comes in range
         return;
     }
-    state.fireTimer =
-        state.fireInterval * (state.buffs.active(Item::Quiver) ? balance::kQuiverInterval : 1.0F);
+    state.fireTimer = state.fireInterval *
+                      (state.buffs.active(Item::Quiver) ? balance::kQuiverInterval : 1.0F) *
+                      (state.streak.frenzied() ? balance::kFrenzyInterval : 1.0F);
     const Art& art = ctx.resource<const Art>();
     const f32 aim = std::atan2(nearest->y, nearest->x);
     // The archer's clip for this direction, from straight up (0) to straight down (4).
@@ -840,6 +841,17 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
     --state.enemies;
     ++state.kills;
     puffAt(state, where);
+    if (countKill(state.streak)) {
+        // A long streak: faster arrows and richer gold for a while (#500).
+        state.banner = "Frenzy!";
+        state.bannerLeft = 2.0F;
+        state.shakeRequest += 0.5F;
+        playSound(ctx, state, art.rareOffer, 1.0F, 1.25F);
+        if (state.autoplay) {
+            TESERRA_LOG_INFO(teserra::LogCategory::App, "Lantern Rush: frenzy after {} in a row at {:.0f} s",
+                             state.streak.kills, state.seconds);
+        }
+    }
     if (!blow.blast && state.taken(Upgrade::Bomb) > 0 && state.blastCount < state.blasts.size()) {
         state.blasts[state.blastCount++] = where;
     }
@@ -848,7 +860,8 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
     const Vec2 stood = footing(where, specOf(enemy.kind).feet());
     const auto leave = [&](Vec2 at, u32 xp) {
         // Never in the water or behind a wall, where it could not be seen to be got.
-        dropGold(ctx, state, art, canStand(island, at, kGoldWidth, kGoldFeet, 0.02F) ? at : stood, xp);
+        dropGold(ctx, state, art, canStand(island, at, kGoldWidth, kGoldFeet, 0.02F) ? at : stood,
+                 state.streak.frenzied() ? xp * balance::kFrenzyGold : xp);
     };
     if (enemy.kind == EnemyKind::Lord) {
         // A burst of 24 big bags in a ring.
@@ -1264,6 +1277,9 @@ void feel(ecs::SystemContext& ctx) {
         scale = state.flashSeconds > 0.0F ? 0.25F : 0.0F;
     }
     time.setTimeScale(scale);
+    if (state.phase == RoundPhase::Playing) {
+        tickStreak(state.streak, time.deltaSeconds());
+    }
     // The arrival's blaze, shake and light (#491) go with the card screen.
     if (state.phase != RoundPhase::LevelUp) {
         state.sinceArrival = -1.0F;

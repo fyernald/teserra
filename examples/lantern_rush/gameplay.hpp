@@ -15,6 +15,7 @@
 #include "offer.hpp"
 #include "relics.hpp"
 #include "sound.hpp"
+#include "streak.hpp"
 #include "view.hpp"
 #include "weather.hpp"
 
@@ -248,6 +249,8 @@ struct GameState {
     std::optional<Item> chosenItem{};
     /// The nearest chest or item, which the demo's bearer goes for.
     std::optional<Vec2> lootAt{};
+    /// Kills one after another, and the frenzy a long run of them sets off (#500).
+    Streak streak{};
     /// The relic taken as the round started and what it changes (#499); whether it is still to be offered,
     /// and whether its chest is still to be put down.
     std::optional<lantern::Relic> relic{};
