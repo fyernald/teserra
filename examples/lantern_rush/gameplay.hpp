@@ -90,6 +90,15 @@ struct Shrine {
     f32 rest = 0.0F;
 };
 
+/// A goblin running its own way (#498): a stampede straight across, or the treasure goblin fleeing.
+struct Bolting {
+    Vec2 way{};
+    f32 left = 0.0F;
+    f32 speed = 1.0F; ///< times its own
+    bool treasure = false;
+    f32 dropIn = 0.0F; ///< until its next bag
+};
+
 /// A rune stone (#494): where its circle is, how long the bearer has waited in it, and how long it stays dark
 /// once used.
 struct Rune {
@@ -237,6 +246,16 @@ struct GameState {
     std::optional<Item> chosenItem{};
     /// The nearest chest or item, which the demo's bearer goes for.
     std::optional<Vec2> lootAt{};
+    /// The island's omens (#498): how many have come, when the next does (negative: not yet set), the goblins
+    /// running their own way, the treasure goblin, and the banner naming what comes.
+    u32 omens = 0;
+    f32 nextOmen = -1.0F;
+    u32 bolting = 0;
+    teserra::ecs::Entity treasure{};
+    /// Where the demo's bearer runs after it.
+    std::optional<Vec2> chaseGoal{};
+    std::string_view banner{};
+    f32 bannerLeft = 0.0F;
     /// Seconds until the next trail wall may be drawn (#496), and when the demo draws one.
     f32 wallWait = 0.0F;
     f32 wallDemoNext = 18.0F;
@@ -378,6 +397,7 @@ TESERRA_COMPONENT(lantern::Pickup, "LanternPickup");
 TESERRA_COMPONENT(lantern::Chest, "LanternChest");
 TESERRA_COMPONENT(lantern::Rune, "LanternRune");
 TESERRA_COMPONENT(lantern::Shrine, "LanternShrine");
+TESERRA_COMPONENT(lantern::Bolting, "LanternBolting");
 TESERRA_COMPONENT(lantern::Fog, "LanternFog");
 TESERRA_COMPONENT(lantern::Leaves, "LanternLeaves");
 TESERRA_COMPONENT(lantern::Pulse, "LanternPulse");

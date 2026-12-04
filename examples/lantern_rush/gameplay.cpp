@@ -2,6 +2,7 @@
 
 #include "chief.hpp"
 #include "combat.hpp"
+#include "omens.hpp"
 #include "wall.hpp"
 
 #include <algorithm>
@@ -37,7 +38,6 @@ namespace {
 
 constexpr f32 kBoltSpeed = 14.0F;
 constexpr f32 kAimRange = 11.0F;
-constexpr u32 kMaxEnemies = 2000;
 constexpr u32 kMaxFloating = 48;
 constexpr u32 kMaxRemains = 60;
 
@@ -82,6 +82,7 @@ constexpr u32 kMarkers = 4;
 const Color kChestMarker{.r = 1.0F, .g = 0.65F, .b = 0.05F, .a = 1.0F};
 const Color kBossMarker{.r = 1.0F, .g = 0.08F, .b = 0.05F, .a = 1.0F};
 const Color kRuneMarker{.r = 0.1F, .g = 0.55F, .b = 1.0F, .a = 1.0F};
+const Color kTreasureMarker{.r = 1.0F, .g = 1.0F, .b = 0.15F, .a = 1.0F};
 // The sea around the island, the color of the pack's water (#47ABA9), linear.
 const Color kSea{.r = 0.063F, .g = 0.407F, .b = 0.397F, .a = 1.0F};
 
@@ -106,6 +107,14 @@ const scene::Tilemap* mapOf(ecs::SystemContext& ctx, const Island& island) {
 Vec2 wander(GameState& state, Island& island, Vec2 at, f32 dt) {
     const Vec2 feet = footing(at, kFeet);
     island.wanderSeconds -= dt;
+    if (!state.lootAt && state.chaseGoal) {
+        // After the treasure goblin (#498).
+        if (teserra::math::length(island.wanderTo - *state.chaseGoal) > 1.0F) {
+            island.wanderTo = *state.chaseGoal;
+            island.wander.build(island.walk, island.wanderTo);
+        }
+        return island.wander.empty() ? Vec2{} : island.wander.sample(feet);
+    }
     if (!state.lootAt && state.runeGoal) {
         // To the rune, and there it stands and waits (#494).
         if (teserra::math::length(*state.runeGoal - feet) < 1.0F) {
@@ -193,7 +202,7 @@ void movePlayer(ecs::SystemContext& ctx) {
     // Space, the gamepad's A or a right click dashes the way the bearer walks (or faces, standing); the demo
     // dashes whenever it can.
     state.dash.cool(state.sky.is(Weather::Wind) ? dt * balance::kWindDashRecovery : dt);
-    if (dashPressed || (state.autoplay && (state.moving || !state.runeGoal))) {
+    if (dashPressed || (state.autoplay && (state.moving || !state.runeGoal || state.chaseGoal))) {
         Vec2 way = clicked ? toPointer : direction;
         if (teserra::math::length(way) < 0.1F) {
             way = {state.facing == Facing::Left ? -1.0F : 1.0F, 0.0F};
@@ -316,10 +325,17 @@ std::optional<Vec2> stressPoint(GameState& state, const Island& island, Vec2 aro
     return std::nullopt;
 }
 
-ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, Vec2 at, EnemyKind kind) {
+} // namespace
+
+bool canSpawnKind(const Island& island, Vec2 at, EnemyKind kind) {
+    return canSpawn(island, at, specOf(kind));
+}
+
+ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, Vec2 at, EnemyKind kind,
+                       f32 toughness) {
     const EnemySpec spec = specOf(kind);
     const f32 toughening = std::max(0.0F, state.seconds - balance::kToughnessFrom);
-    f32 health = spec.stats.health * (1.0F + (toughening / balance::kToughnessSeconds));
+    f32 health = spec.stats.health * (1.0F + (toughening / balance::kToughnessSeconds)) * toughness;
     if (kind == EnemyKind::Lord) {
         health *=
             balance::lordStrength(++state.lords) * (state.autoplay ? balance::kDemoChiefToughness : 1.0F);
@@ -354,6 +370,8 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
     ++state.enemies;
     return enemy;
 }
+
+namespace {
 
 // The mix of the crowd by how hot the round is: torches, then TNT goblins and later barrels.
 EnemyKind nextKind(GameState& state, f32 hot) {
@@ -448,10 +466,14 @@ void chase(ecs::SystemContext& ctx) {
         const Vec2 toBearer = target - at;
         const f32 distance = teserra::math::length(toBearer);
         const f32 stop = 0.45F + (spec.radius * 0.5F);
-        Wish wish{.moving = distance > stop};
+        // A stampede or the treasure goblin runs its own way, not to the bearer (#498).
+        const Bolting* bolt = state.bolting > 0 ? ctx.tryGet<const Bolting>(entity) : nullptr;
+        Wish wish{.moving = bolt != nullptr || distance > stop};
         const bool walled = distance <= kDirectRange && !island.raised.empty() &&
                             crossesCells(feet, targetFeet, island.raised, spec.width * 0.5F);
-        if (distance > kDirectRange || (walled && wish.moving)) {
+        if (bolt != nullptr) {
+            wish.desired = bolt->way;
+        } else if (distance > kDirectRange || (walled && wish.moving)) {
             const Vec2 flow = field.sample(feet);
             wish.desired = teserra::math::dot(flow, flow) > 0.25F ? flow : normalizedOr(toBearer, {});
         } else if (wish.moving) {
@@ -501,7 +523,9 @@ void chase(ecs::SystemContext& ctx) {
         if (enemy.held) {
             continue; // a chief in a move of its own
         }
-        const Vec2 wanted = wish.heading * (enemy.speed * enemy.pace);
+        const Bolting* bolt = state.bolting > 0 ? ctx.tryGet<const Bolting>(entity) : nullptr;
+        const Vec2 wanted =
+            wish.heading * (enemy.speed * enemy.pace * (bolt != nullptr ? bolt->speed : 1.0F));
         enemy.velocity += (wanted - enemy.velocity) * std::min(1.0F, kTurnRate * dt);
         if (enemy.pace == 0.0F) {
             enemy.velocity = {};
@@ -836,6 +860,25 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
         return;
     }
     leave(stood, enemy.xp);
+    if (target == state.treasure) {
+        // The treasure goblin's hoard: bags all round and a chest (#498).
+        for (u32 i = 0; i < balance::kHoardBags; ++i) {
+            const f32 angle = 6.2831853F * static_cast<f32>(i) / static_cast<f32>(balance::kHoardBags);
+            leave(stood +
+                      (Vec2{std::cos(angle), std::sin(angle)} * (1.0F + (0.7F * static_cast<f32>(i % 2)))),
+                  balance::kHoardXp);
+        }
+        spawnChest(ctx, art, stood, false);
+        state.treasure = {};
+        state.banner = "The hoard is yours!";
+        state.bannerLeft = 2.5F;
+        state.shakeRequest += 0.4F;
+        if (state.autoplay) {
+            TESERRA_LOG_INFO(teserra::LogCategory::App,
+                             "Lantern Rush omen: the treasure goblin falls at {:.0f} s", state.seconds);
+        }
+        return;
+    }
     dropLoot(ctx, state, art, enemy.kind, stood);
 }
 
@@ -1048,7 +1091,7 @@ void pointAway(ecs::SystemContext& ctx) {
     const teserra::UVec2 output = ctx.resource<const scene::UiScreen>().outputSize;
     const Vec2 center = camera != nullptr ? camera->position2D() : Vec2{};
     const Vec2 half = viewHalf(output.x, output.y);
-    // What to point at, the chief and its chests first.
+    // What to point at: a treasure goblin getting away, then the chief and its chests.
     std::array<std::pair<Vec2, Color>, kMarkers> targets{};
     usize count = 0;
     const auto point = [&](Vec2 at, Color color) {
@@ -1059,6 +1102,11 @@ void pointAway(ecs::SystemContext& ctx) {
         }
     };
     if (state.phase == RoundPhase::Playing && camera != nullptr) {
+        if (!state.treasure.isNull() && ctx.tryGet<const Enemy>(state.treasure) != nullptr) {
+            if (const scene::Transform* runner = ctx.tryGet<const scene::Transform>(state.treasure)) {
+                point(runner->position2D(), kTreasureMarker);
+            }
+        }
         if (state.lord != ecs::Entity{} && ctx.tryGet<const Enemy>(state.lord) != nullptr) {
             if (const scene::Transform* lord = ctx.tryGet<const scene::Transform>(state.lord)) {
                 point(lord->position2D(), kBossMarker);
@@ -1495,6 +1543,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .reads<scene::Transform>()
         .after("lantern_follow_player");
     systems.add(Phase::Update, "lantern_chase", chase)
+        .reads<Bolting>()
         .writesResource<GameState>()
         .writesResource<Island>()
         .readsResource<Art>()
@@ -1635,6 +1684,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
     addChiefs(level);
     addRunes(level);
     addWalls(level, art);
+    addOmens(level);
     return true;
 }
 

@@ -49,6 +49,8 @@ void spawnPickup(ecs::SystemContext& ctx, GameState& state, const Art& art, Item
     commands.add<Pickup>(pickup, Pickup{.item = item});
 }
 
+} // namespace
+
 void spawnChest(ecs::SystemContext& ctx, const Art& art, Vec2 at, bool boss) {
     ecs::Commands& commands = ctx.commands();
     const ecs::Entity chest = commands.create();
@@ -62,8 +64,6 @@ void spawnChest(ecs::SystemContext& ctx, const Art& art, Vec2 at, bool boss) {
     commands.add<Chest>(chest, Chest{.boss = boss});
     addNightLight(commands, chest, 2.5F, {.r = 1.0F, .g = 0.75F, .b = 0.25F, .a = 1.0F}, 0.9F);
 }
-
-} // namespace
 
 // Words that float up.
 void announce(ecs::SystemContext& ctx, GameState& state, Vec2 at, std::string_view words) {

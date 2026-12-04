@@ -109,6 +109,20 @@ void clearWalls(teserra::ecs::World& world);
 [[nodiscard]] std::optional<teserra::Vec2> cursorOnGround(teserra::ecs::SystemContext& ctx,
                                                           const GameState& state);
 
+/// The most goblins the waves and the omens keep alive at once.
+inline constexpr teserra::u32 kMaxEnemies = 2000;
+
+/// The island's omens (omens.cpp).
+void addOmens(teserra::scene::Scene& level);
+
+/// Whether a goblin of `kind` may stand at `at`: free ground there, and a way to the bearer.
+[[nodiscard]] bool canSpawnKind(const Island& island, teserra::Vec2 at, EnemyKind kind);
+/// A goblin of `kind` at `at`, `toughness` times as hard to fell as its kind is now.
+teserra::ecs::Entity spawnEnemy(teserra::ecs::SystemContext& ctx, GameState& state, const Art& art,
+                                teserra::Vec2 at, EnemyKind kind, teserra::f32 toughness = 1.0F);
+/// A chest on the ground at `at` (loot.cpp).
+void spawnChest(teserra::ecs::SystemContext& ctx, const Art& art, teserra::Vec2 at, bool boss);
+
 /// Adds the system of chests and items.
 void addLoot(teserra::scene::Scene& level);
 

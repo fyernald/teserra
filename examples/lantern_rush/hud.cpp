@@ -92,6 +92,8 @@ struct Hud {
     /// What the sky does and what it gives, while it does (#465).
     ecs::Entity weather;
     ecs::Entity weatherText;
+    ecs::Entity omen;
+    ecs::Entity omenText;
     std::array<ecs::Entity, kItemCount> buffs;
     std::array<ecs::Entity, kItemCount> buffTexts;
     ecs::Entity heading;
@@ -322,6 +324,10 @@ void buildScreens(Builder& build, Hud& hud) {
     hud.weather =
         build.panel(hud.hud, scene::UiRect::anchored({0.5F, 1.0F}, {0.0F, -140.0F}, {540.0F, 34.0F}), 0.55F);
     hud.weatherText = build.label(hud.weather, scene::UiRect::filled(), "", 19.0F, kInk);
+    // What the island is about to throw at the bearer (#498).
+    hud.omen = build.sliced(hud.hud, scene::UiRect::anchored({0.5F, 1.0F}, {0.0F, -180.0F}, {460.0F, 50.0F}),
+                            build.art.ribbonYellow, kRibbonBorder, 50.0F / kRibbonTexels);
+    hud.omenText = build.label(hud.omen, centered({0.0F, 6.0F}, {420.0F, 34.0F}), "", 23.0F, kInk);
     // The weapons and their levels, bottom left; updateHud() lines up the ones the bearer has.
     for (usize i = 0; i < kWeapons.size(); ++i) {
         hud.weapons[i] =
@@ -558,6 +564,10 @@ void updateHud(ecs::SystemContext& ctx) {
         }
     }
 
+    setVisible(ctx, hud.omen, state.bannerLeft > 0.0F);
+    if (state.bannerLeft > 0.0F) {
+        setText(ctx, hud.omenText, std::string(state.banner));
+    }
     setVisible(ctx, hud.weather, state.sky.now != Weather::Clear);
     if (state.sky.now != Weather::Clear) {
         const WeatherSpec& spec = kWeathers[static_cast<usize>(state.sky.now)];
