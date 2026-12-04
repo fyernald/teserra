@@ -76,12 +76,12 @@ inline constexpr teserra::u32 kMaxEmbers = 8;
 inline constexpr teserra::u32 kMaxJumps = 8;
 inline constexpr teserra::u32 kMaxStrikes = 10;
 inline constexpr teserra::u32 kMaxBounces = 6;
-/// The last level of the cards that made the bearer too strong (#521); the other cards have none (#463). The
-/// Ghost friend card of #489 gets 10 when it lands.
+/// The last level of the cards that made the bearer too strong (#521); the other cards have none (#463).
 inline constexpr teserra::u32 kMultishotLevels = 4;
 inline constexpr teserra::u32 kQuickDrawLevels = 7;
 inline constexpr teserra::u32 kShockwaveLevels = 3;
 inline constexpr teserra::u32 kRicochetLevels = 5;
+inline constexpr teserra::u32 kGhostLevels = 10;
 
 struct UpgradeSpec {
     std::string_view text;
@@ -130,7 +130,8 @@ inline constexpr std::array<UpgradeSpec, kUpgradeCount> kUpgrades{{
     {.text = "Ghost friend: gathers gold, haunts goblins",
      .rarity = Rarity::Epic,
      .beyond = "Ghost friend: reaches farther",
-     .fullLevels = 4},
+     .fullLevels = 4,
+     .maxLevel = kGhostLevels},
 }};
 
 /// The text of the card that would bring `upgrade` to `level`: "name: what it does".

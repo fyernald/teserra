@@ -35,7 +35,8 @@ Rarity rarityOf(Upgrade upgrade) {
 const std::array<u32, kUpgradeCount> kNoneTaken{};
 
 // The cards with a last level, and what that level is.
-constexpr std::array<std::pair<Upgrade, u32>, 4> kCapped{{{Upgrade::Ricochet, kRicochetLevels},
+constexpr std::array<std::pair<Upgrade, u32>, 5> kCapped{{{Upgrade::Ghost, kGhostLevels},
+                                                          {Upgrade::Ricochet, kRicochetLevels},
                                                           {Upgrade::FireRate, kQuickDrawLevels},
                                                           {Upgrade::Pulse, kShockwaveLevels},
                                                           {Upgrade::ExtraBolt, kMultishotLevels}}};
@@ -107,6 +108,7 @@ TEST_CASE("Level-up offer: five cards have a last level, the others have none", 
     CHECK(kQuickDrawLevels == 7);
     CHECK(kShockwaveLevels == 3);
     CHECK(kMultishotLevels == 4);
+    CHECK(kGhostLevels == 10);
     for (usize i = 0; i < kUpgradeCount; ++i) {
         const auto upgrade = static_cast<Upgrade>(i);
         u32 last = 0;
@@ -152,13 +154,14 @@ TEST_CASE("Level-up offer: a card one level short of its last is still offered",
         taken[static_cast<usize>(upgrade)] = level - 1;
     }
     std::array<u32, kUpgradeCount> offered{};
-    for (u32 draw = 0; draw < 2000; ++draw) {
+    // Enough draws that even an epic card, one of five, shows about 600 times.
+    for (u32 draw = 0; draw < 20'000; ++draw) {
         const Offer offer = drawOffer(random, taken);
         for (u32 i = 0; i < offer.count; ++i) {
             ++offered[static_cast<usize>(offer.choices[i])];
         }
     }
     for (const auto& [upgrade, level] : kCapped) {
-        CHECK(offered[static_cast<usize>(upgrade)] > 50);
+        CHECK(offered[static_cast<usize>(upgrade)] > 400);
     }
 }

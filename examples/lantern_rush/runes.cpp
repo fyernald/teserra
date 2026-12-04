@@ -94,10 +94,6 @@ void spawnRune(ecs::SystemContext& ctx, const Art& art, Vec2 spot) {
     }
 }
 
-bool holdsCards(const GameState& state) {
-    return std::ranges::any_of(state.upgradeLevels, [](u32 level) { return level > 0; });
-}
-
 void runes(ecs::SystemContext& ctx) {
     GameState& state = ctx.resource<GameState>();
     if (state.phase != RoundPhase::Playing || state.stressEnemies > 0) {
@@ -157,8 +153,8 @@ void runes(ecs::SystemContext& ctx) {
         }
         goalLit = goalLit || (state.runeGoal && length(*state.runeGoal - rune.spot) < 0.1F);
         // Nothing to raise, nothing happens.
-        const bool waited =
-            !answered && length(rune.spot - bearer) < balance::kRuneRadius && holdsCards(state);
+        const bool waited = !answered && length(rune.spot - bearer) < balance::kRuneRadius &&
+                            raisableCards(state.upgradeLevels) > 0;
         rune.charge = waited ? rune.charge + dt : std::max(0.0F, rune.charge - dt);
         if (rune.charge < balance::kRuneSeconds) {
             continue;

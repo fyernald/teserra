@@ -37,7 +37,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Changed
 
-- Lantern Rush caps five strong cards (#521): Ricochet at level 5, Quick draw at 7, Shockwave at 3 and Multishot at 4. A card at its last level is not offered again, and the other cards still have no last level.
+- Lantern Rush caps five strong cards (#521): Ricochet at level 5, Quick draw at 7, Shockwave at 3, Multishot at 4 and Ghost friend at 10. A card at its last level is not offered again, and the other cards still have no last level.
 - Lantern Rush (#481, #483, #484): every goblin drops its own gold, which flies over anything and is gone if left lying; the first chiefs are weaker and boss chests deal rarer cards; sounds vary in tone and pickups climb.
 - Lantern Rush is drawn with the Tiny Swords art (its CC0 version) and its text with the Zero Cool font (#440); both are credited in `THIRD_PARTY_NOTICES.md`.
 - Collision pairs: colliders that nothing in their grid cell can pair with are skipped (#459), so a pile of colliders that ignore one another, such as a horde of mask-0 enemies, no longer costs its size squared. The pairs are the same.

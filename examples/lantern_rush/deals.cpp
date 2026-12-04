@@ -158,7 +158,7 @@ void deal(ecs::SystemContext& ctx, GameState& state, Deal kind) {
 
 bool canReroll(const GameState& state) {
     // A rune with no more cards held than it shows would only deal the same ones again.
-    return state.deal != Deal::Rune || heldCards(state.upgradeLevels) > kOfferSize;
+    return state.deal != Deal::Rune || raisableCards(state.upgradeLevels) > kOfferSize;
 }
 
 void rerollCards(ecs::World& world) {
