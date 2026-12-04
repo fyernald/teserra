@@ -98,8 +98,10 @@ struct Art {
     /// Two pieces of a jagged bolt of lightning, and the aura's circle: pixel art, made in code.
     std::array<Image, 2> zap;
     Image aura;
-    Image ghost;  ///< the ghost friend (#489), also its card's icon
-    Image rays;   ///< the light turning behind an EPIC card (#491)
+    Image ghost; ///< the ghost friend (#489), also its card's icon
+    Image rays;  ///< the light turning behind an EPIC card (#491)
+    Image rune;  ///< a rune stone, lit and dark (#494)
+    Image runeDark;
     Image marker; ///< the arrowhead at the screen's edge (#471)
     Clip sheepIdle;
     Image raindrop; ///< a falling streak (#465)

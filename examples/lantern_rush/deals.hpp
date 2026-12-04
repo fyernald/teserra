@@ -1,7 +1,8 @@
 #pragma once
 
-// The card screens (#445, #486): a level-up's, a boss chest's and a chest's items. What each card shows;
-// deals.cpp also deals them (combat.hpp's deal()) and applies the chosen one (gameplay.hpp's chooseCard()).
+// The card screens (#445, #486, #494): a level-up's, a boss chest's, a rune's and a chest's items. What each
+// card shows; deals.cpp also deals them (combat.hpp's deal()) and applies the chosen one (gameplay.hpp's
+// chooseCard()).
 
 #include <teserra/teserra.hpp>
 

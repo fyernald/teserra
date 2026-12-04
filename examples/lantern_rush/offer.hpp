@@ -33,6 +33,27 @@ struct Offer {
     }
 };
 
+/// Up to three different upgrades among those taken at least once and not at their last level (#521), for a
+/// rune (#494): fewer where fewer are held. `random()` returns a number in [0, 1).
+template <typename Random>
+[[nodiscard]] Offer drawOwned(const std::array<teserra::u32, kUpgradeCount>& levels, Random&& random) {
+    std::array<teserra::usize, kUpgradeCount> held{};
+    teserra::u32 count = 0;
+    for (teserra::usize i = 0; i < kUpgradeCount; ++i) {
+        if (levels[i] > 0 && !atLastLevel(static_cast<Upgrade>(i), levels[i])) {
+            held[count++] = i;
+        }
+    }
+    Offer offer;
+    while (offer.count < kOfferSize && count > 0) {
+        const auto pick =
+            std::min(static_cast<teserra::u32>(random() * static_cast<teserra::f32>(count)), count - 1);
+        offer.choices[offer.count++] = static_cast<Upgrade>(held[pick]);
+        held[pick] = held[--count];
+    }
+    return offer;
+}
+
 /// Draws three different upgrades that are not at their last level, given how often each was `taken`;
 /// `random()` returns a number in [0, 1). A tier with nothing left for this offer falls back to the next
 /// lower one, and only if there is nothing below, to the next higher one, so the offer is full while three

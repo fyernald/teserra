@@ -211,6 +211,23 @@ constexpr PixelArt kGhostIcon{
 };
 static_assert(isIcon(kGhostIcon));
 
+// A rune stone (#494): its glyph glows while it can answer, and is dark once used.
+constexpr PixelArt kRuneStone{
+    "................", "......oooo......", ".....oggggo.....", "....oggccggo....",
+    "...oggcwwcggo...", "...ogcggggcgo...", "...ogggccgggo...", "...oggcwwcggo...",
+    "...ogggccgggo...", "...ogcgccgcgo...", "...oggcggcggo...", "...oggggggggo...",
+    "..oggggggggggo..", "..ogkggggggkgo..", "..oooooooooooo..", "................",
+};
+static_assert(isIcon(kRuneStone));
+
+constexpr PixelArt kRuneStoneDark{
+    "................", "......oooo......", ".....oggggo.....", "....oggkkggo....",
+    "...oggkkkkggo...", "...ogkggggkgo...", "...ogggkkgggo...", "...oggkkkkggo...",
+    "...ogggkkgggo...", "...ogkgkkgkgo...", "...oggkggkggo...", "...oggggggggo...",
+    "..oggggggggggo..", "..ogkggggggkgo..", "..oooooooooooo..", "................",
+};
+static_assert(isIcon(kRuneStoneDark));
+
 // The edge marker (#471): a plump arrowhead pointing right, white with a dark rim to take any tint.
 constexpr u32 kArrowTexels = 12;
 Rgba arrow(f32 x, f32 y) {
@@ -429,6 +446,9 @@ bool loadArt(App& app, Art& art) {
         effect("card-glow", kCardGlowTexels, [](f32 x, f32 y) { return glow(x, y, kCardGlowTexels); });
     art.ring = effect("ring", kRingTexels, ring);
     art.rays = effect("rays", kRaysTexels, rays);
+    art.rune = effect("rune", kIconTexels, [](f32 x, f32 y) { return pixelArt(kRuneStone, x, y); });
+    art.runeDark =
+        effect("rune-dark", kIconTexels, [](f32 x, f32 y) { return pixelArt(kRuneStoneDark, x, y); });
     art.items[static_cast<usize>(Item::Clone)] =
         effect("item-clone", kIconTexels, [](f32 x, f32 y) { return pixelArt(kCloneIcon, x, y); });
     art.icons[static_cast<usize>(Upgrade::Bomb)] =
@@ -518,10 +538,11 @@ bool loadArt(App& app, Art& art) {
         }
     }
     for (const Art::Image* each :
-         {&art.glow,       &art.cardGlow,  &art.ring,         &art.rays,           &art.leaf,
-          &art.white,      &art.aura,      &art.marker,       &art.raindrop,       &art.zap[0],
-          &art.zap[1],     &art.panel,     &art.button,       &art.buttonSelected, &art.buttonPressed,
-          &art.ribbonBlue, &art.ribbonRed, &art.ribbonYellow, &art.pause,          &art.pauseSelected}) {
+         {&art.glow,           &art.cardGlow,      &art.ring,       &art.rays,      &art.rune,
+          &art.runeDark,       &art.leaf,          &art.white,      &art.aura,      &art.marker,
+          &art.raindrop,       &art.zap[0],        &art.zap[1],     &art.panel,     &art.button,
+          &art.buttonSelected, &art.buttonPressed, &art.ribbonBlue, &art.ribbonRed, &art.ribbonYellow,
+          &art.pause,          &art.pauseSelected}) {
         loaded = loaded && ready(*each);
     }
     loaded = loaded && std::ranges::all_of(art.icons, ready) && std::ranges::all_of(art.items, ready) &&

@@ -222,9 +222,10 @@ scene::UiRect centered(Vec2 position, Vec2 size) {
 // The card screen's own things draw this far over the light behind an EPIC card (#491).
 constexpr teserra::i16 kOverRays = 2;
 
-// Where the card at `index` rests on the card screen.
-Vec2 cardPlace(u32 index) {
-    return {(static_cast<f32>(index) - 1.0F) * kCardSpacing, -30.0F};
+// Where the card at `index` of `count` rests on the card screen, the row centered.
+Vec2 cardPlace(u32 index, u32 count = kOfferSize) {
+    const f32 middle = (static_cast<f32>(count) - 1.0F) * 0.5F;
+    return {(static_cast<f32>(index) - middle) * kCardSpacing, -30.0F};
 }
 
 void buildCards(Builder& build, Hud& hud) {
@@ -674,7 +675,7 @@ void showArrival(ecs::SystemContext& ctx, const GameState& state, const Hud& hud
     const Vec2 quake = cardQuake(state.sinceArrival);
     for (u32 i = 0; i < state.offer.count; ++i) {
         if (scene::UiRect* rect = ctx.tryGet<scene::UiRect>(hud.cards[i].slot)) {
-            rect->position = cardPlace(i) + quake;
+            rect->position = cardPlace(i, state.offer.count) + quake;
         }
     }
     const bool lit = cards.revealed && cards.picked == -1;
@@ -684,7 +685,7 @@ void showArrival(ecs::SystemContext& ctx, const GameState& state, const Hud& hud
     }
     const f32 blaze = arrivalPulse(state.sinceArrival);
     if (scene::UiRect* rect = ctx.tryGet<scene::UiRect>(hud.rays)) {
-        rect->position = cardPlace(cards.epicCard) + quake;
+        rect->position = cardPlace(cards.epicCard, state.offer.count) + quake;
     }
     if (scene::Transform* turn = ctx.tryGet<scene::Transform>(hud.rays)) {
         turn->setRotation2D(std::fmod(cards.time * 0.45F, 6.2831853F) - 3.1415926F);

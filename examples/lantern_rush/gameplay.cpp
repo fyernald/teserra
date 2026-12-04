@@ -80,6 +80,7 @@ constexpr f32 kCongestionEvery = 0.25F;
 constexpr u32 kMarkers = 4;
 const Color kChestMarker{.r = 1.0F, .g = 0.65F, .b = 0.05F, .a = 1.0F};
 const Color kBossMarker{.r = 1.0F, .g = 0.08F, .b = 0.05F, .a = 1.0F};
+const Color kRuneMarker{.r = 0.1F, .g = 0.55F, .b = 1.0F, .a = 1.0F};
 // The sea around the island, the color of the pack's water (#47ABA9), linear.
 const Color kSea{.r = 0.063F, .g = 0.407F, .b = 0.397F, .a = 1.0F};
 
@@ -104,6 +105,17 @@ const scene::Tilemap* mapOf(ecs::SystemContext& ctx, const Island& island) {
 Vec2 wander(GameState& state, Island& island, Vec2 at, f32 dt) {
     const Vec2 feet = footing(at, kFeet);
     island.wanderSeconds -= dt;
+    if (!state.lootAt && state.runeGoal) {
+        // To the rune, and there it stands and waits (#494).
+        if (teserra::math::length(*state.runeGoal - feet) < 1.0F) {
+            return Vec2{0.0F};
+        }
+        if (teserra::math::length(island.wanderTo - *state.runeGoal) > 0.5F) {
+            island.wanderTo = *state.runeGoal;
+            island.wander.build(island.walk, island.wanderTo);
+        }
+        return island.wander.empty() ? Vec2{} : island.wander.sample(feet);
+    }
     if (state.lootAt && teserra::math::length(island.wanderTo - footing(*state.lootAt, kFeet)) > 0.5F) {
         island.wanderTo = footing(*state.lootAt, kFeet);
         island.wander.build(island.walk, island.wanderTo);
@@ -184,7 +196,7 @@ void movePlayer(ecs::SystemContext& ctx) {
     // Space, the gamepad's A or a right click dashes the way the bearer walks (or faces, standing); the demo
     // dashes whenever it can.
     state.dash.cool(state.sky.is(Weather::Wind) ? dt * balance::kWindDashRecovery : dt);
-    if (dashPressed || state.autoplay) {
+    if (dashPressed || (state.autoplay && (state.moving || !state.runeGoal))) {
         Vec2 way = clicked ? toPointer : direction;
         if (teserra::math::length(way) < 0.1F) {
             way = {state.facing == Facing::Left ? -1.0F : 1.0F, 0.0F};
@@ -1040,6 +1052,17 @@ void pointAway(ecs::SystemContext& ctx) {
                 }
             }
         }
+        // And the nearest rune that can answer (#494), if there is a marker left for it.
+        std::optional<Vec2> rune;
+        for (const auto& [entity, each] : ctx.view<const Rune>()) {
+            if (each.rest <= 0.0F && (!rune || teserra::math::length(each.spot - center) <
+                                                   teserra::math::length(*rune - center))) {
+                rune = each.spot;
+            }
+        }
+        if (rune) {
+            point(*rune, kRuneMarker);
+        }
     }
     // They breathe a little, to be noticed.
     const f32 breath = 1.0F + (0.12F * std::sin(state.seconds * 6.0F));
@@ -1439,6 +1462,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .readsResource<scene::UiScreen>()
         .reads<Enemy>()
         .reads<Chest>()
+        .reads<Rune>()
         .reads<Marker>()
         .writes<scene::Transform>()
         .writes<scene::SpriteRenderer>()
@@ -1590,6 +1614,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
     addWeather(level, art);
     addPost(level);
     addChiefs(level);
+    addRunes(level);
     return true;
 }
 
@@ -1730,6 +1755,7 @@ void restart(ecs::World& world) {
     clearPowers(world);
     clearAllies(world);
     clearChiefs(world);
+    clearRunes(world);
     clearLoot(world);
     clearEvents(world);
     clearWeather(world);

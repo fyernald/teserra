@@ -96,6 +96,10 @@ struct ArrowHits {
 /// What a fallen goblin may leave besides its gold: an item, or for a Goblin Chief a boss chest.
 void dropLoot(teserra::ecs::SystemContext& ctx, GameState& state, const Art& art, EnemyKind kind, Vec2 at);
 
+/// Adds the rune stones (runes.cpp) and removes them.
+void addRunes(teserra::scene::Scene& level);
+void clearRunes(teserra::ecs::World& world);
+
 /// Adds the system of chests and items.
 void addLoot(teserra::scene::Scene& level);
 

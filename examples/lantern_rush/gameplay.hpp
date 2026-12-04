@@ -83,6 +83,14 @@ struct Pickup {
     Item item = Item::Meat;
 };
 
+/// A rune stone (#494): where its circle is, how long the bearer has waited in it, and how long it stays dark
+/// once used.
+struct Rune {
+    Vec2 spot{};
+    f32 charge = 0.0F;
+    f32 rest = 0.0F;
+};
+
 /// A chest; a boss's deals cards.
 struct Chest {
     bool boss = false;
@@ -178,6 +186,7 @@ enum class Deal : teserra::u8 {
     LevelUp,   ///< upgrades, at a level reached
     BossChest, ///< upgrades, rarer ones far more often
     Chest,     ///< items to choose from (#486)
+    Rune,      ///< upgrades already held, one level more (#494)
 };
 
 /// The round: the player's stats, progress and the level-up on offer (a world resource).
@@ -221,6 +230,9 @@ struct GameState {
     std::optional<Item> chosenItem{};
     /// The nearest chest or item, which the demo's bearer goes for.
     std::optional<Vec2> lootAt{};
+    /// The rune stone the demo walks to and waits by, and when it next does (#494).
+    std::optional<Vec2> runeGoal{};
+    f32 nextRuneVisit = 12.0F;
     /// The living Goblin Chief, if any, and when the next one comes.
     teserra::ecs::Entity lord{};
     f32 nextLordSeconds = balance::kFirstLordSeconds;
@@ -352,6 +364,7 @@ TESERRA_COMPONENT(lantern::Ember, "LanternEmber");
 TESERRA_COMPONENT(lantern::Remains, "LanternRemains");
 TESERRA_COMPONENT(lantern::Pickup, "LanternPickup");
 TESERRA_COMPONENT(lantern::Chest, "LanternChest");
+TESERRA_COMPONENT(lantern::Rune, "LanternRune");
 TESERRA_COMPONENT(lantern::Fog, "LanternFog");
 TESERRA_COMPONENT(lantern::Leaves, "LanternLeaves");
 TESERRA_COMPONENT(lantern::Pulse, "LanternPulse");

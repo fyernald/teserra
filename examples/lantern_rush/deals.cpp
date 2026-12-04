@@ -1,5 +1,5 @@
-// The card screens (#445, #486): what each deals, what its cards show and what choosing one does. The rules
-// of the draws are in offer.hpp and items.hpp.
+// The card screens (#445, #486, #494): what each deals, what its cards show and what choosing one does. The
+// rules of the draws are in offer.hpp and items.hpp.
 
 #include "deals.hpp"
 
@@ -18,7 +18,7 @@ using teserra::usize;
 namespace {
 
 bool dealsUpgrades(Deal kind) {
-    return kind == Deal::LevelUp || kind == Deal::BossChest;
+    return kind == Deal::LevelUp || kind == Deal::BossChest || kind == Deal::Rune;
 }
 
 // Fills the screen of GameState::deal with new cards.
@@ -30,6 +30,9 @@ void drawCards(GameState& state) {
             break;
         case Deal::BossChest:
             state.offer = drawOffer(random, state.upgradeLevels, kBossWeights);
+            break;
+        case Deal::Rune:
+            state.offer = drawOwned(state.upgradeLevels, random);
             break;
         case Deal::Chest:
             state.itemCards = drawItems(random);
@@ -86,6 +89,8 @@ std::string dealHeading(const GameState& state) {
             return "Boss chest!  Choose one";
         case Deal::Chest:
             return "A chest!  Take one";
+        case Deal::Rune:
+            return "A rune!  Raise one";
         case Deal::LevelUp:
             break;
     }
@@ -117,6 +122,8 @@ void deal(ecs::SystemContext& ctx, GameState& state, Deal kind) {
     const Art& art = ctx.resource<const Art>();
     if (kind == Deal::LevelUp) {
         playSound(ctx, state, state.offer.best() == Rarity::Rare ? art.rareOffer : art.levelUp);
+    } else if (kind == Deal::Rune) {
+        playSound(ctx, state, art.rareOffer);
     } else if (kind == Deal::BossChest) {
         playSound(ctx, state, art.epicOffer, 0.8F);
     }
