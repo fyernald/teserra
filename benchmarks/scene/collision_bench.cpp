@@ -93,3 +93,30 @@ TEST_CASE("Collision: 5,000 enemies, 200 bullets", "[scene][collision][!benchmar
         return found.size();
     };
 }
+
+// The pile a horde makes around its target (#459): colliders that are only queried (mask 0), a few hundred
+// deep in each cell.
+TEST_CASE("Collision: 5,000 piled up that collide with nothing", "[scene][collision][!benchmark]") {
+    Scene level{"pile"};
+    u32 seed = 7;
+    const auto next = [&seed] {
+        seed = (seed * 1103515245U) + 12345U;
+        return static_cast<f32>((seed >> 8U) & 0xFFFFU) / 65535.0F;
+    };
+    for (u32 i = 0; i < 5000; ++i) {
+        const f32 angle = next() * 6.2831853F;
+        const f32 distance = std::sqrt(next()) * 3.0F;
+        const ecs::Entity entity = level.spawn();
+        level.add<Transform>(
+            entity, Transform{.position = {std::cos(angle) * distance, std::sin(angle) * distance, 0.0F}});
+        level.add<Collider>(entity, Collider{.size = {0.7F, 0.7F}, .layer = kEnemy, .mask = 0});
+    }
+    level.run(ecs::Phase::PostUpdate);
+    level.run(ecs::Phase::PostUpdate);
+    REQUIRE(level.world().resource<CollisionState>().overlapping.empty());
+
+    BENCHMARK("PostUpdate (transforms, collisions)") {
+        level.run(ecs::Phase::PostUpdate);
+        return level.world().resource<CollisionState>().overlapping.size();
+    };
+}

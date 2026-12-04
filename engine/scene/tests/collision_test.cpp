@@ -297,6 +297,21 @@ TEST_CASE("Collision grid: the same pairs as testing every pair, once each", "[s
     }
 }
 
+TEST_CASE("Collision grid: colliders that meet little or nothing lose no pair", "[scene][collision][grid]") {
+    for (const f32 cellSize : {2.0F, 25.0F}) {
+        RandomScene scene(600, cellSize);
+        // Most collide with nothing or with one layer only, so whole cells have no partner for them.
+        for (auto [entity, collider] : scene.level.world().view<Collider>()) {
+            const u32 i = entity.index();
+            collider.mask = i % 3U == 0 ? 0U : (i % 3U == 1U ? 1U << ((i / 3U) % 3U) : ~0U);
+        }
+        scene.level.run(ecs::Phase::PostUpdate);
+        const std::vector<std::pair<u32, u32>> found = scene.found();
+        CHECK_FALSE(found.empty());
+        CHECK(found == scene.bruteForce());
+    }
+}
+
 TEST_CASE("Collision grid: box and radius queries", "[scene][collision][grid]") {
     const RandomScene scene(400);
     const CollisionState& state = scene.level.world().resource<CollisionState>();
