@@ -68,14 +68,15 @@ TEST_CASE("Level-up offer: three different upgrades, the first card's tier by th
 TEST_CASE("Level-up offer: every upgrade stays in the pool", "[offer]") {
     Random random;
     std::array<u32, kUpgradeCount> offered{};
-    for (u32 draw = 0; draw < 2000; ++draw) {
+    // The rarest are the epic cards, which share one twentieth of the slots: about 600 each over these draws.
+    for (u32 draw = 0; draw < 20'000; ++draw) {
         const Offer offer = drawOffer(random, kNoneTaken);
         for (u32 i = 0; i < offer.count; ++i) {
             ++offered[static_cast<usize>(offer.choices[i])];
         }
     }
     for (const u32 times : offered) {
-        CHECK(times > 50);
+        CHECK(times > 400);
     }
 }
 
