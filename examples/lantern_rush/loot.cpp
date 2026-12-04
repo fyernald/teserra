@@ -122,7 +122,7 @@ void open(ecs::SystemContext& ctx, GameState& state, const Art& art, const Chest
     if (state.autoplay) {
         TESERRA_LOG_INFO(teserra::LogCategory::App, "Lantern Rush boss chest opened");
     }
-    state.offer = drawOffer([&state] { return state.random(); }, kBossWeights);
+    state.offer = drawOffer([&state] { return state.random(); }, state.upgradeLevels, kBossWeights);
     ++state.offerSerial;
     state.chestOffer = true;
     state.phase = RoundPhase::LevelUp;

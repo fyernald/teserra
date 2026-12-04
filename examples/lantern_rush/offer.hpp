@@ -1,8 +1,8 @@
 #pragma once
 
 // The cards of a level-up (#445): three different upgrades, each picked by first rolling its rarity by the
-// weights of balance.hpp, then one upgrade of that tier. A pure function of the levels taken and the random
-// numbers, so it can be tested on its own (offer_test.cpp).
+// weights of balance.hpp, then one upgrade of that tier. A card at its last level (#521) is not offered. A
+// pure function of the levels taken and the random numbers, so it can be tested on its own (offer_test.cpp).
 
 #include "balance.hpp"
 
@@ -33,13 +33,17 @@ struct Offer {
     }
 };
 
-/// Draws three different upgrades; `random()` returns a number in [0, 1). A tier with nothing left for this
-/// offer falls back to the next lower one, and only if there is nothing below, to the next higher one.
+/// Draws three different upgrades that are not at their last level, given how often each was `taken`;
+/// `random()` returns a number in [0, 1). A tier with nothing left for this offer falls back to the next
+/// lower one, and only if there is nothing below, to the next higher one, so the offer is full while three
+/// cards are left.
 template <typename Random>
-[[nodiscard]] Offer drawOffer(Random&& random,
+[[nodiscard]] Offer drawOffer(Random&& random, const std::array<teserra::u32, kUpgradeCount>& taken,
                               const std::array<teserra::u32, kRarityCount>& weights = kLevelWeights) {
     std::array<bool, kUpgradeCount> open{};
-    open.fill(true);
+    for (teserra::usize i = 0; i < kUpgradeCount; ++i) {
+        open[i] = !atLastLevel(static_cast<Upgrade>(i), taken[i]);
+    }
     teserra::u32 totalWeight = 0;
     for (const teserra::u32 weight : weights) {
         totalWeight += weight;
@@ -74,7 +78,7 @@ template <typename Random>
             count = openOf(tier, found);
         }
         if (count == 0) {
-            break; // every upgrade is on offer already
+            break; // every card that can be offered is on offer already
         }
         const auto pick =
             std::min(static_cast<teserra::u32>(random() * static_cast<teserra::f32>(count)), count - 1);
