@@ -14,7 +14,6 @@ namespace lantern {
 
 namespace ecs = teserra::ecs;
 namespace scene = teserra::scene;
-using teserra::Color;
 using teserra::usize;
 using teserra::Vec3;
 

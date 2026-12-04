@@ -172,18 +172,6 @@ std::vector<f32> tone(f32 seconds, f32 from, f32 to, f32 volume, bool square) {
     return samples;
 }
 
-// Notes one after another, `step` seconds apart, the last held for `last` seconds: a chime or a fanfare.
-std::vector<f32> notes(std::initializer_list<f32> frequencies, f32 step, f32 last, f32 volume) {
-    std::vector<f32> samples;
-    usize index = 0;
-    for (const f32 frequency : frequencies) {
-        const bool held = ++index == frequencies.size();
-        const std::vector<f32> note = tone(held ? last : step, frequency, frequency, volume, false);
-        samples.insert(samples.end(), note.begin(), note.end());
-    }
-    return samples;
-}
-
 // An eight-second loop at 120 beats a minute: a plucked bass on the beat and a soft arpeggio in eighths, over
 // four chords (A minor, F, C, G), all triangle waves so it sits under the effects.
 std::vector<f32> musicLoop() {
