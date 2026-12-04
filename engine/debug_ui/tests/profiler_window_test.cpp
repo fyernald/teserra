@@ -47,23 +47,25 @@ struct OneFrame {
     Profiler& profiler = Profiler::instance();
 };
 
-// A history of one frame with nested zones: "frame" holds "update" and "render", and "render" holds "draw".
+// A history of one frame with nested zones: "frame" (about 10 ms) holds "update" (about 6 ms) and "render"
+// (about 2 ms), and "render" holds "draw" twice (about 1 ms each).
 struct NestedFrame {
     NestedFrame() {
         profiler.setRecording(true);
         profiler.setPaused(false);
         profiler.configure({.historyFrames = 4});
-        Profiler::ThreadState* const state = profiler.beginZone();
-        const u64 frameStart = Profiler::now();
-        static_cast<void>(profiler.beginZone());
-        profiler.endZone(*state, profiler.intern("update"), Profiler::now() - 2'000'000);
-        const u64 renderStart = Profiler::now() - 4'000'000;
-        static_cast<void>(profiler.beginZone());
-        profiler.endZone(*state, profiler.intern("draw"), Profiler::now() - 3'000'000);
-        static_cast<void>(profiler.beginZone());
-        profiler.endZone(*state, profiler.intern("draw"), Profiler::now() - 1'000'000);
-        profiler.endZone(*state, profiler.intern("render"), renderStart);
-        profiler.endZone(*state, profiler.intern("frame"), frameStart - 10'000'000);
+        Profiler::ThreadState* const frameState = profiler.beginZone(); // "frame"
+        const u64 frameStart = Profiler::now() - 10'000'000;
+        static_cast<void>(profiler.beginZone()); // "update"
+        profiler.endZone(*frameState, profiler.intern("update"), Profiler::now() - 6'000'000);
+        const u64 renderStart = Profiler::now() - 2'000'000;
+        static_cast<void>(profiler.beginZone()); // "render"
+        static_cast<void>(profiler.beginZone()); // "draw"
+        profiler.endZone(*frameState, profiler.intern("draw"), Profiler::now() - 1'000'000);
+        static_cast<void>(profiler.beginZone()); // "draw"
+        profiler.endZone(*frameState, profiler.intern("draw"), Profiler::now() - 1'000'000);
+        profiler.endZone(*frameState, profiler.intern("render"), renderStart);
+        profiler.endZone(*frameState, profiler.intern("frame"), frameStart);
         profiler.endFrame();
     }
     ~NestedFrame() { profiler.configure({}); }
@@ -181,8 +183,10 @@ TEST_CASE("aggregateZones: sorted by self time", "[debug_ui][profiler]") {
     for (usize row = 1; row < rows.size(); ++row) {
         CHECK(rows[row - 1].selfNs >= rows[row].selfNs);
     }
-    // "frame" has the longest total but gives most of it to its children.
-    CHECK(rowNames(profiler, rows).front() != "frame");
+    // "frame" has the longest total but gives most of it to its children: "update" costs the most itself.
+    CHECK(rowNames(profiler, rows).front() == "update");
+    aggregateZones(profiler, *profiler.frame(0), ZoneSort::Total, rows, slots);
+    CHECK(rowNames(profiler, rows).front() == "frame");
 }
 
 TEST_CASE("aggregateZones: GPU zones nest by depth and time", "[debug_ui][profiler]") {
