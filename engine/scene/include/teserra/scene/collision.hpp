@@ -112,11 +112,11 @@ template <typename IsSolid>
 template <typename IsSolid>
 [[nodiscard]] std::optional<Vec2> pushOutOfTiles(const TilemapQuery& query, const TilemapLayer& layer,
                                                  IsSolid&& isSolid, const Aabb& box, f32 reach) {
-    const auto free = [&](Vec2 by) {
+    const auto clear = [&](Vec2 by) {
         const Aabb moved{box.min + Vec3{by, 0.0F}, box.max + Vec3{by, 0.0F}};
         return !query.anyOverlapping(layer, moved, isSolid);
     };
-    if (free(Vec2{0.0F})) {
+    if (clear(Vec2{0.0F})) {
         return Vec2{0.0F};
     }
     // On each axis the shortest way out is not to move, or to come to rest just past an edge of a tile in
@@ -145,7 +145,7 @@ template <typename IsSolid>
         for (i32 x = 0; x < offsets(0); ++x) {
             const Vec2 by{offset(0, x), dy};
             const f32 length = (by.x * by.x) + (by.y * by.y);
-            if (length < shortest && free(by)) {
+            if (length < shortest && clear(by)) {
                 best = by;
                 shortest = length;
             }

@@ -15,6 +15,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -361,9 +362,10 @@ TEST_CASE("Collision: a free box is not pushed, one in a tile leaves by the near
           "[scene][collision]") {
     Level level;
     const TilemapQuery query(level.map, Mat4{1.0F});
-    const std::optional<Vec2> free = pushOutOfTiles(query, level.walls(), solid, unitBoxAt(0.0F, 1.5F), 2.0F);
-    REQUIRE(free);
-    CHECK(*free == Vec2{0.0F});
+    const std::optional<Vec2> still =
+        pushOutOfTiles(query, level.walls(), solid, unitBoxAt(0.0F, 1.5F), 2.0F);
+    REQUIRE(still);
+    CHECK(*still == Vec2{0.0F});
     // Resting against a tile is free too.
     CHECK(*pushOutOfTiles(query, level.walls(), solid, unitBoxAt(4.6F, 1.5F), 2.0F) == Vec2{0.0F});
     // A little into the floor: up. A little into the wall from either side: back out that side.
