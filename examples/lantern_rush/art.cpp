@@ -248,6 +248,14 @@ bool loadArt(App& app, Art& art) {
     art.ribbonYellow = ui("ribbon_yellow");
     art.pause = ui("pause");
     art.pauseSelected = ui("pause_selected");
+    art.chest = ui("chest");
+    art.bossChest = ui("chest_boss");
+    // In the order of Item.
+    constexpr std::array<std::string_view, kItemCount> kItemNames{"meat", "magnet", "bracelet", "boots",
+                                                                  "quiver"};
+    for (usize i = 0; i < kItemCount; ++i) {
+        art.items[i] = ui(std::format("item_{}", kItemNames[i]));
+    }
     // In the order of Upgrade.
     constexpr std::array<std::string_view, kUpgradeCount> kIcons{
         "damage", "fire_rate", "bolt",      "speed", "reach", "pierce", "vigor",
@@ -310,7 +318,8 @@ bool loadArt(App& app, Art& art) {
           &art.pause, &art.pauseSelected}) {
         loaded = loaded && ready(*each);
     }
-    loaded = loaded && std::ranges::all_of(art.icons, ready);
+    loaded = loaded && std::ranges::all_of(art.icons, ready) && std::ranges::all_of(art.items, ready) &&
+             ready(art.chest) && ready(art.bossChest);
     for (const Art::Sound* each : {&art.shoot, &art.hit, &art.pickup, &art.levelUp, &art.hurt, &art.pulse,
                                    &art.lordRoar, &art.music, &art.rareOffer, &art.epicOffer}) {
         loaded = loaded && ready(*each);

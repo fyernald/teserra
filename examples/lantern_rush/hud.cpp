@@ -81,6 +81,9 @@ struct Hud {
     ecs::Entity bossBar;
     std::array<ecs::Entity, kWeapons.size()> weapons;
     std::array<ecs::Entity, kWeapons.size()> weaponTexts;
+    /// The items that last, with their seconds left.
+    std::array<ecs::Entity, kItemCount> buffs;
+    std::array<ecs::Entity, kItemCount> buffTexts;
     ecs::Entity heading;
     std::array<Card, kOfferSize> cards;
     ecs::Entity overStats;
@@ -273,6 +276,16 @@ void buildScreens(Builder& build, Hud& hud) {
         hud.weaponTexts[i] =
             build.label(hud.weapons[i], scene::UiRect::anchored({1.0F, 0.0F}, {0.0F, 0.0F}, {26.0F, 22.0F}),
                         "", 20.0F, kInk);
+    }
+
+    // The items that last, under the health, with their seconds left.
+    for (usize i = 0; i < kItemCount; ++i) {
+        hud.buffs[i] = build.panel(
+            hud.hud, scene::UiRect::anchored({0.0F, 1.0F}, {12.0F, -118.0F}, {58.0F, 58.0F}), 0.5F);
+        build.image(hud.buffs[i], centered({}, {40.0F, 40.0F}), build.art.items[i], kWhite);
+        hud.buffTexts[i] =
+            build.label(hud.buffs[i], scene::UiRect::anchored({1.0F, 0.0F}, {0.0F, 0.0F}, {30.0F, 22.0F}), "",
+                        20.0F, kInk);
     }
 
     // Title.
@@ -482,6 +495,16 @@ void updateHud(ecs::SystemContext& ctx) {
             along += 62.0F;
         }
     }
+    f32 next = 12.0F;
+    for (usize i = 0; i < kItemCount; ++i) {
+        const f32 left = state.buffs.left[i];
+        setVisible(ctx, hud.buffs[i], left > 0.0F);
+        setText(ctx, hud.buffTexts[i], std::format("{:.0f}", std::ceil(left)));
+        if (scene::UiRect* rect = ctx.tryGet<scene::UiRect>(hud.buffs[i]); rect != nullptr && left > 0.0F) {
+            rect->position.x = next;
+            next += 62.0F;
+        }
+    }
     setText(ctx, hud.overStats,
             std::format(
                 "You lasted {} seconds and felled {} goblins.\nBest this session: {} seconds, {} goblins.",
@@ -493,7 +516,9 @@ void updateHud(ecs::SystemContext& ctx) {
 void dealCards(ecs::SystemContext& ctx, GameState& state, const Hud& hud, Cards& cards) {
     const Art& art = ctx.resource<const Art>();
     cards = Cards{.serial = state.offerSerial};
-    setText(ctx, hud.heading, std::format("Level {}!  Choose one", state.level));
+    setText(ctx, hud.heading,
+            state.chestOffer ? std::string("Boss chest!  Choose one")
+                             : std::format("Level {}!  Choose one", state.level));
     // The common and rare cards come first, then, after a beat, the epic ones.
     u32 order = 0;
     std::array<f32, kOfferSize> delays{};

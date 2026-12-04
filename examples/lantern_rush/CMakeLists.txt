@@ -1,4 +1,4 @@
-add_executable(teserra_lantern_rush main.cpp arena.cpp arena.hpp art.cpp art.hpp balance.hpp combat.hpp gameplay.cpp gameplay.hpp hud.cpp hud.hpp offer.hpp powers.cpp status.hpp)
+add_executable(teserra_lantern_rush main.cpp arena.cpp arena.hpp art.cpp art.hpp balance.hpp combat.hpp gameplay.cpp gameplay.hpp hud.cpp hud.hpp items.hpp loot.cpp offer.hpp powers.cpp status.hpp)
 target_link_libraries(teserra_lantern_rush PRIVATE Teserra::Engine)
 teserra_set_warnings(teserra_lantern_rush)
 # The showcase game is dogfooding: it may use only the public API.
@@ -10,6 +10,6 @@ teserra_copy_assets(teserra_lantern_rush)
 # the autoplay demo, in which the bearer wanders with every weapon and picks its level-up upgrades.
 if(TESERRA_BUILD_TESTS)
     # The level-up draw (tier weights and fallbacks), the numbers and the statuses' rules, on their own.
-    teserra_add_test(lantern_rush SOURCES offer_test.cpp balance_test.cpp status_test.cpp offer.hpp balance.hpp status.hpp DEPENDS core)
+    teserra_add_test(lantern_rush SOURCES offer_test.cpp balance_test.cpp status_test.cpp items_test.cpp offer.hpp balance.hpp status.hpp items.hpp DEPENDS core)
     teserra_add_smoke_run(lantern_rush TARGET teserra_lantern_rush FRAMES 1200 ARGS --autoplay)
 endif()

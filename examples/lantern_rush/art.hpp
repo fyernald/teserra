@@ -8,6 +8,7 @@
 #include <teserra/teserra.hpp>
 
 #include "balance.hpp"
+#include "items.hpp"
 
 #include <array>
 #include <cstddef>
@@ -78,6 +79,10 @@ struct Art {
     Image ring;
     /// One white texel, for screen flashes, bars and sparks.
     Image white;
+    /// The island's chests, a boss's, and its items by Item.
+    Image chest;
+    Image bossChest;
+    std::array<Image, kItemCount> items;
     /// Two pieces of a jagged bolt of lightning, and the aura's circle: pixel art, made in code.
     std::array<Image, 2> zap;
     Image aura;

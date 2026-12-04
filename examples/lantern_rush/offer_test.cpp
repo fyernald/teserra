@@ -74,3 +74,15 @@ TEST_CASE("Level-up offer: the card says what a level does", "[offer]") {
     CHECK(upgradeText(Upgrade::Embers, kMaxEmbers + 1) == "Fire spirits: hotter flames");
     CHECK(upgradeText(Upgrade::Pierce, 50) == "Piercing arrows: pass one more goblin");
 }
+
+TEST_CASE("Level-up offer: a boss chest holds the rare ones far more often", "[offer]") {
+    Random random;
+    std::array<u32, kRarityCount> first{};
+    constexpr u32 kDraws = 100'000;
+    for (u32 draw = 0; draw < kDraws; ++draw) {
+        ++first[static_cast<usize>(rarityOf(drawOffer(random, kBossWeights).choices[0]))];
+    }
+    CHECK(static_cast<f32>(first[0]) / kDraws == Catch::Approx(0.20F).margin(0.01));
+    CHECK(static_cast<f32>(first[1]) / kDraws == Catch::Approx(0.50F).margin(0.01));
+    CHECK(static_cast<f32>(first[2]) / kDraws == Catch::Approx(0.30F).margin(0.01));
+}

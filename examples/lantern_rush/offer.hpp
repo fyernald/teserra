@@ -10,6 +10,12 @@
 
 namespace lantern {
 
+/// The chances of the tiers, in the order of Rarity: a level-up's, and a boss chest's, which holds the rare
+/// ones far more often.
+inline constexpr std::array<teserra::u32, kRarityCount> kLevelWeights{
+    kRarities[0].weight, kRarities[1].weight, kRarities[2].weight};
+inline constexpr std::array<teserra::u32, kRarityCount> kBossWeights{20, 50, 30};
+
 inline constexpr teserra::usize kOfferSize = 3;
 
 struct Offer {
@@ -30,12 +36,13 @@ struct Offer {
 /// Draws three different upgrades; `random()` returns a number in [0, 1). A tier with nothing left for this
 /// offer falls back to the next lower one, and only if there is nothing below, to the next higher one.
 template <typename Random>
-[[nodiscard]] Offer drawOffer(Random&& random) {
+[[nodiscard]] Offer drawOffer(Random&& random,
+                              const std::array<teserra::u32, kRarityCount>& weights = kLevelWeights) {
     std::array<bool, kUpgradeCount> open{};
     open.fill(true);
     teserra::u32 totalWeight = 0;
-    for (const RaritySpec& tier : kRarities) {
-        totalWeight += tier.weight;
+    for (const teserra::u32 weight : weights) {
+        totalWeight += weight;
     }
     // The open upgrades of a tier, and how many there are.
     const auto openOf = [&](int tier, std::array<teserra::usize, kUpgradeCount>& found) {
@@ -53,8 +60,8 @@ template <typename Random>
         auto roll = static_cast<teserra::u32>(random() * static_cast<teserra::f32>(totalWeight));
         int rolled = 0;
         while (rolled + 1 < static_cast<int>(kRarityCount) &&
-               roll >= kRarities[static_cast<teserra::usize>(rolled)].weight) {
-            roll -= kRarities[static_cast<teserra::usize>(rolled)].weight;
+               roll >= weights[static_cast<teserra::usize>(rolled)]) {
+            roll -= weights[static_cast<teserra::usize>(rolled)];
             ++rolled;
         }
         std::array<teserra::usize, kUpgradeCount> found{};
