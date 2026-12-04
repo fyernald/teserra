@@ -394,8 +394,15 @@ void SpritePass::execute(PassContext& context, rhi::CommandList& commands) {
             if (context.viewTarget(each).texture != sceneColor.texture) {
                 continue; // camera render targets are not lit
             }
+            const FramePacket& packet = context.packet();
+            if (const std::optional<LightGrid> grid =
+                    pixelLightGrid(views[each].camera, packet.lightPixelsPerUnit)) {
+                m_lighting->renderPixelBuffer(context, commands, each, *grid, packet.ambient,
+                                              packet.lightBands, packet.lightDither);
+                continue;
+            }
             const rhi::Viewport area = viewportOf(views[each], sceneColor.size);
-            const f32 scale = std::clamp(context.packet().lightScale, 0.05F, 1.0F);
+            const f32 scale = std::clamp(packet.lightScale, 0.05F, 1.0F);
             const UVec2 size{std::max(static_cast<u32>(area.width * scale), 1U),
                              std::max(static_cast<u32>(area.height * scale), 1U)};
             m_lighting->renderBuffer(context, commands, each, size, context.packet().ambient);
@@ -514,7 +521,7 @@ void SpritePass::drawView(PassContext& context, rhi::CommandList& commands, usiz
     bool applied = false;
     const auto applyLights = [&] {
         drawChunksUpTo(std::numeric_limits<i32>::max());
-        m_lighting->apply(commands, view, target, context.packet().showLightBuffer);
+        m_lighting->apply(context, commands, view, target, context.packet().showLightBuffer);
         boundState = {};
         context.bindView(commands, view);
         commands.bindIndexBuffer(m_indices, rhi::IndexType::Uint16);

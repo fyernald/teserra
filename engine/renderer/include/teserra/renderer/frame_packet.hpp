@@ -131,6 +131,14 @@ struct FramePacket {
     f32 lightScale = 0.5F;
     /// Shows the light buffer instead of applying it, for debugging.
     bool showLightBuffer = false;
+    /// Pixel-art lights (docs/architecture/renderer.md#2d-lighting): above 0, the light buffer of an
+    /// orthographic view has one texel per 1 / lightPixelsPerUnit world units, on a grid fixed in the world,
+    /// and is sampled nearest; lightScale is not used for it. Other views are lit as with 0.
+    f32 lightPixelsPerUnit = 0.0F;
+    /// With lightPixelsPerUnit: the steps of each light's falloff, 0 for a smooth one, and whether
+    /// neighboring steps are mixed by an ordered (Bayer 4x4) dither.
+    u32 lightBands = 0;
+    bool lightDither = false;
 
     /// Whether the lighting applies.
     [[nodiscard]] bool lit() const noexcept {
@@ -149,6 +157,9 @@ struct FramePacket {
         ambient = {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
         lightScale = 0.5F;
         showLightBuffer = false;
+        lightPixelsPerUnit = 0.0F;
+        lightBands = 0;
+        lightDither = false;
     }
 };
 
