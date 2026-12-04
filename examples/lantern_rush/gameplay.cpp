@@ -997,7 +997,7 @@ void pulse(ecs::SystemContext& ctx) {
 // The level-up's cards, and what their rarity sets off: a sound per tier, and for an epic one a burst of
 // light around the bearer and a flash across the screen.
 void offerUpgrades(ecs::SystemContext& ctx, GameState& state) {
-    state.offer = drawOffer([&state] { return state.random(); });
+    state.offer = drawOffer([&state] { return state.random(); }, state.upgradeLevels);
     ++state.offerSerial;
     state.chestOffer = false;
     const Art& art = ctx.resource<const Art>();

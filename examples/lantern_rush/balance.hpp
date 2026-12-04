@@ -72,6 +72,12 @@ inline constexpr teserra::u32 kMaxEmbers = 8;
 inline constexpr teserra::u32 kMaxJumps = 8;
 inline constexpr teserra::u32 kMaxStrikes = 10;
 inline constexpr teserra::u32 kMaxBounces = 6;
+/// The last level of the cards that made the bearer too strong (#521); the other cards have none (#463). The
+/// Ghost friend card of #489 gets 10 when it lands.
+inline constexpr teserra::u32 kMultishotLevels = 4;
+inline constexpr teserra::u32 kQuickDrawLevels = 7;
+inline constexpr teserra::u32 kShockwaveLevels = 3;
+inline constexpr teserra::u32 kRicochetLevels = 5;
 
 struct UpgradeSpec {
     std::string_view text;
@@ -79,16 +85,15 @@ struct UpgradeSpec {
     /// What the card says past `fullLevels`, where a level does something else; empty if all are alike.
     std::string_view beyond{};
     teserra::u32 fullLevels = 0;
+    /// The card's last level, after which it is not offered again; 0 if it has none.
+    teserra::u32 maxLevel = 0;
 };
 
-/// In the order of Upgrade. None has a last level (#463).
+/// In the order of Upgrade. Most have no last level (#463); the strongest cards do (#521).
 inline constexpr std::array<UpgradeSpec, kUpgradeCount> kUpgrades{{
     {.text = "Sharp arrows: +25% damage", .beyond = "Sharp arrows: more damage", .fullLevels = 5},
-    {.text = "Quick draw: shoot faster"},
-    {.text = "Multishot: +1 arrow",
-     .rarity = Rarity::Epic,
-     .beyond = "Multishot: +15% arrow damage",
-     .fullLevels = kMaxArrows - 1},
+    {.text = "Quick draw: shoot faster", .maxLevel = kQuickDrawLevels},
+    {.text = "Multishot: +1 arrow", .rarity = Rarity::Epic, .maxLevel = kMultishotLevels},
     {.text = "Swift feet: move faster"},
     {.text = "Long reach: gather from farther"},
     {.text = "Piercing arrows: pass one more goblin", .rarity = Rarity::Rare},
@@ -99,8 +104,7 @@ inline constexpr std::array<UpgradeSpec, kUpgradeCount> kUpgrades{{
      .fullLevels = kMaxEmbers},
     {.text = "Shockwave: a ring of force, wider and sooner",
      .rarity = Rarity::Epic,
-     .beyond = "Shockwave: a stronger blow",
-     .fullLevels = 5},
+     .maxLevel = kShockwaveLevels},
     {.text = "Venom arrows: poison that stacks", .rarity = Rarity::Rare},
     {.text = "Frost arrows: slow, then freeze", .rarity = Rarity::Rare},
     {.text = "Blaze arrows: fire that spreads", .rarity = Rarity::Rare},
@@ -113,10 +117,7 @@ inline constexpr std::array<UpgradeSpec, kUpgradeCount> kUpgrades{{
      .beyond = "Sky strike: heavier bolts",
      .fullLevels = kMaxStrikes},
     {.text = "Aura: a circle that sears what is near", .rarity = Rarity::Rare},
-    {.text = "Ricochet: arrows bounce on",
-     .rarity = Rarity::Rare,
-     .beyond = "Ricochet: arrows fly longer",
-     .fullLevels = kMaxBounces},
+    {.text = "Ricochet: arrows bounce on", .rarity = Rarity::Rare, .maxLevel = kRicochetLevels},
     {.text = "Heavy hits: push goblins further"},
     {.text = "Leeching: heal from the damage you deal", .rarity = Rarity::Epic},
     {.text = "Might: +15% damage of every kind"},
@@ -126,6 +127,12 @@ inline constexpr std::array<UpgradeSpec, kUpgradeCount> kUpgrades{{
 [[nodiscard]] constexpr std::string_view upgradeText(Upgrade upgrade, teserra::u32 level) {
     const UpgradeSpec& spec = kUpgrades[static_cast<teserra::usize>(upgrade)];
     return !spec.beyond.empty() && level > spec.fullLevels ? spec.beyond : spec.text;
+}
+
+/// Whether `level` of `upgrade` is its last (or past it), so that the card is not offered again (#521).
+[[nodiscard]] constexpr bool atLastLevel(Upgrade upgrade, teserra::u32 level) {
+    const teserra::u32 last = kUpgrades[static_cast<teserra::usize>(upgrade)].maxLevel;
+    return last != 0 && level >= last;
 }
 
 namespace balance {

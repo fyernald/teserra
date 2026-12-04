@@ -1,4 +1,5 @@
-// Lantern Rush's level-up draw (#445): three different upgrades, tiers by the weights; none runs out (#463).
+// Lantern Rush's level-up draw (#445): three different upgrades, tiers by the weights; most never run out
+// (#463), and five cards stop at a last level (#521).
 
 #include "offer.hpp"
 
@@ -6,6 +7,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
+#include <utility>
 
 using namespace lantern;
 using teserra::f32;
@@ -29,6 +31,15 @@ Rarity rarityOf(Upgrade upgrade) {
     return kUpgrades[static_cast<usize>(upgrade)].rarity;
 }
 
+// Nothing taken yet.
+const std::array<u32, kUpgradeCount> kNoneTaken{};
+
+// The cards with a last level, and what that level is.
+constexpr std::array<std::pair<Upgrade, u32>, 4> kCapped{{{Upgrade::Ricochet, kRicochetLevels},
+                                                          {Upgrade::FireRate, kQuickDrawLevels},
+                                                          {Upgrade::Pulse, kShockwaveLevels},
+                                                          {Upgrade::ExtraBolt, kMultishotLevels}}};
+
 } // namespace
 
 TEST_CASE("Level-up offer: three different upgrades, the first card's tier by the weights", "[offer]") {
@@ -38,7 +49,7 @@ TEST_CASE("Level-up offer: three different upgrades, the first card's tier by th
     u32 repeats = 0;
     u32 withEpic = 0;
     for (u32 draw = 0; draw < kDraws; ++draw) {
-        const Offer offer = drawOffer(random);
+        const Offer offer = drawOffer(random, kNoneTaken);
         REQUIRE(offer.count == 3);
         repeats +=
             static_cast<u32>(offer.choices[0] == offer.choices[1] || offer.choices[0] == offer.choices[2] ||
@@ -58,7 +69,7 @@ TEST_CASE("Level-up offer: every upgrade stays in the pool", "[offer]") {
     Random random;
     std::array<u32, kUpgradeCount> offered{};
     for (u32 draw = 0; draw < 2000; ++draw) {
-        const Offer offer = drawOffer(random);
+        const Offer offer = drawOffer(random, kNoneTaken);
         for (u32 i = 0; i < offer.count; ++i) {
             ++offered[static_cast<usize>(offer.choices[i])];
         }
@@ -69,9 +80,12 @@ TEST_CASE("Level-up offer: every upgrade stays in the pool", "[offer]") {
 }
 
 TEST_CASE("Level-up offer: the card says what a level does", "[offer]") {
-    CHECK(upgradeText(Upgrade::ExtraBolt, kMaxArrows - 1) == "Multishot: +1 arrow");
-    CHECK(upgradeText(Upgrade::ExtraBolt, kMaxArrows) == "Multishot: +15% arrow damage");
+    CHECK(upgradeText(Upgrade::Embers, kMaxEmbers) == "Fire spirits: one more flame circling you");
     CHECK(upgradeText(Upgrade::Embers, kMaxEmbers + 1) == "Fire spirits: hotter flames");
+    // The capped cards say the same at every level they have: nothing changes past a last level.
+    CHECK(upgradeText(Upgrade::ExtraBolt, 1) == "Multishot: +1 arrow");
+    CHECK(upgradeText(Upgrade::ExtraBolt, kMultishotLevels) == "Multishot: +1 arrow");
+    CHECK(upgradeText(Upgrade::Ricochet, kRicochetLevels) == "Ricochet: arrows bounce on");
     CHECK(upgradeText(Upgrade::Pierce, 50) == "Piercing arrows: pass one more goblin");
 }
 
@@ -80,9 +94,70 @@ TEST_CASE("Level-up offer: a boss chest holds the rare ones far more often", "[o
     std::array<u32, kRarityCount> first{};
     constexpr u32 kDraws = 100'000;
     for (u32 draw = 0; draw < kDraws; ++draw) {
-        ++first[static_cast<usize>(rarityOf(drawOffer(random, kBossWeights).choices[0]))];
+        ++first[static_cast<usize>(rarityOf(drawOffer(random, kNoneTaken, kBossWeights).choices[0]))];
     }
     CHECK(static_cast<f32>(first[0]) / kDraws == Catch::Approx(0.20F).margin(0.01));
     CHECK(static_cast<f32>(first[1]) / kDraws == Catch::Approx(0.50F).margin(0.01));
     CHECK(static_cast<f32>(first[2]) / kDraws == Catch::Approx(0.30F).margin(0.01));
+}
+
+TEST_CASE("Level-up offer: five cards have a last level, the others have none", "[offer]") {
+    CHECK(kRicochetLevels == 5);
+    CHECK(kQuickDrawLevels == 7);
+    CHECK(kShockwaveLevels == 3);
+    CHECK(kMultishotLevels == 4);
+    for (usize i = 0; i < kUpgradeCount; ++i) {
+        const auto upgrade = static_cast<Upgrade>(i);
+        u32 last = 0;
+        for (const auto& [capped, level] : kCapped) {
+            if (capped == upgrade) {
+                last = level;
+            }
+        }
+        // A card is at its last level when it has one and `level` reaches it.
+        CHECK(atLastLevel(upgrade, last + 100) == (last != 0));
+        CHECK_FALSE(atLastLevel(upgrade, 0));
+        if (last != 0) {
+            CHECK_FALSE(atLastLevel(upgrade, last - 1));
+            CHECK(atLastLevel(upgrade, last));
+        }
+    }
+}
+
+TEST_CASE("Level-up offer: a card at its last level is not offered again", "[offer]") {
+    Random random;
+    std::array<u32, kUpgradeCount> taken{};
+    for (const auto& [upgrade, level] : kCapped) {
+        taken[static_cast<usize>(upgrade)] = level;
+    }
+    for (u32 draw = 0; draw < 5000; ++draw) {
+        for (const std::array<u32, kRarityCount>& weights : {kLevelWeights, kBossWeights}) {
+            const Offer offer = drawOffer(random, taken, weights);
+            // Still a full offer of different cards: the uncapped cards fill it.
+            REQUIRE(offer.count == kOfferSize);
+            for (u32 i = 0; i < offer.count; ++i) {
+                for (const auto& [upgrade, level] : kCapped) {
+                    REQUIRE(offer.choices[i] != upgrade);
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("Level-up offer: a card one level short of its last is still offered", "[offer]") {
+    Random random;
+    std::array<u32, kUpgradeCount> taken{};
+    for (const auto& [upgrade, level] : kCapped) {
+        taken[static_cast<usize>(upgrade)] = level - 1;
+    }
+    std::array<u32, kUpgradeCount> offered{};
+    for (u32 draw = 0; draw < 2000; ++draw) {
+        const Offer offer = drawOffer(random, taken);
+        for (u32 i = 0; i < offer.count; ++i) {
+            ++offered[static_cast<usize>(offer.choices[i])];
+        }
+    }
+    for (const auto& [upgrade, level] : kCapped) {
+        CHECK(offered[static_cast<usize>(upgrade)] > 50);
+    }
 }
