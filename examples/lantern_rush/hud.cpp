@@ -52,6 +52,7 @@ constexpr f32 kPickSeconds = 0.4F;
 struct Card {
     ecs::Entity slot;
     ecs::Entity glow;
+    ecs::Entity flame; ///< the burning frame of an EPIC card
     ecs::Entity face;
     ecs::Entity ribbon;
     ecs::Entity tier;
@@ -106,6 +107,7 @@ struct Cards {
     bool revealed = false;
     int picked = -1;
     f32 pickTime = 0.0F;
+    f32 flameSeconds = 0.0F;
     std::array<bool, kOfferSize> lifted{};
 };
 
@@ -214,6 +216,11 @@ void buildCards(Builder& build, Hud& hud) {
         card.glow = build.image(card.slot, centered({}, {kCardWidth * 1.9F, kCardHeight * 1.6F}),
                                 build.art.cardGlow, kWhite);
         build.level.world().get<scene::SpriteRenderer>(card.glow).blend = scene::SpriteBlend::Additive;
+        // The burning frame reaches farthest above the card; the material's parameters give the card in it.
+        card.flame =
+            build.image(card.slot, centered({0.0F, 12.0F}, {kCardWidth + 48.0F, kCardHeight + 80.0F}),
+                        build.art.white, kWhite);
+        build.level.world().get<scene::SpriteRenderer>(card.flame).material = build.art.cardFlame;
         scene::UiRect faceRect = scene::UiRect::filled();
         faceRect.layer = 1;
         card.face = build.panel(card.slot, faceRect);
@@ -561,9 +568,11 @@ void dealCards(ecs::SystemContext& ctx, GameState& state, const Hud& hud, Cards&
         if (scene::SpriteRenderer* icon = ctx.tryGet<scene::SpriteRenderer>(card.icon)) {
             icon->texture = art.icons[upgrade];
         }
+        const bool epic = spec.rarity == Rarity::Epic;
+        setVisible(ctx, card.flame, epic);
         if (scene::SpriteRenderer* glow = ctx.tryGet<scene::SpriteRenderer>(card.glow)) {
             glow->tint = tier.color;
-            glow->tint.a = spec.rarity == Rarity::Epic ? 0.55F : 0.3F;
+            glow->tint.a = epic ? 0.55F : 0.3F;
             glow->visible = spec.rarity != Rarity::Common;
         }
         if (scene::Transform* slot = ctx.tryGet<scene::Transform>(card.slot)) {
@@ -574,14 +583,21 @@ void dealCards(ecs::SystemContext& ctx, GameState& state, const Hud& hud, Cards&
                                                                    kEnterSeconds, teserra::Ease::BackOut)
                                            .delayed(delays[i])
                                            .onRealTime();
+        // An EPIC card slams in: it arrives large and settles.
+        scene::Tween entrance;
+        static_cast<void>(entrance.add(rise));
+        if (epic) {
+            static_cast<void>(
+                entrance.add(scene::TweenTrack::scale(Vec3{1.5F, 1.5F, 1.0F}, Vec3{1.0F},
+                                                      kEnterSeconds * 1.4F, teserra::Ease::BackOut)
+                                 .delayed(delays[i])
+                                 .onRealTime()));
+        }
         // The slot keeps its Tween from the last level-up: its tracks are replaced.
         if (scene::Tween* tween = ctx.tryGet<scene::Tween>(card.slot)) {
-            tween->count = 0;
-            static_cast<void>(tween->add(rise));
+            *tween = entrance;
         } else {
-            scene::Tween first;
-            static_cast<void>(first.add(rise));
-            ctx.commands().add<scene::Tween>(card.slot, first);
+            ctx.commands().add<scene::Tween>(card.slot, entrance);
         }
     }
 }
@@ -614,6 +630,9 @@ void animateCards(ecs::SystemContext& ctx) {
     const f32 dt = ctx.resource<const scene::Time>().unscaledDeltaSeconds();
     cards.time += dt;
     const bool ready = cards.time >= cards.ready;
+    // The flames run on real time: the card screen pauses the game's.
+    cards.flameSeconds += dt;
+    static_cast<void>(ctx.resource<const Art>().cardFlame.edit().set("time", cards.flameSeconds));
 
     // The epic card's arrival: its fanfare, a flash, a burst around the bearer and a shake.
     if (!cards.revealed && cards.epicAt >= 0.0F && cards.time >= cards.epicAt) {

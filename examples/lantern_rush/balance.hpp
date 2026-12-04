@@ -61,7 +61,7 @@ struct RaritySpec {
 inline constexpr std::array<RaritySpec, kRarityCount> kRarities{{
     {.name = "Common", .weight = 75, .color = {.r = 0.85F, .g = 0.85F, .b = 0.85F, .a = 1.0F}},
     {.name = "Rare", .weight = 20, .color = {.r = 0.2F, .g = 0.55F, .b = 1.0F, .a = 1.0F}},
-    {.name = "EPIC", .weight = 5, .color = {.r = 0.8F, .g = 0.25F, .b = 1.0F, .a = 1.0F}},
+    {.name = "EPIC", .weight = 5, .color = {.r = 1.0F, .g = 0.32F, .b = 0.08F, .a = 1.0F}},
 }};
 
 /// The most arrows of a shot and flames circling: more would only cost frame time, so further levels of those

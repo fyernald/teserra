@@ -1069,7 +1069,7 @@ void puffSmoke(ecs::SystemContext& ctx) {
     state.epicBurst = false;
 }
 
-// The epic flash: a purple veil across the view that fades out, over the world and under the text.
+// The epic flash: an ember-colored veil across the view that fades out, over the world and under the text.
 void screenFlash(ecs::SystemContext& ctx) {
     GameState& state = ctx.resource<GameState>();
     state.flashSeconds =
@@ -1310,8 +1310,8 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
                                      .drag = 2.5F,
                                      .startSize = 1.0F,
                                      .endSize = 0.1F,
-                                     .startColor = {.r = 0.85F, .g = 0.4F, .b = 1.0F, .a = 1.0F},
-                                     .endColor = {.r = 0.35F, .g = 0.1F, .b = 1.0F, .a = 0.0F},
+                                     .startColor = {.r = 1.0F, .g = 0.75F, .b = 0.25F, .a = 1.0F},
+                                     .endColor = {.r = 0.9F, .g = 0.08F, .b = 0.05F, .a = 0.0F},
                                      .layer = layer::burst});
     level.add<Puff>(epic, Puff{.epic = true});
     const ecs::Entity veil = level.spawn();

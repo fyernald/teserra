@@ -5,6 +5,7 @@
 // of the pulse and the cards, the chief's roar and the music are still made in code.
 
 #include <teserra/assets/tiled.hpp>
+#include <teserra/renderer/material.hpp>
 #include <teserra/teserra.hpp>
 
 #include "balance.hpp"
@@ -78,6 +79,8 @@ struct Art {
     /// Pixel-art light effects made in code: a glow for particles, one for behind a card, and the shockwave.
     Image glow;
     Image cardGlow;
+    /// The material of an EPIC card's burning frame (shaders/card_flame.*); its "time" is set every frame.
+    teserra::assets::Asset<teserra::renderer::MaterialInstance> cardFlame;
     Image ring;
     /// One white texel, for screen flashes, bars and sparks.
     Image white;

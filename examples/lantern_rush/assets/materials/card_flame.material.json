@@ -1,0 +1,6 @@
+{
+    "vertex": "../shaders/card_flame.vert.tshader",
+    "fragment": "../shaders/card_flame.frag.tshader",
+    "blend": "alpha",
+    "parameters": {"size": [74.5, 100], "card": [6, 13, 68.5, 93], "time": 0}
+}
