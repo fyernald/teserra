@@ -369,6 +369,8 @@ void addEvents(scene::Scene& level, const Art& art) {
         .reads<Bolt>()
         .reads<Halo>()
         .writes<Enemy>()
+        // A goblin that falls to a blast adds its gold to a bag lying there.
+        .writes<Spark>()
         .writes<Barrel>()
         .writes<Shrine>()
         .writes<Sheep>()
