@@ -11,6 +11,7 @@
 #include <teserra/rhi/texture.hpp>
 
 #include "composite_pass.hpp"
+#include "post_chain.hpp"
 
 #include <array>
 #include <cstring>
@@ -136,6 +137,9 @@ Result<std::unique_ptr<Renderer>> Renderer::create(rhi::Device& device, const Re
     TESERRA_TRY_ASSIGN(renderer->m_composite, CompositePass::create(device));
     renderer->m_composite->setLetterboxColor(config.scene.letterboxColor);
     renderer->m_composite->declare(renderer->m_compositeDeclared);
+    renderer->m_composite->setToneMapped(config.scene.hdr &&
+                                         config.scene.toneMapping == ToneMapping::AcesFitted);
+    TESERRA_TRY_ASSIGN(renderer->m_post, PostChain::create(device));
     return renderer;
 }
 
@@ -146,6 +150,7 @@ Renderer::Renderer(rhi::Device& device, UploadRing uploads, const SceneTargetCon
 Renderer::~Renderer() {
     m_passes.clear(); // passes may own GPU objects of this device
     m_composite.reset();
+    m_post.reset();
     m_targets.forEach([&](RenderTargetHandle /*handle*/, FrameTarget& target) { destroyTextures(target); });
     destroyTextures(m_scene);
     m_device.destroy(m_frameGroup);
@@ -189,11 +194,14 @@ void Renderer::setSceneTarget(const SceneTargetConfig& config) {
     m_sceneConfig = config;
     m_sceneTargetFailed = false; // a new size may work
     m_composite->setLetterboxColor(config.letterboxColor);
+    m_composite->setToneMapped(config.hdr && config.toneMapping == ToneMapping::AcesFitted);
 }
 
 bool Renderer::updateSceneTarget(const FrameTarget& output) {
     const UVec2 size = sceneSize(output.size);
-    if (!m_scene.texture.isNull() && m_scene.size == size && m_scene.format == output.format) {
+    // Without HDR, the output's format, so that the composite copies one to one.
+    const rhi::Format format = m_sceneConfig.hdr ? rhi::Format::Rgba16Float : output.format;
+    if (!m_scene.texture.isNull() && m_scene.size == size && m_scene.format == format) {
         return true;
     }
     if (m_sceneTargetFailed && m_scene.size == size) {
@@ -204,9 +212,9 @@ bool Renderer::updateSceneTarget(const FrameTarget& output) {
     if (size.x == 0 || size.y == 0) {
         return false;
     }
-    // The output's format, so that the composite copies one to one and passes need one pipeline per format.
+    // Passes need one pipeline per format.
     Result<FrameTarget> created =
-        createTargetTextures(m_device, size, output.format, rhi::Format::Depth32Float, "Scene");
+        createTargetTextures(m_device, size, format, rhi::Format::Depth32Float, "Scene");
     if (!created) {
         TESERRA_LOG_ERROR(LogCategory::Renderer, "Could not create the {}x{} scene target: {}", size.x,
                           size.y, created.error());
@@ -342,7 +350,10 @@ void Renderer::render(const FramePacket& packet, const FrameTarget& output, rhi:
     for (const Pass& pass : m_passes) {
         runPass(context, *pass.pass, pass.declared, commands);
     }
-    runPass(context, *m_composite, m_compositeDeclared, commands); // it presents the scene target
+    // The composite presents the scene target, or the copy post-processing made of it.
+    const FrameTarget presented = m_post->run(commands, m_scene, packet.post);
+    context.m_scene = &presented;
+    runPass(context, *m_composite, m_compositeDeclared, commands);
     for (const Pass& overlay : m_overlays) {
         runPass(context, *overlay.pass, overlay.declared, commands);
     }

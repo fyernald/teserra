@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- Post-processing (#435, [renderer.md](docs/architecture/renderer.md#post-processing)): bloom, color grade and vignette over the scene target, each switched on at runtime through the `scene::PostProcess` resource (`renderer::PostProcess` in a `FramePacket`), and an HDR scene target (`SceneTargetConfig::hdr`) tone mapped with a fit of ACES or clamped. All off by default.
 - Shaders of `teserra_add_shaders()` can `#include <teserra/camera.glsl>` (#466, [build-and-ci.md](docs/guides/build-and-ci.md#shaders-in-cmake)), so a game can write sprite materials with its own vertex shader.
 - Particles turn, swing and drift (#457, [renderer.md](docs/architecture/renderer.md#particles)): `ParticleEmitter` gets a start angle and a spin (each with a jitter), a sideways sway, `windInfluence` on the new `scene::Wind` resource and `snapToPixels`. Emitters that use none of them behave as before.
 - Audio for sounds that repeat (#458, [audio.md](docs/architecture/audio.md#voices)): `PlayParams` gets a `priority` (a full mixer gives its place to a more important sound), `maxInstances`, `minInterval`, `pitchVariation` and `volumeVariation`.

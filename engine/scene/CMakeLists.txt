@@ -8,6 +8,7 @@ if(TARGET teserra_renderer)
         include/teserra/scene/crowd_debug.hpp
         include/teserra/scene/flow_field_debug.hpp
         include/teserra/scene/particles.hpp
+        include/teserra/scene/post_process.hpp
         include/teserra/scene/render_components.hpp
         include/teserra/scene/render_extraction.hpp
         include/teserra/scene/sprite_animation.hpp

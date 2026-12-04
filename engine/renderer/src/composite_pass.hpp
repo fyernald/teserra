@@ -32,10 +32,13 @@ public:
     void execute(PassContext& context, rhi::CommandList& commands) override;
 
     void setLetterboxColor(Color color) noexcept { m_letterbox = color; }
+    /// Tone maps what it presents (ToneMapping::AcesFitted of an HDR scene).
+    void setToneMapped(bool toneMapped) noexcept { m_toneMapped = toneMapped; }
 
 private:
     struct Pipeline {
         rhi::Format format = rhi::Format::Undefined;
+        bool toneMapped = false;
         rhi::GraphicsPipelineHandle pipeline;
     };
 
@@ -50,6 +53,7 @@ private:
     rhi::Device& m_device;
     rhi::ShaderModuleHandle m_vertexShader;
     rhi::ShaderModuleHandle m_fragmentShader;
+    rhi::ShaderModuleHandle m_toneMappedShader;
     rhi::BindGroupLayoutHandle m_groupLayout;
     rhi::PipelineLayoutHandle m_pipelineLayout;
     rhi::SamplerHandle m_sampler;
@@ -57,6 +61,7 @@ private:
     rhi::TextureHandle m_groupTexture;
     rhi::BindGroupHandle m_group;
     Color m_letterbox{};
+    bool m_toneMapped = false;
 };
 
 } // namespace teserra::renderer

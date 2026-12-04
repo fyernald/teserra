@@ -27,6 +27,10 @@ Result<std::unique_ptr<CompositePass>> CompositePass::create(rhi::Device& device
                        device.createShaderModule({.stage = rhi::ShaderStage::Fragment,
                                                   .blob = shaders::kCompositeFrag,
                                                   .debugName = "composite fragment"}));
+    TESERRA_TRY_ASSIGN(pass->m_toneMappedShader,
+                       device.createShaderModule({.stage = rhi::ShaderStage::Fragment,
+                                                  .blob = shaders::kCompositeAcesFrag,
+                                                  .debugName = "composite aces fragment"}));
     constexpr std::array kEntries{rhi::BindGroupLayoutEntry{
         .binding = 0, .type = rhi::BindingType::SampledTexture, .visibility = rhi::ShaderStage::Fragment}};
     TESERRA_TRY_ASSIGN(pass->m_groupLayout,
@@ -50,6 +54,7 @@ CompositePass::~CompositePass() {
     m_device.destroy(m_sampler);
     m_device.destroy(m_pipelineLayout);
     m_device.destroy(m_groupLayout);
+    m_device.destroy(m_toneMappedShader);
     m_device.destroy(m_fragmentShader);
     m_device.destroy(m_vertexShader);
 }
@@ -60,13 +65,15 @@ void CompositePass::declare(PassBuilder& builder) {
 }
 
 rhi::GraphicsPipelineHandle CompositePass::pipeline(rhi::Format format) {
-    const auto found = std::ranges::find(m_pipelines, format, &Pipeline::format);
+    const auto found = std::ranges::find_if(m_pipelines, [&](const Pipeline& cached) {
+        return cached.format == format && cached.toneMapped == m_toneMapped;
+    });
     if (found != m_pipelines.end()) {
         return found->pipeline;
     }
     Result<rhi::GraphicsPipelineHandle> created = m_device.createGraphicsPipeline({
         .vertexShader = m_vertexShader,
-        .fragmentShader = m_fragmentShader,
+        .fragmentShader = m_toneMapped ? m_toneMappedShader : m_fragmentShader,
         .layout = m_pipelineLayout,
         .targets = {.colorFormats = {format}},
         .debugName = "composite",
@@ -78,7 +85,7 @@ rhi::GraphicsPipelineHandle CompositePass::pipeline(rhi::Format format) {
         TESERRA_LOG_DEBUG(LogCategory::Renderer, "Created the composite pipeline");
     }
     const rhi::GraphicsPipelineHandle handle = created.value_or(rhi::GraphicsPipelineHandle{});
-    m_pipelines.push_back({.format = format, .pipeline = handle});
+    m_pipelines.push_back({.format = format, .toneMapped = m_toneMapped, .pipeline = handle});
     return handle;
 }
 

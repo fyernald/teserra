@@ -45,6 +45,7 @@
 #include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/lights.hpp>
 #include <teserra/scene/particles.hpp>
+#include <teserra/scene/post_process.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/sprite_animation.hpp>
@@ -111,10 +112,12 @@ using scene::AnimationMode;
 using scene::AsyncFlowField;
 using scene::AudioListener;
 using scene::AudioSource;
+using scene::Bloom;
 using scene::Camera;
 using scene::CameraShake;
 using scene::Children;
 using scene::Collider;
+using scene::ColorGrade;
 using scene::CrowdBody;
 using scene::CrowdCongestion;
 using scene::CrowdGrid;
@@ -127,6 +130,7 @@ using scene::Parent;
 using scene::ParticleEmitter;
 using scene::Perspective;
 using scene::PointLight2D;
+using scene::PostProcess;
 using scene::Scene;
 using scene::SpriteAnimation;
 using scene::SpriteRenderer;
@@ -152,6 +156,7 @@ using scene::UiRect;
 using scene::UiSettings;
 using scene::UiSlider;
 using scene::UiValueChanged;
+using scene::Vignette;
 using scene::Wind;
 
 // Input.

@@ -12,6 +12,7 @@
 #include <teserra/renderer/sprite_pass.hpp>
 #include <teserra/rhi_null/null_device.hpp>
 #include <teserra/scene/lights.hpp>
+#include <teserra/scene/post_process.hpp>
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/ui.hpp>
@@ -865,6 +866,12 @@ void App::drawRendererWindow() {
                         extraction != nullptr ? extraction->culledLights : 0);
             if (auto* ambient = active->world().tryResource<scene::AmbientLight>()) {
                 ImGui::Checkbox("Show light buffer", &ambient->showBuffer);
+            }
+            if (auto* post = active->world().tryResource<scene::PostProcess>()) {
+                ImGui::SeparatorText("Post-processing");
+                ImGui::Checkbox("Bloom", &post->bloom.enabled);
+                ImGui::Checkbox("Color grade", &post->colorGrade.enabled);
+                ImGui::Checkbox("Vignette", &post->vignette.enabled);
             }
         }
         const renderer::DebugPassStats& debug = m_debugPass->stats();

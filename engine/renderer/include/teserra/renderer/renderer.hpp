@@ -29,6 +29,7 @@ struct RendererConfig {
 };
 
 class CompositePass;
+class PostChain;
 
 /// What the last render() drew.
 struct RendererStats {
@@ -41,9 +42,10 @@ struct RendererStats {
 };
 
 /// Records frames with the passes added to it. Passes draw into the main scene target (color and
-/// Depth32Float, PassResource::SceneColor) or the render targets of cameras; the renderer's own composite
-/// pass runs after them and scales the scene target into the frame's output. Created, used and destroyed on
-/// the device's thread, between the device's creation and destruction.
+/// Depth32Float, PassResource::SceneColor) or the render targets of cameras; the frame's post-processing
+/// (FramePacket::post) follows them, and the renderer's own composite pass then scales the result into the
+/// frame's output. Created, used and destroyed on the device's thread, between the device's creation and
+/// destruction.
 ///
 ///     auto renderer = *renderer::Renderer::create(device, {.scene = {.resolution = {320, 180}}});
 ///     renderer->addPass(std::make_unique<SpritePass>(...));
@@ -141,6 +143,7 @@ private:
     bool m_sceneTargetFailed = false;
     HandlePool<FrameTarget, RenderTargetTag> m_targets;
     std::unique_ptr<CompositePass> m_composite;
+    std::unique_ptr<PostChain> m_post;
     PassBuilder m_compositeDeclared;
     rhi::BindGroupLayoutHandle m_frameLayout;
     rhi::BindGroupHandle m_frameGroup;

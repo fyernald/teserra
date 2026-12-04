@@ -19,6 +19,7 @@
 #if TESERRA_HAS_RENDERER
 #include <teserra/scene/collision_debug.hpp>
 #include <teserra/scene/particles.hpp>
+#include <teserra/scene/post_process.hpp>
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/sprite_animation.hpp>
 #include <teserra/scene/text.hpp>
@@ -111,6 +112,7 @@ Scene::Scene(std::string name)
         .writesResource<renderer::DebugDrawList>()
         .after(kCollisionSystemName);
     m_world.insertResource<AmbientLight>();
+    m_world.insertResource<PostProcess>();
     m_world.insertResource<UiFocus>();
     m_world.insertResource<UiWidgetState>();
     ecs::addEvents<UiClicked>(m_world);
@@ -153,6 +155,7 @@ Scene::Scene(std::string name)
         .reads<ParticleEmitter>()
         .reads<PointLight2D>()
         .readsResource<AmbientLight>()
+        .readsResource<PostProcess>()
         .reads<UiRect>()
         .reads<UiResolved>()
         .reads<UiNineSlice>()

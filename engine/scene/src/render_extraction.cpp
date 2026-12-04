@@ -6,6 +6,7 @@
 #include <teserra/scene/camera_shake.hpp>
 #include <teserra/scene/lights.hpp>
 #include <teserra/scene/particles.hpp>
+#include <teserra/scene/post_process.hpp>
 #include <teserra/scene/time.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/scene/ui.hpp>
@@ -550,6 +551,13 @@ void extractParticles(ecs::SystemContext& context, RenderExtraction& extraction)
     }
 }
 
+// The scene's post-processing, as it is.
+void extractPostProcess(ecs::SystemContext& context, RenderExtraction& extraction) {
+    if (const PostProcess* const post = context.tryResource<const PostProcess>()) {
+        extraction.packet.post = *post;
+    }
+}
+
 // The ambient light, and every visible PointLight2D that reaches a view, flickered and scaled.
 void extractLights(ecs::SystemContext& context, RenderExtraction& extraction) {
     if (const AmbientLight* const ambient = context.tryResource<const AmbientLight>()) {
@@ -599,6 +607,7 @@ void renderExtractionSystem(ecs::SystemContext& context) {
     if (extraction.chunkMeshes != nullptr) {
         extraction.chunkMeshes->beginFrame();
     }
+    extractPostProcess(context, extraction); // it needs no camera
     // Debug lines live for one frame: they are taken into the packet (when it is rendered) and cleared.
     if (auto* debug = context.tryResource<renderer::DebugDrawList>()) {
         if (extraction.targetSize.x != 0 && extraction.targetSize.y != 0) {

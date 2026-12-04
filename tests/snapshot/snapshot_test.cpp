@@ -326,6 +326,78 @@ TEST_CASE("Snapshot: pixel-art lights, in texels fixed in the world", "[snapshot
     device.destroy(white);
 }
 
+TEST_CASE("Snapshot: bloom around light above 1 in an HDR scene, tone mapped", "[snapshot][gpu]") {
+    SnapshotRenderer snapshot;
+    rhi::Device& device = snapshot.device();
+    const rhi::TextureHandle white = texture(device, 1, 1, {255, 255, 255, 255});
+    renderer::FramePacket packet;
+    packet.views.push_back(view(10.0F, {.r = 0.02F, .g = 0.02F, .b = 0.03F, .a = 1.0F}));
+    packet.sprites = {
+        // Off the center, so a flipped bloom shows: a post lit far past 1, and one that stays below it.
+        // Their edges lie between pixels: on a pixel's center, drivers would disagree about who covers it.
+        {.world = at(-4.0F, 1.5F),
+         .size = {1.6F, 1.6F},
+         .tint = {.r = 1.0F, .g = 0.6F, .b = 0.2F, .a = 1.0F},
+         .texture = white},
+        {.world = at(4.0F, -1.5F),
+         .size = {1.6F, 1.6F},
+         .tint = {.r = 0.3F, .g = 0.5F, .b = 0.9F, .a = 1.0F},
+         .texture = white},
+    };
+    packet.ambient = {.r = 0.6F, .g = 0.6F, .b = 0.6F, .a = 1.0F};
+    packet.lightScale = 1.0F;
+    packet.lights = {{.position = {-4.0F, 1.5F, 0.0F}, .radius = 3.0F, .color = {6.0F, 5.0F, 4.0F}}};
+    packet.post.bloom = {.enabled = true, .threshold = 1.0F, .knee = 0.2F, .intensity = 1.5F, .levels = 4};
+
+    renderer::Renderer& renderer = snapshot.app().renderer();
+    renderer.setSceneTarget({.hdr = true});
+    const Image image = snapshot.render(
+        [&](rhi::CommandList& commands) { renderer.render(packet, snapshot.output(), commands); });
+    renderer.setSceneTarget({});
+    // Wide, smooth gradients.
+    checkSnapshot("bloom", image, {.channel = 8, .maxDifferingRatio = 0.03});
+    device.destroy(white);
+}
+
+TEST_CASE("Snapshot: color grade and vignette over a scene", "[snapshot][gpu]") {
+    SnapshotRenderer snapshot;
+    rhi::Device& device = snapshot.device();
+    const rhi::TextureHandle white = texture(device, 1, 1, {255, 255, 255, 255});
+    renderer::FramePacket packet;
+    packet.views.push_back(view(10.0F, {.r = 0.4F, .g = 0.4F, .b = 0.4F, .a = 1.0F}));
+    packet.sprites = {
+        {.world = at(-3.0F, 0.0F),
+         .size = {4.0F, 4.0F},
+         .tint = {.r = 0.8F, .g = 0.2F, .b = 0.1F, .a = 1.0F},
+         .texture = white},
+        {.world = at(3.0F, 0.0F),
+         .size = {4.0F, 4.0F},
+         .tint = {.r = 0.1F, .g = 0.7F, .b = 0.3F, .a = 1.0F},
+         .texture = white},
+    };
+    const auto draw = [&] {
+        return snapshot.render([&](rhi::CommandList& commands) {
+            snapshot.app().renderer().render(packet, snapshot.output(), commands);
+        });
+    };
+
+    packet.post.vignette = {.enabled = true,
+                            .intensity = 0.9F,
+                            .radius = 0.3F,
+                            .softness = 0.6F,
+                            .color = {.r = 0.0F, .g = 0.0F, .b = 0.2F, .a = 1.0F}};
+    checkSnapshot("vignette", draw(), {.channel = 6, .maxDifferingRatio = 0.02});
+
+    // Both: the vignette lands on the graded copy, which is what is presented.
+    packet.post.colorGrade = {.enabled = true,
+                              .exposure = 0.3F,
+                              .contrast = 1.2F,
+                              .saturation = 0.35F,
+                              .tint = {.r = 0.8F, .g = 0.9F, .b = 1.0F, .a = 1.0F}};
+    checkSnapshot("color_grade", draw(), {.channel = 6, .maxDifferingRatio = 0.02});
+    device.destroy(white);
+}
+
 TEST_CASE("Snapshot: tilemap", "[snapshot][gpu]") {
     SnapshotRenderer snapshot;
     engine::App& app = snapshot.app();
