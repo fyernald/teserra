@@ -29,7 +29,7 @@ The settings (from the title or the pause screen) have the volumes, mute and a s
 | `loot.cpp` | Chests, items and the buffs they give |
 | `events.cpp` | The island's own: barrels that arrows set off, mines that bless whoever holds their door, sheep that leave meals |
 | `dash.hpp` | The dash, tested on its own (`dash_test.cpp`) |
-| `weather.hpp`, `weather.cpp` | The night, rain or wind a Goblin Chief brings, each with a boon (`weather_test.cpp`), drawn with the engine's pixel-art 2D lights and particles |
+| `weather.hpp`, `weather.cpp` | The night, rain or wind a Goblin Chief brings, each with a boon (`weather_test.cpp`), drawn with the engine's pixel-art 2D lights, particles and color grade |
 | `arena.cpp` | The island from its Tiled map: collision, props, foam, trees and their falling leaves |
 | `hud.cpp` | The screens on the engine's UI layer: HUD, level-up cards and their animations, menus and settings |
 | `combat.hpp` | What the systems share: damage, sounds and the arrows' hits |
