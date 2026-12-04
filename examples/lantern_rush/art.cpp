@@ -54,25 +54,43 @@ std::vector<std::byte> paint(u32 size, const std::function<Rgba(f32 x, f32 y)>& 
     return texels;
 }
 
-f32 smoothEdge(f32 distance, f32 radius) {
-    return std::clamp((radius - distance) * 12.0F, 0.0F, 1.0F);
+constexpr u32 kGlowTexels = 16;
+constexpr u32 kCardGlowTexels = 64;
+constexpr u32 kRingTexels = 128;
+
+// The effects are pixel art (#468): flat bands with an ordered dither between them, never a gradient.
+// The 4 x 4 Bayer threshold of the texel at (x, y), in [0, 1).
+f32 dither(f32 x, f32 y, u32 size) {
+    constexpr std::array<u8, 16> kBayer{0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
+    const auto texel = [size](f32 at) {
+        return static_cast<u32>(std::max(0.0F, (at + 1.0F) * 0.5F * static_cast<f32>(size)));
+    };
+    return (static_cast<f32>(kBayer[((texel(y) % 4) * 4) + (texel(x) % 4)]) + 0.5F) / 16.0F;
 }
 
-// A soft round glow for the lantern's light, brightest at the center.
-Rgba glow(f32 x, f32 y) {
-    const f32 falloff = std::max(0.0F, 1.0F - std::sqrt((x * x) + (y * y)));
-    return {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = falloff * falloff};
+// A round glow in three bands, brightest at the center.
+Rgba glow(f32 x, f32 y, u32 size) {
+    const f32 falloff = std::clamp((1.0F - std::sqrt((x * x) + (y * y))) * 1.6F, 0.0F, 1.0F);
+    const f32 band = std::floor((falloff * 3.0F) + dither(x, y, size)) / 3.0F;
+    return {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = std::min(band, 1.0F)};
 }
 
-// A thin bright ring for the light pulse, drawn scaled to its radius.
+// The shockwave's ring, drawn scaled to its radius: a hard rim and two dithered bands trailing inward.
 Rgba ring(f32 x, f32 y) {
     const f32 d = std::sqrt((x * x) + (y * y));
-    const f32 band = std::max(0.0F, 1.0F - (std::abs(d - 0.92F) / 0.08F));
-    return {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = band};
+    f32 alpha = 0.0F;
+    if (d > 0.93F && d <= 1.0F) {
+        alpha = 1.0F;
+    } else if (d > 0.86F && d <= 0.93F) {
+        alpha = dither(x, y, kRingTexels) < 0.5F ? 0.8F : 0.0F;
+    } else if (d > 0.76F && d <= 0.86F) {
+        alpha = dither(x, y, kRingTexels) < 0.2F ? 0.7F : 0.0F;
+    }
+    return {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = alpha};
 }
 
 constexpr u32 kZapTexels = 16;
-constexpr u32 kAuraTexels = 48;
+constexpr u32 kAuraTexels = 96;
 
 // A piece of lightning from the left edge to the right one, both at mid height so pieces join: a white core
 // in a yellow halo, `flip` mirroring its jag.
@@ -91,12 +109,12 @@ Rgba zap(f32 x, f32 y, f32 flip) {
 Rgba aura(f32 x, f32 y) {
     const f32 d = std::sqrt((x * x) + (y * y));
     f32 alpha = 0.0F;
-    if (d > 0.94F && d <= 1.0F) {
+    if (d > 0.96F && d <= 1.0F) {
         alpha = 1.0F;
-    } else if (d > 0.84F && d <= 0.9F) {
-        alpha = std::sin(std::atan2(y, x) * 18.0F) > 0.0F ? 0.7F : 0.0F;
-    } else if (d <= 0.94F) {
-        alpha = 0.12F;
+    } else if (d > 0.89F && d <= 0.93F) {
+        alpha = std::sin(std::atan2(y, x) * 18.0F) > 0.0F ? 0.8F : 0.0F;
+    } else if (d <= 0.96F) {
+        alpha = dither(x, y, kAuraTexels) < (0.25F * d * d) ? 0.6F : 0.06F;
     }
     return {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = alpha};
 }
@@ -272,8 +290,10 @@ bool loadArt(App& app, Art& art) {
                                    name);
         });
     };
-    art.glow = effect("glow", 256, glow);
-    art.ring = effect("ring", 256, ring);
+    art.glow = effect("glow", kGlowTexels, [](f32 x, f32 y) { return glow(x, y, kGlowTexels); });
+    art.cardGlow =
+        effect("card-glow", kCardGlowTexels, [](f32 x, f32 y) { return glow(x, y, kCardGlowTexels); });
+    art.ring = effect("ring", kRingTexels, ring);
     art.white = effect("white", 4, [](f32, f32) { return Rgba{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F}; });
     art.zap[0] = effect("zap-a", kZapTexels, [](f32 x, f32 y) { return zap(x, y, 1.0F); });
     art.zap[1] = effect("zap-b", kZapTexels, [](f32 x, f32 y) { return zap(x, y, -1.0F); });
@@ -313,9 +333,9 @@ bool loadArt(App& app, Art& art) {
         }
     }
     for (const Art::Image* each :
-         {&art.glow, &art.ring, &art.white, &art.aura, &art.zap[0], &art.zap[1], &art.panel, &art.button,
-          &art.buttonSelected, &art.buttonPressed, &art.ribbonBlue, &art.ribbonRed, &art.ribbonYellow,
-          &art.pause, &art.pauseSelected}) {
+         {&art.glow, &art.cardGlow, &art.ring, &art.white, &art.aura, &art.zap[0], &art.zap[1], &art.panel,
+          &art.button, &art.buttonSelected, &art.buttonPressed, &art.ribbonBlue, &art.ribbonRed,
+          &art.ribbonYellow, &art.pause, &art.pauseSelected}) {
         loaded = loaded && ready(*each);
     }
     loaded = loaded && std::ranges::all_of(art.icons, ready) && std::ranges::all_of(art.items, ready) &&
