@@ -138,3 +138,58 @@ TEST_CASE("Camera: the engine shader's camera block has CameraData's std140 size
     CHECK(block.name == "Camera");
     CHECK(block.size == sizeof(CameraData));
 }
+
+TEST_CASE("Light grid: squares fixed in the world cover the view, and moving keeps their number",
+          "[renderer][camera][lights]") {
+    // 10 units high on a 2:1 target: 20 x 10 units.
+    const Camera camera{.projection = Orthographic{.height = 10.0F}};
+    constexpr f32 kPerUnit = 16.0F;
+    UVec2 size{0U};
+    for (int step = 0; step < 200; ++step) {
+        // A third of a cell at a time, far from the origin, both ways.
+        const Vec3 at{-1000.0F + (static_cast<f32>(step) / 48.0F), 500.0F - (static_cast<f32>(step) / 48.0F),
+                      10.0F};
+        const LightGrid grid =
+            pixelLightGrid(cameraData(camera, translation(at), {200, 100}), kPerUnit).value_or(LightGrid{});
+        CHECK(grid.cell == 1.0F / kPerUnit);
+        CHECK(grid.min.x * kPerUnit == std::round(grid.min.x * kPerUnit));
+        CHECK(grid.min.y * kPerUnit == std::round(grid.min.y * kPerUnit));
+        CHECK(grid.min.x <= at.x - 10.0F);
+        CHECK(grid.min.y <= at.y - 5.0F);
+        CHECK(grid.max().x >= at.x + 10.0F);
+        CHECK(grid.max().y >= at.y + 5.0F);
+        if (step == 0) {
+            size = grid.size;
+        }
+        CHECK(grid.size == size);
+    }
+    CHECK(size == UVec2{328, 168}); // 320 x 160 cells, two more, up to eights
+}
+
+TEST_CASE("Light grid: only an orthographic camera along z has one, and a wide view gets larger cells",
+          "[renderer][camera][lights]") {
+    const Camera flat{.projection = Orthographic{.height = 10.0F}};
+    const CameraData data = cameraData(flat, translation({0.0F, 0.0F, 10.0F}), {200, 100});
+    CHECK(pixelLightGrid(data, 16.0F));
+    CHECK_FALSE(pixelLightGrid(data, 0.0F));
+    CHECK_FALSE(pixelLightGrid(
+        cameraData(Camera{.projection = Perspective{}}, translation({0.0F, 0.0F, 10.0F}), {200, 100}),
+        16.0F));
+    // Tilted: looking half down the y axis.
+    Mat4 tilted = math::toMat4(math::angleAxis(0.5F, Vec3{1.0F, 0.0F, 0.0F}));
+    tilted[3] = Vec4{0.0F, 0.0F, 10.0F, 1.0F};
+    CHECK_FALSE(pixelLightGrid(cameraData(flat, tilted, {200, 100}), 16.0F));
+    // Turned about z, it still has one, covering the corners.
+    const Mat4 turned = math::toMat4(math::angleAxis(math::radians(45.0F), Vec3{0.0F, 0.0F, 1.0F}));
+    const LightGrid grid = pixelLightGrid(cameraData(flat, turned, {200, 100}), 16.0F).value_or(LightGrid{});
+    CHECK(grid.max().x >= 10.6F);
+    CHECK(grid.max().y >= 10.6F);
+
+    const LightGrid wide = pixelLightGrid(cameraData(Camera{.projection = Orthographic{.height = 1000.0F}},
+                                                     translation({0.0F, 0.0F, 10.0F}), {200, 100}),
+                                          16.0F)
+                               .value_or(LightGrid{});
+    CHECK(wide.size.x <= kMaxLightGridSize);
+    CHECK(wide.cell == 0.5F); // 2,000 units at 16 a unit would be 32,000 texels
+    CHECK(wide.max().x >= 1000.0F);
+}

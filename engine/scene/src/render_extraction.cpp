@@ -556,6 +556,9 @@ void extractLights(ecs::SystemContext& context, RenderExtraction& extraction) {
         extraction.packet.ambient = ambient->color;
         extraction.packet.lightScale = ambient->bufferScale;
         extraction.packet.showLightBuffer = ambient->showBuffer;
+        extraction.packet.lightPixelsPerUnit = ambient->pixelated ? snapPixelsPerUnit(context) : 0.0F;
+        extraction.packet.lightBands = ambient->bands;
+        extraction.packet.lightDither = ambient->dither;
     }
     const f64 seconds = context.resource<const Time>().elapsedSeconds();
     for (const auto& [entity, light, global] : context.view<const PointLight2D, const GlobalTransform>()) {

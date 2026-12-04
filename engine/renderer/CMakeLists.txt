@@ -62,7 +62,10 @@ teserra_add_shaders(teserra_renderer EMBED
         shaders/error.vert
         shaders/light2d.vert
         shaders/light2d.frag
+        shaders/light2d_pixel.vert
+        shaders/light2d_pixel.frag
         shaders/light_apply.frag
+        shaders/light_apply_pixel.vert
         shaders/error.frag
         shaders/sprite_unlit.vert
         shaders/sprite_unlit.frag

@@ -9,6 +9,7 @@
 #include <teserra/renderer/camera_data.hpp>
 #include <teserra/renderer/frame_packet.hpp>
 
+#include <optional>
 #include <variant>
 
 namespace teserra::renderer {
@@ -58,6 +59,24 @@ struct Camera {
 /// `targetSize` is the size of the camera's target.
 [[nodiscard]] RenderView renderView(const Camera& camera, const Mat4& world, UVec2 targetSize,
                                     f32 time = 0.0F) noexcept;
+
+/// The longest side a LightGrid is given, in texels; a wider view gets larger ones.
+inline constexpr u32 kMaxLightGridSize = 4096;
+
+/// What a pixel-art light buffer covers (FramePacket::lightPixelsPerUnit): `size` square texels of `cell`
+/// world units from `min`, which is a whole number of cells from the world's origin.
+struct LightGrid {
+    Vec2 min{0.0F};
+    f32 cell = 0.0F;
+    UVec2 size{0U};
+
+    [[nodiscard]] Vec2 max() const noexcept { return min + (Vec2{size} * cell); }
+};
+
+/// The grid covering `camera`'s view with texels of 1 / pixelsPerUnit world units (twice or four times that,
+/// and so on, for a view wider than kMaxLightGridSize of them). Its size stays the same while the camera only
+/// moves. Nothing unless the camera is orthographic, looks along z and pixelsPerUnit is above 0.
+[[nodiscard]] std::optional<LightGrid> pixelLightGrid(const CameraData& camera, f32 pixelsPerUnit) noexcept;
 
 /// Where the world point `point` appears: x and y in pixels of the view's viewport, from its top-left
 /// corner; z the depth in [0, 1] for points between the planes.
