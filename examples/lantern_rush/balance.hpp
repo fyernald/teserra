@@ -241,8 +241,9 @@ inline constexpr f32 kChillPace = 0.55F;
 /// The hit of a chilled goblin that freezes it, and how long it cannot freeze again.
 inline constexpr u32 kChillHits = 3;
 inline constexpr f32 kThawImmunity = 2.0F;
+/// 0.6 s at level 1, then closer to 2 s with every level.
 [[nodiscard]] constexpr f32 freezeSeconds(u32 level) {
-    return std::min(2.0F, 0.6F + (0.15F * static_cast<f32>(std::max(level, 1U) - 1)));
+    return 0.6F * saturating(std::max(level, 1U) - 1, 0.25F, 7.0F / 3.0F);
 }
 inline constexpr f32 kJumpRange = 3.0F;
 [[nodiscard]] constexpr u32 jumps(u32 level) {
@@ -278,8 +279,9 @@ inline constexpr f32 kAuraTick = 0.5F;
 inline constexpr f32 kBounceRange = 5.0F;
 /// Seconds an arrow flies; ricochet makes it last.
 inline constexpr f32 kArrowSeconds = 1.2F;
+/// The first level adds 0.15 s, every further one brings the flight closer to 3 s.
 [[nodiscard]] constexpr f32 arrowSeconds(u32 ricochet) {
-    return std::min(2.5F, kArrowSeconds + (0.15F * static_cast<f32>(ricochet)));
+    return kArrowSeconds * saturating(ricochet, 0.125F, 1.5F);
 }
 [[nodiscard]] constexpr f32 knockbackFactor(u32 level) {
     return saturating(level, 0.4F, 2.5F);
