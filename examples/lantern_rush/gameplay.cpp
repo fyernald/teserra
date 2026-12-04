@@ -759,8 +759,9 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
     // Where it stood: its feet are on free ground, which the middle of its sprite may not be.
     const Vec2 stood = footing(where, specOf(enemy.kind).feet());
     const auto dropGold = [&](Vec2 at, u32 xp) {
-        // Never out of reach in the water or behind a wall.
-        if (island.walk.blocked(island.walk.cellAt(at))) {
+        // Never out of reach in the water or behind a wall. All of a bag's footing has to be free, not only
+        // its middle: tiles it already overlaps would not stop it on its way to the bearer.
+        if (!canStand(island, at, kGoldWidth, kGoldFeet, 0.02F)) {
             at = stood;
         }
         // A bag already lying there takes it, so a long fight does not leave thousands of them.
