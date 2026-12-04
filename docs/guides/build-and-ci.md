@@ -287,7 +287,7 @@ teserra_add_shaders(<target>
   - Two shaders with the same file name in one call are a configure error.
   - The blobs and generated sources live in `${CMAKE_CURRENT_BINARY_DIR}/tsh/<hash>/`, where `<hash>` is the first 8 hex digits of the SHA-1 of the target name. The short directory keeps deep build directories within Windows' path limit.
 - **Path length (Windows):** a generated file whose path would have 260 characters or more fails configuration. The message names the file and its length. Use a shorter build directory then, for example a clone at `C:/src/teserra`.
-- `INCLUDE_DIRECTORIES` (relative to the current source directory) and `DEFINES` become the tool's `-I` and `-D`. Call the function in the directory that defines `<target>`.
+- `INCLUDE_DIRECTORIES` (relative to the current source directory) and `DEFINES` become the tool's `-I` and `-D`. The engine's shader headers are searched after them, so a game's shaders can `#include <teserra/camera.glsl>`, the camera block that a [sprite material](../architecture/renderer.md#sprite-materials)'s vertex shader needs. Call the function in the directory that defines `<target>`.
 - `teserra_rhi` cannot use it: the tool links `teserra_rhi`.
 
 `examples/rhi_triangle` embeds its two shaders this way. The build-system test `cmake.shaders.incremental` (labels `cmake`, `shaderc`) checks a scratch copy of the fixture in `tests/cmake/shaders/project/`:
