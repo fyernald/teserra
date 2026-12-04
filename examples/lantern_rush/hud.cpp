@@ -242,7 +242,7 @@ void buildCards(Builder& build, Hud& hud) {
                                    build.art.ribbonBlue, kRibbonBorder, 58.0F / kRibbonTexels);
         card.tier = build.label(card.ribbon, centered({0.0F, 7.0F}, {160.0F, 30.0F}), "", 24.0F, kWhite);
         card.icon = build.image(card.face, centered({0.0F, 55.0F}, {96.0F, 96.0F}), build.art.panel, kWhite);
-        card.name = build.label(card.face, centered({0.0F, -30.0F}, {220.0F, 60.0F}), "", 26.0F, kInk);
+        card.name = build.label(card.face, centered({0.0F, -30.0F}, {230.0F, 60.0F}), "", 26.0F, kInk);
         card.detail = build.label(card.face, centered({0.0F, -90.0F}, {210.0F, 60.0F}), "", 19.0F, kFaded);
         card.level = build.label(card.face, centered({0.0F, -132.0F}, {220.0F, 24.0F}), "", 18.0F, kFaded);
         card.key = build.label(card.face, centered({-100.0F, 90.0F}, {30.0F, 30.0F}),

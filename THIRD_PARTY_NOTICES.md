@@ -44,12 +44,13 @@ ships the shader compiler (an SDK package; the installable CMake package of #143
 - The MIT, zlib and Khronos licenses require their copyright and permission notices to be kept with copies of
   the software: this file and the linked license texts are those notices.
 
-## Lantern Rush art and sounds
+## Lantern Rush art, sounds and font
 
-The art and sounds under `examples/lantern_rush/assets/` are third-party content for the example game. They are **not** covered by the MIT license of Teserra, and packages of the example carry them.
+The art, sounds and font under `examples/lantern_rush/assets/` are third-party content for the example game. They are **not** covered by the MIT license of Teserra, and packages of the example carry them.
 
 | Content | Files | Author | Terms |
 |---|---|---|---|
 | [Tiny Swords](https://pixelfrog-assets.itch.io/tiny-swords), the old version ("Update 010"), repacked into sheets, a map and UI pieces by `art_source/make_assets.py` | `assets/tiny_swords/` | Pixel Frog | CC0 1.0: the page offers this version as the download "TS_old version_CC0 Licensed". Used here in an example and tech demo; the repository owner said so on the page and reports that the author saw no problem. The page's newer packs have other terms (no redistribution) and are not used. |
+| Zero Cool, compiled to an MSDF atlas by `teserra_fontc` from the unmodified font file | `assets/fonts/ZeroCool.ttf` | Copyright © 2023 [GGBotNet](https://ggbot.net/fonts), Reserved Font Name "Zero Cool" | SIL Open Font License 1.1; `assets/fonts/License.txt` |
 | [Impact Sounds](https://kenney.nl/assets/impact-sounds), [RPG Audio](https://kenney.nl/assets/rpg-audio) and [Music Jingles](https://kenney.nl/assets/music-jingles) (cut, evened out and renamed by `art_source/make_sounds.py`), from the CC0 mirrors [kenney-impact-sounds-for-godot](https://github.com/Boyquotes/kenney-impact-sounds-for-godot) at `999dd16`, [kenney-rpg-audio-for-godot](https://github.com/Boyquotes/kenney-rpg-audio-for-godot) at `22eb79b` and [kenney-music-jingles-for-godot](https://github.com/Boyquotes/kenney-music-jingles-for-godot) at `1312c1a` | `assets/sounds/*.ogg` | Kenney | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/); `assets/sounds/LICENSE.txt` |
 

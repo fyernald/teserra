@@ -390,7 +390,9 @@ bool loadArt(App& app, Art& art) {
                     .volume = 0.8F,
                     .priority = 230};
 
-    bool loaded = stills && art.world.isLoaded() && art.ground.isLoaded();
+    art.font = registry.load<renderer::Font>("assets://fonts/ZeroCool.tfont");
+
+    bool loaded = stills && art.world.isLoaded() && art.ground.isLoaded() && art.font.isLoaded();
     const auto ready = [](const auto& asset) { return asset.isLoaded(); };
     for (const Art::Clip* each : {&art.knightDeath, &art.fire, &art.boom, &art.skull, &art.foam, &art.tree,
                                   &art.sheepIdle, &art.sheepBounce}) {

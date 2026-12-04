@@ -37,7 +37,7 @@ The settings (from the title or the pause screen) have the volumes, mute and a s
 | `offer.hpp`, `items.hpp`, `status.hpp` | The level-up draw, the items' odds and times, the statuses; each tested on its own (`*_test.cpp`) |
 | `art.cpp` | Loads `assets/`; makes the light effects, the chief's roar and the music in code |
 | `shaders/` | The game's own materials: the burning frame of an EPIC card and the fog |
-| `assets/` | Sprite sheets, animation clips, the map, UI, sounds and materials, mounted as `assets://` |
+| `assets/` | Sprite sheets, animation clips, the map, UI, sounds, materials and the font (compiled to `.tfont` by the build), mounted as `assets://` |
 | `art_source/` | `make_assets.py` builds `assets/tiny_swords/` from the art pack, `make_sounds.py` builds `assets/sounds/` from Kenney's packs |
 
 The build copies `assets/` next to the executable and compiles `shaders/` into `assets/shaders/` there. A debug build hot reloads: while the game runs, edit a PNG or a clip and build the `teserra_lantern_rush_assets` target (or edit the copy next to the executable), and the change shows within half a second.
@@ -53,7 +53,8 @@ The first needs Pillow, the second numpy and soundfile. The art pack is the down
 
 ## Credits
 
-The art and the sound effects are third-party and **not** covered by the repository's MIT license; see [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md#lantern-rush-art-and-sounds).
+The art, the sound effects and the font are third-party and **not** covered by the repository's MIT license; see [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md#lantern-rush-art-sounds-and-font).
 
 - Art: [*Tiny Swords*](https://pixelfrog-assets.itch.io/tiny-swords) by Pixel Frog, the old version under CC0 1.0. It is used here for an example and tech demo, which the author was told about and had no objection to. The newer Tiny Swords packs have other terms and are not used.
+- Font: *Zero Cool* by [GGBotNet](https://ggbot.net/fonts) (SIL Open Font License 1.1, `assets/fonts/License.txt`).
 - Sound effects: Kenney's *Impact Sounds*, *RPG Audio* and *Music Jingles* (CC0).
