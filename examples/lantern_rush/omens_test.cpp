@@ -54,3 +54,11 @@ TEST_CASE("Lantern Rush: the treasure goblin flees, round what is in its way", "
     // Cornered: away anyway.
     CHECK(fleeWay(from, bearer, [](Vec2) { return false; }).x == Approx(1.0F));
 }
+
+TEST_CASE("Lantern Rush: the treasure goblin stays slower than the bearer", "[lantern_rush][omens]") {
+    // A goblin sped up to the crowd's cap (#508) still flees slower than the bearer walks.
+    CHECK(boltingSpeed(balance::kEnemySpeedCap, balance::kTreasureSpeed, true) < balance::kSpeed);
+    // A slow one keeps its own pace, and a stampede is not held back.
+    CHECK(boltingSpeed(2.0F, balance::kTreasureSpeed, true) == Approx(2.0F * balance::kTreasureSpeed));
+    CHECK(boltingSpeed(balance::kEnemySpeedCap, balance::kStampedeSpeed, false) > balance::kSpeed);
+}

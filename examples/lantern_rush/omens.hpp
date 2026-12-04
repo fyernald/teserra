@@ -7,6 +7,9 @@
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
 
+#include "balance.hpp"
+
+#include <algorithm>
 #include <array>
 #include <cmath>
 
@@ -41,6 +44,8 @@ inline constexpr teserra::f32 kStampedeFrom = 13.0F;
 /// often it drops a bag and the bags its hoard bursts into.
 inline constexpr teserra::f32 kTreasureSeconds = 15.0F;
 inline constexpr teserra::f32 kTreasureSpeed = 1.45F;
+/// ...but never faster than this, however fast goblins have grown (#508): it is there to be caught.
+inline constexpr teserra::f32 kTreasureTopSpeed = 0.93F * kSpeed;
 inline constexpr teserra::f32 kTreasureToughness = 10.0F;
 inline constexpr teserra::f32 kTreasureBagEvery = 0.9F;
 inline constexpr teserra::u32 kTreasureBagXp = 3;
@@ -48,6 +53,13 @@ inline constexpr teserra::u32 kHoardBags = 18;
 inline constexpr teserra::u32 kHoardXp = 4;
 
 } // namespace balance
+
+/// How fast a bolting goblin of speed `own` runs, `times` its own. A stampede is meant to rush past; the
+/// treasure goblin stays slower than the bearer walks.
+[[nodiscard]] constexpr teserra::f32 boltingSpeed(teserra::f32 own, teserra::f32 times, bool treasure) {
+    const teserra::f32 speed = own * times;
+    return treasure ? std::min(speed, balance::kTreasureTopSpeed) : speed;
+}
 
 /// The omen of turn `turn`: they take turns.
 [[nodiscard]] constexpr Omen omenAt(teserra::u32 turn) {

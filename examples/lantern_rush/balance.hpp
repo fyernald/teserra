@@ -414,10 +414,19 @@ inline constexpr f32 kLevelsPerHeat = 6.0F;
 [[nodiscard]] constexpr u32 maxAlive(f32 hot) {
     return static_cast<u32>(std::min(600.0F, 8.0F + (4.0F * hot) + (2.5F * hot * hot)));
 }
-/// From this time on, health grows by one base health every kToughnessSeconds. Before it, one bolt takes a
-/// Shade.
+/// From this time on, goblins grow tougher. Before it, one bolt takes a Shade.
 inline constexpr f32 kToughnessFrom = 60.0F;
-inline constexpr f32 kToughnessSeconds = 60.0F;
+/// Past kToughnessFrom, health grows by this many base healths a minute, and by this many more for every
+/// level the bearer has gained (#508).
+inline constexpr f32 kHealthPerMinute = 1.5F;
+inline constexpr f32 kHealthPerMinutePerLevel = 0.05F;
+/// A goblin's health as a multiple of its base health: 1 until kToughnessFrom, and never less as time or the
+/// bearer's level go up.
+[[nodiscard]] constexpr f32 healthFactor(u32 level, f32 seconds) {
+    const f32 minutes = std::max(0.0F, seconds - kToughnessFrom) / 60.0F;
+    const f32 gained = static_cast<f32>(std::max(level, 1U) - 1U);
+    return 1.0F + (minutes * (kHealthPerMinute + (kHealthPerMinutePerLevel * gained)));
+}
 /// The heat from which wisps (the TNT goblins) and brutes (the barrels) join.
 inline constexpr f32 kWispsFromHeat = 2.5F;
 inline constexpr f32 kBrutesFromHeat = 5.0F;
@@ -442,8 +451,13 @@ inline constexpr f32 kLordEverySeconds = 120.0F;
     const auto whole = static_cast<u32>(left);
     return left > static_cast<f32>(whole) ? whole + 1 : whole;
 }
-/// What the chief's health is multiplied by, by which chief of the round it is (1 and up): the first ones are
-/// far weaker (#483), the fourth is as strong as the crowd's toughening makes it, and later ones more.
+/// A chief's health as a multiple of its base: one more base health a minute past kToughnessFrom. The
+/// crowd's steeper curve (healthFactor) is not the chiefs'.
+[[nodiscard]] constexpr f32 chiefHealthFactor(f32 seconds) {
+    return 1.0F + (std::max(0.0F, seconds - kToughnessFrom) / 60.0F);
+}
+/// What the chief's health is multiplied by besides, by which chief of the round it is (1 and up): the first
+/// ones are far weaker (#483), the fourth has all of its growth, and later ones more.
 inline constexpr std::array<f32, 3> kEarlyLords{0.3F, 0.5F, 0.75F};
 inline constexpr f32 kLaterLordGain = 0.15F;
 [[nodiscard]] constexpr f32 lordStrength(u32 number) {
@@ -472,10 +486,25 @@ inline constexpr u32 kContactCrowd = 6; ///< shades beyond this many do not add 
 inline constexpr f32 kHurtCooldown = 0.6F;
 /// The crowd hits harder by this share for every minute played.
 inline constexpr f32 kContactGrowthPerMinute = 0.1F;
-[[nodiscard]] constexpr f32 contactDamage(u32 touching, f32 seconds) {
+/// ...and by this much more for every level the bearer has gained (#508).
+inline constexpr f32 kContactGrowthPerLevel = 0.02F;
+[[nodiscard]] constexpr f32 contactDamage(u32 touching, f32 seconds, u32 level = 1) {
     const auto crowd = static_cast<f32>(std::min(touching, kContactCrowd));
+    const f32 gained = static_cast<f32>(std::max(level, 1U) - 1U);
     return (kContactDamage + (kContactDamagePerShade * crowd)) *
-           (1.0F + (kContactGrowthPerMinute * std::max(0.0F, seconds) / 60.0F));
+           (1.0F + (kContactGrowthPerMinute * std::max(0.0F, seconds) / 60.0F) +
+            (kContactGrowthPerLevel * gained));
+}
+/// Goblins run a little faster as time passes and the bearer levels, but never as fast as the bearer walks
+/// (without boots or wind): the cap sits just under the base pace (#508).
+inline constexpr f32 kSpeedGrowthPerMinute = 0.015F;
+inline constexpr f32 kSpeedGrowthPerLevel = 0.005F;
+inline constexpr f32 kEnemySpeedCap = 0.98F * kSpeed;
+[[nodiscard]] constexpr f32 enemySpeed(f32 base, u32 level, f32 seconds) {
+    const f32 gained = static_cast<f32>(std::max(level, 1U) - 1U);
+    const f32 factor =
+        1.0F + (kSpeedGrowthPerMinute * std::max(0.0F, seconds) / 60.0F) + (kSpeedGrowthPerLevel * gained);
+    return std::min(base * factor, kEnemySpeedCap);
 }
 
 [[nodiscard]] constexpr u32 xpForNextLevel(u32 level) {

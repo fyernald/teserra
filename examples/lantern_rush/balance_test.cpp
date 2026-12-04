@@ -5,6 +5,8 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace balance = lantern::balance;
@@ -210,9 +212,16 @@ TEST_CASE("Lantern Rush: the first chiefs are far weaker than later ones", "[lan
         CHECK(balance::lordStrength(number) > balance::lordStrength(number - 1));
     }
     // The first one, at 150 s, has under a thousand health instead of three thousand.
-    const float toughness =
-        1.0F + ((balance::kFirstLordSeconds - balance::kToughnessFrom) / balance::kToughnessSeconds);
-    CHECK(balance::kLord.health * toughness * balance::lordStrength(1) < 1000.0F);
+    CHECK(balance::kLord.health * balance::chiefHealthFactor(balance::kFirstLordSeconds) *
+              balance::lordStrength(1) <
+          1000.0F);
+}
+
+TEST_CASE("Lantern Rush: chiefs grow by time alone, not by the crowd's curve", "[lantern_rush][balance]") {
+    CHECK(balance::chiefHealthFactor(0.0F) == 1.0F);
+    CHECK(balance::chiefHealthFactor(balance::kToughnessFrom) == 1.0F);
+    CHECK(balance::chiefHealthFactor(balance::kToughnessFrom + 60.0F) == 2.0F);
+    CHECK(balance::chiefHealthFactor(600.0F) < balance::healthFactor(1, 600.0F));
 }
 
 TEST_CASE("Lantern Rush: bombs grow stronger without limit and wider up to one", "[lantern_rush][balance]") {
@@ -242,4 +251,63 @@ TEST_CASE("Lantern Rush: ghosts come one by one up to a few, and reach farther",
     CHECK(balance::ghostReach(2) > balance::ghostReach(1));
     CHECK(balance::ghostReach(100) == 8.0F);
     CHECK(balance::ghostDamage(2) > balance::ghostDamage(1));
+}
+
+TEST_CASE("Lantern Rush: goblins keep their health for the first minute", "[lantern_rush][balance]") {
+    // One bolt takes a Shade, whatever the level, until the first minute is over.
+    for (unsigned level = 1; level <= 30; ++level) {
+        CHECK(balance::healthFactor(level, 0.0F) == 1.0F);
+        CHECK(balance::healthFactor(level, balance::kToughnessFrom) == 1.0F);
+    }
+    CHECK(balance::healthFactor(1, balance::kToughnessFrom + 60.0F) ==
+          Catch::Approx(1.0F + balance::kHealthPerMinute));
+}
+
+TEST_CASE("Lantern Rush: goblin health never goes down with time or level", "[lantern_rush][balance]") {
+    for (unsigned level = 1; level <= 40; ++level) {
+        for (int step = 0; step < 100; ++step) {
+            const float seconds = static_cast<float>(step) * 7.0F;
+            CHECK(balance::healthFactor(level, seconds + 7.0F) >= balance::healthFactor(level, seconds));
+            CHECK(balance::healthFactor(level + 1, seconds) >= balance::healthFactor(level, seconds));
+        }
+    }
+    // A level of 0 counts as the first.
+    CHECK(balance::healthFactor(0, 300.0F) == balance::healthFactor(1, 300.0F));
+    // Later and higher is much tougher than before: a goblin of minute 10 at level 25 is over 20 times its
+    // base.
+    CHECK(balance::healthFactor(25, 600.0F) > 20.0F);
+    CHECK(balance::healthFactor(1, 300.0F) == Catch::Approx(7.0F));
+}
+
+TEST_CASE("Lantern Rush: goblins never outrun the bearer", "[lantern_rush][balance]") {
+    const std::array<balance::EnemyStats, 3> kinds{balance::kShade, balance::kWisp, balance::kBrute};
+    for (const balance::EnemyStats& kind : kinds) {
+        // Even with the most of its speed's jitter.
+        const float base = kind.speed + 0.4F;
+        float last = 0.0F;
+        for (int step = 0; step < 200; ++step) {
+            const float seconds = static_cast<float>(step) * 30.0F;
+            for (unsigned level = 1; level <= 60; level += 7) {
+                const float speed = balance::enemySpeed(base, level, seconds);
+                CHECK(speed < balance::kSpeed);
+                CHECK(speed >= std::min(base, balance::kEnemySpeedCap));
+                CHECK(speed >= balance::enemySpeed(base, level, seconds - (seconds > 0.0F ? 30.0F : 0.0F)));
+                CHECK(balance::enemySpeed(base, level + 1, seconds) >= speed);
+            }
+            last = balance::enemySpeed(base, 1, seconds);
+        }
+        CHECK(last <= balance::kEnemySpeedCap);
+    }
+    // A slow goblin does speed up with time, a little.
+    CHECK(balance::enemySpeed(balance::kShade.speed, 1, 0.0F) == balance::kShade.speed);
+    CHECK(balance::enemySpeed(balance::kShade.speed, 1, 600.0F) > balance::kShade.speed);
+    CHECK(balance::enemySpeed(balance::kShade.speed, 1, 600.0F) < 1.2F * balance::kShade.speed);
+}
+
+TEST_CASE("Lantern Rush: the crowd hits harder as the bearer levels", "[lantern_rush][balance]") {
+    // The same as before at the first level; harder at a higher one, and never softer later.
+    CHECK(balance::contactDamage(3, 120.0F, 1) == balance::contactDamage(3, 120.0F));
+    CHECK(balance::contactDamage(3, 120.0F, 11) > balance::contactDamage(3, 120.0F, 1));
+    CHECK(balance::contactDamage(3, 120.0F, 11) < 1.5F * balance::contactDamage(3, 120.0F, 1));
+    CHECK(balance::contactDamage(3, 300.0F, 11) > balance::contactDamage(3, 120.0F, 11));
 }

@@ -336,13 +336,19 @@ bool canSpawnKind(const Island& island, Vec2 at, EnemyKind kind) {
 ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, Vec2 at, EnemyKind kind,
                        f32 toughness) {
     const EnemySpec spec = specOf(kind);
-    const f32 toughening = std::max(0.0F, state.seconds - balance::kToughnessFrom);
-    f32 health = spec.stats.health * (1.0F + (toughening / balance::kToughnessSeconds)) * toughness *
-                 state.boons.goblinHealth;
-    if (kind == EnemyKind::Lord) {
+    // The crowd keeps up with the bearer (#508). A chief has its own growth and speed, and its strength goes
+    // by which one of the round it is (#483).
+    const bool chief = kind == EnemyKind::Lord;
+    f32 health = spec.stats.health * toughness * state.boons.goblinHealth *
+                 (chief ? balance::chiefHealthFactor(state.seconds)
+                        : balance::healthFactor(state.level, state.seconds));
+    if (chief) {
         health *=
             balance::lordStrength(++state.lords) * (state.autoplay ? balance::kDemoChiefToughness : 1.0F);
     }
+    // A relic's faster goblins stay under the speed cap too.
+    const f32 base = (spec.stats.speed + (state.random() * 0.4F)) * state.boons.goblinSpeed;
+    const f32 speed = chief ? base : balance::enemySpeed(base, state.level, state.seconds);
     ecs::Commands& commands = ctx.commands();
     const ecs::Entity enemy = commands.create();
     commands.add<scene::Transform>(
@@ -351,12 +357,9 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
         enemy, scene::SpriteRenderer{.layer = layer::kActor, .sortDepth = -(at.y - spec.feet())});
     commands.add<scene::Collider>(enemy,
                                   scene::Collider{.size = Vec2{spec.body}, .layer = kEnemyLayer, .mask = 0});
-    commands.add<Enemy>(enemy,
-                        Enemy{.kind = kind,
-                              .health = health,
-                              .maxHealth = health,
-                              .speed = (spec.stats.speed + (state.random() * 0.4F)) * state.boons.goblinSpeed,
-                              .xp = spec.stats.xp});
+    commands.add<Enemy>(
+        enemy,
+        Enemy{.kind = kind, .health = health, .maxHealth = health, .speed = speed, .xp = spec.stats.xp});
     // Each starts somewhere in its run, so a crowd does not move in step.
     commands.add<scene::SpriteAnimation>(
         enemy, scene::SpriteAnimation{.clip = enemyClip(art, kind, EnemyAction::Run, Facing::Right),
@@ -528,8 +531,9 @@ void chase(ecs::SystemContext& ctx) {
             continue; // a chief in a move of its own
         }
         const Bolting* bolt = state.bolting > 0 ? ctx.tryGet<const Bolting>(entity) : nullptr;
-        const Vec2 wanted =
-            wish.heading * (enemy.speed * enemy.pace * (bolt != nullptr ? bolt->speed : 1.0F));
+        const f32 own =
+            bolt != nullptr ? boltingSpeed(enemy.speed, bolt->speed, bolt->treasure) : enemy.speed;
+        const Vec2 wanted = wish.heading * (own * enemy.pace);
         enemy.velocity += (wanted - enemy.velocity) * std::min(1.0F, kTurnRate * dt);
         if (enemy.pace == 0.0F) {
             enemy.velocity = {};
@@ -1098,7 +1102,8 @@ void hurtPlayer(ecs::SystemContext& ctx) {
     scene::queryRadius(ctx.resource<const scene::CollisionState>(), playerPosition(ctx, state), 0.5F,
                        kEnemyLayer, touching);
     if (!touching.empty()) {
-        hurtBearer(ctx, state, balance::contactDamage(static_cast<u32>(touching.size()), state.seconds));
+        hurtBearer(ctx, state,
+                   balance::contactDamage(static_cast<u32>(touching.size()), state.seconds, state.level));
     }
 }
 
