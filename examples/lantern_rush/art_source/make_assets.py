@@ -312,6 +312,47 @@ def make_ui(pack, out):
     icon("embers", (fire, (48, 48), 0, 58))
     icon("pulse", (boom, (48, 48), 0, 92))
 
+    # The elements and the newer cards: the pack's pieces in their colors, with a few drawn pixel marks.
+    def tinted(image, rgb):
+        bands = image.split()
+        colored = [band.point(lambda value, scale=scale: round(value * scale / 255)) for band, scale in zip(bands, rgb)]
+        return Image.merge("RGBA", (*colored, bands[3]))
+
+    def mark(rows, color):
+        """A tiny image from text: '#' is `color` with a dark outline around the shape."""
+        size = (len(rows[0]) + 2, len(rows) + 2)
+        image = Image.new("RGBA", size, (0, 0, 0, 0))
+        filled = {(x + 1, y + 1) for y, row in enumerate(rows) for x, cell in enumerate(row) if cell == "#"}
+        for x, y in filled:
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                if (x + dx, y + dy) not in filled:
+                    image.putpixel((x + dx, y + dy), (30, 38, 62, 255))
+        for cell in filled:
+            image.putpixel(cell, (*color, 255))
+        return image
+
+    drop = mark(["...#...", "...#...", "..###..", ".#####.", "#######", "#######", ".#####.", "..###.."], (110, 220, 60))
+    flake = mark(["....#....", ".#..#..#.", "..#.#.#..", "...###...", "#########", "...###...", "..#.#.#..",
+                  ".#..#..#.", "....#...."], (190, 235, 255))
+    bolt = mark(["....###.", "...###..", "..###...", ".######.", "...###..", "..###...", ".##.....", "##......"],
+                (255, 225, 70))
+    heart = mark([".##...##.", "####.####", "#########", "#########", ".#######.", "..#####..", "...###...",
+                  "....#...."], (230, 60, 70))
+    ring = mark(["...#####...", ".##.....##.", ".#.......#.", "#.........#", "#.........#", "#.........#",
+                 ".#.......#.", ".##.....##.", "...#####..."], (255, 150, 40))
+
+    icon("venom", (tinted(arrow, (140, 255, 90)), (42, 54), 45, 84), (drop, (68, 30), 0, 36))
+    icon("frost", (tinted(arrow, (150, 215, 255)), (42, 54), 45, 84), (flake, (66, 30), 0, 44))
+    icon("blaze", (tinted(arrow, (255, 150, 60)), (42, 54), 45, 84), (fire, (66, 30), 0, 42))
+    icon("storm", (tinted(arrow, (255, 235, 110)), (42, 54), 45, 84), (bolt, (66, 30), 0, 40))
+    icon("strike", (bolt, (30, 40), 0, 40), (bolt, (62, 56), 0, 54))
+    icon("aura", (ring, (48, 48), 0, 90), (run, (48, 48), 0, 44))
+    icon("ricochet", (arrow, (34, 34), -40, 62), (arrow, (62, 62), 40, 62))
+    icon("knockback", (boom, (62, 40), 0, 56), (arrow, (36, 58), 25, 72))
+    icon("leech", (heart, (48, 46), 0, 72), (arrow, (48, 70), 0, 56))
+    icon("might", (tinted(arrow, (255, 120, 100)), (48, 48), 90, 84), (arrow, (24, 56), 90, 52),
+         (arrow, (72, 56), 90, 52))
+
 
 # --- the arena ---------------------------------------------------------------------------------------------
 

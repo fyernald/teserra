@@ -41,6 +41,12 @@ struct Enemy {
     f32 health = 10.0F;
     f32 maxHealth = 10.0F;
     f32 speed = 2.0F;
+    /// The share of its speed cold leaves it.
+    f32 pace = 1.0F;
+    /// How it moves, eased so a crowd does not twitch.
+    Vec2 velocity{};
+    /// The color a status washes over it; none while its alpha is 0.
+    teserra::Color wash{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 0.0F};
     u32 xp = 1;
     /// Seconds until embers can burn it again.
     f32 burnCooldown = 0.0F;
@@ -81,7 +87,8 @@ struct Bolt {
     Vec2 velocity{};
     f32 life = 1.2F;
     f32 damage = 10.0F;
-    u32 pierce = 0; ///< enemies it passes through before it fades
+    u32 pierce = 0;  ///< enemies it passes through before it fades
+    u32 bounces = 0; ///< times it then turns for another one (ricochet)
     /// The last goblins it went through, so it hurts each once while it is inside them.
     std::array<teserra::ecs::Entity, 4> struck{};
     u32 strikes = 0;
@@ -151,6 +158,11 @@ struct GameState {
     u32 embers = 0;
     f32 emberDamage = balance::kEmberDamage;
     f32 emberAngle = 0.0F;
+    /// What might, heavy hits and leeching make of every hit, and the health waiting to come back.
+    f32 might = 1.0F;
+    f32 knockback = 1.0F;
+    f32 leech = 0.0F;
+    f32 healBank = 0.0F;
     /// The living Goblin Chief, if any, and when the next one comes.
     teserra::ecs::Entity lord{};
     f32 nextLordSeconds = balance::kFirstLordSeconds;
@@ -207,6 +219,10 @@ struct GameState {
     /// The bearer wanders on its own and cannot die (--autoplay).
     bool autoplay = false;
 
+    /// How often an upgrade was taken.
+    [[nodiscard]] u32 taken(Upgrade upgrade) const noexcept {
+        return upgradeLevels[static_cast<teserra::usize>(upgrade)];
+    }
     /// XP needed for the next level.
     [[nodiscard]] u32 xpForNextLevel() const noexcept { return balance::xpForNextLevel(level); }
     /// A random number in [0, 1).

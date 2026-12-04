@@ -7,6 +7,8 @@
 #include <teserra/assets/tiled.hpp>
 #include <teserra/teserra.hpp>
 
+#include "balance.hpp"
+
 #include <array>
 #include <cstddef>
 
@@ -74,8 +76,11 @@ struct Art {
     teserra::assets::Asset<teserra::scene::Tileset> ground;
     Image glow;
     Image ring;
-    /// One white texel, for screen flashes and bars.
+    /// One white texel, for screen flashes, bars and sparks.
     Image white;
+    /// Two pieces of a jagged bolt of lightning, and the aura's circle: pixel art, made in code.
+    std::array<Image, 2> zap;
+    Image aura;
     // The UI (assets/ui/): nine-slices, three-slice ribbons, the pause button and an icon per upgrade,
     // indexed by Upgrade.
     Image panel;
@@ -87,7 +92,7 @@ struct Art {
     Image ribbonYellow;
     Image pause;
     Image pauseSelected;
-    std::array<Image, 9> icons;
+    std::array<Image, kUpgradeCount> icons;
     Sound shoot;
     Sound hit;
     Sound pickup;
