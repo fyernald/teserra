@@ -210,12 +210,26 @@ Simple, robust collision without a physics engine (`<teserra/scene/collision.hpp
 Thousands of agents chasing one target around obstacles share one search instead of finding a path each (`scene/flow_field.hpp`):
 
 - **`NavGrid`:** a rectangle of square cells, each free or blocked. `navGridFromTiles()` makes one from a tilemap layer: any tile blocks, or a predicate such as `Tileset::isSolid` decides. It is in the portable part of the module: no renderer.
-- **`FlowField::build()`:** Dijkstra from one or more goal cells with a bucket per cost (10 a straight step, 14 a diagonal one), so the search is linear in the cells. A diagonal step needs both cells beside it free: no way cuts a corner. Then each cell's direction is its cheapest neighbor, computed on the job system's workers when one is given. Walled-off cells are `kUnreachable`; a blocked cell points out to a free neighbor, so an agent pushed into a wall leaves it.
+- **`FlowField::build()`:** Dijkstra from one or more goal cells with a bucket per cost (10 a straight step, 14 a diagonal one, plus the entered cell's `NavGrid::extraCost()`), so the search is linear in the cells. A diagonal step needs both cells beside it free: no way cuts a corner. Then each cell's direction is its cheapest neighbor, computed on the job system's workers when one is given. Walled-off cells are `kUnreachable`; a blocked cell points out to a free neighbor, so an agent pushed into a wall leaves it.
 - **`sample(position)`:** the directions of the four nearest cells, blended, as a unit vector. It only reads, so a parallel system can call it from every worker.
 - **`AsyncFlowField`:** rebuilds when the goal enters another cell or the grid changes (`NavGrid::revision()`), on a worker, while agents keep reading the previous field. Only the first field is built on the calling thread.
 - **Debugging:** `drawFlowField()` (`scene/flow_field_debug.hpp`) draws arrows colored by distance and outlines the walls.
 
-The field leads a point: an agent with a size moves with `moveAgainstTiles()` and slides along what it clips. Agents are not obstacles; keeping them apart is the game's job (radius queries).
+The field leads a point: an agent with a size moves with `moveAgainstTiles()` and slides along what it clips. Agents are not obstacles to the field; a crowd keeps them apart and prices where they stand.
+
+### Crowds
+
+A horde following one field walks into one pile. `scene::CrowdGrid` (`scene/crowd.hpp`, #459) makes it move like a flock; it is a plain object, in the portable part of the module, that the game fills and asks:
+
+- **The grid:** `clear()`, `add()` every body (position, radius, velocity), `build()`: a counting sort into cells over the rectangle the bodies cover, with larger cells where they are far apart. It keeps its memory, so a steady crowd allocates nothing. Queries only read, so a `parallelFor` over the bodies is safe.
+- **Capped neighbors:** `forNeighbors()` looks at no more bodies than asked, the cell of the point first. Where a cell holds more, which of them depends on who asks, so a packed cell is not seen only through the same few. This is what keeps a packed horde as cheap per body as a loose one, unlike a radius query, which returns every body.
+- **Apart:** `separation(index)` is how far a body should move to stop overlapping, the larger neighbor giving way less. Move by it as by any other movement (`moveAgainstTiles()`), so the push cannot put a body into a wall.
+- **Flocking:** `steer(index, desired)` weighs the way asked for (the field's) with separation, alignment and cohesion (`CrowdSteering`). Its length is at most 1.
+- **Another way when one is full:** `applyCongestion(navGrid)` charges every nav cell for the bodies in it (`CrowdCongestion`), so the next `FlowField` sends part of the crowd around where that is cheaper than through. The grid's revision changes only when a cost does, and `AsyncFlowField` rebuilds on that; a few times a second is enough.
+- **Around the target:** `ringTarget(target, radius, index)` gives each agent its own point of a ring, for the last stretch where the field would lead all of them to one cell.
+- **Debugging:** `drawCrowdDensity()` (`scene/crowd_debug.hpp`) outlines the occupied cells, from blue to red by how full they are.
+
+5,000 bodies in a pile on the reference machine: the grid is built in 0.15 ms, separation and steering of all take 1.56 ms on one thread and 0.23 ms on the job system, and pricing a 64 × 64 nav grid takes 0.05 ms ([benchmarks](../../benchmarks/README.md)). This is steering, not physics: bodies in a dense pile still overlap a little.
 
 
 A weapon in a hand, a turret on a ship: `<teserra/scene/hierarchy.hpp>` (#98).
