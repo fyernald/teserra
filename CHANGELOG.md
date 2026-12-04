@@ -20,6 +20,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Changed
 
+- Collision pairs: colliders that nothing in their grid cell can pair with are skipped (#459), so a pile of colliders that ignore one another, such as a horde of mask-0 enemies, no longer costs its size squared. The pairs are the same.
 - Lantern Rush hits land and its screens are real UI (#430, #433, #446): hits flash white and push, the big ones freeze and shake the view, numbers pop and coins squash; the HUD, menus (with volume settings) and level-up cards are on the UI layer and play with mouse, keyboard or gamepad alone; cards rise one after another, an epic one last, lift under the mouse or focus and pop when picked.
 - Lantern Rush is harder and its light pulse is no longer a one-shot (#444): the pulse does less damage, comes less often, stops growing at level 5 and never one-shots a Shade; embers burn less; every upgrade has a maximum level; the crowd grows and toughens faster and hits harder. The numbers are in `examples/lantern_rush/balance.hpp`.
 

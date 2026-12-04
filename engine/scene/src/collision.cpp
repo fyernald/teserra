@@ -215,8 +215,18 @@ void findPairs(CollisionState& state) {
             ++last;
         }
         const u64 cell = state.cells[first].cell;
+        // A collider can be in a pair here only if something in the cell is on a layer of its mask. Skipping
+        // the others keeps a pile of colliders that ignore one another, a horde around its target, from
+        // costing its size squared.
+        u32 layers = 0;
+        for (usize i = first; i < last; ++i) {
+            layers |= state.boxes[state.cells[i].box].layer;
+        }
         for (usize i = first; i < last; ++i) {
             const CollisionState::Box& a = state.boxes[state.cells[i].box];
+            if ((a.mask & layers) == 0) {
+                continue;
+            }
             for (usize j = i + 1; j < last; ++j) {
                 const CollisionState::Box& b = state.boxes[state.cells[j].box];
                 if (!layersMeet(a, b) || !overlaps(a.bounds, b.bounds)) {
