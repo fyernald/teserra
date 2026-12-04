@@ -56,7 +56,8 @@ NavGrid::NavGrid(u32 width, u32 height, f32 cellSize, Vec2 origin)
       m_cellSize(cellSize),
       m_origin(origin),
       m_revision(nextRevision()),
-      m_blocked(usize{width} * height, 0) {
+      m_blocked(usize{width} * height, 0),
+      m_extra(usize{width} * height, 0) {
     TESERRA_ASSERT(cellSize > 0.0F, "a NavGrid's cells need a size");
 }
 
@@ -79,6 +80,21 @@ Vec2 NavGrid::centerOf(IVec2 cell) const noexcept {
 void NavGrid::setBlocked(IVec2 cell, bool blocked) noexcept {
     if (contains(cell) && (m_blocked[index(cell)] != 0) != blocked) {
         m_blocked[index(cell)] = blocked ? 1 : 0;
+        m_revision = nextRevision();
+    }
+}
+
+void NavGrid::setExtraCost(IVec2 cell, u8 cost) noexcept {
+    if (contains(cell) && m_extra[index(cell)] != cost) {
+        m_extra[index(cell)] = cost;
+        m_revision = nextRevision();
+    }
+}
+
+void NavGrid::setExtraCosts(std::span<const u8> costs) noexcept {
+    TESERRA_ASSERT(costs.size() == m_extra.size(), "a NavGrid takes one extra cost per cell");
+    if (costs.size() == m_extra.size() && !std::ranges::equal(costs, m_extra)) {
+        std::ranges::copy(costs, m_extra.begin());
         m_revision = nextRevision();
     }
 }
@@ -125,9 +141,16 @@ void FlowField::build(const NavGrid& grid, Vec2 goal, JobSystem* jobs) {
     build(grid, std::span<const IVec2>(m_goals), jobs);
 }
 
-// Dijkstra with a bucket per cost (Dial's algorithm): steps cost 10 or 14, so the open cells' costs span less
-// than the number of buckets and each bucket holds one cost at a time.
+// Dijkstra with a bucket per cost (Dial's algorithm): a step costs at least 10 and at most 14 plus the
+// largest extra cost, so the open cells' costs span less than the number of buckets and each bucket holds one
+// cost at a time.
 void FlowField::integrate(std::span<const IVec2> goals) {
+    // Without extra costs this is the largest step plus one.
+    const u32 highest = m_grid.m_extra.empty() ? 0U : u32{*std::ranges::max_element(m_grid.m_extra)};
+    const u32 span = kDiagonalCost + highest + 1;
+    if (m_buckets.size() < span) {
+        m_buckets.resize(span);
+    }
     for (std::vector<u32>& bucket : m_buckets) {
         bucket.clear();
     }
@@ -143,24 +166,27 @@ void FlowField::integrate(std::span<const IVec2> goals) {
             ++open;
         }
     }
-    for (u32 cost = 0; open > 0; ++cost) {
-        std::vector<u32>& bucket = m_buckets[cost % m_buckets.size()];
-        // Steps cost at least 10 and less than the bucket count, so nothing is added to this bucket now.
+    for (u32 cost = 0, slot = 0; open > 0; ++cost, slot = slot + 1 == span ? 0 : slot + 1) {
+        std::vector<u32>& bucket = m_buckets[slot]; // of cost: slot is cost modulo span
+        // Steps cost at least 10 and less than the span, so nothing is added to this bucket now.
         for (const u32 at : bucket) {
             --open;
             if (m_costs[at] != cost) {
                 continue; // reached more cheaply since it was queued
             }
             const IVec2 cell{static_cast<i32>(at % width), static_cast<i32>(at / width)};
+            // The way from a neighbor steps into this cell, and pays for it.
+            const u32 entering = cost + m_grid.m_extra[at];
             for (usize direction = 0; direction < kSteps.size(); ++direction) {
                 if (!canStep(m_grid, cell, direction)) {
                     continue;
                 }
                 const u32 next = indexOf(cell + kSteps[direction]);
-                const u32 reached = cost + stepCost(direction);
+                const u32 reached = entering + stepCost(direction);
                 if (reached < m_costs[next]) {
                     m_costs[next] = reached;
-                    m_buckets[reached % m_buckets.size()].push_back(next);
+                    const u32 to = slot + (reached - cost); // less than a span ahead
+                    m_buckets[to >= span ? to - span : to].push_back(next);
                     ++open;
                 }
             }
@@ -193,11 +219,12 @@ void FlowField::direct(usize firstRow, usize lastRow) noexcept {
                 if (blocked ? m_grid.blocked(next) : !canStep(m_grid, cell, direction)) {
                     continue;
                 }
-                const u32 cost = m_costs[(static_cast<usize>(next.y) * width) + static_cast<usize>(next.x)];
+                const usize there = (static_cast<usize>(next.y) * width) + static_cast<usize>(next.x);
+                const u32 cost = m_costs[there];
                 if (cost >= here) {
                     continue; // not nearer a goal, or walled off
                 }
-                if (const u32 total = cost + stepCost(direction);
+                if (const u32 total = cost + stepCost(direction) + m_grid.m_extra[there];
                     total < best || (total == best && cost < bestCost)) {
                     best = total;
                     bestCost = cost;

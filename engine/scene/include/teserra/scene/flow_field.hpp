@@ -56,11 +56,22 @@ public:
     }
     /// Blocks or frees `cell`; cells outside the grid are ignored.
     void setBlocked(IVec2 cell, bool blocked = true) noexcept;
+    /// What entering `cell` costs beyond a free one, in FlowField's units (a straight step is 10): 0 unless
+    /// set. Ways lead around costly cells where that is cheaper, as around a crowd
+    /// (CrowdGrid::applyCongestion()) or through mud. Cells outside the grid are ignored.
+    void setExtraCost(IVec2 cell, u8 cost) noexcept;
+    /// All of them at once, row by row; `costs` holds one per cell.
+    void setExtraCosts(std::span<const u8> costs) noexcept;
+    [[nodiscard]] u8 extraCost(IVec2 cell) const noexcept {
+        return contains(cell) ? m_extra[index(cell)] : u8{0};
+    }
     /// Changes with every change of the grid, and differs between grids made or changed separately (copies
     /// share it): what AsyncFlowField watches to rebuild.
     [[nodiscard]] u64 revision() const noexcept { return m_revision; }
 
 private:
+    friend class FlowField; // reads the costs of cells it knows to be inside
+
     [[nodiscard]] usize index(IVec2 cell) const noexcept {
         return (static_cast<usize>(cell.y) * m_width) + static_cast<usize>(cell.x);
     }
@@ -71,6 +82,7 @@ private:
     Vec2 m_origin{};
     u64 m_revision = 0;
     std::vector<u8> m_blocked{};
+    std::vector<u8> m_extra{};
 };
 
 /// navGridFromTiles()'s default: any tile blocks, for a layer that only holds the walls.
@@ -101,7 +113,8 @@ template <typename Blocked = AnyTileBlocks>
 }
 
 /// The way to the nearest goal from every cell of a grid. The search costs 10 a straight step and 14 a
-/// diagonal one, and never cuts a corner: a diagonal step needs both cells beside it free.
+/// diagonal one, plus the extra cost of the cell stepped into, and never cuts a corner: a diagonal step needs
+/// both cells beside it free.
 class FlowField {
 public:
     /// The cost of a cell no goal can be reached from, blocked cells included.
@@ -137,8 +150,9 @@ private:
     std::vector<u32> m_costs{};
     // An index into the eight directions, or 8 for none.
     std::vector<u8> m_directions{};
-    // The search's queue: cells by cost modulo the largest step plus one.
-    std::array<std::vector<u32>, kDiagonalCost + 1> m_buckets{};
+    // The search's queue: cells by cost modulo the largest step (a diagonal into the costliest cell of the
+    // grid) plus one. It only grows.
+    std::vector<std::vector<u32>> m_buckets{};
     std::vector<IVec2> m_goals{};
 };
 

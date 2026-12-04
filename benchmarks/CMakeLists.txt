@@ -21,7 +21,7 @@ if(TARGET teserra_engine)
     teserra_set_warnings(teserra_renderer_bench)
 endif()
 
-add_executable(teserra_scene_bench scene/collision_bench.cpp scene/extraction_bench.cpp scene/particles_bench.cpp scene/animation_bench.cpp scene/tween_bench.cpp scene/ui_bench.cpp scene/flow_field_bench.cpp)
+add_executable(teserra_scene_bench scene/collision_bench.cpp scene/extraction_bench.cpp scene/particles_bench.cpp scene/animation_bench.cpp scene/tween_bench.cpp scene/ui_bench.cpp scene/flow_field_bench.cpp scene/crowd_bench.cpp)
 target_link_libraries(teserra_scene_bench PRIVATE teserra_scene teserra_rhi_null Catch2::Catch2WithMain)
 target_compile_features(teserra_scene_bench PRIVATE cxx_std_20)
 teserra_set_warnings(teserra_scene_bench)
