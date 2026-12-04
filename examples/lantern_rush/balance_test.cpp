@@ -161,6 +161,48 @@ TEST_CASE("Lantern Rush: arrows are removed just past the edge of the view", "[l
     CHECK(balance::arrowOutOfView(14.0F, 0.0F, 12.0F, kHalfHeight));
 }
 
+TEST_CASE("Lantern Rush: the chief's countdown ends when the chief is due", "[lantern_rush][balance]") {
+    constexpr float kDue = 150.0F;
+    // Time left, and zero from the moment the chief is due on, never below.
+    CHECK(balance::chiefDueIn(0.0F, kDue) == 150.0F);
+    CHECK(balance::chiefDueIn(100.5F, kDue) == Catch::Approx(49.5F));
+    CHECK(balance::chiefDueIn(kDue, kDue) == 0.0F);
+    CHECK(balance::chiefDueIn(kDue + 30.0F, kDue) == 0.0F);
+    // The countdown reaches zero on exactly the frame the chief spawns (the same rule decides both).
+    for (int step = 0; step < 540; ++step) {
+        const float seconds = static_cast<float>(step) * 0.37F;
+        CHECK((balance::chiefDueIn(seconds, kDue) == 0.0F) == balance::chiefIsDue(seconds, kDue));
+        CHECK(balance::chiefDueIn(seconds, kDue) >= 0.0F);
+    }
+    CHECK_FALSE(balance::chiefIsDue(kDue - 0.001F, kDue));
+    CHECK(balance::chiefIsDue(kDue, kDue));
+    // The first chief is due at 2:30 and the next 2 minutes after one spawns.
+    CHECK(balance::kFirstLordSeconds == 150.0F);
+    CHECK(balance::chiefDueIn(0.0F, balance::kFirstLordSeconds) == 150.0F);
+    CHECK(balance::chiefDueIn(150.0F, 150.0F + balance::kLordEverySeconds) == 120.0F);
+}
+
+TEST_CASE("Lantern Rush: the countdown shows whole seconds, rounded up", "[lantern_rush][balance]") {
+    CHECK(balance::countdownSeconds(0.0F) == 0);
+    CHECK(balance::countdownSeconds(-3.0F) == 0);
+    // It reads 1 until the chief is due, then 0.
+    CHECK(balance::countdownSeconds(0.01F) == 1);
+    CHECK(balance::countdownSeconds(1.0F) == 1);
+    CHECK(balance::countdownSeconds(1.01F) == 2);
+    CHECK(balance::countdownSeconds(41.2F) == 42);
+    CHECK(balance::countdownSeconds(42.0F) == 42);
+    CHECK(balance::countdownSeconds(120.0F) == 120);
+    // It never skips a second going down.
+    unsigned last = balance::countdownSeconds(150.0F);
+    for (int step = 0; step < 3000; ++step) {
+        const float left = 150.0F - (static_cast<float>(step) * 0.05F);
+        const unsigned shown = balance::countdownSeconds(left);
+        CHECK(shown <= last);
+        CHECK(last - shown <= 1);
+        last = shown;
+    }
+}
+
 TEST_CASE("Lantern Rush: the first chiefs are far weaker than later ones", "[lantern_rush][balance]") {
     CHECK(balance::lordStrength(1) == 0.3F);
     CHECK(balance::lordStrength(4) == 1.0F);

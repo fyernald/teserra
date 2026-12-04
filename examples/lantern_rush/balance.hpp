@@ -425,6 +425,23 @@ inline constexpr f32 kWispShare = 0.35F; ///< of the crowd once wisps come, brut
 inline constexpr f32 kBruteShare = 0.14F;
 inline constexpr f32 kFirstLordSeconds = 150.0F;
 inline constexpr f32 kLordEverySeconds = 120.0F;
+/// Whether a chief due at `dueSeconds` of the round is due at `seconds`: what spawns it, and what ends the
+/// countdown of the HUD (#510).
+[[nodiscard]] constexpr bool chiefIsDue(f32 seconds, f32 dueSeconds) {
+    return seconds >= dueSeconds;
+}
+/// Seconds until the next chief is due; 0 once it is.
+[[nodiscard]] constexpr f32 chiefDueIn(f32 seconds, f32 dueSeconds) {
+    return chiefIsDue(seconds, dueSeconds) ? 0.0F : dueSeconds - seconds;
+}
+/// The whole seconds a countdown shows for `left`, rounded up so that it reads 1 until the chief is due.
+[[nodiscard]] constexpr u32 countdownSeconds(f32 left) {
+    if (left <= 0.0F) {
+        return 0;
+    }
+    const auto whole = static_cast<u32>(left);
+    return left > static_cast<f32>(whole) ? whole + 1 : whole;
+}
 /// What the chief's health is multiplied by, by which chief of the round it is (1 and up): the first ones are
 /// far weaker (#483), the fourth is as strong as the crowd's toughening makes it, and later ones more.
 inline constexpr std::array<f32, 3> kEarlyLords{0.3F, 0.5F, 0.75F};
