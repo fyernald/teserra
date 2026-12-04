@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdio>
 #include <span>
 #include <string_view>
@@ -59,6 +60,28 @@ constexpr usize kSelfDepths = 256;
 }
 
 } // namespace
+
+FrameStats frameStats(const Profiler& profiler, std::vector<u64>& scratch) {
+    const usize count = profiler.frameCount();
+    scratch.clear();
+    if (count == 0) {
+        return {};
+    }
+    u64 sum = 0;
+    for (usize age = 0; age < count; ++age) {
+        const u64 duration = profiler.frame(age)->durationNs();
+        scratch.push_back(duration);
+        sum += duration;
+    }
+    // Nearest rank: the smallest time that at least 99 percent of the frames did not exceed.
+    const usize rank = ((count * 99) + 99) / 100;
+    const auto p99 = scratch.begin() + static_cast<std::ptrdiff_t>(rank - 1);
+    std::ranges::nth_element(scratch, p99);
+    return FrameStats{.frames = static_cast<u32>(count),
+                      .averageNs = sum / count,
+                      .p99Ns = *p99,
+                      .worstNs = *std::ranges::max_element(scratch)};
+}
 
 void aggregateZones(const Profiler& profiler, const ProfileFrame& frame, ZoneSort sort,
                     std::vector<ZoneStats>& rows, std::vector<u32>& slots) {
@@ -135,6 +158,7 @@ void ProfilerWindow::draw(Profiler& profiler) {
         return;
     }
     drawToolbar(profiler, *frame);
+    drawStats(profiler);
     drawHistory(profiler, frame->index);
     ImGui::SeparatorText("Timeline");
     drawTimeline(profiler, *frame);
@@ -181,6 +205,26 @@ void ProfilerWindow::drawToolbar(Profiler& profiler, const ProfileFrame& frame) 
         ImGui::TextColored(ImVec4(0.9F, 0.7F, 0.3F, 1.0F), "(%llu zones dropped)",
                            static_cast<unsigned long long>(profiler.droppedZones()));
     }
+}
+
+void ProfilerWindow::drawStats(const Profiler& profiler) {
+    const FrameStats stats = frameStats(profiler, m_frameTimes);
+    // The same colors as the frame graph, against the 60 and 30 FPS budgets.
+    const auto colored = [](const char* label, u64 nanoseconds) {
+        const f32 ms = static_cast<f32>(toMs(nanoseconds));
+        ImGui::TextUnformatted(label);
+        ImGui::SameLine(0.0F, 0.0F);
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(frameColor(ms)), "%.2f ms", static_cast<f64>(ms));
+    };
+    ImGui::Text("Last %u frames:", stats.frames);
+    ImGui::SameLine();
+    colored("avg ", stats.averageNs);
+    ImGui::SameLine();
+    ImGui::TextDisabled("(%.0f FPS)", stats.averageFps());
+    ImGui::SameLine();
+    colored("   p99 ", stats.p99Ns);
+    ImGui::SameLine();
+    colored("   worst ", stats.worstNs);
 }
 
 void ProfilerWindow::drawHistory(const Profiler& profiler, u64 shownIndex) {

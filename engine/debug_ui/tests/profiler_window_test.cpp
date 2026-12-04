@@ -1,5 +1,6 @@
 // The Profiler window (#370): zones grouped by name and sorted, with their self time (#423), GPU rows after
-// CPU rows, and the window draws, following the newest frame until one is picked.
+// CPU rows, the frame time statistics of the history (#424), and the window draws, following the newest
+// frame until one is picked.
 
 #include <teserra/debug_ui/profiler_window.hpp>
 
@@ -8,6 +9,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
 #include <string_view>
 #include <vector>
@@ -76,6 +79,18 @@ struct NestedFrame {
 
     Profiler& profiler = Profiler::instance();
 };
+
+// A history with one frame per entry of `durationsMs`, oldest first, each lasting that long.
+void fillHistory(Profiler& profiler, const std::vector<u64>& durationsMs) {
+    profiler.setRecording(true);
+    profiler.setPaused(false);
+    profiler.configure({.historyFrames = 256});
+    for (usize frame = 0; frame < durationsMs.size(); ++frame) {
+        profiler.endFrame();
+        ProfileFrame& added = *profiler.frameByIndex(frame);
+        added.endNs = added.startNs + (durationsMs[frame] * 1'000'000);
+    }
+}
 
 const ZoneStats* rowNamed(const Profiler& profiler, const std::vector<ZoneStats>& rows,
                           std::string_view name) {
@@ -227,4 +242,77 @@ TEST_CASE("aggregateZones: GPU zones nest by depth and time", "[debug_ui][profil
         }
     }
     CHECK(parentSelf == 2'000'000);
+}
+
+TEST_CASE("frameStats: average, p99 and worst over the history", "[debug_ui][profiler]") {
+    Profiler& profiler = Profiler::instance();
+    std::vector<u64> scratch;
+
+    // No frames: all zero.
+    profiler.configure({.historyFrames = 8});
+    const FrameStats none = frameStats(profiler, scratch);
+    CHECK(none.frames == 0);
+    CHECK(none.averageNs == 0);
+    CHECK(none.p99Ns == 0);
+    CHECK(none.worstNs == 0);
+    CHECK(none.averageFps() == 0.0);
+
+    // One frame: every number is its time.
+    fillHistory(profiler, {20});
+    const FrameStats one = frameStats(profiler, scratch);
+    CHECK(one.frames == 1);
+    CHECK(one.averageNs == 20'000'000);
+    CHECK(one.p99Ns == 20'000'000);
+    CHECK(one.worstNs == 20'000'000);
+    CHECK(std::abs(one.averageFps() - 50.0) < 1e-9);
+
+    // 1 to 100 ms, newest first so the order is not sorted: the 99th of 100 frames is 99 ms.
+    std::vector<u64> times;
+    for (u64 ms = 100; ms >= 1; --ms) {
+        times.push_back(ms);
+    }
+    fillHistory(profiler, times);
+    const FrameStats hundred = frameStats(profiler, scratch);
+    CHECK(hundred.frames == 100);
+    CHECK(hundred.averageNs == 50'500'000);
+    CHECK(hundred.p99Ns == 99'000'000);
+    CHECK(hundred.worstNs == 100'000'000);
+    CHECK(std::abs(hundred.averageFps() - (1000.0 / 50.5)) < 1e-9);
+
+    profiler.configure({});
+}
+
+TEST_CASE("frameStats: a spike shows in p99 and worst but little in the average", "[debug_ui][profiler]") {
+    Profiler& profiler = Profiler::instance();
+    std::vector<u64> times(199, 16);
+    times.push_back(200); // one slow frame in 200
+    fillHistory(profiler, times);
+    std::vector<u64> scratch;
+    const FrameStats stats = frameStats(profiler, scratch);
+    CHECK(stats.frames == 200);
+    CHECK(stats.worstNs == 200'000'000);
+    // Nearest rank: the 198th of 200 frames, still a normal one; the spike is the 200th.
+    CHECK(stats.p99Ns == 16'000'000);
+    CHECK(stats.averageNs == (((u64{199} * 16) + 200) * 1'000'000) / 200);
+    profiler.configure({});
+}
+
+TEST_CASE("frameStats: updates while recording and holds still while paused", "[debug_ui][profiler]") {
+    Profiler& profiler = Profiler::instance();
+    fillHistory(profiler, {10, 10, 10});
+    std::vector<u64> scratch;
+    const FrameStats before = frameStats(profiler, scratch);
+
+    profiler.setPaused(true);
+    profiler.endFrame(); // dropped while paused
+    const FrameStats paused = frameStats(profiler, scratch);
+    CHECK(paused.frames == before.frames);
+    CHECK(paused.averageNs == before.averageNs);
+    CHECK(paused.p99Ns == before.p99Ns);
+    CHECK(paused.worstNs == before.worstNs);
+
+    profiler.setPaused(false);
+    profiler.endFrame();
+    CHECK(frameStats(profiler, scratch).frames == before.frames + 1);
+    profiler.configure({});
 }
