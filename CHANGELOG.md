@@ -6,6 +6,9 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- Lantern Rush island (#440, #470): the arena is a 256 x 192 island with ponds, cliffs, woods and villages that goblins walk around on a flow field, and the crowd grows with the time played and the bearer's level.
+- Lantern Rush play (#461-#464, #471, #472): elemental arrows whose statuses stack, spread and jump, upgrades without a level cap, a horde that flocks and surrounds (`CrowdGrid`), chests, items and timed buffs, a dash, arrows to what is out of view, powder barrels, gold mines that bless and sheep.
+- Lantern Rush sights and sounds (#465-#469): night, rain or a gale with each Goblin Chief, with 2D lights, particles and a color grade; bluish fog and falling leaves; pixel-art glows; burning frames for epic cards; livelier sounds.
 - Post-processing (#435, [renderer.md](docs/architecture/renderer.md#post-processing)): bloom, color grade and vignette over the scene target, each switched on at runtime through the `scene::PostProcess` resource (`renderer::PostProcess` in a `FramePacket`), and an HDR scene target (`SceneTargetConfig::hdr`) tone mapped with a fit of ACES or clamped. All off by default.
 - Shaders of `teserra_add_shaders()` can `#include <teserra/camera.glsl>` (#466, [build-and-ci.md](docs/guides/build-and-ci.md#shaders-in-cmake)), so a game can write sprite materials with its own vertex shader.
 - Particles turn, swing and drift (#457, [renderer.md](docs/architecture/renderer.md#particles)): `ParticleEmitter` gets a start angle and a spin (each with a jitter), a sideways sway, `windInfluence` on the new `scene::Wind` resource and `snapToPixels`. Emitters that use none of them behave as before.
@@ -26,6 +29,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Changed
 
+- Lantern Rush is drawn with the Tiny Swords art (its CC0 version) and its text with the Zero Cool font (#440); both are credited in `THIRD_PARTY_NOTICES.md`.
 - Collision pairs: colliders that nothing in their grid cell can pair with are skipped (#459), so a pile of colliders that ignore one another, such as a horde of mask-0 enemies, no longer costs its size squared. The pairs are the same.
 - Lantern Rush hits land and its screens are real UI (#430, #433, #446): hits flash white and push, the big ones freeze and shake the view, numbers pop and coins squash; the HUD, menus (with volume settings) and level-up cards are on the UI layer and play with mouse, keyboard or gamepad alone; cards rise one after another, an epic one last, lift under the mouse or focus and pop when picked.
 - Lantern Rush is harder and its light pulse is no longer a one-shot (#444): the pulse does less damage, comes less often, stops growing at level 5 and never one-shots a Shade; embers burn less; every upgrade has a maximum level; the crowd grows and toughens faster and hits harder. The numbers are in `examples/lantern_rush/balance.hpp`.
