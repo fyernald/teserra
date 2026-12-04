@@ -135,3 +135,28 @@ TEST_CASE("Lantern Rush: no card runs out of levels", "[lantern_rush][balance]")
     CHECK(balance::knockbackFactor(50) <= 3.5F);
     CHECK(balance::leechShare(50) <= 0.08F);
 }
+
+TEST_CASE("Lantern Rush: arrows are removed just past the edge of the view", "[lantern_rush][balance]") {
+    // A view 24 wide and 13.5 high around the camera.
+    constexpr float kHalfWidth = 12.0F;
+    constexpr float kHalfHeight = 6.75F;
+    constexpr float kMargin = balance::kArrowViewMargin;
+    const auto out = [&](float x, float y) { return balance::arrowOutOfView(x, y, kHalfWidth, kHalfHeight); };
+
+    // Anything in the view, and in the margin around it, flies on.
+    CHECK_FALSE(out(0.0F, 0.0F));
+    CHECK_FALSE(out(kHalfWidth, kHalfHeight));
+    CHECK_FALSE(out(-kHalfWidth - kMargin, kHalfHeight + kMargin));
+    CHECK_FALSE(out(kHalfWidth + kMargin, -kHalfHeight - kMargin));
+    // Past the margin on any side, it goes.
+    CHECK(out(kHalfWidth + kMargin + 0.01F, 0.0F));
+    CHECK(out(-kHalfWidth - kMargin - 0.01F, 0.0F));
+    CHECK(out(0.0F, kHalfHeight + kMargin + 0.01F));
+    CHECK(out(0.0F, -kHalfHeight - kMargin - 0.01F));
+    // The margin is small: well under a screen, so nothing is felled far from the eye.
+    CHECK(kMargin > 0.0F);
+    CHECK(kMargin < 2.0F);
+    // A wider view lets an arrow fly farther sideways, and a narrower one less.
+    CHECK_FALSE(balance::arrowOutOfView(14.0F, 0.0F, 16.0F, kHalfHeight));
+    CHECK(balance::arrowOutOfView(14.0F, 0.0F, 12.0F, kHalfHeight));
+}
