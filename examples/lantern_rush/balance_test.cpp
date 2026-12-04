@@ -78,3 +78,60 @@ TEST_CASE("Lantern Rush: every upgrade can be taken fifty times", "[lantern_rush
     CHECK(balance::arrows(50) == lantern::kMaxArrows);
     CHECK(balance::arrowDamage(0, lantern::kMaxArrows) > balance::arrowDamage(0, lantern::kMaxArrows - 1));
 }
+
+TEST_CASE("Lantern Rush: without a level, the later cards do nothing", "[lantern_rush][balance]") {
+    CHECK(balance::jumps(0) == 0);
+    CHECK(balance::strikes(0) == 0);
+    CHECK(balance::auraRadius(0) == 0.0F);
+    CHECK(balance::bounces(0) == 0);
+    CHECK(balance::arrowSeconds(0) == balance::kArrowSeconds);
+    CHECK(balance::knockbackFactor(0) == 1.0F);
+    CHECK(balance::leechShare(0) == 0.0F);
+    CHECK(balance::leechPerSecond(0) == 0.0F);
+    CHECK(balance::might(0) == 1.0F);
+}
+
+TEST_CASE("Lantern Rush: what the first levels of the later cards give", "[lantern_rush][balance]") {
+    using Catch::Approx;
+    CHECK(balance::jumps(1) == 2);
+    CHECK(balance::jumpShare(1) == Approx(0.4F));
+    CHECK(balance::strikes(1) == 1);
+    CHECK(balance::strikeDamage(1) == Approx(20.0F));
+    CHECK(balance::strikeInterval(1) == Approx(4.5F));
+    CHECK(balance::auraRadius(1) == Approx(1.6F));
+    CHECK(balance::auraDamage(1) == Approx(3.0F));
+    CHECK(balance::bounces(1) == 1);
+    CHECK(balance::arrowSeconds(1) == Approx(balance::kArrowSeconds + 0.15F));
+    CHECK(balance::freezeSeconds(1) == Approx(0.6F));
+    CHECK(balance::freezeSeconds(2) == Approx(0.75F));
+    CHECK(balance::knockbackFactor(1) == Approx(1.4F));
+    CHECK(balance::leechShare(1) == Approx(0.012F));
+    CHECK(balance::might(1) == Approx(1.15F));
+}
+
+TEST_CASE("Lantern Rush: no card runs out of levels", "[lantern_rush][balance]") {
+    // Something of every card still grows with each of its first twenty levels, and stays in bounds at fifty.
+    for (unsigned level = 1; level < 20; ++level) {
+        CHECK(balance::jumpShare(level + 1) > balance::jumpShare(level));
+        CHECK(balance::strikeDamage(level + 1) > balance::strikeDamage(level));
+        CHECK(balance::strikeInterval(level + 1) < balance::strikeInterval(level));
+        CHECK(balance::auraRadius(level + 1) > balance::auraRadius(level));
+        CHECK(balance::auraDamage(level + 1) > balance::auraDamage(level));
+        CHECK(balance::arrowSeconds(level + 1) > balance::arrowSeconds(level));
+        CHECK(balance::freezeSeconds(level + 1) > balance::freezeSeconds(level));
+        CHECK(balance::poisonDamage(level + 1) > balance::poisonDamage(level));
+        CHECK(balance::burnDamage(level + 1) > balance::burnDamage(level));
+        CHECK(balance::knockbackFactor(level + 1) > balance::knockbackFactor(level));
+        CHECK(balance::leechPerSecond(level + 1) > balance::leechPerSecond(level));
+        CHECK(balance::might(level + 1) > balance::might(level));
+    }
+    CHECK(balance::jumps(50) == lantern::kMaxJumps);
+    CHECK(balance::strikes(50) == lantern::kMaxStrikes);
+    CHECK(balance::bounces(50) == lantern::kMaxBounces);
+    CHECK(balance::strikeInterval(50) >= 1.5F);
+    CHECK(balance::auraRadius(50) <= 4.0F);
+    CHECK(balance::arrowSeconds(50) <= 3.0F);
+    CHECK(balance::freezeSeconds(50) <= 2.0F);
+    CHECK(balance::knockbackFactor(50) <= 3.5F);
+    CHECK(balance::leechShare(50) <= 0.08F);
+}
