@@ -365,12 +365,13 @@ TEST_CASE("Collision: a free box is not pushed, one in a tile leaves by the near
           "[scene][collision]") {
     Level level;
     const TilemapQuery query(level.map, Mat4{1.0F});
-    const std::optional<Vec2> still =
-        pushOutOfTiles(query, level.walls(), solid, unitBoxAt(0.0F, 1.5F), 2.0F);
-    REQUIRE(still);
-    CHECK(*still == Vec2{0.0F});
+    const Vec2 still =
+        pushOutOfTiles(query, level.walls(), solid, unitBoxAt(0.0F, 1.5F), 2.0F).value_or(Vec2{kNoWay});
+    CHECK(still == Vec2{0.0F});
     // Resting against a tile is free too.
-    CHECK(*pushOutOfTiles(query, level.walls(), solid, unitBoxAt(4.6F, 1.5F), 2.0F) == Vec2{0.0F});
+    const Vec2 resting =
+        pushOutOfTiles(query, level.walls(), solid, unitBoxAt(4.6F, 1.5F), 2.0F).value_or(Vec2{kNoWay});
+    CHECK(resting == Vec2{0.0F});
     // A little into the floor: up. A little into the wall from either side: back out that side.
     const Vec2 up =
         pushOutOfTiles(query, level.walls(), solid, unitBoxAt(0.0F, 0.2F), 2.0F).value_or(Vec2{kNoWay});
@@ -389,11 +390,11 @@ TEST_CASE("Collision: pushed out of a corner and past every tile, never into ano
     Level level;
     const TilemapQuery query(level.map, Mat4{1.0F});
     const auto freeAfter = [&](Aabb box) {
-        const std::optional<Vec2> by = pushOutOfTiles(query, level.walls(), solid, box, 3.0F);
-        REQUIRE(by);
-        const Aabb moved{box.min + Vec3{*by, 0.0F}, box.max + Vec3{*by, 0.0F}};
+        const Vec2 by = pushOutOfTiles(query, level.walls(), solid, box, 3.0F).value_or(Vec2{kNoWay});
+        const Aabb moved{box.min + Vec3{by, 0.0F}, box.max + Vec3{by, 0.0F}};
+        CHECK(by.x != kNoWay); // there is a way out
         CHECK_FALSE(query.anyOverlapping(level.walls(), moved, solid));
-        return *by;
+        return by;
     };
     // In the corner of the floor and the wall: both axes.
     const Vec2 corner = freeAfter(unitBoxAt(4.8F, 0.2F));
