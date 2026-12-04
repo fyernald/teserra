@@ -172,3 +172,13 @@ TEST_CASE("Lantern Rush: the first chiefs are far weaker than later ones", "[lan
         1.0F + ((balance::kFirstLordSeconds - balance::kToughnessFrom) / balance::kToughnessSeconds);
     CHECK(balance::kLord.health * toughness * balance::lordStrength(1) < 1000.0F);
 }
+
+TEST_CASE("Lantern Rush: bombs grow stronger without limit and wider up to one", "[lantern_rush][balance]") {
+    CHECK(balance::blastRadius(1) == 1.0F);
+    CHECK(balance::blastDamage(1) == 10.0F);
+    for (teserra::u32 level = 2; level < 40; ++level) {
+        CHECK(balance::blastRadius(level) >= balance::blastRadius(level - 1));
+        CHECK(balance::blastRadius(level) <= 2.5F);
+        CHECK(balance::blastDamage(level) > balance::blastDamage(level - 1));
+    }
+}

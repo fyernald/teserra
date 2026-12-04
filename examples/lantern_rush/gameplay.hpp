@@ -222,6 +222,9 @@ struct GameState {
     f32 nextLordSeconds = balance::kFirstLordSeconds;
     /// Chiefs that have come this round.
     u32 lords = 0;
+    /// Where goblins fell with the bomb card this frame, for their blasts (#488).
+    std::array<Vec2, balance::kMaxBlasts> blasts{};
+    u32 blastCount = 0;
     u32 pulseLevel = 0;
     f32 pulseTimer = 0.0F;
     /// Which way the bearer looks and whether it walks: what its clip shows.

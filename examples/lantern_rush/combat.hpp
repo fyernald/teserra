@@ -28,6 +28,8 @@ struct Blow {
     /// A weapon's own hit flashes and pushes; a tick of poison, fire or the aura does neither.
     bool direct = true;
     teserra::Color number = kNumberColor;
+    /// A bomb's blast, whose kills do not burst again.
+    bool blast = false;
 };
 
 /// Damages a goblin (raised by the bearer's might), shows the number and, at zero health, fells it and drops

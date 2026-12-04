@@ -35,6 +35,8 @@ enum class Upgrade : teserra::u8 {
     Knockback,
     Leech,
     Might,
+    // Round three's cards (#488-#490).
+    Bomb,
     Count,
 };
 
@@ -121,6 +123,7 @@ inline constexpr std::array<UpgradeSpec, kUpgradeCount> kUpgrades{{
     {.text = "Heavy hits: push goblins further"},
     {.text = "Leeching: heal from the damage you deal", .rarity = Rarity::Epic},
     {.text = "Might: +15% damage of every kind"},
+    {.text = "Bomb: the fallen burst, hurting those near", .rarity = Rarity::Rare},
 }};
 
 /// The text of the card that would bring `upgrade` to `level`: "name: what it does".
@@ -175,6 +178,16 @@ inline constexpr f32 kShrineRestSeconds = 60.0F;
 inline constexpr f32 kShrineHeat = 3.0F;
 /// A sheep near the bearer leaves a meal this often at most.
 inline constexpr f32 kSheepGiftSeconds = 30.0F;
+
+// Bombs (#488): a goblin felled by anything but a bomb bursts, hurting those near; the blasts grow wider up
+// to a limit and stronger without one. At most this many burst in a frame.
+inline constexpr u32 kMaxBlasts = 8;
+[[nodiscard]] constexpr f32 blastRadius(u32 level) {
+    return std::min(1.0F + (0.15F * static_cast<f32>(level - 1)), 2.5F);
+}
+[[nodiscard]] constexpr f32 blastDamage(u32 level) {
+    return 6.0F + (4.0F * static_cast<f32>(level));
+}
 
 // Embers: each burns a shade at most once per interval.
 inline constexpr f32 kEmberDamage = 6.0F;

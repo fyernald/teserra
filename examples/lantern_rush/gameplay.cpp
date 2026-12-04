@@ -772,6 +772,9 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
     --state.enemies;
     ++state.kills;
     puffAt(state, where);
+    if (!blow.blast && state.taken(Upgrade::Bomb) > 0 && state.blastCount < state.blasts.size()) {
+        state.blasts[state.blastCount++] = where;
+    }
     const Island& island = ctx.resource<const Island>();
     // Where it stood: its feet are on free ground, which the middle of its sprite may not be.
     const Vec2 stood = footing(where, specOf(enemy.kind).feet());
@@ -1636,6 +1639,7 @@ void applyUpgrade(ecs::World& world, GameState& state, Upgrade upgrade) {
         case Upgrade::Storm:
         case Upgrade::Strike:
         case Upgrade::Aura:
+        case Upgrade::Bomb:
             break; // read from the levels where they act
         case Upgrade::Knockback:
             state.knockback = balance::knockbackFactor(level);
@@ -1659,7 +1663,7 @@ void startAutoplay(ecs::World& world) {
     applyUpgrade(world, state, Upgrade::Pulse);
     for (const Upgrade each :
          {Upgrade::Venom, Upgrade::Frost, Upgrade::Blaze, Upgrade::Storm, Upgrade::Strike, Upgrade::Aura,
-          Upgrade::Ricochet, Upgrade::Knockback, Upgrade::Leech, Upgrade::Might}) {
+          Upgrade::Ricochet, Upgrade::Knockback, Upgrade::Leech, Upgrade::Might, Upgrade::Bomb}) {
         applyUpgrade(world, state, each);
     }
     // A mid-game crowd, a level-up three kills away and the Goblin Chief early, so a demo (and a smoke run)

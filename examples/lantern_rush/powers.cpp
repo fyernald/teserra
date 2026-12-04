@@ -277,6 +277,37 @@ void spreadFire(ecs::SystemContext& ctx, Powers& powers, ecs::Entity from, const
     }
 }
 
+// Bombs (#488): everyone near where a goblin fell is hurt. What these fell does not burst again.
+void blasts(ecs::SystemContext& ctx) {
+    GameState& state = ctx.resource<GameState>();
+    if (state.phase != RoundPhase::Playing || state.blastCount == 0) {
+        return;
+    }
+    Powers& powers = ctx.resource<Powers>();
+    const Art& art = ctx.resource<const Art>();
+    const u32 level = state.taken(Upgrade::Bomb);
+    const f32 radius = balance::blastRadius(level);
+    for (u32 i = 0; i < state.blastCount; ++i) {
+        const Vec2 at = state.blasts[i];
+        powers.near.clear();
+        scene::queryRadius(ctx.resource<const scene::CollisionState>(), at, radius, kEnemyLayer, powers.near);
+        for (const ecs::Entity target : powers.near) {
+            Enemy* enemy = ctx.tryGet<Enemy>(target);
+            if (enemy != nullptr && enemy->health > 0.0F) {
+                damageEnemy(ctx, state, art, target, *enemy,
+                            {.damage = balance::blastDamage(level),
+                             .away = positionOf(ctx, target) - at,
+                             .number = kBlazeColor,
+                             .blast = true});
+            }
+        }
+        spawnRemains(ctx, state, art.boom, at, radius * 0.7F, layer::kBurst);
+    }
+    playSound(ctx, state, art.blast, 0.35F);
+    state.shakeRequest += 0.04F;
+    state.blastCount = 0;
+}
+
 // Applies new hits, runs every status and keeps its goblin's color and pace.
 void elements(ecs::SystemContext& ctx) {
     GameState& state = ctx.resource<GameState>();
@@ -559,6 +590,18 @@ void addPowers(scene::Scene& level, const Art& art) {
         .writes<Spark>()
         .reads<AuraCircle>()
         .after("lantern_elements");
+    systems.add(Phase::Update, "lantern_blasts", blasts)
+        .writesResource<GameState>()
+        .writesResource<Powers>()
+        .readsResource<Island>()
+        .readsResource<Art>()
+        .readsResource<scene::Time>()
+        .readsResource<scene::CollisionState>()
+        .readsResource<teserra::audio::Audio>()
+        .reads<scene::Transform>()
+        .writes<Enemy>()
+        .writes<Spark>()
+        .after("lantern_powers");
     systems.add(Phase::Update, "lantern_sparks", sparks)
         .writesResource<Powers>()
         .readsResource<scene::Time>()

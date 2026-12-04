@@ -139,6 +139,8 @@ Rgba pixelArt(const PixelArt& rows, f32 x, f32 y) {
     const auto column = static_cast<usize>(std::clamp((x + 1.0F) * 8.0F, 0.0F, 15.0F));
     const auto row = static_cast<usize>(std::clamp((1.0F - y) * 8.0F, 0.0F, 15.0F));
     switch (rows[row][column]) {
+        case 'k': // iron
+            return {.r = 0.2F, .g = 0.2F, .b = 0.27F, .a = 1.0F};
         case 'o': // outline
             return {.r = 0.09F, .g = 0.1F, .b = 0.18F, .a = 1.0F};
         case 'b':
@@ -158,6 +160,10 @@ Rgba pixelArt(const PixelArt& rows, f32 x, f32 y) {
     }
 }
 
+constexpr bool isIcon(const PixelArt& rows) {
+    return std::ranges::all_of(rows, [](std::string_view row) { return row.size() == 16; });
+}
+
 // Two of the bearer, one behind the other.
 constexpr PixelArt kCloneIcon{
     "................", "...oooo.........", "..occcco........", "..ocwcco........",
@@ -165,6 +171,17 @@ constexpr PixelArt kCloneIcon{
     ".occccccooooooo.", ".occccccobbbbbbo", ".occcccobbbbbbbo", ".occcccobbbbbbbo",
     "..ooooo.obbbbbbo", "........obbbbbbo", ".........oooooo.", "................",
 };
+
+static_assert(isIcon(kCloneIcon));
+
+// An iron ball with a burning fuse.
+constexpr PixelArt kBombIcon{
+    "................", "...........y.y..", "............r...", "...........yoy..",
+    "..........o.....", "........ooo.....", "....ooookko.....", "...okkkkkkkko...",
+    "..okwwkkkkkko...", "..okwkkkkkkko...", "..okkkkkkkkkko..", "..okkkkkkkkkko..",
+    "...okkkkkkkko...", "....okkkkkoo....", ".....ooooo......", "................",
+};
+static_assert(isIcon(kBombIcon));
 
 // The edge marker (#471): a plump arrowhead pointing right, white with a dark rim to take any tint.
 constexpr u32 kArrowTexels = 12;
@@ -337,10 +354,10 @@ bool loadArt(App& app, Art& art) {
         art.items[i] = ui(std::format("item_{}", kItemNames[i]));
     }
     // In the order of Upgrade.
-    constexpr std::array<std::string_view, kUpgradeCount> kIcons{
+    constexpr std::array<std::string_view, 19> kIcons{
         "damage", "fire_rate", "bolt",      "speed", "reach", "pierce", "vigor",
         "embers", "pulse",     "venom",     "frost", "blaze", "storm",  "strike",
-        "aura",   "ricochet",  "knockback", "leech", "might"};
+        "aura",   "ricochet",  "knockback", "leech", "might"}; // the rest are painted in code below
     for (usize i = 0; i < kIcons.size(); ++i) {
         art.icons[i] = ui(std::format("icon_{}", kIcons[i]));
     }
@@ -358,6 +375,8 @@ bool loadArt(App& app, Art& art) {
     art.ring = effect("ring", kRingTexels, ring);
     art.items[static_cast<usize>(Item::Clone)] =
         effect("item-clone", kIconTexels, [](f32 x, f32 y) { return pixelArt(kCloneIcon, x, y); });
+    art.icons[static_cast<usize>(Upgrade::Bomb)] =
+        effect("icon-bomb", kIconTexels, [](f32 x, f32 y) { return pixelArt(kBombIcon, x, y); });
     const auto material = [&](const std::string& name) {
         const auto loaded =
             registry.load<renderer::Material>("assets://materials/" + name + ".material.json");
