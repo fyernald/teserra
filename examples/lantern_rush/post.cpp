@@ -1,28 +1,49 @@
 // The post-processing the game drives over the engine's chain (#435): the bloom and vignette of an EPIC
-// card's arrival (#491). The weather owns the color grade (weather.cpp).
+// card's arrival (#491), and the vignettes of a chief's slam and rage (#492). The weather owns the color
+// grade (weather.cpp).
 
 #include "combat.hpp"
 #include "reveal.hpp"
+
+#include <algorithm>
+#include <cmath>
 
 namespace lantern {
 
 namespace ecs = teserra::ecs;
 namespace scene = teserra::scene;
+using teserra::Color;
+using teserra::f32;
 
 namespace {
+
+/// How long the dark of a slam takes to lift.
+constexpr f32 kSlamSeconds = 0.4F;
 
 // Written every frame, so that nothing outlasts what lit it.
 void drivePost(ecs::SystemContext& ctx) {
     const GameState& state = ctx.resource<const GameState>();
     scene::PostProcess& post = ctx.resource<scene::PostProcess>();
-    const teserra::f32 arrival = arrivalPulse(state.sinceArrival);
+    const f32 arrival = arrivalPulse(state.sinceArrival);
     // The scene target is not HDR, so nothing exceeds 1: the brightest bloom from below it.
     post.bloom = {.enabled = arrival > 0.0F, .threshold = 0.55F, .knee = 0.25F, .intensity = 0.9F * arrival};
-    post.vignette = {.enabled = arrival > 0.0F,
-                     .intensity = 0.65F * arrival,
-                     .radius = 0.3F,
-                     .softness = 0.7F,
-                     .color = {.r = 0.16F, .g = 0.05F, .b = 0.0F, .a = 1.0F}};
+    // One vignette: whatever is strongest now colors it.
+    const bool inPlay = state.phase == RoundPhase::Playing || state.phase == RoundPhase::Paused;
+    const f32 slam =
+        inPlay && state.sinceSlam >= 0.0F ? std::max(0.0F, 1.0F - (state.sinceSlam / kSlamSeconds)) : 0.0F;
+    const f32 rage = inPlay && state.chiefRaging ? 0.34F + (0.08F * std::sin(state.seconds * 5.0F)) : 0.0F;
+    f32 strength = 0.65F * arrival;
+    Color color{.r = 0.16F, .g = 0.05F, .b = 0.0F, .a = 1.0F};
+    if (rage > strength) {
+        strength = rage;
+        color = {.r = 0.35F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
+    }
+    if (0.6F * slam > strength) {
+        strength = 0.6F * slam;
+        color = {.r = 0.05F, .g = 0.02F, .b = 0.0F, .a = 1.0F};
+    }
+    post.vignette = {
+        .enabled = strength > 0.0F, .intensity = strength, .radius = 0.3F, .softness = 0.7F, .color = color};
 }
 
 } // namespace

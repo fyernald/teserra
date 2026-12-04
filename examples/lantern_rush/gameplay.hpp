@@ -69,6 +69,8 @@ struct Enemy {
     EnemyAction action = EnemyAction::Run;
     /// Whether it has its health bar (from its first hit).
     bool bar = false;
+    /// Whether it makes a move of its own, so the crowd's walking leaves it alone (a chief, #492).
+    bool held = false;
 };
 
 /// The fill of a damaged enemy's health bar: a child of the enemy, scaled by its health.
@@ -285,6 +287,9 @@ struct GameState {
     bool epicReveal = false;
     /// Real seconds since an EPIC card arrived on the screen now shown, or negative (#491).
     f32 sinceArrival = -1.0F;
+    /// Seconds since a chief's slam last landed, or negative, and whether a chief rages (#492).
+    f32 sinceSlam = -1.0F;
+    bool chiefRaging = false;
     /// Feedback asked for this frame, applied by lantern_feel: frozen seconds and camera trauma.
     f32 hitStopRequest = 0.0F;
     f32 shakeRequest = 0.0F;

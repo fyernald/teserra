@@ -1,5 +1,6 @@
 #include "gameplay.hpp"
 
+#include "chief.hpp"
 #include "combat.hpp"
 
 #include <algorithm>
@@ -85,12 +86,6 @@ const Color kSea{.r = 0.063F, .g = 0.407F, .b = 0.397F, .a = 1.0F};
 Vec2 normalizedOr(Vec2 v, Vec2 fallback) {
     const f32 length = teserra::math::length(v);
     return length > 1.0e-4F ? v / length : fallback;
-}
-
-// The demo's promise that nothing ends a frame in a wall: asserted in Debug, counted for its report.
-void checkGround(GameState& state, bool free) {
-    state.inWalls += free ? 0U : 1U;
-    TESERRA_ASSERT(free, "something ended a frame inside a wall");
 }
 
 Vec2 playerPosition(ecs::SystemContext& ctx, const GameState& state) {
@@ -257,7 +252,11 @@ EnemySpec specOf(EnemyKind kind) {
         case EnemyKind::Brute:
             return {.stats = balance::kBrute, .scale = 1.4F, .radius = 0.55F, .width = 0.8F, .body = 1.2F};
         case EnemyKind::Lord:
-            return {.stats = balance::kLord, .scale = 2.2F, .radius = 0.9F, .width = 0.85F, .body = 2.0F};
+            return {.stats = balance::kLord,
+                    .scale = balance::kChiefScale,
+                    .radius = 0.9F,
+                    .width = balance::kChiefWidth,
+                    .body = 2.0F};
         case EnemyKind::Shade:
             break;
     }
@@ -313,7 +312,8 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
     const f32 toughening = std::max(0.0F, state.seconds - balance::kToughnessFrom);
     f32 health = spec.stats.health * (1.0F + (toughening / balance::kToughnessSeconds));
     if (kind == EnemyKind::Lord) {
-        health *= balance::lordStrength(++state.lords);
+        health *=
+            balance::lordStrength(++state.lords) * (state.autoplay ? balance::kDemoChiefToughness : 1.0F);
     }
     ecs::Commands& commands = ctx.commands();
     const ecs::Entity enemy = commands.create();
@@ -478,6 +478,9 @@ void chase(ecs::SystemContext& ctx) {
         const EnemySpec spec = specOf(enemy.kind);
         const Vec2 at = transform.position2D();
         const Wish& wish = wishes[index++];
+        if (enemy.held) {
+            continue; // a chief in a move of its own
+        }
         const Vec2 wanted = wish.heading * (enemy.speed * enemy.pace);
         enemy.velocity += (wanted - enemy.velocity) * std::min(1.0F, kTurnRate * dt);
         if (enemy.pace == 0.0F) {
@@ -683,6 +686,11 @@ void spawnRemains(ecs::SystemContext& ctx, GameState& state, const Art::Clip& cl
                      .emissive = on == layer::kBurst, .layer = on, .sortDepth = -(at.y - (kFeet * scale))});
     commands.add<scene::SpriteAnimation>(remains, scene::SpriteAnimation{.clip = clip});
     commands.add<Remains>(remains);
+}
+
+void checkGround(GameState& state, bool free) {
+    state.inWalls += free ? 0U : 1U;
+    TESERRA_ASSERT(free, "something ended a frame inside a wall");
 }
 
 void puffAt(GameState& state, Vec2 at) {
@@ -1581,6 +1589,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
     addEvents(level, art);
     addWeather(level, art);
     addPost(level);
+    addChiefs(level);
     return true;
 }
 
@@ -1720,6 +1729,7 @@ void restart(ecs::World& world) {
     }
     clearPowers(world);
     clearAllies(world);
+    clearChiefs(world);
     clearLoot(world);
     clearEvents(world);
     clearWeather(world);
