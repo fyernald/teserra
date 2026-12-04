@@ -841,8 +841,9 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
     --state.enemies;
     ++state.kills;
     puffAt(state, where);
-    if (countKill(state.streak)) {
-        // A long streak: faster arrows and richer gold for a while (#500).
+    // A long streak: faster arrows and richer gold for a while (#500). A stress run measures the same work as
+    // ever, so it counts none.
+    if (state.stressEnemies == 0 && countKill(state.streak)) {
         state.banner = "Frenzy!";
         state.bannerLeft = 2.0F;
         state.shakeRequest += 0.5F;

@@ -53,7 +53,7 @@ inline bool countKill(Streak& streak) {
 inline void tickStreak(Streak& streak, teserra::f32 dt) {
     streak.frenzy = std::max(0.0F, streak.frenzy - dt);
     streak.left = std::max(0.0F, streak.left - dt);
-    if (streak.left == 0.0F) {
+    if (streak.left <= 0.0F) {
         streak.kills = 0;
         streak.toward = 0;
         streak.reached = 0;

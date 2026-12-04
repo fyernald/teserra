@@ -9,6 +9,7 @@ namespace lantern {
 
 namespace ecs = teserra::ecs;
 namespace scene = teserra::scene;
+using teserra::f32;
 using teserra::Vec2;
 
 namespace {
@@ -28,11 +29,15 @@ void relics(ecs::SystemContext& ctx) {
     }
     const scene::Transform* player = ctx.tryGet<const scene::Transform>(state.player);
     if (player != nullptr) {
-        // A few steps to the side, where it is seen.
+        // A few steps to a side, where it is seen; or underfoot, if there is no ground there.
         const Island& island = ctx.resource<const Island>();
-        Vec2 at = player->position2D() + Vec2{3.0F, 0.0F};
-        if (!canStand(island, at, 0.8F, kFeet, 0.05F)) {
-            at = player->position2D() - Vec2{3.0F, 0.0F};
+        Vec2 at = player->position2D();
+        for (const f32 aside : {3.0F, -3.0F}) {
+            const Vec2 there = player->position2D() + Vec2{aside, 0.0F};
+            if (canStand(island, there, 0.8F, kFeet, 0.05F)) {
+                at = there;
+                break;
+            }
         }
         spawnChest(ctx, ctx.resource<const Art>(), at, false);
         state.relicChest = false;
