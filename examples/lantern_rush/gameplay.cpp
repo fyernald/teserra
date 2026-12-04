@@ -46,8 +46,6 @@ constexpr f32 kPulseSpeed = 9.0F;
 constexpr f32 kShootSeconds = 8.0F / 24.0F;
 constexpr f32 kEpicFlashSeconds = 0.6F;
 constexpr f32 kEpicFlashAlpha = 0.28F;
-// The view's height in world units.
-constexpr f32 kViewHeight = 13.5F;
 // A hit: how long the enemy flashes white, and the push by kind (units a second), which decays.
 constexpr f32 kHitFlashSeconds = 0.09F;
 constexpr f32 kKnockShade = 7.0F;
@@ -227,16 +225,13 @@ void followPlayer(ecs::SystemContext& ctx) {
     const GameState& state = ctx.resource<const GameState>();
     const Island& island = ctx.resource<const Island>();
     const teserra::UVec2 output = ctx.resource<const scene::UiScreen>().outputSize;
-    const f32 halfHeight = kViewHeight * 0.5F;
-    const f32 halfWidth =
-        output.y > 0 ? halfHeight * static_cast<f32>(output.x) / static_cast<f32>(output.y) : halfHeight;
+    const Vec2 view = viewHalf(output.x, output.y);
     const auto within = [](f32 value, f32 half, f32 size) {
         return size > 2.0F * half ? std::clamp(value, half, size - half) : size * 0.5F;
     };
     const Vec2 at = playerPosition(ctx, state);
     if (scene::Transform* camera = ctx.tryGet<scene::Transform>(state.camera)) {
-        camera->setPosition2D(
-            {within(at.x, halfWidth, island.size.x), within(at.y, halfHeight, island.size.y)});
+        camera->setPosition2D({within(at.x, view.x, island.size.x), within(at.y, view.y, island.size.y)});
     }
 }
 
@@ -287,7 +282,7 @@ bool canSpawn(const Island& island, Vec2 at, const EnemySpec& spec) {
 // Just outside the view (13.5 units high, about 24 wide) around `around`; nothing if a few tries find no
 // ground there.
 std::optional<Vec2> spawnPoint(GameState& state, const Island& island, Vec2 around, const EnemySpec& spec) {
-    const Vec2 half{kViewHeight * 0.5F * 16.0F / 9.0F, kViewHeight * 0.5F};
+    const Vec2 half = viewHalf(16, 9);
     for (int tries = 0; tries < 16; ++tries) {
         const f32 margin = 1.2F + (state.random() * 2.5F);
         const f32 along = (state.random() * 2.0F) - 1.0F;
@@ -794,8 +789,7 @@ void hitEnemies(ecs::SystemContext& ctx) {
     const scene::Transform* camera = ctx.tryGet<const scene::Transform>(state.camera);
     const Vec2 viewCenter = camera != nullptr ? camera->position2D() : Vec2{};
     const teserra::UVec2 output = ctx.resource<const scene::UiScreen>().outputSize;
-    const f32 aspect = output.y > 0 ? static_cast<f32>(output.x) / static_cast<f32>(output.y) : 16.0F / 9.0F;
-    const Vec2 viewHalf{kViewHeight * 0.5F * aspect, kViewHeight * 0.5F};
+    const Vec2 half = viewHalf(output.x, output.y);
     bool hit = false;
     for (auto [entity, transform, bolt] : ctx.view<scene::Transform, Bolt>()) {
         const Vec2 at = transform.position2D() + (bolt.velocity * dt);
@@ -805,7 +799,7 @@ void hitEnemies(ecs::SystemContext& ctx) {
         // before it can hit anything.
         bool spent = bolt.life <= 0.0F ||
                      (camera != nullptr && balance::arrowOutOfView(at.x - viewCenter.x, at.y - viewCenter.y,
-                                                                   viewHalf.x, viewHalf.y));
+                                                                   half.x, half.y));
         touched.clear();
         scene::queryRadius(grid, at, 0.4F, kEnemyLayer, touched);
         for (const ecs::Entity target : touched) {
@@ -1004,14 +998,13 @@ void pointAway(ecs::SystemContext& ctx) {
     const scene::Transform* camera = ctx.tryGet<const scene::Transform>(state.camera);
     const teserra::UVec2 output = ctx.resource<const scene::UiScreen>().outputSize;
     const Vec2 center = camera != nullptr ? camera->position2D() : Vec2{};
-    const f32 aspect = output.y > 0 ? static_cast<f32>(output.x) / static_cast<f32>(output.y) : 16.0F / 9.0F;
-    const Vec2 half{kViewHeight * 0.5F * aspect, kViewHeight * 0.5F};
+    const Vec2 half = viewHalf(output.x, output.y);
     // What to point at, the chief and its chests first.
     std::array<std::pair<Vec2, Color>, kMarkers> targets{};
     usize count = 0;
     const auto point = [&](Vec2 at, Color color) {
         const Vec2 away = at - center;
-        const bool hidden = std::abs(away.x) > half.x + 0.3F || std::abs(away.y) > half.y + 0.3F;
+        const bool hidden = outOfView(at, center, half, 0.3F);
         if (hidden && count < targets.size()) {
             targets[count++] = {at, color};
         }

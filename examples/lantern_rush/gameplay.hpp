@@ -13,6 +13,7 @@
 #include "gold.hpp"
 #include "items.hpp"
 #include "offer.hpp"
+#include "view.hpp"
 #include "weather.hpp"
 
 #include <algorithm>
