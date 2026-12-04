@@ -441,7 +441,7 @@ def make_ui(pack, out):
 
 # --- the arena ---------------------------------------------------------------------------------------------
 
-WIDTH, HEIGHT = 96, 72  # cells
+WIDTH, HEIGHT = 256, 192  # cells
 MARGIN, SPACING, COLUMNS = 1, 2, 8
 GRASS, SAND, CLIFF, WALL, WATER = 0, 4, 32, 36, 37  # first tile ids in the atlas
 
@@ -516,7 +516,25 @@ def island(rng):
                 if abs(x - corner_x) + abs(y - corner_y) >= 2 and (x < corner_x) == (corner_x < half_w / 2) \
                         and (y < corner_y) == (corner_y < half_h / 2):
                     land.discard((x, y))
-    for cx, cy, rx, ry in ((13, 24, 3.2, 2.2), (35, 11, 3.8, 2.4), (36, 26, 2.2, 1.8)):  # ponds
+    ponds = []
+    while len(ponds) < 18:  # ponds and lakes, none by the start, none touching
+        cx, cy = rng.uniform(10, half_w - 10), rng.uniform(9, half_h - 9)
+        rx, ry = rng.uniform(2.2, 6.0), rng.uniform(1.8, 4.0)
+        if (abs(cx - half_w / 2) < 14 and abs(cy - half_h / 2) < 11) or any(
+                abs(cx - a) < rx + c + 5 and abs(cy - b) < ry + d + 4 for a, b, c, d in ponds):
+            continue
+        ponds.append((cx, cy, rx, ry))
+    # Bays bite into the coast, so it does not read as a rectangle.
+    bays = []
+    for side in range(4):
+        for _ in range(3):
+            along = rng.uniform(0.15, 0.85)
+            rx, ry = rng.uniform(5.0, 11.0), rng.uniform(4.0, 8.0)
+            if side < 2:
+                bays.append((half_w * along, 2.0 if side == 0 else half_h - 3.0, rx, ry))
+            else:
+                bays.append((2.0 if side == 2 else half_w - 3.0, half_h * along, ry, rx))
+    for cx, cy, rx, ry in ponds + bays:
         for x in range(half_w):
             for y in range(half_h):
                 if ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1.0:
@@ -604,18 +622,23 @@ class Arena:
 
     def build(self):
         self.building("castle", 5, 2, lambda x, y: y > HEIGHT * 0.66 and WIDTH * 0.35 < x < WIDTH * 0.6)
-        for name in ("tower", "tower"):
-            self.building(name, 2, 2)
-        camp = (WIDTH * 0.72, HEIGHT * 0.3)
-        for name in ("house", "house", "house", "ruin", "ruin"):
-            self.building(name, 2, 2, lambda x, y: abs(x - camp[0]) < 11 and abs(y - camp[1]) < 9)
-        for name in ("home", "home"):
-            self.building(name, 2, 2, lambda x, y: x < WIDTH * 0.4 and y > HEIGHT * 0.4)
-        for w, h in ((6, 3), (5, 2), (4, 3), (7, 1), (3, 2), (4, 2), (3, 3), (5, 1), (3, 1)):
+        for _ in range(7):
+            self.building("tower", 2, 2)
+        # Villages spread over the island, and homes of their own in the west.
+        for cx, cy, names in ((0.72, 0.3, ("house", "house", "house", "ruin", "ruin")),
+                              (0.2, 0.22, ("house", "house", "ruin")),
+                              (0.8, 0.76, ("house", "house", "house", "ruin")),
+                              (0.5, 0.14, ("ruin", "ruin", "ruin", "house"))):
+            camp = (WIDTH * cx, HEIGHT * cy)
+            for name in names:
+                self.building(name, 2, 2, lambda x, y: abs(x - camp[0]) < 11 and abs(y - camp[1]) < 9)
+        for _ in range(6):
+            self.building("home", 2, 2, lambda x, y: x < WIDTH * 0.4 and y > HEIGHT * 0.4)
+        for w, h in ((6, 3), (5, 2), (4, 3), (7, 1), (3, 2), (4, 2), (3, 3), (5, 1), (3, 1)) * 6:
             self.plateau(w, h)
-        for trees in (6, 5, 4, 4, 3, 3, 2, 2):
+        for trees in (6, 5, 4, 4, 3, 3, 2, 2) * 3:
             self.forest(trees)
-        for x, y in self.place(34, 2000, 1, 1, 3):
+        for x, y in self.place(150, 8000, 1, 1, 3):
             self.props.append(("deco06", x + 0.5, y + 0.5, None))  # a boulder
         self.walls -= self.water
         self.open_up()
@@ -638,7 +661,10 @@ class Arena:
         assert not lost, f"{len(lost)} cells cannot be reached, e.g. {sorted(lost)[:4]}"
 
     def beaches(self):
-        for cx, cy, rx, ry in ((48, 36, 6, 4), (22, 18, 5, 3), (70, 54, 6, 3), (72, 20, 7, 5), (30, 58, 4, 3)):
+        patches = [(WIDTH // 2, HEIGHT // 2, 6, 4)]  # one by the start
+        patches += [(self.rng.randrange(8, WIDTH - 8), self.rng.randrange(8, HEIGHT - 8),
+                     self.rng.randrange(4, 9), self.rng.randrange(3, 7)) for _ in range(28)]
+        for cx, cy, rx, ry in patches:
             for x in range(cx - rx, cx + rx + 1):
                 for y in range(cy - ry, cy + ry + 1):
                     block = (x // 2 * 2, y // 2 * 2)
@@ -651,16 +677,24 @@ class Arena:
         self.rng.shuffle(free)
         kinds = (["deco07", "deco10", "deco11", "deco08"] * 5 + ["deco04", "deco05", "deco09"] * 3
                  + ["deco01", "deco02", "deco03"] * 2 + ["deco12", "deco13", "deco14", "deco15"])
-        for x, y in free[:260]:
+        for x, y in free[:700]:  # strewn about
             self.props.append((self.rng.choice(kinds), x + self.rng.uniform(0.3, 0.7),
                                y + self.rng.uniform(0.3, 0.7), None))
-        for name, (x, y) in zip(("deco16", "deco17", "deco18", "deco17", "deco16", "deco18"), free[260:266]):
+        open_ground = set(free)
+        for cx, cy in free[700:880]:  # and in little patches of a kind, which breaks up the meadows
+            kind = self.rng.choice(kinds)
+            for _ in range(self.rng.randrange(3, 7)):
+                x, y = cx + self.rng.randrange(-2, 3), cy + self.rng.randrange(-2, 3)
+                if (x, y) in open_ground:
+                    self.props.append((kind, x + self.rng.uniform(0.15, 0.85), y + self.rng.uniform(0.15, 0.85), None))
+        for name, (x, y) in zip(("deco16", "deco17", "deco18", "deco17", "deco16", "deco18") * 5,
+                                free[880:910]):
             self.props.append((name, x + 0.5, y + 0.5, None))
         open_water = sorted(c for c in self.water if all(n in self.water for n in around(*c, 2)))
         self.rng.shuffle(open_water)
         rocks = []
         for x, y in open_water:
-            if len(rocks) >= 45:
+            if len(rocks) >= 140:
                 break
             if all(abs(x - a) + abs(y - b) > 6 for a, b in rocks):
                 rocks.append((x, y))
@@ -716,7 +750,7 @@ class Arena:
 
 def preview(pack, out, arena, path):
     """A small top view of the map, for looking at a change without running the game."""
-    scale = 8
+    scale = 4
     image = Image.new("RGB", (WIDTH * scale, HEIGHT * scale), (71, 171, 169))
     draw = ImageDraw.Draw(image)
     for cells, color in ((arena.land, (140, 175, 85)), (arena.sand, (230, 215, 130)),
