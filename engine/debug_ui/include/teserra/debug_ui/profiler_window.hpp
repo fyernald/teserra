@@ -2,7 +2,8 @@
 
 // The debug UI's Profiler window (#370, ADR-0030): the engine profiler's last frames as a frame-time graph to
 // pick a frame from, a timeline of the picked frame with a lane per thread (and the GPU's, #371), and a table
-// of its zones by name.
+// of its zones by name. A line above the graph gives the average, 99th percentile and worst frame time of
+// the history (#424).
 //
 //   ProfilerWindow profilerWindow;
 //   debugUi.addWindow("Profiler", [&] { profilerWindow.draw(Profiler::instance()); });
@@ -42,6 +43,25 @@ enum class ZoneSort : u8 {
     Self,
 };
 
+/// The frame times of a profiler's history: what the Profiler window sums up in one line.
+struct FrameStats {
+    /// The frames in the history; the other fields are 0 when there are none.
+    u32 frames = 0;
+    u64 averageNs = 0;
+    /// The 99th percentile (nearest rank): 99 in 100 frames took no longer.
+    u64 p99Ns = 0;
+    u64 worstNs = 0;
+
+    /// Frames per second at the average frame time, or 0 without frames.
+    [[nodiscard]] f64 averageFps() const noexcept {
+        return averageNs != 0 ? 1e9 / static_cast<f64>(averageNs) : 0.0;
+    }
+};
+
+/// The average, 99th percentile and worst frame time over every frame in `profiler`'s history. `scratch` is
+/// memory for sorting, reused between calls.
+[[nodiscard]] FrameStats frameStats(const Profiler& profiler, std::vector<u64>& scratch);
+
 /// The rows of `frame`'s zones (CPU, then GPU), grouped by name and sorted by `sort` (descending, except
 /// Name), into `rows`, whose memory is reused. `slots` is scratch memory, reused too. A zone's self time is
 /// its duration minus its direct children's, found from the depth recorded per thread (zones nested deeper
@@ -60,6 +80,7 @@ public:
 
 private:
     void drawToolbar(Profiler& profiler, const ProfileFrame& frame);
+    void drawStats(const Profiler& profiler);
     void drawHistory(const Profiler& profiler, u64 shownIndex);
     void drawTimeline(const Profiler& profiler, const ProfileFrame& frame);
     void drawTable(const Profiler& profiler, const ProfileFrame& frame);
@@ -72,6 +93,7 @@ private:
     ZoneSort m_sort = ZoneSort::Total;
     std::vector<ZoneStats> m_rows;
     std::vector<u32> m_slots;
+    std::vector<u64> m_frameTimes;
     std::vector<std::string> m_threadNames;
     std::array<f32, 512> m_historyValues{};
 };
