@@ -183,6 +183,9 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
                          "Lantern Rush demo: {:.0f} s played, level {}, {} goblins alive, {} fallen, "
                          "{} dashes, {} times one stood in a wall",
                          state.seconds, state.level, state.enemies, state.kills, state.dashes, state.inWalls);
+        TESERRA_LOG_INFO(LogCategory::App,
+                         "Lantern Rush demo: {} barrels burst, {} blessings, {} sheep meals",
+                         state.barrelsBlown, state.blessings, state.sheepGifts);
     }
     log::flush();
     return exitCode;

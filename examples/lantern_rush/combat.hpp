@@ -8,6 +8,7 @@
 #include "gameplay.hpp"
 #include "status.hpp"
 
+#include <string_view>
 #include <vector>
 
 namespace lantern {
@@ -33,6 +34,26 @@ struct Blow {
 /// its gold. Not for one that is down already.
 void damageEnemy(teserra::ecs::SystemContext& ctx, GameState& state, const Art& art,
                  teserra::ecs::Entity target, Enemy& enemy, const Blow& blow);
+
+/// Takes health from the bearer, with the hurt's sound and shake; ends the round at none. Nothing while a
+/// dash or the last hurt keeps them safe, nor in a demo or a stress run.
+void hurtBearer(teserra::ecs::SystemContext& ctx, GameState& state, f32 damage);
+
+/// Plays a clip once where it is, such as a blast, unless too many play already.
+void spawnRemains(teserra::ecs::SystemContext& ctx, GameState& state, const Art::Clip& clip, Vec2 at,
+                  f32 scale, teserra::i16 on);
+
+/// Leaves an item lying at `at`, unless too many lie around already.
+bool leaveItem(teserra::ecs::SystemContext& ctx, GameState& state, const Art& art, Item item, Vec2 at);
+
+/// Words that float up from `at`.
+void announce(teserra::ecs::SystemContext& ctx, GameState& state, Vec2 at, std::string_view words);
+
+/// Adds the island's barrels, mines and sheep from its map, and their system (events.cpp).
+void addEvents(teserra::scene::Scene& level, const Art& art);
+
+/// Stands every barrel up again and readies the mines.
+void clearEvents(teserra::ecs::World& world);
 
 /// Plays a cue's next variant, `volume` times as loud as the cue says.
 void playSound(teserra::ecs::SystemContext& ctx, GameState& state, const Art::Cue& cue, f32 volume = 1.0F);

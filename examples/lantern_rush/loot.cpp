@@ -62,7 +62,9 @@ void spawnChest(ecs::SystemContext& ctx, const Art& art, Vec2 at, bool boss) {
     commands.add<Chest>(chest, Chest{.boss = boss});
 }
 
-// Words that float up from the bearer.
+} // namespace
+
+// Words that float up.
 void announce(ecs::SystemContext& ctx, GameState& state, Vec2 at, std::string_view words) {
     ++state.floating;
     ecs::Commands& commands = ctx.commands();
@@ -81,6 +83,16 @@ void announce(ecs::SystemContext& ctx, GameState& state, Vec2 at, std::string_vi
         scene::TweenTrack::position(from, from + Vec3{0.0F, 1.0F, 0.0F}, 1.2F, teserra::Ease::ExpoOut)));
     commands.add<scene::Tween>(text, tween);
 }
+
+bool leaveItem(ecs::SystemContext& ctx, GameState& state, const Art& art, Item item, Vec2 at) {
+    if (state.pickups >= balance::kMaxPickups) {
+        return false;
+    }
+    spawnPickup(ctx, state, art, item, at);
+    return true;
+}
+
+namespace {
 
 void take(ecs::SystemContext& ctx, GameState& state, const Art& art, Item item, Vec2 at) {
     if (state.autoplay) {
@@ -159,6 +171,10 @@ void loot(ecs::SystemContext& ctx) {
     }
     for (auto [entity, transform, pickup] : ctx.view<const scene::Transform, const Pickup>()) {
         consider(transform.position2D());
+    }
+    // The demo also goes to a mine that is ready, to show its blessing.
+    if (state.autoplay && state.shrineAt) {
+        consider(*state.shrineAt);
     }
     state.lootAt = nearest;
     if (state.stressEnemies == 0 && state.seconds >= state.nextChestSeconds && chests < balance::kMaxChests) {

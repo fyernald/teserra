@@ -1,6 +1,6 @@
 # Lantern Rush
 
-The engine's showcase game: an original survivors-like built only on Teserra's public API. Goblins come at the bearer across an island, and the bearer's bow shoots the nearest one on its own. Fallen goblins drop gold (XP), and every level offers a choice of upgrades with no last level. Chests, items and a Goblin Chief that keeps coming back add to it, with arrows at the screen's edge toward those out of view. Survive as long as you can.
+The engine's showcase game: an original survivors-like built only on Teserra's public API. Goblins come at the bearer across an island, and the bearer's bow shoots the nearest one on its own. Fallen goblins drop gold (XP), and every level offers a choice of upgrades with no last level. Chests, items and a Goblin Chief that keeps coming back add to it, with arrows at the screen's edge toward those out of view. The island helps and hurts: powder barrels burst when shot, a gold mine blesses whoever holds its door while the horde closes in, and now and then a sheep leaves a meal. Survive as long as you can.
 
 It plays with the mouse alone, the keyboard alone or a gamepad alone.
 
@@ -27,6 +27,7 @@ The settings (from the title or the pause screen) have the volumes, mute and a s
 | `gameplay.cpp` | Components and systems: the rules, the crowd (the engine's `CrowdGrid` and flow fields) and the game feel |
 | `powers.cpp` | The elements and cards: venom, frost, blaze, storm, sky strike, aura, leech and their effects |
 | `loot.cpp` | Chests, items and the buffs they give |
+| `events.cpp` | The island's own: barrels that arrows set off, mines that bless whoever holds their door, sheep that leave meals |
 | `dash.hpp` | The dash, tested on its own (`dash_test.cpp`) |
 | `arena.cpp` | The island from its Tiled map: collision, props, foam, trees and their falling leaves |
 | `hud.cpp` | The screens on the engine's UI layer: HUD, level-up cards and their animations, menus and settings |

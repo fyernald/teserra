@@ -250,6 +250,8 @@ bool loadArt(App& app, Art& art) {
     art.skull = clip("skull");
     art.foam = clip("foam");
     art.tree = clip("tree");
+    art.sheepIdle = clip("sheep_idle");
+    art.sheepBounce = clip("sheep_bounce");
     for (usize i = 0; i < art.rocks.size(); ++i) {
         art.rocks[i] = clip(std::format("rock{}", i + 1));
     }
@@ -379,7 +381,8 @@ bool loadArt(App& app, Art& art) {
 
     bool loaded = stills && art.world.isLoaded() && art.ground.isLoaded();
     const auto ready = [](const auto& asset) { return asset.isLoaded(); };
-    for (const Art::Clip* each : {&art.knightDeath, &art.fire, &art.boom, &art.skull, &art.foam, &art.tree}) {
+    for (const Art::Clip* each : {&art.knightDeath, &art.fire, &art.boom, &art.skull, &art.foam, &art.tree,
+                                  &art.sheepIdle, &art.sheepBounce}) {
         loaded = loaded && ready(*each);
     }
     loaded = loaded && std::ranges::all_of(art.knightIdle, ready) &&
