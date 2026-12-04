@@ -84,17 +84,33 @@ TEST_CASE("Post-processing: GPU time of each effect at 1080p", "[renderer][post]
         bool bloom;
         bool grade;
         bool vignette;
+        bool lens = false;
     };
     for (const Case each :
          {Case{"LDR, no effects", false, false, false, false},
           Case{"HDR, no effects", true, false, false, false}, Case{"HDR, bloom", true, true, false, false},
           Case{"HDR, color grade", true, false, true, false}, Case{"HDR, vignette", true, false, false, true},
-          Case{"HDR, all", true, true, true, true}, Case{"LDR, all", false, true, true, true}}) {
+          Case{"LDR, lens", false, false, false, false, true}, Case{"HDR, all", true, true, true, true, true},
+          Case{"LDR, all", false, true, true, true, true}}) {
         app.renderer().setSceneTarget({.hdr = each.hdr});
         packet.post = {};
         packet.post.bloom = {.enabled = each.bloom, .threshold = 0.8F};
         packet.post.colorGrade = {.enabled = each.grade, .saturation = 0.8F};
         packet.post.vignette.enabled = each.vignette;
+        // Every source at once, over a good part of the picture.
+        if (each.lens) {
+            packet.post.aberration = {.enabled = true, .offset = 4.0F};
+            packet.post.distortion.enabled = true;
+            for (u32 i = 0; i < renderer::kMaxShockwaves; ++i) {
+                packet.post.distortion.shockwaves[i] = {
+                    .center = {0.2F + (0.2F * static_cast<f32>(i)), 0.5F}, .radius = 0.2F, .strength = 8.0F};
+            }
+            for (u32 i = 0; i < renderer::kMaxHeatHazes; ++i) {
+                packet.post.distortion.hazes[i] = {.center = {0.25F + (0.25F * static_cast<f32>(i)), 0.3F},
+                                                   .radius = 0.2F,
+                                                   .strength = 3.0F};
+            }
+        }
 
         std::map<std::string, Times, std::less<>> gpu;
         u64 first = 0;

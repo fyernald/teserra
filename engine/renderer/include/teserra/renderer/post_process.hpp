@@ -1,11 +1,15 @@
 #pragma once
 
 // Post-processing of the main scene target (docs/architecture/renderer.md#post-processing): effects the
-// renderer runs between the scene's passes and the composite, in this order: bloom, color grade, vignette.
-// All are off by default, and a frame without them records exactly what it would without post-processing.
+// renderer runs between the scene's passes and the composite, in this order: bloom, color grade, the lens
+// effects (distortion and chromatic aberration, one pass), vignette. All are off by default, and a frame
+// without them records exactly what it would without post-processing.
 
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
+
+#include <algorithm>
+#include <array>
 
 namespace teserra::renderer {
 
@@ -52,15 +56,72 @@ struct Vignette {
     Color color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
 };
 
+/// Red and blue pulled apart from the middle of the picture outward, as a lens does.
+struct ChromaticAberration {
+    bool enabled = false;
+    /// How far red and blue each move at the corners, in pixels of the scene target; nothing in the middle.
+    f32 offset = 3.0F;
+
+    /// Whether it changes the picture.
+    [[nodiscard]] bool active() const noexcept { return enabled && offset > 0.0F; }
+};
+
+/// A ring that bends the picture around it, such as a blast's shockwave. A game grows `radius` and lowers
+/// `strength` as it spreads.
+struct Shockwave {
+    /// In the scene target's UVs: {0, 0} its top-left corner, {1, 1} its bottom-right one.
+    Vec2 center{0.5F};
+    /// The ring's radius, as a share of the picture's height.
+    f32 radius = 0.0F;
+    /// How far the picture is pushed at the ring's middle, in pixels of the scene target; 0 is no ring.
+    f32 strength = 0.0F;
+};
+
+/// A round patch where the air shimmers, as over a fire.
+struct HeatHaze {
+    /// As Shockwave::center.
+    Vec2 center{0.5F};
+    /// As a share of the picture's height.
+    f32 radius = 0.0F;
+    /// How far rows move at the middle of the patch, in pixels of the scene target; 0 is no haze.
+    f32 strength = 0.0F;
+};
+
+inline constexpr u32 kMaxShockwaves = 4;
+inline constexpr u32 kMaxHeatHazes = 3;
+
+/// The picture bent: shockwaves and heat haze.
+struct Distortion {
+    bool enabled = false;
+    std::array<Shockwave, kMaxShockwaves> shockwaves{};
+    std::array<HeatHaze, kMaxHeatHazes> hazes{};
+    /// Half the width of a shockwave's ring, as a share of the picture's height.
+    f32 ringWidth = 0.06F;
+    /// Seconds, for the haze to shimmer by; a game passes its own clock.
+    f32 time = 0.0F;
+
+    /// Whether any shockwave or haze changes the picture.
+    [[nodiscard]] bool active() const noexcept {
+        const auto bends = [](const auto& source) { return source.strength != 0.0F && source.radius > 0.0F; };
+        return enabled && (std::ranges::any_of(shockwaves, bends) || std::ranges::any_of(hazes, bends));
+    }
+};
+
 /// The effects of a frame (FramePacket::post).
 struct PostProcess {
     Bloom bloom{};
     ColorGrade colorGrade{};
     Vignette vignette{};
+    ChromaticAberration aberration{};
+    Distortion distortion{};
+    /// The lens effects move the picture by whole multiples of this many pixels of the scene target, and
+    /// sample it unfiltered: with the size of an art pixel on screen, pixel art stays crisp.
+    u32 pixelStep = 1;
 
     /// Whether any effect runs.
     [[nodiscard]] bool any() const noexcept {
-        return bloom.enabled || colorGrade.enabled || vignette.enabled;
+        return bloom.enabled || colorGrade.enabled || vignette.enabled || aberration.active() ||
+               distortion.active();
     }
 };
 

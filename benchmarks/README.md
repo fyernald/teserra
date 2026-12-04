@@ -87,9 +87,11 @@ A 1920 x 1080 frame of 720 sprites, one in seven bright enough to bloom, with an
 | Bloom, 5 levels | 0.33 ms |
 | Color grade | 0.05 ms |
 | Vignette | 0.03 ms |
-| All three (`Post process`) | 0.41 ms |
+| Lens: aberration, 4 shockwaves and 3 heat hazes | 0.06 ms |
+| Bloom, color grade and vignette (`Post process`) | 0.41 ms |
+| All four (`Post process`) | 0.44 ms |
 
-With an LDR scene target the same three take 0.39 ms. The composite takes 0.02 ms with or without tone mapping; the HDR target itself adds about 0.01 ms to the sprite pass. Bloom's cost follows the resolution, not the scene. The other machines (#357) are not measured yet. `teserra_renderer_bench "[post]"`.
+With an LDR scene target the first three take 0.39 ms and all four 0.44 ms. The composite takes 0.02 ms with or without tone mapping; the HDR target itself adds about 0.01 ms to the sprite pass. Bloom's cost follows the resolution, not the scene. The other machines (#357) are not measured yet. `teserra_renderer_bench "[post]"`.
 
 ## Flow fields (`scene/flow_field_bench.cpp`)
 

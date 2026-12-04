@@ -14,8 +14,14 @@
 namespace teserra::scene {
 
 using renderer::Bloom;
+using renderer::ChromaticAberration;
 using renderer::ColorGrade;
+using renderer::Distortion;
+using renderer::HeatHaze;
+using renderer::kMaxHeatHazes;
+using renderer::kMaxShockwaves;
 using renderer::PostProcess;
+using renderer::Shockwave;
 using renderer::Vignette;
 
 } // namespace teserra::scene

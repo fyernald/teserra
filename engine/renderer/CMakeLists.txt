@@ -52,7 +52,7 @@ teserra_add_module(renderer LAYER 3
 
 # The built-in materials' shaders and the fallbacks of shader assets, compiled at build time and embedded:
 # <teserra_renderer/shaders.hpp> declares teserra::renderer::shaders::kSpriteUnlitVert, kSpriteUnlitFrag,
-# kDebugLinesVert, kDebugLinesFrag, kCompositeVert, kCompositeFrag, those of the post-process chain, kErrorVert, kErrorFrag, kTextMsdfFrag and kTextBitmapFrag. shaders/ also holds the includes every engine shader uses (teserra/camera.glsl).
+# kDebugLinesVert, kDebugLinesFrag, kCompositeVert, kCompositeFrag, those of the post-process chain (kBloomDownFrag, kBloomUpFrag, kColorGradeFrag, kVignetteFrag, kLensFrag), kErrorVert, kErrorFrag, kTextMsdfFrag and kTextBitmapFrag. shaders/ also holds the includes every engine shader uses (teserra/camera.glsl).
 teserra_add_shaders(teserra_renderer EMBED
     NAMESPACE teserra::renderer::shaders
     HEADER teserra_renderer/shaders.hpp
@@ -65,6 +65,7 @@ teserra_add_shaders(teserra_renderer EMBED
         shaders/bloom_up.frag
         shaders/color_grade.frag
         shaders/vignette.frag
+        shaders/lens.frag
         shaders/debug_lines.vert
         shaders/debug_lines.frag
         shaders/error.vert

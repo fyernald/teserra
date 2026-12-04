@@ -149,6 +149,45 @@ TEST_CASE("Post-processing: only the enabled effects run", "[renderer][post]") {
     CHECK(count(frames.commands(), "Draw ") == 1);
 }
 
+TEST_CASE("Post-processing: the lens runs only while something bends the picture", "[renderer][post]") {
+    Frames frames;
+    // Switched on with nothing to do, the frame is as without it.
+    frames.packet.post.aberration = {.enabled = true, .offset = 0.0F};
+    frames.packet.post.distortion.enabled = true;
+    CHECK_FALSE(frames.packet.post.any());
+    CHECK(count(frames.commands(), "Draw ") == 1);
+
+    frames.packet.post.distortion.shockwaves[2] = {.center = {0.5F, 0.5F}, .radius = 0.2F, .strength = 8.0F};
+    CHECK(frames.packet.post.any());
+    std::vector<std::string> lines = frames.commands();
+    CHECK(count(lines, R"(PushDebugGroup "Lens")") == 1);
+    CHECK(count(lines, "Draw ") == 2); // the lens and the composite
+
+    // Switched off, its sources count for nothing.
+    frames.packet.post.distortion.enabled = false;
+    CHECK_FALSE(frames.packet.post.any());
+    frames.packet.post.aberration.offset = 2.0F;
+    lines = frames.commands();
+    CHECK(count(lines, R"(PushDebugGroup "Lens")") == 1);
+}
+
+TEST_CASE("Post-processing: the lens runs after the grade and before the vignette", "[renderer][post]") {
+    Frames frames;
+    frames.packet.post.colorGrade.enabled = true;
+    frames.packet.post.aberration.enabled = true;
+    frames.packet.post.vignette.enabled = true;
+
+    const std::vector<std::string> lines = frames.commands();
+
+    const usize grade = lineOf(lines, R"(PushDebugGroup "Color grade")");
+    const usize lens = lineOf(lines, R"(PushDebugGroup "Lens")");
+    const usize vignette = lineOf(lines, R"(PushDebugGroup "Vignette")");
+    CHECK(grade < lens);
+    CHECK(lens < vignette);
+    CHECK(vignette < lineOf(lines, R"(PushDebugGroup "Composite")"));
+    CHECK(count(lines, "Draw ") == 4);
+}
+
 TEST_CASE("Post-processing: bloom's levels stop where there is nothing left to halve", "[renderer][post]") {
     Frames frames;
     frames.packet.post.bloom = {.enabled = true, .levels = 100};
@@ -182,6 +221,9 @@ TEST_CASE("Post-processing: steady-state frames create nothing and allocate noth
     frames.packet.post.bloom.enabled = true;
     frames.packet.post.colorGrade.enabled = true;
     frames.packet.post.vignette.enabled = true;
+    frames.packet.post.aberration.enabled = true;
+    frames.packet.post.distortion = {.enabled = true};
+    frames.packet.post.distortion.hazes[0] = {.radius = 0.1F, .strength = 2.0F};
     for (int warmUp = 0; warmUp < 3; ++warmUp) {
         frames.draw();
     }
