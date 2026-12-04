@@ -9,10 +9,12 @@
 #include "arena.hpp"
 #include "art.hpp"
 #include "balance.hpp"
+#include "items.hpp"
 #include "offer.hpp"
 
 #include <algorithm>
 #include <array>
+#include <optional>
 
 namespace lantern {
 
@@ -25,6 +27,8 @@ using teserra::Vec2;
 inline constexpr u32 kPlayerLayer = 1U << 0U;
 inline constexpr u32 kEnemyLayer = 1U << 1U;
 inline constexpr u32 kSparkLayer = 1U << 2U;
+/// Chests and items to walk into.
+inline constexpr u32 kItemLayer = 1U << 3U;
 
 struct Player {};
 
@@ -63,6 +67,16 @@ struct Enemy {
 /// The fill of a damaged enemy's health bar: a child of the enemy, scaled by its health.
 struct EnemyBar {
     teserra::ecs::Entity owner{};
+};
+
+/// An item lying on the ground.
+struct Pickup {
+    Item item = Item::Meat;
+};
+
+/// A chest; a boss's deals cards.
+struct Chest {
+    bool boss = false;
 };
 
 /// A one-shot effect (a skull, a blast) that is removed when its animation ends.
@@ -163,6 +177,15 @@ struct GameState {
     f32 knockback = 1.0F;
     f32 leech = 0.0F;
     f32 healBank = 0.0F;
+    /// The items that last, the next chest, what lies around and whether the cards come from a boss chest.
+    Buffs buffs;
+    f32 nextChestSeconds = balance::kFirstChestSeconds;
+    u32 pickups = 0;
+    bool chestOffer = false;
+    /// Chests opened, which picks the demo's items in turn.
+    u32 chestsOpened = 0;
+    /// The nearest chest or item, which the demo's bearer goes for.
+    std::optional<Vec2> lootAt;
     /// The living Goblin Chief, if any, and when the next one comes.
     teserra::ecs::Entity lord{};
     f32 nextLordSeconds = balance::kFirstLordSeconds;
@@ -250,6 +273,8 @@ TESERRA_COMPONENT(lantern::Enemy, "LanternEnemy");
 TESERRA_COMPONENT(lantern::Bolt, "LanternBolt");
 TESERRA_COMPONENT(lantern::Ember, "LanternEmber");
 TESERRA_COMPONENT(lantern::Remains, "LanternRemains");
+TESERRA_COMPONENT(lantern::Pickup, "LanternPickup");
+TESERRA_COMPONENT(lantern::Chest, "LanternChest");
 TESERRA_COMPONENT(lantern::Pulse, "LanternPulse");
 TESERRA_COMPONENT(lantern::Spark, "LanternSpark");
 TESERRA_COMPONENT(lantern::Floating, "LanternFloating");

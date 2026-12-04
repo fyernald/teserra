@@ -112,6 +112,11 @@ const scene::Tilemap* mapOf(ecs::SystemContext& ctx, const Island& island) {
 Vec2 wander(GameState& state, Island& island, Vec2 at, f32 dt) {
     const Vec2 feet = footing(at, kFeet);
     island.wanderSeconds -= dt;
+    if (state.lootAt && teserra::math::length(island.wanderTo - footing(*state.lootAt, kFeet)) > 0.5F) {
+        island.wanderTo = footing(*state.lootAt, kFeet);
+        island.wander.build(island.walk, island.wanderTo);
+        island.wanderSeconds = 12.0F;
+    }
     if (island.wanderSeconds <= 0.0F || teserra::math::length(island.wanderTo - feet) < 1.0F) {
         for (int tries = 0; tries < 20; ++tries) {
             const Vec2 to =
@@ -178,7 +183,9 @@ void movePlayer(ecs::SystemContext& ctx) {
     }
     const scene::TilemapQuery query(*map, teserra::Mat4{1.0F});
     const Vec2 next =
-        walk(query, *walls, transform->position2D(), direction * state.speed * dt, kBearerWidth, kFeet);
+        walk(query, *walls, transform->position2D(),
+             direction * (state.speed * (state.buffs.active(Item::Boots) ? balance::kBootsSpeed : 1.0F) * dt),
+             kBearerWidth, kFeet);
     transform->setPosition2D(next);
     if (scene::SpriteRenderer* sprite = ctx.tryGet<scene::SpriteRenderer>(state.player)) {
         sprite->sortDepth = -(next.y - kFeet);
@@ -506,7 +513,8 @@ void fire(ecs::SystemContext& ctx) {
         state.fireTimer = 0.0F; // fire as soon as something comes in range
         return;
     }
-    state.fireTimer = state.fireInterval;
+    state.fireTimer =
+        state.fireInterval * (state.buffs.active(Item::Quiver) ? balance::kQuiverInterval : 1.0F);
     const Art& art = ctx.resource<const Art>();
     const f32 aim = std::atan2(nearest->y, nearest->x);
     // The archer's clip for this direction, from straight up (0) to straight down (4).
@@ -641,7 +649,8 @@ void playSound(ecs::SystemContext& ctx, GameState& state,
 
 void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs::Entity target, Enemy& enemy,
                  const Blow& blow) {
-    const f32 damage = blow.damage * state.might;
+    const f32 damage =
+        blow.damage * state.might * (state.buffs.active(Item::Bracelet) ? balance::kBraceletDamage : 1.0F);
     state.healBank += std::min(damage, std::max(enemy.health, 0.0F)) * state.leech;
     enemy.health -= damage;
     const scene::Transform* transform = ctx.tryGet<const scene::Transform>(target);
@@ -729,9 +738,11 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
         state.lord = {};
         state.lordFell = true;
         state.lordFellAt = where;
+        dropLoot(ctx, state, art, enemy.kind, stood);
         return;
     }
     dropGold(stood, enemy.xp);
+    dropLoot(ctx, state, art, enemy.kind, stood);
 }
 
 namespace {
@@ -912,6 +923,7 @@ void pulse(ecs::SystemContext& ctx) {
 void offerUpgrades(ecs::SystemContext& ctx, GameState& state) {
     state.offer = drawOffer([&state] { return state.random(); });
     ++state.offerSerial;
+    state.chestOffer = false;
     const Art& art = ctx.resource<const Art>();
     playSound(ctx, state, state.offer.best() == Rarity::Rare ? art.rareOffer : art.levelUp, 0.7F, true);
     if (state.autoplay) {
@@ -1483,6 +1495,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .writes<scene::CameraShake>()
         .after("lantern_screen_flash");
     addPowers(level, art);
+    addLoot(level);
     return true;
 }
 
@@ -1595,6 +1608,7 @@ void startAutoplay(ecs::World& world) {
     state.level = 10;
     state.xp = state.xpForNextLevel() - 3;
     state.nextLordSeconds = 8.0F;
+    state.nextChestSeconds = 3.0F;
 }
 
 void restart(ecs::World& world) {
@@ -1627,6 +1641,7 @@ void restart(ecs::World& world) {
         world.destroy(entity);
     }
     clearPowers(world);
+    clearLoot(world);
     const GameState old = world.resource<GameState>();
     world.resource<GameState>() = GameState{.player = old.player,
                                             .camera = old.camera,

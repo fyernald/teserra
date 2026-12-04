@@ -48,6 +48,15 @@ struct ArrowHits {
     std::vector<Hit> struck;
 };
 
+/// What a fallen goblin may leave besides its gold: an item, or for a Goblin Chief a boss chest.
+void dropLoot(teserra::ecs::SystemContext& ctx, GameState& state, const Art& art, EnemyKind kind, Vec2 at);
+
+/// Adds the system of chests and items.
+void addLoot(teserra::scene::Scene& level);
+
+/// Removes the chests and items lying around.
+void clearLoot(teserra::ecs::World& world);
+
 /// Adds what the elements and cards need (their sparks, the aura's circle) and their systems.
 void addPowers(teserra::scene::Scene& level, const Art& art);
 

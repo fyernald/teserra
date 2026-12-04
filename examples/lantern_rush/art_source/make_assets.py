@@ -353,6 +353,91 @@ def make_ui(pack, out):
     icon("might", (tinted(arrow, (255, 120, 100)), (48, 48), 90, 84), (arrow, (24, 56), 90, 52),
          (arrow, (72, 56), 90, 52))
 
+    # The island's chests and items (#464): the chests and the trinkets drawn here, in a few pixels each.
+    def drawn(rows, palette):
+        """An image from text, each letter a color of `palette`, '.' clear."""
+        image = Image.new("RGBA", (len(rows[0]), len(rows)), (0, 0, 0, 0))
+        for y, row in enumerate(rows):
+            for x, cell in enumerate(row):
+                if cell != ".":
+                    image.putpixel((x, y), (*palette[cell], 255))
+        return image
+
+    def save_item(name, image, size=64):
+        """Centered in a square of `size`, scaled up by a whole factor."""
+        factor = max(1, size // max(image.size))
+        scaled = image.resize((image.width * factor, image.height * factor), Image.NEAREST)
+        canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        canvas.alpha_composite(scaled, ((size - scaled.width) // 2, (size - scaled.height) // 2))
+        canvas.save(folder / f"{name}.png", optimize=True)
+
+    chest = [
+        "...oooooooooo...",
+        "..oWWWWGGWWWWo..",
+        ".oWwwwwGGwwwwWo.",
+        ".oWwwwwGGwwwwWo.",
+        ".oGGGGGGGGGGGGo.",
+        ".oWWWWogGoWWWWo.",
+        ".oWwwwogGowwwWo.",
+        ".oWwwwwoowwwwWo.",
+        ".oWwwwwGGwwwwWo.",
+        ".oWWWWWGGWWWWWo.",
+        ".oGGGGGGGGGGGGo.",
+        "..oooooooooooo..",
+    ]
+    wood = {"o": (30, 38, 62), "W": (150, 92, 52), "w": (188, 122, 66), "G": (240, 196, 72), "g": (255, 236, 150)}
+    save_item("chest", drawn(chest, wood))
+    save_item("chest_boss", drawn(chest, {**wood, "W": (96, 52, 128), "w": (132, 76, 170)}))
+    magnet = drawn([
+        "..oooooo..",
+        ".oRRRRRRo.",
+        "oRRRRRRRRo",
+        "oRRooooRRo",
+        "oRRo..oRRo",
+        "oRRo..oRRo",
+        "oRRo..oRRo",
+        "oSSo..oSSo",
+        "oSSo..oSSo",
+        ".oo....oo.",
+    ], {"o": (30, 38, 62), "R": (220, 60, 70), "S": (220, 228, 236)})
+    save_item("item_magnet", magnet)
+    save_item("item_bracelet", drawn([
+        "...oooooo...",
+        "..oGGGGGGo..",
+        ".oGGooooGGo.",
+        "oGGo....oGGo",
+        "oGo......oGo",
+        "oGo......oGo",
+        "oGGo....oGGo",
+        ".oGGooooGGo.",
+        "..oGGRRGGo..",
+        "...oRrrRo...",
+        "....oooo....",
+    ], {"o": (30, 38, 62), "G": (240, 196, 72), "R": (220, 60, 70), "r": (255, 150, 150)}))
+    save_item("item_boots", drawn([
+        "..oooo......",
+        "..oBBo......",
+        "..oBbo...ss.",
+        "..oBbo......",
+        "..oBBo..sss.",
+        "..oBBooo....",
+        ".oBBBBBBoo..",
+        "oBBBbbbBBBo.",
+        "oDDDDDDDDDo.",
+        ".ooooooooo..",
+    ], {"o": (30, 38, 62), "B": (150, 92, 52), "b": (188, 122, 66), "D": (96, 56, 34), "s": (225, 240, 255)}))
+
+    # Meat and the quiver's arrows are the pack's.
+    for name, layers in (("item_meat", [(meat, (32, 32), 0, 58)]),
+                         ("item_quiver", [(arrow, (24, 34), 70, 56), (arrow, (34, 32), 90, 56),
+                                          (arrow, (44, 34), 110, 56)])):
+        canvas = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+        for image, (x, y), angle, width in layers:
+            scaled = image.resize((width, max(1, round(image.height * width / image.width))), Image.NEAREST)
+            turned = scaled.rotate(angle, Image.NEAREST, expand=True)
+            canvas.alpha_composite(turned, (x - turned.width // 2, y - turned.height // 2))
+        canvas.save(folder / f"{name}.png", optimize=True)
+
 
 # --- the arena ---------------------------------------------------------------------------------------------
 
