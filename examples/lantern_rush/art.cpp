@@ -89,6 +89,16 @@ Rgba ring(f32 x, f32 y) {
     return {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = alpha};
 }
 
+// The light behind an EPIC card (#491): twelve rays that thin out toward the rim, in dithered bands.
+constexpr u32 kRaysTexels = 160;
+Rgba rays(f32 x, f32 y) {
+    const f32 d = std::sqrt((x * x) + (y * y));
+    const f32 beam = std::clamp((std::cos(std::atan2(y, x) * 12.0F) - 0.3F) * 2.0F, 0.0F, 1.0F);
+    const f32 fade = std::clamp((1.0F - d) * 1.5F, 0.0F, 1.0F);
+    const f32 band = std::floor((beam * fade * 3.0F) + dither(x, y, kRaysTexels)) / 3.0F;
+    return {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = std::min(band, 1.0F)};
+}
+
 constexpr u32 kZapTexels = 16;
 constexpr u32 kAuraTexels = 96;
 
@@ -131,6 +141,135 @@ Rgba leaf(f32 x, f32 y) {
     return {.r = shade, .g = shade, .b = shade, .a = 1.0F};
 }
 
+// Icons the art pack has none for, drawn as pixel art in code: 16 rows of 16 letters, each a color.
+using PixelArt = std::array<std::string_view, 16>;
+constexpr u32 kIconTexels = 64;
+
+Rgba pixelArt(const PixelArt& rows, f32 x, f32 y) {
+    const auto column = static_cast<usize>(std::clamp((x + 1.0F) * 8.0F, 0.0F, 15.0F));
+    const auto row = static_cast<usize>(std::clamp((1.0F - y) * 8.0F, 0.0F, 15.0F));
+    switch (rows[row][column]) {
+        case 'k': // iron
+            return {.r = 0.2F, .g = 0.2F, .b = 0.27F, .a = 1.0F};
+        case 'o': // outline
+            return {.r = 0.09F, .g = 0.1F, .b = 0.18F, .a = 1.0F};
+        case 'b':
+            return {.r = 0.2F, .g = 0.45F, .b = 0.85F, .a = 1.0F};
+        case 'c':
+            return {.r = 0.5F, .g = 0.8F, .b = 1.0F, .a = 1.0F};
+        case 'w':
+            return {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+        case 'r':
+            return {.r = 0.85F, .g = 0.18F, .b = 0.12F, .a = 1.0F};
+        case 'y':
+            return {.r = 1.0F, .g = 0.72F, .b = 0.15F, .a = 1.0F};
+        case 'g':
+            return {.r = 0.42F, .g = 0.45F, .b = 0.52F, .a = 1.0F};
+        default:
+            return {.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 0.0F};
+    }
+}
+
+constexpr bool isIcon(const PixelArt& rows) {
+    return std::ranges::all_of(rows, [](std::string_view row) { return row.size() == 16; });
+}
+
+// Two of the bearer, one behind the other.
+constexpr PixelArt kCloneIcon{
+    "................", "...oooo.........", "..occcco........", "..ocwcco........",
+    "..occcco.oooo...", "...oooo.obbbbo..", "..occccoobwbbo..", ".occccccobbbbo..",
+    ".occccccooooooo.", ".occccccobbbbbbo", ".occcccobbbbbbbo", ".occcccobbbbbbbo",
+    "..ooooo.obbbbbbo", "........obbbbbbo", ".........oooooo.", "................",
+};
+
+static_assert(isIcon(kCloneIcon));
+
+// An iron ball with a burning fuse.
+constexpr PixelArt kBombIcon{
+    "................", "...........y.y..", "............r...", "...........yoy..",
+    "..........o.....", "........ooo.....", "....ooookko.....", "...okkkkkkkko...",
+    "..okwwkkkkkko...", "..okwkkkkkkko...", "..okkkkkkkkkko..", "..okkkkkkkkkko..",
+    "...okkkkkkkko...", "....okkkkkoo....", ".....ooooo......", "................",
+};
+static_assert(isIcon(kBombIcon));
+
+// A flame over two footprints.
+constexpr PixelArt kTrailIcon{
+    "................", ".......r........", "......rr........", "......ryr.......",
+    ".....ryyr..r....", ".....ryyyrrr....", "....rryyyyr.....", "....ryywyyr.....",
+    "....ryywwyr.....", ".....ryyyr......", "......rrr.......", "................",
+    ".gg.....gg......", "gggg...gggg.....", ".gg.....gg......", "................",
+};
+static_assert(isIcon(kTrailIcon));
+
+// A friendly ghost.
+constexpr PixelArt kGhostIcon{
+    "................", ".....oooooo.....", "...oowwwwwwoo...", "..owwwwwwwwwwo..",
+    "..owwwwwwwwwwo..", ".owwkkwwwwkkwwo.", ".owwkkwwwwkkwwo.", ".owwwwwwwwwwwwo.",
+    ".owwwwwkkwwwwwo.", ".owwwwwwwwwwwwo.", ".owwwwwwwwwwwwo.", ".owwwwwwwwwwwwo.",
+    ".owcwwcwwcwwcwo.", ".owowwowwowwowo.", "..o.oo.oo.oo.o..", "................",
+};
+static_assert(isIcon(kGhostIcon));
+
+// A rune stone (#494): its glyph glows while it can answer, and is dark once used.
+constexpr PixelArt kRuneStone{
+    "................", "......oooo......", ".....oggggo.....", "....oggccggo....",
+    "...oggcwwcggo...", "...ogcggggcgo...", "...ogggccgggo...", "...oggcwwcggo...",
+    "...ogggccgggo...", "...ogcgccgcgo...", "...oggcggcggo...", "...oggggggggo...",
+    "..oggggggggggo..", "..ogkggggggkgo..", "..oooooooooooo..", "................",
+};
+static_assert(isIcon(kRuneStone));
+
+constexpr PixelArt kRuneStoneDark{
+    "................", "......oooo......", ".....oggggo.....", "....oggkkggo....",
+    "...oggkkkkggo...", "...ogkggggkgo...", "...ogggkkgggo...", "...oggkkkkggo...",
+    "...ogggkkgggo...", "...ogkgkkgkgo...", "...oggkggkggo...", "...oggggggggo...",
+    "..oggggggggggo..", "..ogkggggggkgo..", "..oooooooooooo..", "................",
+};
+static_assert(isIcon(kRuneStoneDark));
+
+// The map's marks (#495): the bearer, the chief, a chest and a mine.
+constexpr PixelArt kMapBearerMark{
+    "................", ".....oooooo.....", "...ooccccccoo...", "..occccccccccco.",
+    "..occcwwwwcccco.", ".occcwwwwwwcccco", ".occcwwwwwwcccco", ".occcwwwwwwcccco",
+    ".occcwwwwwwcccco", "..occcwwwwcccco.", "..occccccccccco.", "...ooccccccoo...",
+    ".....oooooo.....", "................", "................", "................",
+};
+static_assert(isIcon(kMapBearerMark));
+
+constexpr PixelArt kMapChiefMark{
+    "................", "....oooooooo....", "..oorrrrrrrroo..", ".orrrrrrrrrrrro.",
+    ".orrrrrrrrrrrro.", "orrooorrrrooorro", "orrooorrrrooorro", "orrrrrrooorrrrro",
+    ".orrrrrooorrrro.", "..orrrrrrrrrro..", "...orwrwrwrwo...", "...orwrwrwrwo...",
+    "....oooooooo....", "................", "................", "................",
+};
+static_assert(isIcon(kMapChiefMark));
+
+constexpr PixelArt kMapChestMark{
+    "................", "................", "...oooooooooo...", "..oyyyyyyyyyyo..",
+    ".oyyyyyyyyyyyyo.", ".oyyyyyyyyyyyyo.", ".okkkkkkkkkkkko.", ".oyyyyowwoyyyyo.",
+    ".oyyyyowwoyyyyo.", ".oyyyyyooyyyyyo.", ".oyyyyyyyyyyyyo.", ".okkkkkkkkkkkko.",
+    ".oooooooooooooo.", "................", "................", "................",
+};
+static_assert(isIcon(kMapChestMark));
+
+constexpr PixelArt kMapMineMark{
+    "................", "....oooooooo....", "..oowwwwwwwwoo..", ".owwwoookkowwwo.",
+    ".owwo..okko.owo.", ".oo....okko..oo.", ".......okko.....", "......okko......",
+    "......okko......", ".....okko.......", ".....okko.......", "....okko........",
+    "....okko........", "...okko.........", "...oooo.........", "................",
+};
+static_assert(isIcon(kMapMineMark));
+
+// One cell of the trail wall (#497): stacked stones with a lit top.
+constexpr PixelArt kWallStone{
+    "..oooooooooooo..", ".owwwwwwwwwwwwo.", "owggggggggggggwo", "oggggggggggggggo",
+    "okkkkkkkkkkkkkko", "oggggggkggggggko", "oggggggkggggggko", "okkkkkkkkkkkkkko",
+    "oggkggggggkggggo", "oggkggggggkggggo", "okkkkkkkkkkkkkko", "oggggggkggggggko",
+    "oggggggkggggggko", "okkkkkkkkkkkkkko", "okggggggggggggko", ".oooooooooooooo.",
+};
+static_assert(isIcon(kWallStone));
+
 // The edge marker (#471): a plump arrowhead pointing right, white with a dark rim to take any tint.
 constexpr u32 kArrowTexels = 12;
 Rgba arrow(f32 x, f32 y) {
@@ -168,6 +307,33 @@ std::vector<f32> tone(f32 seconds, f32 from, f32 to, f32 volume, bool square) {
         phase -= std::floor(phase);
         const f32 wave = square ? (phase < 0.5F ? 1.0F : -1.0F) : std::sin(phase * 6.2831853F);
         samples[i] = volume * (1.0F - t) * (1.0F - t) * wave;
+    }
+    return samples;
+}
+
+// The bass under an EPIC card's arrival (#491): a deep sine falling away, with its octave so that small
+// speakers carry it too, and a short thump of noise at the start.
+std::vector<f32> bassHit() {
+    constexpr u32 kRate = 22'050;
+    constexpr f32 kSeconds = 1.1F;
+    constexpr usize kThump = kRate / 20;
+    const auto count = static_cast<usize>(kSeconds * kRate);
+    std::vector<f32> samples(count);
+    f32 phase = 0.0F;
+    u32 noise = 0x2545F491U;
+    for (usize i = 0; i < count; ++i) {
+        const f32 t = static_cast<f32>(i) / static_cast<f32>(count);
+        phase += (100.0F - (62.0F * std::sqrt(t))) / kRate;
+        phase -= std::floor(phase);
+        const f32 wave = (0.62F * std::sin(phase * 6.2831853F)) + (0.2F * std::sin(phase * 12.5663706F));
+        const f32 envelope = std::min(1.0F, t * 80.0F) * (1.0F - t) * (1.0F - t);
+        noise ^= noise << 13U;
+        noise ^= noise >> 17U;
+        noise ^= noise << 5U;
+        const f32 grit = i < kThump ? (static_cast<f32>(noise % 2001U) / 1000.0F - 1.0F) *
+                                          (1.0F - (static_cast<f32>(i) / kThump)) * 0.18F
+                                    : 0.0F;
+        samples[i] = (wave * envelope) + grit;
     }
     return samples;
 }
@@ -296,16 +462,16 @@ bool loadArt(App& app, Art& art) {
     art.chest = ui("chest");
     art.bossChest = ui("chest_boss");
     // In the order of Item.
-    constexpr std::array<std::string_view, kItemCount> kItemNames{"meat", "magnet", "bracelet", "boots",
-                                                                  "quiver"};
-    for (usize i = 0; i < kItemCount; ++i) {
+    // The last ones are painted in code below.
+    constexpr std::array<std::string_view, 5> kItemNames{"meat", "magnet", "bracelet", "boots", "quiver"};
+    for (usize i = 0; i < kItemNames.size(); ++i) {
         art.items[i] = ui(std::format("item_{}", kItemNames[i]));
     }
     // In the order of Upgrade.
-    constexpr std::array<std::string_view, kUpgradeCount> kIcons{
+    constexpr std::array<std::string_view, 19> kIcons{
         "damage", "fire_rate", "bolt",      "speed", "reach", "pierce", "vigor",
         "embers", "pulse",     "venom",     "frost", "blaze", "storm",  "strike",
-        "aura",   "ricochet",  "knockback", "leech", "might"};
+        "aura",   "ricochet",  "knockback", "leech", "might"}; // the rest are painted in code below
     for (usize i = 0; i < kIcons.size(); ++i) {
         art.icons[i] = ui(std::format("icon_{}", kIcons[i]));
     }
@@ -321,6 +487,26 @@ bool loadArt(App& app, Art& art) {
     art.cardGlow =
         effect("card-glow", kCardGlowTexels, [](f32 x, f32 y) { return glow(x, y, kCardGlowTexels); });
     art.ring = effect("ring", kRingTexels, ring);
+    art.rays = effect("rays", kRaysTexels, rays);
+    art.rune = effect("rune", kIconTexels, [](f32 x, f32 y) { return pixelArt(kRuneStone, x, y); });
+    art.runeDark =
+        effect("rune-dark", kIconTexels, [](f32 x, f32 y) { return pixelArt(kRuneStoneDark, x, y); });
+    art.wall = effect("wall", kIconTexels, [](f32 x, f32 y) { return pixelArt(kWallStone, x, y); });
+    art.mapBearer =
+        effect("map-bearer", kIconTexels, [](f32 x, f32 y) { return pixelArt(kMapBearerMark, x, y); });
+    art.mapChief =
+        effect("map-chief", kIconTexels, [](f32 x, f32 y) { return pixelArt(kMapChiefMark, x, y); });
+    art.mapChest =
+        effect("map-chest", kIconTexels, [](f32 x, f32 y) { return pixelArt(kMapChestMark, x, y); });
+    art.mapMine = effect("map-mine", kIconTexels, [](f32 x, f32 y) { return pixelArt(kMapMineMark, x, y); });
+    art.items[static_cast<usize>(Item::Clone)] =
+        effect("item-clone", kIconTexels, [](f32 x, f32 y) { return pixelArt(kCloneIcon, x, y); });
+    art.icons[static_cast<usize>(Upgrade::Bomb)] =
+        effect("icon-bomb", kIconTexels, [](f32 x, f32 y) { return pixelArt(kBombIcon, x, y); });
+    art.icons[static_cast<usize>(Upgrade::BurnTrail)] =
+        effect("icon-trail", kIconTexels, [](f32 x, f32 y) { return pixelArt(kTrailIcon, x, y); });
+    art.ghost = effect("ghost", kIconTexels, [](f32 x, f32 y) { return pixelArt(kGhostIcon, x, y); });
+    art.icons[static_cast<usize>(Upgrade::Ghost)] = art.ghost;
     const auto material = [&](const std::string& name) {
         const auto loaded =
             registry.load<renderer::Material>("assets://materials/" + name + ".material.json");
@@ -351,28 +537,33 @@ bool loadArt(App& app, Art& art) {
         }
         return made;
     };
-    art.shoot = cue({"shoot_1", "shoot_2"}, 0.45F, 80, 2, 0.06F, 0.12F);
-    art.hit = cue({"hit_1", "hit_2", "hit_3"}, 0.35F, 90, 2, 0.05F, 0.12F);
-    art.death = cue({"death_1", "death_2", "death_3"}, 0.55F, 100, 2, 0.07F, 0.15F);
-    art.blast = cue({"blast"}, 0.8F, 160, 3, 0.1F, 0.15F);
-    art.pickup = cue({"pickup_1", "pickup_2"}, 0.3F, 60, 2, 0.07F, 0.15F);
-    art.hurt = cue({"hurt_1", "hurt_2"}, 0.9F, 225, 1, 0.2F, 0.08F);
+    art.shoot = cue({"shoot_1", "shoot_2"}, 0.45F, 80, 2, 0.06F, 0.05F);
+    art.hit = cue({"hit_1", "hit_2", "hit_3"}, 0.35F, 90, 2, 0.05F, 0.05F);
+    art.death = cue({"death_1", "death_2", "death_3"}, 0.55F, 100, 2, 0.07F, 0.05F);
+    art.blast = cue({"blast"}, 0.8F, 160, 3, 0.1F, 0.05F);
+    art.pickup = cue({"pickup_1", "pickup_2"}, 0.3F, 60, 2, 0.07F, 0.03F);
+    art.hurt = cue({"hurt_1", "hurt_2"}, 0.9F, 225, 1, 0.2F, 0.05F);
     art.pulse = cue({"pulse"}, 0.4F, 140, 1, 0.2F, 0.04F);
-    art.step = cue({"step_1", "step_2", "step_3", "step_4", "step_5"}, 0.22F, 40, 1, 0.1F, 0.1F);
-    art.rustle = cue({"rustle"}, 0.35F, 50, 2, 0.2F, 0.2F);
+    art.step = cue({"step_1", "step_2", "step_3", "step_4", "step_5"}, 0.22F, 40, 1, 0.1F, 0.05F);
+    art.rustle = cue({"rustle"}, 0.35F, 50, 2, 0.2F, 0.05F);
     art.levelUp = cue({"level_up"}, 0.7F, 235, 1, 0.0F, 0.0F);
     art.rareOffer = cue({"rare_offer"}, 0.75F, 240, 1, 0.0F, 0.0F);
     art.epicOffer = cue({"epic_offer"}, 0.9F, 250, 1, 0.0F, 0.0F);
     art.item = cue({"item"}, 0.7F, 200, 1, 0.1F, 0.03F);
     art.chestOpen = cue({"chest"}, 0.7F, 200, 1, 0.1F, 0.05F);
     art.latch = cue({"latch"}, 0.6F, 205, 1, 0.1F, 0.05F);
-    art.dash = cue({"dash"}, 0.8F, 190, 1, 0.1F, 0.1F);
+    art.dash = cue({"dash"}, 0.8F, 190, 1, 0.1F, 0.05F);
     art.card = cue({"card"}, 0.7F, 210, 1, 0.0F, 0.0F);
+    for (Art::Cue* each : {&art.shoot, &art.hit, &art.death, &art.blast, &art.hurt, &art.step, &art.rustle,
+                           &art.dash, &art.chestOpen, &art.latch, &art.item}) {
+        each->tones = true;
+    }
     const auto sound = [&](const std::string& name, const std::vector<f32>& samples) {
         return registry.load<AudioClip>("lantern://" + name,
                                         [&] { return AudioClip::create(22'050, 1, samples); });
     };
     art.music = sound("music", musicLoop());
+    art.epicBass = {.variants = {sound("epic-bass", bassHit())}, .count = 1, .volume = 0.9F, .priority = 252};
     art.lordRoar = {.variants = {sound("lord-roar", tone(1.2F, 110.0F, 55.0F, 0.3F, true))},
                     .count = 1,
                     .volume = 0.8F,
@@ -397,9 +588,12 @@ bool loadArt(App& app, Art& art) {
         }
     }
     for (const Art::Image* each :
-         {&art.glow, &art.cardGlow, &art.ring, &art.leaf, &art.white, &art.aura, &art.marker, &art.raindrop,
-          &art.zap[0], &art.zap[1], &art.panel, &art.button, &art.buttonSelected, &art.buttonPressed,
-          &art.ribbonBlue, &art.ribbonRed, &art.ribbonYellow, &art.pause, &art.pauseSelected}) {
+         {&art.glow,           &art.cardGlow,      &art.ring,       &art.rays,      &art.rune,
+          &art.runeDark,       &art.wall,          &art.mapBearer,  &art.mapChief,  &art.mapChest,
+          &art.mapMine,        &art.leaf,          &art.white,      &art.aura,      &art.marker,
+          &art.raindrop,       &art.zap[0],        &art.zap[1],     &art.panel,     &art.button,
+          &art.buttonSelected, &art.buttonPressed, &art.ribbonBlue, &art.ribbonRed, &art.ribbonYellow,
+          &art.pause,          &art.pauseSelected}) {
         loaded = loaded && ready(*each);
     }
     loaded = loaded && std::ranges::all_of(art.icons, ready) && std::ranges::all_of(art.items, ready) &&
@@ -408,7 +602,7 @@ bool loadArt(App& app, Art& art) {
     for (const Art::Cue* each :
          {&art.shoot, &art.hit, &art.death, &art.blast, &art.pickup, &art.hurt, &art.pulse, &art.step,
           &art.rustle, &art.levelUp, &art.rareOffer, &art.epicOffer, &art.item, &art.chestOpen, &art.latch,
-          &art.dash, &art.card, &art.lordRoar}) {
+          &art.dash, &art.card, &art.lordRoar, &art.epicBass}) {
         loaded = loaded &&
                  std::ranges::all_of(each->variants.begin(), each->variants.begin() + each->count, ready);
     }

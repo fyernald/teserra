@@ -6,7 +6,9 @@
 //   mouse, arrows, d-pad         menus: click, or move the focus and press Enter (gamepad A)
 //   WASD / arrows / left stick   move; or hold the left mouse button to walk toward the cursor
 //   Space, right click, A        dash (#471)
-//   1, 2, 3                      choose a level-up card
+//   1, 2, 3                      choose a card: a relic as the round starts (#499), upgrades, items
+//   Tab, Y (held), the Map button  the island's map (#495)
+//   middle drag; Q, RB (held)    draw a trail wall; or lay one where the bearer walks (#496)
 //   Esc (or Back, Start)         pause and resume; Esc on the title and game-over screens quits
 //   M                            mute or unmute
 //   `                            the debug UI
@@ -29,6 +31,7 @@
 #include <teserra/teserra.hpp>
 
 #include "art.hpp"
+#include "deals.hpp"
 #include "gameplay.hpp"
 #include "hud.hpp"
 
@@ -109,6 +112,9 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
         }
     }
     lantern::buildHud(level, art);
+    if (!lantern::buildMapView(app, level, art)) {
+        return 1;
+    }
 
     // Frame times for --stress: the mean over 5 seconds.
     f64 stressSeconds = 0.0;
@@ -155,7 +161,13 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
             if (state.phase == RoundPhase::LevelUp) {
                 if (autoplay) {
                     if (lantern::cardsReady(world)) {
-                        lantern::pickCard(world, state.level % state.offer.count);
+                        // The demo rerolls now and then, to show it.
+                        if (state.offerSerial % 4 == 3 && !state.rerolled && lantern::canReroll(state) &&
+                            state.deal != lantern::Deal::Chest) {
+                            requests.reroll = true;
+                        } else {
+                            lantern::pickCard(world, lantern::demoPick(state));
+                        }
                     }
                 } else if (input.wasPressed(Key::Digit1)) {
                     lantern::pickCard(world, 0);
@@ -163,10 +175,15 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
                     lantern::pickCard(world, 1);
                 } else if (input.wasPressed(Key::Digit3)) {
                     lantern::pickCard(world, 2);
+                } else if (pressed(Key::R, GamepadButton::West)) {
+                    requests.reroll = true;
                 }
             }
             if (requests.choose) {
-                lantern::chooseUpgrade(world, *requests.choose);
+                lantern::chooseCard(world, *requests.choose);
+            }
+            if (requests.reroll && lantern::cardsReady(world)) {
+                lantern::rerollCards(world);
             }
             if (requests.play && state.phase == RoundPhase::Title) {
                 state.phase = RoundPhase::Playing;

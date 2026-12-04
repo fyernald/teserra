@@ -105,6 +105,55 @@ template <typename IsSolid>
     return result;
 }
 
+/// The shortest way to move `box` so that it overlaps no tile of `layer` for which isSolid(TileId) is true,
+/// no longer than `reach`: {0, 0} for a box that is free, and nothing if there is no such way. For tiles that
+/// appear over something (a door that closes, a wall raised at runtime), which moveAgainstTiles() lets a box
+/// leave but never pushes it out of. The map must not be rotated. Does not allocate.
+template <typename IsSolid>
+[[nodiscard]] std::optional<Vec2> pushOutOfTiles(const TilemapQuery& query, const TilemapLayer& layer,
+                                                 IsSolid&& isSolid, const Aabb& box, f32 reach) {
+    const auto clear = [&](Vec2 by) {
+        const Aabb moved{box.min + Vec3{by, 0.0F}, box.max + Vec3{by, 0.0F}};
+        return !query.anyOverlapping(layer, moved, isSolid);
+    };
+    if (clear(Vec2{0.0F})) {
+        return Vec2{0.0F};
+    }
+    // On each axis the shortest way out is not to move, or to come to rest just past an edge of a tile in
+    // reach, so only those are tried, in every pair.
+    const Vec3 grow{reach, reach, 0.0F};
+    const auto [first, last] = query.tileRange({box.min - grow, box.max + grow});
+    constexpr f32 kSkin = 1e-4F;
+    const auto offsets = [&](int axis) { return 1 + (2 * (last[axis] - first[axis] + 1)); };
+    const auto offset = [&](int axis, i32 index) -> f32 {
+        if (index == 0) {
+            return 0.0F;
+        }
+        IVec2 coord = first;
+        coord[axis] += (index - 1) / 2;
+        const Aabb tile = query.tileBounds(coord);
+        return index % 2 == 1 ? tile.min[axis] - box.max[axis] - kSkin
+                              : tile.max[axis] - box.min[axis] + kSkin;
+    };
+    std::optional<Vec2> best;
+    f32 shortest = (reach * reach) + kSkin;
+    for (i32 y = 0; y < offsets(1); ++y) {
+        const f32 dy = offset(1, y);
+        if (dy * dy > shortest) {
+            continue;
+        }
+        for (i32 x = 0; x < offsets(0); ++x) {
+            const Vec2 by{offset(0, x), dy};
+            const f32 length = (by.x * by.x) + (by.y * by.y);
+            if (length < shortest && clear(by)) {
+                best = by;
+                shortest = length;
+            }
+        }
+    }
+    return best;
+}
+
 /// Sent when the colliders of two entities start to overlap; `a` is the entity with the lower id.
 struct CollisionStarted {
     ecs::Entity a{};

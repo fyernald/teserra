@@ -8,6 +8,7 @@
 #include "gameplay.hpp"
 #include "status.hpp"
 
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -28,6 +29,8 @@ struct Blow {
     /// A weapon's own hit flashes and pushes; a tick of poison, fire or the aura does neither.
     bool direct = true;
     teserra::Color number = kNumberColor;
+    /// A bomb's blast, whose kills do not burst again.
+    bool blast = false;
 };
 
 /// Damages a goblin (raised by the bearer's might), shows the number and, at zero health, fells it and drops
@@ -42,6 +45,18 @@ void hurtBearer(teserra::ecs::SystemContext& ctx, GameState& state, f32 damage);
 /// Plays a clip once where it is, such as a blast, unless too many play already.
 void spawnRemains(teserra::ecs::SystemContext& ctx, GameState& state, const Art::Clip& clip, Vec2 at,
                   f32 scale, teserra::i16 on);
+
+/// Leaves a bag with `xp` lying at `at` (gold.cpp).
+void dropGold(teserra::ecs::SystemContext& ctx, GameState& state, const Art& art, Vec2 at, teserra::u32 xp);
+
+/// Adds the system that draws the gold in, ages it and offers the level-ups it brings.
+void addGold(teserra::scene::Scene& level);
+
+/// Deals a card screen of `kind` and stops the round for it (deals.cpp).
+void deal(teserra::ecs::SystemContext& ctx, GameState& state, Deal kind);
+
+/// Takes one more level of `upgrade`.
+void applyUpgrade(teserra::ecs::World& world, GameState& state, Upgrade upgrade);
 
 /// Leaves an item lying at `at`, unless too many lie around already.
 bool leaveItem(teserra::ecs::SystemContext& ctx, GameState& state, const Art& art, Item item, Vec2 at);
@@ -65,8 +80,10 @@ void addNightLight(teserra::ecs::Commands& commands, teserra::ecs::Entity entity
 void addWeather(teserra::scene::Scene& level, const Art& art);
 void clearWeather(teserra::ecs::World& world);
 
-/// Plays a cue's next variant, `volume` times as loud as the cue says.
-void playSound(teserra::ecs::SystemContext& ctx, GameState& state, const Art::Cue& cue, f32 volume = 1.0F);
+/// Plays a cue's next variant, `volume` times as loud as the cue says and at `pitch` times its own, within
+/// sound.hpp's limits.
+void playSound(teserra::ecs::SystemContext& ctx, GameState& state, const Art::Cue& cue, f32 volume = 1.0F,
+               f32 pitch = 1.0F);
 
 /// The goblins arrows hit this frame, for the elements (a world resource).
 struct ArrowHits {
@@ -80,11 +97,55 @@ struct ArrowHits {
 /// What a fallen goblin may leave besides its gold: an item, or for a Goblin Chief a boss chest.
 void dropLoot(teserra::ecs::SystemContext& ctx, GameState& state, const Art& art, EnemyKind kind, Vec2 at);
 
+/// Adds the rune stones (runes.cpp) and removes them.
+void addRunes(teserra::scene::Scene& level);
+void clearRunes(teserra::ecs::World& world);
+
+/// Adds the trail wall (walls.cpp) and takes any that stands down.
+void addWalls(teserra::scene::Scene& level, const Art& art);
+void clearWalls(teserra::ecs::World& world);
+
+/// Where the mouse points on the ground; nothing without a camera.
+[[nodiscard]] std::optional<teserra::Vec2> cursorOnGround(teserra::ecs::SystemContext& ctx,
+                                                          const GameState& state);
+
+/// The most goblins the waves and the omens keep alive at once.
+inline constexpr teserra::u32 kMaxEnemies = 2000;
+
+/// The island's omens (omens.cpp).
+void addOmens(teserra::scene::Scene& level);
+
+/// Whether a goblin of `kind` may stand at `at`: free ground there, and a way to the bearer.
+[[nodiscard]] bool canSpawnKind(const Island& island, teserra::Vec2 at, EnemyKind kind);
+/// A goblin of `kind` at `at`, `toughness` times as hard to fell as its kind is now.
+teserra::ecs::Entity spawnEnemy(teserra::ecs::SystemContext& ctx, GameState& state, const Art& art,
+                                teserra::Vec2 at, EnemyKind kind, teserra::f32 toughness = 1.0F);
+/// A chest on the ground at `at` (loot.cpp).
+void spawnChest(teserra::ecs::SystemContext& ctx, const Art& art, teserra::Vec2 at, bool boss);
+
+/// The relics (relics.cpp): the system that offers them, and what taking one changes.
+void addRelics(teserra::scene::Scene& level);
+void takeRelic(teserra::ecs::World& world, GameState& state, Relic relic);
+
 /// Adds the system of chests and items.
 void addLoot(teserra::scene::Scene& level);
 
 /// Removes the chests and items lying around.
 void clearLoot(teserra::ecs::World& world);
+
+/// Asks for a puff of dust at `at`.
+void puffAt(GameState& state, Vec2 at);
+
+/// Adds who fights beside the bearer (allies.cpp) and removes them.
+void addAllies(teserra::scene::Scene& level);
+/// The post-processing the game drives (post.cpp).
+void addPost(teserra::scene::Scene& level);
+/// The Goblin Chief's moves (chief.cpp), and the removal of their marks and hazards.
+void addChiefs(teserra::scene::Scene& level);
+void clearChiefs(teserra::ecs::World& world);
+/// The demo's promise that nothing ends a frame in a wall: asserted in Debug, counted for its report.
+void checkGround(GameState& state, bool free);
+void clearAllies(teserra::ecs::World& world);
 
 /// Adds what the elements and cards need (their sparks, the aura's circle) and their systems.
 void addPowers(teserra::scene::Scene& level, const Art& art);

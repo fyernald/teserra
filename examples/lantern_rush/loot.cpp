@@ -8,6 +8,7 @@
 #include <format>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace lantern {
@@ -48,6 +49,8 @@ void spawnPickup(ecs::SystemContext& ctx, GameState& state, const Art& art, Item
     commands.add<Pickup>(pickup, Pickup{.item = item});
 }
 
+} // namespace
+
 void spawnChest(ecs::SystemContext& ctx, const Art& art, Vec2 at, bool boss) {
     ecs::Commands& commands = ctx.commands();
     const ecs::Entity chest = commands.create();
@@ -61,8 +64,6 @@ void spawnChest(ecs::SystemContext& ctx, const Art& art, Vec2 at, bool boss) {
     commands.add<Chest>(chest, Chest{.boss = boss});
     addNightLight(commands, chest, 2.5F, {.r = 1.0F, .g = 0.75F, .b = 0.25F, .a = 1.0F}, 0.9F);
 }
-
-} // namespace
 
 // Words that float up.
 void announce(ecs::SystemContext& ctx, GameState& state, Vec2 at, std::string_view words) {
@@ -102,31 +103,24 @@ void take(ecs::SystemContext& ctx, GameState& state, const Art& art, Item item, 
     }
     state.buffs.take(item);
     if (item == Item::Meat) {
-        state.health = std::min(state.maxHealth, state.health + (state.maxHealth * balance::kMeatHeals));
+        state.health = std::min(state.maxHealth,
+                                state.health + (state.maxHealth * balance::kMeatHeals * state.boons.healing));
     }
     announce(ctx, state, at, kItems[static_cast<usize>(item)].name);
     playSound(ctx, state, art.item);
 }
 
-// A boss chest deals cards with a better chance of the rare ones, without a level; any other holds an item.
-void open(ecs::SystemContext& ctx, GameState& state, const Art& art, const Chest& chest, Vec2 at) {
+// A boss chest deals cards with a better chance of the rare ones, without a level; any other offers a choice
+// of items (#486).
+void open(ecs::SystemContext& ctx, GameState& state, const Art& art, const Chest& chest) {
     state.shakeRequest += 0.25F;
     playSound(ctx, state, art.latch);
     playSound(ctx, state, art.chestOpen);
-    if (!chest.boss) {
-        const Item item = state.autoplay ? static_cast<Item>(state.chestsOpened++ % kItemCount)
-                                         : pickItem(state.random(), &ItemSpec::chestWeight);
-        take(ctx, state, art, item, at);
-        return;
-    }
     if (state.autoplay) {
-        TESERRA_LOG_INFO(teserra::LogCategory::App, "Lantern Rush boss chest opened");
+        TESERRA_LOG_INFO(teserra::LogCategory::App, "Lantern Rush {} opened",
+                         chest.boss ? "boss chest" : "chest");
     }
-    state.offer = drawOffer([&state] { return state.random(); }, state.upgradeLevels, kBossWeights);
-    ++state.offerSerial;
-    state.chestOffer = true;
-    state.phase = RoundPhase::LevelUp;
-    playSound(ctx, state, art.epicOffer, 0.8F);
+    deal(ctx, state, chest.boss ? Deal::BossChest : Deal::Chest);
 }
 
 // Somewhere free to walk to, a way off from the bearer.
@@ -155,6 +149,9 @@ void loot(ecs::SystemContext& ctx) {
     const Island& island = ctx.resource<const Island>();
     const scene::Transform* bearer = ctx.tryGet<const scene::Transform>(state.player);
     const Vec2 center = bearer != nullptr ? bearer->position2D() : Vec2{};
+    if (const std::optional<Item> chosen = std::exchange(state.chosenItem, std::nullopt)) {
+        take(ctx, state, art, *chosen, center);
+    }
 
     u32 chests = 0;
     std::optional<Vec2> nearest;
@@ -194,7 +191,7 @@ void loot(ecs::SystemContext& ctx) {
             --state.pickups;
             ctx.commands().destroy(entity);
         } else if (const Chest* chest = ctx.tryGet<const Chest>(entity)) {
-            open(ctx, state, art, *chest, center);
+            open(ctx, state, art, *chest);
             ctx.commands().destroy(entity);
             if (state.phase != RoundPhase::Playing) {
                 break; // its cards are up

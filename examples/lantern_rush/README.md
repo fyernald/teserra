@@ -1,6 +1,6 @@
 # Lantern Rush
 
-The engine's showcase game: an original survivors-like built only on Teserra's public API. Goblins come at the bearer across an island, and the bearer's bow shoots the nearest one on its own. Fallen goblins drop gold (XP), and every level offers a choice of upgrades; most have no last level, and a few strong ones (Multishot, Quick draw, Shockwave, Ricochet) stop at one. Chests, items and a Goblin Chief that keeps coming back add to it, with arrows at the screen's edge toward those out of view. The island helps and hurts: powder barrels burst when shot, a gold mine blesses whoever holds its door while the horde closes in, and now and then a sheep leaves a meal. Every Goblin Chief changes the sky: night (farther reach), a storm (twice as strong lightning) or a gale (faster feet and dashes). Survive as long as you can.
+The engine's showcase game: an original survivors-like built only on Teserra's public API. Goblins come at the bearer across an island, and the bearer's bow shoots the nearest one on its own. Every fallen goblin drops its own bag of gold (XP), which trembles and is gone if left lying; every level offers a choice of upgrades, from sharper arrows to bombs that burst where goblins fall, a burning trail and ghost friends that gather gold; most have no last level, and a few strong ones (Multishot, Quick draw, Shockwave, Ricochet, Ghost friend) stop at one. A chest offers three items to choose one from (rarely the EPIC clones: two copies of the bearer that fight along for 15 seconds), a Goblin Chief that keeps coming back charges, leaps and slams (each marked on the ground first), rages when hurt, attacks with the weather it brought (crawling flames at night, lightning on marked spots in a gale, rings of water to dash through in a storm) and leaves a chest of rarer cards, and arrows at the screen's edge point to those out of view. The first chiefs are far weaker than later ones. The island helps and hurts: powder barrels burst when shot, a gold mine blesses whoever holds its door while the horde closes in, and now and then a sheep leaves a meal. Rune stones stand about the island: wait a few seconds in one's circle and raise a card you already have; a used stone lights again elsewhere. Every round starts with a choice of three relics out of six, each a strength with a price: a glass lantern's damage for less health, a treasure key's chest for tougher goblins, and so on. Now and then the island throws something else at the bearer, named by a banner: a ring of goblins closing in, a stampede crossing, or a treasure goblin that flees dropping gold and bursts into a hoard if caught within 15 seconds. Goblins felled one after another build a streak; 40 in a row set off an 8 second frenzy of faster arrows and doubled gold, and each further frenzy of the same streak takes more. Every Goblin Chief changes the sky: night (farther reach), a storm (twice as strong lightning) or a gale (faster feet and dashes). Survive as long as you can.
 
 It plays with the mouse alone, the keyboard alone or a gamepad alone.
 
@@ -10,7 +10,10 @@ It plays with the mouse alone, the keyboard alone or a gamepad alone.
 | WASD / arrows (left stick) | Move |
 | Space, right click or A | Dash: a short burst nothing can hurt, then a wait (the blue bar under the health). A right click dashes toward the cursor |
 | Arrows or d-pad, then Enter or A | Move the focus in menus and press |
-| 1, 2, 3 | Choose a level-up card |
+| Middle button (draw); Q or RB (hold and walk) | The trail wall: on release the line becomes a stone wall of up to 12 cells. Goblins go round it, you and your arrows pass over it; it stands 8 seconds, and the next one is ready after 2 minutes |
+| 1, 2, 3 | Choose a card, of a level-up or a chest, or the relic a round starts with |
+| Tab or Y (hold), or the Map button | The island's map: you, the chief, chests, rune stones and mines. The round goes on |
+| R or X | Deal the cards anew: once on every card screen, also the button under them |
 | Esc (Back, Start) | Pause and resume; Esc quits from the title and game-over screens |
 | M | Mute |
 | ` | Debug UI |
@@ -27,6 +30,17 @@ The settings (from the title or the pause screen) have the volumes, mute and a s
 | `gameplay.cpp` | Components and systems: the rules, the crowd (the engine's `CrowdGrid` and flow fields) and the game feel |
 | `powers.cpp` | The elements and cards: venom, frost, blaze, storm, sky strike, aura, leech and their effects |
 | `loot.cpp` | Chests, items and the buffs they give |
+| `allies.cpp` | Who fights beside the bearer: the clones and the ghost friends |
+| `mapview.cpp`, `mapview.hpp` | The island's map: its picture, painted from the tiles, and the marks on it (`mapview_test.cpp`) |
+| `walls.cpp`, `wall.hpp` | The trail wall: the line drawn, the cells it takes, rising and crumbling (`wall_test.cpp`) |
+| `omens.cpp`, `omens.hpp` | What the island throws at the bearer now and then: a closing ring, a stampede, a treasure goblin (`omens_test.cpp`) |
+| `relics.cpp`, `relics.hpp` | The relic taken as a round starts: what each of six gives and costs (`relics_test.cpp`) |
+| `streak.hpp` | Kill streaks and the frenzy a long one sets off (`streak_test.cpp`) |
+| `runes.cpp`, `runes.hpp` | The rune stones: where they may stand, the wait and the card it raises (`runes_test.cpp`) |
+| `chief.cpp`, `chief.hpp` | The Goblin Chief's moves: charge, leap and slam, rage and each weather's attack, each warned of on the ground (`chief_test.cpp`) |
+| `post.cpp`, `reveal.hpp` | An EPIC card's arrival: the shake, the blaze and the bloom and vignette pulse (`reveal_test.cpp`) |
+| `deals.cpp`, `deals.hpp` | The card screens: what a level-up, a boss chest and a chest each deal, and what choosing a card does |
+| `gold.cpp`, `gold.hpp` | The bags of gold: their time on the ground and their flight to the bearer (`gold_test.cpp`) |
 | `events.cpp` | The island's own: barrels that arrows set off, mines that bless whoever holds their door, sheep that leave meals |
 | `dash.hpp` | The dash, tested on its own (`dash_test.cpp`) |
 | `weather.hpp`, `weather.cpp` | The night, rain or wind a Goblin Chief brings, each with a boon (`weather_test.cpp`), drawn with the engine's pixel-art 2D lights, particles and color grade |
@@ -35,6 +49,7 @@ The settings (from the title or the pause screen) have the volumes, mute and a s
 | `combat.hpp` | What the systems share: damage, sounds and the arrows' hits |
 | `balance.hpp` | The numbers: upgrades with their rarity and what their levels add up to, weapons, the crowd |
 | `offer.hpp`, `items.hpp`, `status.hpp` | The level-up draw, the items' odds and times, the statuses; each tested on its own (`*_test.cpp`) |
+| `sound.hpp` | The tones that make more sounds of a few samples, kept from ever being shrill or muddy (`sound_test.cpp`) |
 | `art.cpp` | Loads `assets/`; makes the light effects, the chief's roar and the music in code |
 | `shaders/` | The game's own materials: the burning frame of an EPIC card and the fog |
 | `assets/` | Sprite sheets, animation clips, the map, UI, sounds, materials and the font (compiled to `.tfont` by the build), mounted as `assets://` |

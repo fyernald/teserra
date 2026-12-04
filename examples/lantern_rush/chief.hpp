@@ -1,0 +1,215 @@
+#pragma once
+
+// What a Goblin Chief does besides walking (#492): it rests, warns, then charges or leaps and slams, and
+// rages when hurt; and each weather's chief has an attack of its own (#493). Plain rules, tested on their own
+// (chief_test.cpp); chief.cpp moves and draws it.
+
+#include <teserra/core/math.hpp>
+#include <teserra/core/types.hpp>
+
+#include <cmath>
+
+namespace lantern {
+
+enum class ChiefMove : teserra::u8 {
+    Walk, ///< none: it follows the bearer as goblins do
+    Charge,
+    Slam,      ///< a leap that slams the ground where the bearer stood
+    Signature, ///< the attack of the weather it brought
+};
+
+enum class ChiefStage : teserra::u8 {
+    Rest, ///< walking until its next move
+    Warn, ///< standing still, showing what comes
+    Act,
+};
+
+namespace balance {
+
+/// How big the chief is drawn and how wide it stands.
+inline constexpr teserra::f32 kChiefScale = 2.2F;
+inline constexpr teserra::f32 kChiefWidth = 0.85F;
+/// The demo's chiefs outlast every weapon long enough to show their moves.
+inline constexpr teserra::f32 kDemoChiefToughness = 5.0F;
+
+/// Seconds it walks before its first move, between moves, and between them in a rage.
+inline constexpr teserra::f32 kChiefFirstRest = 2.0F;
+inline constexpr teserra::f32 kChiefRest = 3.5F;
+inline constexpr teserra::f32 kChiefRageRest = 2.0F;
+/// How soon it looks again when no move reaches.
+inline constexpr teserra::f32 kChiefLookAgain = 0.3F;
+/// How near the bearer must be for a move at all.
+inline constexpr teserra::f32 kChiefMoveReach = 13.0F;
+/// The share of its health below which it rages, and how much faster it walks then.
+inline constexpr teserra::f32 kChiefRageAt = 0.35F;
+inline constexpr teserra::f32 kChiefRagePace = 1.35F;
+
+// A charge: the warning, the rush, how near it runs the bearer down, and the room it needs.
+inline constexpr teserra::f32 kChargeWarnSeconds = 0.7F;
+inline constexpr teserra::f32 kChargeSeconds = 0.6F;
+inline constexpr teserra::f32 kChargeSpeed = 11.0F;
+inline constexpr teserra::f32 kChargeHit = 1.1F;
+inline constexpr teserra::f32 kChargeDamage = 18.0F;
+inline constexpr teserra::f32 kChargeFrom = 2.5F;
+// A slam: the warning, the leap, how far and high, and what the landing hurts.
+inline constexpr teserra::f32 kSlamWarnSeconds = 0.8F;
+inline constexpr teserra::f32 kLeapSeconds = 0.45F;
+inline constexpr teserra::f32 kLeapReach = 10.0F;
+inline constexpr teserra::f32 kLeapHeight = 1.6F;
+inline constexpr teserra::f32 kSlamRadius = 2.2F;
+inline constexpr teserra::f32 kSlamDamage = 22.0F;
+
+// The weather's attack: the warning, and the moment the chief stands as it lets go.
+inline constexpr teserra::f32 kSignatureWarnSeconds = 0.9F;
+inline constexpr teserra::f32 kSignatureSeconds = 0.5F;
+// Night: flames that crawl from it toward the bearer, leaving fire behind.
+inline constexpr teserra::u32 kFlameTrails = 3;
+inline constexpr teserra::f32 kFlameSpread = 0.45F; ///< radians between neighbors
+inline constexpr teserra::f32 kFlameSpeed = 6.0F;
+inline constexpr teserra::f32 kFlameSeconds = 2.0F;
+inline constexpr teserra::f32 kFlameStep = 0.55F; ///< between the fires it leaves
+inline constexpr teserra::f32 kEmberSeconds = 1.1F;
+inline constexpr teserra::f32 kFlameRadius = 0.55F;
+inline constexpr teserra::f32 kFlameDamage = 14.0F;
+// Gale: lightning on marked spots, the first where the bearer stands.
+inline constexpr teserra::u32 kLightningSpots = 5;
+inline constexpr teserra::f32 kLightningDelay = 0.9F; ///< a spot is marked this long before it is struck
+inline constexpr teserra::f32 kLightningStagger = 0.1F;
+inline constexpr teserra::f32 kLightningScatter = 3.5F;
+inline constexpr teserra::f32 kLightningRadius = 1.0F;
+inline constexpr teserra::f32 kLightningDamage = 18.0F;
+// Storm: rings of water that spread from it, to be dashed through.
+inline constexpr teserra::u32 kWaves = 3;
+inline constexpr teserra::f32 kWaveGap = 0.6F; ///< seconds between them
+inline constexpr teserra::f32 kWaveFrom = 0.8F;
+inline constexpr teserra::f32 kWaveSpeed = 5.0F;
+inline constexpr teserra::f32 kWaveReach = 13.0F;
+inline constexpr teserra::f32 kWaveHalf = 0.35F; ///< half the width that hurts
+inline constexpr teserra::f32 kWaveDamage = 14.0F;
+
+} // namespace balance
+
+struct ChiefMind {
+    /// The move warned of or acted, kept until the next one.
+    ChiefMove move = ChiefMove::Walk;
+    ChiefStage stage = ChiefStage::Rest;
+    /// Seconds left of the stage.
+    teserra::f32 left = balance::kChiefFirstRest;
+    bool raging = false;
+};
+
+/// What changed in a tick.
+struct ChiefStep {
+    bool warned = false;   ///< a move's warning began
+    bool acted = false;    ///< the move itself began
+    bool finished = false; ///< it is over: a slam lands now
+    bool enraged = false;
+};
+
+[[nodiscard]] constexpr teserra::f32 warnSeconds(ChiefMove move) {
+    if (move == ChiefMove::Signature) {
+        return balance::kSignatureWarnSeconds;
+    }
+    return move == ChiefMove::Slam ? balance::kSlamWarnSeconds : balance::kChargeWarnSeconds;
+}
+
+[[nodiscard]] constexpr teserra::f32 actSeconds(ChiefMove move) {
+    if (move == ChiefMove::Signature) {
+        return balance::kSignatureSeconds;
+    }
+    return move == ChiefMove::Slam ? balance::kLeapSeconds : balance::kChargeSeconds;
+}
+
+/// The move of a chief `distance` from the bearer whose last one was `last`: charge, slam and, with a
+/// weather's attack of its own (`signature`), that one take turns, but a charge needs room. A slam from
+/// farther than it leaps goes as far as it can.
+[[nodiscard]] constexpr ChiefMove nextMove(ChiefMove last, teserra::f32 distance, bool signature) {
+    if (distance > balance::kChiefMoveReach) {
+        return ChiefMove::Walk;
+    }
+    if (last == ChiefMove::Slam && signature) {
+        return ChiefMove::Signature;
+    }
+    const bool slam = last == ChiefMove::Charge || distance < balance::kChargeFrom;
+    return slam ? ChiefMove::Slam : ChiefMove::Charge;
+}
+
+/// Advances the mind of a chief `distance` from the bearer with `health` (0 to 1) of its life by `dt`;
+/// `signature` says whether it has a weather's attack.
+constexpr ChiefStep tickChief(ChiefMind& mind, teserra::f32 dt, teserra::f32 distance, teserra::f32 health,
+                              bool signature) {
+    ChiefStep step;
+    if (!mind.raging && health > 0.0F && health < balance::kChiefRageAt) {
+        mind.raging = true;
+        step.enraged = true;
+    }
+    mind.left -= dt;
+    if (mind.left > 0.0F) {
+        return step;
+    }
+    switch (mind.stage) {
+        case ChiefStage::Rest: {
+            const ChiefMove move = nextMove(mind.move, distance, signature);
+            if (move == ChiefMove::Walk) {
+                mind.left = balance::kChiefLookAgain;
+                break;
+            }
+            mind.move = move;
+            mind.stage = ChiefStage::Warn;
+            mind.left = warnSeconds(move);
+            step.warned = true;
+            break;
+        }
+        case ChiefStage::Warn:
+            mind.stage = ChiefStage::Act;
+            mind.left = actSeconds(mind.move);
+            step.acted = true;
+            break;
+        case ChiefStage::Act:
+            mind.stage = ChiefStage::Rest;
+            mind.left = mind.raging ? balance::kChiefRageRest : balance::kChiefRest;
+            step.finished = true;
+            break;
+    }
+    return step;
+}
+
+/// The way the flame trail `index` of kFlameTrails goes, of a volley aimed along the unit vector `aim`: the
+/// middle one at the bearer, the others to its sides.
+[[nodiscard]] inline teserra::Vec2 flameWay(teserra::Vec2 aim, teserra::u32 index) {
+    const teserra::f32 turn =
+        (static_cast<teserra::f32>(index) - (static_cast<teserra::f32>(balance::kFlameTrails - 1) / 2.0F)) *
+        balance::kFlameSpread;
+    const teserra::f32 c = std::cos(turn);
+    const teserra::f32 s = std::sin(turn);
+    return {(aim.x * c) - (aim.y * s), (aim.x * s) + (aim.y * c)};
+}
+
+/// Where lightning spot `index` falls for a bearer at `bearer`: the first on them, the others scattered by
+/// two rolls in [0, 1).
+[[nodiscard]] inline teserra::Vec2 boltSpot(teserra::Vec2 bearer, teserra::u32 index, teserra::f32 turn,
+                                            teserra::f32 far) {
+    if (index == 0) {
+        return bearer;
+    }
+    const teserra::f32 angle = turn * 6.2831853F;
+    const teserra::f32 distance = balance::kLightningScatter * std::sqrt(far);
+    return bearer + (teserra::Vec2{std::cos(angle), std::sin(angle)} * distance);
+}
+
+/// A wave's radius `age` seconds after it left; it has not left while negative.
+[[nodiscard]] constexpr teserra::f32 waveRadius(teserra::f32 age) {
+    return balance::kWaveFrom + (balance::kWaveSpeed * age);
+}
+
+/// Whether a wave of `radius` catches someone `distance` from its middle.
+[[nodiscard]] constexpr bool waveCatches(teserra::f32 radius, teserra::f32 distance) {
+    return distance > radius - balance::kWaveHalf && distance < radius + balance::kWaveHalf;
+}
+
+/// How high a leap is at `along` (0 to 1) of its way.
+[[nodiscard]] constexpr teserra::f32 leapHeight(teserra::f32 along) {
+    return along <= 0.0F || along >= 1.0F ? 0.0F : 4.0F * balance::kLeapHeight * along * (1.0F - along);
+}
+
+} // namespace lantern

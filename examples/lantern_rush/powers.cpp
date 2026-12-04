@@ -24,6 +24,11 @@ struct Zap {
     f32 left = 0.12F;
 };
 
+/// A patch of the burning trail (#490).
+struct FirePatch {
+    f32 left = 0.0F;
+};
+
 /// The aura's circle around the bearer.
 struct AuraCircle {};
 
@@ -49,6 +54,10 @@ struct Powers {
     f32 sparkTimer = 0.0F;
     u32 sparkRound = 0;
     u32 zaps = 0;
+    /// The burning trail: its patches, where the last one fell and when they next light what stands on them.
+    u32 patches = 0;
+    Vec2 patchAt{};
+    f32 trailTimer = 0.0F;
     f32 strikeTimer = 1.0F;
     f32 auraTimer = 0.0F;
     // Scratch, reused every frame.
@@ -61,6 +70,7 @@ struct Powers {
 
 TESERRA_COMPONENT(lantern::Zap, "LanternZap");
 TESERRA_COMPONENT(lantern::AuraCircle, "LanternAuraCircle");
+TESERRA_COMPONENT(lantern::FirePatch, "LanternFirePatch");
 TESERRA_COMPONENT(lantern::Sparks, "LanternSparks");
 TESERRA_COMPONENT(lantern::Powers, "LanternPowers");
 
@@ -277,6 +287,118 @@ void spreadFire(ecs::SystemContext& ctx, Powers& powers, ecs::Entity from, const
     }
 }
 
+// Bombs (#488): everyone near where a goblin fell is hurt. What these fell does not burst again.
+void blasts(ecs::SystemContext& ctx) {
+    GameState& state = ctx.resource<GameState>();
+    if (state.phase != RoundPhase::Playing || state.blastCount == 0) {
+        return;
+    }
+    Powers& powers = ctx.resource<Powers>();
+    const Art& art = ctx.resource<const Art>();
+    const u32 level = state.taken(Upgrade::Bomb);
+    const f32 radius = balance::blastRadius(level);
+    for (u32 i = 0; i < state.blastCount; ++i) {
+        const Vec2 at = state.blasts[i];
+        powers.near.clear();
+        scene::queryRadius(ctx.resource<const scene::CollisionState>(), at, radius, kEnemyLayer, powers.near);
+        for (const ecs::Entity target : powers.near) {
+            Enemy* enemy = ctx.tryGet<Enemy>(target);
+            if (enemy != nullptr && enemy->health > 0.0F) {
+                damageEnemy(ctx, state, art, target, *enemy,
+                            {.damage = balance::blastDamage(level),
+                             .away = positionOf(ctx, target) - at,
+                             .number = kBlazeColor,
+                             .blast = true});
+            }
+        }
+        spawnRemains(ctx, state, art.boom, at, radius * 0.7F, layer::kBurst);
+    }
+    playSound(ctx, state, art.blast, 0.35F);
+    state.shakeRequest += 0.04F;
+    state.blastCount = 0;
+}
+
+// Sets a goblin alight: strengthens the fire it has, or queues one, as a status that is not there yet cannot
+// be added twice in a frame.
+void catchFire(ecs::SystemContext& ctx, Powers& powers, ecs::Entity enemy, u32 level, f32 seconds) {
+    if (Burning* burning = ctx.tryGet<Burning>(enemy)) {
+        if (!over(*burning)) {
+            ignite(*burning, level, 0, seconds);
+        }
+        return;
+    }
+    const auto queued =
+        std::ranges::find(powers.ignitions, enemy, [](const auto& each) { return each.first; });
+    if (queued != powers.ignitions.end()) {
+        ignite(queued->second, level, 0, seconds);
+        return;
+    }
+    Burning caught;
+    ignite(caught, level, 0, seconds);
+    powers.ignitions.emplace_back(enemy, caught);
+}
+
+// The burning trail (#490): a patch of fire every few steps, which burns out in its time and lights the
+// goblins that walk into it.
+void trail(ecs::SystemContext& ctx, GameState& state, Powers& powers, const Art& art, f32 dt) {
+    const u32 level = state.taken(Upgrade::BurnTrail);
+    if (level == 0) {
+        return;
+    }
+    const Vec2 feet = positionOf(ctx, state.player) - Vec2{0.0F, kFeet};
+    if (powers.patches < balance::kMaxPatches &&
+        teserra::math::length(feet - powers.patchAt) >= balance::kTrailStep) {
+        powers.patchAt = feet;
+        ++powers.patches;
+        ecs::Commands& commands = ctx.commands();
+        const ecs::Entity patch = commands.create();
+        // Its clip decides the sprite's size, so it is the scale that keeps it small enough to see past.
+        const Vec3 size{0.55F, 0.55F, 1.0F};
+        commands.add<scene::Transform>(
+            patch, scene::Transform{.position = {feet + Vec2{0.0F, 0.2F}, 0.0F}, .scale = size});
+        commands.add<scene::SpriteRenderer>(
+            patch, scene::SpriteRenderer{.tint = {.r = 1.0F, .g = 0.9F, .b = 0.8F, .a = 0.7F},
+                                         .emissive = true,
+                                         .layer = layer::kRing});
+        // Each starts somewhere in its flicker, so the trail does not burn in step.
+        commands.add<scene::SpriteAnimation>(
+            patch, scene::SpriteAnimation{.clip = art.fire, .time = state.random()});
+        const f32 life = balance::patchSeconds(level);
+        constexpr f32 kOut = 0.4F;
+        scene::Tween tween;
+        static_cast<void>(tween.add(
+            scene::TweenTrack::scale(size, Vec3{0.0F}, kOut, teserra::Ease::QuadIn).delayed(life - kOut)));
+        commands.add<scene::Tween>(patch, tween);
+        commands.add<FirePatch>(patch, FirePatch{.left = life});
+    }
+    powers.trailTimer -= dt;
+    const bool lights = powers.trailTimer <= 0.0F;
+    if (lights) {
+        powers.trailTimer = 0.2F;
+    }
+    const f32 seconds = balance::trailBurnSeconds(level);
+    for (auto [entity, transform, patch] : ctx.view<const scene::Transform, FirePatch>()) {
+        patch.left -= dt;
+        if (patch.left <= 0.0F) {
+            --powers.patches;
+            ctx.commands().destroy(entity);
+            continue;
+        }
+        if (!lights) {
+            continue;
+        }
+        powers.near.clear();
+        scene::queryRadius(ctx.resource<const scene::CollisionState>(), transform.position2D(),
+                           balance::kTrailReach, kEnemyLayer, powers.near);
+        for (const ecs::Entity target : powers.near) {
+            if (const Enemy* enemy = ctx.tryGet<const Enemy>(target);
+                enemy != nullptr && enemy->health > 0.0F) {
+                catchFire(ctx, powers, target, level, seconds);
+            }
+        }
+    }
+}
+
 // Applies new hits, runs every status and keeps its goblin's color and pace.
 void elements(ecs::SystemContext& ctx) {
     GameState& state = ctx.resource<GameState>();
@@ -291,6 +413,7 @@ void elements(ecs::SystemContext& ctx) {
     }
     powers.ignitions.clear();
     applyElements(ctx, state, powers, art);
+    trail(ctx, state, powers, art, dt);
     const auto spot = [&](SparkElement element, ecs::Entity entity) {
         powers.spots[static_cast<usize>(element)].push_back(positionOf(ctx, entity));
     };
@@ -416,7 +539,7 @@ void cards(ecs::SystemContext& ctx) {
     // Leeched health trickles in, at most so much a second; no more than a second's worth waits.
     const f32 perSecond = balance::leechPerSecond(state.taken(Upgrade::Leech));
     const f32 healed = std::min(state.healBank, perSecond * dt);
-    state.health = std::min(state.maxHealth, state.health + healed);
+    state.health = std::min(state.maxHealth, state.health + (healed * state.boons.healing));
     state.healBank = std::min(state.healBank - healed, perSecond);
 }
 
@@ -544,6 +667,7 @@ void addPowers(scene::Scene& level, const Art& art) {
         .writes<Poisoned>()
         .writes<Burning>()
         .writes<Chilled>()
+        .writes<FirePatch>()
         .after("lantern_hit_enemies");
     systems.add(Phase::Update, "lantern_powers", cards)
         .writesResource<GameState>()
@@ -559,6 +683,18 @@ void addPowers(scene::Scene& level, const Art& art) {
         .writes<Spark>()
         .reads<AuraCircle>()
         .after("lantern_elements");
+    systems.add(Phase::Update, "lantern_blasts", blasts)
+        .writesResource<GameState>()
+        .writesResource<Powers>()
+        .readsResource<Island>()
+        .readsResource<Art>()
+        .readsResource<scene::Time>()
+        .readsResource<scene::CollisionState>()
+        .readsResource<teserra::audio::Audio>()
+        .reads<scene::Transform>()
+        .writes<Enemy>()
+        .writes<Spark>()
+        .after("lantern_powers");
     systems.add(Phase::Update, "lantern_sparks", sparks)
         .writesResource<Powers>()
         .readsResource<scene::Time>()
@@ -572,6 +708,9 @@ void addPowers(scene::Scene& level, const Art& art) {
 void clearPowers(ecs::World& world) {
     std::vector<ecs::Entity> doomed;
     for (const auto& [entity, zap] : world.view<const Zap>()) {
+        doomed.push_back(entity);
+    }
+    for (const auto& [entity, patch] : world.view<const FirePatch>()) {
         doomed.push_back(entity);
     }
     for (const ecs::Entity entity : doomed) {

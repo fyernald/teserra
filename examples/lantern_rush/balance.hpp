@@ -35,6 +35,10 @@ enum class Upgrade : teserra::u8 {
     Knockback,
     Leech,
     Might,
+    // Round three's cards (#488-#490).
+    Bomb,
+    BurnTrail,
+    Ghost,
     Count,
 };
 
@@ -72,12 +76,12 @@ inline constexpr teserra::u32 kMaxEmbers = 8;
 inline constexpr teserra::u32 kMaxJumps = 8;
 inline constexpr teserra::u32 kMaxStrikes = 10;
 inline constexpr teserra::u32 kMaxBounces = 6;
-/// The last level of the cards that made the bearer too strong (#521); the other cards have none (#463). The
-/// Ghost friend card of #489 gets 10 when it lands.
+/// The last level of the cards that made the bearer too strong (#521); the other cards have none (#463).
 inline constexpr teserra::u32 kMultishotLevels = 4;
 inline constexpr teserra::u32 kQuickDrawLevels = 7;
 inline constexpr teserra::u32 kShockwaveLevels = 3;
 inline constexpr teserra::u32 kRicochetLevels = 5;
+inline constexpr teserra::u32 kGhostLevels = 10;
 
 struct UpgradeSpec {
     std::string_view text;
@@ -121,6 +125,13 @@ inline constexpr std::array<UpgradeSpec, kUpgradeCount> kUpgrades{{
     {.text = "Heavy hits: push goblins further"},
     {.text = "Leeching: heal from the damage you deal", .rarity = Rarity::Epic},
     {.text = "Might: +15% damage of every kind"},
+    {.text = "Bomb: the fallen burst, hurting those near", .rarity = Rarity::Rare},
+    {.text = "Burning steps: leave fire where you walk", .rarity = Rarity::Rare},
+    {.text = "Ghost friend: gathers gold, haunts goblins",
+     .rarity = Rarity::Epic,
+     .beyond = "Ghost friend: reaches farther",
+     .fullLevels = 4,
+     .maxLevel = kGhostLevels},
 }};
 
 /// The text of the card that would bring `upgrade` to `level`: "name: what it does".
@@ -175,6 +186,45 @@ inline constexpr f32 kShrineRestSeconds = 60.0F;
 inline constexpr f32 kShrineHeat = 3.0F;
 /// A sheep near the bearer leaves a meal this often at most.
 inline constexpr f32 kSheepGiftSeconds = 30.0F;
+
+// Bombs (#488): a goblin felled by anything but a bomb bursts, hurting those near; the blasts grow wider up
+// to a limit and stronger without one. At most this many burst in a frame.
+inline constexpr u32 kMaxBlasts = 8;
+[[nodiscard]] constexpr f32 blastRadius(u32 level) {
+    return std::min(1.0F + (0.15F * static_cast<f32>(level - 1)), 2.5F);
+}
+[[nodiscard]] constexpr f32 blastDamage(u32 level) {
+    return 6.0F + (4.0F * static_cast<f32>(level));
+}
+
+// The burning trail (#490): fire where the bearer has walked. Each level makes it burn hotter (burnDamage),
+// lie longer, so the trail is longer, and keep a goblin alight longer.
+inline constexpr f32 kTrailStep = 0.5F;   ///< walked between one patch and the next
+inline constexpr f32 kTrailReach = 0.45F; ///< how near a patch a goblin catches fire
+inline constexpr u32 kMaxPatches = 80;
+[[nodiscard]] constexpr f32 patchSeconds(u32 level) {
+    return std::min(2.0F + (0.4F * static_cast<f32>(level - 1)), 5.0F);
+}
+[[nodiscard]] constexpr f32 trailBurnSeconds(u32 level) {
+    return std::min(1.5F + (0.3F * static_cast<f32>(level - 1)), 4.0F);
+}
+
+// Ghosts (#489): one more a level up to a few, each gathering bags from farther and haunting harder.
+inline constexpr u32 kMaxGhosts = 4;
+[[nodiscard]] constexpr u32 ghosts(u32 level) {
+    return std::min(level, kMaxGhosts);
+}
+[[nodiscard]] constexpr f32 ghostReach(u32 level) {
+    return std::min(2.5F + (0.5F * static_cast<f32>(level - 1)), 8.0F);
+}
+[[nodiscard]] constexpr f32 ghostDamage(u32 level) {
+    return 4.0F + (2.0F * static_cast<f32>(level));
+}
+/// How near a ghost haunts a goblin, how often, and how far from the bearer it strays.
+inline constexpr f32 kHauntReach = 0.9F;
+inline constexpr f32 kHauntSeconds = 0.6F;
+inline constexpr f32 kGhostStray = 6.0F;
+inline constexpr f32 kGhostSpeed = 3.8F;
 
 // Embers: each burns a shade at most once per interval.
 inline constexpr f32 kEmberDamage = 6.0F;
@@ -400,6 +450,21 @@ inline constexpr f32 kLordEverySeconds = 120.0F;
     }
     const auto whole = static_cast<u32>(left);
     return left > static_cast<f32>(whole) ? whole + 1 : whole;
+}
+/// A chief's health as a multiple of its base: one more base health a minute past kToughnessFrom. The
+/// crowd's steeper curve (healthFactor) is not the chiefs'.
+[[nodiscard]] constexpr f32 chiefHealthFactor(f32 seconds) {
+    return 1.0F + (std::max(0.0F, seconds - kToughnessFrom) / 60.0F);
+}
+/// What the chief's health is multiplied by besides, by which chief of the round it is (1 and up): the first
+/// ones are far weaker (#483), the fourth has all of its growth, and later ones more.
+inline constexpr std::array<f32, 3> kEarlyLords{0.3F, 0.5F, 0.75F};
+inline constexpr f32 kLaterLordGain = 0.15F;
+[[nodiscard]] constexpr f32 lordStrength(u32 number) {
+    if (number <= kEarlyLords.size()) {
+        return kEarlyLords[number == 0 ? 0 : number - 1];
+    }
+    return 1.0F + (kLaterLordGain * static_cast<f32>(number - kEarlyLords.size() - 1));
 }
 
 struct EnemyStats {

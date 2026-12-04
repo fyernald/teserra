@@ -1,11 +1,14 @@
 #include "hud.hpp"
 
 #include "combat.hpp"
+#include "deals.hpp"
+#include "reveal.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <format>
+#include <numbers>
 #include <string>
 #include <string_view>
 
@@ -45,9 +48,10 @@ constexpr f32 kEpicBeat = 0.35F;     // the pause before an epic card arrives
 constexpr f32 kHoverLift = 18.0F;
 constexpr f32 kHoverScale = 1.06F;
 // What the bottom-left row shows, once taken.
-constexpr std::array<Upgrade, 10> kWeapons{
-    Upgrade::ExtraBolt, Upgrade::Embers, Upgrade::Pulse,  Upgrade::Venom, Upgrade::Frost,
-    Upgrade::Blaze,     Upgrade::Storm,  Upgrade::Strike, Upgrade::Aura,  Upgrade::Ricochet};
+constexpr std::array<Upgrade, 13> kWeapons{
+    Upgrade::ExtraBolt, Upgrade::Embers,    Upgrade::Pulse,  Upgrade::Venom, Upgrade::Frost,
+    Upgrade::Blaze,     Upgrade::Storm,     Upgrade::Strike, Upgrade::Aura,  Upgrade::Ricochet,
+    Upgrade::Bomb,      Upgrade::BurnTrail, Upgrade::Ghost};
 constexpr f32 kPickSeconds = 0.4F;
 
 struct Card {
@@ -92,10 +96,17 @@ struct Hud {
     /// What the sky does and what it gives, while it does (#465).
     ecs::Entity weather;
     ecs::Entity weatherText;
+    ecs::Entity omen;
+    ecs::Entity omenText;
     std::array<ecs::Entity, kItemCount> buffs;
     std::array<ecs::Entity, kItemCount> buffTexts;
     ecs::Entity heading;
+    /// The light turning behind the EPIC card (#491).
+    ecs::Entity rays;
     std::array<Card, kOfferSize> cards;
+    /// The screen's one reroll, under the cards.
+    ecs::Entity reroll;
+    ecs::Entity rerollText;
     ecs::Entity overStats;
     ecs::Entity resume;
     ecs::Entity retry;
@@ -104,6 +115,11 @@ struct Hud {
     ecs::Entity muteText;
     ecs::Entity fogText;
     ecs::Entity pauseButton;
+    ecs::Entity wallText;
+    ecs::Entity streak;
+    ecs::Entity streakText;
+    ecs::Entity relic;
+    ecs::Entity relicText;
     // The screen shown last frame, to focus a button when it changes.
     int screen = -1;
 };
@@ -114,6 +130,7 @@ struct Cards {
     f32 time = 0.0F;    ///< real seconds since it appeared
     f32 ready = 0.0F;   ///< when the entrance is over
     f32 epicAt = -1.0F; ///< when the epic card is revealed, or negative
+    u32 epicCard = 0;   ///< which card that is
     bool revealed = false;
     int picked = -1;
     f32 pickTime = 0.0F;
@@ -213,16 +230,35 @@ scene::UiRect centered(Vec2 position, Vec2 size) {
     return {.position = position, .size = size};
 }
 
+// The card screen's own things draw this far over the light behind an EPIC card (#491).
+constexpr teserra::i16 kOverRays = 2;
+
+// Where the card at `index` of `count` rests on the card screen, the row centered.
+Vec2 cardPlace(u32 index, u32 count = kOfferSize) {
+    const f32 middle = (static_cast<f32>(count) - 1.0F) * 0.5F;
+    return {(static_cast<f32>(index) - middle) * kCardSpacing, -30.0F};
+}
+
 void buildCards(Builder& build, Hud& hud) {
+    // Built first, so that everything else on the screen draws over it.
+    hud.rays = build.image(hud.levelUp, centered(cardPlace(1), {620.0F, 620.0F}), build.art.rays, kWhite);
+    build.level.add<scene::Transform>(hud.rays);
+    build.level.world().get<scene::SpriteRenderer>(hud.rays).blend = scene::SpriteBlend::Additive;
+    build.level.world().get<scene::UiRect>(hud.rays).visible = false;
     const ecs::Entity banner = build.sliced(hud.levelUp, centered({0.0F, 245.0F}, {640.0F, 86.0F}),
                                             build.art.ribbonBlue, kRibbonBorder, 86.0F / kRibbonTexels);
+    build.level.world().get<scene::UiRect>(banner).layer = kOverRays;
     hud.heading = build.label(banner, centered({0.0F, 10.0F}, {560.0F, 50.0F}), "", 36.0F, kWhite);
+    hud.reroll =
+        build.button(hud.levelUp, centered({0.0F, -248.0F}, {300.0F, 60.0F}), "", MenuAction::Reroll);
+    build.level.world().get<scene::UiRect>(hud.reroll).layer = kOverRays;
+    hud.rerollText = build.label(hud.reroll, centered({0.0F, 3.0F}, {280.0F, 40.0F}), "", 24.0F, kInk);
     for (u32 i = 0; i < kOfferSize; ++i) {
         Card& card = hud.cards[i];
         // The slot moves (entrance, lift, pick); the glow and the face ride on it.
-        card.slot = build.rect(hud.levelUp, centered({(static_cast<f32>(i) - 1.0F) * kCardSpacing, -30.0F},
-                                                     {kCardWidth, kCardHeight}));
+        card.slot = build.rect(hud.levelUp, centered(cardPlace(i), {kCardWidth, kCardHeight}));
         build.level.add<scene::Transform>(card.slot);
+        build.level.world().get<scene::UiRect>(card.slot).layer = kOverRays;
         card.glow = build.image(card.slot, centered({}, {kCardWidth * 1.9F, kCardHeight * 1.6F}),
                                 build.art.cardGlow, kWhite);
         build.level.world().get<scene::SpriteRenderer>(card.glow).blend = scene::SpriteBlend::Additive;
@@ -281,6 +317,21 @@ void buildScreens(Builder& build, Hud& hud) {
     build.level.add<scene::UiButton>(hud.pauseButton,
                                      scene::UiButton{.normal = kWhite, .hovered = kWhite, .focused = kWhite});
     build.level.add<MenuButton>(hud.pauseButton, MenuButton{.action = MenuAction::Pause});
+    // The map for a game played with the mouse alone (#495): a click pins it, another puts it away.
+    build.button(hud.hud, scene::UiRect::anchored({1.0F, 1.0F}, {-12.0F, -72.0F}, {96.0F, 48.0F}), "Map",
+                 MenuAction::Map);
+    // The trail wall (#496): ready, or how long until it is.
+    const ecs::Entity wall =
+        build.panel(hud.hud, scene::UiRect::anchored({1.0F, 1.0F}, {-12.0F, -128.0F}, {180.0F, 38.0F}), 0.4F);
+    hud.wallText = build.label(wall, scene::UiRect::filled(), "", 17.0F, kInk);
+    // The kill streak, and the frenzy (#500), under it.
+    hud.streak =
+        build.panel(hud.hud, scene::UiRect::anchored({1.0F, 1.0F}, {-12.0F, -172.0F}, {180.0F, 38.0F}), 0.4F);
+    hud.streakText = build.label(hud.streak, scene::UiRect::filled(), "", 18.0F, kInk);
+    // The relic taken (#499), under the items in effect.
+    hud.relic =
+        build.panel(hud.hud, scene::UiRect::anchored({0.0F, 1.0F}, {12.0F, -184.0F}, {208.0F, 38.0F}), 0.4F);
+    hud.relicText = build.label(hud.relic, scene::UiRect::filled(), "", 17.0F, kInk);
     hud.boss = build.rect(hud.hud, scene::UiRect::anchored({0.5F, 1.0F}, {0.0F, -68.0F}, {520.0F, 66.0F}));
     build.ribbon(hud.boss, scene::UiRect::anchored({0.5F, 1.0F}, {0.0F, 0.0F}, {280.0F, 44.0F}),
                  build.art.ribbonRed, "Goblin Chief", 20.0F);
@@ -292,6 +343,10 @@ void buildScreens(Builder& build, Hud& hud) {
     hud.weather =
         build.panel(hud.hud, scene::UiRect::anchored({0.5F, 1.0F}, {0.0F, -140.0F}, {540.0F, 34.0F}), 0.55F);
     hud.weatherText = build.label(hud.weather, scene::UiRect::filled(), "", 19.0F, kInk);
+    // What the island is about to throw at the bearer (#498).
+    hud.omen = build.sliced(hud.hud, scene::UiRect::anchored({0.5F, 1.0F}, {0.0F, -180.0F}, {460.0F, 50.0F}),
+                            build.art.ribbonYellow, kRibbonBorder, 50.0F / kRibbonTexels);
+    hud.omenText = build.label(hud.omen, centered({0.0F, 6.0F}, {420.0F, 34.0F}), "", 23.0F, kInk);
     // The weapons and their levels, bottom left; updateHud() lines up the ones the bearer has.
     for (usize i = 0; i < kWeapons.size(); ++i) {
         hud.weapons[i] =
@@ -439,6 +494,12 @@ void menuActions(ecs::SystemContext& ctx) {
             case MenuAction::Pause:
                 requests.pause = true;
                 break;
+            case MenuAction::Reroll:
+                requests.reroll = true;
+                break;
+            case MenuAction::Map:
+                state.mapPinned = !state.mapPinned;
+                break;
             case MenuAction::Choose:
                 if (state.phase == RoundPhase::LevelUp && cards.time >= cards.ready && cards.picked < 0 &&
                     button->index < state.offer.count) {
@@ -500,6 +561,9 @@ void updateHud(ecs::SystemContext& ctx) {
         health->value = state.health / state.maxHealth;
     }
     setText(ctx, hud.healthText, std::format("{:.0f} / {:.0f}", std::ceil(state.health), state.maxHealth));
+    setText(ctx, hud.wallText,
+            state.wallWait > 0.0F ? std::format("Wall in {:.0f} s", std::ceil(state.wallWait))
+                                  : std::string("Wall ready"));
     if (scene::UiProgressBar* xp = ctx.tryGet<scene::UiProgressBar>(hud.xpBar)) {
         xp->value = static_cast<f32>(state.xp) / static_cast<f32>(state.xpForNextLevel());
     }
@@ -530,6 +594,19 @@ void updateHud(ecs::SystemContext& ctx) {
         }
     }
 
+    const bool frenzied = state.streak.frenzied();
+    setVisible(ctx, hud.streak, frenzied || state.streak.kills >= balance::kStreakShown);
+    setText(ctx, hud.streakText,
+            frenzied ? std::format("FRENZY!  {:.0f} s", std::ceil(state.streak.frenzy))
+                     : std::format("{} in a row", state.streak.kills));
+    setVisible(ctx, hud.relic, state.relic.has_value());
+    if (state.relic) {
+        setText(ctx, hud.relicText, std::string(kRelics[static_cast<usize>(*state.relic)].name));
+    }
+    setVisible(ctx, hud.omen, state.bannerLeft > 0.0F);
+    if (state.bannerLeft > 0.0F) {
+        setText(ctx, hud.omenText, std::string(state.banner));
+    }
     setVisible(ctx, hud.weather, state.sky.now != Weather::Clear);
     if (state.sky.now != Weather::Clear) {
         const WeatherSpec& spec = kWeathers[static_cast<usize>(state.sky.now)];
@@ -568,21 +645,20 @@ void updateHud(ecs::SystemContext& ctx) {
 void dealCards(ecs::SystemContext& ctx, GameState& state, const Hud& hud, Cards& cards) {
     const Art& art = ctx.resource<const Art>();
     cards = Cards{.serial = state.offerSerial};
-    setText(ctx, hud.heading,
-            state.chestOffer ? std::string("Boss chest!  Choose one")
-                             : std::format("Level {}!  Choose one", state.level));
+    setText(ctx, hud.heading, dealHeading(state));
     // The common and rare cards come first, then, after a beat, the epic ones.
     u32 order = 0;
     std::array<f32, kOfferSize> delays{};
     for (int epicPass = 0; epicPass < 2; ++epicPass) {
         for (u32 i = 0; i < state.offer.count; ++i) {
-            const bool epic = kUpgrades[static_cast<usize>(state.offer.choices[i])].rarity == Rarity::Epic;
+            const bool epic = cardFace(state, art, i).rarity == Rarity::Epic;
             if (epic != (epicPass == 1)) {
                 continue;
             }
             delays[i] = (static_cast<f32>(order++) * kEnterStagger) + (epic ? kEpicBeat : 0.0F);
             if (epic && cards.epicAt < 0.0F) {
                 cards.epicAt = delays[i] + (kEnterSeconds * 0.5F);
+                cards.epicCard = i;
             }
         }
     }
@@ -594,31 +670,26 @@ void dealCards(ecs::SystemContext& ctx, GameState& state, const Hud& hud, Cards&
             continue;
         }
         cards.ready = std::max(cards.ready, delays[i] + kEnterSeconds);
-        const auto upgrade = static_cast<usize>(state.offer.choices[i]);
-        const UpgradeSpec& spec = kUpgrades[upgrade];
-        const RaritySpec& tier = kRarities[static_cast<usize>(spec.rarity)];
-        const u32 level = state.upgradeLevels[upgrade] + 1;
-        const std::string_view text = upgradeText(state.offer.choices[i], level);
-        const usize colon = text.find(':');
-        setText(ctx, card.tier, std::string(tier.name));
-        setText(ctx, card.name, std::string(text.substr(0, colon)));
-        setText(ctx, card.detail,
-                std::string(colon == std::string_view::npos ? std::string_view{} : text.substr(colon + 2)));
-        setText(ctx, card.level, std::format("level {}", level));
+        const CardFace face = cardFace(state, art, i);
+        const RaritySpec& tier = kRarities[static_cast<usize>(face.rarity)];
+        setText(ctx, card.tier, face.tier);
+        setText(ctx, card.name, face.title);
+        setText(ctx, card.detail, face.detail);
+        setText(ctx, card.level, face.footer);
         if (scene::SpriteRenderer* ribbon = ctx.tryGet<scene::SpriteRenderer>(card.ribbon)) {
-            ribbon->texture = spec.rarity == Rarity::Epic   ? art.ribbonRed
-                              : spec.rarity == Rarity::Rare ? art.ribbonYellow
+            ribbon->texture = face.rarity == Rarity::Epic   ? art.ribbonRed
+                              : face.rarity == Rarity::Rare ? art.ribbonYellow
                                                             : art.ribbonBlue;
         }
         if (scene::SpriteRenderer* icon = ctx.tryGet<scene::SpriteRenderer>(card.icon)) {
-            icon->texture = art.icons[upgrade];
+            icon->texture = *face.icon;
         }
-        const bool epic = spec.rarity == Rarity::Epic;
+        const bool epic = face.rarity == Rarity::Epic;
         setVisible(ctx, card.flame, epic);
         if (scene::SpriteRenderer* glow = ctx.tryGet<scene::SpriteRenderer>(card.glow)) {
             glow->tint = tier.color;
             glow->tint.a = epic ? 0.55F : 0.3F;
-            glow->visible = spec.rarity != Rarity::Common;
+            glow->visible = face.rarity != Rarity::Common;
         }
         if (scene::Transform* slot = ctx.tryGet<scene::Transform>(card.slot)) {
             slot->position = {0.0F, kCardDrop, 0.0F};
@@ -661,6 +732,34 @@ void moveCard(ecs::SystemContext& ctx, ecs::Entity slot, Vec3 position, f32 scal
         scene::TweenTrack::scale(at->scale, Vec3{scale, scale, 1.0F}, seconds, curve).onRealTime()));
 }
 
+// An EPIC card's arrival on the cards themselves (#491): they shake, and light turns behind the one that
+// came, blazing at first and then staying while the screen is up.
+void showArrival(ecs::SystemContext& ctx, const GameState& state, const Hud& hud, const Cards& cards) {
+    const Vec2 quake = cardQuake(state.sinceArrival);
+    for (u32 i = 0; i < state.offer.count; ++i) {
+        if (scene::UiRect* rect = ctx.tryGet<scene::UiRect>(hud.cards[i].slot)) {
+            rect->position = cardPlace(i, state.offer.count) + quake;
+        }
+    }
+    const bool lit = cards.revealed && cards.picked == -1;
+    setVisible(ctx, hud.rays, lit);
+    if (!lit) {
+        return;
+    }
+    const f32 blaze = arrivalPulse(state.sinceArrival);
+    if (scene::UiRect* rect = ctx.tryGet<scene::UiRect>(hud.rays)) {
+        rect->position = cardPlace(cards.epicCard, state.offer.count) + quake;
+    }
+    if (scene::Transform* turn = ctx.tryGet<scene::Transform>(hud.rays)) {
+        constexpr f32 kPi = std::numbers::pi_v<f32>;
+        turn->setRotation2D(std::fmod(cards.time * 0.45F, 2.0F * kPi) - kPi);
+        turn->setScale2D(Vec2{1.0F + (0.35F * blaze)});
+    }
+    if (scene::SpriteRenderer* sprite = ctx.tryGet<scene::SpriteRenderer>(hud.rays)) {
+        sprite->tint = {.r = 1.0F, .g = 0.72F, .b = 0.25F, .a = 0.3F + (0.6F * blaze)};
+    }
+}
+
 void animateCards(ecs::SystemContext& ctx) {
     GameState& state = ctx.resource<GameState>();
     Cards& cards = ctx.resource<Cards>();
@@ -670,6 +769,11 @@ void animateCards(ecs::SystemContext& ctx) {
     const Hud& hud = ctx.resource<const Hud>();
     if (cards.serial != state.offerSerial) {
         dealCards(ctx, state, hud, cards);
+        // A reroll swishes the new cards in and starts the focus over.
+        if (state.rerolled) {
+            playSound(ctx, state, ctx.resource<const Art>().card);
+        }
+        ctx.resource<scene::UiFocus>().focused = {};
         return; // the new tweens run from the next frame
     }
     const f32 dt = ctx.resource<const scene::Time>().unscaledDeltaSeconds();
@@ -684,6 +788,8 @@ void animateCards(ecs::SystemContext& ctx) {
         cards.revealed = true;
         state.epicReveal = true;
     }
+
+    showArrival(ctx, state, hud, cards);
 
     scene::UiFocus& focus = ctx.resource<scene::UiFocus>();
     if (ready && focus.focused.isNull() && cards.picked < 0) {
@@ -707,6 +813,11 @@ void animateCards(ecs::SystemContext& ctx) {
                      teserra::Ease::CubicOut);
         }
     }
+    if (scene::UiButton* reroll = ctx.tryGet<scene::UiButton>(hud.reroll)) {
+        reroll->disabled = !ready || cards.picked != -1 || state.rerolled;
+    }
+    setVisible(ctx, hud.reroll, canReroll(state));
+    setText(ctx, hud.rerollText, state.rerolled ? "Rerolled" : "Reroll  (R / X)");
     if (cards.picked < 0) {
         return;
     }

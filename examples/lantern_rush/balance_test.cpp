@@ -205,6 +205,54 @@ TEST_CASE("Lantern Rush: the countdown shows whole seconds, rounded up", "[lante
     }
 }
 
+TEST_CASE("Lantern Rush: the first chiefs are far weaker than later ones", "[lantern_rush][balance]") {
+    CHECK(balance::lordStrength(1) == 0.3F);
+    CHECK(balance::lordStrength(4) == 1.0F);
+    for (teserra::u32 number = 2; number < 10; ++number) {
+        CHECK(balance::lordStrength(number) > balance::lordStrength(number - 1));
+    }
+    // The first one, at 150 s, has under a thousand health instead of three thousand.
+    CHECK(balance::kLord.health * balance::chiefHealthFactor(balance::kFirstLordSeconds) *
+              balance::lordStrength(1) <
+          1000.0F);
+}
+
+TEST_CASE("Lantern Rush: chiefs grow by time alone, not by the crowd's curve", "[lantern_rush][balance]") {
+    CHECK(balance::chiefHealthFactor(0.0F) == 1.0F);
+    CHECK(balance::chiefHealthFactor(balance::kToughnessFrom) == 1.0F);
+    CHECK(balance::chiefHealthFactor(balance::kToughnessFrom + 60.0F) == 2.0F);
+    CHECK(balance::chiefHealthFactor(600.0F) < balance::healthFactor(1, 600.0F));
+}
+
+TEST_CASE("Lantern Rush: bombs grow stronger without limit and wider up to one", "[lantern_rush][balance]") {
+    CHECK(balance::blastRadius(1) == 1.0F);
+    CHECK(balance::blastDamage(1) == 10.0F);
+    for (teserra::u32 level = 2; level < 40; ++level) {
+        CHECK(balance::blastRadius(level) >= balance::blastRadius(level - 1));
+        CHECK(balance::blastRadius(level) <= 2.5F);
+        CHECK(balance::blastDamage(level) > balance::blastDamage(level - 1));
+    }
+}
+
+TEST_CASE("Lantern Rush: the burning trail grows hotter, longer and longer lasting",
+          "[lantern_rush][balance]") {
+    for (teserra::u32 level = 2; level < 40; ++level) {
+        CHECK(balance::burnDamage(level) > balance::burnDamage(level - 1));
+        CHECK(balance::patchSeconds(level) >= balance::patchSeconds(level - 1));
+        CHECK(balance::trailBurnSeconds(level) >= balance::trailBurnSeconds(level - 1));
+        CHECK(balance::patchSeconds(level) <= 5.0F);
+    }
+}
+
+TEST_CASE("Lantern Rush: ghosts come one by one up to a few, and reach farther", "[lantern_rush][balance]") {
+    CHECK(balance::ghosts(0) == 0);
+    CHECK(balance::ghosts(1) == 1);
+    CHECK(balance::ghosts(100) == balance::kMaxGhosts);
+    CHECK(balance::ghostReach(2) > balance::ghostReach(1));
+    CHECK(balance::ghostReach(100) == 8.0F);
+    CHECK(balance::ghostDamage(2) > balance::ghostDamage(1));
+}
+
 TEST_CASE("Lantern Rush: goblins keep their health for the first minute", "[lantern_rush][balance]") {
     // One bolt takes a Shade, whatever the level, until the first minute is over.
     for (unsigned level = 1; level <= 30; ++level) {

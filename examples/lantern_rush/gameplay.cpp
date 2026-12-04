@@ -1,6 +1,9 @@
 #include "gameplay.hpp"
 
+#include "chief.hpp"
 #include "combat.hpp"
+#include "omens.hpp"
+#include "wall.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -35,12 +38,8 @@ namespace {
 
 constexpr f32 kBoltSpeed = 14.0F;
 constexpr f32 kAimRange = 11.0F;
-constexpr u32 kMaxEnemies = 2000;
 constexpr u32 kMaxFloating = 48;
 constexpr u32 kMaxRemains = 60;
-// A bag takes the XP of drops this close to it, and no more than this many lie around.
-constexpr f32 kGoldMergeRadius = 1.2F;
-constexpr u32 kMaxGold = 250;
 
 constexpr f32 kEmberOrbit = 2.0F;
 constexpr u32 kPuffPool = 32;
@@ -48,18 +47,14 @@ constexpr f32 kPulseSpeed = 9.0F;
 // How long the shooting clip takes: eight frames at 24 a second.
 constexpr f32 kShootSeconds = 8.0F / 24.0F;
 constexpr f32 kEpicFlashSeconds = 0.6F;
-constexpr f32 kEpicFlashAlpha = 0.28F;
-// The view's height in world units.
-constexpr f32 kViewHeight = 13.5F;
+constexpr f32 kEpicFlashAlpha = 0.5F;
 // A hit: how long the enemy flashes white, and the push by kind (units a second), which decays.
 constexpr f32 kHitFlashSeconds = 0.09F;
 constexpr f32 kKnockShade = 7.0F;
 constexpr f32 kKnockBrute = 3.0F;
 constexpr f32 kKnockDecay = 12.0F;
-constexpr f32 kPopSeconds = 0.14F;
 // The width of the bearer's feet, for walking.
-constexpr f32 kBearerWidth = 0.6F;
-// A flying bag's box against the walls: walk()'s foot box, centered on the bag.
+// The room a bag needs where it is left, so that none lies in the water or inside a wall.
 constexpr f32 kGoldWidth = 0.3F;
 constexpr f32 kGoldFeet = 0.2F;
 // How near a trunk something has to come to shake the tree.
@@ -86,18 +81,14 @@ constexpr f32 kCongestionEvery = 0.25F;
 constexpr u32 kMarkers = 4;
 const Color kChestMarker{.r = 1.0F, .g = 0.65F, .b = 0.05F, .a = 1.0F};
 const Color kBossMarker{.r = 1.0F, .g = 0.08F, .b = 0.05F, .a = 1.0F};
+const Color kRuneMarker{.r = 0.1F, .g = 0.55F, .b = 1.0F, .a = 1.0F};
+const Color kTreasureMarker{.r = 1.0F, .g = 1.0F, .b = 0.15F, .a = 1.0F};
 // The sea around the island, the color of the pack's water (#47ABA9), linear.
 const Color kSea{.r = 0.063F, .g = 0.407F, .b = 0.397F, .a = 1.0F};
 
 Vec2 normalizedOr(Vec2 v, Vec2 fallback) {
     const f32 length = teserra::math::length(v);
     return length > 1.0e-4F ? v / length : fallback;
-}
-
-// The demo's promise that nothing ends a frame in a wall: asserted in Debug, counted for its report.
-void checkGround(GameState& state, bool free) {
-    state.inWalls += free ? 0U : 1U;
-    TESERRA_ASSERT(free, "something ended a frame inside a wall");
 }
 
 Vec2 playerPosition(ecs::SystemContext& ctx, const GameState& state) {
@@ -116,6 +107,25 @@ const scene::Tilemap* mapOf(ecs::SystemContext& ctx, const Island& island) {
 Vec2 wander(GameState& state, Island& island, Vec2 at, f32 dt) {
     const Vec2 feet = footing(at, kFeet);
     island.wanderSeconds -= dt;
+    if (!state.lootAt && state.chaseGoal) {
+        // After the treasure goblin (#498).
+        if (teserra::math::length(island.wanderTo - *state.chaseGoal) > 1.0F) {
+            island.wanderTo = *state.chaseGoal;
+            island.wander.build(island.walk, island.wanderTo);
+        }
+        return island.wander.empty() ? Vec2{} : island.wander.sample(feet);
+    }
+    if (!state.lootAt && state.runeGoal) {
+        // To the rune, and there it stands and waits (#494).
+        if (teserra::math::length(*state.runeGoal - feet) < 1.0F) {
+            return Vec2{0.0F};
+        }
+        if (teserra::math::length(island.wanderTo - *state.runeGoal) > 0.5F) {
+            island.wanderTo = *state.runeGoal;
+            island.wander.build(island.walk, island.wanderTo);
+        }
+        return island.wander.empty() ? Vec2{} : island.wander.sample(feet);
+    }
     if (state.lootAt && teserra::math::length(island.wanderTo - footing(*state.lootAt, kFeet)) > 0.5F) {
         island.wanderTo = footing(*state.lootAt, kFeet);
         island.wander.build(island.walk, island.wanderTo);
@@ -159,12 +169,8 @@ void movePlayer(ecs::SystemContext& ctx) {
     const bool clicked = input.wasPressed(platform::MouseButton::Right) && !pointer.overUi;
     Vec2 toPointer{0.0F};
     if ((screen.mouseDown && !pointer.overUi) || clicked) {
-        const Vec2 size = scene::uiScreenSize(ctx.resource<const scene::UiSettings>(), screen.outputSize);
-        const scene::Transform* camera = ctx.tryGet<const scene::Transform>(state.camera);
-        if (size.y > 0.0F && camera != nullptr) {
-            const Vec2 aim =
-                camera->position2D() + ((pointer.position - (size * 0.5F)) * (kViewHeight / size.y));
-            const Vec2 offset = aim - playerPosition(ctx, state);
+        if (const std::optional<Vec2> aim = cursorOnGround(ctx, state)) {
+            const Vec2 offset = *aim - playerPosition(ctx, state);
             if (teserra::math::length(offset) > 0.3F) {
                 toPointer = teserra::math::normalize(offset);
             }
@@ -195,8 +201,9 @@ void movePlayer(ecs::SystemContext& ctx) {
     }
     // Space, the gamepad's A or a right click dashes the way the bearer walks (or faces, standing); the demo
     // dashes whenever it can.
-    state.dash.cool(state.sky.is(Weather::Wind) ? dt * balance::kWindDashRecovery : dt);
-    if (dashPressed || state.autoplay) {
+    state.dash.cool((state.sky.is(Weather::Wind) ? dt * balance::kWindDashRecovery : dt) *
+                    state.boons.dashRecovery);
+    if (dashPressed || (state.autoplay && (state.moving || !state.runeGoal || state.chaseGoal))) {
         Vec2 way = clicked ? toPointer : direction;
         if (teserra::math::length(way) < 0.1F) {
             way = {state.facing == Facing::Left ? -1.0F : 1.0F, 0.0F};
@@ -207,10 +214,11 @@ void movePlayer(ecs::SystemContext& ctx) {
         }
     }
     const scene::TilemapQuery query(*map, teserra::Mat4{1.0F});
-    const f32 pace = state.speed * (state.buffs.active(Item::Boots) ? balance::kBootsSpeed : 1.0F) *
+    const f32 pace = state.speed * state.boons.speed *
+                     (state.buffs.active(Item::Boots) ? balance::kBootsSpeed : 1.0F) *
                      (state.sky.is(Weather::Wind) ? balance::kWindPace : 1.0F);
     const Vec2 next = walk(query, *walls, transform->position2D(),
-                           (direction * (pace * dt)) + state.dash.take(dt), kBearerWidth, kFeet);
+                           (direction * (pace * dt)) + state.dash.take(dt), kBearerWidth, kFeet, true);
     const bool walked = teserra::math::length(next - transform->position2D()) > 0.5F * dt;
     state.stepSeconds = walked ? state.stepSeconds - dt : 0.0F;
     if (walked && state.stepSeconds <= 0.0F) {
@@ -222,7 +230,7 @@ void movePlayer(ecs::SystemContext& ctx) {
         sprite->sortDepth = -(next.y - kFeet);
     }
     if (state.autoplay) {
-        checkGround(state, canStand(island, next, kBearerWidth, kFeet, -0.01F));
+        checkGround(state, canStand(island, next, kBearerWidth, kFeet, -0.01F, true));
     }
 }
 
@@ -231,16 +239,13 @@ void followPlayer(ecs::SystemContext& ctx) {
     const GameState& state = ctx.resource<const GameState>();
     const Island& island = ctx.resource<const Island>();
     const teserra::UVec2 output = ctx.resource<const scene::UiScreen>().outputSize;
-    const f32 halfHeight = kViewHeight * 0.5F;
-    const f32 halfWidth =
-        output.y > 0 ? halfHeight * static_cast<f32>(output.x) / static_cast<f32>(output.y) : halfHeight;
+    const Vec2 view = viewHalf(output.x, output.y);
     const auto within = [](f32 value, f32 half, f32 size) {
         return size > 2.0F * half ? std::clamp(value, half, size - half) : size * 0.5F;
     };
     const Vec2 at = playerPosition(ctx, state);
     if (scene::Transform* camera = ctx.tryGet<scene::Transform>(state.camera)) {
-        camera->setPosition2D(
-            {within(at.x, halfWidth, island.size.x), within(at.y, halfHeight, island.size.y)});
+        camera->setPosition2D({within(at.x, view.x, island.size.x), within(at.y, view.y, island.size.y)});
     }
 }
 
@@ -267,7 +272,11 @@ EnemySpec specOf(EnemyKind kind) {
         case EnemyKind::Brute:
             return {.stats = balance::kBrute, .scale = 1.4F, .radius = 0.55F, .width = 0.8F, .body = 1.2F};
         case EnemyKind::Lord:
-            return {.stats = balance::kLord, .scale = 2.2F, .radius = 0.9F, .width = 0.85F, .body = 2.0F};
+            return {.stats = balance::kLord,
+                    .scale = balance::kChiefScale,
+                    .radius = 0.9F,
+                    .width = balance::kChiefWidth,
+                    .body = 2.0F};
         case EnemyKind::Shade:
             break;
     }
@@ -291,7 +300,7 @@ bool canSpawn(const Island& island, Vec2 at, const EnemySpec& spec) {
 // Just outside the view (13.5 units high, about 24 wide) around `around`; nothing if a few tries find no
 // ground there.
 std::optional<Vec2> spawnPoint(GameState& state, const Island& island, Vec2 around, const EnemySpec& spec) {
-    const Vec2 half{kViewHeight * 0.5F * 16.0F / 9.0F, kViewHeight * 0.5F};
+    const Vec2 half = viewHalf(16, 9);
     for (int tries = 0; tries < 16; ++tries) {
         const f32 margin = 1.2F + (state.random() * 2.5F);
         const f32 along = (state.random() * 2.0F) - 1.0F;
@@ -318,11 +327,28 @@ std::optional<Vec2> stressPoint(GameState& state, const Island& island, Vec2 aro
     return std::nullopt;
 }
 
-ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, Vec2 at, EnemyKind kind) {
+} // namespace
+
+bool canSpawnKind(const Island& island, Vec2 at, EnemyKind kind) {
+    return canSpawn(island, at, specOf(kind));
+}
+
+ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, Vec2 at, EnemyKind kind,
+                       f32 toughness) {
     const EnemySpec spec = specOf(kind);
-    const f32 health = spec.stats.health * balance::healthFactor(state.level, state.seconds);
-    const f32 speed =
-        balance::enemySpeed(spec.stats.speed + (state.random() * 0.4F), state.level, state.seconds);
+    // The crowd keeps up with the bearer (#508). A chief has its own growth and speed, and its strength goes
+    // by which one of the round it is (#483).
+    const bool chief = kind == EnemyKind::Lord;
+    f32 health = spec.stats.health * toughness * state.boons.goblinHealth *
+                 (chief ? balance::chiefHealthFactor(state.seconds)
+                        : balance::healthFactor(state.level, state.seconds));
+    if (chief) {
+        health *=
+            balance::lordStrength(++state.lords) * (state.autoplay ? balance::kDemoChiefToughness : 1.0F);
+    }
+    // A relic's faster goblins stay under the speed cap too.
+    const f32 base = (spec.stats.speed + (state.random() * 0.4F)) * state.boons.goblinSpeed;
+    const f32 speed = chief ? base : balance::enemySpeed(base, state.level, state.seconds);
     ecs::Commands& commands = ctx.commands();
     const ecs::Entity enemy = commands.create();
     commands.add<scene::Transform>(
@@ -351,6 +377,8 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
     ++state.enemies;
     return enemy;
 }
+
+namespace {
 
 // The mix of the crowd by how hot the round is: torches, then TNT goblins and later barrels.
 EnemyKind nextKind(GameState& state, f32 hot) {
@@ -445,8 +473,14 @@ void chase(ecs::SystemContext& ctx) {
         const Vec2 toBearer = target - at;
         const f32 distance = teserra::math::length(toBearer);
         const f32 stop = 0.45F + (spec.radius * 0.5F);
-        Wish wish{.moving = distance > stop};
-        if (distance > kDirectRange) {
+        // A stampede or the treasure goblin runs its own way, not to the bearer (#498).
+        const Bolting* bolt = state.bolting > 0 ? ctx.tryGet<const Bolting>(entity) : nullptr;
+        Wish wish{.moving = bolt != nullptr || distance > stop};
+        const bool walled = distance <= kDirectRange && !island.raised.empty() &&
+                            crossesCells(feet, targetFeet, island.raised, spec.width * 0.5F);
+        if (bolt != nullptr) {
+            wish.desired = bolt->way;
+        } else if (distance > kDirectRange || (walled && wish.moving)) {
             const Vec2 flow = field.sample(feet);
             wish.desired = teserra::math::dot(flow, flow) > 0.25F ? flow : normalizedOr(toBearer, {});
         } else if (wish.moving) {
@@ -482,9 +516,24 @@ void chase(ecs::SystemContext& ctx) {
     usize index = 0;
     for (auto [entity, transform, enemy, sprite, animation] : goblins) {
         const EnemySpec spec = specOf(enemy.kind);
-        const Vec2 at = transform.position2D();
+        Vec2 at = transform.position2D();
         const Wish& wish = wishes[index++];
-        const Vec2 wanted = wish.heading * (enemy.speed * enemy.pace);
+        if (!island.raised.empty()) {
+            // A piece of the wall rose where it stands: out of it, whatever it was doing.
+            const Vec2 out = pushedOut(query, *walls, at, spec.width, spec.feet());
+            if (out != at) {
+                at = out;
+                transform.setPosition2D(at);
+                sprite.sortDepth = -(at.y - spec.feet());
+            }
+        }
+        if (enemy.held) {
+            continue; // a chief in a move of its own
+        }
+        const Bolting* bolt = state.bolting > 0 ? ctx.tryGet<const Bolting>(entity) : nullptr;
+        const f32 own =
+            bolt != nullptr ? boltingSpeed(enemy.speed, bolt->speed, bolt->treasure) : enemy.speed;
+        const Vec2 wanted = wish.heading * (own * enemy.pace);
         enemy.velocity += (wanted - enemy.velocity) * std::min(1.0F, kTurnRate * dt);
         if (enemy.pace == 0.0F) {
             enemy.velocity = {};
@@ -519,17 +568,8 @@ void chase(ecs::SystemContext& ctx) {
     }
 }
 
-void fire(ecs::SystemContext& ctx) {
-    GameState& state = ctx.resource<GameState>();
-    if (state.phase != RoundPhase::Playing) {
-        return;
-    }
-    state.fireTimer -= ctx.resource<const scene::Time>().deltaSeconds();
-    if (state.fireTimer > 0.0F) {
-        return;
-    }
-    // The nearest goblin in range.
-    const Vec2 from = playerPosition(ctx, state);
+// The way from `from` to the nearest goblin in range of an arrow.
+std::optional<Vec2> nearestGoblin(ecs::SystemContext& ctx, Vec2 from) {
     std::vector<ecs::Entity> inRange;
     scene::queryRadius(ctx.resource<const scene::CollisionState>(), from, kAimRange, kEnemyLayer, inRange);
     std::optional<Vec2> nearest;
@@ -544,22 +584,11 @@ void fire(ecs::SystemContext& ctx) {
             }
         }
     }
-    if (!nearest) {
-        state.fireTimer = 0.0F; // fire as soon as something comes in range
-        return;
-    }
-    state.fireTimer =
-        state.fireInterval * (state.buffs.active(Item::Quiver) ? balance::kQuiverInterval : 1.0F);
-    const Art& art = ctx.resource<const Art>();
-    const f32 aim = std::atan2(nearest->y, nearest->x);
-    // The archer's clip for this direction, from straight up (0) to straight down (4).
-    const f32 elevation = std::atan2(nearest->y, std::abs(nearest->x));
-    state.shot = static_cast<u32>(std::clamp(2.0F - std::round(elevation / 0.7853982F), 0.0F, 4.0F));
-    state.shootSeconds = kShootSeconds;
-    ++state.shotSerial;
-    if (!state.moving) {
-        state.facing = nearest->x < 0.0F ? Facing::Left : Facing::Right;
-    }
+    return nearest;
+}
+
+// A volley of the bearer's arrows from `from` toward the angle `aim`, each doing `damage`.
+void loose(ecs::SystemContext& ctx, GameState& state, const Art& art, Vec2 from, f32 aim, f32 damage) {
     ecs::Commands& commands = ctx.commands();
     // Arrows take the colors of the elements the bearer has, in turn.
     std::array<Color, 4> tints{};
@@ -591,9 +620,48 @@ void fire(ecs::SystemContext& ctx) {
         commands.add<Bolt>(bolt, Bolt{.velocity = Vec2{std::cos(angle), std::sin(angle)} * kBoltSpeed,
                                       .life = balance::arrowSeconds(ricochet) *
                                               (state.sky.is(Weather::Night) ? balance::kNightArrows : 1.0F),
-                                      .damage = state.damage,
+                                      .damage = damage,
                                       .pierce = state.pierce,
                                       .bounces = balance::bounces(ricochet)});
+    }
+}
+
+void fire(ecs::SystemContext& ctx) {
+    GameState& state = ctx.resource<GameState>();
+    if (state.phase != RoundPhase::Playing) {
+        return;
+    }
+    state.fireTimer -= ctx.resource<const scene::Time>().deltaSeconds();
+    if (state.fireTimer > 0.0F) {
+        return;
+    }
+    const Vec2 from = playerPosition(ctx, state);
+    const std::optional<Vec2> nearest = nearestGoblin(ctx, from);
+    if (!nearest) {
+        state.fireTimer = 0.0F; // fire as soon as something comes in range
+        return;
+    }
+    state.fireTimer = state.fireInterval *
+                      (state.buffs.active(Item::Quiver) ? balance::kQuiverInterval : 1.0F) *
+                      (state.streak.frenzied() ? balance::kFrenzyInterval : 1.0F);
+    const Art& art = ctx.resource<const Art>();
+    const f32 aim = std::atan2(nearest->y, nearest->x);
+    // The archer's clip for this direction, from straight up (0) to straight down (4).
+    const f32 elevation = std::atan2(nearest->y, std::abs(nearest->x));
+    state.shot = static_cast<u32>(std::clamp(2.0F - std::round(elevation / 0.7853982F), 0.0F, 4.0F));
+    state.shootSeconds = kShootSeconds;
+    ++state.shotSerial;
+    if (!state.moving) {
+        state.facing = nearest->x < 0.0F ? Facing::Left : Facing::Right;
+    }
+    loose(ctx, state, art, from, aim, state.damage);
+    // The clones loose the same volley, weaker, each at the goblin nearest to it (#487).
+    for (const auto& [entity, transform, clone] : ctx.view<const scene::Transform, const Clone>()) {
+        const Vec2 at = transform.position2D();
+        if (const std::optional<Vec2> theirs = nearestGoblin(ctx, at)) {
+            loose(ctx, state, art, at, std::atan2(theirs->y, theirs->x),
+                  state.damage * balance::kCloneDamage);
+        }
     }
     playSound(ctx, state, art.shoot);
 }
@@ -673,6 +741,28 @@ void spawnRemains(ecs::SystemContext& ctx, GameState& state, const Art::Clip& cl
     commands.add<Remains>(remains);
 }
 
+std::optional<Vec2> cursorOnGround(ecs::SystemContext& ctx, const GameState& state) {
+    const auto& screen = ctx.resource<const scene::UiScreen>();
+    const auto& pointer = ctx.resource<const scene::UiPointer>();
+    const Vec2 size = scene::uiScreenSize(ctx.resource<const scene::UiSettings>(), screen.outputSize);
+    const scene::Transform* camera = ctx.tryGet<const scene::Transform>(state.camera);
+    if (size.y <= 0.0F || camera == nullptr) {
+        return std::nullopt;
+    }
+    return camera->position2D() + ((pointer.position - (size * 0.5F)) * (kViewHeight / size.y));
+}
+
+void checkGround(GameState& state, bool free) {
+    state.inWalls += free ? 0U : 1U;
+    TESERRA_ASSERT(free, "something ended a frame inside a wall");
+}
+
+void puffAt(GameState& state, Vec2 at) {
+    if (state.puffCount < state.puffs.size()) {
+        state.puffs[state.puffCount++] = at;
+    }
+}
+
 void hurtBearer(ecs::SystemContext& ctx, GameState& state, f32 damage) {
     if (state.phase != RoundPhase::Playing || state.hurtCooldown > 0.0F || state.dash.safe > 0.0F ||
         state.stressEnemies > 0 || state.autoplay) {
@@ -690,16 +780,18 @@ void hurtBearer(ecs::SystemContext& ctx, GameState& state, f32 damage) {
     }
 }
 
-void playSound(ecs::SystemContext& ctx, GameState& state, const Art::Cue& cue, f32 volume) {
+void playSound(ecs::SystemContext& ctx, GameState& state, const Art::Cue& cue, f32 volume, f32 pitch) {
     const auto* audio = ctx.tryResource<const teserra::audio::Audio>();
     if (audio == nullptr || audio->engine == nullptr || cue.count == 0) {
         return;
     }
     // The mixer keeps a crowd of the same sound apart: so many at once, so soon again, the less important
     // giving way.
+    const f32 tone = cue.tones ? toneOf(state.soundCount) : 1.0F;
     const Art::Sound& clip = cue.variants[state.soundCount++ % cue.count];
     if (clip.isLoaded()) {
         (void)audio->engine->play(clip.get(), {.volume = cue.volume * volume,
+                                               .pitch = safePitch(pitch * tone, cue.pitch),
                                                .priority = cue.priority,
                                                .maxInstances = cue.most,
                                                .minInterval = cue.interval,
@@ -710,8 +802,9 @@ void playSound(ecs::SystemContext& ctx, GameState& state, const Art::Cue& cue, f
 
 void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs::Entity target, Enemy& enemy,
                  const Blow& blow) {
-    const f32 damage =
-        blow.damage * state.might * (state.buffs.active(Item::Bracelet) ? balance::kBraceletDamage : 1.0F);
+    const f32 damage = blow.damage * state.might *
+                       (state.buffs.active(Item::Bracelet) ? balance::kBraceletDamage : 1.0F) *
+                       (enemy.kind == EnemyKind::Lord ? state.boons.chiefDamage : state.boons.damage);
     state.healBank += std::min(damage, std::max(enemy.health, 0.0F)) * state.leech;
     enemy.health -= damage;
     const scene::Transform* transform = ctx.tryGet<const scene::Transform>(target);
@@ -751,54 +844,37 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
     commands.destroy(target);
     --state.enemies;
     ++state.kills;
-    if (state.puffCount < state.puffs.size()) {
-        state.puffs[state.puffCount++] = where;
+    puffAt(state, where);
+    // A long streak: faster arrows and richer gold for a while (#500). A stress run measures the same work as
+    // ever, so it counts none.
+    if (state.stressEnemies == 0 && countKill(state.streak)) {
+        state.banner = "Frenzy!";
+        state.bannerLeft = 2.0F;
+        state.shakeRequest += 0.5F;
+        playSound(ctx, state, art.rareOffer, 1.0F, 1.25F);
+        if (state.autoplay) {
+            TESERRA_LOG_INFO(teserra::LogCategory::App, "Lantern Rush: frenzy after {} in a row at {:.0f} s",
+                             state.streak.kills, state.seconds);
+        }
+    }
+    if (!blow.blast && state.taken(Upgrade::Bomb) > 0 && state.blastCount < state.blasts.size()) {
+        state.blasts[state.blastCount++] = where;
     }
     const Island& island = ctx.resource<const Island>();
     // Where it stood: its feet are on free ground, which the middle of its sprite may not be.
     const Vec2 stood = footing(where, specOf(enemy.kind).feet());
-    const auto dropGold = [&](Vec2 at, u32 xp) {
-        // Never out of reach in the water or behind a wall. All of a bag's footing has to be free, not only
-        // its middle: tiles it already overlaps would not stop it on its way to the bearer.
-        if (!canStand(island, at, kGoldWidth, kGoldFeet, 0.02F)) {
-            at = stood;
-        }
-        // A bag already lying there takes it, so a long fight does not leave thousands of them.
-        std::vector<ecs::Entity> lying;
-        scene::queryRadius(ctx.resource<const scene::CollisionState>(), at, kGoldMergeRadius, kSparkLayer,
-                           lying);
-        for (const ecs::Entity other : lying) {
-            if (Spark* bag = ctx.tryGet<Spark>(other);
-                bag != nullptr && !bag->homing && bag->popping < 0.0F) {
-                bag->xp += xp;
-                return;
-            }
-        }
-        if (state.gold >= kMaxGold) {
-            state.bankedXp += xp; // in the next bag that does drop
-            return;
-        }
-        ++state.gold;
-        xp += std::exchange(state.bankedXp, 0U);
-        const f32 width = xp > 1 ? 0.75F : 0.5F;
-        const ecs::Entity gold = commands.create();
-        commands.add<scene::Transform>(gold, scene::Transform{.position = {at, 0.0F}});
-        commands.add<scene::SpriteRenderer>(
-            gold, scene::SpriteRenderer{.texture = art.gold.texture,
-                                        .uv = art.gold.uv,
-                                        .size = {width, width * art.gold.size.y / art.gold.size.x},
-                                        .layer = layer::kLoot});
-        commands.add<scene::Collider>(gold,
-                                      scene::Collider{.size = Vec2{0.4F}, .layer = kSparkLayer, .mask = 0});
-        commands.add<Spark>(gold, Spark{.xp = xp});
+    const auto leave = [&](Vec2 at, u32 xp) {
+        // Never in the water or behind a wall, where it could not be seen to be got.
+        dropGold(ctx, state, art, canStand(island, at, kGoldWidth, kGoldFeet, 0.02F) ? at : stood,
+                 state.streak.frenzied() ? xp * balance::kFrenzyGold : xp);
     };
     if (enemy.kind == EnemyKind::Lord) {
         // A burst of 24 big bags in a ring.
         for (u32 i = 0; i < 24; ++i) {
             const f32 angle = 6.2831853F * static_cast<f32>(i) / 24.0F;
-            dropGold(stood +
-                         (Vec2{std::cos(angle), std::sin(angle)} * (1.0F + (0.6F * static_cast<f32>(i % 3)))),
-                     5);
+            leave(stood +
+                      (Vec2{std::cos(angle), std::sin(angle)} * (1.0F + (0.6F * static_cast<f32>(i % 3)))),
+                  5);
         }
         state.lord = {};
         state.lordFell = true;
@@ -806,7 +882,26 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
         dropLoot(ctx, state, art, enemy.kind, stood);
         return;
     }
-    dropGold(stood, enemy.xp);
+    leave(stood, enemy.xp);
+    if (target == state.treasure) {
+        // The treasure goblin's hoard: bags all round and a chest (#498).
+        for (u32 i = 0; i < balance::kHoardBags; ++i) {
+            const f32 angle = 6.2831853F * static_cast<f32>(i) / static_cast<f32>(balance::kHoardBags);
+            leave(stood +
+                      (Vec2{std::cos(angle), std::sin(angle)} * (1.0F + (0.7F * static_cast<f32>(i % 2)))),
+                  balance::kHoardXp);
+        }
+        spawnChest(ctx, art, stood, false);
+        state.treasure = {};
+        state.banner = "The hoard is yours!";
+        state.bannerLeft = 2.5F;
+        state.shakeRequest += 0.4F;
+        if (state.autoplay) {
+            TESERRA_LOG_INFO(teserra::LogCategory::App,
+                             "Lantern Rush omen: the treasure goblin falls at {:.0f} s", state.seconds);
+        }
+        return;
+    }
     dropLoot(ctx, state, art, enemy.kind, stood);
 }
 
@@ -828,8 +923,7 @@ void hitEnemies(ecs::SystemContext& ctx) {
     const scene::Transform* camera = ctx.tryGet<const scene::Transform>(state.camera);
     const Vec2 viewCenter = camera != nullptr ? camera->position2D() : Vec2{};
     const teserra::UVec2 output = ctx.resource<const scene::UiScreen>().outputSize;
-    const f32 aspect = output.y > 0 ? static_cast<f32>(output.x) / static_cast<f32>(output.y) : 16.0F / 9.0F;
-    const Vec2 viewHalf{kViewHeight * 0.5F * aspect, kViewHeight * 0.5F};
+    const Vec2 half = viewHalf(output.x, output.y);
     bool hit = false;
     for (auto [entity, transform, bolt] : ctx.view<scene::Transform, Bolt>()) {
         const Vec2 at = transform.position2D() + (bolt.velocity * dt);
@@ -838,8 +932,8 @@ void hitEnemies(ecs::SystemContext& ctx) {
         // Arrows fly over whatever stands: any goblin can be shot. One past the view's margin is spent
         // before it can hit anything.
         bool spent = bolt.life <= 0.0F ||
-                     (camera != nullptr && balance::arrowOutOfView(at.x - viewCenter.x, at.y - viewCenter.y,
-                                                                   viewHalf.x, viewHalf.y));
+                     (camera != nullptr &&
+                      balance::arrowOutOfView(at.x - viewCenter.x, at.y - viewCenter.y, half.x, half.y));
         touched.clear();
         scene::queryRadius(grid, at, 0.4F, kEnemyLayer, touched);
         for (const ecs::Entity target : touched) {
@@ -952,16 +1046,22 @@ void pulse(ecs::SystemContext& ctx) {
         state.pulseTimer -= dt;
         if (state.pulseTimer <= 0.0F) {
             state.pulseTimer = balance::pulseInterval(state.pulseLevel);
-            const ecs::Entity ring = commands.create();
-            commands.add<scene::Transform>(ring,
-                                           scene::Transform{.position = {playerPosition(ctx, state), 0.0F}});
-            commands.add<scene::SpriteRenderer>(
-                ring, scene::SpriteRenderer{.texture = art.ring,
-                                            .size = Vec2{0.1F},
-                                            .tint = {.r = 1.0F, .g = 0.96F, .b = 0.8F, .a = 0.9F},
-                                            .layer = layer::kRing});
-            commands.add<Pulse>(ring, Pulse{.maxRadius = balance::pulseRadius(state.pulseLevel),
-                                            .damage = balance::pulseDamage(state.pulseLevel)});
+            const auto ringAt = [&](Vec2 center, f32 damage) {
+                const ecs::Entity ring = commands.create();
+                commands.add<scene::Transform>(ring, scene::Transform{.position = {center, 0.0F}});
+                commands.add<scene::SpriteRenderer>(
+                    ring, scene::SpriteRenderer{.texture = art.ring,
+                                                .size = Vec2{0.1F},
+                                                .tint = {.r = 1.0F, .g = 0.96F, .b = 0.8F, .a = 0.9F},
+                                                .layer = layer::kRing});
+                commands.add<Pulse>(
+                    ring, Pulse{.maxRadius = balance::pulseRadius(state.pulseLevel), .damage = damage});
+            };
+            ringAt(playerPosition(ctx, state), balance::pulseDamage(state.pulseLevel));
+            for (const auto& [entity, transform, clone] : ctx.view<const scene::Transform, const Clone>()) {
+                ringAt(transform.position2D(),
+                       balance::pulseDamage(state.pulseLevel) * balance::kCloneDamage);
+            }
             playSound(ctx, state, art.pulse);
             state.shakeRequest += 0.18F;
         }
@@ -993,103 +1093,6 @@ void pulse(ecs::SystemContext& ctx) {
     }
 }
 
-// The level-up's cards, and what their rarity sets off: a sound per tier, and for an epic one a burst of
-// light around the bearer and a flash across the screen.
-void offerUpgrades(ecs::SystemContext& ctx, GameState& state) {
-    state.offer = drawOffer([&state] { return state.random(); }, state.upgradeLevels);
-    ++state.offerSerial;
-    state.chestOffer = false;
-    const Art& art = ctx.resource<const Art>();
-    playSound(ctx, state, state.offer.best() == Rarity::Rare ? art.rareOffer : art.levelUp);
-    if (state.autoplay) {
-        std::string line;
-        for (u32 i = 0; i < state.offer.count; ++i) {
-            const Upgrade upgrade = state.offer.choices[i];
-            const auto at = static_cast<usize>(upgrade);
-            std::format_to(std::back_inserter(line), "{}{} '{}'", i == 0 ? "" : ", ",
-                           kRarities[static_cast<usize>(kUpgrades[at].rarity)].name,
-                           upgradeText(upgrade, state.upgradeLevels[at] + 1));
-        }
-        TESERRA_LOG_INFO(teserra::LogCategory::App, "Lantern Rush offer at level {}: {}", state.level, line);
-    }
-}
-
-void collectSparks(ecs::SystemContext& ctx) {
-    GameState& state = ctx.resource<GameState>();
-    if (state.phase != RoundPhase::Playing) {
-        return;
-    }
-    const f32 dt = ctx.resource<const scene::Time>().deltaSeconds();
-    const Vec2 player = playerPosition(ctx, state);
-    // Sparks inside the pickup radius start flying to the player.
-    std::vector<ecs::Entity> inReach;
-    const f32 pickupReach = state.pickupRadius * (state.sky.is(Weather::Night) ? balance::kNightReach : 1.0F);
-    scene::queryRadius(ctx.resource<const scene::CollisionState>(), player, pickupReach, kSparkLayer,
-                       inReach);
-    for (const ecs::Entity entity : inReach) {
-        if (Spark* spark = ctx.tryGet<Spark>(entity)) {
-            spark->homing = true;
-        }
-    }
-    bool collected = false;
-    const Island& island = ctx.resource<const Island>();
-    const scene::Tilemap* map = mapOf(ctx, island);
-    const scene::TilemapLayer* walls = map != nullptr ? map->findLayer("collision") : nullptr;
-    if (walls == nullptr) {
-        return;
-    }
-    const scene::TilemapQuery query(*map, teserra::Mat4{1.0F});
-    for (auto [entity, transform, spark] : ctx.view<scene::Transform, Spark>()) {
-        if (spark.popping >= 0.0F) {
-            // Squashing on the bearer.
-            transform.setPosition2D(player);
-            spark.popping -= dt;
-            if (spark.popping < 0.0F) {
-                ctx.commands().destroy(entity);
-                --state.gold;
-            }
-            continue;
-        }
-        if (!spark.homing) {
-            continue;
-        }
-        const Vec2 offset = player - transform.position2D();
-        const f32 distance = teserra::math::length(offset);
-        if (distance < 0.4F) {
-            spark.popping = kPopSeconds;
-            scene::Tween tween;
-            static_cast<void>(tween.add(scene::TweenTrack::scale(
-                Vec3{1.7F, 0.5F, 1.0F}, Vec3{0.3F, 1.6F, 1.0F}, kPopSeconds, teserra::Ease::QuadOut)));
-            ctx.commands().add<scene::Tween>(entity, tween);
-            ctx.commands().remove<scene::Collider>(entity);
-            state.xp += spark.xp;
-            collected = true;
-            continue;
-        }
-        // Straight to the bearer; where something stands between, round it the way the goblins walk.
-        const Vec2 at = transform.position2D();
-        const f32 reach = std::min(distance, 12.0F * dt);
-        Vec2 next = walk(query, *walls, at, offset / distance * reach, kGoldWidth, kGoldFeet);
-        if (teserra::math::length(next - at) < reach * 0.5F) {
-            next = walk(query, *walls, at, island.way->field().sample(at) * reach, kGoldWidth, kGoldFeet);
-        }
-        transform.setPosition2D(next);
-        if (state.autoplay) {
-            checkGround(state, !island.walk.blocked(island.walk.cellAt(next)));
-        }
-    }
-    const Art& art = ctx.resource<const Art>();
-    if (collected) {
-        playSound(ctx, state, art.pickup);
-    }
-    if (state.xp >= state.xpForNextLevel() && state.stressEnemies == 0) { // a stress run never pauses
-        state.xp -= state.xpForNextLevel();
-        ++state.level;
-        offerUpgrades(ctx, state);
-        state.phase = RoundPhase::LevelUp;
-    }
-}
-
 void hurtPlayer(ecs::SystemContext& ctx) {
     GameState& state = ctx.resource<GameState>();
     if (state.phase != RoundPhase::Playing || state.hurtCooldown > 0.0F || state.dash.safe > 0.0F) {
@@ -1111,19 +1114,22 @@ void pointAway(ecs::SystemContext& ctx) {
     const scene::Transform* camera = ctx.tryGet<const scene::Transform>(state.camera);
     const teserra::UVec2 output = ctx.resource<const scene::UiScreen>().outputSize;
     const Vec2 center = camera != nullptr ? camera->position2D() : Vec2{};
-    const f32 aspect = output.y > 0 ? static_cast<f32>(output.x) / static_cast<f32>(output.y) : 16.0F / 9.0F;
-    const Vec2 half{kViewHeight * 0.5F * aspect, kViewHeight * 0.5F};
-    // What to point at, the chief and its chests first.
+    const Vec2 half = viewHalf(output.x, output.y);
+    // What to point at: a treasure goblin getting away, then the chief and its chests.
     std::array<std::pair<Vec2, Color>, kMarkers> targets{};
     usize count = 0;
     const auto point = [&](Vec2 at, Color color) {
-        const Vec2 away = at - center;
-        const bool hidden = std::abs(away.x) > half.x + 0.3F || std::abs(away.y) > half.y + 0.3F;
+        const bool hidden = outOfView(at, center, half, 0.3F);
         if (hidden && count < targets.size()) {
             targets[count++] = {at, color};
         }
     };
     if (state.phase == RoundPhase::Playing && camera != nullptr) {
+        if (!state.treasure.isNull() && ctx.tryGet<const Enemy>(state.treasure) != nullptr) {
+            if (const scene::Transform* runner = ctx.tryGet<const scene::Transform>(state.treasure)) {
+                point(runner->position2D(), kTreasureMarker);
+            }
+        }
         if (state.lord != ecs::Entity{} && ctx.tryGet<const Enemy>(state.lord) != nullptr) {
             if (const scene::Transform* lord = ctx.tryGet<const scene::Transform>(state.lord)) {
                 point(lord->position2D(), kBossMarker);
@@ -1135,6 +1141,17 @@ void pointAway(ecs::SystemContext& ctx) {
                     point(transform.position2D(), boss ? kBossMarker : kChestMarker);
                 }
             }
+        }
+        // And the nearest rune that can answer (#494), if there is a marker left for it.
+        std::optional<Vec2> rune;
+        for (const auto& [entity, each] : ctx.view<const Rune>()) {
+            if (each.rest <= 0.0F && (!rune || teserra::math::length(each.spot - center) <
+                                                   teserra::math::length(*rune - center))) {
+                rune = each.spot;
+            }
+        }
+        if (rune) {
+            point(*rune, kRuneMarker);
         }
     }
     // They breathe a little, to be noticed.
@@ -1202,14 +1219,14 @@ void weather(ecs::SystemContext& ctx) {
     }
 }
 
-// The epic flash: an ember-colored veil across the view that fades out, over the world and under the text.
+// The epic flash: a veil of light across the view that fades out, over the world and under the text.
 void screenFlash(ecs::SystemContext& ctx) {
     GameState& state = ctx.resource<GameState>();
     state.flashSeconds =
         std::max(0.0F, state.flashSeconds - ctx.resource<const scene::Time>().unscaledDeltaSeconds());
     const f32 left = state.flashSeconds / kEpicFlashSeconds;
-    Color color = kRarities[static_cast<usize>(Rarity::Epic)].color;
-    color.a = kEpicFlashAlpha * left * left;
+    // White-gold, as if the sky opened.
+    Color color{.r = 1.0F, .g = 0.84F, .b = 0.5F, .a = kEpicFlashAlpha * left * left};
     for (auto [entity, sprite, flash] : ctx.view<scene::SpriteRenderer, const ScreenFlash>()) {
         sprite.tint = color;
         sprite.visible = left > 0.0F;
@@ -1265,12 +1282,26 @@ void feel(ecs::SystemContext& ctx) {
         scale = state.flashSeconds > 0.0F ? 0.25F : 0.0F;
     }
     time.setTimeScale(scale);
+    if (state.phase == RoundPhase::Playing) {
+        tickStreak(state.streak, time.deltaSeconds());
+    }
+    // The arrival's blaze, shake and light (#491) go with the card screen.
+    if (state.phase != RoundPhase::LevelUp) {
+        state.sinceArrival = -1.0F;
+    } else if (state.sinceArrival >= 0.0F) {
+        state.sinceArrival += time.unscaledDeltaSeconds();
+    }
     if (state.epicReveal) {
         state.epicReveal = false;
         state.epicBurst = true;
         state.flashSeconds = kEpicFlashSeconds;
-        state.shakeRequest += 0.5F;
+        state.sinceArrival = 0.0F;
+        state.shakeRequest += 0.9F;
         playSound(ctx, state, ctx.resource<const Art>().epicOffer);
+        playSound(ctx, state, ctx.resource<const Art>().epicBass);
+        if (state.autoplay) {
+            TESERRA_LOG_INFO(teserra::LogCategory::App, "Lantern Rush: an EPIC card arrived");
+        }
     }
     if (state.hitStopRequest > 0.0F) {
         time.hitStop(state.hitStopRequest);
@@ -1524,6 +1555,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .readsResource<scene::UiScreen>()
         .reads<Enemy>()
         .reads<Chest>()
+        .reads<Rune>()
         .reads<Marker>()
         .writes<scene::Transform>()
         .writes<scene::SpriteRenderer>()
@@ -1537,6 +1569,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .reads<scene::Transform>()
         .after("lantern_follow_player");
     systems.add(Phase::Update, "lantern_chase", chase)
+        .reads<Bolting>()
         .writesResource<GameState>()
         .writesResource<Island>()
         .readsResource<Art>()
@@ -1555,6 +1588,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .readsResource<scene::CollisionState>()
         .readsResource<teserra::audio::Audio>()
         .reads<scene::Transform>()
+        .reads<Clone>()
         .after("lantern_chase");
     systems.add(Phase::Update, "lantern_hit_enemies", hitEnemies)
         .writes<Spark>()
@@ -1605,19 +1639,10 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .writes<scene::SpriteRenderer>()
         .writes<Enemy>()
         .writes<Pulse>()
+        .reads<Clone>()
         .after("lantern_embers");
-    systems.add(Phase::Update, "lantern_collect_sparks", collectSparks)
-        .writesResource<GameState>()
-        .readsResource<Island>()
-        .reads<scene::Tilemap>()
-        .readsResource<Art>()
-        .readsResource<scene::Time>()
-        .readsResource<scene::CollisionState>()
-        .readsResource<teserra::audio::Audio>()
-        .writes<scene::Transform>()
-        .writes<Spark>()
-        .writes<scene::Collider>()
-        .after("lantern_pulse");
+    addGold(level);
+    addAllies(level);
     systems.add(Phase::Update, "lantern_hurt_player", hurtPlayer)
         .writesResource<GameState>()
         .readsResource<Art>()
@@ -1681,10 +1706,14 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
     addLoot(level);
     addEvents(level, art);
     addWeather(level, art);
+    addPost(level);
+    addChiefs(level);
+    addRunes(level);
+    addWalls(level, art);
+    addOmens(level);
+    addRelics(level);
     return true;
 }
-
-namespace {
 
 void applyUpgrade(ecs::World& world, GameState& state, Upgrade upgrade) {
     const u32 level = ++state.upgradeLevels[static_cast<usize>(upgrade)];
@@ -1708,8 +1737,9 @@ void applyUpgrade(ecs::World& world, GameState& state, Upgrade upgrade) {
             state.pierce = level;
             break;
         case Upgrade::Vigor:
-            state.maxHealth = balance::maxHealth(level);
-            state.health = std::min(state.maxHealth, state.health + balance::kVigorHeal);
+            state.maxHealth = balance::maxHealth(level) * state.boons.health;
+            state.health =
+                std::min(state.maxHealth, state.health + (balance::kVigorHeal * state.boons.healing));
             break;
         case Upgrade::Embers: {
             state.emberDamage = balance::emberDamage(level);
@@ -1753,6 +1783,9 @@ void applyUpgrade(ecs::World& world, GameState& state, Upgrade upgrade) {
         case Upgrade::Storm:
         case Upgrade::Strike:
         case Upgrade::Aura:
+        case Upgrade::Bomb:
+        case Upgrade::BurnTrail:
+        case Upgrade::Ghost:
             break; // read from the levels where they act
         case Upgrade::Knockback:
             state.knockback = balance::knockbackFactor(level);
@@ -1768,17 +1801,6 @@ void applyUpgrade(ecs::World& world, GameState& state, Upgrade upgrade) {
     }
 }
 
-} // namespace
-
-void chooseUpgrade(ecs::World& world, usize index) {
-    GameState& state = world.resource<GameState>();
-    if (state.phase != RoundPhase::LevelUp || index >= state.offer.count) {
-        return;
-    }
-    applyUpgrade(world, state, state.offer.choices[index]);
-    state.phase = RoundPhase::Playing;
-}
-
 void startAutoplay(ecs::World& world) {
     GameState& state = world.resource<GameState>();
     // Every weapon from the start, so a demo (and a smoke run) shows them all.
@@ -1787,7 +1809,8 @@ void startAutoplay(ecs::World& world) {
     applyUpgrade(world, state, Upgrade::Pulse);
     for (const Upgrade each :
          {Upgrade::Venom, Upgrade::Frost, Upgrade::Blaze, Upgrade::Storm, Upgrade::Strike, Upgrade::Aura,
-          Upgrade::Ricochet, Upgrade::Knockback, Upgrade::Leech, Upgrade::Might}) {
+          Upgrade::Ricochet, Upgrade::Knockback, Upgrade::Leech, Upgrade::Might, Upgrade::Bomb,
+          Upgrade::BurnTrail, Upgrade::Ghost, Upgrade::Ghost}) {
         applyUpgrade(world, state, each);
     }
     // A mid-game crowd, a level-up three kills away and the Goblin Chief early, so a demo (and a smoke run)
@@ -1828,6 +1851,10 @@ void restart(ecs::World& world) {
         world.destroy(entity);
     }
     clearPowers(world);
+    clearAllies(world);
+    clearChiefs(world);
+    clearRunes(world);
+    clearWalls(world);
     clearLoot(world);
     clearEvents(world);
     clearWeather(world);

@@ -6,6 +6,7 @@
 
 #include "balance.hpp"
 
+#include <algorithm>
 #include <array>
 
 namespace lantern {
@@ -14,7 +15,7 @@ namespace lantern {
 /// ones far more often.
 inline constexpr std::array<teserra::u32, kRarityCount> kLevelWeights{
     kRarities[0].weight, kRarities[1].weight, kRarities[2].weight};
-inline constexpr std::array<teserra::u32, kRarityCount> kBossWeights{20, 50, 30};
+inline constexpr std::array<teserra::u32, kRarityCount> kBossWeights{10, 45, 45};
 
 inline constexpr teserra::usize kOfferSize = 3;
 
@@ -32,6 +33,36 @@ struct Offer {
         return result;
     }
 };
+
+/// How many different upgrades a rune can raise: taken at least once and not at their last level (#521).
+[[nodiscard]] inline teserra::u32 raisableCards(const std::array<teserra::u32, kUpgradeCount>& levels) {
+    teserra::u32 count = 0;
+    for (teserra::usize i = 0; i < kUpgradeCount; ++i) {
+        count += levels[i] > 0 && !atLastLevel(static_cast<Upgrade>(i), levels[i]) ? 1U : 0U;
+    }
+    return count;
+}
+
+/// Up to three different upgrades among those taken at least once and not at their last level (#521), for a
+/// rune (#494): fewer where fewer are held. `random()` returns a number in [0, 1).
+template <typename Random>
+[[nodiscard]] Offer drawOwned(const std::array<teserra::u32, kUpgradeCount>& levels, Random&& random) {
+    std::array<teserra::usize, kUpgradeCount> held{};
+    teserra::u32 count = 0;
+    for (teserra::usize i = 0; i < kUpgradeCount; ++i) {
+        if (levels[i] > 0 && !atLastLevel(static_cast<Upgrade>(i), levels[i])) {
+            held[count++] = i;
+        }
+    }
+    Offer offer;
+    while (offer.count < kOfferSize && count > 0) {
+        const auto pick =
+            std::min(static_cast<teserra::u32>(random() * static_cast<teserra::f32>(count)), count - 1);
+        offer.choices[offer.count++] = static_cast<Upgrade>(held[pick]);
+        held[pick] = held[--count];
+    }
+    return offer;
+}
 
 /// Draws three different upgrades that are not at their last level, given how often each was `taken`;
 /// `random()` returns a number in [0, 1). A tier with nothing left for this offer falls back to the next

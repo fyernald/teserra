@@ -24,7 +24,9 @@ enum class MenuAction : teserra::u8 {
     Mute,
     Fog,
     Pause,
-    Choose
+    Choose,
+    Reroll,
+    Map
 };
 
 struct MenuButton {
@@ -41,12 +43,17 @@ struct MenuRequests {
     bool pause = false;
     bool quit = false;
     bool volumesChanged = false;
+    /// Deal the screen's cards anew.
+    bool reroll = false;
     /// The card to apply, once its pick animation ran.
     std::optional<teserra::usize> choose;
 };
 
 /// Builds the screens in `level` and adds their systems. Call after buildArena().
 void buildHud(teserra::scene::Scene& level, const Art& art);
+
+/// Paints the island's map and adds it to the screens (mapview.cpp). Call after buildHud().
+[[nodiscard]] bool buildMapView(teserra::engine::App& app, teserra::scene::Scene& level, const Art& art);
 
 /// Picks card `index` of the level-up, as its keys do: ignored until the cards have arrived.
 void pickCard(teserra::ecs::World& world, teserra::usize index);

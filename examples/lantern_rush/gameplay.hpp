@@ -10,8 +10,13 @@
 #include "art.hpp"
 #include "balance.hpp"
 #include "dash.hpp"
+#include "gold.hpp"
 #include "items.hpp"
 #include "offer.hpp"
+#include "relics.hpp"
+#include "sound.hpp"
+#include "streak.hpp"
+#include "view.hpp"
 #include "weather.hpp"
 
 #include <algorithm>
@@ -66,6 +71,8 @@ struct Enemy {
     EnemyAction action = EnemyAction::Run;
     /// Whether it has its health bar (from its first hit).
     bool bar = false;
+    /// Whether it makes a move of its own, so the crowd's walking leaves it alone (a chief, #492).
+    bool held = false;
 };
 
 /// The fill of a damaged enemy's health bar: a child of the enemy, scaled by its health.
@@ -76,6 +83,30 @@ struct EnemyBar {
 /// An item lying on the ground.
 struct Pickup {
     Item item = Item::Meat;
+};
+
+/// A mine: ready, filling while the bearer holds its door, or resting.
+struct Shrine {
+    Vec2 door{};
+    f32 charge = 0.0F;
+    f32 rest = 0.0F;
+};
+
+/// A goblin running its own way (#498): a stampede straight across, or the treasure goblin fleeing.
+struct Bolting {
+    Vec2 way{};
+    f32 left = 0.0F;
+    f32 speed = 1.0F; ///< times its own
+    bool treasure = false;
+    f32 dropIn = 0.0F; ///< until its next bag
+};
+
+/// A rune stone (#494): where its circle is, how long the bearer has waited in it, and how long it stays dark
+/// once used.
+struct Rune {
+    Vec2 spot{};
+    f32 charge = 0.0F;
+    f32 rest = 0.0F;
 };
 
 /// A chest; a boss's deals cards.
@@ -122,12 +153,25 @@ struct Bolt {
     void remember(teserra::ecs::Entity enemy) noexcept { struck[strikes++ % struck.size()] = enemy; }
 };
 
-/// A bag of gold (XP) an enemy dropped; it flies to the player once inside the pickup radius.
+/// A copy of the bearer that fights along (#487); `side` is -1 on the left and 1 on the right.
+struct Clone {
+    teserra::f32 side = 1.0F;
+};
+
+/// A bag of gold (XP) an enemy dropped. It lies a while, trembles and is gone (gold.hpp); inside the pickup
+/// radius it flies to the bearer instead, over anything.
 struct Spark {
     u32 xp = 1;
     bool homing = false;
+    /// Who draws it in when not the bearer: a ghost (#489).
+    teserra::ecs::Entity to{};
     /// Seconds left of its squash once collected; negative while it is on the floor.
     f32 popping = -1.0F;
+    /// Seconds it still lies, where, how far along its tremble it is and how long it has flown.
+    f32 left = balance::kGoldSeconds;
+    Vec2 rest{};
+    f32 phase = 0.0F;
+    f32 flight = 0.0F;
 };
 
 /// One of a small pool of emitters that puff dust where goblins fall (`index` in the pool); the Goblin
@@ -153,6 +197,15 @@ enum class RoundPhase : teserra::u8 {
     Paused,
     LevelUp,
     GameOver,
+};
+
+/// What a card screen offers.
+enum class Deal : teserra::u8 {
+    LevelUp,   ///< upgrades, at a level reached
+    BossChest, ///< upgrades, rarer ones far more often
+    Chest,     ///< items to choose from (#486)
+    Rune,      ///< upgrades already held, one level more (#494)
+    Relic,     ///< one for the round, as it starts (#499)
 };
 
 /// The round: the player's stats, progress and the level-up on offer (a world resource).
@@ -186,18 +239,51 @@ struct GameState {
     f32 knockback = 1.0F;
     f32 leech = 0.0F;
     f32 healBank = 0.0F;
-    /// The items that last, the next chest, what lies around and whether the cards come from a boss chest.
+    /// The items that last, the next chest and what lies around.
     Buffs buffs{};
     f32 nextChestSeconds = balance::kFirstChestSeconds;
     u32 pickups = 0;
-    bool chestOffer = false;
-    /// Chests opened, which picks the demo's items in turn.
-    u32 chestsOpened = 0;
+    /// Item screens the demo has had, so it shows the clones often.
+    u32 demoChests = 0;
+    /// An item chosen from a chest, applied once the round goes on.
+    std::optional<Item> chosenItem{};
     /// The nearest chest or item, which the demo's bearer goes for.
     std::optional<Vec2> lootAt{};
+    /// Kills one after another, and the frenzy a long run of them sets off (#500).
+    Streak streak{};
+    /// The relic taken as the round started and what it changes (#499); whether it is still to be offered,
+    /// and whether its chest is still to be put down.
+    std::optional<lantern::Relic> relic{};
+    RelicEffects boons{};
+    std::array<lantern::Relic, kRelicChoices> relicCards{};
+    bool relicDue = true;
+    bool relicChest = false;
+    /// The island's omens (#498): how many have come, when the next does (negative: not yet set), the goblins
+    /// running their own way, the treasure goblin, and the banner naming what comes.
+    u32 omens = 0;
+    f32 nextOmen = -1.0F;
+    u32 bolting = 0;
+    teserra::ecs::Entity treasure{};
+    /// Where the demo's bearer runs after it.
+    std::optional<Vec2> chaseGoal{};
+    std::string_view banner{};
+    f32 bannerLeft = 0.0F;
+    /// Seconds until the next trail wall may be drawn (#496), and when the demo draws one.
+    f32 wallWait = 0.0F;
+    f32 wallDemoNext = 18.0F;
+    /// The map kept up by the HUD's button (#495).
+    bool mapPinned = false;
+    /// The rune stone the demo walks to and waits by, and when it next does (#494).
+    std::optional<Vec2> runeGoal{};
+    f32 nextRuneVisit = 12.0F;
     /// The living Goblin Chief, if any, and when the next one comes.
     teserra::ecs::Entity lord{};
     f32 nextLordSeconds = balance::kFirstLordSeconds;
+    /// Chiefs that have come this round.
+    u32 lords = 0;
+    /// Where goblins fell with the bomb card this frame, for their blasts (#488).
+    std::array<Vec2, balance::kMaxBlasts> blasts{};
+    u32 blastCount = 0;
     u32 pulseLevel = 0;
     f32 pulseTimer = 0.0F;
     /// Which way the bearer looks and whether it walks: what its clip shows.
@@ -215,6 +301,8 @@ struct GameState {
     /// Sounds played, which takes their variants in turn, and the time to the bearer's next step.
     u32 soundCount = 0;
     f32 stepSeconds = 0.0F;
+    /// The climb of gold gathered in a row.
+    Climb goldClimb{};
     /// The bearer's dash, and how often it was used (the demo logs it).
     Dash dash{};
     u32 dashes = 0;
@@ -234,14 +322,17 @@ struct GameState {
     u32 enemies = 0;
     u32 floating = 0;
     u32 remains = 0;
-    /// Bags of gold lying, and the XP waiting for one while too many do.
+    /// Bags of gold lying or flying.
     u32 gold = 0;
-    u32 bankedXp = 0;
     /// Enemies seen standing in a wall, which never should happen (counted by --autoplay runs).
     u32 inWalls = 0;
     u32 seed = 0x2545F491U;
-    /// The level-up on offer.
+    /// The card screen on offer: what it deals, how many cards (offer.count) and which upgrades or items.
+    Deal deal = Deal::LevelUp;
+    /// The screen on offer has used its one reroll (#485).
+    bool rerolled = false;
     Offer offer{};
+    std::array<Item, kChestChoices> itemCards{};
     /// Real seconds the epic screen flash still fades, and whether the burst around the bearer is due.
     f32 flashSeconds = 0.0F;
     bool epicBurst = false;
@@ -249,6 +340,11 @@ struct GameState {
     u32 offerSerial = 0;
     /// The epic card has just arrived: its sound, flash, burst and shake are due.
     bool epicReveal = false;
+    /// Real seconds since an EPIC card arrived on the screen now shown, or negative (#491).
+    f32 sinceArrival = -1.0F;
+    /// Seconds since a chief's slam last landed, or negative, and whether a chief rages (#492).
+    f32 sinceSlam = -1.0F;
+    bool chiefRaging = false;
     /// Feedback asked for this frame, applied by lantern_feel: frozen seconds and camera trauma.
     f32 hitStopRequest = 0.0F;
     f32 shakeRequest = 0.0F;
@@ -271,6 +367,8 @@ struct GameState {
     u32 stressEnemies = 0;
     /// The bearer wanders on its own and cannot die (--autoplay).
     bool autoplay = false;
+    /// A demo says once that a ghost has gathered (#489).
+    bool ghostGathered = false;
 
     /// How often an upgrade was taken.
     [[nodiscard]] u32 taken(Upgrade upgrade) const noexcept {
@@ -287,8 +385,11 @@ struct GameState {
 [[nodiscard]] bool buildArena(teserra::scene::Scene& level, const Art& art, teserra::u32 stressEnemies,
                               bool autoplay);
 
-/// Applies card `index` (below GameState::offer.count) of the level-up on offer and resumes the round.
-void chooseUpgrade(teserra::ecs::World& world, teserra::usize index);
+/// Applies card `index` (below GameState::offer.count) of the screen on offer and resumes the round.
+void chooseCard(teserra::ecs::World& world, teserra::usize index);
+
+/// Deals the cards of the screen on offer anew; once per screen.
+void rerollCards(teserra::ecs::World& world);
 
 /// The demo mode (--autoplay): the bearer cannot die, has every weapon and starts in a mid-game crowd.
 void startAutoplay(teserra::ecs::World& world);
@@ -301,10 +402,14 @@ void restart(teserra::ecs::World& world);
 TESERRA_COMPONENT(lantern::Player, "LanternPlayer");
 TESERRA_COMPONENT(lantern::Enemy, "LanternEnemy");
 TESERRA_COMPONENT(lantern::Bolt, "LanternBolt");
+TESERRA_COMPONENT(lantern::Clone, "LanternClone");
 TESERRA_COMPONENT(lantern::Ember, "LanternEmber");
 TESERRA_COMPONENT(lantern::Remains, "LanternRemains");
 TESERRA_COMPONENT(lantern::Pickup, "LanternPickup");
 TESERRA_COMPONENT(lantern::Chest, "LanternChest");
+TESERRA_COMPONENT(lantern::Rune, "LanternRune");
+TESERRA_COMPONENT(lantern::Shrine, "LanternShrine");
+TESERRA_COMPONENT(lantern::Bolting, "LanternBolting");
 TESERRA_COMPONENT(lantern::Fog, "LanternFog");
 TESERRA_COMPONENT(lantern::Leaves, "LanternLeaves");
 TESERRA_COMPONENT(lantern::Pulse, "LanternPulse");

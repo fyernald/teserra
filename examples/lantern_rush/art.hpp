@@ -98,6 +98,15 @@ struct Art {
     /// Two pieces of a jagged bolt of lightning, and the aura's circle: pixel art, made in code.
     std::array<Image, 2> zap;
     Image aura;
+    Image ghost; ///< the ghost friend (#489), also its card's icon
+    Image rays;  ///< the light turning behind an EPIC card (#491)
+    Image rune;  ///< a rune stone, lit and dark (#494)
+    Image runeDark;
+    Image wall;      ///< one cell of the trail wall (#497)
+    Image mapBearer; ///< the map's marks (#495)
+    Image mapChief;
+    Image mapChest;
+    Image mapMine;
     Image marker; ///< the arrowhead at the screen's edge (#471)
     Clip sheepIdle;
     Image raindrop; ///< a falling streak (#465)
@@ -124,6 +133,8 @@ struct Art {
         teserra::u32 most = 0;
         teserra::f32 interval = 0.0F;
         teserra::f32 pitch = 0.0F;
+        /// Whether its plays walk through a few tones (sound.hpp), as effects may but jingles may not.
+        bool tones = false;
     };
     Cue shoot;
     Cue hit;
@@ -138,6 +149,7 @@ struct Art {
     /// The level-up sounds of rarer offers: a chime, and a rising fanfare.
     Cue rareOffer;
     Cue epicOffer;
+    Cue epicBass; ///< the deep hit under an EPIC card's arrival (#491)
     Cue item;
     Cue chestOpen;
     Cue latch; ///< the click before a chest creaks open
