@@ -53,6 +53,44 @@ RenderView renderView(const Camera& camera, const Mat4& world, UVec2 targetSize,
             .target = camera.target};
 }
 
+std::optional<LightGrid> pixelLightGrid(const CameraData& camera, f32 pixelsPerUnit) noexcept {
+    // Orthographic and looking along z: only then are squares fixed in the world squares on the screen.
+    const bool orthographic = camera.projection[3][3] == 1.0F && camera.projection[2][3] == 0.0F;
+    const bool facing = std::abs(camera.view[2][0]) < 1.0e-4F && std::abs(camera.view[2][1]) < 1.0e-4F;
+    if (!(pixelsPerUnit > 0.0F) || !orthographic || !facing) {
+        return std::nullopt;
+    }
+    Vec2 low{0.0F};
+    Vec2 high{0.0F};
+    bool first = true;
+    for (const Vec2 corner : {Vec2{-1.0F, -1.0F}, Vec2{1.0F, -1.0F}, Vec2{1.0F, 1.0F}, Vec2{-1.0F, 1.0F}}) {
+        const Vec4 world = camera.inverseViewProjection * Vec4{corner.x, corner.y, 0.5F, 1.0F};
+        const Vec2 at{world.x / world.w, world.y / world.w};
+        low = first ? at : Vec2{std::min(low.x, at.x), std::min(low.y, at.y)};
+        high = first ? at : Vec2{std::max(high.x, at.x), std::max(high.y, at.y)};
+        first = false;
+    }
+    const Vec2 extent = high - low;
+    if (!std::isfinite(extent.x) || !std::isfinite(extent.y) || !(extent.x > 0.0F) || !(extent.y > 0.0F)) {
+        return std::nullopt;
+    }
+    // Sizes are rounded up to 8 texels, so a slowly zooming camera keeps its buffer; the margin below covers
+    // that rounding and the two texels a view that starts between cells needs.
+    constexpr u32 kStep = 8;
+    f32 cell = 1.0F / pixelsPerUnit;
+    while (std::max(extent.x, extent.y) / cell > static_cast<f32>(kMaxLightGridSize - (2 * kStep))) {
+        cell *= 2.0F;
+    }
+    const auto cells = [cell](f32 length) {
+        // The tolerance keeps rounding errors from changing the size as the camera moves.
+        const u32 needed = static_cast<u32>(std::ceil((length / cell) - 0.01F)) + 2;
+        return (needed + kStep - 1) / kStep * kStep;
+    };
+    return LightGrid{.min = {std::floor(low.x / cell) * cell, std::floor(low.y / cell) * cell},
+                     .cell = cell,
+                     .size = {cells(extent.x), cells(extent.y)}};
+}
+
 Vec3 worldToScreen(const CameraData& camera, const Vec3& point) noexcept {
     const Vec4 clip = camera.viewProjection * Vec4(point, 1.0F);
     const Vec3 ndc = Vec3(clip) / clip.w;

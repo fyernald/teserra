@@ -8,6 +8,7 @@
 #include <teserra/renderer/assets.hpp>
 #include <teserra/rhi_null/null_device.hpp>
 #include <teserra/scene/particles.hpp>
+#include <teserra/scene/render_components.hpp>
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/transform.hpp>
@@ -113,6 +114,25 @@ TEST_CASE("2D lights: the ambient light goes into the packet", "[scene][lights]"
     extract(level);
     CHECK_FALSE(extraction.packet.showLightBuffer);
     CHECK_FALSE(extraction.packet.lit());
+}
+
+TEST_CASE("2D lights: pixel-art lights take their texels from the PixelSnap", "[scene][lights]") {
+    Scene level("level");
+    addCamera(level);
+    level.world().resource<AmbientLight>() = {.pixelated = true, .bands = 4, .dither = true};
+
+    RenderExtraction& extraction = extract(level);
+    CHECK(extraction.packet.lightPixelsPerUnit == 0.0F); // no PixelSnap: smooth
+    CHECK(extraction.packet.lightBands == 4);
+    CHECK(extraction.packet.lightDither);
+
+    level.world().insertResource<PixelSnap>(PixelSnap{.pixelsPerUnit = 32.0F});
+    extract(level);
+    CHECK(extraction.packet.lightPixelsPerUnit == 32.0F);
+
+    level.world().resource<AmbientLight>().pixelated = false;
+    extract(level);
+    CHECK(extraction.packet.lightPixelsPerUnit == 0.0F);
 }
 
 TEST_CASE("2D lights: sprites and particles carry their emissive flag", "[scene][lights]") {

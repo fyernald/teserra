@@ -5,6 +5,7 @@
 
 #include <teserra/renderer/sprite_pass.hpp>
 
+#include <teserra/renderer/camera.hpp>
 #include <teserra/renderer/renderer.hpp>
 #include <teserra/rhi/buffer.hpp>
 #include <teserra/rhi_null/null_device.hpp>
@@ -442,4 +443,52 @@ TEST_CASE("Sprite pass: a sprite showing a target is not drawn into that target"
     CHECK(scene.sprites->stats().drawCalls == 3);
     scene.sprites->forgetTexture(minimapColor);
     scene.renderer->destroyRenderTarget(minimap);
+}
+
+TEST_CASE("2D lighting: pixel-art lights draw their own way, and moving creates nothing",
+          "[renderer][lights][allocation]") {
+    Scene scene(1);
+    scene.packet.sprites = {{.texture = scene.textures[0]}};
+    scene.packet.lights = {{.radius = 1.0F}};
+    const Camera camera{.projection = Orthographic{.height = 10.0F}};
+    Mat4 world{1.0F};
+    world[3] = Vec4{0.0F, 0.0F, 10.0F, 1.0F};
+    scene.packet.views[0] = renderView(camera, world, {320, 200});
+    scene.packet.lightPixelsPerUnit = 8.0F;
+
+    const std::vector<std::string> lines = scene.render();
+    CHECK(countStartingWith(lines, "BeginRenderPass") == 2);    // the light buffer's and the scene's
+    CHECK(countStartingWith(lines, "Draw vertexCount=6") == 2); // the light, and the grid over the view
+    CHECK(countStartingWith(lines, "Draw vertexCount=3") == 0);
+
+    const auto frame = [&](f32 x) {
+        world[3].x = x;
+        scene.packet.views[0] = renderView(camera, world, {320, 200});
+        scene.device->beginFrame();
+        rhi::CommandList& commands = scene.device->acquireCommandList();
+        scene.renderer->render(scene.packet, scene.target, commands);
+        scene.device->submit(commands);
+        scene.device->endFrame();
+    };
+    for (int warmUp = 0; warmUp < 3; ++warmUp) {
+        frame(0.0F);
+    }
+    const usize objects = scene.device->liveObjectCount();
+    u64 allocations = 0;
+    {
+        const test::AllocationCounter counter;
+        for (int i = 0; i < 20; ++i) {
+            frame(static_cast<f32>(i) * 0.03F);
+        }
+        allocations = counter.count();
+    }
+    CHECK(allocations == 0);
+    CHECK(scene.device->liveObjectCount() == objects);
+
+    // Back to smooth lights and again: each switch replaces the buffer.
+    scene.packet.lightPixelsPerUnit = 0.0F;
+    frame(0.0F);
+    scene.packet.lightPixelsPerUnit = 8.0F;
+    frame(0.0F);
+    CHECK(scene.device->liveObjectCount() >= objects);
 }

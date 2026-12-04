@@ -53,6 +53,14 @@ struct AmbientLight {
     f32 bufferScale = 0.5F;
     /// Shows the light buffer instead of applying it, for debugging.
     bool showBuffer = false;
+    /// Pixel-art lights: the light buffer has one texel per art pixel (the scene's PixelSnap gives its size)
+    /// on a grid fixed in the world, sampled nearest, so light falls on the art in the same squares it is
+    /// drawn in; bufferScale is not used. Without a PixelSnap, and in perspective views, lights stay smooth.
+    bool pixelated = false;
+    /// With pixelated: the steps of each light's falloff (0 smooth), and whether neighboring steps are mixed
+    /// by an ordered dither.
+    u32 bands = 0;
+    bool dither = false;
 };
 
 /// What flicker multiplies `light`'s intensity by at `seconds`, from 1 - flicker to 1: smooth, and the same
