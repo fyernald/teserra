@@ -45,6 +45,8 @@ A survivors-like crowd (#391): 5,000 enemies (0.7 units, on a layer that ignores
 
 `teserra_scene_bench "[collision]"`.
 
+`pushOutOfTiles` (#480): 200 boxes of 0.6 x 0.4 units under a new wall, reach 2, take 0.82 ms (about 4 µs a box) on the reference machine.
+
 ## Sprite animation (`scene/animation_bench.cpp`)
 
 10,000 `SpriteAnimation`s on a four-frame sheet, half looping, half ping-pong (#416). 50 samples, mean, Desktop A (Release): the animation system alone, **199 µs** a frame. `teserra_scene_bench "[animation]"`.

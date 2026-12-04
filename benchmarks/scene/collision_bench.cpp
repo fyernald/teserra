@@ -6,6 +6,8 @@
 #include <teserra/core/types.hpp>
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/scene.hpp>
+#include <teserra/scene/tile_queries.hpp>
+#include <teserra/scene/tilemap.hpp>
 #include <teserra/scene/transform.hpp>
 
 #include <catch2/benchmark/catch_benchmark.hpp>
@@ -118,5 +120,26 @@ TEST_CASE("Collision: 5,000 piled up that collide with nothing", "[scene][collis
     BENCHMARK("PostUpdate (transforms, collisions)") {
         level.run(ecs::Phase::PostUpdate);
         return level.world().resource<CollisionState>().overlapping.size();
+    };
+}
+
+// Pushing bodies out of tiles that appeared over them (a wall raised into a crowd).
+TEST_CASE("Collision: 200 boxes pushed out of a new wall", "[scene][collision][!benchmark]") {
+    Tilemap map{.tileSize = {1.0F, 1.0F}};
+    TilemapLayer& layer = map.addLayer("walls");
+    for (i32 x = 0; x < 64; ++x) {
+        layer.setTile({x, 4}, 1);
+    }
+    const TilemapQuery query(map, Mat4{1.0F});
+    BENCHMARK("200 x pushOutOfTiles, reach 2") {
+        f32 moved = 0.0F;
+        for (int i = 0; i < 200; ++i) {
+            const Vec3 center{static_cast<f32>(i % 60) + 1.3F, 4.1F + (0.004F * static_cast<f32>(i)), 0.0F};
+            const std::optional<Vec2> by = pushOutOfTiles(
+                query, map.layers[0], [](TileId tile) { return tile != kNoTile; },
+                colliderBounds(Collider{.size = {0.6F, 0.4F}}, center), 2.0F);
+            moved += by ? by->y : 0.0F;
+        }
+        return moved;
     };
 }

@@ -356,3 +356,74 @@ TEST_CASE("Collision grid: steady-state updates and queries allocate nothing",
     queryRadius(scene.level.world().resource<CollisionState>(), {0.0F, 0.0F}, 5.0F, ~0U, found);
     CHECK(counter.count() == 0);
 }
+
+TEST_CASE("Collision: a free box is not pushed, one in a tile leaves by the nearest side",
+          "[scene][collision]") {
+    Level level;
+    const TilemapQuery query(level.map, Mat4{1.0F});
+    const std::optional<Vec2> free = pushOutOfTiles(query, level.walls(), solid, unitBoxAt(0.0F, 1.5F), 2.0F);
+    REQUIRE(free);
+    CHECK(*free == Vec2{0.0F});
+    // Resting against a tile is free too.
+    CHECK(*pushOutOfTiles(query, level.walls(), solid, unitBoxAt(4.6F, 1.5F), 2.0F) == Vec2{0.0F});
+    // A little into the floor: up. A little into the wall from either side: back out that side.
+    const std::optional<Vec2> up = pushOutOfTiles(query, level.walls(), solid, unitBoxAt(0.0F, 0.2F), 2.0F);
+    REQUIRE(up);
+    CHECK(up->x == 0.0F);
+    CHECK(up->y == Approx(0.2F).margin(0.001));
+    const std::optional<Vec2> left = pushOutOfTiles(query, level.walls(), solid, unitBoxAt(4.9F, 2.5F), 2.0F);
+    REQUIRE(left);
+    CHECK(left->x == Approx(-0.3F).margin(0.001));
+    CHECK(left->y == 0.0F);
+    const std::optional<Vec2> right =
+        pushOutOfTiles(query, level.walls(), solid, unitBoxAt(6.2F, 2.5F), 2.0F);
+    REQUIRE(right);
+    CHECK(right->x == Approx(0.2F).margin(0.001));
+}
+
+TEST_CASE("Collision: pushed out of a corner and past every tile, never into another", "[scene][collision]") {
+    Level level;
+    const TilemapQuery query(level.map, Mat4{1.0F});
+    const auto freeAfter = [&](Aabb box) {
+        const std::optional<Vec2> by = pushOutOfTiles(query, level.walls(), solid, box, 3.0F);
+        REQUIRE(by);
+        const Aabb moved{box.min + Vec3{*by, 0.0F}, box.max + Vec3{*by, 0.0F}};
+        CHECK_FALSE(query.anyOverlapping(level.walls(), moved, solid));
+        return *by;
+    };
+    // In the corner of the floor and the wall: both axes.
+    const Vec2 corner = freeAfter(unitBoxAt(4.8F, 0.2F));
+    CHECK(corner.x < 0.0F);
+    CHECK(corner.y > 0.0F);
+    // A box wider than a tile, over the wall's top end.
+    freeAfter(colliderBounds(Collider{.size = {2.5F, 1.2F}}, {5.5F, 4.5F, 0.0F}));
+}
+
+TEST_CASE("Collision: between walls the open way is taken, and a shut-in box gets nothing",
+          "[scene][collision]") {
+    Tilemap map{.tileSize = {1.0F, 1.0F}};
+    TilemapLayer& layer = map.addLayer("walls");
+    // Two walls a tile apart and a ceiling-less shaft between them; the box is wider than the gap.
+    for (i32 y = 0; y < 3; ++y) {
+        layer.setTile({0, y}, kWall);
+        layer.setTile({2, y}, kWall);
+    }
+    const TilemapQuery query(map, Mat4{1.0F});
+    const Aabb wide = colliderBounds(Collider{.size = {1.4F, 0.8F}}, {1.5F, 2.3F, 0.0F});
+    const std::optional<Vec2> out = pushOutOfTiles(query, map.layers[0], solid, wide, 3.0F);
+    REQUIRE(out);
+    CHECK(out->x == 0.0F);
+    CHECK(out->y == Approx(3.0F - 1.9F).margin(0.001));
+    // Too far to the way out.
+    CHECK_FALSE(pushOutOfTiles(query, map.layers[0], solid, wide, 0.5F));
+}
+
+TEST_CASE("Collision: pushing a box out allocates nothing", "[scene][collision][allocation]") {
+    Level level;
+    const TilemapQuery query(level.map, Mat4{1.0F});
+    const test::AllocationCounter counter;
+    const std::optional<Vec2> by = pushOutOfTiles(query, level.walls(), solid, unitBoxAt(4.9F, 0.2F), 3.0F);
+    const u64 allocations = counter.count();
+    CHECK(by);
+    CHECK(allocations == 0);
+}
