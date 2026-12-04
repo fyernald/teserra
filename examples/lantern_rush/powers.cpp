@@ -108,7 +108,7 @@ void spawnZap(ecs::SystemContext& ctx, Powers& powers, const Art& art, Vec2 from
             piece, scene::SpriteRenderer{.texture = art.zap[i % art.zap.size()],
                                          .size = Vec2{length / static_cast<f32>(pieces), kZapPiece},
                                          .emissive = true,
-                                         .layer = layer::burst});
+                                         .layer = layer::kBurst});
         commands.add<Zap>(piece);
     }
     powers.spots[static_cast<usize>(SparkElement::Storm)].push_back(to);
@@ -515,7 +515,7 @@ void addPowers(scene::Scene& level, const Art& art) {
                                                                      .endColor = look.end,
                                                                      .blend = scene::SpriteBlend::Alpha,
                                                                      .emissive = true,
-                                                                     .layer = layer::burst});
+                                                                     .layer = layer::kBurst});
             level.add<Sparks>(emitter, Sparks{.element = static_cast<u32>(element), .index = i});
         }
     }
@@ -523,7 +523,7 @@ void addPowers(scene::Scene& level, const Art& art) {
     level.add<scene::Transform>(circle);
     level.add<scene::SpriteRenderer>(
         circle, scene::SpriteRenderer{
-                    .texture = art.aura, .tint = kBlazeColor, .layer = layer::ring, .visible = false});
+                    .texture = art.aura, .tint = kBlazeColor, .layer = layer::kRing, .visible = false});
     level.add<AuraCircle>(circle);
 
     using ecs::Phase;

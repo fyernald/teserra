@@ -49,8 +49,8 @@ constexpr std::array<Color, static_cast<usize>(Weather::Count)> kSkies{{
     {.r = 0.4F, .g = 0.48F, .b = 0.66F, .a = 1.0F},
     {.r = 1.0F, .g = 0.86F, .b = 0.62F, .a = 1.0F},
 }};
-const Vec2 kBreeze{0.22F, 0.0F};
-const Vec2 kGale{4.5F, 0.5F};
+constexpr Vec2 kBreeze{0.22F, 0.0F};
+constexpr Vec2 kGale{4.5F, 0.5F};
 constexpr f32 kRainPerSecond = 420.0F;
 constexpr f32 kLeavesPerSecond = 80.0F;
 constexpr f32 kGustsPerSecond = 28.0F;
@@ -176,7 +176,7 @@ void addWeather(scene::Scene& level, const Art& art) {
                                          .endColor = {.r = 0.6F, .g = 0.75F, .b = 1.0F, .a = 0.5F},
                                          .blend = scene::SpriteBlend::Alpha,
                                          .emissive = true,
-                                         .layer = layer::number,
+                                         .layer = layer::kNumber,
                                          .startAngle = 0.12F,
                                          .snapToPixels = true},
                   {-1.0F, 4.0F});
@@ -197,7 +197,7 @@ void addWeather(scene::Scene& level, const Art& art) {
                                          .startColor = {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 0.5F},
                                          .endColor = {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 0.0F},
                                          .blend = scene::SpriteBlend::Alpha,
-                                         .layer = layer::burst,
+                                         .layer = layer::kBurst,
                                          .startAngle = -1.49F,
                                          .snapToPixels = true},
                   {-11.0F, 0.0F});
@@ -215,7 +215,7 @@ void addWeather(scene::Scene& level, const Art& art) {
                                          .startColor = {.r = 0.8F, .g = 0.55F, .b = 0.08F, .a = 1.0F},
                                          .endColor = {.r = 0.7F, .g = 0.35F, .b = 0.05F, .a = 0.4F},
                                          .blend = scene::SpriteBlend::Alpha,
-                                         .layer = layer::burst,
+                                         .layer = layer::kBurst,
                                          .startAngleJitter = 3.14F,
                                          .angularVelocityJitter = 5.0F,
                                          .swayAmplitude = 0.35F,
