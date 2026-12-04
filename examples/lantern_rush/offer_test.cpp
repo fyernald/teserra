@@ -1,5 +1,4 @@
-// Lantern Rush's level-up draw (#445): three different open upgrades, tiers by the weights, falling back when
-// a tier has nothing left.
+// Lantern Rush's level-up draw (#445): three different upgrades, tiers by the weights; none runs out (#463).
 
 #include "offer.hpp"
 
@@ -33,14 +32,13 @@ Rarity rarityOf(Upgrade upgrade) {
 } // namespace
 
 TEST_CASE("Level-up offer: three different upgrades, the first card's tier by the weights", "[offer]") {
-    const std::array<u32, kUpgradeCount> levels{};
     Random random;
     std::array<u32, kRarityCount> first{};
     constexpr u32 kDraws = 100'000;
     u32 repeats = 0;
     u32 withEpic = 0;
     for (u32 draw = 0; draw < kDraws; ++draw) {
-        const Offer offer = drawOffer(levels, random);
+        const Offer offer = drawOffer(random);
         REQUIRE(offer.count == 3);
         repeats +=
             static_cast<u32>(offer.choices[0] == offer.choices[1] || offer.choices[0] == offer.choices[2] ||
@@ -56,31 +54,23 @@ TEST_CASE("Level-up offer: three different upgrades, the first card's tier by th
     CHECK(static_cast<f32>(withEpic) / kDraws == Catch::Approx(0.14F).margin(0.02));
 }
 
-TEST_CASE("Level-up offer: maxed upgrades are left out, and empty tiers fall back", "[offer]") {
-    std::array<u32, kUpgradeCount> levels{};
-    // Every common upgrade maxed: the cards come from the rare and epic ones.
-    for (usize i = 0; i < kUpgradeCount; ++i) {
-        if (kUpgrades[i].rarity == Rarity::Common) {
-            levels[i] = kUpgrades[i].maxLevel;
-        }
-    }
+TEST_CASE("Level-up offer: every upgrade stays in the pool", "[offer]") {
     Random random;
-    for (u32 draw = 0; draw < 1000; ++draw) {
-        const Offer offer = drawOffer(levels, random);
-        REQUIRE(offer.count == 3);
+    std::array<u32, kUpgradeCount> offered{};
+    for (u32 draw = 0; draw < 2000; ++draw) {
+        const Offer offer = drawOffer(random);
         for (u32 i = 0; i < offer.count; ++i) {
-            CHECK(rarityOf(offer.choices[i]) != Rarity::Common);
+            ++offered[static_cast<usize>(offer.choices[i])];
         }
     }
-    // Only one upgrade left, then none.
-    for (usize i = 0; i < kUpgradeCount; ++i) {
-        levels[i] = kUpgrades[i].maxLevel;
+    for (const u32 times : offered) {
+        CHECK(times > 50);
     }
-    levels[static_cast<usize>(Upgrade::Speed)] = 0;
-    const Offer one = drawOffer(levels, random);
-    REQUIRE(one.count == 1);
-    CHECK(one.choices[0] == Upgrade::Speed);
-    CHECK(one.best() == Rarity::Common);
-    levels[static_cast<usize>(Upgrade::Speed)] = kUpgrades[static_cast<usize>(Upgrade::Speed)].maxLevel;
-    CHECK(drawOffer(levels, random).count == 0);
+}
+
+TEST_CASE("Level-up offer: the card says what a level does", "[offer]") {
+    CHECK(upgradeText(Upgrade::ExtraBolt, kMaxArrows - 1) == "Multishot: +1 arrow");
+    CHECK(upgradeText(Upgrade::ExtraBolt, kMaxArrows) == "Multishot: +15% arrow damage");
+    CHECK(upgradeText(Upgrade::Embers, kMaxEmbers + 1) == "Fire spirits: hotter flames");
+    CHECK(upgradeText(Upgrade::Pierce, 50) == "Piercing arrows: pass one more goblin");
 }

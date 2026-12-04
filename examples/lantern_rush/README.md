@@ -23,7 +23,7 @@ It plays with the mouse alone, the keyboard alone or a gamepad alone.
 | `main.cpp` | The App, the input and the flow between title, round, level-up and game over |
 | `gameplay.cpp` | Components and systems: the rules, and the game feel (hit flash and push, hit-stop, shake, popping numbers) |
 | `hud.cpp` | The screens on the engine's UI layer: HUD, level-up cards and their animations, menus and settings |
-| `balance.hpp` | The numbers: upgrades with their rarity and maximum levels, weapons, the crowd |
+| `balance.hpp` | The numbers: upgrades with their rarity and what their levels add up to (none has a last level), weapons, the crowd |
 | `offer.hpp` | The level-up draw by rarity; `offer_test.cpp` checks it |
 | `art.cpp` | Loads `assets/`; makes the light effects, the Shade Lord's roar and the music in code |
 | `assets/` | Sprite sheets (`.sheet.json`), animation clips (`.anim.json`), floor tiles and sounds, mounted as `assets://` |

@@ -11,6 +11,7 @@
 #include "balance.hpp"
 #include "offer.hpp"
 
+#include <algorithm>
 #include <array>
 
 namespace lantern {
@@ -81,7 +82,14 @@ struct Bolt {
     f32 life = 1.2F;
     f32 damage = 10.0F;
     u32 pierce = 0; ///< enemies it passes through before it fades
-    teserra::ecs::Entity lastHit{};
+    /// The last goblins it went through, so it hurts each once while it is inside them.
+    std::array<teserra::ecs::Entity, 4> struck{};
+    u32 strikes = 0;
+
+    [[nodiscard]] bool went(teserra::ecs::Entity enemy) const noexcept {
+        return std::ranges::find(struck, enemy) != struck.end();
+    }
+    void remember(teserra::ecs::Entity enemy) noexcept { struck[strikes++ % struck.size()] = enemy; }
 };
 
 /// A bag of gold (XP) an enemy dropped; it flies to the player once inside the pickup radius.
@@ -171,7 +179,7 @@ struct GameState {
     /// Enemies seen standing in a wall, which never should happen (counted by --autoplay runs).
     u32 inWalls = 0;
     u32 seed = 0x2545F491U;
-    /// The level-up on offer (fewer than three cards once upgrades are maxed).
+    /// The level-up on offer.
     Offer offer{};
     /// Real seconds the epic screen flash still fades, and whether the burst around the bearer is due.
     f32 flashSeconds = 0.0F;

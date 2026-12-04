@@ -676,11 +676,11 @@ void hitEnemies(ecs::SystemContext& ctx) {
         scene::queryRadius(grid, at, 0.4F, kEnemyLayer, touched);
         for (const ecs::Entity target : touched) {
             Enemy* enemy = ctx.tryGet<Enemy>(target);
-            if (spent || enemy == nullptr || enemy->health <= 0.0F || target == bolt.lastHit) {
-                continue; // dead already this frame, or the goblin this arrow just passed through
+            if (spent || enemy == nullptr || enemy->health <= 0.0F || bolt.went(target)) {
+                continue; // dead already this frame, or a goblin this arrow went through
             }
             damageEnemy(ctx, state, art, target, *enemy, bolt.damage, bolt.velocity);
-            bolt.lastHit = target;
+            bolt.remember(target);
             hit = true;
             if (bolt.pierce == 0) {
                 spent = true;
@@ -795,24 +795,22 @@ void pulse(ecs::SystemContext& ctx) {
 
 // The level-up's cards, and what their rarity sets off: a sound per tier, and for an epic one a burst of
 // light around the bearer and a flash across the screen.
-bool offerUpgrades(ecs::SystemContext& ctx, GameState& state) {
-    state.offer = drawOffer(state.upgradeLevels, [&state] { return state.random(); });
-    if (state.offer.count == 0) {
-        return false;
-    }
+void offerUpgrades(ecs::SystemContext& ctx, GameState& state) {
+    state.offer = drawOffer([&state] { return state.random(); });
     ++state.offerSerial;
     const Art& art = ctx.resource<const Art>();
     play(ctx, state, state.offer.best() == Rarity::Rare ? art.rareOffer : art.levelUp, 0.7F, true);
     if (state.autoplay) {
         std::string line;
         for (u32 i = 0; i < state.offer.count; ++i) {
-            const UpgradeSpec& upgrade = kUpgrades[static_cast<usize>(state.offer.choices[i])];
+            const Upgrade upgrade = state.offer.choices[i];
+            const auto at = static_cast<usize>(upgrade);
             std::format_to(std::back_inserter(line), "{}{} '{}'", i == 0 ? "" : ", ",
-                           kRarities[static_cast<usize>(upgrade.rarity)].name, upgrade.text);
+                           kRarities[static_cast<usize>(kUpgrades[at].rarity)].name,
+                           upgradeText(upgrade, state.upgradeLevels[at] + 1));
         }
         TESERRA_LOG_INFO(teserra::LogCategory::App, "Lantern Rush offer at level {}: {}", state.level, line);
     }
-    return true;
 }
 
 void collectSparks(ecs::SystemContext& ctx) {
@@ -885,12 +883,8 @@ void collectSparks(ecs::SystemContext& ctx) {
     if (state.xp >= state.xpForNextLevel() && state.stressEnemies == 0) { // a stress run never pauses
         state.xp -= state.xpForNextLevel();
         ++state.level;
-        if (offerUpgrades(ctx, state)) {
-            state.phase = RoundPhase::LevelUp;
-        } else {
-            state.health = std::min(state.maxHealth, state.health + balance::kMaxedHeal);
-            play(ctx, state, art.levelUp, 0.7F, true);
-        }
+        offerUpgrades(ctx, state);
+        state.phase = RoundPhase::LevelUp;
     }
 }
 
@@ -1381,31 +1375,35 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
 namespace {
 
 void applyUpgrade(ecs::World& world, GameState& state, Upgrade upgrade) {
-    ++state.upgradeLevels[static_cast<usize>(upgrade)];
+    const u32 level = ++state.upgradeLevels[static_cast<usize>(upgrade)];
+    const auto taken = [&state](Upgrade of) { return state.upgradeLevels[static_cast<usize>(of)]; };
     switch (upgrade) {
         case Upgrade::Damage:
-            state.damage *= balance::kDamageStep;
+        case Upgrade::ExtraBolt:
+            state.bolts = balance::arrows(taken(Upgrade::ExtraBolt));
+            state.damage = balance::arrowDamage(taken(Upgrade::Damage), taken(Upgrade::ExtraBolt));
             break;
         case Upgrade::FireRate:
-            state.fireInterval *= balance::kFireIntervalStep;
-            break;
-        case Upgrade::ExtraBolt:
-            ++state.bolts;
+            state.fireInterval = balance::fireInterval(level);
             break;
         case Upgrade::Speed:
-            state.speed *= balance::kSpeedStep;
+            state.speed = balance::speed(level);
             break;
         case Upgrade::Reach:
-            state.pickupRadius *= balance::kReachStep;
+            state.pickupRadius = balance::pickupRadius(level);
             break;
         case Upgrade::Pierce:
-            ++state.pierce;
+            state.pierce = level;
             break;
         case Upgrade::Vigor:
-            state.maxHealth += balance::kVigorHealth;
+            state.maxHealth = balance::maxHealth(level);
             state.health = std::min(state.maxHealth, state.health + balance::kVigorHeal);
             break;
         case Upgrade::Embers: {
+            state.emberDamage = balance::emberDamage(level);
+            if (balance::embers(level) == state.embers) {
+                break; // the circle is full
+            }
             // One more ember; they share the circle evenly.
             const ecs::Entity ember = world.create();
             world.add<scene::Transform>(ember);
@@ -1428,8 +1426,6 @@ void applyUpgrade(ecs::World& world, GameState& state, Upgrade upgrade) {
                                               .blend = scene::SpriteBlend::Alpha,
                                               .layer = layer::loot});
             ++state.embers;
-            state.emberDamage =
-                balance::kEmberDamage + (balance::kEmberDamagePerExtra * static_cast<f32>(state.embers - 1));
             break;
         }
         case Upgrade::Pulse:

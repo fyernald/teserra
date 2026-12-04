@@ -515,14 +515,14 @@ void dealCards(ecs::SystemContext& ctx, GameState& state, const Hud& hud, Cards&
         const auto upgrade = static_cast<usize>(state.offer.choices[i]);
         const UpgradeSpec& spec = kUpgrades[upgrade];
         const RaritySpec& tier = kRarities[static_cast<usize>(spec.rarity)];
-        const usize colon = spec.text.find(':');
+        const u32 level = state.upgradeLevels[upgrade] + 1;
+        const std::string_view text = upgradeText(state.offer.choices[i], level);
+        const usize colon = text.find(':');
         setText(ctx, card.tier, std::string(tier.name));
-        setText(ctx, card.name, std::string(spec.text.substr(0, colon)));
-        setText(
-            ctx, card.detail,
-            std::string(colon == std::string_view::npos ? std::string_view{} : spec.text.substr(colon + 2)));
-        setText(ctx, card.level,
-                std::format("level {} / {}", state.upgradeLevels[upgrade] + 1, spec.maxLevel));
+        setText(ctx, card.name, std::string(text.substr(0, colon)));
+        setText(ctx, card.detail,
+                std::string(colon == std::string_view::npos ? std::string_view{} : text.substr(colon + 2)));
+        setText(ctx, card.level, std::format("level {}", level));
         if (scene::SpriteRenderer* ribbon = ctx.tryGet<scene::SpriteRenderer>(card.ribbon)) {
             ribbon->texture = spec.rarity == Rarity::Epic   ? art.ribbonRed
                               : spec.rarity == Rarity::Rare ? art.ribbonYellow
