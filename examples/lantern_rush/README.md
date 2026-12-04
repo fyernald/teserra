@@ -49,11 +49,11 @@ python art_source/make_assets.py <unpacked "Tiny Swords (Update 010)"> assets/ti
 python art_source/make_sounds.py <folder with the packs' .ogg files> assets/sounds
 ```
 
-The first needs Pillow, the second numpy and soundfile.
+The first needs Pillow, the second numpy and soundfile. The art pack is the download "TS_old version_CC0 Licensed" of [Tiny Swords](https://pixelfrog-assets.itch.io/tiny-swords).
 
 ## Credits
 
 The art and the sound effects are third-party and **not** covered by the repository's MIT license; see [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md#lantern-rush-art-and-sounds).
 
-- Art: *Tiny Swords* by Pixel Frog.
+- Art: [*Tiny Swords*](https://pixelfrog-assets.itch.io/tiny-swords) by Pixel Frog, the old version under CC0 1.0. It is used here for an example and tech demo, which the author was told about and had no objection to. The newer Tiny Swords packs have other terms and are not used.
 - Sound effects: Kenney's *Impact Sounds*, *RPG Audio* and *Music Jingles* (CC0).
