@@ -6,6 +6,7 @@
 
 #include "balance.hpp"
 
+#include <algorithm>
 #include <array>
 
 namespace lantern {
@@ -32,6 +33,15 @@ struct Offer {
         return result;
     }
 };
+
+/// How many different upgrades a rune can raise: taken at least once and not at their last level (#521).
+[[nodiscard]] inline teserra::u32 heldCards(const std::array<teserra::u32, kUpgradeCount>& levels) {
+    teserra::u32 count = 0;
+    for (teserra::usize i = 0; i < kUpgradeCount; ++i) {
+        count += levels[i] > 0 && !atLastLevel(static_cast<Upgrade>(i), levels[i]) ? 1U : 0U;
+    }
+    return count;
+}
 
 /// Up to three different upgrades among those taken at least once and not at their last level (#521), for a
 /// rune (#494): fewer where fewer are held. `random()` returns a number in [0, 1).

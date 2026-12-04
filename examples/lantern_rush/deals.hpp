@@ -29,6 +29,9 @@ struct CardFace {
 /// The card a demo takes: the clones if they are offered, else each in turn.
 [[nodiscard]] teserra::u32 demoPick(const GameState& state);
 
+/// Whether the screen's reroll could deal anything else.
+[[nodiscard]] bool canReroll(const GameState& state);
+
 /// The words above the cards.
 [[nodiscard]] std::string dealHeading(const GameState& state);
 

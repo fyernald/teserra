@@ -752,6 +752,7 @@ void animateCards(ecs::SystemContext& ctx) {
     if (scene::UiButton* reroll = ctx.tryGet<scene::UiButton>(hud.reroll)) {
         reroll->disabled = !ready || cards.picked != -1 || state.rerolled;
     }
+    setVisible(ctx, hud.reroll, canReroll(state));
     setText(ctx, hud.rerollText, state.rerolled ? "Rerolled" : "Reroll  (R / X)");
     if (cards.picked < 0) {
         return;

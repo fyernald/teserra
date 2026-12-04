@@ -157,7 +157,7 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
                 if (autoplay) {
                     if (lantern::cardsReady(world)) {
                         // The demo rerolls now and then, to show it.
-                        if (state.offerSerial % 4 == 3 && !state.rerolled &&
+                        if (state.offerSerial % 4 == 3 && !state.rerolled && lantern::canReroll(state) &&
                             state.deal != lantern::Deal::Chest) {
                             requests.reroll = true;
                         } else {

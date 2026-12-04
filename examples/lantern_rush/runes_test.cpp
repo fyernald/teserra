@@ -47,6 +47,7 @@ TEST_CASE("Lantern Rush: a rune offers only cards held, each once", "[lantern_ru
         next -= next >= 1.0F ? 1.0F : 0.0F;
         return next;
     };
+    CHECK(heldCards(levels) == 0);
     CHECK(drawOwned(levels, random).count == 0);
     levels[2] = 1;
     const Offer one = drawOwned(levels, random);
@@ -55,6 +56,7 @@ TEST_CASE("Lantern Rush: a rune offers only cards held, each once", "[lantern_ru
     levels[0] = 3;
     levels[5] = 1;
     levels[7] = 2;
+    CHECK(heldCards(levels) == 4);
     for (int draw = 0; draw < 50; ++draw) {
         const Offer offer = drawOwned(levels, random);
         REQUIRE(offer.count == kOfferSize);
