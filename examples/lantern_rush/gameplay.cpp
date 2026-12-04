@@ -82,6 +82,10 @@ constexpr f32 kTurnRate = 10.0F;
 // What a full cell costs the flow field, and how often that is looked at.
 constexpr scene::CrowdCongestion kCongestion{.freeBodies = 1, .costPerBody = 5, .maxCost = 100};
 constexpr f32 kCongestionEvery = 0.25F;
+// The edge markers, and their colors for chests and for the chief and what it leaves (#471).
+constexpr u32 kMarkers = 4;
+const Color kChestMarker{.r = 1.0F, .g = 0.65F, .b = 0.05F, .a = 1.0F};
+const Color kBossMarker{.r = 1.0F, .g = 0.08F, .b = 0.05F, .a = 1.0F};
 // The sea around the island, the color of the pack's water (#47ABA9), linear.
 const Color kSea{.r = 0.063F, .g = 0.407F, .b = 0.397F, .a = 1.0F};
 
@@ -148,10 +152,13 @@ void movePlayer(ecs::SystemContext& ctx) {
     if (const std::optional<u32> pad = input.firstGamepad()) {
         direction += input.stick(*pad, platform::GamepadStick::Left);
     }
-    // Holding the left button walks toward the mouse, for a game played with the mouse alone.
+    // Holding the left button walks toward the mouse, for a game played with the mouse alone; the right one
+    // dashes toward it.
     const auto& screen = ctx.resource<const scene::UiScreen>();
     const auto& pointer = ctx.resource<const scene::UiPointer>();
-    if (screen.mouseDown && !pointer.overUi) {
+    const bool clicked = input.wasPressed(platform::MouseButton::Right) && !pointer.overUi;
+    Vec2 toPointer{0.0F};
+    if ((screen.mouseDown && !pointer.overUi) || clicked) {
         const Vec2 size = scene::uiScreenSize(ctx.resource<const scene::UiSettings>(), screen.outputSize);
         const scene::Transform* camera = ctx.tryGet<const scene::Transform>(state.camera);
         if (size.y > 0.0F && camera != nullptr) {
@@ -159,10 +166,16 @@ void movePlayer(ecs::SystemContext& ctx) {
                 camera->position2D() + ((pointer.position - (size * 0.5F)) * (kViewHeight / size.y));
             const Vec2 offset = aim - playerPosition(ctx, state);
             if (teserra::math::length(offset) > 0.3F) {
-                direction += teserra::math::normalize(offset);
+                toPointer = teserra::math::normalize(offset);
             }
         }
     }
+    if (screen.mouseDown && !pointer.overUi) {
+        direction += toPointer;
+    }
+    const std::optional<u32> pad = input.firstGamepad();
+    const bool dashPressed = input.wasPressed(platform::Key::Space) || clicked ||
+                             (pad && input.wasPressed(*pad, platform::GamepadButton::South));
     Island& island = ctx.resource<Island>();
     if (state.autoplay) {
         direction = wander(state, island, playerPosition(ctx, state), dt);
@@ -180,11 +193,23 @@ void movePlayer(ecs::SystemContext& ctx) {
     if (walls == nullptr || transform == nullptr) {
         return;
     }
+    // Space, the gamepad's A or a right click dashes the way the bearer walks (or faces, standing); the demo
+    // dashes whenever it can.
+    state.dash.cool(dt);
+    if (dashPressed || state.autoplay) {
+        Vec2 way = clicked ? toPointer : direction;
+        if (teserra::math::length(way) < 0.1F) {
+            way = {state.facing == Facing::Left ? -1.0F : 1.0F, 0.0F};
+        }
+        if (state.dash.start(way)) {
+            ++state.dashes;
+            playSound(ctx, state, ctx.resource<const Art>().dash);
+        }
+    }
     const scene::TilemapQuery query(*map, teserra::Mat4{1.0F});
-    const Vec2 next =
-        walk(query, *walls, transform->position2D(),
-             direction * (state.speed * (state.buffs.active(Item::Boots) ? balance::kBootsSpeed : 1.0F) * dt),
-             kBearerWidth, kFeet);
+    const f32 pace = state.speed * (state.buffs.active(Item::Boots) ? balance::kBootsSpeed : 1.0F);
+    const Vec2 next = walk(query, *walls, transform->position2D(),
+                           (direction * (pace * dt)) + state.dash.take(dt), kBearerWidth, kFeet);
     const bool walked = teserra::math::length(next - transform->position2D()) > 0.5F * dt;
     state.stepSeconds = walked ? state.stepSeconds - dt : 0.0F;
     if (walked && state.stepSeconds <= 0.0F) {
@@ -1029,8 +1054,8 @@ void collectSparks(ecs::SystemContext& ctx) {
 
 void hurtPlayer(ecs::SystemContext& ctx) {
     GameState& state = ctx.resource<GameState>();
-    if (state.phase != RoundPhase::Playing || state.hurtCooldown > 0.0F || state.stressEnemies > 0 ||
-        state.autoplay) {
+    if (state.phase != RoundPhase::Playing || state.hurtCooldown > 0.0F || state.dash.safe > 0.0F ||
+        state.stressEnemies > 0 || state.autoplay) {
         return;
     }
     std::vector<ecs::Entity> touching;
@@ -1053,6 +1078,58 @@ void hurtPlayer(ecs::SystemContext& ctx) {
 
 // Hands this frame's banish spots to the puff emitters, one each, round the pool: an emitter moves there and
 // bursts; its particles live in the world, so the puffs it made before stay where they were.
+void pointAway(ecs::SystemContext& ctx) {
+    const GameState& state = ctx.resource<const GameState>();
+    const scene::Transform* camera = ctx.tryGet<const scene::Transform>(state.camera);
+    const teserra::UVec2 output = ctx.resource<const scene::UiScreen>().outputSize;
+    const Vec2 center = camera != nullptr ? camera->position2D() : Vec2{};
+    const f32 aspect = output.y > 0 ? static_cast<f32>(output.x) / static_cast<f32>(output.y) : 16.0F / 9.0F;
+    const Vec2 half{kViewHeight * 0.5F * aspect, kViewHeight * 0.5F};
+    // What to point at, the chief and its chests first.
+    std::array<std::pair<Vec2, Color>, kMarkers> targets{};
+    usize count = 0;
+    const auto point = [&](Vec2 at, Color color) {
+        const Vec2 away = at - center;
+        const bool hidden = std::abs(away.x) > half.x + 0.3F || std::abs(away.y) > half.y + 0.3F;
+        if (hidden && count < targets.size()) {
+            targets[count++] = {at, color};
+        }
+    };
+    if (state.phase == RoundPhase::Playing && camera != nullptr) {
+        if (state.lord != ecs::Entity{} && ctx.tryGet<const Enemy>(state.lord) != nullptr) {
+            if (const scene::Transform* lord = ctx.tryGet<const scene::Transform>(state.lord)) {
+                point(lord->position2D(), kBossMarker);
+            }
+        }
+        for (const bool boss : {true, false}) {
+            for (auto [entity, transform, chest] : ctx.view<const scene::Transform, const Chest>()) {
+                if (chest.boss == boss) {
+                    point(transform.position2D(), boss ? kBossMarker : kChestMarker);
+                }
+            }
+        }
+    }
+    // They breathe a little, to be noticed.
+    const f32 breath = 1.0F + (0.12F * std::sin(state.seconds * 6.0F));
+    for (auto [entity, transform, sprite, marker] :
+         ctx.view<scene::Transform, scene::SpriteRenderer, const Marker>()) {
+        sprite.visible = marker.index < count;
+        if (!sprite.visible) {
+            continue;
+        }
+        const auto [at, color] = targets[marker.index];
+        const Vec2 away = at - center;
+        // Inside the screen, clear of the clock and the chief's bar above and the weapons below.
+        const Vec2 edge{half.x - 0.8F, half.y - (away.y > 0.0F ? 2.9F : 1.7F)};
+        const f32 reach = std::min(edge.x / std::max(std::abs(away.x), 1.0e-4F),
+                                   edge.y / std::max(std::abs(away.y), 1.0e-4F));
+        transform.setPosition2D(center + (away * reach));
+        transform.setRotation2D(std::atan2(away.y, away.x));
+        transform.scale = {breath, breath, 1.0F};
+        sprite.tint = color;
+    }
+}
+
 void puffSmoke(ecs::SystemContext& ctx) {
     GameState& state = ctx.resource<GameState>();
     for (auto [entity, transform, emitter, puff] :
@@ -1138,7 +1215,7 @@ void hitLooks(ecs::SystemContext& ctx) {
         // The bearer flickers while safe after a hit.
         const bool flicker =
             state.hurtCooldown > 0.0F && (static_cast<int>(state.hurtCooldown * 20.0F) % 2 == 0);
-        sprite->tint.a = flicker ? 0.3F : 1.0F;
+        sprite->tint.a = flicker || state.dash.safe > 0.0F ? 0.45F : 1.0F;
     }
     for (auto [entity, transform, bar] : ctx.view<scene::Transform, const EnemyBar>()) {
         if (const Enemy* owner = ctx.tryGet<const Enemy>(bar.owner)) {
@@ -1357,6 +1434,17 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
     scene::setParent(world, fog, state.camera);
     world.resource<scene::Wind>().velocity = {0.22F, 0.0F};
 
+    for (u32 i = 0; i < kMarkers; ++i) {
+        const ecs::Entity marker = level.spawn();
+        level.add<scene::Transform>(marker);
+        level.add<scene::SpriteRenderer>(marker, scene::SpriteRenderer{.texture = art.marker,
+                                                                       .size = Vec2{0.8F},
+                                                                       .emissive = true,
+                                                                       .layer = layer::marker,
+                                                                       .visible = false});
+        level.add<Marker>(marker, Marker{.index = i});
+    }
+
     const ecs::Entity veil = level.spawn();
     level.add<scene::Transform>(veil);
     level.add<scene::SpriteRenderer>(veil, scene::SpriteRenderer{.texture = art.white,
@@ -1401,6 +1489,15 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .readsResource<scene::UiScreen>()
         .writes<scene::Transform>()
         .after("lantern_move_player");
+    systems.add(Phase::Update, "lantern_markers", pointAway)
+        .readsResource<GameState>()
+        .readsResource<scene::UiScreen>()
+        .reads<Enemy>()
+        .reads<Chest>()
+        .reads<Marker>()
+        .writes<scene::Transform>()
+        .writes<scene::SpriteRenderer>()
+        .after("lantern_follow_player");
     systems.add(Phase::Update, "lantern_spawn_waves", spawnWaves)
         .writesResource<GameState>()
         .readsResource<Island>()

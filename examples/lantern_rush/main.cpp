@@ -5,6 +5,7 @@
 //
 //   mouse, arrows, d-pad         menus: click, or move the focus and press Enter (gamepad A)
 //   WASD / arrows / left stick   move; or hold the left mouse button to walk toward the cursor
+//   Space, right click, A        dash (#471)
 //   1, 2, 3                      choose a level-up card
 //   Esc (or Back, Start)         pause and resume; Esc on the title and game-over screens quits
 //   M                            mute or unmute
@@ -180,8 +181,8 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
         const lantern::GameState& state = level.world().resource<lantern::GameState>();
         TESERRA_LOG_INFO(LogCategory::App,
                          "Lantern Rush demo: {:.0f} s played, level {}, {} goblins alive, {} fallen, "
-                         "{} times one stood in a wall",
-                         state.seconds, state.level, state.enemies, state.kills, state.inWalls);
+                         "{} dashes, {} times one stood in a wall",
+                         state.seconds, state.level, state.enemies, state.kills, state.dashes, state.inWalls);
     }
     log::flush();
     return exitCode;

@@ -9,6 +9,7 @@
 #include "arena.hpp"
 #include "art.hpp"
 #include "balance.hpp"
+#include "dash.hpp"
 #include "items.hpp"
 #include "offer.hpp"
 
@@ -82,6 +83,11 @@ struct Chest {
 };
 
 /// A one-shot effect (a skull, a blast) that is removed when its animation ends.
+/// One of the arrows at the screen's edge toward what is out of view (#471).
+struct Marker {
+    teserra::u32 index = 0;
+};
+
 struct Remains {
     f32 seconds = 0.0F;
 };
@@ -208,6 +214,9 @@ struct GameState {
     /// Sounds played, which takes their variants in turn, and the time to the bearer's next step.
     u32 soundCount = 0;
     f32 stepSeconds = 0.0F;
+    /// The bearer's dash, and how often it was used (the demo logs it).
+    Dash dash;
+    u32 dashes = 0;
     f32 spawnBudget = 0.0F;
     u32 enemies = 0;
     u32 floating = 0;

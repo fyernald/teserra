@@ -131,6 +131,21 @@ Rgba leaf(f32 x, f32 y) {
     return {.r = shade, .g = shade, .b = shade, .a = 1.0F};
 }
 
+// The edge marker (#471): a plump arrowhead pointing right, white with a dark rim to take any tint.
+constexpr u32 kArrowTexels = 12;
+Rgba arrow(f32 x, f32 y) {
+    // The share of the arrowhead's half height left at x, from the back to the tip.
+    const auto inside = [](f32 px, f32 py) { return px >= -0.8F && std::abs(py) <= 0.45F * (1.0F - px); };
+    if (!inside(x, y)) {
+        return {.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 0.0F};
+    }
+    constexpr f32 kTexel = 2.0F / static_cast<f32>(kArrowTexels);
+    const bool rim =
+        !inside(x - kTexel, y) || !inside(x + kTexel, y) || !inside(x, y - kTexel) || !inside(x, y + kTexel);
+    const f32 shade = rim ? 0.05F : 1.0F;
+    return {.r = shade, .g = shade, .b = shade, .a = 1.0F};
+}
+
 // A chiptune blip: a tone gliding from `from` to `to` Hz with a fast decay.
 std::vector<f32> tone(f32 seconds, f32 from, f32 to, f32 volume, bool square) {
     constexpr u32 kRate = 22'050;
@@ -321,6 +336,7 @@ bool loadArt(App& app, Art& art) {
     art.zap[0] = effect("zap-a", kZapTexels, [](f32 x, f32 y) { return zap(x, y, 1.0F); });
     art.zap[1] = effect("zap-b", kZapTexels, [](f32 x, f32 y) { return zap(x, y, -1.0F); });
     art.aura = effect("aura", kAuraTexels, aura);
+    art.marker = effect("marker", kArrowTexels, arrow);
 
     // The effects from files (art_source/make_sounds.py): their variants, then volume, priority, how many at
     // once, how soon again and the pitch's variation.
@@ -349,6 +365,7 @@ bool loadArt(App& app, Art& art) {
     art.item = cue({"item"}, 0.7F, 200, 1, 0.1F, 0.03F);
     art.chestOpen = cue({"chest"}, 0.7F, 200, 1, 0.1F, 0.05F);
     art.latch = cue({"latch"}, 0.6F, 205, 1, 0.1F, 0.05F);
+    art.dash = cue({"dash"}, 0.8F, 190, 1, 0.1F, 0.1F);
     art.card = cue({"card"}, 0.7F, 210, 1, 0.0F, 0.0F);
     const auto sound = [&](const std::string& name, const std::vector<f32>& samples) {
         return registry.load<AudioClip>("lantern://" + name,
@@ -376,9 +393,9 @@ bool loadArt(App& app, Art& art) {
         }
     }
     for (const Art::Image* each :
-         {&art.glow, &art.cardGlow, &art.ring, &art.leaf, &art.white, &art.aura, &art.zap[0], &art.zap[1],
-          &art.panel, &art.button, &art.buttonSelected, &art.buttonPressed, &art.ribbonBlue, &art.ribbonRed,
-          &art.ribbonYellow, &art.pause, &art.pauseSelected}) {
+         {&art.glow, &art.cardGlow, &art.ring, &art.leaf, &art.white, &art.aura, &art.marker, &art.zap[0],
+          &art.zap[1], &art.panel, &art.button, &art.buttonSelected, &art.buttonPressed, &art.ribbonBlue,
+          &art.ribbonRed, &art.ribbonYellow, &art.pause, &art.pauseSelected}) {
         loaded = loaded && ready(*each);
     }
     loaded = loaded && std::ranges::all_of(art.icons, ready) && std::ranges::all_of(art.items, ready) &&
@@ -387,7 +404,7 @@ bool loadArt(App& app, Art& art) {
     for (const Art::Cue* each :
          {&art.shoot, &art.hit, &art.death, &art.blast, &art.pickup, &art.hurt, &art.pulse, &art.step,
           &art.rustle, &art.levelUp, &art.rareOffer, &art.epicOffer, &art.item, &art.chestOpen, &art.latch,
-          &art.card, &art.lordRoar}) {
+          &art.dash, &art.card, &art.lordRoar}) {
         loaded = loaded &&
                  std::ranges::all_of(each->variants.begin(), each->variants.begin() + each->count, ready);
     }

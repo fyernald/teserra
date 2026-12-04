@@ -1,6 +1,6 @@
 # Lantern Rush
 
-The engine's showcase game: an original survivors-like built only on Teserra's public API. Goblins come at the bearer across an island, and the bearer's bow shoots the nearest one on its own. Fallen goblins drop gold (XP), and every level offers a choice of upgrades with no last level. Chests, items and a Goblin Chief that keeps coming back add to it. Survive as long as you can.
+The engine's showcase game: an original survivors-like built only on Teserra's public API. Goblins come at the bearer across an island, and the bearer's bow shoots the nearest one on its own. Fallen goblins drop gold (XP), and every level offers a choice of upgrades with no last level. Chests, items and a Goblin Chief that keeps coming back add to it, with arrows at the screen's edge toward those out of view. Survive as long as you can.
 
 It plays with the mouse alone, the keyboard alone or a gamepad alone.
 
@@ -8,6 +8,7 @@ It plays with the mouse alone, the keyboard alone or a gamepad alone.
 |---|---|
 | Mouse | Menus and cards: click. In a round: hold the left button to walk toward the cursor; the pause button is top right |
 | WASD / arrows (left stick) | Move |
+| Space, right click or A | Dash: a short burst nothing can hurt, then a wait (the blue bar under the health). A right click dashes toward the cursor |
 | Arrows or d-pad, then Enter or A | Move the focus in menus and press |
 | 1, 2, 3 | Choose a level-up card |
 | Esc (Back, Start) | Pause and resume; Esc quits from the title and game-over screens |
@@ -26,6 +27,7 @@ The settings (from the title or the pause screen) have the volumes, mute and a s
 | `gameplay.cpp` | Components and systems: the rules, the crowd (the engine's `CrowdGrid` and flow fields) and the game feel |
 | `powers.cpp` | The elements and cards: venom, frost, blaze, storm, sky strike, aura, leech and their effects |
 | `loot.cpp` | Chests, items and the buffs they give |
+| `dash.hpp` | The dash, tested on its own (`dash_test.cpp`) |
 | `arena.cpp` | The island from its Tiled map: collision, props, foam, trees and their falling leaves |
 | `hud.cpp` | The screens on the engine's UI layer: HUD, level-up cards and their animations, menus and settings |
 | `combat.hpp` | What the systems share: damage, sounds and the arrows' hits |
