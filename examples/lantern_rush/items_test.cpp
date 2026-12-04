@@ -62,6 +62,18 @@ TEST_CASE("Lantern Rush: a chest offers different items", "[lantern_rush][items]
     CHECK(last[1] != last[2]);
 }
 
+TEST_CASE("Lantern Rush: clones are an EPIC find that only chests hold", "[lantern_rush][items]") {
+    const ItemSpec& clone = kItems[static_cast<std::size_t>(Item::Clone)];
+    CHECK(clone.rarity == Rarity::Epic);
+    CHECK(clone.seconds == 15.0F);
+    CHECK(clone.dropWeight == 0);
+    CHECK(clone.chestWeight > 0);
+    CHECK(balance::kCloneDamage < 1.0F);
+    for (int i = 0; i < 10'000; ++i) {
+        CHECK(pickItem(static_cast<float>(i) / 10'000.0F, &ItemSpec::dropWeight) != Item::Clone);
+    }
+}
+
 TEST_CASE("Lantern Rush: a buff starts over when taken again and ends in its time", "[lantern_rush][items]") {
     Buffs buffs;
     buffs.take(Item::Boots);

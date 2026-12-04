@@ -29,6 +29,7 @@
 #include <teserra/teserra.hpp>
 
 #include "art.hpp"
+#include "deals.hpp"
 #include "gameplay.hpp"
 #include "hud.hpp"
 
@@ -156,10 +157,11 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
                 if (autoplay) {
                     if (lantern::cardsReady(world)) {
                         // The demo rerolls now and then, to show it.
-                        if (state.offerSerial % 4 == 3 && !state.rerolled) {
+                        if (state.offerSerial % 4 == 3 && !state.rerolled &&
+                            state.deal != lantern::Deal::Chest) {
                             requests.reroll = true;
                         } else {
-                            lantern::pickCard(world, state.offerSerial % state.offer.count);
+                            lantern::pickCard(world, lantern::demoPick(state));
                         }
                     }
                 } else if (input.wasPressed(Key::Digit1)) {

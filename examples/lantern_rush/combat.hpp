@@ -100,6 +100,13 @@ void addLoot(teserra::scene::Scene& level);
 /// Removes the chests and items lying around.
 void clearLoot(teserra::ecs::World& world);
 
+/// Asks for a puff of dust at `at`.
+void puffAt(GameState& state, Vec2 at);
+
+/// Adds who fights beside the bearer (allies.cpp) and removes them.
+void addAllies(teserra::scene::Scene& level);
+void clearAllies(teserra::ecs::World& world);
+
 /// Adds what the elements and cards need (their sparks, the aura's circle) and their systems.
 void addPowers(teserra::scene::Scene& level, const Art& art);
 

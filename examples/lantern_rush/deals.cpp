@@ -5,6 +5,7 @@
 
 #include "combat.hpp"
 
+#include <algorithm>
 #include <format>
 #include <iterator>
 #include <string_view>
@@ -91,11 +92,27 @@ std::string dealHeading(const GameState& state) {
     return std::format("Level {}!  Choose one", state.level);
 }
 
+u32 demoPick(const GameState& state) {
+    if (state.deal == Deal::Chest) {
+        for (u32 i = 0; i < state.offer.count; ++i) {
+            if (state.itemCards[i] == Item::Clone) {
+                return i;
+            }
+        }
+    }
+    return state.offerSerial % state.offer.count;
+}
+
 // The screen's cards, and what they set off: a sound by kind and rarity. An epic card's arrival is the HUD's.
 void deal(ecs::SystemContext& ctx, GameState& state, Deal kind) {
     state.deal = kind;
     state.rerolled = false;
     drawCards(state);
+    // The demo is offered the clones on every third chest, so it shows them.
+    if (state.autoplay && kind == Deal::Chest && state.demoChests++ % 3 == 0 &&
+        std::ranges::find(state.itemCards, Item::Clone) == state.itemCards.end()) {
+        state.itemCards[0] = Item::Clone;
+    }
     state.phase = RoundPhase::LevelUp;
     const Art& art = ctx.resource<const Art>();
     if (kind == Deal::LevelUp) {

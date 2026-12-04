@@ -125,6 +125,11 @@ struct Bolt {
     void remember(teserra::ecs::Entity enemy) noexcept { struck[strikes++ % struck.size()] = enemy; }
 };
 
+/// A copy of the bearer that fights along (#487); `side` is -1 on the left and 1 on the right.
+struct Clone {
+    teserra::f32 side = 1.0F;
+};
+
 /// A bag of gold (XP) an enemy dropped. It lies a while, trembles and is gone (gold.hpp); inside the pickup
 /// radius it flies to the bearer instead, over anything.
 struct Spark {
@@ -206,6 +211,8 @@ struct GameState {
     Buffs buffs{};
     f32 nextChestSeconds = balance::kFirstChestSeconds;
     u32 pickups = 0;
+    /// Item screens the demo has had, so it shows the clones often.
+    u32 demoChests = 0;
     /// An item chosen from a chest, applied once the round goes on.
     std::optional<Item> chosenItem{};
     /// The nearest chest or item, which the demo's bearer goes for.
@@ -326,6 +333,7 @@ void restart(teserra::ecs::World& world);
 TESERRA_COMPONENT(lantern::Player, "LanternPlayer");
 TESERRA_COMPONENT(lantern::Enemy, "LanternEnemy");
 TESERRA_COMPONENT(lantern::Bolt, "LanternBolt");
+TESERRA_COMPONENT(lantern::Clone, "LanternClone");
 TESERRA_COMPONENT(lantern::Ember, "LanternEmber");
 TESERRA_COMPONENT(lantern::Remains, "LanternRemains");
 TESERRA_COMPONENT(lantern::Pickup, "LanternPickup");

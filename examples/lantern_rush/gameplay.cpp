@@ -52,7 +52,6 @@ constexpr f32 kKnockShade = 7.0F;
 constexpr f32 kKnockBrute = 3.0F;
 constexpr f32 kKnockDecay = 12.0F;
 // The width of the bearer's feet, for walking.
-constexpr f32 kBearerWidth = 0.6F;
 // The room a bag needs where it is left, so that none lies in the water or inside a wall.
 constexpr f32 kGoldWidth = 0.3F;
 constexpr f32 kGoldFeet = 0.2F;
@@ -514,17 +513,8 @@ void chase(ecs::SystemContext& ctx) {
     }
 }
 
-void fire(ecs::SystemContext& ctx) {
-    GameState& state = ctx.resource<GameState>();
-    if (state.phase != RoundPhase::Playing) {
-        return;
-    }
-    state.fireTimer -= ctx.resource<const scene::Time>().deltaSeconds();
-    if (state.fireTimer > 0.0F) {
-        return;
-    }
-    // The nearest goblin in range.
-    const Vec2 from = playerPosition(ctx, state);
+// The way from `from` to the nearest goblin in range of an arrow.
+std::optional<Vec2> nearestGoblin(ecs::SystemContext& ctx, Vec2 from) {
     std::vector<ecs::Entity> inRange;
     scene::queryRadius(ctx.resource<const scene::CollisionState>(), from, kAimRange, kEnemyLayer, inRange);
     std::optional<Vec2> nearest;
@@ -539,22 +529,11 @@ void fire(ecs::SystemContext& ctx) {
             }
         }
     }
-    if (!nearest) {
-        state.fireTimer = 0.0F; // fire as soon as something comes in range
-        return;
-    }
-    state.fireTimer =
-        state.fireInterval * (state.buffs.active(Item::Quiver) ? balance::kQuiverInterval : 1.0F);
-    const Art& art = ctx.resource<const Art>();
-    const f32 aim = std::atan2(nearest->y, nearest->x);
-    // The archer's clip for this direction, from straight up (0) to straight down (4).
-    const f32 elevation = std::atan2(nearest->y, std::abs(nearest->x));
-    state.shot = static_cast<u32>(std::clamp(2.0F - std::round(elevation / 0.7853982F), 0.0F, 4.0F));
-    state.shootSeconds = kShootSeconds;
-    ++state.shotSerial;
-    if (!state.moving) {
-        state.facing = nearest->x < 0.0F ? Facing::Left : Facing::Right;
-    }
+    return nearest;
+}
+
+// A volley of the bearer's arrows from `from` toward the angle `aim`, each doing `damage`.
+void loose(ecs::SystemContext& ctx, GameState& state, const Art& art, Vec2 from, f32 aim, f32 damage) {
     ecs::Commands& commands = ctx.commands();
     // Arrows take the colors of the elements the bearer has, in turn.
     std::array<Color, 4> tints{};
@@ -586,9 +565,47 @@ void fire(ecs::SystemContext& ctx) {
         commands.add<Bolt>(bolt, Bolt{.velocity = Vec2{std::cos(angle), std::sin(angle)} * kBoltSpeed,
                                       .life = balance::arrowSeconds(ricochet) *
                                               (state.sky.is(Weather::Night) ? balance::kNightArrows : 1.0F),
-                                      .damage = state.damage,
+                                      .damage = damage,
                                       .pierce = state.pierce,
                                       .bounces = balance::bounces(ricochet)});
+    }
+}
+
+void fire(ecs::SystemContext& ctx) {
+    GameState& state = ctx.resource<GameState>();
+    if (state.phase != RoundPhase::Playing) {
+        return;
+    }
+    state.fireTimer -= ctx.resource<const scene::Time>().deltaSeconds();
+    if (state.fireTimer > 0.0F) {
+        return;
+    }
+    const Vec2 from = playerPosition(ctx, state);
+    const std::optional<Vec2> nearest = nearestGoblin(ctx, from);
+    if (!nearest) {
+        state.fireTimer = 0.0F; // fire as soon as something comes in range
+        return;
+    }
+    state.fireTimer =
+        state.fireInterval * (state.buffs.active(Item::Quiver) ? balance::kQuiverInterval : 1.0F);
+    const Art& art = ctx.resource<const Art>();
+    const f32 aim = std::atan2(nearest->y, nearest->x);
+    // The archer's clip for this direction, from straight up (0) to straight down (4).
+    const f32 elevation = std::atan2(nearest->y, std::abs(nearest->x));
+    state.shot = static_cast<u32>(std::clamp(2.0F - std::round(elevation / 0.7853982F), 0.0F, 4.0F));
+    state.shootSeconds = kShootSeconds;
+    ++state.shotSerial;
+    if (!state.moving) {
+        state.facing = nearest->x < 0.0F ? Facing::Left : Facing::Right;
+    }
+    loose(ctx, state, art, from, aim, state.damage);
+    // The clones loose the same volley, weaker, each at the goblin nearest to it (#487).
+    for (const auto& [entity, transform, clone] : ctx.view<const scene::Transform, const Clone>()) {
+        const Vec2 at = transform.position2D();
+        if (const std::optional<Vec2> theirs = nearestGoblin(ctx, at)) {
+            loose(ctx, state, art, at, std::atan2(theirs->y, theirs->x),
+                  state.damage * balance::kCloneDamage);
+        }
     }
     playSound(ctx, state, art.shoot);
 }
@@ -666,6 +683,12 @@ void spawnRemains(ecs::SystemContext& ctx, GameState& state, const Art::Clip& cl
                      .emissive = on == layer::kBurst, .layer = on, .sortDepth = -(at.y - (kFeet * scale))});
     commands.add<scene::SpriteAnimation>(remains, scene::SpriteAnimation{.clip = clip});
     commands.add<Remains>(remains);
+}
+
+void puffAt(GameState& state, Vec2 at) {
+    if (state.puffCount < state.puffs.size()) {
+        state.puffs[state.puffCount++] = at;
+    }
 }
 
 void hurtBearer(ecs::SystemContext& ctx, GameState& state, f32 damage) {
@@ -748,9 +771,7 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
     commands.destroy(target);
     --state.enemies;
     ++state.kills;
-    if (state.puffCount < state.puffs.size()) {
-        state.puffs[state.puffCount++] = where;
-    }
+    puffAt(state, where);
     const Island& island = ctx.resource<const Island>();
     // Where it stood: its feet are on free ground, which the middle of its sprite may not be.
     const Vec2 stood = footing(where, specOf(enemy.kind).feet());
@@ -917,16 +938,22 @@ void pulse(ecs::SystemContext& ctx) {
         state.pulseTimer -= dt;
         if (state.pulseTimer <= 0.0F) {
             state.pulseTimer = balance::pulseInterval(state.pulseLevel);
-            const ecs::Entity ring = commands.create();
-            commands.add<scene::Transform>(ring,
-                                           scene::Transform{.position = {playerPosition(ctx, state), 0.0F}});
-            commands.add<scene::SpriteRenderer>(
-                ring, scene::SpriteRenderer{.texture = art.ring,
-                                            .size = Vec2{0.1F},
-                                            .tint = {.r = 1.0F, .g = 0.96F, .b = 0.8F, .a = 0.9F},
-                                            .layer = layer::kRing});
-            commands.add<Pulse>(ring, Pulse{.maxRadius = balance::pulseRadius(state.pulseLevel),
-                                            .damage = balance::pulseDamage(state.pulseLevel)});
+            const auto ringAt = [&](Vec2 center, f32 damage) {
+                const ecs::Entity ring = commands.create();
+                commands.add<scene::Transform>(ring, scene::Transform{.position = {center, 0.0F}});
+                commands.add<scene::SpriteRenderer>(
+                    ring, scene::SpriteRenderer{.texture = art.ring,
+                                                .size = Vec2{0.1F},
+                                                .tint = {.r = 1.0F, .g = 0.96F, .b = 0.8F, .a = 0.9F},
+                                                .layer = layer::kRing});
+                commands.add<Pulse>(
+                    ring, Pulse{.maxRadius = balance::pulseRadius(state.pulseLevel), .damage = damage});
+            };
+            ringAt(playerPosition(ctx, state), balance::pulseDamage(state.pulseLevel));
+            for (const auto& [entity, transform, clone] : ctx.view<const scene::Transform, const Clone>()) {
+                ringAt(transform.position2D(),
+                       balance::pulseDamage(state.pulseLevel) * balance::kCloneDamage);
+            }
             playSound(ctx, state, art.pulse);
             state.shakeRequest += 0.18F;
         }
@@ -1421,6 +1448,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .readsResource<scene::CollisionState>()
         .readsResource<teserra::audio::Audio>()
         .reads<scene::Transform>()
+        .reads<Clone>()
         .after("lantern_chase");
     systems.add(Phase::Update, "lantern_hit_enemies", hitEnemies)
         .writes<Spark>()
@@ -1471,8 +1499,10 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .writes<scene::SpriteRenderer>()
         .writes<Enemy>()
         .writes<Pulse>()
+        .reads<Clone>()
         .after("lantern_embers");
     addGold(level);
+    addAllies(level);
     systems.add(Phase::Update, "lantern_hurt_player", hurtPlayer)
         .writesResource<GameState>()
         .readsResource<Art>()
@@ -1670,6 +1700,7 @@ void restart(ecs::World& world) {
         world.destroy(entity);
     }
     clearPowers(world);
+    clearAllies(world);
     clearLoot(world);
     clearEvents(world);
     clearWeather(world);

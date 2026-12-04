@@ -1,4 +1,4 @@
-add_executable(teserra_lantern_rush main.cpp arena.cpp arena.hpp art.cpp art.hpp balance.hpp combat.hpp dash.hpp deals.cpp deals.hpp events.cpp gameplay.cpp gameplay.hpp gold.cpp gold.hpp hud.cpp hud.hpp items.hpp loot.cpp offer.hpp powers.cpp sound.hpp status.hpp view.hpp weather.cpp weather.hpp)
+add_executable(teserra_lantern_rush main.cpp allies.cpp arena.cpp arena.hpp art.cpp art.hpp balance.hpp combat.hpp dash.hpp deals.cpp deals.hpp events.cpp gameplay.cpp gameplay.hpp gold.cpp gold.hpp hud.cpp hud.hpp items.hpp loot.cpp offer.hpp powers.cpp sound.hpp status.hpp view.hpp weather.cpp weather.hpp)
 target_link_libraries(teserra_lantern_rush PRIVATE Teserra::Engine)
 teserra_set_warnings(teserra_lantern_rush)
 # The showcase game is dogfooding: it may use only the public API.

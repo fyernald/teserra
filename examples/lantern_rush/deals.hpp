@@ -25,6 +25,9 @@ struct CardFace {
 /// Card `index` (below GameState::offer.count) of the screen on offer.
 [[nodiscard]] CardFace cardFace(const GameState& state, const Art& art, teserra::usize index);
 
+/// The card a demo takes: the clones if they are offered, else each in turn.
+[[nodiscard]] teserra::u32 demoPick(const GameState& state);
+
 /// The words above the cards.
 [[nodiscard]] std::string dealHeading(const GameState& state);
 

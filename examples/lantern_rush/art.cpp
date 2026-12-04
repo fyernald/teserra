@@ -131,6 +131,41 @@ Rgba leaf(f32 x, f32 y) {
     return {.r = shade, .g = shade, .b = shade, .a = 1.0F};
 }
 
+// Icons the art pack has none for, drawn as pixel art in code: 16 rows of 16 letters, each a color.
+using PixelArt = std::array<std::string_view, 16>;
+constexpr u32 kIconTexels = 64;
+
+Rgba pixelArt(const PixelArt& rows, f32 x, f32 y) {
+    const auto column = static_cast<usize>(std::clamp((x + 1.0F) * 8.0F, 0.0F, 15.0F));
+    const auto row = static_cast<usize>(std::clamp((1.0F - y) * 8.0F, 0.0F, 15.0F));
+    switch (rows[row][column]) {
+        case 'o': // outline
+            return {.r = 0.09F, .g = 0.1F, .b = 0.18F, .a = 1.0F};
+        case 'b':
+            return {.r = 0.2F, .g = 0.45F, .b = 0.85F, .a = 1.0F};
+        case 'c':
+            return {.r = 0.5F, .g = 0.8F, .b = 1.0F, .a = 1.0F};
+        case 'w':
+            return {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+        case 'r':
+            return {.r = 0.85F, .g = 0.18F, .b = 0.12F, .a = 1.0F};
+        case 'y':
+            return {.r = 1.0F, .g = 0.72F, .b = 0.15F, .a = 1.0F};
+        case 'g':
+            return {.r = 0.42F, .g = 0.45F, .b = 0.52F, .a = 1.0F};
+        default:
+            return {.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 0.0F};
+    }
+}
+
+// Two of the bearer, one behind the other.
+constexpr PixelArt kCloneIcon{
+    "................", "...oooo.........", "..occcco........", "..ocwcco........",
+    "..occcco.oooo...", "...oooo.obbbbo..", "..occccoobwbbo..", ".occccccobbbbo..",
+    ".occccccooooooo.", ".occccccobbbbbbo", ".occcccobbbbbbbo", ".occcccobbbbbbbo",
+    "..ooooo.obbbbbbo", "........obbbbbbo", ".........oooooo.", "................",
+};
+
 // The edge marker (#471): a plump arrowhead pointing right, white with a dark rim to take any tint.
 constexpr u32 kArrowTexels = 12;
 Rgba arrow(f32 x, f32 y) {
@@ -296,9 +331,9 @@ bool loadArt(App& app, Art& art) {
     art.chest = ui("chest");
     art.bossChest = ui("chest_boss");
     // In the order of Item.
-    constexpr std::array<std::string_view, kItemCount> kItemNames{"meat", "magnet", "bracelet", "boots",
-                                                                  "quiver"};
-    for (usize i = 0; i < kItemCount; ++i) {
+    // The last ones are painted in code below.
+    constexpr std::array<std::string_view, 5> kItemNames{"meat", "magnet", "bracelet", "boots", "quiver"};
+    for (usize i = 0; i < kItemNames.size(); ++i) {
         art.items[i] = ui(std::format("item_{}", kItemNames[i]));
     }
     // In the order of Upgrade.
@@ -321,6 +356,8 @@ bool loadArt(App& app, Art& art) {
     art.cardGlow =
         effect("card-glow", kCardGlowTexels, [](f32 x, f32 y) { return glow(x, y, kCardGlowTexels); });
     art.ring = effect("ring", kRingTexels, ring);
+    art.items[static_cast<usize>(Item::Clone)] =
+        effect("item-clone", kIconTexels, [](f32 x, f32 y) { return pixelArt(kCloneIcon, x, y); });
     const auto material = [&](const std::string& name) {
         const auto loaded =
             registry.load<renderer::Material>("assets://materials/" + name + ".material.json");

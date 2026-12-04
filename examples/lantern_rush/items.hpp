@@ -19,6 +19,7 @@ enum class Item : teserra::u8 {
     Bracelet, ///< more damage for a while
     Boots,    ///< faster for a while
     Quiver,   ///< shoots faster for a while
+    Clone,    ///< two copies of the bearer fight along for a while (#487): only from a chest
     Count,
 };
 
@@ -70,6 +71,13 @@ inline constexpr std::array<ItemSpec, kItemCount> kItems{{
      .seconds = 15.0F,
      .dropWeight = 15,
      .chestWeight = 20},
+    {.name = "Clones!",
+     .title = "Clones",
+     .detail = "Two copies of you join the fight",
+     .rarity = Rarity::Epic,
+     .seconds = 15.0F,
+     .dropWeight = 0,
+     .chestWeight = 6},
 }};
 
 namespace balance {
@@ -82,6 +90,9 @@ inline constexpr teserra::f32 kBraceletDamage = 1.4F;
 inline constexpr teserra::f32 kBootsSpeed = 1.3F;
 /// What the quiver leaves of the time between shots.
 inline constexpr teserra::f32 kQuiverInterval = 0.65F;
+/// What a clone's arrows and pulses do of the bearer's damage, and how far to each side it keeps.
+inline constexpr teserra::f32 kCloneDamage = 0.4F;
+inline constexpr teserra::f32 kCloneSpread = 1.4F;
 /// When the first chest appears, how often another does and how many wait at most.
 inline constexpr teserra::f32 kFirstChestSeconds = 20.0F;
 inline constexpr teserra::f32 kChestEverySeconds = 45.0F;

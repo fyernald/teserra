@@ -33,6 +33,8 @@ inline constexpr teserra::i16 kVeil = 18;
 
 /// How far below its position the feet of a character drawn at its art's size are, in world units.
 inline constexpr teserra::f32 kFeet = 0.4F;
+/// How wide the bearer stands on the ground.
+inline constexpr teserra::f32 kBearerWidth = 0.6F;
 
 /// A tree stands still until something brushes past its trunk.
 struct Tree {
