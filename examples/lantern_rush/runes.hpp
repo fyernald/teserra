@@ -59,7 +59,10 @@ template <typename Blocked>
     }
     for (int row = y - 1; row <= y + 1; ++row) {
         for (int column = x - 1; column <= x + 1; ++column) {
-            if (!reached[static_cast<teserra::usize>((row * width) + column)]) {
+            const teserra::usize cell =
+                (static_cast<teserra::usize>(row) * static_cast<teserra::usize>(width)) +
+                static_cast<teserra::usize>(column);
+            if (!reached[cell]) {
                 return false;
             }
         }

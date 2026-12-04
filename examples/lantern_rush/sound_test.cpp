@@ -10,7 +10,8 @@ using Catch::Approx;
 
 TEST_CASE("Lantern Rush: no pitch leaves the limits, however it is varied", "[lantern_rush][sound]") {
     for (const float variation : {0.0F, 0.05F, 0.1F}) {
-        for (float pitch = 0.2F; pitch < 3.0F; pitch += 0.05F) {
+        for (int step = 4; step < 60; ++step) {
+            const float pitch = static_cast<float>(step) * 0.05F; // 0.2 to 2.95
             const float start = safePitch(pitch, variation);
             CHECK(start * (1.0F - variation) >= kLowestPitch - 1.0e-4F);
             CHECK(start * (1.0F + variation) <= kHighestPitch + 1.0e-4F);

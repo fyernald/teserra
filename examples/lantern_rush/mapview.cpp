@@ -118,7 +118,7 @@ void showMap(ecs::SystemContext& ctx) {
     mark(ctx, map.chief, state.lord.isNull() ? std::nullopt : positionOf(state.lord), map.span);
 
     usize used = 0;
-    for (auto [entity, transform, chest] : ctx.view<const scene::Transform, const Chest>()) {
+    for (const auto& [entity, transform, chest] : ctx.view<const scene::Transform, const Chest>()) {
         if (used == map.chests.size()) {
             break;
         }
@@ -133,7 +133,7 @@ void showMap(ecs::SystemContext& ctx) {
 
     const Art& art = ctx.resource<const Art>();
     used = 0;
-    for (auto [entity, rune] : ctx.view<const Rune>()) {
+    for (const auto& [entity, rune] : ctx.view<const Rune>()) {
         if (used == map.runes.size()) {
             break;
         }
@@ -147,7 +147,7 @@ void showMap(ecs::SystemContext& ctx) {
     }
 
     used = 0;
-    for (auto [entity, shrine] : ctx.view<const Shrine>()) {
+    for (const auto& [entity, shrine] : ctx.view<const Shrine>()) {
         if (used == map.mines.size()) {
             break;
         }

@@ -10,7 +10,8 @@ TEST_CASE("Lantern Rush: a bag lies still, then trembles faster and faster", "[l
     CHECK(goldTremble(balance::kGoldSeconds) == 0.0F);
     CHECK(goldTremble(balance::kGoldTrembleSeconds) == 0.0F);
     float last = 0.0F;
-    for (float left = balance::kGoldTrembleSeconds - 0.1F; left > 0.0F; left -= 0.5F) {
+    for (int step = 0; step < static_cast<int>(balance::kGoldTrembleSeconds * 2.0F); ++step) {
+        const float left = balance::kGoldTrembleSeconds - 0.1F - (static_cast<float>(step) * 0.5F);
         CHECK(goldTremble(left) > last);
         last = goldTremble(left);
     }

@@ -393,7 +393,7 @@ void chiefs(ecs::SystemContext& ctx) {
     const Art& art = ctx.resource<const Art>();
     hazards(ctx, state, art, island, bearerFeet, dt);
     // A chief that has just come gets its mind.
-    for (auto [entity, transform, enemy] : ctx.view<const scene::Transform, const Enemy>()) {
+    for (const auto& [entity, transform, enemy] : ctx.view<const scene::Transform, const Enemy>()) {
         if (enemy.kind == EnemyKind::Lord && ctx.tryGet<const Chief>(entity) == nullptr) {
             ctx.commands().add<Chief>(entity, Chief{.ground = transform.position2D()});
         }

@@ -17,7 +17,6 @@ using teserra::Color;
 using teserra::f32;
 using teserra::u32;
 using teserra::Vec2;
-using teserra::math::length;
 
 namespace {
 

@@ -119,7 +119,7 @@ void runes(ecs::SystemContext& ctx) {
                            start.x, start.y, [&](int x, int y) { return island.walk.blocked({x, y}); });
     }
     std::vector<Vec2> spots;
-    for (auto [entity, rune] : ctx.view<const Rune>()) {
+    for (const auto& [entity, rune] : ctx.view<const Rune>()) {
         spots.push_back(rune.spot);
     }
     if (spots.size() < balance::kRunes) {

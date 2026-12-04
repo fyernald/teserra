@@ -12,12 +12,15 @@ namespace {
 // Ticks until something changes, for at most `most` seconds; returns it and the seconds it took.
 ChiefStep next(ChiefMind& mind, float distance, float health, float& took, float most = 10.0F) {
     constexpr float kStep = 0.01F;
-    for (took = kStep; took < most; took += kStep) {
+    const int ticks = static_cast<int>(most / kStep);
+    for (int tick = 1; tick <= ticks; ++tick) {
+        took = static_cast<float>(tick) * kStep;
         const ChiefStep step = tickChief(mind, kStep, distance, health, false);
         if (step.warned || step.acted || step.finished || step.enraged) {
             return step;
         }
     }
+    took = most;
     return {};
 }
 
@@ -69,7 +72,8 @@ TEST_CASE("Lantern Rush: flames go at the bearer and to both sides", "[lantern_r
 TEST_CASE("Lantern Rush: the first bolt is on the bearer and the others near", "[lantern_rush][chief]") {
     const teserra::Vec2 bearer{10.0F, 4.0F};
     CHECK(boltSpot(bearer, 0, 0.7F, 0.9F) == bearer);
-    for (float roll = 0.0F; roll < 1.0F; roll += 0.09F) {
+    for (int i = 0; i < 12; ++i) {
+        const float roll = static_cast<float>(i) * 0.09F;
         CHECK(teserra::math::length(boltSpot(bearer, 1, roll, roll) - bearer) <= balance::kLightningScatter);
     }
 }

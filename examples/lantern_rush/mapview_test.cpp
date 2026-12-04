@@ -55,7 +55,7 @@ TEST_CASE("Lantern Rush: the map shows the land, with a margin of sea", "[lanter
 TEST_CASE("Lantern Rush: the map is painted north up, one texel a cell", "[lantern_rush][map]") {
     const Span span = landSpan(8, 5, at, 0);
     const std::vector<std::byte> texels = paintMap(span, at);
-    REQUIRE(texels.size() == 3U * 2U * 4U);
+    REQUIRE(texels.size() == std::size_t{3} * 2 * 4);
     const auto red = [&](std::size_t column, std::size_t row) {
         return std::to_integer<int>(texels[((row * 3) + column) * 4]);
     };

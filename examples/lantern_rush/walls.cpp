@@ -43,7 +43,6 @@ namespace lantern {
 namespace ecs = teserra::ecs;
 namespace scene = teserra::scene;
 namespace platform = teserra::platform;
-using teserra::Color;
 using teserra::f32;
 using teserra::IVec2;
 using teserra::u32;
@@ -64,7 +63,6 @@ constexpr f32 kDemoEvery = 30.0F;
 constexpr f32 kDemoReach = 3.0F;
 
 void showLine(ecs::SystemContext& ctx, const Walls& walls) {
-    usize shown = 0;
     // A dot every few points, spread over the line.
     const usize every = std::max<usize>(2, (walls.line.size() / walls.dots.size()) + 1);
     for (usize i = 0; i < walls.dots.size(); ++i) {
@@ -76,7 +74,6 @@ void showLine(ecs::SystemContext& ctx, const Walls& walls) {
         if (scene::SpriteRenderer* sprite = ctx.tryGet<scene::SpriteRenderer>(walls.dots[i])) {
             sprite->visible = used;
         }
-        shown += used ? 1 : 0;
     }
 }
 
@@ -173,7 +170,7 @@ void tend(ecs::SystemContext& ctx, GameState& state, Walls& walls, Island& islan
 // The demo draws a wall across the nearest goblin now and then, so the push out of it shows too.
 void demoDraw(ecs::SystemContext& ctx, GameState& state, Walls& walls, const Island& island, Vec2 bearer) {
     std::optional<Vec2> nearest;
-    for (auto [entity, transform, enemy] : ctx.view<const scene::Transform, const Enemy>()) {
+    for (const auto& [entity, transform, enemy] : ctx.view<const scene::Transform, const Enemy>()) {
         const Vec2 at = transform.position2D();
         const f32 distance = length(at - bearer);
         if (distance > 1.5F && distance < 10.0F && (!nearest || distance < length(*nearest - bearer))) {

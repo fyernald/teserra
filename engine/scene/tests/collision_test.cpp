@@ -47,6 +47,9 @@ struct Level {
     Tilemap map{.tileSize = {1.0F, 1.0F}};
 };
 
+// Stands for "no way out" where a test goes on to check the way: no check expects it.
+constexpr f32 kNoWay = 99.0F;
+
 Aabb unitBoxAt(f32 x, f32 y) {
     return colliderBounds(Collider{.size = {0.8F, 0.8F}}, {x, y, 0.0F});
 }
@@ -369,18 +372,17 @@ TEST_CASE("Collision: a free box is not pushed, one in a tile leaves by the near
     // Resting against a tile is free too.
     CHECK(*pushOutOfTiles(query, level.walls(), solid, unitBoxAt(4.6F, 1.5F), 2.0F) == Vec2{0.0F});
     // A little into the floor: up. A little into the wall from either side: back out that side.
-    const std::optional<Vec2> up = pushOutOfTiles(query, level.walls(), solid, unitBoxAt(0.0F, 0.2F), 2.0F);
-    REQUIRE(up);
-    CHECK(up->x == 0.0F);
-    CHECK(up->y == Approx(0.2F).margin(0.001));
-    const std::optional<Vec2> left = pushOutOfTiles(query, level.walls(), solid, unitBoxAt(4.9F, 2.5F), 2.0F);
-    REQUIRE(left);
-    CHECK(left->x == Approx(-0.3F).margin(0.001));
-    CHECK(left->y == 0.0F);
-    const std::optional<Vec2> right =
-        pushOutOfTiles(query, level.walls(), solid, unitBoxAt(6.2F, 2.5F), 2.0F);
-    REQUIRE(right);
-    CHECK(right->x == Approx(0.2F).margin(0.001));
+    const Vec2 up =
+        pushOutOfTiles(query, level.walls(), solid, unitBoxAt(0.0F, 0.2F), 2.0F).value_or(Vec2{kNoWay});
+    CHECK(up.x == 0.0F);
+    CHECK(up.y == Approx(0.2F).margin(0.001));
+    const Vec2 left =
+        pushOutOfTiles(query, level.walls(), solid, unitBoxAt(4.9F, 2.5F), 2.0F).value_or(Vec2{kNoWay});
+    CHECK(left.x == Approx(-0.3F).margin(0.001));
+    CHECK(left.y == 0.0F);
+    const Vec2 right =
+        pushOutOfTiles(query, level.walls(), solid, unitBoxAt(6.2F, 2.5F), 2.0F).value_or(Vec2{kNoWay});
+    CHECK(right.x == Approx(0.2F).margin(0.001));
 }
 
 TEST_CASE("Collision: pushed out of a corner and past every tile, never into another", "[scene][collision]") {
@@ -412,10 +414,9 @@ TEST_CASE("Collision: between walls the open way is taken, and a shut-in box get
     }
     const TilemapQuery query(map, Mat4{1.0F});
     const Aabb wide = colliderBounds(Collider{.size = {1.4F, 0.8F}}, {1.5F, 2.3F, 0.0F});
-    const std::optional<Vec2> out = pushOutOfTiles(query, map.layers[0], solid, wide, 3.0F);
-    REQUIRE(out);
-    CHECK(out->x == 0.0F);
-    CHECK(out->y == Approx(3.0F - 1.9F).margin(0.001));
+    const Vec2 out = pushOutOfTiles(query, map.layers[0], solid, wide, 3.0F).value_or(Vec2{kNoWay});
+    CHECK(out.x == 0.0F);
+    CHECK(out.y == Approx(3.0F - 1.9F).margin(0.001));
     // Too far to the way out.
     CHECK_FALSE(pushOutOfTiles(query, map.layers[0], solid, wide, 0.5F));
 }

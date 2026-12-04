@@ -67,7 +67,8 @@ inline constexpr teserra::u32 kHoardXp = 4;
 [[nodiscard]] inline teserra::Vec2 stampedeSpot(teserra::Vec2 center, teserra::Vec2 way, teserra::u32 index) {
     const teserra::Vec2 across{-way.y, way.x};
     const auto place = static_cast<teserra::f32>(index % 7);
-    const auto rank = static_cast<teserra::f32>(index / 7);
+    const teserra::u32 full = index / 7; // ranks before this one
+    const auto rank = static_cast<teserra::f32>(full);
     return center - (way * (balance::kStampedeFrom + (rank * 1.2F))) +
            (across * (((place - 3.0F) * 1.3F) + (rank * 0.3F)));
 }

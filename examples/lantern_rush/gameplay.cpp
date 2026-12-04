@@ -928,8 +928,8 @@ void hitEnemies(ecs::SystemContext& ctx) {
         // Arrows fly over whatever stands: any goblin can be shot. One past the view's margin is spent
         // before it can hit anything.
         bool spent = bolt.life <= 0.0F ||
-                     (camera != nullptr && balance::arrowOutOfView(at.x - viewCenter.x, at.y - viewCenter.y,
-                                                                   half.x, half.y));
+                     (camera != nullptr &&
+                      balance::arrowOutOfView(at.x - viewCenter.x, at.y - viewCenter.y, half.x, half.y));
         touched.clear();
         scene::queryRadius(grid, at, 0.4F, kEnemyLayer, touched);
         for (const ecs::Entity target : touched) {
@@ -1114,7 +1114,6 @@ void pointAway(ecs::SystemContext& ctx) {
     std::array<std::pair<Vec2, Color>, kMarkers> targets{};
     usize count = 0;
     const auto point = [&](Vec2 at, Color color) {
-        const Vec2 away = at - center;
         const bool hidden = outOfView(at, center, half, 0.3F);
         if (hidden && count < targets.size()) {
             targets[count++] = {at, color};

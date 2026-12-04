@@ -8,6 +8,7 @@
 #include <array>
 #include <cmath>
 #include <format>
+#include <numbers>
 #include <string>
 #include <string_view>
 
@@ -733,7 +734,8 @@ void showArrival(ecs::SystemContext& ctx, const GameState& state, const Hud& hud
         rect->position = cardPlace(cards.epicCard, state.offer.count) + quake;
     }
     if (scene::Transform* turn = ctx.tryGet<scene::Transform>(hud.rays)) {
-        turn->setRotation2D(std::fmod(cards.time * 0.45F, 6.2831853F) - 3.1415926F);
+        constexpr f32 kPi = std::numbers::pi_v<f32>;
+        turn->setRotation2D(std::fmod(cards.time * 0.45F, 2.0F * kPi) - kPi);
         turn->setScale2D(Vec2{1.0F + (0.35F * blaze)});
     }
     if (scene::SpriteRenderer* sprite = ctx.tryGet<scene::SpriteRenderer>(hud.rays)) {

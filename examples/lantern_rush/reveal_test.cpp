@@ -13,7 +13,9 @@ TEST_CASE("Lantern Rush: an arrival rises in a blink and fades to nothing", "[la
     CHECK(arrivalPulse(0.0F) == 0.0F);
     CHECK(arrivalPulse(balance::kArrivalRise) == 1.0F);
     float last = 1.0F;
-    for (float since = balance::kArrivalRise + 0.05F; since < balance::kArrivalSeconds; since += 0.05F) {
+    const int falls = static_cast<int>((balance::kArrivalSeconds - balance::kArrivalRise) / 0.05F);
+    for (int step = 1; step < falls; ++step) {
+        const float since = balance::kArrivalRise + (static_cast<float>(step) * 0.05F);
         CHECK(arrivalPulse(since) <= last);
         last = arrivalPulse(since);
     }
@@ -24,7 +26,8 @@ TEST_CASE("Lantern Rush: an arrival rises in a blink and fades to nothing", "[la
 TEST_CASE("Lantern Rush: the cards shake within bounds and then rest in their places",
           "[lantern_rush][reveal]") {
     bool moved = false;
-    for (float since = 0.0F; since < balance::kQuakeSeconds; since += 0.01F) {
+    for (int step = 0; step < static_cast<int>(balance::kQuakeSeconds / 0.01F); ++step) {
+        const float since = static_cast<float>(step) * 0.01F;
         const teserra::Vec2 off = cardQuake(since);
         CHECK(std::abs(off.x) <= balance::kQuakeReach);
         CHECK(std::abs(off.y) <= balance::kQuakeReach);
