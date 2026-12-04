@@ -33,6 +33,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Changed
 
+- Lantern Rush goblins keep up with the bearer (#508): past the first minute their health grows faster, and with the bearer's level; contact damage grows with the level too; their speed rises a little with time and level, but stays under the bearer's walking pace.
 - Lantern Rush caps five strong cards (#521): Ricochet at level 5, Quick draw at 7, Shockwave at 3 and Multishot at 4. A card at its last level is not offered again, and the other cards still have no last level.
 - Lantern Rush is drawn with the Tiny Swords art (its CC0 version) and its text with the Zero Cool font (#440); both are credited in `THIRD_PARTY_NOTICES.md`.
 - Collision pairs: colliders that nothing in their grid cell can pair with are skipped (#459), so a pile of colliders that ignore one another, such as a horde of mask-0 enemies, no longer costs its size squared. The pairs are the same.
