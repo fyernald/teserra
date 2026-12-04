@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- Shaders of `teserra_add_shaders()` can `#include <teserra/camera.glsl>` (#466, [build-and-ci.md](docs/guides/build-and-ci.md#shaders-in-cmake)), so a game can write sprite materials with its own vertex shader.
 - Particles turn, swing and drift (#457, [renderer.md](docs/architecture/renderer.md#particles)): `ParticleEmitter` gets a start angle and a spin (each with a jitter), a sideways sway, `windInfluence` on the new `scene::Wind` resource and `snapToPixels`. Emitters that use none of them behave as before.
 - Audio for sounds that repeat (#458, [audio.md](docs/architecture/audio.md#voices)): `PlayParams` gets a `priority` (a full mixer gives its place to a more important sound), `maxInstances`, `minInterval`, `pitchVariation` and `volumeVariation`.
 - Flow field pathfinding (#439, [ecs.md](docs/architecture/ecs.md#flow-fields)): `scene::NavGrid` (from a tilemap layer), `scene::FlowField` (one search per goal gives every cell its direction, never cutting a corner), `scene::AsyncFlowField` (rebuilt on a worker when the goal leaves its cell) and `drawFlowField()`. A 128 × 128 field builds in about 1 ms on a Ryzen 7 5700X. In the prelude.
