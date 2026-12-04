@@ -7,7 +7,6 @@
 #include "balance.hpp"
 
 #include <array>
-#include <span>
 
 namespace lantern {
 
@@ -15,7 +14,7 @@ inline constexpr teserra::usize kOfferSize = 3;
 
 struct Offer {
     std::array<Upgrade, kOfferSize> choices{};
-    /// Cards on offer: fewer than three once most upgrades are maxed.
+    /// Cards on offer: none before the first level-up.
     teserra::u32 count = 0;
 
     /// The rarest tier among the cards; Common for an empty offer.
@@ -28,15 +27,12 @@ struct Offer {
     }
 };
 
-/// Draws an offer from the upgrades not yet at their maximum level. `levels` are the levels taken, indexed by
-/// Upgrade; `random()` returns a number in [0, 1). A tier with nothing left to offer falls back to the next
-/// lower one, and only if there is nothing below, to the next higher one.
+/// Draws three different upgrades; `random()` returns a number in [0, 1). A tier with nothing left for this
+/// offer falls back to the next lower one, and only if there is nothing below, to the next higher one.
 template <typename Random>
-[[nodiscard]] Offer drawOffer(std::span<const teserra::u32, kUpgradeCount> levels, Random&& random) {
+[[nodiscard]] Offer drawOffer(Random&& random) {
     std::array<bool, kUpgradeCount> open{};
-    for (teserra::usize i = 0; i < kUpgradeCount; ++i) {
-        open[i] = levels[i] < kUpgrades[i].maxLevel;
-    }
+    open.fill(true);
     teserra::u32 totalWeight = 0;
     for (const RaritySpec& tier : kRarities) {
         totalWeight += tier.weight;
@@ -71,7 +67,7 @@ template <typename Random>
             count = openOf(tier, found);
         }
         if (count == 0) {
-            break; // every upgrade is maxed or on offer already
+            break; // every upgrade is on offer already
         }
         const auto pick =
             std::min(static_cast<teserra::u32>(random() * static_cast<teserra::f32>(count)), count - 1);

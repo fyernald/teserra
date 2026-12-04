@@ -1,7 +1,7 @@
 #pragma once
 
-// Lantern Rush's numbers in one place (#444): the upgrades with their maximum levels, the weapons, the crowd
-// and the bearer. A tuning pass edits this file, not the rules.
+// Lantern Rush's numbers in one place (#444): the upgrades and what their levels add up to, the weapons, the
+// crowd and the bearer. A tuning pass edits this file, not the rules.
 
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
@@ -52,25 +52,46 @@ inline constexpr std::array<RaritySpec, kRarityCount> kRarities{{
     {.name = "EPIC", .weight = 5, .color = {.r = 0.8F, .g = 0.25F, .b = 1.0F, .a = 1.0F}},
 }};
 
+/// The most arrows of a shot and flames circling: more would only cost frame time, so further levels of those
+/// add damage instead.
+inline constexpr teserra::u32 kMaxArrows = 8;
+inline constexpr teserra::u32 kMaxEmbers = 8;
+
 struct UpgradeSpec {
     std::string_view text;
-    /// Times it can be taken in a round; a maxed upgrade is no longer offered.
-    teserra::u32 maxLevel = 1;
     Rarity rarity = Rarity::Common;
+    /// What the card says past `fullLevels`, where a level does something else; empty if all are alike.
+    std::string_view beyond{};
+    teserra::u32 fullLevels = 0;
 };
 
-/// In the order of Upgrade.
+/// In the order of Upgrade. None has a last level (#463).
 inline constexpr std::array<UpgradeSpec, kUpgradeCount> kUpgrades{{
-    {.text = "Sharp arrows: +25% damage", .maxLevel = 5},
-    {.text = "Quick draw: shoot 15% faster", .maxLevel = 5},
-    {.text = "Multishot: +1 arrow", .maxLevel = 3, .rarity = Rarity::Epic},
-    {.text = "Swift feet: +8% speed", .maxLevel = 4},
-    {.text = "Long reach: +30% pickup radius", .maxLevel = 4},
-    {.text = "Piercing arrows: pass one more goblin", .maxLevel = 3, .rarity = Rarity::Rare},
-    {.text = "Vigor: +20 max health, heal 40", .maxLevel = 5},
-    {.text = "Fire spirits: one more flame circling you", .maxLevel = 4, .rarity = Rarity::Rare},
-    {.text = "Shockwave: a ring of force, wider and sooner", .maxLevel = 5, .rarity = Rarity::Epic},
+    {.text = "Sharp arrows: +25% damage", .beyond = "Sharp arrows: more damage", .fullLevels = 5},
+    {.text = "Quick draw: shoot faster"},
+    {.text = "Multishot: +1 arrow",
+     .rarity = Rarity::Epic,
+     .beyond = "Multishot: +15% arrow damage",
+     .fullLevels = kMaxArrows - 1},
+    {.text = "Swift feet: move faster"},
+    {.text = "Long reach: gather from farther"},
+    {.text = "Piercing arrows: pass one more goblin", .rarity = Rarity::Rare},
+    {.text = "Vigor: +20 max health, heal 40"},
+    {.text = "Fire spirits: one more flame circling you",
+     .rarity = Rarity::Rare,
+     .beyond = "Fire spirits: hotter flames",
+     .fullLevels = kMaxEmbers},
+    {.text = "Shockwave: a ring of force, wider and sooner",
+     .rarity = Rarity::Epic,
+     .beyond = "Shockwave: a stronger blow",
+     .fullLevels = 5},
 }};
+
+/// The text of the card that would bring `upgrade` to `level`: "name: what it does".
+[[nodiscard]] constexpr std::string_view upgradeText(Upgrade upgrade, teserra::u32 level) {
+    const UpgradeSpec& spec = kUpgrades[static_cast<teserra::usize>(upgrade)];
+    return !spec.beyond.empty() && level > spec.fullLevels ? spec.beyond : spec.text;
+}
 
 namespace balance {
 
@@ -89,15 +110,79 @@ inline constexpr f32 kSpeedStep = 1.08F;
 inline constexpr f32 kReachStep = 1.3F;
 inline constexpr f32 kVigorHealth = 20.0F;
 inline constexpr f32 kVigorHeal = 40.0F;
-/// Healed at a level-up when every upgrade is maxed.
-inline constexpr f32 kMaxedHeal = 25.0F;
 
 // Embers: each burns a shade at most once per interval.
 inline constexpr f32 kEmberDamage = 6.0F;
 inline constexpr f32 kEmberDamagePerExtra = 1.0F;
 inline constexpr f32 kEmberBurnInterval = 0.6F;
 
-// The light pulse, by level (1 to its maximum). It never one-shots a Shade, which starts with 10 health.
+// What the levels of an upgrade add up to, from none taken. The first levels are as strong as they were with
+// caps, later ones add less where more would break the game, and everything stays bounded or grows by sums.
+
+[[nodiscard]] constexpr f32 power(f32 base, u32 exponent) {
+    f32 result = 1.0F;
+    for (u32 i = 0; i < exponent; ++i) {
+        result *= base;
+    }
+    return result;
+}
+
+/// 1 with no level; the first adds `first`, each further one a share less, and all of them together `most`.
+[[nodiscard]] constexpr f32 saturating(u32 level, f32 first, f32 most) {
+    return 1.0F + (most * (1.0F - power(1.0F - (first / most), level)));
+}
+
+/// Damage compounds for this many levels; each one after adds as much as the last of them did.
+inline constexpr u32 kCompoundingDamage = 5;
+[[nodiscard]] constexpr f32 damageFactor(u32 level) {
+    const u32 compounding = std::min(level, kCompoundingDamage);
+    const f32 factor = power(kDamageStep, compounding);
+    const f32 step = factor - (factor / kDamageStep);
+    return factor + (step * static_cast<f32>(level - compounding));
+}
+
+/// What an arrow past kMaxArrows adds to all of them.
+inline constexpr f32 kSpareArrowDamage = 0.15F;
+[[nodiscard]] constexpr u32 arrows(u32 multishot) {
+    return std::min(multishot + 1, kMaxArrows);
+}
+[[nodiscard]] constexpr f32 arrowDamage(u32 damage, u32 multishot) {
+    const u32 spare = multishot - (arrows(multishot) - 1);
+    return kBoltDamage * damageFactor(damage) * (1.0F + (kSpareArrowDamage * static_cast<f32>(spare)));
+}
+
+/// Seconds between shots: the first level takes kFireIntervalStep of the start, later ones approach the
+/// floor.
+inline constexpr f32 kFireIntervalFloor = 0.12F;
+[[nodiscard]] constexpr f32 fireInterval(u32 level) {
+    constexpr f32 kRange = kFireInterval - kFireIntervalFloor;
+    constexpr f32 kKept = ((kFireInterval * kFireIntervalStep) - kFireIntervalFloor) / kRange;
+    return kFireIntervalFloor + (kRange * power(kKept, level));
+}
+
+/// The most that speed and reach grow by, as a share of the start.
+inline constexpr f32 kSpeedGain = 0.8F;
+inline constexpr f32 kReachGain = 5.0F;
+[[nodiscard]] constexpr f32 speed(u32 level) {
+    return kSpeed * saturating(level, kSpeedStep - 1.0F, kSpeedGain);
+}
+[[nodiscard]] constexpr f32 pickupRadius(u32 level) {
+    return kPickupRadius * saturating(level, kReachStep - 1.0F, kReachGain);
+}
+
+[[nodiscard]] constexpr f32 maxHealth(u32 vigor) {
+    return kHealth + (kVigorHealth * static_cast<f32>(vigor));
+}
+
+[[nodiscard]] constexpr u32 embers(u32 level) {
+    return std::min(level, kMaxEmbers);
+}
+/// Every level makes the flames hotter, the ones that add no flame too.
+[[nodiscard]] constexpr f32 emberDamage(u32 level) {
+    return kEmberDamage + (kEmberDamagePerExtra * static_cast<f32>(std::max(level, 1U) - 1));
+}
+
+// The light pulse, by level (1 and up). It never one-shots a Shade, which starts with 10 health.
 [[nodiscard]] constexpr f32 pulseDamage(u32 level) {
     return 6.0F + (2.0F * static_cast<f32>(level - 1));
 }
