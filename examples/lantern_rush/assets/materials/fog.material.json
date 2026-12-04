@@ -1,0 +1,6 @@
+{
+    "vertex": "../shaders/fog.vert.tshader",
+    "fragment": "../shaders/fog.frag.tshader",
+    "blend": "alpha",
+    "parameters": {"color": [0.7, 0.82, 0.95, 1], "strength": 0.36, "clearing": 2.5, "full": 10}
+}

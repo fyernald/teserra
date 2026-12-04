@@ -119,6 +119,18 @@ Rgba aura(f32 x, f32 y) {
     return {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = alpha};
 }
 
+// A leaf on a slant: a pointed oval with a darker vein, in a few texels.
+constexpr u32 kLeafTexels = 8;
+Rgba leaf(f32 x, f32 y) {
+    const f32 along = (x + y) * 0.7071F;
+    const f32 across = (x - y) * 0.7071F;
+    if (std::abs(across) > 0.55F * (1.0F - (along * along))) {
+        return {.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 0.0F};
+    }
+    const f32 shade = std::abs(across) < 0.15F ? 0.6F : (across > 0.0F ? 1.0F : 0.82F);
+    return {.r = shade, .g = shade, .b = shade, .a = 1.0F};
+}
+
 // A chiptune blip: a tone gliding from `from` to `to` Hz with a fast decay.
 std::vector<f32> tone(f32 seconds, f32 from, f32 to, f32 volume, bool square) {
     constexpr u32 kRate = 22'050;
@@ -294,11 +306,17 @@ bool loadArt(App& app, Art& art) {
     art.cardGlow =
         effect("card-glow", kCardGlowTexels, [](f32 x, f32 y) { return glow(x, y, kCardGlowTexels); });
     art.ring = effect("ring", kRingTexels, ring);
-    const auto flame = registry.load<renderer::Material>("assets://materials/card_flame.material.json");
-    if (flame.isLoaded()) {
-        art.cardFlame = registry.load<renderer::MaterialInstance>(
-            "lantern://card-flame", [&] { return renderer::MaterialInstance::create(device, flame); });
-    }
+    const auto material = [&](const std::string& name) {
+        const auto loaded =
+            registry.load<renderer::Material>("assets://materials/" + name + ".material.json");
+        return loaded.isLoaded() ? registry.load<renderer::MaterialInstance>(
+                                       "lantern://" + name,
+                                       [&] { return renderer::MaterialInstance::create(device, loaded); })
+                                 : teserra::assets::Asset<renderer::MaterialInstance>{};
+    };
+    art.cardFlame = material("card_flame");
+    art.fog = material("fog");
+    art.leaf = effect("leaf", kLeafTexels, leaf);
     art.white = effect("white", 4, [](f32, f32) { return Rgba{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F}; });
     art.zap[0] = effect("zap-a", kZapTexels, [](f32 x, f32 y) { return zap(x, y, 1.0F); });
     art.zap[1] = effect("zap-b", kZapTexels, [](f32 x, f32 y) { return zap(x, y, -1.0F); });
@@ -338,13 +356,13 @@ bool loadArt(App& app, Art& art) {
         }
     }
     for (const Art::Image* each :
-         {&art.glow, &art.cardGlow, &art.ring, &art.white, &art.aura, &art.zap[0], &art.zap[1], &art.panel,
-          &art.button, &art.buttonSelected, &art.buttonPressed, &art.ribbonBlue, &art.ribbonRed,
+         {&art.glow, &art.cardGlow, &art.ring, &art.leaf, &art.white, &art.aura, &art.zap[0], &art.zap[1],
+          &art.panel, &art.button, &art.buttonSelected, &art.buttonPressed, &art.ribbonBlue, &art.ribbonRed,
           &art.ribbonYellow, &art.pause, &art.pauseSelected}) {
         loaded = loaded && ready(*each);
     }
     loaded = loaded && std::ranges::all_of(art.icons, ready) && std::ranges::all_of(art.items, ready) &&
-             ready(art.chest) && ready(art.bossChest) && ready(art.cardFlame);
+             ready(art.chest) && ready(art.bossChest) && ready(art.cardFlame) && ready(art.fog);
     for (const Art::Sound* each : {&art.shoot, &art.hit, &art.pickup, &art.levelUp, &art.hurt, &art.pulse,
                                    &art.lordRoar, &art.music, &art.rareOffer, &art.epicOffer}) {
         loaded = loaded && ready(*each);

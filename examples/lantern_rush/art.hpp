@@ -81,6 +81,10 @@ struct Art {
     Image cardGlow;
     /// The material of an EPIC card's burning frame (shaders/card_flame.*); its "time" is set every frame.
     teserra::assets::Asset<teserra::renderer::MaterialInstance> cardFlame;
+    /// The drifting fog (shaders/fog.*).
+    teserra::assets::Asset<teserra::renderer::MaterialInstance> fog;
+    /// A leaf, a few texels, tinted by the particles that fall from the trees.
+    Image leaf;
     Image ring;
     /// One white texel, for screen flashes, bars and sparks.
     Image white;
