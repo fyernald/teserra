@@ -1,4 +1,4 @@
-add_executable(teserra_lantern_rush main.cpp allies.cpp arena.cpp arena.hpp art.cpp art.hpp balance.hpp chief.cpp chief.hpp combat.hpp dash.hpp deals.cpp deals.hpp events.cpp gameplay.cpp gameplay.hpp gold.cpp gold.hpp hud.cpp hud.hpp items.hpp loot.cpp offer.hpp post.cpp powers.cpp reveal.hpp runes.cpp runes.hpp sound.hpp status.hpp view.hpp weather.cpp weather.hpp)
+add_executable(teserra_lantern_rush main.cpp allies.cpp arena.cpp arena.hpp art.cpp art.hpp balance.hpp chief.cpp chief.hpp combat.hpp dash.hpp deals.cpp deals.hpp events.cpp gameplay.cpp gameplay.hpp gold.cpp gold.hpp hud.cpp hud.hpp items.hpp mapview.cpp mapview.hpp loot.cpp offer.hpp post.cpp powers.cpp reveal.hpp runes.cpp runes.hpp sound.hpp status.hpp view.hpp weather.cpp weather.hpp)
 target_link_libraries(teserra_lantern_rush PRIVATE Teserra::Engine)
 teserra_set_warnings(teserra_lantern_rush)
 # The showcase game is dogfooding: it may use only the public API.
@@ -17,6 +17,6 @@ teserra_add_shaders(teserra_lantern_rush OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY
 # the autoplay demo, in which the bearer wanders with every weapon and picks its level-up upgrades.
 if(TESERRA_BUILD_TESTS)
     # The level-up draw (tier weights and fallbacks), the numbers, the statuses' rules and the dash, on their own.
-    teserra_add_test(lantern_rush SOURCES offer_test.cpp balance_test.cpp status_test.cpp items_test.cpp dash_test.cpp weather_test.cpp gold_test.cpp view_test.cpp sound_test.cpp reveal_test.cpp reveal.hpp chief_test.cpp chief.hpp runes_test.cpp runes.hpp gold.hpp view.hpp sound.hpp offer.hpp balance.hpp status.hpp items.hpp dash.hpp weather.hpp DEPENDS core scene)
+    teserra_add_test(lantern_rush SOURCES offer_test.cpp balance_test.cpp status_test.cpp items_test.cpp dash_test.cpp weather_test.cpp gold_test.cpp view_test.cpp sound_test.cpp reveal_test.cpp reveal.hpp chief_test.cpp chief.hpp runes_test.cpp runes.hpp mapview_test.cpp mapview.hpp gold.hpp view.hpp sound.hpp offer.hpp balance.hpp status.hpp items.hpp dash.hpp weather.hpp DEPENDS core scene)
     teserra_add_smoke_run(lantern_rush TARGET teserra_lantern_rush FRAMES 1200 ARGS --autoplay)
 endif()

@@ -228,6 +228,39 @@ constexpr PixelArt kRuneStoneDark{
 };
 static_assert(isIcon(kRuneStoneDark));
 
+// The map's marks (#495): the bearer, the chief, a chest and a mine.
+constexpr PixelArt kMapBearerMark{
+    "................", ".....oooooo.....", "...ooccccccoo...", "..occccccccccco.",
+    "..occcwwwwcccco.", ".occcwwwwwwcccco", ".occcwwwwwwcccco", ".occcwwwwwwcccco",
+    ".occcwwwwwwcccco", "..occcwwwwcccco.", "..occccccccccco.", "...ooccccccoo...",
+    ".....oooooo.....", "................", "................", "................",
+};
+static_assert(isIcon(kMapBearerMark));
+
+constexpr PixelArt kMapChiefMark{
+    "................", "....oooooooo....", "..oorrrrrrrroo..", ".orrrrrrrrrrrro.",
+    ".orrrrrrrrrrrro.", "orrooorrrrooorro", "orrooorrrrooorro", "orrrrrrooorrrrro",
+    ".orrrrrooorrrro.", "..orrrrrrrrrro..", "...orwrwrwrwo...", "...orwrwrwrwo...",
+    "....oooooooo....", "................", "................", "................",
+};
+static_assert(isIcon(kMapChiefMark));
+
+constexpr PixelArt kMapChestMark{
+    "................", "................", "...oooooooooo...", "..oyyyyyyyyyyo..",
+    ".oyyyyyyyyyyyyo.", ".oyyyyyyyyyyyyo.", ".okkkkkkkkkkkko.", ".oyyyyowwoyyyyo.",
+    ".oyyyyowwoyyyyo.", ".oyyyyyooyyyyyo.", ".oyyyyyyyyyyyyo.", ".okkkkkkkkkkkko.",
+    ".oooooooooooooo.", "................", "................", "................",
+};
+static_assert(isIcon(kMapChestMark));
+
+constexpr PixelArt kMapMineMark{
+    "................", "....oooooooo....", "..oowwwwwwwwoo..", ".owwwoookkowwwo.",
+    ".owwo..okko.owo.", ".oo....okko..oo.", ".......okko.....", "......okko......",
+    "......okko......", ".....okko.......", ".....okko.......", "....okko........",
+    "....okko........", "...okko.........", "...oooo.........", "................",
+};
+static_assert(isIcon(kMapMineMark));
+
 // The edge marker (#471): a plump arrowhead pointing right, white with a dark rim to take any tint.
 constexpr u32 kArrowTexels = 12;
 Rgba arrow(f32 x, f32 y) {
@@ -449,6 +482,13 @@ bool loadArt(App& app, Art& art) {
     art.rune = effect("rune", kIconTexels, [](f32 x, f32 y) { return pixelArt(kRuneStone, x, y); });
     art.runeDark =
         effect("rune-dark", kIconTexels, [](f32 x, f32 y) { return pixelArt(kRuneStoneDark, x, y); });
+    art.mapBearer =
+        effect("map-bearer", kIconTexels, [](f32 x, f32 y) { return pixelArt(kMapBearerMark, x, y); });
+    art.mapChief =
+        effect("map-chief", kIconTexels, [](f32 x, f32 y) { return pixelArt(kMapChiefMark, x, y); });
+    art.mapChest =
+        effect("map-chest", kIconTexels, [](f32 x, f32 y) { return pixelArt(kMapChestMark, x, y); });
+    art.mapMine = effect("map-mine", kIconTexels, [](f32 x, f32 y) { return pixelArt(kMapMineMark, x, y); });
     art.items[static_cast<usize>(Item::Clone)] =
         effect("item-clone", kIconTexels, [](f32 x, f32 y) { return pixelArt(kCloneIcon, x, y); });
     art.icons[static_cast<usize>(Upgrade::Bomb)] =
@@ -538,11 +578,12 @@ bool loadArt(App& app, Art& art) {
         }
     }
     for (const Art::Image* each :
-         {&art.glow,           &art.cardGlow,      &art.ring,       &art.rays,      &art.rune,
-          &art.runeDark,       &art.leaf,          &art.white,      &art.aura,      &art.marker,
-          &art.raindrop,       &art.zap[0],        &art.zap[1],     &art.panel,     &art.button,
-          &art.buttonSelected, &art.buttonPressed, &art.ribbonBlue, &art.ribbonRed, &art.ribbonYellow,
-          &art.pause,          &art.pauseSelected}) {
+         {&art.glow,          &art.cardGlow,   &art.ring,      &art.rays,         &art.rune,
+          &art.runeDark,      &art.mapBearer,  &art.mapChief,  &art.mapChest,     &art.mapMine,
+          &art.leaf,          &art.white,      &art.aura,      &art.marker,       &art.raindrop,
+          &art.zap[0],        &art.zap[1],     &art.panel,     &art.button,       &art.buttonSelected,
+          &art.buttonPressed, &art.ribbonBlue, &art.ribbonRed, &art.ribbonYellow, &art.pause,
+          &art.pauseSelected}) {
         loaded = loaded && ready(*each);
     }
     loaded = loaded && std::ranges::all_of(art.icons, ready) && std::ranges::all_of(art.items, ready) &&

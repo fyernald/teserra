@@ -11,6 +11,7 @@ It plays with the mouse alone, the keyboard alone or a gamepad alone.
 | Space, right click or A | Dash: a short burst nothing can hurt, then a wait (the blue bar under the health). A right click dashes toward the cursor |
 | Arrows or d-pad, then Enter or A | Move the focus in menus and press |
 | 1, 2, 3 | Choose a card, of a level-up or a chest |
+| Tab or Y (hold), or the Map button | The island's map: you, the chief, chests, rune stones and mines. The round goes on |
 | R or X | Deal the cards anew: once on every card screen, also the button under them |
 | Esc (Back, Start) | Pause and resume; Esc quits from the title and game-over screens |
 | M | Mute |
@@ -29,6 +30,7 @@ The settings (from the title or the pause screen) have the volumes, mute and a s
 | `powers.cpp` | The elements and cards: venom, frost, blaze, storm, sky strike, aura, leech and their effects |
 | `loot.cpp` | Chests, items and the buffs they give |
 | `allies.cpp` | Who fights beside the bearer: the clones and the ghost friends |
+| `mapview.cpp`, `mapview.hpp` | The island's map: its picture, painted from the tiles, and the marks on it (`mapview_test.cpp`) |
 | `runes.cpp`, `runes.hpp` | The rune stones: where they may stand, the wait and the card it raises (`runes_test.cpp`) |
 | `chief.cpp`, `chief.hpp` | The Goblin Chief's moves: charge, leap and slam, rage and each weather's attack, each warned of on the ground (`chief_test.cpp`) |
 | `post.cpp`, `reveal.hpp` | An EPIC card's arrival: the shake, the blaze and the bloom and vignette pulse (`reveal_test.cpp`) |

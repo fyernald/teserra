@@ -7,6 +7,7 @@
 //   WASD / arrows / left stick   move; or hold the left mouse button to walk toward the cursor
 //   Space, right click, A        dash (#471)
 //   1, 2, 3                      choose a level-up card
+//   Tab, Y (held), the Map button  the island's map (#495)
 //   Esc (or Back, Start)         pause and resume; Esc on the title and game-over screens quits
 //   M                            mute or unmute
 //   `                            the debug UI
@@ -110,6 +111,9 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
         }
     }
     lantern::buildHud(level, art);
+    if (!lantern::buildMapView(app, level, art)) {
+        return 1;
+    }
 
     // Frame times for --stress: the mean over 5 seconds.
     f64 stressSeconds = 0.0;

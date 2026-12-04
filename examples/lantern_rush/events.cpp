@@ -23,13 +23,6 @@ struct Barrel {
     f32 gone = 0.0F;  ///< seconds until it stands again
 };
 
-/// A mine: ready, filling while the bearer holds its door, or resting.
-struct Shrine {
-    Vec2 door{};
-    f32 charge = 0.0F;
-    f32 rest = 0.0F;
-};
-
 /// The circle at a mine's door: its outline, or the part that fills.
 struct Halo {
     ecs::Entity shrine{};
@@ -54,7 +47,6 @@ struct Happenings {
 } // namespace lantern
 
 TESERRA_COMPONENT(lantern::Barrel, "LanternBarrel");
-TESERRA_COMPONENT(lantern::Shrine, "LanternShrine");
 TESERRA_COMPONENT(lantern::Halo, "LanternHalo");
 TESERRA_COMPONENT(lantern::Sheep, "LanternSheep");
 TESERRA_COMPONENT(lantern::Happenings, "LanternHappenings");

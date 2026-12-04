@@ -306,6 +306,9 @@ void buildScreens(Builder& build, Hud& hud) {
     build.level.add<scene::UiButton>(hud.pauseButton,
                                      scene::UiButton{.normal = kWhite, .hovered = kWhite, .focused = kWhite});
     build.level.add<MenuButton>(hud.pauseButton, MenuButton{.action = MenuAction::Pause});
+    // The map for a game played with the mouse alone (#495): a click pins it, another puts it away.
+    build.button(hud.hud, scene::UiRect::anchored({1.0F, 1.0F}, {-12.0F, -72.0F}, {96.0F, 48.0F}), "Map",
+                 MenuAction::Map);
     hud.boss = build.rect(hud.hud, scene::UiRect::anchored({0.5F, 1.0F}, {0.0F, -68.0F}, {520.0F, 66.0F}));
     build.ribbon(hud.boss, scene::UiRect::anchored({0.5F, 1.0F}, {0.0F, 0.0F}, {280.0F, 44.0F}),
                  build.art.ribbonRed, "Goblin Chief", 20.0F);
@@ -463,6 +466,9 @@ void menuActions(ecs::SystemContext& ctx) {
                 break;
             case MenuAction::Reroll:
                 requests.reroll = true;
+                break;
+            case MenuAction::Map:
+                state.mapPinned = !state.mapPinned;
                 break;
             case MenuAction::Choose:
                 if (state.phase == RoundPhase::LevelUp && cards.time >= cards.ready && cards.picked < 0 &&
