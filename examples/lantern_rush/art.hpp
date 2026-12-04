@@ -95,6 +95,7 @@ struct Art {
     /// Two pieces of a jagged bolt of lightning, and the aura's circle: pixel art, made in code.
     std::array<Image, 2> zap;
     Image aura;
+    Image marker; ///< the arrowhead at the screen's edge (#471)
     // The UI (assets/ui/): nine-slices, three-slice ribbons, the pause button and an icon per upgrade,
     // indexed by Upgrade.
     Image panel;
@@ -134,6 +135,7 @@ struct Art {
     Cue item;
     Cue chestOpen;
     Cue latch; ///< the click before a chest creaks open
+    Cue dash;
     Cue card;
     Cue lordRoar;
     /// An eight-second loop for the Music bus.

@@ -27,6 +27,7 @@ inline constexpr teserra::i16 shot = 12;
 inline constexpr teserra::i16 number = 13;
 inline constexpr teserra::i16 burst = 14;
 inline constexpr teserra::i16 fog = 16;
+inline constexpr teserra::i16 marker = 17;
 inline constexpr teserra::i16 veil = 18;
 } // namespace layer
 

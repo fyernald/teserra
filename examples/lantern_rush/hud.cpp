@@ -85,6 +85,8 @@ struct Hud {
     std::array<ecs::Entity, kWeapons.size()> weapons;
     std::array<ecs::Entity, kWeapons.size()> weaponTexts;
     /// The items that last, with their seconds left.
+    /// Fills as the dash becomes ready again.
+    ecs::Entity dashBar;
     std::array<ecs::Entity, kItemCount> buffs;
     std::array<ecs::Entity, kItemCount> buffTexts;
     ecs::Entity heading;
@@ -258,6 +260,8 @@ void buildScreens(Builder& build, Hud& hud) {
     hud.levelText =
         build.label(status, scene::UiRect::anchored({0.5F, 1.0F}, {0.0F, -66.0F}, {300.0F, 24.0F}), "", 20.0F,
                     kInk, {0.0F, 0.5F});
+    hud.dashBar = build.bar(status, scene::UiRect::anchored({1.0F, 1.0F}, {-18.0F, -72.0F}, {110.0F, 10.0F}),
+                            {.r = 0.35F, .g = 0.75F, .b = 1.0F, .a = 1.0F});
     // The round's time on a ribbon, top middle.
     const ecs::Entity clock =
         build.sliced(hud.hud, scene::UiRect::anchored({0.5F, 1.0F}, {0.0F, -8.0F}, {210.0F, 56.0F}),
@@ -489,6 +493,9 @@ void updateHud(ecs::SystemContext& ctx) {
         xp->value = static_cast<f32>(state.xp) / static_cast<f32>(state.xpForNextLevel());
     }
     setText(ctx, hud.levelText, std::format("Level {}", state.level));
+    if (scene::UiProgressBar* dash = ctx.tryGet<scene::UiProgressBar>(hud.dashBar)) {
+        dash->value = 1.0F - (state.dash.wait / balance::kDashWaitSeconds);
+    }
     const int seconds = static_cast<int>(state.seconds);
     setText(ctx, hud.timer, std::format("{:02}:{:02}", seconds / 60, seconds % 60));
     setText(ctx, hud.kills, std::format("{} goblins down", state.kills));

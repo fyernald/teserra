@@ -146,6 +146,12 @@ inline constexpr f32 kReachStep = 1.3F;
 inline constexpr f32 kVigorHealth = 20.0F;
 inline constexpr f32 kVigorHeal = 40.0F;
 
+// The dash (#471): this far in this long, safe a little past it, then the wait.
+inline constexpr f32 kDashDistance = 3.0F;
+inline constexpr f32 kDashSeconds = 0.15F;
+inline constexpr f32 kDashSafeSeconds = 0.35F;
+inline constexpr f32 kDashWaitSeconds = 3.0F;
+
 // Embers: each burns a shade at most once per interval.
 inline constexpr f32 kEmberDamage = 6.0F;
 inline constexpr f32 kEmberDamagePerExtra = 1.0F;

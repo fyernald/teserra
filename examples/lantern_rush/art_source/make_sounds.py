@@ -37,6 +37,7 @@ SOUNDS = {
     "step_4": ("footstep_grass_003", 0.18, 0.5),
     "step_5": ("footstep_grass_004", 0.18, 0.5),
     "rustle": ("cloth_2", 0.35, 0.5),
+    "dash": ("cloth_1", 0.3, 0.8),
     "level_up": ("jingles_pizzi_10", 1.0, 0.8),
     "item": ("jingles_pizzi_16", 0.6, 0.7),
     "rare_offer": ("jingles_steel_10", 1.1, 0.8),
