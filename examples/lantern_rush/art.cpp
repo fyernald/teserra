@@ -322,23 +322,42 @@ bool loadArt(App& app, Art& art) {
     art.zap[1] = effect("zap-b", kZapTexels, [](f32 x, f32 y) { return zap(x, y, -1.0F); });
     art.aura = effect("aura", kAuraTexels, aura);
 
-    const auto soundFile = [&](std::string_view name) {
-        return registry.load<AudioClip>(std::format("assets://sounds/{}.wav", name));
+    // The effects from files (art_source/make_sounds.py): their variants, then volume, priority, how many at
+    // once, how soon again and the pitch's variation.
+    const auto cue = [&](std::initializer_list<std::string_view> names, f32 volume, u8 priority, u32 most,
+                         f32 interval, f32 pitch) {
+        Art::Cue made{
+            .volume = volume, .priority = priority, .most = most, .interval = interval, .pitch = pitch};
+        for (const std::string_view name : names) {
+            made.variants[made.count++] =
+                registry.load<AudioClip>(std::format("assets://sounds/{}.ogg", name));
+        }
+        return made;
     };
-    art.shoot = soundFile("shoot");
-    art.hit = soundFile("hit");
-    art.pickup = soundFile("pickup");
-    art.levelUp = soundFile("level_up");
-    art.hurt = soundFile("hurt");
-    art.pulse = soundFile("pulse");
+    art.shoot = cue({"shoot_1", "shoot_2"}, 0.45F, 80, 2, 0.06F, 0.12F);
+    art.hit = cue({"hit_1", "hit_2", "hit_3"}, 0.35F, 90, 2, 0.05F, 0.12F);
+    art.death = cue({"death_1", "death_2", "death_3"}, 0.55F, 100, 2, 0.07F, 0.15F);
+    art.blast = cue({"blast"}, 0.8F, 160, 3, 0.1F, 0.15F);
+    art.pickup = cue({"pickup_1", "pickup_2"}, 0.3F, 60, 2, 0.07F, 0.15F);
+    art.hurt = cue({"hurt_1", "hurt_2"}, 0.9F, 225, 1, 0.2F, 0.08F);
+    art.pulse = cue({"pulse"}, 0.4F, 140, 1, 0.2F, 0.04F);
+    art.step = cue({"step_1", "step_2", "step_3", "step_4", "step_5"}, 0.22F, 40, 1, 0.1F, 0.1F);
+    art.rustle = cue({"rustle"}, 0.35F, 50, 2, 0.2F, 0.2F);
+    art.levelUp = cue({"level_up"}, 0.7F, 235, 1, 0.0F, 0.0F);
+    art.rareOffer = cue({"rare_offer"}, 0.75F, 240, 1, 0.0F, 0.0F);
+    art.epicOffer = cue({"epic_offer"}, 0.9F, 250, 1, 0.0F, 0.0F);
+    art.item = cue({"item"}, 0.7F, 200, 1, 0.1F, 0.03F);
+    art.chestOpen = cue({"chest"}, 0.7F, 200, 1, 0.1F, 0.05F);
+    art.card = cue({"card"}, 0.7F, 210, 1, 0.0F, 0.0F);
     const auto sound = [&](const std::string& name, const std::vector<f32>& samples) {
         return registry.load<AudioClip>("lantern://" + name,
                                         [&] { return AudioClip::create(22'050, 1, samples); });
     };
     art.music = sound("music", musicLoop());
-    art.rareOffer = sound("rare-offer", notes({660.0F, 990.0F}, 0.12F, 0.35F, 0.25F));
-    art.epicOffer = sound("epic-offer", notes({523.25F, 659.25F, 783.99F, 1046.5F}, 0.11F, 0.8F, 0.3F));
-    art.lordRoar = sound("lord-roar", tone(1.2F, 110.0F, 55.0F, 0.3F, true));
+    art.lordRoar = {.variants = {sound("lord-roar", tone(1.2F, 110.0F, 55.0F, 0.3F, true))},
+                    .count = 1,
+                    .volume = 0.8F,
+                    .priority = 230};
 
     bool loaded = stills && art.world.isLoaded() && art.ground.isLoaded();
     const auto ready = [](const auto& asset) { return asset.isLoaded(); };
@@ -363,9 +382,12 @@ bool loadArt(App& app, Art& art) {
     }
     loaded = loaded && std::ranges::all_of(art.icons, ready) && std::ranges::all_of(art.items, ready) &&
              ready(art.chest) && ready(art.bossChest) && ready(art.cardFlame) && ready(art.fog);
-    for (const Art::Sound* each : {&art.shoot, &art.hit, &art.pickup, &art.levelUp, &art.hurt, &art.pulse,
-                                   &art.lordRoar, &art.music, &art.rareOffer, &art.epicOffer}) {
-        loaded = loaded && ready(*each);
+    loaded = loaded && ready(art.music);
+    for (const Art::Cue* each : {&art.shoot, &art.hit, &art.death, &art.blast, &art.pickup, &art.hurt,
+                                 &art.pulse, &art.step, &art.rustle, &art.levelUp, &art.rareOffer,
+                                 &art.epicOffer, &art.item, &art.chestOpen, &art.card, &art.lordRoar}) {
+        loaded = loaded &&
+                 std::ranges::all_of(each->variants.begin(), each->variants.begin() + each->count, ready);
     }
     const std::chrono::duration<f64, std::milli> elapsed = std::chrono::steady_clock::now() - started;
     TESERRA_LOG_INFO(LogCategory::App, "Lantern Rush: art and sounds loaded in {:.1f} ms", elapsed.count());

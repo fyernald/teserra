@@ -34,10 +34,8 @@ struct Blow {
 void damageEnemy(teserra::ecs::SystemContext& ctx, GameState& state, const Art& art,
                  teserra::ecs::Entity target, Enemy& enemy, const Blow& blow);
 
-/// Plays a sound, at most one every 40 ms unless `always`.
-void playSound(teserra::ecs::SystemContext& ctx, GameState& state,
-               const teserra::assets::Asset<teserra::audio::AudioClip>& clip, f32 volume,
-               bool always = false);
+/// Plays a cue's next variant, `volume` times as loud as the cue says.
+void playSound(teserra::ecs::SystemContext& ctx, GameState& state, const Art::Cue& cue, f32 volume = 1.0F);
 
 /// The goblins arrows hit this frame, for the elements (a world resource).
 struct ArrowHits {

@@ -1,6 +1,6 @@
 # Lantern Rush
 
-The engine's showcase game: an original survivors-like built only on Teserra's public API. Shades pour out of the dark toward the lantern bearer, whose lantern fires at the nearest one on its own. Banished shades drop coins of XP, and every level offers a choice of upgrades. Survive as long as you can.
+The engine's showcase game: an original survivors-like built only on Teserra's public API. Goblins come at the bearer across an island, and the bearer's bow shoots the nearest one on its own. Fallen goblins drop gold (XP), and every level offers a choice of upgrades with no last level. Chests, items and a Goblin Chief that keeps coming back add to it. Survive as long as you can.
 
 It plays with the mouse alone, the keyboard alone or a gamepad alone.
 
@@ -14,27 +14,42 @@ It plays with the mouse alone, the keyboard alone or a gamepad alone.
 | M | Mute |
 | ` | Debug UI |
 
-`--autoplay` runs a demo (the bearer wanders, cannot die and has every weapon), `--stress N` keeps N shades alive and logs the frame time, `--frames N --hidden-window` is the smoke run.
+The settings (from the title or the pause screen) have the volumes, mute and a switch for the fog.
+
+`--autoplay` runs a demo (the bearer wanders, cannot die, has every weapon and goes for chests), `--stress N` keeps N goblins alive and logs the frame time, `--frames N --hidden-window` is the smoke run.
 
 ## Files
 
 | | |
 |---|---|
 | `main.cpp` | The App, the input and the flow between title, round, level-up and game over |
-| `gameplay.cpp` | Components and systems: the rules, and the game feel (hit flash and push, hit-stop, shake, popping numbers) |
+| `gameplay.cpp` | Components and systems: the rules, the crowd (the engine's `CrowdGrid` and flow fields) and the game feel |
+| `powers.cpp` | The elements and cards: venom, frost, blaze, storm, sky strike, aura, leech and their effects |
+| `loot.cpp` | Chests, items and the buffs they give |
+| `arena.cpp` | The island from its Tiled map: collision, props, foam, trees and their falling leaves |
 | `hud.cpp` | The screens on the engine's UI layer: HUD, level-up cards and their animations, menus and settings |
-| `balance.hpp` | The numbers: upgrades with their rarity and what their levels add up to (none has a last level), weapons, the crowd |
-| `offer.hpp` | The level-up draw by rarity; `offer_test.cpp` checks it |
-| `art.cpp` | Loads `assets/`; makes the light effects, the Shade Lord's roar and the music in code |
-| `assets/` | Sprite sheets (`.sheet.json`), animation clips (`.anim.json`), floor tiles and sounds, mounted as `assets://` |
-| `art_source/` | Aseprite sources of the bearer |
+| `combat.hpp` | What the systems share: damage, sounds and the arrows' hits |
+| `balance.hpp` | The numbers: upgrades with their rarity and what their levels add up to, weapons, the crowd |
+| `offer.hpp`, `items.hpp`, `status.hpp` | The level-up draw, the items' odds and times, the statuses; each tested on its own (`*_test.cpp`) |
+| `art.cpp` | Loads `assets/`; makes the light effects, the chief's roar and the music in code |
+| `shaders/` | The game's own materials: the burning frame of an EPIC card and the fog |
+| `assets/` | Sprite sheets, animation clips, the map, UI, sounds and materials, mounted as `assets://` |
+| `art_source/` | `make_assets.py` builds `assets/tiny_swords/` from the art pack, `make_sounds.py` builds `assets/sounds/` from Kenney's packs |
 
-The build copies `assets/` next to the executable. A debug build hot reloads it: while the game runs, edit a PNG or a clip and build the `teserra_lantern_rush_assets` target (or edit the copy next to the executable), and the change shows within half a second. Retime a walk cycle in `assets/sprites/bearer_walk_*.anim.json`.
+The build copies `assets/` next to the executable and compiles `shaders/` into `assets/shaders/` there. A debug build hot reloads: while the game runs, edit a PNG or a clip and build the `teserra_lantern_rush_assets` target (or edit the copy next to the executable), and the change shows within half a second.
+
+## Rebuilding the art
+
+```
+python art_source/make_assets.py <unpacked "Tiny Swords (Update 010)"> assets/tiny_swords map_preview.png
+python art_source/make_sounds.py <folder with the packs' .ogg files> assets/sounds
+```
+
+The first needs Pillow, the second numpy and soundfile.
 
 ## Credits
 
 The art and the sound effects are third-party and **not** covered by the repository's MIT license; see [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md#lantern-rush-art-and-sounds).
 
-- Monsters, coin and floor tiles: *2D Pixel Dungeon Asset Pack* by Pixel_Poem.
-- The bearer: an imported character pack (source to be added).
-- Sound effects: Kenney's *Interface Sounds* (CC0).
+- Art: *Tiny Swords* by Pixel Frog.
+- Sound effects: Kenney's *Impact Sounds*, *RPG Audio* and *Music Jingles* (CC0).

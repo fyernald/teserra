@@ -92,12 +92,13 @@ void take(ecs::SystemContext& ctx, GameState& state, const Art& art, Item item, 
         state.health = std::min(state.maxHealth, state.health + (state.maxHealth * balance::kMeatHeals));
     }
     announce(ctx, state, at, kItems[static_cast<usize>(item)].name);
-    playSound(ctx, state, art.rareOffer, 0.5F, true);
+    playSound(ctx, state, art.item);
 }
 
 // A boss chest deals cards with a better chance of the rare ones, without a level; any other holds an item.
 void open(ecs::SystemContext& ctx, GameState& state, const Art& art, const Chest& chest, Vec2 at) {
     state.shakeRequest += 0.25F;
+    playSound(ctx, state, art.chestOpen);
     if (!chest.boss) {
         const Item item = state.autoplay ? static_cast<Item>(state.chestsOpened++ % kItemCount)
                                          : pickItem(state.random(), &ItemSpec::chestWeight);
@@ -111,7 +112,7 @@ void open(ecs::SystemContext& ctx, GameState& state, const Art& art, const Chest
     ++state.offerSerial;
     state.chestOffer = true;
     state.phase = RoundPhase::LevelUp;
-    playSound(ctx, state, art.epicOffer, 0.7F, true);
+    playSound(ctx, state, art.epicOffer, 0.8F);
 }
 
 // Somewhere free to walk to, a way off from the bearer.

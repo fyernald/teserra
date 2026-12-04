@@ -107,16 +107,34 @@ struct Art {
     Image pause;
     Image pauseSelected;
     std::array<Image, kUpgradeCount> icons;
-    Sound shoot;
-    Sound hit;
-    Sound pickup;
-    Sound levelUp;
+    /// A sound of the game (#469): its variants, taken in turn, and how it plays: how loud, how it ranks when
+    /// every voice is busy, how many of one variant at once, how soon again and how much its pitch varies.
+    struct Cue {
+        std::array<Sound, 5> variants{};
+        teserra::u32 count = 0;
+        teserra::f32 volume = 1.0F;
+        teserra::u8 priority = 128;
+        teserra::u32 most = 0;
+        teserra::f32 interval = 0.0F;
+        teserra::f32 pitch = 0.0F;
+    };
+    Cue shoot;
+    Cue hit;
+    Cue death;
+    Cue blast; ///< powder: a barrel or the chief going up, a bolt from the sky
+    Cue pickup;
+    Cue hurt;
+    Cue pulse;
+    Cue step;
+    Cue rustle;
+    Cue levelUp;
     /// The level-up sounds of rarer offers: a chime, and a rising fanfare.
-    Sound rareOffer;
-    Sound epicOffer;
-    Sound hurt;
-    Sound pulse;
-    Sound lordRoar;
+    Cue rareOffer;
+    Cue epicOffer;
+    Cue item;
+    Cue chestOpen;
+    Cue card;
+    Cue lordRoar;
     /// An eight-second loop for the Music bus.
     Sound music;
 };

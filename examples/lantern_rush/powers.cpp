@@ -358,7 +358,7 @@ void strike(ecs::SystemContext& ctx, GameState& state, Powers& powers, const Art
         }
     }
     state.shakeRequest += 0.15F;
-    playSound(ctx, state, art.pulse, 0.35F, true);
+    playSound(ctx, state, art.blast, 0.5F);
 }
 
 // The aura sears what is inside it, twice a second.

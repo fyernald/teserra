@@ -1,5 +1,7 @@
 #include "hud.hpp"
 
+#include "combat.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -675,6 +677,7 @@ void animateCards(ecs::SystemContext& ctx) {
     }
     // The pick: the chosen card pops, the others drop away, then the round goes on.
     if (cards.pickTime == 0.0F) {
+        playSound(ctx, state, ctx.resource<const Art>().card);
         for (u32 i = 0; i < state.offer.count; ++i) {
             if (static_cast<int>(i) == cards.picked) {
                 moveCard(ctx, hud.cards[i].slot, {0.0F, kHoverLift * 2.0F, 0.0F}, 1.16F, 0.18F,
@@ -763,6 +766,7 @@ void buildHud(scene::Scene& level, const Art& art) {
         .readsResource<Hud>()
         .readsResource<Art>()
         .readsResource<scene::Time>()
+        .readsResource<teserra::audio::Audio>()
         .writes<scene::Text>()
         .writes<scene::SpriteRenderer>()
         .writes<scene::UiRect>()
