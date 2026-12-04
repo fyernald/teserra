@@ -143,7 +143,8 @@ void jump(ecs::SystemContext& ctx, GameState& state, Powers& powers, const Art& 
     std::array<ecs::Entity, kMaxJumps + 1> seen{};
     seen[0] = hit.enemy;
     Vec2 from = positionOf(ctx, hit.enemy);
-    const f32 damage = hit.damage * balance::jumpShare(level);
+    const f32 damage = hit.damage * balance::jumpShare(level) *
+                       (state.sky.is(Weather::Rain) ? balance::kRainLightning : 1.0F);
     for (u32 i = 0; i < balance::jumps(level); ++i) {
         const ecs::Entity next = nearestOther(ctx, powers, from, balance::kJumpRange, seen);
         Enemy* enemy = next == ecs::Entity{} ? nullptr : ctx.tryGet<Enemy>(next);
@@ -347,7 +348,8 @@ void strike(ecs::SystemContext& ctx, GameState& state, Powers& powers, const Art
         return;
     }
     powers.strikeTimer = balance::strikeInterval(level);
-    const f32 damage = balance::strikeDamage(level);
+    const f32 damage =
+        balance::strikeDamage(level) * (state.sky.is(Weather::Rain) ? balance::kRainLightning : 1.0F);
     const u32 bolts = std::min(balance::strikes(level), static_cast<u32>(around.size()));
     for (u32 i = 0; i < bolts; ++i) {
         // A different goblin for every bolt.
@@ -519,11 +521,9 @@ void addPowers(scene::Scene& level, const Art& art) {
     }
     const ecs::Entity circle = level.spawn();
     level.add<scene::Transform>(circle);
-    level.add<scene::SpriteRenderer>(circle, scene::SpriteRenderer{.texture = art.aura,
-                                                                   .tint = kBlazeColor,
-                                                                   .emissive = true,
-                                                                   .layer = layer::ring,
-                                                                   .visible = false});
+    level.add<scene::SpriteRenderer>(
+        circle, scene::SpriteRenderer{
+                    .texture = art.aura, .tint = kBlazeColor, .layer = layer::ring, .visible = false});
     level.add<AuraCircle>(circle);
 
     using ecs::Phase;

@@ -12,6 +12,7 @@
 #include "dash.hpp"
 #include "items.hpp"
 #include "offer.hpp"
+#include "weather.hpp"
 
 #include <algorithm>
 #include <array>
@@ -224,6 +225,11 @@ struct GameState {
     u32 barrelsBlown = 0;
     u32 blessings = 0;
     u32 sheepGifts = 0;
+    /// The weather the chiefs bring (#465): whether a new chief just arrived, what came last and how many.
+    Sky sky;
+    bool weatherDue = false;
+    Weather lastWeather = Weather::Clear;
+    u32 weathers = 0;
     f32 spawnBudget = 0.0F;
     u32 enemies = 0;
     u32 floating = 0;
@@ -259,6 +265,8 @@ struct GameState {
     /// Where the Goblin Chief fell this frame, if it did.
     bool lordFell = false;
     Vec2 lordFellAt{};
+    /// A weather held for as long as the run lasts (--weather).
+    Weather forcedWeather = Weather::Clear;
     /// Spawns this many enemies right away, then keeps the count there (--stress).
     u32 stressEnemies = 0;
     /// The bearer wanders on its own and cannot die (--autoplay).

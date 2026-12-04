@@ -1,6 +1,6 @@
 # Lantern Rush
 
-The engine's showcase game: an original survivors-like built only on Teserra's public API. Goblins come at the bearer across an island, and the bearer's bow shoots the nearest one on its own. Fallen goblins drop gold (XP), and every level offers a choice of upgrades with no last level. Chests, items and a Goblin Chief that keeps coming back add to it, with arrows at the screen's edge toward those out of view. The island helps and hurts: powder barrels burst when shot, a gold mine blesses whoever holds its door while the horde closes in, and now and then a sheep leaves a meal. Survive as long as you can.
+The engine's showcase game: an original survivors-like built only on Teserra's public API. Goblins come at the bearer across an island, and the bearer's bow shoots the nearest one on its own. Fallen goblins drop gold (XP), and every level offers a choice of upgrades with no last level. Chests, items and a Goblin Chief that keeps coming back add to it, with arrows at the screen's edge toward those out of view. The island helps and hurts: powder barrels burst when shot, a gold mine blesses whoever holds its door while the horde closes in, and now and then a sheep leaves a meal. Every Goblin Chief changes the sky: night (farther reach), a storm (twice as strong lightning) or a gale (faster feet and dashes). Survive as long as you can.
 
 It plays with the mouse alone, the keyboard alone or a gamepad alone.
 
@@ -17,7 +17,7 @@ It plays with the mouse alone, the keyboard alone or a gamepad alone.
 
 The settings (from the title or the pause screen) have the volumes, mute and a switch for the fog.
 
-`--autoplay` runs a demo (the bearer wanders, cannot die, has every weapon and goes for chests), `--stress N` keeps N goblins alive and logs the frame time, `--frames N --hidden-window` is the smoke run.
+`--autoplay` runs a demo (the bearer wanders, cannot die, has every weapon and goes for chests), `--stress N` keeps N goblins alive and logs the frame time, `--frames N --hidden-window` is the smoke run; `--weather night|rain|wind` holds one weather through a stress run.
 
 ## Files
 
@@ -29,6 +29,7 @@ The settings (from the title or the pause screen) have the volumes, mute and a s
 | `loot.cpp` | Chests, items and the buffs they give |
 | `events.cpp` | The island's own: barrels that arrows set off, mines that bless whoever holds their door, sheep that leave meals |
 | `dash.hpp` | The dash, tested on its own (`dash_test.cpp`) |
+| `weather.hpp`, `weather.cpp` | The night, rain or wind a Goblin Chief brings, each with a boon (`weather_test.cpp`), drawn with the engine's pixel-art 2D lights and particles |
 | `arena.cpp` | The island from its Tiled map: collision, props, foam, trees and their falling leaves |
 | `hud.cpp` | The screens on the engine's UI layer: HUD, level-up cards and their animations, menus and settings |
 | `combat.hpp` | What the systems share: damage, sounds and the arrows' hits |

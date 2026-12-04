@@ -19,6 +19,7 @@
 //   teserra_lantern_rush --stress 3000                    keep 3,000 goblins alive, invulnerable, without
 //                                                         vsync, and log the frame time every 5 seconds
 //                                                         (#396)
+//   teserra_lantern_rush --stress 600 --weather rain      the same under night, rain or wind (#465)
 //
 // Sprites, clips, the island's map and sounds are files in assets/ (art.cpp, README.md); the rules are
 // components and systems (gameplay.cpp) with their numbers in balance.hpp. Collision uses the grid
@@ -31,6 +32,7 @@
 #include "gameplay.hpp"
 #include "hud.hpp"
 
+#include <array>
 #include <charconv>
 #include <string_view>
 
@@ -45,6 +47,16 @@ bool hasFlag(const teserra::engine::CommandLine& args, std::string_view flag) {
         }
     }
     return false;
+}
+
+// The word after `flag`, or nothing.
+std::string_view textArgument(const teserra::engine::CommandLine& args, std::string_view flag) {
+    for (int i = 1; i + 1 < args.argc; ++i) {
+        if (std::string_view(args.argv[i]) == flag) {
+            return args.argv[i + 1];
+        }
+    }
+    return {};
 }
 
 // The number after `flag`, or 0.
@@ -86,6 +98,13 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
     Scene& level = app.scenes().create("lantern-rush");
     if (!lantern::buildArena(level, art, stress, autoplay)) {
         return 1;
+    }
+    constexpr std::array<std::string_view, 3> kWeatherNames{"night", "rain", "wind"};
+    const std::string_view weather = textArgument({argc, argv}, "--weather");
+    for (usize i = 0; i < kWeatherNames.size(); ++i) {
+        if (weather == kWeatherNames[i]) {
+            level.world().resource<lantern::GameState>().forcedWeather = static_cast<lantern::Weather>(i + 1);
+        }
     }
     lantern::buildHud(level, art);
 

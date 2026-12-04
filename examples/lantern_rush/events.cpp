@@ -334,6 +334,7 @@ void addEvents(scene::Scene& level, const Art& art) {
             level.add<scene::SpriteRenderer>(entity, spriteOf("mine", object, at, 0.9F));
             const Vec2 door = at - Vec2{0.0F, kDoorBelow};
             level.add<Shrine>(entity, Shrine{.door = door});
+            addNightLight(level.world(), entity, 3.5F, kShrineGold, 0.8F);
             for (const bool filling : {false, true}) {
                 const ecs::Entity halo = level.spawn();
                 level.add<scene::Transform>(halo, scene::Transform{.position = {door, 0.0F}});

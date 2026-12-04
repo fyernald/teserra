@@ -60,6 +60,7 @@ void spawnChest(ecs::SystemContext& ctx, const Art& art, Vec2 at, bool boss) {
                                                               .sortDepth = -(at.y - 0.3F)});
     commands.add<scene::Collider>(chest, scene::Collider{.size = Vec2{0.8F}, .layer = kItemLayer, .mask = 0});
     commands.add<Chest>(chest, Chest{.boss = boss});
+    addNightLight(commands, chest, 2.5F, {.r = 1.0F, .g = 0.75F, .b = 0.25F, .a = 1.0F}, 0.9F);
 }
 
 } // namespace
@@ -76,7 +77,8 @@ void announce(ecs::SystemContext& ctx, GameState& state, Vec2 at, std::string_vi
                                                 .color = {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F},
                                                 .align = scene::TextAlign::Center,
                                                 .pivot = {0.5F, 0.0F},
-                                                .layer = layer::number});
+                                                .layer = layer::number,
+                                                .emissive = true});
     commands.add<Floating>(text, Floating{.life = 1.2F});
     scene::Tween tween;
     static_cast<void>(tween.add(

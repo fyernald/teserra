@@ -87,6 +87,9 @@ struct Hud {
     /// The items that last, with their seconds left.
     /// Fills as the dash becomes ready again.
     ecs::Entity dashBar;
+    /// What the sky does and what it gives, while it does (#465).
+    ecs::Entity weather;
+    ecs::Entity weatherText;
     std::array<ecs::Entity, kItemCount> buffs;
     std::array<ecs::Entity, kItemCount> buffTexts;
     ecs::Entity heading;
@@ -281,6 +284,9 @@ void buildScreens(Builder& build, Hud& hud) {
                  build.art.ribbonRed, "Goblin Chief", 20.0F);
     hud.bossBar =
         build.bar(hud.boss, scene::UiRect::anchored({0.5F, 0.0F}, {0.0F, 0.0F}, {520.0F, 16.0F}), kRed);
+    hud.weather =
+        build.panel(hud.hud, scene::UiRect::anchored({0.5F, 1.0F}, {0.0F, -140.0F}, {540.0F, 34.0F}), 0.55F);
+    hud.weatherText = build.label(hud.weather, scene::UiRect::filled(), "", 19.0F, kInk);
     // The weapons and their levels, bottom left; updateHud() lines up the ones the bearer has.
     for (usize i = 0; i < kWeapons.size(); ++i) {
         hud.weapons[i] =
@@ -506,6 +512,12 @@ void updateHud(ecs::SystemContext& ctx) {
         if (scene::UiProgressBar* bar = ctx.tryGet<scene::UiProgressBar>(hud.bossBar)) {
             bar->value = std::max(lord->health, 0.0F) / lord->maxHealth;
         }
+    }
+
+    setVisible(ctx, hud.weather, state.sky.now != Weather::Clear);
+    if (state.sky.now != Weather::Clear) {
+        const WeatherSpec& spec = kWeathers[static_cast<usize>(state.sky.now)];
+        setText(ctx, hud.weatherText, std::format("{} - {}", spec.arrives, spec.boon));
     }
 
     f32 along = 12.0F;

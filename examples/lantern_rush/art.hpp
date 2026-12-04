@@ -97,6 +97,7 @@ struct Art {
     Image aura;
     Image marker; ///< the arrowhead at the screen's edge (#471)
     Clip sheepIdle;
+    Image raindrop; ///< a falling streak (#465)
     Clip sheepBounce;
     // The UI (assets/ui/): nine-slices, three-slice ribbons, the pause button and an icon per upgrade,
     // indexed by Upgrade.
