@@ -11,6 +11,7 @@ It plays with the mouse alone, the keyboard alone or a gamepad alone.
 | Space, right click or A | Dash: a short burst nothing can hurt, then a wait (the blue bar under the health). A right click dashes toward the cursor |
 | Arrows or d-pad, then Enter or A | Move the focus in menus and press |
 | 1, 2, 3 | Choose a card, of a level-up or a chest |
+| R or X | Deal the cards anew: once on every card screen, also the button under them |
 | Esc (Back, Start) | Pause and resume; Esc quits from the title and game-over screens |
 | M | Mute |
 | ` | Debug UI |

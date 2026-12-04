@@ -38,6 +38,18 @@ void drawCards(GameState& state) {
     ++state.offerSerial;
 }
 
+// What a demo is offered, for its log.
+void logOffer(const GameState& state, const Art& art) {
+    std::string line;
+    for (u32 i = 0; i < state.offer.count; ++i) {
+        const CardFace face = cardFace(state, art, i);
+        std::format_to(std::back_inserter(line), "{}{} '{}: {}'", i == 0 ? "" : ", ", face.tier, face.title,
+                       face.detail);
+    }
+    TESERRA_LOG_INFO(teserra::LogCategory::App, "Lantern Rush offer at level {}{}: {}", state.level,
+                     state.rerolled ? ", rerolled" : "", line);
+}
+
 } // namespace
 
 CardFace cardFace(const GameState& state, const Art& art, usize index) {
@@ -82,6 +94,7 @@ std::string dealHeading(const GameState& state) {
 // The screen's cards, and what they set off: a sound by kind and rarity. An epic card's arrival is the HUD's.
 void deal(ecs::SystemContext& ctx, GameState& state, Deal kind) {
     state.deal = kind;
+    state.rerolled = false;
     drawCards(state);
     state.phase = RoundPhase::LevelUp;
     const Art& art = ctx.resource<const Art>();
@@ -91,13 +104,19 @@ void deal(ecs::SystemContext& ctx, GameState& state, Deal kind) {
         playSound(ctx, state, art.epicOffer, 0.8F);
     }
     if (state.autoplay) {
-        std::string line;
-        for (u32 i = 0; i < state.offer.count; ++i) {
-            const CardFace face = cardFace(state, art, i);
-            std::format_to(std::back_inserter(line), "{}{} '{}: {}'", i == 0 ? "" : ", ", face.tier,
-                           face.title, face.detail);
-        }
-        TESERRA_LOG_INFO(teserra::LogCategory::App, "Lantern Rush offer at level {}: {}", state.level, line);
+        logOffer(state, art);
+    }
+}
+
+void rerollCards(ecs::World& world) {
+    GameState& state = world.resource<GameState>();
+    if (state.phase != RoundPhase::LevelUp || state.rerolled) {
+        return;
+    }
+    state.rerolled = true;
+    drawCards(state);
+    if (state.autoplay) {
+        logOffer(state, world.resource<Art>());
     }
 }
 

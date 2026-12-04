@@ -155,7 +155,12 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
             if (state.phase == RoundPhase::LevelUp) {
                 if (autoplay) {
                     if (lantern::cardsReady(world)) {
-                        lantern::pickCard(world, state.offerSerial % state.offer.count);
+                        // The demo rerolls now and then, to show it.
+                        if (state.offerSerial % 4 == 3 && !state.rerolled) {
+                            requests.reroll = true;
+                        } else {
+                            lantern::pickCard(world, state.offerSerial % state.offer.count);
+                        }
                     }
                 } else if (input.wasPressed(Key::Digit1)) {
                     lantern::pickCard(world, 0);
@@ -163,10 +168,15 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
                     lantern::pickCard(world, 1);
                 } else if (input.wasPressed(Key::Digit3)) {
                     lantern::pickCard(world, 2);
+                } else if (pressed(Key::R, GamepadButton::West)) {
+                    requests.reroll = true;
                 }
             }
             if (requests.choose) {
                 lantern::chooseCard(world, *requests.choose);
+            }
+            if (requests.reroll && lantern::cardsReady(world)) {
+                lantern::rerollCards(world);
             }
             if (requests.play && state.phase == RoundPhase::Title) {
                 state.phase = RoundPhase::Playing;

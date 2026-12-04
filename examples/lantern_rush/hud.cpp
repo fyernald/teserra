@@ -94,6 +94,9 @@ struct Hud {
     std::array<ecs::Entity, kItemCount> buffTexts;
     ecs::Entity heading;
     std::array<Card, kOfferSize> cards;
+    /// The screen's one reroll, under the cards.
+    ecs::Entity reroll;
+    ecs::Entity rerollText;
     ecs::Entity overStats;
     ecs::Entity resume;
     ecs::Entity retry;
@@ -215,6 +218,9 @@ void buildCards(Builder& build, Hud& hud) {
     const ecs::Entity banner = build.sliced(hud.levelUp, centered({0.0F, 245.0F}, {640.0F, 86.0F}),
                                             build.art.ribbonBlue, kRibbonBorder, 86.0F / kRibbonTexels);
     hud.heading = build.label(banner, centered({0.0F, 10.0F}, {560.0F, 50.0F}), "", 36.0F, kWhite);
+    hud.reroll =
+        build.button(hud.levelUp, centered({0.0F, -248.0F}, {300.0F, 60.0F}), "", MenuAction::Reroll);
+    hud.rerollText = build.label(hud.reroll, centered({0.0F, 3.0F}, {280.0F, 40.0F}), "", 24.0F, kInk);
     for (u32 i = 0; i < kOfferSize; ++i) {
         Card& card = hud.cards[i];
         // The slot moves (entrance, lift, pick); the glow and the face ride on it.
@@ -434,6 +440,9 @@ void menuActions(ecs::SystemContext& ctx) {
             case MenuAction::Pause:
                 requests.pause = true;
                 break;
+            case MenuAction::Reroll:
+                requests.reroll = true;
+                break;
             case MenuAction::Choose:
                 if (state.phase == RoundPhase::LevelUp && cards.time >= cards.ready && cards.picked < 0 &&
                     button->index < state.offer.count) {
@@ -647,6 +656,11 @@ void animateCards(ecs::SystemContext& ctx) {
     const Hud& hud = ctx.resource<const Hud>();
     if (cards.serial != state.offerSerial) {
         dealCards(ctx, state, hud, cards);
+        // A reroll swishes the new cards in and starts the focus over.
+        if (state.rerolled) {
+            playSound(ctx, state, ctx.resource<const Art>().card);
+        }
+        ctx.resource<scene::UiFocus>().focused = {};
         return; // the new tweens run from the next frame
     }
     const f32 dt = ctx.resource<const scene::Time>().unscaledDeltaSeconds();
@@ -684,6 +698,10 @@ void animateCards(ecs::SystemContext& ctx) {
                      teserra::Ease::CubicOut);
         }
     }
+    if (scene::UiButton* reroll = ctx.tryGet<scene::UiButton>(hud.reroll)) {
+        reroll->disabled = !ready || cards.picked != -1 || state.rerolled;
+    }
+    setText(ctx, hud.rerollText, state.rerolled ? "Rerolled" : "Reroll  (R / X)");
     if (cards.picked < 0) {
         return;
     }

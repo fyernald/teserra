@@ -24,7 +24,8 @@ enum class MenuAction : teserra::u8 {
     Mute,
     Fog,
     Pause,
-    Choose
+    Choose,
+    Reroll
 };
 
 struct MenuButton {
@@ -41,6 +42,8 @@ struct MenuRequests {
     bool pause = false;
     bool quit = false;
     bool volumesChanged = false;
+    /// Deal the screen's cards anew.
+    bool reroll = false;
     /// The card to apply, once its pick animation ran.
     std::optional<teserra::usize> choose;
 };

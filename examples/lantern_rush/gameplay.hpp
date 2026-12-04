@@ -260,6 +260,8 @@ struct GameState {
     u32 seed = 0x2545F491U;
     /// The card screen on offer: what it deals, how many cards (offer.count) and which upgrades or items.
     Deal deal = Deal::LevelUp;
+    /// The screen on offer has used its one reroll (#485).
+    bool rerolled = false;
     Offer offer{};
     std::array<Item, kChestChoices> itemCards{};
     /// Real seconds the epic screen flash still fades, and whether the burst around the bearer is due.
@@ -309,6 +311,9 @@ struct GameState {
 
 /// Applies card `index` (below GameState::offer.count) of the screen on offer and resumes the round.
 void chooseCard(teserra::ecs::World& world, teserra::usize index);
+
+/// Deals the cards of the screen on offer anew; once per screen.
+void rerollCards(teserra::ecs::World& world);
 
 /// The demo mode (--autoplay): the bearer cannot die, has every weapon and starts in a mid-game crowd.
 void startAutoplay(teserra::ecs::World& world);
