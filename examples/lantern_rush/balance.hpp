@@ -37,6 +37,7 @@ enum class Upgrade : teserra::u8 {
     Might,
     // Round three's cards (#488-#490).
     Bomb,
+    BurnTrail,
     Count,
 };
 
@@ -124,6 +125,7 @@ inline constexpr std::array<UpgradeSpec, kUpgradeCount> kUpgrades{{
     {.text = "Leeching: heal from the damage you deal", .rarity = Rarity::Epic},
     {.text = "Might: +15% damage of every kind"},
     {.text = "Bomb: the fallen burst, hurting those near", .rarity = Rarity::Rare},
+    {.text = "Burning steps: leave fire where you walk", .rarity = Rarity::Rare},
 }};
 
 /// The text of the card that would bring `upgrade` to `level`: "name: what it does".
@@ -187,6 +189,18 @@ inline constexpr u32 kMaxBlasts = 8;
 }
 [[nodiscard]] constexpr f32 blastDamage(u32 level) {
     return 6.0F + (4.0F * static_cast<f32>(level));
+}
+
+// The burning trail (#490): fire where the bearer has walked. Each level makes it burn hotter (burnDamage),
+// lie longer, so the trail is longer, and keep a goblin alight longer.
+inline constexpr f32 kTrailStep = 0.5F;   ///< walked between one patch and the next
+inline constexpr f32 kTrailReach = 0.45F; ///< how near a patch a goblin catches fire
+inline constexpr u32 kMaxPatches = 80;
+[[nodiscard]] constexpr f32 patchSeconds(u32 level) {
+    return std::min(2.0F + (0.4F * static_cast<f32>(level - 1)), 5.0F);
+}
+[[nodiscard]] constexpr f32 trailBurnSeconds(u32 level) {
+    return std::min(1.5F + (0.3F * static_cast<f32>(level - 1)), 4.0F);
 }
 
 // Embers: each burns a shade at most once per interval.

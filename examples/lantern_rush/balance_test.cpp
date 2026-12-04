@@ -182,3 +182,13 @@ TEST_CASE("Lantern Rush: bombs grow stronger without limit and wider up to one",
         CHECK(balance::blastDamage(level) > balance::blastDamage(level - 1));
     }
 }
+
+TEST_CASE("Lantern Rush: the burning trail grows hotter, longer and longer lasting",
+          "[lantern_rush][balance]") {
+    for (teserra::u32 level = 2; level < 40; ++level) {
+        CHECK(balance::burnDamage(level) > balance::burnDamage(level - 1));
+        CHECK(balance::patchSeconds(level) >= balance::patchSeconds(level - 1));
+        CHECK(balance::trailBurnSeconds(level) >= balance::trailBurnSeconds(level - 1));
+        CHECK(balance::patchSeconds(level) <= 5.0F);
+    }
+}

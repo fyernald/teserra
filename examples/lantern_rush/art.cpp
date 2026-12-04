@@ -183,6 +183,15 @@ constexpr PixelArt kBombIcon{
 };
 static_assert(isIcon(kBombIcon));
 
+// A flame over two footprints.
+constexpr PixelArt kTrailIcon{
+    "................", ".......r........", "......rr........", "......ryr.......",
+    ".....ryyr..r....", ".....ryyyrrr....", "....rryyyyr.....", "....ryywyyr.....",
+    "....ryywwyr.....", ".....ryyyr......", "......rrr.......", "................",
+    ".gg.....gg......", "gggg...gggg.....", ".gg.....gg......", "................",
+};
+static_assert(isIcon(kTrailIcon));
+
 // The edge marker (#471): a plump arrowhead pointing right, white with a dark rim to take any tint.
 constexpr u32 kArrowTexels = 12;
 Rgba arrow(f32 x, f32 y) {
@@ -377,6 +386,8 @@ bool loadArt(App& app, Art& art) {
         effect("item-clone", kIconTexels, [](f32 x, f32 y) { return pixelArt(kCloneIcon, x, y); });
     art.icons[static_cast<usize>(Upgrade::Bomb)] =
         effect("icon-bomb", kIconTexels, [](f32 x, f32 y) { return pixelArt(kBombIcon, x, y); });
+    art.icons[static_cast<usize>(Upgrade::BurnTrail)] =
+        effect("icon-trail", kIconTexels, [](f32 x, f32 y) { return pixelArt(kTrailIcon, x, y); });
     const auto material = [&](const std::string& name) {
         const auto loaded =
             registry.load<renderer::Material>("assets://materials/" + name + ".material.json");
