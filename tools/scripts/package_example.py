@@ -92,13 +92,13 @@ CONSOLE_EXAMPLES = ("hello", "core_sandbox", "ecs_sandbox")
 # What testers should see, by example; shown in the README.
 DESCRIPTIONS = {
     "lantern_rush": (
-        "What you should see: Lantern Rush, the engine's showcase game. Press Enter on the title screen. A pale\n"
-        "lantern bearer in a pool of warm light on dark stone; shades drift in from every side, and the lantern\n"
-        "fires bolts at the nearest one on its own. WASD, the arrows or a gamepad's left stick move. Banished\n"
-        "shades drop cyan sparks: walk near them to collect XP. Each level pauses with three upgrades; press 1, 2\n"
-        "or 3. Embers, a light pulse, swift wisps and a Shade Lord boss come as you play. Escape pauses; when\n"
-        "your health runs out, Enter tries again. You should hear a music loop (M mutes it) and a blip for each\n"
-        "shot, hit, spark and level."
+        "What you should see: Lantern Rush, the engine's showcase game. Press Enter on the title screen. An\n"
+        "archer on a pixel-art island; goblins come from every side, and the bow shoots the nearest one on its\n"
+        "own. WASD, the arrows or a gamepad's left stick move; Space or a right click dashes. Fallen goblins\n"
+        "drop gold: walk near it to collect XP. Each level pauses with a choice of upgrade cards; press 1, 2\n"
+        "or 3. Chests, items and a Goblin Chief that changes the weather come as you play. Escape pauses; when\n"
+        "your health runs out, Enter tries again. You should hear a music loop (M mutes it) and sounds for\n"
+        "shots, hits, gold and levels."
     ),
     "demo_game": (
         "What you should see: a small top-down cave game. Press Enter on the menu, collect every coin, then\n"

@@ -71,7 +71,7 @@ struct Art {
     Still arrow;
     /// What fallen goblins drop.
     Still gold;
-    /// The scenery's sheet (assets/sprites/world.sheet.json).
+    /// The scenery's sheet (assets/tiny_swords/sprites/world.sheet.json).
     Sheet world;
     /// The arena, made by art_source/make_assets.py and editable in Tiled, and its tiles.
     teserra::assets::Asset<teserra::assets::TiledMap> map;
@@ -99,7 +99,7 @@ struct Art {
     Clip sheepIdle;
     Image raindrop; ///< a falling streak (#465)
     Clip sheepBounce;
-    // The UI (assets/ui/): nine-slices, three-slice ribbons, the pause button and an icon per upgrade,
+    // The UI (assets/tiny_swords/ui/): nine-slices, three-slice ribbons, the pause button and an icon per upgrade,
     // indexed by Upgrade.
     Image panel;
     Image button;
