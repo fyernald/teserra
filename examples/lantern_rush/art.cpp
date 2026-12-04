@@ -71,6 +71,36 @@ Rgba ring(f32 x, f32 y) {
     return {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = band};
 }
 
+constexpr u32 kZapTexels = 16;
+constexpr u32 kAuraTexels = 48;
+
+// A piece of lightning from the left edge to the right one, both at mid height so pieces join: a white core
+// in a yellow halo, `flip` mirroring its jag.
+Rgba zap(f32 x, f32 y, f32 flip) {
+    constexpr f32 kTexel = 2.0F / static_cast<f32>(kZapTexels);
+    const f32 up = x < -0.25F ? (x + 1.0F) / 0.75F : 1.0F - ((x + 0.25F) / 0.6F * 2.0F);
+    const f32 center = flip * 0.4F * (x < 0.35F ? up : -1.0F + ((x - 0.35F) / 0.65F));
+    const f32 away = std::abs(y - center);
+    if (away < kTexel) {
+        return {.r = 1.0F, .g = 1.0F, .b = 0.9F, .a = 1.0F};
+    }
+    return {.r = 1.0F, .g = 0.8F, .b = 0.2F, .a = away < 2.5F * kTexel ? 0.65F : 0.0F};
+}
+
+// The aura's circle: a hard rim, a broken ring inside it and a faint floor.
+Rgba aura(f32 x, f32 y) {
+    const f32 d = std::sqrt((x * x) + (y * y));
+    f32 alpha = 0.0F;
+    if (d > 0.94F && d <= 1.0F) {
+        alpha = 1.0F;
+    } else if (d > 0.84F && d <= 0.9F) {
+        alpha = std::sin(std::atan2(y, x) * 18.0F) > 0.0F ? 0.7F : 0.0F;
+    } else if (d <= 0.94F) {
+        alpha = 0.12F;
+    }
+    return {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = alpha};
+}
+
 // A chiptune blip: a tone gliding from `from` to `to` Hz with a fast decay.
 std::vector<f32> tone(f32 seconds, f32 from, f32 to, f32 volume, bool square) {
     constexpr u32 kRate = 22'050;
@@ -219,8 +249,10 @@ bool loadArt(App& app, Art& art) {
     art.pause = ui("pause");
     art.pauseSelected = ui("pause_selected");
     // In the order of Upgrade.
-    constexpr std::array<std::string_view, 9> kIcons{"damage", "fire_rate", "bolt",   "speed", "reach",
-                                                     "pierce", "vigor",     "embers", "pulse"};
+    constexpr std::array<std::string_view, kUpgradeCount> kIcons{
+        "damage", "fire_rate", "bolt",      "speed", "reach", "pierce", "vigor",
+        "embers", "pulse",     "venom",     "frost", "blaze", "storm",  "strike",
+        "aura",   "ricochet",  "knockback", "leech", "might"};
     for (usize i = 0; i < kIcons.size(); ++i) {
         art.icons[i] = ui(std::format("icon_{}", kIcons[i]));
     }
@@ -235,6 +267,9 @@ bool loadArt(App& app, Art& art) {
     art.glow = effect("glow", 256, glow);
     art.ring = effect("ring", 256, ring);
     art.white = effect("white", 4, [](f32, f32) { return Rgba{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F}; });
+    art.zap[0] = effect("zap-a", kZapTexels, [](f32 x, f32 y) { return zap(x, y, 1.0F); });
+    art.zap[1] = effect("zap-b", kZapTexels, [](f32 x, f32 y) { return zap(x, y, -1.0F); });
+    art.aura = effect("aura", kAuraTexels, aura);
 
     const auto soundFile = [&](std::string_view name) {
         return registry.load<AudioClip>(std::format("assets://sounds/{}.wav", name));
@@ -270,8 +305,9 @@ bool loadArt(App& app, Art& art) {
         }
     }
     for (const Art::Image* each :
-         {&art.glow, &art.ring, &art.white, &art.panel, &art.button, &art.buttonSelected, &art.buttonPressed,
-          &art.ribbonBlue, &art.ribbonRed, &art.ribbonYellow, &art.pause, &art.pauseSelected}) {
+         {&art.glow, &art.ring, &art.white, &art.aura, &art.zap[0], &art.zap[1], &art.panel, &art.button,
+          &art.buttonSelected, &art.buttonPressed, &art.ribbonBlue, &art.ribbonRed, &art.ribbonYellow,
+          &art.pause, &art.pauseSelected}) {
         loaded = loaded && ready(*each);
     }
     loaded = loaded && std::ranges::all_of(art.icons, ready);

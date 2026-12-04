@@ -43,6 +43,10 @@ constexpr f32 kEnterStagger = 0.09F; // between cards
 constexpr f32 kEpicBeat = 0.35F;     // the pause before an epic card arrives
 constexpr f32 kHoverLift = 18.0F;
 constexpr f32 kHoverScale = 1.06F;
+// What the bottom-left row shows, once taken.
+constexpr std::array<Upgrade, 10> kWeapons{
+    Upgrade::ExtraBolt, Upgrade::Embers, Upgrade::Pulse,  Upgrade::Venom, Upgrade::Frost,
+    Upgrade::Blaze,     Upgrade::Storm,  Upgrade::Strike, Upgrade::Aura,  Upgrade::Ricochet};
 constexpr f32 kPickSeconds = 0.4F;
 
 struct Card {
@@ -75,8 +79,8 @@ struct Hud {
     ecs::Entity kills;
     ecs::Entity boss;
     ecs::Entity bossBar;
-    std::array<ecs::Entity, 3> weapons;
-    std::array<ecs::Entity, 3> weaponTexts;
+    std::array<ecs::Entity, kWeapons.size()> weapons;
+    std::array<ecs::Entity, kWeapons.size()> weaponTexts;
     ecs::Entity heading;
     std::array<Card, kOfferSize> cards;
     ecs::Entity overStats;
@@ -260,19 +264,15 @@ void buildScreens(Builder& build, Hud& hud) {
                  build.art.ribbonRed, "Goblin Chief", 20.0F);
     hud.bossBar =
         build.bar(hud.boss, scene::UiRect::anchored({0.5F, 0.0F}, {0.0F, 0.0F}, {520.0F, 16.0F}), kRed);
-    // The weapons and their levels, bottom left.
-    const std::array<usize, 3> icons{static_cast<usize>(Upgrade::ExtraBolt),
-                                     static_cast<usize>(Upgrade::Embers), static_cast<usize>(Upgrade::Pulse)};
-    for (usize i = 0; i < icons.size(); ++i) {
+    // The weapons and their levels, bottom left; updateHud() lines up the ones the bearer has.
+    for (usize i = 0; i < kWeapons.size(); ++i) {
         hud.weapons[i] =
-            build.panel(hud.hud,
-                        scene::UiRect::anchored({0.0F, 0.0F}, {12.0F + (static_cast<f32>(i) * 74.0F), 12.0F},
-                                                {68.0F, 68.0F}),
-                        0.5F);
-        build.image(hud.weapons[i], centered({}, {52.0F, 52.0F}), build.art.icons[icons[i]], kWhite);
+            build.panel(hud.hud, scene::UiRect::anchored({0.0F, 0.0F}, {12.0F, 12.0F}, {58.0F, 58.0F}), 0.5F);
+        build.image(hud.weapons[i], centered({}, {44.0F, 44.0F}),
+                    build.art.icons[static_cast<usize>(kWeapons[i])], kWhite);
         hud.weaponTexts[i] =
-            build.label(hud.weapons[i], scene::UiRect::anchored({1.0F, 0.0F}, {0.0F, 2.0F}, {28.0F, 24.0F}),
-                        "", 22.0F, kInk);
+            build.label(hud.weapons[i], scene::UiRect::anchored({1.0F, 0.0F}, {0.0F, 0.0F}, {26.0F, 22.0F}),
+                        "", 20.0F, kInk);
     }
 
     // Title.
@@ -472,10 +472,15 @@ void updateHud(ecs::SystemContext& ctx) {
         }
     }
 
-    const std::array<u32, 3> levels{state.bolts, state.embers, state.pulseLevel};
-    for (usize i = 0; i < levels.size(); ++i) {
-        setVisible(ctx, hud.weapons[i], levels[i] > 0);
-        setText(ctx, hud.weaponTexts[i], std::format("{}", levels[i]));
+    f32 along = 12.0F;
+    for (usize i = 0; i < kWeapons.size(); ++i) {
+        const u32 level = state.taken(kWeapons[i]);
+        setVisible(ctx, hud.weapons[i], level > 0);
+        setText(ctx, hud.weaponTexts[i], std::format("{}", level));
+        if (scene::UiRect* rect = ctx.tryGet<scene::UiRect>(hud.weapons[i]); rect != nullptr && level > 0) {
+            rect->position.x = along;
+            along += 62.0F;
+        }
     }
     setText(ctx, hud.overStats,
             std::format(

@@ -23,6 +23,18 @@ enum class Upgrade : teserra::u8 {
     Vigor,
     Embers,
     Pulse,
+    // The arrows' elements (#461).
+    Venom,
+    Frost,
+    Blaze,
+    Storm,
+    // More ways to build (#462).
+    Strike,
+    Aura,
+    Ricochet,
+    Knockback,
+    Leech,
+    Might,
     Count,
 };
 
@@ -56,6 +68,10 @@ inline constexpr std::array<RaritySpec, kRarityCount> kRarities{{
 /// add damage instead.
 inline constexpr teserra::u32 kMaxArrows = 8;
 inline constexpr teserra::u32 kMaxEmbers = 8;
+/// The most goblins lightning jumps on to, bolts that fall at once, and bounces of an arrow.
+inline constexpr teserra::u32 kMaxJumps = 8;
+inline constexpr teserra::u32 kMaxStrikes = 10;
+inline constexpr teserra::u32 kMaxBounces = 6;
 
 struct UpgradeSpec {
     std::string_view text;
@@ -85,6 +101,25 @@ inline constexpr std::array<UpgradeSpec, kUpgradeCount> kUpgrades{{
      .rarity = Rarity::Epic,
      .beyond = "Shockwave: a stronger blow",
      .fullLevels = 5},
+    {.text = "Venom arrows: poison that stacks", .rarity = Rarity::Rare},
+    {.text = "Frost arrows: slow, then freeze", .rarity = Rarity::Rare},
+    {.text = "Blaze arrows: fire that spreads", .rarity = Rarity::Rare},
+    {.text = "Storm arrows: lightning jumps on",
+     .rarity = Rarity::Rare,
+     .beyond = "Storm arrows: stronger lightning",
+     .fullLevels = kMaxJumps - 1},
+    {.text = "Sky strike: bolts fall from above",
+     .rarity = Rarity::Epic,
+     .beyond = "Sky strike: heavier bolts",
+     .fullLevels = kMaxStrikes},
+    {.text = "Aura: a circle that sears what is near", .rarity = Rarity::Rare},
+    {.text = "Ricochet: arrows bounce on",
+     .rarity = Rarity::Rare,
+     .beyond = "Ricochet: arrows fly longer",
+     .fullLevels = kMaxBounces},
+    {.text = "Heavy hits: push goblins further"},
+    {.text = "Leeching: heal from the damage you deal", .rarity = Rarity::Epic},
+    {.text = "Might: +15% damage of every kind"},
 }};
 
 /// The text of the card that would bring `upgrade` to `level`: "name: what it does".
@@ -180,6 +215,84 @@ inline constexpr f32 kReachGain = 5.0F;
 /// Every level makes the flames hotter, the ones that add no flame too.
 [[nodiscard]] constexpr f32 emberDamage(u32 level) {
     return kEmberDamage + (kEmberDamagePerExtra * static_cast<f32>(std::max(level, 1U) - 1));
+}
+
+// The arrows' elements (#461). A hit applies every element the bearer has; poison stacks, fire and cold only
+// refresh.
+inline constexpr f32 kPoisonSeconds = 4.0F;
+inline constexpr f32 kPoisonTick = 0.5F;
+inline constexpr u32 kPoisonStacks = 5;
+/// What one stack takes each tick.
+[[nodiscard]] constexpr f32 poisonDamage(u32 level) {
+    return 0.5F + (0.5F * static_cast<f32>(level));
+}
+inline constexpr f32 kBurnSeconds = 2.0F;
+inline constexpr f32 kBurnTick = 0.4F;
+/// How often fire passes on: from a goblin an arrow lit, and from the one that goblin lit.
+inline constexpr u32 kBurnSpreads = 2;
+inline constexpr f32 kBurnSpreadRadius = 0.9F;
+inline constexpr u32 kBurnSpreadTargets = 2;
+[[nodiscard]] constexpr f32 burnDamage(u32 level) {
+    return 1.0F + (1.5F * static_cast<f32>(level));
+}
+inline constexpr f32 kChillSeconds = 2.0F;
+/// The share of its speed a chilled goblin keeps.
+inline constexpr f32 kChillPace = 0.55F;
+/// The hit of a chilled goblin that freezes it, and how long it cannot freeze again.
+inline constexpr u32 kChillHits = 3;
+inline constexpr f32 kThawImmunity = 2.0F;
+[[nodiscard]] constexpr f32 freezeSeconds(u32 level) {
+    return std::min(2.0F, 0.6F + (0.15F * static_cast<f32>(std::max(level, 1U) - 1)));
+}
+inline constexpr f32 kJumpRange = 3.0F;
+[[nodiscard]] constexpr u32 jumps(u32 level) {
+    return level == 0 ? 0 : std::min(level + 1, kMaxJumps);
+}
+/// The share of the arrow's damage every jump deals.
+[[nodiscard]] constexpr f32 jumpShare(u32 level) {
+    return 0.4F + (0.1F * static_cast<f32>(std::max(level, 1U) - 1));
+}
+
+// Sky strike, aura, ricochet, heavy hits, leeching and might (#462).
+[[nodiscard]] constexpr u32 strikes(u32 level) {
+    return std::min(level, kMaxStrikes);
+}
+[[nodiscard]] constexpr f32 strikeDamage(u32 level) {
+    return 10.0F + (10.0F * static_cast<f32>(level));
+}
+[[nodiscard]] constexpr f32 strikeInterval(u32 level) {
+    return 1.5F + (3.0F * power(0.85F, std::max(level, 1U) - 1));
+}
+inline constexpr f32 kStrikeRange = 7.0F;
+inline constexpr f32 kStrikeSplash = 0.8F;
+[[nodiscard]] constexpr f32 auraRadius(u32 level) {
+    return level == 0 ? 0.0F : 1.6F * saturating(level - 1, 0.15F, 1.5F);
+}
+inline constexpr f32 kAuraTick = 0.5F;
+[[nodiscard]] constexpr f32 auraDamage(u32 level) {
+    return 1.0F + (2.0F * static_cast<f32>(level));
+}
+[[nodiscard]] constexpr u32 bounces(u32 level) {
+    return std::min(level, kMaxBounces);
+}
+inline constexpr f32 kBounceRange = 5.0F;
+/// Seconds an arrow flies; ricochet makes it last.
+inline constexpr f32 kArrowSeconds = 1.2F;
+[[nodiscard]] constexpr f32 arrowSeconds(u32 ricochet) {
+    return std::min(2.5F, kArrowSeconds + (0.15F * static_cast<f32>(ricochet)));
+}
+[[nodiscard]] constexpr f32 knockbackFactor(u32 level) {
+    return saturating(level, 0.4F, 2.5F);
+}
+/// The share of the damage dealt that heals, and the most it heals a second.
+[[nodiscard]] constexpr f32 leechShare(u32 level) {
+    return 0.08F * (1.0F - power(0.85F, level));
+}
+[[nodiscard]] constexpr f32 leechPerSecond(u32 level) {
+    return level == 0 ? 0.0F : 2.0F + static_cast<f32>(level);
+}
+[[nodiscard]] constexpr f32 might(u32 level) {
+    return 1.0F + (0.15F * static_cast<f32>(level));
 }
 
 // The light pulse, by level (1 and up). It never one-shots a Shade, which starts with 10 health.

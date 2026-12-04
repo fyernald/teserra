@@ -1,5 +1,7 @@
 #include "gameplay.hpp"
 
+#include "combat.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -67,29 +69,25 @@ constexpr f32 kDirectRange = 1.5F;
 // How fast crowding goblins are pushed apart at most, in units a second.
 constexpr f32 kPushSpeed = 6.0F;
 // The neighbors a goblin is pushed out of at most.
-constexpr u32 kNeighbors = 12;
+constexpr u32 kNeighbors = 8;
+// How a goblin weighs the way, its neighbors and their pace, and how fast it turns.
+constexpr scene::CrowdSteering kSteering{.flow = 1.0F,
+                                         .separation = 0.9F,
+                                         .alignment = 0.35F,
+                                         .cohesion = 0.1F,
+                                         .spacing = 0.15F,
+                                         .sight = 1.5F,
+                                         .maxNeighbors = 10};
+constexpr f32 kTurnRate = 10.0F;
+// What a full cell costs the flow field, and how often that is looked at.
+constexpr scene::CrowdCongestion kCongestion{.freeBodies = 1, .costPerBody = 5, .maxCost = 100};
+constexpr f32 kCongestionEvery = 0.25F;
 // The sea around the island, the color of the pack's water (#47ABA9), linear.
 const Color kSea{.r = 0.063F, .g = 0.407F, .b = 0.397F, .a = 1.0F};
-
-const Color kGold{.r = 1.0F, .g = 0.93F, .b = 0.55F, .a = 1.0F};
 
 Vec2 normalizedOr(Vec2 v, Vec2 fallback) {
     const f32 length = teserra::math::length(v);
     return length > 1.0e-4F ? v / length : fallback;
-}
-
-// Plays a sound, at most one every 40 ms: a crowd hit at once would otherwise take every voice of the mixer.
-// Level-ups and hurts always play.
-void play(ecs::SystemContext& ctx, GameState& state,
-          const teserra::assets::Asset<teserra::audio::AudioClip>& clip, f32 volume, bool always = false) {
-    if (!always && state.soundTimer > 0.0F) {
-        return;
-    }
-    const auto* audio = ctx.tryResource<const teserra::audio::Audio>();
-    if (audio != nullptr && audio->engine != nullptr && clip.isLoaded()) {
-        (void)audio->engine->play(clip.get(), {.volume = volume});
-        state.soundTimer = 0.04F;
-    }
 }
 
 // The demo's promise that nothing ends a frame in a wall: asserted in Debug, counted for its report.
@@ -364,14 +362,14 @@ void spawnWaves(ecs::SystemContext& ctx) {
         if (const std::optional<Vec2> at = spawnPoint(state, island, around, specOf(EnemyKind::Lord))) {
             state.lord = spawnEnemy(ctx, state, art, *at, EnemyKind::Lord);
             state.nextLordSeconds = state.seconds + balance::kLordEverySeconds;
-            play(ctx, state, art.lordRoar, 0.8F, true);
+            playSound(ctx, state, art.lordRoar, 0.8F, true);
             state.shakeRequest += 0.5F;
         }
     }
 }
 
-// Goblins follow the flow field around water, cliffs and trees to the bearer, push each other apart so they
-// never pile into one spot, and attack once there.
+// Goblins follow the flow field around water, cliffs and trees to the bearer, move as a crowd (apart, in step
+// with their neighbors), take another way where one is full, surround the bearer and attack.
 void chase(ecs::SystemContext& ctx) {
     GameState& state = ctx.resource<GameState>();
     if (state.phase != RoundPhase::Playing) {
@@ -379,44 +377,80 @@ void chase(ecs::SystemContext& ctx) {
     }
     const f32 dt = ctx.resource<const scene::Time>().deltaSeconds();
     const Vec2 target = playerPosition(ctx, state);
+    const Vec2 targetFeet = footing(target, kFeet);
     Island& island = ctx.resource<Island>();
     const scene::Tilemap* map = mapOf(ctx, island);
     const scene::TilemapLayer* walls = map != nullptr ? map->findLayer("collision") : nullptr;
     if (walls == nullptr) {
         return;
     }
-    island.way->update(island.walk, footing(target, kFeet), ctx.jobs());
+    island.way->update(island.walk, targetFeet, ctx.jobs());
     const scene::FlowField& field = island.way->field();
     const scene::TilemapQuery query(*map, teserra::Mat4{1.0F});
     const Art& art = ctx.resource<const Art>();
-    // Where everyone stands first, so each can be pushed out of its neighbors. One view for both passes:
-    // they visit the goblins in the same order.
+    // Where everyone stands and wants to go first. One view for both passes: they visit the goblins in the
+    // same order.
     auto goblins = ctx.view<scene::Transform, Enemy, scene::SpriteRenderer, scene::SpriteAnimation>();
-    CrowdGrid& crowd = island.crowd;
+    scene::CrowdGrid& crowd = island.crowd;
+    std::vector<Wish>& wishes = island.wishes;
     crowd.clear();
-    for (auto [entity, transform, enemy, sprite, animation] : goblins) {
-        crowd.add(transform.position2D(), specOf(enemy.kind).radius);
-    }
-    crowd.build(island.size);
-    u32 index = 0;
+    wishes.clear();
     for (auto [entity, transform, enemy, sprite, animation] : goblins) {
         const EnemySpec spec = specOf(enemy.kind);
         const Vec2 at = transform.position2D();
+        const Vec2 feet = footing(at, spec.feet());
+        crowd.add({.position = feet, .radius = spec.radius, .velocity = enemy.velocity});
         const Vec2 toBearer = target - at;
         const f32 distance = teserra::math::length(toBearer);
-        Vec2 heading = normalizedOr(toBearer, {});
-        if (distance > kDirectRange) {
-            const Vec2 flow = field.sample(footing(at, spec.feet()));
-            if (teserra::math::dot(flow, flow) > 0.25F) {
-                heading = flow;
-            }
-        }
         const f32 stop = 0.45F + (spec.radius * 0.5F);
-        Vec2 step = distance > stop ? heading * (enemy.speed * dt) : Vec2{};
-        const Vec2 push = crowd.push(index++, kNeighbors);
-        const f32 pushed = teserra::math::length(push);
+        Wish wish{.moving = distance > stop};
+        if (distance > kDirectRange) {
+            const Vec2 flow = field.sample(feet);
+            wish.desired = teserra::math::dot(flow, flow) > 0.25F ? flow : normalizedOr(toBearer, {});
+        } else if (wish.moving) {
+            // Close by, each heads for its own place around the bearer instead of the one spot.
+            wish.desired =
+                normalizedOr(scene::ringTarget(targetFeet, stop * 0.8F, entity.index()) - feet, {});
+        }
+        wishes.push_back(wish);
+    }
+    crowd.build();
+    // Steering only reads the grid, so it runs on the workers.
+    const auto steer = [&](usize first, usize last) {
+        for (usize i = first; i < last; ++i) {
+            Wish& wish = wishes[i];
+            const auto index = static_cast<u32>(i);
+            if (wish.moving) {
+                wish.heading = crowd.steer(index, wish.desired, kSteering);
+            }
+            wish.push = crowd.separation(index, kNeighbors);
+        }
+    };
+    if (teserra::JobSystem* jobs = ctx.jobs()) {
+        jobs->parallelFor(0, wishes.size(), 128, steer);
+    } else {
+        steer(0, wishes.size());
+    }
+    // Cells the crowd fills cost the flow field more from now on, so those behind go round.
+    island.congestionSeconds -= dt;
+    if (island.congestionSeconds <= 0.0F) {
+        island.congestionSeconds = kCongestionEvery;
+        crowd.applyCongestion(island.walk, kCongestion);
+    }
+    usize index = 0;
+    for (auto [entity, transform, enemy, sprite, animation] : goblins) {
+        const EnemySpec spec = specOf(enemy.kind);
+        const Vec2 at = transform.position2D();
+        const Wish& wish = wishes[index++];
+        const Vec2 wanted = wish.heading * (enemy.speed * enemy.pace);
+        enemy.velocity += (wanted - enemy.velocity) * std::min(1.0F, kTurnRate * dt);
+        if (enemy.pace == 0.0F) {
+            enemy.velocity = {};
+        }
+        Vec2 step = enemy.velocity * dt;
+        const f32 pushed = teserra::math::length(wish.push);
         const f32 most = kPushSpeed * dt;
-        step += pushed > most ? push * (most / pushed) : push;
+        step += pushed > most ? wish.push * (most / pushed) : wish.push;
         step += enemy.knock * dt;
         enemy.knock *= std::max(0.0F, 1.0F - (kKnockDecay * dt));
         const Vec2 next = walk(query, *walls, at, step, spec.width, spec.feet());
@@ -425,12 +459,17 @@ void chase(ecs::SystemContext& ctx) {
         if (state.autoplay) {
             checkGround(state, canStand(island, next, spec.width, spec.feet(), -0.01F));
         }
+        if (enemy.pace == 0.0F) {
+            continue; // frozen: it stands as it was
+        }
         // It looks where it goes, and swings once it is there.
-        const f32 look = distance < kDirectRange ? toBearer.x : heading.x;
+        const Vec2 toBearer = target - next;
+        const f32 distance = teserra::math::length(toBearer);
+        const f32 look = distance < kDirectRange ? toBearer.x : enemy.velocity.x;
         if (std::abs(look) > 0.2F) {
             enemy.facing = look < 0.0F ? Facing::Left : Facing::Right;
         }
-        enemy.action = distance < stop + 0.3F ? EnemyAction::Attack : EnemyAction::Run;
+        enemy.action = distance < 0.75F + (spec.radius * 0.5F) ? EnemyAction::Attack : EnemyAction::Run;
         const Art::Clip& clip = enemyClip(art, enemy.kind, enemy.action, enemy.facing);
         if (animation.clip != clip) {
             animation.clip = clip;
@@ -479,6 +518,17 @@ void fire(ecs::SystemContext& ctx) {
         state.facing = nearest->x < 0.0F ? Facing::Left : Facing::Right;
     }
     ecs::Commands& commands = ctx.commands();
+    // Arrows take the colors of the elements the bearer has, in turn.
+    std::array<Color, 4> tints{};
+    u32 elements = 0;
+    for (const auto& [upgrade, color] : {std::pair{Upgrade::Venom, kVenomColor},
+                                         {Upgrade::Frost, kFrostColor},
+                                         {Upgrade::Blaze, kBlazeColor},
+                                         {Upgrade::Storm, kStormColor}}) {
+        if (state.taken(upgrade) > 0) {
+            tints[elements++] = color;
+        }
+    }
     for (u32 i = 0; i < state.bolts; ++i) {
         // Extra bolts fan out around the aim.
         const f32 angle = aim + ((static_cast<f32>(i) - (static_cast<f32>(state.bolts - 1) * 0.5F)) * 0.18F);
@@ -486,19 +536,27 @@ void fire(ecs::SystemContext& ctx) {
         scene::Transform transform{.position = {from, 0.0F}};
         transform.setRotation2D(angle);
         commands.add<scene::Transform>(bolt, transform);
-        commands.add<scene::SpriteRenderer>(bolt, scene::SpriteRenderer{.texture = art.arrow.texture,
-                                                                        .uv = art.arrow.uv,
-                                                                        .size = art.arrow.size,
-                                                                        .layer = layer::shot});
+        commands.add<scene::SpriteRenderer>(
+            bolt,
+            scene::SpriteRenderer{.texture = art.arrow.texture,
+                                  .uv = art.arrow.uv,
+                                  .size = art.arrow.size,
+                                  .tint = elements > 0 ? tints[(i + state.shotSerial) % elements]
+                                                       : Color{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F},
+                                  .layer = layer::shot});
+        const u32 ricochet = state.taken(Upgrade::Ricochet);
         commands.add<Bolt>(bolt, Bolt{.velocity = Vec2{std::cos(angle), std::sin(angle)} * kBoltSpeed,
+                                      .life = balance::arrowSeconds(ricochet),
                                       .damage = state.damage,
-                                      .pierce = state.pierce});
+                                      .pierce = state.pierce,
+                                      .bounces = balance::bounces(ricochet)});
     }
-    play(ctx, state, art.shoot, 0.6F);
+    playSound(ctx, state, art.shoot, 0.6F);
 }
 
-void spawnNumber(ecs::SystemContext& ctx, GameState& state, Vec2 at, f32 damage) {
-    if (state.floating >= kMaxFloating) {
+void spawnNumber(ecs::SystemContext& ctx, GameState& state, Vec2 at, f32 damage, Color color,
+                 u32 most = kMaxFloating) {
+    if (state.floating >= most) {
         return;
     }
     ++state.floating;
@@ -507,7 +565,7 @@ void spawnNumber(ecs::SystemContext& ctx, GameState& state, Vec2 at, f32 damage)
     commands.add<scene::Transform>(number, scene::Transform{.position = {at + Vec2{0.0F, 0.4F}, 0.0F}});
     commands.add<scene::Text>(number, scene::Text{.text = std::format("{:.0f}", damage),
                                                   .size = 0.45F,
-                                                  .color = kGold,
+                                                  .color = color,
                                                   .align = scene::TextAlign::Center,
                                                   .pivot = {0.5F, 0.0F},
                                                   .layer = layer::number});
@@ -566,16 +624,36 @@ void spawnRemains(ecs::SystemContext& ctx, GameState& state, const Art::Clip& cl
     commands.add<Remains>(remains);
 }
 
-// Damages a goblin and shows the number; at zero health it falls and drops a bag of gold worth its XP.
+} // namespace
+
+void playSound(ecs::SystemContext& ctx, GameState& state,
+               const teserra::assets::Asset<teserra::audio::AudioClip>& clip, f32 volume, bool always) {
+    // A crowd hit at once would otherwise take every voice of the mixer.
+    if (!always && state.soundTimer > 0.0F) {
+        return;
+    }
+    const auto* audio = ctx.tryResource<const teserra::audio::Audio>();
+    if (audio != nullptr && audio->engine != nullptr && clip.isLoaded()) {
+        (void)audio->engine->play(clip.get(), {.volume = volume});
+        state.soundTimer = 0.04F;
+    }
+}
+
 void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs::Entity target, Enemy& enemy,
-                 f32 damage, Vec2 away) {
+                 const Blow& blow) {
+    const f32 damage = blow.damage * state.might;
+    state.healBank += std::min(damage, std::max(enemy.health, 0.0F)) * state.leech;
     enemy.health -= damage;
     const scene::Transform* transform = ctx.tryGet<const scene::Transform>(target);
     const Vec2 where = transform != nullptr ? transform->position2D() : Vec2{};
-    spawnNumber(ctx, state, where, damage);
-    enemy.flash = kHitFlashSeconds;
-    if (enemy.kind != EnemyKind::Lord) {
-        enemy.knock = normalizedOr(away, {}) * (enemy.kind == EnemyKind::Brute ? kKnockBrute : kKnockShade);
+    // Ticks leave half of the numbers to the weapons' hits.
+    spawnNumber(ctx, state, where, damage, blow.number, blow.direct ? kMaxFloating : kMaxFloating / 2);
+    if (blow.direct) {
+        enemy.flash = kHitFlashSeconds;
+        if (enemy.kind != EnemyKind::Lord) {
+            const f32 push = enemy.kind == EnemyKind::Brute ? kKnockBrute : kKnockShade;
+            enemy.knock = normalizedOr(blow.away, {}) * (push * state.knockback);
+        }
     }
     if (enemy.health > 0.0F) {
         // Only the barrels outlast a few arrows; a bar over every goblin would double the entities of a
@@ -656,6 +734,8 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
     dropGold(stood, enemy.xp);
 }
 
+namespace {
+
 void hitEnemies(ecs::SystemContext& ctx) {
     GameState& state = ctx.resource<GameState>();
     if (state.phase != RoundPhase::Playing) {
@@ -666,6 +746,8 @@ void hitEnemies(ecs::SystemContext& ctx) {
     const Art& art = ctx.resource<const Art>();
     ecs::Commands& commands = ctx.commands();
     std::vector<ecs::Entity> touched;
+    std::vector<ecs::Entity> others;
+    ArrowHits& arrows = ctx.resource<ArrowHits>();
     bool hit = false;
     for (auto [entity, transform, bolt] : ctx.view<scene::Transform, Bolt>()) {
         const Vec2 at = transform.position2D() + (bolt.velocity * dt);
@@ -679,13 +761,43 @@ void hitEnemies(ecs::SystemContext& ctx) {
             if (spent || enemy == nullptr || enemy->health <= 0.0F || bolt.went(target)) {
                 continue; // dead already this frame, or a goblin this arrow went through
             }
-            damageEnemy(ctx, state, art, target, *enemy, bolt.damage, bolt.velocity);
+            damageEnemy(ctx, state, art, target, *enemy, {.damage = bolt.damage, .away = bolt.velocity});
+            arrows.struck.push_back({.enemy = target, .damage = bolt.damage});
             bolt.remember(target);
             hit = true;
-            if (bolt.pierce == 0) {
-                spent = true;
-            } else {
+            if (bolt.pierce > 0) {
                 --bolt.pierce;
+                continue;
+            }
+            // Spent, unless it bounces on to the nearest goblin it has not been through.
+            spent = true;
+            if (bolt.bounces == 0) {
+                continue;
+            }
+            others.clear();
+            scene::queryRadius(grid, at, balance::kBounceRange, kEnemyLayer, others);
+            f32 best = balance::kBounceRange * balance::kBounceRange * 2.0F;
+            Vec2 toward{};
+            for (const ecs::Entity other : others) {
+                const Enemy* next = ctx.tryGet<const Enemy>(other);
+                const scene::Transform* where = ctx.tryGet<const scene::Transform>(other);
+                if (next == nullptr || where == nullptr || next->health <= 0.0F || bolt.went(other)) {
+                    continue;
+                }
+                const Vec2 offset = where->position2D() - at;
+                const f32 distance = teserra::math::dot(offset, offset);
+                if (distance < best && distance > 0.0F) {
+                    best = distance;
+                    toward = offset;
+                }
+            }
+            if (toward != Vec2{}) {
+                --bolt.bounces;
+                bolt.velocity = teserra::math::normalize(toward) * kBoltSpeed;
+                bolt.life = std::max(bolt.life, 0.5F);
+                transform.setRotation2D(std::atan2(toward.y, toward.x));
+                spent = false;
+                break; // its way has changed
             }
         }
         if (spent) {
@@ -693,7 +805,7 @@ void hitEnemies(ecs::SystemContext& ctx) {
         }
     }
     if (hit) {
-        play(ctx, state, art.hit, 0.5F);
+        playSound(ctx, state, art.hit, 0.5F);
     }
 }
 
@@ -730,13 +842,14 @@ void burnWithEmbers(ecs::SystemContext& ctx) {
             }
             enemy->burnCooldown = balance::kEmberBurnInterval;
             const scene::Transform* burnt = ctx.tryGet<const scene::Transform>(target);
-            damageEnemy(ctx, state, art, target, *enemy, state.emberDamage,
-                        burnt != nullptr ? burnt->position2D() - center : Vec2{});
+            damageEnemy(ctx, state, art, target, *enemy,
+                        {.damage = state.emberDamage,
+                         .away = burnt != nullptr ? burnt->position2D() - center : Vec2{}});
             hit = true;
         }
     }
     if (hit) {
-        play(ctx, state, art.hit, 0.3F);
+        playSound(ctx, state, art.hit, 0.3F);
     }
 }
 
@@ -763,7 +876,7 @@ void pulse(ecs::SystemContext& ctx) {
                                             .layer = layer::ring});
             commands.add<Pulse>(ring, Pulse{.maxRadius = balance::pulseRadius(state.pulseLevel),
                                             .damage = balance::pulseDamage(state.pulseLevel)});
-            play(ctx, state, art.pulse, 0.5F);
+            playSound(ctx, state, art.pulse, 0.5F);
             state.shakeRequest += 0.18F;
         }
     }
@@ -785,7 +898,8 @@ void pulse(ecs::SystemContext& ctx) {
                 teserra::math::length(at->position2D() - center) < inner) {
                 continue; // dead, or swept by an earlier frame of this ring
             }
-            damageEnemy(ctx, state, art, target, *enemy, ring.damage, at->position2D() - center);
+            damageEnemy(ctx, state, art, target, *enemy,
+                        {.damage = ring.damage, .away = at->position2D() - center});
         }
         if (ring.radius >= ring.maxRadius) {
             commands.destroy(entity);
@@ -799,7 +913,7 @@ void offerUpgrades(ecs::SystemContext& ctx, GameState& state) {
     state.offer = drawOffer([&state] { return state.random(); });
     ++state.offerSerial;
     const Art& art = ctx.resource<const Art>();
-    play(ctx, state, state.offer.best() == Rarity::Rare ? art.rareOffer : art.levelUp, 0.7F, true);
+    playSound(ctx, state, state.offer.best() == Rarity::Rare ? art.rareOffer : art.levelUp, 0.7F, true);
     if (state.autoplay) {
         std::string line;
         for (u32 i = 0; i < state.offer.count; ++i) {
@@ -878,7 +992,7 @@ void collectSparks(ecs::SystemContext& ctx) {
     }
     const Art& art = ctx.resource<const Art>();
     if (collected) {
-        play(ctx, state, art.pickup, 0.5F);
+        playSound(ctx, state, art.pickup, 0.5F);
     }
     if (state.xp >= state.xpForNextLevel() && state.stressEnemies == 0) { // a stress run never pauses
         state.xp -= state.xpForNextLevel();
@@ -902,7 +1016,7 @@ void hurtPlayer(ecs::SystemContext& ctx) {
     }
     state.health -= balance::contactDamage(static_cast<u32>(touching.size()), state.seconds);
     state.hurtCooldown = balance::kHurtCooldown;
-    play(ctx, state, ctx.resource<const Art>().hurt, 0.8F, true);
+    playSound(ctx, state, ctx.resource<const Art>().hurt, 0.8F, true);
     state.shakeRequest += 0.45F;
     if (state.health <= 0.0F) {
         state.health = 0.0F;
@@ -975,10 +1089,8 @@ void hitLooks(ecs::SystemContext& ctx) {
     const GameState& state = ctx.resource<const GameState>();
     const f32 dt = ctx.resource<const scene::Time>().deltaSeconds();
     for (auto [entity, enemy, sprite] : ctx.view<Enemy, scene::SpriteRenderer>()) {
-        if (enemy.flash > 0.0F) {
-            enemy.flash -= dt;
-            sprite.flash.a = enemy.flash > 0.0F ? 1.0F : 0.0F;
-        }
+        enemy.flash = std::max(0.0F, enemy.flash - dt);
+        sprite.flash = enemy.flash > 0.0F ? Color{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F} : enemy.wash;
     }
     if (scene::SpriteRenderer* sprite = ctx.tryGet<scene::SpriteRenderer>(state.player)) {
         const bool struck = state.hurtCooldown > balance::kHurtCooldown - 0.12F;
@@ -1013,7 +1125,7 @@ void feel(ecs::SystemContext& ctx) {
         state.epicBurst = true;
         state.flashSeconds = kEpicFlashSeconds;
         state.shakeRequest += 0.5F;
-        play(ctx, state, ctx.resource<const Art>().epicOffer, 0.9F, true);
+        playSound(ctx, state, ctx.resource<const Art>().epicOffer, 0.9F, true);
     }
     if (state.hitStopRequest > 0.0F) {
         time.hitStop(state.hitStopRequest);
@@ -1271,6 +1383,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .writes<scene::Transform>()
         .writes<Bolt>()
         .writes<Enemy>()
+        .writesResource<ArrowHits>()
         .after("lantern_fire");
     systems.add(Phase::Update, "lantern_rustle_trees", rustleTrees)
         .readsResource<GameState>()
@@ -1369,6 +1482,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .readsResource<teserra::audio::Audio>()
         .writes<scene::CameraShake>()
         .after("lantern_screen_flash");
+    addPowers(level, art);
     return true;
 }
 
@@ -1432,6 +1546,23 @@ void applyUpgrade(ecs::World& world, GameState& state, Upgrade upgrade) {
             ++state.pulseLevel;
             state.pulseTimer = std::min(state.pulseTimer, 0.5F);
             break;
+        case Upgrade::Ricochet:
+        case Upgrade::Venom:
+        case Upgrade::Frost:
+        case Upgrade::Blaze:
+        case Upgrade::Storm:
+        case Upgrade::Strike:
+        case Upgrade::Aura:
+            break; // read from the levels where they act
+        case Upgrade::Knockback:
+            state.knockback = balance::knockbackFactor(level);
+            break;
+        case Upgrade::Leech:
+            state.leech = balance::leechShare(level);
+            break;
+        case Upgrade::Might:
+            state.might = balance::might(level);
+            break;
         case Upgrade::Count:
             break;
     }
@@ -1454,6 +1585,11 @@ void startAutoplay(ecs::World& world) {
     applyUpgrade(world, state, Upgrade::Embers);
     applyUpgrade(world, state, Upgrade::Embers);
     applyUpgrade(world, state, Upgrade::Pulse);
+    for (const Upgrade each :
+         {Upgrade::Venom, Upgrade::Frost, Upgrade::Blaze, Upgrade::Storm, Upgrade::Strike, Upgrade::Aura,
+          Upgrade::Ricochet, Upgrade::Knockback, Upgrade::Leech, Upgrade::Might}) {
+        applyUpgrade(world, state, each);
+    }
     // A mid-game crowd, a level-up three kills away and the Goblin Chief early, so a demo (and a smoke run)
     // meets them.
     state.level = 10;
@@ -1490,6 +1626,7 @@ void restart(ecs::World& world) {
     for (const ecs::Entity entity : doomed) {
         world.destroy(entity);
     }
+    clearPowers(world);
     const GameState old = world.resource<GameState>();
     world.resource<GameState>() = GameState{.player = old.player,
                                             .camera = old.camera,

@@ -3,12 +3,12 @@
 // The island: assets/maps/arena.tmj as a tilemap with its foam, water rocks, trees and buildings, what can be
 // walked on it, and the flow field the goblins follow to the bearer.
 
+#include <teserra/scene/crowd.hpp>
 #include <teserra/scene/flow_field.hpp>
 #include <teserra/scene/tile_queries.hpp>
 #include <teserra/teserra.hpp>
 
 #include "art.hpp"
-#include "crowd.hpp"
 
 #include <memory>
 #include <vector>
@@ -39,6 +39,15 @@ struct Tree {
     bool occupied = false; ///< something was there last frame, so staying does not shake it again
 };
 
+/// Where a goblin wants to go this frame, and where the crowd lets it.
+struct Wish {
+    teserra::Vec2 desired{};
+    teserra::Vec2 heading{};
+    /// Out of the way of the goblins it overlaps.
+    teserra::Vec2 push{};
+    bool moving = false;
+};
+
 /// The island the round is played on (a world resource).
 struct Island {
     teserra::ecs::Entity map{};
@@ -50,8 +59,11 @@ struct Island {
     teserra::scene::NavGrid walk;
     /// The way to the bearer, rebuilt on a worker as it moves.
     std::unique_ptr<teserra::scene::AsyncFlowField> way;
-    /// Where the goblins stand this frame, for keeping them apart.
-    CrowdGrid crowd;
+    /// Where the goblins stand this frame, for keeping them apart and moving them as a crowd.
+    teserra::scene::CrowdGrid crowd;
+    std::vector<Wish> wishes;
+    /// Seconds until the cells the crowd fills are priced again.
+    teserra::f32 congestionSeconds = 0.0F;
     /// The tree whose trunk fills each cell, row by row, or null: what to shake when something brushes past.
     std::vector<teserra::ecs::Entity> trees;
     /// The way to where the demo's bearer wanders next (--autoplay), and the seconds until it picks anew.
