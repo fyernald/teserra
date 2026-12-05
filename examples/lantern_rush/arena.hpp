@@ -78,7 +78,7 @@ struct Island {
     /// The tree whose trunk fills each cell, row by row, or null: what to shake when something brushes past.
     std::vector<teserra::ecs::Entity> trees;
     /// The way to where the demo's bearer wanders next (--autoplay), and the seconds until it picks anew.
-    teserra::scene::FlowField wander;
+    std::unique_ptr<teserra::scene::AsyncFlowField> wander;
     teserra::Vec2 wanderTo{};
     teserra::f32 wanderSeconds = 0.0F;
 

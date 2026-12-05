@@ -109,17 +109,24 @@ const scene::Tilemap* mapOf(ecs::SystemContext& ctx, const Island& island) {
     return ctx.tryGet<const scene::Tilemap>(island.map);
 }
 
+// The way to the demo's goal, built on a worker: a search of the whole island takes too long for a frame
+// (#507).
+Vec2 alongWay(Island& island, Vec2 feet, teserra::JobSystem* jobs) {
+    island.wander->update(island.walk, island.wanderTo, jobs);
+    const scene::FlowField& field = island.wander->field();
+    return field.empty() ? Vec2{} : field.sample(feet);
+}
+
 // The demo's bearer strolls to one place after another around the start, along the walkable way there.
-Vec2 wander(GameState& state, Island& island, Vec2 at, f32 dt) {
+Vec2 wander(GameState& state, Island& island, Vec2 at, f32 dt, teserra::JobSystem* jobs) {
     const Vec2 feet = footing(at, kFeet);
     island.wanderSeconds -= dt;
     if (!state.lootAt && state.chaseGoal) {
         // After the treasure goblin (#498).
         if (teserra::math::length(island.wanderTo - *state.chaseGoal) > 1.0F) {
             island.wanderTo = *state.chaseGoal;
-            island.wander.build(island.walk, island.wanderTo);
         }
-        return island.wander.empty() ? Vec2{} : island.wander.sample(feet);
+        return alongWay(island, feet, jobs);
     }
     if (!state.lootAt && state.runeGoal) {
         // To the rune, and there it stands and waits (#494).
@@ -128,13 +135,11 @@ Vec2 wander(GameState& state, Island& island, Vec2 at, f32 dt) {
         }
         if (teserra::math::length(island.wanderTo - *state.runeGoal) > 0.5F) {
             island.wanderTo = *state.runeGoal;
-            island.wander.build(island.walk, island.wanderTo);
         }
-        return island.wander.empty() ? Vec2{} : island.wander.sample(feet);
+        return alongWay(island, feet, jobs);
     }
     if (state.lootAt && teserra::math::length(island.wanderTo - footing(*state.lootAt, kFeet)) > 0.5F) {
         island.wanderTo = footing(*state.lootAt, kFeet);
-        island.wander.build(island.walk, island.wanderTo);
         island.wanderSeconds = 12.0F;
     }
     if (island.wanderSeconds <= 0.0F || teserra::math::length(island.wanderTo - feet) < 1.0F) {
@@ -143,13 +148,12 @@ Vec2 wander(GameState& state, Island& island, Vec2 at, f32 dt) {
                 island.spawn + Vec2{(state.random() - 0.5F) * 40.0F, (state.random() - 0.5F) * 24.0F};
             if (!island.walk.blocked(island.walk.cellAt(to))) {
                 island.wanderTo = to;
-                island.wander.build(island.walk, to);
                 island.wanderSeconds = 12.0F;
                 break;
             }
         }
     }
-    return island.wander.empty() ? Vec2{} : island.wander.sample(feet);
+    return alongWay(island, feet, jobs);
 }
 
 void movePlayer(ecs::SystemContext& ctx) {
@@ -192,7 +196,7 @@ void movePlayer(ecs::SystemContext& ctx) {
                              (pad && input.wasPressed(*pad, platform::GamepadButton::South));
     Island& island = ctx.resource<Island>();
     if (state.autoplay) {
-        direction = wander(state, island, playerPosition(ctx, state), dt);
+        direction = wander(state, island, playerPosition(ctx, state), dt, ctx.jobs());
     }
     if (teserra::math::length(direction) > 1.0F) {
         direction = teserra::math::normalize(direction);
@@ -1534,7 +1538,11 @@ void feel(ecs::SystemContext& ctx) {
         }
     }
     if (state.hitStopRequest > 0.0F) {
-        time.hitStop(state.hitStopRequest);
+        // Barrel goblins that burst one after another must not freeze the round each time (#507).
+        if (const f32 frozen = allowedHitStop(state.hitStops, state.hitStopRequest, state.seconds);
+            frozen > 0.0F) {
+            time.hitStop(frozen);
+        }
         state.hitStopRequest = 0.0F;
     }
     if (state.shakeRequest > 0.0F) {

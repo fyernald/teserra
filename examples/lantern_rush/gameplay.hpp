@@ -13,6 +13,7 @@
 #include "entrance.hpp"
 #include "gold.hpp"
 #include "guard.hpp"
+#include "hitstop.hpp"
 #include "items.hpp"
 #include "lens.hpp"
 #include "offer.hpp"
@@ -394,6 +395,8 @@ struct GameState {
     /// Feedback asked for this frame, applied by lantern_feel: frozen seconds and camera trauma.
     f32 hitStopRequest = 0.0F;
     f32 shakeRequest = 0.0F;
+    /// Which of those freezes happen (#507).
+    HitStops hitStops{};
     /// The menus' settings, kept across rounds.
     bool settingsOpen = false;
     bool muted = false;

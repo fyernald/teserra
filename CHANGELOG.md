@@ -66,6 +66,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Fixed
 
+- Lantern Rush no longer stutters late in a round (#507): every bursting barrel goblin froze the round for 40 ms, several times a second with a large crowd; such short freezes now come at most once every 2 seconds. A chief's freezes are as before.
 - Lantern Rush's arrows are removed once they are a short way past the edge of the view (#482), instead of flying on and felling goblins nobody sees, whose gold lay where it was no use.
 - Packaged examples no longer include the shader depfiles (`*.tshader.d`) next to their blobs, which held the build machine's paths.
 
