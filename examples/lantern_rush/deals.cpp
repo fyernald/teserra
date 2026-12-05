@@ -26,10 +26,10 @@ void drawCards(GameState& state) {
     const auto random = [&state] { return state.random(); };
     switch (state.deal) {
         case Deal::LevelUp:
-            state.offer = drawOffer(random, state.upgradeLevels);
+            state.offer = drawOffer(random, state.upgradeLevels, kLevelWeights, state.lockedCards);
             break;
         case Deal::BossChest:
-            state.offer = drawOffer(random, state.upgradeLevels, kBossWeights);
+            state.offer = drawOffer(random, state.upgradeLevels, kBossWeights, state.lockedCards);
             break;
         case Deal::Rune:
             state.offer = drawOwned(state.upgradeLevels, random);
@@ -136,6 +136,7 @@ u32 demoPick(const GameState& state) {
 void deal(ecs::SystemContext& ctx, GameState& state, Deal kind) {
     state.deal = kind;
     state.rerolled = false;
+    state.rerollsLeft = 1 + state.extraRerolls;
     drawCards(state);
     // The demo is offered the clones on every third chest, so it shows them.
     if (state.autoplay && kind == Deal::Chest && state.demoChests++ % 3 == 0 &&
@@ -163,9 +164,10 @@ bool canReroll(const GameState& state) {
 
 void rerollCards(ecs::World& world) {
     GameState& state = world.resource<GameState>();
-    if (state.phase != RoundPhase::LevelUp || state.rerolled || !canReroll(state)) {
+    if (state.phase != RoundPhase::LevelUp || state.rerollsLeft == 0 || !canReroll(state)) {
         return;
     }
+    --state.rerollsLeft;
     state.rerolled = true;
     drawCards(state);
     if (state.autoplay) {

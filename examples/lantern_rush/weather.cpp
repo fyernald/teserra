@@ -152,6 +152,7 @@ void drawSky(ecs::SystemContext& ctx) {
     }
     if (scene::PointLight2D* bearer = ctx.tryGet<scene::PointLight2D>(state.player)) {
         bearer->radius = lanternRadius(state.pickupRadius / balance::kPickupRadius);
+        bearer->color = lanternColor(state.lantern); // the one chosen on the title screen (#443)
     }
 }
 
