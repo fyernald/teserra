@@ -30,6 +30,32 @@ f32 numberOf(const assets::TiledObject& object, std::string_view name, f32 fallb
     return static_cast<f32>(object.properties.getNumber(name).value_or(static_cast<teserra::f64>(fallback)));
 }
 
+// A plant in a wind bends into the room beside it: its quad and UVs widen by kSwayRoom texels either side,
+// and its tint's alpha holds its own phase (shaders/sway.frag).
+void letSway(scene::SpriteRenderer& sprite, const Art& art, teserra::usize kind, u32 index) {
+    const f32 room = kSwayRoom / kTexelsPerUnit;
+    const f32 wider = sprite.size.x + (2.0F * room);
+    const f32 uvRoom = (sprite.uv.max.x - sprite.uv.min.x) * (room / sprite.size.x);
+    sprite.uv.min.x -= uvRoom;
+    sprite.uv.max.x += uvRoom;
+    sprite.pivot.x = ((sprite.pivot.x * sprite.size.x) + room) / wider;
+    sprite.size.x = wider;
+    sprite.material = art.sway[kind];
+    // The golden ratio spreads the phases; never 0, which would be culled as unseen.
+    const f32 phase = static_cast<f32>(index) * 0.6180339F;
+    sprite.tint.a = 0.1F + (0.9F * (phase - std::floor(phase)));
+}
+
+// Which of the plants that sway a prop is, if one.
+std::optional<teserra::usize> plantOf(std::string_view name) {
+    for (teserra::usize i = 0; i < kPlants.size(); ++i) {
+        if (kPlants[i] == name) {
+            return i;
+        }
+    }
+    return std::nullopt;
+}
+
 // The clip a moving prop plays; nullptr for a still one.
 const Art::Clip* clipOf(const Art& art, std::string_view name) {
     if (name.starts_with("rock") && name.size() == 5 && name[4] >= '1' && name[4] <= '4') {
@@ -63,6 +89,7 @@ void placeProps(scene::Scene& level, const Art& art, const assets::TiledMap& map
     }
     const renderer::SpriteSheet& sheet = art.world.get();
     u32 index = 0;
+    u32 plants = 0;
     for (const assets::TiledObject& object : props->objects) {
         if (object.type != "prop" && object.type != "water") {
             continue;
@@ -77,14 +104,17 @@ void placeProps(scene::Scene& level, const Art& art, const assets::TiledMap& map
         const bool water = object.type == "water";
         const teserra::ecs::Entity prop = level.spawn();
         level.add<scene::Transform>(prop, scene::Transform{.position = {at, 0.0F}});
-        level.add<scene::SpriteRenderer>(
-            prop, scene::SpriteRenderer{
-                      .texture = sheet.texture(),
-                      .uv = sheet.uv(*region),
-                      .size = sheet.worldSize(*region),
-                      .pivot = {numberOf(object, "pivot_x", 0.5F), numberOf(object, "pivot_y", 0.5F)},
-                      .layer = water ? layer::kWater : layer::kActor,
-                      .sortDepth = water ? 0.0F : -(at.y - baseOf(object.name))});
+        scene::SpriteRenderer look{
+            .texture = sheet.texture(),
+            .uv = sheet.uv(*region),
+            .size = sheet.worldSize(*region),
+            .pivot = {numberOf(object, "pivot_x", 0.5F), numberOf(object, "pivot_y", 0.5F)},
+            .layer = water ? layer::kWater : layer::kActor,
+            .sortDepth = water ? 0.0F : -(at.y - baseOf(object.name))};
+        if (const std::optional<teserra::usize> plant = plantOf(object.name)) {
+            letSway(look, art, *plant, plants++);
+        }
+        level.add<scene::SpriteRenderer>(prop, look);
         if (object.name == "tree") {
             // Still until something brushes past (rustleTrees).
             level.add<scene::SpriteAnimation>(

@@ -27,6 +27,7 @@ inline constexpr teserra::i16 kBar = 11;
 inline constexpr teserra::i16 kShot = 12;
 inline constexpr teserra::i16 kNumber = 13;
 inline constexpr teserra::i16 kBurst = 14;
+inline constexpr teserra::i16 kCloud = 15; ///< cloud shadows over what is lit
 inline constexpr teserra::i16 kFog = 16;
 inline constexpr teserra::i16 kMarker = 17;
 inline constexpr teserra::i16 kVeil = 18;

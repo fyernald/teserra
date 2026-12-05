@@ -1,0 +1,6 @@
+{
+    "vertex": "../shaders/fog.vert.tshader",
+    "fragment": "../shaders/clouds.frag.tshader",
+    "blend": "alpha",
+    "parameters": {"strength": 0.2}
+}

@@ -11,6 +11,7 @@
 #include <iterator>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -1498,6 +1499,18 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
                                      .endColor = {.r = 0.9F, .g = 0.08F, .b = 0.05F, .a = 0.0F},
                                      .layer = layer::kBurst});
     level.add<Puff>(epic, Puff{.epic = true});
+    // Glints on the sea, under the land, and the shadows of clouds over what is lit (#427).
+    for (const auto& [material, on, depth] :
+         {std::tuple{art.glint, layer::kWater, -1000.0F}, std::tuple{art.clouds, layer::kCloud, 0.0F}}) {
+        const ecs::Entity sheet = level.spawn();
+        level.add<scene::Transform>(sheet);
+        level.add<scene::SpriteRenderer>(sheet, scene::SpriteRenderer{.texture = art.white,
+                                                                      .size = Vec2{40.0F, 24.0F},
+                                                                      .material = material,
+                                                                      .layer = on,
+                                                                      .sortDepth = depth});
+        scene::setParent(world, sheet, state.camera);
+    }
     // The fog drifts over the world, under the flash (#467).
     const ecs::Entity fog = level.spawn();
     level.add<scene::Transform>(fog);

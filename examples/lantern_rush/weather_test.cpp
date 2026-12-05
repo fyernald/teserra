@@ -67,3 +67,18 @@ TEST_CASE("Lantern Rush: farther reach widens the lantern", "[lantern_rush][weat
     CHECK(lantern::lanternRadius(3.0F) == Approx(balance::kLanternRadius + (2.0F * balance::kLanternGrowth)));
     CHECK(lantern::lanternRadius(0.5F) == Approx(balance::kLanternRadius));
 }
+
+TEST_CASE("Lantern Rush: a gale bends the plants downwind and the clouds' shadows go with the weather",
+          "[lantern_rush][weather]") {
+    CHECK(lantern::swayUnder(Weather::Clear, 0.0F).gale == 0.0F);
+    CHECK(lantern::swayUnder(Weather::Clear, 0.0F).calm > 0.0F);
+    CHECK(lantern::swayUnder(Weather::Rain, 1.0F).calm > lantern::swayUnder(Weather::Rain, 0.0F).calm);
+    CHECK(lantern::swayUnder(Weather::Wind, 1.0F).gale > lantern::swayUnder(Weather::Wind, 0.5F).gale);
+    // A plant never bends further than its quad has room for.
+    const lantern::Sway worst = lantern::swayUnder(Weather::Wind, 1.0F);
+    CHECK(worst.calm + worst.gale <= 6.0F);
+
+    CHECK(lantern::cloudsUnder(0.0F) > 0.0F);
+    CHECK(lantern::cloudsUnder(1.0F) == 0.0F);
+    CHECK(lantern::cloudsUnder(0.5F) == Approx(lantern::cloudsUnder(0.0F) * 0.5F));
+}
