@@ -124,6 +124,8 @@ inline constexpr teserra::u32 kMaxEnemies = 2000;
 
 /// The island's omens (omens.cpp).
 void addOmens(teserra::scene::Scene& level);
+/// The tension of a chief's fight (tension.cpp, #512).
+void addTension(teserra::scene::Scene& level);
 /// The island's trials, a night and a storm (trials.cpp, #519).
 void addTrials(teserra::scene::Scene& level);
 void clearTrials(teserra::ecs::World& world);

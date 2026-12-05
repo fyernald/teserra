@@ -1013,11 +1013,18 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
         addRipple(state.ripples, where, balance::kBruteRipple);
         playSound(ctx, state, art.blast, 0.6F);
     } else if (enemy.kind == EnemyKind::Lord) {
-        state.hitStopRequest = std::max(state.hitStopRequest, 0.22F);
-        state.shakeRequest += 0.9F;
-        spawnRemains(ctx, state, art.boom, where, 1.8F, layer::kBurst);
+        // A bigger blast than any other goblin's (#512): two booms, a ring of dust, a deep hit under it.
+        state.hitStopRequest = std::max(state.hitStopRequest, 0.3F);
+        state.shakeRequest += 1.0F;
+        spawnRemains(ctx, state, art.boom, where, 2.8F, layer::kBurst);
+        spawnRemains(ctx, state, art.boom, where + Vec2{0.9F, 0.5F}, 1.6F, layer::kBurst);
         addRipple(state.ripples, where, balance::kChiefRipple);
+        for (int i = 0; i < 16; ++i) {
+            const f32 angle = 6.2831853F * static_cast<f32>(i) / 16.0F;
+            puffAt(state, where + (Vec2{std::cos(angle), std::sin(angle) * 0.8F} * 2.2F));
+        }
         playSound(ctx, state, art.blast);
+        playSound(ctx, state, art.epicBass, 0.7F);
     }
     spawnHusk(ctx, state, art, enemy, where);
     spawnRemains(ctx, state, art.skull, where, size, layer::kActor);
@@ -1764,6 +1771,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
     level.add<scene::AudioSource>(
         music, scene::AudioSource{
                    .clip = art.music, .bus = teserra::audio::Bus::Music, .volume = 0.5F, .loop = true});
+    level.add<MusicTrack>(music);
     world.insertResource<GameState>(state);
     world.insertResource<Art>(art);
     world.insertResource<Island>(std::move(island));
@@ -1956,6 +1964,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
     addWeather(level, art);
     addPost(level);
     addChiefs(level);
+    addTension(level);
     addRunes(level);
     addWalls(level, art);
     addOmens(level);

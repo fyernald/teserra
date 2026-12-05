@@ -92,6 +92,9 @@ struct GuardShield {
     teserra::ecs::Entity owner{};
 };
 
+/// The music's own entity, whose pitch rises with the tension of a chief's fight (#512).
+struct MusicTrack {};
+
 /// The fill of a damaged enemy's health bar: a child of the enemy, scaled by its health.
 struct EnemyBar {
     teserra::ecs::Entity owner{};
@@ -380,6 +383,12 @@ struct GameState {
     /// Seconds since a chief's slam last landed, or negative, and whether a chief rages (#492).
     f32 sinceSlam = -1.0F;
     bool chiefRaging = false;
+    /// The tension of a chief's fight (#512): 0 to 1, seconds since the heart last beat and until it beats
+    /// next, and until the chief's next step.
+    f32 tension = 0.0F;
+    f32 sinceHeart = 99.0F;
+    f32 heartIn = 0.0F;
+    f32 chiefStepIn = 0.0F;
     /// The rings blasts push through the picture (lens.hpp).
     Ripples ripples{};
     /// Feedback asked for this frame, applied by lantern_feel: frozen seconds and camera trauma.
@@ -462,5 +471,6 @@ TESERRA_COMPONENT(lantern::Floating, "LanternFloating");
 TESERRA_COMPONENT(lantern::Puff, "LanternPuff");
 TESERRA_COMPONENT(lantern::ScreenFlash, "LanternScreenFlash");
 TESERRA_COMPONENT(lantern::EnemyBar, "LanternEnemyBar");
+TESERRA_COMPONENT(lantern::MusicTrack, "LanternMusicTrack");
 TESERRA_COMPONENT(lantern::GuardShield, "LanternGuardShield");
 TESERRA_COMPONENT(lantern::GameState, "LanternGameState");

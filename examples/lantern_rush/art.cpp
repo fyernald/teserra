@@ -322,6 +322,29 @@ std::vector<f32> tone(f32 seconds, f32 from, f32 to, f32 volume, bool square) {
     return samples;
 }
 
+// A heartbeat (#512): a low thump and, a moment after, a softer one.
+std::vector<f32> heartbeat() {
+    constexpr u32 kRate = 22'050;
+    constexpr f32 kSeconds = 0.5F;
+    const auto count = static_cast<usize>(kSeconds * kRate);
+    std::vector<f32> samples(count, 0.0F);
+    const auto thump = [&](f32 start, f32 volume) {
+        const auto from = static_cast<usize>(start * kRate);
+        const usize length = kRate / 8;
+        f32 phase = 0.0F;
+        for (usize i = 0; i < length && from + i < count; ++i) {
+            const f32 t = static_cast<f32>(i) / static_cast<f32>(length);
+            phase += (62.0F - (24.0F * t)) / kRate;
+            phase -= std::floor(phase);
+            samples[from + i] +=
+                volume * std::min(1.0F, t * 40.0F) * (1.0F - t) * (1.0F - t) * std::sin(phase * 6.2831853F);
+        }
+    };
+    thump(0.0F, 0.9F);
+    thump(0.19F, 0.6F);
+    return samples;
+}
+
 // The bass under an EPIC card's arrival (#491): a deep sine falling away, with its octave so that small
 // speakers carry it too, and a short thump of noise at the start.
 std::vector<f32> bassHit() {
@@ -606,6 +629,11 @@ bool loadArt(App& app, Art& art) {
                     .count = 1,
                     .volume = 0.8F,
                     .priority = 230};
+    art.heartbeat = {.variants = {sound("heartbeat", heartbeat())},
+                     .count = 1,
+                     .volume = 0.7F,
+                     .priority = 100,
+                     .most = 1};
 
     art.font = registry.load<renderer::Font>("assets://fonts/ZeroCool.tfont");
 
@@ -640,9 +668,10 @@ bool loadArt(App& app, Art& art) {
              std::ranges::all_of(art.sway, ready);
     loaded = loaded && ready(art.music);
     for (const Art::Cue* each :
-         {&art.shoot, &art.hit, &art.death, &art.blast, &art.pickup, &art.hurt, &art.pulse, &art.step,
-          &art.rustle, &art.levelUp, &art.rareOffer, &art.epicOffer, &art.item, &art.chestOpen, &art.latch,
-          &art.dash, &art.card, &art.lordRoar, &art.epicBass}) {
+         {&art.shoot,     &art.hit,       &art.death,    &art.blast,     &art.pickup,
+          &art.hurt,      &art.pulse,     &art.step,     &art.rustle,    &art.levelUp,
+          &art.rareOffer, &art.epicOffer, &art.item,     &art.chestOpen, &art.latch,
+          &art.dash,      &art.card,      &art.lordRoar, &art.epicBass,  &art.heartbeat}) {
         loaded = loaded &&
                  std::ranges::all_of(each->variants.begin(), each->variants.begin() + each->count, ready);
     }

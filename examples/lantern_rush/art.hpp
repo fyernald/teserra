@@ -172,6 +172,7 @@ struct Art {
     Cue dash;
     Cue card;
     Cue lordRoar;
+    Cue heartbeat; ///< under a chief's fight, quicker as the chief weakens (#512)
     /// An eight-second loop for the Music bus.
     Sound music;
 };
