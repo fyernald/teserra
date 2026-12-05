@@ -34,6 +34,7 @@ The settings (from the title or the pause screen) have the volumes, mute and a s
 | `mapview.cpp`, `mapview.hpp` | The island's map: its picture, painted from the tiles, and the marks on it (`mapview_test.cpp`) |
 | `walls.cpp`, `wall.hpp` | The trail wall: the line drawn, the cells it takes, rising and crumbling (`wall_test.cpp`) |
 | `omens.cpp`, `omens.hpp` | What the island throws at the bearer now and then: a closing ring, a stampede, a treasure goblin (`omens_test.cpp`) |
+| `trials.cpp`, `trials.hpp` | The night and the storm that come every few minutes outside a chief's weather: bolder goblins and richer gold, or lightning marked ahead of the bearer (`trials_test.cpp`) |
 | `relics.cpp`, `relics.hpp` | The relic taken as a round starts: what each of six gives and costs (`relics_test.cpp`) |
 | `streak.hpp` | Kill streaks and the frenzy a long one sets off (`streak_test.cpp`) |
 | `runes.cpp`, `runes.hpp` | The rune stones: where they may stand, the wait and the card it raises (`runes_test.cpp`) |

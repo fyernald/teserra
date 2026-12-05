@@ -131,6 +131,7 @@ void collectGold(ecs::SystemContext& ctx) {
 } // namespace
 
 void dropGold(ecs::SystemContext& ctx, GameState& state, const Art& art, Vec2 at, u32 xp) {
+    xp = trialGold(state.trial, xp, state.goldCarry); // a night's gold is richer (#519)
     ++state.gold;
     const f32 width = xp > 1 ? 0.75F : 0.5F;
     ecs::Commands& commands = ctx.commands();

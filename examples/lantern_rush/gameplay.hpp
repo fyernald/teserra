@@ -17,6 +17,7 @@
 #include "relics.hpp"
 #include "sound.hpp"
 #include "streak.hpp"
+#include "trials.hpp"
 #include "view.hpp"
 #include "weather.hpp"
 
@@ -271,6 +272,16 @@ struct GameState {
     f32 nextOmen = -1.0F;
     u32 bolting = 0;
     teserra::ecs::Entity treasure{};
+    /// The island's trials (#519): the one that is on, its seconds left, how many have come, when the next
+    /// does (negative: not yet set), seconds until the storm's next strike, the way the bearer walks, and the
+    /// part of a gold bag the night has not yet paid out.
+    std::optional<Trial> trial{};
+    f32 trialLeft = 0.0F;
+    u32 trials = 0;
+    f32 nextTrial = -1.0F;
+    f32 strikeIn = 0.0F;
+    Vec2 walkWay{};
+    f32 goldCarry = 0.0F;
     /// Where the demo's bearer runs after it.
     std::optional<Vec2> chaseGoal{};
     std::string_view banner{};
