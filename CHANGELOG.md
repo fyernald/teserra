@@ -8,6 +8,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- Entity pools (#505, [ecs.md](docs/architecture/ecs.md#entity-pools)): `ecs::EntityPool` makes entities once and switches them on and off with `acquire()` and `release()` (also through `Commands`), which allocate nothing, and hands out the oldest one in use when it is empty if asked to. `World::disable()` and `enable()` switch any entity off with the `ecs::Disabled` tag, which every view skips, so a switched-off entity is absent to the systems, the renderer and collision while it keeps its components. A world now starts with the pool of `Disabled`, so `poolCount()` is one higher.
 - Lantern Rush (#427, #436) bends and splits the picture with the engine's lens effects: a hit flashes the corners red
   as the colors part, barrels, bombs, a chief's slam and an EPIC card push rings through the island, and the air
   shimmers over fire.
