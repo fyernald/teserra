@@ -80,6 +80,7 @@ void burst(ecs::SystemContext& ctx, GameState& state, Happenings& happenings, co
         TESERRA_LOG_INFO(LogCategory::App, "Lantern Rush event: a barrel burst");
     }
     spawnRemains(ctx, state, art.boom, at + Vec2{0.0F, 0.2F}, 1.4F, layer::kBurst);
+    addRipple(state.ripples, at, balance::kBarrelRipple);
     playSound(ctx, state, art.blast);
     state.shakeRequest += 0.3F;
     happenings.near.clear();

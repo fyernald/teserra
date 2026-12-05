@@ -313,6 +313,9 @@ void blasts(ecs::SystemContext& ctx) {
         }
         spawnRemains(ctx, state, art.boom, at, radius * 0.7F, layer::kBurst);
     }
+    // One ring for the volley, however many bombs it holds.
+    addRipple(state.ripples, state.blasts[0],
+              {.reach = radius * balance::kBombRippleReach, .push = balance::kBombRipplePush});
     playSound(ctx, state, art.blast, 0.35F);
     state.shakeRequest += 0.04F;
     state.blastCount = 0;
@@ -370,6 +373,7 @@ void trail(ecs::SystemContext& ctx, GameState& state, Powers& powers, const Art&
             scene::TweenTrack::scale(size, Vec3{0.0F}, kOut, teserra::Ease::QuadIn).delayed(life - kOut)));
         commands.add<scene::Tween>(patch, tween);
         commands.add<FirePatch>(patch, FirePatch{.left = life});
+        commands.add<HeatSource>(patch, HeatSource{.reach = 0.8F, .push = 1.5F});
         // The patch's scale sizes it, so it shrinks as the fire burns out.
         addNightLight(commands, patch, 2.8F, {.r = 1.0F, .g = 0.55F, .b = 0.15F, .a = 1.0F}, 0.65F);
     }

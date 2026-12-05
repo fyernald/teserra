@@ -12,6 +12,7 @@
 #include "dash.hpp"
 #include "gold.hpp"
 #include "items.hpp"
+#include "lens.hpp"
 #include "offer.hpp"
 #include "relics.hpp"
 #include "sound.hpp"
@@ -348,6 +349,8 @@ struct GameState {
     /// Seconds since a chief's slam last landed, or negative, and whether a chief rages (#492).
     f32 sinceSlam = -1.0F;
     bool chiefRaging = false;
+    /// The rings blasts push through the picture (lens.hpp).
+    Ripples ripples{};
     /// Feedback asked for this frame, applied by lantern_feel: frozen seconds and camera trauma.
     f32 hitStopRequest = 0.0F;
     f32 shakeRequest = 0.0F;
@@ -400,8 +403,15 @@ void startAutoplay(teserra::ecs::World& world);
 /// Clears the round's enemies, arrows and drops and starts again.
 void restart(teserra::ecs::World& world);
 
+/// The air shimmers over it (post.cpp): how far around, in world units, and by how many pixels.
+struct HeatSource {
+    f32 reach = 0.8F;
+    f32 push = 1.5F;
+};
+
 } // namespace lantern
 
+TESERRA_COMPONENT(lantern::HeatSource, "LanternHeatSource");
 TESERRA_COMPONENT(lantern::Player, "LanternPlayer");
 TESERRA_COMPONENT(lantern::Enemy, "LanternEnemy");
 TESERRA_COMPONENT(lantern::Bolt, "LanternBolt");
