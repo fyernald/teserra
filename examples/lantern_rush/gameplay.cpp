@@ -88,6 +88,8 @@ const Color kBossMarker{.r = 1.0F, .g = 0.08F, .b = 0.05F, .a = 1.0F};
 const Color kRuneMarker{.r = 0.1F, .g = 0.55F, .b = 1.0F, .a = 1.0F};
 const Color kTreasureMarker{.r = 1.0F, .g = 1.0F, .b = 0.15F, .a = 1.0F};
 // The sea around the island, the color of the pack's water (#47ABA9), linear.
+/// A chief's clone is a little paler than the chief, and not quite solid (#516).
+const Color kDecoyTint{.r = 0.78F, .g = 0.9F, .b = 1.0F, .a = 0.85F};
 const Color kSea{.r = 0.063F, .g = 0.407F, .b = 0.397F, .a = 1.0F};
 
 Vec2 normalizedOr(Vec2 v, Vec2 fallback) {
@@ -284,6 +286,12 @@ EnemySpec specOf(EnemyKind kind) {
                     .radius = 0.9F,
                     .width = balance::kChiefWidth,
                     .body = 2.0F};
+        case EnemyKind::Decoy:
+            return {.stats = balance::kDecoy,
+                    .scale = balance::kChiefScale,
+                    .radius = 0.9F,
+                    .width = balance::kChiefWidth,
+                    .body = 2.0F};
         case EnemyKind::Guard:
             return {.stats = balance::kGuard, .scale = 1.1F, .radius = 0.4F, .width = 0.65F, .body = 0.85F};
         case EnemyKind::Shade:
@@ -369,6 +377,9 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
     f32 health = spec.stats.health * toughness * state.boons.goblinHealth *
                  (chief ? balance::chiefHealthFactor(state.seconds)
                         : balance::healthFactor(state.level, state.seconds));
+    if (kind == EnemyKind::Decoy) {
+        health = spec.stats.health; // one hit
+    }
     if (chief) {
         const u32 number = ++state.lords;
         health *= balance::lordStrength(number) * balance::lordGrit(number, state.damage * state.might) *
@@ -384,7 +395,9 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
     commands.add<scene::SpriteRenderer>(
         enemy, scene::SpriteRenderer{.tint = kind == EnemyKind::Guard
                                                  ? Color{.r = 0.6F, .g = 0.78F, .b = 1.0F, .a = 1.0F}
-                                                 : Color{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F},
+                                                 : (kind == EnemyKind::Decoy
+                                                        ? kDecoyTint
+                                                        : Color{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F}),
                                      .layer = layer::kActor,
                                      .sortDepth = -(at.y - spec.feet())});
     commands.add<scene::Collider>(enemy,
@@ -394,6 +407,7 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
                                      .maxHealth = health,
                                      .speed = speed,
                                      .xp = spec.stats.xp,
+                                     .held = kind == EnemyKind::Decoy,
                                      .shield = kind == EnemyKind::Guard ? balance::kGuardHits : 0});
     if (kind == EnemyKind::Guard) {
         addShield(ctx, art, enemy);
@@ -916,10 +930,33 @@ void blockWithShield(ecs::SystemContext& ctx, GameState& state, const Art& art, 
 
 } // namespace
 
+void vanishDecoy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs::Entity decoy, Enemy& enemy,
+                 Vec2 where) {
+    if (enemy.health <= 0.0F) {
+        return; // gone already this frame
+    }
+    enemy.health = 0.0F;
+    for (int i = 0; i < 8; ++i) {
+        const f32 angle = 6.2831853F * static_cast<f32>(i) / 8.0F;
+        puffAt(state, where + (Vec2{std::cos(angle), std::sin(angle) * 0.8F} * 0.8F));
+    }
+    playSound(ctx, state, art.death, 0.4F, 1.5F);
+    ctx.commands().destroy(decoy);
+    --state.enemies;
+}
+
 void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs::Entity target, Enemy& enemy,
                  const Blow& blow) {
     if (enemy.buried) {
         return; // under the ground
+    }
+    if (enemy.kind == EnemyKind::Decoy) {
+        // Any hit undoes a clone.
+        if (cloneVanishes(blow.damage)) {
+            const scene::Transform* at = ctx.tryGet<const scene::Transform>(target);
+            vanishDecoy(ctx, state, art, target, enemy, at != nullptr ? at->position2D() : Vec2{});
+        }
+        return;
     }
     if (blow.arrow && enemy.shield > 0) {
         // The shield faces the bearer: an arrow that comes at it is taken and wears it down (#517).
@@ -1246,6 +1283,11 @@ void hurtPlayer(ecs::SystemContext& ctx) {
     std::vector<ecs::Entity> touching;
     scene::queryRadius(ctx.resource<const scene::CollisionState>(), playerPosition(ctx, state), 0.5F,
                        kEnemyLayer, touching);
+    // A chief's clone hurts nobody (#516).
+    std::erase_if(touching, [&](ecs::Entity each) {
+        const Enemy* enemy = ctx.tryGet<const Enemy>(each);
+        return enemy == nullptr || enemy->kind == EnemyKind::Decoy;
+    });
     if (!touching.empty()) {
         hurtBearer(ctx, state,
                    balance::contactDamage(static_cast<u32>(touching.size()), state.seconds, state.level) *

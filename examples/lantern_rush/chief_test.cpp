@@ -357,6 +357,74 @@ TEST_CASE("Lantern Rush: a burst hurts and throws back whoever is on its spot", 
     CHECK_FALSE(burstHits(spot, spot + burstKnock(spot, {6.0F, 5.0F})));
 }
 
+TEST_CASE("Lantern Rush: clones come from the third chief, every third move, up to three",
+          "[lantern_rush][chief]") {
+    CHECK(cloneCount(1, false) == 0);
+    CHECK(cloneCount(2, true) == 0);
+    CHECK(cloneCount(3, false) == 1);
+    CHECK(cloneCount(4, false) == 1);
+    CHECK(cloneCount(5, false) == 2);
+    CHECK(cloneCount(3, true) == 2);
+    CHECK(cloneCount(5, true) == 3);
+    for (teserra::u32 number = 1; number < 40; ++number) {
+        CHECK(cloneCount(number, true) <= balance::kCloneMost);
+        CHECK(cloneCount(number, true) >= cloneCount(number, false));
+        CHECK(cloneCount(number, false) >= cloneCount(number == 1 ? 1 : number - 1, false));
+    }
+    // Every third move, never before the first.
+    CHECK_FALSE(cloneDue(0));
+    CHECK_FALSE(cloneDue(1));
+    CHECK_FALSE(cloneDue(2));
+    CHECK(cloneDue(3));
+    CHECK_FALSE(cloneDue(4));
+    CHECK(cloneDue(6));
+}
+
+TEST_CASE("Lantern Rush: a clone is gone after a few seconds and at any hit", "[lantern_rush][chief]") {
+    CHECK_FALSE(cloneExpired(0.0F));
+    CHECK_FALSE(cloneExpired(balance::kCloneSeconds - 0.01F));
+    CHECK(cloneExpired(balance::kCloneSeconds));
+    // A clone lives the whole of the longest move at the longest, and goes with its move.
+    CHECK(balance::kCloneSeconds > warnSeconds(ChiefMove::Slam) + actSeconds(ChiefMove::Slam));
+    CHECK(balance::kCloneSeconds > warnSeconds(ChiefMove::Charge) + actSeconds(ChiefMove::Charge));
+    CHECK(cloneVanishes(0.1F));
+    CHECK(cloneVanishes(500.0F));
+    CHECK_FALSE(cloneVanishes(0.0F));
+}
+
+TEST_CASE("Lantern Rush: clones appear round the chief, a ring's distance away", "[lantern_rush][chief]") {
+    const teserra::Vec2 center{20.0F, 20.0F};
+    for (teserra::u32 count = 1; count <= balance::kCloneMost; ++count) {
+        for (teserra::u32 index = 0; index < count; ++index) {
+            const teserra::Vec2 spot = cloneSpot(center, index, count);
+            // Flattened as the view is wider than it is tall, never nearer than 3/4 of the ring.
+            const float away = std::hypot(spot.x - center.x, spot.y - center.y);
+            CHECK(away <= balance::kCloneRing + 0.001F);
+            CHECK(away >= balance::kCloneRing * 0.75F - 0.001F);
+            for (teserra::u32 other = index + 1; other < count; ++other) {
+                const teserra::Vec2 there = cloneSpot(center, other, count);
+                CHECK(std::hypot(spot.x - there.x, spot.y - there.y) > 1.0F);
+            }
+        }
+    }
+}
+
+TEST_CASE("Lantern Rush: a chief's mind counts the moves it makes", "[lantern_rush][chief]") {
+    ChiefMind mind;
+    mind.number = 3;
+    float took = 0.0F;
+    std::vector<bool> due;
+    for (int turn = 0; turn < 6; ++turn) {
+        REQUIRE(next(mind, 3.0F, 1.0F, took).warned);
+        due.push_back(cloneDue(mind.made));
+        CHECK(next(mind, 3.0F, 1.0F, took).acted);
+        CHECK(next(mind, 3.0F, 1.0F, took).finished);
+    }
+    CHECK(mind.made == 6);
+    const std::vector<bool> want{false, false, true, false, false, true};
+    CHECK(due == want);
+}
+
 TEST_CASE("Lantern Rush: a leap rises and comes down", "[lantern_rush][chief]") {
     CHECK(leapHeight(0.0F) == 0.0F);
     CHECK(leapHeight(0.5F) == balance::kLeapHeight);
