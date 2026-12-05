@@ -55,6 +55,8 @@ std::vector<std::byte> paint(u32 size, const std::function<Rgba(f32 x, f32 y)>& 
 }
 
 constexpr u32 kGlowTexels = 16;
+/// The Goblin Chief's pool of dark, large on screen: fine enough that its bands stay round.
+constexpr u32 kShadeTexels = 192;
 constexpr u32 kCardGlowTexels = 64;
 constexpr u32 kRingTexels = 128;
 
@@ -484,6 +486,7 @@ bool loadArt(App& app, Art& art) {
         });
     };
     art.glow = effect("glow", kGlowTexels, [](f32 x, f32 y) { return glow(x, y, kGlowTexels); });
+    art.shade = effect("shade", kShadeTexels, [](f32 x, f32 y) { return glow(x, y, kShadeTexels); });
     art.cardGlow =
         effect("card-glow", kCardGlowTexels, [](f32 x, f32 y) { return glow(x, y, kCardGlowTexels); });
     art.ring = effect("ring", kRingTexels, ring);
@@ -588,12 +591,12 @@ bool loadArt(App& app, Art& art) {
         }
     }
     for (const Art::Image* each :
-         {&art.glow,           &art.cardGlow,      &art.ring,       &art.rays,      &art.rune,
-          &art.runeDark,       &art.wall,          &art.mapBearer,  &art.mapChief,  &art.mapChest,
-          &art.mapMine,        &art.leaf,          &art.white,      &art.aura,      &art.marker,
-          &art.raindrop,       &art.zap[0],        &art.zap[1],     &art.panel,     &art.button,
-          &art.buttonSelected, &art.buttonPressed, &art.ribbonBlue, &art.ribbonRed, &art.ribbonYellow,
-          &art.pause,          &art.pauseSelected}) {
+         {&art.glow,         &art.shade,          &art.cardGlow,      &art.ring,       &art.rays,
+          &art.rune,         &art.runeDark,       &art.wall,          &art.mapBearer,  &art.mapChief,
+          &art.mapChest,     &art.mapMine,        &art.leaf,          &art.white,      &art.aura,
+          &art.marker,       &art.raindrop,       &art.zap[0],        &art.zap[1],     &art.panel,
+          &art.button,       &art.buttonSelected, &art.buttonPressed, &art.ribbonBlue, &art.ribbonRed,
+          &art.ribbonYellow, &art.pause,          &art.pauseSelected}) {
         loaded = loaded && ready(*each);
     }
     loaded = loaded && std::ranges::all_of(art.icons, ready) && std::ranges::all_of(art.items, ready) &&

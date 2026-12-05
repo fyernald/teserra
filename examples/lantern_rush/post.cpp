@@ -41,13 +41,16 @@ void drivePost(ecs::SystemContext& ctx) {
     const f32 slam =
         inPlay && state.sinceSlam >= 0.0F ? std::max(0.0F, 1.0F - (state.sinceSlam / kSlamSeconds)) : 0.0F;
     const f32 rage = inPlay && state.chiefRaging ? 0.34F + (0.08F * std::sin(state.seconds * 5.0F)) : 0.0F;
-    const Shade shade = vignetteOf({{0.65F * arrival, {.r = 0.16F, .g = 0.05F, .b = 0.0F, .a = 1.0F}},
+    const f32 wound = inPlay && state.maxHealth > 0.0F ? woundOf(state.health / state.maxHealth) : 0.0F;
+    const Shade shade = vignetteOf({woundShade(wound),
+                                    {0.65F * arrival, {.r = 0.16F, .g = 0.05F, .b = 0.0F, .a = 1.0F}},
                                     {rage, {.r = 0.35F, .g = 0.0F, .b = 0.0F, .a = 1.0F}},
                                     {0.4F * frenzy, {.r = 0.45F, .g = 0.22F, .b = 0.0F, .a = 1.0F}},
                                     {0.6F * slam, {.r = 0.05F, .g = 0.02F, .b = 0.0F, .a = 1.0F}}});
     post.vignette.intensity = shade.strength;
-    post.vignette.radius = 0.3F;
-    post.vignette.softness = 0.7F;
+    const f32 start = vignetteStart(wound);
+    post.vignette.radius = start;
+    post.vignette.softness = 1.0F - start;
     post.vignette.color = shade.color;
 }
 

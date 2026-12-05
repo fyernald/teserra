@@ -22,6 +22,12 @@ inline constexpr teserra::f32 kBlazeThreshold = 0.55F;
 /// The corners are always this much darker: they calm the picture (#520).
 inline constexpr teserra::f32 kVignette = 0.42F;
 inline constexpr teserra::Color kVignetteColor{.r = 0.0F, .g = 0.03F, .b = 0.06F, .a = 1.0F};
+/// Below this share of health the corners redden and close in (#436), up to kWoundedVignette with none left.
+inline constexpr teserra::f32 kWounded = 0.55F;
+inline constexpr teserra::f32 kWoundedVignette = 0.75F;
+/// Where the vignette starts, from the middle (0) to the corners (1): unhurt, and with no health left.
+inline constexpr teserra::f32 kVignetteStart = 0.3F;
+inline constexpr teserra::f32 kWoundedStart = 0.12F;
 
 } // namespace balance
 
@@ -46,6 +52,25 @@ struct Shade {
     teserra::f32 strength = 0.0F;
     teserra::Color color{};
 };
+
+/// How hurt the bearer looks with `health` as a share of the most: 0 until balance::kWounded, 1 with none
+/// left.
+[[nodiscard]] constexpr teserra::f32 woundOf(teserra::f32 health) {
+    return std::clamp((balance::kWounded - health) / balance::kWounded, 0.0F, 1.0F);
+}
+
+/// What a wound of `wound` (woundOf) asks of the corners.
+[[nodiscard]] constexpr Shade woundShade(teserra::f32 wound) {
+    return {.strength = wound > 0.0F
+                            ? balance::kVignette + ((balance::kWoundedVignette - balance::kVignette) * wound)
+                            : 0.0F,
+            .color = {.r = 0.3F, .g = 0.0F, .b = 0.01F, .a = 1.0F}};
+}
+
+/// Where the vignette starts for a wound of `wound`.
+[[nodiscard]] constexpr teserra::f32 vignetteStart(teserra::f32 wound) {
+    return balance::kVignetteStart + ((balance::kWoundedStart - balance::kVignetteStart) * wound);
+}
 
 /// The one vignette of a frame: the strongest of `shades` over the base one. Its color comes in as it nears
 /// the base's strength, so that nothing snaps when one takes over.

@@ -41,3 +41,14 @@ TEST_CASE("Lantern Rush: the strongest shade colors the one vignette", "[lantern
     CHECK(faint.strength == Approx(balance::kVignette));
     CHECK(faint.color.r < 0.1F);
 }
+
+TEST_CASE("Lantern Rush: the corners close in as health drops", "[lantern_rush][post]") {
+    CHECK(lantern::woundOf(1.0F) == 0.0F);
+    CHECK(lantern::woundOf(balance::kWounded) == 0.0F);
+    CHECK(lantern::woundOf(0.0F) == Approx(1.0F));
+    CHECK(lantern::woundShade(0.0F).strength == 0.0F);
+    CHECK(lantern::woundShade(1.0F).strength == Approx(balance::kWoundedVignette));
+    CHECK(lantern::woundShade(0.5F).strength > balance::kVignette);
+    CHECK(lantern::vignetteStart(0.0F) == Approx(balance::kVignetteStart));
+    CHECK(lantern::vignetteStart(1.0F) < lantern::vignetteStart(0.5F));
+}

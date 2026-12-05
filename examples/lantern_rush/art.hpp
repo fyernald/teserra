@@ -81,6 +81,8 @@ struct Art {
     teserra::assets::Asset<teserra::scene::Tileset> ground;
     /// Pixel-art light effects made in code: a glow for particles, one for behind a card, and the shockwave.
     Image glow;
+    /// The same shape in many more texels, for the dark around a Goblin Chief.
+    Image shade;
     Image cardGlow;
     /// The material of an EPIC card's burning frame (shaders/card_flame.*); its "time" is set every frame.
     teserra::assets::Asset<teserra::renderer::MaterialInstance> cardFlame;

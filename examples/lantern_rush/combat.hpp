@@ -70,11 +70,15 @@ void addEvents(teserra::scene::Scene& level, const Art& art);
 /// Stands every barrel up again and readies the mines.
 void clearEvents(teserra::ecs::World& world);
 
-/// Gives an entity a lantern's light that shines at night only (weather.cpp).
+/// Gives an entity a lantern's light that shines at night only (weather.cpp). With `fade` it loses that much
+/// of its intensity a second. The entity's scale sizes the light with it.
 void addNightLight(teserra::ecs::World& world, teserra::ecs::Entity entity, f32 radius, teserra::Color color,
                    f32 intensity);
 void addNightLight(teserra::ecs::Commands& commands, teserra::ecs::Entity entity, f32 radius,
-                   teserra::Color color, f32 intensity);
+                   teserra::Color color, f32 intensity, f32 fade = 0.0F);
+
+/// A pool of dark, `size` across, that follows `owner` at night (weather.cpp).
+void addNightShade(teserra::ecs::Commands& commands, teserra::ecs::Entity owner, const Art& art, f32 size);
 
 /// Adds the weather the chiefs bring: its lights, rain and gale, and their systems.
 void addWeather(teserra::scene::Scene& level, const Art& art);
