@@ -240,7 +240,7 @@ void hazards(ecs::SystemContext& ctx, GameState& state, const Art& art, const Is
                             {.kind = Hazard::Ember, .at = next, .time = balance::kEmberSeconds}, 0.75F);
                 }
                 if (distance < balance::kFlameRadius) {
-                    hurtBearer(ctx, state, balance::kFlameDamage);
+                    hurtBearer(ctx, state, balance::chiefHit(balance::kFlameDamage, state.lords));
                 }
                 break;
             }
@@ -252,7 +252,7 @@ void hazards(ecs::SystemContext& ctx, GameState& state, const Art& art, const Is
                 }
                 sprite.tint.a = std::min(1.0F, hazard.time * 2.5F);
                 if (distance < balance::kFlameRadius) {
-                    hurtBearer(ctx, state, balance::kFlameDamage);
+                    hurtBearer(ctx, state, balance::chiefHit(balance::kFlameDamage, state.lords));
                 }
                 break;
             case Hazard::Bolt:
@@ -260,7 +260,7 @@ void hazards(ecs::SystemContext& ctx, GameState& state, const Art& art, const Is
                 if (hazard.time <= 0.0F) {
                     strikeDown(ctx, state, art, hazard.at);
                     if (distance < balance::kLightningRadius) {
-                        hurtBearer(ctx, state, balance::kLightningDamage);
+                        hurtBearer(ctx, state, balance::chiefHit(balance::kLightningDamage, state.lords));
                     }
                     ctx.commands().destroy(entity);
                     break;
@@ -281,7 +281,7 @@ void hazards(ecs::SystemContext& ctx, GameState& state, const Art& art, const Is
                 sprite.size = Vec2{(radius + balance::kWaveHalf) * 2.0F};
                 sprite.tint.a = std::min(1.0F, (balance::kWaveReach - radius) * 0.5F);
                 if (waveCatches(radius, distance)) {
-                    hurtBearer(ctx, state, balance::kWaveDamage);
+                    hurtBearer(ctx, state, balance::chiefHit(balance::kWaveDamage, state.lords));
                 }
                 break;
             }
@@ -341,7 +341,7 @@ void slam(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs::Entity
           Vec2 bearerFeet) {
     const Vec2 spot = footing(chief.ground, kChiefFeet);
     if (length(bearerFeet - spot) < balance::kSlamRadius) {
-        hurtBearer(ctx, state, balance::kSlamDamage);
+        hurtBearer(ctx, state, balance::chiefHit(balance::kSlamDamage, state.lords));
     }
     growMark(ctx,
              mark(ctx, owner, 0.3F, art.ring, spot, Vec2{balance::kSlamRadius * 2.3F},
@@ -462,7 +462,7 @@ void chiefs(ecs::SystemContext& ctx) {
             }
             if (chief.mind.move == ChiefMove::Charge && !step.finished) {
                 if (length(bearerFeet - footing(chief.ground, kChiefFeet)) < balance::kChargeHit) {
-                    hurtBearer(ctx, state, balance::kChargeDamage);
+                    hurtBearer(ctx, state, balance::chiefHit(balance::kChargeDamage, state.lords));
                 }
                 puffAt(state, footing(chief.ground, kChiefFeet));
             }

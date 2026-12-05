@@ -46,6 +46,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Changed
 
+- Lantern Rush Goblin Chiefs grow (#509): from the third on, a chief has more health than before, more still when the bearer hits hard, and hits harder with each one that comes (up to three times as hard). The first two stay as they were.
 - Lantern Rush goblins keep up with the bearer (#508): past the first minute their health grows faster, and with the bearer's level; contact damage grows with the level too; their speed rises a little with time and level, but stays under the bearer's walking pace. Goblin Chiefs keep their own health and speed.
 - Lantern Rush caps five strong cards (#521): Ricochet at level 5, Quick draw at 7, Shockwave at 3, Multishot at 4 and Ghost friend at 10. A card at its last level is not offered again, and the other cards still have no last level.
 - Lantern Rush (#481, #483, #484): every goblin drops its own gold, which flies over anything and is gone if left lying; the first chiefs are weaker and boss chests deal rarer cards; sounds vary in tone and pickups climb.
