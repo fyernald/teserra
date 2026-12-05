@@ -31,6 +31,8 @@ struct Blow {
     teserra::Color number = kNumberColor;
     /// A bomb's blast, whose kills do not burst again.
     bool blast = false;
+    /// An arrow, which a shield goblin's shield takes when it comes at it (#517).
+    bool arrow = false;
 };
 
 /// Damages a goblin (raised by the bearer's might), shows the number and, at zero health, fells it and drops

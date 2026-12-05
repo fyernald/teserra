@@ -11,6 +11,7 @@
 #include "balance.hpp"
 #include "dash.hpp"
 #include "gold.hpp"
+#include "guard.hpp"
 #include "items.hpp"
 #include "lens.hpp"
 #include "offer.hpp"
@@ -49,6 +50,7 @@ enum class EnemyKind : teserra::u8 {
     Wisp,  ///< the TNT goblin: small, fast and fragile, joins early
     Brute, ///< the barrel: large and tough, joins later
     Lord,  ///< the Goblin Chief, a boss that comes back on a timer
+    Guard, ///< a goblin that holds a shield toward the bearer (#517)
 };
 
 struct Enemy {
@@ -77,6 +79,15 @@ struct Enemy {
     bool held = false;
     /// Whether it is under the ground and nothing can hurt it (a chief burrowing, #514).
     bool buried = false;
+    /// Arrows its shield can take yet (a shield goblin, #517), and whether the last hit was taken by it, for
+    /// the arrow to read.
+    u32 shield = 0;
+    bool blocked = false;
+};
+
+/// The shield a shield goblin holds, a child of it that faces the bearer; gone when the shield is.
+struct GuardShield {
+    teserra::ecs::Entity owner{};
 };
 
 /// The fill of a damaged enemy's health bar: a child of the enemy, scaled by its health.
@@ -446,4 +457,5 @@ TESERRA_COMPONENT(lantern::Floating, "LanternFloating");
 TESERRA_COMPONENT(lantern::Puff, "LanternPuff");
 TESERRA_COMPONENT(lantern::ScreenFlash, "LanternScreenFlash");
 TESERRA_COMPONENT(lantern::EnemyBar, "LanternEnemyBar");
+TESERRA_COMPONENT(lantern::GuardShield, "LanternGuardShield");
 TESERRA_COMPONENT(lantern::GameState, "LanternGameState");
