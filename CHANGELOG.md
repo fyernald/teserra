@@ -8,6 +8,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- Elites in Lantern Rush (#441): now and then a goblin of the crowd is bigger, tinted and either swift or hardy, and leaves a chest where it falls. A demo meets them early.
 - Spitters in Lantern Rush (#441): green goblins that stop at a distance and spit slow blobs at the bearer, who dodges them or dashes through. They join the crowd later in a round, a demo meets them early, and a `--stress` run keeps a quarter of its goblins spitters, so blobs of both sides pile up (up to 2,500 at once; the stress log counts them).
 - Lantern Rush (#427, #436) bends and splits the picture with the engine's lens effects: a hit flashes the corners red
   as the colors part, barrels, bombs, a chief's slam and an EPIC card push rings through the island, and the air

@@ -132,9 +132,11 @@ void clearTrials(teserra::ecs::World& world);
 
 /// Whether a goblin of `kind` may stand at `at`: free ground there, and a way to the bearer.
 [[nodiscard]] bool canSpawnKind(const Island& island, teserra::Vec2 at, EnemyKind kind);
-/// A goblin of `kind` at `at`, `toughness` times as hard to fell as its kind is now.
+/// A goblin of `kind` at `at`, `toughness` times as hard to fell as its kind is now; an elite is bigger,
+/// tinted and either quick or tough, and leaves a chest.
 teserra::ecs::Entity spawnEnemy(teserra::ecs::SystemContext& ctx, GameState& state, const Art& art,
-                                teserra::Vec2 at, EnemyKind kind, teserra::f32 toughness = 1.0F);
+                                teserra::Vec2 at, EnemyKind kind, teserra::f32 toughness = 1.0F,
+                                Elite elite = Elite::None);
 /// A chest on the ground at `at` (loot.cpp).
 void spawnChest(teserra::ecs::SystemContext& ctx, const Art& art, teserra::Vec2 at, bool boss);
 
