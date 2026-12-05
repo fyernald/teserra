@@ -17,6 +17,7 @@ enum class ChiefMove : teserra::u8 {
     Charge,
     Slam,      ///< a leap that slams the ground where the bearer stood
     Signature, ///< the attack of the weather it brought
+    Burrow,    ///< sinks into the ground, follows the bearer unseen and bursts out where it stopped (#514)
 };
 
 enum class ChiefStage : teserra::u8 {
@@ -61,6 +62,21 @@ inline constexpr teserra::f32 kLeapHeight = 1.6F;
 inline constexpr teserra::f32 kLandingStep = 0.4F;
 inline constexpr teserra::u32 kLandingRings = 8; ///< so it searches 3.2 around the spot
 inline constexpr teserra::u32 kLandingAngles = 16;
+// The burrow (#514): it sinks, follows the bearer under the ground, its spot locks a moment before it bursts
+// out there (time to dodge, a dash does), and what is on the spot is hurt and thrown back.
+inline constexpr teserra::f32 kBurrowSinkSeconds = 0.6F;
+inline constexpr teserra::f32 kBurrowChaseSeconds = 2.6F;
+inline constexpr teserra::f32 kBurrowLockSeconds = 0.8F; ///< never under half a second
+inline constexpr teserra::f32 kBurrowSpeed = 6.5F;
+inline constexpr teserra::f32 kBurrowFrom = 4.0F; ///< it only burrows when the bearer is at least this far
+inline constexpr teserra::f32 kBurrowMarkFrom = 0.5F;
+inline constexpr teserra::f32 kBurstRadius = 1.9F;
+inline constexpr teserra::f32 kBurstDamage = 24.0F;
+inline constexpr teserra::f32 kBurstKnock = 3.5F;
+/// The first chief that burrows, and how many moves it makes between burrows: the later ones burrow more.
+inline constexpr teserra::u32 kBurrowFromChief = 2;
+inline constexpr teserra::u32 kMovesBetweenBurrows = 5;
+inline constexpr teserra::u32 kMovesBetweenBurrowsLater = 4;
 // How many leaps in a row a chief makes before it goes on: one for the first two chiefs, then more (#515).
 inline constexpr teserra::u32 kLeapsAfterTwo = 2;
 inline constexpr teserra::u32 kLeapsAfterFive = 3;
@@ -116,6 +132,8 @@ struct ChiefMind {
     teserra::u32 number = 1;
     /// Leaps made in a row, until another move comes.
     teserra::u32 leaps = 0;
+    /// Moves made since its last burrow.
+    teserra::u32 moves = 0;
 };
 
 /// What changed in a tick.
@@ -140,6 +158,8 @@ struct ChiefStep {
     teserra::f32 base = move == ChiefMove::Slam ? balance::kSlamWarnSeconds : balance::kChargeWarnSeconds;
     if (move == ChiefMove::Signature) {
         base = balance::kSignatureWarnSeconds;
+    } else if (move == ChiefMove::Burrow) {
+        base = balance::kBurrowSinkSeconds;
     }
     return std::max(balance::kLeastWarnSeconds, base * quickness(number, raging));
 }
@@ -152,6 +172,9 @@ struct ChiefStep {
 [[nodiscard]] constexpr teserra::f32 actSeconds(ChiefMove move) {
     if (move == ChiefMove::Signature) {
         return balance::kSignatureSeconds;
+    }
+    if (move == ChiefMove::Burrow) {
+        return balance::kBurrowChaseSeconds + balance::kBurrowLockSeconds;
     }
     return move == ChiefMove::Slam ? balance::kLeapSeconds : balance::kChargeSeconds;
 }
@@ -184,6 +207,62 @@ struct ChiefStep {
     return slam ? ChiefMove::Slam : ChiefMove::Charge;
 }
 
+/// How many moves the chief `number` of the round makes between burrows.
+[[nodiscard]] constexpr teserra::u32 movesBetweenBurrows(teserra::u32 number) {
+    return number <= 4 ? balance::kMovesBetweenBurrows : balance::kMovesBetweenBurrowsLater;
+}
+
+/// Whether the chief `number` of the round, `distance` from the bearer and `moves` moves after its last
+/// burrow, burrows now: not the first chief, and only with room to follow the bearer and the bearer within
+/// its reach.
+[[nodiscard]] constexpr bool burrowDue(teserra::u32 number, teserra::u32 moves, teserra::f32 distance) {
+    return number >= balance::kBurrowFromChief && moves >= movesBetweenBurrows(number) &&
+           distance >= balance::kBurrowFrom && distance <= balance::kChiefMoveReach;
+}
+
+/// Whether the spot of a burrow is locked with `left` seconds of the burrow to go: its last
+/// kBurrowLockSeconds.
+[[nodiscard]] constexpr bool burrowLocked(teserra::f32 left) {
+    return left <= balance::kBurrowLockSeconds;
+}
+
+/// How far a burrowing chief at `from` goes toward the bearer at `bearer` in `dt` seconds: it follows at
+/// kBurrowSpeed without overshooting, and stands still once its spot is locked.
+[[nodiscard]] inline teserra::Vec2 burrowStep(teserra::Vec2 from, teserra::Vec2 bearer, teserra::f32 dt,
+                                              bool locked) {
+    const teserra::Vec2 way = bearer - from;
+    const teserra::f32 distance = std::sqrt((way.x * way.x) + (way.y * way.y));
+    if (locked || distance < 1.0e-4F) {
+        return {};
+    }
+    return way * (std::min(distance, balance::kBurrowSpeed * dt) / distance);
+}
+
+/// The radius of the mark on the ground over a burrow with `left` seconds to go: it grows from
+/// kBurrowMarkFrom to the burst's radius at the moment the spot locks, and stays there.
+[[nodiscard]] constexpr teserra::f32 burrowMarkRadius(teserra::f32 left) {
+    const teserra::f32 chase = balance::kBurrowChaseSeconds;
+    const teserra::f32 along = std::clamp(1.0F - ((left - balance::kBurrowLockSeconds) / chase), 0.0F, 1.0F);
+    return balance::kBurrowMarkFrom + ((balance::kBurstRadius - balance::kBurrowMarkFrom) * along);
+}
+
+/// Whether a bearer at `bearer` is under a burst at `spot`.
+[[nodiscard]] inline bool burstHits(teserra::Vec2 spot, teserra::Vec2 bearer) {
+    const teserra::Vec2 way = bearer - spot;
+    return (way.x * way.x) + (way.y * way.y) < balance::kBurstRadius * balance::kBurstRadius;
+}
+
+/// How far a burst at `spot` throws a bearer at `bearer`: kBurstKnock, straight away from it (to the right if
+/// they stand on the very spot).
+[[nodiscard]] inline teserra::Vec2 burstKnock(teserra::Vec2 spot, teserra::Vec2 bearer) {
+    const teserra::Vec2 way = bearer - spot;
+    const teserra::f32 distance = std::sqrt((way.x * way.x) + (way.y * way.y));
+    if (distance < 1.0e-4F) {
+        return {balance::kBurstKnock, 0.0F};
+    }
+    return way * (balance::kBurstKnock / distance);
+}
+
 /// Advances the mind of a chief `distance` from the bearer with `health` (0 to 1) of its life by `dt`;
 /// `signature` says whether it has a weather's attack.
 constexpr ChiefStep tickChief(ChiefMind& mind, teserra::f32 dt, teserra::f32 distance, teserra::f32 health,
@@ -199,12 +278,16 @@ constexpr ChiefStep tickChief(ChiefMind& mind, teserra::f32 dt, teserra::f32 dis
     }
     switch (mind.stage) {
         case ChiefStage::Rest: {
-            const ChiefMove move = nextMove(mind.move, distance, signature, mind.number, mind.leaps);
+            ChiefMove move = nextMove(mind.move, distance, signature, mind.number, mind.leaps);
+            if (move != ChiefMove::Walk && burrowDue(mind.number, mind.moves, distance)) {
+                move = ChiefMove::Burrow;
+            }
             if (move == ChiefMove::Walk) {
                 mind.left = balance::kChiefLookAgain;
                 break;
             }
             mind.leaps = move == ChiefMove::Slam ? mind.leaps + 1 : 0;
+            mind.moves = move == ChiefMove::Burrow ? 0 : mind.moves + 1;
             mind.move = move;
             mind.stage = ChiefStage::Warn;
             mind.left = warnSeconds(move, mind.number, mind.raging);

@@ -22,8 +22,12 @@ struct Chief {
     teserra::f32 fumeIn = 0.0F;
     /// The weather whose attack it last warned of (#493).
     Weather weather = Weather::Clear;
-    /// The shadow it casts on the ground while it leaps (#515), and gone when the leap is.
+    /// What goes with it on the ground while a move lasts: the shadow of a leap (#515), the dirt of a burrow
+    /// (#514); gone when the move is.
     teserra::ecs::Entity shadow{};
+    /// Whether the spot of its burrow is locked already, and seconds until its dirt puffs again.
+    bool locked = false;
+    teserra::f32 dustIn = 0.0F;
 };
 
 /// What a weather's attack leaves in the world to hurt the bearer.
@@ -73,6 +77,7 @@ namespace {
 constexpr f32 kChiefFeet = kFeet * balance::kChiefScale;
 constexpr Color kShadow{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 0.45F};
 constexpr Vec2 kShadowSize{2.8F, 1.0F};
+constexpr Color kDirt{.r = 0.38F, .g = 0.24F, .b = 0.12F, .a = 0.7F};
 /// How far from a wall a leap comes down at least.
 constexpr f32 kLandingSlack = 0.02F;
 constexpr Color kWarning{.r = 1.0F, .g = 0.12F, .b = 0.05F, .a = 0.85F};
@@ -320,6 +325,13 @@ void warn(ecs::SystemContext& ctx, GameState& state, const Art& art, const Islan
         lane.a = 0.48F;
         mark(ctx, owner, seconds, art.white, feet + ((end - feet) * 0.5F),
              Vec2{run + balance::kChiefWidth, balance::kChiefWidth * 1.2F}, lane, std::atan2(way.y, way.x));
+    } else if (chief.mind.move == ChiefMove::Burrow) {
+        growMark(ctx, mark(ctx, owner, seconds, art.glow, feet, Vec2{balance::kBurstRadius * 1.4F}, kDirt),
+                 0.3F, seconds);
+        for (int i = 0; i < 6; ++i) {
+            const f32 angle = 6.2831853F * static_cast<f32>(i) / 6.0F;
+            puffAt(state, feet + (Vec2{std::cos(angle), std::sin(angle) * 0.7F} * 0.9F));
+        }
     } else {
         // A leap goes over whatever is in the way and comes down on free ground (#515).
         chief.aim = landingSpot(chief.ground, bearerFeet + lift, balance::kLeapReach, [&](Vec2 at) {
@@ -336,6 +348,9 @@ void warn(ecs::SystemContext& ctx, GameState& state, const Art& art, const Islan
     playSound(ctx, state, art.lordRoar, 0.35F, 1.15F);
     if (state.autoplay) {
         std::string_view what = chief.mind.move == ChiefMove::Charge ? "charges" : "leaps";
+        if (chief.mind.move == ChiefMove::Burrow) {
+            what = "burrows";
+        }
         if (chief.mind.move == ChiefMove::Signature) {
             what = chief.weather == Weather::Night  ? "calls flames"
                    : chief.weather == Weather::Wind ? "calls lightning"
@@ -369,27 +384,18 @@ void slam(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs::Entity
     playSound(ctx, state, art.epicBass, 0.6F);
 }
 
-// The shadow of a leaping chief, on the ground under it and smaller the higher it is; it goes with the leap.
-void castShadow(ecs::SystemContext& ctx, const Art& art, ecs::Entity owner, Chief& chief, f32 up,
-                bool landed) {
-    if (chief.mind.move != ChiefMove::Slam) {
-        return;
-    }
-    if (landed) {
-        chief.shadow = {};
-        return;
-    }
-    const Vec2 spot = footing(chief.ground, kChiefFeet);
-    const Vec2 size = kShadowSize * (1.0F - (0.3F * up / balance::kLeapHeight));
+// A sprite on the ground that goes with the chief while its move lasts: made on the first call, moved, sized
+// and tinted on the ones after.
+void follow(ecs::SystemContext& ctx, const Art& art, ecs::Entity owner, Chief& chief, Vec2 spot, Vec2 size,
+            Color tint, f32 seconds) {
     if (chief.shadow == ecs::Entity{}) {
         ecs::Commands& commands = ctx.commands();
         chief.shadow = commands.create();
         commands.add<scene::Transform>(chief.shadow, scene::Transform{.position = {spot, 0.0F}});
         commands.add<scene::SpriteRenderer>(
             chief.shadow,
-            scene::SpriteRenderer{.texture = art.glow, .size = size, .tint = kShadow, .layer = layer::kRing});
-        commands.add<ChiefMark>(chief.shadow,
-                                ChiefMark{.owner = owner, .left = balance::kLeapSeconds + 0.2F});
+            scene::SpriteRenderer{.texture = art.glow, .size = size, .tint = tint, .layer = layer::kRing});
+        commands.add<ChiefMark>(chief.shadow, ChiefMark{.owner = owner, .left = seconds});
         return;
     }
     if (auto* transform = ctx.tryGet<scene::Transform>(chief.shadow)) {
@@ -397,7 +403,79 @@ void castShadow(ecs::SystemContext& ctx, const Art& art, ecs::Entity owner, Chie
     }
     if (auto* sprite = ctx.tryGet<scene::SpriteRenderer>(chief.shadow)) {
         sprite->size = size;
+        sprite->tint = tint;
     }
+}
+
+// The end of a move: what went with it goes, unless its time ran out first (a chief held still by cold waits
+// in its move while the marks go on).
+void letGo(ecs::SystemContext& ctx, Chief& chief) {
+    if (chief.shadow != ecs::Entity{}) {
+        if (ctx.tryGet<const ChiefMark>(chief.shadow) != nullptr) {
+            ctx.commands().destroy(chief.shadow);
+        }
+        chief.shadow = {};
+    }
+}
+
+// The shadow of a leaping chief, on the ground under it and smaller the higher it is.
+void castShadow(ecs::SystemContext& ctx, const Art& art, ecs::Entity owner, Chief& chief, f32 up) {
+    const Vec2 size = kShadowSize * (1.0F - (0.3F * up / balance::kLeapHeight));
+    follow(ctx, art, owner, chief, footing(chief.ground, kChiefFeet), size, kShadow,
+           balance::kLeapSeconds + 0.2F);
+}
+
+// The dirt that shows where a burrowing chief is, growing until its spot locks and then red.
+void turnDirt(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs::Entity owner, Chief& chief) {
+    const Vec2 spot = footing(chief.ground, kChiefFeet);
+    const bool locked = burrowLocked(chief.mind.left);
+    const f32 radius = burrowMarkRadius(chief.mind.left);
+    Color tint = locked ? kWarning : kDirt;
+    tint.a = locked ? 0.4F : 0.7F;
+    follow(ctx, art, owner, chief, spot, Vec2{radius * 2.0F, radius * 1.4F}, tint,
+           actSeconds(ChiefMove::Burrow) + 0.2F);
+    if (locked && !chief.locked) {
+        chief.locked = true;
+        growMark(ctx,
+                 mark(ctx, owner, balance::kBurrowLockSeconds, art.ring, spot,
+                      Vec2{balance::kBurstRadius * 2.0F}, kWarning),
+                 0.4F, balance::kBurrowLockSeconds);
+        playSound(ctx, state, art.lordRoar, 0.3F, 1.4F);
+    }
+    chief.dustIn -= ctx.resource<const scene::Time>().deltaSeconds();
+    if (chief.dustIn <= 0.0F && !locked) {
+        chief.dustIn = 0.1F;
+        puffAt(state, spot);
+    }
+}
+
+// The chief comes up where it stopped: whoever is on the spot is hurt and thrown back, the ground shakes.
+void burst(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs::Entity owner, const Chief& chief,
+           const scene::TilemapQuery& query, const scene::TilemapLayer& walls, Vec2 bearerFeet) {
+    const Vec2 spot = footing(chief.ground, kChiefFeet);
+    if (burstHits(spot, bearerFeet)) {
+        hurtBearer(ctx, state, balance::chiefHit(balance::kBurstDamage, state.lords));
+        // A dash through the spot is not thrown, as it is not hurt.
+        if (state.dash.safe <= 0.0F && !state.autoplay && state.stressEnemies == 0) {
+            if (auto* player = ctx.tryGet<scene::Transform>(state.player)) {
+                player->setPosition2D(walk(query, walls, player->position2D(), burstKnock(spot, bearerFeet),
+                                           kBearerWidth, kFeet, true));
+            }
+        }
+    }
+    growMark(ctx,
+             mark(ctx, owner, 0.3F, art.ring, spot, Vec2{balance::kBurstRadius * 2.3F},
+                  {.r = 0.8F, .g = 0.6F, .b = 0.4F, .a = 1.0F}),
+             0.2F, 0.28F);
+    for (int i = 0; i < 12; ++i) {
+        const f32 angle = 6.2831853F * static_cast<f32>(i) / 12.0F;
+        puffAt(state, spot + (Vec2{std::cos(angle), std::sin(angle) * 0.7F} * balance::kBurstRadius));
+    }
+    state.shakeRequest += 0.8F;
+    state.hitStopRequest = std::max(state.hitStopRequest, 0.07F);
+    addRipple(state.ripples, spot, balance::kChiefRipple);
+    playSound(ctx, state, art.blast, 0.7F, 0.8F);
+    playSound(ctx, state, art.epicBass, 0.5F);
 }
 
 void enrage(ecs::SystemContext& ctx, GameState& state, const Art& art, Enemy& enemy, Vec2 at) {
@@ -448,8 +526,9 @@ void chiefs(ecs::SystemContext& ctx) {
         return;
     }
     const scene::TilemapQuery query(*map, teserra::Mat4{1.0F});
-    for (auto [entity, transform, enemy, chief, sprite, animation] :
-         ctx.view<scene::Transform, Enemy, Chief, scene::SpriteRenderer, scene::SpriteAnimation>()) {
+    for (auto [entity, transform, enemy, chief, sprite, animation, collider] :
+         ctx.view<scene::Transform, Enemy, Chief, scene::SpriteRenderer, scene::SpriteAnimation,
+                  scene::Collider>()) {
         state.chiefRaging = state.chiefRaging || chief.mind.raging;
         sprite.tint = chief.mind.raging ? kRage : Color{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
         if (enemy.pace == 0.0F) {
@@ -472,6 +551,12 @@ void chiefs(ecs::SystemContext& ctx) {
             enemy.held = true;
             enemy.velocity = {};
             warn(ctx, state, art, island, entity, chief, query, *walls, bearerFeet);
+            if (chief.mind.move == ChiefMove::Burrow) {
+                // It sinks: nothing can hurt it, and no arrow stops in it, until it comes up.
+                enemy.buried = true;
+                collider.layer = 0;
+                chief.locked = false;
+            }
             enemy.facing = bearerFeet.x < feet.x ? Facing::Left : Facing::Right;
         }
         if (chief.mind.raging) {
@@ -484,6 +569,10 @@ void chiefs(ecs::SystemContext& ctx) {
         if (step.acted && chief.mind.move == ChiefMove::Signature) {
             release(ctx, state, art, chief, feet);
         }
+        if (step.acted && chief.mind.move == ChiefMove::Burrow) {
+            sprite.visible = false;
+            playSound(ctx, state, art.blast, 0.4F, 0.7F);
+        }
         const bool landed = step.finished && chief.mind.move == ChiefMove::Slam;
         if (enemy.held && (chief.mind.stage == ChiefStage::Act || step.finished)) {
             Vec2 to = chief.ground;
@@ -493,6 +582,8 @@ void chiefs(ecs::SystemContext& ctx) {
             } else if (chief.mind.move == ChiefMove::Slam) {
                 const f32 along = step.finished ? 1.0F : leapAlong(chief.mind.left);
                 to = chief.from + ((chief.aim - chief.from) * along);
+            } else if (chief.mind.move == ChiefMove::Burrow && !step.finished) {
+                to = chief.ground + burrowStep(feet, bearerFeet, dt, burrowLocked(chief.mind.left));
             }
             const bool leaping = chief.mind.move == ChiefMove::Slam;
             if (leaping) {
@@ -513,7 +604,11 @@ void chiefs(ecs::SystemContext& ctx) {
             const f32 up = leaping && !step.finished ? leapHeight(along) : 0.0F;
             transform.setPosition2D(chief.ground + Vec2{0.0F, up});
             sprite.sortDepth = -(chief.ground.y - kChiefFeet);
-            castShadow(ctx, art, entity, chief, up, step.finished);
+            if (leaping && !step.finished) {
+                castShadow(ctx, art, entity, chief, up);
+            } else if (chief.mind.move == ChiefMove::Burrow && !step.finished) {
+                turnDirt(ctx, state, art, entity, chief);
+            }
             // In the air it is over the wall, not in it.
             if (state.autoplay && !(leaping && !step.finished)) {
                 checkGround(state, canStand(island, chief.ground, balance::kChiefWidth, kChiefFeet, -0.01F));
@@ -527,6 +622,23 @@ void chiefs(ecs::SystemContext& ctx) {
         }
         if (landed) {
             slam(ctx, state, art, entity, chief, bearerFeet);
+        }
+        if (step.finished) {
+            letGo(ctx, chief);
+        }
+        if (step.finished && chief.mind.move == ChiefMove::Burrow) {
+            // Up on free ground, hittable again.
+            if (!canStand(island, chief.ground, balance::kChiefWidth, kChiefFeet, kLandingSlack)) {
+                chief.ground = landingSpot(chief.ground, chief.ground, balance::kLeapReach, [&](Vec2 at) {
+                    return canStand(island, at, balance::kChiefWidth, kChiefFeet, kLandingSlack);
+                });
+                transform.setPosition2D(chief.ground);
+            }
+            enemy.buried = false;
+            collider.layer = kEnemyLayer;
+            sprite.visible = true;
+            chief.locked = false;
+            burst(ctx, state, art, entity, chief, query, *walls, bearerFeet);
         }
         if (step.finished) {
             enemy.held = false;
@@ -565,6 +677,7 @@ void addChiefs(scene::Scene& level) {
         .writes<scene::Transform>()
         .writes<scene::SpriteRenderer>()
         .writes<scene::SpriteAnimation>()
+        .writes<scene::Collider>()
         .writes<Enemy>()
         .writes<Chief>()
         .writes<ChiefMark>()
