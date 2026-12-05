@@ -10,6 +10,7 @@
 #include "art.hpp"
 #include "balance.hpp"
 #include "dash.hpp"
+#include "entrance.hpp"
 #include "gold.hpp"
 #include "guard.hpp"
 #include "items.hpp"
@@ -214,6 +215,7 @@ enum class RoundPhase : teserra::u8 {
     Paused,
     LevelUp,
     GameOver,
+    Entrance, ///< a Goblin Chief has just come: the round stands still while the camera shows it (#511)
 };
 
 /// What a card screen offers.
@@ -234,6 +236,8 @@ struct GameState {
     f32 health = balance::kHealth;
     f32 maxHealth = balance::kHealth;
     f32 hurtCooldown = 0.0F;
+    /// Real seconds into a chief's entrance (#511), while the phase is Entrance.
+    f32 entranceSeconds = 0.0F;
     /// Seconds until a broken shield is back (#518); 0 while it holds.
     f32 shieldWait = 0.0F;
     u32 level = 1;
