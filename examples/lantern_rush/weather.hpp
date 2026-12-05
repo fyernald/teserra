@@ -108,7 +108,7 @@ struct Sky {
 
 /// How the island looks under a weather at its fullest: the color grade over the world (the HUD is not
 /// graded) and how much the fog covers at most.
-struct Look {
+struct SkyLook {
     teserra::f32 saturation = 1.0F;
     teserra::f32 contrast = 1.0F;
     teserra::Color tint{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
@@ -116,7 +116,7 @@ struct Look {
 };
 
 /// In the order of Weather.
-inline constexpr std::array<Look, static_cast<teserra::usize>(Weather::Count)> kLooks{{
+inline constexpr std::array<SkyLook, static_cast<teserra::usize>(Weather::Count)> kLooks{{
     // Clear: a warm, rich day under a thin mist.
     {.saturation = 1.07F,
      .contrast = 1.05F,
@@ -156,9 +156,9 @@ struct Sway {
 }
 
 /// The look `shade` of the way from a clear day to `weather` (Sky::shade).
-[[nodiscard]] constexpr Look lookUnder(Weather weather, teserra::f32 shade) {
-    const Look& clear = kLooks[0];
-    const Look& full = kLooks[static_cast<teserra::usize>(weather)];
+[[nodiscard]] constexpr SkyLook lookUnder(Weather weather, teserra::f32 shade) {
+    const SkyLook& clear = kLooks[0];
+    const SkyLook& full = kLooks[static_cast<teserra::usize>(weather)];
     const auto toward = [shade](teserra::f32 from, teserra::f32 to) { return from + ((to - from) * shade); };
     return {.saturation = toward(clear.saturation, full.saturation),
             .contrast = toward(clear.contrast, full.contrast),
