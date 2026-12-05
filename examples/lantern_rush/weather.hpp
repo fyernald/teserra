@@ -3,6 +3,7 @@
 // The weather the Goblin Chiefs bring (#465): night, rain or wind over the island, each with a boon of its
 // own for the bearer. Only the rules here; weather.cpp draws it.
 
+#include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
 
 #include <algorithm>
@@ -95,5 +96,52 @@ struct Sky {
     /// Whether `weather`'s boon holds.
     [[nodiscard]] bool is(Weather weather) const noexcept { return now == weather; }
 };
+
+/// How the island looks under a weather at its fullest: the color grade over the world (the HUD is not
+/// graded) and how much the fog covers at most.
+struct Look {
+    teserra::f32 saturation = 1.0F;
+    teserra::f32 contrast = 1.0F;
+    teserra::Color tint{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    teserra::f32 fog = 0.0F;
+};
+
+/// In the order of Weather.
+inline constexpr std::array<Look, static_cast<teserra::usize>(Weather::Count)> kLooks{{
+    // Clear: a warm, rich day under a thin mist.
+    {.saturation = 1.07F,
+     .contrast = 1.05F,
+     .tint = {.r = 1.03F, .g = 1.0F, .b = 0.95F, .a = 1.0F},
+     .fog = 0.13F},
+    // Moonlight.
+    {.saturation = 0.8F,
+     .contrast = 1.04F,
+     .tint = {.r = 0.9F, .g = 0.97F, .b = 1.1F, .a = 1.0F},
+     .fog = 0.16F},
+    // Cold and grey, the mist at its thickest.
+    {.saturation = 0.55F,
+     .contrast = 1.0F,
+     .tint = {.r = 0.88F, .g = 0.96F, .b = 1.08F, .a = 1.0F},
+     .fog = 0.26F},
+    // Dust.
+    {.saturation = 0.85F,
+     .contrast = 1.02F,
+     .tint = {.r = 1.08F, .g = 1.0F, .b = 0.84F, .a = 1.0F},
+     .fog = 0.19F},
+}};
+
+/// The look `shade` of the way from a clear day to `weather` (Sky::shade).
+[[nodiscard]] constexpr Look lookUnder(Weather weather, teserra::f32 shade) {
+    const Look& clear = kLooks[0];
+    const Look& full = kLooks[static_cast<teserra::usize>(weather)];
+    const auto toward = [shade](teserra::f32 from, teserra::f32 to) { return from + ((to - from) * shade); };
+    return {.saturation = toward(clear.saturation, full.saturation),
+            .contrast = toward(clear.contrast, full.contrast),
+            .tint = {.r = toward(clear.tint.r, full.tint.r),
+                     .g = toward(clear.tint.g, full.tint.g),
+                     .b = toward(clear.tint.b, full.tint.b),
+                     .a = 1.0F},
+            .fog = toward(clear.fog, full.fog)};
+}
 
 } // namespace lantern

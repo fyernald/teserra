@@ -44,3 +44,20 @@ TEST_CASE("Lantern Rush: weather rolls in, holds and clears", "[lantern_rush][we
     CHECK(sky.now == Weather::Clear);
     CHECK(sky.shade == 0.0F);
 }
+
+TEST_CASE("Lantern Rush: the look moves from a clear day to the weather as it rolls in",
+          "[lantern_rush][weather]") {
+    const lantern::Look clear = lantern::lookUnder(Weather::Clear, 0.0F);
+    // A weather that has not rolled in yet looks like the clear day, not like an ungraded picture.
+    for (const Weather each : {Weather::Night, Weather::Rain, Weather::Wind}) {
+        const lantern::Look none = lantern::lookUnder(each, 0.0F);
+        CHECK(none.saturation == Approx(clear.saturation));
+        CHECK(none.contrast == Approx(clear.contrast));
+        CHECK(none.tint.b == Approx(clear.tint.b));
+        CHECK(none.fog == Approx(clear.fog));
+    }
+    const lantern::Look rain = lantern::lookUnder(Weather::Rain, 1.0F);
+    CHECK(rain.saturation == Approx(lantern::kLooks[static_cast<unsigned>(Weather::Rain)].saturation));
+    CHECK(rain.fog > clear.fog);
+    CHECK(lantern::lookUnder(Weather::Rain, 0.5F).fog == Approx((clear.fog + rain.fog) * 0.5F));
+}

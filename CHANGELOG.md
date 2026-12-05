@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- Lantern Rush's new look (#520): the clear day has a color grade of its own, the fog is thinner, softer and slower, the corners are always a little darker, and what is very bright (flames, ghosts, blasts) glows softly.
 - Lens post effects ([renderer.md](docs/architecture/renderer.md#post-processing)): `PostProcess::aberration` parts red and blue toward the corners, `PostProcess::distortion` bends the picture with shockwaves and heat haze; both move whole multiples of `pixelStep` pixels, so pixel art stays crisp. Off by default.
 - A Goblin Chief countdown in Lantern Rush (#510): "Chief in 0:42" under the round timer, where the boss bar shows while a chief lives. It reaches zero on the frame the chief spawns.
 - Export the Profiler's history as CSV (#426, [memory-and-performance.md](docs/architecture/memory-and-performance.md#profiling)): an Export CSV button (enabled while paused) writes a `frame,ms` row per frame in the history and the shown frame's zones (name, calls, total, average, max) to `teserra_profile.csv` next to the executable, or to a path typed beside it, and shows where it wrote. `debugui::profilerCsv()` and `debugui::exportProfilerCsv()`. Reading the history leaves recording as it was, with no allocations.
