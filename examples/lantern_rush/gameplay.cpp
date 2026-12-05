@@ -1873,6 +1873,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .readsResource<scene::CollisionState>()
         .readsResource<teserra::audio::Audio>()
         .reads<scene::Transform>()
+        .reads<Enemy>()
         .after("lantern_collect_sparks");
     systems.add(Phase::Update, "lantern_puff_smoke", puffSmoke)
         .writesResource<GameState>()
