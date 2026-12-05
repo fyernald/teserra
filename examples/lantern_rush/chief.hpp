@@ -77,6 +77,13 @@ inline constexpr teserra::f32 kBurstKnock = 3.5F;
 inline constexpr teserra::u32 kBurrowFromChief = 2;
 inline constexpr teserra::u32 kMovesBetweenBurrows = 5;
 inline constexpr teserra::u32 kMovesBetweenBurrowsLater = 4;
+// The chief's clones (#516): on some of its charges and leaps, a few copies of it appear and make the same
+// move, only to confuse. They do not hurt, one hit makes them vanish, and they go when the move is over.
+inline constexpr teserra::u32 kCloneFromChief = 3;
+inline constexpr teserra::u32 kCloneEvery = 3; ///< moves of the chief between the times it makes clones
+inline constexpr teserra::u32 kCloneMost = 3;
+inline constexpr teserra::f32 kCloneSeconds = 3.5F; ///< they never stay longer than this
+inline constexpr teserra::f32 kCloneRing = 2.8F;    ///< how far from the chief they appear
 // How many leaps in a row a chief makes before it goes on: one for the first two chiefs, then more (#515).
 inline constexpr teserra::u32 kLeapsAfterTwo = 2;
 inline constexpr teserra::u32 kLeapsAfterFive = 3;
@@ -132,8 +139,9 @@ struct ChiefMind {
     teserra::u32 number = 1;
     /// Leaps made in a row, until another move comes.
     teserra::u32 leaps = 0;
-    /// Moves made since its last burrow.
+    /// Moves made since its last burrow, and all the moves it has made.
     teserra::u32 moves = 0;
+    teserra::u32 made = 0;
 };
 
 /// What changed in a tick.
@@ -263,6 +271,37 @@ struct ChiefStep {
     return way * (balance::kBurstKnock / distance);
 }
 
+/// How many clones the chief `number` of the round makes, raging or not: none from the first two chiefs, one
+/// from the third, two from the fifth, and one more in rage, never more than kCloneMost.
+[[nodiscard]] constexpr teserra::u32 cloneCount(teserra::u32 number, bool raging) {
+    if (number < balance::kCloneFromChief) {
+        return 0;
+    }
+    const teserra::u32 base = number < 5 ? 1 : 2;
+    return std::min(balance::kCloneMost, base + (raging ? 1U : 0U));
+}
+
+/// Whether the chief that has made `made` moves, this one included, makes clones with it: every third.
+[[nodiscard]] constexpr bool cloneDue(teserra::u32 made) {
+    return made > 0 && made % balance::kCloneEvery == 0;
+}
+
+/// Whether a clone of this age is gone, and whether a hit of `damage` makes one vanish (any does).
+[[nodiscard]] constexpr bool cloneExpired(teserra::f32 age) {
+    return age >= balance::kCloneSeconds;
+}
+[[nodiscard]] constexpr bool cloneVanishes(teserra::f32 damage) {
+    return damage > 0.0F;
+}
+
+/// Where clone `index` of `count` appears round a chief at `center`: evenly round it, the first off to the
+/// side so that none stands straight in line with the bearer's view.
+[[nodiscard]] inline teserra::Vec2 cloneSpot(teserra::Vec2 center, teserra::u32 index, teserra::u32 count) {
+    const teserra::f32 angle = 0.7F + (6.2831853F * static_cast<teserra::f32>(index) /
+                                       static_cast<teserra::f32>(count == 0 ? 1 : count));
+    return center + (teserra::Vec2{std::cos(angle), std::sin(angle) * 0.75F} * balance::kCloneRing);
+}
+
 /// Advances the mind of a chief `distance` from the bearer with `health` (0 to 1) of its life by `dt`;
 /// `signature` says whether it has a weather's attack.
 constexpr ChiefStep tickChief(ChiefMind& mind, teserra::f32 dt, teserra::f32 distance, teserra::f32 health,
@@ -288,6 +327,7 @@ constexpr ChiefStep tickChief(ChiefMind& mind, teserra::f32 dt, teserra::f32 dis
             }
             mind.leaps = move == ChiefMove::Slam ? mind.leaps + 1 : 0;
             mind.moves = move == ChiefMove::Burrow ? 0 : mind.moves + 1;
+            ++mind.made;
             mind.move = move;
             mind.stage = ChiefStage::Warn;
             mind.left = warnSeconds(move, mind.number, mind.raging);

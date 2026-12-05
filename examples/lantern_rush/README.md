@@ -40,7 +40,7 @@ The settings (from the title or the pause screen) have the volumes, mute and a s
 | `relics.cpp`, `relics.hpp` | The relic taken as a round starts: what each of six gives and costs (`relics_test.cpp`) |
 | `streak.hpp` | Kill streaks and the frenzy a long one sets off (`streak_test.cpp`) |
 | `runes.cpp`, `runes.hpp` | The rune stones: where they may stand, the wait and the card it raises (`runes_test.cpp`) |
-| `chief.cpp`, `chief.hpp` | The Goblin Chief's moves: charge, leap and slam, rage and each weather's attack, each warned of on the ground for at least half a second, quicker and leaping more often the later the chief comes, over walls and props with a shadow below, and from the second chief on burrowing under moving dirt to burst out where the bearer was (`chief_test.cpp`) |
+| `chief.cpp`, `chief.hpp` | The Goblin Chief's moves: charge, leap and slam, rage and each weather's attack, each warned of on the ground for at least half a second, quicker and leaping more often the later the chief comes, over walls and props with a shadow below, and from the second chief on burrowing under moving dirt to burst out where the bearer was, and making false copies of itself that move the same way and hurt nobody (`chief_test.cpp`) |
 | `post.cpp`, `post.hpp`, `reveal.hpp` | The bloom and vignette: soft at all times, redder and closer in as health drops, ablaze for an EPIC card's arrival (`post_test.cpp`, `reveal_test.cpp`) |
 | `lens.hpp` | The lens effects' rules: the colors parting on a hit, the rings of blasts and of an EPIC card, the shimmer over fire, in steps of an art pixel (`lens_test.cpp`) |
 | `deals.cpp`, `deals.hpp` | The card screens: what a level-up, a boss chest and a chest each deal, and what choosing a card does |
