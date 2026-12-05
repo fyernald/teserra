@@ -284,6 +284,8 @@ EnemySpec specOf(EnemyKind kind) {
                     .radius = 0.9F,
                     .width = balance::kChiefWidth,
                     .body = 2.0F};
+        case EnemyKind::Guard:
+            return {.stats = balance::kGuard, .scale = 1.1F, .radius = 0.4F, .width = 0.65F, .body = 0.85F};
         case EnemyKind::Shade:
             break;
     }
@@ -340,6 +342,24 @@ bool canSpawnKind(const Island& island, Vec2 at, EnemyKind kind) {
     return canSpawn(island, at, specOf(kind));
 }
 
+namespace {
+
+// The shield of a shield goblin: its own sprite, drawn over the goblin and held toward the bearer.
+void addShield(ecs::SystemContext& ctx, const Art& art, ecs::Entity owner) {
+    ecs::Commands& commands = ctx.commands();
+    const ecs::Entity shield = commands.create();
+    commands.add<scene::Transform>(shield, scene::Transform{.position = {0.5F, 0.0F, 0.0F}});
+    commands.add<scene::SpriteRenderer>(
+        shield, scene::SpriteRenderer{.texture = art.icons[static_cast<usize>(Upgrade::Shield)],
+                                      .size = Vec2{0.8F},
+                                      .layer = layer::kBar,
+                                      .sortDepth = -1.0F});
+    commands.add<scene::Parent>(shield, scene::Parent{owner});
+    commands.add<GuardShield>(shield, GuardShield{.owner = owner});
+}
+
+} // namespace
+
 ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, Vec2 at, EnemyKind kind,
                        f32 toughness) {
     const EnemySpec spec = specOf(kind);
@@ -362,12 +382,22 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
     commands.add<scene::Transform>(
         enemy, scene::Transform{.position = {at, 0.0F}, .scale = {spec.scale, spec.scale, 1.0F}});
     commands.add<scene::SpriteRenderer>(
-        enemy, scene::SpriteRenderer{.layer = layer::kActor, .sortDepth = -(at.y - spec.feet())});
+        enemy, scene::SpriteRenderer{.tint = kind == EnemyKind::Guard
+                                                 ? Color{.r = 0.6F, .g = 0.78F, .b = 1.0F, .a = 1.0F}
+                                                 : Color{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F},
+                                     .layer = layer::kActor,
+                                     .sortDepth = -(at.y - spec.feet())});
     commands.add<scene::Collider>(enemy,
                                   scene::Collider{.size = Vec2{spec.body}, .layer = kEnemyLayer, .mask = 0});
-    commands.add<Enemy>(
-        enemy,
-        Enemy{.kind = kind, .health = health, .maxHealth = health, .speed = speed, .xp = spec.stats.xp});
+    commands.add<Enemy>(enemy, Enemy{.kind = kind,
+                                     .health = health,
+                                     .maxHealth = health,
+                                     .speed = speed,
+                                     .xp = spec.stats.xp,
+                                     .shield = kind == EnemyKind::Guard ? balance::kGuardHits : 0});
+    if (kind == EnemyKind::Guard) {
+        addShield(ctx, art, enemy);
+    }
     // Each starts somewhere in its run, so a crowd does not move in step.
     commands.add<scene::SpriteAnimation>(
         enemy, scene::SpriteAnimation{.clip = enemyClip(art, kind, EnemyAction::Run, Facing::Right),
@@ -391,6 +421,10 @@ namespace {
 // The mix of the crowd by how hot the round is: torches, then TNT goblins and later barrels.
 EnemyKind nextKind(GameState& state, f32 hot) {
     const f32 roll = state.random();
+    const f32 guardHeat = state.autoplay ? balance::kDemoGuardFromHeat : balance::kGuardFromHeat;
+    if (guardJoins(hot, guardHeat, roll, balance::kWispShare)) {
+        return EnemyKind::Guard;
+    }
     if (hot >= balance::kBrutesFromHeat && roll < balance::kBruteShare) {
         return EnemyKind::Brute;
     }
@@ -860,10 +894,42 @@ void spawnHusk(ecs::SystemContext& ctx, GameState& state, const Art& art, const 
 
 } // namespace
 
+namespace {
+
+// A shield takes an arrow: a clang and a puff, and a break with a burst of puffs when it was the last it
+// could.
+void blockWithShield(ecs::SystemContext& ctx, GameState& state, const Art& art, Enemy& enemy, Vec2 where) {
+    enemy.shield = shieldAfterHit(enemy.shield);
+    enemy.blocked = true;
+    puffAt(state, where);
+    if (enemy.shield > 0) {
+        playSound(ctx, state, art.blast, 0.2F, 1.9F);
+        return;
+    }
+    for (int i = 0; i < 6; ++i) {
+        const f32 angle = 6.2831853F * static_cast<f32>(i) / 6.0F;
+        puffAt(state, where + (Vec2{std::cos(angle), std::sin(angle) * 0.8F} * 0.6F));
+    }
+    playSound(ctx, state, art.blast, 0.45F, 1.3F);
+    state.shakeRequest += 0.1F;
+}
+
+} // namespace
+
 void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs::Entity target, Enemy& enemy,
                  const Blow& blow) {
     if (enemy.buried) {
         return; // under the ground
+    }
+    if (blow.arrow && enemy.shield > 0) {
+        // The shield faces the bearer: an arrow that comes at it is taken and wears it down (#517).
+        const scene::Transform* at = ctx.tryGet<const scene::Transform>(target);
+        const scene::Transform* bearer = ctx.tryGet<const scene::Transform>(state.player);
+        if (at != nullptr && bearer != nullptr &&
+            shieldBlocks(bearer->position2D() - at->position2D(), blow.away)) {
+            blockWithShield(ctx, state, art, enemy, at->position2D());
+            return;
+        }
     }
     const f32 damage = blow.damage * state.might *
                        (state.buffs.active(Item::Bracelet) ? balance::kBraceletDamage : 1.0F) *
@@ -1007,7 +1073,15 @@ void hitEnemies(ecs::SystemContext& ctx) {
             if (spent || enemy == nullptr || enemy->health <= 0.0F || bolt.went(target)) {
                 continue; // dead already this frame, or a goblin this arrow went through
             }
-            damageEnemy(ctx, state, art, target, *enemy, {.damage = bolt.damage, .away = bolt.velocity});
+            damageEnemy(ctx, state, art, target, *enemy,
+                        {.damage = bolt.damage, .away = bolt.velocity, .arrow = true});
+            if (enemy->blocked) {
+                // The shield took it: spent, with no pierce, no bounce and no element (#517).
+                enemy->blocked = false;
+                bolt.remember(target);
+                spent = true;
+                continue;
+            }
             arrows.struck.push_back({.enemy = target, .damage = bolt.damage});
             bolt.remember(target);
             hit = true;
@@ -1338,6 +1412,20 @@ void hitLooks(ecs::SystemContext& ctx) {
         if (const Enemy* owner = ctx.tryGet<const Enemy>(bar.owner)) {
             transform.scale.x = std::clamp(owner->health / owner->maxHealth, 0.0F, 1.0F);
         }
+    }
+    // A shield is held toward the bearer, and goes when it has broken.
+    const scene::Transform* bearer = ctx.tryGet<const scene::Transform>(state.player);
+    for (auto [entity, transform, held] : ctx.view<scene::Transform, const GuardShield>()) {
+        const Enemy* owner = ctx.tryGet<const Enemy>(held.owner);
+        const scene::Transform* at = ctx.tryGet<const scene::Transform>(held.owner);
+        if (owner == nullptr || at == nullptr || owner->shield == 0) {
+            ctx.commands().destroy(entity);
+            continue;
+        }
+        const Vec2 toward = bearer != nullptr
+                                ? normalizedOr(bearer->position2D() - at->position2D(), {1.0F, 0.0F})
+                                : Vec2{1.0F, 0.0F};
+        transform.setPosition2D(toward * 0.55F);
     }
 }
 
@@ -1763,6 +1851,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .writes<scene::SpriteRenderer>()
         .writes<scene::Transform>()
         .reads<EnemyBar>()
+        .reads<GuardShield>()
         .after("lantern_float_numbers");
     systems.add(Phase::Update, "lantern_weather", weather)
         .readsResource<GameState>()
@@ -1924,6 +2013,9 @@ void restart(ecs::World& world) {
         doomed.push_back(entity);
     }
     for (const auto& [entity, bar] : world.view<const EnemyBar>()) {
+        doomed.push_back(entity);
+    }
+    for (const auto& [entity, held] : world.view<const GuardShield>()) {
         doomed.push_back(entity);
     }
     for (const auto& [entity, bolt] : world.view<const Bolt>()) {
