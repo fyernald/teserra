@@ -202,6 +202,7 @@ bool buildIsland(scene::Scene& level, const Art& art, Island& island) {
     island.size = {static_cast<f32>(size.x), static_cast<f32>(size.y)};
     island.walk = scene::navGridFromTiles(*tiles, *collision, {0, 0}, size);
     island.way = std::make_unique<scene::AsyncFlowField>();
+    island.wander = std::make_unique<scene::AsyncFlowField>();
     island.spawn = island.size * 0.5F;
     if (const assets::TiledObjectLayer* objects = source.findObjectLayer("props")) {
         for (const assets::TiledObject& object : objects->objects) {

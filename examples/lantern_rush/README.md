@@ -45,6 +45,7 @@ The settings (from the title or the pause screen) have the volumes, mute and a s
 | `post.cpp`, `post.hpp`, `reveal.hpp` | The bloom and vignette: soft at all times, redder and closer in as health drops, ablaze for an EPIC card's arrival (`post_test.cpp`, `reveal_test.cpp`) |
 | `lens.hpp` | The lens effects' rules: the colors parting on a hit, the rings of blasts and of an EPIC card, the shimmer over fire, in steps of an art pixel (`lens_test.cpp`) |
 | `deals.cpp`, `deals.hpp` | The card screens: what a level-up, a boss chest and a chest each deal, and what choosing a card does |
+| `hitstop.hpp` | Which freezes happen: barrel goblins that burst one after another do not freeze the round each time, a chief's blows always do (`hitstop_test.cpp`) |
 | `gold.cpp`, `gold.hpp` | The bags of gold: their time on the ground and their flight to the bearer (`gold_test.cpp`) |
 | `events.cpp` | The island's own: barrels that arrows set off, mines that bless whoever holds their door, sheep that leave meals |
 | `dash.hpp` | The dash, tested on its own (`dash_test.cpp`) |
