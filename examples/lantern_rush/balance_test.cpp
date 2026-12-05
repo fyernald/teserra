@@ -217,6 +217,26 @@ TEST_CASE("Lantern Rush: the first chiefs are far weaker than later ones", "[lan
           1000.0F);
 }
 
+TEST_CASE("Lantern Rush: every level of the shield comes back sooner, up to the fifth",
+          "[lantern_rush][balance]") {
+    CHECK(balance::shieldRecharge(1) == balance::kShieldRecharge);
+    for (teserra::u32 level = 2; level <= lantern::kShieldLevels; ++level) {
+        CHECK(balance::shieldRecharge(level) < balance::shieldRecharge(level - 1));
+    }
+    // The fifth is the last: nothing past it is quicker, and none is ever instant.
+    CHECK(balance::shieldRecharge(lantern::kShieldLevels + 1) ==
+          balance::shieldRecharge(lantern::kShieldLevels));
+    CHECK(balance::shieldRecharge(100) == balance::shieldRecharge(lantern::kShieldLevels));
+    CHECK(balance::shieldRecharge(lantern::kShieldLevels) > 5.0F);
+    // A shield not yet taken counts as the first.
+    CHECK(balance::shieldRecharge(0) == balance::shieldRecharge(1));
+    // The card is Rare and ends at the fifth level.
+    CHECK(lantern::kUpgrades[static_cast<teserra::usize>(lantern::Upgrade::Shield)].rarity ==
+          lantern::Rarity::Rare);
+    CHECK(lantern::atLastLevel(lantern::Upgrade::Shield, lantern::kShieldLevels));
+    CHECK_FALSE(lantern::atLastLevel(lantern::Upgrade::Shield, lantern::kShieldLevels - 1));
+}
+
 TEST_CASE("Lantern Rush: later chiefs take a real fight", "[lantern_rush][balance]") {
     // The first two stay as #483 made them, whatever the bearer hits for.
     CHECK(balance::lordStrength(1) == 0.3F);

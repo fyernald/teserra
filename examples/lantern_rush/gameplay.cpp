@@ -158,6 +158,7 @@ void movePlayer(ecs::SystemContext& ctx) {
     }
     state.seconds += dt;
     state.hurtCooldown = std::max(0.0F, state.hurtCooldown - dt);
+    state.shieldWait = std::max(0.0F, state.shieldWait - dt);
     ageRipples(state.ripples, dt);
     state.shootSeconds = std::max(0.0F, state.shootSeconds - dt);
     const auto& input = ctx.resource<const platform::Input>();
@@ -781,7 +782,24 @@ void puffAt(GameState& state, Vec2 at) {
 
 void hurtBearer(ecs::SystemContext& ctx, GameState& state, f32 damage) {
     if (state.phase != RoundPhase::Playing || state.hurtCooldown > 0.0F || state.dash.safe > 0.0F ||
-        state.stressEnemies > 0 || state.autoplay) {
+        state.stressEnemies > 0) {
+        return;
+    }
+    // A shield takes the hit, the demo's too, and breaks; the usual moment of safety follows (#518).
+    const u32 shield = state.taken(Upgrade::Shield);
+    if (shield > 0 && state.shieldWait <= 0.0F) {
+        state.shieldWait = balance::shieldRecharge(shield);
+        state.hurtCooldown = balance::kHurtCooldown;
+        const Vec2 at = playerPosition(ctx, state);
+        for (int i = 0; i < 8; ++i) {
+            const f32 angle = 6.2831853F * static_cast<f32>(i) / 8.0F;
+            puffAt(state, at + (Vec2{std::cos(angle), std::sin(angle) * 0.8F} * 0.9F));
+        }
+        playSound(ctx, state, ctx.resource<const Art>().blast, 0.5F, 1.6F);
+        state.shakeRequest += 0.25F;
+        return;
+    }
+    if (state.autoplay) {
         return;
     }
     state.health -= damage;
@@ -1861,6 +1879,7 @@ void applyUpgrade(ecs::World& world, GameState& state, Upgrade upgrade) {
         case Upgrade::Bomb:
         case Upgrade::BurnTrail:
         case Upgrade::Ghost:
+        case Upgrade::Shield:
             break; // read from the levels where they act
         case Upgrade::Knockback:
             state.knockback = balance::knockbackFactor(level);
@@ -1885,7 +1904,7 @@ void startAutoplay(ecs::World& world) {
     for (const Upgrade each :
          {Upgrade::Venom, Upgrade::Frost, Upgrade::Blaze, Upgrade::Storm, Upgrade::Strike, Upgrade::Aura,
           Upgrade::Ricochet, Upgrade::Knockback, Upgrade::Leech, Upgrade::Might, Upgrade::Bomb,
-          Upgrade::BurnTrail, Upgrade::Ghost, Upgrade::Ghost}) {
+          Upgrade::BurnTrail, Upgrade::Ghost, Upgrade::Ghost, Upgrade::Shield}) {
         applyUpgrade(world, state, each);
     }
     // A mid-game crowd, a level-up three kills away and the Goblin Chief early, so a demo (and a smoke run)

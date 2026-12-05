@@ -39,6 +39,7 @@ enum class Upgrade : teserra::u8 {
     Bomb,
     BurnTrail,
     Ghost,
+    Shield, ///< a shield that takes a hit and comes back (#518)
     Count,
 };
 
@@ -82,6 +83,7 @@ inline constexpr teserra::u32 kQuickDrawLevels = 7;
 inline constexpr teserra::u32 kShockwaveLevels = 3;
 inline constexpr teserra::u32 kRicochetLevels = 5;
 inline constexpr teserra::u32 kGhostLevels = 10;
+inline constexpr teserra::u32 kShieldLevels = 5;
 
 struct UpgradeSpec {
     std::string_view text;
@@ -132,6 +134,7 @@ inline constexpr std::array<UpgradeSpec, kUpgradeCount> kUpgrades{{
      .beyond = "Ghost friend: reaches farther",
      .fullLevels = 4,
      .maxLevel = kGhostLevels},
+    {.text = "Shield: blocks a hit, back after a while", .rarity = Rarity::Rare, .maxLevel = kShieldLevels},
 }};
 
 /// The text of the card that would bring `upgrade` to `level`: "name: what it does".
@@ -507,6 +510,14 @@ inline constexpr f32 kContactDamage = 7.0F;
 inline constexpr f32 kContactDamagePerShade = 1.5F;
 inline constexpr u32 kContactCrowd = 6; ///< shades beyond this many do not add damage
 inline constexpr f32 kHurtCooldown = 0.6F;
+/// Seconds a shield takes to come back after it blocked a hit: the first level's, and what each level after
+/// it takes off (#518). Levels past the last are the last.
+inline constexpr f32 kShieldRecharge = 22.0F;
+inline constexpr f32 kShieldRechargeStep = 3.0F;
+[[nodiscard]] constexpr f32 shieldRecharge(u32 level) {
+    const u32 counted = std::clamp(level, 1U, kShieldLevels);
+    return kShieldRecharge - (kShieldRechargeStep * static_cast<f32>(counted - 1));
+}
 /// The crowd hits harder by this share for every minute played.
 inline constexpr f32 kContactGrowthPerMinute = 0.1F;
 /// ...and by this much more for every level the bearer has gained (#508).

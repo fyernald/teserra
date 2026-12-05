@@ -35,7 +35,8 @@ Rarity rarityOf(Upgrade upgrade) {
 const std::array<u32, kUpgradeCount> kNoneTaken{};
 
 // The cards with a last level, and what that level is.
-constexpr std::array<std::pair<Upgrade, u32>, 5> kCapped{{{Upgrade::Ghost, kGhostLevels},
+constexpr std::array<std::pair<Upgrade, u32>, 6> kCapped{{{Upgrade::Ghost, kGhostLevels},
+                                                          {Upgrade::Shield, kShieldLevels},
                                                           {Upgrade::Ricochet, kRicochetLevels},
                                                           {Upgrade::FireRate, kQuickDrawLevels},
                                                           {Upgrade::Pulse, kShockwaveLevels},
@@ -103,7 +104,8 @@ TEST_CASE("Level-up offer: a boss chest holds the rare ones far more often", "[o
     CHECK(static_cast<f32>(first[2]) / kDraws == Catch::Approx(0.45F).margin(0.01));
 }
 
-TEST_CASE("Level-up offer: five cards have a last level, the others have none", "[offer]") {
+TEST_CASE("Level-up offer: six cards have a last level, the others have none", "[offer]") {
+    CHECK(kShieldLevels == 5);
     CHECK(kRicochetLevels == 5);
     CHECK(kQuickDrawLevels == 7);
     CHECK(kShockwaveLevels == 3);

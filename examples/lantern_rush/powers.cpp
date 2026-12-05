@@ -32,6 +32,9 @@ struct FirePatch {
 /// The aura's circle around the bearer.
 struct AuraCircle {};
 
+/// The ring that shows the shield (#518), while it holds.
+struct ShieldRing {};
+
 /// One of the emitters that spark on goblins with a status (`element`), or where lightning strikes.
 struct Sparks {
     u32 element = 0;
@@ -70,6 +73,7 @@ struct Powers {
 
 TESERRA_COMPONENT(lantern::Zap, "LanternZap");
 TESERRA_COMPONENT(lantern::AuraCircle, "LanternAuraCircle");
+TESERRA_COMPONENT(lantern::ShieldRing, "LanternShieldRing");
 TESERRA_COMPONENT(lantern::FirePatch, "LanternFirePatch");
 TESERRA_COMPONENT(lantern::Sparks, "LanternSparks");
 TESERRA_COMPONENT(lantern::Powers, "LanternPowers");
@@ -530,6 +534,19 @@ void sear(ecs::SystemContext& ctx, GameState& state, Powers& powers, const Art& 
     }
 }
 
+constexpr Color kShieldColor{.r = 0.45F, .g = 0.8F, .b = 1.0F, .a = 0.7F};
+
+// The shield's ring round the bearer: there while the shield holds, and gently pulsing.
+void showShield(ecs::SystemContext& ctx, const GameState& state, Vec2 center) {
+    const bool holds = state.taken(Upgrade::Shield) > 0 && state.shieldWait <= 0.0F;
+    for (auto [entity, transform, sprite, ring] :
+         ctx.view<scene::Transform, scene::SpriteRenderer, const ShieldRing>()) {
+        sprite.visible = holds;
+        sprite.tint.a = 0.55F + (0.2F * std::sin(state.seconds * 4.0F));
+        transform.setPosition2D(center);
+    }
+}
+
 // The cards that act on their own, and the health leeching gives back.
 void cards(ecs::SystemContext& ctx) {
     GameState& state = ctx.resource<GameState>();
@@ -542,6 +559,7 @@ void cards(ecs::SystemContext& ctx) {
     const Vec2 center = positionOf(ctx, state.player);
     strike(ctx, state, powers, art, center, dt);
     sear(ctx, state, powers, art, center, dt);
+    showShield(ctx, state, center);
     // Leeched health trickles in, at most so much a second; no more than a second's worth waits.
     const f32 perSecond = balance::leechPerSecond(state.taken(Upgrade::Leech));
     const f32 healed = std::min(state.healBank, perSecond * dt);
@@ -654,6 +672,15 @@ void addPowers(scene::Scene& level, const Art& art) {
         circle, scene::SpriteRenderer{
                     .texture = art.aura, .tint = kBlazeColor, .layer = layer::kRing, .visible = false});
     level.add<AuraCircle>(circle);
+    const ecs::Entity shield = level.spawn();
+    level.add<scene::Transform>(shield);
+    level.add<scene::SpriteRenderer>(shield, scene::SpriteRenderer{.texture = art.ring,
+                                                                   .size = Vec2{1.7F},
+                                                                   .tint = kShieldColor,
+                                                                   .emissive = true,
+                                                                   .layer = layer::kRing,
+                                                                   .visible = false});
+    level.add<ShieldRing>(shield);
 
     using ecs::Phase;
     auto& systems = level.systems();
@@ -688,6 +715,7 @@ void addPowers(scene::Scene& level, const Art& art) {
         .writes<Enemy>()
         .writes<Spark>()
         .reads<AuraCircle>()
+        .reads<ShieldRing>()
         .after("lantern_elements");
     systems.add(Phase::Update, "lantern_blasts", blasts)
         .writesResource<GameState>()
@@ -723,6 +751,9 @@ void clearPowers(ecs::World& world) {
         world.destroy(entity);
     }
     for (auto [entity, sprite, circle] : world.view<scene::SpriteRenderer, const AuraCircle>()) {
+        sprite.visible = false;
+    }
+    for (auto [entity, sprite, ring] : world.view<scene::SpriteRenderer, const ShieldRing>()) {
         sprite.visible = false;
     }
     world.resource<ArrowHits>().struck.clear();
