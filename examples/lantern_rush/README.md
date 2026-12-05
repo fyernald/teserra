@@ -35,6 +35,7 @@ The settings (from the title or the pause screen) have the volumes, mute and a s
 | `walls.cpp`, `wall.hpp` | The trail wall: the line drawn, the cells it takes, rising and crumbling (`wall_test.cpp`) |
 | `guard.hpp` | The shield goblin's rules: which arrows its shield takes, how many, and when the goblins join the crowd (`guard_test.cpp`) |
 | `omens.cpp`, `omens.hpp` | What the island throws at the bearer now and then: a closing ring, a stampede, a treasure goblin (`omens_test.cpp`) |
+| `tension.cpp`, `tension.hpp` | The tension of a chief's fight: a heartbeat that quickens as the chief weakens, a red pulse at the screen's edge, faster music, shaking steps (`tension_test.cpp`) |
 | `trials.cpp`, `trials.hpp` | The night and the storm that come every few minutes outside a chief's weather: bolder goblins and richer gold, or lightning marked ahead of the bearer (`trials_test.cpp`) |
 | `relics.cpp`, `relics.hpp` | The relic taken as a round starts: what each of six gives and costs (`relics_test.cpp`) |
 | `streak.hpp` | Kill streaks and the frenzy a long one sets off (`streak_test.cpp`) |

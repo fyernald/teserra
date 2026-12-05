@@ -9,6 +9,7 @@
 #include "combat.hpp"
 #include "lens.hpp"
 #include "reveal.hpp"
+#include "tension.hpp"
 
 #include <algorithm>
 #include <array>
@@ -102,13 +103,15 @@ void drivePost(ecs::SystemContext& ctx) {
                          ? hurtPulse(balance::kHurtCooldown - state.hurtCooldown)
                          : 0.0F;
     drive(ctx, state, post, hurt);
-    const Shade shade =
-        vignetteOf({woundShade(wound),
-                    {balance::kHurtVignette * hurt, {.r = 0.5F, .g = 0.0F, .b = 0.02F, .a = 1.0F}},
-                    {0.65F * arrival, {.r = 0.16F, .g = 0.05F, .b = 0.0F, .a = 1.0F}},
-                    {rage, {.r = 0.35F, .g = 0.0F, .b = 0.0F, .a = 1.0F}},
-                    {0.4F * frenzy, {.r = 0.45F, .g = 0.22F, .b = 0.0F, .a = 1.0F}},
-                    {0.6F * slam, {.r = 0.05F, .g = 0.02F, .b = 0.0F, .a = 1.0F}}});
+    const Shade shade = vignetteOf(
+        {woundShade(wound),
+         {balance::kHurtVignette * hurt, {.r = 0.5F, .g = 0.0F, .b = 0.02F, .a = 1.0F}},
+         {0.65F * arrival, {.r = 0.16F, .g = 0.05F, .b = 0.0F, .a = 1.0F}},
+         {rage, {.r = 0.35F, .g = 0.0F, .b = 0.0F, .a = 1.0F}},
+         {0.4F * frenzy, {.r = 0.45F, .g = 0.22F, .b = 0.0F, .a = 1.0F}},
+         {0.6F * slam, {.r = 0.05F, .g = 0.02F, .b = 0.0F, .a = 1.0F}},
+         // The pulse of a chief's fight (#512): one flash to a heartbeat.
+         {tensionVignette(state.tension, state.sinceHeart), {.r = 0.4F, .g = 0.0F, .b = 0.0F, .a = 1.0F}}});
     post.vignette.intensity = shade.strength;
     const f32 start = vignetteStart(std::max(wound, balance::kHurtClose * hurt));
     post.vignette.radius = start;
