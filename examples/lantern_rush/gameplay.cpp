@@ -342,14 +342,15 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
                        f32 toughness) {
     const EnemySpec spec = specOf(kind);
     // The crowd keeps up with the bearer (#508). A chief has its own growth and speed, and its strength goes
-    // by which one of the round it is (#483).
+    // by which one of the round it is (#483) and, past the first two, by the bearer's damage (#509).
     const bool chief = kind == EnemyKind::Lord;
     f32 health = spec.stats.health * toughness * state.boons.goblinHealth *
                  (chief ? balance::chiefHealthFactor(state.seconds)
                         : balance::healthFactor(state.level, state.seconds));
     if (chief) {
-        health *=
-            balance::lordStrength(++state.lords) * (state.autoplay ? balance::kDemoChiefToughness : 1.0F);
+        const u32 number = ++state.lords;
+        health *= balance::lordStrength(number) * balance::lordGrit(number, state.damage * state.might) *
+                  (state.autoplay ? balance::kDemoChiefToughness : 1.0F);
     }
     // A relic's faster goblins stay under the speed cap too.
     const f32 base = (spec.stats.speed + (state.random() * 0.4F)) * state.boons.goblinSpeed;

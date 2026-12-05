@@ -217,6 +217,43 @@ TEST_CASE("Lantern Rush: the first chiefs are far weaker than later ones", "[lan
           1000.0F);
 }
 
+TEST_CASE("Lantern Rush: later chiefs take a real fight", "[lantern_rush][balance]") {
+    // The first two stay as #483 made them, whatever the bearer hits for.
+    CHECK(balance::lordStrength(1) == 0.3F);
+    CHECK(balance::lordStrength(2) == 0.5F);
+    CHECK(balance::lordGrit(1, 200.0F) == 1.0F);
+    CHECK(balance::lordGrit(2, 200.0F) == 1.0F);
+    // Past them, a bearer who hits harder meets a tougher chief, and one who hits as at the start meets none.
+    CHECK(balance::lordGrit(3, balance::kBoltDamage) == 1.0F);
+    CHECK(balance::lordGrit(3, balance::kBoltDamage * 0.5F) == 1.0F);
+    CHECK(balance::lordGrit(3, balance::kBoltDamage * 3.0F) == Catch::Approx(2.0F));
+    for (teserra::u32 number = 3; number < 10; ++number) {
+        CHECK(balance::lordGrit(number, 40.0F) > balance::lordGrit(number, 20.0F));
+    }
+    // Each chief after the fourth holds out longer than the one before, at the same time of the round.
+    for (teserra::u32 number = 5; number < 12; ++number) {
+        CHECK(balance::lordStrength(number) > balance::lordStrength(number - 1));
+    }
+    // The fourth, at 510 s, has many times the health of the first, at 150 s, for the same bearer.
+    const float first = balance::chiefHealthFactor(150.0F) * balance::lordStrength(1);
+    const float fourth = balance::chiefHealthFactor(510.0F) * balance::lordStrength(4);
+    CHECK(fourth > 8.0F * first);
+}
+
+TEST_CASE("Lantern Rush: a chief hits harder the later it comes", "[lantern_rush][balance]") {
+    // The first two hit as their base says.
+    CHECK(balance::chiefHit(20.0F, 1) == 20.0F);
+    CHECK(balance::chiefHit(20.0F, 2) == 20.0F);
+    // Then a quarter more for each, to three times the base and no further.
+    CHECK(balance::chiefHit(20.0F, 3) == Catch::Approx(25.0F));
+    CHECK(balance::chiefHit(20.0F, 4) == Catch::Approx(30.0F));
+    for (teserra::u32 number = 2; number < 30; ++number) {
+        CHECK(balance::chiefHit(20.0F, number) >= balance::chiefHit(20.0F, number - 1));
+        CHECK(balance::chiefHit(20.0F, number) <= 20.0F * balance::kLordHitMost);
+    }
+    CHECK(balance::chiefHit(20.0F, 100) == Catch::Approx(60.0F));
+}
+
 TEST_CASE("Lantern Rush: chiefs grow by time alone, not by the crowd's curve", "[lantern_rush][balance]") {
     CHECK(balance::chiefHealthFactor(0.0F) == 1.0F);
     CHECK(balance::chiefHealthFactor(balance::kToughnessFrom) == 1.0F);

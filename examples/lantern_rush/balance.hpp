@@ -459,12 +459,35 @@ inline constexpr f32 kLordEverySeconds = 120.0F;
 /// What the chief's health is multiplied by besides, by which chief of the round it is (1 and up): the first
 /// ones are far weaker (#483), the fourth has all of its growth, and later ones more.
 inline constexpr std::array<f32, 3> kEarlyLords{0.3F, 0.5F, 0.75F};
-inline constexpr f32 kLaterLordGain = 0.15F;
+inline constexpr f32 kLaterLordGain = 0.4F;
 [[nodiscard]] constexpr f32 lordStrength(u32 number) {
     if (number <= kEarlyLords.size()) {
         return kEarlyLords[number == 0 ? 0 : number - 1];
     }
     return 1.0F + (kLaterLordGain * static_cast<f32>(number - kEarlyLords.size() - 1));
+}
+
+/// The first two chiefs are left as #483 made them: the bearer's damage and the chief's hits do not touch
+/// them.
+inline constexpr u32 kGentleLords = 2;
+/// Past them, a chief's health grows by this share of every base arrow's worth of damage the bearer has
+/// gained
+/// (#509): a bearer who hits harder meets a chief that holds out longer. `damage` is what one arrow does.
+inline constexpr f32 kLordHealthPerDamage = 0.5F;
+[[nodiscard]] constexpr f32 lordGrit(u32 number, f32 damage) {
+    if (number <= kGentleLords) {
+        return 1.0F;
+    }
+    return 1.0F + (kLordHealthPerDamage * std::max(0.0F, (damage / kBoltDamage) - 1.0F));
+}
+/// A chief's hits grow by this much of their base for every chief after the gentle ones, up to kLordHitMost
+/// times it (#509).
+inline constexpr f32 kLordHitGain = 0.25F;
+inline constexpr f32 kLordHitMost = 3.0F;
+/// What a hit of `damage` does when it is the hit of the chief `number` of the round.
+[[nodiscard]] constexpr f32 chiefHit(f32 damage, u32 number) {
+    const u32 later = number > kGentleLords ? number - kGentleLords : 0;
+    return damage * std::min(kLordHitMost, 1.0F + (kLordHitGain * static_cast<f32>(later)));
 }
 
 struct EnemyStats {
