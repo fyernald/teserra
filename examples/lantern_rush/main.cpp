@@ -90,6 +90,8 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
              .windowSize = {1280, 720},
              .vsync = stress == 0,
              .spritePass = {.filter = teserra::rhi::Filter::Nearest},
+             // The player's progress and settings (#443). A demo and a stress run never touch them.
+             .userDataName = (stress == 0 && !autoplay) ? "LanternRush" : "",
              .args = {argc, argv}}};
     if (!app.isInitialized()) {
         return 1;
@@ -116,6 +118,37 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
         return 1;
     }
 
+    // What the player keeps (#443): read once, written when it changes. A missing or corrupt file is the
+    // defaults (the corrupt one is kept as progress.json.bad).
+    const bool saving = stress == 0 && !autoplay;
+    const SaveData save{app.mounts(), "user://progress.json"};
+    lantern::Progress kept;
+    if (saving) {
+        const SaveLoad loaded = save.load();
+        if (loaded.status == SaveStatus::Loaded && loaded.document) {
+            kept = lantern::readProgress(loaded.document->root(), loaded.version);
+        }
+    }
+    {
+        World& world = level.world();
+        lantern::GameState& state = world.resource<lantern::GameState>();
+        state.musicVolume = kept.musicVolume;
+        state.effectsVolume = kept.effectsVolume;
+        state.muted = kept.muted;
+        state.fog = kept.fog;
+        world.insertResource<lantern::Progress>(kept);
+        lantern::showSettings(world);
+        lantern::applyProgress(world);
+    }
+    const auto writeProgress = [&](lantern::Progress& progress) {
+        progress.dirty = false;
+        const teserra::Result<void> written = save.save(
+            lantern::kProgressVersion, [&](JsonWriter& json) { lantern::writeProgress(json, progress); });
+        if (!written) {
+            TESERRA_LOG_WARN(LogCategory::App, "Cannot save the progress: {}", written.error());
+        }
+    };
+
     // Frame times for --stress: the mean over 5 seconds.
     f64 stressSeconds = 0.0;
     u32 stressFrames = 0;
@@ -133,6 +166,7 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
             lantern::GameState& state = world.resource<lantern::GameState>();
             lantern::MenuRequests requests = world.resource<lantern::MenuRequests>();
             world.resource<lantern::MenuRequests>() = {};
+            lantern::Progress& progress = world.resource<lantern::Progress>();
             const std::optional<u32> pad = input.firstGamepad();
             const auto pressed = [&](Key key, GamepadButton button) {
                 return input.wasPressed(key) || (pad && input.wasPressed(*pad, button));
@@ -168,8 +202,8 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
                 if (autoplay) {
                     if (lantern::cardsReady(world)) {
                         // The demo rerolls now and then, to show it.
-                        if (state.offerSerial % 4 == 3 && !state.rerolled && lantern::canReroll(state) &&
-                            state.deal != lantern::Deal::Chest) {
+                        if (state.offerSerial % 4 == 3 && state.rerollsLeft > 0 &&
+                            lantern::canReroll(state) && state.deal != lantern::Deal::Chest) {
                             requests.reroll = true;
                         } else {
                             lantern::pickCard(world, lantern::demoPick(state));
@@ -192,6 +226,8 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
                 lantern::rerollCards(world);
             }
             if (requests.play && state.phase == RoundPhase::Title) {
+                // A fresh round, with what the shop sold since the last one.
+                lantern::restart(world);
                 state.phase = RoundPhase::Playing;
             }
             if (requests.resume && state.phase == RoundPhase::Paused) {
@@ -201,14 +237,31 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
                 state.phase = RoundPhase::Paused;
             }
             if (requests.retry || requests.title) {
+                lantern::scoreRound(world);
                 lantern::restart(world);
                 state.phase = requests.title ? RoundPhase::Title : RoundPhase::Playing;
             }
             if (requests.volumesChanged) {
                 applyVolumes(running, state);
             }
+            if (state.phase == RoundPhase::GameOver) {
+                lantern::scoreRound(world);
+            }
             if (requests.quit || (seconds > 0 && state.seconds >= static_cast<f32>(seconds))) {
+                lantern::scoreRound(world);
                 running.quit();
+            }
+            // The menus' settings are kept with the rest.
+            if (state.musicVolume != progress.musicVolume || state.effectsVolume != progress.effectsVolume ||
+                state.muted != progress.muted || state.fog != progress.fog) {
+                progress.musicVolume = state.musicVolume;
+                progress.effectsVolume = state.effectsVolume;
+                progress.muted = state.muted;
+                progress.fog = state.fog;
+                progress.dirty = true;
+            }
+            if (saving && progress.dirty) {
+                writeProgress(progress);
             }
             if (stress > 0) {
                 stressSeconds += dt;
@@ -222,6 +275,11 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
                 }
             }
         }});
+    // A window closed in the middle of a round still counts it.
+    lantern::scoreRound(level.world());
+    if (lantern::Progress& progress = level.world().resource<lantern::Progress>(); saving && progress.dirty) {
+        writeProgress(progress);
+    }
     if (autoplay) {
         const lantern::GameState& state = level.world().resource<lantern::GameState>();
         TESERRA_LOG_INFO(LogCategory::App,

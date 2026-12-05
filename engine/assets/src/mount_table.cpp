@@ -163,6 +163,17 @@ Result<std::vector<std::byte>> MountTable::readFile(std::string_view virtualPath
     return bytes;
 }
 
+Result<void> MountTable::writeFile(std::string_view virtualPath, std::span<const std::byte> bytes) const {
+    TESERRA_TRY_ASSIGN(const std::string path, resolve(virtualPath));
+    Result<void> written = m_fileSystem->writeFile(path, bytes);
+    if (!written) {
+        Error error = std::move(written.error());
+        error.message = std::format("Cannot write '{}': {}", virtualPath, error.message);
+        return Unexpected(std::move(error));
+    }
+    return {};
+}
+
 Result<platform::FileStamp> MountTable::stamp(std::string_view virtualPath) const {
     TESERRA_TRY_ASSIGN(const std::string path, resolve(virtualPath));
     Result<platform::FileStamp> stamp = m_fileSystem->stamp(path);

@@ -18,6 +18,7 @@
 #include "items.hpp"
 #include "lens.hpp"
 #include "offer.hpp"
+#include "progress.hpp"
 #include "relics.hpp"
 #include "sound.hpp"
 #include "spit.hpp"
@@ -406,7 +407,22 @@ struct GameState {
     f32 shakeRequest = 0.0F;
     /// Which of those freezes happen (#507).
     HitStops hitStops{};
-    /// The menus' settings, kept across rounds.
+    /// What the player keeps between rounds, applied by restart() (#443): the cards still locked, the
+    /// lantern's color, the rerolls a card screen has beyond its first, and the Vitality bought.
+    std::array<bool, kUpgradeCount> lockedCards{};
+    u32 lantern = 0;
+    u32 extraRerolls = 0;
+    /// Rerolls the screen on offer has left (#485), and Goblin Chiefs banished and goblins felled by each
+    /// card this round, which the records count.
+    u32 rerollsLeft = 1;
+    u32 lordsBanished = 0;
+    std::array<u32, kUpgradeCount> weaponKills{};
+    /// The round has been counted in the player's progress, and what it gave (the game-over screen shows it).
+    bool scored = false;
+    RoundReport report{};
+    /// The menus' settings, kept across rounds. The shop and the records are screens over the title.
+    bool shopOpen = false;
+    bool recordsOpen = false;
     bool settingsOpen = false;
     bool muted = false;
     /// The drifting fog, switched in the settings.
@@ -460,6 +476,12 @@ void addSpitters(teserra::scene::Scene& level);
 
 /// Removes the blobs in flight.
 void clearSpits(teserra::ecs::World& world);
+/// Puts what the player keeps (the `Progress` resource) into the round: unlocked cards, the lantern,
+/// Vitality, rerolls and a head start. Nothing in a demo or a stress run, which have every card and no perks.
+void applyProgress(teserra::ecs::World& world);
+
+/// Counts the round in the `Progress` resource, once: its embers, records and milestones. The caller saves.
+void scoreRound(teserra::ecs::World& world);
 
 /// The air shimmers over it (post.cpp): how far around, in world units, and by how many pixels.
 struct HeatSource {
@@ -471,6 +493,7 @@ struct HeatSource {
 
 TESERRA_COMPONENT(lantern::HeatSource, "LanternHeatSource");
 TESERRA_COMPONENT(lantern::Spit, "LanternSpit");
+TESERRA_COMPONENT(lantern::Progress, "LanternProgress");
 TESERRA_COMPONENT(lantern::Player, "LanternPlayer");
 TESERRA_COMPONENT(lantern::Enemy, "LanternEnemy");
 TESERRA_COMPONENT(lantern::Bolt, "LanternBolt");

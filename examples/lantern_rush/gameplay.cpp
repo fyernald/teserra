@@ -1065,6 +1065,12 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
     commands.destroy(target);
     --state.enemies;
     ++state.kills;
+    if (blow.source) {
+        ++state.weaponKills[static_cast<teserra::usize>(*blow.source)];
+    }
+    if (enemy.kind == EnemyKind::Lord) {
+        ++state.lordsBanished;
+    }
     puffAt(state, where);
     // A long streak: faster arrows and richer gold for a while (#500). A stress run measures the same work as
     // ever, so it counts none.
@@ -1165,8 +1171,9 @@ void hitEnemies(ecs::SystemContext& ctx) {
             if (spent || enemy == nullptr || enemy->health <= 0.0F || bolt.went(target)) {
                 continue; // dead already this frame, or a goblin this arrow went through
             }
-            damageEnemy(ctx, state, art, target, *enemy,
-                        {.damage = bolt.damage, .away = bolt.velocity, .arrow = true});
+            damageEnemy(
+                ctx, state, art, target, *enemy,
+                {.damage = bolt.damage, .away = bolt.velocity, .arrow = true, .source = Upgrade::Damage});
             if (enemy->blocked) {
                 // The shield took it: spent, with no pierce, no bounce and no element (#517).
                 enemy->blocked = false;
@@ -1256,7 +1263,8 @@ void burnWithEmbers(ecs::SystemContext& ctx) {
             const scene::Transform* burnt = ctx.tryGet<const scene::Transform>(target);
             damageEnemy(ctx, state, art, target, *enemy,
                         {.damage = state.emberDamage,
-                         .away = burnt != nullptr ? burnt->position2D() - center : Vec2{}});
+                         .away = burnt != nullptr ? burnt->position2D() - center : Vec2{},
+                         .source = Upgrade::Embers});
             hit = true;
         }
     }
@@ -1322,7 +1330,7 @@ void pulse(ecs::SystemContext& ctx) {
                 continue; // dead, or swept by an earlier frame of this ring
             }
             damageEnemy(ctx, state, art, target, *enemy,
-                        {.damage = ring.damage, .away = at->position2D() - center});
+                        {.damage = ring.damage, .away = at->position2D() - center, .source = Upgrade::Pulse});
         }
         if (ring.radius >= ring.maxRadius) {
             commands.destroy(entity);
@@ -2120,6 +2128,41 @@ void startAutoplay(ecs::World& world) {
     state.nextChestSeconds = 3.0F;
 }
 
+void applyProgress(ecs::World& world) {
+    GameState& state = world.resource<GameState>();
+    const Progress* progress = world.tryResource<Progress>();
+    // A demo has every card and no perks, so that it shows the same on every machine.
+    if (progress == nullptr || state.autoplay || state.stressEnemies > 0) {
+        return;
+    }
+    state.lockedCards = lockedCards(*progress);
+    state.lantern = progress->lantern;
+    state.extraRerolls = progress->perk(Perk::Rerolls);
+    state.rerollsLeft = 1 + state.extraRerolls;
+    state.maxHealth = balance::kHealth + (kVitalityHealth * static_cast<f32>(progress->perk(Perk::Vitality)));
+    state.health = state.maxHealth;
+    for (const Upgrade card : headStartCards(progress->perk(Perk::HeadStart))) {
+        if (card != Upgrade::Count) {
+            applyUpgrade(world, state, card);
+        }
+    }
+}
+
+void scoreRound(ecs::World& world) {
+    GameState& state = world.resource<GameState>();
+    Progress* progress = world.tryResource<Progress>();
+    // A round of a few seconds, which a click on the wrong button ends, is not counted.
+    if (progress == nullptr || state.scored || state.autoplay || state.stressEnemies > 0 ||
+        state.seconds < kShortestRound) {
+        return;
+    }
+    state.scored = true;
+    state.report = finishRound(*progress, {.seconds = state.seconds,
+                                           .kills = state.kills,
+                                           .chiefs = state.lordsBanished,
+                                           .weaponKills = state.weaponKills});
+}
+
 void restart(ecs::World& world) {
     std::vector<ecs::Entity> doomed;
     for (const auto& [entity, enemy] : world.view<const Enemy>()) {
@@ -2179,6 +2222,7 @@ void restart(ecs::World& world) {
     if (old.autoplay) {
         startAutoplay(world);
     }
+    applyProgress(world);
     Island& island = world.resource<Island>();
     island.wanderSeconds = 0.0F;
     if (auto* transform = world.tryGet<scene::Transform>(old.player)) {

@@ -33,6 +33,9 @@ struct Blow {
     bool blast = false;
     /// An arrow, which a shield goblin's shield takes when it comes at it (#517).
     bool arrow = false;
+    /// The card whose kill this counts for in the records (#443): Upgrade::Damage for the plain arrows. Hits
+    /// that are no card's (a barrel's blast) have none.
+    std::optional<Upgrade> source{};
 };
 
 /// Damages a goblin (raised by the bearer's might), shows the number and, at zero health, fells it and drops
