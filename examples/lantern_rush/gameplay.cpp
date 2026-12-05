@@ -252,7 +252,13 @@ void followPlayer(ecs::SystemContext& ctx) {
     const auto within = [](f32 value, f32 half, f32 size) {
         return size > 2.0F * half ? std::clamp(value, half, size - half) : size * 0.5F;
     };
-    const Vec2 at = playerPosition(ctx, state);
+    Vec2 at = playerPosition(ctx, state);
+    if (state.phase == RoundPhase::Entrance) {
+        // The camera glides to the chief, holds and glides back (#511).
+        if (const scene::Transform* chief = ctx.tryGet<const scene::Transform>(state.lord)) {
+            at = entranceCamera(at, chief->position2D(), state.entranceSeconds);
+        }
+    }
     if (scene::Transform* camera = ctx.tryGet<scene::Transform>(state.camera)) {
         camera->setPosition2D({within(at.x, view.x, island.size.x), within(at.y, view.y, island.size.y)});
     }
@@ -486,11 +492,18 @@ void spawnWaves(ecs::SystemContext& ctx) {
             state.lord = spawnEnemy(ctx, state, art, *at, EnemyKind::Lord);
             state.nextLordSeconds = state.seconds + balance::kLordEverySeconds;
             playSound(ctx, state, art.lordRoar);
+            if (state.stressEnemies == 0) {
+                // The round stands still while the camera shows it (#511); the demo skips it at once.
+                state.phase = RoundPhase::Entrance;
+                state.entranceSeconds = 0.0F;
+                state.banner = "The Goblin Chief arrives!";
+                state.bannerLeft = balance::kEntranceSeconds;
+            }
             state.weatherDue = true;
             addNightLight(ctx.commands(), state.lord, 2.6F, {.r = 1.0F, .g = 0.2F, .b = 0.1F, .a = 1.0F},
                           0.8F);
             addNightShade(ctx.commands(), state.lord, art, 8.0F / specOf(EnemyKind::Lord).scale);
-            state.shakeRequest += 0.5F;
+            state.shakeRequest += state.stressEnemies == 0 ? balance::kEntranceShake : 0.5F;
         }
     }
 }
@@ -1482,6 +1495,14 @@ void feel(ecs::SystemContext& ctx) {
     } else if (state.phase == RoundPhase::LevelUp) {
         // The level-up stops the world; an epic reveal lets it crawl while its burst flies.
         scale = state.flashSeconds > 0.0F ? 0.25F : 0.0F;
+    } else if (state.phase == RoundPhase::Entrance) {
+        // A chief's entrance stops it too; the camera and its shake go on in real time (#511).
+        scale = 0.0F;
+        state.entranceSeconds += time.unscaledDeltaSeconds();
+        if (entranceDone(state.entranceSeconds)) {
+            state.phase = RoundPhase::Playing;
+            state.bannerLeft = std::min(state.bannerLeft, 1.5F);
+        }
     }
     time.setTimeScale(scale);
     if (state.phase == RoundPhase::Playing) {
