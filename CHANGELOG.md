@@ -6,6 +6,9 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- Lantern Rush (#427, #436) bends and splits the picture with the engine's lens effects: a hit flashes the corners red
+  as the colors part, barrels, bombs, a chief's slam and an EPIC card push rings through the island, and the air
+  shimmers over fire.
 - Lantern Rush (#427): a felled goblin falls apart in pieces over its skull, and a glint crosses the chests.
 - Lantern Rush's living island (#427): bushes and weeds sway, harder in rain and bent downwind in a gale; the sea glints; and cloud shadows drift over the island on a clear day. All shaders on the same art, in whole art pixels.
 - Lantern Rush nights (#436): a near-black night that arrows, burning ground, blasts, shockwaves and gold light up; Long reach widens the lantern; a Goblin Chief darkens what is around them; and the corners redden and close in as health drops.

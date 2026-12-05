@@ -158,6 +158,7 @@ void movePlayer(ecs::SystemContext& ctx) {
     }
     state.seconds += dt;
     state.hurtCooldown = std::max(0.0F, state.hurtCooldown - dt);
+    ageRipples(state.ripples, dt);
     state.shootSeconds = std::max(0.0F, state.shootSeconds - dt);
     const auto& input = ctx.resource<const platform::Input>();
     Vec2 direction =
@@ -870,11 +871,13 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
     if (enemy.kind == EnemyKind::Brute) {
         state.hitStopRequest = std::max(state.hitStopRequest, 0.04F);
         spawnRemains(ctx, state, art.boom, where, 0.8F, layer::kBurst); // the powder in the barrel
+        addRipple(state.ripples, where, balance::kBruteRipple);
         playSound(ctx, state, art.blast, 0.6F);
     } else if (enemy.kind == EnemyKind::Lord) {
         state.hitStopRequest = std::max(state.hitStopRequest, 0.22F);
         state.shakeRequest += 0.9F;
         spawnRemains(ctx, state, art.boom, where, 1.8F, layer::kBurst);
+        addRipple(state.ripples, where, balance::kChiefRipple);
         playSound(ctx, state, art.blast);
     }
     spawnHusk(ctx, state, art, enemy, where);

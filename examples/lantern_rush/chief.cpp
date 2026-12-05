@@ -126,6 +126,7 @@ void foeFire(ecs::SystemContext& ctx, GameState& state, const Art& art, const Ch
     commands.add<scene::SpriteAnimation>(fire,
                                          scene::SpriteAnimation{.clip = art.fire, .time = state.random()});
     addNightLight(commands, fire, 1.5F, kFoeFire, 0.7F);
+    commands.add<HeatSource>(fire, HeatSource{.reach = 1.1F, .push = 2.5F});
     commands.add<ChiefHazard>(fire, hazard);
 }
 
@@ -353,6 +354,7 @@ void slam(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs::Entity
     state.shakeRequest += 0.8F;
     state.hitStopRequest = std::max(state.hitStopRequest, 0.07F);
     state.sinceSlam = 0.0F;
+    addRipple(state.ripples, spot, balance::kChiefRipple);
     playSound(ctx, state, art.blast, 0.7F, 0.9F);
     playSound(ctx, state, art.epicBass, 0.6F);
 }
