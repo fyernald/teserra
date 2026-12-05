@@ -119,7 +119,7 @@ void drawSky(ecs::SystemContext& ctx) {
     ambient.color = {.r = toward(under.r), .g = toward(under.g), .b = toward(under.b), .a = 1.0F};
     // Written every frame, so that a clear sky (a new run, the title) never keeps a weather's look. Only the
     // values: whether the grade runs is the debug UI's to switch.
-    const Look look = lookUnder(sky.now, sky.shade);
+    const SkyLook look = lookUnder(sky.now, sky.shade);
     scene::ColorGrade& grade = ctx.resource<scene::PostProcess>().colorGrade;
     grade.saturation = look.saturation;
     grade.contrast = look.contrast;
