@@ -843,6 +843,9 @@ void spawnHusk(ecs::SystemContext& ctx, GameState& state, const Art& art, const 
 
 void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs::Entity target, Enemy& enemy,
                  const Blow& blow) {
+    if (enemy.buried) {
+        return; // under the ground
+    }
     const f32 damage = blow.damage * state.might *
                        (state.buffs.active(Item::Bracelet) ? balance::kBraceletDamage : 1.0F) *
                        (enemy.kind == EnemyKind::Lord ? state.boons.chiefDamage : state.boons.damage);

@@ -204,11 +204,11 @@ TEST_CASE("Lantern Rush: a chief's mind counts its leaps in a row", "[lantern_ru
     // A charge first from afar (nothing before it), then leaps, two in a row, then a charge again.
     std::vector<ChiefMove> moves;
     for (int turn = 0; turn < 8; ++turn) {
-        const ChiefStep step = next(mind, 6.0F, 1.0F, took);
+        const ChiefStep step = next(mind, 3.0F, 1.0F, took);
         REQUIRE(step.warned);
         moves.push_back(mind.move);
-        CHECK(next(mind, 6.0F, 1.0F, took).acted);
-        CHECK(next(mind, 6.0F, 1.0F, took).finished);
+        CHECK(next(mind, 3.0F, 1.0F, took).acted);
+        CHECK(next(mind, 3.0F, 1.0F, took).finished);
     }
     const std::vector<ChiefMove> want{ChiefMove::Charge, ChiefMove::Slam, ChiefMove::Slam,
                                       ChiefMove::Charge, ChiefMove::Slam, ChiefMove::Slam,
@@ -254,6 +254,107 @@ TEST_CASE("Lantern Rush: a leap's progress follows the seconds it has left", "[l
     CHECK(leapAlong(balance::kLeapSeconds * 0.5F) == Catch::Approx(0.5F));
     CHECK(leapAlong(-1.0F) == 1.0F);
     CHECK(leapAlong(balance::kLeapSeconds * 2.0F) == 0.0F);
+}
+
+TEST_CASE("Lantern Rush: a chief burrows after some moves, from the second on, with room",
+          "[lantern_rush][chief]") {
+    CHECK(movesBetweenBurrows(2) == 5);
+    CHECK(movesBetweenBurrows(4) == 5);
+    CHECK(movesBetweenBurrows(5) == 4);
+    for (teserra::u32 number = 2; number < 30; ++number) {
+        CHECK(movesBetweenBurrows(number) <= movesBetweenBurrows(number - 1));
+    }
+    // Never the first chief, and not before the moves are made.
+    CHECK_FALSE(burrowDue(1, 100, 8.0F));
+    CHECK_FALSE(burrowDue(2, 4, 8.0F));
+    CHECK(burrowDue(2, 5, 8.0F));
+    CHECK(burrowDue(5, 4, 8.0F));
+    // Only with room to follow the bearer and the bearer in reach.
+    CHECK_FALSE(burrowDue(3, 9, balance::kBurrowFrom - 0.1F));
+    CHECK(burrowDue(3, 9, balance::kBurrowFrom));
+    CHECK(burrowDue(3, 9, balance::kChiefMoveReach));
+    CHECK_FALSE(burrowDue(3, 9, balance::kChiefMoveReach + 0.1F));
+}
+
+TEST_CASE("Lantern Rush: a chief's mind burrows when it is due and starts counting again",
+          "[lantern_rush][chief]") {
+    ChiefMind mind;
+    mind.number = 2;
+    float took = 0.0F;
+    std::vector<ChiefMove> moves;
+    for (int turn = 0; turn < 12; ++turn) {
+        REQUIRE(next(mind, 8.0F, 1.0F, took).warned);
+        moves.push_back(mind.move);
+        CHECK(next(mind, 8.0F, 1.0F, took).acted);
+        CHECK(next(mind, 8.0F, 1.0F, took, 20.0F).finished);
+    }
+    // Five moves, then a burrow, then five more.
+    CHECK(std::count(moves.begin(), moves.end(), ChiefMove::Burrow) == 2);
+    CHECK(moves[5] == ChiefMove::Burrow);
+    CHECK(moves[11] == ChiefMove::Burrow);
+    // It burrows for the time of the sinking, the chase and the lock.
+    CHECK(warnSeconds(ChiefMove::Burrow) >= 0.5F);
+    CHECK(actSeconds(ChiefMove::Burrow) == balance::kBurrowChaseSeconds + balance::kBurrowLockSeconds);
+}
+
+TEST_CASE("Lantern Rush: the spot of a burrow locks for at least half a second", "[lantern_rush][chief]") {
+    CHECK(balance::kBurrowLockSeconds >= 0.5F);
+    const float total = actSeconds(ChiefMove::Burrow);
+    CHECK_FALSE(burrowLocked(total));
+    CHECK_FALSE(burrowLocked(balance::kBurrowLockSeconds + 0.01F));
+    CHECK(burrowLocked(balance::kBurrowLockSeconds));
+    CHECK(burrowLocked(0.0F));
+}
+
+TEST_CASE("Lantern Rush: a burrowing chief follows the bearer fast, and stops when locked",
+          "[lantern_rush][chief]") {
+    const teserra::Vec2 from{0.0F, 0.0F};
+    const teserra::Vec2 step = burrowStep(from, {10.0F, 0.0F}, 0.1F, false);
+    CHECK(step.x == Catch::Approx(balance::kBurrowSpeed * 0.1F));
+    CHECK(step.y == Catch::Approx(0.0F));
+    // Faster than the bearer walks, so it closes the gap, but not so fast that a dash does not outrun it.
+    CHECK(balance::kBurrowSpeed > 4.5F);
+    // It does not overshoot, and stands still on the bearer and when locked.
+    CHECK(burrowStep(from, {0.2F, 0.0F}, 1.0F, false).x == Catch::Approx(0.2F));
+    CHECK(burrowStep(from, from, 1.0F, false).x == 0.0F);
+    CHECK(burrowStep(from, {10.0F, 0.0F}, 0.1F, true).x == 0.0F);
+    const teserra::Vec2 diagonal = burrowStep(from, {3.0F, 4.0F}, 0.1F, false);
+    CHECK(std::hypot(diagonal.x, diagonal.y) == Catch::Approx(balance::kBurrowSpeed * 0.1F));
+    CHECK(diagonal.x / diagonal.y == Catch::Approx(0.75F));
+}
+
+TEST_CASE("Lantern Rush: the mark of a burrow grows until its spot locks", "[lantern_rush][chief]") {
+    const float total = actSeconds(ChiefMove::Burrow);
+    CHECK(burrowMarkRadius(total) == Catch::Approx(balance::kBurrowMarkFrom));
+    CHECK(burrowMarkRadius(balance::kBurrowLockSeconds) == Catch::Approx(balance::kBurstRadius));
+    CHECK(burrowMarkRadius(0.0F) == Catch::Approx(balance::kBurstRadius));
+    float last = 0.0F;
+    for (int step = 0; step <= 100; ++step) {
+        const float left = total * (1.0F - (static_cast<float>(step) / 100.0F));
+        CHECK(burrowMarkRadius(left) >= last);
+        last = burrowMarkRadius(left);
+    }
+}
+
+TEST_CASE("Lantern Rush: a burst hurts and throws back whoever is on its spot", "[lantern_rush][chief]") {
+    const teserra::Vec2 spot{5.0F, 5.0F};
+    CHECK(burstHits(spot, spot));
+    CHECK(burstHits(spot, {5.0F + balance::kBurstRadius - 0.1F, 5.0F}));
+    CHECK_FALSE(burstHits(spot, {5.0F + balance::kBurstRadius + 0.1F, 5.0F}));
+    // Thrown straight away from the spot, the same far whichever way.
+    const teserra::Vec2 right = burstKnock(spot, {6.0F, 5.0F});
+    CHECK(right.x == Catch::Approx(balance::kBurstKnock));
+    CHECK(right.y == Catch::Approx(0.0F));
+    const teserra::Vec2 up = burstKnock(spot, {5.0F, 3.0F});
+    CHECK(up.x == Catch::Approx(0.0F));
+    CHECK(up.y == Catch::Approx(-balance::kBurstKnock));
+    const teserra::Vec2 slant = burstKnock(spot, {7.0F, 8.0F});
+    CHECK(std::hypot(slant.x, slant.y) == Catch::Approx(balance::kBurstKnock));
+    // On the very spot it goes somewhere all the same.
+    CHECK(std::hypot(burstKnock(spot, spot).x, burstKnock(spot, spot).y) ==
+          Catch::Approx(balance::kBurstKnock));
+    // The knock takes the bearer out of the burst.
+    CHECK_FALSE(burstHits(spot, spot + burstKnock(spot, {6.0F, 5.0F})));
 }
 
 TEST_CASE("Lantern Rush: a leap rises and comes down", "[lantern_rush][chief]") {

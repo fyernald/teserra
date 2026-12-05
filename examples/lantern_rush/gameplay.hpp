@@ -74,6 +74,8 @@ struct Enemy {
     bool bar = false;
     /// Whether it makes a move of its own, so the crowd's walking leaves it alone (a chief, #492).
     bool held = false;
+    /// Whether it is under the ground and nothing can hurt it (a chief burrowing, #514).
+    bool buried = false;
 };
 
 /// The fill of a damaged enemy's health bar: a child of the enemy, scaled by its health.
