@@ -204,6 +204,15 @@ constexpr PixelArt kTrailIcon{
 };
 static_assert(isIcon(kTrailIcon));
 
+// A kite shield with a boss at its middle.
+constexpr PixelArt kShieldIcon{
+    "................", "..oooooooooooo..", ".obbbbbbbbbbbbo.", ".obcccbbbbbbbbo.",
+    ".obcwcbbyybbbbo.", ".obccbbbyybbbbo.", ".obbbbbbbbbbbbo.", ".obbbbbbbbbbbbo.",
+    "..obbbbbbbbbbo..", "..obbbbbbbbbbo..", "...obbbbbbbbo...", "....obbbbbbo....",
+    ".....obbbbo.....", "......obbo......", ".......oo.......", "................",
+};
+static_assert(isIcon(kShieldIcon));
+
 // A friendly ghost.
 constexpr PixelArt kGhostIcon{
     "................", ".....oooooo.....", "...oowwwwwwoo...", "..owwwwwwwwwwo..",
@@ -510,6 +519,8 @@ bool loadArt(App& app, Art& art) {
         effect("icon-trail", kIconTexels, [](f32 x, f32 y) { return pixelArt(kTrailIcon, x, y); });
     art.ghost = effect("ghost", kIconTexels, [](f32 x, f32 y) { return pixelArt(kGhostIcon, x, y); });
     art.icons[static_cast<usize>(Upgrade::Ghost)] = art.ghost;
+    art.icons[static_cast<usize>(Upgrade::Shield)] =
+        effect("icon-shield", kIconTexels, [](f32 x, f32 y) { return pixelArt(kShieldIcon, x, y); });
     const auto material = [&](const std::string& name) {
         const auto loaded =
             registry.load<renderer::Material>("assets://materials/" + name + ".material.json");

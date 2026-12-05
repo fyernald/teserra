@@ -48,10 +48,10 @@ constexpr f32 kEpicBeat = 0.35F;     // the pause before an epic card arrives
 constexpr f32 kHoverLift = 18.0F;
 constexpr f32 kHoverScale = 1.06F;
 // What the bottom-left row shows, once taken.
-constexpr std::array<Upgrade, 13> kWeapons{
+constexpr std::array<Upgrade, 14> kWeapons{
     Upgrade::ExtraBolt, Upgrade::Embers,    Upgrade::Pulse,  Upgrade::Venom, Upgrade::Frost,
     Upgrade::Blaze,     Upgrade::Storm,     Upgrade::Strike, Upgrade::Aura,  Upgrade::Ricochet,
-    Upgrade::Bomb,      Upgrade::BurnTrail, Upgrade::Ghost};
+    Upgrade::Bomb,      Upgrade::BurnTrail, Upgrade::Ghost,  Upgrade::Shield};
 constexpr f32 kPickSeconds = 0.4F;
 
 struct Card {
@@ -617,7 +617,10 @@ void updateHud(ecs::SystemContext& ctx) {
     for (usize i = 0; i < kWeapons.size(); ++i) {
         const u32 level = state.taken(kWeapons[i]);
         setVisible(ctx, hud.weapons[i], level > 0);
-        setText(ctx, hud.weaponTexts[i], std::format("{}", level));
+        // A shield that is down shows the seconds until it is back (#518), the level otherwise.
+        const bool down = kWeapons[i] == Upgrade::Shield && state.shieldWait > 0.0F;
+        setText(ctx, hud.weaponTexts[i],
+                down ? std::format("{:.0f}s", std::ceil(state.shieldWait)) : std::format("{}", level));
         if (scene::UiRect* rect = ctx.tryGet<scene::UiRect>(hud.weapons[i]); rect != nullptr && level > 0) {
             rect->position.x = along;
             along += 62.0F;

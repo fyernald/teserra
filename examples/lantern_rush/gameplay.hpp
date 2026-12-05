@@ -222,6 +222,8 @@ struct GameState {
     f32 health = balance::kHealth;
     f32 maxHealth = balance::kHealth;
     f32 hurtCooldown = 0.0F;
+    /// Seconds until a broken shield is back (#518); 0 while it holds.
+    f32 shieldWait = 0.0F;
     u32 level = 1;
     u32 xp = 0;
     u32 kills = 0;
