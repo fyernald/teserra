@@ -169,7 +169,7 @@ void jump(ecs::SystemContext& ctx, GameState& state, Powers& powers, const Art& 
         const Vec2 at = positionOf(ctx, next);
         spawnZap(ctx, powers, art, from, at);
         damageEnemy(ctx, state, art, next, *enemy,
-                    {.damage = damage, .away = at - from, .number = kStormColor});
+                    {.damage = damage, .away = at - from, .number = kStormColor, .source = Upgrade::Storm});
         from = at;
     }
 }
@@ -247,9 +247,10 @@ void applyElements(ecs::SystemContext& ctx, GameState& state, Powers& powers, co
 
 // One tick of poison or fire on a goblin; true while the status goes on.
 void hurtByStatus(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs::Entity entity, Enemy& enemy,
-                  f32 damage, Color color) {
+                  f32 damage, Color color, Upgrade source) {
     if (damage > 0.0F && enemy.health > 0.0F) {
-        damageEnemy(ctx, state, art, entity, enemy, {.damage = damage, .direct = false, .number = color});
+        damageEnemy(ctx, state, art, entity, enemy,
+                    {.damage = damage, .direct = false, .number = color, .source = source});
     }
 }
 
@@ -312,7 +313,8 @@ void blasts(ecs::SystemContext& ctx) {
                             {.damage = balance::blastDamage(level),
                              .away = positionOf(ctx, target) - at,
                              .number = kBlazeColor,
-                             .blast = true});
+                             .blast = true,
+                             .source = Upgrade::Bomb});
             }
         }
         spawnRemains(ctx, state, art.boom, at, radius * 0.7F, layer::kBurst);
@@ -428,7 +430,7 @@ void elements(ecs::SystemContext& ctx) {
         powers.spots[static_cast<usize>(element)].push_back(positionOf(ctx, entity));
     };
     for (auto [entity, enemy, status] : ctx.view<Enemy, Poisoned>()) {
-        hurtByStatus(ctx, state, art, entity, enemy, tick(status, dt), kVenomColor);
+        hurtByStatus(ctx, state, art, entity, enemy, tick(status, dt), kVenomColor, Upgrade::Venom);
         if (settle(ctx, entity, enemy, status, kVenomWash)) {
             spot(SparkElement::Venom, entity);
         }
@@ -438,7 +440,7 @@ void elements(ecs::SystemContext& ctx) {
         if (damage > 0.0F && status.spreads > 0 && enemy.health > 0.0F) {
             spreadFire(ctx, powers, entity, status);
         }
-        hurtByStatus(ctx, state, art, entity, enemy, damage, kBlazeColor);
+        hurtByStatus(ctx, state, art, entity, enemy, damage, kBlazeColor, Upgrade::Blaze);
         if (settle(ctx, entity, enemy, status, kBlazeWash)) {
             spot(SparkElement::Blaze, entity);
         }
@@ -496,7 +498,10 @@ void strike(ecs::SystemContext& ctx, GameState& state, Powers& powers, const Art
         for (const ecs::Entity target : powers.near) {
             if (Enemy* enemy = ctx.tryGet<Enemy>(target); enemy != nullptr && enemy->health > 0.0F) {
                 damageEnemy(ctx, state, art, target, *enemy,
-                            {.damage = damage, .away = positionOf(ctx, target) - at, .number = kStormColor});
+                            {.damage = damage,
+                             .away = positionOf(ctx, target) - at,
+                             .number = kStormColor,
+                             .source = Upgrade::Strike});
             }
         }
     }
@@ -529,7 +534,10 @@ void sear(ecs::SystemContext& ctx, GameState& state, Powers& powers, const Art& 
     for (const ecs::Entity target : inside) {
         if (Enemy* enemy = ctx.tryGet<Enemy>(target); enemy != nullptr && enemy->health > 0.0F) {
             damageEnemy(ctx, state, art, target, *enemy,
-                        {.damage = balance::auraDamage(level), .direct = false, .number = kBlazeColor});
+                        {.damage = balance::auraDamage(level),
+                         .direct = false,
+                         .number = kBlazeColor,
+                         .source = Upgrade::Aura});
         }
     }
 }

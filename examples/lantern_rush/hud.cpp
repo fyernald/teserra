@@ -77,6 +77,17 @@ struct Hud {
     ecs::Entity levelUp;
     ecs::Entity gameOver;
     ecs::Entity settings;
+    ecs::Entity shop;
+    ecs::Entity records;
+    ecs::Entity embersText;
+    ecs::Entity lanternText;
+    ecs::Entity shopEmbers;
+    std::array<ecs::Entity, kPerkCount> perkTexts;
+    std::array<ecs::Entity, kPerkCount> perkButtons;
+    std::array<ecs::Entity, kPerkCount> perkPrices;
+    ecs::Entity shopBack;
+    ecs::Entity recordsText;
+    ecs::Entity recordsBack;
     ecs::Entity healthBar;
     ecs::Entity healthText;
     ecs::Entity xpBar;
@@ -378,10 +389,16 @@ void buildScreens(Builder& build, Hud& hud) {
                 "Move with WASD, the stick or by holding the mouse.",
                 21.0F, kInk);
     // Below the middle, so the archer shows between the story and the buttons.
-    const ecs::Entity menu = build.panel(hud.title, centered({0.0F, -190.0F}, {340.0F, 260.0F}));
-    hud.play = build.button(menu, centered({0.0F, 75.0F}, {280.0F, 64.0F}), "Play", MenuAction::Play);
-    build.button(menu, centered({0.0F, 0.0F}, {280.0F, 64.0F}), "Settings", MenuAction::Settings);
-    build.button(menu, centered({0.0F, -75.0F}, {280.0F, 64.0F}), "Quit", MenuAction::Quit);
+    const ecs::Entity menu = build.panel(hud.title, centered({0.0F, -190.0F}, {640.0F, 260.0F}));
+    hud.play = build.button(menu, centered({-150.0F, 75.0F}, {280.0F, 64.0F}), "Play", MenuAction::Play);
+    build.button(menu, centered({-150.0F, 0.0F}, {280.0F, 64.0F}), "Shop", MenuAction::Shop);
+    build.button(menu, centered({-150.0F, -75.0F}, {280.0F, 64.0F}), "Records", MenuAction::Records);
+    build.button(menu, centered({150.0F, 75.0F}, {280.0F, 64.0F}), "Settings", MenuAction::Settings);
+    const ecs::Entity lantern =
+        build.button(menu, centered({150.0F, 0.0F}, {280.0F, 64.0F}), "", MenuAction::Lantern);
+    hud.lanternText = build.label(lantern, centered({0.0F, 3.0F}, {250.0F, 32.0F}), "", 24.0F, kInk);
+    build.button(menu, centered({150.0F, -75.0F}, {280.0F, 64.0F}), "Quit", MenuAction::Quit);
+    hud.embersText = build.label(hud.title, centered({0.0F, -343.0F}, {400.0F, 30.0F}), "", 24.0F, kWhite);
 
     // Pause.
     hud.pause = build.screen(0.5F, 10);
@@ -397,8 +414,8 @@ void buildScreens(Builder& build, Hud& hud) {
     hud.gameOver = build.screen(0.55F, 10);
     build.ribbon(hud.gameOver, centered({0.0F, 215.0F}, {660.0F, 110.0F}), build.art.ribbonRed,
                  "The goblins won", 46.0F);
-    const ecs::Entity tally = build.panel(hud.gameOver, centered({0.0F, 95.0F}, {640.0F, 100.0F}));
-    hud.overStats = build.label(tally, centered({}, {600.0F, 66.0F}), "", 23.0F, kInk);
+    const ecs::Entity tally = build.panel(hud.gameOver, centered({0.0F, 92.0F}, {700.0F, 136.0F}));
+    hud.overStats = build.label(tally, centered({}, {660.0F, 104.0F}), "", 22.0F, kInk);
     const ecs::Entity again = build.panel(hud.gameOver, centered({0.0F, -110.0F}, {340.0F, 260.0F}));
     hud.retry = build.button(again, centered({0.0F, 75.0F}, {280.0F, 64.0F}), "Try again", MenuAction::Retry);
     build.button(again, centered({0.0F, 0.0F}, {280.0F, 64.0F}), "Title", MenuAction::Title);
@@ -431,6 +448,30 @@ void buildScreens(Builder& build, Hud& hud) {
         build.button(options, centered({150.0F, -30.0F}, {270.0F, 64.0F}), "", MenuAction::Fog);
     hud.fogText = build.label(fog, centered({0.0F, 3.0F}, {240.0F, 32.0F}), "", 28.0F, kInk);
     build.button(options, centered({0.0F, -115.0F}, {280.0F, 64.0F}), "Back", MenuAction::Back);
+
+    // The shop (#443), over the title: embers buy perks that every round starts with.
+    hud.shop = build.screen(0.8F, 20);
+    build.ribbon(hud.shop, centered({0.0F, 245.0F}, {460.0F, 92.0F}), build.art.ribbonBlue, "Shop", 42.0F);
+    const ecs::Entity stock = build.panel(hud.shop, centered({0.0F, -30.0F}, {760.0F, 420.0F}));
+    hud.shopEmbers = build.label(stock, centered({0.0F, 170.0F}, {600.0F, 36.0F}), "", 28.0F, kInk);
+    for (usize i = 0; i < kPerkCount; ++i) {
+        const f32 y = 90.0F - (static_cast<f32>(i) * 80.0F);
+        hud.perkTexts[i] = build.label(stock, centered({-110.0F, y}, {460.0F, 64.0F}), "", 22.0F, kInk);
+        hud.perkButtons[i] = build.button(stock, centered({250.0F, y}, {200.0F, 64.0F}), "", MenuAction::Buy,
+                                          static_cast<u32>(i));
+        hud.perkPrices[i] =
+            build.label(hud.perkButtons[i], centered({0.0F, 3.0F}, {180.0F, 32.0F}), "", 26.0F, kInk);
+    }
+    hud.shopBack = build.button(stock, centered({0.0F, -165.0F}, {280.0F, 64.0F}), "Back", MenuAction::Back);
+
+    // The records (#443), over the title.
+    hud.records = build.screen(0.8F, 20);
+    build.ribbon(hud.records, centered({0.0F, 245.0F}, {460.0F, 92.0F}), build.art.ribbonBlue, "Records",
+                 42.0F);
+    const ecs::Entity book = build.panel(hud.records, centered({0.0F, -30.0F}, {820.0F, 420.0F}));
+    hud.recordsText = build.label(book, centered({0.0F, 40.0F}, {760.0F, 290.0F}), "", 22.0F, kInk);
+    hud.recordsBack =
+        build.button(book, centered({0.0F, -165.0F}, {280.0F, 64.0F}), "Back", MenuAction::Back);
 
     // The level-up: its flash first, then the veil and the cards.
     hud.levelUp = build.screen(0.5F, 5);
@@ -483,6 +524,26 @@ void menuActions(ecs::SystemContext& ctx) {
                 break;
             case MenuAction::Back:
                 state.settingsOpen = false;
+                state.shopOpen = false;
+                state.recordsOpen = false;
+                break;
+            case MenuAction::Shop:
+                state.shopOpen = true;
+                break;
+            case MenuAction::Records:
+                state.recordsOpen = true;
+                break;
+            case MenuAction::Lantern: {
+                Progress& progress = ctx.resource<Progress>();
+                progress.lantern = nextLantern(progress);
+                progress.dirty = true;
+                state.lantern = progress.lantern;
+                break;
+            }
+            case MenuAction::Buy:
+                if (button->index < kPerkCount) {
+                    static_cast<void>(buyPerk(ctx.resource<Progress>(), static_cast<Perk>(button->index)));
+                }
                 break;
             case MenuAction::Mute:
                 state.muted = !state.muted;
@@ -526,19 +587,28 @@ void showScreens(ecs::SystemContext& ctx) {
     const GameState& state = ctx.resource<const GameState>();
     Hud& hud = ctx.resource<Hud>();
     const bool settings = state.settingsOpen;
+    const bool shop = state.shopOpen && state.phase == RoundPhase::Title;
+    const bool records = state.recordsOpen && state.phase == RoundPhase::Title;
+    const bool over = settings || shop || records;
     setVisible(ctx, hud.hud, state.phase != RoundPhase::Title);
-    setVisible(ctx, hud.title, state.phase == RoundPhase::Title && !settings);
+    setVisible(ctx, hud.title, state.phase == RoundPhase::Title && !over);
     setVisible(ctx, hud.pause, state.phase == RoundPhase::Paused && !settings);
     setVisible(ctx, hud.gameOver, state.phase == RoundPhase::GameOver);
     setVisible(ctx, hud.settings, settings);
+    setVisible(ctx, hud.shop, shop);
+    setVisible(ctx, hud.records, records);
     setVisible(ctx, hud.levelUp, state.phase == RoundPhase::LevelUp);
 
     scene::UiFocus& focus = ctx.resource<scene::UiFocus>();
-    const int screen = settings ? 100 : static_cast<int>(state.phase);
+    const int screen = settings ? 100 : (shop ? 101 : (records ? 102 : static_cast<int>(state.phase)));
     if (screen != hud.screen) {
         hud.screen = screen;
         if (settings) {
             focus.focused = hud.music;
+        } else if (shop) {
+            focus.focused = hud.shopBack;
+        } else if (records) {
+            focus.focused = hud.recordsBack;
         } else if (state.phase == RoundPhase::Title) {
             focus.focused = hud.play;
         } else if (state.phase == RoundPhase::Paused) {
@@ -552,6 +622,67 @@ void showScreens(ecs::SystemContext& ctx) {
     if (state.phase == RoundPhase::Playing) {
         focus.focused = {}; // confirm never presses the pause button by accident
     }
+}
+
+// "6:32", or "2h 05m" past an hour.
+std::string clockText(teserra::f64 seconds) {
+    const int total = static_cast<int>(std::max(seconds, 0.0));
+    return total >= 3600 ? std::format("{}h {:02}m", total / 3600, (total % 3600) / 60)
+                         : std::format("{}:{:02}", total / 60, total % 60);
+}
+
+// The records screen (#443): the bests, the totals, the cards that felled the most and the goals.
+std::string recordsText(const Progress& progress) {
+    const Records& records = progress.records;
+    std::string text =
+        std::format("Best round: {} with {} goblins down at most\n"
+                    "Rounds played: {}, {} in all\n"
+                    "Goblins felled: {}, Goblin Chiefs banished: {}\n",
+                    clockText(static_cast<teserra::f64>(records.bestSeconds)), records.mostKills,
+                    records.rounds, clockText(records.totalSeconds), records.totalKills, records.chiefs);
+    std::array<usize, kUpgradeCount> order{};
+    for (usize i = 0; i < order.size(); ++i) {
+        order[i] = i;
+    }
+    constexpr usize kShown = 3;
+    std::partial_sort(order.begin(), order.begin() + kShown, order.end(),
+                      [&](usize a, usize b) { return records.weaponKills[a] > records.weaponKills[b]; });
+    text += "Most goblins felled by:";
+    bool any = false;
+    for (usize i = 0; i < kShown; ++i) {
+        if (records.weaponKills[order[i]] > 0) {
+            text += std::format("{} {} {}", any ? "," : "", cardName(static_cast<Upgrade>(order[i])),
+                                records.weaponKills[order[i]]);
+            any = true;
+        }
+    }
+    text += any ? "\n\nGoals:\n" : " nothing yet\n\nGoals:\n";
+    for (usize i = 0; i < kMilestoneCount; ++i) {
+        text += std::format("{} {}: the {} card and the {} lantern\n", progress.reached[i] ? "[x]" : "[ ]",
+                            kMilestones[i].goal, cardName(kMilestones[i].card), kMilestones[i].lantern);
+    }
+    return text;
+}
+
+// The game-over screen's tally: the round, the embers it gave and what it unlocked (#443).
+std::string overText(const GameState& state) {
+    std::string text = std::format(
+        "You lasted {} seconds and felled {} goblins.\nBest this session: {} seconds, {} goblins.",
+        static_cast<int>(state.seconds), state.kills, static_cast<int>(state.bestSeconds), state.bestKills);
+    if (!state.scored) {
+        return text;
+    }
+    text += std::format("\n+{} embers", state.report.embers);
+    if (state.report.bestTime || state.report.mostKills) {
+        text += state.report.bestTime ? ", your longest round" : ", your most goblins";
+    }
+    for (usize i = 0; i < kMilestoneCount; ++i) {
+        if (state.report.unlocked[i]) {
+            text += std::format("\nUnlocked: the {} card and the {} lantern!", cardName(kMilestones[i].card),
+                                kMilestones[i].lantern);
+        }
+    }
+    return text;
 }
 
 void updateHud(ecs::SystemContext& ctx) {
@@ -636,10 +767,32 @@ void updateHud(ecs::SystemContext& ctx) {
             next += 62.0F;
         }
     }
-    setText(ctx, hud.overStats,
-            std::format(
-                "You lasted {} seconds and felled {} goblins.\nBest this session: {} seconds, {} goblins.",
-                seconds, state.kills, static_cast<int>(state.bestSeconds), state.bestKills));
+    const Progress& progress = ctx.resource<const Progress>();
+    if (state.phase == RoundPhase::GameOver) {
+        setText(ctx, hud.overStats, overText(state));
+    }
+    if (state.phase == RoundPhase::Title) {
+        setText(ctx, hud.embersText, std::format("Embers: {}", progress.embers));
+        setText(ctx, hud.lanternText, std::format("Lantern: {}", lanternName(progress.lantern)));
+        if (state.shopOpen) {
+            setText(ctx, hud.shopEmbers, std::format("Embers: {}", progress.embers));
+            for (usize i = 0; i < kPerkCount; ++i) {
+                const PerkSpec& spec = kPerks[i];
+                const u32 level = progress.perks[i];
+                const u32 price = perkPrice(static_cast<Perk>(i), level);
+                setText(ctx, hud.perkTexts[i],
+                        std::format("{}  {}/{}\n{}", spec.name, level, spec.maxLevel, spec.detail));
+                setText(ctx, hud.perkPrices[i],
+                        price == 0 ? std::string("Maxed") : std::format("{} embers", price));
+                if (scene::UiButton* buy = ctx.tryGet<scene::UiButton>(hud.perkButtons[i])) {
+                    buy->disabled = price == 0 || progress.embers < price;
+                }
+            }
+        }
+        if (state.recordsOpen) {
+            setText(ctx, hud.recordsText, recordsText(progress));
+        }
+    }
     setText(ctx, hud.muteText, state.muted ? "Unmute" : "Mute");
     setText(ctx, hud.fogText, state.fog ? "Fog: on" : "Fog: off");
 }
@@ -817,10 +970,13 @@ void animateCards(ecs::SystemContext& ctx) {
         }
     }
     if (scene::UiButton* reroll = ctx.tryGet<scene::UiButton>(hud.reroll)) {
-        reroll->disabled = !ready || cards.picked != -1 || state.rerolled;
+        reroll->disabled = !ready || cards.picked != -1 || state.rerollsLeft == 0;
     }
     setVisible(ctx, hud.reroll, canReroll(state));
-    setText(ctx, hud.rerollText, state.rerolled ? "Rerolled" : "Reroll  (R / X)");
+    setText(ctx, hud.rerollText,
+            state.rerollsLeft == 0   ? "Rerolled"
+            : state.rerollsLeft == 1 ? "Reroll  (R / X)"
+                                     : std::format("Reroll x{}  (R / X)", state.rerollsLeft));
     if (cards.picked < 0) {
         return;
     }
@@ -888,6 +1044,7 @@ void buildHud(scene::Scene& level, const Art& art) {
         .writesResource<GameState>()
         .writesResource<MenuRequests>()
         .writesResource<Cards>()
+        .writesResource<Progress>()
         .readsResource<Hud>()
         .reads<MenuButton>()
         .readsEvents<scene::UiClicked>()
@@ -901,7 +1058,9 @@ void buildHud(scene::Scene& level, const Art& art) {
         .after("lantern_menu_actions");
     systems.add(Phase::Update, "lantern_hud", updateHud)
         .readsResource<GameState>()
+        .readsResource<Progress>()
         .readsResource<Hud>()
+        .writes<scene::UiButton>()
         .reads<Enemy>()
         .writes<scene::Text>()
         .writes<scene::UiRect>()
@@ -951,9 +1110,22 @@ bool cardsReady(const ecs::World& world) {
 
 bool closeSettings(ecs::World& world) {
     GameState& state = world.resource<GameState>();
-    const bool open = state.settingsOpen;
+    const bool open = state.settingsOpen || state.shopOpen || state.recordsOpen;
     state.settingsOpen = false;
+    state.shopOpen = false;
+    state.recordsOpen = false;
     return open;
+}
+
+void showSettings(ecs::World& world) {
+    const GameState& state = world.resource<GameState>();
+    const Hud& hud = world.resource<Hud>();
+    if (auto* slider = world.tryGet<scene::UiSlider>(hud.music)) {
+        slider->value = state.musicVolume;
+    }
+    if (auto* slider = world.tryGet<scene::UiSlider>(hud.effects)) {
+        slider->value = state.effectsVolume;
+    }
 }
 
 } // namespace lantern

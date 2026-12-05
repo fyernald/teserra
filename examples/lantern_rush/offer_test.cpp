@@ -167,3 +167,36 @@ TEST_CASE("Level-up offer: a card one level short of its last is still offered",
         CHECK(offered[static_cast<usize>(upgrade)] > 400);
     }
 }
+
+TEST_CASE("Level-up offer: a locked card is never offered (#443)", "[offer]") {
+    Random random;
+    std::array<bool, kUpgradeCount> locked{};
+    locked[static_cast<usize>(Upgrade::Bomb)] = true;
+    locked[static_cast<usize>(Upgrade::Ghost)] = true;
+    locked[static_cast<usize>(Upgrade::Shield)] = true;
+    for (u32 draw = 0; draw < 5'000; ++draw) {
+        const Offer offer = drawOffer(random, kNoneTaken, kLevelWeights, locked);
+        CHECK(offer.count == kOfferSize);
+        for (u32 i = 0; i < offer.count; ++i) {
+            CHECK_FALSE(locked[static_cast<usize>(offer.choices[i])]);
+        }
+    }
+    // A boss chest leaves them out too.
+    for (u32 draw = 0; draw < 5'000; ++draw) {
+        const Offer offer = drawOffer(random, kNoneTaken, kBossWeights, locked);
+        for (u32 i = 0; i < offer.count; ++i) {
+            CHECK_FALSE(locked[static_cast<usize>(offer.choices[i])]);
+        }
+    }
+}
+
+TEST_CASE("Level-up offer: nothing locked is the offer as before (#443)", "[offer]") {
+    Random first;
+    Random second;
+    const std::array<bool, kUpgradeCount> none{};
+    for (u32 draw = 0; draw < 200; ++draw) {
+        const Offer plain = drawOffer(first, kNoneTaken);
+        const Offer open = drawOffer(second, kNoneTaken, kLevelWeights, none);
+        CHECK(plain.choices == open.choices);
+    }
+}
