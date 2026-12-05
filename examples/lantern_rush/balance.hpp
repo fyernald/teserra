@@ -504,6 +504,7 @@ inline constexpr EnemyStats kShade{.size = 1.0F, .health = 10.0F, .speed = 2.5F,
 inline constexpr EnemyStats kWisp{.size = 0.8F, .health = 5.0F, .speed = 4.1F, .xp = 1};
 inline constexpr EnemyStats kBrute{.size = 1.5F, .health = 45.0F, .speed = 1.8F, .xp = 5};
 inline constexpr EnemyStats kLord{.size = 3.0F, .health = 1200.0F, .speed = 1.7F, .xp = 0};
+inline constexpr EnemyStats kDecoy{.size = 3.0F, .health = 1.0F, .speed = 1.7F, .xp = 0};
 inline constexpr EnemyStats kGuard{.size = 1.1F, .health = 24.0F, .speed = 2.2F, .xp = 2};
 
 // Touching the crowd: a hit, plus a little per shade touching, then a moment of safety.

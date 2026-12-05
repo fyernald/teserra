@@ -28,6 +28,9 @@ struct Chief {
     /// Whether the spot of its burrow is locked already, and seconds until its dirt puffs again.
     bool locked = false;
     teserra::f32 dustIn = 0.0F;
+    /// For a chief's clone (#516): the chief it copies (none for the chief itself), and its age.
+    teserra::ecs::Entity of{};
+    teserra::f32 age = 0.0F;
 };
 
 /// What a weather's attack leaves in the world to hurt the bearer.
@@ -67,6 +70,7 @@ namespace ecs = teserra::ecs;
 namespace scene = teserra::scene;
 using teserra::Color;
 using teserra::f32;
+using teserra::u32;
 using teserra::Vec2;
 using teserra::Vec3;
 using teserra::math::length;
@@ -305,7 +309,8 @@ void hazards(ecs::SystemContext& ctx, GameState& state, const Art& art, const Is
 
 // The warning of the move it just chose, and where it will go.
 void warn(ecs::SystemContext& ctx, GameState& state, const Art& art, const Island& island, ecs::Entity owner,
-          Chief& chief, const scene::TilemapQuery& query, const scene::TilemapLayer& walls, Vec2 bearerFeet) {
+          Chief& chief, const scene::TilemapQuery& query, const scene::TilemapLayer& walls, Vec2 bearerFeet,
+          bool loud = true) {
     const Vec2 feet = footing(chief.ground, kChiefFeet);
     const Vec2 lift = chief.ground - feet;
     const Vec2 toBearer = bearerFeet - feet;
@@ -345,6 +350,9 @@ void warn(ecs::SystemContext& ctx, GameState& state, const Art& art, const Islan
         growMark(ctx, mark(ctx, owner, seconds + balance::kLeapSeconds, art.ring, spot, size, kWarning), 0.3F,
                  seconds);
     }
+    if (!loud) {
+        return;
+    }
     playSound(ctx, state, art.lordRoar, 0.35F, 1.15F);
     if (state.autoplay) {
         std::string_view what = chief.mind.move == ChiefMove::Charge ? "charges" : "leaps";
@@ -365,6 +373,14 @@ void warn(ecs::SystemContext& ctx, GameState& state, const Art& art, const Islan
 void slam(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs::Entity owner, const Chief& chief,
           Vec2 bearerFeet) {
     const Vec2 spot = footing(chief.ground, kChiefFeet);
+    if (chief.of != ecs::Entity{}) {
+        // A clone's leap lands in puffs and hurts nobody (#516).
+        for (int i = 0; i < 10; ++i) {
+            const f32 angle = 6.2831853F * static_cast<f32>(i) / 10.0F;
+            puffAt(state, spot + (Vec2{std::cos(angle), std::sin(angle) * 0.7F} * balance::kSlamRadius));
+        }
+        return;
+    }
     if (length(bearerFeet - spot) < balance::kSlamRadius) {
         hurtBearer(ctx, state, balance::chiefHit(balance::kSlamDamage, state.lords));
     }
@@ -478,6 +494,29 @@ void burst(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs::Entit
     playSound(ctx, state, art.epicBass, 0.5F);
 }
 
+// The chief's clones, round it, each starting the move it just warned of (#516): the same warning on the
+// ground and the same move, but they hurt nobody and a hit undoes them. They stand on free ground.
+void makeClones(ecs::SystemContext& ctx, GameState& state, const Art& art, const Island& island,
+                const scene::TilemapQuery& query, const scene::TilemapLayer& walls, ecs::Entity owner,
+                const Chief& chief, Vec2 bearerFeet) {
+    // The demo's first chief makes them too, so that a short run shows them.
+    const u32 number =
+        state.autoplay ? std::max(chief.mind.number, balance::kCloneFromChief) : chief.mind.number;
+    const u32 count = cloneCount(number, chief.mind.raging);
+    for (u32 i = 0; i < count && state.enemies < kMaxEnemies; ++i) {
+        const Vec2 spot = landingSpot(
+            chief.ground, cloneSpot(chief.ground, i, count), balance::kCloneRing * 2.0F,
+            [&](Vec2 at) { return canStand(island, at, balance::kChiefWidth, kChiefFeet, kLandingSlack); });
+        if (spot == chief.ground) {
+            continue; // no free ground near: no clone
+        }
+        const ecs::Entity decoy = spawnEnemy(ctx, state, art, spot, EnemyKind::Decoy);
+        Chief copy{.mind = chief.mind, .ground = spot, .of = owner};
+        warn(ctx, state, art, island, decoy, copy, query, walls, bearerFeet, false);
+        ctx.commands().add<Chief>(decoy, copy);
+    }
+}
+
 void enrage(ecs::SystemContext& ctx, GameState& state, const Art& art, Enemy& enemy, Vec2 at) {
     enemy.speed *= balance::kChiefRagePace;
     announce(ctx, state, at, "THE CHIEF RAGES!");
@@ -529,8 +568,20 @@ void chiefs(ecs::SystemContext& ctx) {
     for (auto [entity, transform, enemy, chief, sprite, animation, collider] :
          ctx.view<scene::Transform, Enemy, Chief, scene::SpriteRenderer, scene::SpriteAnimation,
                   scene::Collider>()) {
-        state.chiefRaging = state.chiefRaging || chief.mind.raging;
-        sprite.tint = chief.mind.raging ? kRage : Color{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+        // A clone of a chief (#516) goes when its chief does, at its time, or when its move is over.
+        const bool decoy = chief.of != ecs::Entity{};
+        if (decoy) {
+            chief.age += dt;
+            const Enemy* real = ctx.tryGet<const Enemy>(chief.of);
+            if (real == nullptr || real->health <= 0.0F || cloneExpired(chief.age)) {
+                letGo(ctx, chief);
+                vanishDecoy(ctx, state, art, entity, enemy, transform.position2D());
+                continue;
+            }
+        } else {
+            state.chiefRaging = state.chiefRaging || chief.mind.raging;
+            sprite.tint = chief.mind.raging ? kRage : Color{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+        }
         if (enemy.pace == 0.0F) {
             continue; // frozen: its move waits
         }
@@ -542,8 +593,12 @@ void chiefs(ecs::SystemContext& ctx) {
             chief.ground = pushedOut(query, *walls, chief.ground, balance::kChiefWidth, kChiefFeet);
         }
         const Vec2 feet = footing(chief.ground, kChiefFeet);
-        const ChiefStep step = tickChief(chief.mind, dt, length(bearerFeet - feet),
-                                         enemy.health / enemy.maxHealth, state.lastWeather != Weather::Clear);
+        const ChiefStep step =
+            tickChief(chief.mind, dt, length(bearerFeet - feet), enemy.health / enemy.maxHealth,
+                      !decoy && state.lastWeather != Weather::Clear);
+        if (decoy) {
+            enemy.facing = bearerFeet.x < feet.x ? Facing::Left : Facing::Right;
+        }
         if (step.enraged) {
             enrage(ctx, state, art, enemy, chief.ground);
         }
@@ -558,8 +613,13 @@ void chiefs(ecs::SystemContext& ctx) {
                 chief.locked = false;
             }
             enemy.facing = bearerFeet.x < feet.x ? Facing::Left : Facing::Right;
+            // Some charges and leaps come with false copies of the chief (#516).
+            if ((chief.mind.move == ChiefMove::Charge || chief.mind.move == ChiefMove::Slam) &&
+                cloneDue(chief.mind.made)) {
+                makeClones(ctx, state, art, island, query, *walls, entity, chief, bearerFeet);
+            }
         }
-        if (chief.mind.raging) {
+        if (chief.mind.raging && !decoy) {
             chief.fumeIn -= dt;
             if (chief.fumeIn <= 0.0F) {
                 chief.fumeIn = 0.35F;
@@ -614,7 +674,7 @@ void chiefs(ecs::SystemContext& ctx) {
                 checkGround(state, canStand(island, chief.ground, balance::kChiefWidth, kChiefFeet, -0.01F));
             }
             if (chief.mind.move == ChiefMove::Charge && !step.finished) {
-                if (length(bearerFeet - footing(chief.ground, kChiefFeet)) < balance::kChargeHit) {
+                if (!decoy && length(bearerFeet - footing(chief.ground, kChiefFeet)) < balance::kChargeHit) {
                     hurtBearer(ctx, state, balance::chiefHit(balance::kChargeDamage, state.lords));
                 }
                 puffAt(state, footing(chief.ground, kChiefFeet));
@@ -625,6 +685,10 @@ void chiefs(ecs::SystemContext& ctx) {
         }
         if (step.finished) {
             letGo(ctx, chief);
+        }
+        if (decoy && step.finished) {
+            vanishDecoy(ctx, state, art, entity, enemy, transform.position2D());
+            continue;
         }
         if (step.finished && chief.mind.move == ChiefMove::Burrow) {
             // Up on free ground, hittable again.

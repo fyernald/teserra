@@ -40,6 +40,10 @@ struct Blow {
 void damageEnemy(teserra::ecs::SystemContext& ctx, GameState& state, const Art& art,
                  teserra::ecs::Entity target, Enemy& enemy, const Blow& blow);
 
+/// A chief's clone vanishes in a puff (#516): at a hit, when its move is over or its chief is gone.
+void vanishDecoy(teserra::ecs::SystemContext& ctx, GameState& state, const Art& art,
+                 teserra::ecs::Entity decoy, Enemy& enemy, Vec2 where);
+
 /// Takes health from the bearer, with the hurt's sound and shake; ends the round at none. Nothing while a
 /// dash or the last hurt keeps them safe, nor in a demo or a stress run.
 void hurtBearer(teserra::ecs::SystemContext& ctx, GameState& state, f32 damage);

@@ -51,6 +51,7 @@ enum class EnemyKind : teserra::u8 {
     Brute, ///< the barrel: large and tough, joins later
     Lord,  ///< the Goblin Chief, a boss that comes back on a timer
     Guard, ///< a goblin that holds a shield toward the bearer (#517)
+    Decoy, ///< a false copy of the Goblin Chief: one hit and it is gone, and it hurts nobody (#516)
 };
 
 struct Enemy {
