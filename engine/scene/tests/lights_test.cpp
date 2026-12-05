@@ -116,6 +116,29 @@ TEST_CASE("2D lights: the ambient light goes into the packet", "[scene][lights]"
     CHECK_FALSE(extraction.packet.lit());
 }
 
+TEST_CASE("2D lights: switching the ambient light off leaves lights and darkness out", "[scene][lights]") {
+    Scene level("level");
+    addCamera(level);
+    addLight(level, Vec3{0.0F}, {.radius = 2.0F});
+    level.world().resource<AmbientLight>() = {.color = {.r = 0.1F, .g = 0.1F, .b = 0.2F, .a = 1.0F}};
+
+    RenderExtraction& extraction = extract(level);
+    CHECK(extraction.packet.lights.size() == 1);
+    CHECK(extraction.packet.lit());
+
+    level.world().resource<AmbientLight>().enabled = false;
+    extract(level);
+    CHECK(extraction.packet.lights.empty());
+    CHECK(extraction.packet.ambient.b == 1.0F); // white, as without lighting
+    CHECK_FALSE(extraction.packet.lit());
+
+    // On again: the lights and the darkness are as they were.
+    level.world().resource<AmbientLight>().enabled = true;
+    extract(level);
+    CHECK(extraction.packet.lights.size() == 1);
+    CHECK(extraction.packet.ambient.b == 0.2F);
+}
+
 TEST_CASE("2D lights: pixel-art lights take their texels from the PixelSnap", "[scene][lights]") {
     Scene level("level");
     addCamera(level);
@@ -184,7 +207,7 @@ TEST_CASE("2D lights: flicker is smooth, bounded and repeatable", "[scene][light
 TEST_CASE("2D lights: components describe their fields", "[scene][lights]") {
     CHECK(ecs::componentName<PointLight2D>() == "PointLight2D");
     CHECK(ecs::componentMeta<PointLight2D>().fields.size() == 7);
-    CHECK(ecs::componentMeta<AmbientLight>().fields.size() == 3);
+    CHECK(ecs::componentMeta<AmbientLight>().fields.size() == 4);
 }
 
 TEST_CASE("2D lights: a steady-state Extract allocates nothing", "[scene][lights][allocation]") {

@@ -8,6 +8,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- `AmbientLight::enabled` (#436, [renderer.md](docs/architecture/renderer.md#2d-lighting)): false draws a scene without its lights and darkness, and the debug UI's Renderer window has it as a **Lighting** checkbox beside the post-processing ones, so a lit frame can be compared with an unlit one.
 - Lantern Rush (#427, #436) bends and splits the picture with the engine's lens effects: a hit flashes the corners red
   as the colors part, barrels, bombs, a chief's slam and an EPIC card push rings through the island, and the air
   shimmers over fire.
