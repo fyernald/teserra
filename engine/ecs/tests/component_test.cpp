@@ -130,7 +130,7 @@ TEST_CASE("World: components are added, read, removed and destroyed with their e
     CHECK_FALSE(world.has<Velocity>(b));
     CHECK(world.tryGet<Velocity>(b) == nullptr);
     CHECK(world.has<Frozen>(b));
-    CHECK(world.poolCount() == 3);
+    CHECK(world.poolCount() == 4); // the three types and Disabled
 
     world.get<Position>(a).x = 10;
     CHECK(world.pool<Position>().components()[0].x == 10);

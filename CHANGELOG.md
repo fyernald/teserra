@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- Entity pools (#505, [ecs.md](docs/architecture/ecs.md#entity-pools)): `ecs::EntityPool` makes entities once and switches them on and off with `acquire()` and `release()` (also through `Commands`), which allocate nothing, and hands out the oldest one in use when it is empty if asked to. `World::disable()` and `enable()` switch any entity off with the `ecs::Disabled` tag, which every view skips, so a switched-off entity is absent to the systems, the renderer and collision while it keeps its components. A world now starts with the pool of `Disabled`, so `poolCount()` is one higher.
 - `AmbientLight::enabled` (#436, [renderer.md](docs/architecture/renderer.md#2d-lighting)): false draws a scene without its lights and darkness, and the debug UI's Renderer window has it as a **Lighting** checkbox beside the post-processing ones, so a lit frame can be compared with an unlit one.
 
 ## [0.3.5] - 2026-12-05
