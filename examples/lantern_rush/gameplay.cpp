@@ -196,6 +196,7 @@ void movePlayer(ecs::SystemContext& ctx) {
         direction = teserra::math::normalize(direction);
     }
     state.moving = teserra::math::length(direction) > 0.1F;
+    state.walkWay = state.moving ? direction : Vec2{};
     if (state.moving && std::abs(direction.x) > 0.1F) {
         state.facing = direction.x < 0.0F ? Facing::Left : Facing::Right;
     }
@@ -541,7 +542,7 @@ void chase(ecs::SystemContext& ctx) {
         const Bolting* bolt = state.bolting > 0 ? ctx.tryGet<const Bolting>(entity) : nullptr;
         const f32 own =
             bolt != nullptr ? boltingSpeed(enemy.speed, bolt->speed, bolt->treasure) : enemy.speed;
-        const Vec2 wanted = wish.heading * (own * enemy.pace);
+        const Vec2 wanted = wish.heading * (own * enemy.pace * trialPace(state.trial));
         enemy.velocity += (wanted - enemy.velocity) * std::min(1.0F, kTurnRate * dt);
         if (enemy.pace == 0.0F) {
             enemy.velocity = {};
@@ -1173,7 +1174,8 @@ void hurtPlayer(ecs::SystemContext& ctx) {
                        kEnemyLayer, touching);
     if (!touching.empty()) {
         hurtBearer(ctx, state,
-                   balance::contactDamage(static_cast<u32>(touching.size()), state.seconds, state.level));
+                   balance::contactDamage(static_cast<u32>(touching.size()), state.seconds, state.level) *
+                       trialHit(state.trial));
     }
 }
 
@@ -1804,6 +1806,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
     addRunes(level);
     addWalls(level, art);
     addOmens(level);
+    addTrials(level);
     addRelics(level);
     return true;
 }
@@ -1947,6 +1950,7 @@ void restart(ecs::World& world) {
     clearPowers(world);
     clearAllies(world);
     clearChiefs(world);
+    clearTrials(world);
     clearRunes(world);
     clearWalls(world);
     clearLoot(world);
