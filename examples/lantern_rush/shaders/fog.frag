@@ -1,4 +1,4 @@
-// Slow banks of bluish fog (#467): the one effect meant to be soft. It is placed in the world, so it stays
+// Slow, soft banks of bluish fog (#467, softened by #520): the one effect meant to be soft. It is placed in the world, so it stays
 // where it is as the camera moves, and thins out around the bearer, who is in the middle of the view.
 #version 450
 
@@ -35,10 +35,10 @@ float banks(vec2 p) {
 void main() {
     // Two layers drifting at their own pace, stretched sideways like mist over water.
     vec2 p = vWorld * vec2(0.11, 0.17);
-    float a = banks(p + camera.time * vec2(0.045, 0.006));
-    float b = banks(p * 1.7 - camera.time * vec2(0.03, 0.012) + 31.0);
-    float density = smoothstep(0.36, 0.78, 0.5 * (a + b) + 0.5 * (a - 0.5));
+    float a = banks(p + camera.time * vec2(0.022, 0.003));
+    float b = banks(p * 1.7 - camera.time * vec2(0.015, 0.006) + 31.0);
+    float density = smoothstep(0.24, 0.9, 0.5 * (a + b) + 0.5 * (a - 0.5));
     float away = smoothstep(fog.clearing, fog.full, distance(vWorld, camera.position.xy));
-    float alpha = fog.strength * (0.2 + 0.8 * density) * mix(0.2, 1.0, away);
+    float alpha = fog.strength * (0.4 + 0.6 * density) * mix(0.2, 1.0, away);
     fragColor = vec4(pow(fog.color.rgb, vec3(2.2)), alpha);
 }
