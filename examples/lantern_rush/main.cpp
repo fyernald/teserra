@@ -214,8 +214,9 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
                 stressSeconds += dt;
                 ++stressFrames;
                 if (stressSeconds >= 5.0) {
-                    TESERRA_LOG_INFO(LogCategory::App, "Lantern Rush stress: {} goblins, {:.2f} ms a frame",
-                                     state.enemies, stressSeconds * 1000.0 / stressFrames);
+                    TESERRA_LOG_INFO(LogCategory::App,
+                                     "Lantern Rush stress: {} goblins, {} blobs, {:.2f} ms a frame",
+                                     state.enemies, state.spits, stressSeconds * 1000.0 / stressFrames);
                     stressSeconds = 0.0;
                     stressFrames = 0;
                 }

@@ -426,10 +426,10 @@ bool loadArt(App& app, Art& art) {
     constexpr std::array<std::string_view, kFacingCount> kFacings{"right", "left"};
     constexpr std::array<std::string_view, kShotCount> kShots{"up", "upside", "side", "downside", "down"};
     // In the order of EnemyKind: the shade is the torch goblin, the wisp the TNT one, the brute the barrel;
-    // the shield goblin is the torch goblin in a tint, with a shield of its own, and the chief's clone is the
-    // chief.
-    constexpr std::array<std::string_view, kEnemyKindCount> kEnemies{"torch", "tnt",   "barrel",
-                                                                     "chief", "torch", "chief"};
+    // the shield goblin is the torch goblin in a tint, with a shield of its own, the chief's clone is the
+    // chief, and the spitter is the TNT goblin in a tint.
+    constexpr std::array<std::string_view, kEnemyKindCount> kEnemies{"torch", "tnt",   "barrel", "chief",
+                                                                     "torch", "chief", "tnt"};
     constexpr std::array<std::string_view, kActionCount> kActions{"idle", "run", "attack"};
     for (usize facing = 0; facing < kFacingCount; ++facing) {
         art.knightIdle[facing] = clip(std::format("knight_idle_{}", kFacings[facing]));
