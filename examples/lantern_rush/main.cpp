@@ -144,8 +144,14 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
                 requests.volumesChanged = true;
             }
             using lantern::RoundPhase;
+            // A chief's entrance (#511) is over at a key, a click or a button; the demo does not wait.
+            if (state.phase == RoundPhase::Entrance &&
+                (autoplay || back || start || pressed(Key::Space, GamepadButton::South) ||
+                 input.wasPressed(Key::Enter) || input.wasPressed(teserra::platform::MouseButton::Left))) {
+                state.entranceSeconds = lantern::balance::kEntranceSeconds;
+            }
             // Esc, Back and Start; the menus' buttons come as requests.
-            if ((back || start) && !lantern::closeSettings(world)) {
+            if ((back || start) && state.phase != RoundPhase::Entrance && !lantern::closeSettings(world)) {
                 if (state.phase == RoundPhase::Playing) {
                     state.phase = RoundPhase::Paused;
                 } else if (state.phase == RoundPhase::Paused) {

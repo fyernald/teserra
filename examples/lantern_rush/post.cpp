@@ -83,7 +83,8 @@ void drivePost(ecs::SystemContext& ctx) {
     const GameState& state = ctx.resource<const GameState>();
     scene::PostProcess& post = ctx.resource<scene::PostProcess>();
     const f32 arrival = arrivalPulse(state.sinceArrival);
-    const bool inPlay = state.phase == RoundPhase::Playing || state.phase == RoundPhase::Paused;
+    const bool inPlay = state.phase == RoundPhase::Playing || state.phase == RoundPhase::Paused ||
+                        state.phase == RoundPhase::Entrance;
     // A frenzy (#500) pulses, its end fading out.
     const f32 frenzy =
         inPlay && state.streak.frenzied()

@@ -33,6 +33,7 @@ The settings (from the title or the pause screen) have the volumes, mute and a s
 | `allies.cpp` | Who fights beside the bearer: the clones and the ghost friends |
 | `mapview.cpp`, `mapview.hpp` | The island's map: its picture, painted from the tiles, and the marks on it (`mapview_test.cpp`) |
 | `walls.cpp`, `wall.hpp` | The trail wall: the line drawn, the cells it takes, rising and crumbling (`wall_test.cpp`) |
+| `entrance.hpp` | A Goblin Chief's entrance: the round stands still while the camera glides to it, holds and glides back (`entrance_test.cpp`) |
 | `guard.hpp` | The shield goblin's rules: which arrows its shield takes, how many, and when the goblins join the crowd (`guard_test.cpp`) |
 | `omens.cpp`, `omens.hpp` | What the island throws at the bearer now and then: a closing ring, a stampede, a treasure goblin (`omens_test.cpp`) |
 | `tension.cpp`, `tension.hpp` | The tension of a chief's fight: a heartbeat that quickens as the chief weakens, a red pulse at the screen's edge, faster music, shaking steps (`tension_test.cpp`) |
