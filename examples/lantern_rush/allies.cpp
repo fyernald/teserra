@@ -196,7 +196,8 @@ void haunt(ecs::SystemContext& ctx) {
                 damageEnemy(ctx, state, art, target, *enemy,
                             {.damage = balance::ghostDamage(level),
                              .away = at->position2D() - ghost.at,
-                             .number = kGhostTint});
+                             .number = kGhostTint,
+                             .source = Upgrade::Ghost});
                 ghost.hauntIn = balance::kHauntSeconds;
                 break;
             }

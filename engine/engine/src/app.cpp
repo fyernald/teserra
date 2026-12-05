@@ -112,6 +112,9 @@ std::vector<rhi::BackendFactory> compiledBackends() {
 // The schemes mounted unless AppConfig::mounts lists them, each to `<executable dir>/<scheme>`.
 constexpr std::array<std::string_view, 2> kDefaultMounts{"assets", "engine"};
 
+// The scheme of the user's data directory, mounted when AppConfig::userDataName is set.
+constexpr std::string_view kUserMount = "user";
+
 // Whether `directory` is absolute: it starts with a separator ("/srv/game", "\\server\share") or a drive
 // letter ("C:/Games"). Anything else is relative to the executable's directory.
 [[nodiscard]] bool isAbsoluteDirectory(std::string_view directory) noexcept {
@@ -652,6 +655,14 @@ Result<void> App::mountAssets() {
     for (const std::string_view scheme : kDefaultMounts) {
         if (!mounts.directory(scheme).has_value()) {
             TESERRA_TRY(mounts.mount(scheme, executableDirectory + '/' + std::string(scheme)));
+        }
+    }
+    if (!m_config.userDataName.empty() && !mounts.directory(kUserMount).has_value()) {
+        // A game that cannot save still runs.
+        if (Result<std::string> directory = fileSystem.userDataDirectory(m_config.userDataName); directory) {
+            TESERRA_TRY(mounts.mount(kUserMount, *directory));
+        } else {
+            TESERRA_LOG_WARN(LogCategory::App, "No user:// for saves and settings: {}", directory.error());
         }
     }
     return {};

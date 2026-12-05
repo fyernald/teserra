@@ -20,6 +20,8 @@ It plays with the mouse alone, the keyboard alone or a gamepad alone.
 
 The settings (from the title or the pause screen) have the volumes, mute and a switch for the fog.
 
+What you keep between rounds (#443): every round pays embers, one for 6 seconds, one for 10 goblins and 40 for each Goblin Chief banished. The **Shop** on the title screen sells perks that every round starts with: more health, an extra reroll on every card screen, and a head start (the fire spirits, then the shockwave). Three goals unlock a card and a color for the bearer's lantern, which the title screen's **Lantern** button cycles: survive 5 minutes (the Shield card, a green lantern), banish a Goblin Chief (the Ghost card, a violet one) and take down 1,000 goblins in all (the Bomb card, a blue one). The **Records** screen has the best round, the totals, the cards that felled the most and the goals. All of it, and the settings, is saved in `progress.json` in the game's folder of the user's data directory (`%APPDATA%\LanternRush` on Windows, `~/.local/share/LanternRush` on Linux). A file that cannot be read is kept as `progress.json.bad` and the game starts from nothing. `--autoplay` and `--stress` neither read nor write it and have every card.
+
 `--autoplay` runs a demo (the bearer wanders, cannot die, has every weapon and goes for chests), `--stress N` keeps N goblins alive and logs the frame time, `--frames N --hidden-window` is the smoke run; `--weather night|rain|wind` holds one weather through a stress run.
 
 ## Files
@@ -45,6 +47,7 @@ The settings (from the title or the pause screen) have the volumes, mute and a s
 | `post.cpp`, `post.hpp`, `reveal.hpp` | The bloom and vignette: soft at all times, redder and closer in as health drops, ablaze for an EPIC card's arrival (`post_test.cpp`, `reveal_test.cpp`) |
 | `lens.hpp` | The lens effects' rules: the colors parting on a hit, the rings of blasts and of an EPIC card, the shimmer over fire, in steps of an art pixel (`lens_test.cpp`) |
 | `spit.cpp`, `spit.hpp` | The spitter: a goblin that stops at a distance and spits slow green blobs at the bearer, who dodges them or dashes through; a stress run keeps a quarter of its goblins spitters (`spit_test.cpp`) |
+| `progress.hpp`, `progress.cpp` | What the player keeps: the shop's perks, the embers a round pays, the milestones and what they unlock, the records, and the save file (`progress_test.cpp`) |
 | `deals.cpp`, `deals.hpp` | The card screens: what a level-up, a boss chest and a chest each deal, and what choosing a card does |
 | `hitstop.hpp` | Which freezes happen: barrel goblins that burst one after another do not freeze the round each time, a chief's blows always do (`hitstop_test.cpp`) |
 | `gold.cpp`, `gold.hpp` | The bags of gold: their time on the ground and their flight to the bearer (`gold_test.cpp`) |

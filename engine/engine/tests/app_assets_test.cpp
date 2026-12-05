@@ -108,6 +108,40 @@ TEST_CASE("App: AppConfig::mounts adds schemes and replaces defaults", "[engine]
     CHECK(mounts.directory("engine") == "/game/engine");
 }
 
+TEST_CASE("App: userDataName mounts user:// in the user's data directory", "[engine][app][assets]") {
+    auto platform = std::make_unique<test::HeadlessPlatform>();
+    test::MemoryFileSystem& files =
+        platform->useFileSystem(std::make_unique<test::MemoryFileSystem>("/game"));
+
+    SECTION("not set: nothing is mounted and no folder is made") {
+        App app{{.title = "User test", .backend = std::nullopt}, std::move(platform)};
+        REQUIRE(app.isInitialized());
+        CHECK_FALSE(app.mounts().directory("user").has_value());
+        CHECK_FALSE(files.exists("/user"));
+    }
+    SECTION("set: user:// is the folder of the game, which can be written") {
+        App app{{.title = "User test", .backend = std::nullopt, .userDataName = "lantern"},
+                std::move(platform)};
+        REQUIRE(app.isInitialized());
+        CHECK(app.mounts().directory("user") == "/user/lantern");
+        CHECK(app.mounts().size() == 3);
+        const std::vector<std::byte> bytes{std::byte{1}};
+        REQUIRE(app.mounts().writeFile("user://save.json", bytes).has_value());
+        CHECK(files.exists("/user/lantern/save.json"));
+    }
+    SECTION("a user mount of AppConfig::mounts replaces it") {
+        files.addDirectory("/tmp/test");
+        App app{{.title = "User test",
+                 .backend = std::nullopt,
+                 .mounts = {{.scheme = "user", .directory = "/tmp/test"}},
+                 .userDataName = "lantern"},
+                std::move(platform)};
+        REQUIRE(app.isInitialized());
+        CHECK(app.mounts().directory("user") == "/tmp/test");
+        CHECK_FALSE(files.exists("/user"));
+    }
+}
+
 TEST_CASE("App: a listed directory that does not exist fails initialization", "[engine][app][assets]") {
     AssetsApp fixture{{{.scheme = "assets", .directory = "data"}}};
 
