@@ -7,6 +7,7 @@
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
 
+#include <algorithm>
 #include <cmath>
 
 namespace lantern {
@@ -87,6 +88,14 @@ inline constexpr teserra::f32 kWaveReach = 13.0F;
 inline constexpr teserra::f32 kWaveHalf = 0.35F; ///< half the width that hurts
 inline constexpr teserra::f32 kWaveDamage = 14.0F;
 
+// A chief gets quicker (#513): its warnings and its rests keep a smaller share of their base times with each
+// chief of the round after the first, and with rage; but a warning is never shorter than half a second, so
+// every move stays fair (#492).
+inline constexpr teserra::f32 kQuickenPerChief = 0.05F;
+inline constexpr teserra::f32 kQuickenInRage = 0.1F;
+inline constexpr teserra::f32 kQuickestShare = 0.6F; ///< of the base time, at the very most
+inline constexpr teserra::f32 kLeastWarnSeconds = 0.5F;
+
 } // namespace balance
 
 struct ChiefMind {
@@ -96,6 +105,8 @@ struct ChiefMind {
     /// Seconds left of the stage.
     teserra::f32 left = balance::kChiefFirstRest;
     bool raging = false;
+    /// Which chief of the round it is (1 and up); the later ones are quicker.
+    teserra::u32 number = 1;
 };
 
 /// What changed in a tick.
@@ -106,11 +117,27 @@ struct ChiefStep {
     bool enraged = false;
 };
 
-[[nodiscard]] constexpr teserra::f32 warnSeconds(ChiefMove move) {
+/// The share of its base times that the chief `number` of the round keeps, raging or not.
+[[nodiscard]] constexpr teserra::f32 quickness(teserra::u32 number, bool raging) {
+    const teserra::f32 later = number > 1 ? static_cast<teserra::f32>(number - 1) : 0.0F;
+    const teserra::f32 share =
+        1.0F - (balance::kQuickenPerChief * later) - (raging ? balance::kQuickenInRage : 0.0F);
+    return std::max(balance::kQuickestShare, share);
+}
+
+/// How long the chief `number` of the round warns of `move`, never under half a second.
+[[nodiscard]] constexpr teserra::f32 warnSeconds(ChiefMove move, teserra::u32 number = 1,
+                                                 bool raging = false) {
+    teserra::f32 base = move == ChiefMove::Slam ? balance::kSlamWarnSeconds : balance::kChargeWarnSeconds;
     if (move == ChiefMove::Signature) {
-        return balance::kSignatureWarnSeconds;
+        base = balance::kSignatureWarnSeconds;
     }
-    return move == ChiefMove::Slam ? balance::kSlamWarnSeconds : balance::kChargeWarnSeconds;
+    return std::max(balance::kLeastWarnSeconds, base * quickness(number, raging));
+}
+
+/// How long the chief `number` of the round walks between its moves.
+[[nodiscard]] constexpr teserra::f32 restSeconds(teserra::u32 number, bool raging) {
+    return (raging ? balance::kChiefRageRest : balance::kChiefRest) * quickness(number, false);
 }
 
 [[nodiscard]] constexpr teserra::f32 actSeconds(ChiefMove move) {
@@ -156,7 +183,7 @@ constexpr ChiefStep tickChief(ChiefMind& mind, teserra::f32 dt, teserra::f32 dis
             }
             mind.move = move;
             mind.stage = ChiefStage::Warn;
-            mind.left = warnSeconds(move);
+            mind.left = warnSeconds(move, mind.number, mind.raging);
             step.warned = true;
             break;
         }
@@ -167,7 +194,7 @@ constexpr ChiefStep tickChief(ChiefMind& mind, teserra::f32 dt, teserra::f32 dis
             break;
         case ChiefStage::Act:
             mind.stage = ChiefStage::Rest;
-            mind.left = mind.raging ? balance::kChiefRageRest : balance::kChiefRest;
+            mind.left = restSeconds(mind.number, mind.raging);
             step.finished = true;
             break;
     }

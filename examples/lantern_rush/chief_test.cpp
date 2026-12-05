@@ -5,6 +5,8 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+
 using namespace lantern;
 
 namespace {
@@ -103,6 +105,73 @@ TEST_CASE("Lantern Rush: a hurt chief rages once and rests less", "[lantern_rush
     CHECK(next(mind, 6.0F, 0.2F, took).acted);
     CHECK(next(mind, 6.0F, 0.2F, took).finished);
     CHECK(mind.left == balance::kChiefRageRest);
+}
+
+TEST_CASE("Lantern Rush: later chiefs are quicker, and rage quickens them more", "[lantern_rush][chief]") {
+    // The first chief keeps all of its base times.
+    CHECK(quickness(1, false) == 1.0F);
+    CHECK(warnSeconds(ChiefMove::Charge) == balance::kChargeWarnSeconds);
+    CHECK(warnSeconds(ChiefMove::Slam) == balance::kSlamWarnSeconds);
+    CHECK(warnSeconds(ChiefMove::Signature) == balance::kSignatureWarnSeconds);
+    CHECK(restSeconds(1, false) == balance::kChiefRest);
+    CHECK(restSeconds(1, true) == balance::kChiefRageRest);
+    for (const bool raging : {false, true}) {
+        for (teserra::u32 number = 2; number < 40; ++number) {
+            CHECK(quickness(number, raging) <= quickness(number - 1, raging));
+            CHECK(quickness(number, raging) >= balance::kQuickestShare);
+            CHECK(restSeconds(number, raging) <= restSeconds(number - 1, raging));
+        }
+    }
+    CHECK(quickness(4, false) < quickness(1, false));
+    for (teserra::u32 number = 1; number < 9; ++number) {
+        CHECK(quickness(number, true) < quickness(number, false));
+        CHECK(restSeconds(number, true) < restSeconds(number, false));
+    }
+    CHECK(quickness(1000, true) == balance::kQuickestShare);
+}
+
+TEST_CASE("Lantern Rush: no warning is shorter than half a second", "[lantern_rush][chief]") {
+    for (const ChiefMove move : {ChiefMove::Charge, ChiefMove::Slam, ChiefMove::Signature}) {
+        for (const bool raging : {false, true}) {
+            for (teserra::u32 number = 1; number < 100; ++number) {
+                CHECK(warnSeconds(move, number, raging) >= 0.5F);
+                CHECK(warnSeconds(move, number, raging) <= warnSeconds(move));
+            }
+        }
+        // Quick enough that the floor itself is reached by the quickest chief.
+        CHECK(warnSeconds(move, 100, true) == Catch::Approx(std::max(0.5F, warnSeconds(move) * 0.6F)));
+    }
+    CHECK(warnSeconds(ChiefMove::Charge, 100, true) == 0.5F);
+    CHECK(warnSeconds(ChiefMove::Slam, 4, false) < warnSeconds(ChiefMove::Slam));
+}
+
+TEST_CASE("Lantern Rush: a later chief's mind waits and warns by its number", "[lantern_rush][chief]") {
+    ChiefMind mind;
+    mind.number = 5;
+    float took = 0.0F;
+    CHECK(next(mind, 6.0F, 1.0F, took).warned);
+    CHECK(mind.left == Catch::Approx(warnSeconds(mind.move, 5, false)));
+    CHECK(next(mind, 6.0F, 1.0F, took).acted);
+    CHECK(next(mind, 6.0F, 1.0F, took).finished);
+    CHECK(mind.left == Catch::Approx(restSeconds(5, false)));
+    CHECK(mind.left < balance::kChiefRest);
+}
+
+TEST_CASE("Lantern Rush: later chiefs make more moves a minute", "[lantern_rush][chief]") {
+    // A move's whole turn at rest, warning and acting, a charge and a slam alternating.
+    const auto movesPerMinute = [](teserra::u32 number, bool raging) {
+        const float charge = warnSeconds(ChiefMove::Charge, number, raging) + actSeconds(ChiefMove::Charge);
+        const float slam = warnSeconds(ChiefMove::Slam, number, raging) + actSeconds(ChiefMove::Slam);
+        const float turn = restSeconds(number, raging) + ((charge + slam) / 2.0F);
+        return 60.0F / turn;
+    };
+    for (const bool raging : {false, true}) {
+        for (teserra::u32 number = 2; number < 20; ++number) {
+            CHECK(movesPerMinute(number, raging) >= movesPerMinute(number - 1, raging));
+        }
+    }
+    CHECK(movesPerMinute(4, false) > movesPerMinute(1, false));
+    CHECK(movesPerMinute(4, true) > movesPerMinute(4, false));
 }
 
 TEST_CASE("Lantern Rush: a leap rises and comes down", "[lantern_rush][chief]") {
