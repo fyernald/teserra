@@ -18,8 +18,9 @@ namespace {
 
 void tension(ecs::SystemContext& ctx) {
     GameState& state = ctx.resource<GameState>();
-    // A menu or a card screen holds all of it as it is.
-    const bool still = state.phase == RoundPhase::Paused || state.phase == RoundPhase::LevelUp;
+    // A menu, a card screen or a chief's entrance holds all of it as it is.
+    const bool still = state.phase == RoundPhase::Paused || state.phase == RoundPhase::LevelUp ||
+                       state.phase == RoundPhase::Entrance;
     if (still) {
         return;
     }
