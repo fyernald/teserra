@@ -133,7 +133,7 @@ void foeFire(ecs::SystemContext& ctx, GameState& state, const Art& art, const Ch
 // The warning of a weather's attack, from the chief on the ground at `feet`; lightning's spots are laid now.
 void warnSignature(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs::Entity owner, Chief& chief,
                    Vec2 feet, Vec2 bearerFeet) {
-    const f32 seconds = balance::kSignatureWarnSeconds;
+    const f32 seconds = warnSeconds(ChiefMove::Signature, chief.mind.number, chief.mind.raging);
     const Vec2 toBearer = bearerFeet - feet;
     chief.aim = toBearer / std::max(length(toBearer), 0.001F);
     if (chief.weather == Weather::Night) {
@@ -149,7 +149,10 @@ void warnSignature(ecs::SystemContext& ctx, GameState& state, const Art& art, ec
         for (teserra::u32 i = 0; i < balance::kLightningSpots; ++i) {
             const f32 turn = state.random();
             const Vec2 spot = boltSpot(bearerFeet, i, turn, state.random());
-            const f32 fuse = balance::kLightningDelay + (static_cast<f32>(i) * balance::kLightningStagger);
+            const f32 first =
+                std::max(balance::kLeastWarnSeconds,
+                         balance::kLightningDelay * quickness(chief.mind.number, chief.mind.raging));
+            const f32 fuse = first + (static_cast<f32>(i) * balance::kLightningStagger);
             ecs::Commands& commands = ctx.commands();
             const ecs::Entity ring = commands.create();
             commands.add<scene::Transform>(ring, scene::Transform{.position = {spot, 0.0F}});
@@ -297,7 +300,7 @@ void warn(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs::Entity
     const Vec2 toBearer = bearerFeet - feet;
     const f32 distance = std::max(length(toBearer), 0.001F);
     chief.from = chief.ground;
-    const f32 seconds = warnSeconds(chief.mind.move);
+    const f32 seconds = warnSeconds(chief.mind.move, chief.mind.number, chief.mind.raging);
     if (chief.mind.move == ChiefMove::Signature) {
         chief.weather = state.lastWeather;
         warnSignature(ctx, state, art, owner, chief, feet, bearerFeet);
@@ -397,7 +400,8 @@ void chiefs(ecs::SystemContext& ctx) {
     // A chief that has just come gets its mind.
     for (const auto& [entity, transform, enemy] : ctx.view<const scene::Transform, const Enemy>()) {
         if (enemy.kind == EnemyKind::Lord && ctx.tryGet<const Chief>(entity) == nullptr) {
-            ctx.commands().add<Chief>(entity, Chief{.ground = transform.position2D()});
+            ctx.commands().add<Chief>(
+                entity, Chief{.mind = {.number = state.lords}, .ground = transform.position2D()});
         }
     }
     const scene::Tilemap* map = ctx.tryGet<const scene::Tilemap>(island.map);
