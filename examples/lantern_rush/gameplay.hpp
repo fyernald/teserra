@@ -122,6 +122,8 @@ struct Marker {
 
 struct Remains {
     f32 seconds = 0.0F;
+    /// Whether it is a felled goblin falling apart (shaders/crumble.frag), counted apart.
+    bool husk = false;
 };
 
 /// A fire spirit circling the bearer; `index` places it on the circle.
@@ -322,6 +324,7 @@ struct GameState {
     u32 enemies = 0;
     u32 floating = 0;
     u32 remains = 0;
+    u32 husks = 0;
     /// Bags of gold lying or flying.
     u32 gold = 0;
     /// Enemies seen standing in a wall, which never should happen (counted by --autoplay runs).

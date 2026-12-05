@@ -41,6 +41,9 @@ constexpr f32 kBoltSpeed = 14.0F;
 constexpr f32 kAimRange = 11.0F;
 constexpr u32 kMaxFloating = 48;
 constexpr u32 kMaxRemains = 60;
+/// The felled goblins still falling apart, and how long each takes.
+constexpr u32 kMaxHusks = 40;
+constexpr f32 kCrumbleSeconds = 0.45F;
 
 constexpr f32 kEmberOrbit = 2.0F;
 constexpr u32 kPuffPool = 32;
@@ -811,6 +814,31 @@ void playSound(ecs::SystemContext& ctx, GameState& state, const Art::Cue& cue, f
     }
 }
 
+namespace {
+
+// The goblin as it stood, falling apart over its skull.
+void spawnHusk(ecs::SystemContext& ctx, GameState& state, const Art& art, const Enemy& enemy, Vec2 at) {
+    if (state.husks >= kMaxHusks) {
+        return;
+    }
+    ++state.husks;
+    const EnemySpec& spec = specOf(enemy.kind);
+    ecs::Commands& commands = ctx.commands();
+    const ecs::Entity husk = commands.create();
+    commands.add<scene::Transform>(
+        husk, scene::Transform{.position = {at, 0.0F}, .scale = {spec.scale, spec.scale, 1.0F}});
+    commands.add<scene::SpriteRenderer>(husk,
+                                        scene::SpriteRenderer{.material = art.crumble,
+                                                              .layer = layer::kActor,
+                                                              .sortDepth = -(at.y - spec.feet()) + 0.01F});
+    commands.add<scene::SpriteAnimation>(
+        husk, scene::SpriteAnimation{.clip = enemyClip(art, enemy.kind, enemy.action, enemy.facing),
+                                     .playing = false});
+    commands.add<Remains>(husk, Remains{.husk = true});
+}
+
+} // namespace
+
 void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs::Entity target, Enemy& enemy,
                  const Blow& blow) {
     const f32 damage = blow.damage * state.might *
@@ -849,6 +877,7 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
         spawnRemains(ctx, state, art.boom, where, 1.8F, layer::kBurst);
         playSound(ctx, state, art.blast);
     }
+    spawnHusk(ctx, state, art, enemy, where);
     spawnRemains(ctx, state, art.skull, where, size, layer::kActor);
     playSound(ctx, state, art.death);
     ecs::Commands& commands = ctx.commands();
@@ -1407,7 +1436,16 @@ void clearRemains(ecs::SystemContext& ctx) {
     const f32 dt = ctx.resource<const scene::Time>().deltaSeconds();
     for (auto [entity, animation, remains] : ctx.view<const scene::SpriteAnimation, Remains>()) {
         remains.seconds += dt;
-        if (animation.finished || remains.seconds > 3.0F) {
+        if (remains.husk) {
+            // What is left of it, which its material reads from the tint; never none, which would not draw.
+            if (scene::SpriteRenderer* sprite = ctx.tryGet<scene::SpriteRenderer>(entity)) {
+                sprite->tint.a = std::max(0.02F, 1.0F - (remains.seconds / kCrumbleSeconds));
+            }
+            if (remains.seconds >= kCrumbleSeconds) {
+                ctx.commands().destroy(entity);
+                --state.husks;
+            }
+        } else if (animation.finished || remains.seconds > 3.0F) {
             ctx.commands().destroy(entity);
             --state.remains;
         }
@@ -1722,6 +1760,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .writesResource<GameState>()
         .readsResource<scene::Time>()
         .reads<scene::SpriteAnimation>()
+        .writes<scene::SpriteRenderer>()
         .writes<Remains>()
         .after("lantern_animate_bearer");
     systems.add(Phase::Update, "lantern_feel", feel)
