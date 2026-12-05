@@ -227,7 +227,7 @@ TEST_CASE("Schedule: systems of a wave run on several threads", "[ecs][schedule]
 
     CHECK(threads.size() > 1);
     CHECK(mostAtOnce.load() > 1);
-    CHECK(world.poolCount() == 4); // created before the wave
+    CHECK(world.poolCount() == 5); // created before the wave, and Disabled
 }
 
 TEST_CASE("Schedule: a system gets the job system through its context", "[ecs][schedule][parallel]") {

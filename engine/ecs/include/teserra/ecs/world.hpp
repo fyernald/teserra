@@ -7,6 +7,7 @@
 #include <teserra/core/types.hpp>
 #include <teserra/ecs/component_meta.hpp>
 #include <teserra/ecs/component_pool.hpp>
+#include <teserra/ecs/disabled.hpp>
 #include <teserra/ecs/entity.hpp>
 #include <teserra/ecs/type_key.hpp>
 #include <teserra/ecs/view.hpp>
@@ -38,7 +39,9 @@ concept Resource = std::is_object_v<T> && std::is_same_v<T, std::remove_cv_t<T>>
 ///     world.destroy(player);                       // removes its components; player is stale from now on
 class World {
 public:
-    World() = default;
+    /// An empty world. It starts with the pool of Disabled, so that views always find it and parallel systems
+    /// never create it.
+    World() { static_cast<void>(pool<Disabled>()); }
     /// Destroys the resources in reverse insertion order, then the entities and their components.
     ~World() { clearResources(); }
 
@@ -141,6 +144,26 @@ public:
         const ComponentPool<T>* found = tryPool<T>();
         return found != nullptr && found->has(entity);
     }
+    /// Switches `entity` off: views skip it from now on, as if it did not exist, but it keeps its components
+    /// and memory (docs/architecture/ecs.md#entity-pools). A structural change, so not while a view
+    /// iterates. Does nothing if it is off already. The entity must be alive (asserted).
+    void disable(Entity entity) {
+        TESERRA_ASSERT(isAlive(entity), "Disabling entity {}, which is not alive", entity);
+        ComponentPool<Disabled>& target = pool<Disabled>();
+        if (!target.has(entity)) {
+            target.add(entity);
+        }
+    }
+    /// Switches `entity` back on. Does nothing if it is on already. The entity must be alive (asserted).
+    void enable(Entity entity) {
+        TESERRA_ASSERT(isAlive(entity), "Enabling entity {}, which is not alive", entity);
+        ComponentPool<Disabled>& target = pool<Disabled>();
+        if (target.has(entity)) {
+            target.remove(entity);
+        }
+    }
+    /// Whether `entity` is switched off. False for entities that are not alive.
+    [[nodiscard]] bool isDisabled(Entity entity) const { return isAlive(entity) && has<Disabled>(entity); }
     /// The entity's T, which it must have (asserted). Not for tags.
     template <Component T>
         requires(!std::is_empty_v<T>)
@@ -186,15 +209,17 @@ public:
     ///
     ///     for (auto [entity, transform, velocity] : world.view<Transform, const Velocity>(exclude<Frozen>))
     ///
-    /// const types are read-only. Creates the pools of types this world has not seen yet, so that the view
-    /// never looks them up while it iterates.
+    /// const types are read-only. Entities that are switched off (disable()) are left out, unless the view
+    /// names Disabled. Creates the pools of types this world has not seen yet, so that the view never looks
+    /// them up while it iterates.
     template <ViewComponent... Included, Component... Excluded>
     [[nodiscard]] View<TypeList<Included...>, TypeList<Excluded...>>
     view(Exclude<Excluded...> /*exclude*/ = {}) {
-        return {std::tuple{&pool<std::remove_const_t<Included>>()...}, std::tuple{&pool<Excluded>()...}};
+        return {std::tuple{&pool<std::remove_const_t<Included>>()...}, std::tuple{&pool<Excluded>()...},
+                &pool<Disabled>()};
     }
 
-    /// The number of component pools, one per component type this world has seen.
+    /// The number of component pools, one per component type this world has seen, Disabled included.
     [[nodiscard]] usize poolCount() const noexcept { return m_pools.size(); }
 
     // Resources: typed per-world singletons (docs/architecture/ecs.md#resources-and-events), named like

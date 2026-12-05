@@ -4,6 +4,7 @@
         events_test.cpp
         parallel_schedule_test.cpp
         component_test.cpp
+        entity_pool_test.cpp
         resource_test.cpp
         schedule_test.cpp
         view_test.cpp
