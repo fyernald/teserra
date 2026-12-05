@@ -57,6 +57,13 @@ inline constexpr teserra::f32 kSlamWarnSeconds = 0.8F;
 inline constexpr teserra::f32 kLeapSeconds = 0.45F;
 inline constexpr teserra::f32 kLeapReach = 10.0F;
 inline constexpr teserra::f32 kLeapHeight = 1.6F;
+// Where a leap lands when its spot is blocked (#515): the nearest free ground, searched in rings round it.
+inline constexpr teserra::f32 kLandingStep = 0.4F;
+inline constexpr teserra::u32 kLandingRings = 8; ///< so it searches 3.2 around the spot
+inline constexpr teserra::u32 kLandingAngles = 16;
+// How many leaps in a row a chief makes before it goes on: one for the first two chiefs, then more (#515).
+inline constexpr teserra::u32 kLeapsAfterTwo = 2;
+inline constexpr teserra::u32 kLeapsAfterFive = 3;
 inline constexpr teserra::f32 kSlamRadius = 2.2F;
 inline constexpr teserra::f32 kSlamDamage = 22.0F;
 
@@ -107,6 +114,8 @@ struct ChiefMind {
     bool raging = false;
     /// Which chief of the round it is (1 and up); the later ones are quicker.
     teserra::u32 number = 1;
+    /// Leaps made in a row, until another move comes.
+    teserra::u32 leaps = 0;
 };
 
 /// What changed in a tick.
@@ -147,12 +156,26 @@ struct ChiefStep {
     return move == ChiefMove::Slam ? balance::kLeapSeconds : balance::kChargeSeconds;
 }
 
-/// The move of a chief `distance` from the bearer whose last one was `last`: charge, slam and, with a
+/// How many leaps in a row the chief `number` of the round makes: the first two make one, as before, and the
+/// later ones come at the bearer by leaping more often.
+[[nodiscard]] constexpr teserra::u32 leapsInARow(teserra::u32 number) {
+    if (number <= 2) {
+        return 1;
+    }
+    return number <= 5 ? balance::kLeapsAfterTwo : balance::kLeapsAfterFive;
+}
+
+/// The move of the chief `number` of the round, `distance` from the bearer, whose last one was `last` and who
+/// has made `leaps` leaps in a row: it leaps as often as `leapsInARow` says, then charge, slam and, with a
 /// weather's attack of its own (`signature`), that one take turns, but a charge needs room. A slam from
 /// farther than it leaps goes as far as it can.
-[[nodiscard]] constexpr ChiefMove nextMove(ChiefMove last, teserra::f32 distance, bool signature) {
+[[nodiscard]] constexpr ChiefMove nextMove(ChiefMove last, teserra::f32 distance, bool signature,
+                                           teserra::u32 number, teserra::u32 leaps) {
     if (distance > balance::kChiefMoveReach) {
         return ChiefMove::Walk;
+    }
+    if (last == ChiefMove::Slam && leaps < leapsInARow(number)) {
+        return ChiefMove::Slam;
     }
     if (last == ChiefMove::Slam && signature) {
         return ChiefMove::Signature;
@@ -176,11 +199,12 @@ constexpr ChiefStep tickChief(ChiefMind& mind, teserra::f32 dt, teserra::f32 dis
     }
     switch (mind.stage) {
         case ChiefStage::Rest: {
-            const ChiefMove move = nextMove(mind.move, distance, signature);
+            const ChiefMove move = nextMove(mind.move, distance, signature, mind.number, mind.leaps);
             if (move == ChiefMove::Walk) {
                 mind.left = balance::kChiefLookAgain;
                 break;
             }
+            mind.leaps = move == ChiefMove::Slam ? mind.leaps + 1 : 0;
             mind.move = move;
             mind.stage = ChiefStage::Warn;
             mind.left = warnSeconds(move, mind.number, mind.raging);
@@ -232,6 +256,49 @@ constexpr ChiefStep tickChief(ChiefMind& mind, teserra::f32 dt, teserra::f32 dis
 /// Whether a wave of `radius` catches someone `distance` from its middle.
 [[nodiscard]] constexpr bool waveCatches(teserra::f32 radius, teserra::f32 distance) {
     return distance > radius - balance::kWaveHalf && distance < radius + balance::kWaveHalf;
+}
+
+/// How far along its way (0 to 1) a leap is with `left` seconds of it to go.
+[[nodiscard]] constexpr teserra::f32 leapAlong(teserra::f32 left) {
+    return std::clamp(1.0F - (left / balance::kLeapSeconds), 0.0F, 1.0F);
+}
+
+/// Where a leap from `from` toward `target` lands: the target, or the point of its way `reach` from `from` if
+/// that is nearer, and if that is not free ground (`free` says), the nearest free ground round it, the one
+/// nearest `target` among those as near; `from` itself if there is none. It can go over whatever lies between
+/// (walls, trees, props, the bearer's trail wall), for it only asks about where it comes down.
+template <class Free>
+[[nodiscard]] teserra::Vec2 landingSpot(teserra::Vec2 from, teserra::Vec2 target, teserra::f32 reach,
+                                        Free&& free) {
+    const teserra::Vec2 way = target - from;
+    const teserra::f32 far = std::sqrt((way.x * way.x) + (way.y * way.y));
+    const teserra::Vec2 wanted = far > reach && far > 0.0F ? from + (way * (reach / far)) : target;
+    if (free(wanted)) {
+        return wanted;
+    }
+    for (teserra::u32 ring = 1; ring <= balance::kLandingRings; ++ring) {
+        const teserra::f32 radius = balance::kLandingStep * static_cast<teserra::f32>(ring);
+        bool found = false;
+        teserra::Vec2 best = from;
+        teserra::f32 bestDistance = 0.0F;
+        for (teserra::u32 i = 0; i < balance::kLandingAngles; ++i) {
+            const teserra::f32 angle = 6.2831853F * static_cast<teserra::f32>(i) /
+                                       static_cast<teserra::f32>(balance::kLandingAngles);
+            const teserra::Vec2 spot = wanted + (teserra::Vec2{std::cos(angle), std::sin(angle)} * radius);
+            const teserra::f32 dx = spot.x - target.x;
+            const teserra::f32 dy = spot.y - target.y;
+            const teserra::f32 distance = (dx * dx) + (dy * dy);
+            if (free(spot) && (!found || distance < bestDistance)) {
+                found = true;
+                best = spot;
+                bestDistance = distance;
+            }
+        }
+        if (found) {
+            return best;
+        }
+    }
+    return from;
 }
 
 /// How high a leap is at `along` (0 to 1) of its way.

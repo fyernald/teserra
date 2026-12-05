@@ -22,6 +22,8 @@ struct Chief {
     teserra::f32 fumeIn = 0.0F;
     /// The weather whose attack it last warned of (#493).
     Weather weather = Weather::Clear;
+    /// The shadow it casts on the ground while it leaps (#515), and gone when the leap is.
+    teserra::ecs::Entity shadow{};
 };
 
 /// What a weather's attack leaves in the world to hurt the bearer.
@@ -69,6 +71,10 @@ namespace {
 
 /// How far below its position the chief's feet are.
 constexpr f32 kChiefFeet = kFeet * balance::kChiefScale;
+constexpr Color kShadow{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 0.45F};
+constexpr Vec2 kShadowSize{2.8F, 1.0F};
+/// How far from a wall a leap comes down at least.
+constexpr f32 kLandingSlack = 0.02F;
 constexpr Color kWarning{.r = 1.0F, .g = 0.12F, .b = 0.05F, .a = 0.85F};
 constexpr Color kRage{.r = 1.0F, .g = 0.55F, .b = 0.45F, .a = 1.0F};
 /// The chief's fire is red, to be told from the bearer's own trail.
@@ -293,8 +299,8 @@ void hazards(ecs::SystemContext& ctx, GameState& state, const Art& art, const Is
 }
 
 // The warning of the move it just chose, and where it will go.
-void warn(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs::Entity owner, Chief& chief,
-          const scene::TilemapQuery& query, const scene::TilemapLayer& walls, Vec2 bearerFeet) {
+void warn(ecs::SystemContext& ctx, GameState& state, const Art& art, const Island& island, ecs::Entity owner,
+          Chief& chief, const scene::TilemapQuery& query, const scene::TilemapLayer& walls, Vec2 bearerFeet) {
     const Vec2 feet = footing(chief.ground, kChiefFeet);
     const Vec2 lift = chief.ground - feet;
     const Vec2 toBearer = bearerFeet - feet;
@@ -315,9 +321,10 @@ void warn(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs::Entity
         mark(ctx, owner, seconds, art.white, feet + ((end - feet) * 0.5F),
              Vec2{run + balance::kChiefWidth, balance::kChiefWidth * 1.2F}, lane, std::atan2(way.y, way.x));
     } else {
-        const Vec2 to = distance > balance::kLeapReach ? feet + (toBearer * (balance::kLeapReach / distance))
-                                                       : bearerFeet;
-        chief.aim = reach(query, walls, chief.ground, to + lift);
+        // A leap goes over whatever is in the way and comes down on free ground (#515).
+        chief.aim = landingSpot(chief.ground, bearerFeet + lift, balance::kLeapReach, [&](Vec2 at) {
+            return canStand(island, at, balance::kChiefWidth, kChiefFeet, kLandingSlack);
+        });
         const Vec2 spot = footing(chief.aim, kChiefFeet);
         const Vec2 size{balance::kSlamRadius * 2.0F};
         Color pool = kWarning;
@@ -360,6 +367,37 @@ void slam(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs::Entity
     addRipple(state.ripples, spot, balance::kChiefRipple);
     playSound(ctx, state, art.blast, 0.7F, 0.9F);
     playSound(ctx, state, art.epicBass, 0.6F);
+}
+
+// The shadow of a leaping chief, on the ground under it and smaller the higher it is; it goes with the leap.
+void castShadow(ecs::SystemContext& ctx, const Art& art, ecs::Entity owner, Chief& chief, f32 up,
+                bool landed) {
+    if (chief.mind.move != ChiefMove::Slam) {
+        return;
+    }
+    if (landed) {
+        chief.shadow = {};
+        return;
+    }
+    const Vec2 spot = footing(chief.ground, kChiefFeet);
+    const Vec2 size = kShadowSize * (1.0F - (0.3F * up / balance::kLeapHeight));
+    if (chief.shadow == ecs::Entity{}) {
+        ecs::Commands& commands = ctx.commands();
+        chief.shadow = commands.create();
+        commands.add<scene::Transform>(chief.shadow, scene::Transform{.position = {spot, 0.0F}});
+        commands.add<scene::SpriteRenderer>(
+            chief.shadow,
+            scene::SpriteRenderer{.texture = art.glow, .size = size, .tint = kShadow, .layer = layer::kRing});
+        commands.add<ChiefMark>(chief.shadow,
+                                ChiefMark{.owner = owner, .left = balance::kLeapSeconds + 0.2F});
+        return;
+    }
+    if (auto* transform = ctx.tryGet<scene::Transform>(chief.shadow)) {
+        transform->setPosition2D(spot);
+    }
+    if (auto* sprite = ctx.tryGet<scene::SpriteRenderer>(chief.shadow)) {
+        sprite->size = size;
+    }
 }
 
 void enrage(ecs::SystemContext& ctx, GameState& state, const Art& art, Enemy& enemy, Vec2 at) {
@@ -419,8 +457,9 @@ void chiefs(ecs::SystemContext& ctx) {
         }
         if (!enemy.held) {
             chief.ground = transform.position2D(); // walking is the crowd's business
-        } else if (!island.raised.empty()) {
-            // Out of a wall that rose under it mid-move.
+        } else if (!island.raised.empty() &&
+                   !(chief.mind.move == ChiefMove::Slam && chief.mind.stage == ChiefStage::Act)) {
+            // Out of a wall that rose under it mid-move; a chief in the air has none under it.
             chief.ground = pushedOut(query, *walls, chief.ground, balance::kChiefWidth, kChiefFeet);
         }
         const Vec2 feet = footing(chief.ground, kChiefFeet);
@@ -432,7 +471,7 @@ void chiefs(ecs::SystemContext& ctx) {
         if (step.warned) {
             enemy.held = true;
             enemy.velocity = {};
-            warn(ctx, state, art, entity, chief, query, *walls, bearerFeet);
+            warn(ctx, state, art, island, entity, chief, query, *walls, bearerFeet);
             enemy.facing = bearerFeet.x < feet.x ? Facing::Left : Facing::Right;
         }
         if (chief.mind.raging) {
@@ -452,16 +491,31 @@ void chiefs(ecs::SystemContext& ctx) {
                 // Cold does not shorten it: the lane on the ground said how far it goes.
                 to = chief.ground + (chief.aim * (balance::kChargeSpeed * dt));
             } else if (chief.mind.move == ChiefMove::Slam) {
-                const f32 along = step.finished ? 1.0F : 1.0F - (chief.mind.left / balance::kLeapSeconds);
+                const f32 along = step.finished ? 1.0F : leapAlong(chief.mind.left);
                 to = chief.from + ((chief.aim - chief.from) * along);
             }
-            chief.ground =
-                walk(query, *walls, chief.ground, to - chief.ground, balance::kChiefWidth, kChiefFeet);
-            const f32 along = 1.0F - (chief.mind.left / balance::kLeapSeconds);
-            const f32 up = chief.mind.move == ChiefMove::Slam && !step.finished ? leapHeight(along) : 0.0F;
+            const bool leaping = chief.mind.move == ChiefMove::Slam;
+            if (leaping) {
+                // Over walls, trees and props: it only has to come down on free ground, which the warning
+                // chose; one that was walled up while it flew gets the nearest free ground instead.
+                chief.ground = to;
+                if (step.finished &&
+                    !canStand(island, chief.ground, balance::kChiefWidth, kChiefFeet, kLandingSlack)) {
+                    chief.ground = landingSpot(chief.ground, chief.ground, balance::kLeapReach, [&](Vec2 at) {
+                        return canStand(island, at, balance::kChiefWidth, kChiefFeet, kLandingSlack);
+                    });
+                }
+            } else {
+                chief.ground =
+                    walk(query, *walls, chief.ground, to - chief.ground, balance::kChiefWidth, kChiefFeet);
+            }
+            const f32 along = leapAlong(chief.mind.left);
+            const f32 up = leaping && !step.finished ? leapHeight(along) : 0.0F;
             transform.setPosition2D(chief.ground + Vec2{0.0F, up});
             sprite.sortDepth = -(chief.ground.y - kChiefFeet);
-            if (state.autoplay) {
+            castShadow(ctx, art, entity, chief, up, step.finished);
+            // In the air it is over the wall, not in it.
+            if (state.autoplay && !(leaping && !step.finished)) {
                 checkGround(state, canStand(island, chief.ground, balance::kChiefWidth, kChiefFeet, -0.01F));
             }
             if (chief.mind.move == ChiefMove::Charge && !step.finished) {
