@@ -40,7 +40,7 @@ enum class SaveStatus : u8 {
 struct SaveLoad {
     SaveStatus status = SaveStatus::Missing;
     /// The parsed file, for SaveStatus::Loaded only. Its root is an object.
-    std::optional<JsonDocument> document;
+    std::optional<JsonDocument> document{};
     /// The "version" the file was saved with, for SaveStatus::Loaded only, so a game can migrate older files.
     i64 version = 0;
 };
