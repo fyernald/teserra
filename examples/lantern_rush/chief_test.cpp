@@ -6,6 +6,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <cmath>
+#include <vector>
 
 using namespace lantern;
 
@@ -48,18 +50,18 @@ TEST_CASE("Lantern Rush: a chief warns for half a second at least, acts and rest
 }
 
 TEST_CASE("Lantern Rush: charge and slam take turns, and a charge needs room", "[lantern_rush][chief]") {
-    CHECK(nextMove(ChiefMove::Walk, 6.0F, false) == ChiefMove::Charge);
-    CHECK(nextMove(ChiefMove::Charge, 6.0F, false) == ChiefMove::Slam);
-    CHECK(nextMove(ChiefMove::Slam, 6.0F, false) == ChiefMove::Charge);
-    CHECK(nextMove(ChiefMove::Slam, 1.0F, false) == ChiefMove::Slam);
-    CHECK(nextMove(ChiefMove::Charge, 12.0F, false) == ChiefMove::Slam);
-    CHECK(nextMove(ChiefMove::Walk, 30.0F, true) == ChiefMove::Walk);
+    CHECK(nextMove(ChiefMove::Walk, 6.0F, false, 1, 0) == ChiefMove::Charge);
+    CHECK(nextMove(ChiefMove::Charge, 6.0F, false, 1, 0) == ChiefMove::Slam);
+    CHECK(nextMove(ChiefMove::Slam, 6.0F, false, 1, 1) == ChiefMove::Charge);
+    CHECK(nextMove(ChiefMove::Slam, 1.0F, false, 1, 1) == ChiefMove::Slam);
+    CHECK(nextMove(ChiefMove::Charge, 12.0F, false, 1, 0) == ChiefMove::Slam);
+    CHECK(nextMove(ChiefMove::Walk, 30.0F, true, 1, 0) == ChiefMove::Walk);
 }
 
 TEST_CASE("Lantern Rush: a weather's attack comes after the slam", "[lantern_rush][chief]") {
-    CHECK(nextMove(ChiefMove::Charge, 6.0F, true) == ChiefMove::Slam);
-    CHECK(nextMove(ChiefMove::Slam, 6.0F, true) == ChiefMove::Signature);
-    CHECK(nextMove(ChiefMove::Signature, 6.0F, true) == ChiefMove::Charge);
+    CHECK(nextMove(ChiefMove::Charge, 6.0F, true, 1, 0) == ChiefMove::Slam);
+    CHECK(nextMove(ChiefMove::Slam, 6.0F, true, 1, 1) == ChiefMove::Signature);
+    CHECK(nextMove(ChiefMove::Signature, 6.0F, true, 1, 0) == ChiefMove::Charge);
     CHECK(balance::kLightningDelay >= 0.5F);
 }
 
@@ -172,6 +174,86 @@ TEST_CASE("Lantern Rush: later chiefs make more moves a minute", "[lantern_rush]
     }
     CHECK(movesPerMinute(4, false) > movesPerMinute(1, false));
     CHECK(movesPerMinute(4, true) > movesPerMinute(4, false));
+}
+
+TEST_CASE("Lantern Rush: later chiefs leap more often", "[lantern_rush][chief]") {
+    // The first two leap once and go on, as before.
+    CHECK(leapsInARow(1) == 1);
+    CHECK(leapsInARow(2) == 1);
+    CHECK(leapsInARow(3) == 2);
+    CHECK(leapsInARow(5) == 2);
+    CHECK(leapsInARow(6) == 3);
+    for (teserra::u32 number = 2; number < 30; ++number) {
+        CHECK(leapsInARow(number) >= leapsInARow(number - 1));
+    }
+    // A chief of the third leaps again after its first leap, and goes on after the second.
+    CHECK(nextMove(ChiefMove::Slam, 6.0F, false, 3, 1) == ChiefMove::Slam);
+    CHECK(nextMove(ChiefMove::Slam, 6.0F, false, 3, 2) == ChiefMove::Charge);
+    CHECK(nextMove(ChiefMove::Slam, 6.0F, true, 3, 1) == ChiefMove::Slam);
+    CHECK(nextMove(ChiefMove::Slam, 6.0F, true, 3, 2) == ChiefMove::Signature);
+    CHECK(nextMove(ChiefMove::Slam, 6.0F, false, 7, 2) == ChiefMove::Slam);
+    CHECK(nextMove(ChiefMove::Slam, 6.0F, false, 7, 3) == ChiefMove::Charge);
+    // Out of reach it only walks, however many leaps are owed.
+    CHECK(nextMove(ChiefMove::Slam, 30.0F, false, 7, 1) == ChiefMove::Walk);
+}
+
+TEST_CASE("Lantern Rush: a chief's mind counts its leaps in a row", "[lantern_rush][chief]") {
+    ChiefMind mind;
+    mind.number = 3;
+    float took = 0.0F;
+    // A charge first from afar (nothing before it), then leaps, two in a row, then a charge again.
+    std::vector<ChiefMove> moves;
+    for (int turn = 0; turn < 8; ++turn) {
+        const ChiefStep step = next(mind, 6.0F, 1.0F, took);
+        REQUIRE(step.warned);
+        moves.push_back(mind.move);
+        CHECK(next(mind, 6.0F, 1.0F, took).acted);
+        CHECK(next(mind, 6.0F, 1.0F, took).finished);
+    }
+    const std::vector<ChiefMove> want{ChiefMove::Charge, ChiefMove::Slam, ChiefMove::Slam,
+                                      ChiefMove::Charge, ChiefMove::Slam, ChiefMove::Slam,
+                                      ChiefMove::Charge, ChiefMove::Slam};
+    CHECK(moves == want);
+}
+
+TEST_CASE("Lantern Rush: a leap lands on free ground, the nearest to where it was aimed",
+          "[lantern_rush][chief]") {
+    const auto everywhere = [](teserra::Vec2) { return true; };
+    const teserra::Vec2 from{0.0F, 0.0F};
+    // Free ground: exactly where aimed, or as far as the leap reaches.
+    CHECK(landingSpot(from, {4.0F, 0.0F}, 10.0F, everywhere).x == Catch::Approx(4.0F));
+    const teserra::Vec2 far = landingSpot(from, {30.0F, 0.0F}, 10.0F, everywhere);
+    CHECK(far.x == Catch::Approx(10.0F));
+    CHECK(far.y == Catch::Approx(0.0F));
+    // A wall between does not stop it: only where it comes down matters.
+    const auto wallBetween = [](teserra::Vec2 at) { return at.x < 2.0F || at.x > 3.0F; };
+    CHECK(landingSpot(from, {6.0F, 0.0F}, 10.0F, wallBetween).x == Catch::Approx(6.0F));
+    // Aimed into a wall: the nearest free ground, which is not in the wall.
+    const auto blocked = [](teserra::Vec2 at) { return at.x < 5.0F || at.x > 6.0F; };
+    const teserra::Vec2 beside = landingSpot(from, {5.4F, 0.0F}, 10.0F, blocked);
+    CHECK(blocked(beside));
+    CHECK(std::abs(beside.x - 5.4F) < 1.2F);
+    // Of the free ground as near, the side toward the bearer's spot.
+    const auto leftFree = [](teserra::Vec2 at) { return at.x < 5.0F || at.x > 5.8F; };
+    const teserra::Vec2 left = landingSpot(from, {5.1F, 0.0F}, 10.0F, leftFree);
+    CHECK(left.x < 5.0F);
+    // Nowhere free near: it stays where it was.
+    const auto nowhere = [](teserra::Vec2 at) { return std::abs(at.x) < 0.01F && std::abs(at.y) < 0.01F; };
+    const teserra::Vec2 stay = landingSpot(from, {5.0F, 0.0F}, 10.0F, nowhere);
+    CHECK(stay.x == 0.0F);
+    CHECK(stay.y == 0.0F);
+    // It never lands farther than the search from where it was aimed.
+    const auto onlyFarAway = [](teserra::Vec2 at) { return at.x > 9.0F; };
+    const teserra::Vec2 none = landingSpot(from, {5.0F, 0.0F}, 10.0F, onlyFarAway);
+    CHECK(none.x == 0.0F);
+}
+
+TEST_CASE("Lantern Rush: a leap's progress follows the seconds it has left", "[lantern_rush][chief]") {
+    CHECK(leapAlong(balance::kLeapSeconds) == 0.0F);
+    CHECK(leapAlong(0.0F) == 1.0F);
+    CHECK(leapAlong(balance::kLeapSeconds * 0.5F) == Catch::Approx(0.5F));
+    CHECK(leapAlong(-1.0F) == 1.0F);
+    CHECK(leapAlong(balance::kLeapSeconds * 2.0F) == 0.0F);
 }
 
 TEST_CASE("Lantern Rush: a leap rises and comes down", "[lantern_rush][chief]") {
