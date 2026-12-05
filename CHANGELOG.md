@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- Lantern Rush nights (#436): a near-black night that arrows, burning ground, blasts, shockwaves and gold light up; Long reach widens the lantern; a Goblin Chief darkens what is around them; and the corners redden and close in as health drops.
 - Lantern Rush's new look (#520): the clear day has a color grade of its own, the fog is thinner, softer and slower, the corners are always a little darker, and what is very bright (flames, ghosts, blasts) glows softly.
 - Lens post effects ([renderer.md](docs/architecture/renderer.md#post-processing)): `PostProcess::aberration` parts red and blue toward the corners, `PostProcess::distortion` bends the picture with shockwaves and heat haze; both move whole multiples of `pixelStep` pixels, so pixel art stays crisp. Off by default.
 - A Goblin Chief countdown in Lantern Rush (#510): "Chief in 0:42" under the round timer, where the boss bar shows while a chief lives. It reaches zero on the frame the chief spawns.

@@ -19,7 +19,11 @@ struct Precipitation {
 /// A light that only shines at night.
 struct NightLight {
     teserra::f32 intensity = 1.0F;
+    /// How much of its intensity it loses a second; 0 is steady.
+    teserra::f32 fade = 0.0F;
 };
+/// A dark pool that only shows at night (addNightShade).
+struct NightShade {};
 
 /// The sky's own state (a world resource).
 struct Forecast {
@@ -33,6 +37,7 @@ struct Forecast {
 
 TESERRA_COMPONENT(lantern::Precipitation, "LanternPrecipitation");
 TESERRA_COMPONENT(lantern::NightLight, "LanternNightLight");
+TESERRA_COMPONENT(lantern::NightShade, "LanternNightShade");
 TESERRA_COMPONENT(lantern::Forecast, "LanternForecast");
 
 namespace lantern {
@@ -46,7 +51,7 @@ namespace {
 /// What the ambient light is under each weather, linear; clear is white, which draws as if unlit.
 constexpr std::array<Color, static_cast<usize>(Weather::Count)> kSkies{{
     {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F},
-    {.r = 0.07F, .g = 0.1F, .b = 0.27F, .a = 1.0F},
+    {.r = 0.04F, .g = 0.058F, .b = 0.17F, .a = 1.0F}, // near black: the lights make the picture (#436)
     {.r = 0.4F, .g = 0.48F, .b = 0.66F, .a = 1.0F},
     {.r = 1.0F, .g = 0.86F, .b = 0.62F, .a = 1.0F},
 }};
@@ -56,6 +61,8 @@ constexpr f32 kRainPerSecond = 420.0F;
 constexpr f32 kLeavesPerSecond = 80.0F;
 constexpr f32 kGustsPerSecond = 28.0F;
 constexpr f32 kDemoCalmSeconds = 3.0F;
+/// How dark the pool around a Goblin Chief is at its middle.
+constexpr f32 kShadeStrength = 0.75F;
 
 /// Starts the weather a chief just brought, or the demo's next one, and clears it in time.
 void turnSky(ecs::SystemContext& ctx) {
@@ -126,9 +133,18 @@ void drawSky(ecs::SystemContext& ctx) {
         emitter.rate = share * precipitation.rate;
     }
     const f32 night = sky.is(Weather::Night) ? sky.shade : 0.0F;
-    for (auto [entity, light, lantern] : ctx.view<scene::PointLight2D, const NightLight>()) {
-        light.visible = night > 0.0F;
+    const f32 dt = ctx.resource<const scene::Time>().deltaSeconds();
+    for (auto [entity, light, lantern] : ctx.view<scene::PointLight2D, NightLight>()) {
+        lantern.intensity = std::max(0.0F, lantern.intensity - (lantern.fade * dt));
+        light.visible = night > 0.0F && lantern.intensity > 0.0F;
         light.intensity = night * lantern.intensity;
+    }
+    for (auto [entity, sprite, shade] : ctx.view<scene::SpriteRenderer, const NightShade>()) {
+        sprite.visible = night > 0.0F;
+        sprite.tint.a = night * kShadeStrength;
+    }
+    if (scene::PointLight2D* bearer = ctx.tryGet<scene::PointLight2D>(state.player)) {
+        bearer->radius = lanternRadius(state.pickupRadius / balance::kPickupRadius);
     }
 }
 
@@ -144,9 +160,24 @@ void addNightLight(ecs::World& world, ecs::Entity entity, f32 radius, Color colo
     world.add<NightLight>(entity, NightLight{.intensity = intensity});
 }
 
-void addNightLight(ecs::Commands& commands, ecs::Entity entity, f32 radius, Color color, f32 intensity) {
+void addNightLight(ecs::Commands& commands, ecs::Entity entity, f32 radius, Color color, f32 intensity,
+                   f32 fade) {
     commands.add<scene::PointLight2D>(entity, lanternLight(radius, color));
-    commands.add<NightLight>(entity, NightLight{.intensity = intensity});
+    commands.add<NightLight>(entity, NightLight{.intensity = intensity, .fade = fade});
+}
+
+void addNightShade(ecs::Commands& commands, ecs::Entity owner, const Art& art, f32 size) {
+    const ecs::Entity shade = commands.create();
+    commands.add<scene::Transform>(shade);
+    // Under the actors: it darkens the ground and what lies there, and the lights find less to light.
+    commands.add<scene::SpriteRenderer>(
+        shade, scene::SpriteRenderer{.texture = art.shade,
+                                     .size = Vec2{size},
+                                     .tint = {.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 0.0F},
+                                     .layer = layer::kRing,
+                                     .visible = false});
+    commands.add<scene::Parent>(shade, scene::Parent{owner});
+    commands.add<NightShade>(shade);
 }
 
 void addWeather(scene::Scene& level, const Art& art) {
@@ -161,7 +192,8 @@ void addWeather(scene::Scene& level, const Art& art) {
     world.resource<scene::PostProcess>().colorGrade.enabled = true;
 
     const GameState& state = world.resource<GameState>();
-    addNightLight(world, state.player, 6.5F, {.r = 1.0F, .g = 0.72F, .b = 0.38F, .a = 1.0F}, 1.15F);
+    addNightLight(world, state.player, balance::kLanternRadius,
+                  {.r = 1.0F, .g = 0.72F, .b = 0.38F, .a = 1.0F}, 1.25F);
 
     const auto precipitation = [&](Weather of, f32 rate, const scene::ParticleEmitter& emitter, Vec2 from) {
         const ecs::Entity entity = level.spawn();
@@ -250,10 +282,13 @@ void addWeather(scene::Scene& level, const Art& art) {
         .writesResource<scene::AmbientLight>()
         .writesResource<scene::PostProcess>()
         .writesResource<scene::Wind>()
+        .readsResource<scene::Time>()
         .writes<scene::ParticleEmitter>()
         .writes<scene::PointLight2D>()
+        .writes<scene::SpriteRenderer>()
+        .writes<NightLight>()
+        .reads<NightShade>()
         .reads<Precipitation>()
-        .reads<NightLight>()
         .after("lantern_turn_sky")
         .after("lantern_weather");
 }

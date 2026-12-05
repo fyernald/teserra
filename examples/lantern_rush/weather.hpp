@@ -47,8 +47,17 @@ inline constexpr teserra::f32 kNightArrows = 1.35F;     ///< arrows fly this man
 inline constexpr teserra::f32 kRainLightning = 2.0F;    ///< storm arrows and sky strikes
 inline constexpr teserra::f32 kWindPace = 1.2F;         ///< the bearer's speed
 inline constexpr teserra::f32 kWindDashRecovery = 2.0F; ///< the dash is ready this many times as soon
+/// The lantern's radius at the start of a round, in world units, and what each time farther reach adds.
+inline constexpr teserra::f32 kLanternRadius = 6.5F;
+inline constexpr teserra::f32 kLanternGrowth = 0.5F;
 
 } // namespace balance
+
+/// The lantern's radius when pickups are gathered from `reach` times as far as at the start (#436): Long
+/// reach widens the light too.
+[[nodiscard]] constexpr teserra::f32 lanternRadius(teserra::f32 reach) {
+    return balance::kLanternRadius + (balance::kLanternGrowth * std::max(reach - 1.0F, 0.0F));
+}
 
 /// The weather after `last`, picked by `roll` in [0, 1): never the same twice in a row.
 [[nodiscard]] constexpr Weather nextWeather(Weather last, teserra::f32 roll) {

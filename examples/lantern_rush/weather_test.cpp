@@ -61,3 +61,9 @@ TEST_CASE("Lantern Rush: the look moves from a clear day to the weather as it ro
     CHECK(rain.fog > clear.fog);
     CHECK(lantern::lookUnder(Weather::Rain, 0.5F).fog == Approx((clear.fog + rain.fog) * 0.5F));
 }
+
+TEST_CASE("Lantern Rush: farther reach widens the lantern", "[lantern_rush][weather]") {
+    CHECK(lantern::lanternRadius(1.0F) == Approx(balance::kLanternRadius));
+    CHECK(lantern::lanternRadius(3.0F) == Approx(balance::kLanternRadius + (2.0F * balance::kLanternGrowth)));
+    CHECK(lantern::lanternRadius(0.5F) == Approx(balance::kLanternRadius));
+}

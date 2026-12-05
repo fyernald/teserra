@@ -370,6 +370,8 @@ void trail(ecs::SystemContext& ctx, GameState& state, Powers& powers, const Art&
             scene::TweenTrack::scale(size, Vec3{0.0F}, kOut, teserra::Ease::QuadIn).delayed(life - kOut)));
         commands.add<scene::Tween>(patch, tween);
         commands.add<FirePatch>(patch, FirePatch{.left = life});
+        // The patch's scale sizes it, so it shrinks as the fire burns out.
+        addNightLight(commands, patch, 2.8F, {.r = 1.0F, .g = 0.55F, .b = 0.15F, .a = 1.0F}, 0.65F);
     }
     powers.trailTimer -= dt;
     const bool lights = powers.trailTimer <= 0.0F;

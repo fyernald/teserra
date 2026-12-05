@@ -431,8 +431,9 @@ void spawnWaves(ecs::SystemContext& ctx) {
             state.nextLordSeconds = state.seconds + balance::kLordEverySeconds;
             playSound(ctx, state, art.lordRoar);
             state.weatherDue = true;
-            addNightLight(ctx.commands(), state.lord, 4.0F, {.r = 1.0F, .g = 0.25F, .b = 0.12F, .a = 1.0F},
-                          1.0F);
+            addNightLight(ctx.commands(), state.lord, 2.6F, {.r = 1.0F, .g = 0.2F, .b = 0.1F, .a = 1.0F},
+                          0.8F);
+            addNightShade(ctx.commands(), state.lord, art, 8.0F / specOf(EnemyKind::Lord).scale);
             state.shakeRequest += 0.5F;
         }
     }
@@ -616,6 +617,11 @@ void loose(ecs::SystemContext& ctx, GameState& state, const Art& art, Vec2 from,
                                   .tint = elements > 0 ? tints[(i + state.shotSerial) % elements]
                                                        : Color{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F},
                                   .layer = layer::kShot});
+        // A small light flies with it, of its element's color.
+        addNightLight(commands, bolt, 1.2F,
+                      elements > 0 ? tints[(i + state.shotSerial) % elements]
+                                   : Color{.r = 1.0F, .g = 0.82F, .b = 0.55F, .a = 1.0F},
+                      0.55F);
         const u32 ricochet = state.taken(Upgrade::Ricochet);
         commands.add<Bolt>(bolt, Bolt{.velocity = Vec2{std::cos(angle), std::sin(angle)} * kBoltSpeed,
                                       .life = balance::arrowSeconds(ricochet) *
@@ -739,6 +745,10 @@ void spawnRemains(ecs::SystemContext& ctx, GameState& state, const Art::Clip& cl
                      .emissive = on == layer::kBurst, .layer = on, .sortDepth = -(at.y - (kFeet * scale))});
     commands.add<scene::SpriteAnimation>(remains, scene::SpriteAnimation{.clip = clip});
     commands.add<Remains>(remains);
+    if (on == layer::kBurst) {
+        // The blast lights the island for a moment.
+        addNightLight(commands, remains, 3.2F, {.r = 1.0F, .g = 0.62F, .b = 0.2F, .a = 1.0F}, 1.4F, 2.4F);
+    }
 }
 
 std::optional<Vec2> cursorOnGround(ecs::SystemContext& ctx, const GameState& state) {
@@ -1056,6 +1066,8 @@ void pulse(ecs::SystemContext& ctx) {
                                                 .layer = layer::kRing});
                 commands.add<Pulse>(
                     ring, Pulse{.maxRadius = balance::pulseRadius(state.pulseLevel), .damage = damage});
+                addNightLight(commands, ring, 0.6F, {.r = 1.0F, .g = 0.93F, .b = 0.7F, .a = 1.0F}, 0.7F,
+                              1.0F);
             };
             ringAt(playerPosition(ctx, state), balance::pulseDamage(state.pulseLevel));
             for (const auto& [entity, transform, clone] : ctx.view<const scene::Transform, const Clone>()) {
@@ -1074,6 +1086,9 @@ void pulse(ecs::SystemContext& ctx) {
         ring.radius = std::min(ring.maxRadius, ring.radius + (kPulseSpeed * dt));
         sprite.size = Vec2{ring.radius * 2.0F};
         sprite.tint.a = 0.9F * (1.0F - (ring.radius / ring.maxRadius));
+        if (scene::PointLight2D* light = ctx.tryGet<scene::PointLight2D>(entity)) {
+            light->radius = ring.radius + 0.6F;
+        }
         const Vec2 center = transform.position2D();
         touched.clear();
         scene::queryRadius(grid, center, ring.radius, kEnemyLayer, touched);
@@ -1637,6 +1652,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .readsResource<teserra::audio::Audio>()
         .reads<scene::Transform>()
         .writes<scene::SpriteRenderer>()
+        .writes<scene::PointLight2D>()
         .writes<Enemy>()
         .writes<Pulse>()
         .reads<Clone>()

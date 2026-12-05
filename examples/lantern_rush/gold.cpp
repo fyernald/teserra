@@ -144,6 +144,7 @@ void dropGold(ecs::SystemContext& ctx, GameState& state, const Art& art, Vec2 at
     commands.add<scene::Collider>(gold, scene::Collider{.size = Vec2{0.4F}, .layer = kSparkLayer, .mask = 0});
     // Each trembles out of step with its neighbors.
     commands.add<Spark>(gold, Spark{.xp = xp, .rest = at, .phase = state.random()});
+    addNightLight(commands, gold, xp > 1 ? 1.1F : 0.8F, {.r = 1.0F, .g = 0.78F, .b = 0.3F, .a = 1.0F}, 0.35F);
 }
 
 void addGold(scene::Scene& level) {
