@@ -520,6 +520,25 @@ bool loadArt(App& app, Art& art) {
     };
     art.cardFlame = material("card_flame");
     art.fog = material("fog");
+    art.glint = material("glint");
+    art.clouds = material("clouds");
+    const auto sway = registry.load<renderer::Material>("assets://materials/sway.material.json");
+    for (usize i = 0; i < kPlants.size() && sway.isLoaded() && art.world.isLoaded(); ++i) {
+        const std::optional<usize> region = art.world.get().find(std::format("{}_00", kPlants[i]));
+        if (!region) {
+            TESERRA_LOG_ERROR(LogCategory::App, "Lantern Rush: the world sheet has no '{}'", kPlants[i]);
+            return false;
+        }
+        art.sway[i] =
+            registry.load<renderer::MaterialInstance>(std::format("lantern://sway-{}", kPlants[i]), [&] {
+                return renderer::MaterialInstance::create(device, sway);
+            });
+        const renderer::UvRect uv = art.world.get().uv(*region);
+        if (!art.sway[i].isLoaded() ||
+            !art.sway[i].edit().set("region", teserra::Vec4{uv.min.x, uv.min.y, uv.max.x, uv.max.y})) {
+            return false;
+        }
+    }
     art.leaf = effect("leaf", kLeafTexels, leaf);
     art.white = effect("white", 4, [](f32, f32) { return Rgba{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F}; });
     art.zap[0] = effect("zap-a", kZapTexels, [](f32 x, f32 y) { return zap(x, y, 1.0F); });
@@ -601,6 +620,7 @@ bool loadArt(App& app, Art& art) {
     }
     loaded = loaded && std::ranges::all_of(art.icons, ready) && std::ranges::all_of(art.items, ready) &&
              ready(art.chest) && ready(art.bossChest) && ready(art.cardFlame) && ready(art.fog);
+    loaded = loaded && ready(art.glint) && ready(art.clouds) && std::ranges::all_of(art.sway, ready);
     loaded = loaded && ready(art.music);
     for (const Art::Cue* each :
          {&art.shoot, &art.hit, &art.death, &art.blast, &art.pickup, &art.hurt, &art.pulse, &art.step,

@@ -14,11 +14,16 @@
 
 #include <array>
 #include <cstddef>
+#include <string_view>
 
 namespace lantern {
 
 /// The pack's art: 64 texels to a tile and to a world unit.
 inline constexpr teserra::f32 kTexelsPerUnit = 64.0F;
+/// The map's props that bend in the wind: its bushes and weeds.
+inline constexpr std::array<std::string_view, 5> kPlants{"deco07", "deco08", "deco09", "deco10", "deco11"};
+/// The texels a plant's quad has to either side to bend into.
+inline constexpr teserra::f32 kSwayRoom = 6.0F;
 
 /// Which way a character looks: which side of its sheet plays.
 enum class Facing : teserra::u8 {
@@ -88,6 +93,12 @@ struct Art {
     teserra::assets::Asset<teserra::renderer::MaterialInstance> cardFlame;
     /// The drifting fog (shaders/fog.*).
     teserra::assets::Asset<teserra::renderer::MaterialInstance> fog;
+    /// The plants that sway, in the order of kPlants (shaders/sway.frag): one instance a kind, with where the
+    /// plant lies in the world's sheet.
+    std::array<teserra::assets::Asset<teserra::renderer::MaterialInstance>, kPlants.size()> sway;
+    /// The glints on the sea and the shadows of clouds (shaders/glint.frag and clouds.frag).
+    teserra::assets::Asset<teserra::renderer::MaterialInstance> glint;
+    teserra::assets::Asset<teserra::renderer::MaterialInstance> clouds;
     /// A leaf, a few texels, tinted by the particles that fall from the trees.
     Image leaf;
     Image ring;

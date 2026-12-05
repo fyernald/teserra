@@ -1,0 +1,5 @@
+{
+    "vertex": "../shaders/fog.vert.tshader",
+    "fragment": "../shaders/glint.frag.tshader",
+    "blend": "alpha"
+}

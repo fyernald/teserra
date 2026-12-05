@@ -139,6 +139,22 @@ inline constexpr std::array<Look, static_cast<teserra::usize>(Weather::Count)> k
      .fog = 0.19F},
 }};
 
+/// How far the plants bend, in texels of their art: to either side in the breeze, and downwind in a gale.
+struct Sway {
+    teserra::f32 calm = 0.0F;
+    teserra::f32 gale = 0.0F;
+};
+
+[[nodiscard]] constexpr Sway swayUnder(Weather weather, teserra::f32 shade) {
+    return {.calm = 1.4F + (weather == Weather::Rain ? 0.8F * shade : 0.0F),
+            .gale = weather == Weather::Wind ? 4.0F * shade : 0.0F};
+}
+
+/// The darkest a cloud's shadow gets: only the clear day has clouds to see.
+[[nodiscard]] constexpr teserra::f32 cloudsUnder(teserra::f32 shade) {
+    return 0.2F * std::max(0.0F, 1.0F - shade);
+}
+
 /// The look `shade` of the way from a clear day to `weather` (Sky::shade).
 [[nodiscard]] constexpr Look lookUnder(Weather weather, teserra::f32 shade) {
     const Look& clear = kLooks[0];

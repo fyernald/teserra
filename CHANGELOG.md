@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- Lantern Rush's living island (#427): bushes and weeds sway, harder in rain and bent downwind in a gale; the sea glints; and cloud shadows drift over the island on a clear day. All shaders on the same art, in whole art pixels.
 - Lantern Rush nights (#436): a near-black night that arrows, burning ground, blasts, shockwaves and gold light up; Long reach widens the lantern; a Goblin Chief darkens what is around them; and the corners redden and close in as health drops.
 - Lantern Rush's new look (#520): the clear day has a color grade of its own, the fog is thinner, softer and slower, the corners are always a little darker, and what is very bright (flames, ghosts, blasts) glows softly.
 - Lens post effects ([renderer.md](docs/architecture/renderer.md#post-processing)): `PostProcess::aberration` parts red and blue toward the corners, `PostProcess::distortion` bends the picture with shockwaves and heat haze; both move whole multiples of `pixelStep` pixels, so pixel art stays crisp. Off by default.

@@ -124,7 +124,14 @@ void drawSky(ecs::SystemContext& ctx) {
     grade.saturation = look.saturation;
     grade.contrast = look.contrast;
     grade.tint = look.tint;
-    static_cast<void>(ctx.resource<const Art>().fog.edit().set("strength", look.fog));
+    const Art& art = ctx.resource<const Art>();
+    static_cast<void>(art.fog.edit().set("strength", look.fog));
+    static_cast<void>(art.clouds.edit().set("strength", cloudsUnder(sky.shade)));
+    const Sway sway = swayUnder(sky.now, sky.shade);
+    for (const auto& plant : art.sway) {
+        static_cast<void>(plant.edit().set("calm", sway.calm));
+        static_cast<void>(plant.edit().set("gale", sway.gale));
+    }
     scene::Wind& wind = ctx.resource<scene::Wind>();
     const f32 gale = sky.is(Weather::Wind) ? sky.shade : 0.0F;
     wind.velocity = kBreeze + ((kGale - kBreeze) * gale);
