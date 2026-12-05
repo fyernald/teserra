@@ -4,6 +4,8 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-05
+
 ### Added
 
 - Lantern Rush (#427, #436) bends and splits the picture with the engine's lens effects: a hit flashes the corners red
@@ -340,7 +342,8 @@ The first public release: a 2D engine for C++ developers on Windows, consumed fr
 - `teserra_add_shaders()` works in deep build directories on Windows (#192): generated blobs and sources moved from `generated/teserra_shaders/<target>/blobs/` and `.../src/` to `tsh/<hash of the target>/`, which saves about 45 characters, and a generated path that Windows could not write (260 characters or more) now fails configuration with a message that names it, instead of failing the build.
 - `tools/scripts/package_example.py` includes the example's `assets/` folder, so a packaged `textured_quad` finds its image, and its README describes what `textured_quad` testers should see.
 
-[Unreleased]: https://github.com/fyernald/teserra/compare/v0.3.4...HEAD
+[Unreleased]: https://github.com/fyernald/teserra/compare/v0.3.5...HEAD
+[0.3.5]: https://github.com/fyernald/teserra/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/fyernald/teserra/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/fyernald/teserra/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/fyernald/teserra/compare/v0.3.1...v0.3.2
