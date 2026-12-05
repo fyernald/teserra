@@ -38,12 +38,12 @@ The settings (from the title or the pause screen) have the volumes, mute and a s
 | `streak.hpp` | Kill streaks and the frenzy a long one sets off (`streak_test.cpp`) |
 | `runes.cpp`, `runes.hpp` | The rune stones: where they may stand, the wait and the card it raises (`runes_test.cpp`) |
 | `chief.cpp`, `chief.hpp` | The Goblin Chief's moves: charge, leap and slam, rage and each weather's attack, each warned of on the ground (`chief_test.cpp`) |
-| `post.cpp`, `reveal.hpp` | An EPIC card's arrival: the shake, the blaze and the bloom and vignette pulse (`reveal_test.cpp`) |
+| `post.cpp`, `post.hpp`, `reveal.hpp` | The bloom and vignette: soft at all times, redder and closer in as health drops, ablaze for an EPIC card's arrival (`post_test.cpp`, `reveal_test.cpp`) |
 | `deals.cpp`, `deals.hpp` | The card screens: what a level-up, a boss chest and a chest each deal, and what choosing a card does |
 | `gold.cpp`, `gold.hpp` | The bags of gold: their time on the ground and their flight to the bearer (`gold_test.cpp`) |
 | `events.cpp` | The island's own: barrels that arrows set off, mines that bless whoever holds their door, sheep that leave meals |
 | `dash.hpp` | The dash, tested on its own (`dash_test.cpp`) |
-| `weather.hpp`, `weather.cpp` | The night, rain or wind a Goblin Chief brings, each with a boon (`weather_test.cpp`), drawn with the engine's pixel-art 2D lights, particles and color grade |
+| `weather.hpp`, `weather.cpp` | The night, rain or wind a Goblin Chief brings, each with a boon (`weather_test.cpp`), drawn with the engine's pixel-art 2D lights, particles and color grade; the island's look under each sky, the clear day included |
 | `arena.cpp` | The island from its Tiled map: collision, props, foam, trees and their falling leaves |
 | `hud.cpp` | The screens on the engine's UI layer: HUD, level-up cards and their animations, menus and settings |
 | `combat.hpp` | What the systems share: damage, sounds and the arrows' hits |
@@ -51,7 +51,7 @@ The settings (from the title or the pause screen) have the volumes, mute and a s
 | `offer.hpp`, `items.hpp`, `status.hpp` | The level-up draw, the items' odds and times, the statuses; each tested on its own (`*_test.cpp`) |
 | `sound.hpp` | The tones that make more sounds of a few samples, kept from ever being shrill or muddy (`sound_test.cpp`) |
 | `art.cpp` | Loads `assets/`; makes the light effects, the chief's roar and the music in code |
-| `shaders/` | The game's own materials: the burning frame of an EPIC card and the fog |
+| `shaders/` | The game's own materials: the burning frame of an EPIC card, the fog, swaying plants, glints on the sea, cloud shadows, felled goblins falling apart and the glint across a chest |
 | `assets/` | Sprite sheets, animation clips, the map, UI, sounds, materials and the font (compiled to `.tfont` by the build), mounted as `assets://` |
 | `art_source/` | `make_assets.py` builds `assets/tiny_swords/` from the art pack, `make_sounds.py` builds `assets/sounds/` from Kenney's packs |
 
