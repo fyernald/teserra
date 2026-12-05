@@ -24,6 +24,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 - `ecs::EntityPool` asserts, naming the pool, when it would hand out an entity that `World::destroy()` destroyed, instead of failing later in `World::enable()` or, with `RecycleOldest`, returning the dead entity without a word (#563). Release pooled entities instead of destroying them.
 - Two profiling zones in one scope compile with Tracy on (#425): `TESERRA_PROFILE_SCOPE` and `TESERRA_PROFILE_FUNCTION` name their Tracy zone by line instead of all `___tracy_scoped_zone`, which failed with C2374 in the profile presets.
+- Save data (#442, [assets.md](docs/architecture/assets.md#save-data)): `AppConfig::userDataName` mounts the game's folder in the user's data directory as `user://`, `MountTable::writeFile()` writes through it, `assets::JsonWriter` writes JSON, and `assets::SaveData` loads and saves one versioned JSON file. A missing file loads as the defaults; a file that cannot be read as a save loads as the defaults too, and is kept as `<file>.bad`.
 
 ## [0.3.5] - 2026-12-05
 
