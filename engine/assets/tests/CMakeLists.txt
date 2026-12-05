@@ -9,7 +9,9 @@ teserra_add_test(assets
         image_test.cpp
         import_settings_test.cpp
         json_test.cpp
+        json_writer_test.cpp
         mount_table_test.cpp
+        save_data_test.cpp
         tiled_test.cpp
     DEPENDS assets
 )

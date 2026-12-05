@@ -190,3 +190,22 @@ TEST_CASE("Mount table: relative paths resolve against the file that names them"
     CHECK(resolveRelativePath("assets://maps/level.tmj", "engine://fallback.png") == "engine://fallback.png");
     CHECK_FALSE(resolveRelativePath("assets://level.tmj", "../t.png").has_value());
 }
+
+TEST_CASE("Mount table: writes files through mounts", "[assets][mount]") {
+    test::MemoryFileSystem files;
+    files.addDirectory("/user/game");
+    MountTable mounts{files};
+    REQUIRE(mounts.mount("user", "/user/game"));
+    const std::vector<std::byte> bytes{std::byte{'h'}, std::byte{'i'}};
+
+    REQUIRE(mounts.writeFile("user://progress.json", bytes).has_value());
+    CHECK(mounts.readFile("user://progress.json") == bytes);
+    CHECK(files.exists("/user/game/progress.json"));
+
+    SECTION("an invalid path is not written") {
+        CHECK(errorCode(mounts.writeFile("user://../progress.json", bytes)) == ErrorCode::InvalidArgument);
+    }
+    SECTION("a scheme without a mount is NotFound") {
+        CHECK(errorCode(mounts.writeFile("save://progress.json", bytes)) == ErrorCode::NotFound);
+    }
+}
