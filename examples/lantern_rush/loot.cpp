@@ -58,6 +58,7 @@ void spawnChest(ecs::SystemContext& ctx, const Art& art, Vec2 at, bool boss) {
     commands.add<scene::SpriteRenderer>(chest,
                                         scene::SpriteRenderer{.texture = boss ? art.bossChest : art.chest,
                                                               .size = Vec2{boss ? 1.3F : 1.0F},
+                                                              .material = art.shine,
                                                               .layer = layer::kActor,
                                                               .sortDepth = -(at.y - 0.3F)});
     commands.add<scene::Collider>(chest, scene::Collider{.size = Vec2{0.8F}, .layer = kItemLayer, .mask = 0});

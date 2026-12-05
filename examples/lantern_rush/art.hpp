@@ -99,6 +99,9 @@ struct Art {
     /// The glints on the sea and the shadows of clouds (shaders/glint.frag and clouds.frag).
     teserra::assets::Asset<teserra::renderer::MaterialInstance> glint;
     teserra::assets::Asset<teserra::renderer::MaterialInstance> clouds;
+    /// A felled goblin falling apart and the glint across a chest (shaders/crumble.frag and shine.frag).
+    teserra::assets::Asset<teserra::renderer::MaterialInstance> crumble;
+    teserra::assets::Asset<teserra::renderer::MaterialInstance> shine;
     /// A leaf, a few texels, tinted by the particles that fall from the trees.
     Image leaf;
     Image ring;

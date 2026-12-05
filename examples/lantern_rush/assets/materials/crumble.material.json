@@ -1,0 +1,5 @@
+{
+    "vertex": "../shaders/card_flame.vert.tshader",
+    "fragment": "../shaders/crumble.frag.tshader",
+    "blend": "alpha"
+}

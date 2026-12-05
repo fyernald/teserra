@@ -522,6 +522,8 @@ bool loadArt(App& app, Art& art) {
     art.fog = material("fog");
     art.glint = material("glint");
     art.clouds = material("clouds");
+    art.crumble = material("crumble");
+    art.shine = material("shine");
     const auto sway = registry.load<renderer::Material>("assets://materials/sway.material.json");
     for (usize i = 0; i < kPlants.size() && sway.isLoaded() && art.world.isLoaded(); ++i) {
         const std::optional<usize> region = art.world.get().find(std::format("{}_00", kPlants[i]));
@@ -620,7 +622,8 @@ bool loadArt(App& app, Art& art) {
     }
     loaded = loaded && std::ranges::all_of(art.icons, ready) && std::ranges::all_of(art.items, ready) &&
              ready(art.chest) && ready(art.bossChest) && ready(art.cardFlame) && ready(art.fog);
-    loaded = loaded && ready(art.glint) && ready(art.clouds) && std::ranges::all_of(art.sway, ready);
+    loaded = loaded && ready(art.glint) && ready(art.clouds) && ready(art.crumble) && ready(art.shine) &&
+             std::ranges::all_of(art.sway, ready);
     loaded = loaded && ready(art.music);
     for (const Art::Cue* each :
          {&art.shoot, &art.hit, &art.death, &art.blast, &art.pickup, &art.hurt, &art.pulse, &art.step,
