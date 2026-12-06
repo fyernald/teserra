@@ -11,6 +11,7 @@
 #include <teserra/core/types.hpp>
 #include <teserra/ecs/component_meta.hpp>
 #include <teserra/ecs/component_pool.hpp>
+#include <teserra/ecs/disabled.hpp>
 #include <teserra/ecs/entity.hpp>
 
 #include <algorithm>
@@ -44,9 +45,10 @@ template <typename Included, typename Excluded>
 class View;
 
 /// The entities with all of `Included` and none of `Excluded`, each as a std::tuple<Entity, Included&...>:
-/// const types give const references. A tag in `Included` binds to a shared empty object. Iteration order is
-/// the order of the smallest included pool, which is unspecified. Created by World::view(); not copyable,
-/// and it locks its pools until it is destroyed, so adding or removing its components meanwhile asserts.
+/// const types give const references. A tag in `Included` binds to a shared empty object. Entities with the
+/// Disabled tag are left out too, unless `Included` or `Excluded` names Disabled. Iteration order is the
+/// order of the smallest included pool, which is unspecified. Created by World::view(); not copyable, and it
+/// locks its pools until it is destroyed, so adding or removing its components meanwhile asserts.
 template <ViewComponent... Included, Component... Excluded>
 class View<TypeList<Included...>, TypeList<Excluded...>> {
     static_assert(sizeof...(Included) > 0, "a view includes at least one component type");
@@ -58,12 +60,15 @@ public:
     /// What an iteration yields: the entity and a reference to each included component.
     using Element = std::tuple<Entity, Included&...>;
 
-    View(std::tuple<PoolOf<Included>*...> included, std::tuple<ComponentPool<Excluded>*...> excluded) noexcept
+    View(std::tuple<PoolOf<Included>*...> included, std::tuple<ComponentPool<Excluded>*...> excluded,
+         const ComponentPool<Disabled>* disabled) noexcept
         : m_included(included),
           m_excluded(excluded),
+          m_disabled(kSeesDisabled || disabled->size() == 0 ? nullptr : disabled),
           m_leader(smallest(included)),
-          m_locks(std::apply([](auto*... pools) { return Locks{ComponentPoolBase::Lock(*pools)...}; },
-                             std::tuple_cat(included, excluded))) {}
+          m_locks(std::apply(
+              [&](auto*... pools) { return Locks{ComponentPoolBase::Lock(*pools)..., disabled->lock()}; },
+              std::tuple_cat(included, excluded))) {}
 
     View(const View&) = delete;
     View& operator=(const View&) = delete;
@@ -130,7 +135,12 @@ public:
     }
 
 private:
-    using Locks = std::array<ComponentPoolBase::Lock, sizeof...(Included) + sizeof...(Excluded)>;
+    // One more lock than the pools of the types, for the pool of Disabled.
+    using Locks = std::array<ComponentPoolBase::Lock, sizeof...(Included) + sizeof...(Excluded) + 1>;
+
+    // Whether the view names Disabled, and so shows or hides the switched-off entities itself.
+    static constexpr bool kSeesDisabled = (std::is_same_v<std::remove_const_t<Included>, Disabled> || ...) ||
+                                          (std::is_same_v<Excluded, Disabled> || ...);
 
     static const ComponentPoolBase* smallest(const std::tuple<PoolOf<Included>*...>& pools) noexcept {
         const std::array<const ComponentPoolBase*, sizeof...(Included)> bases = std::apply(
@@ -141,7 +151,8 @@ private:
 
     [[nodiscard]] bool contains(Entity entity) const noexcept {
         return std::apply([&](auto*... pools) { return (pools->has(entity) && ...); }, m_included) &&
-               std::apply([&](auto*... pools) { return (!pools->has(entity) && ...); }, m_excluded);
+               std::apply([&](auto*... pools) { return (!pools->has(entity) && ...); }, m_excluded) &&
+               (m_disabled == nullptr || !m_disabled->has(entity));
     }
 
     template <typename T>
@@ -160,6 +171,9 @@ private:
 
     std::tuple<PoolOf<Included>*...> m_included;
     std::tuple<ComponentPool<Excluded>*...> m_excluded;
+    // The pool of Disabled, or nullptr when nothing is switched off or the view names Disabled. Nothing can
+    // be switched off while the view lives (its lock), so an empty pool stays empty.
+    const ComponentPool<Disabled>* m_disabled;
     const ComponentPoolBase* m_leader;
     Locks m_locks;
 };

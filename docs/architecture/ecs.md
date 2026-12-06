@@ -111,6 +111,30 @@ world.each<Transform, const Velocity>([dt](Entity, Transform& t, const Velocity&
 - `World::view<Included...>(exclude<Excluded...>)` returns a `View` (`<teserra/ecs/view.hpp>`). Each element is a `std::tuple<Entity, Included&...>` for structured bindings; a `const` type gives a `const&`, so writing to it does not compile; a tag in the included list binds to a shared empty object. The view picks its smallest included pool as leader when it is created, holds a `ComponentPoolBase::Lock` on every included and excluded pool for its lifetime, and is neither copyable nor movable. It creates missing pools up front, so iteration never looks them up, and iterating allocates nothing. `each(f)` calls `f(entity, components...)`.
 - `examples/ecs_sandbox` (console) creates 100 000 entities and prints the time of creating them, of views with two and three components and with an exclusion, of `each()`, and of removing and destroying.
 
+## Entity pools
+
+Something that appears and disappears all the time (enemies, pickups, arrows, effects) can be made once, before the busy part, and switched on and off, so that a busy frame does not pay for creating and destroying hundreds of entities (#505).
+
+```cpp
+ecs::EntityPool goblins(world, {.size = 4000, .whenEmpty = ecs::PoolExhausted::RecycleOldest},
+                        [](ecs::World& world, ecs::Entity goblin) {
+                            world.add<Transform>(goblin);
+                            world.add<Health>(goblin);
+                        });
+const ecs::Entity goblin = goblins.acquire();   // switched on
+world.get<Health>(goblin) = Health{.points = 10};
+goblins.release(goblin);                        // switched off: views skip it
+```
+
+- **Switched off is a tag.** `World::disable(entity)` adds the `ecs::Disabled` tag (`<teserra/ecs/disabled.hpp>`) and `enable()` removes it; `isDisabled()` asks. In sparse sets that is an O(1) insert or swap-and-pop on one pool and moves no component data, so there is no archetype move to pay for.
+- **Every view skips it.** `World::view()` and `SystemContext::view()` leave out entities with `Disabled` without being asked, so rendering, collision, transforms, the hierarchy and the game's systems see a switched-off entity as absent with no change of their own. Every view locks the `Disabled` pool like its other pools, so switching an entity while a view iterates asserts; use `Commands`. When nothing is switched off, a view skips the check altogether. A view that names `Disabled` (`view<Disabled>()` or `exclude<Disabled>`) decides for itself: that is how the inspector or a pool lists them. The world creates the `Disabled` pool itself, so views and parallel systems never do.
+- **Alive, but hidden.** A switched-off entity keeps its components and memory, `get<T>()` still works on it, `isAlive()` is true, and `entityCount()` and `forEachEntity()` count it. Entities that refer to it (a parent, a target) keep the reference, so what a reference to a free entity means is for the pool's creator to decide.
+- **`EntityPool`** (`<teserra/ecs/entity_pool.hpp>`) creates `size` entities in its constructor, calls the build function to add their components, and switches them off. `acquire()` switches one on and returns it, `release()` switches it off; once the pool is built neither allocates (`tests/` count it). A released entity keeps its components, so whoever acquires it sets what it needs.
+- **When the pool is empty,** `PoolExhausted::Fail` returns the null entity, and `RecycleOldest` returns the entity that has been in use the longest, still on, as if it had been released and acquired. A list of the entities in use, oldest first, makes both O(1).
+- **Inside a system** `acquire(commands)` and `release(commands, entity)` count the entity at once and defer the switch to the buffer, like every structural change.
+- **The pool does not destroy its entities:** they go with the world, and `World::destroyAll()` ends the pool too.
+- **Measured** in `benchmarks/ecs/ecs_bench.cpp`: 10 000 entities with three components created and destroyed against acquired and released, and a view over 100 000 entities with and without 10 000 switched off.
+
 ## Structural changes: Commands
 
 ```cpp
