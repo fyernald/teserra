@@ -20,6 +20,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -58,6 +59,14 @@ public:
     /// The whole content of the file at `virtualPath`: resolve(), then FileSystem::readFile(). Its errors
     /// name the virtual path.
     [[nodiscard]] Result<std::vector<std::byte>> readFile(std::string_view virtualPath) const;
+
+    /// Replaces the content of the file at `virtualPath` with `bytes`: resolve(), then
+    /// FileSystem::writeFile(), which writes `<file>.tmp` first and replaces the file with it. The mount's
+    /// directory must exist. Its errors name the virtual path. Writing is for mounts the game owns, such as
+    /// "user" (docs/architecture/ assets.md#save-data); nothing stops a write into "assets", but nothing in
+    /// the engine does it.
+    [[nodiscard]] Result<void> writeFile(std::string_view virtualPath,
+                                         std::span<const std::byte> bytes) const;
 
     /// When the file at `virtualPath` was last written and its size: resolve(), then FileSystem::stamp(). Its
     /// errors name the virtual path.

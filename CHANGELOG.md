@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- Save data (#442, [assets.md](docs/architecture/assets.md#save-data)): `AppConfig::userDataName` mounts the game's folder in the user's data directory as `user://`, `MountTable::writeFile()` writes through it, `assets::JsonWriter` writes JSON, and `assets::SaveData` loads and saves one versioned JSON file. A missing file loads as the defaults; a file that cannot be read as a save loads as the defaults too, and is kept as `<file>.bad`.
 - Entity pools (#505, [ecs.md](docs/architecture/ecs.md#entity-pools)): `ecs::EntityPool` makes entities once and switches them on and off with `acquire()` and `release()` (also through `Commands`), which allocate nothing, and hands out the oldest one in use when it is empty if asked to. `World::disable()` and `enable()` switch any entity off with the `ecs::Disabled` tag, which every view skips, so a switched-off entity is absent to the systems, the renderer and collision while it keeps its components. A world now starts with the pool of `Disabled`, so `poolCount()` is one higher.
 
 ## [0.3.5] - 2026-12-05
