@@ -20,7 +20,7 @@ TEST_CASE("Lantern Rush: spitters join the crowd late, and a demo meets them ear
 TEST_CASE("Lantern Rush: a share of a stress run's goblins are spitters", "[lantern_rush][spit]") {
     std::size_t spitters = 0;
     for (teserra::u32 index = 0; index < 1000; ++index) {
-        spitters += stressSpitter(index) ? 1 : 0;
+        spitters += stressSpitter(index) ? 1U : 0U;
     }
     CHECK(spitters == 250);
     CHECK(stressSpitter(0));
