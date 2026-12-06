@@ -5,7 +5,9 @@ teserra_add_module(ecs LAYER 4
         include/teserra/ecs/commands.hpp
         include/teserra/ecs/component_meta.hpp
         include/teserra/ecs/component_pool.hpp
+        include/teserra/ecs/disabled.hpp
         include/teserra/ecs/entity.hpp
+        include/teserra/ecs/entity_pool.hpp
         include/teserra/ecs/events.hpp
         include/teserra/ecs/schedule.hpp
         include/teserra/ecs/system_context.hpp
@@ -14,6 +16,7 @@ teserra_add_module(ecs LAYER 4
         include/teserra/ecs/world.hpp
     SOURCES
         src/commands.cpp
+        src/entity_pool.cpp
         src/schedule.cpp
         src/world.cpp
 )
