@@ -67,13 +67,14 @@ template <typename Random>
 /// Draws three different upgrades that are not at their last level, given how often each was `taken`;
 /// `random()` returns a number in [0, 1). A tier with nothing left for this offer falls back to the next
 /// lower one, and only if there is nothing below, to the next higher one, so the offer is full while three
-/// cards are left.
+/// cards are left. A card in `locked` (not unlocked yet, #443) is never offered.
 template <typename Random>
 [[nodiscard]] Offer drawOffer(Random&& random, const std::array<teserra::u32, kUpgradeCount>& taken,
-                              const std::array<teserra::u32, kRarityCount>& weights = kLevelWeights) {
+                              const std::array<teserra::u32, kRarityCount>& weights = kLevelWeights,
+                              const std::array<bool, kUpgradeCount>& locked = {}) {
     std::array<bool, kUpgradeCount> open{};
     for (teserra::usize i = 0; i < kUpgradeCount; ++i) {
-        open[i] = !atLastLevel(static_cast<Upgrade>(i), taken[i]);
+        open[i] = !locked[i] && !atLastLevel(static_cast<Upgrade>(i), taken[i]);
     }
     teserra::u32 totalWeight = 0;
     for (const teserra::u32 weight : weights) {
