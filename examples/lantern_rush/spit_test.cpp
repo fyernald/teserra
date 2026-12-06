@@ -2,6 +2,7 @@
 
 #include "spit.hpp"
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstddef>
@@ -37,8 +38,9 @@ TEST_CASE("Lantern Rush: a spitter stands within its range and spits a little be
 }
 
 TEST_CASE("Lantern Rush: the time between spits varies around the usual", "[lantern_rush][spit]") {
-    CHECK(spitDelay(0.0F) == 0.6F * balance::kSpitEvery);
-    CHECK(spitDelay(1.0F) == 1.4F * balance::kSpitEvery);
+    using Catch::Approx;
+    CHECK(spitDelay(0.0F) == Approx(0.6F * balance::kSpitEvery));
+    CHECK(spitDelay(1.0F) == Approx(1.4F * balance::kSpitEvery));
     CHECK(spitDelay(0.5F) > spitDelay(0.1F));
     // A roll outside [0, 1] stays inside the range.
     CHECK(spitDelay(-3.0F) == spitDelay(0.0F));
