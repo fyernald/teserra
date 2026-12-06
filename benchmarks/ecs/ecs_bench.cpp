@@ -4,6 +4,7 @@
 // named is timed. Run the Release build: `teserra_ecs_bench` (all), or one by name.
 
 #include <teserra/core/types.hpp>
+#include <teserra/ecs/entity_pool.hpp>
 #include <teserra/ecs/type_key.hpp>
 #include <teserra/ecs/world.hpp>
 
@@ -203,5 +204,76 @@ TEST_CASE("ECS: view with 50% overlap over 100k", "[!benchmark][ecs]") {
             sum += position.x * velocity.y;
         }
         return sum;
+    };
+}
+
+// 10 000 entities, each with a Position, a Velocity and a Health, made and given up again: created and
+// destroyed, or taken from a pool and put back (#505). The pool is built outside the measured part.
+TEST_CASE("ECS: 10k entities created and destroyed", "[!benchmark][ecs]") {
+    World world;
+    std::vector<Entity> entities(10'000);
+    BENCHMARK_ADVANCED("create and destroy 10k")(Catch::Benchmark::Chronometer meter) {
+        meter.measure([&] {
+            for (Entity& entity : entities) {
+                entity = world.create();
+                world.add<bench::Position>(entity);
+                world.add<bench::Velocity>(entity);
+                world.add<bench::Health>(entity);
+            }
+            for (const Entity entity : entities) {
+                world.destroy(entity);
+            }
+            return world.entityCount();
+        });
+    };
+}
+
+TEST_CASE("ECS: 10k entities acquired and released from a pool", "[!benchmark][ecs]") {
+    World world;
+    EntityPool pool(world, {.size = 10'000}, [](World& target, Entity entity) {
+        target.add<bench::Position>(entity);
+        target.add<bench::Velocity>(entity);
+        target.add<bench::Health>(entity);
+    });
+    std::vector<Entity> entities(10'000);
+    BENCHMARK_ADVANCED("acquire and release 10k")(Catch::Benchmark::Chronometer meter) {
+        meter.measure([&] {
+            for (Entity& entity : entities) {
+                entity = pool.acquire();
+            }
+            for (const Entity entity : entities) {
+                pool.release(entity);
+            }
+            return pool.available();
+        });
+    };
+}
+
+// What a switched-off entity costs a view: 100 000 entities with a Position, of which 0 or 10 000 are off.
+TEST_CASE("ECS: iterate Position over 100k with 10k switched off", "[!benchmark][ecs]") {
+    World none;
+    World some;
+    const std::vector<Entity> entities = populate(some, kEntities, 0);
+    static_cast<void>(populate(none, kEntities, 0));
+    for (usize i = 0; i < kTagged; ++i) {
+        some.disable(entities[i * 10]);
+    }
+    BENCHMARK_ADVANCED("none off")(Catch::Benchmark::Chronometer meter) {
+        meter.measure([&] {
+            f32 sum = 0.0F;
+            for (auto [entity, position] : none.view<bench::Position>()) {
+                sum += position.x;
+            }
+            return sum;
+        });
+    };
+    BENCHMARK_ADVANCED("10k off")(Catch::Benchmark::Chronometer meter) {
+        meter.measure([&] {
+            f32 sum = 0.0F;
+            for (auto [entity, position] : some.view<bench::Position>()) {
+                sum += position.x;
+            }
+            return sum;
+        });
     };
 }
