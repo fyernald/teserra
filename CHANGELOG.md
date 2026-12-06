@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- `platform::DynamicLibrary` (#134, [platform-abstraction.md](docs/architecture/platform-abstraction.md#interfaces)): `open()` loads a DLL or shared object from a UTF-8 path and unloads it when the object dies; `symbol()` and `function<Signature>()` look up what it exports. Works on Windows and Linux.
 - Entity pools (#505, [ecs.md](docs/architecture/ecs.md#entity-pools)): `ecs::EntityPool` makes entities once and switches them on and off with `acquire()` and `release()` (also through `Commands`), which allocate nothing, and hands out the oldest one in use when it is empty if asked to. `World::disable()` and `enable()` switch any entity off with the `ecs::Disabled` tag, which every view skips, so a switched-off entity is absent to the systems, the renderer and collision while it keeps its components. A world now starts with the pool of `Disabled`, so `poolCount()` is one higher.
 
 ## [0.3.5] - 2026-12-05
