@@ -81,15 +81,16 @@ The sprite pass includes the two groups. Extracting flickering lights (culling, 
 
 ## Sprite batcher (`renderer/sprite_batcher_bench.cpp`)
 
-The batcher's CPU work for the scene of `examples/sprite_stress` (#559): 10 000 sprites of random size, rotation and color with 16 textures on two layers. CPU only; it links `teserra_renderer` alone. 100 samples, mean, Ryzen 7 5700X with MSVC 19.44 (Visual Studio 2022 17.14), Release: not the reference compiler, so compare the columns, not other tables.
+The batcher's CPU work for the scene of `examples/sprite_stress` (#559): 10 000 sprites of random size, rotation and color with 16 textures on two layers, one in ten emissive. CPU only; it links `teserra_renderer` alone. 100 samples, mean, Ryzen 7 5700X with MSVC 19.44 (Visual Studio 2022 17.14), Release: not the reference compiler, so compare the columns, not other tables.
 
-| Benchmark | Before #559 | After #559 |
-|---|---|---|
-| `prepare`: sort and batch | 0.61 ms | 0.61 ms |
-| `writeVertices`: four vertices per sprite | 1.53 ms | 0.34 ms |
-| both | 2.19 ms | 0.94 ms |
+| Benchmark | Before #559 | After #559 | After #561 |
+|---|---|---|---|
+| `prepare`: sort and batch | 0.61 ms | 0.61 ms | 0.26 ms |
+| `prepare`, emissive last (a lit scene) | 0.83 ms | 0.83 ms | 0.27 ms |
+| `writeVertices`: four vertices per sprite | 1.53 ms | 0.34 ms | 0.32 ms |
+| `prepare` and `writeVertices` | 2.19 ms | 0.94 ms | 0.58 ms |
 
-`writeVertices` used to multiply the full world matrix for each corner and round each color byte with `std::lround`, a library call with MSVC. Now each sprite's two axes are computed once and each corner is two multiply-adds, and the rounding is inline; a test checks both against the old formulas. This is the baseline instanced sprites (#138) has to beat.
+`writeVertices` used to multiply the full world matrix for each corner and round each color byte with `std::lround`, a library call with MSVC. Now each sprite's two axes are computed once and each corner is two multiply-adds, and the rounding is inline; a test checks both against the old formulas. `prepare` sorted with `std::sort`, and with emissive last its comparator read each sprite's flag, a cache miss per comparison; now it is a stable radix sort on the keys, with the flag stored next to them (#561). This is the baseline instanced sprites (#138) has to beat.
 
 ## Post-processing (`renderer/post_bench.cpp`)
 
