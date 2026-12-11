@@ -20,6 +20,7 @@
 #include "progress.hpp"
 #include "relics.hpp"
 #include "sound.hpp"
+#include "spit.hpp"
 #include "streak.hpp"
 #include "trials.hpp"
 #include "view.hpp"
@@ -49,12 +50,13 @@ struct Fog {};
 
 /// The goblins (art.hpp's enemy sheets are in this order).
 enum class EnemyKind : teserra::u8 {
-    Shade, ///< the torch goblin
-    Wisp,  ///< the TNT goblin: small, fast and fragile, joins early
-    Brute, ///< the barrel: large and tough, joins later
-    Lord,  ///< the Goblin Chief, a boss that comes back on a timer
-    Guard, ///< a goblin that holds a shield toward the bearer (#517)
-    Decoy, ///< a false copy of the Goblin Chief: one hit and it is gone, and it hurts nobody (#516)
+    Shade,   ///< the torch goblin
+    Wisp,    ///< the TNT goblin: small, fast and fragile, joins early
+    Brute,   ///< the barrel: large and tough, joins later
+    Lord,    ///< the Goblin Chief, a boss that comes back on a timer
+    Guard,   ///< a goblin that holds a shield toward the bearer (#517)
+    Decoy,   ///< a false copy of the Goblin Chief: one hit and it is gone, and it hurts nobody (#516)
+    Spitter, ///< stops at a distance and spits slow blobs at the bearer (#441)
 };
 
 struct Enemy {
@@ -87,6 +89,8 @@ struct Enemy {
     /// the arrow to read.
     u32 shield = 0;
     bool blocked = false;
+    /// Seconds until a spitter spits again (#441).
+    f32 spitIn = 0.0F;
 };
 
 /// The shield a shield goblin holds, a child of it that faces the bearer; gone when the shield is.
@@ -359,6 +363,8 @@ struct GameState {
     u32 weathers = 0;
     f32 spawnBudget = 0.0F;
     u32 enemies = 0;
+    /// Blobs in flight (#441).
+    u32 spits = 0;
     u32 floating = 0;
     u32 remains = 0;
     u32 husks = 0;
@@ -462,6 +468,11 @@ void startAutoplay(teserra::ecs::World& world);
 /// Clears the round's enemies, arrows and drops and starts again.
 void restart(teserra::ecs::World& world);
 
+/// Adds the systems of the spitters and their blobs (spit.cpp).
+void addSpitters(teserra::scene::Scene& level);
+
+/// Removes the blobs in flight.
+void clearSpits(teserra::ecs::World& world);
 /// Puts what the player keeps (the `Progress` resource) into the round: unlocked cards, the lantern,
 /// Vitality, rerolls and a head start. Nothing in a demo or a stress run, which have every card and no perks.
 void applyProgress(teserra::ecs::World& world);
@@ -478,6 +489,7 @@ struct HeatSource {
 } // namespace lantern
 
 TESERRA_COMPONENT(lantern::HeatSource, "LanternHeatSource");
+TESERRA_COMPONENT(lantern::Spit, "LanternSpit");
 TESERRA_COMPONENT(lantern::Progress, "LanternProgress");
 TESERRA_COMPONENT(lantern::Player, "LanternPlayer");
 TESERRA_COMPONENT(lantern::Enemy, "LanternEnemy");
