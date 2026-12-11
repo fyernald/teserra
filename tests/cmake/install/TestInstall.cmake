@@ -70,9 +70,16 @@ set(build "${TESERRA_WORK_DIR}/build")
 run("${CMAKE_COMMAND}" -S "${TESERRA_SOURCE_DIR}/tests/cmake/install_consumer" -B "${build}" ${configure_args}
     "-DTESERRA_EXPECTED_VERSION=${TESERRA_VERSION}")
 run("${CMAKE_COMMAND}" --build "${build}")
+# Kept for a failure below: the consumer ran once with exit code 0 and printed nothing (#565).
+file(WRITE "${TESERRA_WORK_DIR}/consumer-build.log" "${output}")
 find_program(consumer NAMES install_consumer PATHS "${build}" NO_DEFAULT_PATH REQUIRED)
-run("${consumer}")
-if(NOT output MATCHES "from the installed package: 1 entity, mixed 0.50")
-    message(FATAL_ERROR "Unexpected output of the consumer:\n${output}")
+execute_process(COMMAND "${consumer}" RESULT_VARIABLE result OUTPUT_VARIABLE stdout ERROR_VARIABLE stderr)
+if(NOT result EQUAL 0 OR NOT stdout MATCHES "from the installed package: 1 entity, mixed 0.50")
+    string(LENGTH "${stdout}" stdout_size)
+    string(LENGTH "${stderr}" stderr_size)
+    message(FATAL_ERROR "Unexpected run of the consumer ${consumer}: exit code ${result}\n"
+                        "stdout (${stdout_size} bytes):\n${stdout}\n"
+                        "stderr (${stderr_size} bytes):\n${stderr}\n"
+                        "Its build log: ${TESERRA_WORK_DIR}/consumer-build.log")
 endif()
-message(STATUS "${output}")
+message(STATUS "${stdout}")
