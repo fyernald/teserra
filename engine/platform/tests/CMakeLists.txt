@@ -10,7 +10,8 @@ set(platform_test_sources
 )
 # The native file system, wherever the OS services are built (also in the portable build on Linux).
 if(TESERRA_PLATFORM_OS_SERVICES)
-    list(APPEND platform_test_sources dynamic_library_test.cpp file_system_test.cpp system_info_test.cpp)
+    list(APPEND platform_test_sources crash_bundle_test.cpp dynamic_library_test.cpp file_system_test.cpp
+                                                       system_info_test.cpp)
 endif()
 # These need a Platform, which the portable build (#68) does not have.
 if(NOT TESERRA_PORTABLE_ONLY)

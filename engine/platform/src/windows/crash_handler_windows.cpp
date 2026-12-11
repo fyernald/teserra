@@ -202,4 +202,12 @@ Result<void> installCrashHandler(const CrashHandlerDesc& desc) {
     return {};
 }
 
+namespace detail {
+
+u32 currentProcessId() noexcept {
+    return GetCurrentProcessId();
+}
+
+} // namespace detail
+
 } // namespace teserra::platform
