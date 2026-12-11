@@ -1,0 +1,70 @@
+# API reference (#141, docs/guides/build-and-ci.md#github-actions): Doxygen over the public headers
+# (docs/api/Doxyfile), failing on any warning. Pull requests that change a public header build it; pushes to
+# main also publish it to GitHub Pages.
+name: API docs
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "engine/**/include/**"
+      - "docs/api/**"
+      - ".github/workflows/api-docs.yml"
+  pull_request:
+    paths:
+      - "engine/**/include/**"
+      - "docs/api/**"
+      - ".github/workflows/api-docs.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: api-docs-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: api-docs
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Doxygen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends doxygen
+          doxygen --version
+
+      - name: Build
+        run: |
+          mkdir -p build/api-docs
+          doxygen docs/api/Doxyfile
+
+      - name: Upload the site
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: build/api-docs/html
+
+  deploy:
+    name: publish
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Deployments run one after the other, the newest last; none is cancelled halfway.
+    concurrency:
+      group: api-docs-pages
+      cancel-in-progress: false
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
