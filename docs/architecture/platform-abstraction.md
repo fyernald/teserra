@@ -126,11 +126,20 @@ The first piece of crash reporting (#358). `installCrashHandler()` is called onc
 
 **Not caught,** because no handler runs: fast fails (`__fastfail`, `/GS` buffer overrun checks), `SIGKILL`, and crashes under a debugger, which stops at them instead. On Linux a stack overflow is caught on the thread that installed the handler; other threads have no alternate stack. A crash while another thread is writing the report waits for it. Sanitizers report these crashes themselves, so the crash tests are not built with them.
 
+### Crash bundles
+
+A crash handler cannot gather facts while the process falls apart, so the facts are written ahead and the next start puts them with the report (`<teserra/platform/crash_bundle.hpp>`, #358):
+
+- **`writeCrashSession(directory, fields)`** writes `session-<process id>.txt` (one `key: value` line a field) at start; writing again replaces it, so a fact learned later, such as the GPU, is added by writing them all. **`endCrashSession(directory)`** removes it when the run ends normally, so what is left in the directory belongs to a run that did not.
+- **`bundleCrashReports({.directory, .logFile})`** makes a folder `pending/<crash-time-pid>/` of every crash report in the directory: `report.dmp` or `report.txt` (moved), `session.txt` (the session file of the process named in the report, moved) and `log.txt` (the last 64 KiB of the log, from the start of a line). It returns the bundles oldest first, and returns those of an earlier call again until something takes them away, which is the sending step of #358. A report that cannot be moved stays and is tried again; a session file nobody claims is removed after a week (the run was killed).
+
+The bundle is plain files on purpose: the upload, a bug report attachment or a look with a text editor need no format of the engine's.
+
 **Tests:** `crash_probe.cpp` installs the handler and crashes in the way its argument asks (`null-write`, `abort`, `fatal`, `stack-overflow`); `teserra_add_abort_test` expects the `Crash report:` line, printed only once a non-empty report exists. `crash_report_test.cpp` covers the report names and the directory.
 
 **In an App:** `engine::App` installs the handler itself (`AppConfig::crashReports`, on by default) once its mounts exist, with the `crashes` folder of `user://` as the directory, so a game that sets `AppConfig::userDataName` gets reports in `%APPDATA%\<name>\crashes` (`~/.local/share/<name>/crashes` on Linux) without a line of its own. Without a `user://` mount there is nowhere to write and nothing is installed. It happens before the job system starts its workers, because on Linux only the installing thread gets the alternate signal stack.
 
-**Not yet:** the report bundle (log tail, versions, machine), the opt-in upload and the triage tooling are the next pieces of #358.
+**Not yet:** the App writing the session and bundling at start, the opt-in upload and the triage tooling are the next pieces of #358.
 
 ## System information
 

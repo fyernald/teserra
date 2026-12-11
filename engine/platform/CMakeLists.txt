@@ -2,6 +2,7 @@ teserra_add_module(platform LAYER 1
     DEPENDS core
     PUBLIC_HEADERS
         include/teserra/platform/clock.hpp
+        include/teserra/platform/crash_bundle.hpp
         include/teserra/platform/crash_handler.hpp
         include/teserra/platform/dynamic_library.hpp
         include/teserra/platform/event.hpp
@@ -21,6 +22,7 @@ teserra_add_module(platform LAYER 1
 # Portable implementation, shared by every backend.
 target_sources(teserra_platform PRIVATE
     src/common/clock.cpp
+    src/common/crash_bundle.cpp
     src/common/crash_report.cpp
     src/common/dynamic_library.cpp
     src/common/fixed_step_accumulator.cpp

@@ -186,4 +186,12 @@ Result<void> installCrashHandler(const CrashHandlerDesc& desc) {
     return {};
 }
 
+namespace detail {
+
+u32 currentProcessId() noexcept {
+    return static_cast<u32>(::getpid());
+}
+
+} // namespace detail
+
 } // namespace teserra::platform

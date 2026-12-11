@@ -18,6 +18,10 @@ namespace teserra::platform::detail {
 usize crashReportName(std::span<char> out, i64 unixSeconds, u32 processId,
                       std::string_view extension) noexcept;
 
+/// The id of this process, from the OS (src/windows/crash_handler_windows.cpp,
+/// src/linux/crash_handler_linux.cpp).
+[[nodiscard]] u32 currentProcessId() noexcept;
+
 /// Creates `directory` if needed and returns it absolute, as the handlers write to it after the working
 /// directory may have changed.
 [[nodiscard]] Result<std::filesystem::path> prepareCrashDirectory(const std::filesystem::path& directory);
