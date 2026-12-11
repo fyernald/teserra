@@ -382,7 +382,7 @@ void addShield(ecs::SystemContext& ctx, const Art& art, ecs::Entity owner) {
 } // namespace
 
 ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, Vec2 at, EnemyKind kind,
-                       f32 toughness) {
+                       f32 toughness, Elite elite) {
     const EnemySpec spec = specOf(kind);
     // The crowd keeps up with the bearer (#508). A chief has its own growth and speed, and its strength goes
     // by which one of the round it is (#483) and, past the first two, by the bearer's damage (#509).
@@ -400,14 +400,21 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
     }
     // A relic's faster goblins stay under the speed cap too.
     const f32 base = (spec.stats.speed + (state.random() * 0.4F)) * state.boons.goblinSpeed;
-    const f32 speed = chief ? base : balance::enemySpeed(base, state.level, state.seconds);
+    f32 speed = chief ? base : balance::enemySpeed(base, state.level, state.seconds);
+    // An elite is bigger, tinted, and either quick or tough (#441).
+    const EliteSpec traits = eliteSpec(elite);
+    health *= traits.health;
+    speed *= traits.speed;
+    const f32 drawn = spec.scale * (elite != Elite::None ? balance::kEliteScale : 1.0F);
     ecs::Commands& commands = ctx.commands();
     const ecs::Entity enemy = commands.create();
-    commands.add<scene::Transform>(
-        enemy, scene::Transform{.position = {at, 0.0F}, .scale = {spec.scale, spec.scale, 1.0F}});
+    commands.add<scene::Transform>(enemy,
+                                   scene::Transform{.position = {at, 0.0F}, .scale = {drawn, drawn, 1.0F}});
     commands.add<scene::SpriteRenderer>(
         enemy,
-        scene::SpriteRenderer{.tint = kind == EnemyKind::Guard
+        scene::SpriteRenderer{.tint = elite != Elite::None
+                                          ? Color{.r = traits.r, .g = traits.g, .b = traits.b, .a = 1.0F}
+                                      : kind == EnemyKind::Guard
                                           ? Color{.r = 0.6F, .g = 0.78F, .b = 1.0F, .a = 1.0F}
                                           : (kind == EnemyKind::Decoy
                                                  ? kDecoyTint
@@ -425,7 +432,8 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
                                      .xp = spec.stats.xp,
                                      .held = kind == EnemyKind::Decoy,
                                      .shield = kind == EnemyKind::Guard ? balance::kGuardHits : 0,
-                                     .spitIn = spitDelay(state.random())});
+                                     .spitIn = spitDelay(state.random()),
+                                     .elite = elite});
     if (kind == EnemyKind::Guard) {
         addShield(ctx, art, enemy);
     }
@@ -499,7 +507,12 @@ void spawnWaves(ecs::SystemContext& ctx) {
         state.spawnBudget -= 1.0F;
         const EnemyKind kind = nextKind(state, hot);
         if (const std::optional<Vec2> at = spawnPoint(state, island, around, specOf(kind))) {
-            spawnEnemy(ctx, state, art, *at, kind);
+            // Now and then a goblin of the crowd is an elite.
+            const bool plain = kind == EnemyKind::Shade || kind == EnemyKind::Wisp;
+            const f32 eliteHeat = state.autoplay ? balance::kDemoElitesFromHeat : balance::kElitesFromHeat;
+            const Elite elite =
+                plain ? eliteRoll(hot, eliteHeat, state.random(), state.random()) : Elite::None;
+            spawnEnemy(ctx, state, art, *at, kind, 1.0F, elite);
         }
     }
     state.spawnBudget = std::min(state.spawnBudget, 1.0F);
@@ -1097,6 +1110,9 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
         return;
     }
     leave(stood, enemy.xp);
+    if (enemy.elite != Elite::None) {
+        spawnChest(ctx, art, stood, false); // an elite's chest
+    }
     if (target == state.treasure) {
         // The treasure goblin's hoard: bags all round and a chest (#498).
         for (u32 i = 0; i < balance::kHoardBags; ++i) {
