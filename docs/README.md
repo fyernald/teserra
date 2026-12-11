@@ -40,6 +40,7 @@ Start with the [architecture overview](architecture/overview.md). The backlog an
 
 ## Reference
 
+- [API reference](https://fyernald.github.io/teserra/): the public headers' `///` comments, generated with Doxygen on every change to `main` ([docs/api/Doxyfile](api/Doxyfile))
 - [glossary.md](glossary.md)
 - [risks-and-open-questions.md](risks-and-open-questions.md)
 

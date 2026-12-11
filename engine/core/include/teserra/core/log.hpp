@@ -106,7 +106,7 @@ struct LogConfig {
     bool console = true;
     /// Rotating log file; empty for none. Missing directories are created.
     std::filesystem::path filePath{};
-    /// Size at which the file is rotated (renamed to <name>.1.<ext>) and a new one is started.
+    /// Size at which the file is rotated (renamed to `<name>.1.<ext>`) and a new one is started.
     usize maxFileSize = usize{5} * 1024 * 1024;
     /// Number of rotated files kept next to the current one.
     usize maxFiles = 3;
