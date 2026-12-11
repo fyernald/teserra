@@ -14,6 +14,9 @@ OUTPUT_DIRECTORY       = build/api-docs
 INPUT                  = docs/api/mainpage.md \
                          engine
 FILE_PATTERNS          = *.hpp
+# Comments point at design documents as (docs/architecture/rhi.md#conventions); escaped, the # stays text
+# instead of a link request.
+INPUT_FILTER           = "sed -E 's/[.]md#/.md\\#/g'"
 RECURSIVE              = YES
 EXCLUDE_PATTERNS       = */src/* \
                          */tests/* \
@@ -52,6 +55,9 @@ WARN_IF_INCOMPLETE_DOC = NO
 WARN_NO_PARAMDOC       = NO
 WARN_AS_ERROR          = FAIL_ON_WARNINGS
 QUIET                  = YES
+
+# No Graphviz: class and include graphs are not drawn.
+HAVE_DOT               = NO
 
 ENABLE_PREPROCESSING   = YES
 MACRO_EXPANSION        = YES
