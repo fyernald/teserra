@@ -26,12 +26,16 @@ enum class MenuAction : teserra::u8 {
     Pause,
     Choose,
     Reroll,
-    Map
+    Map,
+    Shop,
+    Records,
+    Lantern,
+    Buy
 };
 
 struct MenuButton {
     MenuAction action = MenuAction::Play;
-    teserra::u32 index = 0; ///< the card, for Choose
+    teserra::u32 index = 0; ///< the card, for Choose; the perk, for Buy
 };
 
 /// What the menus ask for this frame, a world resource main.cpp reads and clears.
@@ -61,8 +65,11 @@ void pickCard(teserra::ecs::World& world, teserra::usize index);
 /// Whether the level-up's cards have arrived and take a pick.
 [[nodiscard]] bool cardsReady(const teserra::ecs::World& world);
 
-/// Closes the settings screen if it is open; false if it was not.
+/// Closes the settings screen, the shop or the records if one is open; false if none was.
 bool closeSettings(teserra::ecs::World& world);
+
+/// Shows the settings kept in GameState (volumes) on the settings screen's sliders. Call after loading them.
+void showSettings(teserra::ecs::World& world);
 
 } // namespace lantern
 

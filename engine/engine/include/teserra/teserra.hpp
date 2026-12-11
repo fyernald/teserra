@@ -13,6 +13,8 @@
 //   level.add<SpriteRenderer>(hero, SpriteRenderer{.texture =
 //   app.assets().load<Texture>("assets://hero.png")});
 
+#include <teserra/assets/json_writer.hpp>
+#include <teserra/assets/save_data.hpp>
 #include <teserra/audio/audio_clip.hpp>
 #include <teserra/audio/audio_engine.hpp>
 #include <teserra/core/easing.hpp>
@@ -174,6 +176,10 @@ using platform::MouseButton;
 
 // Assets.
 using assets::Asset;
+using assets::JsonWriter;
+using assets::SaveData;
+using assets::SaveLoad;
+using assets::SaveStatus;
 using audio::AudioClip;
 using renderer::AnimationClip;
 using renderer::DebugDrawList;
