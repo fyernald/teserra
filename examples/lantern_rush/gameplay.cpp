@@ -2135,6 +2135,26 @@ void applyUpgrade(ecs::World& world, GameState& state, Upgrade upgrade) {
         case Upgrade::Count:
             break;
     }
+    // Two cards taken far enough make an evolved weapon (#441).
+    const std::array<bool, kEvolutionCount> before = state.evolutions;
+    state.evolutions = evolutionsOf(state.upgradeLevels);
+    if (state.has(Evolution::Lance)) {
+        // From the plain numbers every time, so a later card does not raise them twice.
+        state.damage =
+            balance::arrowDamage(taken(Upgrade::Damage), taken(Upgrade::ExtraBolt)) * balance::kLanceDamage;
+        state.pierce = taken(Upgrade::Pierce) + balance::kLancePierce;
+    }
+    for (usize i = 0; i < kEvolutionCount; ++i) {
+        if (state.evolutions[i] && !before[i]) {
+            TESERRA_LOG_INFO(teserra::LogCategory::App, "Lantern Rush: evolved into the {}",
+                             kEvolutions[i].name);
+            if (state.seconds > 0.0F) {
+                state.banner = kEvolutions[i].banner;
+                state.bannerLeft = 3.0F;
+                state.shakeRequest += 0.4F;
+            }
+        }
+    }
 }
 
 void startAutoplay(ecs::World& world) {
@@ -2144,10 +2164,12 @@ void startAutoplay(ecs::World& world) {
     applyUpgrade(world, state, Upgrade::Embers);
     applyUpgrade(world, state, Upgrade::Pulse);
     for (const Upgrade each :
-         {Upgrade::Venom, Upgrade::Frost, Upgrade::Blaze, Upgrade::Storm, Upgrade::Strike, Upgrade::Aura,
-          Upgrade::Ricochet, Upgrade::Knockback, Upgrade::Leech, Upgrade::Might, Upgrade::Bomb,
-          Upgrade::BurnTrail, Upgrade::Ghost, Upgrade::Ghost, Upgrade::Shield, Upgrade::Orbit,
-          Upgrade::Swarm}) {
+         {Upgrade::Venom,  Upgrade::Frost,     Upgrade::Blaze,     Upgrade::Storm,  Upgrade::Strike,
+          Upgrade::Aura,   Upgrade::Ricochet,  Upgrade::Knockback, Upgrade::Leech,  Upgrade::Might,
+          Upgrade::Bomb,   Upgrade::BurnTrail, Upgrade::Ghost,     Upgrade::Ghost,  Upgrade::Shield,
+          Upgrade::Orbit,  Upgrade::Orbit,     Upgrade::Orbit,     Upgrade::Swarm,  Upgrade::Swarm,
+          Upgrade::Swarm,  Upgrade::Might,     Upgrade::Damage,    Upgrade::Damage, Upgrade::Damage,
+          Upgrade::Damage, Upgrade::Pierce,    Upgrade::Pierce,    Upgrade::Pierce}) {
         applyUpgrade(world, state, each);
     }
     // A mid-game crowd, a level-up three kills away and the Goblin Chief early, so a demo (and a smoke run)

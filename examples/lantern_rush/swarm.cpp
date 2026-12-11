@@ -37,7 +37,7 @@ void launch(ecs::SystemContext& ctx, GameState& state, SwarmState& swarm, const 
         return;
     }
     swarm.timer = balance::swarmInterval(level);
-    const u32 size = balance::swarmSize(level);
+    const u32 size = balance::swarmSize(level, state.has(Evolution::Hive));
     const f32 turn = state.random();
     ecs::Commands& commands = ctx.commands();
     for (u32 i = 0; i < size && swarm.flying < balance::kMaxSwarm; ++i) {
@@ -125,7 +125,7 @@ void fly(ecs::SystemContext& ctx) {
         if (seeking && teserra::math::length(where - at) <= balance::kSwarmReach) {
             if (Enemy* enemy = ctx.tryGet<Enemy>(goblin); enemy != nullptr && enemy->health > 0.0F) {
                 damageEnemy(ctx, state, art, goblin, *enemy,
-                            {.damage = balance::swarmDamage(level),
+                            {.damage = balance::swarmDamage(level, state.has(Evolution::Hive)),
                              .away = where - at,
                              .number = kSwarmColor,
                              .source = Upgrade::Swarm});

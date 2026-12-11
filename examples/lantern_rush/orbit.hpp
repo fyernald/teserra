@@ -7,6 +7,7 @@
 #include <teserra/core/types.hpp>
 
 #include "balance.hpp"
+#include "evolve.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -26,14 +27,15 @@ inline constexpr teserra::f32 kOrbBlockReach = 0.65F;
 /// Orbs hurt what they touch this often (seconds).
 inline constexpr teserra::f32 kOrbTick = 0.4F;
 
-/// How many orbs the card has at `level`: two at the first, one more with each level.
-[[nodiscard]] constexpr teserra::u32 orbCount(teserra::u32 level) {
-    return level == 0 ? 0 : std::min(level + 1, kMaxOrbs);
+/// How many orbs the card has at `level`: two at the first, one more with each level, and one more once the
+/// Guardian Ring has evolved (#441).
+[[nodiscard]] constexpr teserra::u32 orbCount(teserra::u32 level, bool ring = false) {
+    return level == 0 ? 0 : std::min(level + 1 + (ring ? 1U : 0U), kMaxOrbs);
 }
 
-/// What one touch of an orb does.
-[[nodiscard]] constexpr teserra::f32 orbDamage(teserra::u32 level) {
-    return 2.0F + (1.5F * static_cast<teserra::f32>(level));
+/// What one touch of an orb does: the Guardian Ring makes it hit harder.
+[[nodiscard]] constexpr teserra::f32 orbDamage(teserra::u32 level, bool ring = false) {
+    return (2.0F + (1.5F * static_cast<teserra::f32>(level))) * (ring ? kRingDamage : 1.0F);
 }
 
 } // namespace balance

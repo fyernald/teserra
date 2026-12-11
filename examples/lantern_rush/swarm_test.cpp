@@ -46,3 +46,9 @@ TEST_CASE("Lantern Rush: a spark that stopped is sent toward its goblin", "[lant
     const SwarmVelocity back = homeIn({.x = 5.0F, .y = 0.0F}, -2.0F, 0.0F, 1.0F);
     CHECK(back.x == Approx(-balance::kSwarmSpeed));
 }
+
+TEST_CASE("Lantern Rush: the Hive sends more sparks and each hits harder", "[lantern_rush][swarm]") {
+    CHECK(balance::swarmSize(3, true) == balance::swarmSize(3) + balance::kHiveSparks);
+    CHECK(balance::swarmSize(0, true) == 0);
+    CHECK(balance::swarmDamage(3, true) == Approx(balance::swarmDamage(3) * balance::kHiveDamage));
+}

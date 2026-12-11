@@ -47,6 +47,7 @@ What you keep between rounds (#443): every round pays embers, one for 6 seconds,
 | `post.cpp`, `post.hpp`, `reveal.hpp` | The bloom and vignette: soft at all times, redder and closer in as health drops, ablaze for an EPIC card's arrival (`post_test.cpp`, `reveal_test.cpp`) |
 | `lens.hpp` | The lens effects' rules: the colors parting on a hit, the rings of blasts and of an EPIC card, the shimmer over fire, in steps of an art pixel (`lens_test.cpp`) |
 | `spit.cpp`, `spit.hpp` | The spitter: a goblin that stops at a distance and spits slow green blobs at the bearer, who dodges them or dashes through; a stress run keeps a quarter of its goblins spitters (`spit_test.cpp`) |
+| `evolve.hpp` | Evolutions: two cards taken far enough make an evolved weapon, the Lance of Dawn (Sharp and Piercing arrows), the Guardian Ring (Orbit and Shield) and the Hive (Swarm and Might) (`evolve_test.cpp`) |
 | `orbit.cpp`, `orbit.hpp` | The Orbit card: two to six orbs circle the bearer, hurt the goblins they touch and stop the spitters' blobs (`orbit_test.cpp`) |
 | `swarm.cpp`, `swarm.hpp` | The Swarm card: every few seconds sparks leave the bearer and hunt the nearest goblins (`swarm_test.cpp`) |
 | `split.hpp` | The splitter: a big, slow goblin in purple that bursts into three small ones when it falls (`split_test.cpp`) |

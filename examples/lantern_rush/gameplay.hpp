@@ -12,6 +12,7 @@
 #include "dash.hpp"
 #include "elite.hpp"
 #include "entrance.hpp"
+#include "evolve.hpp"
 #include "gold.hpp"
 #include "guard.hpp"
 #include "hitstop.hpp"
@@ -450,6 +451,12 @@ struct GameState {
     bool autoplay = false;
     /// A demo says once that a ghost has gathered (#489).
     bool ghostGathered = false;
+
+    /// Which evolutions the cards have reached (#441).
+    std::array<bool, kEvolutionCount> evolutions{};
+    [[nodiscard]] bool has(Evolution evolution) const noexcept {
+        return evolutions[static_cast<teserra::usize>(evolution)];
+    }
 
     /// How often an upgrade was taken.
     [[nodiscard]] u32 taken(Upgrade upgrade) const noexcept {

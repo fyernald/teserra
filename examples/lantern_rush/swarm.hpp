@@ -6,6 +6,7 @@
 #include <teserra/core/types.hpp>
 
 #include "balance.hpp"
+#include "evolve.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -30,14 +31,15 @@ inline constexpr teserra::f32 kSwarmReach = 0.45F;
     return 4.5F - (0.5F * static_cast<teserra::f32>(counted - 1));
 }
 
-/// How many sparks a swarm has: three at the first level, one more with each.
-[[nodiscard]] constexpr teserra::u32 swarmSize(teserra::u32 level) {
-    return level == 0 ? 0 : 2 + std::min(level, kSwarmLevels);
+/// How many sparks a swarm has: three at the first level, one more with each, and more once the Hive has
+/// evolved (#441).
+[[nodiscard]] constexpr teserra::u32 swarmSize(teserra::u32 level, bool hive = false) {
+    return level == 0 ? 0 : 2 + std::min(level, kSwarmLevels) + (hive ? kHiveSparks : 0U);
 }
 
 /// What one spark does.
-[[nodiscard]] constexpr teserra::f32 swarmDamage(teserra::u32 level) {
-    return 4.0F + (2.0F * static_cast<teserra::f32>(level));
+[[nodiscard]] constexpr teserra::f32 swarmDamage(teserra::u32 level, bool hive = false) {
+    return (4.0F + (2.0F * static_cast<teserra::f32>(level))) * (hive ? kHiveDamage : 1.0F);
 }
 
 } // namespace balance
