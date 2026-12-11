@@ -195,7 +195,7 @@ std::filesystem::path startCrashReports(const AppConfig& config, const assets::M
     if (!user) {
         return {};
     }
-    const std::filesystem::path directory = utf8Path(std::string(*user) + "/crashes");
+    std::filesystem::path directory = utf8Path(std::string(*user) + "/crashes"); // not const: it is moved out
     if (const Result<void> installed = platform::installCrashHandler({.directory = directory}); !installed) {
         TESERRA_LOG_WARN(LogCategory::App, "No crash reports: {}", installed.error());
         return {};
