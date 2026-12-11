@@ -177,6 +177,32 @@ class PackageExampleTest(TreeTestCase):
         with self.assertRaisesRegex(package_example.PackageError, "'Debug' build"):
             self.package_examples()
 
+    def test_symbols_are_the_pdbs_of_the_executables_and_dlls(self) -> None:
+        self.write("build/examples/rhi_triangle/spdlog.pdb", "spdlog symbols")
+        self.write("build/examples/rhi_clear/teserra_rhi_clear.pdb", "clear symbols")
+
+        made = self.package_examples(symbols=True)
+
+        self.assertIsNotNone(made.symbols)
+        assert made.symbols is not None
+        self.assertEqual(made.symbols.path, self.root / "dist/teserra-0.1.0-rc.1-windows-x64-symbols.zip")
+        # Each file once; glfw3.dll has no PDB; the examples archive is unchanged.
+        self.assertEqual(made.symbols.files, (
+            "README.txt", "teserra_rhi_triangle.pdb", "spdlog.pdb", "teserra_rhi_clear.pdb"))
+        self.assertNotIn("rhi_triangle/teserra_rhi_triangle.pdb", made.files)
+        with zipfile.ZipFile(made.symbols.path) as archive:
+            prefix = "teserra-0.1.0-rc.1-windows-x64-symbols"
+            self.assertEqual(archive.read(f"{prefix}/spdlog.pdb"), b"spdlog symbols")
+            readme = archive.read(f"{prefix}/README.txt").decode("utf-8")
+        self.assertIn("teserra-0.1.0-rc.1-windows-x64-examples", readme)
+        self.assertIn("symbol path", readme)
+        self.assertIn("\r\n", readme)
+
+    def test_symbols_need_the_pdb_of_every_executable(self) -> None:
+        with self.assertRaisesRegex(package_example.PackageError,
+                                    "teserra_rhi_clear.pdb does not exist: build with TESERRA_RELEASE_SYMBOLS"):
+            self.package_examples(symbols=True)
+
     def test_main_reports_errors_and_the_package(self) -> None:
         arguments = ["--root", str(self.root), "--build-dir", str(self.root / "build"), "--example", "rhi_triangle",
                      "--out", str(self.root / "dist"), "--vc-runtime", str(self.root / "redist/x64/Microsoft.VC145.CRT")]
@@ -209,6 +235,17 @@ class PackageExampleTest(TreeTestCase):
 
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             package_example.main(arguments + ["--example", "rhi_triangle"])  # one or the other
+
+        for name in package_example.PACKAGED_EXAMPLES:
+            self.write(f"build/examples/{name}/teserra_{name}.pdb", "symbols")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(package_example.main(arguments + ["--symbols"]), 0)
+        self.assertIn("teserra-0.1.0-windows-x64-symbols.zip", output.getvalue())
+        single = [argument if argument != "--all-examples" else "--example" for argument in arguments]
+        single.insert(single.index("--example") + 1, "rhi_triangle")
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            package_example.main(single + ["--symbols"])  # symbols come with the examples archive
 
 
 class LinuxPackageTest(TreeTestCase):
@@ -278,6 +315,53 @@ class LinuxPackageTest(TreeTestCase):
             self.assertEqual(clear.read(), b"png")
         self.assertIn("rhi_triangle/teserra_rhi_triangle\n", readme)
         self.assertNotIn("\r", readme)
+
+    def test_symbols_are_split_off_and_the_archive_ships_the_stripped_executables(self) -> None:
+        def split(executable: Path, stripped: Path, debug: Path) -> None:
+            stripped.write_text(f"stripped {executable.name}")
+            debug.write_text(f"debug {executable.name}")
+
+        made = package_example.package_examples(**self.arguments(  # type: ignore[arg-type]
+            examples=("rhi_triangle", "rhi_clear"), symbols=True, split=split))
+
+        assert made.symbols is not None
+        self.assertEqual(made.symbols.path, self.root / "dist/teserra-0.2.0-linux-x64-symbols.tar.gz")
+        self.assertEqual(made.symbols.files,
+                         ("README.txt", "teserra_rhi_triangle.debug", "teserra_rhi_clear.debug"))
+        with tarfile.open(made.path) as archive:
+            executable = archive.extractfile("teserra-0.2.0-linux-x64-examples/rhi_triangle/teserra_rhi_triangle")
+            assert executable is not None
+            self.assertEqual(executable.read(), b"stripped teserra_rhi_triangle")
+            self.assertEqual(
+                archive.getmember("teserra-0.2.0-linux-x64-examples/rhi_triangle/teserra_rhi_triangle").mode, 0o755)
+        with tarfile.open(made.symbols.path) as archive:
+            prefix = "teserra-0.2.0-linux-x64-symbols"
+            debug = archive.extractfile(f"{prefix}/teserra_rhi_clear.debug")
+            assert debug is not None
+            self.assertEqual(debug.read(), b"debug teserra_rhi_clear")
+            self.assertEqual(archive.getmember(f"{prefix}/teserra_rhi_clear.debug").mode, 0o644)
+            readme = archive.extractfile(f"{prefix}/README.txt")
+            assert readme is not None
+            self.assertIn("addr2line", readme.read().decode("utf-8"))
+
+    def test_split_debug_info_runs_objcopy(self) -> None:
+        calls: list[list[str]] = []
+
+        def run(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+            calls.append(command)
+            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+        with mock.patch.object(package_example.subprocess, "run", side_effect=run):
+            package_example.split_debug_info(Path("a/game"), Path("b/game"), Path("b/game.debug"))
+        self.assertEqual(calls, [
+            ["objcopy", "--only-keep-debug", str(Path("a/game")), str(Path("b/game.debug"))],
+            ["objcopy", "--strip-debug", f"--add-gnu-debuglink={Path('b/game.debug')}", str(Path("a/game")),
+             str(Path("b/game"))],
+        ])
+        failed = subprocess.CalledProcessError(1, ["objcopy"], stderr="objcopy: game: file format not recognized")
+        with mock.patch.object(package_example.subprocess, "run", side_effect=failed):
+            with self.assertRaisesRegex(package_example.PackageError, "file format not recognized"):
+                package_example.split_debug_info(Path("a/game"), Path("b/game"), Path("b/game.debug"))
 
     def test_one_example_in_its_own_archive(self) -> None:
         made = package_example.package(**self.arguments(example="rhi_triangle"))  # type: ignore[arg-type]

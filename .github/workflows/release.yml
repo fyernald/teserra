@@ -1,5 +1,6 @@
 # Drafts a GitHub Release when a version tag is pushed (docs/process/release-process.md#tags), then builds
-# Release on Windows and on Linux and attaches the examples zip (#122) and the Linux examples archive (#317). The tag must be a SemVer version (vMAJOR.MINOR.PATCH,
+# Release on Windows and on Linux and attaches the examples zip (#122) and the Linux examples archive (#317), each
+# with the archive of its debug symbols (#556). The tag must be a SemVer version (vMAJOR.MINOR.PATCH,
 # optionally -alpha.N or -rc.N), annotated, on main, with green CI, and match the version in the root
 # CMakeLists.txt. A tag with a pre-release part becomes a pre-release. The release stays a draft so its notes
 # can be edited before publishing.
@@ -177,7 +178,7 @@ jobs:
       - name: Package
         shell: pwsh
         run: |
-          python tools/scripts/package_example.py --build-dir build/${{ env.PRESET }} --all-examples `
+          python tools/scripts/package_example.py --build-dir build/${{ env.PRESET }} --all-examples --symbols `
             --version "${{ steps.meta.outputs.version }}" --feedback-url "${{ steps.meta.outputs.feedback }}" --out dist
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
@@ -185,18 +186,25 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: teserra-${{ steps.meta.outputs.version }}-windows-x64-examples
-          path: dist/*.zip
+          path: dist/*-examples.zip
           if-no-files-found: error
 
-      - name: Attach the zip to the draft release
+      - name: Upload the symbols as a workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: teserra-${{ steps.meta.outputs.version }}-windows-x64-symbols
+          path: dist/*-symbols.zip
+          if-no-files-found: error
+
+      - name: Attach the zips to the draft release
         if: github.event_name == 'push'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          gh release upload "$TAG" dist/*.zip --clobber
-          echo "Attached $(basename dist/*.zip) to the draft release for $TAG." >> "$GITHUB_STEP_SUMMARY"
+          gh release upload "$TAG" dist/*-examples.zip dist/*-symbols.zip --clobber
+          echo "Attached $(cd dist && echo *.zip) to the draft release for $TAG." >> "$GITHUB_STEP_SUMMARY"
 
   # The Linux examples archive (#317, release-process.md#release-artifacts): every example with a window and its
   # assets, LICENSE, THIRD_PARTY_NOTICES.md and a README, as a .tar.gz that keeps the executable bit. Built on
@@ -283,29 +291,60 @@ jobs:
       - name: Package
         run: |
           python3 tools/scripts/package_example.py --platform linux-x64 --build-dir "build/$PRESET" \
-            --all-examples --version "${{ steps.meta.outputs.version }}" \
+            --all-examples --symbols --version "${{ steps.meta.outputs.version }}" \
             --feedback-url "${{ steps.meta.outputs.feedback }}" --out dist
 
       - name: Run the unpacked archive (Ubuntu 24.04)
         env:
           GALLIUM_DRIVER: llvmpipe
-        run: xvfb-run -a -s "-screen 0 1280x720x24" tools/scripts/smoke_linux_archive.sh dist/*.tar.gz
+        run: xvfb-run -a -s "-screen 0 1280x720x24" tools/scripts/smoke_linux_archive.sh dist/*-examples.tar.gz
+
+      # The executables lost their debug sections to the symbols archive and kept a link to them.
+      - name: Check the split debug info
+        run: |
+          python3 - dist/*-examples.tar.gz dist/*-symbols.tar.gz <<'PY'
+          import subprocess, sys, tarfile, tempfile
+          from pathlib import Path
+          examples, symbols = map(Path, sys.argv[1:])
+          with tempfile.TemporaryDirectory() as work:
+              for archive in (examples, symbols):
+                  tarfile.open(archive).extractall(work, filter="data")
+              executables = sorted(Path(work).glob(f"{examples.name[:-7]}/*/teserra_*"))
+              assert executables, "no executables in the examples archive"
+              for executable in executables:
+                  sections = subprocess.run(["readelf", "-S", "-n", str(executable)], check=True,
+                                            capture_output=True, text=True).stdout
+                  assert ".gnu_debuglink" in sections, f"{executable.name} has no debug link"
+                  assert ".debug_info" not in sections, f"{executable.name} still has debug sections"
+                  assert "Build ID" in sections, f"{executable.name} has no build id"
+                  debug = Path(work) / symbols.name[:-7] / f"{executable.name}.debug"
+                  assert ".debug_info" in subprocess.run(["readelf", "-S", str(debug)], check=True,
+                                                         capture_output=True, text=True).stdout, debug.name
+              print(f"{len(executables)} executables point to their debug files")
+          PY
 
       - name: Upload the archive as a workflow artifact
         uses: actions/upload-artifact@v7
         with:
           name: teserra-${{ steps.meta.outputs.version }}-linux-x64-examples
-          path: dist/*.tar.gz
+          path: dist/*-examples.tar.gz
           if-no-files-found: error
 
-      - name: Attach the archive to the draft release
+      - name: Upload the symbols as a workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: teserra-${{ steps.meta.outputs.version }}-linux-x64-symbols
+          path: dist/*-symbols.tar.gz
+          if-no-files-found: error
+
+      - name: Attach the archives to the draft release
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          gh release upload "$TAG" dist/*.tar.gz --clobber
-          echo "Attached $(basename dist/*.tar.gz) to the draft release for $TAG." >> "$GITHUB_STEP_SUMMARY"
+          gh release upload "$TAG" dist/*-examples.tar.gz dist/*-symbols.tar.gz --clobber
+          echo "Attached $(cd dist && echo *.tar.gz) to the draft release for $TAG." >> "$GITHUB_STEP_SUMMARY"
 
   # The archive on the newest supported LTS, on a machine that did not build it: only the runtime libraries a
   # desktop has (X11, Wayland, Mesa), no development packages.

@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- Debug symbols for every release (#556, [build-and-ci.md](docs/guides/build-and-ci.md#release-symbols)): Release builds keep their symbols (`TESERRA_RELEASE_SYMBOLS`, on for a top-level build) without changing the generated code, and each release has `teserra-<version>-<platform>-symbols` archives beside the examples, so crash reports of released builds resolve to files and lines. The Linux examples ship their executables without debug sections, linked to their `.debug` files.
 - An API reference (#141): [fyernald.github.io/teserra](https://fyernald.github.io/teserra/), generated with Doxygen from the public headers' `///` comments and published on every change to `main`.
 - Test coverage (#144, [testing-strategy.md](docs/guides/testing-strategy.md#coverage)): the `Coverage` workflow builds the portable modules with Clang's source-based coverage (`linux-clang-coverage` preset), writes a table per module to the job summary and uploads the HTML report.
 - Storage buffers in the OpenGL backend (#190, [rhi.md](docs/architecture/rhi.md#opengl-backend-mapping)): bind groups bind read-only `StorageBuffer` entries at the same `(set, binding)` as on Vulkan, and their offsets are validated against the new `DeviceLimits::storageBufferOffsetAlignment`. A driver with too few storage bindings for a layout, or without storage blocks in vertex shaders, fails that layout with `Unsupported` instead of a GL error.
