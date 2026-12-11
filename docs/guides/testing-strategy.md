@@ -111,6 +111,10 @@ The `ci-windows` test preset also writes a JUnit report to `build/ci-windows/jun
 
 Every example accepts `--frames N --hidden-window`; CI (GPU job) runs each for 120 frames and fails on non-zero exit, assertion or `Error`-level log. This keeps examples from rotting. `teserra_add_smoke_run(<name> TARGET <target> FRAMES <n> [ARGS <arg>...])` (`cmake/TeserraTesting.cmake`) adds `examples.<name>` (ARGS go on its command line, such as Lantern Rush's `--autoplay`), and with `TESERRA_WITH_DEBUG_UI` also `examples.<name>.debug_ui`, the same run with `--debug-ui`, so the debug UI is drawn over every example (#298). Smoke runs pass `--no-audio` (#314): the audio engine mixes offline, so running the tests plays no sound.
 
+## Coverage
+
+The `Coverage` workflow (#144) builds the portable modules (core, ecs, scene, rhi with the null backend, platform without its window backend) with Clang's source-based coverage (`linux-clang-coverage`), runs their tests, and publishes the result: a table of line, function and region coverage per module in the job summary (`tools/scripts/coverage_summary.py`), and the HTML report with a per-file `coverage.txt` as the `coverage` artifact. Test code, generated and third-party code are left out. It runs on pushes to `main` that touch the engine or the tests, by hand, and on pull requests that change the workflow or the presets. There are no thresholds: the report is for finding untested code, not a gate.
+
 ## Benchmarks
 
 Separate from tests, see [benchmarking policy](../architecture/memory-and-performance.md#benchmarking-policy).
