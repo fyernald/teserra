@@ -208,14 +208,11 @@ TEST_CASE("App: the crash session says what ran, and is gone after a normal exit
         const std::filesystem::path file = sessionFile();
         REQUIRE_FALSE(file.empty());
         const std::string text = readFile(file);
-        CHECK_THAT(text, ContainsSubstring("game: Crash session test
-"));
+        CHECK_THAT(text, ContainsSubstring("game: Crash session test\n"));
         CHECK_THAT(text, ContainsSubstring("engine: "));
         CHECK_THAT(text, ContainsSubstring("machine: "));
-        CHECK_THAT(text, ContainsSubstring("backend: Null
-"));
-        CHECK_THAT(text, ContainsSubstring("gpu: Null device
-"));
+        CHECK_THAT(text, ContainsSubstring("backend: Null\n"));
+        CHECK_THAT(text, ContainsSubstring("gpu: Null device\n"));
     }
     CHECK(sessionFile().empty());
     std::filesystem::remove_all(root);
@@ -229,10 +226,9 @@ TEST_CASE("App: a crash of an earlier run is bundled and logged at start", "[eng
     const auto crashes = user / "crashes";
     std::filesystem::create_directories(crashes);
     std::ofstream(crashes / "crash-20261211-014500-4242.dmp", std::ios::binary) << "dump";
-    std::ofstream(crashes / "session-4242.txt", std::ios::binary) << "game: Earlier run
-                                                                     ";
+    std::ofstream(crashes / "session-4242.txt", std::ios::binary) << "game: Earlier run\n";
 
-        const test::LogCapture log;
+    const test::LogCapture log;
     {
         App app{{.title = "Crash bundle test",
                  .backend = std::nullopt,
