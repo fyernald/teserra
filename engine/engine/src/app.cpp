@@ -209,6 +209,8 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
     TESERRA_TRY(mountAssets());
     if (m_config.crashReports) {
         // Before the workers start: on Linux only the installing thread gets the alternate signal stack.
+        // mountAssets() made the table.
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
         installCrashReports(*m_mounts);
     }
     m_jobs = std::make_unique<JobSystem>(JobSystemConfig{.workerThreads = m_config.workerThreads});
