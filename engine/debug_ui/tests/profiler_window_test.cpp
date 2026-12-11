@@ -1,6 +1,6 @@
 // The Profiler window (#370): zones grouped by name and sorted, with their self time (#423), GPU rows after
-// CPU rows, the frame time statistics of the history (#424), the CSV export (#426), and the window draws,
-// following the newest frame until one is picked.
+// CPU rows, the frame time statistics of the history (#424), the CSV export (#426), the vsync wait (#425),
+// and the window draws, following the newest frame until one is picked.
 
 #include <teserra/debug_ui/profiler_window.hpp>
 
@@ -204,6 +204,49 @@ TEST_CASE("ProfilerWindow: draws without frames", "[debug_ui][profiler]") {
     debugUi->drawWindows();
     debugUi->endFrame();
     CHECK(debugUi->drawData()->TotalVtxCount > 0);
+    profiler.configure({});
+}
+
+TEST_CASE("vsyncWaitNs: the time of the vsync wait zones, and nothing without them", "[debug_ui][profiler]") {
+    Profiler& profiler = Profiler::instance();
+    profiler.setRecording(true);
+    profiler.setPaused(false);
+    profiler.configure({.historyFrames = 4});
+    const std::unique_ptr<DebugUi> debugUi = *DebugUi::create();
+    ProfilerWindow window;
+    debugUi->addWindow("Profiler", [&] { window.draw(profiler); });
+    const auto draw = [&] {
+        debugUi->beginFrame({1000.0F, 700.0F}, Vec2{1.0F}, 1.0F / 60.0F);
+        debugUi->drawWindows();
+        debugUi->endFrame();
+        CHECK(debugUi->drawData()->TotalVtxCount > 0);
+    };
+
+    // A frame without vsync: "update" only.
+    Profiler::ThreadState* const state = profiler.beginZone();
+    profiler.endZone(*state, profiler.intern("update"), Profiler::now() - 3'000'000);
+    profiler.endFrame();
+    CHECK(vsyncWaitNs(profiler, *profiler.frame(0)) == 0);
+    draw();
+
+    // A frame with vsync: "present" holds a wait of about 12 ms, and the work around it is not counted.
+    const u64 presentStart = Profiler::now() - 14'000'000;
+    static_cast<void>(profiler.beginZone()); // "present"
+    static_cast<void>(profiler.beginZone()); // the wait
+    const u64 waitStart = Profiler::now() - 12'000'000;
+    profiler.endZone(*state, profiler.intern(kVsyncWaitZoneName), waitStart);
+    profiler.endZone(*state, profiler.intern("present"), presentStart);
+    profiler.endFrame();
+    const ProfileFrame& frame = *profiler.frame(0);
+    const auto zones = profiler.zones(frame);
+    const auto wait = std::ranges::find_if(
+        zones, [&](const ProfileZone& zone) { return profiler.name(zone.name) == kVsyncWaitZoneName; });
+    REQUIRE(wait != zones.end());
+    CHECK(vsyncWaitNs(profiler, frame) == wait->durationNs());
+    CHECK(vsyncWaitNs(profiler, frame) >= 12'000'000);
+    CHECK(vsyncWaitNs(profiler, frame) < 14'000'000);
+    draw();
+
     profiler.configure({});
 }
 

@@ -32,6 +32,11 @@
 
 namespace teserra {
 
+/// The name of the zone around the call that waits for the display when vsync is on (#425), which every RHI
+/// backend records with TESERRA_PROFILE_VSYNC_WAIT() (<teserra/core/profile.hpp>). The Profiler window marks
+/// it and leaves it out of the frame's CPU time.
+inline constexpr std::string_view kVsyncWaitZoneName = "Vsync wait";
+
 /// A timed scope on one thread, or a GPU pass on the GPU lane (thread kGpuThread).
 struct ProfileZone {
     /// Start and end, nanoseconds of the profiler's clock (Profiler::now()).

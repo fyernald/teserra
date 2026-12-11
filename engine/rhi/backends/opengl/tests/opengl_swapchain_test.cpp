@@ -1,6 +1,7 @@
 // The swapchain and render pass replay of the OpenGL backend, checked as the GL calls they make on the fake
 // driver of fake_gl.hpp.
 
+#include <teserra/core/profile.hpp>
 #include <teserra/rhi/device.hpp>
 #include <teserra/rhi_opengl/opengl_backend.hpp>
 #include <teserra/test/assert.hpp>
@@ -255,5 +256,41 @@ TEST_CASE("OpenGL swapchain: stale images and presenting without one assert", "[
 
     swapchain.resize({0, 0});
     REQUIRE_ASSERTS(swapchain.present());
+}
+#endif
+
+#if TESERRA_WITH_PROFILER
+namespace {
+
+// The vsync wait zones the profiler's newest frame holds.
+usize vsyncWaitZones(Profiler& profiler) {
+    profiler.endFrame();
+    const ProfileFrame* frame = profiler.frame(0);
+    REQUIRE(frame != nullptr);
+    return static_cast<usize>(std::ranges::count_if(profiler.zones(*frame), [&](const ProfileZone& zone) {
+        return profiler.name(zone.name) == kVsyncWaitZoneName;
+    }));
+}
+
+} // namespace
+
+TEST_CASE("OpenGL swapchain: present marks the vsync wait only with vsync",
+          "[rhi_opengl][swapchain][profiler]") {
+    test::FakeGlWindow window(true, {320, 200});
+    Profiler& profiler = Profiler::instance();
+    REQUIRE(profiler.isRecording());
+
+    SECTION("Fifo waits in SwapBuffers") {
+        const auto device = requireOpenGl(window);
+        profiler.endFrame(); // the device's setup goes into a frame of its own
+        device->swapchain()->present();
+        CHECK(vsyncWaitZones(profiler) == 1);
+    }
+    SECTION("Immediate does not wait") {
+        const auto device = requireOpenGl(window, {.presentMode = PresentMode::Immediate});
+        profiler.endFrame();
+        device->swapchain()->present();
+        CHECK(vsyncWaitZones(profiler) == 0);
+    }
 }
 #endif
