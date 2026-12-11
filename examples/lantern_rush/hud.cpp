@@ -48,10 +48,11 @@ constexpr f32 kEpicBeat = 0.35F;     // the pause before an epic card arrives
 constexpr f32 kHoverLift = 18.0F;
 constexpr f32 kHoverScale = 1.06F;
 // What the bottom-left row shows, once taken.
-constexpr std::array<Upgrade, 14> kWeapons{
-    Upgrade::ExtraBolt, Upgrade::Embers,    Upgrade::Pulse,  Upgrade::Venom, Upgrade::Frost,
-    Upgrade::Blaze,     Upgrade::Storm,     Upgrade::Strike, Upgrade::Aura,  Upgrade::Ricochet,
-    Upgrade::Bomb,      Upgrade::BurnTrail, Upgrade::Ghost,  Upgrade::Shield};
+constexpr std::array<Upgrade, 16> kWeapons{
+    Upgrade::ExtraBolt, Upgrade::Embers,   Upgrade::Pulse, Upgrade::Venom,
+    Upgrade::Frost,     Upgrade::Blaze,    Upgrade::Storm, Upgrade::Strike,
+    Upgrade::Aura,      Upgrade::Ricochet, Upgrade::Bomb,  Upgrade::BurnTrail,
+    Upgrade::Ghost,     Upgrade::Shield,   Upgrade::Orbit, Upgrade::Swarm};
 constexpr f32 kPickSeconds = 0.4F;
 
 struct Card {

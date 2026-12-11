@@ -1967,7 +1967,9 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .reads<Clone>()
         .after("lantern_embers");
     addGold(level);
+    addOrbit(level, art);
     addSpitters(level);
+    addSwarm(level);
     addAllies(level);
     systems.add(Phase::Update, "lantern_hurt_player", hurtPlayer)
         .writesResource<GameState>()
@@ -2118,6 +2120,8 @@ void applyUpgrade(ecs::World& world, GameState& state, Upgrade upgrade) {
         case Upgrade::BurnTrail:
         case Upgrade::Ghost:
         case Upgrade::Shield:
+        case Upgrade::Orbit:
+        case Upgrade::Swarm:
             break; // read from the levels where they act
         case Upgrade::Knockback:
             state.knockback = balance::knockbackFactor(level);
@@ -2142,7 +2146,8 @@ void startAutoplay(ecs::World& world) {
     for (const Upgrade each :
          {Upgrade::Venom, Upgrade::Frost, Upgrade::Blaze, Upgrade::Storm, Upgrade::Strike, Upgrade::Aura,
           Upgrade::Ricochet, Upgrade::Knockback, Upgrade::Leech, Upgrade::Might, Upgrade::Bomb,
-          Upgrade::BurnTrail, Upgrade::Ghost, Upgrade::Ghost, Upgrade::Shield}) {
+          Upgrade::BurnTrail, Upgrade::Ghost, Upgrade::Ghost, Upgrade::Shield, Upgrade::Orbit,
+          Upgrade::Swarm}) {
         applyUpgrade(world, state, each);
     }
     // A mid-game crowd, a level-up three kills away and the Goblin Chief early, so a demo (and a smoke run)
@@ -2222,6 +2227,8 @@ void restart(ecs::World& world) {
     }
     clearPowers(world);
     clearSpits(world);
+    clearOrbit(world);
+    clearSwarm(world);
     clearAllies(world);
     clearChiefs(world);
     clearTrials(world);

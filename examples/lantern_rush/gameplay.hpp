@@ -18,12 +18,14 @@
 #include "items.hpp"
 #include "lens.hpp"
 #include "offer.hpp"
+#include "orbit.hpp"
 #include "progress.hpp"
 #include "relics.hpp"
 #include "sound.hpp"
 #include "spit.hpp"
 #include "split.hpp"
 #include "streak.hpp"
+#include "swarm.hpp"
 #include "trials.hpp"
 #include "view.hpp"
 #include "weather.hpp"
@@ -332,6 +334,9 @@ struct GameState {
     /// Where goblins fell with the bomb card this frame, for their blasts (#488).
     std::array<Vec2, balance::kMaxBlasts> blasts{};
     u32 blastCount = 0;
+    /// Where the Orbit card's orbs are this frame, which the blobs of the spitters are stopped by (#441).
+    std::array<Vec2, balance::kMaxOrbs> orbs{};
+    u32 orbCount = 0;
     u32 pulseLevel = 0;
     f32 pulseTimer = 0.0F;
     /// Which way the bearer looks and whether it walks: what its clip shows.
@@ -475,6 +480,13 @@ void restart(teserra::ecs::World& world);
 
 /// Adds the systems of the spitters and their blobs (spit.cpp).
 void addSpitters(teserra::scene::Scene& level);
+
+/// Adds the orbs of the Orbit card (orbit.cpp) and the sparks of the Swarm card (swarm.cpp), and takes them
+/// away when a round ends.
+void addOrbit(teserra::scene::Scene& level, const Art& art);
+void clearOrbit(teserra::ecs::World& world);
+void addSwarm(teserra::scene::Scene& level);
+void clearSwarm(teserra::ecs::World& world);
 
 /// Removes the blobs in flight.
 void clearSpits(teserra::ecs::World& world);

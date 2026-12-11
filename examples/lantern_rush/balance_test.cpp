@@ -237,6 +237,15 @@ TEST_CASE("Lantern Rush: every level of the shield comes back sooner, up to the 
     CHECK_FALSE(lantern::atLastLevel(lantern::Upgrade::Shield, lantern::kShieldLevels - 1));
 }
 
+TEST_CASE("Lantern Rush: the Orbit and Swarm cards are Rare and end at the fifth level",
+          "[lantern_rush][balance]") {
+    for (const lantern::Upgrade card : {lantern::Upgrade::Orbit, lantern::Upgrade::Swarm}) {
+        CHECK(lantern::kUpgrades[static_cast<teserra::usize>(card)].rarity == lantern::Rarity::Rare);
+        CHECK(lantern::atLastLevel(card, 5));
+        CHECK_FALSE(lantern::atLastLevel(card, 4));
+    }
+}
+
 TEST_CASE("Lantern Rush: later chiefs take a real fight", "[lantern_rush][balance]") {
     // The first two stay as #483 made them, whatever the bearer hits for.
     CHECK(balance::lordStrength(1) == 0.3F);

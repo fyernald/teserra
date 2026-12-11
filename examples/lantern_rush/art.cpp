@@ -213,6 +213,24 @@ constexpr PixelArt kShieldIcon{
 };
 static_assert(isIcon(kShieldIcon));
 
+// Two orbs circling a spark.
+constexpr PixelArt kOrbitIcon{
+    "................", ".....oooooo.....", "....occcccco....", "....ocwccbco....",
+    ".....oooooo.....", "..oo........oo..", ".occo..oo..occo.", ".ocwo.oyyo.ocbo.",
+    ".occo.oyyo.occo.", "..oo...oo...oo..", "................", ".....oooooo.....",
+    "....occcccco....", "....ocwccbco....", ".....oooooo.....", "................",
+};
+static_assert(isIcon(kOrbitIcon));
+
+// Three sparks, each with a tail.
+constexpr PixelArt kSwarmIcon{
+    "................", "...........oo...", "..........oyyo..", "...oo.....oyyo..",
+    "..oyyo.....oo...", "..oyyo..........", "...oo.....oo....", "..........oyyo..",
+    ".......oo.oyyo..", "......oyyo.oo...", "......oyyo......", ".......oo.......",
+    "................", "................", "................", "................",
+};
+static_assert(isIcon(kSwarmIcon));
+
 // A friendly ghost.
 constexpr PixelArt kGhostIcon{
     "................", ".....oooooo.....", "...oowwwwwwoo...", "..owwwwwwwwwwo..",
@@ -547,6 +565,10 @@ bool loadArt(App& app, Art& art) {
     art.icons[static_cast<usize>(Upgrade::Ghost)] = art.ghost;
     art.icons[static_cast<usize>(Upgrade::Shield)] =
         effect("icon-shield", kIconTexels, [](f32 x, f32 y) { return pixelArt(kShieldIcon, x, y); });
+    art.icons[static_cast<usize>(Upgrade::Orbit)] =
+        effect("icon-orbit", kIconTexels, [](f32 x, f32 y) { return pixelArt(kOrbitIcon, x, y); });
+    art.icons[static_cast<usize>(Upgrade::Swarm)] =
+        effect("icon-swarm", kIconTexels, [](f32 x, f32 y) { return pixelArt(kSwarmIcon, x, y); });
     const auto material = [&](const std::string& name) {
         const auto loaded =
             registry.load<renderer::Material>("assets://materials/" + name + ".material.json");
