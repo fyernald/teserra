@@ -91,6 +91,7 @@ tools/shaderc/                 # teserra_shaderc, the build-time shader compiler
 | `TESERRA_RHI_VULKAN` | `OFF` | Future Vulkan backend |
 | `TESERRA_SHADER_VALIDATION` | `OFF` locally, `ON` in `ci-windows` | SPIR-V validation of `teserra_shaderc`'s output in its tests (vcpkg feature `shader-validation`, SPIRV-Tools; about 15 minutes to build once) |
 | `TESERRA_WITH_DEBUG_DRAW` | `ON` | Debug draw API compiled in |
+| `TESERRA_RELEASE_SYMBOLS` | `ON` (top-level project) | Debug symbols in Release builds, for crash reports of released builds (`cmake/TeserraSymbols.cmake`, [release symbols](#release-symbols)) |
 | `TESERRA_ENABLE_SANITIZERS` | `OFF`, `ON` in the asan presets | AddressSanitizer for every target (`cmake/TeserraSanitizers.cmake`): MSVC's `/fsanitize=address`, or ASan + UBSan on Clang/GCC ([sanitizers](#sanitizers)) |
 
 When Teserra is consumed as a subproject ([using Teserra in your game](#using-teserra-in-your-game)), tests and examples default to `OFF`.
@@ -354,6 +355,15 @@ CI runs it on pull requests in `linux (clang, ubuntu-26.04)`, after the build, w
 - **Clang/GCC** (the Linux port): `-fsanitize=address,undefined` with frame pointers, UBSan errors fatal.
 - **Proof it is on:** `sanitizers.use_after_free` (`tests/sanitizers/`) reads freed memory and passes only when ASan stops it with a `heap-use-after-free` report.
 - **Known false positives:** none so far. The whole suite (669 tests, the GPU tests on an NVIDIA driver included) ran clean when the job was added. Add any found here with the suppression used and why.
+
+## Release symbols
+
+`TESERRA_RELEASE_SYMBOLS` (#556) makes Release builds keep debug symbols, so that a crash report of a released build (#554, [platform-abstraction.md](../architecture/platform-abstraction.md#crash-capture)) resolves to functions, files and lines. The generated code stays the same: on the test executable of `platform`, every section has the same size with and without it, and only `.rdata` grows by the 200-byte debug directory.
+
+- **MSVC:** `/Zi` for Release too (`CMAKE_MSVC_DEBUG_INFORMATION_FORMAT`), and the link `/DEBUG /OPT:REF /OPT:ICF /PDBALTPATH:%_PDB%`. `/DEBUG` alone would turn off the two optimizations; `/PDBALTPATH` records only the PDB's file name, not the build machine's path. A PDB lands next to each executable and DLL.
+- **Clang/GCC:** `-g` for Release and `--build-id`. The release packaging moves the debug sections into `<executable>.debug` files with `objcopy` and ships the executables without them, with a `.gnu_debuglink` to their file.
+- **Packaging:** `package_example.py --all-examples --symbols` writes the symbols archive beside the examples archive ([release artifacts](../process/release-process.md#release-artifacts)). It refuses a build without them.
+- Off for a subproject: a game decides its own flags.
 
 ## GitHub Actions
 

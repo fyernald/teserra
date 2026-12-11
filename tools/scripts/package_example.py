@@ -29,6 +29,12 @@ executables' mode 755, and Unix line endings. The executables may only link the 
 (LINUX_SYSTEM_LIBRARIES, checked with ldd): everything else is static or opened at run time, so the archive runs
 on any desktop of a supported distribution.
 
+--symbols (#556, with --all-examples) also writes <out>/teserra-<version>-<platform>-symbols.zip (.tar.gz on
+Linux), the debug symbols that resolve a crash report of these builds to files and lines: on Windows the PDB of
+every executable and of every packaged DLL that has one; on Linux a <executable>.debug file per executable, split
+off with objcopy, and the examples archive then ships the executables without debug sections, pointing to their
+.debug file (.gnu_debuglink). The build must have them (TESERRA_RELEASE_SYMBOLS, on by default).
+
 Every DLL in a Windows package other than the Visual C++ runtime must be listed in THIRD_PARTY_NOTICES.md
 (through NOTICED_DLLS), so a new dependency cannot ship without its notice. Only Release and RelWithDebInfo
 builds are packaged: debug runtimes cannot be redistributed. The script does not build anything; build the
@@ -45,6 +51,7 @@ import string
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import zipfile
 from collections.abc import Callable
@@ -195,10 +202,27 @@ LINUX_SYSTEM_LIBRARIES = frozenset({
 class Package:
     path: Path
     files: tuple[str, ...]  # names inside the top-level folder, in archive order
+    symbols: Package | None = None  # the symbols archive made with it (--symbols)
 
 
 Entries = list[tuple[str, Path | str]]  # name inside the top-level folder, and a file or the text to write
 LinkedLibraries = Callable[[Path], list[str]]
+# Writes an executable's debug sections to the second path and the executable without them, pointing to that
+# file, to the first: split_debug_info(executable, stripped, debug).
+SplitDebugInfo = Callable[[Path, Path, Path], None]
+
+
+@dataclass
+class _Symbols:
+    """The debug symbols collected while packaging (--symbols): each file once, by name."""
+
+    staging: Path  # where the Linux executables are split
+    split: SplitDebugInfo
+    entries: Entries
+
+    def add(self, file: Path) -> None:
+        if all(name != file.name for name, _ in self.entries):
+            self.entries.append((file.name, file))
 
 
 def linked_libraries(executable: Path) -> list[str]:
@@ -213,6 +237,21 @@ def linked_libraries(executable: Path) -> list[str]:
         if words:
             names.append(Path(words[0]).name)
     return names
+
+
+def split_debug_info(executable: Path, stripped: Path, debug: Path) -> None:
+    """Moves the debug sections of `executable` into `debug`; `stripped` is the executable without them, with a
+    .gnu_debuglink to `debug` (objcopy). The symbol table stays, so backtraces still name functions."""
+    commands = (
+        ["objcopy", "--only-keep-debug", str(executable), str(debug)],
+        ["objcopy", "--strip-debug", f"--add-gnu-debuglink={debug}", str(executable), str(stripped)],
+    )
+    for command in commands:
+        try:
+            subprocess.run(command, check=True, capture_output=True, text=True)
+        except (OSError, subprocess.CalledProcessError) as error:
+            detail = error.stderr.strip() if isinstance(error, subprocess.CalledProcessError) else str(error)
+            raise PackageError(f"{' '.join(command[:2])} {executable.name} failed: {detail}") from error
 
 
 def build_type(build_dir: Path) -> str:
@@ -296,8 +335,9 @@ def _check_arguments(root: Path, build_dir: Path, version: str, templates: tuple
 
 
 def _example_entries(build_dir: Path, example: str, platform: Platform, runtime: Path | None, noticed: str,
-                     ldd: LinkedLibraries | None) -> Entries:
-    """The executable, its libraries, its assets and the runtime of one example, relative to its folder."""
+                     ldd: LinkedLibraries | None, symbols: _Symbols | None = None) -> Entries:
+    """The executable, its libraries, its assets and the runtime of one example, relative to its folder; with
+    `symbols`, their debug symbols are added to it."""
     if not _EXAMPLE.match(example):
         raise PackageError(f"'{example}' is not an example name")
     example_dir = build_dir / "examples" / example
@@ -313,6 +353,17 @@ def _example_entries(build_dir: Path, example: str, platform: Platform, runtime:
                     f"{dll.name} would ship without a notice: add its library to {NOTICES} and its DLL to "
                     "NOTICED_DLLS in package_example.py")
             entries.append((dll.name, dll))
+        if symbols is not None:
+            pdb = executable.with_suffix(".pdb")
+            if not pdb.is_file():
+                raise PackageError(f"{pdb} does not exist: build with TESERRA_RELEASE_SYMBOLS=ON (the default) to "
+                                   "package symbols")
+            symbols.add(pdb)
+            # The PDBs of the DLLs, where vcpkg put them next to the DLL (GLFW's port has none).
+            for _, dll in entries[1:]:
+                assert isinstance(dll, Path)
+                if dll.with_suffix(".pdb").is_file():
+                    symbols.add(dll.with_suffix(".pdb"))
     else:
         bundled = sorted(file.name for file in example_dir.glob("*.so*") if file.is_file())
         if bundled:
@@ -324,6 +375,14 @@ def _example_entries(build_dir: Path, example: str, platform: Platform, runtime:
                 f"{executable.name} links {', '.join(foreign)}, which a Linux desktop may not have: link it "
                 "statically, or open it at run time (LINUX_SYSTEM_LIBRARIES in package_example.py lists the "
                 "allowed ones)")
+        if symbols is not None:
+            folder = symbols.staging / example
+            folder.mkdir(parents=True, exist_ok=True)
+            stripped = folder / executable.name
+            debug = folder / f"{executable.name}.debug"
+            symbols.split(executable, stripped, debug)
+            entries[0] = (executable.name, stripped)
+            symbols.add(debug)
     # Files the example loads at run time, from the assets/ folder its build copies next to the executable. The
     # depfiles teserra_add_shaders writes next to its blobs stay out: only the build reads them, and they hold
     # the build machine's paths.
@@ -387,24 +446,46 @@ def package(root: Path, build_dir: Path, example: str, version: str, out_dir: Pa
     return _write_archive(out_dir, name, entries, platform, frozenset({executable}))
 
 
+def symbols_readme(version: str, platform: Platform) -> str:
+    if platform is WINDOWS:
+        use = ("Add this folder to the symbol path of Visual Studio (Tools > Options > Debugging > Symbols) or of\n"
+               "WinDbg (.sympath+), then open the crash's .dmp file: the call stacks show functions, files and lines.")
+    else:
+        use = ("Each <executable>.debug holds the debug sections of the executable of the same name. Resolve an\n"
+               "offset of a crash report's backtrace with: addr2line -f -C -e <executable>.debug <offset>")
+    text = (f"Teserra {version} - debug symbols ({platform.name})\n\n"
+            f"The symbols of the executables in teserra-{version}-{platform.name}-examples, for reading their crash\n"
+            f"reports. They match only those builds.\n\n{use}\n")
+    return _line_endings(text, platform)
+
+
 def package_examples(root: Path, build_dir: Path, version: str, out_dir: Path,
                      feedback_url: str = DEFAULT_FEEDBACK_URL, vc_runtime: Path | None = None,
                      examples: tuple[str, ...] = PACKAGED_EXAMPLES, platform: Platform = WINDOWS,
-                     ldd: LinkedLibraries | None = None) -> Package:
-    """The release archive: every example in `examples` in a folder of its own."""
+                     ldd: LinkedLibraries | None = None, symbols: bool = False,
+                     split: SplitDebugInfo = split_debug_info) -> Package:
+    """The release archive: every example in `examples` in a folder of its own; with `symbols`, also the archive
+    of their debug symbols (Package.symbols)."""
     _check_arguments(root, build_dir, version, (platform.examples_readme,))
     runtime = find_vc_runtime(vc_runtime) if platform is WINDOWS else None
     noticed = (root / NOTICES).read_text(encoding="utf-8")
 
-    entries: Entries = [("README.txt", examples_readme(root, examples, version, feedback_url, platform))]
-    entries += [(file, root / file) for file in ROOT_FILES]
-    entries += [(name, root / source) for name, source in LICENSE_FILES.items()]
-    for example in examples:
-        entries += [(f"{example}/{entry}", source)
-                    for entry, source in _example_entries(build_dir, example, platform, runtime, noticed, ldd)]
-    executables = frozenset(f"{example}/{executable_name(example, platform)}" for example in examples)
-    name = f"teserra-{version}-{platform.name}-examples"
-    return _write_archive(out_dir, name, entries, platform, executables)
+    with tempfile.TemporaryDirectory(prefix="teserra-symbols-") as staging:
+        collected = _Symbols(Path(staging), split, []) if symbols else None
+        entries: Entries = [("README.txt", examples_readme(root, examples, version, feedback_url, platform))]
+        entries += [(file, root / file) for file in ROOT_FILES]
+        entries += [(name, root / source) for name, source in LICENSE_FILES.items()]
+        for example in examples:
+            entries += [(f"{example}/{entry}", source) for entry, source in
+                        _example_entries(build_dir, example, platform, runtime, noticed, ldd, collected)]
+        executables = frozenset(f"{example}/{executable_name(example, platform)}" for example in examples)
+        made = _write_archive(out_dir, f"teserra-{version}-{platform.name}-examples", entries, platform, executables)
+        if collected is None:
+            return made
+        symbol_entries: Entries = [("README.txt", symbols_readme(version, platform)), *collected.entries]
+        made_symbols = _write_archive(out_dir, f"teserra-{version}-{platform.name}-symbols", symbol_entries,
+                                      platform, frozenset())
+    return Package(path=made.path, files=made.files, symbols=made_symbols)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -420,13 +501,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, default=Path("dist"), help="output directory (default: dist)")
     parser.add_argument("--feedback-url", default=DEFAULT_FEEDBACK_URL, help="link printed in the README")
     parser.add_argument("--vc-runtime", type=Path, help="folder with the Visual C++ runtime DLLs (Windows)")
+    parser.add_argument("--symbols", action="store_true",
+                        help="with --all-examples: also the archive of the examples' debug symbols")
     parser.add_argument("--root", type=Path, default=REPO_ROOT, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.symbols and not args.all_examples:
+        parser.error("--symbols needs --all-examples")
     platform = PLATFORMS[args.platform]
     try:
         if args.all_examples:
             made = package_examples(args.root, args.build_dir, args.version, args.out, args.feedback_url,
-                                    args.vc_runtime, platform=platform)
+                                    args.vc_runtime, platform=platform, symbols=args.symbols)
         else:
             made = package(args.root, args.build_dir, args.example, args.version, args.out, args.feedback_url,
                            args.vc_runtime, platform=platform)
@@ -434,6 +519,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"package_example: {error}", file=sys.stderr)
         return 1
     print(f"package_example: {made.path} ({len(made.files)} files)")
+    if made.symbols is not None:
+        print(f"package_example: {made.symbols.path} ({len(made.symbols.files)} files)")
     return 0
 
 
