@@ -1,0 +1,65 @@
+# API reference of Teserra's public headers (#141). Only the settings that differ from Doxygen's defaults.
+# Built by the `API docs` workflow (.github/workflows/api-docs.yml), which publishes it to GitHub Pages; locally,
+# from the repository root:
+#
+#   doxygen docs/api/Doxyfile        # writes build/api-docs/html/index.html
+#
+# Paths are relative to the directory doxygen runs in, the repository root.
+
+PROJECT_NAME           = Teserra
+PROJECT_BRIEF          = "A modern C++20 game engine for indie developers"
+OUTPUT_DIRECTORY       = build/api-docs
+
+# The public headers of every module and backend; their `///` comments are the reference.
+INPUT                  = docs/api/mainpage.md \
+                         engine
+FILE_PATTERNS          = *.hpp
+RECURSIVE              = YES
+EXCLUDE_PATTERNS       = */src/* \
+                         */tests/* \
+                         */third_party/*
+USE_MDFILE_AS_MAINPAGE = docs/api/mainpage.md
+# Includes as games write them: <teserra/core/log.hpp>.
+FULL_PATH_NAMES        = YES
+STRIP_FROM_PATH        = engine
+STRIP_FROM_INC_PATH    = engine/assets/include \
+                         engine/audio/include \
+                         engine/core/include \
+                         engine/debug_ui/include \
+                         engine/ecs/include \
+                         engine/engine/include \
+                         engine/platform/include \
+                         engine/renderer/include \
+                         engine/rhi/include \
+                         engine/rhi/backends/null/include \
+                         engine/rhi/backends/opengl/include \
+                         engine/scene/include
+
+# Everything public is listed, documented or not; `detail` namespaces are internals.
+EXTRACT_ALL            = YES
+EXCLUDE_SYMBOLS        = detail \
+                         *::detail \
+                         *::detail::*
+JAVADOC_AUTOBRIEF      = YES
+QT_AUTOBRIEF           = YES
+BUILTIN_STL_SUPPORT    = YES
+SORT_MEMBER_DOCS       = NO
+
+# The comments are written for readers, not for Doxygen's warnings about undocumented parameters; any other
+# warning fails the build.
+WARN_IF_UNDOCUMENTED   = NO
+WARN_IF_INCOMPLETE_DOC = NO
+WARN_NO_PARAMDOC       = NO
+WARN_AS_ERROR          = FAIL_ON_WARNINGS
+QUIET                  = YES
+
+ENABLE_PREPROCESSING   = YES
+MACRO_EXPANSION        = YES
+PREDEFINED             = TESERRA_ENABLE_ASSERTS=1 \
+                         TESERRA_WITH_PROFILER=1
+
+GENERATE_HTML          = YES
+GENERATE_LATEX         = NO
+HTML_DYNAMIC_SECTIONS  = YES
+GENERATE_TREEVIEW      = YES
+SEARCHENGINE           = YES
