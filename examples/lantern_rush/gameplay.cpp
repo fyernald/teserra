@@ -304,6 +304,9 @@ EnemySpec specOf(EnemyKind kind) {
                     .body = 2.0F};
         case EnemyKind::Guard:
             return {.stats = balance::kGuard, .scale = 1.1F, .radius = 0.4F, .width = 0.65F, .body = 0.85F};
+        case EnemyKind::Spitter:
+            return {
+                .stats = balance::kSpitter, .scale = 0.95F, .radius = 0.34F, .width = 0.58F, .body = 0.75F};
         case EnemyKind::Shade:
             break;
     }
@@ -403,13 +406,16 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
     commands.add<scene::Transform>(
         enemy, scene::Transform{.position = {at, 0.0F}, .scale = {spec.scale, spec.scale, 1.0F}});
     commands.add<scene::SpriteRenderer>(
-        enemy, scene::SpriteRenderer{.tint = kind == EnemyKind::Guard
-                                                 ? Color{.r = 0.6F, .g = 0.78F, .b = 1.0F, .a = 1.0F}
-                                                 : (kind == EnemyKind::Decoy
-                                                        ? kDecoyTint
-                                                        : Color{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F}),
-                                     .layer = layer::kActor,
-                                     .sortDepth = -(at.y - spec.feet())});
+        enemy,
+        scene::SpriteRenderer{.tint = kind == EnemyKind::Guard
+                                          ? Color{.r = 0.6F, .g = 0.78F, .b = 1.0F, .a = 1.0F}
+                                          : (kind == EnemyKind::Decoy
+                                                 ? kDecoyTint
+                                                 : (kind == EnemyKind::Spitter
+                                                        ? Color{.r = 0.6F, .g = 1.0F, .b = 0.5F, .a = 1.0F}
+                                                        : Color{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F})),
+                              .layer = layer::kActor,
+                              .sortDepth = -(at.y - spec.feet())});
     commands.add<scene::Collider>(enemy,
                                   scene::Collider{.size = Vec2{spec.body}, .layer = kEnemyLayer, .mask = 0});
     commands.add<Enemy>(enemy, Enemy{.kind = kind,
@@ -418,7 +424,8 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
                                      .speed = speed,
                                      .xp = spec.stats.xp,
                                      .held = kind == EnemyKind::Decoy,
-                                     .shield = kind == EnemyKind::Guard ? balance::kGuardHits : 0});
+                                     .shield = kind == EnemyKind::Guard ? balance::kGuardHits : 0,
+                                     .spitIn = spitDelay(state.random())});
     if (kind == EnemyKind::Guard) {
         addShield(ctx, art, enemy);
     }
@@ -444,6 +451,10 @@ namespace {
 
 // The mix of the crowd by how hot the round is: torches, then TNT goblins and later barrels.
 EnemyKind nextKind(GameState& state, f32 hot) {
+    const f32 spitterHeat = state.autoplay ? balance::kDemoSpittersFromHeat : balance::kSpittersFromHeat;
+    if (spitterJoins(hot, spitterHeat, state.random())) {
+        return EnemyKind::Spitter;
+    }
     const f32 roll = state.random();
     const f32 guardHeat = state.autoplay ? balance::kDemoGuardFromHeat : balance::kGuardFromHeat;
     if (guardJoins(hot, guardHeat, roll, balance::kWispShare)) {
@@ -468,11 +479,13 @@ void spawnWaves(ecs::SystemContext& ctx) {
     const Vec2 around = playerPosition(ctx, state);
     if (state.stressEnemies > 0) {
         while (state.enemies < state.stressEnemies) {
-            const std::optional<Vec2> at = stressPoint(state, island, around, specOf(EnemyKind::Shade));
+            // Some are spitters, so that blobs from the crowd fly too (#441).
+            const EnemyKind kind = stressSpitter(state.enemies) ? EnemyKind::Spitter : EnemyKind::Shade;
+            const std::optional<Vec2> at = stressPoint(state, island, around, specOf(kind));
             if (!at) {
                 break;
             }
-            spawnEnemy(ctx, state, art, *at, EnemyKind::Shade);
+            spawnEnemy(ctx, state, art, *at, kind);
         }
         return;
     }
@@ -546,7 +559,9 @@ void chase(ecs::SystemContext& ctx) {
         crowd.add({.position = feet, .radius = spec.radius, .velocity = enemy.velocity});
         const Vec2 toBearer = target - at;
         const f32 distance = teserra::math::length(toBearer);
-        const f32 stop = 0.45F + (spec.radius * 0.5F);
+        // A spitter stops where it can spit; the rest come close.
+        const f32 stop =
+            enemy.kind == EnemyKind::Spitter ? balance::kSpitRange : 0.45F + (spec.radius * 0.5F);
         // A stampede or the treasure goblin runs its own way, not to the bearer (#498).
         const Bolting* bolt = state.bolting > 0 ? ctx.tryGet<const Bolting>(entity) : nullptr;
         Wish wish{.moving = bolt != nullptr || distance > stop};
@@ -1911,6 +1926,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .reads<Clone>()
         .after("lantern_embers");
     addGold(level);
+    addSpitters(level);
     addAllies(level);
     systems.add(Phase::Update, "lantern_hurt_player", hurtPlayer)
         .writesResource<GameState>()
@@ -2164,6 +2180,7 @@ void restart(ecs::World& world) {
         world.destroy(entity);
     }
     clearPowers(world);
+    clearSpits(world);
     clearAllies(world);
     clearChiefs(world);
     clearTrials(world);

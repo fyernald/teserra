@@ -39,7 +39,7 @@ enum class EnemyAction : teserra::u8 {
     Attack
 };
 inline constexpr teserra::usize kActionCount = 3;
-inline constexpr teserra::usize kEnemyKindCount = 6;
+inline constexpr teserra::usize kEnemyKindCount = 7;
 
 /// The archer's shots by where they aim, from straight up to straight down (its left side is mirrored).
 inline constexpr teserra::usize kShotCount = 5;
