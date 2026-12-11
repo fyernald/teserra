@@ -9,6 +9,7 @@ on:
     paths:
       - "engine/core/**"
       - "engine/ecs/**"
+      - "engine/renderer/**"
       - "benchmarks/**"
   workflow_dispatch:
 
@@ -75,6 +76,8 @@ jobs:
           Get-Content ecs-bench.txt
           build/${{ env.PRESET }}/benchmarks/teserra_core_bench.exe "[arena]" --benchmark-samples 50 --reporter console --out core-bench.txt
           Get-Content core-bench.txt
+          build/${{ env.PRESET }}/benchmarks/teserra_sprite_bench.exe "[sprites]" --benchmark-samples 50 --reporter console --out sprite-bench.txt
+          Get-Content sprite-bench.txt
 
       - name: Upload results
         uses: actions/upload-artifact@v7
@@ -83,3 +86,4 @@ jobs:
           path: |
             ecs-bench.txt
             core-bench.txt
+            sprite-bench.txt
