@@ -14,6 +14,7 @@ teserra_add_module(platform LAYER 1
         include/teserra/platform/mouse_button.hpp
         include/teserra/platform/opengl_context.hpp
         include/teserra/platform/platform.hpp
+        include/teserra/platform/system_info.hpp
         include/teserra/platform/window.hpp
 )
 
@@ -30,6 +31,7 @@ target_sources(teserra_platform PRIVATE
     src/common/key.cpp
     src/common/mouse_button.cpp
     src/common/native_file_system.cpp
+    src/common/system_info.cpp
 )
 
 # OS services: the parts of the file system only the OS knows (executable and user-data directories), loading
@@ -40,15 +42,17 @@ if(WIN32)
         src/windows/crash_handler_windows.cpp
         src/windows/dynamic_library_windows.cpp
         src/windows/file_system_windows.cpp
+        src/windows/system_info_windows.cpp
     )
-    # SHGetKnownFolderPath (shell32), CoTaskMemFree (ole32), the FOLDERID_* GUIDs (uuid) and
-    # MiniDumpWriteDump (dbghelp).
-    target_link_libraries(teserra_platform PRIVATE shell32 ole32 uuid dbghelp)
+    # SHGetKnownFolderPath (shell32), CoTaskMemFree (ole32), the FOLDERID_* GUIDs (uuid),
+    # MiniDumpWriteDump (dbghelp) and RegGetValueW (advapi32).
+    target_link_libraries(teserra_platform PRIVATE shell32 ole32 uuid dbghelp advapi32)
     set(TESERRA_PLATFORM_OS_SERVICES ON)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_sources(teserra_platform PRIVATE
         src/linux/crash_handler_linux.cpp
         src/posix/dynamic_library_posix.cpp
+        src/linux/system_info_linux.cpp
         src/posix/file_system_posix.cpp
     )
     # dlopen and dlsym: in libdl on older C libraries, in libc since glibc 2.34 (CMAKE_DL_LIBS is then empty).
