@@ -20,6 +20,16 @@ int instrumented(std::string_view system) {
     return 42;
 }
 
+// Zones side by side in one scope, after the function's, as GlSwapchain::present() has: Tracy's ZoneScoped
+// names every zone variable alike, so this did not compile (#425).
+int sharedScope() {
+    TESERRA_PROFILE_FUNCTION();
+    TESERRA_PROFILE_SCOPE("first");
+    TESERRA_PROFILE_SCOPE("second");
+    TESERRA_PROFILE_SCOPE_DYNAMIC(std::string_view{"third"});
+    return 7;
+}
+
 } // namespace
 
 // Tracy only records while a viewer is connected (the on-demand feature), so zones without one are cheap
@@ -27,6 +37,7 @@ int instrumented(std::string_view system) {
 TEST_CASE("profile: macros record Tracy zones when profiling is on", "[core][profile]") {
     TESERRA_PROFILE_THREAD_NAME("Test");
     CHECK(instrumented("move_player") == 42);
+    CHECK(sharedScope() == 7);
     int block = 0;
     TESERRA_PROFILE_ALLOC(&block, sizeof(block));
     TESERRA_PROFILE_FREE(&block);

@@ -68,7 +68,10 @@ static_assert(::teserra::kVsyncWaitZoneName == TESERRA_DETAIL_VSYNC_WAIT_NAME);
 #include <cstring>
 #include <string_view>
 
-#define TESERRA_DETAIL_TRACY_SCOPE(name) ZoneScopedN(name)
+// ZoneNamed rather than ZoneScoped: the zone variable is named by line, so two zones fit in one scope (the
+// function's and a part of it, as GlSwapchain::present() has).
+#define TESERRA_DETAIL_TRACY_SCOPE(name)                                                                     \
+    ZoneNamedN(TESERRA_PROFILE_CONCAT(teserraTracyZone, __LINE__), name, true)
 // A transient zone: its source location carries the name, so the viewer and its exports group the zones
 // of each system or pass under their own names, not under the function that ran them.
 #define TESERRA_DETAIL_TRACY_SCOPE_DYNAMIC(name)                                                             \
@@ -77,7 +80,8 @@ static_assert(::teserra::kVsyncWaitZoneName == TESERRA_DETAIL_VSYNC_WAIT_NAME);
         TracyLine, TracyFile, std::strlen(TracyFile), TracyFunction, std::strlen(TracyFunction),             \
         TESERRA_PROFILE_CONCAT(teserraZoneName, __LINE__).data(),                                            \
         TESERRA_PROFILE_CONCAT(teserraZoneName, __LINE__).size(), -1, true)
-#define TESERRA_DETAIL_TRACY_FUNCTION() ZoneScoped
+#define TESERRA_DETAIL_TRACY_FUNCTION()                                                                      \
+    ZoneNamed(TESERRA_PROFILE_CONCAT(teserraTracyFunction, __LINE__), true)
 #define TESERRA_PROFILE_FRAME_MARK() FrameMark
 #define TESERRA_PROFILE_ALLOC(ptr, size) TracyAlloc(ptr, size)
 #define TESERRA_PROFILE_FREE(ptr) TracyFree(ptr)
