@@ -109,6 +109,7 @@ Replace `src/main.cpp` with the program below. It adds coins in a ring around th
 - **Commands.** A system must not destroy entities while it loops over them; `ctx.commands().destroy()` records the change and applies it at the end of the phase.
 - **Ordering.** `.after("move_player")` makes the check see this frame's hero position.
 - **Logging.** `TESERRA_LOG_INFO` writes to the console and to `teserra.log` next to the executable (`AppConfig::logFile`).
+- **Crash reports.** A game that sets `AppConfig::userDataName` gets a crash report (a minidump on Windows, a backtrace on Linux) in the `crashes` folder of its user data directory when it crashes; `AppConfig::crashReports = false` turns it off ([crash capture](../architecture/platform-abstraction.md#crash-capture)).
 
 Draw a 16x16 `coin.png` and put it in `assets/`, or copy `hero.png` to try it out. A missing file shows a magenta and black checkerboard and logs an error, and the game keeps running.
 

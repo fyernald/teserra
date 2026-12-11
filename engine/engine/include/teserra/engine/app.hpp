@@ -157,6 +157,12 @@ struct AppConfig {
     /// replaces it (tests and tools point it at a temporary directory). If the folder cannot be created, a
     /// warning is logged and the game runs without "user://": loading finds no save and saving fails.
     std::string userDataName{};
+    /// Writes a report into "user://crashes" when the process crashes, a minidump on Windows and a backtrace
+    /// on Linux (platform::installCrashHandler, docs/architecture/platform-abstraction.md#crash-capture).
+    /// Needs a "user" mount (userDataName); without one nothing is installed and no folder is created. The
+    /// handler is process-wide: a second App only changes where reports go. Failing to install it logs a
+    /// warning.
+    bool crashReports = true;
     /// The log file the App writes beside the console output, so a tester has a log to attach; relative
     /// to the executable's directory unless absolute, empty for none. The App sets up the log only if
     /// nothing has called log::configure() before it (log::isConfigured()). A file that cannot be opened

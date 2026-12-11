@@ -6,6 +6,7 @@
 #include <teserra/core/log.hpp>
 #include <teserra/core/profile.hpp>
 #include <teserra/engine/default_font.hpp>
+#include <teserra/platform/crash_handler.hpp>
 #include <teserra/renderer/assets.hpp>
 #include <teserra/renderer/debug_pass.hpp>
 #include <teserra/renderer/font.hpp>
@@ -129,6 +130,12 @@ constexpr std::string_view kUserMount = "user";
            ((drive >= 'A' && drive <= 'Z') || (drive >= 'a' && drive <= 'z'));
 }
 
+// A path made from a UTF-8 std::string; read as is, it would be in the ANSI code page on Windows.
+std::filesystem::path utf8Path(const std::string& path) {
+    return std::filesystem::path{
+        std::u8string_view{reinterpret_cast<const char8_t*>(path.data()), path.size()}};
+}
+
 // Sends the log to the console and to AppConfig::logFile, unless the game (or a test runner) configured it
 // before the App. Without a log file the game still runs, so failures only warn.
 void configureLog(const std::string& logFile, platform::FileSystem& fileSystem) {
@@ -145,11 +152,22 @@ void configureLog(const std::string& logFile, platform::FileSystem& fileSystem) 
         }
         path = *executableDirectory + '/' + path;
     }
-    // The path is UTF-8; a path made from a plain std::string would read it in the ANSI code page on Windows.
-    const std::filesystem::path file{
-        std::u8string_view{reinterpret_cast<const char8_t*>(path.data()), path.size()}};
-    if (const Result<void> configured = log::configure({.filePath = file}); !configured) {
+    if (const Result<void> configured = log::configure({.filePath = utf8Path(path)}); !configured) {
         TESERRA_LOG_WARN(LogCategory::App, "No log file: {}", configured.error());
+    }
+}
+
+// Where a crash writes its report: the "crashes" folder of the user mount. A game without a user:// has
+// nowhere to put one, and a handler that cannot be installed leaves the game running without reports.
+void installCrashReports(const assets::MountTable& mounts) {
+    const std::optional<std::string_view> user = mounts.directory(kUserMount);
+    if (!user) {
+        return;
+    }
+    const std::string directory = std::string(*user) + "/crashes";
+    if (const Result<void> installed = platform::installCrashHandler({.directory = utf8Path(directory)});
+        !installed) {
+        TESERRA_LOG_WARN(LogCategory::App, "No crash reports: {}", installed.error());
     }
 }
 
@@ -188,9 +206,15 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
     TESERRA_TRY_ASSIGN(m_platform, std::move(platform));
     configureLog(m_config.logFile, m_platform->fileSystem()); // first, so a failed start is in the file
     TESERRA_TRY(applyCommandLine(m_config));
+    TESERRA_TRY(mountAssets());
+    if (m_config.crashReports) {
+        // Before the workers start: on Linux only the installing thread gets the alternate signal stack.
+        // mountAssets() made the table.
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
+        installCrashReports(*m_mounts);
+    }
     m_jobs = std::make_unique<JobSystem>(JobSystemConfig{.workerThreads = m_config.workerThreads});
     TESERRA_LOG_DEBUG(LogCategory::App, "Job system: {} worker threads", m_jobs->workerCount());
-    TESERRA_TRY(mountAssets());
 
     TESERRA_TRY_ASSIGN(m_window, m_platform->createWindow({
                                      .title = m_config.title,
