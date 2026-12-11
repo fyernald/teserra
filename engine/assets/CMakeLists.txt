@@ -6,13 +6,17 @@ teserra_add_module(assets LAYER 2
         include/teserra/assets/asset_registry.hpp
         include/teserra/assets/image.hpp
         include/teserra/assets/json.hpp
+        include/teserra/assets/json_writer.hpp
         include/teserra/assets/mount_table.hpp
+        include/teserra/assets/save_data.hpp
         include/teserra/assets/tiled.hpp
     SOURCES
         src/asset_registry.cpp
         src/image.cpp
         src/json.cpp
+        src/json_writer.cpp
         src/mount_table.cpp
+        src/save_data.cpp
         src/tiled.cpp
 )
 

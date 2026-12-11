@@ -150,6 +150,13 @@ struct AppConfig {
     /// those defaults may be missing. Initialization fails if a listed directory does not exist, or a scheme
     /// is invalid or listed twice.
     std::vector<AssetMount> mounts{};
+    /// The name of the game's folder in the user's data directory (`%APPDATA%\<name>` on Windows,
+    /// `$XDG_DATA_HOME/<name>` or `~/.local/share/<name>` on Linux), mounted writable as "user://" for saves
+    /// and settings (docs/architecture/assets.md#save-data). Empty mounts nothing, so a game that saves
+    /// nothing creates no folder. The folder is created if it does not exist. A "user" entry in `mounts`
+    /// replaces it (tests and tools point it at a temporary directory). If the folder cannot be created, a
+    /// warning is logged and the game runs without "user://": loading finds no save and saving fails.
+    std::string userDataName{};
     /// The log file the App writes beside the console output, so a tester has a log to attach; relative
     /// to the executable's directory unless absolute, empty for none. The App sets up the log only if
     /// nothing has called log::configure() before it (log::isConfigured()). A file that cannot be opened

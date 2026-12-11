@@ -195,7 +195,30 @@ mounts.readFile("assets://sprites/hero.png");  // Result<std::vector<std::byte>>
 mounts.resolve("assets://../save.dat");         // InvalidArgument
 ```
 
-- **Today** (`<teserra/assets/mount_table.hpp>`, #82): `MountTable` with `mount()`, `unmount()`, `directory()`, `resolve()` and `readFile()`, whose errors name the virtual path; a scheme without a mount is `NotFound`. `engine::App` owns one on the platform's file system (`app.mounts()`): `AppConfig::mounts` (`{scheme, directory}`) adds schemes or replaces the defaults, a relative directory is relative to the executable's directory, and initialization fails if a listed directory does not exist or a scheme is invalid or listed twice. The default directories may be missing, so a game without files still starts. Built-in engine assets (the sprite shaders) are still embedded in the renderer, so `engine://` has nothing to read yet.
+- **Today** (`<teserra/assets/mount_table.hpp>`, #82): `MountTable` with `mount()`, `unmount()`, `directory()`, `resolve()`, `readFile()` and `writeFile()`, whose errors name the virtual path; a scheme without a mount is `NotFound`. `engine::App` owns one on the platform's file system (`app.mounts()`): `AppConfig::mounts` (`{scheme, directory}`) adds schemes or replaces the defaults, a relative directory is relative to the executable's directory, and initialization fails if a listed directory does not exist or a scheme is invalid or listed twice. The default directories may be missing, so a game without files still starts. Built-in engine assets (the sprite shaders) are still embedded in the renderer, so `engine://` has nothing to read yet.
+
+## Save data
+
+A game keeps its progress and settings in the user's data directory, not next to the executable (#442). The directory (`FileSystem::userDataDirectory()`: `%APPDATA%\<name>` on Windows, `$XDG_DATA_HOME/<name>` or `~/.local/share/<name>` on Linux) and the replace-by-rename write of `FileSystem::writeFile()` come from the platform layer ([platform-abstraction.md](platform-abstraction.md)); this is the part on top.
+
+- **`user://`:** `AppConfig::userDataName` mounts that directory as `user://`, writable. Empty (the default) mounts nothing, so a game that saves nothing creates no folder. A `user` entry in `AppConfig::mounts` replaces it, which is how tests and tools use a temporary directory. If the folder cannot be created the game runs without the mount, with a warning: loading finds no save and saving fails.
+- **Writing:** `MountTable::writeFile("user://progress.json", bytes)` resolves the path like `readFile()` and writes `<file>.tmp`, then replaces the file with it, so a crash while writing leaves the previous file. The mount's directory must exist.
+- **`JsonWriter`** (`<teserra/assets/json_writer.hpp>`): builds JSON text with `beginObject()`, `key()`, `integer()`, `number()`, `string()` and the rest. The parser in `json.hpp` stays read-only. Strings are escaped, a real number is written so that it reads back exactly, and NaN and infinity become `null`. A mistake in the call order asserts in debug builds.
+- **`SaveData`** (`<teserra/assets/save_data.hpp>`): one JSON object at a virtual path, whose first member is `"version"`.
+
+```cpp
+assets::SaveData save{app.mounts(), "user://progress.json"};
+assets::SaveLoad loaded = save.load();           // never fails
+if (loaded.status == assets::SaveStatus::Loaded) {
+    const i64 embers = loaded.document->root()["embers"].asInt().value_or(0);
+    // loaded.version tells which layout the file has, so an older file can be migrated
+}                                                 // Missing or Corrupt: use the defaults
+(void)save.save(1, [&](assets::JsonWriter& json) { json.key("embers").integer(embers); });
+```
+
+- **Load never fails:** a missing file is `SaveStatus::Missing` (a first run). A file that cannot be parsed, is not an object or has no integer `"version"` is `SaveStatus::Corrupt`: a warning is logged, its bytes are written to `<path>.bad` (replacing an older one) so the player's data can be recovered by hand, and the game starts with its defaults. The file itself is left alone until the next `save()` replaces it.
+- **Migrations are the game's:** the engine writes and checks the `"version"` member only. Reading older layouts is a `switch` in the game on `SaveLoad::version`.
+- **Not here:** cloud saves, encryption, binary formats, save slots. Unknown members are kept by nobody: a game writes everything it wants to keep.
 
 ## Hot reload
 
