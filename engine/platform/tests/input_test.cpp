@@ -6,7 +6,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <initializer_list>
+#include <set>
 #include <string>
+#include <string_view>
 
 using namespace teserra;
 using namespace teserra::platform;
@@ -390,10 +392,25 @@ TEST_CASE("Input: triggers have their own deadzone", "[platform][input][gamepad]
     CHECK(input.gamepadDeadzones().trigger == 0.0F);
 }
 
-TEST_CASE("Input: gamepad names", "[platform][input][gamepad]") {
+TEST_CASE("Input: every gamepad button and axis has a unique name", "[platform][input][gamepad]") {
+    std::set<std::string_view> buttons;
+    for (usize index = 0; index < kGamepadButtonCount; ++index) {
+        const std::string_view name = gamepadButtonName(static_cast<GamepadButton>(index));
+        CAPTURE(index, name);
+        CHECK_FALSE(name.empty());
+        CHECK(buttons.insert(name).second);
+    }
+    std::set<std::string_view> axes;
+    for (usize index = 0; index < kGamepadAxisCount; ++index) {
+        const std::string_view name = gamepadAxisName(static_cast<GamepadAxis>(index));
+        CAPTURE(index, name);
+        CHECK_FALSE(name.empty());
+        CHECK(axes.insert(name).second);
+    }
     CHECK(gamepadButtonName(GamepadButton::South) == "South");
-    CHECK(gamepadButtonName(GamepadButton::DpadLeft) == "DpadLeft");
-    CHECK(gamepadAxisName(GamepadAxis::RightTrigger) == "RightTrigger");
+    CHECK(gamepadButtonName(GamepadButton::DpadLeft) == "DpadLeft"); // the last button
+    CHECK(gamepadAxisName(GamepadAxis::LeftX) == "LeftX");
+    CHECK(gamepadAxisName(GamepadAxis::RightTrigger) == "RightTrigger"); // the last axis
 }
 
 #if TESERRA_ENABLE_ASSERTS
