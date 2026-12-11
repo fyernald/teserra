@@ -358,6 +358,10 @@ private:
     void beginTimedGroup(std::string_view label);
     void endTimedGroup();
     DeviceLimits m_limits{};
+    // The driver's storage buffer binding points and the storage blocks a vertex shader may read. GL 4.5
+    // guarantees only 8 and 0, so layouts that need more are refused instead of the device.
+    u32 m_storageBufferBindings = 0;
+    u32 m_vertexStorageBlocks = 0;
     bool m_validate = false;
     std::thread::id m_thread;
 

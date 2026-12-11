@@ -24,7 +24,8 @@ teserra_add_header_check(rhi_opengl)
 
 # Shaders of the GPU tests, compiled and embedded: <rhi_opengl_tests/shaders.hpp> declares
 # teserra::test::shaders::kBindingSetsVert, kBindingSetsFrag, kInstanceIndexVert, kInstanceIndexFrag,
-# kPushConstantsVert, kPushConstantsFrag, kSampledVert, kSampledFrag, kVertexColorVert and kVertexColorFrag.
+# kPushConstantsVert, kPushConstantsFrag, kSampledVert, kSampledFrag, kStorageFrag, kVertexColorVert and
+# kVertexColorFrag.
 teserra_add_shaders(teserra_rhi_opengl_tests EMBED
     NAMESPACE teserra::test::shaders
     HEADER rhi_opengl_tests/shaders.hpp
@@ -37,6 +38,7 @@ teserra_add_shaders(teserra_rhi_opengl_tests EMBED
         shaders/push_constants.frag
         shaders/sampled.vert
         shaders/sampled.frag
+        shaders/storage.frag
         shaders/vertex_color.vert
         shaders/vertex_color.frag
 )

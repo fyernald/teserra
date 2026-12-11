@@ -226,7 +226,7 @@ Text follows [ADR-0031](../adr/0031-text-msdf-fonts.md): fonts are MSDF glyph at
 - **Simulation on the CPU**, in the `teserra.particles` system (PostUpdate, after the transforms): age and move each particle, swap-remove the dead, then emit up to `maxParticles`. A per-emitter xorshift sequence (`seed`, or one derived from the entity) makes runs repeatable.
 - **Drawn as sprites.** Render extraction adds one `SpriteDrawItem` per live particle, after the texts; an emitter is culled as a whole, on the box around its particles. They batch and sort with every other sprite, so no pass or pipeline of their own.
 - **No allocation in steady state:** an emitter reserves storage for its cap on its first update.
-- 10,000 live particles take about 20 µs to simulate and 100 µs to extract in Release on Desktop A ([benchmarks](../../benchmarks/README.md)). GPU particles (compute) wait for a backend with storage buffers (#190).
+- 10,000 live particles take about 20 µs to simulate and 100 µs to extract in Release on Desktop A ([benchmarks](../../benchmarks/README.md)). GPU particles also wait for compute pipelines; the OpenGL backend binds storage buffers since #190.
 
 ## 2D lighting
 

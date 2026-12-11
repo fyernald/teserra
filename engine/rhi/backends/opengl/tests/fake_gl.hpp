@@ -49,9 +49,15 @@ struct FakeGlState {
     std::string vendor = "Teserra tests";
     std::vector<std::string> extensions{"GL_KHR_debug"};
     std::map<GLenum, GLint> integers{
-        {GL_MAX_UNIFORM_BUFFER_BINDINGS, 84}, {GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, 192},
-        {GL_MAX_TEXTURE_SIZE, 16384},         {GL_MAX_ARRAY_TEXTURE_LAYERS, 2048},
-        {GL_MAX_UNIFORM_BLOCK_SIZE, 65536},   {GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, 64},
+        {GL_MAX_UNIFORM_BUFFER_BINDINGS, 84},
+        {GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, 192},
+        {GL_MAX_TEXTURE_SIZE, 16384},
+        {GL_MAX_ARRAY_TEXTURE_LAYERS, 2048},
+        {GL_MAX_UNIFORM_BLOCK_SIZE, 65536},
+        {GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, 64},
+        {GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT, 32},
+        {GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS, 96},
+        {GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS, 16},
     };
     GLfloat maxAnisotropy = 16.0F;
     /// Functions that getProcAddress() does not find, e.g. "glGetString".
@@ -189,6 +195,7 @@ inline std::string name(GLenum value) {
         {GL_DEBUG_TYPE_POP_GROUP, "GL_DEBUG_TYPE_POP_GROUP"},
         {GL_DONT_CARE, "GL_DONT_CARE"},
         {GL_UNIFORM_BUFFER, "GL_UNIFORM_BUFFER"},
+        {GL_SHADER_STORAGE_BUFFER, "GL_SHADER_STORAGE_BUFFER"},
         {GL_SAMPLER, "GL_SAMPLER"},
         {GL_TEXTURE_MIN_FILTER, "GL_TEXTURE_MIN_FILTER"},
         {GL_TEXTURE_MAG_FILTER, "GL_TEXTURE_MAG_FILTER"},
