@@ -127,7 +127,9 @@ The first piece of crash reporting (#358). `installCrashHandler()` is called onc
 
 **Tests:** `crash_probe.cpp` installs the handler and crashes in the way its argument asks (`null-write`, `abort`, `fatal`, `stack-overflow`); `teserra_add_abort_test` expects the `Crash report:` line, printed only once a non-empty report exists. `crash_report_test.cpp` covers the report names and the directory.
 
-**Not yet:** the App does not install it (it needs the user data directory of #442 to write to), and the report bundle (log tail, versions, machine), the opt-in upload and the symbol archives are the next pieces of #358.
+**In an App:** `engine::App` installs the handler itself (`AppConfig::crashReports`, on by default) once its mounts exist, with the `crashes` folder of `user://` as the directory, so a game that sets `AppConfig::userDataName` gets reports in `%APPDATA%\<name>\crashes` (`~/.local/share/<name>/crashes` on Linux) without a line of its own. Without a `user://` mount there is nowhere to write and nothing is installed. It happens before the job system starts its workers, because on Linux only the installing thread gets the alternate signal stack.
+
+**Not yet:** the report bundle (log tail, versions, machine), the opt-in upload and the triage tooling are the next pieces of #358.
 
 ## Selection mechanism
 

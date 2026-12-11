@@ -17,6 +17,7 @@
 #include <array>
 #include <chrono>
 #include <cstddef>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -120,8 +121,9 @@ TEST_CASE("App: userDataName mounts user:// in the user's data directory", "[eng
         CHECK_FALSE(files.exists("/user"));
     }
     SECTION("set: user:// is the folder of the game, which can be written") {
-        App app{{.title = "User test", .backend = std::nullopt, .userDataName = "lantern"},
-                std::move(platform)};
+        App app{
+            {.title = "User test", .backend = std::nullopt, .userDataName = "lantern", .crashReports = false},
+            std::move(platform)};
         REQUIRE(app.isInitialized());
         CHECK(app.mounts().directory("user") == "/user/lantern");
         CHECK(app.mounts().size() == 3);
@@ -134,12 +136,42 @@ TEST_CASE("App: userDataName mounts user:// in the user's data directory", "[eng
         App app{{.title = "User test",
                  .backend = std::nullopt,
                  .mounts = {{.scheme = "user", .directory = "/tmp/test"}},
-                 .userDataName = "lantern"},
+                 .userDataName = "lantern",
+                 .crashReports = false},
                 std::move(platform)};
         REQUIRE(app.isInitialized());
         CHECK(app.mounts().directory("user") == "/tmp/test");
         CHECK_FALSE(files.exists("/user"));
     }
+}
+
+TEST_CASE("App: crash reports go to the crashes folder of user://", "[engine][app][crash]") {
+    // The crash handler writes real files, so this uses a real folder, not the in-memory file system.
+    const std::filesystem::path root =
+        std::filesystem::temp_directory_path() / "teserra_app_crash_reports_test";
+    std::filesystem::remove_all(root);
+    const auto user = root / "user";
+    const auto userMount = std::vector<AssetMount>{{.scheme = "user", .directory = user.generic_string()}};
+    std::filesystem::create_directories(user);
+
+    SECTION("with a user mount the folder is made") {
+        App app{{.title = "Crash test", .backend = std::nullopt, .mounts = userMount},
+                std::make_unique<test::HeadlessPlatform>()};
+        REQUIRE(app.isInitialized());
+        CHECK(std::filesystem::is_directory(user / "crashes"));
+    }
+    SECTION("crashReports = false makes no folder") {
+        App app{{.title = "Crash test", .backend = std::nullopt, .mounts = userMount, .crashReports = false},
+                std::make_unique<test::HeadlessPlatform>()};
+        REQUIRE(app.isInitialized());
+        CHECK_FALSE(std::filesystem::exists(user / "crashes"));
+    }
+    SECTION("without a user mount nothing is installed and the App still starts") {
+        App app{{.title = "Crash test", .backend = std::nullopt}, std::make_unique<test::HeadlessPlatform>()};
+        REQUIRE(app.isInitialized());
+        CHECK_FALSE(std::filesystem::exists(root / "crashes"));
+    }
+    std::filesystem::remove_all(root);
 }
 
 TEST_CASE("App: a listed directory that does not exist fails initialization", "[engine][app][assets]") {
