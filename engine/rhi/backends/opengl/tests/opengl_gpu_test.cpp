@@ -12,6 +12,7 @@
 
 #include "gl_device.hpp"
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 #include <glad/gl.h>
 #include <rhi_opengl_tests/shaders.hpp>
 
@@ -31,6 +32,7 @@
 
 using namespace teserra;
 using namespace teserra::rhi;
+using Catch::Matchers::ContainsSubstring;
 
 namespace {
 
@@ -197,6 +199,9 @@ TEST_CASE("OpenGL backend (GPU): creates a device on the window's context", "[rh
     REQUIRE(created.has_value());
     Device& device = **created;
     CHECK(device.backend() == Backend::OpenGL);
+    INFO(device.info().name << " / " << device.info().vendor << " / " << device.info().driver);
+    CHECK_FALSE(device.info().name.empty());
+    CHECK_THAT(device.info().driver, ContainsSubstring("OpenGL 4."));
 
     const DeviceLimits minimums{};
     CHECK(device.limits().maxTextureDimension2D >= minimums.maxTextureDimension2D);

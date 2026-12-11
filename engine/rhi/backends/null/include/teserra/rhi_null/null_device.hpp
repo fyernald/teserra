@@ -90,6 +90,8 @@ public:
     [[nodiscard]] Backend backend() const noexcept override { return Backend::Null; }
     /// The guaranteed minimums of DeviceLimits.
     [[nodiscard]] const DeviceLimits& limits() const noexcept override { return m_limits; }
+    /// "Null device" by "Teserra", without a driver.
+    [[nodiscard]] const DeviceInfo& info() const noexcept override { return m_info; }
 
     [[nodiscard]] Result<BufferHandle> createBuffer(const BufferDesc& desc) override;
     [[nodiscard]] Result<TextureHandle> createTexture(const TextureDesc& desc) override;
@@ -233,6 +235,7 @@ private:
     void releaseCompleted();
 
     DeviceLimits m_limits{};
+    DeviceInfo m_info{.name = "Null device", .vendor = "Teserra", .driver = {}};
     bool m_validate;
     HandlePool<Object<BufferDesc>, BufferTag> m_buffers;
     HandlePool<Object<TextureDesc>, TextureTag> m_textures;
