@@ -45,6 +45,7 @@ public:
 
     [[nodiscard]] Backend backend() const noexcept override { return m_backend; }
     [[nodiscard]] const DeviceLimits& limits() const noexcept override { return m_limits; }
+    [[nodiscard]] const DeviceInfo& info() const noexcept override { return m_info; }
 
     [[nodiscard]] Result<BufferHandle> createBuffer(const BufferDesc& /*desc*/) override {
         return BufferHandle{0, 1};
@@ -107,6 +108,7 @@ public:
 private:
     Backend m_backend;
     DeviceLimits m_limits{};
+    DeviceInfo m_info{.name = "Fake", .vendor = {}, .driver = {}};
     CommandList m_commands;
     std::unique_ptr<FakeSwapchain> m_swapchain;
 };

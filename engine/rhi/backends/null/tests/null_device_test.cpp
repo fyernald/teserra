@@ -146,6 +146,13 @@ TEST_CASE("Null backend: offered for Backend::Null, with or without a window", "
     CHECK((*windowed)->swapchain()->format() == Format::Bgra8Srgb);
 }
 
+TEST_CASE("Null backend: info() names the device", "[rhi_null]") {
+    const auto device = null::createHeadlessDevice();
+    CHECK(device->info().name == "Null device");
+    CHECK(device->info().vendor == "Teserra");
+    CHECK(device->info().driver.empty());
+}
+
 TEST_CASE("Null backend: resources keep copies of their descriptors", "[rhi_null]") {
     const auto device = null::createHeadlessDevice();
     CHECK(device->limits().maxTextureDimension2D == DeviceLimits{}.maxTextureDimension2D);

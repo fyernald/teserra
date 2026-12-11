@@ -243,6 +243,9 @@ Result<void> GlDevice::initialize(const DeviceDesc& desc, platform::Window& wind
     m_swapchain = std::make_unique<GlSwapchain>(*this, m_context, desc.swapchain, window.framebufferSize());
     m_gpuProfiler = std::make_unique<GpuProfiler>(m_gl);
 
+    m_info = {.name = std::string(glString(m_gl, GL_RENDERER)),
+              .vendor = std::string(glString(m_gl, GL_VENDOR)),
+              .driver = "OpenGL " + std::string(glString(m_gl, GL_VERSION))};
     TESERRA_LOG_INFO(LogCategory::Rhi, "OpenGL device: {} ({}), OpenGL {}", glString(m_gl, GL_RENDERER),
                      glString(m_gl, GL_VENDOR), glString(m_gl, GL_VERSION));
     return {};

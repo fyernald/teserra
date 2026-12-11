@@ -176,6 +176,7 @@ public:
 
     [[nodiscard]] Backend backend() const noexcept override { return Backend::OpenGL; }
     [[nodiscard]] const DeviceLimits& limits() const noexcept override { return m_limits; }
+    [[nodiscard]] const DeviceInfo& info() const noexcept override { return m_info; }
 
     [[nodiscard]] Result<BufferHandle> createBuffer(const BufferDesc& desc) override;
     [[nodiscard]] Result<TextureHandle> createTexture(const TextureDesc& desc) override;
@@ -358,6 +359,7 @@ private:
     void beginTimedGroup(std::string_view label);
     void endTimedGroup();
     DeviceLimits m_limits{};
+    DeviceInfo m_info{};
     // The driver's storage buffer binding points and the storage blocks a vertex shader may read. GL 4.5
     // guarantees only 8 and 0, so layouts that need more are refused instead of the device.
     u32 m_storageBufferBindings = 0;

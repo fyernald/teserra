@@ -37,6 +37,7 @@ classDiagram
       +frameSlot() u32
       +swapchain() Swapchain*
       +limits() DeviceLimits
+      +info() DeviceInfo
     }
     class Swapchain {
       +acquireNextImage() TextureHandle
@@ -169,6 +170,8 @@ struct SamplerDesc {
 ```
 
 `Format` is an engine enum (`Undefined`, `R8Unorm`, `Rg8Unorm`, `Rgba8Unorm`, `Rgba8Srgb`, `Bgra8Unorm`, `Bgra8Srgb`, `Rgb10A2Unorm`, `R16Float`, `Rg16Float`, `Rgba16Float`, `R32Float`, `Rg32Float`, `Rgba32Float`, `R32Uint`, `Depth16Unorm`, `Depth24UnormStencil8`, `Depth32Float`, `Depth32FloatStencil8`) with a `formatInfo()` table (name, bytes per texel, components, depth/stencil flags, sRGB flag). `Depth24UnormStencil8` is missing on some Vulkan devices; `Depth32FloatStencil8` is the portable stencil format. Vertex attribute formats use a separate `VertexFormat` enum (`Float` … `Float4`, `Unorm8x4`, `Uint8x4`, `Uint16x2`, `Uint32`) with `vertexFormatInfo()`.
+
+**Device info.** `Device::info()` is a `DeviceInfo` of three strings, `name` (the GPU), `vendor` and `driver` (driver and API version, e.g. `OpenGL 4.6.0 NVIDIA 617.42`), set when the device is created; empty where the driver does not tell. The logs, the Profiler window and the crash session of #358 read it; a Vulkan device fills it from its physical device properties.
 
 **Limits.** The `k*` constants of `<teserra/rhi/limits.hpp>` are bounds of the API, equal on every backend; they size the fixed arrays below and are checked when recording: `kMaxColorAttachments = 4`, `kMaxVertexBuffers = 8`, `kMaxVertexAttributes = 16`, `kMaxBindGroups = 4`, `kMaxBindingsPerGroup = 8`, `kMaxDynamicOffsets = 8`, `kMaxDebugLabelLength = 255`, `kMaxFramesInFlight = 2`. What the hardware allows is in `DeviceLimits` (`maxTextureDimension2D`, `maxTextureArrayLayers`, `uniformBufferOffsetAlignment`, `maxUniformBufferRange`, `storageBufferOffsetAlignment`, `maxSamplerAnisotropy`), whose defaults are the minimums every backend guarantees.
 

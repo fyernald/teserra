@@ -22,6 +22,7 @@
 #include <cstddef>
 #include <memory>
 #include <span>
+#include <string>
 #include <string_view>
 #include <type_traits>
 
@@ -40,6 +41,17 @@ enum class Backend : u8 {
 
 /// Name of a backend, e.g. "OpenGL".
 [[nodiscard]] std::string_view backendName(Backend backend) noexcept;
+
+/// What a device is, for logs, the Profiler window and crash reports. A fact the driver does not tell is an
+/// empty string.
+struct DeviceInfo {
+    /// The GPU, e.g. "NVIDIA GeForce RTX 3080/PCIe/SSE2".
+    std::string name;
+    /// Who makes it, e.g. "NVIDIA Corporation".
+    std::string vendor;
+    /// The driver and API version, e.g. "OpenGL 4.6.0 NVIDIA 617.42".
+    std::string driver;
+};
 
 /// Creation parameters of a device.
 struct DeviceDesc {
@@ -69,6 +81,8 @@ public:
     /// Which backend implements this device.
     [[nodiscard]] virtual Backend backend() const noexcept = 0;
     [[nodiscard]] virtual const DeviceLimits& limits() const noexcept = 0;
+    /// The GPU and its driver, fixed when the device is created.
+    [[nodiscard]] virtual const DeviceInfo& info() const noexcept = 0;
 
     /// Create objects from their descriptors; a failure (validation, driver) is an Error, never an exception.
     [[nodiscard]] virtual Result<BufferHandle> createBuffer(const BufferDesc& desc) = 0;
