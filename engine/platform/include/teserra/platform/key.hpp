@@ -99,8 +99,8 @@ enum class Key : u8 {
 
     Apostrophe,   ///< ' on a US keyboard
     Comma,        ///< ,
-    Minus,        ///< -
-    Period,       ///< .
+    Minus,        ///< `-`
+    Period,       ///< `.`
     Slash,        ///< /
     Semicolon,    ///< ;
     Equal,        ///< =
