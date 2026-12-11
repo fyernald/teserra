@@ -44,6 +44,7 @@ std::vector<SpriteDrawItem> stressSprites() {
         sprite.texture = rhi::TextureHandle{static_cast<u32>(1 + (i % kTextures)), 1};
         sprite.layer = static_cast<i16>(i % 2);
         sprite.sortDepth = -sprite.world[3].y;
+        sprite.emissive = i % 10 == 0; // bolts and glows over a lit scene
     }
     return sprites;
 }
@@ -65,6 +66,10 @@ TEST_CASE("Sprite batcher: 10 000 sprites, 16 textures", "[renderer][sprites][!b
     BENCHMARK("writeVertices: four vertices per sprite") {
         batcher.writeVertices(sprites, vertices);
         return vertices[0];
+    };
+    BENCHMARK("prepare, emissive last (lit scene)") {
+        batcher.prepare(sprites, true);
+        return batcher.batches().size();
     };
     BENCHMARK("prepare and writeVertices") {
         batcher.prepare(sprites);
