@@ -2,7 +2,7 @@
 # Built by the `API docs` workflow (.github/workflows/api-docs.yml), which publishes it to GitHub Pages; locally,
 # from the repository root:
 #
-#   doxygen docs/api/Doxyfile        # writes build/api-docs/html/index.html
+#   mkdir -p build/api-docs && doxygen docs/api/Doxyfile   # writes build/api-docs/html/index.html
 #
 # Paths are relative to the directory doxygen runs in, the repository root.
 

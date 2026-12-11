@@ -39,7 +39,9 @@ jobs:
           doxygen --version
 
       - name: Build
-        run: doxygen docs/api/Doxyfile
+        run: |
+          mkdir -p build/api-docs
+          doxygen docs/api/Doxyfile
 
       - name: Upload the site
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
