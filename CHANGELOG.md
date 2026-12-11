@@ -19,6 +19,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 - Lantern Rush keeps your progress (#443): embers paid by every round buy perks in a title-screen shop (health, an extra reroll, a head start), three goals (5 minutes, a Goblin Chief banished, 1,000 goblins) unlock a card and a lantern color each, a records screen shows the bests, the totals and the cards that felled the most, and the settings are saved. It lives in the `user://` folder of the save-data API; a corrupt file is kept as `progress.json.bad`. `--autoplay` and `--stress` never read or write it. Fullscreen is not saved: the engine has no fullscreen call yet.
 - Spitters in Lantern Rush (#441): green goblins that stop at a distance and spit slow blobs at the bearer, who dodges them or dashes through. They join the crowd later in a round, a demo meets them early, and a `--stress` run keeps a quarter of its goblins spitters, so blobs of both sides pile up (up to 2,500 at once; the stress log counts them).
 - Elites in Lantern Rush (#441): now and then a goblin of the crowd is bigger, tinted and either swift or hardy, and leaves a chest where it falls. A demo meets them early.
+- Splitters in Lantern Rush (#441): big, slow purple goblins that burst into three small ones where they fall. They join the crowd later in a round and a demo meets them early.
 
 ### Changed
 
