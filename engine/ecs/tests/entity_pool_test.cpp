@@ -347,4 +347,29 @@ TEST_CASE("EntityPool: releasing an entity that is not in use asserts", "[ecs][e
     REQUIRE_ASSERTS(pool.release(stranger));
 }
 
+TEST_CASE("EntityPool: handing out an entity World::destroy() destroyed asserts",
+          "[ecs][entity_pool][validation]") {
+    World world;
+    SECTION("a free one") {
+        EntityPool pool = makePool(world, 1);
+        const Entity entity = pool.acquire();
+        pool.release(entity);
+        world.destroy(entity);
+        REQUIRE_ASSERTS(static_cast<void>(pool.acquire()));
+    }
+    SECTION("a free one, through Commands") {
+        EntityPool pool = makePool(world, 1);
+        const Entity entity = pool.acquire();
+        pool.release(entity);
+        world.destroy(entity);
+        Commands commands(world);
+        REQUIRE_ASSERTS(static_cast<void>(pool.acquire(commands)));
+    }
+    SECTION("the oldest one in use, recycled") {
+        EntityPool pool = makePool(world, 1, PoolExhausted::RecycleOldest);
+        world.destroy(pool.acquire());
+        REQUIRE_ASSERTS(static_cast<void>(pool.acquire()));
+    }
+}
+
 #endif

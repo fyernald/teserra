@@ -42,9 +42,10 @@ struct EntityPoolConfig {
 /// The constructor creates `size` entities, calls `build(world, entity)` for each to add its components, and
 /// switches them off. After that acquire() and release() allocate nothing. A released entity keeps its
 /// components as they were: whoever acquires it sets what it needs. The pool does not destroy its entities;
-/// they go with the World, and World::destroyAll() ends the pool too (make a new one). The World must outlive
-/// the pool, and the pool must not move while Commands that mention it are pending (it is not movable).
-/// Not thread-safe.
+/// they go with the World, and World::destroyAll() ends the pool too (make a new one). Nothing else may
+/// destroy them: release a pooled entity instead of World::destroy() (acquire() asserts when it would hand
+/// out one that was destroyed). The World must outlive the pool, and the pool must not move while Commands
+/// that mention it are pending (it is not movable). Not thread-safe.
 class EntityPool {
 public:
     /// Adds the components of a new pooled entity.

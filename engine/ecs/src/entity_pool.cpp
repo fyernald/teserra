@@ -73,21 +73,24 @@ void EntityPool::unlink(u32 slot) noexcept {
 
 u32 EntityPool::takeSlot(bool& recycled) {
     recycled = false;
+    u32 slot = kNone;
     if (!m_free.empty()) {
-        const u32 slot = m_free.back();
+        slot = m_free.back();
         m_free.pop_back();
         m_slots[slot].inUse = true;
         linkNewest(slot);
-        return slot;
-    }
-    if (m_whenEmpty == PoolExhausted::RecycleOldest && m_oldest != kNone) {
-        const u32 slot = m_oldest;
+    } else if (m_whenEmpty == PoolExhausted::RecycleOldest && m_oldest != kNone) {
+        slot = m_oldest;
         unlink(slot);
         linkNewest(slot);
         recycled = true;
-        return slot;
     }
-    return kNone;
+    TESERRA_ASSERT(
+        slot == kNone || m_world->isAlive(m_slots[slot].entity),
+        "EntityPool: pooled entity {} was destroyed; release pooled entities instead of destroying "
+        "them (docs/architecture/ecs.md#entity-pools)",
+        slot == kNone ? Entity{} : m_slots[slot].entity);
+    return slot;
 }
 
 Entity EntityPool::acquire() {

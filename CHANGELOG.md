@@ -10,6 +10,10 @@ All notable user-visible changes to Teserra are documented here. The format foll
 - Storage buffers in the OpenGL backend (#190, [rhi.md](docs/architecture/rhi.md#opengl-backend-mapping)): bind groups bind read-only `StorageBuffer` entries at the same `(set, binding)` as on Vulkan, and their offsets are validated against the new `DeviceLimits::storageBufferOffsetAlignment`. A driver with too few storage bindings for a layout, or without storage blocks in vertex shaders, fails that layout with `Unsupported` instead of a GL error.
 - Entity pools (#505, [ecs.md](docs/architecture/ecs.md#entity-pools)): `ecs::EntityPool` makes entities once and switches them on and off with `acquire()` and `release()` (also through `Commands`), which allocate nothing, and hands out the oldest one in use when it is empty if asked to. `World::disable()` and `enable()` switch any entity off with the `ecs::Disabled` tag, which every view skips, so a switched-off entity is absent to the systems, the renderer and collision while it keeps its components. A world now starts with the pool of `Disabled`, so `poolCount()` is one higher.
 
+### Fixed
+
+- `ecs::EntityPool` asserts, naming the pool, when it would hand out an entity that `World::destroy()` destroyed, instead of failing later in `World::enable()` or, with `RecycleOldest`, returning the dead entity without a word (#563). Release pooled entities instead of destroying them.
+
 ## [0.3.5] - 2026-12-05
 
 ### Added
