@@ -67,8 +67,8 @@ std::string_view formatNumber(std::span<char, 24> out, u64 value, bool hexadecim
     return {out.data() + start, out.size() - start};
 }
 
-std::string_view signalName(int signal) noexcept {
-    switch (signal) {
+std::string_view signalName(int signalNumber) noexcept {
+    switch (signalNumber) {
         case SIGSEGV:
             return "SIGSEGV (invalid memory access)";
         case SIGBUS:
@@ -84,15 +84,15 @@ std::string_view signalName(int signal) noexcept {
     }
 }
 
-void writeReport(int fd, int signal, const siginfo_t* info) noexcept {
+void writeReport(int fd, int signalNumber, const siginfo_t* info) noexcept {
     std::array<char, 24> number{};
     writeAll(fd, "Teserra crash report\nSignal: ");
-    writeAll(fd, formatNumber(number, static_cast<u64>(signal), false));
+    writeAll(fd, formatNumber(number, static_cast<u64>(signalNumber), false));
     writeAll(fd, " ");
-    writeAll(fd, signalName(signal));
-    if (signal != SIGABRT) {
+    writeAll(fd, signalName(signalNumber));
+    if (signalNumber != SIGABRT) {
         writeAll(fd, "\nAddress: ");
-        writeAll(fd, formatNumber(number, reinterpret_cast<uintptr_t>(info->si_addr), true));
+        writeAll(fd, formatNumber(number, reinterpret_cast<std::uintptr_t>(info->si_addr), true));
     }
     writeAll(fd, "\nProcess: ");
     writeAll(fd, formatNumber(number, static_cast<u64>(::getpid()), false));
@@ -102,7 +102,7 @@ void writeReport(int fd, int signal, const siginfo_t* info) noexcept {
     ::backtrace_symbols_fd(frames.data(), count, fd);
 }
 
-void onCrash(int signal, siginfo_t* info, void* /*context*/) {
+void onCrash(int signalNumber, siginfo_t* info, void* /*context*/) {
     // SA_RESETHAND has restored the default action, so a crash in here ends the process.
     if (crashState.crashing.test_and_set()) {
         for (;;) {
@@ -131,7 +131,7 @@ void onCrash(int signal, siginfo_t* info, void* /*context*/) {
         if (fd < 0) {
             writeAll(STDERR_FILENO, "Crash report not written: the file cannot be created\n");
         } else {
-            writeReport(fd, signal, info);
+            writeReport(fd, signalNumber, info);
             const bool hasContent = ::lseek(fd, 0, SEEK_END) > 0;
             ::close(fd);
             if (hasContent) {
@@ -145,7 +145,7 @@ void onCrash(int signal, siginfo_t* info, void* /*context*/) {
     // A fault happens again when the handler returns, now with the default action; a raised signal (abort,
     // kill) does not, so it is raised again. Blocked in the handler, it arrives when the handler returns.
     if (info->si_code <= 0) {
-        ::raise(signal);
+        ::raise(signalNumber);
     }
 }
 
@@ -179,8 +179,8 @@ Result<void> installCrashHandler(const CrashHandlerDesc& desc) {
     action.sa_sigaction = onCrash;
     action.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESETHAND;
     sigemptyset(&action.sa_mask);
-    for (const int signal : kCrashSignals) {
-        ::sigaction(signal, &action, nullptr);
+    for (const int signalNumber : kCrashSignals) {
+        ::sigaction(signalNumber, &action, nullptr);
     }
     return {};
 }
