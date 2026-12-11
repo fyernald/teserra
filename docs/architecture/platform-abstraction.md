@@ -111,6 +111,7 @@ classDiagram
   - **Errors** name the path (and the symbol): `InvalidArgument` (an empty path or name, or a library that is not open), `NotFound` (the library or one it needs, or the symbol), `AccessDenied`, `InvalidData` (not a library this program can load; Windows only, Linux reports it as `IoFailure` with the loader's text), `IoFailure`.
   - **OS-specific** are only `openLibrary`, `findSymbol` and `closeLibrary` (`src/common/dynamic_library_os.hpp`), in `src/windows/dynamic_library_windows.cpp` and `src/posix/dynamic_library_posix.cpp`; arguments, ownership and moving are portable (`src/common/dynamic_library.cpp`). Functions to export from a library need C linkage (`extern "C"`) so that their names are not decorated.
   - **Not yet:** unloading and reloading a library while its code runs, which is the hot reload system's job.
+- **`systemInfo()`** (`<teserra/platform/system_info.hpp>`, #575) tells the machine: `osName`, `cpuName`, `logicalCores` and `memoryBytes`, read once and cached; see [System information](#system-information).
 - **Threading:** use `std::thread`/`std::jthread`, `std::mutex`, `std::atomic`, `std::condition_variable` directly. The platform layer adds only `setCurrentThreadName()`. All window and event functions must be called on the main thread (asserted in debug builds).
 
 ## Crash capture
@@ -130,6 +131,19 @@ The first piece of crash reporting (#358). `installCrashHandler()` is called onc
 **In an App:** `engine::App` installs the handler itself (`AppConfig::crashReports`, on by default) once its mounts exist, with the `crashes` folder of `user://` as the directory, so a game that sets `AppConfig::userDataName` gets reports in `%APPDATA%\<name>\crashes` (`~/.local/share/<name>/crashes` on Linux) without a line of its own. Without a `user://` mount there is nowhere to write and nothing is installed. It happens before the job system starts its workers, because on Linux only the installing thread gets the alternate signal stack.
 
 **Not yet:** the report bundle (log tail, versions, machine), the opt-in upload and the triage tooling are the next pieces of #358.
+
+## System information
+
+`platform::systemInfo()` returns a `const SystemInfo&` that is read from the OS on the first call (thread-safe), and `describeSystem(info)` writes it as one line for logs, e.g. `Windows 11 Home (10.0.26300), 13th Gen Intel(R) Core(TM) i5-13420H, 12 logical cores, 8 GB RAM`. `engine::App` logs that line once at startup (`Machine: ...`), so every `teserra.log` says where it ran; the crash report bundle of #358 and bug reports use the same facts. A fact the OS does not tell is an empty string or 0, never an error.
+
+| | Windows | Linux |
+|---|---|---|
+| OS | `ProductName` of the registry ("Windows 10" corrected to "Windows 11" from build 22000, which still says 10) and the version of `RtlGetVersion`, which a manifest cannot make lie as it does `GetVersionEx` | `PRETTY_NAME` of `/etc/os-release` (else `NAME` and `VERSION`, also in `/usr/lib/os-release`) |
+| CPU | `ProcessorNameString` of the registry | `model name` of `/proc/cpuinfo` (`Hardware`, then `Model`, on ARM boards) |
+| Cores | `GetActiveProcessorCount(ALL_PROCESSOR_GROUPS)`, which also counts the groups of machines with more than 64 | `sysconf(_SC_NPROCESSORS_ONLN)` |
+| Memory | `GlobalMemoryStatusEx` | `MemTotal` of `/proc/meminfo` |
+
+The parsers of the Linux files are portable functions (`src/common/system_info.cpp`) with tests on sample text that run on every OS; only the OS calls are in `src/windows/system_info_windows.cpp` and `src/linux/system_info_linux.cpp`. The GPU and its driver come from the RHI device, not from here.
 
 ## Selection mechanism
 

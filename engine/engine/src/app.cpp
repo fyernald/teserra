@@ -7,6 +7,7 @@
 #include <teserra/core/profile.hpp>
 #include <teserra/engine/default_font.hpp>
 #include <teserra/platform/crash_handler.hpp>
+#include <teserra/platform/system_info.hpp>
 #include <teserra/renderer/assets.hpp>
 #include <teserra/renderer/debug_pass.hpp>
 #include <teserra/renderer/font.hpp>
@@ -206,6 +207,7 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
     TESERRA_TRY_ASSIGN(m_platform, std::move(platform));
     configureLog(m_config.logFile, m_platform->fileSystem()); // first, so a failed start is in the file
     TESERRA_TRY(applyCommandLine(m_config));
+    TESERRA_LOG_INFO(LogCategory::App, "Machine: {}", platform::describeSystem(platform::systemInfo()));
     TESERRA_TRY(mountAssets());
     if (m_config.crashReports) {
         // Before the workers start: on Linux only the installing thread gets the alternate signal stack.
