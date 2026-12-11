@@ -132,7 +132,7 @@ The workflow preset configures, builds and runs the tests; the first run also bu
 ## Documentation
 
 - [Getting started](docs/guides/getting-started.md) · [Examples](examples/README.md)
-- [Documentation index](docs/README.md)
+- [Documentation index](docs/README.md) · [API reference](https://fyernald.github.io/teserra/) (from the public headers)
 - [Architecture overview](docs/architecture/overview.md) · [RHI](docs/architecture/rhi.md) · [Renderer](docs/architecture/renderer.md) · [ECS](docs/architecture/ecs.md)
 - [Architecture Decision Records](docs/adr/README.md)
 - [Development process](docs/process/development-process.md)
