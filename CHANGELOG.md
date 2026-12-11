@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- Crash capture (#554, [platform-abstraction.md](docs/architecture/platform-abstraction.md#crash-capture)): `platform::installCrashHandler()` writes a report when the process crashes, a minidump on Windows and the signal with a backtrace on Linux, for access violations, stack overflows, illegal instructions, arithmetic faults and `abort()` (failed assertions and `std::terminate`), then lets the process end as it would have.
 - Debug symbols for every release (#556, [build-and-ci.md](docs/guides/build-and-ci.md#release-symbols)): Release builds keep their symbols (`TESERRA_RELEASE_SYMBOLS`, on for a top-level build) without changing the generated code, and each release has `teserra-<version>-<platform>-symbols` archives beside the examples, so crash reports of released builds resolve to files and lines. The Linux examples ship their executables without debug sections, linked to their `.debug` files.
 - An API reference (#141): [fyernald.github.io/teserra](https://fyernald.github.io/teserra/), generated with Doxygen from the public headers' `///` comments and published on every change to `main`.
 - Test coverage (#144, [testing-strategy.md](docs/guides/testing-strategy.md#coverage)): the `Coverage` workflow builds the portable modules with Clang's source-based coverage (`linux-clang-coverage` preset), writes a table per module to the job summary and uploads the HTML report.
