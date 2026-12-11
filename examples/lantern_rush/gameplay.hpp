@@ -10,6 +10,7 @@
 #include "art.hpp"
 #include "balance.hpp"
 #include "dash.hpp"
+#include "elite.hpp"
 #include "entrance.hpp"
 #include "gold.hpp"
 #include "guard.hpp"
@@ -91,6 +92,8 @@ struct Enemy {
     bool blocked = false;
     /// Seconds until a spitter spits again (#441).
     f32 spitIn = 0.0F;
+    /// Whether it is an elite, which leaves a chest (#441).
+    Elite elite = Elite::None;
 };
 
 /// The shield a shield goblin holds, a child of it that faces the bearer; gone when the shield is.
