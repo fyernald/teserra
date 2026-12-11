@@ -37,7 +37,9 @@ void circle(ecs::SystemContext& ctx) {
     }
     const Vec2 center = bearer->position2D();
     const u32 level = state.taken(Upgrade::Orbit);
-    const u32 count = balance::orbCount(level);
+    const bool ring = state.has(Evolution::Ring);
+    const u32 count = balance::orbCount(level, ring);
+    const f32 scale = ring ? balance::kRingScale : 1.0F;
     const f32 turns = state.seconds * balance::kOrbitTurnsPerSecond;
     state.orbCount = count;
     for (auto [entity, transform, sprite, orb] :
@@ -49,6 +51,7 @@ void circle(ecs::SystemContext& ctx) {
         }
         const OrbStep step = orbStep(orb.index, count, turns);
         const Vec2 at = center + Vec2{step.x, step.y};
+        sprite.size = Vec2{0.8F * scale};
         transform.setPosition2D(at);
         state.orbs[orb.index] = at;
     }
@@ -62,8 +65,8 @@ void circle(ecs::SystemContext& ctx) {
     for (u32 i = 0; i < count; ++i) {
         const Vec2 at = state.orbs[i];
         orbit.near.clear();
-        scene::queryRadius(ctx.resource<const scene::CollisionState>(), at, balance::kOrbReach, kEnemyLayer,
-                           orbit.near);
+        scene::queryRadius(ctx.resource<const scene::CollisionState>(), at, balance::kOrbReach * scale,
+                           kEnemyLayer, orbit.near);
         for (const ecs::Entity target : orbit.near) {
             const scene::Transform* where = ctx.tryGet<const scene::Transform>(target);
             Enemy* enemy = ctx.tryGet<Enemy>(target);
@@ -71,7 +74,7 @@ void circle(ecs::SystemContext& ctx) {
                 continue;
             }
             damageEnemy(ctx, state, art, target, *enemy,
-                        {.damage = balance::orbDamage(level),
+                        {.damage = balance::orbDamage(level, ring),
                          .away = where->position2D() - at,
                          .number = kOrbColor,
                          .source = Upgrade::Orbit});

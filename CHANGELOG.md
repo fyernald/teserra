@@ -21,6 +21,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 - Elites in Lantern Rush (#441): now and then a goblin of the crowd is bigger, tinted and either swift or hardy, and leaves a chest where it falls. A demo meets them early.
 - Splitters in Lantern Rush (#441): big, slow purple goblins that burst into three small ones where they fall. They join the crowd later in a round and a demo meets them early.
 - Two new cards in Lantern Rush (#441): Orbit, shields that circle the bearer, hurt the goblins they touch and stop the spitters' blobs, and Swarm, sparks that leave the bearer every few seconds and hunt the nearest goblins. Both are Rare and end at level 5, and a demo has both.
+- Evolutions in Lantern Rush (#441): two cards taken far enough make an evolved weapon and a banner says so. Sharp arrows 4 and Piercing arrows 3 make the Lance of Dawn (arrows hit 1.4 times as hard and pass 3 more goblins), Orbit 3 and Shield make the Guardian Ring (one more orb, larger, hitting twice as hard), Swarm 3 and Might 2 make the Hive (3 more sparks, hitting 1.5 times as hard). A demo has all three.
 
 ### Changed
 

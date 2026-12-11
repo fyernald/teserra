@@ -48,3 +48,11 @@ TEST_CASE("Lantern Rush: an orb stops a blob that comes within its reach", "[lan
     CHECK(orbBlocks(balance::kOrbBlockReach));
     CHECK_FALSE(orbBlocks(balance::kOrbBlockReach + 0.01F));
 }
+
+TEST_CASE("Lantern Rush: the Guardian Ring adds an orb and makes each hit harder", "[lantern_rush][orbit]") {
+    CHECK(balance::orbCount(2, true) == balance::orbCount(2) + 1);
+    // Never past the orbs there are to show.
+    CHECK(balance::orbCount(kOrbitLevels, true) == balance::kMaxOrbs);
+    CHECK(balance::orbCount(0, true) == 0);
+    CHECK(balance::orbDamage(3, true) == Approx(balance::orbDamage(3) * balance::kRingDamage));
+}
