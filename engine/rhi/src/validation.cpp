@@ -472,15 +472,17 @@ void validateBindGroupDesc(const BindGroupDesc& desc, const ResourceLookup& obje
         TESERRA_ASSERT(!binding->hasDynamicOffset || range.size != 0,
                        "Bind group '{}': binding {} has a dynamic offset, so its buffer range needs a size",
                        desc.debugName, entry.binding);
-        if (binding->type != BindingType::UniformBuffer) {
+        const bool uniform = binding->type == BindingType::UniformBuffer;
+        [[maybe_unused]] const u32 alignment =
+            uniform ? limits.uniformBufferOffsetAlignment : limits.storageBufferOffsetAlignment;
+        TESERRA_ASSERT(range.offset % alignment == 0,
+                       "Bind group '{}': binding {} starts at offset {} of buffer '{}', which is not a "
+                       "multiple of the device's {} ({})",
+                       desc.debugName, entry.binding, range.offset, buffer->debugName,
+                       uniform ? "uniformBufferOffsetAlignment" : "storageBufferOffsetAlignment", alignment);
+        if (!uniform) {
             continue;
         }
-        TESERRA_ASSERT(
-            range.offset % limits.uniformBufferOffsetAlignment == 0,
-            "Bind group '{}': binding {} starts at offset {} of buffer '{}', which is not a multiple "
-            "of the device's uniformBufferOffsetAlignment ({})",
-            desc.debugName, entry.binding, range.offset, buffer->debugName,
-            limits.uniformBufferOffsetAlignment);
         [[maybe_unused]] const u64 seen = range.size != 0 ? range.size : buffer->sizeInBytes - range.offset;
         TESERRA_ASSERT(seen <= limits.maxUniformBufferRange,
                        "Bind group '{}': binding {} sees {} bytes of buffer '{}', more than the device's "
