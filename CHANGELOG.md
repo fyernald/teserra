@@ -16,6 +16,10 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 - Sprites cost less CPU (#559): `SpriteBatcher::writeVertices()` computes each corner from the sprite's world axes instead of a full matrix product and rounds the color bytes inline, which takes 10 000 sprites from 1.53 ms to 0.34 ms on a Ryzen 7 5700X, with the same vertices up to float rounding. `teserra_sprite_bench` measures it.
 
+### Fixed
+
+- `ecs::EntityPool` asserts, naming the pool, when it would hand out an entity that `World::destroy()` destroyed, instead of failing later in `World::enable()` or, with `RecycleOldest`, returning the dead entity without a word (#563). Release pooled entities instead of destroying them.
+
 ## [0.3.5] - 2026-12-05
 
 ### Added

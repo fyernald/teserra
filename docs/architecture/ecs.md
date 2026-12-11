@@ -132,7 +132,7 @@ goblins.release(goblin);                        // switched off: views skip it
 - **`EntityPool`** (`<teserra/ecs/entity_pool.hpp>`) creates `size` entities in its constructor, calls the build function to add their components, and switches them off. `acquire()` switches one on and returns it, `release()` switches it off; once the pool is built neither allocates (`tests/` count it). A released entity keeps its components, so whoever acquires it sets what it needs.
 - **When the pool is empty,** `PoolExhausted::Fail` returns the null entity, and `RecycleOldest` returns the entity that has been in use the longest, still on, as if it had been released and acquired. A list of the entities in use, oldest first, makes both O(1).
 - **Inside a system** `acquire(commands)` and `release(commands, entity)` count the entity at once and defer the switch to the buffer, like every structural change.
-- **The pool does not destroy its entities:** they go with the world, and `World::destroyAll()` ends the pool too.
+- **The pool does not destroy its entities:** they go with the world, and `World::destroyAll()` ends the pool too. Nothing else may destroy them either: a system that destroys what dies releases pooled entities instead (`owns()` tells them apart). `acquire()` asserts, naming the pool, when it would hand out an entity that `World::destroy()` destroyed (#563), including one recycled by `RecycleOldest`.
 - **Measured** in `benchmarks/ecs/ecs_bench.cpp`: 10 000 entities with three components created and destroyed against acquired and released, and a view over 100 000 entities with and without 10 000 switched off.
 
 ## Structural changes: Commands
