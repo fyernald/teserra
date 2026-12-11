@@ -37,7 +37,7 @@ struct CrashState {
 CrashState crashState;
 
 // The alternate signal stack of the thread that installed the handler.
-alignas(16) std::array<std::byte, 64 * 1024> signalStack;
+alignas(16) std::array<std::byte, std::size_t{64} * 1024> signalStack;
 
 void writeAll(int fd, std::string_view text) noexcept {
     while (!text.empty()) {
