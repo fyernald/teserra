@@ -864,6 +864,99 @@ TEST_CASE("OpenGL backend (GPU): bind groups at sets 0, 2 and 3 reach the shader
     }
 }
 
+TEST_CASE("OpenGL backend (GPU): a storage buffer at set 2 reaches the shader", "[rhi_opengl][gpu]") {
+    const GpuWindow gpu = createGpuWindowOrSkip();
+    auto created =
+        createDevice({.backend = Backend::OpenGL, .enableValidation = true, .enableBackendDebug = true},
+                     gpu.window.get(), std::array{opengl::backendFactory()});
+    REQUIRE(created.has_value());
+    auto& device = static_cast<opengl::GlDevice&>(**created);
+    const test::LogCapture log;
+
+    const auto vertex = device.createShaderModule({.stage = ShaderStage::Vertex,
+                                                   .blob = test::shaders::kBindingSetsVert,
+                                                   .debugName = "Storage vertex"});
+    const auto fragment = device.createShaderModule({.stage = ShaderStage::Fragment,
+                                                     .blob = test::shaders::kStorageFrag,
+                                                     .debugName = "Storage fragment"});
+    REQUIRE(vertex.has_value());
+    REQUIRE(fragment.has_value());
+    constexpr std::array kEntries{BindGroupLayoutEntry{
+        .binding = 1, .type = BindingType::StorageBuffer, .visibility = ShaderStage::Fragment}};
+    const BindGroupLayoutHandle materialLayout = *device.createBindGroupLayout({.entries = kEntries});
+    const std::array groups{BindGroupLayoutHandle{}, BindGroupLayoutHandle{}, materialLayout};
+    const auto layout = device.createPipelineLayout({.groups = groups});
+    REQUIRE(layout.has_value());
+    const auto pipeline = device.createGraphicsPipeline({
+        .vertexShader = *vertex,
+        .fragmentShader = *fragment,
+        .layout = *layout,
+        .targets = {.colorFormats = {Format::Rgba8Unorm}},
+        .debugName = "Storage",
+    });
+    REQUIRE(pipeline.has_value());
+
+    // The palette starts one alignment into the buffer, so the bind group's offset is applied too.
+    const u64 offset = device.limits().storageBufferOffsetAlignment;
+    const std::array<std::array<f32, 4>, 2> palette{{{0.2F, 0.4F, 0.6F, 1.0F}, {0.8F, 0.0F, 0.4F, 0.5F}}};
+    const BufferHandle buffer = *device.createBuffer({.sizeInBytes = offset + sizeof(palette),
+                                                      .usage = BufferUsage::Storage | BufferUsage::CopyDst,
+                                                      .debugName = "Palette"});
+    device.writeBuffer(buffer, offset, std::as_bytes(std::span(palette)));
+    const std::array resources{BindGroupEntry{.binding = 1, .buffer = {.buffer = buffer, .offset = offset}}};
+    const BindGroupHandle group = *device.createBindGroup({.layout = materialLayout, .entries = resources});
+
+    constexpr UVec2 kSize{64, 32};
+    const TextureHandle target =
+        device.createTexture2D(Format::Rgba8Unorm, kSize, TextureUsage::RenderTarget, "Storage target");
+    device.beginFrame();
+    CommandList& cmd = device.acquireCommandList();
+    cmd.beginRenderPass({.colorAttachments = {{.texture = target, .loadOp = LoadOp::Clear}}});
+    cmd.bindPipeline(*pipeline);
+    cmd.bindGroup(kMaterialGroup, group);
+    cmd.draw({.vertexCount = 3});
+    cmd.endRenderPass();
+    device.submit(cmd);
+    device.endFrame();
+
+    const GladGLContext& gl = device.gl();
+    const auto texel = [&](u32 x, u32 y) {
+        std::array<GLubyte, 4> rgba{};
+        gl.GetTextureSubImage(device.texture(target)->name, 0, static_cast<GLint>(x), static_cast<GLint>(y),
+                              0, 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, static_cast<GLsizei>(rgba.size()),
+                              rgba.data());
+        return std::array<int, 4>{rgba[0], rgba[1], rgba[2], rgba[3]};
+    };
+    const auto near = [](const std::array<int, 4>& actual, const std::array<int, 4>& expected) {
+        for (usize i = 0; i < actual.size(); ++i) {
+            if (std::abs(actual[i] - expected[i]) > 1) {
+                return false;
+            }
+        }
+        return true;
+    };
+    const std::array<int, 4> left = texel(8, 16);
+    const std::array<int, 4> right = texel(kSize.x - 8, 16);
+    INFO(std::format("left {} {} {} {}, right {} {} {} {}", left[0], left[1], left[2], left[3], right[0],
+                     right[1], right[2], right[3]));
+    CHECK(near(left, {51, 102, 153, 255})); // 0.2, 0.4, 0.6, 1.0
+    CHECK(near(right, {204, 0, 102, 128})); // 0.8, 0.0, 0.4, 0.5
+    device.waitIdle();
+
+    device.releaseTexture(target);
+    device.destroy(group);
+    device.destroy(buffer);
+    device.destroy(*pipeline);
+    device.destroy(*layout);
+    device.destroy(materialLayout);
+    device.destroy(*vertex);
+    device.destroy(*fragment);
+    for (const test::CapturedLog& record : log.records()) {
+        INFO(record.message);
+        CHECK(record.level < LogLevel::Warn);
+    }
+}
+
 TEST_CASE("OpenGL backend (GPU): textures are sampled through bind groups, nearest or linear",
           "[rhi_opengl][gpu]") {
     const GpuWindow gpu = createGpuWindowOrSkip();

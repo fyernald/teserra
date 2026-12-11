@@ -1,7 +1,7 @@
-// OpenGL bind groups against the fake driver of fake_gl.hpp: each uniform buffer bound with glBindBufferRange
-// at flatBinding(set, binding), dynamic offsets added in binding order, the device's offset alignment in
-// validation, and storage buffers refused until #190. opengl_gpu_test.cpp draws with bind groups on a real
-// driver.
+// OpenGL bind groups against the fake driver of fake_gl.hpp: each uniform or storage buffer bound with
+// glBindBufferRange at flatBinding(set, binding), dynamic offsets added in binding order, the device's offset
+// alignments in validation, and storage layouts the driver cannot bind refused. opengl_gpu_test.cpp draws
+// with bind groups on a real driver.
 
 #include <teserra/rhi/device.hpp>
 #include <teserra/rhi_opengl/opengl_backend.hpp>
@@ -143,20 +143,81 @@ TEST_CASE("OpenGL backend: bind groups bind their uniform buffers at flatBinding
           Calls{scene.bind(8, 64, 960)});
 }
 
-TEST_CASE("OpenGL backend: storage buffer layouts are not supported yet", "[rhi_opengl][binding]") {
+TEST_CASE("OpenGL backend: storage buffers bind at flatBinding(set, binding) of GL_SHADER_STORAGE_BUFFER",
+          "[rhi_opengl][binding]") {
     BindingScene scene;
+    CHECK(scene.device->limits().storageBufferOffsetAlignment == 32);
     constexpr std::array kEntries{
         BindGroupLayoutEntry{.binding = 0, .type = BindingType::UniformBuffer},
         BindGroupLayoutEntry{.binding = 3, .type = BindingType::StorageBuffer},
     };
+    const BindGroupLayoutHandle layout =
+        *scene.device->createBindGroupLayout({.entries = kEntries, .debugName = "Particles"});
+    const BufferHandle particles = *scene.device->createBuffer(
+        {.sizeInBytes = 512, .usage = BufferUsage::Storage, .debugName = "Particles"});
+    const GLuint particlesName = scene.gl().lastName;
+    // Offset 96 is a multiple of the storage alignment (32) but not of the uniform one (64).
+    const std::array resources{
+        BindGroupEntry{.binding = 3, .buffer = {.buffer = particles, .offset = 96}},
+        BindGroupEntry{.binding = 0, .buffer = {.buffer = scene.uniforms, .size = 64}},
+    };
+    const BindGroupHandle group =
+        *scene.device->createBindGroup({.layout = layout, .entries = resources, .debugName = "Particles"});
 
-    const Result<BindGroupLayoutHandle> layout =
-        scene.device->createBindGroupLayout({.entries = kEntries, .debugName = "Particles"});
+    CHECK(scene.submitPass([&](CommandList& cmd) { cmd.bindGroup(kMaterialGroup, group); }) ==
+          Calls{
+              scene.bind(16, 0, 64),
+              std::format("BindBufferRange(GL_SHADER_STORAGE_BUFFER, 19, {}, offset 96, size 416)",
+                          particlesName),
+          });
 
-    REQUIRE_FALSE(layout.has_value());
-    CHECK(layout.error().code == ErrorCode::Unsupported);
-    CHECK(layout.error().message ==
-          "Bind group layout 'Particles': the OpenGL backend cannot bind storage buffers yet (binding 3)");
+    scene.device->destroy(group);
+    scene.device->destroy(particles);
+    scene.device->destroy(layout);
+}
+
+TEST_CASE("OpenGL backend: storage layouts beyond the driver's bindings are unsupported",
+          "[rhi_opengl][binding]") {
+    test::FakeGlWindow window;
+    window.context.state.integers[GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS] = 8;
+    window.context.state.integers[GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS] = 0;
+    Result<std::unique_ptr<Device>> created =
+        createDevice({.backend = Backend::OpenGL, .enableValidation = true, .enableBackendDebug = false},
+                     &window, std::array{opengl::backendFactory()});
+    REQUIRE(created.has_value());
+    Device& device = **created;
+
+    SECTION("a flat binding at or above GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS") {
+        constexpr std::array kEntries{BindGroupLayoutEntry{
+            .binding = 1, .type = BindingType::StorageBuffer, .visibility = ShaderStage::Fragment}};
+        const BindGroupLayoutHandle layout =
+            *device.createBindGroupLayout({.entries = kEntries, .debugName = "Lights"});
+
+        // Set 0 maps binding 1 to GL binding 1, below the driver's 8; set 2 to 17.
+        const Result<PipelineLayoutHandle> fits = device.createPipelineLayout({.groups = std::array{layout}});
+        REQUIRE(fits.has_value());
+        const Result<PipelineLayoutHandle> refused = device.createPipelineLayout(
+            {.groups = std::array{BindGroupLayoutHandle{}, BindGroupLayoutHandle{}, layout},
+             .debugName = "Lit"});
+        REQUIRE_FALSE(refused.has_value());
+        CHECK(refused.error().code == ErrorCode::Unsupported);
+        CHECK(refused.error().message ==
+              "Pipeline layout 'Lit': the storage buffer at set 2, binding 1 needs GL binding 17, but "
+              "GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS is 8");
+        device.destroy(*fits);
+        device.destroy(layout);
+    }
+    SECTION("a vertex-visible storage buffer without GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS") {
+        constexpr std::array kEntries{BindGroupLayoutEntry{
+            .binding = 2, .type = BindingType::StorageBuffer, .visibility = ShaderStage::Vertex}};
+        const Result<BindGroupLayoutHandle> layout =
+            device.createBindGroupLayout({.entries = kEntries, .debugName = "Instances"});
+        REQUIRE_FALSE(layout.has_value());
+        CHECK(layout.error().code == ErrorCode::Unsupported);
+        CHECK(layout.error().message ==
+              "Bind group layout 'Instances': binding 2 is a storage buffer visible to the vertex stage, but "
+              "GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS is 0");
+    }
 }
 
 #if TESERRA_ENABLE_ASSERTS
@@ -182,6 +243,21 @@ TEST_CASE("OpenGL backend: offsets are validated against the driver's alignment"
           }) == "bindGroup 'Draw' at set 3: dynamic offset 96 of binding 1 is not a multiple of the device's "
                 "uniformBufferOffsetAlignment (64)");
     scene.device->endFrame();
+
+    constexpr std::array kStorageEntries{
+        BindGroupLayoutEntry{.binding = 0, .type = BindingType::StorageBuffer}};
+    const BindGroupLayoutHandle storageLayout =
+        *scene.device->createBindGroupLayout({.entries = kStorageEntries, .debugName = "Storage"});
+    const BufferHandle storage = *scene.device->createBuffer(
+        {.sizeInBytes = 256, .usage = BufferUsage::Storage, .debugName = "Particles"});
+    const std::array misalignedStorage{
+        BindGroupEntry{.binding = 0, .buffer = {.buffer = storage, .offset = 48, .size = 64}}};
+    CHECK(failureOf([&] {
+              static_cast<void>(scene.device->createBindGroup(
+                  {.layout = storageLayout, .entries = misalignedStorage, .debugName = "S"}));
+          }) ==
+          "Bind group 'S': binding 0 starts at offset 48 of buffer 'Particles', which is not a multiple of "
+          "the device's storageBufferOffsetAlignment (32)");
 }
 
 TEST_CASE("OpenGL backend: without validation, replay still catches stale bind groups",
