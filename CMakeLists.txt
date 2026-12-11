@@ -85,8 +85,13 @@ option(TESERRA_WITH_PROFILER "Record TESERRA_PROFILE_* zones in the engine profi
 option(TESERRA_ENABLE_SANITIZERS "Build with AddressSanitizer (MSVC) or ASan + UBSan (Clang, GCC)" OFF)
 option(TESERRA_SHADER_VALIDATION
     "Validate the SPIR-V of teserra_shaderc in its tests with SPIRV-Tools (slow to build; on in CI)" OFF)
+# Debug symbols for Release builds (#556), so that crash reports of released builds resolve; a game that uses
+# Teserra as a subproject chooses its own flags.
+option(TESERRA_RELEASE_SYMBOLS "Make debug symbols in Release builds (PDBs, or debug sections to split)"
+    ${PROJECT_IS_TOP_LEVEL})
 
 include(TeserraSanitizers)
+include(TeserraSymbols)
 
 if(TESERRA_BUILD_TESTS)
     enable_testing()
