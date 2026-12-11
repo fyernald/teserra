@@ -137,9 +137,9 @@ The bundle is plain files on purpose: the upload, a bug report attachment or a l
 
 **Tests:** `crash_probe.cpp` installs the handler and crashes in the way its argument asks (`null-write`, `abort`, `fatal`, `stack-overflow`); `teserra_add_abort_test` expects the `Crash report:` line, printed only once a non-empty report exists. `crash_report_test.cpp` covers the report names and the directory.
 
-**In an App:** `engine::App` installs the handler itself (`AppConfig::crashReports`, on by default) once its mounts exist, with the `crashes` folder of `user://` as the directory, so a game that sets `AppConfig::userDataName` gets reports in `%APPDATA%\<name>\crashes` (`~/.local/share/<name>/crashes` on Linux) without a line of its own. Without a `user://` mount there is nowhere to write and nothing is installed. It happens before the job system starts its workers, because on Linux only the installing thread gets the alternate signal stack.
+**In an App:** `engine::App` installs the handler itself (`AppConfig::crashReports`, on by default) once its mounts exist, with the `crashes` folder of `user://` as the directory, so a game that sets `AppConfig::userDataName` gets reports in `%APPDATA%\<name>\crashes` (`~/.local/share/<name>/crashes` on Linux) without a line of its own. Without a `user://` mount there is nowhere to write and nothing is installed. It happens before the job system starts its workers, because on Linux only the installing thread gets the alternate signal stack. The App then makes bundles of the crashes of earlier runs ([Crash bundles](#crash-bundles)) and logs one warning for each (`The game crashed in an earlier run: <folder>`), writes the session file of this run (`game`, `engine`, `build`, `machine`, and `backend`, `gpu` and `driver` once the device exists) and removes it when the App is destroyed.
 
-**Not yet:** the App writing the session and bundling at start, the opt-in upload and the triage tooling are the next pieces of #358.
+**Not yet:** the opt-in upload of the bundles and the triage tooling are the next pieces of #358.
 
 ## System information
 

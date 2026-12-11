@@ -18,7 +18,9 @@
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -171,6 +173,84 @@ TEST_CASE("App: crash reports go to the crashes folder of user://", "[engine][ap
         REQUIRE(app.isInitialized());
         CHECK_FALSE(std::filesystem::exists(root / "crashes"));
     }
+    std::filesystem::remove_all(root);
+}
+
+TEST_CASE("App: the crash session says what ran, and is gone after a normal exit", "[engine][app][crash]") {
+    const std::filesystem::path root =
+        std::filesystem::temp_directory_path() / "teserra_app_crash_session_test";
+    std::filesystem::remove_all(root);
+    const auto user = root / "user";
+    std::filesystem::create_directories(user);
+
+    // The session file of this process: "session-<process id>.txt" in the crashes folder.
+    const auto sessionFile = [&]() -> std::filesystem::path {
+        std::error_code error;
+        for (const auto& entry : std::filesystem::directory_iterator(user / "crashes", error)) {
+            if (entry.path().filename().string().starts_with("session-")) {
+                return entry.path();
+            }
+        }
+        return {};
+    };
+    const auto readFile = [](const std::filesystem::path& file) {
+        std::ifstream stream(file, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>());
+    };
+
+    {
+        App app{{.title = "Crash session test",
+                 .backend = rhi::Backend::Null,
+                 .mounts = {{.scheme = "user", .directory = user.generic_string()}}},
+                std::make_unique<test::HeadlessPlatform>()};
+        REQUIRE(app.isInitialized());
+
+        const std::filesystem::path file = sessionFile();
+        REQUIRE_FALSE(file.empty());
+        const std::string text = readFile(file);
+        CHECK_THAT(text, ContainsSubstring("game: Crash session test
+"));
+        CHECK_THAT(text, ContainsSubstring("engine: "));
+        CHECK_THAT(text, ContainsSubstring("machine: "));
+        CHECK_THAT(text, ContainsSubstring("backend: Null
+"));
+        CHECK_THAT(text, ContainsSubstring("gpu: Null device
+"));
+    }
+    CHECK(sessionFile().empty());
+    std::filesystem::remove_all(root);
+}
+
+TEST_CASE("App: a crash of an earlier run is bundled and logged at start", "[engine][app][crash]") {
+    const std::filesystem::path root =
+        std::filesystem::temp_directory_path() / "teserra_app_crash_bundle_test";
+    std::filesystem::remove_all(root);
+    const auto user = root / "user";
+    const auto crashes = user / "crashes";
+    std::filesystem::create_directories(crashes);
+    std::ofstream(crashes / "crash-20261211-014500-4242.dmp", std::ios::binary) << "dump";
+    std::ofstream(crashes / "session-4242.txt", std::ios::binary) << "game: Earlier run
+                                                                     ";
+
+        const test::LogCapture log;
+    {
+        App app{{.title = "Crash bundle test",
+                 .backend = std::nullopt,
+                 .mounts = {{.scheme = "user", .directory = user.generic_string()}}},
+                std::make_unique<test::HeadlessPlatform>()};
+        REQUIRE(app.isInitialized());
+    }
+
+    const auto bundle = crashes / "pending" / "crash-20261211-014500-4242";
+    CHECK(std::filesystem::exists(bundle / "report.dmp"));
+    CHECK(std::filesystem::exists(bundle / "session.txt"));
+    CHECK_FALSE(std::filesystem::exists(crashes / "crash-20261211-014500-4242.dmp"));
+    const auto warned = std::ranges::any_of(log.records(), [](const test::CapturedLog& record) {
+        return record.level == LogLevel::Warn &&
+               record.message.find("crashed in an earlier run") != std::string::npos &&
+               record.message.find("crash-20261211-014500-4242") != std::string::npos;
+    });
+    CHECK(warned);
     std::filesystem::remove_all(root);
 }
 

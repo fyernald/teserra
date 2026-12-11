@@ -45,8 +45,9 @@ struct CrashSessionField {
 [[nodiscard]] Result<void> writeCrashSession(const std::filesystem::path& directory,
                                              std::span<const CrashSessionField> fields);
 
-/// Removes this process's session file: the run ended without crashing. Does nothing if there is none.
-void endCrashSession(const std::filesystem::path& directory);
+/// Removes this process's session file: the run ended without crashing. Does nothing if there is none, and
+/// never throws, so a destructor may call it.
+void endCrashSession(const std::filesystem::path& directory) noexcept;
 
 struct CrashBundleDesc {
     /// The directory of installCrashHandler and writeCrashSession.
