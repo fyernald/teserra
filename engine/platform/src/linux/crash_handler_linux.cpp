@@ -177,7 +177,8 @@ Result<void> installCrashHandler(const CrashHandlerDesc& desc) {
 
     struct sigaction action{};
     action.sa_sigaction = onCrash;
-    action.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESETHAND;
+    // The flags are an int, and glibc's SA_RESETHAND is the unsigned 0x80000000.
+    action.sa_flags = static_cast<int>(SA_SIGINFO | SA_ONSTACK | SA_RESETHAND);
     sigemptyset(&action.sa_mask);
     for (const int signalNumber : kCrashSignals) {
         ::sigaction(signalNumber, &action, nullptr);
