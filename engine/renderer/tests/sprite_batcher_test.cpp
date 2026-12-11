@@ -38,9 +38,9 @@ std::vector<SpriteVertex> vertices(const SpriteBatcher& batcher, std::span<const
     return result;
 }
 
-bool near(const Vec3& actual, const Vec3& expected) {
-    return std::abs(actual.x - expected.x) < 1.0e-5F && std::abs(actual.y - expected.y) < 1.0e-5F &&
-           std::abs(actual.z - expected.z) < 1.0e-5F;
+bool near(const Vec3& actual, const Vec3& expected, f32 tolerance = 1.0e-5F) {
+    return std::abs(actual.x - expected.x) < tolerance && std::abs(actual.y - expected.y) < tolerance &&
+           std::abs(actual.z - expected.z) < tolerance;
 }
 
 } // namespace
@@ -174,9 +174,8 @@ TEST_CASE("Sprite vertices equal the full matrix transform and rounded bytes", "
     }
     std::vector<SpriteDrawItem> sprites(64);
     for (SpriteDrawItem& sprite : sprites) {
-        for (usize column = 0; column < 4; ++column) {
-            sprite.world[static_cast<glm::length_t>(column)] =
-                Vec4(value(random), value(random), value(random), value(random));
+        for (int column = 0; column < 4; ++column) {
+            sprite.world[column] = Vec4(value(random), value(random), value(random), value(random));
         }
         sprite.size = Vec2(value(random), value(random));
         sprite.pivot = Vec2(unit(random), unit(random));
@@ -204,7 +203,7 @@ TEST_CASE("Sprite vertices equal the full matrix transform and rounded bytes", "
             const Vec2 local{(kCorners[corner].x - sprite.pivot.x) * sprite.size.x,
                              (sprite.pivot.y - kCorners[corner].y) * sprite.size.y};
             const Vec3 expected(sprite.world * Vec4(local, 0.0F, 1.0F));
-            CHECK(glm::all(glm::lessThan(glm::abs(vertex.position - expected), Vec3(1.0e-4F))));
+            CHECK(near(vertex.position, expected, 1.0e-4F));
             CHECK(vertex.uv == sprite.uv.min + (kCorners[corner] * (sprite.uv.max - sprite.uv.min)));
             CHECK(vertex.color == std::array<u8, 4>{rounded(sprite.tint.r), rounded(sprite.tint.g),
                                                     rounded(sprite.tint.b), rounded(sprite.tint.a)});
