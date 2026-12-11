@@ -20,6 +20,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 - Spitters in Lantern Rush (#441): green goblins that stop at a distance and spit slow blobs at the bearer, who dodges them or dashes through. They join the crowd later in a round, a demo meets them early, and a `--stress` run keeps a quarter of its goblins spitters, so blobs of both sides pile up (up to 2,500 at once; the stress log counts them).
 - Elites in Lantern Rush (#441): now and then a goblin of the crowd is bigger, tinted and either swift or hardy, and leaves a chest where it falls. A demo meets them early.
 - Splitters in Lantern Rush (#441): big, slow purple goblins that burst into three small ones where they fall. They join the crowd later in a round and a demo meets them early.
+- Two new cards in Lantern Rush (#441): Orbit, shields that circle the bearer, hurt the goblins they touch and stop the spitters' blobs, and Swarm, sparks that leave the bearer every few seconds and hunt the nearest goblins. Both are Rare and end at level 5, and a demo has both.
 
 ### Changed
 

@@ -40,6 +40,8 @@ enum class Upgrade : teserra::u8 {
     BurnTrail,
     Ghost,
     Shield, ///< a shield that takes a hit and comes back (#518)
+    Orbit,  ///< shields that circle the bearer, hurt goblins and stop blobs (#441)
+    Swarm,  ///< sparks that hunt the nearest goblins (#441)
     Count,
 };
 
@@ -84,6 +86,8 @@ inline constexpr teserra::u32 kShockwaveLevels = 3;
 inline constexpr teserra::u32 kRicochetLevels = 5;
 inline constexpr teserra::u32 kGhostLevels = 10;
 inline constexpr teserra::u32 kShieldLevels = 5;
+inline constexpr teserra::u32 kOrbitLevels = 5;
+inline constexpr teserra::u32 kSwarmLevels = 5;
 
 struct UpgradeSpec {
     std::string_view text;
@@ -135,6 +139,8 @@ inline constexpr std::array<UpgradeSpec, kUpgradeCount> kUpgrades{{
      .fullLevels = 4,
      .maxLevel = kGhostLevels},
     {.text = "Shield: blocks a hit, back after a while", .rarity = Rarity::Rare, .maxLevel = kShieldLevels},
+    {.text = "Orbit: shields circle you and stop blobs", .rarity = Rarity::Rare, .maxLevel = kOrbitLevels},
+    {.text = "Swarm: sparks hunt the nearest goblins", .rarity = Rarity::Rare, .maxLevel = kSwarmLevels},
 }};
 
 /// The text of the card that would bring `upgrade` to `level`: "name: what it does".

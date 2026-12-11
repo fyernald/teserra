@@ -35,8 +35,10 @@ Rarity rarityOf(Upgrade upgrade) {
 const std::array<u32, kUpgradeCount> kNoneTaken{};
 
 // The cards with a last level, and what that level is.
-constexpr std::array<std::pair<Upgrade, u32>, 6> kCapped{{{Upgrade::Ghost, kGhostLevels},
+constexpr std::array<std::pair<Upgrade, u32>, 8> kCapped{{{Upgrade::Ghost, kGhostLevels},
                                                           {Upgrade::Shield, kShieldLevels},
+                                                          {Upgrade::Orbit, kOrbitLevels},
+                                                          {Upgrade::Swarm, kSwarmLevels},
                                                           {Upgrade::Ricochet, kRicochetLevels},
                                                           {Upgrade::FireRate, kQuickDrawLevels},
                                                           {Upgrade::Pulse, kShockwaveLevels},

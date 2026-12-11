@@ -74,11 +74,17 @@ void flySpits(ecs::SystemContext& ctx) {
         spit.life -= dt;
         // A dash goes through them, and so does the moment of safety after a hurt.
         const bool vulnerable = state.dash.safe <= 0.0F && state.hurtCooldown <= 0.0F;
-        const bool hit = vulnerable && bearer != nullptr && spitHits(teserra::math::length(target - at));
+        // An orb of the Orbit card stops it (#441).
+        bool stopped = false;
+        for (u32 i = 0; i < state.orbCount; ++i) {
+            stopped = stopped || orbBlocks(teserra::math::length(state.orbs[i] - at));
+        }
+        const bool hit =
+            !stopped && vulnerable && bearer != nullptr && spitHits(teserra::math::length(target - at));
         if (hit) {
             hurtBearer(ctx, state, spit.damage);
         }
-        if (hit || spit.life <= 0.0F) {
+        if (hit || stopped || spit.life <= 0.0F) {
             commands.destroy(entity);
             state.spits = state.spits > 0 ? state.spits - 1 : 0;
         }
