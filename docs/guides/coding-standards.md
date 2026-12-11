@@ -78,7 +78,7 @@ Follow [ADR-0016](../adr/0016-error-handling-policy.md):
 
 ## Comments and documentation
 
-- Public API: `///` Doxygen-style comments on every public type and function in `include/`: what it does, preconditions, ownership, thread affinity, error cases.
+- Public API: `///` Doxygen-style comments on every public type and function in `include/`: what it does, preconditions, ownership, thread affinity, error cases. They become the [API reference](https://fyernald.github.io/teserra/); the `API docs` workflow fails on any Doxygen warning, such as an unsupported HTML tag (write `<name>` in backticks) or a list started by a lone `-`.
 - Implementation comments explain *why*, not *what*. Link the ADR or issue when a choice is non-obvious (`// See ADR-0024: GL backend flips at present.`).
 - `TODO(#123): ...` must reference an issue. Bare `TODO`s fail the lint check.
 
