@@ -106,6 +106,11 @@ classDiagram
   - **Errors** name the path: `NotFound`, `AccessDenied`, `InvalidArgument` (also for a directory), `IoFailure`.
   - **OS-specific** are only `executableDirectory()` and `userDataDirectory()`, in `src/windows/file_system_windows.cpp`; reading, writing, `exists()` and `stamp()` are portable (`src/common/native_file_system.cpp`).
 - **Crash capture** (`<teserra/platform/crash_handler.hpp>`, #554): `installCrashHandler({.directory = ...})` makes the process write a report into the directory (created if missing) when it crashes, then end as it would have; see [Crash capture](#crash-capture).
+- **`DynamicLibrary`** (`<teserra/platform/dynamic_library.hpp>`) loads a shared library (a DLL, a shared object) at run time, the primitive for plugins and C++ hot reload. `DynamicLibrary::open(path)` takes a UTF-8 path and returns a move-only owner that unloads the library when it dies; a moved-from object is closed. `symbol(name)` returns the address of an exported name and `function<int(int, int)>(name)` the same as a typed function pointer (the type is not checked). The handle is a `void*` (`HMODULE`, or what `dlopen` returns), so no OS header reaches the interface.
+  - **Paths:** pass an absolute path, for example from `FileSystem::executableDirectory()`: a name without a directory is looked up in the OS's search path, which differs between systems and can be changed from outside.
+  - **Errors** name the path (and the symbol): `InvalidArgument` (an empty path or name, or a library that is not open), `NotFound` (the library or one it needs, or the symbol), `AccessDenied`, `InvalidData` (not a library this program can load; Windows only, Linux reports it as `IoFailure` with the loader's text), `IoFailure`.
+  - **OS-specific** are only `openLibrary`, `findSymbol` and `closeLibrary` (`src/common/dynamic_library_os.hpp`), in `src/windows/dynamic_library_windows.cpp` and `src/posix/dynamic_library_posix.cpp`; arguments, ownership and moving are portable (`src/common/dynamic_library.cpp`). Functions to export from a library need C linkage (`extern "C"`) so that their names are not decorated.
+  - **Not yet:** unloading and reloading a library while its code runs, which is the hot reload system's job.
 - **Threading:** use `std::thread`/`std::jthread`, `std::mutex`, `std::atomic`, `std::condition_variable` directly. The platform layer adds only `setCurrentThreadName()`. All window and event functions must be called on the main thread (asserted in debug builds).
 
 ## Crash capture
@@ -178,7 +183,7 @@ Use this list when adding Linux (or any platform). If a step requires touching c
 2. **OS services:** implement `src/<os>/file_system_<os>.cpp` (`executableDirectory`, `userDataDirectory` per platform conventions, e.g. XDG), `crash_handler_<os>.cpp` (`installCrashHandler`, [Crash capture](#crash-capture)) and `thread_<os>.cpp` (`setCurrentThreadName`).
 3. **Window backend:** build the GLFW backend; verify OpenGL 4.5 core context creation; verify `NativeWindowHandle` kinds (X11 and Wayland).
 4. **Input:** verify key table and physical key mapping; text input events; content scale on HiDPI displays; gamepads (fill a `GamepadSnapshot` per slot at every poll for `GamepadTracker`).
-5. **Dynamic libraries** (once used): implement `dlopen`/`dlsym` wrapper.
+5. **Dynamic libraries:** implement `openLibrary`, `findSymbol` and `closeLibrary` in `src/<os>/dynamic_library_<os>.cpp` (`LoadLibraryW` on Windows, `dlopen` on Linux).
 6. **Config:** confirm `TESERRA_PLATFORM_*` macros in `config.hpp`.
 7. **Dependencies:** confirm all vcpkg ports build on the platform (glfw3 system dependencies documented).
 8. **CI:** make the platform job blocking; add GPU tests if a software rasterizer is available.
@@ -187,7 +192,7 @@ Use this list when adding Linux (or any platform). If a step requires touching c
 
 ### Lessons of the Linux port (#127)
 
-The port is done for v0.2 ([ADR-0026](../adr/0026-linux-support-targets.md)): steps 1–4 and 6–9 above (#280–#284); step 5 waits for the first dynamic library (#134), step 10 for the v0.2 release (#287).
+The port is done for v0.2 ([ADR-0026](../adr/0026-linux-support-targets.md)): steps 1–4 and 6–9 above (#280–#284), step 5 with `DynamicLibrary` (#134); step 10 waits for the v0.2 release (#287).
 
 
 Before the port, the non-blocking `linux-portable` CI job (#68) built only `TESERRA_PORTABLE_ONLY` with GCC and Clang on `ubuntu-latest`, warnings as errors: `core`, `ecs`, `rhi` + null backend, and the portable part of `platform` (no OS services, no window backend). Since #283, three blocking `linux` jobs build and test everything (build-and-ci.md), and `linux-portable` keeps the build without a window system. What the portable job found:

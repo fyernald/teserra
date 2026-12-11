@@ -9,7 +9,7 @@ set(platform_test_sources
 )
 # The native file system, wherever the OS services are built (also in the portable build on Linux).
 if(TESERRA_PLATFORM_OS_SERVICES)
-    list(APPEND platform_test_sources file_system_test.cpp)
+    list(APPEND platform_test_sources dynamic_library_test.cpp file_system_test.cpp)
 endif()
 # These need a Platform, which the portable build (#68) does not have.
 if(NOT TESERRA_PORTABLE_ONLY)
@@ -52,6 +52,25 @@ if(TESERRA_PLATFORM_OS_SERVICES AND NOT TESERRA_ENABLE_SANITIZERS)
             target_sources(${probe} PRIVATE posix/crash_probe_posix.cpp)
         endif()
     endforeach()
+endif()
+
+# The shared library the DynamicLibrary test loads, built into the test executable's directory so that the
+# test finds it through executableDirectory(). WINDOWS_EXPORT_ALL_SYMBOLS exports its functions on Windows
+# without a macro in the source; elsewhere they are visible by default.
+if(TESERRA_PLATFORM_OS_SERVICES)
+    add_library(teserra_platform_test_library SHARED dynamic_library_fixture.cpp)
+    set_target_properties(teserra_platform_test_library PROPERTIES
+        CXX_EXTENSIONS OFF
+        CXX_SCAN_FOR_MODULES OFF
+        WINDOWS_EXPORT_ALL_SYMBOLS ON
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    )
+    target_compile_features(teserra_platform_test_library PRIVATE cxx_std_20)
+    teserra_set_warnings(teserra_platform_test_library)
+    add_dependencies(teserra_platform_tests teserra_platform_test_library)
+    target_compile_definitions(teserra_platform_tests PRIVATE
+        TESERRA_TEST_LIBRARY_NAME="$<TARGET_FILE_NAME:teserra_platform_test_library>")
 endif()
 
 # Every public header compiles on its own and keeps private dependencies (GLFW, <windows.h>) out.
