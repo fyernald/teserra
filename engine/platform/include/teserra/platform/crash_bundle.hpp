@@ -31,16 +31,17 @@
 
 namespace teserra::platform {
 
-/// One line of a session file: "<key>: <value>". A key has no ':' or line break; a value has no line break
+/// One line of a session file, "key: value". A key has no colon or line break; a value has no line break
 /// (they are replaced by spaces).
 struct CrashSessionField {
     std::string key;
     std::string value;
 };
 
-/// Writes `session-<process id>.txt` into `directory` (created if missing), one field a line, replacing the
-/// file of an earlier call, so facts learned later (the GPU) can be added by writing them all again. Fails
-/// with InvalidArgument for an empty directory and with IoFailure if the file cannot be written.
+/// Writes "session-PID.txt", PID being the process id, into `directory` (created if missing), one field a
+/// line, replacing the file of an earlier call, so facts learned later (the GPU) can be added by writing them
+/// all again. Fails with InvalidArgument for an empty directory and with IoFailure if the file cannot be
+/// written.
 [[nodiscard]] Result<void> writeCrashSession(const std::filesystem::path& directory,
                                              std::span<const CrashSessionField> fields);
 
@@ -51,7 +52,7 @@ struct CrashBundleDesc {
     /// The directory of installCrashHandler and writeCrashSession.
     std::filesystem::path directory;
     /// The log file of the run, whose last `logTailBytes` go into each bundle; empty or missing for none.
-    std::filesystem::path logFile;
+    std::filesystem::path logFile{};
     usize logTailBytes = usize{64} * 1024;
     /// A session file with no crash report is of a run that was killed or lost power; it is removed after
     /// this long, so that they do not pile up.
@@ -59,10 +60,11 @@ struct CrashBundleDesc {
 };
 
 struct CrashBundle {
-    /// The folder `<directory>/pending/<name>/` with `report.<dmp|txt>`, `session.txt` (if the run wrote one)
-    /// and `log.txt` (if there was a log).
+    /// The folder "pending/NAME" of the directory, with "report.dmp" or "report.txt", "session.txt" (if the
+    /// run wrote one) and "log.txt" (if there was a log).
     std::filesystem::path directory;
-    /// The report's name without extension: `crash-<UTC yyyymmdd-hhmmss>-<process id>`.
+    /// The report's name without extension: "crash-" and the UTC date and time (yyyymmdd-hhmmss), a dash and
+    /// the process id.
     std::string name;
 };
 
