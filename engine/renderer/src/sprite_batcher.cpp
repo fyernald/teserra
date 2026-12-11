@@ -35,8 +35,13 @@ u32 sortableBits(f32 value) noexcept {
     return (bits & 0x8000'0000U) != 0 ? ~bits : bits | 0x8000'0000U;
 }
 
+// std::lround(clamp(value) * 255) without its library call (#559): the integer part, plus one when the
+// fraction, which subtracting the integer part gives exactly, is at least a half. Adding 0.5 instead would
+// round up the floats just below a half.
 u8 unorm8(f32 value) noexcept {
-    return static_cast<u8>(std::lround(std::clamp(value, 0.0F, 1.0F) * 255.0F));
+    const f32 scaled = std::clamp(value, 0.0F, 1.0F) * 255.0F;
+    const auto whole = static_cast<u32>(scaled);
+    return static_cast<u8>(whole + (scaled - static_cast<f32>(whole) >= 0.5F ? 1U : 0U));
 }
 
 } // namespace
@@ -115,13 +120,17 @@ void SpriteBatcher::writeVertices(std::span<const SpriteDrawItem> sprites,
                                       unorm8(sprite.tint.a)};
         const std::array<u8, 4> flash{unorm8(sprite.flash.r), unorm8(sprite.flash.g), unorm8(sprite.flash.b),
                                       unorm8(sprite.flash.a)};
+        // world * (x, y, 0, 1) for each corner, from the image's axes in world space: the quad lies in the
+        // local z = 0 plane, so the third column never contributes (#559). Local space has +Y up while the
+        // image's rows go down, so the image's down axis is the world's -Y column.
+        const Vec3 right = Vec3(sprite.world[0]) * sprite.size.x;
+        const Vec3 down = Vec3(sprite.world[1]) * -sprite.size.y;
+        const Vec3 topLeft = Vec3(sprite.world[3]) - (right * sprite.pivot.x) - (down * sprite.pivot.y);
+        const Vec2 uvSize = sprite.uv.max - sprite.uv.min;
         for (const Vec2& corner : kCorners) {
-            // Local space has +Y up while the image's rows go down.
-            const Vec2 local{(corner.x - sprite.pivot.x) * sprite.size.x,
-                             (sprite.pivot.y - corner.y) * sprite.size.y};
             const SpriteVertex vertex{
-                .position = Vec3(sprite.world * Vec4(local, 0.0F, 1.0F)),
-                .uv = sprite.uv.min + (corner * (sprite.uv.max - sprite.uv.min)),
+                .position = topLeft + (right * corner.x) + (down * corner.y),
+                .uv = sprite.uv.min + (corner * uvSize),
                 .color = color,
                 .flash = flash,
             };

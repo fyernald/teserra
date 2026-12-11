@@ -1,6 +1,7 @@
 // The sprite batcher's CPU side: sort keys order layers, then depth, then batch; sorted sprites make the
 // fewest batches, which break at texture, blend and capacity changes; equal keys keep their order; vertices
-// carry the full 3D transform, top-left UVs and the tint; and a steady-state frame allocates nothing.
+// carry the full 3D transform, top-left UVs and the tint, as the full matrix product and std::lround would
+// give them (#559); and a steady-state frame allocates nothing.
 
 #include <teserra/renderer/sprite_batcher.hpp>
 
@@ -8,10 +9,12 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <random>
 #include <vector>
 
 using namespace teserra;
@@ -35,9 +38,9 @@ std::vector<SpriteVertex> vertices(const SpriteBatcher& batcher, std::span<const
     return result;
 }
 
-bool near(const Vec3& actual, const Vec3& expected) {
-    return std::abs(actual.x - expected.x) < 1.0e-5F && std::abs(actual.y - expected.y) < 1.0e-5F &&
-           std::abs(actual.z - expected.z) < 1.0e-5F;
+bool near(const Vec3& actual, const Vec3& expected, f32 tolerance = 1.0e-5F) {
+    return std::abs(actual.x - expected.x) < tolerance && std::abs(actual.y - expected.y) < tolerance &&
+           std::abs(actual.z - expected.z) < tolerance;
 }
 
 } // namespace
@@ -156,6 +159,58 @@ TEST_CASE("Sprite vertices follow the pivot", "[renderer][sprites]") {
     REQUIRE(quad.size() == 4);
     CHECK(near(quad[0].position, {0.0F, 2.0F, 0.0F})); // top-left
     CHECK(near(quad[2].position, {4.0F, 0.0F, 0.0F})); // bottom-right
+}
+
+TEST_CASE("Sprite vertices equal the full matrix transform and rounded bytes", "[renderer][sprites]") {
+    // The expansion computes corners from the sprite's axes and rounds bytes without std::lround (#559); it
+    // must give what world * (x, y, 0, 1) and lround give, for any transform, including projective ones.
+    std::mt19937 random(559); // NOLINT(bugprone-random-generator-seed): the same sprites on every run
+    std::uniform_real_distribution<f32> value(-3.0F, 3.0F);
+    std::uniform_real_distribution<f32> unit(0.0F, 1.0F);
+    // A channel whose scaled value is a float just below a half, which rounds down.
+    f32 belowHalf = 0.5F / 255.0F;
+    while (belowHalf * 255.0F >= 0.5F) {
+        belowHalf = std::nextafter(belowHalf, 0.0F);
+    }
+    std::vector<SpriteDrawItem> sprites(64);
+    for (SpriteDrawItem& sprite : sprites) {
+        for (int column = 0; column < 4; ++column) {
+            sprite.world[column] = Vec4(value(random), value(random), value(random), value(random));
+        }
+        sprite.size = Vec2(value(random), value(random));
+        sprite.pivot = Vec2(unit(random), unit(random));
+        sprite.uv = {.min = {unit(random), unit(random)}, .max = {unit(random), unit(random)}};
+        // Out of range, on the halves and in between.
+        sprite.tint = {.r = value(random), .g = 0.5F / 255.0F, .b = 127.5F / 255.0F, .a = unit(random)};
+        sprite.flash.g = belowHalf;
+        sprite.flash.r = unit(random);
+        sprite.flash.a = unit(random);
+    }
+    SpriteBatcher batcher;
+    batcher.prepare(sprites);
+    const std::vector<SpriteVertex> quads = vertices(batcher, sprites);
+    REQUIRE(quads.size() == sprites.size() * 4);
+
+    const auto rounded = [](f32 channel) {
+        return static_cast<u8>(std::lround(std::clamp(channel, 0.0F, 1.0F) * 255.0F));
+    };
+    constexpr std::array<Vec2, 4> kCorners{Vec2{0.0F, 0.0F}, Vec2{0.0F, 1.0F}, Vec2{1.0F, 1.0F},
+                                           Vec2{1.0F, 0.0F}};
+    for (usize drawn = 0; drawn < sprites.size(); ++drawn) {
+        const SpriteDrawItem& sprite = sprites[batcher.order()[drawn]];
+        for (usize corner = 0; corner < 4; ++corner) {
+            const SpriteVertex& vertex = quads[(drawn * 4) + corner];
+            const Vec2 local{(kCorners[corner].x - sprite.pivot.x) * sprite.size.x,
+                             (sprite.pivot.y - kCorners[corner].y) * sprite.size.y};
+            const Vec3 expected(sprite.world * Vec4(local, 0.0F, 1.0F));
+            CHECK(near(vertex.position, expected, 1.0e-4F));
+            CHECK(vertex.uv == sprite.uv.min + (kCorners[corner] * (sprite.uv.max - sprite.uv.min)));
+            CHECK(vertex.color == std::array<u8, 4>{rounded(sprite.tint.r), rounded(sprite.tint.g),
+                                                    rounded(sprite.tint.b), rounded(sprite.tint.a)});
+            CHECK(vertex.flash == std::array<u8, 4>{rounded(sprite.flash.r), rounded(sprite.flash.g),
+                                                    rounded(sprite.flash.b), rounded(sprite.flash.a)});
+        }
+    }
 }
 
 TEST_CASE("With emissive last, emissive sprites come after every lit one", "[renderer][sprites]") {
