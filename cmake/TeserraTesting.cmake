@@ -28,11 +28,11 @@
 # WARNINGS_AS_ERRORS compiles <file> with /WX or -Werror whatever TESERRA_WARNINGS_AS_ERRORS says, for
 # guarantees that are warnings (otherwise the object would build and later runs would see no output).
 #
-#   teserra_add_abort_test(<name> SOURCE <file> EXPECT <regex> [DEPENDS <module>...])
+#   teserra_add_abort_test(<name> SOURCE <file> EXPECT <regex> [ARGS <arg>...] [DEPENDS <module>...])
 #
-# Registers the CTest test <name>, which runs a program built from <file> and passes only if it ends
-# abnormally (non-zero exit) and its output matches <regex>. For behavior such as TESERRA_FATAL that
-# ends the process and so cannot be tested inside Catch2.
+# Registers the CTest test <name>, which runs a program built from <file> with the arguments <arg>... and
+# passes only if it ends abnormally (non-zero exit) and its output matches <regex>. For behavior such as
+# TESERRA_FATAL that ends the process and so cannot be tested inside Catch2.
 
 include_guard(GLOBAL)
 
@@ -187,7 +187,7 @@ function(teserra_add_compile_fail_test name)
 endfunction()
 
 function(teserra_add_abort_test name)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "SOURCE;EXPECT" "DEPENDS")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "SOURCE;EXPECT" "ARGS;DEPENDS")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "teserra_add_abort_test(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
     endif()
@@ -205,9 +205,12 @@ function(teserra_add_abort_test name)
         target_link_libraries(${target} PRIVATE teserra_${module})
     endforeach()
 
+    # A list in a test command would become separate arguments.
+    string(REPLACE ";" "$<SEMICOLON>" args "${arg_ARGS}")
     add_test(NAME ${name}
         COMMAND "${CMAKE_COMMAND}"
             "-DTESERRA_PROGRAM=$<TARGET_FILE:${target}>"
+            "-DTESERRA_ARGS=${args}"
             "-DTESERRA_EXPECT=${arg_EXPECT}"
             -P "${_teserra_testing_dir}/scripts/ExpectAbort.cmake"
     )

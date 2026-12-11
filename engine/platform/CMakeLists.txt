@@ -2,6 +2,7 @@ teserra_add_module(platform LAYER 1
     DEPENDS core
     PUBLIC_HEADERS
         include/teserra/platform/clock.hpp
+        include/teserra/platform/crash_handler.hpp
         include/teserra/platform/event.hpp
         include/teserra/platform/file_system.hpp
         include/teserra/platform/fixed_step_accumulator.hpp
@@ -18,6 +19,7 @@ teserra_add_module(platform LAYER 1
 # Portable implementation, shared by every backend.
 target_sources(teserra_platform PRIVATE
     src/common/clock.cpp
+    src/common/crash_report.cpp
     src/common/fixed_step_accumulator.cpp
     src/common/frame_timer.cpp
     src/common/gamepad.cpp
@@ -28,15 +30,23 @@ target_sources(teserra_platform PRIVATE
     src/common/native_file_system.cpp
 )
 
-# OS services: the parts of the file system only the OS knows (executable and user-data directories). The
-# portable build (#68) has them too where the OS has an implementation, so the Linux job tests them.
+# OS services: the parts of the file system only the OS knows (executable and user-data directories) and
+# crash capture. The portable build (#68) has them too where the OS has an implementation, so the Linux job
+# tests them.
 if(WIN32)
-    target_sources(teserra_platform PRIVATE src/windows/file_system_windows.cpp)
-    # SHGetKnownFolderPath (shell32), CoTaskMemFree (ole32) and the FOLDERID_* GUIDs (uuid).
-    target_link_libraries(teserra_platform PRIVATE shell32 ole32 uuid)
+    target_sources(teserra_platform PRIVATE
+        src/windows/crash_handler_windows.cpp
+        src/windows/file_system_windows.cpp
+    )
+    # SHGetKnownFolderPath (shell32), CoTaskMemFree (ole32), the FOLDERID_* GUIDs (uuid) and
+    # MiniDumpWriteDump (dbghelp).
+    target_link_libraries(teserra_platform PRIVATE shell32 ole32 uuid dbghelp)
     set(TESERRA_PLATFORM_OS_SERVICES ON)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    target_sources(teserra_platform PRIVATE src/posix/file_system_posix.cpp)
+    target_sources(teserra_platform PRIVATE
+        src/linux/crash_handler_linux.cpp
+        src/posix/file_system_posix.cpp
+    )
     set(TESERRA_PLATFORM_OS_SERVICES ON)
 elseif(NOT TESERRA_PORTABLE_ONLY)
     message(FATAL_ERROR "teserra_platform: no OS services for ${CMAKE_SYSTEM_NAME} yet (see the new "

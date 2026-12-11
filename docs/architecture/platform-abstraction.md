@@ -12,6 +12,7 @@ The platform layer (`teserra_platform`, layer 1) hides the operating system and 
 | Monotonic clock and frame timer | High-resolution sleep / frame pacing helpers |
 | File system: read/write whole files, executable and user-data directories | File watching (asset hot reload), async IO, packaged archives |
 | Thread naming helper | Job system (separate module), thread affinity |
+| Crash capture: a minidump or a backtrace when the process crashes ([below](#crash-capture)) | The report bundle and its opt-in upload (#358) |
 | | Dynamic library loading (backlog, needed for C++ hot reload and plugins) |
 
 ## Interfaces
@@ -104,7 +105,24 @@ classDiagram
   - **`stamp`** returns a `FileStamp`: the last write time, in nanoseconds since an epoch the file system chooses, and the size. A change in either means the file was written. Asset hot reload compares stamps ([assets.md](assets.md#hot-reload)), which works the same on every OS without a change-notification API.
   - **Errors** name the path: `NotFound`, `AccessDenied`, `InvalidArgument` (also for a directory), `IoFailure`.
   - **OS-specific** are only `executableDirectory()` and `userDataDirectory()`, in `src/windows/file_system_windows.cpp`; reading, writing, `exists()` and `stamp()` are portable (`src/common/native_file_system.cpp`).
+- **Crash capture** (`<teserra/platform/crash_handler.hpp>`, #554): `installCrashHandler({.directory = ...})` makes the process write a report into the directory (created if missing) when it crashes, then end as it would have; see [Crash capture](#crash-capture).
 - **Threading:** use `std::thread`/`std::jthread`, `std::mutex`, `std::atomic`, `std::condition_variable` directly. The platform layer adds only `setCurrentThreadName()`. All window and event functions must be called on the main thread (asserted in debug builds).
+
+## Crash capture
+
+The first piece of crash reporting (#358). `installCrashHandler()` is called once, on the main thread, before other threads start; calling it again only changes the directory. Once a report is written, `Crash report: <path>` goes to stderr. Reports are named `crash-<UTC yyyymmdd-hhmmss>-<process id>.<dmp|txt>`.
+
+| | Windows | Linux |
+|---|---|---|
+| Report | A minidump (`.dmp`): the stacks of all threads, the memory they point to, thread times, loaded and unloaded modules. Open it in Visual Studio or WinDbg with the build's PDBs. | A text file (`.txt`): the signal, the faulting address, the process and a backtrace of the crashing thread as `binary(+offset)`; `addr2line -e <binary> <offset>` resolves them. |
+| Caught | Unhandled exceptions: access violations, stack overflows, illegal instructions, divide by zero. `abort()` (so a failed `TESERRA_ASSERT` or `TESERRA_FATAL` with the default handler, and `std::terminate`), reported as `STATUS_FATAL_APP_EXIT`. | `SIGSEGV`, `SIGBUS`, `SIGFPE`, `SIGILL`, `SIGABRT` (which `abort()` raises). |
+| How | The unhandled exception filter only hands the exception to a writer thread started at install and waits: the crashing thread may have no stack left or hold the heap's lock. `abort()` raises no exception, so its `SIGABRT` handler captures the context and takes the same path. The Debug CRT's "abort() has been called" box is turned off, as it would wait before the report. | The handler runs on an alternate signal stack (so a stack overflow on the main thread still has one) and only calls async-signal-safe functions; `backtrace()` runs once at install, as its first call allocates. Then the signal's default action ends the process, so its exit status still says how it died. |
+
+**Not caught,** because no handler runs: fast fails (`__fastfail`, `/GS` buffer overrun checks), `SIGKILL`, and crashes under a debugger, which stops at them instead. On Linux a stack overflow is caught on the thread that installed the handler; other threads have no alternate stack. A crash while another thread is writing the report waits for it. Sanitizers report these crashes themselves, so the crash tests are not built with them.
+
+**Tests:** `crash_probe.cpp` installs the handler and crashes in the way its argument asks (`null-write`, `abort`, `fatal`, `stack-overflow`); `teserra_add_abort_test` expects the `Crash report:` line, printed only once a non-empty report exists. `crash_report_test.cpp` covers the report names and the directory.
+
+**Not yet:** the App does not install it (it needs the user data directory of #442 to write to), and the report bundle (log tail, versions, machine), the opt-in upload and the symbol archives are the next pieces of #358.
 
 ## Selection mechanism
 
@@ -157,7 +175,7 @@ A non-blocking Linux CI job builds and tests `core`, `ecs` and the RHI null back
 Use this list when adding Linux (or any platform). If a step requires touching code outside `engine/platform/` and CMake, the abstraction has leaked: fix the abstraction first.
 
 1. **CMake:** add the platform branch in `engine/platform/CMakeLists.txt`; add configure/build/test presets (`linux-gcc-debug`, `linux-clang-debug`).
-2. **OS services:** implement `src/<os>/file_system_<os>.cpp` (`executableDirectory`, `userDataDirectory` per platform conventions, e.g. XDG) and `thread_<os>.cpp` (`setCurrentThreadName`).
+2. **OS services:** implement `src/<os>/file_system_<os>.cpp` (`executableDirectory`, `userDataDirectory` per platform conventions, e.g. XDG), `crash_handler_<os>.cpp` (`installCrashHandler`, [Crash capture](#crash-capture)) and `thread_<os>.cpp` (`setCurrentThreadName`).
 3. **Window backend:** build the GLFW backend; verify OpenGL 4.5 core context creation; verify `NativeWindowHandle` kinds (X11 and Wayland).
 4. **Input:** verify key table and physical key mapping; text input events; content scale on HiDPI displays; gamepads (fill a `GamepadSnapshot` per slot at every poll for `GamepadTracker`).
 5. **Dynamic libraries** (once used): implement `dlopen`/`dlsym` wrapper.

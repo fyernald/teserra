@@ -3,10 +3,13 @@
 #include <teserra/core/assert.hpp>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <utility>
+#include <vector>
 
 namespace teserra::renderer {
 
@@ -35,8 +38,65 @@ u32 sortableBits(f32 value) noexcept {
     return (bits & 0x8000'0000U) != 0 ? ~bits : bits | 0x8000'0000U;
 }
 
+// std::lround(clamp(value) * 255) without its library call (#559): the integer part, plus one when the
+// fraction, which subtracting the integer part gives exactly, is at least a half. Adding 0.5 instead would
+// round up the floats just below a half.
 u8 unorm8(f32 value) noexcept {
-    return static_cast<u8>(std::lround(std::clamp(value, 0.0F, 1.0F) * 255.0F));
+    const f32 scaled = std::clamp(value, 0.0F, 1.0F) * 255.0F;
+    const auto whole = static_cast<u32>(scaled);
+    return static_cast<u8>(whole + (scaled - static_cast<f32>(whole) >= 0.5F ? 1U : 0U));
+}
+
+// Sorts by key, stably, with an LSD radix sort of 8-bit digits (#561): one pass counts every digit, then each
+// digit the keys do not all share scatters them into the other buffer. `keys` holds the result; `scratch` is
+// the other buffer, kept for the next frame.
+template <typename Keyed>
+void radixSortByKey(std::vector<Keyed>& keys, std::vector<Keyed>& scratch) {
+    constexpr u32 kDigitBits = 8;
+    constexpr u32 kDigits = 64 / kDigitBits;
+    constexpr u32 kBuckets = 1U << kDigitBits;
+    if (keys.size() < 2) {
+        return;
+    }
+    std::array<std::array<u32, kBuckets>, kDigits> counts{};
+    for (const Keyed& keyed : keys) {
+        for (u32 digit = 0; digit < kDigits; ++digit) {
+            ++counts[digit][(keyed.key >> (digit * kDigitBits)) & (kBuckets - 1)];
+        }
+    }
+    scratch.resize(keys.size());
+    for (u32 digit = 0; digit < kDigits; ++digit) {
+        std::array<u32, kBuckets>& offsets = counts[digit];
+        const u32 shift = digit * kDigitBits;
+        if (offsets[(keys.front().key >> shift) & (kBuckets - 1)] == keys.size()) {
+            continue; // every key has this digit: the pass would not move anything
+        }
+        u32 offset = 0;
+        for (u32& bucket : offsets) {
+            offset += std::exchange(bucket, offset);
+        }
+        for (const Keyed& keyed : keys) {
+            scratch[offsets[(keyed.key >> shift) & (kBuckets - 1)]++] = keyed;
+        }
+        keys.swap(scratch);
+    }
+}
+
+// Moves the sprites marked last after the others, keeping the order within each group.
+template <typename Keyed>
+void stablePartitionLast(std::vector<Keyed>& keys, std::vector<Keyed>& scratch) {
+    const auto lastCount =
+        static_cast<usize>(std::ranges::count_if(keys, [](const Keyed& keyed) { return keyed.last; }));
+    if (lastCount == 0 || lastCount == keys.size()) {
+        return;
+    }
+    scratch.resize(keys.size());
+    usize first = 0;
+    usize last = keys.size() - lastCount;
+    for (const Keyed& keyed : keys) {
+        scratch[keyed.last ? last++ : first++] = keyed;
+    }
+    keys.swap(scratch);
 }
 
 } // namespace
@@ -62,15 +122,14 @@ SpriteBatcher::SpriteBatcher(u32 maxSpritesPerBatch)
 void SpriteBatcher::prepare(std::span<const SpriteDrawItem> sprites, bool emissiveLast) {
     m_keys.clear();
     for (u32 index = 0; index < sprites.size(); ++index) {
-        m_keys.push_back({.key = spriteSortKey(sprites[index]), .index = index});
+        m_keys.push_back({.key = spriteSortKey(sprites[index]),
+                          .index = index,
+                          .last = emissiveLast && sprites[index].emissive});
     }
-    // The index breaks ties, so equal keys keep their order and the frame does not flicker.
-    std::ranges::sort(m_keys, [&](const Keyed& a, const Keyed& b) {
-        if (emissiveLast && sprites[a.index].emissive != sprites[b.index].emissive) {
-            return sprites[b.index].emissive;
-        }
-        return a.key != b.key ? a.key < b.key : a.index < b.index;
-    });
+    // Both sorts are stable and the keys start in sprite order, so equal keys keep their order and the frame
+    // does not flicker.
+    radixSortByKey(m_keys, m_scratch);
+    stablePartitionLast(m_keys, m_scratch);
 
     m_order.clear();
     m_batches.clear();
@@ -78,7 +137,7 @@ void SpriteBatcher::prepare(std::span<const SpriteDrawItem> sprites, bool emissi
         const SpriteDrawItem& sprite = sprites[keyed.index];
         const auto position = static_cast<u32>(m_order.size());
         m_order.push_back(keyed.index);
-        const bool emissive = emissiveLast && sprite.emissive;
+        const bool emissive = keyed.last;
         if (!m_batches.empty()) {
             SpriteBatch& last = m_batches.back();
             if (last.texture == sprite.texture && last.blend == sprite.blend &&
@@ -115,13 +174,17 @@ void SpriteBatcher::writeVertices(std::span<const SpriteDrawItem> sprites,
                                       unorm8(sprite.tint.a)};
         const std::array<u8, 4> flash{unorm8(sprite.flash.r), unorm8(sprite.flash.g), unorm8(sprite.flash.b),
                                       unorm8(sprite.flash.a)};
+        // world * (x, y, 0, 1) for each corner, from the image's axes in world space: the quad lies in the
+        // local z = 0 plane, so the third column never contributes (#559). Local space has +Y up while the
+        // image's rows go down, so the image's down axis is the world's -Y column.
+        const Vec3 right = Vec3(sprite.world[0]) * sprite.size.x;
+        const Vec3 down = Vec3(sprite.world[1]) * -sprite.size.y;
+        const Vec3 topLeft = Vec3(sprite.world[3]) - (right * sprite.pivot.x) - (down * sprite.pivot.y);
+        const Vec2 uvSize = sprite.uv.max - sprite.uv.min;
         for (const Vec2& corner : kCorners) {
-            // Local space has +Y up while the image's rows go down.
-            const Vec2 local{(corner.x - sprite.pivot.x) * sprite.size.x,
-                             (sprite.pivot.y - corner.y) * sprite.size.y};
             const SpriteVertex vertex{
-                .position = Vec3(sprite.world * Vec4(local, 0.0F, 1.0F)),
-                .uv = sprite.uv.min + (corner * (sprite.uv.max - sprite.uv.min)),
+                .position = topLeft + (right * corner.x) + (down * corner.y),
+                .uv = sprite.uv.min + (corner * uvSize),
                 .color = color,
                 .flash = flash,
             };

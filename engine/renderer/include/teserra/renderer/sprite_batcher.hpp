@@ -88,10 +88,14 @@ private:
     struct Keyed {
         u64 key = 0;
         u32 index = 0;
+        /// Sorts after every sprite without it: the sprite is emissive and prepared with emissive last.
+        bool last = false;
     };
 
     u32 m_maxSpritesPerBatch;
     std::vector<Keyed> m_keys;
+    /// The radix sort's other buffer, reused like m_keys.
+    std::vector<Keyed> m_scratch;
     std::vector<u32> m_order;
     std::vector<SpriteBatch> m_batches;
 };
