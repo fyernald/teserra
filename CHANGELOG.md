@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- Crash capture (#554, [platform-abstraction.md](docs/architecture/platform-abstraction.md#crash-capture)): `platform::installCrashHandler()` writes a report when the process crashes, a minidump on Windows and the signal with a backtrace on Linux, for access violations, stack overflows, illegal instructions, arithmetic faults and `abort()` (failed assertions and `std::terminate`), then lets the process end as it would have.
 - Entity pools (#505, [ecs.md](docs/architecture/ecs.md#entity-pools)): `ecs::EntityPool` makes entities once and switches them on and off with `acquire()` and `release()` (also through `Commands`), which allocate nothing, and hands out the oldest one in use when it is empty if asked to. `World::disable()` and `enable()` switch any entity off with the `ecs::Disabled` tag, which every view skips, so a switched-off entity is absent to the systems, the renderer and collision while it keeps its components. A world now starts with the pool of `Disabled`, so `poolCount()` is one higher.
 
 ## [0.3.5] - 2026-12-05

@@ -1,4 +1,5 @@
 set(platform_test_sources
+    crash_report_test.cpp
     event_queue_test.cpp
     fixed_step_accumulator_test.cpp
     frame_timer_test.cpp
@@ -33,6 +34,25 @@ target_include_directories(teserra_platform_tests PRIVATE "${CMAKE_CURRENT_SOURC
 # The file system test looks for its own executable in executableDirectory().
 target_compile_definitions(teserra_platform_tests PRIVATE
     TESERRA_TEST_EXECUTABLE_NAME="$<TARGET_FILE_NAME:teserra_platform_tests>")
+
+# The crash handler writes a report for each way a process crashes (#554). Under the sanitizers, which report
+# these crashes themselves, the handler is not the one that runs.
+if(TESERRA_PLATFORM_OS_SERVICES AND NOT TESERRA_ENABLE_SANITIZERS)
+    foreach(kind IN ITEMS null-write abort fatal stack-overflow)
+        teserra_add_abort_test(platform.crash_handler.${kind}
+            SOURCE crash_probe.cpp
+            ARGS ${kind} "${CMAKE_CURRENT_BINARY_DIR}/crash_reports/${kind}"
+            EXPECT "Crash report: .*crash-[0-9]+-[0-9]+-[0-9]+[.](dmp|txt)"
+            DEPENDS platform
+        )
+        string(MAKE_C_IDENTIFIER "teserra_abort_platform.crash_handler.${kind}" probe)
+        if(WIN32)
+            target_sources(${probe} PRIVATE windows/crash_probe_windows.cpp)
+        else()
+            target_sources(${probe} PRIVATE posix/crash_probe_posix.cpp)
+        endif()
+    endforeach()
+endif()
 
 # Every public header compiles on its own and keeps private dependencies (GLFW, <windows.h>) out.
 teserra_add_header_check(platform)
