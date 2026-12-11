@@ -1,0 +1,113 @@
+# Unit test coverage (#144, docs/guides/testing-strategy.md#coverage): Clang's source-based coverage of the
+# portable build (core, ecs, scene, rhi + null backend, platform without its window backend). Non-blocking and
+# without thresholds: the HTML report shows which code the tests miss, and the job summary has a table per
+# module.
+name: Coverage
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "engine/**"
+      - "tests/**"
+      - "CMakePresets.json"
+      - ".github/workflows/coverage.yml"
+      - "tools/scripts/coverage_summary.py"
+  pull_request:
+    paths:
+      - "CMakePresets.json"
+      - ".github/workflows/coverage.yml"
+      - "tools/scripts/coverage_summary.py"
+  workflow_dispatch:
+
+concurrency:
+  group: coverage-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  coverage:
+    name: coverage
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    env:
+      VCPKG_TRIPLET: x64-linux
+      PRESET: linux-clang-coverage
+    steps:
+      - uses: actions/checkout@v7
+
+      # llvm brings llvm-profdata and llvm-cov of the same version as the default clang.
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build llvm
+          clang++ --version | head -1
+          llvm-cov --version | grep -i version
+
+      - name: Configure vcpkg
+        run: |
+          cache="$RUNNER_TEMP/vcpkg-binary-cache"
+          mkdir -p "$cache"
+          {
+            echo "VCPKG_ROOT=$VCPKG_INSTALLATION_ROOT"
+            echo "VCPKG_BINARY_CACHE=$cache"
+            echo "VCPKG_BINARY_SOURCES=clear;files,$cache,readwrite"
+            echo "RUNNER_IMAGE=$ImageOS-$ImageVersion"
+          } >> "$GITHUB_ENV"
+
+      - name: Restore vcpkg binary cache
+        id: vcpkg-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.VCPKG_BINARY_CACHE }}
+          key: vcpkg-${{ env.VCPKG_TRIPLET }}-portable-clang-${{ env.RUNNER_IMAGE }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+          restore-keys: |
+            vcpkg-${{ env.VCPKG_TRIPLET }}-portable-clang-
+
+      - name: Configure
+        run: cmake --preset "$PRESET"
+
+      - name: Save vcpkg binary cache
+        if: always() && steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.VCPKG_BINARY_CACHE }}
+          key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
+
+      - name: Build
+        run: cmake --build --preset "$PRESET"
+
+      # The test preset sets LLVM_PROFILE_FILE: every test binary merges its runs into a few .profraw files.
+      - name: Test
+        run: ctest --preset "$PRESET"
+
+      # One report over every test binary; test code, generated and third-party code are left out.
+      - name: Report
+        run: |
+          build="build/$PRESET"
+          llvm-profdata merge -sparse "$build"/profiles/*.profraw -o "$build/coverage.profdata"
+          mapfile -t binaries < <(find "$build" -type f -executable -name 'teserra_*_tests' | sort)
+          objects=("${binaries[0]}")
+          for binary in "${binaries[@]:1}"; do objects+=(-object "$binary"); done
+          options=(-instr-profile="$build/coverage.profdata" -ignore-filename-regex='(^/usr/|/(tests|third_party|build)/)')
+          llvm-cov report "${objects[@]}" "${options[@]}" > coverage.txt
+          llvm-cov show "${objects[@]}" "${options[@]}" -format=html -output-dir=coverage-html
+          llvm-cov export "${objects[@]}" "${options[@]}" -summary-only > coverage.json
+          {
+            echo "## Coverage of the portable build"
+            echo
+            python3 tools/scripts/coverage_summary.py coverage.json
+            echo
+            echo "${#binaries[@]} test binaries. Per file: coverage.txt in the coverage artifact, which also has the HTML report."
+          } >> "$GITHUB_STEP_SUMMARY"
+          tail -1 coverage.txt
+
+      - name: Upload report
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: |
+            coverage-html/
+            coverage.txt
