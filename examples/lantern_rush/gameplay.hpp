@@ -22,6 +22,7 @@
 #include "relics.hpp"
 #include "sound.hpp"
 #include "spit.hpp"
+#include "split.hpp"
 #include "streak.hpp"
 #include "trials.hpp"
 #include "view.hpp"
@@ -51,13 +52,14 @@ struct Fog {};
 
 /// The goblins (art.hpp's enemy sheets are in this order).
 enum class EnemyKind : teserra::u8 {
-    Shade,   ///< the torch goblin
-    Wisp,    ///< the TNT goblin: small, fast and fragile, joins early
-    Brute,   ///< the barrel: large and tough, joins later
-    Lord,    ///< the Goblin Chief, a boss that comes back on a timer
-    Guard,   ///< a goblin that holds a shield toward the bearer (#517)
-    Decoy,   ///< a false copy of the Goblin Chief: one hit and it is gone, and it hurts nobody (#516)
-    Spitter, ///< stops at a distance and spits slow blobs at the bearer (#441)
+    Shade,    ///< the torch goblin
+    Wisp,     ///< the TNT goblin: small, fast and fragile, joins early
+    Brute,    ///< the barrel: large and tough, joins later
+    Lord,     ///< the Goblin Chief, a boss that comes back on a timer
+    Guard,    ///< a goblin that holds a shield toward the bearer (#517)
+    Decoy,    ///< a false copy of the Goblin Chief: one hit and it is gone, and it hurts nobody (#516)
+    Spitter,  ///< stops at a distance and spits slow blobs at the bearer (#441)
+    Splitter, ///< bursts into small goblins when it falls (#441)
 };
 
 struct Enemy {

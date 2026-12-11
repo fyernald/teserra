@@ -307,6 +307,9 @@ EnemySpec specOf(EnemyKind kind) {
         case EnemyKind::Spitter:
             return {
                 .stats = balance::kSpitter, .scale = 0.95F, .radius = 0.34F, .width = 0.58F, .body = 0.75F};
+        case EnemyKind::Splitter:
+            return {
+                .stats = balance::kSplitter, .scale = 1.25F, .radius = 0.46F, .width = 0.7F, .body = 1.0F};
         case EnemyKind::Shade:
             break;
     }
@@ -420,6 +423,8 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
                                                  ? kDecoyTint
                                                  : (kind == EnemyKind::Spitter
                                                         ? Color{.r = 0.6F, .g = 1.0F, .b = 0.5F, .a = 1.0F}
+                                                    : kind == EnemyKind::Splitter
+                                                        ? Color{.r = 0.85F, .g = 0.55F, .b = 1.0F, .a = 1.0F}
                                                         : Color{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F})),
                               .layer = layer::kActor,
                               .sortDepth = -(at.y - spec.feet())});
@@ -462,6 +467,10 @@ EnemyKind nextKind(GameState& state, f32 hot) {
     const f32 spitterHeat = state.autoplay ? balance::kDemoSpittersFromHeat : balance::kSpittersFromHeat;
     if (spitterJoins(hot, spitterHeat, state.random())) {
         return EnemyKind::Spitter;
+    }
+    const f32 splitterHeat = state.autoplay ? balance::kDemoSplittersFromHeat : balance::kSplittersFromHeat;
+    if (splitterJoins(hot, splitterHeat, state.random())) {
+        return EnemyKind::Splitter;
     }
     const f32 roll = state.random();
     const f32 guardHeat = state.autoplay ? balance::kDemoGuardFromHeat : balance::kGuardFromHeat;
@@ -1112,6 +1121,22 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
     leave(stood, enemy.xp);
     if (enemy.elite != Elite::None) {
         spawnChest(ctx, art, stood, false); // an elite's chest
+    }
+    if (enemy.kind == EnemyKind::Splitter) {
+        // It bursts into small goblins round where it fell, each on free ground (#441).
+        // A goblin's place is the middle of its sprite, and a small one's feet sit higher in it, so the
+        // pieces start lifted by the difference to land where the splitter stood.
+        const f32 turn = state.random();
+        const EnemySpec small = specOf(EnemyKind::Wisp);
+        const Vec2 home = where + Vec2{0.0F, small.feet() - specOf(enemy.kind).feet()};
+        for (u32 piece = 0; piece < balance::kSplitPieces; ++piece) {
+            const SplitStep step = splitStep(piece, balance::kSplitPieces, turn);
+            const Vec2 ring = home + Vec2{step.x, step.y};
+            const Vec2 at = canSpawn(island, ring, small) ? ring : home;
+            if (canSpawn(island, at, small)) {
+                spawnEnemy(ctx, state, art, at, EnemyKind::Wisp, balance::kSplitToughness);
+            }
+        }
     }
     if (target == state.treasure) {
         // The treasure goblin's hoard: bags all round and a chest (#498).

@@ -47,6 +47,7 @@ What you keep between rounds (#443): every round pays embers, one for 6 seconds,
 | `post.cpp`, `post.hpp`, `reveal.hpp` | The bloom and vignette: soft at all times, redder and closer in as health drops, ablaze for an EPIC card's arrival (`post_test.cpp`, `reveal_test.cpp`) |
 | `lens.hpp` | The lens effects' rules: the colors parting on a hit, the rings of blasts and of an EPIC card, the shimmer over fire, in steps of an art pixel (`lens_test.cpp`) |
 | `spit.cpp`, `spit.hpp` | The spitter: a goblin that stops at a distance and spits slow green blobs at the bearer, who dodges them or dashes through; a stress run keeps a quarter of its goblins spitters (`spit_test.cpp`) |
+| `split.hpp` | The splitter: a big, slow goblin in purple that bursts into three small ones when it falls (`split_test.cpp`) |
 | `elite.hpp` | Elites: now and then a goblin of the crowd is bigger, tinted and either swift or hardy, and leaves a chest where it falls (`elite_test.cpp`) |
 | `progress.hpp`, `progress.cpp` | What the player keeps: the shop's perks, the embers a round pays, the milestones and what they unlock, the records, and the save file (`progress_test.cpp`) |
 | `deals.cpp`, `deals.hpp` | The card screens: what a level-up, a boss chest and a chest each deal, and what choosing a card does |
