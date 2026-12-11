@@ -43,6 +43,7 @@ private:
     Format m_format;
     UVec2 m_size;
     TextureHandle m_image; // null while the size is 0x0
+    bool m_vsync = true;   // PresentMode::Fifo: swapBuffers() waits for the display
 };
 
 } // namespace teserra::rhi::opengl

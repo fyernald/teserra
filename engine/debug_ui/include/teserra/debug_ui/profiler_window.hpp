@@ -3,7 +3,9 @@
 // The debug UI's Profiler window (#370, ADR-0030): the engine profiler's last frames as a frame-time graph to
 // pick a frame from, a timeline of the picked frame with a lane per thread (and the GPU's, #371), and a table
 // of its zones by name. A line above the graph gives the average, 99th percentile and worst frame time of
-// the history (#424), and the history can be exported as CSV while paused (#426).
+// the history (#424), and the history can be exported as CSV while paused (#426). With vsync on, the zone in
+// which the CPU waits for the display (kVsyncWaitZoneName, #425) has its own color, and the frame line splits
+// the frame into CPU time and that wait.
 //
 //   ProfilerWindow profilerWindow;
 //   debugUi.addWindow("Profiler", [&] { profilerWindow.draw(Profiler::instance()); });
@@ -67,6 +69,10 @@ struct FrameStats {
 /// The average, 99th percentile and worst frame time over every frame in `profiler`'s history. `scratch` is
 /// memory for sorting, reused between calls.
 [[nodiscard]] FrameStats frameStats(const Profiler& profiler, std::vector<u64>& scratch);
+
+/// The time `frame`'s CPU zones named kVsyncWaitZoneName took (#425): the CPU waiting for the display with
+/// vsync on, not working. 0 when vsync is off or the backend does not wait.
+[[nodiscard]] u64 vsyncWaitNs(const Profiler& profiler, const ProfileFrame& frame);
 
 /// The rows of `frame`'s zones (CPU, then GPU), grouped by name and sorted by `sort` (descending, except
 /// Name), into `rows`, whose memory is reused. `slots` is scratch memory, reused too. A zone's self time is

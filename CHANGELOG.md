@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- The Profiler window marks the vsync wait (#425, [memory-and-performance.md](docs/architecture/memory-and-performance.md#profiling)): with vsync on, the OpenGL backend records the wait for the display as the zone `Vsync wait`, which the timeline draws grey, and the frame line reads `Vsync on: CPU ... ms + wait ... ms` (`Vsync off` otherwise). `debugui::vsyncWaitNs()` gives the wait of a frame, and `TESERRA_PROFILE_VSYNC_WAIT()` records it in any backend.
 - Crash capture (#554, [platform-abstraction.md](docs/architecture/platform-abstraction.md#crash-capture)): `platform::installCrashHandler()` writes a report when the process crashes, a minidump on Windows and the signal with a backtrace on Linux, for access violations, stack overflows, illegal instructions, arithmetic faults and `abort()` (failed assertions and `std::terminate`), then lets the process end as it would have.
 - Debug symbols for every release (#556, [build-and-ci.md](docs/guides/build-and-ci.md#release-symbols)): Release builds keep their symbols (`TESERRA_RELEASE_SYMBOLS`, on for a top-level build) without changing the generated code, and each release has `teserra-<version>-<platform>-symbols` archives beside the examples, so crash reports of released builds resolve to files and lines. The Linux examples ship their executables without debug sections, linked to their `.debug` files.
 - An API reference (#141): [fyernald.github.io/teserra](https://fyernald.github.io/teserra/), generated with Doxygen from the public headers' `///` comments and published on every change to `main`.
@@ -21,6 +22,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 ### Fixed
 
 - `ecs::EntityPool` asserts, naming the pool, when it would hand out an entity that `World::destroy()` destroyed, instead of failing later in `World::enable()` or, with `RecycleOldest`, returning the dead entity without a word (#563). Release pooled entities instead of destroying them.
+- Two profiling zones in one scope compile with Tracy on (#425): `TESERRA_PROFILE_SCOPE` and `TESERRA_PROFILE_FUNCTION` name their Tracy zone by line instead of all `___tracy_scoped_zone`, which failed with C2374 in the profile presets.
 
 ## [0.3.5] - 2026-12-05
 

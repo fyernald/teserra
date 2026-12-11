@@ -12,13 +12,17 @@ namespace teserra::rhi::opengl {
 
 GlSwapchain::GlSwapchain(GlDevice& device, platform::OpenGlContext& context, const SwapchainDesc& desc,
                          UVec2 framebufferSize)
-    : m_device(device), m_context(context), m_format(swapchainFormat(desc.format)), m_size(framebufferSize) {
+    : m_device(device),
+      m_context(context),
+      m_format(swapchainFormat(desc.format)),
+      m_size(framebufferSize),
+      m_vsync(desc.presentMode == PresentMode::Fifo) {
     if (m_format != desc.format) {
         TESERRA_LOG_INFO(LogCategory::Rhi, "Swapchain format {} instead of the preferred {}",
                          formatInfo(m_format).name, formatInfo(desc.format).name);
     }
     // Fifo waits for the vertical blank; Immediate does not.
-    m_context.setSwapInterval(desc.presentMode == PresentMode::Immediate ? 0 : 1);
+    m_context.setSwapInterval(m_vsync ? 1 : 0);
     createImage();
 }
 
@@ -43,6 +47,13 @@ void GlSwapchain::present() {
     gl.BlitNamedFramebuffer(m_device.colorFramebuffer(m_image), 0, 0, 0, width, height, 0, height, width, 0,
                             GL_COLOR_BUFFER_BIT, GL_NEAREST);
     gl.Enable(GL_FRAMEBUFFER_SRGB);
+    if (!m_vsync) {
+        m_context.swapBuffers();
+        return;
+    }
+    // With vsync, this is where the CPU waits for the display (measured on an NVIDIA driver, #425); a driver
+    // that defers the wait to the next GL call shows it there instead, and this zone stays short.
+    TESERRA_PROFILE_VSYNC_WAIT();
     m_context.swapBuffers();
 }
 

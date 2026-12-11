@@ -65,6 +65,14 @@ void appendField(std::string& out, std::string_view text) {
     return ImGui::GetColorU32(ImVec4(r, g, b, 1.0F));
 }
 
+// The vsync wait (#425): grey, so that waiting does not look like work.
+constexpr ImU32 kVsyncWaitColor = IM_COL32(70, 74, 88, 255);
+constexpr ImU32 kVsyncWaitText = IM_COL32(200, 200, 215, 255);
+
+[[nodiscard]] bool isVsyncWait(const Profiler& profiler, const ProfileZone& zone) {
+    return profiler.name(zone.name) == kVsyncWaitZoneName;
+}
+
 // Longer frames turn from green to yellow to red against the 60 and 30 FPS budgets.
 [[nodiscard]] ImU32 frameColor(f32 ms) noexcept {
     if (ms <= kBudget60) {
@@ -270,6 +278,14 @@ void ProfilerWindow::drawToolbar(Profiler& profiler, const ProfileFrame& frame) 
     }
     ImGui::Text("Frame %llu: %.2f ms, %u zones", static_cast<unsigned long long>(frame.index),
                 toMs(frame.durationNs()), static_cast<unsigned>(profiler.zones(frame).size()));
+    ImGui::SameLine();
+    if (const u64 waitNs = std::min(vsyncWaitNs(profiler, frame), frame.durationNs()); waitNs != 0) {
+        ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(kVsyncWaitText),
+                           "Vsync on: CPU %.2f ms + wait %.2f ms", toMs(frame.durationNs() - waitNs),
+                           toMs(waitNs));
+    } else {
+        ImGui::TextDisabled("Vsync off");
+    }
     if (profiler.droppedZones() != 0) {
         ImGui::SameLine();
         ImGui::TextColored(ImVec4(0.9F, 0.7F, 0.3F, 1.0F), "(%llu zones dropped)",
@@ -470,12 +486,14 @@ void ProfilerWindow::drawTimeline(const Profiler& profiler, const ProfileFrame& 
             const f32 y = zonesTop + (static_cast<f32>(zone.depth) * row);
             const ImVec2 min(left, y);
             const ImVec2 max(right, y + row - 1.0F);
-            draw.AddRectFilled(min, max, zoneColor(zone.name, gpu));
+            const bool vsyncWait = !gpu && isVsyncWait(profiler, zone);
+            draw.AddRectFilled(min, max, vsyncWait ? kVsyncWaitColor : zoneColor(zone.name, gpu));
             if (right - left > fontSize * 2.0F) {
                 const std::string_view name = profiler.name(zone.name);
                 const ImVec4 clip(left + 2.0F, y, right - 2.0F, y + row);
-                draw.AddText(font, fontSize, ImVec2(left + 3.0F, y + 2.0F), IM_COL32(15, 15, 15, 255),
-                             name.data(), name.data() + name.size(), 0.0F, &clip);
+                draw.AddText(font, fontSize, ImVec2(left + 3.0F, y + 2.0F),
+                             vsyncWait ? kVsyncWaitText : IM_COL32(15, 15, 15, 255), name.data(),
+                             name.data() + name.size(), 0.0F, &clip);
             }
             if (hovered && mouse.x >= min.x && mouse.x < max.x && mouse.y >= min.y && mouse.y < max.y) {
                 hoveredZone = &zone;
@@ -512,6 +530,16 @@ void ProfilerWindow::drawTimeline(const Profiler& profiler, const ProfileFrame& 
     }
     ImGui::TextDisabled("Wheel: zoom   Drag: pan   Double-click: whole frame   (%.3f ms visible)",
                         toMs(rangeEnd - rangeStart) * m_viewLength);
+}
+
+u64 vsyncWaitNs(const Profiler& profiler, const ProfileFrame& frame) {
+    u64 total = 0;
+    for (const ProfileZone& zone : profiler.zones(frame)) {
+        if (isVsyncWait(profiler, zone)) {
+            total += zone.durationNs();
+        }
+    }
+    return total;
 }
 
 void ProfilerWindow::drawTable(const Profiler& profiler, const ProfileFrame& frame) {
