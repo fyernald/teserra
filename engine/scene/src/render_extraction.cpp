@@ -558,9 +558,13 @@ void extractPostProcess(ecs::SystemContext& context, RenderExtraction& extractio
     }
 }
 
-// The ambient light, and every visible PointLight2D that reaches a view, flickered and scaled.
+// The ambient light, and every visible PointLight2D that reaches a view, flickered and scaled. Nothing when
+// the ambient light is switched off.
 void extractLights(ecs::SystemContext& context, RenderExtraction& extraction) {
     if (const AmbientLight* const ambient = context.tryResource<const AmbientLight>()) {
+        if (!ambient->enabled) {
+            return;
+        }
         extraction.packet.ambient = ambient->color;
         extraction.packet.lightScale = ambient->bufferScale;
         extraction.packet.showLightBuffer = ambient->showBuffer;

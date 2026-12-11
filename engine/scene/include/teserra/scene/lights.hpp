@@ -61,6 +61,10 @@ struct AmbientLight {
     /// by an ordered dither.
     u32 bands = 0;
     bool dither = false;
+    /// False draws the scene as if it had no lights and no darkness (extraction leaves both out), to compare
+    /// a lit frame with an unlit one, such as from the debug UI's Renderer window. Lights and ambient are
+    /// kept.
+    bool enabled = true;
 };
 
 /// What flicker multiplies `light`'s intensity by at `seconds`, from 1 - flicker to 1: smooth, and the same
@@ -97,13 +101,16 @@ struct teserra::ecs::ComponentFields<teserra::scene::PointLight2D> {
 
 template <>
 struct teserra::ecs::ComponentFields<teserra::scene::AmbientLight> {
-    static constexpr std::array<FieldDescriptor, 3> kFields{{
+    static constexpr std::array<FieldDescriptor, 4> kFields{{
         {.name = "color", .offset = offsetof(teserra::scene::AmbientLight, color), .type = FieldType::Color},
         {.name = "bufferScale",
          .offset = offsetof(teserra::scene::AmbientLight, bufferScale),
          .type = FieldType::F32},
         {.name = "showBuffer",
          .offset = offsetof(teserra::scene::AmbientLight, showBuffer),
+         .type = FieldType::Bool},
+        {.name = "enabled",
+         .offset = offsetof(teserra::scene::AmbientLight, enabled),
          .type = FieldType::Bool},
     }};
 };

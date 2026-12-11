@@ -865,6 +865,7 @@ void App::drawRendererWindow() {
             ImGui::Text("Lights: %u drawn, %zu culled", sprites.lights,
                         extraction != nullptr ? extraction->culledLights : 0);
             if (auto* ambient = active->world().tryResource<scene::AmbientLight>()) {
+                ImGui::Checkbox("Lighting", &ambient->enabled);
                 ImGui::Checkbox("Show light buffer", &ambient->showBuffer);
             }
             if (auto* post = active->world().tryResource<scene::PostProcess>()) {
