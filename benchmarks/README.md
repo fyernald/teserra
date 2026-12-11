@@ -14,6 +14,18 @@ build/windows-msvc-bench/benchmarks/teserra_sprite_bench "[sprites]" --benchmark
 
 Benchmarks are tagged `[!benchmark]`, so a plain run lists nothing; select them by tag (`[ecs]`, `[arena]`, `[jobs]`) or by name. Compare numbers only from the same machine. The `Benchmarks` workflow runs them on CI for reference, but CI runners are too noisy for thresholds.
 
+## Every benchmark on one machine
+
+`tools/scripts/run_benchmarks.py` runs every `teserra_*_bench` program of the build directory and writes one Markdown report: a table of the machine (CPU, memory, GPU and driver, OS, compiler, build type, commit) and a table of mean times with their 95 % confidence interval per program. This is how a machine's numbers (the desktops and the laptop of #351) are collected and pasted here:
+
+```sh
+cmake --preset windows-msvc-bench && cmake --build --preset windows-msvc-bench
+python tools/scripts/run_benchmarks.py --out results-<machine>.md
+python tools/scripts/run_benchmarks.py --samples 10 --only core,ecs     # a quick look at some of them
+```
+
+`--only` and `--skip` take words that part of a program's name must contain. A program that fails (the renderer benchmarks need a GPU and a window) is listed as failed and the others still run. The report says so when the build is not a Release one, as Debug numbers are not comparable.
+
 ## Reference machine
 
 The numbers in the docs and in optimization PRs come from this machine unless a PR says otherwise.
