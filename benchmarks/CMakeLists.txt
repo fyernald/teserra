@@ -13,6 +13,14 @@ target_link_libraries(teserra_core_bench PRIVATE teserra_core Catch2::Catch2With
 target_compile_features(teserra_core_bench PRIVATE cxx_std_20)
 teserra_set_warnings(teserra_core_bench)
 
+# The sprite batcher's CPU work (#138): the renderer alone, no GPU or window.
+if(TARGET teserra_renderer)
+    add_executable(teserra_sprite_bench renderer/sprite_batcher_bench.cpp)
+    target_link_libraries(teserra_sprite_bench PRIVATE teserra_renderer Catch2::Catch2WithMain)
+    target_compile_features(teserra_sprite_bench PRIVATE cxx_std_20)
+    teserra_set_warnings(teserra_sprite_bench)
+endif()
+
 # Benchmarks that draw: they need the whole engine, and a GPU for their GPU cases.
 if(TARGET teserra_engine)
     add_executable(teserra_renderer_bench renderer/lights_bench.cpp renderer/post_bench.cpp)
