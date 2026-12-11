@@ -873,6 +873,15 @@ TEST_CASE("OpenGL backend (GPU): a storage buffer at set 2 reaches the shader", 
     auto& device = static_cast<opengl::GlDevice&>(**created);
     const test::LogCapture log;
 
+    // GL guarantees 8 storage buffer bindings; the shader's block is at flatBinding(2, 1). A driver with
+    // fewer refuses the shader (and the layout, which the engine reports as Unsupported).
+    GLint bindings = 0;
+    device.gl().GetIntegerv(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS, &bindings);
+    const u32 needed = flatBinding(2, 1) + 1;
+    if (static_cast<u32>(bindings) < needed) {
+        SKIP("The driver has " << bindings << " storage buffer bindings, this test needs " << needed);
+    }
+
     const auto vertex = device.createShaderModule({.stage = ShaderStage::Vertex,
                                                    .blob = test::shaders::kBindingSetsVert,
                                                    .debugName = "Storage vertex"});
@@ -880,6 +889,7 @@ TEST_CASE("OpenGL backend (GPU): a storage buffer at set 2 reaches the shader", 
                                                      .blob = test::shaders::kStorageFrag,
                                                      .debugName = "Storage fragment"});
     REQUIRE(vertex.has_value());
+    INFO((fragment ? std::string{} : std::string{fragment.error().message}));
     REQUIRE(fragment.has_value());
     constexpr std::array kEntries{BindGroupLayoutEntry{
         .binding = 1, .type = BindingType::StorageBuffer, .visibility = ShaderStage::Fragment}};
