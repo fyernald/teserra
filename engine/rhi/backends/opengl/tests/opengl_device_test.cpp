@@ -106,6 +106,13 @@ TEST_CASE("OpenGL backend: limits below what the RHI needs are unsupported", "[r
         CHECK(device.error().message ==
               "GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT is 512, but the OpenGL backend needs at most 256");
     }
+    SECTION("storage buffer offset alignment") {
+        window.context.state.integers[GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT] = 1024;
+        const auto device = createOpenGl(window);
+        REQUIRE_FALSE(device.has_value());
+        CHECK(device.error().message ==
+              "GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT is 1024, but the OpenGL backend needs at most 256");
+    }
 }
 
 TEST_CASE("OpenGL backend: a device with the RHI conventions and the driver's limits", "[rhi_opengl]") {
@@ -124,6 +131,7 @@ TEST_CASE("OpenGL backend: a device with the RHI conventions and the driver's li
     CHECK(limits.maxTextureArrayLayers == 2048);
     CHECK(limits.uniformBufferOffsetAlignment == 64);
     CHECK(limits.maxUniformBufferRange == 65536);
+    CHECK(limits.storageBufferOffsetAlignment == 32);
     CHECK(limits.maxSamplerAnisotropy == 1.0F); // the driver lacks EXT_texture_filter_anisotropic
 
     bool announced = false;

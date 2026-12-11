@@ -564,13 +564,14 @@ TEST_CASE("Null backend: draws need uniform ranges that cover the shader's block
     });
 }
 
-TEST_CASE("Null backend: uniform buffer offsets follow the device's alignment and range limits",
+TEST_CASE("Null backend: buffer offsets follow the device's alignment and range limits",
           "[rhi_null][validation]") {
     const auto device = null::createHeadlessDevice({.enableValidation = true});
     const BindingScene scene(*device);
     const DeviceLimits& limits = device->limits();
     REQUIRE(limits.uniformBufferOffsetAlignment == 256);
     REQUIRE(limits.maxUniformBufferRange == 16384);
+    REQUIRE(limits.storageBufferOffsetAlignment == 256);
     const auto failureOf = [](auto&& call) { return test::requireAssert(call).message(); };
 
     // At creation: the offset of every uniform buffer range, and the bytes it sees.
@@ -592,12 +593,15 @@ TEST_CASE("Null backend: uniform buffer offsets follow the device's alignment an
     const std::array fits{BindGroupEntry{.binding = 0, .buffer = {.buffer = large, .offset = 16384}}};
     CHECK_FALSE(test::captureAssert(
         [&] { device->destroy(*device->createBindGroup({.layout = scene.frameLayout, .entries = fits})); }));
-    // Storage buffers have neither limit.
+    // Storage buffers have an alignment of their own and no range limit.
     constexpr std::array kStorageEntries{
         BindGroupLayoutEntry{.binding = 0, .type = BindingType::StorageBuffer}};
     const BindGroupLayoutHandle storage = *device->createBindGroupLayout({.entries = kStorageEntries});
+    CHECK(create(storage, {.buffer = large, .offset = 16}) ==
+          "Bind group 'G': binding 0 starts at offset 16 of buffer 'Large', which is not a multiple of the "
+          "device's storageBufferOffsetAlignment (256)");
     const std::array storageResources{
-        BindGroupEntry{.binding = 0, .buffer = {.buffer = large, .offset = 16}}};
+        BindGroupEntry{.binding = 0, .buffer = {.buffer = large, .offset = 256}}};
     CHECK_FALSE(test::captureAssert([&] {
         device->destroy(*device->createBindGroup({.layout = storage, .entries = storageResources}));
     }));

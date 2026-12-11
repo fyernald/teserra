@@ -277,17 +277,34 @@ Result<void> GlDevice::queryLimits() {
                         minimum.minimum);
         }
     }
-    const i32 alignment = getInteger(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT);
-    if (alignment <= 0 || alignment > static_cast<i32>(guaranteed.uniformBufferOffsetAlignment)) {
-        return fail(ErrorCode::Unsupported, Module::Rhi,
-                    "GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT is {}, but the OpenGL backend needs at most {}",
-                    alignment, guaranteed.uniformBufferOffsetAlignment);
+    struct Maximum {
+        GLenum name;
+        std::string_view text;
+        u32 maximum;
+        u32* limit;
+    };
+    const std::array alignments{
+        Maximum{GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, "GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT",
+                guaranteed.uniformBufferOffsetAlignment, &m_limits.uniformBufferOffsetAlignment},
+        Maximum{GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT, "GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT",
+                guaranteed.storageBufferOffsetAlignment, &m_limits.storageBufferOffsetAlignment},
+    };
+    for (const Maximum& alignment : alignments) {
+        const i32 value = getInteger(alignment.name);
+        if (value <= 0 || value > static_cast<i32>(alignment.maximum)) {
+            return fail(ErrorCode::Unsupported, Module::Rhi,
+                        "{} is {}, but the OpenGL backend needs at most {}", alignment.text, value,
+                        alignment.maximum);
+        }
+        *alignment.limit = static_cast<u32>(value);
     }
 
     m_limits.maxTextureDimension2D = static_cast<u32>(getInteger(GL_MAX_TEXTURE_SIZE));
     m_limits.maxTextureArrayLayers = static_cast<u32>(getInteger(GL_MAX_ARRAY_TEXTURE_LAYERS));
-    m_limits.uniformBufferOffsetAlignment = static_cast<u32>(alignment);
     m_limits.maxUniformBufferRange = static_cast<u32>(getInteger(GL_MAX_UNIFORM_BLOCK_SIZE));
+    m_storageBufferBindings =
+        static_cast<u32>(std::max(getInteger(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS), 0));
+    m_vertexStorageBlocks = static_cast<u32>(std::max(getInteger(GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS), 0));
     m_limits.maxSamplerAnisotropy = 1.0F;
     if (m_gl.EXT_texture_filter_anisotropic != 0) {
         GLfloat anisotropy = 1.0F;
@@ -483,12 +500,12 @@ Result<BindGroupLayoutHandle> GlDevice::createBindGroupLayout(const BindGroupLay
         validateBindGroupLayoutDesc(desc);
     }
     for (const BindGroupLayoutEntry& entry : desc.entries) {
-        if (entry.type == BindingType::StorageBuffer) {
-            // TODO(#190): storage buffers, with their own offset alignment and binding count
-            return fail(
-                ErrorCode::Unsupported, Module::Rhi,
-                "Bind group layout '{}': the OpenGL backend cannot bind storage buffers yet (binding {})",
-                desc.debugName, entry.binding);
+        if (entry.type == BindingType::StorageBuffer && hasAny(entry.visibility, ShaderStage::Vertex) &&
+            m_vertexStorageBlocks == 0) {
+            return fail(ErrorCode::Unsupported, Module::Rhi,
+                        "Bind group layout '{}': binding {} is a storage buffer visible to the vertex stage, "
+                        "but GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS is 0",
+                        desc.debugName, entry.binding);
         }
     }
     return m_bindGroupLayouts.create(StoredBindGroupLayout::from(desc));
@@ -502,6 +519,19 @@ Result<PipelineLayoutHandle> GlDevice::createPipelineLayout(const PipelineLayout
     std::array<const StoredBindGroupLayout*, kMaxBindGroups> layouts{};
     for (usize set = 0; set < desc.groups.size() && set < kMaxBindGroups; ++set) {
         layouts[set] = m_bindGroupLayouts.tryGet(desc.groups[set]);
+        if (layouts[set] == nullptr) {
+            continue;
+        }
+        // A storage binding's GL index depends on its set, so only the pipeline layout can check it.
+        for (const BindGroupLayoutEntry& entry : layouts[set]->entries) {
+            const u32 index = flatBinding(static_cast<u32>(set), entry.binding);
+            if (entry.type == BindingType::StorageBuffer && index >= m_storageBufferBindings) {
+                return fail(ErrorCode::Unsupported, Module::Rhi,
+                            "Pipeline layout '{}': the storage buffer at set {}, binding {} needs GL binding "
+                            "{}, but GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS is {}",
+                            desc.debugName, set, entry.binding, index, m_storageBufferBindings);
+            }
+        }
     }
     return m_pipelineLayouts.create(StoredPipelineLayout::from(desc, layouts));
 }
@@ -1145,10 +1175,6 @@ void GlDevice::applyBindGroup(u32 set, BindGroupHandle handle, std::span<const u
         if (binding.hasDynamicOffset && nextDynamicOffset < dynamicOffsets.size()) {
             offset += dynamicOffsets[nextDynamicOffset++];
         }
-        // Storage buffer layouts are refused (#190).
-        if (binding.type != BindingType::UniformBuffer) {
-            continue;
-        }
         const GlBuffer* buffer = m_buffers.tryGet(entry.buffer.buffer);
         TESERRA_ASSERT(buffer != nullptr, "bindGroup '{}' uses buffer {} at binding {}, which is not alive",
                        group->debugName, entry.buffer.buffer, entry.binding);
@@ -1156,7 +1182,10 @@ void GlDevice::applyBindGroup(u32 set, BindGroupHandle handle, std::span<const u
             continue;
         }
         const u64 size = entry.buffer.size != 0 ? entry.buffer.size : buffer->size - entry.buffer.offset;
-        m_gl.BindBufferRange(GL_UNIFORM_BUFFER, flatBinding(set, entry.binding), buffer->name,
+        // GL keeps uniform and storage binding points apart, so both use the flat index.
+        const GLenum target =
+            binding.type == BindingType::UniformBuffer ? GL_UNIFORM_BUFFER : GL_SHADER_STORAGE_BUFFER;
+        m_gl.BindBufferRange(target, flatBinding(set, entry.binding), buffer->name,
                              static_cast<GLintptr>(offset), static_cast<GLsizeiptr>(size));
     }
 }
