@@ -39,6 +39,7 @@
 
 #include <array>
 #include <chrono>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -347,6 +348,8 @@ private:
 
     AppConfig m_config;
     std::optional<Error> m_initError;
+    // Where the crash session of this run is written (AppConfig::crashReports); empty without one.
+    std::filesystem::path m_crashDirectory;
     // Before every other service, so it is destroyed last: no job runs across frames, but services may
     // hand work to it while they are destroyed.
     std::unique_ptr<JobSystem> m_jobs;

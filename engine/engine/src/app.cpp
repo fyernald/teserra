@@ -5,7 +5,9 @@
 #include <teserra/core/assert.hpp>
 #include <teserra/core/log.hpp>
 #include <teserra/core/profile.hpp>
+#include <teserra/core/version.hpp>
 #include <teserra/engine/default_font.hpp>
+#include <teserra/platform/crash_bundle.hpp>
 #include <teserra/platform/crash_handler.hpp>
 #include <teserra/platform/system_info.hpp>
 #include <teserra/renderer/assets.hpp>
@@ -137,11 +139,18 @@ std::filesystem::path utf8Path(const std::string& path) {
         std::u8string_view{reinterpret_cast<const char8_t*>(path.data()), path.size()}};
 }
 
+// A path as UTF-8, for messages; path::string() would be in the ANSI code page on Windows.
+std::string utf8String(const std::filesystem::path& path) {
+    const std::u8string text = path.generic_u8string();
+    return {reinterpret_cast<const char*>(text.data()), text.size()};
+}
+
 // Sends the log to the console and to AppConfig::logFile, unless the game (or a test runner) configured it
-// before the App. Without a log file the game still runs, so failures only warn.
-void configureLog(const std::string& logFile, platform::FileSystem& fileSystem) {
+// before the App. Without a log file the game still runs, so failures only warn. Returns the log file's path,
+// empty if there is none or it is not the App's.
+std::filesystem::path configureLog(const std::string& logFile, platform::FileSystem& fileSystem) {
     if (log::isConfigured()) {
-        return;
+        return {};
     }
     std::string path = logFile;
     if (!path.empty() && !isAbsoluteDirectory(path)) {
@@ -149,27 +158,60 @@ void configureLog(const std::string& logFile, platform::FileSystem& fileSystem) 
         if (!executableDirectory) {
             static_cast<void>(log::configure({}));
             TESERRA_LOG_WARN(LogCategory::App, "No log file: {}", executableDirectory.error());
-            return;
+            return {};
         }
         path = *executableDirectory + '/' + path;
     }
     if (const Result<void> configured = log::configure({.filePath = utf8Path(path)}); !configured) {
         TESERRA_LOG_WARN(LogCategory::App, "No log file: {}", configured.error());
     }
+    return path.empty() ? std::filesystem::path{} : utf8Path(path);
 }
 
-// Where a crash writes its report: the "crashes" folder of the user mount. A game without a user:// has
-// nowhere to put one, and a handler that cannot be installed leaves the game running without reports.
-void installCrashReports(const assets::MountTable& mounts) {
+// What a report of this run says about it (docs/architecture/platform-abstraction.md#crash-bundles).
+std::vector<platform::CrashSessionField> crashSessionFields(const AppConfig& config,
+                                                            const rhi::Device* device) {
+    std::vector<platform::CrashSessionField> fields{
+        {"game", config.title},
+        {"engine", std::string(versionString())},
+        {"build", TESERRA_DEBUG_BUILD != 0 ? "Debug" : "Release"},
+        {"machine", platform::describeSystem(platform::systemInfo())},
+    };
+    if (device != nullptr) {
+        fields.push_back({"backend", std::string(rhi::backendName(device->backend()))});
+        fields.push_back({"gpu", device->info().name});
+        fields.push_back({"driver", device->info().driver});
+    }
+    return fields;
+}
+
+// Where a crash writes its report: the "crashes" folder of the user mount, with the facts of this run beside
+// it. A game without a user:// has nowhere to put one, and a failure here leaves the game running without
+// reports. The crash of an earlier run is made a bundle, and logged so that someone looks. Returns the
+// folder, empty if nothing is installed.
+std::filesystem::path startCrashReports(const AppConfig& config, const assets::MountTable& mounts,
+                                        const std::filesystem::path& logFile) {
     const std::optional<std::string_view> user = mounts.directory(kUserMount);
     if (!user) {
-        return;
+        return {};
     }
-    const std::string directory = std::string(*user) + "/crashes";
-    if (const Result<void> installed = platform::installCrashHandler({.directory = utf8Path(directory)});
-        !installed) {
+    std::filesystem::path directory = utf8Path(std::string(*user) + "/crashes"); // not const: it is moved out
+    if (const Result<void> installed = platform::installCrashHandler({.directory = directory}); !installed) {
         TESERRA_LOG_WARN(LogCategory::App, "No crash reports: {}", installed.error());
+        return {};
     }
+    if (const auto bundles = platform::bundleCrashReports({.directory = directory, .logFile = logFile})) {
+        for (const platform::CrashBundle& bundle : *bundles) {
+            TESERRA_LOG_WARN(LogCategory::App, "The game crashed in an earlier run: {}",
+                             utf8String(bundle.directory));
+        }
+    }
+    if (const Result<void> written =
+            platform::writeCrashSession(directory, crashSessionFields(config, nullptr));
+        !written) {
+        TESERRA_LOG_WARN(LogCategory::App, "No crash session: {}", written.error());
+    }
+    return directory;
 }
 
 // The graphics context a window needs for `backend`.
@@ -193,7 +235,12 @@ App::App(AppConfig config, std::unique_ptr<platform::Platform> platform)
     }
 }
 
-App::~App() = default;
+App::~App() {
+    // The run ended without crashing, so its facts are not needed.
+    if (!m_crashDirectory.empty()) {
+        platform::endCrashSession(m_crashDirectory);
+    }
+}
 
 void App::start(Result<std::unique_ptr<platform::Platform>> platform) {
     if (Result<void> initialized = initialize(std::move(platform)); !initialized) {
@@ -205,7 +252,8 @@ void App::start(Result<std::unique_ptr<platform::Platform>> platform) {
 Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platform) {
     // The App owns the platform from here on, even if a later step fails.
     TESERRA_TRY_ASSIGN(m_platform, std::move(platform));
-    configureLog(m_config.logFile, m_platform->fileSystem()); // first, so a failed start is in the file
+    // First, so a failed start is in the file.
+    const std::filesystem::path logFile = configureLog(m_config.logFile, m_platform->fileSystem());
     TESERRA_TRY(applyCommandLine(m_config));
     TESERRA_LOG_INFO(LogCategory::App, "Machine: {}", platform::describeSystem(platform::systemInfo()));
     TESERRA_TRY(mountAssets());
@@ -213,7 +261,7 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
         // Before the workers start: on Linux only the installing thread gets the alternate signal stack.
         // mountAssets() made the table.
         // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-        installCrashReports(*m_mounts);
+        m_crashDirectory = startCrashReports(m_config, *m_mounts, logFile);
     }
     m_jobs = std::make_unique<JobSystem>(JobSystemConfig{.workerThreads = m_config.workerThreads});
     TESERRA_LOG_DEBUG(LogCategory::App, "Job system: {} worker threads", m_jobs->workerCount());
@@ -233,6 +281,14 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
                               m_config.vsync ? rhi::PresentMode::Fifo : rhi::PresentMode::Immediate},
         };
         TESERRA_TRY_ASSIGN(m_device, rhi::createDevice(desc, m_window.get(), compiledBackends()));
+        if (!m_crashDirectory.empty()) {
+            // The GPU is known now: the session says it, too.
+            if (const Result<void> written = platform::writeCrashSession(
+                    m_crashDirectory, crashSessionFields(m_config, m_device.get()));
+                !written) {
+                TESERRA_LOG_WARN(LogCategory::App, "No crash session: {}", written.error());
+            }
+        }
     }
 
     m_assets.emplace(assets::AssetRegistryConfig{.mounts = &*m_mounts});

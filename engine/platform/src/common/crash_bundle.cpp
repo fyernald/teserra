@@ -177,9 +177,13 @@ Result<void> writeCrashSession(const fs::path& directory, std::span<const CrashS
     return {};
 }
 
-void endCrashSession(const fs::path& directory) {
-    std::error_code error;
-    fs::remove(directory / sessionFileName(detail::currentProcessId()), error);
+void endCrashSession(const fs::path& directory) noexcept {
+    try {
+        std::error_code error;
+        fs::remove(directory / sessionFileName(detail::currentProcessId()), error);
+    } catch (...) { // NOLINT(bugprone-empty-catch): the path or the name could not be made; there is no file
+                    // to remove
+    }
 }
 
 Result<std::vector<CrashBundle>> bundleCrashReports(const CrashBundleDesc& desc) {
