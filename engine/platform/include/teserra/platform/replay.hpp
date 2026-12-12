@@ -1,0 +1,107 @@
+#pragma once
+
+// Replays (docs/architecture/ecs.md#determinism, #605): the input of a run, frame by frame, with the length
+// of each frame, in a small binary file. With the seed of the run and a simulation that depends on nothing
+// else, playing the input back gives the same game. Independent of the window backend.
+//
+//   ReplayRecorder recorder{{.seed = app.seed(), .game = "Lantern Rush", .engine = "0.3.5"}};
+//   recorder.recordFrame(frameTimer.delta(), events);          // each frame, with the events that came
+//   write(path, serializeReplay(recorder.replay()));
+//
+//   Result<Replay> replay = parseReplay(bytes);
+//   ReplayPlayer player{std::move(*replay)};
+//   while (const ReplayFrame* frame = player.next()) { ... }   // the same frames, in order
+
+#include <teserra/core/result.hpp>
+#include <teserra/core/types.hpp>
+#include <teserra/platform/event.hpp>
+
+#include <chrono>
+#include <cstddef>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace teserra::platform {
+
+/// The version of the file format that serializeReplay() writes.
+inline constexpr u32 kReplayVersion = 1;
+
+/// What a replay says about the run it came from.
+struct ReplayHeader {
+    /// The seed of the run (`App::seed()`), so the random numbers are the same.
+    u64 seed = 0;
+    /// The name of the game and the engine version that recorded it: a replay is only promised to repeat on
+    /// the same build, and these say which one.
+    std::string game;
+    std::string engine;
+
+    friend bool operator==(const ReplayHeader&, const ReplayHeader&) = default;
+};
+
+/// One frame of the run: how long it was and the input that came during it.
+struct ReplayFrame {
+    /// The frame's length: what the fixed-step accumulator and `Time` were fed.
+    std::chrono::nanoseconds delta{0};
+    /// The input events of the frame (see isReplayEvent()), in order.
+    std::vector<Event> events;
+
+    friend bool operator==(const ReplayFrame&, const ReplayFrame&) = default;
+};
+
+struct Replay {
+    ReplayHeader header;
+    std::vector<ReplayFrame> frames;
+
+    friend bool operator==(const Replay&, const Replay&) = default;
+};
+
+/// Whether a replay keeps `event`: keys, mouse buttons, movement and scrolling, text, focus, and gamepad
+/// connections, buttons and axes. Events of the window itself (a resize, a close request) belong to the
+/// machine, not to the game's input, and are left out.
+[[nodiscard]] bool isReplayEvent(const Event& event) noexcept;
+
+/// The file's bytes: a magic number, the version, the header, and each frame as its length and its events in
+/// fixed-size little-endian fields, the same on every platform.
+[[nodiscard]] std::vector<std::byte> serializeReplay(const Replay& replay);
+/// The replay in `bytes`. Fails with InvalidData for bytes that are not a replay, a truncated one, or one
+/// with an event or version this build does not know (a replay of a newer engine).
+[[nodiscard]] Result<Replay> parseReplay(std::span<const std::byte> bytes);
+
+/// Collects the frames of a run.
+class ReplayRecorder {
+public:
+    explicit ReplayRecorder(ReplayHeader header) { m_replay.header = std::move(header); }
+
+    /// Adds a frame of length `delta` with the replay events of `events` (the others are dropped).
+    void recordFrame(std::chrono::nanoseconds delta, std::span<const Event> events);
+
+    [[nodiscard]] const Replay& replay() const noexcept { return m_replay; }
+    [[nodiscard]] usize frameCount() const noexcept { return m_replay.frames.size(); }
+
+private:
+    Replay m_replay;
+};
+
+/// Hands out the frames of a replay in order.
+class ReplayPlayer {
+public:
+    explicit ReplayPlayer(Replay replay)
+        : m_replay(std::move(replay)) {}
+
+    /// The next frame, or nullptr after the last. The pointer stays valid until the player is destroyed.
+    [[nodiscard]] const ReplayFrame* next() noexcept {
+        return m_next < m_replay.frames.size() ? &m_replay.frames[m_next++] : nullptr;
+    }
+    [[nodiscard]] bool finished() const noexcept { return m_next >= m_replay.frames.size(); }
+    /// How many frames were handed out.
+    [[nodiscard]] usize position() const noexcept { return m_next; }
+    [[nodiscard]] const ReplayHeader& header() const noexcept { return m_replay.header; }
+    [[nodiscard]] usize frameCount() const noexcept { return m_replay.frames.size(); }
+
+private:
+    Replay m_replay;
+    usize m_next = 0;
+};
+
+} // namespace teserra::platform
