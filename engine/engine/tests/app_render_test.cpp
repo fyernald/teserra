@@ -51,6 +51,44 @@ struct NullApp {
 
 } // namespace
 
+TEST_CASE("App on the Null backend: vsync starts as AppConfig::vsync and changes while running",
+          "[engine][app][render][vsync]") {
+    AppConfig config = nullConfig(2);
+    config.vsync = false;
+    NullApp fixture(config);
+    REQUIRE(fixture.app.isInitialized());
+
+    CHECK_FALSE(fixture.app.vsync());
+    CHECK(fixture.swapchain().presentMode() == rhi::PresentMode::Immediate);
+
+    fixture.app.setVsync(true);
+    CHECK(fixture.app.vsync());
+    CHECK(fixture.swapchain().presentMode() == rhi::PresentMode::Fifo);
+    fixture.app.setVsync(false);
+    CHECK(fixture.swapchain().presentMode() == rhi::PresentMode::Immediate);
+}
+
+TEST_CASE("App on the Null backend: the console's render.vsync and --set change the present mode",
+          "[engine][app][render][vsync]") {
+    const std::array argv{"game", "--set", "render.vsync=off"};
+    AppConfig config = nullConfig(3);
+    config.args = {static_cast<int>(argv.size()), argv.data()};
+    NullApp fixture(config);
+    REQUIRE(fixture.app.isInitialized());
+    CHECK(fixture.swapchain().presentMode() == rhi::PresentMode::Fifo); // the default, until the run starts
+    std::vector<rhi::PresentMode> modes;
+
+    static_cast<void>(fixture.app.run({.update = [&](App& app, f32) {
+        modes.push_back(fixture.swapchain().presentMode());
+        if (modes.size() == 2) {
+            CHECK(app.console().execute("render.vsync on").ok);
+        }
+    }}));
+
+    CHECK(modes == std::vector<rhi::PresentMode>{rhi::PresentMode::Immediate, rhi::PresentMode::Immediate,
+                                                 rhi::PresentMode::Fifo});
+}
+
 TEST_CASE("App on the Null backend: the rhi_clear frame is recorded headlessly", "[engine][app][render]") {
     NullApp fixture(nullConfig(3));
     REQUIRE(fixture.app.isInitialized());

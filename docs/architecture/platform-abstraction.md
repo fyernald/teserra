@@ -126,7 +126,7 @@ classDiagram
 - **GLFW.** Both fullscreen modes use `glfwSetWindowMonitor()`: with the monitor's own video mode it does not change the display, and it works on Wayland, where a window cannot position itself, which an undecorated window the size of the screen would need.
 - **Start fullscreen.** `WindowDesc::mode` and `AppConfig::windowMode` (with `windowModeOptions`), and the engine flag `--fullscreen`. The window is made first and goes fullscreen afterwards, so leaving it returns to `windowSize`.
 - **Not mode-aware:** a window or platform that cannot change its mode (the headless test ones) reports `Windowed`, no monitors, and ignores `setMode()`. Without any monitor `setMode()` logs a warning and does nothing.
-- **Not yet** (the third slice of #584): runtime vsync, stretch modes and saved display settings.
+- **Not yet** (the third slice of #584): stretch modes and saved display settings. Vsync changes at run time through the swapchain (`rhi::Swapchain::setPresentMode()`, `engine::App::setVsync()` and the console variable `render.vsync`, #615).
 
 ### Window properties
 

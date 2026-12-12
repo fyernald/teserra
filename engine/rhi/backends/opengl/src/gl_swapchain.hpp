@@ -33,6 +33,10 @@ public:
     void resize(UVec2 framebufferSize) override;
     [[nodiscard]] UVec2 size() const noexcept override { return m_size; }
     [[nodiscard]] Format format() const noexcept override { return m_format; }
+    void setPresentMode(PresentMode mode) override;
+    [[nodiscard]] PresentMode presentMode() const noexcept override {
+        return m_vsync ? PresentMode::Fifo : PresentMode::Immediate;
+    }
 
 private:
     void createImage();

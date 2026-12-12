@@ -95,6 +95,25 @@ TEST_CASE("OpenGL swapchain: formats and present modes", "[rhi_opengl][swapchain
     CHECK(opengl::glInternalFormat(Format::Depth32Float) == GL_DEPTH_COMPONENT32F);
 }
 
+TEST_CASE("OpenGL swapchain: the present mode changes while running", "[rhi_opengl][swapchain]") {
+    test::FakeGlWindow window;
+    const auto device = requireOpenGl(window);
+    Swapchain& swapchain = *device->swapchain();
+    const auto intervals = [&](const char* call) {
+        return std::ranges::count(window.context.state.calls, std::string(call));
+    };
+
+    CHECK(swapchain.presentMode() == PresentMode::Fifo);
+    swapchain.setPresentMode(PresentMode::Immediate);
+    CHECK(swapchain.presentMode() == PresentMode::Immediate);
+    CHECK(intervals("SwapInterval(0)") == 1);
+    swapchain.setPresentMode(PresentMode::Immediate); // already: no new call
+    CHECK(intervals("SwapInterval(0)") == 1);
+    swapchain.setPresentMode(PresentMode::Fifo);
+    CHECK(swapchain.presentMode() == PresentMode::Fifo);
+    CHECK(intervals("SwapInterval(1)") == 2); // the creation's, and this one
+}
+
 TEST_CASE("OpenGL swapchain: a clear pass and present", "[rhi_opengl][swapchain]") {
     test::FakeGlWindow window(true, {320, 200});
     const auto device = requireOpenGl(window);

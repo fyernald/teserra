@@ -59,6 +59,9 @@ public:
     void resize(UVec2 framebufferSize) override;
     [[nodiscard]] UVec2 size() const noexcept override { return m_size; }
     [[nodiscard]] Format format() const noexcept override { return m_format; }
+    /// Remembers the mode, so tests can read it.
+    void setPresentMode(PresentMode mode) override { m_presentMode = mode; }
+    [[nodiscard]] PresentMode presentMode() const noexcept override { return m_presentMode; }
 
     /// Calls of present() so far.
     [[nodiscard]] u64 presentCount() const noexcept { return m_presentCount; }
@@ -72,6 +75,7 @@ private:
     UVec2 m_size;
     TextureHandle m_image;
     u64 m_presentCount = 0;
+    PresentMode m_presentMode = PresentMode::Fifo;
 };
 
 /// A Device without a GPU (see createHeadlessDevice()); the members below Device's let tests inspect it.

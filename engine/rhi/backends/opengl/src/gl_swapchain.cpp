@@ -26,6 +26,15 @@ GlSwapchain::GlSwapchain(GlDevice& device, platform::OpenGlContext& context, con
     createImage();
 }
 
+void GlSwapchain::setPresentMode(PresentMode mode) {
+    const bool vsync = mode == PresentMode::Fifo;
+    if (vsync == m_vsync) {
+        return;
+    }
+    m_vsync = vsync;
+    m_context.setSwapInterval(m_vsync ? 1 : 0);
+}
+
 GlSwapchain::~GlSwapchain() {
     releaseImage();
 }
