@@ -3,6 +3,7 @@
 #include <teserra/core/assert.hpp>
 #include <teserra/core/profile.hpp>
 #include <teserra/ecs/events.hpp>
+#include <teserra/scene/camera_follow.hpp>
 #include <teserra/scene/camera_shake.hpp>
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/lights.hpp>
@@ -57,6 +58,13 @@ Scene::Scene(std::string name)
         .readsResource<Time>()
         .sendsEvents<TweenFinished>();
 #endif
+    m_schedule.add(ecs::Phase::PostUpdate, std::string(kCameraFollowSystemName), cameraFollowSystem)
+        .writes<CameraFollow>()
+        .writes<Transform>()
+        .reads<GlobalTransform>()
+        .reads<Parent>()
+        .readsResource<Time>()
+        .before(kTransformSystemName);
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kCameraShakeSystemName), cameraShakeSystem)
         .writes<CameraShake>()
         .readsResource<Time>();
@@ -147,6 +155,7 @@ Scene::Scene(std::string name)
         .after(kTransformSystemName);
     m_schedule.add(ecs::Phase::Extract, std::string(kRenderExtractionSystemName), renderExtractionSystem)
         .reads<Camera>()
+        .reads<CameraLimits>()
         .reads<CameraShake>()
         .reads<GlobalTransform>()
         .reads<SpriteRenderer>()

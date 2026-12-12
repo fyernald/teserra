@@ -3,6 +3,7 @@
 #include <teserra/core/log.hpp>
 #include <teserra/core/profile.hpp>
 #include <teserra/renderer/debug_draw.hpp>
+#include <teserra/scene/camera_follow.hpp>
 #include <teserra/scene/camera_shake.hpp>
 #include <teserra/scene/lights.hpp>
 #include <teserra/scene/particles.hpp>
@@ -639,8 +640,18 @@ void renderExtractionSystem(ecs::SystemContext& context) {
             size = target->size;
         }
         const bool snap = pixelsPerUnit > 0.0F && std::holds_alternative<Orthographic>(camera.projection);
-        // Shake moves only the view: the camera's Transform stays as the game set it.
+        // Limits and shake move only the view: the camera's Transform stays as the game set it.
         Mat4 shaken = global.matrix;
+        if (const CameraLimits* const limits = context.tryGet<const CameraLimits>(entity)) {
+            if (const auto* ortho = std::get_if<Orthographic>(&camera.projection)) {
+                const Vec2 pixels = Vec2{size} * camera.viewport.size;
+                const f32 aspect = pixels.y > 0.0F ? pixels.x / pixels.y : 1.0F;
+                const Vec2 halfView{0.5F * ortho->height * aspect, 0.5F * ortho->height};
+                const Vec2 center = limitView(Vec2{shaken[3]}, halfView, limits->min, limits->max);
+                shaken[3].x = center.x;
+                shaken[3].y = center.y;
+            }
+        }
         if (const CameraShake* const shake = context.tryGet<const CameraShake>(entity);
             shake != nullptr && shake->trauma > 0.0F) {
             const ShakeOffset offset = shakeOffset(*shake);

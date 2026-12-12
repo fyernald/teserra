@@ -1,6 +1,7 @@
 // A scene's systems: Startup runs once, phases run on the scene's world, and the engine's transform system
 // gives new entities a correct GlobalTransform within the same PostUpdate.
 
+#include <teserra/scene/camera_follow.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/transform.hpp>
 
@@ -32,11 +33,13 @@ TEST_CASE("Scene: Startup runs once, other phases every time", "[scene][schedule
     CHECK(updates == 2);
 }
 
-TEST_CASE("Scene: every scene has the transform system first in PostUpdate", "[scene][schedule]") {
+TEST_CASE("Scene: every scene has the camera follow, then the transform system, first in PostUpdate",
+          "[scene][schedule]") {
     Scene level("level");
     const std::vector<std::string_view> order = level.systems().order(ecs::Phase::PostUpdate);
-    REQUIRE_FALSE(order.empty());
-    CHECK(order.front() == kTransformSystemName); // then collisions, which need the world positions
+    REQUIRE(order.size() >= 2);
+    CHECK(order[0] == kCameraFollowSystemName); // moves camera Transforms, so the next pass shows this frame
+    CHECK(order[1] == kTransformSystemName);    // then collisions, which need the world positions
     CHECK(kTransformSystemName == "teserra.transforms");
 }
 
