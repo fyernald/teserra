@@ -19,6 +19,7 @@ public:
     ~GlfwPlatform() override;
 
     [[nodiscard]] Result<std::unique_ptr<Window>> createWindow(const WindowDesc& desc) override;
+    [[nodiscard]] std::vector<MonitorInfo> monitors() const override;
     void pollEvents(EventQueue& queue) override;
     void waitEvents(EventQueue& queue, std::chrono::nanoseconds timeout) override;
     [[nodiscard]] const Clock& clock() const noexcept override { return m_clock; }

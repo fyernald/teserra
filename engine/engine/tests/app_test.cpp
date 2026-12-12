@@ -155,6 +155,34 @@ TEST_CASE("App: --hidden-window creates an invisible window", "[engine][app]") {
     CHECK(desc.graphicsApi == platform::GraphicsApi::None);
 }
 
+TEST_CASE("App: --fullscreen starts the window fullscreen, and AppConfig::windowMode does the same",
+          "[engine][app]") {
+    const std::array argv{"game", "--fullscreen"};
+    AppConfig flagged = headlessConfig();
+    flagged.args = {static_cast<int>(argv.size()), argv.data()};
+    AppConfig configured = headlessConfig();
+    configured.windowMode = platform::WindowMode::ExclusiveFullscreen;
+    configured.windowModeOptions = {.monitor = 1U, .videoMode = {.size = {1280U, 720U}, .refreshRate = 60U}};
+
+    const HeadlessApp withFlag{flagged};
+    const HeadlessApp withConfig{configured};
+
+    REQUIRE(withFlag.app.isInitialized());
+    CHECK(withFlag.headless.lastWindowDesc().mode == platform::WindowMode::Fullscreen);
+    REQUIRE(withConfig.app.isInitialized());
+    const platform::WindowDesc& desc = withConfig.headless.lastWindowDesc();
+    CHECK(desc.mode == platform::WindowMode::ExclusiveFullscreen);
+    CHECK(desc.modeOptions.monitor == 1U);
+    CHECK(desc.modeOptions.videoMode == platform::VideoMode{.size = {1280U, 720U}, .refreshRate = 60U});
+}
+
+TEST_CASE("App: a window starts windowed by default", "[engine][app]") {
+    const HeadlessApp fixture{headlessConfig()};
+
+    REQUIRE(fixture.app.isInitialized());
+    CHECK(fixture.headless.lastWindowDesc().mode == platform::WindowMode::Windowed);
+}
+
 TEST_CASE("App: a malformed --frames fails initialization and run() returns 1", "[engine][app]") {
     const auto badArguments = GENERATE(std::vector<const char*>{"game", "--frames", "abc"},
                                        std::vector<const char*>{"game", "--frames", "0"},

@@ -34,6 +34,7 @@ target_sources(teserra_platform PRIVATE
     src/common/mouse_button.cpp
     src/common/native_file_system.cpp
     src/common/system_info.cpp
+    src/common/window_mode.cpp
 )
 
 # OS services: the parts of the file system only the OS knows (executable and user-data directories), loading
@@ -77,6 +78,7 @@ if(NOT TESERRA_PORTABLE_ONLY)
     if(TESERRA_WINDOW_BACKEND STREQUAL "GLFW")
         target_sources(teserra_platform PRIVATE
             src/glfw/glfw_key_table.cpp
+            src/glfw/glfw_monitors.cpp
             src/glfw/glfw_platform.cpp
             src/glfw/glfw_window.cpp
         )

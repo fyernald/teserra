@@ -11,6 +11,7 @@
 #include <chrono>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <variant>
 #include <vector>
 
@@ -112,6 +113,47 @@ TEST_CASE("Window: GraphicsApi::OpenGL creates a 4.5 core context or explains wh
     CHECK(context->getProcAddress("glCreateBuffers") != nullptr); // 4.5 direct state access
     // No check that an unknown name gives nullptr: GLX returns an address for any name.
     context->swapBuffers();
+}
+
+TEST_CASE("Platform: monitors lists the primary one first, with sorted video modes without repeats",
+          "[platform][window]") {
+    const auto platform = test::createPlatformOrSkip();
+    const std::vector<MonitorInfo> monitors = platform->monitors();
+    if (monitors.empty()) {
+        SKIP("No monitor is connected");
+    }
+
+    CHECK(monitors.front().primary);
+    for (const MonitorInfo& monitor : monitors) {
+        CAPTURE(monitor.name);
+        CHECK_FALSE(monitor.name.empty());
+        CHECK(monitor.videoMode.size.x > 0);
+        CHECK(monitor.videoMode.size.y > 0);
+        for (usize index = 1; index < monitor.videoModes.size(); ++index) {
+            const VideoMode& before = monitor.videoModes[index - 1];
+            const VideoMode& mode = monitor.videoModes[index];
+            CHECK(std::tie(before.size.x, before.size.y, before.refreshRate) <
+                  std::tie(mode.size.x, mode.size.y, mode.refreshRate));
+        }
+    }
+}
+
+TEST_CASE("Window: a new window is windowed, on a monitor of the list, and setMode(Windowed) changes nothing",
+          "[platform][window]") {
+    const auto platform = test::createPlatformOrSkip();
+    const Result<std::unique_ptr<Window>> created = platform->createWindow(test::hiddenWindow());
+    REQUIRE(created.has_value());
+    Window& window = **created;
+    const UVec2 size = window.windowSize();
+
+    window.setMode(WindowMode::Windowed);
+
+    CHECK(window.mode() == WindowMode::Windowed);
+    CHECK(window.windowSize() == size);
+    const std::vector<MonitorInfo> monitors = platform->monitors();
+    if (!monitors.empty()) {
+        CHECK(window.monitorIndex() < monitors.size());
+    }
 }
 
 #if TESERRA_ENABLE_ASSERTS

@@ -12,6 +12,7 @@
 #include <functional>
 #include <memory>
 #include <utility>
+#include <vector>
 
 namespace teserra::platform {
 
@@ -61,6 +62,10 @@ public:
     /// nor outside a poll (Window::setSize() resizes without it). An empty function removes it. Main
     /// thread only.
     void setLiveResizeHandler(std::function<void()> handler) { m_liveResizeHandler = std::move(handler); }
+
+    /// The connected monitors, the primary one first (WindowModeOptions::monitor indexes this list). Empty
+    /// when there are none, or on a platform without a window system.
+    [[nodiscard]] virtual std::vector<MonitorInfo> monitors() const { return {}; }
 
     /// The monotonic clock that drives the main loop: real time (SteadyClock) here, a ManualClock in a
     /// test platform. Thread-safe, unlike the rest of the platform.
