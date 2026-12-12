@@ -200,6 +200,7 @@ Progress somePlayer() {
     progress.effectsVolume = 0.9F;
     progress.muted = true;
     progress.fog = false;
+    progress.fullscreen = true;
     return progress;
 }
 
@@ -243,6 +244,7 @@ TEST_CASE("Lantern Rush: progress is the same after a save and a load", "[lanter
     CHECK(loaded.effectsVolume == 0.9F);
     CHECK(loaded.muted);
     CHECK_FALSE(loaded.fog);
+    CHECK(loaded.fullscreen);
     CHECK_FALSE(loaded.dirty);
 }
 
@@ -253,6 +255,7 @@ TEST_CASE("Lantern Rush: a save of nothing loads as the defaults", "[lantern_rus
     CHECK(loaded.lantern == 0);
     CHECK(loaded.musicVolume == 0.7F);
     CHECK(loaded.fog);
+    CHECK_FALSE(loaded.fullscreen);
 }
 
 TEST_CASE("Lantern Rush: a file that is missing members or edited by hand stays inside the rules",

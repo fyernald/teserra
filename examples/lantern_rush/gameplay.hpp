@@ -435,6 +435,8 @@ struct GameState {
     bool muted = false;
     /// The drifting fog, switched in the settings.
     bool fog = true;
+    /// The window fills the screen (F11 or the settings); main applies it to the window.
+    bool fullscreen = false;
     f32 musicVolume = 0.7F;
     f32 effectsVolume = 1.0F;
     /// Where goblins fell this frame, for the puffs (at most kMaxPuffs; the rest go without).

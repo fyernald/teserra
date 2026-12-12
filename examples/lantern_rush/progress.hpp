@@ -145,6 +145,7 @@ struct Progress {
     teserra::f32 effectsVolume = 1.0F;
     bool muted = false;
     bool fog = true;
+    bool fullscreen = false;
     /// Something changed that is not saved yet; not part of the file.
     bool dirty = false;
 

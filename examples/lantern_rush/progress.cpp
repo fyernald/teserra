@@ -75,6 +75,7 @@ void writeProgress(JsonWriter& json, const Progress& progress) {
     json.key("effects").number(static_cast<f64>(progress.effectsVolume));
     json.key("muted").boolean(progress.muted);
     json.key("fog").boolean(progress.fog);
+    json.key("fullscreen").boolean(progress.fullscreen);
     json.endObject();
 }
 
@@ -111,6 +112,7 @@ Progress readProgress(JsonValue root, i64 /*version*/) {
     progress.effectsVolume = realOf(settings["effects"], progress.effectsVolume, 0.0F, 1.0F);
     progress.muted = settings["muted"].asBool().value_or(false);
     progress.fog = settings["fog"].asBool().value_or(true);
+    progress.fullscreen = settings["fullscreen"].asBool().value_or(false);
     return progress;
 }
 
