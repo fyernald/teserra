@@ -1,14 +1,18 @@
 #include "glfw/glfw_window.hpp"
 
 #include <teserra/core/assert.hpp>
+#include <teserra/core/log.hpp>
 
+#include "common/window_mode.hpp"
 #include "glfw/glfw_key_table.hpp"
+#include "glfw/glfw_monitors.hpp"
 #include "glfw/glfw_native.hpp"
 #include "glfw/glfw_platform.hpp"
 #include <GLFW/glfw3.h>
 
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace teserra::platform {
 
@@ -20,6 +24,26 @@ GlfwWindow& windowOf(GLFWwindow* window) noexcept {
 
 UVec2 toSize(int width, int height) noexcept {
     return {static_cast<u32>(width > 0 ? width : 0), static_cast<u32>(height > 0 ? height : 0)};
+}
+
+// The index into `monitors` of the one `window` is mostly on.
+usize monitorBelow(GLFWwindow* window, GLFWmonitor** monitors, int count) {
+    std::vector<ScreenRect> rects;
+    for (int index = 0; index < count; ++index) {
+        ScreenRect rect;
+        glfwGetMonitorPos(monitors[index], &rect.position.x, &rect.position.y);
+        if (const GLFWvidmode* mode = glfwGetVideoMode(monitors[index]); mode != nullptr) {
+            rect.size = toSize(mode->width, mode->height);
+        }
+        rects.push_back(rect);
+    }
+    ScreenRect area;
+    glfwGetWindowPos(window, &area.position.x, &area.position.y);
+    int width = 0;
+    int height = 0;
+    glfwGetWindowSize(window, &width, &height);
+    area.size = toSize(width, height);
+    return monitorWithLargestOverlap(rects, area);
 }
 
 } // namespace
@@ -76,6 +100,73 @@ void GlfwWindow::setTitle(std::string_view title) {
     assertMainThread();
     const std::string terminated(title); // GLFW needs a null-terminated string
     glfwSetWindowTitle(m_window, terminated.c_str());
+}
+
+WindowMode GlfwWindow::mode() const {
+    assertMainThread();
+    return m_mode;
+}
+
+u32 GlfwWindow::monitorIndex() const {
+    assertMainThread();
+    if (m_mode != WindowMode::Windowed) {
+        return m_monitor;
+    }
+    int count = 0;
+    GLFWmonitor** monitors = glfwGetMonitors(&count);
+    if (count <= 1) {
+        return 0;
+    }
+    return static_cast<u32>(monitorBelow(m_window, monitors, count));
+}
+
+void GlfwWindow::setMode(WindowMode mode, const WindowModeOptions& options) {
+    assertMainThread();
+    int count = 0;
+    GLFWmonitor** monitors = glfwGetMonitors(&count);
+    if (count == 0) {
+        TESERRA_LOG_WARN(LogCategory::Platform, "Cannot change the window mode to {}: no monitor",
+                         windowModeName(mode));
+        return;
+    }
+    if (mode == WindowMode::Windowed) {
+        if (m_mode != WindowMode::Windowed) {
+            glfwSetWindowMonitor(m_window, nullptr, m_windowedPosition.x, m_windowedPosition.y,
+                                 static_cast<int>(m_windowedSize.x), static_cast<int>(m_windowedSize.y),
+                                 GLFW_DONT_CARE);
+            m_mode = WindowMode::Windowed;
+            TESERRA_LOG_INFO(LogCategory::Platform, "Window mode: windowed, {} x {}", m_windowedSize.x,
+                             m_windowedSize.y);
+        }
+        return;
+    }
+
+    // The way back, and the monitor, are known before the window leaves its place.
+    const usize index =
+        options.monitor ? static_cast<usize>(*options.monitor) : monitorBelow(m_window, monitors, count);
+    TESERRA_ASSERT(index < static_cast<usize>(count), "Monitor {} does not exist, there are {}", index,
+                   count);
+    if (m_mode == WindowMode::Windowed) {
+        int x = 0;
+        int y = 0;
+        glfwGetWindowPos(m_window, &x, &y);
+        m_windowedPosition = {x, y};
+        m_windowedSize = windowSize();
+    }
+
+    const MonitorInfo monitor = monitorInfoOf(monitors[index], monitors[index] == glfwGetPrimaryMonitor());
+    VideoMode target = monitor.videoMode;
+    if (mode == WindowMode::ExclusiveFullscreen && options.videoMode.size.x != 0 &&
+        options.videoMode.size.y != 0) {
+        target = closestVideoMode(monitor.videoModes, options.videoMode).value_or(monitor.videoMode);
+    }
+    glfwSetWindowMonitor(m_window, monitors[index], 0, 0, static_cast<int>(target.size.x),
+                         static_cast<int>(target.size.y), static_cast<int>(target.refreshRate));
+    m_mode = mode;
+    m_monitor = static_cast<u32>(index);
+    TESERRA_LOG_INFO(LogCategory::Platform, "Window mode: {} on monitor {} ({}), {} x {} at {} Hz",
+                     windowModeName(mode), index, monitor.name, target.size.x, target.size.y,
+                     target.refreshRate);
 }
 
 bool GlfwWindow::shouldClose() const {

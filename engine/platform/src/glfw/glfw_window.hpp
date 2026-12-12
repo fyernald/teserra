@@ -28,6 +28,10 @@ public:
     [[nodiscard]] Vec2 contentScale() const override;
     void setSize(UVec2 size) override;
     void setTitle(std::string_view title) override;
+    [[nodiscard]] WindowMode mode() const override;
+    [[nodiscard]] u32 monitorIndex() const override;
+    void setMode(WindowMode mode, const WindowModeOptions& options) override;
+    using Window::setMode;
     [[nodiscard]] bool shouldClose() const override;
     [[nodiscard]] bool isFocused() const override;
     [[nodiscard]] NativeWindowHandle nativeHandle() const override;
@@ -54,6 +58,10 @@ private:
     GlfwPlatform& m_platform;
     GLFWwindow* m_window;
     bool m_hasOpenGlContext;
+    WindowMode m_mode = WindowMode::Windowed;
+    u32 m_monitor = 0;           // the monitor a fullscreen window covers
+    IVec2 m_windowedPosition{0}; // where the window was before it went fullscreen
+    UVec2 m_windowedSize{0U};
 };
 
 } // namespace teserra::platform

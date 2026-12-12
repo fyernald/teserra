@@ -3,6 +3,7 @@
 #include <teserra/core/assert.hpp>
 #include <teserra/core/log.hpp>
 
+#include "glfw/glfw_monitors.hpp"
 #include "glfw/glfw_window.hpp"
 #include <GLFW/glfw3.h>
 
@@ -148,7 +149,15 @@ Result<std::unique_ptr<Window>> GlfwPlatform::createWindow(const WindowDesc& des
     if (openGl) {
         result->makeCurrent();
     }
+    if (desc.mode != WindowMode::Windowed) {
+        result->setMode(desc.mode, desc.modeOptions);
+    }
     return result;
+}
+
+std::vector<MonitorInfo> GlfwPlatform::monitors() const {
+    TESERRA_ASSERT(m_mainThread.isCurrent(), "Monitors must be listed on the main thread");
+    return connectedMonitors();
 }
 
 void GlfwPlatform::pollEvents(EventQueue& queue) {

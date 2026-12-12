@@ -7,6 +7,7 @@ set(platform_test_sources
     input_test.cpp
     key_test.cpp
     system_info_parse_test.cpp
+    window_mode_test.cpp
 )
 # The native file system, wherever the OS services are built (also in the portable build on Linux).
 if(TESERRA_PLATFORM_OS_SERVICES)

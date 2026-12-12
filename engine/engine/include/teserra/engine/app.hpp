@@ -106,6 +106,7 @@ struct AssetMount {
 /// Settings of an App. The engine flags in `args` override the matching fields:
 ///   --frames N        maxFrames = N (exit after N frames, e.g. for smoke runs)
 ///   --hidden-window   windowVisible = false
+///   --fullscreen      windowMode = platform::WindowMode::Fullscreen
 ///   --debug-ui        debugUi.startOpen = true
 ///   --no-audio        audio.enabled = false
 ///   --workers N       workerThreads = N (0 runs every job on the main thread)
@@ -116,6 +117,10 @@ struct AppConfig {
     UVec2 windowSize{1280, 720};
     bool resizable = true;
     bool windowVisible = true;
+    /// How the window starts: windowed, or fullscreen on a monitor. App::window().setMode() changes it later.
+    platform::WindowMode windowMode = platform::WindowMode::Windowed;
+    /// The monitor and video mode of a fullscreen start (platform::WindowModeOptions).
+    platform::WindowModeOptions windowModeOptions{};
     /// Wait for the display's vertical blank when presenting (rhi::PresentMode::Fifo), which paces the
     /// loop; false presents at once (Immediate).
     bool vsync = true;

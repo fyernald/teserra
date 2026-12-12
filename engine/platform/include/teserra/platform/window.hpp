@@ -4,8 +4,10 @@
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
 
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace teserra::platform {
 
@@ -15,6 +17,64 @@ class OpenGlContext;
 enum class GraphicsApi : u8 {
     None,   ///< No context: for Vulkan (future) or windows that are never rendered to.
     OpenGL, ///< An OpenGL 4.5 core context, available through Window::openGlContext().
+};
+
+/// How a window occupies the screen (docs/architecture/platform-abstraction.md#window-modes).
+enum class WindowMode : u8 {
+    Windowed,
+    /// Covers a monitor at the monitor's current video mode, without switching it: what players call
+    /// borderless fullscreen. Switching to and from it is quick, and the desktop stays as it is.
+    Fullscreen,
+    /// Covers a monitor after switching it to a requested VideoMode, for a lower resolution or another
+    /// refresh rate than the desktop's.
+    ExclusiveFullscreen,
+};
+
+/// The name of `mode`, for logs.
+[[nodiscard]] constexpr std::string_view windowModeName(WindowMode mode) noexcept {
+    switch (mode) {
+        case WindowMode::Windowed:
+            return "windowed";
+        case WindowMode::Fullscreen:
+            return "fullscreen";
+        case WindowMode::ExclusiveFullscreen:
+            return "exclusive fullscreen";
+    }
+    return "unknown";
+}
+
+/// A video mode of a monitor: the size of its screen in screen coordinates and how often it refreshes.
+struct VideoMode {
+    UVec2 size{0U};
+    /// In hertz; 0 when the window system does not say.
+    u32 refreshRate = 0;
+
+    friend bool operator==(const VideoMode&, const VideoMode&) = default;
+};
+
+/// A monitor, from Platform::monitors().
+struct MonitorInfo {
+    /// The name the window system gives it (UTF-8), which is not unique.
+    std::string name;
+    /// The top-left corner on the virtual desktop, in screen coordinates.
+    IVec2 position{0};
+    /// The mode it runs in now.
+    VideoMode videoMode;
+    /// The modes it can run in, without repeats: ascending by size, then by refresh rate.
+    std::vector<VideoMode> videoModes;
+    /// Ratio between pixels and screen coordinates (1.0 at 96 DPI on Windows).
+    Vec2 contentScale{1.0F};
+    bool primary = false;
+};
+
+/// What Window::setMode() takes besides the mode.
+struct WindowModeOptions {
+    /// The monitor to cover, an index into Platform::monitors(). Without one, the monitor the window is on
+    /// (the one it overlaps most). Used by the fullscreen modes only.
+    std::optional<u32> monitor{};
+    /// The mode of ExclusiveFullscreen: the available one closest to it, comparing size first and then
+    /// refresh rate. A size of 0 x 0 takes the monitor's current mode.
+    VideoMode videoMode{};
 };
 
 /// Creation parameters of a window.
@@ -28,6 +88,10 @@ struct WindowDesc {
     GraphicsApi graphicsApi = GraphicsApi::OpenGL;
     /// Requests an OpenGL debug context (KHR_debug output). Defaults to on in Debug builds.
     bool debugContext = TESERRA_DEBUG_BUILD != 0;
+    /// The mode the window starts in; a fullscreen one is entered after the window exists, so leaving it
+    /// goes back to `size`.
+    WindowMode mode = WindowMode::Windowed;
+    WindowModeOptions modeOptions{};
 };
 
 /// The operating system's handles of a window, for code that must talk to the OS or a graphics API
@@ -62,6 +126,22 @@ public:
     virtual void setSize(UVec2 size) = 0;
     /// Sets the title (UTF-8).
     virtual void setTitle(std::string_view title) = 0;
+
+    /// The mode the window is in. A window that cannot change its mode (a test window) is Windowed.
+    [[nodiscard]] virtual WindowMode mode() const { return WindowMode::Windowed; }
+    /// The index into Platform::monitors() of the monitor a fullscreen window covers, or of the one a
+    /// windowed window is mostly on.
+    [[nodiscard]] virtual u32 monitorIndex() const { return 0; }
+    /// Changes how the window occupies the screen. Leaving a fullscreen mode puts the window back where
+    /// and as large as it was before. A WindowResized event follows when the size changes. Nothing happens
+    /// without a monitor, and on a window that cannot change its mode. Fullscreen modes use `options`;
+    /// Windowed ignores it.
+    virtual void setMode(WindowMode mode, const WindowModeOptions& options) {
+        static_cast<void>(mode);
+        static_cast<void>(options);
+    }
+    /// setMode() on the monitor the window is on, with the monitor's current video mode.
+    void setMode(WindowMode mode) { setMode(mode, WindowModeOptions{}); }
 
     /// True once the user asked to close the window; see WindowCloseRequested.
     [[nodiscard]] virtual bool shouldClose() const = 0;

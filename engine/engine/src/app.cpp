@@ -69,6 +69,8 @@ Result<void> applyCommandLine(AppConfig& config) {
         const std::string_view arg = args.argv[i];
         if (arg == "--hidden-window") {
             config.windowVisible = false;
+        } else if (arg == "--fullscreen") {
+            config.windowMode = platform::WindowMode::Fullscreen;
         } else if (arg == "--debug-ui") {
             config.debugUi.startOpen = true;
         } else if (arg == "--no-audio") {
@@ -272,6 +274,8 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
                                      .resizable = m_config.resizable,
                                      .visible = m_config.windowVisible,
                                      .graphicsApi = graphicsApiFor(m_config.backend),
+                                     .mode = m_config.windowMode,
+                                     .modeOptions = m_config.windowModeOptions,
                                  }));
 
     if (m_config.backend) {
