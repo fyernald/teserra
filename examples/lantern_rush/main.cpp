@@ -136,7 +136,8 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
         state.effectsVolume = kept.effectsVolume;
         state.muted = kept.muted;
         state.fog = kept.fog;
-        state.fullscreen = kept.fullscreen;
+        // --fullscreen has opened the window already: the saved setting must not take it back.
+        state.fullscreen = kept.fullscreen || app.window().mode() != teserra::platform::WindowMode::Windowed;
         world.insertResource<lantern::Progress>(kept);
         lantern::showSettings(world);
         lantern::applyProgress(world);
