@@ -54,3 +54,5 @@ Small, reversible decisions belong in the issue's design note instead. A larger 
 | [0030](0030-engine-profiler.md) | An engine profiler behind the existing profile macros, next to Tracy | Accepted |
 | [0031](0031-text-msdf-fonts.md) | Text with MSDF glyph atlases, generated at build time | Accepted |
 | [0032](0032-game-ui.md) | Game UI as entities, anchored rects in a UI view after the scene | Accepted |
+| [0033](0033-2d-physics-library.md) | 2D physics on Box2D v3, behind engine-owned components | Proposed |
+| [0034](0034-scene-file-format.md) | Scenes and prefabs as versioned JSON with stable entity ids | Proposed |
