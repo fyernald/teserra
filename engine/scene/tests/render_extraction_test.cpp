@@ -7,9 +7,12 @@
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/renderer/assets.hpp>
 #include <teserra/renderer/debug_draw.hpp>
+#include <teserra/renderer/post_process.hpp>
 #include <teserra/renderer/renderer.hpp>
 #include <teserra/rhi_null/null_device.hpp>
+#include <teserra/scene/accessibility.hpp>
 #include <teserra/scene/camera_follow.hpp>
+#include <teserra/scene/camera_shake.hpp>
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/collision_debug.hpp>
 #include <teserra/scene/scene.hpp>
@@ -148,6 +151,46 @@ TEST_CASE("Render extraction: CameraLimits keep the view inside the rectangle, n
     level.world().get<CameraLimits>(camera) = CameraLimits{.min = {-5.0F, -10.0F}, .max = {5.0F, 10.0F}};
     const RenderExtraction& wider = extract(level);
     CHECK(wider.packet.views[0].camera.position.x == Catch::Approx(0.0F));
+}
+
+TEST_CASE("Render extraction: the accessibility settings scale shake and flashes and switch lens effects off",
+          "[scene][render][accessibility]") {
+    Scene level("accessibility");
+    const ecs::Entity camera = addCamera(level);
+    level.add<CameraShake>(camera,
+                           CameraShake{.trauma = 1.0F, .maxOffset = 1.0F, .maxRoll = 0.0F, .time = 0.35F});
+    addSprite(level, {0.0F, 0.0F, 0.0F}, {.flash = {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 0.8F}});
+    renderer::PostProcess post;
+    post.aberration = {.enabled = true, .offset = 4.0F};
+    post.distortion.enabled = true;
+    post.bloom.enabled = true;
+    level.world().resource<renderer::PostProcess>() = post;
+
+    // The defaults change nothing.
+    const RenderExtraction& full = extract(level);
+    const Vec3 shakenPosition = full.packet.views[0].camera.position;
+    CHECK(shakenPosition != Vec3{0.0F});
+    CHECK(full.packet.sprites[0].flash.a == Catch::Approx(0.8F));
+    CHECK(full.packet.post.aberration.enabled);
+    CHECK(full.packet.post.distortion.enabled);
+
+    // Half the shake moves the view half as far; no lens effects; the flash at its share.
+    level.world().resource<AccessibilitySettings>() = {.shake = 0.5F, .flash = 0.5F, .lensEffects = false};
+    const RenderExtraction& reduced = extract(level);
+    CHECK(Vec3{reduced.packet.views[0].camera.position}.x == Catch::Approx(shakenPosition.x * 0.5F));
+    CHECK(Vec3{reduced.packet.views[0].camera.position}.y == Catch::Approx(shakenPosition.y * 0.5F));
+    CHECK(reduced.packet.sprites[0].flash.a == Catch::Approx(0.4F));
+    CHECK_FALSE(reduced.packet.post.aberration.enabled);
+    CHECK_FALSE(reduced.packet.post.distortion.enabled);
+    CHECK(reduced.packet.post.bloom.enabled); // not a lens effect
+
+    // The preset: the view does not move at all, whatever the trauma.
+    level.world().resource<AccessibilitySettings>() = AccessibilitySettings::reducedMotion();
+    const RenderExtraction& still = extract(level);
+    CHECK(Vec3{still.packet.views[0].camera.position} == Vec3{0.0F});
+    CHECK(still.packet.sprites[0].flash.a == Catch::Approx(0.2F));
+    // The game's own components are as they were.
+    CHECK(level.world().get<CameraShake>(camera).trauma == 1.0F);
 }
 
 TEST_CASE("Render extraction: cameras become views and visible sprites draw items", "[scene][render]") {

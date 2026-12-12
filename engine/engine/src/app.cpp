@@ -460,6 +460,12 @@ void App::registerConsole() {
     m_vsync = m_consoleVsync = m_config.vsync;
     m_console.addVariable("render.vsync", "waits for the display's vertical blank when presenting",
                           m_consoleVsync);
+    m_console.addVariable("access.shake", "the share of the camera shake that moves the view, 0 to 1",
+                          m_accessibility.shake, 0.0F, 1.0F);
+    m_console.addVariable("access.flash", "the share of sprite flashes that is drawn, 0 to 1",
+                          m_accessibility.flash, 0.0F, 1.0F);
+    m_console.addVariable("access.lens", "whether chromatic aberration and distortion run",
+                          m_accessibility.lensEffects);
     m_console.addVariable("time.scale", "the speed of game time in the active scene, 0 to 4",
                           m_consoleTimeScale, 0.0F, 4.0F);
 }
@@ -720,6 +726,9 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
             *input = m_input; // keeps the capacity of its text
         } else {
             world.insertResource<platform::Input>(m_input);
+        }
+        if (scene::AccessibilitySettings* settings = world.tryResource<scene::AccessibilitySettings>()) {
+            *settings = m_accessibility;
         }
         if (platform::InputActions* actions = world.tryResource<platform::InputActions>()) {
             *actions = m_actions;
