@@ -15,6 +15,7 @@ teserra_add_test(core
         math_test.cpp
         profile_test.cpp
         profiler_test.cpp
+        random_test.cpp
         result_test.cpp
         version_test.cpp
     DEPENDS

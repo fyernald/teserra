@@ -288,6 +288,18 @@ Hits land with three small primitives (#429):
 - **Camera limits** (#617). A `CameraLimits` (a world rectangle) next to a `Camera` keeps its view inside the rectangle (`limitView()`), whatever the aspect ratio and zoom: render extraction applies it, where the view's size is known, and moves only the view like shake does, so the camera's `Transform` keeps the unclamped position and the camera waits at an edge until its goal is back inside. A view larger than the rectangle on an axis is centered on it. Orthographic cameras only.
 - **Flash.** `SpriteRenderer::flash` turns a sprite toward a color, white for a hit ([renderer.md](renderer.md#sprite-batcher)).
 
+## Determinism
+
+A game that replays from a seed and recorded input needs every random choice to come from a seed. `teserra::Random` (`<teserra/core/random.hpp>`, #626, part of #605) is the engine's generator: xoshiro256++ seeded through SplitMix64, written with integer operations, so the same seed gives the same numbers on MSVC, GCC and Clang. `std::uniform_*` and `std::mt19937`'s distributions are not used because they differ between standard libraries.
+
+- **Distributions are written out:** `nextFloat()` (steps of 2^-24, exact in `f32`), `range(min, max)` (integers, both ends included, no modulo bias by Lemire's multiply and reject; floats half-open), `chance()`, `insideUnitCircle()`, `onUnitCircle()`, `shuffle()`, `pick()` and `weighted()`.
+- **Streams:** `stream(id)` gives a generator derived from the seed and an id, not from the draws so far, so adding a random call in one system does not change what another rolls.
+- **State:** `state()` and `setState()` (a `RandomState`, 40 bytes) save and restore the sequence for saves and replays.
+- **Bit-exact:** the integer outputs and `nextFloat()` always. `insideUnitCircle()` and `onUnitCircle()` use only `+`, `*` and a correctly rounded `sqrt` and division, so they are too unless the compiler fuses multiply-add or reorders floating point (`-ffast-math`), which the engine does not use.
+- **Known-answer tests** pin the first numbers of two seeds against a reference implementation in another language, so a change of the sequence is a visible break.
+
+The scene resource, the App's seed, the replay recorder and a thread-count independent job schedule are the next slices of #605.
+
 ## Roadmap: from simple and correct to benchmarked and optimized
 
 | Stage | Content | Exit criterion |
