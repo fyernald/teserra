@@ -183,6 +183,73 @@ TEST_CASE("App: a window starts windowed by default", "[engine][app]") {
     CHECK(fixture.headless.lastWindowDesc().mode == platform::WindowMode::Windowed);
 }
 
+TEST_CASE("App: the console has the engine's commands and variables, and a game's own",
+          "[engine][app][console]") {
+    AppConfig config = headlessConfig();
+    config.maxFrames = 100;
+    config.seed = 77;
+    HeadlessApp fixture{config};
+    i32 lives = 3;
+    fixture.app.console().addVariable("player.lives", "lives left", lives, 0, 9);
+
+    CHECK(fixture.app.console().execute("seed").output == "77");
+    CHECK(fixture.app.console().execute("time.scale").output == "time.scale = 1");
+    CHECK(fixture.app.console().execute("player.lives 5").ok);
+    CHECK(lives == 5);
+
+    int updates = 0;
+    const int exitCode = fixture.app.run({.update = [&](App& app, f32) {
+        if (++updates == 3) {
+            CHECK(app.console().execute("quit").ok);
+        }
+    }});
+
+    CHECK(exitCode == 0);
+    CHECK(updates == 3); // the console's quit ended the run
+}
+
+TEST_CASE("App: --set name=value runs on the console before the first frame", "[engine][app][console]") {
+    const std::array argv{"game",  "--set",    "player.lives=7", "--set", "game.title=My Game",
+                          "--set", "nothing=1"};
+    AppConfig config = headlessConfig();
+    config.maxFrames = 1;
+    config.args = {static_cast<int>(argv.size()), argv.data()};
+    HeadlessApp fixture{config};
+    i32 lives = 3;
+    std::string title;
+    fixture.app.console().addVariable("player.lives", "lives left", lives, 0, 9);
+    fixture.app.console().addVariable("game.title", "the title", title);
+    const test::LogCapture logs;
+    i32 livesInFirstUpdate = 0;
+
+    static_cast<void>(fixture.app.run({.update = [&](App&, f32) { livesInFirstUpdate = lives; }}));
+
+    CHECK(livesInFirstUpdate == 7);
+    CHECK(title == "My Game");
+    CHECK(std::ranges::any_of(logs.records(), [](const test::CapturedLog& record) {
+        return record.level == LogLevel::Warn &&
+               record.message.find("unknown command 'nothing'") != std::string::npos;
+    }));
+}
+
+TEST_CASE("App: cheats follow AppConfig::cheats", "[engine][app][console]") {
+    AppConfig on = headlessConfig();
+    on.cheats = true;
+    AppConfig off = headlessConfig();
+    off.cheats = false;
+    HeadlessApp allowed{on};
+    HeadlessApp refused{off};
+    bool god = false;
+    allowed.app.console().addVariable("god", "no damage", god, {.cheat = true});
+    refused.app.console().addVariable("god", "no damage", god, {.cheat = true});
+
+    CHECK(allowed.app.console().execute("god on").ok);
+    CHECK(god);
+    god = false;
+    CHECK_FALSE(refused.app.console().execute("god on").ok);
+    CHECK_FALSE(god);
+}
+
 TEST_CASE("App: a malformed --frames fails initialization and run() returns 1", "[engine][app]") {
     const auto badArguments = GENERATE(std::vector<const char*>{"game", "--frames", "abc"},
                                        std::vector<const char*>{"game", "--frames", "0"},
