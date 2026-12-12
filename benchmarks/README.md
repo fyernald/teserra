@@ -26,6 +26,26 @@ python tools/scripts/run_benchmarks.py --samples 10 --only core,ecs     # a quic
 
 `--only` and `--skip` take words that part of a program's name must contain. A program that fails (the renderer benchmarks need a GPU and a window) is listed as failed and the others still run. The report says so when the build is not a Release one, as Debug numbers are not comparable.
 
+## Frame times of whole scenes
+
+The micro-benchmarks above time one piece in a loop. The frame-time baseline (#581) times whole frames of a running game: `examples/perf_baseline` builds one reference scene, warms it up (a number of frames and a number of seconds, so particles reach their steady count), and measures the frame times of a stretch with vsync off, in a real window, through the same path a game takes: systems, collision, extraction, sprite pass and present.
+
+| Scene | What it does |
+|---|---|
+| `idle` | An empty scene: the cost of the loop itself |
+| `sprites` | N sprites in four layers, each spinning every frame |
+| `bodies` | N colliders with a sprite each, bouncing inside a box: the collision system finds the pairs every frame |
+| `particles` | A fountain that keeps N particles alive |
+
+```sh
+cmake --preset windows-msvc-bench && cmake --build --preset windows-msvc-bench
+python tools/scripts/run_perf_baseline.py --out perf-<machine>.md      # every scene, one Markdown report
+python tools/scripts/run_perf_baseline.py --only sprites --measure 300  # some of them
+build/windows-msvc-bench/examples/perf_baseline/teserra_perf_baseline --scene sprites --count 10000
+```
+
+The report has the machine table of `run_benchmarks.py` and one row per scene and count: the sprites drawn, the average, median, 99th percentile and worst frame time in milliseconds, and the FPS. Run it in a Release build on an idle machine, with the power plan on high performance, and compare numbers from the same machine only. Debug numbers are flagged in the report and mean nothing. The tables of the reference machine and of the desktops are pasted below when they exist; the budgets they are held to are the next step of #581.
+
 ## Reference machine
 
 The numbers in the docs and in optimization PRs come from this machine unless a PR says otherwise.

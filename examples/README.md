@@ -25,6 +25,7 @@ Lower layers, for engine work and for checking hardware.
 
 | Example | What it shows | Engine parts |
 |---|---|---|
+| [`perf_baseline`](perf_baseline/main.cpp) | One reference scene (sprites, bouncing colliders, a particle fountain, or nothing) for as long as it takes to time its frames; the last line it prints is `PERF {...}`. Vsync off | The frame-time baseline of #581 and `tools/scripts/run_perf_baseline.py`; `--scene`, `--count`, `--measure`, `--warmup` |
 | [`sprite_stress`](sprite_stress/main.cpp) | Thousands of moving sprites with 16 textures; 1 and 2 switch between 1000 and 10 000; pan, zoom, FPS in the title. Vsync off | Renderer sprite pass and batching, 2D camera, `--sprites N` |
 | [`textured_quad`](textured_quad/main.cpp) | A PNG on a quad; Space switches nearest and linear filtering | RHI textures, samplers and bind groups, image decoding, embedded shaders |
 | [`rhi_triangle`](rhi_triangle/main.cpp) | A turning, vertex-colored triangle | RHI buffers, shader modules, graphics pipeline, per-frame uniform buffer, `teserra_add_shaders()` |

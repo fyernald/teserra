@@ -94,7 +94,7 @@ PACKAGED_EXAMPLES = (
     "rhi_clear",
     "window_input",
 )
-CONSOLE_EXAMPLES = ("hello", "core_sandbox", "ecs_sandbox")
+CONSOLE_EXAMPLES = ("hello", "core_sandbox", "ecs_sandbox", "perf_baseline")
 
 # What testers should see, by example; shown in the README.
 DESCRIPTIONS = {
