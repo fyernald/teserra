@@ -509,6 +509,7 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
             }
         }
     }
+    m_actions.update(m_input);
 
     m_frameTimer.tick(m_platform->clock().now());
     // Without an image, the frame stops here: the simulation pauses until the window is restored.
@@ -537,6 +538,11 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
             *input = m_input; // keeps the capacity of its text
         } else {
             world.insertResource<platform::Input>(m_input);
+        }
+        if (platform::InputActions* actions = world.tryResource<platform::InputActions>()) {
+            *actions = m_actions;
+        } else {
+            world.insertResource<platform::InputActions>(m_actions);
         }
         // What the UI lays out on and where the mouse is.
         if (scene::UiScreen* screen = world.tryResource<scene::UiScreen>()) {

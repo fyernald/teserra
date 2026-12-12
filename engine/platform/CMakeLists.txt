@@ -11,6 +11,7 @@ teserra_add_module(platform LAYER 1
         include/teserra/platform/frame_timer.hpp
         include/teserra/platform/gamepad.hpp
         include/teserra/platform/input.hpp
+        include/teserra/platform/input_actions.hpp
         include/teserra/platform/key.hpp
         include/teserra/platform/mouse_button.hpp
         include/teserra/platform/opengl_context.hpp
@@ -30,6 +31,7 @@ target_sources(teserra_platform PRIVATE
     src/common/gamepad.cpp
     src/common/gamepad_tracker.cpp
     src/common/input.cpp
+    src/common/input_actions.cpp
     src/common/key.cpp
     src/common/mouse_button.cpp
     src/common/native_file_system.cpp

@@ -31,6 +31,7 @@
 #include <teserra/engine/default_font.hpp>
 #include <teserra/platform/gamepad.hpp>
 #include <teserra/platform/input.hpp>
+#include <teserra/platform/input_actions.hpp>
 #include <teserra/platform/key.hpp>
 #include <teserra/platform/mouse_button.hpp>
 #include <teserra/renderer/animation_clip.hpp>
@@ -171,9 +172,19 @@ using scene::Vignette;
 using scene::Wind;
 
 // Input.
+using platform::ActionId;
+using platform::ActionKind;
+using platform::ActionSource;
+using platform::ActionState;
+using platform::Axis2DKeys;
+using platform::AxisHalf;
+using platform::AxisSource;
 using platform::GamepadAxis;
 using platform::GamepadButton;
+using platform::GamepadStick;
 using platform::Input;
+using platform::InputActions;
+using platform::InputDevice;
 using platform::Key;
 using platform::MouseButton;
 
