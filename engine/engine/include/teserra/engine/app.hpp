@@ -7,6 +7,7 @@
 #include <teserra/assets/mount_table.hpp>
 #include <teserra/audio/audio_engine.hpp>
 #include <teserra/core/config.hpp>
+#include <teserra/core/console.hpp>
 #include <teserra/core/job_system.hpp>
 #include <teserra/core/math.hpp>
 #include <teserra/core/result.hpp>
@@ -31,6 +32,7 @@
 #include <teserra/scene/scene_manager.hpp>
 #if TESERRA_WITH_DEBUG_UI
 #include <teserra/debug_ui/asset_list.hpp>
+#include <teserra/debug_ui/console_window.hpp>
 #include <teserra/debug_ui/debug_ui.hpp>
 #include <teserra/debug_ui/entity_inspector.hpp>
 #include <teserra/debug_ui/jobs_window.hpp>
@@ -108,6 +110,7 @@ struct AssetMount {
 ///   --frames N        maxFrames = N (exit after N frames, e.g. for smoke runs)
 ///   --hidden-window   windowVisible = false
 ///   --fullscreen      windowMode = platform::WindowMode::Fullscreen
+///   --set name=value  runs `name value` on the console before the first frame (any number of them)
 ///   --seed N          seed = N (repeats a run: each scene's Random resource starts from it)
 ///   --debug-ui        debugUi.startOpen = true
 ///   --no-audio        audio.enabled = false
@@ -123,6 +126,8 @@ struct AppConfig {
     /// with it when the scene first runs. Without one the seed comes from the clock, and the App logs it, so
     /// a run can be repeated with `--seed`.
     std::optional<u64> seed = std::nullopt;
+    /// Whether the console runs cheat commands and variables (#624): on in debug builds, off in release ones.
+    bool cheats = TESERRA_DEBUG_BUILD != 0;
     /// How the window starts: windowed, or fullscreen on a monitor. App::window().setMode() changes it later.
     platform::WindowMode windowMode = platform::WindowMode::Windowed;
     /// The monitor and video mode of a fullscreen start (platform::WindowModeOptions).
@@ -291,6 +296,10 @@ public:
     /// outside it.
     [[nodiscard]] rhi::TextureHandle backbuffer() const noexcept { return m_backbuffer; }
     [[nodiscard]] const platform::Input& input() const noexcept { return m_input; }
+    /// The console (#624): the engine's own commands and variables (`quit`, `time.scale`, ...) are in it, and
+    /// a game adds its own before run(). With the debug UI, the Console window types into it; `--set
+    /// name=value` on the command line runs on it before the first frame.
+    [[nodiscard]] Console& console() noexcept { return m_console; }
     /// The seed of this run: AppConfig::seed, or the one taken from the clock. Games derive their own streams
     /// from it with `Random{app.seed()}.stream(id)`.
     [[nodiscard]] u64 seed() const noexcept { return m_seed; }
@@ -330,6 +339,9 @@ public:
 
 private:
     void start(Result<std::unique_ptr<platform::Platform>> platform);
+    // The engine's own commands and variables of the console, and the `--set name=value` flags.
+    void registerConsole();
+    void runConsoleFlags();
     Result<void> initialize(Result<std::unique_ptr<platform::Platform>> platform);
     // Mounts AppConfig::mounts and the defaults on the platform's file system.
     Result<void> mountAssets();
@@ -407,6 +419,9 @@ private:
     rhi::TextureHandle m_backbuffer;
     platform::Input m_input;
     u64 m_seed = 1;
+    Console m_console;
+    f32 m_consoleTimeScale = 1.0F; // the `time.scale` variable, applied to the active scene when it changes
+    f32 m_appliedTimeScale = 1.0F;
     platform::InputActions m_actions;
     platform::EventQueue m_events;
     platform::FrameTimer m_frameTimer;
@@ -434,6 +449,7 @@ private:
     debugui::EntityInspector m_entityInspector;
     debugui::AssetList m_assetList;
     debugui::JobsWindow m_jobsWindow;
+    debugui::ConsoleWindow m_consoleWindow;
     debugui::ProfilerWindow m_profilerWindow;
     // The passes of m_renderer, for the Renderer window; owned by m_renderer.
     const renderer::SpritePass* m_spritePass = nullptr;

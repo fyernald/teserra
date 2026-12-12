@@ -171,8 +171,8 @@ TEST_CASE("App debug UI: Stats and the game's windows are listed, and drawn whil
     for (const debugui::DebugWindow& window : fixture.app.debugUi().windows()) {
         names.push_back(window.name);
     }
-    CHECK(names == std::vector<std::string>{"Stats", "Log", "Entities", "Inspector", "Assets", "Renderer",
-                                            "Jobs", "Profiler", "Game"});
+    CHECK(names == std::vector<std::string>{"Stats", "Log", "Console", "Entities", "Inspector", "Assets",
+                                            "Renderer", "Jobs", "Profiler", "Game"});
     CHECK_FALSE(fixture.app.debugUi().windows()[1].open); // the log opens from the View menu
 
     fixture.headless.queueEvent(3, key(platform::Key::GraveAccent, true));
@@ -217,7 +217,7 @@ TEST_CASE("App debug UI: text typed into one of its text fields does not reach t
     config.debugUi.startOpen = true;
     HeadlessApp fixture(std::move(config));
     std::array<char, 32> text{};
-    fixture.app.debugUi().addWindow("Console", [&] {
+    fixture.app.debugUi().addWindow("Text field", [&] {
         ImGui::SetKeyboardFocusHere();
         ImGui::InputText("##input", text.data(), text.size());
     });
