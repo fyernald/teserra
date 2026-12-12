@@ -4,6 +4,7 @@
 #include <teserra/platform/window.hpp>
 
 struct GLFWwindow;
+struct GLFWcursor;
 
 namespace teserra::platform {
 
@@ -32,6 +33,21 @@ public:
     [[nodiscard]] u32 monitorIndex() const override;
     void setMode(WindowMode mode, const WindowModeOptions& options) override;
     using Window::setMode;
+    [[nodiscard]] IVec2 position() const override;
+    void setPosition(IVec2 position) override;
+    void setSizeLimits(std::optional<UVec2> minimum, std::optional<UVec2> maximum) override;
+    void setAlwaysOnTop(bool onTop) override;
+    [[nodiscard]] bool isAlwaysOnTop() const override;
+    void maximize() override;
+    void minimize() override;
+    void restore() override;
+    [[nodiscard]] bool isMaximized() const override;
+    [[nodiscard]] bool isMinimized() const override;
+    void setIcon(std::span<const WindowImage> images) override;
+    void setCursorMode(CursorMode mode) override;
+    [[nodiscard]] CursorMode cursorMode() const override;
+    void setCursorShape(CursorShape shape) override;
+    void setCursorImage(const WindowImage& image, IVec2 hotspot) override;
     [[nodiscard]] bool shouldClose() const override;
     [[nodiscard]] bool isFocused() const override;
     [[nodiscard]] NativeWindowHandle nativeHandle() const override;
@@ -54,6 +70,8 @@ private:
     static void onScroll(GLFWwindow* window, double x, double y);
 
     void assertMainThread() const;
+    // Shows `cursor` (null: the default) and destroys the previous one.
+    void replaceCursor(GLFWcursor* cursor);
 
     GlfwPlatform& m_platform;
     GLFWwindow* m_window;
@@ -62,6 +80,8 @@ private:
     u32 m_monitor = 0;           // the monitor a fullscreen window covers
     IVec2 m_windowedPosition{0}; // where the window was before it went fullscreen
     UVec2 m_windowedSize{0U};
+    CursorMode m_cursorMode = CursorMode::Normal;
+    GLFWcursor* m_cursor = nullptr; // the cursor picture the window shows, if not the default
 };
 
 } // namespace teserra::platform

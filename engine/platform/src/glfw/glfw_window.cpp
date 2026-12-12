@@ -26,6 +26,18 @@ UVec2 toSize(int width, int height) noexcept {
     return {static_cast<u32>(width > 0 ? width : 0), static_cast<u32>(height > 0 ? height : 0)};
 }
 
+// The image as GLFW takes it; GLFW only reads the pixels.
+GLFWimage toGlfwImage(const WindowImage& image) {
+    TESERRA_ASSERT(image.size.x > 0 && image.size.y > 0 &&
+                       image.rgba.size() == usize{image.size.x} * image.size.y * 4U,
+                   "A {}x{} window image needs {} bytes of RGBA, got {}", image.size.x, image.size.y,
+                   usize{image.size.x} * image.size.y * 4U, image.rgba.size());
+    return {.width = static_cast<int>(image.size.x),
+            .height = static_cast<int>(image.size.y),
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): GLFW's struct is not const-correct
+            .pixels = const_cast<unsigned char*>(image.rgba.data())};
+}
+
 // The index into `monitors` of the one `window` is mostly on.
 usize monitorBelow(GLFWwindow* window, GLFWmonitor** monitors, int count) {
     std::vector<ScreenRect> rects;
@@ -63,6 +75,10 @@ GlfwWindow::GlfwWindow(GlfwPlatform& platform, GLFWwindow* window, bool hasOpenG
 
 GlfwWindow::~GlfwWindow() {
     assertMainThread();
+    if (m_cursor != nullptr) {
+        glfwSetCursor(m_window, nullptr);
+        glfwDestroyCursor(m_cursor);
+    }
     glfwDestroyWindow(m_window);
     m_platform.windowDestroyed();
 }
@@ -167,6 +183,149 @@ void GlfwWindow::setMode(WindowMode mode, const WindowModeOptions& options) {
     TESERRA_LOG_INFO(LogCategory::Platform, "Window mode: {} on monitor {} ({}), {} x {} at {} Hz",
                      windowModeName(mode), index, monitor.name, target.size.x, target.size.y,
                      target.refreshRate);
+}
+
+IVec2 GlfwWindow::position() const {
+    assertMainThread();
+    int x = 0;
+    int y = 0;
+    glfwGetWindowPos(m_window, &x, &y);
+    return {x, y};
+}
+
+void GlfwWindow::setPosition(IVec2 position) {
+    assertMainThread();
+    glfwSetWindowPos(m_window, position.x, position.y);
+}
+
+void GlfwWindow::setSizeLimits(std::optional<UVec2> minimum, std::optional<UVec2> maximum) {
+    assertMainThread();
+    const auto part = [](const std::optional<UVec2>& size, bool width) {
+        return size ? static_cast<int>(width ? size->x : size->y) : GLFW_DONT_CARE;
+    };
+    glfwSetWindowSizeLimits(m_window, part(minimum, true), part(minimum, false), part(maximum, true),
+                            part(maximum, false));
+}
+
+void GlfwWindow::setAlwaysOnTop(bool onTop) {
+    assertMainThread();
+    glfwSetWindowAttrib(m_window, GLFW_FLOATING, onTop ? GLFW_TRUE : GLFW_FALSE);
+}
+
+bool GlfwWindow::isAlwaysOnTop() const {
+    assertMainThread();
+    return glfwGetWindowAttrib(m_window, GLFW_FLOATING) == GLFW_TRUE;
+}
+
+void GlfwWindow::maximize() {
+    assertMainThread();
+    glfwMaximizeWindow(m_window);
+}
+
+void GlfwWindow::minimize() {
+    assertMainThread();
+    glfwIconifyWindow(m_window);
+}
+
+void GlfwWindow::restore() {
+    assertMainThread();
+    glfwRestoreWindow(m_window);
+}
+
+bool GlfwWindow::isMaximized() const {
+    assertMainThread();
+    return glfwGetWindowAttrib(m_window, GLFW_MAXIMIZED) == GLFW_TRUE;
+}
+
+bool GlfwWindow::isMinimized() const {
+    assertMainThread();
+    return glfwGetWindowAttrib(m_window, GLFW_ICONIFIED) == GLFW_TRUE;
+}
+
+void GlfwWindow::setIcon(std::span<const WindowImage> images) {
+    assertMainThread();
+    std::vector<GLFWimage> glfwImages;
+    glfwImages.reserve(images.size());
+    for (const WindowImage& image : images) {
+        glfwImages.push_back(toGlfwImage(image));
+    }
+    glfwSetWindowIcon(m_window, static_cast<int>(glfwImages.size()), glfwImages.data());
+}
+
+void GlfwWindow::setCursorMode(CursorMode mode) {
+    assertMainThread();
+    if (m_cursorMode == CursorMode::Captured && glfwRawMouseMotionSupported() == GLFW_TRUE) {
+        glfwSetInputMode(m_window, GLFW_RAW_MOUSE_MOTION, GLFW_FALSE);
+    }
+    int glfwMode = GLFW_CURSOR_NORMAL;
+    switch (mode) {
+        case CursorMode::Normal:
+            break;
+        case CursorMode::Hidden:
+            glfwMode = GLFW_CURSOR_HIDDEN;
+            break;
+        case CursorMode::Captured:
+            glfwMode = GLFW_CURSOR_DISABLED;
+            break;
+        case CursorMode::Confined:
+            glfwMode = GLFW_CURSOR_CAPTURED;
+            break;
+    }
+    glfwSetInputMode(m_window, GLFW_CURSOR, glfwMode);
+    if (mode == CursorMode::Captured && glfwRawMouseMotionSupported() == GLFW_TRUE) {
+        glfwSetInputMode(m_window, GLFW_RAW_MOUSE_MOTION, GLFW_TRUE);
+    }
+    m_cursorMode = mode;
+}
+
+CursorMode GlfwWindow::cursorMode() const {
+    assertMainThread();
+    return m_cursorMode;
+}
+
+void GlfwWindow::setCursorShape(CursorShape shape) {
+    assertMainThread();
+    int glfwShape = GLFW_ARROW_CURSOR;
+    switch (shape) {
+        case CursorShape::Arrow:
+            break;
+        case CursorShape::Text:
+            glfwShape = GLFW_IBEAM_CURSOR;
+            break;
+        case CursorShape::Crosshair:
+            glfwShape = GLFW_CROSSHAIR_CURSOR;
+            break;
+        case CursorShape::Hand:
+            glfwShape = GLFW_POINTING_HAND_CURSOR;
+            break;
+        case CursorShape::ResizeHorizontal:
+            glfwShape = GLFW_RESIZE_EW_CURSOR;
+            break;
+        case CursorShape::ResizeVertical:
+            glfwShape = GLFW_RESIZE_NS_CURSOR;
+            break;
+        case CursorShape::ResizeAll:
+            glfwShape = GLFW_RESIZE_ALL_CURSOR;
+            break;
+        case CursorShape::NotAllowed:
+            glfwShape = GLFW_NOT_ALLOWED_CURSOR;
+            break;
+    }
+    replaceCursor(glfwCreateStandardCursor(glfwShape)); // null where the system lacks the shape: the default
+}
+
+void GlfwWindow::setCursorImage(const WindowImage& image, IVec2 hotspot) {
+    assertMainThread();
+    const GLFWimage glfwImage = toGlfwImage(image);
+    replaceCursor(glfwCreateCursor(&glfwImage, hotspot.x, hotspot.y));
+}
+
+void GlfwWindow::replaceCursor(GLFWcursor* cursor) {
+    glfwSetCursor(m_window, cursor);
+    if (m_cursor != nullptr) {
+        glfwDestroyCursor(m_cursor);
+    }
+    m_cursor = cursor;
 }
 
 bool GlfwWindow::shouldClose() const {
