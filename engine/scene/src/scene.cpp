@@ -2,6 +2,7 @@
 
 #include <teserra/core/assert.hpp>
 #include <teserra/core/profile.hpp>
+#include <teserra/core/random.hpp>
 #include <teserra/ecs/events.hpp>
 #include <teserra/scene/camera_follow.hpp>
 #include <teserra/scene/camera_shake.hpp>
@@ -34,6 +35,7 @@ namespace teserra::scene {
 Scene::Scene(std::string name)
     : m_name(std::move(name)) {
     m_world.insertResource<Time>();
+    m_world.insertResource<Random>(); // seed 1; the App seeds it when the scene first runs
     m_world.insertResource<TransformHierarchyScratch>();
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kTransformSystemName), transformSystem)
         .reads<Transform>()
