@@ -122,7 +122,7 @@ struct AppConfig {
     /// The seed of the run (docs/architecture/ecs.md#determinism): each scene's `Random` resource is seeded
     /// with it when the scene first runs. Without one the seed comes from the clock, and the App logs it, so
     /// a run can be repeated with `--seed`.
-    std::optional<u64> seed;
+    std::optional<u64> seed = std::nullopt;
     /// How the window starts: windowed, or fullscreen on a monitor. App::window().setMode() changes it later.
     platform::WindowMode windowMode = platform::WindowMode::Windowed;
     /// The monitor and video mode of a fullscreen start (platform::WindowModeOptions).
