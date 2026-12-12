@@ -49,6 +49,12 @@ public:
 
     /// Format of the images.
     [[nodiscard]] virtual Format format() const noexcept = 0;
+
+    /// Changes how presented images are paced, from the next present(). A backend that cannot change it keeps
+    /// its mode, which presentMode() then reports; Immediate falls back to Fifo where unsupported.
+    virtual void setPresentMode(PresentMode mode) { static_cast<void>(mode); }
+    /// The mode the swapchain presents with.
+    [[nodiscard]] virtual PresentMode presentMode() const noexcept { return PresentMode::Fifo; }
 };
 
 } // namespace teserra::rhi

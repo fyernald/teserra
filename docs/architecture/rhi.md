@@ -44,6 +44,7 @@ classDiagram
       +present()
       +resize(framebufferSize)
       +format() Format
+      +setPresentMode(PresentMode)
     }
     class CommandList {
       +beginRenderPass(RenderPassDesc)
@@ -65,7 +66,7 @@ classDiagram
 | Object | Purpose | Mutable after creation? |
 |---|---|---|
 | `Device` | Factory and owner of all resources; submission; frame pacing | - |
-| `Swapchain` | Presentable images for a window | Resized via `resize()` |
+| `Swapchain` | Presentable images for a window | Resized via `resize()`; paced with `setPresentMode()` (#615) |
 | `Buffer` | Linear memory: vertex, index, uniform, storage, readback | Contents only |
 | `Texture` | Images: sampled, render target, depth-stencil | Contents only |
 | `Sampler` | Filtering and addressing state | No |

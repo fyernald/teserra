@@ -103,7 +103,7 @@ std::unique_ptr<NullDevice> createHeadlessDevice(const DeviceDesc& desc) {
 // Swapchain
 
 NullSwapchain::NullSwapchain(NullDevice& device, const SwapchainDesc& desc, UVec2 framebufferSize)
-    : m_device(device), m_format(desc.format), m_size(framebufferSize) {
+    : m_device(device), m_format(desc.format), m_size(framebufferSize), m_presentMode(desc.presentMode) {
     createImage();
 }
 
