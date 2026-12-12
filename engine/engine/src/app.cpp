@@ -366,10 +366,33 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
     return {};
 }
 
+void App::setVsync(bool enabled) {
+    m_vsync = enabled;
+    m_consoleVsync = enabled;
+    if (m_device) {
+        if (rhi::Swapchain* swapchain = m_device->swapchain()) {
+            swapchain->setPresentMode(enabled ? rhi::PresentMode::Fifo : rhi::PresentMode::Immediate);
+        }
+    }
+    TESERRA_LOG_INFO(LogCategory::App, "Vsync {}", enabled ? "on" : "off");
+}
+
+bool App::vsync() const noexcept {
+    if (m_device) {
+        if (const rhi::Swapchain* swapchain = m_device->swapchain()) {
+            return swapchain->presentMode() == rhi::PresentMode::Fifo;
+        }
+    }
+    return m_vsync;
+}
+
 void App::registerConsole() {
     m_console.setCheatsEnabled(m_config.cheats);
     m_console.addCommand("quit", "ends the run", [this] { quit(); });
     m_console.addCommand("seed", "prints the seed of this run", [this] { return std::format("{}", m_seed); });
+    m_vsync = m_consoleVsync = m_config.vsync;
+    m_console.addVariable("render.vsync", "waits for the display's vertical blank when presenting",
+                          m_consoleVsync);
     m_console.addVariable("time.scale", "the speed of game time in the active scene, 0 to 4",
                           m_consoleTimeScale, 0.0F, 4.0F);
 }
@@ -600,6 +623,9 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
     m_frameTimesRecorded = std::min(m_frameTimesRecorded + 1, kFrameTimeCount);
     beginDebugUiFrame();
 #endif
+    if (m_consoleVsync != m_vsync) {
+        setVsync(m_consoleVsync); // the console's `render.vsync` changed
+    }
     if (active != nullptr) {
         if (m_consoleTimeScale != m_appliedTimeScale) {
             active->time().setTimeScale(m_consoleTimeScale); // the console's `time.scale` changed

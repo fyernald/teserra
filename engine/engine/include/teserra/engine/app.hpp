@@ -300,6 +300,11 @@ public:
     /// a game adds its own before run(). With the debug UI, the Console window types into it; `--set
     /// name=value` on the command line runs on it before the first frame.
     [[nodiscard]] Console& console() noexcept { return m_console; }
+    /// Turns vsync on or off while the game runs (#615): the swapchain's present mode changes from the next
+    /// present. Without a device the setting is only remembered. The console's `render.vsync` is the same.
+    void setVsync(bool enabled);
+    /// Whether the App presents with vsync (the swapchain's mode, or AppConfig::vsync without a device).
+    [[nodiscard]] bool vsync() const noexcept;
     /// The seed of this run: AppConfig::seed, or the one taken from the clock. Games derive their own streams
     /// from it with `Random{app.seed()}.stream(id)`.
     [[nodiscard]] u64 seed() const noexcept { return m_seed; }
@@ -422,6 +427,8 @@ private:
     Console m_console;
     f32 m_consoleTimeScale = 1.0F; // the `time.scale` variable, applied to the active scene when it changes
     f32 m_appliedTimeScale = 1.0F;
+    bool m_consoleVsync = true; // the `render.vsync` variable, applied when it changes
+    bool m_vsync = true;        // what the App last set, for a run without a swapchain
     platform::InputActions m_actions;
     platform::EventQueue m_events;
     platform::FrameTimer m_frameTimer;
