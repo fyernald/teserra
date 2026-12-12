@@ -8,6 +8,7 @@
 #include "platform_test_support.hpp"
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <chrono>
 #include <string>
 #include <thread>
@@ -155,6 +156,65 @@ TEST_CASE("Window: a new window is windowed, on a monitor of the list, and setMo
         CHECK(window.monitorIndex() < monitors.size());
     }
 }
+
+TEST_CASE("Window: cursor mode and always on top are kept, size limits are accepted", "[platform][window]") {
+    const auto platform = test::createPlatformOrSkip();
+    const Result<std::unique_ptr<Window>> created = platform->createWindow(test::hiddenWindow());
+    REQUIRE(created.has_value());
+    Window& window = **created;
+
+    CHECK(window.cursorMode() == CursorMode::Normal);
+    window.setCursorMode(CursorMode::Hidden);
+    CHECK(window.cursorMode() == CursorMode::Hidden);
+    window.setCursorMode(CursorMode::Normal);
+    CHECK(window.cursorMode() == CursorMode::Normal);
+
+    CHECK_FALSE(window.isAlwaysOnTop());
+    window.setAlwaysOnTop(true);
+    CHECK(window.isAlwaysOnTop());
+    window.setAlwaysOnTop(false);
+    CHECK_FALSE(window.isAlwaysOnTop());
+
+    window.setSizeLimits(UVec2{200U, 100U}, UVec2{800U, 600U});
+    window.setSizeLimits(UVec2{200U, 100U}, std::nullopt);
+    window.setSizeLimits(std::nullopt, std::nullopt);
+}
+
+TEST_CASE("Window: an icon, a cursor image and cursor shapes are accepted", "[platform][window]") {
+    const auto platform = test::createPlatformOrSkip();
+    const Result<std::unique_ptr<Window>> created = platform->createWindow(test::hiddenWindow());
+    REQUIRE(created.has_value());
+    Window& window = **created;
+    const std::vector<u8> small(usize{16} * 16 * 4, 200U);
+    const std::vector<u8> large(usize{32} * 32 * 4, 100U);
+    const std::array icons{WindowImage{.size = {16U, 16U}, .rgba = small},
+                           WindowImage{.size = {32U, 32U}, .rgba = large}};
+
+    window.setIcon(icons);
+    window.setIcon({}); // the default icon again
+    window.setCursorImage(icons[0], {8, 8});
+    window.setCursorShape(CursorShape::Hand);
+    window.setCursorShape(CursorShape::Arrow);
+    window.setCursorImage(icons[1], {0, 0});
+}
+
+#if TESERRA_ENABLE_ASSERTS
+TEST_CASE("Window: an image of the wrong size asserts", "[platform][window]") {
+    const auto platform = test::createPlatformOrSkip();
+    const Result<std::unique_ptr<Window>> created = platform->createWindow(test::hiddenWindow());
+    REQUIRE(created.has_value());
+    Window& window = **created;
+    const std::vector<u8> pixels(10U, 0U);
+    const std::array images{WindowImage{.size = {16U, 16U}, .rgba = pixels}};
+
+    std::string message;
+    if (const auto failure = test::captureAssert([&] { window.setIcon(images); })) {
+        message = failure->message();
+    }
+
+    CHECK(message == "A 16x16 window image needs 1024 bytes of RGBA, got 10");
+}
+#endif
 
 #if TESERRA_ENABLE_ASSERTS
 TEST_CASE("Window: functions assert they run on the main thread", "[platform][window]") {

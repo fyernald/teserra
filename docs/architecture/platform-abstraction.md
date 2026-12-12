@@ -126,7 +126,16 @@ classDiagram
 - **GLFW.** Both fullscreen modes use `glfwSetWindowMonitor()`: with the monitor's own video mode it does not change the display, and it works on Wayland, where a window cannot position itself, which an undecorated window the size of the screen would need.
 - **Start fullscreen.** `WindowDesc::mode` and `AppConfig::windowMode` (with `windowModeOptions`), and the engine flag `--fullscreen`. The window is made first and goes fullscreen afterwards, so leaving it returns to `windowSize`.
 - **Not mode-aware:** a window or platform that cannot change its mode (the headless test ones) reports `Windowed`, no monitors, and ignores `setMode()`. Without any monitor `setMode()` logs a warning and does nothing.
-- **Not yet** (the other slices of #584): the icon, minimum size, always on top, cursor modes, runtime vsync, stretch modes and saved display settings.
+- **Not yet** (the third slice of #584): runtime vsync, stretch modes and saved display settings.
+
+### Window properties
+
+`<teserra/platform/window.hpp>`, #614 (part of #584). Every one of these is a `Window` virtual with a default, so a window that cannot do it (the headless and test windows) ignores it; a window system that cannot (Wayland has no positioning, and no icons) ignores the call too.
+
+- **Placement.** `position()` and `setPosition()` in screen coordinates on the virtual desktop; `setSizeLimits(minimum, maximum)` bounds what the user can resize to (an empty `optional` removes a limit); `maximize()`, `minimize()`, `restore()` and `isMaximized()`, `isMinimized()`; `setAlwaysOnTop()` and `isAlwaysOnTop()`. A `WindowResized` event follows each size change.
+- **Icon.** `setIcon(images)` takes `WindowImage`s, raw 8-bit RGBA with rows from the top and `size.x * size.y * 4` bytes (checked), in several sizes; the system picks the closest, and an empty list brings back the default. The platform layer sits below the assets layer, so it takes pixels and the game decodes the image.
+- **Cursor mode** (`CursorMode`). `Normal`; `Hidden` (invisible over the window); `Captured` (invisible and locked, raw mouse motion where there is some): `MouseMoved` positions keep going without a limit, so the difference of two positions is the relative movement and `Input::mouseDelta()` is right for a first-person or drag camera; `Confined` (visible, unable to leave the window).
+- **Cursor picture.** `setCursorShape()` shows a standard one (`CursorShape`: arrow, text, crosshair, hand, resize horizontal, vertical and all, not allowed), `setCursorImage(image, hotspot)` a custom one with the pixel to point with. The window owns it until it is replaced or the window is destroyed.
 
 ## Crash capture
 

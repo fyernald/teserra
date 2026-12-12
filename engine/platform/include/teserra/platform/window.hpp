@@ -5,6 +5,7 @@
 #include <teserra/core/types.hpp>
 
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -77,6 +78,34 @@ struct WindowModeOptions {
     VideoMode videoMode{};
 };
 
+/// An image for a window icon or a cursor: 8-bit RGBA pixels, rows from top to bottom, without padding, so
+/// `rgba` holds `size.x * size.y * 4` bytes.
+struct WindowImage {
+    UVec2 size{0U};
+    std::span<const u8> rgba;
+};
+
+/// How the mouse cursor behaves over a window.
+enum class CursorMode : u8 {
+    Normal,   ///< Visible and free.
+    Hidden,   ///< Invisible over the window, otherwise free.
+    Captured, ///< Invisible and locked to the window: MouseMoved keeps reporting movement, so the difference
+              ///< of positions is the relative movement (raw, without acceleration, where the system has it).
+    Confined, ///< Visible but unable to leave the window.
+};
+
+/// A standard cursor picture.
+enum class CursorShape : u8 {
+    Arrow,
+    Text,
+    Crosshair,
+    Hand,
+    ResizeHorizontal,
+    ResizeVertical,
+    ResizeAll,
+    NotAllowed,
+};
+
 /// Creation parameters of a window.
 struct WindowDesc {
     std::string title = "Teserra";
@@ -142,6 +171,45 @@ public:
     }
     /// setMode() on the monitor the window is on, with the monitor's current video mode.
     void setMode(WindowMode mode) { setMode(mode, WindowModeOptions{}); }
+
+    // Properties (#614). A window system that cannot do one of these ignores it (and logs once at debug
+    // level); a window that cannot change anything, such as a test window, ignores all of them.
+
+    /// The window's top-left corner on the virtual desktop, in screen coordinates; {0, 0} where the window
+    /// system does not tell (Wayland).
+    [[nodiscard]] virtual IVec2 position() const { return {}; }
+    virtual void setPosition(IVec2 position) { static_cast<void>(position); }
+    /// The smallest and largest size the user can give a resizable window, in screen coordinates; nothing
+    /// removes a limit.
+    virtual void setSizeLimits(std::optional<UVec2> minimum, std::optional<UVec2> maximum) {
+        static_cast<void>(minimum);
+        static_cast<void>(maximum);
+    }
+    /// Keeps the window above the others.
+    virtual void setAlwaysOnTop(bool onTop) { static_cast<void>(onTop); }
+    [[nodiscard]] virtual bool isAlwaysOnTop() const { return false; }
+    virtual void maximize() {}
+    virtual void minimize() {}
+    /// Undoes maximize() or minimize().
+    virtual void restore() {}
+    [[nodiscard]] virtual bool isMaximized() const { return false; }
+    [[nodiscard]] virtual bool isMinimized() const { return false; }
+    /// The icon of the window, in the sizes given (the system picks the closest, 16 to 256 pixels are
+    /// useful); an empty list brings back the default icon. Each image must have `size.x * size.y * 4`
+    /// bytes (asserted).
+    virtual void setIcon(std::span<const WindowImage> images) { static_cast<void>(images); }
+
+    /// How the cursor behaves over the window; see CursorMode.
+    virtual void setCursorMode(CursorMode mode) { static_cast<void>(mode); }
+    [[nodiscard]] virtual CursorMode cursorMode() const { return CursorMode::Normal; }
+    /// Shows a standard picture over the window.
+    virtual void setCursorShape(CursorShape shape) { static_cast<void>(shape); }
+    /// Shows `image` over the window, its pixel `hotspot` (from the top-left corner) on the pointed spot. It
+    /// stays until the next setCursorShape() or setCursorImage().
+    virtual void setCursorImage(const WindowImage& image, IVec2 hotspot) {
+        static_cast<void>(image);
+        static_cast<void>(hotspot);
+    }
 
     /// True once the user asked to close the window; see WindowCloseRequested.
     [[nodiscard]] virtual bool shouldClose() const = 0;
