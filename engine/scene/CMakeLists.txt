@@ -49,6 +49,7 @@ teserra_add_module(scene LAYER 5
         include/teserra/scene/tile_queries.hpp
         include/teserra/scene/tilemap.hpp
         include/teserra/scene/time.hpp
+        include/teserra/scene/timers.hpp
         include/teserra/scene/transform.hpp
         include/teserra/scene/tween.hpp
         include/teserra/scene/ui.hpp
@@ -61,6 +62,7 @@ teserra_add_module(scene LAYER 5
         src/crowd.cpp
         src/flow_field.cpp
         src/path_finder.cpp
+        src/timers.cpp
         src/hierarchy.cpp
         src/lights.cpp
         src/scene.cpp
