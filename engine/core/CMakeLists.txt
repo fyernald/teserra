@@ -13,6 +13,7 @@ teserra_add_module(core LAYER 0
         include/teserra/core/math.hpp
         include/teserra/core/profile.hpp
         include/teserra/core/profiler.hpp
+        include/teserra/core/random.hpp
         include/teserra/core/result.hpp
         include/teserra/core/types.hpp
     SOURCES
@@ -23,6 +24,7 @@ teserra_add_module(core LAYER 0
         src/linear_arena.cpp
         src/log.cpp
         src/profiler.cpp
+        src/random.cpp
         src/version.cpp
 )
 
