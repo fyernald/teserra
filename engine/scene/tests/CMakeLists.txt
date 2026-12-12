@@ -15,6 +15,7 @@ teserra_add_test(scene
         collision_test.cpp
         crowd_test.cpp
         flow_field_test.cpp
+        path_finder_test.cpp
         time_test.cpp
         hierarchy_test.cpp
         scene_systems_test.cpp

@@ -42,6 +42,7 @@ teserra_add_module(scene LAYER 5
         include/teserra/scene/flow_field.hpp
         include/teserra/scene/hierarchy.hpp
         include/teserra/scene/lights.hpp
+        include/teserra/scene/path_finder.hpp
         include/teserra/scene/scene.hpp
         include/teserra/scene/scene_manager.hpp
         include/teserra/scene/tile_queries.hpp
@@ -58,6 +59,7 @@ teserra_add_module(scene LAYER 5
         src/collision.cpp
         src/crowd.cpp
         src/flow_field.cpp
+        src/path_finder.cpp
         src/hierarchy.cpp
         src/lights.cpp
         src/scene.cpp
