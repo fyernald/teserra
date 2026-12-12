@@ -9,6 +9,7 @@
 #include <teserra/renderer/debug_draw.hpp>
 #include <teserra/renderer/renderer.hpp>
 #include <teserra/rhi_null/null_device.hpp>
+#include <teserra/scene/camera_follow.hpp>
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/collision_debug.hpp>
 #include <teserra/scene/scene.hpp>
@@ -126,6 +127,27 @@ TEST_CASE("Render extraction: sprite bounds follow the pivot, size and transform
     CHECK(bounds.min.y == Catch::Approx(-1.0F));
     CHECK(bounds.max.y == Catch::Approx(1.0F));
     CHECK(bounds.min.z == Catch::Approx(3.0F));
+}
+
+TEST_CASE("Render extraction: CameraLimits keep the view inside the rectangle, not the Transform",
+          "[scene][render][camera]") {
+    Scene level("limits");
+    // 200 x 100 target at a height of 10: the view is 20 x 10, half 10 x 5.
+    const ecs::Entity camera = addCamera(level, Vec3{29.0F, -3.0F, 0.0F});
+    level.add<CameraLimits>(camera, CameraLimits{.min = {-20.0F, -10.0F}, .max = {20.0F, 10.0F}});
+
+    const RenderExtraction& extraction = extract(level);
+
+    REQUIRE(extraction.packet.views.size() == 1);
+    const auto position = extraction.packet.views[0].camera.position;
+    CHECK(position.x == Catch::Approx(10.0F)); // 20 - half the view's width
+    CHECK(position.y == Catch::Approx(-3.0F)); // inside on y already
+    CHECK(level.world().get<Transform>(camera).position.x == 29.0F);
+
+    // A view wider than the rectangle is centered on it.
+    level.world().get<CameraLimits>(camera) = CameraLimits{.min = {-5.0F, -10.0F}, .max = {5.0F, 10.0F}};
+    const RenderExtraction& wider = extract(level);
+    CHECK(wider.packet.views[0].camera.position.x == Catch::Approx(0.0F));
 }
 
 TEST_CASE("Render extraction: cameras become views and visible sprites draw items", "[scene][render]") {

@@ -35,6 +35,7 @@ teserra_add_module(scene LAYER 5
     DEPENDS core rhi ecs
     OPTIONAL_DEPENDS renderer assets audio
     PUBLIC_HEADERS
+        include/teserra/scene/camera_follow.hpp
         include/teserra/scene/camera_shake.hpp
         include/teserra/scene/collision.hpp
         include/teserra/scene/crowd.hpp
@@ -52,6 +53,7 @@ teserra_add_module(scene LAYER 5
         ${scene_render_headers}
         ${scene_audio_headers}
     SOURCES
+        src/camera_follow.cpp
         src/camera_shake.cpp
         src/collision.cpp
         src/crowd.cpp
