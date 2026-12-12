@@ -77,7 +77,11 @@ void removeOne(std::vector<Source>& sources, const Source& source) {
 
 ActionId InputActions::add(std::string name, ActionKind kind) {
     TESERRA_ASSERT(find(name).isNull(), "There is an action named '{}' already", name);
-    m_actions.push_back({.definition = {.name = std::move(name), .kind = kind}, .state = {}});
+    // Not an aggregate initializer: GCC warns about the vectors that are left empty.
+    Action action;
+    action.definition.name = std::move(name);
+    action.definition.kind = kind;
+    m_actions.push_back(std::move(action));
     return {.index = static_cast<u32>(m_actions.size() - 1)};
 }
 
