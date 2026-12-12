@@ -108,6 +108,7 @@ struct AssetMount {
 ///   --frames N        maxFrames = N (exit after N frames, e.g. for smoke runs)
 ///   --hidden-window   windowVisible = false
 ///   --fullscreen      windowMode = platform::WindowMode::Fullscreen
+///   --seed N          seed = N (repeats a run: each scene's Random resource starts from it)
 ///   --debug-ui        debugUi.startOpen = true
 ///   --no-audio        audio.enabled = false
 ///   --workers N       workerThreads = N (0 runs every job on the main thread)
@@ -118,6 +119,10 @@ struct AppConfig {
     UVec2 windowSize{1280, 720};
     bool resizable = true;
     bool windowVisible = true;
+    /// The seed of the run (docs/architecture/ecs.md#determinism): each scene's `Random` resource is seeded
+    /// with it when the scene first runs. Without one the seed comes from the clock, and the App logs it, so
+    /// a run can be repeated with `--seed`.
+    std::optional<u64> seed;
     /// How the window starts: windowed, or fullscreen on a monitor. App::window().setMode() changes it later.
     platform::WindowMode windowMode = platform::WindowMode::Windowed;
     /// The monitor and video mode of a fullscreen start (platform::WindowModeOptions).
@@ -286,6 +291,9 @@ public:
     /// outside it.
     [[nodiscard]] rhi::TextureHandle backbuffer() const noexcept { return m_backbuffer; }
     [[nodiscard]] const platform::Input& input() const noexcept { return m_input; }
+    /// The seed of this run: AppConfig::seed, or the one taken from the clock. Games derive their own streams
+    /// from it with `Random{app.seed()}.stream(id)`.
+    [[nodiscard]] u64 seed() const noexcept { return m_seed; }
     /// The game's input actions (#620): define and bind them before run(), and read them in the callbacks.
     /// The App updates them each frame after the events, and gives each scene a copy as a resource.
     [[nodiscard]] platform::InputActions& actions() noexcept { return m_actions; }
@@ -398,6 +406,7 @@ private:
     scene::SceneManager m_scenes;
     rhi::TextureHandle m_backbuffer;
     platform::Input m_input;
+    u64 m_seed = 1;
     platform::InputActions m_actions;
     platform::EventQueue m_events;
     platform::FrameTimer m_frameTimer;
