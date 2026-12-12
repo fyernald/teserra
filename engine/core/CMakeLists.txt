@@ -2,6 +2,7 @@ teserra_add_module(core LAYER 0
     PUBLIC_HEADERS
         include/teserra/core/assert.hpp
         include/teserra/core/config.hpp
+        include/teserra/core/console.hpp
         include/teserra/core/easing.hpp
         include/teserra/core/flags.hpp
         include/teserra/core/handle.hpp
@@ -16,6 +17,7 @@ teserra_add_module(core LAYER 0
         include/teserra/core/types.hpp
     SOURCES
         src/assert.cpp
+        src/console.cpp
         src/easing.cpp
         src/job_system.cpp
         src/linear_arena.cpp

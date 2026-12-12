@@ -142,6 +142,16 @@ sequenceDiagram
 | Memory | No per-frame heap allocations in hot paths after warm-up | [memory and performance](memory-and-performance.md) |
 | Patterns | Only patterns from the catalog; deviations need an ADR/RFC | [patterns and conventions](../guides/patterns-and-conventions.md) |
 
+## Console
+
+`<teserra/core/console.hpp>` (#623, part of #611). A `Console` is a registry of commands and variables, and the parser that runs text lines on it; it has no window and no global state. The debug UI's console window and the App's engine variables come in #624.
+
+- **Commands.** `addCommand(name, help, function)` takes any callable whose parameters are `i32`, `u32`, `f32`, `bool`, `std::string` or `std::string_view`: the words of the line are parsed to those types, and a wrong count or a word that does not parse gives `usage: give <int>` and calls nothing. The function returns void, a `std::string` (the output) or a `ConsoleResult`.
+- **Variables.** `addVariable(name, help, value&, ...)` binds a game's own `bool`, `std::string`, or `i32` and `f32` with a range; the console never owns the value. `name` prints it, `name value` or `set name value` changes it (a number is clamped to its range), and `get name` prints it. A read-only variable cannot be set.
+- **Lines and scripts.** Words are split at spaces; double quotes keep spaces in a word (`\"` and `\` inside them), and `#` and `//` start a comment. `executeScript(text)` runs every line, goes on after a failure, and reports the failed ones with their line number: the form of a config file.
+- **Cheats.** A command or variable flagged `{.cheat = true}` is refused, and left out of completion, until `setCheatsEnabled(true)`, which the game turns on in development builds only.
+- **Completion.** `complete(prefix)` lists the names that start with the prefix, and `commonPrefix()` is what Tab completes to. The built-in commands are `help`, `list`, `set` and `get`.
+
 ## v1 vs future
 
 | Area | v1 (v0.1 release) | Future |
