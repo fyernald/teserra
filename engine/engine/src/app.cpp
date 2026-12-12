@@ -280,6 +280,7 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
                  static_cast<u64>(m_platform->clock().now().count());
         TESERRA_LOG_INFO(LogCategory::App, "Seed {} (--seed {} repeats the run)", m_seed, m_seed);
     }
+    registerConsole();
     TESERRA_LOG_INFO(LogCategory::App, "Machine: {}", platform::describeSystem(platform::systemInfo()));
     TESERRA_TRY(mountAssets());
     if (m_config.crashReports) {
@@ -348,6 +349,7 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
         m_debugUi->addWindow("Stats", [this] { drawStatsWindow(); });
         m_logConsole = std::make_unique<debugui::LogConsole>();
         m_debugUi->addWindow("Log", [this] { m_logConsole->draw(); }, /*open=*/false);
+        m_debugUi->addWindow("Console", [this] { m_consoleWindow.draw(m_console); }, /*open=*/false);
         m_debugUi->addWindow(
             "Entities", [this] { m_entityInspector.drawEntityList(m_scenes); }, /*open=*/false);
         m_debugUi->addWindow(
@@ -364,11 +366,52 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
     return {};
 }
 
+void App::registerConsole() {
+    m_console.setCheatsEnabled(m_config.cheats);
+    m_console.addCommand("quit", "ends the run", [this] { quit(); });
+    m_console.addCommand("seed", "prints the seed of this run", [this] { return std::format("{}", m_seed); });
+    m_console.addVariable("time.scale", "the speed of game time in the active scene, 0 to 4",
+                          m_consoleTimeScale, 0.0F, 4.0F);
+}
+
+void App::runConsoleFlags() {
+    const CommandLine& args = m_config.args;
+    for (int i = 1; i + 1 < args.argc; ++i) {
+        if (std::string_view(args.argv[i]) !=
+            "--set") { // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+            continue;
+        }
+        const std::string_view setting =
+            args.argv[++i]; // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+        const usize equals = setting.find('=');
+        if (equals == std::string_view::npos || equals == 0) {
+            TESERRA_LOG_WARN(LogCategory::App, "--set needs name=value, got '{}'", setting);
+            continue;
+        }
+        // The value is one word, whatever it holds.
+        std::string value;
+        for (const char c : setting.substr(equals + 1)) {
+            if (c == '"' || c == '\\') {
+                value += '\\';
+            }
+            value += c;
+        }
+        const ConsoleResult result =
+            m_console.execute(std::format("{} \"{}\"", setting.substr(0, equals), value));
+        if (result.ok) {
+            TESERRA_LOG_INFO(LogCategory::App, "--set: {}", result.output);
+        } else {
+            TESERRA_LOG_WARN(LogCategory::App, "--set {}: {}", setting, result.output);
+        }
+    }
+}
+
 int App::run(const AppCallbacks& callbacks) {
     if (!isInitialized()) {
         return 1;
     }
     TESERRA_LOG_INFO(LogCategory::App, "Running '{}'", m_config.title);
+    runConsoleFlags(); // after the game added its variables, before the first frame
 
     TESERRA_PROFILE_THREAD_NAME("Main");
     // While the window system resizes the window inside a poll (a border dragged on Windows), frames are
@@ -558,6 +601,10 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
     beginDebugUiFrame();
 #endif
     if (active != nullptr) {
+        if (m_consoleTimeScale != m_appliedTimeScale) {
+            active->time().setTimeScale(m_consoleTimeScale); // the console's `time.scale` changed
+            m_appliedTimeScale = m_consoleTimeScale;
+        }
         active->time().advance(m_frameTimer.deltaSeconds(), m_fixedStep.stepSeconds());
         ecs::World& world = active->world();
         if (platform::Input* input = world.tryResource<platform::Input>()) {
