@@ -19,6 +19,7 @@
 #include <teserra/platform/input_actions.hpp>
 #include <teserra/platform/key.hpp>
 #include <teserra/platform/platform.hpp>
+#include <teserra/platform/replay.hpp>
 #include <teserra/platform/window.hpp>
 #include <teserra/renderer/chunk_mesh_cache.hpp>
 #include <teserra/renderer/debug_pass.hpp>
@@ -111,6 +112,10 @@ struct AssetMount {
 ///   --hidden-window   windowVisible = false
 ///   --fullscreen      windowMode = platform::WindowMode::Fullscreen
 ///   --set name=value  runs `name value` on the console before the first frame (any number of them)
+///   --record FILE     recordReplay = FILE (writes the run's input to FILE when run() ends)
+///   --replay FILE     playReplay = FILE (plays that run's input back: the seed, the frame lengths and the
+///   input
+///                     come from the file, and the real keyboard, mouse and gamepad are ignored)
 ///   --seed N          seed = N (repeats a run: each scene's Random resource starts from it)
 ///   --debug-ui        debugUi.startOpen = true
 ///   --no-audio        audio.enabled = false
@@ -128,6 +133,13 @@ struct AppConfig {
     std::optional<u64> seed = std::nullopt;
     /// Whether the console runs cheat commands and variables (#624): on in debug builds, off in release ones.
     bool cheats = TESERRA_DEBUG_BUILD != 0;
+    /// Writes a replay of the run (platform::Replay: the seed, each frame's length and its input events) to
+    /// this file when run() ends (#605). Empty records nothing.
+    std::string recordReplay = {};
+    /// Plays the replay in this file: its seed replaces `seed`, each frame has the recorded length and the
+    /// recorded input instead of the real one, and the run ends after the last frame. Initialization fails if
+    /// the file is not a replay. Empty plays nothing.
+    std::string playReplay = {};
     /// How the window starts: windowed, or fullscreen on a monitor. App::window().setMode() changes it later.
     platform::WindowMode windowMode = platform::WindowMode::Windowed;
     /// The monitor and video mode of a fullscreen start (platform::WindowModeOptions).
@@ -346,6 +358,9 @@ private:
     void start(Result<std::unique_ptr<platform::Platform>> platform);
     // The engine's own commands and variables of the console, and the `--set name=value` flags.
     void registerConsole();
+    Result<void> loadReplay();
+    void playReplayFrame(std::chrono::nanoseconds& now);
+    void saveReplay();
     void runConsoleFlags();
     Result<void> initialize(Result<std::unique_ptr<platform::Platform>> platform);
     // Mounts AppConfig::mounts and the defaults on the platform's file system.
@@ -424,6 +439,11 @@ private:
     rhi::TextureHandle m_backbuffer;
     platform::Input m_input;
     u64 m_seed = 1;
+    std::optional<platform::ReplayRecorder> m_recorder;
+    std::optional<platform::ReplayPlayer> m_player;
+    std::chrono::nanoseconds m_replayClock{0};   // the time of the replayed frame
+    std::chrono::nanoseconds m_lastTick{0};      // the time of the previous frame, for the length of the next
+    std::vector<platform::Event> m_replayEvents; // reused: the events of a replayed frame
     Console m_console;
     f32 m_consoleTimeScale = 1.0F; // the `time.scale` variable, applied to the active scene when it changes
     f32 m_appliedTimeScale = 1.0F;

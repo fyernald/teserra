@@ -79,6 +79,11 @@ Result<void> applyCommandLine(AppConfig& config) {
             config.audio.enabled = false;
         } else if (arg == "--hot-reload") {
             config.hotReload.enabled = true;
+        } else if (arg == "--record" || arg == "--replay") {
+            if (i + 1 >= args.argc) {
+                return fail(ErrorCode::InvalidArgument, Module::App, "{} needs a file name", arg);
+            }
+            (arg == "--record" ? config.recordReplay : config.playReplay) = args.argv[++i];
         } else if (arg == "--seed") {
             if (i + 1 >= args.argc) {
                 return fail(ErrorCode::InvalidArgument, Module::App, "--seed needs a number");
@@ -271,6 +276,9 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
     // First, so a failed start is in the file.
     const std::filesystem::path logFile = configureLog(m_config.logFile, m_platform->fileSystem());
     TESERRA_TRY(applyCommandLine(m_config));
+    if (!m_config.playReplay.empty()) {
+        TESERRA_TRY(loadReplay()); // its seed replaces AppConfig::seed
+    }
     if (m_config.seed) {
         m_seed = *m_config.seed;
         TESERRA_LOG_INFO(LogCategory::App, "Seed {}", m_seed);
@@ -281,6 +289,11 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
         TESERRA_LOG_INFO(LogCategory::App, "Seed {} (--seed {} repeats the run)", m_seed, m_seed);
     }
     registerConsole();
+    if (!m_config.recordReplay.empty()) {
+        m_recorder.emplace(platform::ReplayHeader{
+            .seed = m_seed, .game = m_config.title, .engine = std::string(versionString())});
+        TESERRA_LOG_INFO(LogCategory::App, "Recording a replay to '{}'", m_config.recordReplay);
+    }
     TESERRA_LOG_INFO(LogCategory::App, "Machine: {}", platform::describeSystem(platform::systemInfo()));
     TESERRA_TRY(mountAssets());
     if (m_config.crashReports) {
@@ -366,6 +379,60 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
     return {};
 }
 
+Result<void> App::loadReplay() {
+    TESERRA_TRY_ASSIGN(const std::vector<std::byte> bytes,
+                       m_platform->fileSystem().readFile(m_config.playReplay));
+    TESERRA_TRY_ASSIGN(platform::Replay replay, platform::parseReplay(bytes));
+    TESERRA_LOG_INFO(LogCategory::App, "Playing the replay '{}': {} frames of '{}' ({}), seed {}",
+                     m_config.playReplay, replay.frames.size(), replay.header.game, replay.header.engine,
+                     replay.header.seed);
+    if (replay.header.engine != versionString()) {
+        TESERRA_LOG_WARN(LogCategory::App,
+                         "The replay was recorded with engine {}, this is {}: it may not repeat",
+                         replay.header.engine, versionString());
+    }
+    m_config.seed = replay.header.seed;
+    m_player.emplace(std::move(replay));
+    return {};
+}
+
+void App::playReplayFrame(std::chrono::nanoseconds& now) {
+    // The recorded input takes the place of the real one; the window's own events (a close request) stay.
+    m_replayEvents.clear();
+    for (const platform::Event& event : m_events) {
+        if (!platform::isReplayEvent(event)) {
+            m_replayEvents.push_back(event);
+        }
+    }
+    const platform::ReplayFrame* frame = m_player->next();
+    if (frame == nullptr) {
+        quit(); // a replay without frames
+    } else {
+        m_replayClock += frame->delta;
+        m_replayEvents.insert(m_replayEvents.end(), frame->events.begin(), frame->events.end());
+    }
+    m_events.clear();
+    for (const platform::Event& event : m_replayEvents) {
+        m_events.push(event);
+    }
+    now = m_replayClock;
+}
+
+void App::saveReplay() {
+    if (!m_recorder) {
+        return;
+    }
+    const std::vector<std::byte> bytes = platform::serializeReplay(m_recorder->replay());
+    if (const Result<void> written = m_platform->fileSystem().writeFile(m_config.recordReplay, bytes);
+        written) {
+        TESERRA_LOG_INFO(LogCategory::App, "Wrote the replay '{}': {} frames, {} bytes",
+                         m_config.recordReplay, m_recorder->frameCount(), bytes.size());
+    } else {
+        TESERRA_LOG_ERROR(LogCategory::App, "Cannot write the replay '{}': {}", m_config.recordReplay,
+                          written.error());
+    }
+}
+
 void App::setVsync(bool enabled) {
     m_vsync = enabled;
     m_consoleVsync = enabled;
@@ -440,12 +507,16 @@ int App::run(const AppCallbacks& callbacks) {
     // While the window system resizes the window inside a poll (a border dragged on Windows), frames are
     // drawn from there, so the window shows the game at every size it passes through (#184).
     m_platform->setLiveResizeHandler([this, &callbacks] { liveResizeFrame(callbacks); });
-    m_frameTimer.tick(m_platform->clock().now()); // the first frame's delta starts here
+    // The first frame's delta starts here; a replay has its own clock, which starts at 0.
+    m_replayClock = std::chrono::nanoseconds{0};
+    m_lastTick = m_player ? m_replayClock : m_platform->clock().now();
+    m_frameTimer.tick(m_lastTick);
     m_lastReloadCheck = m_platform->clock().now();
     while (!m_quitting) {
         runFrame(callbacks);
     }
     m_platform->setLiveResizeHandler({});
+    saveReplay();
 
     TESERRA_LOG_INFO(LogCategory::App, "'{}' ended after {} frames with exit code {}", m_config.title,
                      m_frameCount, m_exitCode);
@@ -561,6 +632,10 @@ void App::finishFrame(const AppCallbacks& callbacks) {
     if (m_config.maxFrames != 0 && m_frameCount >= m_config.maxFrames && !m_quitting) {
         quit();
     }
+    if (m_player && m_player->finished() && !m_quitting) {
+        TESERRA_LOG_INFO(LogCategory::App, "The replay ended after {} frames", m_player->frameCount());
+        quit(); // the last recorded frame has run
+    }
 }
 
 void App::updateAndRender(const AppCallbacks& callbacks) {
@@ -579,6 +654,10 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         }
     };
 
+    std::chrono::nanoseconds frameTime = m_platform->clock().now();
+    if (m_player) {
+        playReplayFrame(frameTime);
+    }
     {
         TESERRA_PROFILE_SCOPE("Events");
         for (const platform::Event& event : m_events) {
@@ -603,7 +682,11 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
     }
     m_actions.update(m_input);
 
-    m_frameTimer.tick(m_platform->clock().now());
+    m_frameTimer.tick(frameTime);
+    if (m_recorder) {
+        m_recorder->recordFrame(frameTime - m_lastTick, m_events.events());
+    }
+    m_lastTick = frameTime;
     // Without an image, the frame stops here: the simulation pauses until the window is restored.
     m_paused = hasNoImage();
     if (m_paused) {
