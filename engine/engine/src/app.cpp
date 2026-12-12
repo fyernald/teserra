@@ -5,6 +5,7 @@
 #include <teserra/core/assert.hpp>
 #include <teserra/core/log.hpp>
 #include <teserra/core/profile.hpp>
+#include <teserra/core/random.hpp>
 #include <teserra/core/version.hpp>
 #include <teserra/engine/default_font.hpp>
 #include <teserra/platform/crash_bundle.hpp>
@@ -30,6 +31,7 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <chrono>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -77,6 +79,18 @@ Result<void> applyCommandLine(AppConfig& config) {
             config.audio.enabled = false;
         } else if (arg == "--hot-reload") {
             config.hotReload.enabled = true;
+        } else if (arg == "--seed") {
+            if (i + 1 >= args.argc) {
+                return fail(ErrorCode::InvalidArgument, Module::App, "--seed needs a number");
+            }
+            const std::string_view number = args.argv[++i];
+            u64 seed = 0;
+            const auto [end, error] = std::from_chars(number.data(), number.data() + number.size(), seed);
+            if (error != std::errc{} || end != number.data() + number.size()) {
+                return fail(ErrorCode::InvalidArgument, Module::App, "--seed needs a whole number, got '{}'",
+                            number);
+            }
+            config.seed = seed;
         } else if (arg == "--frames") {
             if (i + 1 >= args.argc) {
                 return fail(ErrorCode::InvalidArgument, Module::App, "--frames needs a frame count");
@@ -257,6 +271,15 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
     // First, so a failed start is in the file.
     const std::filesystem::path logFile = configureLog(m_config.logFile, m_platform->fileSystem());
     TESERRA_TRY(applyCommandLine(m_config));
+    if (m_config.seed) {
+        m_seed = *m_config.seed;
+        TESERRA_LOG_INFO(LogCategory::App, "Seed {}", m_seed);
+    } else {
+        // From the clock, so each run differs; logged, so a run can be repeated.
+        m_seed = static_cast<u64>(std::chrono::system_clock::now().time_since_epoch().count()) ^
+                 static_cast<u64>(m_platform->clock().now().count());
+        TESERRA_LOG_INFO(LogCategory::App, "Seed {} (--seed {} repeats the run)", m_seed, m_seed);
+    }
     TESERRA_LOG_INFO(LogCategory::App, "Machine: {}", platform::describeSystem(platform::systemInfo()));
     TESERRA_TRY(mountAssets());
     if (m_config.crashReports) {
@@ -418,6 +441,9 @@ void App::beginFrame() {
     // scene stays the same for the rest of the frame, whatever is requested during it.
     m_scenes.beginFrame();
     if (scene::Scene* const active = m_scenes.active()) {
+        if (!active->started()) {
+            active->world().resource<Random>().reseed(m_seed);
+        }
         active->run(ecs::Phase::Startup); // only the first frame this scene runs
     }
     m_input.beginFrame();

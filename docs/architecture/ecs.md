@@ -298,7 +298,10 @@ A game that replays from a seed and recorded input needs every random choice to 
 - **Bit-exact:** the integer outputs and `nextFloat()` always. `insideUnitCircle()` and `onUnitCircle()` use only `+`, `*` and a correctly rounded `sqrt` and division, so they are too unless the compiler fuses multiply-add or reorders floating point (`-ffast-math`), which the engine does not use.
 - **Known-answer tests** pin the first numbers of two seeds against a reference implementation in another language, so a change of the sequence is a visible break.
 
-The scene resource, the App's seed, the replay recorder and a thread-count independent job schedule are the next slices of #605.
+- **The App's seed** (#631): `AppConfig::seed` or `--seed N` sets the seed of the run; without one it comes from the clock and the App logs `Seed 123 (--seed 123 repeats the run)`, so a bug report or a crash bundle can say how to repeat it. `App::seed()` returns it, for a game's own streams (`Random{app.seed()}.stream(id)`).
+- **A `Random` resource in every scene:** the transform, time and other resources of a scene's world include a `teserra::Random`, which the App seeds with the run's seed when the scene first runs (seed 1 in a scene without an App, so tests are deterministic). A system takes it with `.writesResource<Random>()`: one system writes it at a time, so give parallel systems their own `stream()`.
+
+The replay recorder, playtest bots and a thread-count independent job schedule are the next slices of #605.
 
 ## Roadmap: from simple and correct to benchmarked and optimized
 

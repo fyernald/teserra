@@ -2,14 +2,19 @@
 // at the next frame boundary, only the active scene's Time advances, and the active scene's phases run in
 // frame order.
 
+#include <teserra/core/random.hpp>
 #include <teserra/engine/app.hpp>
 #include <teserra/test/assert.hpp>
+#include <teserra/test/log_capture.hpp>
 
 #include "headless_platform.hpp"
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <array>
 #include <chrono>
+#include <format>
 #include <memory>
 #include <string>
 #include <vector>
@@ -26,6 +31,71 @@ AppConfig headlessConfig(u64 maxFrames) {
 }
 
 } // namespace
+
+namespace {
+
+// The first numbers of seed 42, from the reference implementation of teserra::Random's tests.
+std::vector<u32> seed42Numbers() {
+    return {3497413967U, 1369325940U};
+}
+
+std::vector<u32> firstRandomNumbers(AppConfig config, scene::Scene** sceneOut = nullptr) {
+    auto platform = std::make_unique<test::HeadlessPlatform>();
+    App app(std::move(config), std::move(platform));
+    scene::Scene& level = app.scenes().create("level");
+    if (sceneOut != nullptr) {
+        *sceneOut = &level;
+    }
+    std::vector<u32> numbers;
+    static_cast<void>(app.run(level, {.update = [&](App&, f32) {
+                                  numbers.push_back(level.world().resource<Random>().nextU32());
+                              }}));
+    return numbers;
+}
+
+} // namespace
+
+TEST_CASE("App: a scene's Random starts from AppConfig::seed", "[engine][app][scene][random]") {
+    AppConfig config = headlessConfig(2);
+    config.seed = 42;
+
+    CHECK(firstRandomNumbers(config) == seed42Numbers());
+}
+
+TEST_CASE("App: --seed N seeds the run and a bad one fails initialization", "[engine][app][scene][random]") {
+    const std::array argv{"game", "--seed", "42"};
+    AppConfig config = headlessConfig(2);
+    config.args = {static_cast<int>(argv.size()), argv.data()};
+
+    CHECK(firstRandomNumbers(config) == seed42Numbers());
+
+    const std::array bad{"game", "--seed", "many"};
+    AppConfig badConfig = headlessConfig(2);
+    badConfig.args = {static_cast<int>(bad.size()), bad.data()};
+    const test::LogCapture logs;
+    App app(badConfig, std::make_unique<test::HeadlessPlatform>());
+    CHECK_FALSE(app.isInitialized());
+}
+
+TEST_CASE("App: without a seed the clock gives one and the log says how to repeat the run",
+          "[engine][app][scene][random]") {
+    const test::LogCapture logs;
+    auto platform = std::make_unique<test::HeadlessPlatform>();
+    App app(headlessConfig(1), std::move(platform));
+
+    REQUIRE(app.isInitialized());
+    const std::string expected = std::format("Seed {} (--seed {} repeats the run)", app.seed(), app.seed());
+    CHECK(std::ranges::any_of(logs.records(),
+                              [&](const test::CapturedLog& record) { return record.message == expected; }));
+}
+
+TEST_CASE("App: the same seed in two Apps gives the same numbers in every scene",
+          "[engine][app][scene][random]") {
+    AppConfig config = headlessConfig(3);
+    config.seed = 7;
+
+    CHECK(firstRandomNumbers(config) == firstRandomNumbers(config));
+}
 
 TEST_CASE("App: run(scene) activates the scene and switches only at frame boundaries",
           "[engine][app][scene]") {
