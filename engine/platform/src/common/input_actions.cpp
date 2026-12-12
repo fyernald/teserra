@@ -1,0 +1,280 @@
+#include <teserra/platform/input_actions.hpp>
+
+#include <teserra/core/assert.hpp>
+
+#include <algorithm>
+#include <cmath>
+
+namespace teserra::platform {
+
+namespace {
+
+// How far a gamepad axis must be pushed for captureSource() to take it.
+constexpr f32 kCaptureThreshold = 0.75F;
+
+template <class... Ts>
+struct Overloaded : Ts... {
+    using Ts::operator()...;
+};
+
+// What the player has to do with `source` this frame, in input's terms: how far it is pressed, 0 to 1.
+f32 sourceValue(const Input& input, std::optional<u32> pad, const ActionSource& source) {
+    return std::visit(
+        Overloaded{
+            [&](Key key) { return input.isDown(key) ? 1.0F : 0.0F; },
+            [&](MouseButton button) { return input.isDown(button) ? 1.0F : 0.0F; },
+            [&](GamepadButton button) { return pad && input.isDown(*pad, button) ? 1.0F : 0.0F; },
+            [&](const AxisHalf& half) {
+                if (!pad) {
+                    return 0.0F;
+                }
+                const f32 value = input.axis(*pad, half.axis);
+                return std::max(half.positive ? value : -value, 0.0F);
+            },
+        },
+        source);
+}
+
+// Whether `source` itself went down this frame, even for a tap between two polls. Axis halves have no edges
+// of their own; the action's own state change covers them.
+bool sourcePressedEdge(const Input& input, std::optional<u32> pad, const ActionSource& source) {
+    return std::visit(Overloaded{
+                          [&](Key key) { return input.wasPressed(key); },
+                          [&](MouseButton button) { return input.wasPressed(button); },
+                          [&](GamepadButton button) { return pad && input.wasPressed(*pad, button); },
+                          [](const AxisHalf&) { return false; },
+                      },
+                      source);
+}
+
+Vec2 clampLength(Vec2 vector) {
+    const f32 length = math::length(vector);
+    return length > 1.0F ? vector / length : vector;
+}
+
+Vec2 directionOf(const Input& input, std::optional<u32> pad, const Axis2DSource& source) {
+    if (const auto* sticks = std::get_if<GamepadStick>(&source)) {
+        return pad ? input.stick(*pad, *sticks) : Vec2{0.0F};
+    }
+    const auto& keys = std::get<Axis2DKeys>(source);
+    return {sourceValue(input, pad, keys.right) - sourceValue(input, pad, keys.left),
+            sourceValue(input, pad, keys.up) - sourceValue(input, pad, keys.down)};
+}
+
+template <class Source>
+void addOnce(std::vector<Source>& sources, const Source& source) {
+    if (std::ranges::find(sources, source) == sources.end()) {
+        sources.push_back(source);
+    }
+}
+
+template <class Source>
+void removeOne(std::vector<Source>& sources, const Source& source) {
+    std::erase(sources, source);
+}
+
+} // namespace
+
+ActionId InputActions::add(std::string name, ActionKind kind) {
+    TESERRA_ASSERT(find(name).isNull(), "There is an action named '{}' already", name);
+    m_actions.push_back({.definition = {.name = std::move(name), .kind = kind}, .state = {}});
+    return {.index = static_cast<u32>(m_actions.size() - 1)};
+}
+
+ActionId InputActions::addButton(std::string name, std::vector<ActionSource> sources) {
+    const ActionId id = add(std::move(name), ActionKind::Button);
+    at(id).definition.buttons = std::move(sources);
+    return id;
+}
+
+ActionId InputActions::addAxis(std::string name, std::vector<AxisSource> sources) {
+    const ActionId id = add(std::move(name), ActionKind::Axis);
+    at(id).definition.axes = std::move(sources);
+    return id;
+}
+
+ActionId InputActions::addAxis2D(std::string name, std::vector<Axis2DSource> sources) {
+    const ActionId id = add(std::move(name), ActionKind::Axis2D);
+    at(id).definition.directions = std::move(sources);
+    return id;
+}
+
+ActionId InputActions::find(std::string_view name) const noexcept {
+    for (usize index = 0; index < m_actions.size(); ++index) {
+        if (m_actions[index].definition.name == name) {
+            return {.index = static_cast<u32>(index)};
+        }
+    }
+    return {};
+}
+
+ActionId InputActions::requireId(std::string_view name) const {
+    const ActionId id = find(name);
+    TESERRA_ASSERT(!id.isNull(), "There is no action named '{}'", name);
+    return id;
+}
+
+InputActions::Action& InputActions::at(ActionId id) {
+    TESERRA_ASSERT(id.index < m_actions.size(), "Action id {} is not an action of this set", id.index);
+    return m_actions[id.index];
+}
+
+const InputActions::Action& InputActions::at(ActionId id) const {
+    TESERRA_ASSERT(id.index < m_actions.size(), "Action id {} is not an action of this set", id.index);
+    return m_actions[id.index];
+}
+
+const ActionDefinition& InputActions::definition(ActionId id) const {
+    return at(id).definition;
+}
+
+const ActionState& InputActions::state(ActionId id) const {
+    return at(id).state;
+}
+
+void InputActions::bind(ActionId id, const ActionSource& source) {
+    ActionDefinition& definition = at(id).definition;
+    TESERRA_ASSERT(definition.kind == ActionKind::Button, "'{}' is not a button action", definition.name);
+    addOnce(definition.buttons, source);
+}
+
+void InputActions::bind(ActionId id, const AxisSource& source) {
+    ActionDefinition& definition = at(id).definition;
+    TESERRA_ASSERT(definition.kind == ActionKind::Axis, "'{}' is not an axis action", definition.name);
+    addOnce(definition.axes, source);
+}
+
+void InputActions::bind(ActionId id, const Axis2DSource& source) {
+    ActionDefinition& definition = at(id).definition;
+    TESERRA_ASSERT(definition.kind == ActionKind::Axis2D, "'{}' is not a 2D axis action", definition.name);
+    addOnce(definition.directions, source);
+}
+
+void InputActions::unbind(ActionId id, const ActionSource& source) {
+    removeOne(at(id).definition.buttons, source);
+}
+
+void InputActions::unbind(ActionId id, const AxisSource& source) {
+    removeOne(at(id).definition.axes, source);
+}
+
+void InputActions::unbind(ActionId id, const Axis2DSource& source) {
+    removeOne(at(id).definition.directions, source);
+}
+
+void InputActions::clear(ActionId id) {
+    ActionDefinition& definition = at(id).definition;
+    definition.buttons.clear();
+    definition.axes.clear();
+    definition.directions.clear();
+}
+
+void InputActions::update(const Input& input) {
+    const std::optional<u32> pad = m_gamepad ? m_gamepad : input.firstGamepad();
+    for (Action& action : m_actions) {
+        const ActionDefinition& definition = action.definition;
+        ActionState next;
+        bool edgePressed = false;
+        switch (definition.kind) {
+            case ActionKind::Button:
+                for (const ActionSource& source : definition.buttons) {
+                    next.value = std::max(next.value, sourceValue(input, pad, source));
+                    edgePressed = edgePressed || sourcePressedEdge(input, pad, source);
+                }
+                next.down = next.value >= kPressThreshold;
+                break;
+            case ActionKind::Axis:
+                for (const AxisSource& source : definition.axes) {
+                    next.value +=
+                        sourceValue(input, pad, source.positive) - sourceValue(input, pad, source.negative);
+                    edgePressed = edgePressed || sourcePressedEdge(input, pad, source.negative) ||
+                                  sourcePressedEdge(input, pad, source.positive);
+                }
+                next.value = std::clamp(next.value, -1.0F, 1.0F);
+                next.down = std::abs(next.value) >= kPressThreshold;
+                break;
+            case ActionKind::Axis2D:
+                for (const Axis2DSource& source : definition.directions) {
+                    next.vector += directionOf(input, pad, source);
+                }
+                next.vector = clampLength(next.vector);
+                next.value = math::length(next.vector);
+                next.down = next.value >= kPressThreshold;
+                break;
+        }
+        // A press is a new press only when the action was not down already (a second key does not count). A
+        // tap between two polls ends the frame up, and still reports its press and its release.
+        const bool wasDown = action.state.down;
+        next.pressed = !wasDown && (next.down || edgePressed);
+        next.released = wasDown ? !next.down : (next.pressed && !next.down);
+        action.state = next;
+    }
+
+    // The device behind the latest input.
+    bool keyboardMouse =
+        input.mouseDelta() != Vec2{0.0F} || input.scrollDelta() != Vec2{0.0F} || !input.text().empty();
+    for (usize index = 1; index < kKeyCount && !keyboardMouse; ++index) {
+        keyboardMouse = input.wasPressed(static_cast<Key>(index));
+    }
+    for (usize index = 0; index < kMouseButtonCount && !keyboardMouse; ++index) {
+        keyboardMouse = input.wasPressed(static_cast<MouseButton>(index));
+    }
+    bool gamepad = false;
+    if (pad) {
+        for (usize index = 0; index < kGamepadButtonCount && !gamepad; ++index) {
+            gamepad = input.wasPressed(*pad, static_cast<GamepadButton>(index));
+        }
+        for (usize index = 0; index < kGamepadAxisCount && !gamepad; ++index) {
+            gamepad = std::abs(input.axis(*pad, static_cast<GamepadAxis>(index))) >= kPressThreshold;
+        }
+    }
+    if (gamepad) {
+        m_lastDevice = InputDevice::Gamepad;
+    } else if (keyboardMouse) {
+        m_lastDevice = InputDevice::KeyboardMouse;
+    }
+}
+
+std::optional<ActionSource> captureSource(const Input& input) {
+    for (usize index = 1; index < kKeyCount; ++index) {
+        if (input.wasPressed(static_cast<Key>(index))) {
+            return static_cast<Key>(index);
+        }
+    }
+    for (usize index = 0; index < kMouseButtonCount; ++index) {
+        if (input.wasPressed(static_cast<MouseButton>(index))) {
+            return static_cast<MouseButton>(index);
+        }
+    }
+    const std::optional<u32> pad = input.firstGamepad();
+    if (!pad) {
+        return std::nullopt;
+    }
+    for (usize index = 0; index < kGamepadButtonCount; ++index) {
+        if (input.wasPressed(*pad, static_cast<GamepadButton>(index))) {
+            return static_cast<GamepadButton>(index);
+        }
+    }
+    for (usize index = 0; index < kGamepadAxisCount; ++index) {
+        const auto axis = static_cast<GamepadAxis>(index);
+        const f32 value = input.axis(*pad, axis);
+        if (std::abs(value) >= kCaptureThreshold) {
+            return AxisHalf{.axis = axis, .positive = value > 0.0F};
+        }
+    }
+    return std::nullopt;
+}
+
+std::string describe(const ActionSource& source) {
+    return std::visit(Overloaded{
+                          [](Key key) { return std::string(keyName(key)); },
+                          [](MouseButton button) { return "Mouse " + std::string(mouseButtonName(button)); },
+                          [](GamepadButton button) { return std::string(gamepadButtonName(button)); },
+                          [](const AxisHalf& half) {
+                              return std::string(gamepadAxisName(half.axis)) + (half.positive ? "+" : "-");
+                          },
+                      },
+                      source);
+}
+
+} // namespace teserra::platform

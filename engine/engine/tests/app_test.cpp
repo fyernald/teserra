@@ -365,6 +365,29 @@ TEST_CASE("App: onEvent sees events after Input processed them", "[engine][app]"
     CHECK(pressedInUpdate == std::vector<bool>{true, false}); // edges last one frame
 }
 
+TEST_CASE("App: actions() are updated after the events, before the callbacks", "[engine][app]") {
+    AppConfig config = headlessConfig();
+    config.maxFrames = 3;
+    HeadlessApp fixture{config};
+    fixture.app.actions().addButton("jump", {platform::Key::Space});
+    fixture.app.actions().addAxis2D("move", {platform::Axis2DKeys{platform::Key::A, platform::Key::D,
+                                                                  platform::Key::S, platform::Key::W}});
+    fixture.headless.queueEvent(
+        1, platform::KeyChanged{.key = platform::Key::Space, .down = true, .repeat = false});
+    fixture.headless.queueEvent(1,
+                                platform::KeyChanged{.key = platform::Key::D, .down = true, .repeat = false});
+    std::vector<bool> pressed;
+    std::vector<Vec2> moves;
+
+    static_cast<void>(fixture.app.run({.update = [&](App& app, f32) {
+        pressed.push_back(app.actions().wasPressed("jump"));
+        moves.push_back(app.actions().vector("move"));
+    }}));
+
+    CHECK(pressed == std::vector<bool>{true, false, false});
+    CHECK(moves == std::vector<Vec2>{Vec2{1.0F, 0.0F}, Vec2{1.0F, 0.0F}, Vec2{1.0F, 0.0F}});
+}
+
 TEST_CASE("App: a live resize finishes the frame whose poll is underway and begins the next",
           "[engine][app]") {
     AppConfig config = headlessConfig();

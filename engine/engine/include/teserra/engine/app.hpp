@@ -15,6 +15,7 @@
 #include <teserra/platform/fixed_step_accumulator.hpp>
 #include <teserra/platform/frame_timer.hpp>
 #include <teserra/platform/input.hpp>
+#include <teserra/platform/input_actions.hpp>
 #include <teserra/platform/key.hpp>
 #include <teserra/platform/platform.hpp>
 #include <teserra/platform/window.hpp>
@@ -285,6 +286,10 @@ public:
     /// outside it.
     [[nodiscard]] rhi::TextureHandle backbuffer() const noexcept { return m_backbuffer; }
     [[nodiscard]] const platform::Input& input() const noexcept { return m_input; }
+    /// The game's input actions (#620): define and bind them before run(), and read them in the callbacks.
+    /// The App updates them each frame after the events, and gives each scene a copy as a resource.
+    [[nodiscard]] platform::InputActions& actions() noexcept { return m_actions; }
+    [[nodiscard]] const platform::InputActions& actions() const noexcept { return m_actions; }
     [[nodiscard]] const platform::FrameTimer& frameTimer() const noexcept { return m_frameTimer; }
     [[nodiscard]] const platform::FixedStepAccumulator& fixedStep() const noexcept { return m_fixedStep; }
     /// Whether the last frame was paused because the window had no image (minimized).
@@ -393,6 +398,7 @@ private:
     scene::SceneManager m_scenes;
     rhi::TextureHandle m_backbuffer;
     platform::Input m_input;
+    platform::InputActions m_actions;
     platform::EventQueue m_events;
     platform::FrameTimer m_frameTimer;
     // When updateAndRender() last checked the asset files for hot reload.

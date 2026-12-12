@@ -1,0 +1,189 @@
+#pragma once
+
+// Named input actions (docs/architecture/platform-abstraction.md#input-actions): "jump" and "move" instead of
+// Key::Space and Key::W, bound to keys, mouse buttons and gamepads, changeable at run time. Independent of
+// the window backend: it reads an Input, so tests drive it with synthetic events.
+//
+//     InputActions actions;
+//     const ActionId jump = actions.addButton("jump", {Key::Space, GamepadButton::South});
+//     const ActionId move = actions.addAxis2D("move");
+//     actions.bind(move, Axis2DKeys{Key::A, Key::D, Key::S, Key::W});
+//     actions.bind(move, GamepadStick::Left);
+//
+//     actions.update(input);                  // once a frame, after the events
+//     if (actions.wasPressed(jump)) { jump(); }
+//     position += actions.vector(move) * speed * dt;
+
+#include <teserra/core/math.hpp>
+#include <teserra/core/types.hpp>
+#include <teserra/platform/gamepad.hpp>
+#include <teserra/platform/input.hpp>
+#include <teserra/platform/key.hpp>
+#include <teserra/platform/mouse_button.hpp>
+
+#include <optional>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+namespace teserra::platform {
+
+/// One direction of a gamepad axis: the positive or the negative half of a stick axis, or a trigger (whose
+/// values are 0 to 1, so only the positive half has any). It reads the axis with its deadzone, from 0 to 1.
+struct AxisHalf {
+    GamepadAxis axis = GamepadAxis::LeftX;
+    bool positive = true;
+
+    friend bool operator==(const AxisHalf&, const AxisHalf&) = default;
+};
+
+/// What can press a button action: a key, a mouse button, a gamepad button or half of a gamepad axis.
+/// Gamepad sources read the action's gamepad (InputActions::setGamepad()).
+using ActionSource = std::variant<Key, MouseButton, GamepadButton, AxisHalf>;
+
+/// A 1D axis action's source: -1 while `negative` is pressed, +1 while `positive` is, and the sum if both.
+struct AxisSource {
+    ActionSource negative;
+    ActionSource positive;
+
+    friend bool operator==(const AxisSource&, const AxisSource&) = default;
+};
+
+/// Four sources that make a direction (+Y up): opposite ones cancel, and a diagonal is normalized to
+/// length 1.
+struct Axis2DKeys {
+    ActionSource left;
+    ActionSource right;
+    ActionSource down;
+    ActionSource up;
+
+    friend bool operator==(const Axis2DKeys&, const Axis2DKeys&) = default;
+};
+
+/// A 2D axis action's source: four sources, or a gamepad stick with the radial deadzone of Input::stick().
+using Axis2DSource = std::variant<Axis2DKeys, GamepadStick>;
+
+enum class ActionKind : u8 {
+    Button, ///< Down or not, with edges.
+    Axis,   ///< One value from -1 to 1.
+    Axis2D, ///< A direction of length up to 1.
+};
+
+/// Where an action's input comes from the last time: for choosing the prompts a game shows.
+enum class InputDevice : u8 {
+    KeyboardMouse,
+    Gamepad,
+};
+
+/// Identifies an action of one InputActions. The default value is none.
+struct ActionId {
+    u32 index = 0xFFFFFFFFU;
+
+    [[nodiscard]] bool isNull() const noexcept { return index == 0xFFFFFFFFU; }
+
+    friend bool operator==(const ActionId&, const ActionId&) = default;
+};
+
+/// What an action reports for the frame of the last InputActions::update().
+struct ActionState {
+    /// A button: a source reaches the press threshold. An axis: its absolute value does.
+    bool down = false;
+    /// It went down this frame; a tap between two polls still counts.
+    bool pressed = false;
+    /// It came up this frame.
+    bool released = false;
+    /// A button: its strongest source, 0 to 1. An axis: -1 to 1. A 2D axis: the length of `vector`.
+    f32 value = 0.0F;
+    /// A 2D axis: the direction, +Y up, length up to 1. Zero for the other kinds.
+    Vec2 vector{0.0F};
+};
+
+/// The definition of an action: its name, its kind and the sources of that kind.
+struct ActionDefinition {
+    std::string name;
+    ActionKind kind = ActionKind::Button;
+    std::vector<ActionSource> buttons;    ///< Button actions.
+    std::vector<AxisSource> axes;         ///< Axis actions.
+    std::vector<Axis2DSource> directions; ///< 2D axis actions.
+};
+
+/// A set of named actions. Define them once, call update() each frame after the Input has processed its
+/// events, and query. A plain value: copy it to keep a snapshot.
+class InputActions {
+public:
+    /// How far a source must go to count as pressed: a gamepad axis half or an axis action's value, 0 to 1.
+    static constexpr f32 kPressThreshold = 0.5F;
+
+    /// Adds an action of one kind, with its first sources. The name must be new (asserted).
+    ActionId addButton(std::string name, std::vector<ActionSource> sources = {});
+    ActionId addAxis(std::string name, std::vector<AxisSource> sources = {});
+    ActionId addAxis2D(std::string name, std::vector<Axis2DSource> sources = {});
+
+    /// The action named `name`, or a null id.
+    [[nodiscard]] ActionId find(std::string_view name) const noexcept;
+    [[nodiscard]] usize size() const noexcept { return m_actions.size(); }
+    [[nodiscard]] const ActionDefinition& definition(ActionId id) const;
+
+    /// Adds a source to an action of the matching kind (asserted); one it has already is not added twice.
+    void bind(ActionId id, const ActionSource& source);
+    void bind(ActionId id, const AxisSource& source);
+    void bind(ActionId id, const Axis2DSource& source);
+    /// Removes a source, if the action has it.
+    void unbind(ActionId id, const ActionSource& source);
+    void unbind(ActionId id, const AxisSource& source);
+    void unbind(ActionId id, const Axis2DSource& source);
+    /// Removes every source of an action, for a rebind that starts over.
+    void clear(ActionId id);
+
+    /// The gamepad that gamepad sources read; without one (the default), the first connected gamepad.
+    void setGamepad(std::optional<u32> gamepad) noexcept { m_gamepad = gamepad; }
+    [[nodiscard]] std::optional<u32> gamepad() const noexcept { return m_gamepad; }
+
+    /// Reads every action's sources from `input`: call it once per frame, after the frame's events.
+    void update(const Input& input);
+
+    [[nodiscard]] const ActionState& state(ActionId id) const;
+    [[nodiscard]] bool isDown(ActionId id) const { return state(id).down; }
+    [[nodiscard]] bool wasPressed(ActionId id) const { return state(id).pressed; }
+    [[nodiscard]] bool wasReleased(ActionId id) const { return state(id).released; }
+    [[nodiscard]] f32 value(ActionId id) const { return state(id).value; }
+    [[nodiscard]] Vec2 vector(ActionId id) const { return state(id).vector; }
+
+    /// The same by name, for code that does not keep ids; a name that is not an action asserts.
+    [[nodiscard]] const ActionState& state(std::string_view name) const { return state(requireId(name)); }
+    [[nodiscard]] bool isDown(std::string_view name) const { return state(name).down; }
+    [[nodiscard]] bool wasPressed(std::string_view name) const { return state(name).pressed; }
+    [[nodiscard]] bool wasReleased(std::string_view name) const { return state(name).released; }
+    [[nodiscard]] f32 value(std::string_view name) const { return state(name).value; }
+    [[nodiscard]] Vec2 vector(std::string_view name) const { return state(name).vector; }
+
+    /// The device that made the last input: a key, mouse button or mouse move, or a gamepad button or a
+    /// stick or trigger past the press threshold. Keyboard and mouse until something else happens.
+    [[nodiscard]] InputDevice lastDevice() const noexcept { return m_lastDevice; }
+
+private:
+    struct Action {
+        ActionDefinition definition;
+        ActionState state;
+    };
+
+    [[nodiscard]] ActionId add(std::string name, ActionKind kind);
+    [[nodiscard]] ActionId requireId(std::string_view name) const;
+    [[nodiscard]] Action& at(ActionId id);
+    [[nodiscard]] const Action& at(ActionId id) const;
+
+    std::vector<Action> m_actions;
+    std::optional<u32> m_gamepad;
+    InputDevice m_lastDevice = InputDevice::KeyboardMouse;
+};
+
+/// The first thing the player pressed in this frame of `input`, for a "press a key to bind" screen: a key, a
+/// mouse button, a gamepad button, or a gamepad axis pushed to at least 0.75 (as an AxisHalf), in that order.
+/// Nothing if there was none.
+[[nodiscard]] std::optional<ActionSource> captureSource(const Input& input);
+
+/// A readable name of `source` for prompts and logs: "W", "Mouse Left", "South", "LeftX+".
+[[nodiscard]] std::string describe(const ActionSource& source);
+
+} // namespace teserra::platform
