@@ -23,6 +23,7 @@
 #endif
 #if TESERRA_HAS_RENDERER
 #include <teserra/scene/collision_debug.hpp>
+#include <teserra/scene/parallax.hpp>
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/post_process.hpp>
 #include <teserra/scene/render_extraction.hpp>
@@ -169,6 +170,17 @@ Scene::Scene(std::string name)
         .readsResource<Time>()
         .readsResource<Wind>()
         .after(kTransformSystemName);
+    m_schedule.add(ecs::Phase::PostUpdate, std::string(kParallaxSystemName), parallaxSystem)
+        .reads<ParallaxLayer>()
+        .writes<Transform>()
+        .reads<Camera>()
+        .reads<CameraLimits>()
+        .reads<CameraZoom>()
+        .readsResource<RenderExtraction>()
+        .readsResource<PixelSnap>()
+        .after(kCameraFollowSystemName)
+        .after(kCameraZoomSystemName)
+        .before(kTransformSystemName);
     m_schedule.add(ecs::Phase::Extract, std::string(kRenderExtractionSystemName), renderExtractionSystem)
         .reads<Camera>()
         .reads<CameraLimits>()

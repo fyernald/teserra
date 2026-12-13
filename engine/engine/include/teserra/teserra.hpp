@@ -49,6 +49,7 @@
 #include <teserra/scene/flow_field.hpp>
 #include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/lights.hpp>
+#include <teserra/scene/parallax.hpp>
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/post_process.hpp>
 #include <teserra/scene/render_components.hpp>
