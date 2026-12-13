@@ -37,6 +37,10 @@ set(scene_audio_sources "")
 if(TARGET teserra_audio)
     set(scene_audio_headers include/teserra/scene/audio_components.hpp)
     set(scene_audio_sources src/audio_system.cpp)
+    # With the assets as well, a source's clip is saved by its path in scene files.
+    if(TARGET teserra_assets)
+        list(APPEND scene_audio_sources src/scene_file_audio.cpp)
+    endif()
 endif()
 
 teserra_add_module(scene LAYER 5
