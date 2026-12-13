@@ -10,8 +10,10 @@
 #include <teserra/core/easing.hpp>
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
+#include <teserra/ecs/component_meta.hpp>
 #include <teserra/ecs/entity.hpp>
 #include <teserra/ecs/type_key.hpp>
+#include <teserra/scene/ease_names.hpp>
 
 #include <string_view>
 
@@ -69,4 +71,6 @@ void cameraTransitionSystem(ecs::SystemContext& context);
 
 } // namespace teserra::scene
 
+TESERRA_COMPONENT(teserra::scene::CameraTransition, "CameraTransition");
 TESERRA_COMPONENT(teserra::scene::CameraTransitionFinished, "CameraTransitionFinished");
+TESERRA_FIELDS(teserra::scene::CameraTransition, position, movesPosition, zoom, duration, ease, unscaled);

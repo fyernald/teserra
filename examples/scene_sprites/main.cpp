@@ -43,7 +43,7 @@ struct CameraFollow {}; // a tag: this camera follows the player
 
 TESERRA_COMPONENT(Player, "Player");
 TESERRA_COMPONENT(Coin, "Coin");
-TESERRA_COMPONENT(CameraFollow, "CameraFollow");
+TESERRA_COMPONENT(CameraFollow, "FollowsPlayer");
 
 namespace {
 

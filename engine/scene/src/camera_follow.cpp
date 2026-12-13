@@ -2,6 +2,7 @@
 
 #include <teserra/core/profile.hpp>
 #include <teserra/ecs/system_context.hpp>
+#include <teserra/scene/camera_blend.hpp>
 #include <teserra/scene/camera_transition.hpp>
 #include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/time.hpp>
@@ -90,6 +91,9 @@ void cameraFollowSystem(ecs::SystemContext& context) {
         if (const auto* transition = context.tryGet<const CameraTransition>(entity);
             transition != nullptr && !transition->finished) {
             continue; // a transition moves the camera
+        }
+        if (context.tryGet<const CameraBlend>(entity) != nullptr) {
+            continue; // a blend puts the camera on a shot
         }
         Vec2 targetPosition{0.0F};
         if (follow.target.isNull() || !context.isAlive(follow.target) ||

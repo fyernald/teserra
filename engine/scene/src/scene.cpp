@@ -5,6 +5,7 @@
 #include <teserra/core/random.hpp>
 #include <teserra/ecs/events.hpp>
 #include <teserra/scene/accessibility.hpp>
+#include <teserra/scene/camera_blend.hpp>
 #include <teserra/scene/camera_follow.hpp>
 #include <teserra/scene/camera_shake.hpp>
 #include <teserra/scene/camera_transition.hpp>
@@ -85,6 +86,7 @@ Scene::Scene(std::string name)
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kCameraFollowSystemName), cameraFollowSystem)
         .writes<CameraFollow>()
         .reads<CameraTransition>()
+        .reads<CameraBlend>()
         .writes<Transform>()
         .reads<GlobalTransform>()
         .reads<Parent>()
@@ -95,6 +97,19 @@ Scene::Scene(std::string name)
         .writes<CameraZoom>()
         .readsResource<Time>()
         .after(kCameraTransitionSystemName);
+    // After the follow and the zoom, so the shots are where they are going to be, and before the transforms.
+    ecs::addEvents<CameraBlendFinished>(m_world);
+    m_schedule.add(ecs::Phase::PostUpdate, std::string(kCameraBlendSystemName), cameraBlendSystem)
+        .writes<CameraBlend>()
+        .writes<CameraZoom>()
+        .writes<CameraFollow>()
+        .writes<Transform>()
+        .readsResource<Time>()
+        .sendsEvents<CameraBlendFinished>()
+        .after(kCameraTransitionSystemName)
+        .after(kCameraFollowSystemName)
+        .after(kCameraZoomSystemName)
+        .before(kTransformSystemName);
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kCameraShakeSystemName), cameraShakeSystem)
         .writes<CameraShake>()
         .readsResource<Time>();
@@ -193,6 +208,7 @@ Scene::Scene(std::string name)
         .readsResource<PixelSnap>()
         .after(kCameraFollowSystemName)
         .after(kCameraZoomSystemName)
+        .after(kCameraBlendSystemName)
         .before(kTransformSystemName);
     m_schedule.add(ecs::Phase::Extract, std::string(kRenderExtractionSystemName), renderExtractionSystem)
         .reads<Camera>()

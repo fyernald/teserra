@@ -1,6 +1,11 @@
 set(scene_render_tests "")
 if(TARGET teserra_renderer)
-    set(scene_render_tests render_extraction_test.cpp sprite_sheet_sprites_test.cpp tilemap_render_test.cpp tiled_scene_test.cpp tileset_test.cpp text_test.cpp particles_test.cpp sprite_animation_test.cpp ui_widgets_test.cpp lights_test.cpp flow_field_debug_test.cpp parallax_test.cpp post_process_test.cpp view_queries_test.cpp)
+    set(scene_render_tests component_names_test.cpp render_extraction_test.cpp sprite_sheet_sprites_test.cpp tilemap_render_test.cpp tiled_scene_test.cpp tileset_test.cpp text_test.cpp particles_test.cpp sprite_animation_test.cpp ui_widgets_test.cpp lights_test.cpp flow_field_debug_test.cpp parallax_test.cpp post_process_test.cpp view_queries_test.cpp)
+endif()
+
+set(scene_assets_tests "")
+if(TARGET teserra_assets)
+    set(scene_assets_tests scene_file_test.cpp)
 endif()
 
 set(scene_audio_tests "")
@@ -10,6 +15,7 @@ endif()
 
 teserra_add_test(scene
     SOURCES
+        camera_blend_test.cpp
         camera_follow_test.cpp
         camera_shake_test.cpp
         camera_transition_test.cpp
@@ -29,6 +35,7 @@ teserra_add_test(scene
         tween_test.cpp
         ui_test.cpp
         ${scene_render_tests}
+        ${scene_assets_tests}
         ${scene_audio_tests}
     # The null backend gives the sprite sheet tests a device for their texture assets.
     DEPENDS scene rhi_null

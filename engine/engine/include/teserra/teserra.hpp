@@ -41,6 +41,7 @@
 #include <teserra/renderer/material.hpp>
 #include <teserra/renderer/sprite_sheet.hpp>
 #include <teserra/scene/audio_components.hpp>
+#include <teserra/scene/camera_blend.hpp>
 #include <teserra/scene/camera_follow.hpp>
 #include <teserra/scene/camera_shake.hpp>
 #include <teserra/scene/camera_transition.hpp>
@@ -55,6 +56,7 @@
 #include <teserra/scene/post_process.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/scene.hpp>
+#include <teserra/scene/scene_file.hpp>
 #include <teserra/scene/sprite_animation.hpp>
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/tile_queries.hpp>

@@ -319,6 +319,13 @@ public:
     void setVsync(bool enabled);
     /// Whether the App presents with vsync (the swapchain's mode, or AppConfig::vsync without a device).
     [[nodiscard]] bool vsync() const noexcept;
+    /// How a scene target of a fixed resolution is fitted into the window while the game runs (#615): whole
+    /// factors, the largest scale that fits, filling with a crop, or stretched (renderer::StretchMode). It
+    /// changes from the next frame; without a device it is only remembered for the renderer. The console's
+    /// `render.stretch` (integer, fit, fill or stretch) is the same.
+    void setStretchMode(renderer::StretchMode mode);
+    /// The mode in use: the renderer's, or AppConfig::sceneTarget's without a device.
+    [[nodiscard]] renderer::StretchMode stretchMode() const noexcept;
     /// The player's settings for the engine's effects (#637): the share of camera shake and sprite flashes
     /// and whether the lens effects run. Every scene gets a copy each frame; the console's `access.*`
     /// variables change them.
@@ -400,6 +407,7 @@ private:
     void renderDebugUi(const renderer::FrameTarget& output, rhi::CommandList& commands);
     void drawStatsWindow();
     void drawRendererWindow();
+    void drawDisplayWindow();
 #endif
 
     AppConfig m_config;
@@ -454,8 +462,9 @@ private:
     scene::AccessibilitySettings m_accessibility;
     f32 m_consoleTimeScale = 1.0F; // the `time.scale` variable, applied to the active scene when it changes
     f32 m_appliedTimeScale = 1.0F;
-    bool m_consoleVsync = true; // the `render.vsync` variable, applied when it changes
-    bool m_vsync = true;        // what the App last set, for a run without a swapchain
+    bool m_consoleVsync = true;   // the `render.vsync` variable, applied when it changes
+    bool m_vsync = true;          // what the App last set, for a run without a swapchain
+    std::string m_consoleStretch; // the `render.stretch` variable, applied when it changes
     bool m_consoleLighting =
         true; // the `render.lighting` variable, applied to the active scene when it changes
     bool m_appliedLighting = true;
@@ -504,6 +513,10 @@ private:
     usize m_frameTimeNext = 0;
     usize m_frameTimesRecorded = 0;
     u32 m_lastFixedSteps = 0;
+    // The Display window's choices: the monitor a fullscreen mode covers (-1: the one the window is on) and
+    // the video mode of exclusive fullscreen on it (-1: the monitor's current one).
+    int m_displayMonitor = -1;
+    int m_displayVideoMode = -1;
 #endif
 };
 

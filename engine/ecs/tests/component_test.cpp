@@ -15,6 +15,7 @@
 #include <new>
 #include <random>
 #include <set>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -37,6 +38,55 @@ struct teserra::ecs::ComponentFields<Position> {
         {.name = "y", .offset = offsetof(Position, y), .type = FieldType::I32},
     }};
 };
+
+// Components described with TESERRA_FIELDS: every field type, an enum, and the most fields it takes.
+enum class Faction : teserra::u8 {
+    Player,
+    Enemy,
+    Neutral = 5
+};
+enum class Mood : teserra::i32 { // NOLINT(performance-enum-size): signed and four bytes on purpose
+    Calm = -1,
+    Angry = 2
+};
+TESERRA_ENUM(Faction, Player, Enemy, Neutral);
+TESERRA_ENUM(Mood, Calm, Angry);
+
+struct Everything {
+    bool alive = true;
+    teserra::i32 count = 0;
+    teserra::u32 flags = 0;
+    teserra::i16 layer = 0;
+    teserra::u8 level = 0;
+    teserra::f32 speed = 0.0F;
+    teserra::Vec2 offset{0.0F};
+    teserra::Vec3 position{0.0F};
+    teserra::Vec4 tint{0.0F};
+    teserra::Quat rotation{};
+    teserra::Color color{};
+    teserra::Rect area{};
+    teserra::ecs::Entity target{};
+    std::string label;
+    Faction faction = Faction::Player;
+    Mood mood = Mood::Calm;
+};
+TESERRA_COMPONENT(Everything, "Everything");
+TESERRA_FIELDS(Everything, alive, count, flags, layer, level, speed, offset, position, tint, rotation, color,
+               area, target, label, faction, mood);
+
+struct Single {
+    teserra::f32 value = 0.0F;
+};
+TESERRA_FIELDS(Single, value);
+
+struct Many {
+    teserra::i32 f01 = 0, f02 = 0, f03 = 0, f04 = 0, f05 = 0, f06 = 0, f07 = 0, f08 = 0;
+    teserra::i32 f09 = 0, f10 = 0, f11 = 0, f12 = 0, f13 = 0, f14 = 0, f15 = 0, f16 = 0;
+    teserra::i32 f17 = 0, f18 = 0, f19 = 0, f20 = 0, f21 = 0, f22 = 0, f23 = 0, f24 = 0;
+    teserra::i32 f25 = 0, f26 = 0, f27 = 0, f28 = 0, f29 = 0, f30 = 0, f31 = 0, f32 = 0;
+};
+TESERRA_FIELDS(Many, f01, f02, f03, f04, f05, f06, f07, f08, f09, f10, f11, f12, f13, f14, f15, f16, f17, f18,
+               f19, f20, f21, f22, f23, f24, f25, f26, f27, f28, f29, f30, f31, f32);
 
 struct Frozen {}; // a tag
 
@@ -386,3 +436,65 @@ TEST_CASE("World::forEachComponent asserts on structural changes during the visi
     REQUIRE_ASSERTS(world.forEachComponent(dead, [](const ComponentMeta&, const void*) {}));
 }
 #endif
+
+TEST_CASE("TESERRA_FIELDS describes the fields of a component from their member names",
+          "[ecs][components][fields]") {
+    const ComponentMeta& meta = componentMeta<Everything>();
+    constexpr std::array kExpected{
+        std::pair{"alive", FieldType::Bool},    std::pair{"count", FieldType::I32},
+        std::pair{"flags", FieldType::U32},     std::pair{"layer", FieldType::I16},
+        std::pair{"level", FieldType::U8},      std::pair{"speed", FieldType::F32},
+        std::pair{"offset", FieldType::Vec2},   std::pair{"position", FieldType::Vec3},
+        std::pair{"tint", FieldType::Vec4},     std::pair{"rotation", FieldType::Quat},
+        std::pair{"color", FieldType::Color},   std::pair{"area", FieldType::Rect},
+        std::pair{"target", FieldType::Entity}, std::pair{"label", FieldType::String},
+        std::pair{"faction", FieldType::Enum},  std::pair{"mood", FieldType::Enum},
+    };
+    REQUIRE(meta.fields.size() == kExpected.size());
+    for (usize i = 0; i < kExpected.size(); ++i) {
+        CHECK(meta.fields[i].name == kExpected[i].first);
+        CHECK(meta.fields[i].type == kExpected[i].second);
+    }
+    // The offsets are the members'.
+    CHECK(meta.fields[0].offset == offsetof(Everything, alive));
+    CHECK(meta.fields[3].offset == offsetof(Everything, layer));
+    CHECK(meta.fields[13].offset == offsetof(Everything, label));
+    CHECK(meta.fields[15].offset == offsetof(Everything, mood));
+}
+
+TEST_CASE("TESERRA_ENUM names the values of an enum field and tells its size and sign",
+          "[ecs][components][fields]") {
+    const std::span<const FieldDescriptor> fields = componentMeta<Everything>().fields;
+    const FieldDescriptor& faction = fields[14];
+    REQUIRE(faction.enumValues.size() == 3);
+    CHECK(faction.enumValues[0].name == "Player");
+    CHECK(faction.enumValues[0].value == 0);
+    CHECK(faction.enumValues[2].name == "Neutral");
+    CHECK(faction.enumValues[2].value == 5); // the number, not the position in the list
+    CHECK(faction.enumSize == 1);
+    CHECK_FALSE(faction.enumSigned);
+
+    const FieldDescriptor& mood = fields[15];
+    CHECK(mood.enumValues[0].value == -1);
+    CHECK(mood.enumSize == 4);
+    CHECK(mood.enumSigned);
+    // Fields that are not enums carry no values.
+    CHECK(fields[0].enumValues.empty());
+}
+
+TEST_CASE("TESERRA_FIELDS takes a single member and as many as 32", "[ecs][components][fields]") {
+    CHECK(componentMeta<Single>().fields.size() == 1);
+    const std::span<const FieldDescriptor> many = componentMeta<Many>().fields;
+    REQUIRE(many.size() == 32);
+    CHECK(many.front().name == "f01");
+    CHECK(many.back().name == "f32");
+    CHECK(many.back().offset == offsetof(Many, f32));
+}
+
+TEST_CASE("hasRegisteredName tells a registered name from the compiler's", "[ecs][components]") {
+    static_assert(hasRegisteredName<Velocity>());
+    static_assert(hasRegisteredName<Everything>());
+    static_assert(!hasRegisteredName<game::Plain>());
+    static_assert(!hasRegisteredName<Position>());
+    CHECK(componentName<Everything>() == "Everything");
+}

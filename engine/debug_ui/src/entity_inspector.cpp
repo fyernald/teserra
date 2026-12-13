@@ -87,6 +87,43 @@ std::string formatField(const ecs::FieldDescriptor& field, const void* data) {
         }
         case ecs::FieldType::Entity:
             return std::format("{}", readField<ecs::Entity>(field, data));
+        case ecs::FieldType::I16:
+            return std::format("{}", readField<i16>(field, data));
+        case ecs::FieldType::U8:
+            return std::format("{}", readField<u8>(field, data));
+        case ecs::FieldType::String:
+            return std::format("\"{}\"", *reinterpret_cast<const std::string*>(
+                                             static_cast<const std::byte*>(data) + field.offset));
+        case ecs::FieldType::Rect: {
+            const auto r = readField<Rect>(field, data);
+            return std::format("{:g}, {:g}, {:g} x {:g}", r.position.x, r.position.y, r.size.x, r.size.y);
+        }
+        case ecs::FieldType::Enum: {
+            i64 value = 0;
+            switch (field.enumSize) {
+                case 1:
+                    value =
+                        field.enumSigned ? i64{readField<i8>(field, data)} : i64{readField<u8>(field, data)};
+                    break;
+                case 2:
+                    value = field.enumSigned ? i64{readField<i16>(field, data)}
+                                             : i64{readField<u16>(field, data)};
+                    break;
+                case 8:
+                    value = readField<i64>(field, data);
+                    break;
+                default:
+                    value = field.enumSigned ? i64{readField<i32>(field, data)}
+                                             : i64{readField<u32>(field, data)};
+                    break;
+            }
+            for (const ecs::EnumValue& named : field.enumValues) {
+                if (named.value == value) {
+                    return std::string(named.name);
+                }
+            }
+            return std::format("{}", value);
+        }
     }
     return "?";
 }

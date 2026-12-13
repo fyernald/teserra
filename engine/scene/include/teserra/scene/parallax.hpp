@@ -8,7 +8,9 @@
 
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
+#include <teserra/ecs/component_meta.hpp>
 #include <teserra/ecs/entity.hpp>
+#include <teserra/ecs/type_key.hpp>
 
 #include <string_view>
 
@@ -53,3 +55,6 @@ inline constexpr std::string_view kParallaxSystemName = "teserra.parallax";
 void parallaxSystem(ecs::SystemContext& context);
 
 } // namespace teserra::scene
+
+TESERRA_COMPONENT(teserra::scene::ParallaxLayer, "ParallaxLayer");
+TESERRA_FIELDS(teserra::scene::ParallaxLayer, camera, factor, origin, repeat);

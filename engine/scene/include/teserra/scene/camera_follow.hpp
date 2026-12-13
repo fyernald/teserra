@@ -8,6 +8,7 @@
 
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
+#include <teserra/ecs/component_meta.hpp>
 #include <teserra/ecs/entity.hpp>
 #include <teserra/ecs/type_key.hpp>
 
@@ -78,3 +79,10 @@ inline constexpr std::string_view kCameraFollowSystemName = "teserra.camera_foll
 void cameraFollowSystem(ecs::SystemContext& context);
 
 } // namespace teserra::scene
+
+TESERRA_COMPONENT(teserra::scene::CameraFollow, "CameraFollow");
+TESERRA_COMPONENT(teserra::scene::CameraLimits, "CameraLimits");
+// Only what a game sets is saved in a scene: the state of the follow is not.
+TESERRA_FIELDS(teserra::scene::CameraFollow, target, offset, smoothTime, deadZone, lookAhead,
+               lookAheadSmoothTime);
+TESERRA_FIELDS(teserra::scene::CameraLimits, min, max);

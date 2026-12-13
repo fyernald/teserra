@@ -1,0 +1,78 @@
+// Stable component names (#660): every component that a scene file saves has a name registered with
+// TESERRA_COMPONENT, so a scene means the same on every compiler, and no two of them share a name.
+
+#include <teserra/ecs/disabled.hpp>
+#include <teserra/scene/camera_blend.hpp>
+#include <teserra/scene/camera_follow.hpp>
+#include <teserra/scene/camera_shake.hpp>
+#include <teserra/scene/camera_transition.hpp>
+#include <teserra/scene/camera_zoom.hpp>
+#include <teserra/scene/collision.hpp>
+#include <teserra/scene/hierarchy.hpp>
+#include <teserra/scene/lights.hpp>
+#include <teserra/scene/parallax.hpp>
+#include <teserra/scene/particles.hpp>
+#include <teserra/scene/render_components.hpp>
+#include <teserra/scene/sprite_animation.hpp>
+#include <teserra/scene/text.hpp>
+#include <teserra/scene/tilemap.hpp>
+#include <teserra/scene/timers.hpp>
+#include <teserra/scene/transform.hpp>
+#include <teserra/scene/tween.hpp>
+#include <teserra/scene/ui.hpp>
+#include <teserra/scene/ui_widgets.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <set>
+#include <string_view>
+#include <vector>
+
+using namespace teserra;
+using namespace teserra::scene;
+
+namespace {
+
+// The authored components a scene file saves (the derived and the runtime ones are not: GlobalTransform,
+// Children, UiResolved, UiWidgetState, events).
+template <typename... Components>
+struct SavedComponents {
+    static constexpr bool kAllNamed = (ecs::hasRegisteredName<Components>() && ...);
+
+    static std::vector<std::string_view> names() { return {ecs::componentName<Components>()...}; }
+};
+
+using Saved =
+    SavedComponents<Transform, Parent, renderer::Camera, CameraFollow, CameraLimits, CameraZoom, CameraShake,
+                    CameraTransition, CameraBlend, ParallaxLayer, SpriteRenderer, SpriteAnimation, Collider,
+                    Tilemap, TilemapRenderer, Text, ParticleEmitter, PointLight2D, Tween, Timers,
+                    ecs::Disabled, UiRect, UiButton, UiSlider, UiProgressBar, UiNineSlice>;
+
+} // namespace
+
+TEST_CASE("Every component a scene saves has a registered name", "[scene][components][names]") {
+    static_assert(Saved::kAllNamed,
+                  "a saved component needs TESERRA_COMPONENT(Type, \"Name\") in its header");
+    CHECK(Saved::kAllNamed);
+}
+
+TEST_CASE("The names of the saved components are short, plain and unique", "[scene][components][names]") {
+    const std::vector<std::string_view> names = Saved::names();
+    const std::set<std::string_view> unique(names.begin(), names.end());
+    CHECK(unique.size() == names.size());
+    for (const std::string_view name : names) {
+        // No namespace: a file written by one compiler reads on another, and a rename of a namespace is not a
+        // format change.
+        CHECK(name.find("::") == std::string_view::npos);
+        CHECK_FALSE(name.empty());
+    }
+}
+
+TEST_CASE("Distinct component types never share a TypeKey", "[scene][components][names]") {
+    const std::vector<std::string_view> names = Saved::names();
+    std::set<u64> keys;
+    for (const std::string_view name : names) {
+        keys.insert(ecs::typeKey(name).value);
+    }
+    CHECK(keys.size() == names.size());
+}
