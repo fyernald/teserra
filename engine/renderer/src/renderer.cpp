@@ -136,6 +136,7 @@ Result<std::unique_ptr<Renderer>> Renderer::create(rhi::Device& device, const Re
                                                                        .debugName = "Frame"}));
     TESERRA_TRY_ASSIGN(renderer->m_composite, CompositePass::create(device));
     renderer->m_composite->setLetterboxColor(config.scene.letterboxColor);
+    renderer->m_composite->setStretchMode(config.scene.stretch);
     renderer->m_composite->declare(renderer->m_compositeDeclared);
     renderer->m_composite->setToneMapped(config.scene.hdr &&
                                          config.scene.toneMapping == ToneMapping::AcesFitted);
@@ -194,6 +195,7 @@ void Renderer::setSceneTarget(const SceneTargetConfig& config) {
     m_sceneConfig = config;
     m_sceneTargetFailed = false; // a new size may work
     m_composite->setLetterboxColor(config.letterboxColor);
+    m_composite->setStretchMode(config.stretch);
     m_composite->setToneMapped(config.hdr && config.toneMapping == ToneMapping::AcesFitted);
 }
 
