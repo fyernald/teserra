@@ -1,8 +1,8 @@
 #pragma once
 
-// Behavior trees from JSON (docs/architecture/ecs.md#behavior-trees, #681): a designer edits the tree, the game
-// supplies the functions. The leaves are named in the file and looked up in a BehaviorRegistry that the game
-// fills once.
+// Behavior trees from JSON (docs/architecture/ecs.md#behavior-trees, #681): a designer edits the tree, the
+// game supplies the functions. The leaves are named in the file and looked up in a BehaviorRegistry that the
+// game fills once.
 //
 //   {"version": 1, "root": {"type": "reactiveSelector", "children": [
 //       {"type": "reactiveSequence", "children": [
@@ -34,7 +34,7 @@ namespace teserra::scene {
 inline constexpr i64 kBehaviorTreeFileVersion = 1;
 
 /// The functions a tree file may name.
-class BehaviorRegistry {
+class BehaviorRegistry { // NOLINT(bugprone-exception-escape): the implicit move of the maps may allocate
 public:
     void addAction(std::string name, BtAction function);
     void addCondition(std::string name, BtCondition function);
@@ -50,9 +50,10 @@ private:
     std::map<std::string, BtScore, std::less<>> m_scores;
 };
 
-/// Reads a tree file. Errors, with the path of the node (`root.children[1].child`): not a JSON object of version
-/// 1 with a root, an unknown node type, a missing or wrong member, a leaf name that is not in `registry`, a
-/// composite without children, a parallel with more than 32, nesting deeper than 64 levels.
-[[nodiscard]] Result<BehaviorTreeDef> parseBehaviorTree(std::string_view json, const BehaviorRegistry& registry);
+/// Reads a tree file. Errors, with the path of the node (`root.children[1].child`): not a JSON object of
+/// version 1 with a root, an unknown node type, a missing or wrong member, a leaf name that is not in
+/// `registry`, a composite without children, a parallel with more than 32, nesting deeper than 64 levels.
+[[nodiscard]] Result<BehaviorTreeDef> parseBehaviorTree(std::string_view json,
+                                                        const BehaviorRegistry& registry);
 
 } // namespace teserra::scene

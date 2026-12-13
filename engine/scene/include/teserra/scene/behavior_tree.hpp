@@ -188,7 +188,8 @@ public:
     u32 utility(std::initializer_list<Scored> choices);
     /// The same from a list that is not known at compile time (a tree read from a file): `type` is Sequence,
     /// Selector, ReactiveSequence, ReactiveSelector or Parallel (with `policy`).
-    u32 composite(BtNodeType type, std::span<const u32> children, BtParallelPolicy policy = BtParallelPolicy::AllSucceed);
+    u32 composite(BtNodeType type, std::span<const u32> children,
+                  BtParallelPolicy policy = BtParallelPolicy::AllSucceed);
     u32 utility(std::span<const Scored> choices);
     u32 inverter(u32 child);
     /// `count` times, or for ever for 0.

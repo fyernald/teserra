@@ -49,7 +49,8 @@ void Blackboard::erase(u32 key) noexcept {
 
 u32 BehaviorTreeBuilder::composite(BtNodeType type, std::span<const u32> children, BtParallelPolicy policy) {
     TESERRA_ASSERT(children.size() > 0, "a composite node needs a child");
-    TESERRA_ASSERT(type != BtNodeType::Parallel || children.size() <= 32, "a parallel node has at most 32 children");
+    TESERRA_ASSERT(type != BtNodeType::Parallel || children.size() <= 32,
+                   "a parallel node has at most 32 children");
     BtNode node{.type = type,
                 .policy = policy,
                 .firstChild = static_cast<u32>(m_children.size()),

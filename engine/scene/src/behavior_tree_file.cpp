@@ -3,8 +3,10 @@
 #include <teserra/assets/json.hpp>
 
 #include <cmath>
+#include <format>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 namespace teserra::scene {
@@ -56,7 +58,8 @@ struct Parser {
 Result<std::vector<u32>> Parser::children(const JsonValue& json, const std::string& where, int depth) {
     const JsonValue list = json["children"];
     if (!list.isArray() || list.size() == 0) {
-        return fail(ErrorCode::InvalidData, Module::Scene, "{}: \"children\" is a list with at least one node", where);
+        return fail(ErrorCode::InvalidData, Module::Scene,
+                    "{}: \"children\" is a list with at least one node", where);
     }
     std::vector<u32> made;
     std::optional<Error> failure;
@@ -92,7 +95,8 @@ Result<u32> Parser::node(const JsonValue& json, const std::string& where, int de
     if (*type == "action") {
         const BtAction function = name ? registry.action(*name) : nullptr;
         if (function == nullptr) {
-            return fail(ErrorCode::NotFound, Module::Scene, "{}: there is no action '{}'", where, name.value_or(""));
+            return fail(ErrorCode::NotFound, Module::Scene, "{}: there is no action '{}'", where,
+                        name.value_or(""));
         }
         return builder.action(function);
     }
@@ -107,17 +111,20 @@ Result<u32> Parser::node(const JsonValue& json, const std::string& where, int de
     if (*type == "wait") {
         const std::optional<f64> seconds = json["seconds"].asNumber();
         if (!seconds || !std::isfinite(*seconds) || *seconds < 0.0) {
-            return fail(ErrorCode::InvalidData, Module::Scene, "{}: a wait has \"seconds\", 0 or more", where);
+            return fail(ErrorCode::InvalidData, Module::Scene, "{}: a wait has \"seconds\", 0 or more",
+                        where);
         }
         return builder.wait(static_cast<f32>(*seconds));
     }
     if (*type == "inverter" || *type == "repeater" || *type == "cooldown") {
         const std::optional<f64> number = json[*type == "repeater" ? "count" : "seconds"].asNumber();
         if (*type == "cooldown" && (!number || !std::isfinite(*number) || *number < 0.0)) {
-            return fail(ErrorCode::InvalidData, Module::Scene, "{}: a cooldown has \"seconds\", 0 or more", where);
+            return fail(ErrorCode::InvalidData, Module::Scene, "{}: a cooldown has \"seconds\", 0 or more",
+                        where);
         }
         if (*type == "repeater" && number && (*number < 0.0 || *number != std::floor(*number))) {
-            return fail(ErrorCode::InvalidData, Module::Scene, "{}: a repeater's \"count\" is a whole number", where);
+            return fail(ErrorCode::InvalidData, Module::Scene, "{}: a repeater's \"count\" is a whole number",
+                        where);
         }
         Result<u32> inner = child(json, where, depth + 1);
         if (!inner) {
@@ -134,8 +141,8 @@ Result<u32> Parser::node(const JsonValue& json, const std::string& where, int de
     if (*type == "utility") {
         const JsonValue list = json["children"];
         if (!list.isArray() || list.size() == 0) {
-            return fail(ErrorCode::InvalidData, Module::Scene, "{}: \"children\" is a list of {{\"score\", \"node\"}}",
-                        where);
+            return fail(ErrorCode::InvalidData, Module::Scene,
+                        "{}: \"children\" is a list of {{\"score\", \"node\"}}", where);
         }
         std::vector<BehaviorTreeBuilder::Scored> choices;
         std::optional<Error> failure;
@@ -185,8 +192,8 @@ Result<u32> Parser::node(const JsonValue& json, const std::string& where, int de
         if (policyName && *policyName == "anySucceeds") {
             policy = BtParallelPolicy::AnySucceeds;
         } else if (policyName && *policyName != "allSucceed") {
-            return fail(ErrorCode::InvalidData, Module::Scene, "{}: a parallel's \"policy\" is allSucceed or anySucceeds",
-                        where);
+            return fail(ErrorCode::InvalidData, Module::Scene,
+                        "{}: a parallel's \"policy\" is allSucceed or anySucceeds", where);
         }
     } else {
         return fail(ErrorCode::InvalidData, Module::Scene, "{} has the unknown type '{}'", where, *type);
@@ -201,17 +208,19 @@ Result<u32> Parser::node(const JsonValue& json, const std::string& where, int de
     return builder.composite(composite, std::span<const u32>(*inner), policy);
 }
 
-}  // namespace
+} // namespace
 
 Result<BehaviorTreeDef> parseBehaviorTree(std::string_view json, const BehaviorRegistry& registry) {
     Result<assets::JsonDocument> parsed = assets::JsonDocument::parse(std::as_bytes(std::span(json)));
     if (!parsed) {
-        return fail(ErrorCode::InvalidData, Module::Scene, "A behavior tree file is JSON: {}", parsed.error().message);
+        return fail(ErrorCode::InvalidData, Module::Scene, "A behavior tree file is JSON: {}",
+                    parsed.error().message);
     }
     const JsonValue root = parsed->root();
     if (!root.isObject() || root["version"].asInt() != kBehaviorTreeFileVersion || !root["root"].isObject()) {
         return fail(ErrorCode::InvalidData, Module::Scene,
-                    "A behavior tree file is an object with \"version\" {} and a \"root\" node", kBehaviorTreeFileVersion);
+                    "A behavior tree file is an object with \"version\" {} and a \"root\" node",
+                    kBehaviorTreeFileVersion);
     }
     Parser parser{.registry = registry, .builder = {}};
     const Result<u32> top = parser.node(root["root"], "root", 0);
@@ -221,4 +230,4 @@ Result<BehaviorTreeDef> parseBehaviorTree(std::string_view json, const BehaviorR
     return parser.builder.build(*top);
 }
 
-}  // namespace teserra::scene
+} // namespace teserra::scene
