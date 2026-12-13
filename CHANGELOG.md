@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- An Input window in the debug UI (#621, [public-api.md](docs/architecture/public-api.md)): the game's input actions with their kind and sources (rebound ones marked), a bar and the numbers of their live values, the device used last and the gamepad the actions read (`debugui::InputWindow`, `listActions()`).
 - Camera transitions (#618, [ecs.md](docs/architecture/ecs.md#game-feel)): a `CameraTransition` eases a camera to a position and a zoom over a time along an easing curve, with the zoom blended on a logarithmic scale; the camera's follow rests meanwhile and takes over after it, and a `CameraTransitionFinished` event says when it is there.
 - Parallax layers (#618, [ecs.md](docs/architecture/ecs.md#game-feel)): a `ParallaxLayer` on an entity scrolls it by a factor of the camera's movement on each axis (0.5 at half the camera's speed, 0 fixed on the screen) and can repeat endlessly with a size per axis, so a view never shows a gap. It follows the view as drawn, after the camera's zoom and limits.
 - Camera zoom (#618, [ecs.md](docs/architecture/ecs.md#game-feel)): a `CameraZoom` next to an orthographic `Camera` shows the camera's height divided by its zoom, eases to the zoom the game sets on a spring that treats zooming in and out alike, keeps the goal and the zoom shown between `min` and `max`, and with `wholePixels` and a `PixelSnap` keeps the screen pixels of a texel a whole number so pixel art stays crisp. `CameraLimits` use the zoomed view.

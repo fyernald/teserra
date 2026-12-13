@@ -171,8 +171,8 @@ TEST_CASE("App debug UI: Stats and the game's windows are listed, and drawn whil
     for (const debugui::DebugWindow& window : fixture.app.debugUi().windows()) {
         names.push_back(window.name);
     }
-    CHECK(names == std::vector<std::string>{"Stats", "Log", "Console", "Entities", "Inspector", "Assets",
-                                            "Renderer", "Jobs", "Profiler", "Game"});
+    CHECK(names == std::vector<std::string>{"Stats", "Log", "Console", "Entities", "Inspector", "Input",
+                                            "Assets", "Renderer", "Jobs", "Profiler", "Game"});
     CHECK_FALSE(fixture.app.debugUi().windows()[1].open); // the log opens from the View menu
 
     fixture.headless.queueEvent(3, key(platform::Key::GraveAccent, true));
@@ -329,13 +329,13 @@ TEST_CASE("App debug UI on the null backend: a lit scene draws, with the Rendere
     CHECK(fixture.app.debugUi().drawData()->TotalVtxCount > 0);
 }
 
-TEST_CASE("App debug UI on the null backend: the Assets, Renderer, Jobs and Profiler windows draw",
+TEST_CASE("App debug UI on the null backend: the Assets, Input, Renderer, Jobs and Profiler windows draw",
           "[engine][app][debug_ui]") {
     AppConfig config{.title = "Debug UI windows test", .backend = rhi::Backend::Null, .maxFrames = 3};
     config.debugUi.startOpen = true;
     HeadlessApp fixture(std::move(config));
     REQUIRE(fixture.app.isInitialized());
-    for (const char* name : {"Assets", "Renderer", "Jobs", "Profiler"}) {
+    for (const char* name : {"Assets", "Input", "Renderer", "Jobs", "Profiler"}) {
         REQUIRE(fixture.app.debugUi().setWindowOpen(name, true));
     }
     REQUIRE(fixture.app.run() == 0);
