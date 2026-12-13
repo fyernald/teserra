@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- Reset input bindings (#621, [platform-abstraction.md](docs/architecture/platform-abstraction.md#interfaces)): `InputActions::resetToDefaults()` gives one action the sources it was defined with and `resetAllToDefaults()` all of them, and `defaults()` and `isDefault()` tell what they are, for the buttons of a rebind screen.
 - Timers and cooldowns (#639, [ecs.md](docs/architecture/ecs.md#timers)): a `Timers` component keeps up to eight numbered timers on an entity (one-shot or repeating, game time or real time, pausable), a system counts them down and sends `TimerFinished` events, and a destroyed entity sends none. `Cooldown` is the plain value for "ready again after N seconds".
 - Accessibility settings for the engine's effects (#637, [ecs.md](docs/architecture/ecs.md#accessibility)): `scene::AccessibilitySettings` scales the camera shake and the sprite flashes and can switch the lens effects (chromatic aberration, distortion) off, applied when the frame is extracted so no game system has to know; `AccessibilitySettings::reducedMotion()` is the preset. `App::accessibility()` and the console variables `access.shake`, `access.flash` and `access.lens` change them.
 - Lantern Rush goes fullscreen (#615): F11 and a **Windowed / Fullscreen** button in the settings switch the window with the engine's new window modes, and the choice is saved with the other settings.
