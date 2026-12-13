@@ -133,8 +133,11 @@ Result<DialogueDef> DialogueDef::parse(std::string_view json) {
 
     DialogueDef def;
     // The nodes first, so that a node can lead to one that comes later in the file.
-    root["nodes"].forEachMember(
-        [&](std::string_view id, const JsonValue&) { def.m_nodes.push_back({.id = std::string(id)}); });
+    root["nodes"].forEachMember([&](std::string_view id, const JsonValue&) {
+        DialogueNode made; // assigned, not listed: a node has many members
+        made.id = std::string(id);
+        def.m_nodes.push_back(std::move(made));
+    });
     const auto target = [&](const JsonValue& value, std::string_view where, bool required) -> Result<u32> {
         if (!value.exists()) {
             if (required) {
@@ -297,13 +300,16 @@ void DialogueRunner::settle(u32 node) {
         const DialogueNode& current = m_def->nodes()[node];
         switch (current.type) {
             case DialogueNode::Type::Line:
-                m_state = {.kind = DialogueState::Kind::Line,
-                           .speaker = current.speaker,
-                           .text = interpolate(current.text, *m_variables),
-                           .node = node};
+                m_state = {};
+                m_state.kind = DialogueState::Kind::Line;
+                m_state.speaker = current.speaker;
+                m_state.text = interpolate(current.text, *m_variables);
+                m_state.node = node;
                 return;
             case DialogueNode::Type::Choice: {
-                DialogueState shown{.kind = DialogueState::Kind::Choices, .node = node};
+                DialogueState shown;
+                shown.kind = DialogueState::Kind::Choices;
+                shown.node = node;
                 for (usize index = 0; index < current.options.size(); ++index) {
                     const DialogueOption& option = current.options[index];
                     if (!option.condition || option.condition->evaluate(*m_variables)) {
