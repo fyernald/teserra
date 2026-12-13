@@ -6,6 +6,7 @@
 //
 //   F1   debug draw: the field's bounds and the hero's box
 //   F2   switch between 320x180 and the window's own resolution
+//   F3   how the 320x180 scene fits the window: whole factors, fit, fill, stretch (#615)
 //   Esc  quit
 //
 //   teserra_pixel_perfect                                  until Escape or close
@@ -33,6 +34,7 @@
 #include <teserra/scene/time.hpp>
 #include <teserra/scene/transform.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -246,23 +248,31 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
 
     auto& debug = level.world().resource<renderer::DebugDrawList>();
     debug.setEnabled(false);
-    const int exitCode =
-        app.run(level, {.update = [&](engine::App& running, f32) {
-                    const platform::Input& input = running.input();
-                    if (input.wasPressed(platform::Key::Escape)) {
-                        running.quit();
-                    }
-                    if (input.wasPressed(platform::Key::F1)) {
-                        debug.setEnabled(!debug.isEnabled());
-                    }
-                    if (input.wasPressed(platform::Key::F2)) {
-                        renderer::SceneTargetConfig target = renderer.sceneTarget();
-                        target.resolution = target.resolution.x == 0 ? kResolution : UVec2{0U};
-                        renderer.setSceneTarget(target);
-                        TESERRA_LOG_INFO(LogCategory::App, "Scene resolution: {}",
-                                         target.resolution.x == 0 ? "the window's" : "320x180");
-                    }
-                }});
+    const int exitCode = app.run(
+        level, {.update = [&](engine::App& running, f32) {
+            const platform::Input& input = running.input();
+            if (input.wasPressed(platform::Key::Escape)) {
+                running.quit();
+            }
+            if (input.wasPressed(platform::Key::F1)) {
+                debug.setEnabled(!debug.isEnabled());
+            }
+            if (input.wasPressed(platform::Key::F2)) {
+                renderer::SceneTargetConfig target = renderer.sceneTarget();
+                target.resolution = target.resolution.x == 0 ? kResolution : UVec2{0U};
+                renderer.setSceneTarget(target);
+                TESERRA_LOG_INFO(LogCategory::App, "Scene resolution: {}",
+                                 target.resolution.x == 0 ? "the window's" : "320x180");
+            }
+            if (input.wasPressed(platform::Key::F3)) {
+                // Whole factors keep every art pixel a square block; the others trade that for no bars
+                // (fit), no bars and a crop (fill), or no bars and no square pixels (stretch).
+                constexpr std::array kModes{renderer::StretchMode::Integer, renderer::StretchMode::Fit,
+                                            renderer::StretchMode::Fill, renderer::StretchMode::Stretch};
+                const auto at = std::ranges::find(kModes, running.stretchMode());
+                running.setStretchMode(kModes[(static_cast<usize>(at - kModes.begin()) + 1) % kModes.size()]);
+            }
+        }});
     log::flush();
     return exitCode;
 }

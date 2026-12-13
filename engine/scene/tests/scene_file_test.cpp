@@ -6,6 +6,7 @@
 #include <teserra/assets/json.hpp>
 #include <teserra/ecs/disabled.hpp>
 #include <teserra/ecs/world.hpp>
+#include <teserra/scene/camera_blend.hpp>
 #include <teserra/scene/camera_follow.hpp>
 #include <teserra/scene/camera_transition.hpp>
 #include <teserra/scene/camera_zoom.hpp>
@@ -202,6 +203,7 @@ TEST_CASE("A scene round trips: save, load, save again is the same text", "[scen
         camera, CameraTransition{.position = {5.0F, 6.0F}, .duration = 2.0F, .ease = Ease::QuadInOut});
     world.add<ParallaxLayer>(
         child, ParallaxLayer{.camera = camera, .factor = {0.25F, 1.0F}, .repeat = {32.0F, 0.0F}});
+    world.add<CameraBlend>(camera, CameraBlend{.to = child, .duration = 1.5F, .ease = Ease::BackOut});
     world.disable(camera);
 
     const SceneSchema full = schema();
@@ -233,6 +235,10 @@ TEST_CASE("A scene round trips: save, load, save again is the same text", "[scen
     CHECK(loaded.get<CameraZoom>(newCamera).wholePixels);
     CHECK(loaded.get<CameraTransition>(newCamera).ease == Ease::QuadInOut);
     CHECK(loaded.get<ParallaxLayer>(newChild).camera == newCamera);
+    CHECK(loaded.get<CameraBlend>(newCamera).to == newChild);
+    CHECK(loaded.get<CameraBlend>(newCamera).from.isNull());
+    CHECK(loaded.get<CameraBlend>(newCamera).ease == Ease::BackOut);
+    CHECK_FALSE(loaded.get<CameraBlend>(newCamera).started); // the state of a blend is not saved
     CHECK(loaded.isDisabled(newCamera));
     CHECK(loaded.get<StableId>(newChild).value == world.get<StableId>(child).value);
     // The hierarchy is made: the Parent and the Children of the parent.

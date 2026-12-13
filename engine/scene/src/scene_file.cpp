@@ -5,6 +5,7 @@
 #include <teserra/core/assert.hpp>
 #include <teserra/core/log.hpp>
 #include <teserra/ecs/disabled.hpp>
+#include <teserra/scene/camera_blend.hpp>
 #include <teserra/scene/camera_follow.hpp>
 #include <teserra/scene/camera_shake.hpp>
 #include <teserra/scene/camera_transition.hpp>
@@ -489,6 +490,7 @@ SceneSchema SceneSchema::builtIn() {
     schema.add<CameraZoom>();
     schema.add<CameraShake>();
     schema.add<CameraTransition>();
+    schema.add<CameraBlend>();
     schema.add<ParallaxLayer>();
     schema.add<Collider>();
     schema.add<PointLight2D>();

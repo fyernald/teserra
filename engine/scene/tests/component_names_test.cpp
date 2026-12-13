@@ -2,6 +2,7 @@
 // TESERRA_COMPONENT, so a scene means the same on every compiler, and no two of them share a name.
 
 #include <teserra/ecs/disabled.hpp>
+#include <teserra/scene/camera_blend.hpp>
 #include <teserra/scene/camera_follow.hpp>
 #include <teserra/scene/camera_shake.hpp>
 #include <teserra/scene/camera_transition.hpp>
@@ -41,10 +42,11 @@ struct SavedComponents {
     static std::vector<std::string_view> names() { return {ecs::componentName<Components>()...}; }
 };
 
-using Saved = SavedComponents<Transform, Parent, renderer::Camera, CameraFollow, CameraLimits, CameraZoom,
-                              CameraShake, CameraTransition, ParallaxLayer, SpriteRenderer, SpriteAnimation,
-                              Collider, Tilemap, TilemapRenderer, Text, ParticleEmitter, PointLight2D, Tween,
-                              Timers, ecs::Disabled, UiRect, UiButton, UiSlider, UiProgressBar, UiNineSlice>;
+using Saved =
+    SavedComponents<Transform, Parent, renderer::Camera, CameraFollow, CameraLimits, CameraZoom, CameraShake,
+                    CameraTransition, CameraBlend, ParallaxLayer, SpriteRenderer, SpriteAnimation, Collider,
+                    Tilemap, TilemapRenderer, Text, ParticleEmitter, PointLight2D, Tween, Timers,
+                    ecs::Disabled, UiRect, UiButton, UiSlider, UiProgressBar, UiNineSlice>;
 
 } // namespace
 
