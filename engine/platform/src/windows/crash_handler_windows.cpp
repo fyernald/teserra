@@ -50,6 +50,21 @@ void writeToStderr(std::string_view text) noexcept {
               nullptr);
 }
 
+// Writes `value` as 0x... in hex, with no allocation.
+void writeHexToStderr(u32 value) noexcept {
+    std::array<char, 10> text{'0', 'x'};
+    usize length = 2;
+    bool started = false;
+    for (int shift = 28; shift >= 0; shift -= 4) {
+        const u32 digit = (value >> static_cast<u32>(shift)) & 0xFU;
+        started = started || digit != 0 || shift == 0;
+        if (started) {
+            text[length++] = static_cast<char>(digit < 10 ? '0' + digit : 'a' + (digit - 10));
+        }
+    }
+    writeToStderr({text.data(), length});
+}
+
 // Writes the report's path into `path`, null-terminated, and returns its length, or 0 if it does not fit.
 usize reportPath(PathBuffer& path) noexcept {
     FILETIME now{};
@@ -102,17 +117,35 @@ void writeMinidump() noexcept {
         .ClientPointers = FALSE,
     };
     // The stacks of all threads, the memory they point to (for locals behind pointers) and thread times,
-    // which stays small enough to send.
-    const auto type = static_cast<MINIDUMP_TYPE>(MiniDumpWithIndirectlyReferencedMemory |
-                                                 MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules);
-    const BOOL written = MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), file, type, &exception,
-                                           nullptr, nullptr);
-    LARGE_INTEGER size{};
-    const bool hasContent = written != FALSE && GetFileSizeEx(file, &size) != FALSE && size.QuadPart > 0;
+    // which stays small enough to send. Where dbghelp cannot read all that (a partial copy of memory that
+    // changes or goes away under it, seen on a CI runner, #667), a smaller dump of the stacks and the modules
+    // is better than no report: the file is emptied and written again.
+    constexpr std::array<int, 2> kTypes{
+        MiniDumpWithIndirectlyReferencedMemory | MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules,
+        MiniDumpNormal | MiniDumpWithThreadInfo,
+    };
+    bool hasContent = false;
+    DWORD error = 0;
+    for (const int type : kTypes) {
+        const BOOL written =
+            MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), file,
+                              static_cast<MINIDUMP_TYPE>(type), &exception, nullptr, nullptr);
+        error = written != FALSE ? 0 : GetLastError();
+        LARGE_INTEGER size{};
+        hasContent = written != FALSE && GetFileSizeEx(file, &size) != FALSE && size.QuadPart > 0;
+        if (hasContent) {
+            break;
+        }
+        // Start the file again for the smaller dump.
+        SetFilePointer(file, 0, nullptr, FILE_BEGIN);
+        SetEndOfFile(file);
+    }
     CloseHandle(file);
     if (!hasContent) {
         DeleteFileW(path.data());
-        writeToStderr("Crash report not written: MiniDumpWriteDump failed\n");
+        writeToStderr("Crash report not written: MiniDumpWriteDump failed with error ");
+        writeHexToStderr(static_cast<u32>(error));
+        writeToStderr("\n");
         return;
     }
     announce({path.data(), length});
