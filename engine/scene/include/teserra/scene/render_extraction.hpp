@@ -36,6 +36,9 @@ struct RenderExtraction {
     /// The world-space bounds of each view in `packet.views`, in the same order: what sprites are culled
     /// against.
     std::vector<Aabb> viewBounds;
+    /// The camera entity of each view in `packet.views`, in the same order: what viewPointToWorld() and
+    /// worldToViewPoint() look up.
+    std::vector<ecs::Entity> viewCameras;
     /// Visible sprites left out this frame because they were outside every view.
     usize culledSprites = 0;
     /// Visible lights left out this frame because they reached no view.

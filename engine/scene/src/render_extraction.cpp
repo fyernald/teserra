@@ -623,6 +623,7 @@ void renderExtractionSystem(ecs::SystemContext& context) {
     RenderExtraction& extraction = context.resource<RenderExtraction>();
     extraction.packet.clear();
     extraction.viewBounds.clear();
+    extraction.viewCameras.clear();
     extraction.culledSprites = 0;
     extraction.culledLights = 0;
     extraction.culledChunks = 0;
@@ -693,6 +694,7 @@ void renderExtractionSystem(ecs::SystemContext& context) {
         const Mat4 world = snap ? snapToPixels(shaken, pixelsPerUnit) : shaken;
         extraction.packet.views.push_back(renderer::renderView(*shown, world, size, time));
         extraction.viewBounds.push_back(viewBounds(extraction.packet.views.back().camera));
+        extraction.viewCameras.push_back(entity);
     }
     extractUi(context, extraction);
     if (extraction.viewBounds.empty()) {

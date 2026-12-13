@@ -65,6 +65,7 @@
 #include <teserra/scene/tween.hpp>
 #include <teserra/scene/ui.hpp>
 #include <teserra/scene/ui_widgets.hpp>
+#include <teserra/scene/view_queries.hpp>
 
 /// The names a small game uses most, without their namespaces: `using namespace teserra::prelude;`. Every
 /// name is the engine's own entity (a using-declaration), so qualified and unqualified names mix freely.
