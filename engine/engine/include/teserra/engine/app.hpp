@@ -399,6 +399,7 @@ private:
     void renderDebugUi(const renderer::FrameTarget& output, rhi::CommandList& commands);
     void drawStatsWindow();
     void drawRendererWindow();
+    void drawDisplayWindow();
 #endif
 
     AppConfig m_config;
@@ -502,6 +503,10 @@ private:
     usize m_frameTimeNext = 0;
     usize m_frameTimesRecorded = 0;
     u32 m_lastFixedSteps = 0;
+    // The Display window's choices: the monitor a fullscreen mode covers (-1: the one the window is on) and
+    // the video mode of exclusive fullscreen on it (-1: the monitor's current one).
+    int m_displayMonitor = -1;
+    int m_displayVideoMode = -1;
 #endif
 };
 
