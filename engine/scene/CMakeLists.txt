@@ -27,8 +27,8 @@ endif()
 set(scene_assets_headers "")
 set(scene_assets_sources "")
 if(TARGET teserra_assets)
-    set(scene_assets_headers include/teserra/scene/prefab.hpp include/teserra/scene/scene_file.hpp)
-    set(scene_assets_sources src/prefab.cpp src/scene_file.cpp)
+    set(scene_assets_headers include/teserra/scene/dialogue.hpp include/teserra/scene/prefab.hpp include/teserra/scene/scene_file.hpp include/teserra/scene/variables_file.hpp)
+    set(scene_assets_sources src/dialogue.cpp src/prefab.cpp src/scene_file.cpp src/variables_file.cpp)
 endif()
 
 # AudioSource and AudioListener need the audio module, which the portable build leaves out too.
@@ -72,6 +72,7 @@ teserra_add_module(scene LAYER 5
         include/teserra/scene/time.hpp
         include/teserra/scene/timers.hpp
         include/teserra/scene/transform.hpp
+        include/teserra/scene/variables.hpp
         include/teserra/scene/tween.hpp
         include/teserra/scene/ui.hpp
         ${scene_render_headers}
@@ -96,6 +97,7 @@ teserra_add_module(scene LAYER 5
         src/tile_queries.cpp
         src/tilemap.cpp
         src/transform.cpp
+        src/variables.cpp
         src/tween.cpp
         src/ui.cpp
         ${scene_render_sources}
