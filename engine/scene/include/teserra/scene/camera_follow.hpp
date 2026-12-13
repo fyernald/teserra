@@ -78,3 +78,6 @@ inline constexpr std::string_view kCameraFollowSystemName = "teserra.camera_foll
 void cameraFollowSystem(ecs::SystemContext& context);
 
 } // namespace teserra::scene
+
+TESERRA_COMPONENT(teserra::scene::CameraFollow, "CameraFollow");
+TESERRA_COMPONENT(teserra::scene::CameraLimits, "CameraLimits");
