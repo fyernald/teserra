@@ -13,6 +13,7 @@
 #include <teserra/scene/parallax.hpp>
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/render_components.hpp>
+#include <teserra/scene/scene_file.hpp>
 #include <teserra/scene/sprite_animation.hpp>
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/tilemap.hpp>
@@ -34,7 +35,8 @@ using namespace teserra::scene;
 namespace {
 
 // The authored components a scene file saves (the derived and the runtime ones are not: GlobalTransform,
-// Children, UiResolved, UiWidgetState, events).
+// Children, UiResolved, UiWidgetState, Tween and Timers with their running tracks, events). The test below
+// checks the list against SceneSchema::builtIn(), so a new authored component is added in both places.
 template <typename... Components>
 struct SavedComponents {
     static constexpr bool kAllNamed = (ecs::hasRegisteredName<Components>() && ...);
@@ -45,8 +47,8 @@ struct SavedComponents {
 using Saved =
     SavedComponents<Transform, Parent, renderer::Camera, CameraFollow, CameraLimits, CameraZoom, CameraShake,
                     CameraTransition, CameraBlend, ParallaxLayer, SpriteRenderer, SpriteAnimation, Collider,
-                    Tilemap, TilemapRenderer, Text, ParticleEmitter, PointLight2D, Tween, Timers,
-                    ecs::Disabled, UiRect, UiButton, UiSlider, UiProgressBar, UiNineSlice>;
+                    Tilemap, TilemapRenderer, Text, ParticleEmitter, PointLight2D, ecs::Disabled, UiRect,
+                    UiButton, UiSlider, UiProgressBar, UiNineSlice>;
 
 } // namespace
 
@@ -75,4 +77,19 @@ TEST_CASE("Distinct component types never share a TypeKey", "[scene][components]
         keys.insert(ecs::typeKey(name).value);
     }
     CHECK(keys.size() == names.size());
+}
+
+TEST_CASE("Every component a scene saves is in the built-in schema, and nothing else is",
+          "[scene][components][names]") {
+    const SceneSchema schema = SceneSchema::builtIn();
+    std::set<std::string_view> listed;
+    for (const std::string_view name : Saved::names()) {
+        listed.insert(name);
+        CHECK(schema.find(name) != nullptr);
+    }
+    // The schema has the saved components and no others, except the audio ones when there is audio.
+    for (const SceneSchema::Entry& entry : schema.entries()) {
+        const bool audio = entry.name == "AudioSource" || entry.name == "AudioListener";
+        CHECK((listed.contains(entry.name) || audio));
+    }
 }
