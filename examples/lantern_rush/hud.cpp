@@ -126,6 +126,7 @@ struct Hud {
     ecs::Entity effects;
     ecs::Entity muteText;
     ecs::Entity fogText;
+    ecs::Entity fullscreenText;
     ecs::Entity pauseButton;
     ecs::Entity wallText;
     ecs::Entity streak;
@@ -443,11 +444,14 @@ void buildScreens(Builder& build, Hud& hud) {
     hud.music = slider(115.0F, "Music", 0.7F);
     hud.effects = slider(55.0F, "Effects", 1.0F);
     const ecs::Entity mute =
-        build.button(options, centered({-150.0F, -30.0F}, {270.0F, 64.0F}), "", MenuAction::Mute);
-    hud.muteText = build.label(mute, centered({0.0F, 3.0F}, {240.0F, 32.0F}), "Mute", 28.0F, kInk);
+        build.button(options, centered({-205.0F, -30.0F}, {190.0F, 64.0F}), "", MenuAction::Mute);
+    hud.muteText = build.label(mute, centered({0.0F, 3.0F}, {170.0F, 32.0F}), "Mute", 28.0F, kInk);
     const ecs::Entity fog =
-        build.button(options, centered({150.0F, -30.0F}, {270.0F, 64.0F}), "", MenuAction::Fog);
-    hud.fogText = build.label(fog, centered({0.0F, 3.0F}, {240.0F, 32.0F}), "", 28.0F, kInk);
+        build.button(options, centered({0.0F, -30.0F}, {190.0F, 64.0F}), "", MenuAction::Fog);
+    hud.fogText = build.label(fog, centered({0.0F, 3.0F}, {170.0F, 32.0F}), "", 28.0F, kInk);
+    const ecs::Entity fullscreen =
+        build.button(options, centered({205.0F, -30.0F}, {190.0F, 64.0F}), "", MenuAction::Fullscreen);
+    hud.fullscreenText = build.label(fullscreen, centered({0.0F, 3.0F}, {176.0F, 32.0F}), "", 24.0F, kInk);
     build.button(options, centered({0.0F, -115.0F}, {280.0F, 64.0F}), "Back", MenuAction::Back);
 
     // The shop (#443), over the title: embers buy perks that every round starts with.
@@ -552,6 +556,9 @@ void menuActions(ecs::SystemContext& ctx) {
                 break;
             case MenuAction::Fog:
                 state.fog = !state.fog;
+                break;
+            case MenuAction::Fullscreen:
+                state.fullscreen = !state.fullscreen;
                 break;
             case MenuAction::Pause:
                 requests.pause = true;
@@ -796,6 +803,7 @@ void updateHud(ecs::SystemContext& ctx) {
     }
     setText(ctx, hud.muteText, state.muted ? "Unmute" : "Mute");
     setText(ctx, hud.fogText, state.fog ? "Fog: on" : "Fog: off");
+    setText(ctx, hud.fullscreenText, state.fullscreen ? "Fullscreen" : "Windowed");
 }
 
 // Fills the cards with the new offer and sends them up from below, the epic ones last.

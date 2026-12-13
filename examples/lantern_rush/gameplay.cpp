@@ -2268,6 +2268,7 @@ void restart(ecs::World& world) {
                                             .offerSerial = old.offerSerial,
                                             .muted = old.muted,
                                             .fog = old.fog,
+                                            .fullscreen = old.fullscreen,
                                             .musicVolume = old.musicVolume,
                                             .effectsVolume = old.effectsVolume,
                                             .forcedWeather = old.forcedWeather,

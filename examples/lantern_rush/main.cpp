@@ -136,6 +136,8 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
         state.effectsVolume = kept.effectsVolume;
         state.muted = kept.muted;
         state.fog = kept.fog;
+        // --fullscreen has opened the window already: the saved setting must not take it back.
+        state.fullscreen = kept.fullscreen || app.window().mode() != teserra::platform::WindowMode::Windowed;
         world.insertResource<lantern::Progress>(kept);
         lantern::showSettings(world);
         lantern::applyProgress(world);
@@ -176,6 +178,15 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
             if (input.wasPressed(Key::M)) {
                 state.muted = !state.muted;
                 requests.volumesChanged = true;
+            }
+            // F11 and the settings' button switch the window; the setting is saved with the others (#615).
+            if (input.wasPressed(Key::F11)) {
+                state.fullscreen = !state.fullscreen;
+            }
+            const bool windowFills = running.window().mode() != teserra::platform::WindowMode::Windowed;
+            if (state.fullscreen != windowFills) {
+                running.window().setMode(state.fullscreen ? teserra::platform::WindowMode::Fullscreen
+                                                          : teserra::platform::WindowMode::Windowed);
             }
             using lantern::RoundPhase;
             // A chief's entrance (#511) is over at a key, a click or a button; the demo does not wait.
@@ -253,11 +264,13 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
             }
             // The menus' settings are kept with the rest.
             if (state.musicVolume != progress.musicVolume || state.effectsVolume != progress.effectsVolume ||
-                state.muted != progress.muted || state.fog != progress.fog) {
+                state.muted != progress.muted || state.fog != progress.fog ||
+                state.fullscreen != progress.fullscreen) {
                 progress.musicVolume = state.musicVolume;
                 progress.effectsVolume = state.effectsVolume;
                 progress.muted = state.muted;
                 progress.fog = state.fog;
+                progress.fullscreen = state.fullscreen;
                 progress.dirty = true;
             }
             if (saving && progress.dirty) {
