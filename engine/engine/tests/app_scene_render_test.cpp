@@ -5,6 +5,7 @@
 #include <teserra/engine/app.hpp>
 #include <teserra/platform/key.hpp>
 #include <teserra/rhi_null/null_device.hpp>
+#include <teserra/scene/lights.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/tilemap.hpp>
@@ -255,4 +256,27 @@ TEST_CASE("App: a sprite showing a destroyed render target is not drawn", "[engi
 
     CHECK(app.run(level) == 0);
     CHECK(level.world().resource<scene::RenderExtraction>().packet.sprites.size() == 1); // only the white one
+}
+
+TEST_CASE("App: the console's render.lighting and --set switch the active scene's lights off and on",
+          "[engine][app][scene][render]") {
+    const std::array argv{"game", "--set", "render.lighting=off"};
+    AppConfig config = nullConfig(3);
+    config.args = {static_cast<int>(argv.size()), argv.data()};
+    App app(config, std::make_unique<test::HeadlessPlatform>());
+    REQUIRE(app.isInitialized());
+    scene::Scene& level = app.scenes().create("level");
+    buildScene(level, whiteTexture(app), 1);
+    CHECK(level.world().resource<scene::AmbientLight>().enabled);
+
+    std::vector<bool> enabled;
+    CHECK(app.run(level, {.update = [&](App& running, f32) {
+                      enabled.push_back(level.world().resource<scene::AmbientLight>().enabled);
+                      if (enabled.size() == 2) {
+                          CHECK(running.console().execute("render.lighting on").ok);
+                      }
+                  }}) == 0);
+
+    // Off from the first frame (the flag), then on again after the console command.
+    CHECK(enabled == std::vector<bool>{false, false, true});
 }
