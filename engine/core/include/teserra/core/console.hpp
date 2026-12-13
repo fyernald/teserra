@@ -168,6 +168,13 @@ public:
     [[nodiscard]] std::string_view help(std::string_view name) const;
     /// The current value of a variable as text, or nothing for a name that is not a variable.
     [[nodiscard]] std::string valueOf(std::string_view name) const;
+    /// The variables flagged `{.saved = true}` as the lines of a script, `name "value"`, sorted by name,
+    /// which executeScript() reads back: what a game writes to a file to keep a player's choices. Cheats are
+    /// left out as they cannot be run while cheats are off.
+    [[nodiscard]] std::string savedVariablesScript() const;
+    /// The names of every command and variable that has no help text, for a test that keeps the console
+    /// documented.
+    [[nodiscard]] std::vector<std::string> undocumented() const;
 
 private:
     struct Command {
