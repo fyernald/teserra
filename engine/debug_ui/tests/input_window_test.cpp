@@ -100,7 +100,9 @@ TEST_CASE("listActions: the rows show the live values", "[debug_ui][input]") {
 }
 
 TEST_CASE("describeSources: an action with several kinds of source reads them in turn", "[debug_ui][input]") {
-    ActionDefinition definition{.name = "mixed", .kind = ActionKind::Button};
+    ActionDefinition definition;
+    definition.name = "mixed";
+    definition.kind = ActionKind::Button;
     CHECK(describeSources(definition) == "none");
     definition.buttons = {Key::E};
     definition.axes = {AxisSource{Key::Q, Key::R}};
