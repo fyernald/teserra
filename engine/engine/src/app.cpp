@@ -608,7 +608,10 @@ void App::watchSceneFile(scene::Scene& scene, std::string path, scene::SceneLoad
 }
 
 void App::refreshReloadedScenes() {
-    const scene::SceneReadOptions options{.assets = &*m_assets};
+    if (!m_assets.has_value()) {
+        return;
+    }
+    const scene::SceneReadOptions options{.assets = &m_assets.value()};
     std::erase_if(m_watchedSceneFiles, [&](const WatchedSceneFile& watched) {
         return !m_scenes.owns(*watched.scene); // the scene was destroyed
     });
