@@ -866,4 +866,134 @@ Result<SceneLoad> readScene(ecs::World& world, const SceneSchema& schema, std::s
     return load;
 }
 
+// ---- reloadScene -----------------------------------------------------------------------------------------
+
+namespace {
+
+// Takes the file's part off `entity`: its instance parts, its place in the hierarchy and its components of
+// the schema. What a game added that the schema does not know stays.
+void clearSceneEntity(ecs::World& world, const SceneSchema& schema, ecs::Entity entity) {
+    if (world.has<PrefabInstance>(entity)) {
+        destroyPrefabParts(world, entity);
+        world.remove<PrefabInstance>(entity);
+    }
+    if (world.has<Parent>(entity)) {
+        removeParent(world, entity);
+    }
+    for (const SceneSchema::Entry& entry : schema.entries()) {
+        if (entry.has(world, entity)) {
+            entry.remove(world, entity);
+        }
+    }
+    if (world.has<UnknownComponents>(entity)) {
+        world.remove<UnknownComponents>(entity);
+    }
+}
+
+// Destroys an entity of an old file, with its instance parts, and sets its children free.
+void destroySceneEntity(ecs::World& world, ecs::Entity entity) {
+    if (world.has<PrefabInstance>(entity)) {
+        destroyPrefabParts(world, entity);
+    }
+    if (world.has<Parent>(entity)) {
+        removeParent(world, entity);
+    }
+    if (const Children* children = world.tryGet<Children>(entity)) {
+        const std::vector<ecs::Entity> kids = children->entities;
+        for (const ecs::Entity child : kids) {
+            if (world.isAlive(child)) {
+                removeParent(world, child);
+            }
+        }
+    }
+    world.destroy(entity);
+}
+
+} // namespace
+
+Result<SceneLoad> reloadScene(ecs::World& world, const SceneSchema& schema, std::string_view json,
+                              const SceneLoad& previous, const SceneReadOptions& options) {
+    Result<detail::ParsedScene> parsed = detail::parseSceneDocument(json, schema, "scene file");
+    if (!parsed) {
+        return Unexpected(parsed.error());
+    }
+    const Result<std::vector<detail::EntryPlan>> planned =
+        detail::planEntries(parsed->root()["entities"], "scene file");
+    if (!planned) {
+        return Unexpected(planned.error());
+    }
+    const std::vector<detail::EntryPlan>& plans = *planned;
+
+    // The entities of the old file by their id, then the ones the new file keeps and the ones it makes.
+    std::unordered_map<u64, ecs::Entity> old;
+    for (const ecs::Entity entity : previous.entities) {
+        if (const StableId* id = world.isAlive(entity) ? world.tryGet<StableId>(entity) : nullptr) {
+            old.emplace(id->value, entity);
+        }
+    }
+    SceneLoad load;
+    load.fileVersion = parsed->fileVersion;
+    detail::IdEntities entities;
+    load.entities.reserve(plans.size());
+    for (const detail::EntryPlan& plan : plans) {
+        ecs::Entity entity;
+        if (const auto found = old.find(plan.id); found != old.end()) {
+            entity = found->second;
+            old.erase(found);
+            clearSceneEntity(world, schema, entity);
+        } else {
+            entity = world.create();
+            world.add<StableId>(entity, StableId{.value = plan.id});
+        }
+        entities.emplace(plan.id, entity);
+        load.entities.push_back(entity);
+    }
+    for (const auto& [id, entity] : old) {
+        destroySceneEntity(world, entity); // the file no longer has it
+    }
+
+    detail::LoadStats stats;
+    const detail::LoadEnv env{
+        .world = world, .schema = schema, .options = options, .entities = entities, .stats = stats};
+    detail::Finishing finishing;
+    for (usize index = 0; index < plans.size(); ++index) {
+        detail::loadEntry(env, finishing, load.entities[index], plans[index].entry,
+                          idToText(plans[index].id));
+    }
+    for (const auto& [entry, entity] : finishing) {
+        entry->finish(world, entity);
+    }
+    load.unknownComponents = stats.unknownComponents;
+    load.skippedMembers = stats.skippedMembers;
+    return load;
+}
+
+// ---- the SceneFile asset ---------------------------------------------------------------------------------
+
+Result<SceneFile> SceneFileLoader::load(assets::AssetLoadContext& /*context*/,
+                                        std::span<const std::byte> bytes) {
+    const Result<assets::JsonDocument> parsed = assets::JsonDocument::parse(bytes);
+    if (!parsed) {
+        return fail(ErrorCode::InvalidData, Module::Scene, "A scene file is JSON: {}",
+                    parsed.error().message);
+    }
+    if (!parsed->root().isObject() || !parsed->root()["entities"].isArray()) {
+        return fail(ErrorCode::InvalidData, Module::Scene,
+                    "A scene file is an object with a list of \"entities\"");
+    }
+    return SceneFile{.json =
+                         std::string(reinterpret_cast<const char*>(bytes.data()),
+                                     bytes.size())}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+}
+
+Result<void> SceneFileLoader::reload(assets::AssetLoadContext& context, std::span<const std::byte> bytes,
+                                     SceneFile& asset) {
+    Result<SceneFile> reloaded = load(context, bytes);
+    if (!reloaded) {
+        return Unexpected(reloaded.error()); // the asset keeps what it had
+    }
+    asset = std::move(*reloaded);
+    return {};
+}
+
 } // namespace teserra::scene

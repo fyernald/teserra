@@ -12,6 +12,7 @@ teserra_add_test(engine
         app_replay_test.cpp
         default_font_test.cpp
         display_settings_test.cpp
+        scene_reload_test.cpp
         input_bindings_test.cpp
         prelude_test.cpp
     DEPENDS engine

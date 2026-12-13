@@ -109,6 +109,10 @@ inline constexpr int kMaxPrefabDepth = 16;
                                              ecs::Entity instance, std::string_view path,
                                              std::string_view valueJson, const SceneReadOptions& options);
 
+/// Destroys the entities under the root of a prefab instance (the entities it was expanded into, and the ones
+/// of the prefabs inside), and leaves the root. Parents are kept consistent.
+void destroyPrefabParts(ecs::World& world, ecs::Entity root);
+
 /// Makes the instances again whose prefab was reloaded (the asset has a newer version than the instance was
 /// made from), or that have a prefab inside that was: the entities under the root are destroyed and made
 /// again from the new file, the overrides of the instance are applied to them, and the root stays the same

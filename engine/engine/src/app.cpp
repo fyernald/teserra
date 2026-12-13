@@ -591,6 +591,50 @@ void App::registerConsole() {
                           m_consoleTimeScale, 0.0F, 4.0F);
 }
 
+void App::watchSceneFile(scene::Scene& scene, std::string path, scene::SceneLoad load) {
+    TESERRA_ASSERT(m_scenes.owns(scene), "App::watchSceneFile() needs a scene created with App::scenes()");
+    if (!m_assets.has_value()) {
+        return;
+    }
+    assets::Asset<scene::SceneFile> asset = m_assets->load<scene::SceneFile>(path);
+    const u32 version = asset.isLoaded() ? asset.version() : 0;
+    m_watchedSceneFiles.push_back({.scene = &scene,
+                                   .path = std::move(path),
+                                   .asset = std::move(asset),
+                                   .version = version,
+                                   .load = std::move(load)});
+}
+
+void App::refreshReloadedScenes() {
+    const scene::SceneReadOptions options{.assets = &*m_assets};
+    std::erase_if(m_watchedSceneFiles, [&](const WatchedSceneFile& watched) {
+        return !m_scenes.owns(*watched.scene); // the scene was destroyed
+    });
+    for (WatchedSceneFile& watched : m_watchedSceneFiles) {
+        if (!watched.asset.isLoaded() || watched.asset.version() == watched.version) {
+            continue;
+        }
+        watched.version = watched.asset.version();
+        Result<scene::SceneLoad> again = scene::reloadScene(watched.scene->world(), m_sceneSchema,
+                                                            watched.asset.get().json, watched.load, options);
+        if (again) {
+            watched.load = std::move(*again);
+            TESERRA_LOG_INFO(LogCategory::App, "Scene file '{}' read again: {} entities", watched.path,
+                             watched.load.entities.size());
+        } else {
+            TESERRA_LOG_WARN(LogCategory::App, "Scene file '{}' was not read again: {}", watched.path,
+                             again.error());
+        }
+    }
+    m_scenes.forEach([&](scene::Scene& scene) {
+        const u32 rebuilt = scene::refreshPrefabInstances(scene.world(), m_sceneSchema, options);
+        if (rebuilt > 0) {
+            TESERRA_LOG_INFO(LogCategory::App, "Scene '{}': {} prefab instances made again", scene.name(),
+                             rebuilt);
+        }
+    });
+}
+
 void App::runConsoleFlags() {
     const CommandLine& args = m_config.args;
     for (int i = 1; i + 1 < args.argc; ++i) {
@@ -829,7 +873,9 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         if (now - m_lastReloadCheck >= m_config.hotReload.interval) {
             TESERRA_PROFILE_SCOPE("Assets hot reload");
             m_lastReloadCheck = now;
-            static_cast<void>(m_assets->reloadChanged());
+            if (m_assets->reloadChanged() > 0) {
+                refreshReloadedScenes();
+            }
         }
     }
 #if TESERRA_WITH_DEBUG_UI

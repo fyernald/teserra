@@ -414,3 +414,132 @@ TEST_CASE("refreshPrefabInstances: a prefab inside a prefab changing makes the o
     CHECK(world.get<Collider>(newSword).size == Vec2{3.0F}); // the override from outside, again
     CHECK(world.isAlive(armed));
 }
+
+namespace {
+
+constexpr std::string_view kLevel = R"({"version": 1, "entities": [
+  {"id": "a", "components": {"Transform": {"position": [1, 0, 0]}, "Collider": {"size": [1, 1]}}},
+  {"id": "b", "components": {"Transform": {"position": [2, 0, 0]}, "Parent": {"entity": "a"}}},
+  {"id": "c", "prefab": "assets://goblin.prefab.json", "components": {"Transform": {"position": [5, 0, 0]}}},
+  {"id": "d", "components": {"Transform": {"position": [9, 0, 0]}}}]})";
+
+// A component of a game that the scene schema does not know.
+struct Touched {};
+
+ecs::Entity withId(ecs::World& world, u64 id) {
+    ecs::Entity found;
+    world.forEachEntity([&](ecs::Entity entity) {
+        const StableId* stable = world.tryGet<StableId>(entity);
+        if (stable != nullptr && stable->value == id && !world.has<PrefabPart>(entity)) {
+            found = entity;
+        }
+    });
+    return found;
+}
+
+} // namespace
+
+TEST_CASE("reloadScene: entities of the file keep their identity, and the file's new content is read",
+          "[scene][scene_file][reload]") {
+    Files game;
+    ecs::World world;
+    const Result<SceneLoad> first = readScene(world, game.schema, kLevel, game.options);
+    REQUIRE(first.has_value());
+    const ecs::Entity a = withId(world, 0xa);
+    const ecs::Entity b = withId(world, 0xb);
+    const ecs::Entity c = withId(world, 0xc);
+    const ecs::Entity d = withId(world, 0xd);
+    REQUIRE_FALSE(d.isNull());
+    world.add<Touched>(a);                                  // added by the game: stays
+    world.get<Transform>(d).position = {50.0F, 0.0F, 0.0F}; // a runtime change to a file entity: lost
+
+    // The file changes: a moves and loses its Collider, b is no longer under a, c is new at another place,
+    // d is gone, and e is new.
+    const Result<SceneLoad> again = reloadScene(world, game.schema, R"({"version": 1, "entities": [
+      {"id": "a", "components": {"Transform": {"position": [7, 0, 0]}}},
+      {"id": "b", "components": {"Transform": {"position": [2, 0, 0]}}},
+      {"id": "c", "prefab": "assets://goblin.prefab.json", "components": {"Transform": {"position": [6, 0, 0]}}},
+      {"id": "e", "components": {"Transform": {"position": [8, 0, 0]}}}]})",
+                                                *first, game.options);
+    REQUIRE(again.has_value());
+    CHECK(again->entities.size() == 4);
+    CHECK(again->skippedMembers == 0);
+    CHECK(withId(world, 0xa) == a); // the same entities
+    CHECK(withId(world, 0xb) == b);
+    CHECK(withId(world, 0xc) == c);
+    CHECK(world.get<Transform>(a).position == Vec3{7.0F, 0.0F, 0.0F});
+    CHECK_FALSE(world.has<Collider>(a));
+    CHECK(world.has<Touched>(a));
+    CHECK_FALSE(world.has<Parent>(b));
+    CHECK((!world.has<Children>(a) || world.get<Children>(a).entities.empty())); // b left a
+    CHECK(world.get<Transform>(c).position == Vec3{6.0F, 0.0F, 0.0F});
+    CHECK(world.get<Children>(c).entities.size() == 1); // the goblin's part, made again
+    CHECK_FALSE(world.isAlive(d));
+    CHECK_FALSE(withId(world, 0xe).isNull());
+    // a, b, c with its part, e: and not the old part of the goblin, nor d.
+    CHECK(world.entityCount() == 5);
+    // The result is what the next reload takes as `previous`, and what a save writes.
+    const Result<std::string> saved = writeScene(world, game.schema, counting());
+    REQUIRE(saved.has_value());
+    CHECK(saved->find("\"prefab\": \"assets://goblin.prefab.json\"") != std::string::npos);
+}
+
+TEST_CASE("reloadScene: a file that cannot be read leaves the world as it is",
+          "[scene][scene_file][reload]") {
+    Files game;
+    ecs::World world;
+    const Result<SceneLoad> first = readScene(world, game.schema, kLevel, game.options);
+    REQUIRE(first.has_value());
+    const usize before = world.entityCount();
+    CHECK_FALSE(reloadScene(world, game.schema, "{not json", *first, game.options).has_value());
+    CHECK_FALSE(reloadScene(world, game.schema, R"({"version": 1, "entities": [{"components": {}}]})", *first,
+                            game.options)
+                    .has_value()); // an entry without an id
+    CHECK(world.entityCount() == before);
+    CHECK(world.get<Transform>(withId(world, 0xa)).position == Vec3{1.0F, 0.0F, 0.0F});
+}
+
+TEST_CASE(
+    "reloadScene: a game's children of a destroyed entity are set free, and a parent gets its children again",
+    "[scene][scene_file][reload]") {
+    Files game;
+    ecs::World world;
+    const Result<SceneLoad> first = readScene(world, game.schema, kLevel, game.options);
+    REQUIRE(first.has_value());
+    const ecs::Entity a = withId(world, 0xa);
+    const ecs::Entity spawned = world.create();
+    world.add<Transform>(spawned);
+    setParent(world, spawned, a); // a game's entity under a file's
+    // `a` is gone from the file.
+    const Result<SceneLoad> again = reloadScene(world, game.schema, R"({"version": 1, "entities": [
+      {"id": "b", "components": {"Transform": {}}}]})",
+                                                *first, game.options);
+    REQUIRE(again.has_value());
+    CHECK_FALSE(world.isAlive(a));
+    CHECK(world.isAlive(spawned));
+    CHECK_FALSE(world.has<Parent>(spawned)); // free, not pointing at a dead entity
+}
+
+TEST_CASE("SceneFileLoader: a scene file is an asset that a changed file reloads",
+          "[scene][scene_file][reload]") {
+    const test::LogCapture logs;
+    Files game;
+    game.files.addTextFile("/game/level.scene.json", kLevel);
+    const assets::Asset<SceneFile> level = game.registry.load<SceneFile>("assets://level.scene.json");
+    REQUIRE(level.isLoaded());
+    CHECK(level.version() == 0);
+    CHECK(level.get().json.find("\"id\": \"c\"") != std::string::npos);
+
+    game.files.addTextFile("/game/level.scene.json", R"({"version": 1, "entities": []})");
+    CHECK(game.registry.reload(level.id()).has_value());
+    CHECK(level.version() == 1);
+    CHECK(level.get().json.find("\"entities\": []") != std::string::npos);
+
+    game.files.addTextFile("/game/level.scene.json", "{oops");
+    CHECK_FALSE(game.registry.reload(level.id()).has_value());
+    CHECK(level.version() == 1); // the asset keeps the text it had
+    game.files.addTextFile("/game/level.scene.json", R"({"version": 1})");
+    CHECK_FALSE(game.registry.reload(level.id()).has_value()); // no list of entities
+}
+
+TESERRA_COMPONENT(Touched, "Touched");
