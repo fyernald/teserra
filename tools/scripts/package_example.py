@@ -87,6 +87,7 @@ PACKAGED_EXAMPLES = (
     "particles",
     "pixel_perfect",
     "tilemap",
+    "platformer",
     "scene_sprites",
     "sprite_stress",
     "textured_quad",
@@ -139,6 +140,12 @@ DESCRIPTIONS = {
         "What you should see: a large tile map that scrolls and zooms on its own, with outlines around the\n"
         "chunks near the center. WASD or the arrows take over, Q and E zoom, Space plants flowers, F1 hides the\n"
         "outlines. The title shows how many chunks were drawn."
+    ),
+    "platformer": (
+        "What you should see: a side-scrolling level with a round orange hero, under mountains, hills and\n"
+        "pines that scroll at different speeds. A and D or the arrows run, Space jumps (hold it for a higher\n"
+        "jump) and coins are picked up by touching them. Z and X zoom the camera, F or touching the flag at\n"
+        "the end blends it to a close-up of the flag and back, R starts over. The title shows the coins."
     ),
     "scene_sprites": (
         "What you should see: a hero on a field of grass with a ring of bobbing coins. WASD or the arrows move\n"
