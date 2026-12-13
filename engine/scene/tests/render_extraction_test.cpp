@@ -15,6 +15,7 @@
 #include <teserra/scene/camera_shake.hpp>
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/collision_debug.hpp>
+#include <teserra/scene/post_process.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/test/allocation_counter.hpp>
