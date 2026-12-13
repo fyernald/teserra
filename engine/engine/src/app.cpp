@@ -572,6 +572,8 @@ void App::registerConsole() {
     m_console.setCheatsEnabled(m_config.cheats);
     m_console.addCommand("quit", "ends the run", [this] { quit(); });
     m_console.addCommand("seed", "prints the seed of this run", [this] { return std::format("{}", m_seed); });
+    m_console.addCommand("exec", "runs the lines of a script file, such as assets://autoexec.cfg",
+                         [this](const std::string& path) { return execConsoleFile(path); });
     m_vsync = m_consoleVsync = m_config.vsync;
     m_console.addVariable("render.vsync", "waits for the display's vertical blank when presenting",
                           m_consoleVsync);
@@ -580,11 +582,11 @@ void App::registerConsole() {
                           "how a fixed-resolution scene fits the window: integer, fit, fill or stretch",
                           m_consoleStretch);
     m_console.addVariable("access.shake", "the share of the camera shake that moves the view, 0 to 1",
-                          m_accessibility.shake, 0.0F, 1.0F);
+                          m_accessibility.shake, 0.0F, 1.0F, {.saved = true});
     m_console.addVariable("access.flash", "the share of sprite flashes that is drawn, 0 to 1",
-                          m_accessibility.flash, 0.0F, 1.0F);
+                          m_accessibility.flash, 0.0F, 1.0F, {.saved = true});
     m_console.addVariable("access.lens", "whether chromatic aberration and distortion run",
-                          m_accessibility.lensEffects);
+                          m_accessibility.lensEffects, {.saved = true});
     m_console.addVariable("render.lighting", "whether the active scene is drawn with its lights and darkness",
                           m_consoleLighting);
     m_console.addVariable("time.scale", "the speed of game time in the active scene, 0 to 4",
@@ -633,850 +635,911 @@ void App::refreshReloadedScenes() {
                              rebuilt);
         }
     });
-}
+    ConsoleResult App::execConsoleFile(std::string_view path) {
+        constexpr u32 kMaxExecDepth = 8; // a script that runs itself ends here
+        if (!m_mounts) {
+            return {.ok = false, .output = "there are no mounts to read files from"};
+        }
+        if (m_execDepth >= kMaxExecDepth) {
+            return {.ok = false, .output = std::format("exec of '{}' is nested too deep", path)};
+        }
+        const Result<std::vector<std::byte>> bytes = m_mounts->readFile(path);
+        if (!bytes) {
+            return {.ok = false, .output = std::format("cannot read '{}': {}", path, bytes.error())};
+        }
+        const std::string text(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+        ++m_execDepth;
+        ConsoleResult result = m_console.executeScript(text);
+        --m_execDepth;
+        return result;
+    }
 
-void App::runConsoleFlags() {
-    const CommandLine& args = m_config.args;
-    for (int i = 1; i + 1 < args.argc; ++i) {
-        if (std::string_view(args.argv[i]) !=
-            "--set") { // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-            continue;
-        }
-        const std::string_view setting =
-            args.argv[++i]; // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-        const usize equals = setting.find('=');
-        if (equals == std::string_view::npos || equals == 0) {
-            TESERRA_LOG_WARN(LogCategory::App, "--set needs name=value, got '{}'", setting);
-            continue;
-        }
-        // The value is one word, whatever it holds.
-        std::string value;
-        for (const char c : setting.substr(equals + 1)) {
-            if (c == '"' || c == '\\') {
-                value += '\\';
+    void App::runConsoleFiles() {
+        for (const std::string& file : {m_config.autoexecFile, m_config.consoleConfigFile}) {
+            if (file.empty() || !m_mounts || !m_mounts->stamp(file).has_value()) {
+                continue; // no file yet is the first run, not a problem
             }
-            value += c;
-        }
-        const ConsoleResult result =
-            m_console.execute(std::format("{} \"{}\"", setting.substr(0, equals), value));
-        if (result.ok) {
-            TESERRA_LOG_INFO(LogCategory::App, "--set: {}", result.output);
-        } else {
-            TESERRA_LOG_WARN(LogCategory::App, "--set {}: {}", setting, result.output);
-        }
-    }
-}
-
-int App::run(const AppCallbacks& callbacks) {
-    if (!isInitialized()) {
-        return 1;
-    }
-    TESERRA_LOG_INFO(LogCategory::App, "Running '{}'", m_config.title);
-    runConsoleFlags(); // after the game added its variables, before the first frame
-
-    TESERRA_PROFILE_THREAD_NAME("Main");
-    // While the window system resizes the window inside a poll (a border dragged on Windows), frames are
-    // drawn from there, so the window shows the game at every size it passes through (#184).
-    m_platform->setLiveResizeHandler([this, &callbacks] { liveResizeFrame(callbacks); });
-    // The first frame's delta starts here; a replay has its own clock, which starts at 0.
-    m_replayClock = std::chrono::nanoseconds{0};
-    m_lastTick = m_player ? m_replayClock : m_platform->clock().now();
-    m_frameTimer.tick(m_lastTick);
-    m_lastReloadCheck = m_platform->clock().now();
-    while (!m_quitting) {
-        runFrame(callbacks);
-    }
-    m_platform->setLiveResizeHandler({});
-    saveReplay();
-    if (!m_config.displaySettingsFile.empty() && m_config.saveDisplaySettingsOnExit) {
-        if (const Result<void> saved = saveDisplaySettings(); !saved) {
-            TESERRA_LOG_WARN(LogCategory::App, "The display settings were not saved: {}", saved.error());
+            const ConsoleResult result = execConsoleFile(file);
+            if (result.ok) {
+                TESERRA_LOG_INFO(LogCategory::App, "Ran {}", file);
+            } else {
+                TESERRA_LOG_WARN(LogCategory::App, "{}: {}", file, result.output);
+            }
         }
     }
 
-    TESERRA_LOG_INFO(LogCategory::App, "'{}' ended after {} frames with exit code {}", m_config.title,
-                     m_frameCount, m_exitCode);
-    return m_exitCode;
-}
-
-int App::run(scene::Scene& scene, const AppCallbacks& callbacks) {
-    TESERRA_ASSERT(m_scenes.owns(scene), "App::run() needs a scene created with App::scenes()");
-    m_scenes.switchTo(scene);
-    m_scenes.beginFrame(); // active before the first frame
-    return run(callbacks);
-}
-
-void App::runFrame(const AppCallbacks& callbacks) {
-    beginFrame();
-    {
-        TESERRA_PROFILE_SCOPE("Poll events");
-        if (m_paused) {
-            m_platform->waitEvents(m_events, m_config.minimizedEventWait); // nothing to draw: do not spin
-        } else {
-            m_platform->pollEvents(m_events);
-        }
-    }
-    // A live resize during the poll may have finished frames of its own; this finishes the last one it
-    // began, with the events that came after.
-    finishFrame(callbacks);
-}
-
-#if TESERRA_WITH_PROFILER
-void App::collectGpuTimings() {
-    if (!m_device) {
-        return;
-    }
-    // Timings arrive a few frames late; each goes to the profiler frame its device frame was recorded in, if
-    // that frame is still in the history.
-    Profiler& profiler = Profiler::instance();
-    m_device->forEachGpuTiming([&](const rhi::GpuTiming& timing) {
-        ProfileFrame* const frame = profiler.frameByIndex(
-            m_profilerFrameOfDeviceFrame[timing.frame % m_profilerFrameOfDeviceFrame.size()]);
-        if (frame == nullptr || frame->gpuZones.size() == Profiler::kMaxGpuZones) {
+    void App::saveConsoleConfig() const {
+        if (m_config.consoleConfigFile.empty() || !m_mounts) {
             return;
         }
-        frame->gpuZones.push_back(ProfileZone{.startNs = timing.startNs,
-                                              .endNs = timing.endNs,
-                                              .name = profiler.intern(timing.name),
-                                              .depth = timing.depth,
-                                              .thread = Profiler::kGpuThread});
-    });
-}
-#endif
-
-void App::beginFrame() {
-    TESERRA_PROFILE_FRAME_MARK();
-#if TESERRA_WITH_PROFILER
-    Profiler::instance().endFrame(); // the engine profiler's frame boundary, read by the Profiler window
-    collectGpuTimings();
-#endif
-    // The frame boundary: a scene switch requested during the previous frame takes effect here. The active
-    // scene stays the same for the rest of the frame, whatever is requested during it.
-    m_scenes.beginFrame();
-    if (scene::Scene* const active = m_scenes.active()) {
-        if (!active->started()) {
-            active->world().resource<Random>().reseed(m_seed);
+        const std::string script = m_console.savedVariablesScript();
+        if (script.empty()) {
+            return; // nothing is flagged saved: leave the file alone
         }
-        active->run(ecs::Phase::Startup); // only the first frame this scene runs
-    }
-    m_input.beginFrame();
-    m_events.clear();
-    m_frameOpen = true;
-}
-
-void App::liveResizeFrame(const AppCallbacks& callbacks) {
-    if (!m_frameOpen) {
-        return; // a frame finished from here quit
-    }
-    // The frame whose poll is underway, with the events so far, ending with the resize; then the next
-    // one, whose events the poll goes on collecting.
-    finishFrame(callbacks);
-    if (!m_quitting) {
-        beginFrame();
-    }
-}
-
-// Without a sound device the mix advances only when it is read: read the frame's worth of samples and drop
-// them, so voices reach their end and free up on time, as they would on a device (#403). A long stall reads
-// at most kMaxOfflineMixSeconds, like a device that skips ahead.
-void App::advanceOfflineMix() {
-    if (m_audio->output() != audio::Output::Offline) {
-        return;
-    }
-    const f32 seconds = std::min(m_frameTimer.deltaSeconds(), kMaxOfflineMixSeconds);
-    const auto frames = static_cast<usize>(seconds * static_cast<f32>(m_audio->sampleRate()));
-    m_offlineMix.resize(frames * m_audio->channels()); // within the capacity reserved at initialization
-    if (!m_offlineMix.empty()) {
-        m_audio->render(m_offlineMix);
-    }
-}
-
-void App::finishFrame(const AppCallbacks& callbacks) {
-    if (!m_frameOpen) {
-        return;
-    }
-    m_frameOpen = false;
-    updateAndRender(callbacks);
-    advanceOfflineMix();
-    m_audio->update();
-    // After the frame's work was submitted: the device keeps GPU objects past the frames in flight.
-    {
-        TESERRA_PROFILE_SCOPE("Assets end frame");
-        m_assets->endFrame();
-    }
-    ++m_frameCount;
-    if (m_config.maxFrames != 0 && m_frameCount >= m_config.maxFrames && !m_quitting) {
-        quit();
-    }
-    if (m_player && m_player->finished() && !m_quitting) {
-        TESERRA_LOG_INFO(LogCategory::App, "The replay ended after {} frames", m_player->frameCount());
-        quit(); // the last recorded frame has run
-    }
-}
-
-void App::updateAndRender(const AppCallbacks& callbacks) {
-#if TESERRA_WITH_DEBUG_UI
-    // The Jobs window's worker count, applied between frames: no job runs now.
-    if (const std::optional<u32> workers = m_jobsWindow.takeRequestedWorkerCount()) {
-        TESERRA_LOG_INFO(LogCategory::App, "Job system: {} worker threads (was {})", *workers,
-                         m_jobs->workerCount());
-        m_jobs->setWorkerCount(*workers);
-    }
-#endif
-    scene::Scene* const active = m_scenes.active();
-    const auto runPhase = [active](ecs::Phase phase) {
-        if (active != nullptr) {
-            active->run(phase);
+        const std::span<const std::byte> bytes = std::as_bytes(std::span(script));
+        if (const Result<void> saved = m_mounts->writeFile(m_config.consoleConfigFile, bytes); !saved) {
+            TESERRA_LOG_WARN(LogCategory::App, "The console variables were not saved: {}", saved.error());
         }
-    };
-
-    std::chrono::nanoseconds frameTime = m_platform->clock().now();
-    if (m_player) {
-        playReplayFrame(frameTime);
     }
-    {
-        TESERRA_PROFILE_SCOPE("Events");
-        for (const platform::Event& event : m_events) {
-#if TESERRA_WITH_DEBUG_UI
-            if (debugUiTakes(event)) {
+
+    void App::runConsoleFlags() {
+        const CommandLine& args = m_config.args;
+        for (int i = 1; i + 1 < args.argc; ++i) {
+            if (std::string_view(args.argv[i]) !=
+                "--set") { // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
                 continue;
             }
+            const std::string_view setting =
+                args.argv[++i]; // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+            const usize equals = setting.find('=');
+            if (equals == std::string_view::npos || equals == 0) {
+                TESERRA_LOG_WARN(LogCategory::App, "--set needs name=value, got '{}'", setting);
+                continue;
+            }
+            // The value is one word, whatever it holds.
+            std::string value;
+            for (const char c : setting.substr(equals + 1)) {
+                if (c == '"' || c == '\\') {
+                    value += '\\';
+                }
+                value += c;
+            }
+            const ConsoleResult result =
+                m_console.execute(std::format("{} \"{}\"", setting.substr(0, equals), value));
+            if (result.ok) {
+                TESERRA_LOG_INFO(LogCategory::App, "--set: {}", result.output);
+            } else {
+                TESERRA_LOG_WARN(LogCategory::App, "--set {}: {}", setting, result.output);
+            }
+        }
+    }
+
+    int App::run(const AppCallbacks& callbacks) {
+        if (!isInitialized()) {
+            return 1;
+        }
+        TESERRA_LOG_INFO(LogCategory::App, "Running '{}'", m_config.title);
+        runConsoleFiles(); // after the game added its variables, before the first frame
+        runConsoleFlags(); // the command line wins over the files
+
+        TESERRA_PROFILE_THREAD_NAME("Main");
+        // While the window system resizes the window inside a poll (a border dragged on Windows), frames are
+        // drawn from there, so the window shows the game at every size it passes through (#184).
+        m_platform->setLiveResizeHandler([this, &callbacks] { liveResizeFrame(callbacks); });
+        // The first frame's delta starts here; a replay has its own clock, which starts at 0.
+        m_replayClock = std::chrono::nanoseconds{0};
+        m_lastTick = m_player ? m_replayClock : m_platform->clock().now();
+        m_frameTimer.tick(m_lastTick);
+        m_lastReloadCheck = m_platform->clock().now();
+        while (!m_quitting) {
+            runFrame(callbacks);
+        }
+        m_platform->setLiveResizeHandler({});
+        saveReplay();
+        saveConsoleConfig();
+        if (!m_config.displaySettingsFile.empty() && m_config.saveDisplaySettingsOnExit) {
+            if (const Result<void> saved = saveDisplaySettings(); !saved) {
+                TESERRA_LOG_WARN(LogCategory::App, "The display settings were not saved: {}", saved.error());
+            }
+        }
+
+        TESERRA_LOG_INFO(LogCategory::App, "'{}' ended after {} frames with exit code {}", m_config.title,
+                         m_frameCount, m_exitCode);
+        return m_exitCode;
+    }
+
+    int App::run(scene::Scene & scene, const AppCallbacks& callbacks) {
+        TESERRA_ASSERT(m_scenes.owns(scene), "App::run() needs a scene created with App::scenes()");
+        m_scenes.switchTo(scene);
+        m_scenes.beginFrame(); // active before the first frame
+        return run(callbacks);
+    }
+
+    void App::runFrame(const AppCallbacks& callbacks) {
+        beginFrame();
+        {
+            TESERRA_PROFILE_SCOPE("Poll events");
+            if (m_paused) {
+                m_platform->waitEvents(m_events, m_config.minimizedEventWait); // nothing to draw: do not spin
+            } else {
+                m_platform->pollEvents(m_events);
+            }
+        }
+        // A live resize during the poll may have finished frames of its own; this finishes the last one it
+        // began, with the events that came after.
+        finishFrame(callbacks);
+    }
+
+#if TESERRA_WITH_PROFILER
+    void App::collectGpuTimings() {
+        if (!m_device) {
+            return;
+        }
+        // Timings arrive a few frames late; each goes to the profiler frame its device frame was recorded in,
+        // if that frame is still in the history.
+        Profiler& profiler = Profiler::instance();
+        m_device->forEachGpuTiming([&](const rhi::GpuTiming& timing) {
+            ProfileFrame* const frame = profiler.frameByIndex(
+                m_profilerFrameOfDeviceFrame[timing.frame % m_profilerFrameOfDeviceFrame.size()]);
+            if (frame == nullptr || frame->gpuZones.size() == Profiler::kMaxGpuZones) {
+                return;
+            }
+            frame->gpuZones.push_back(ProfileZone{.startNs = timing.startNs,
+                                                  .endNs = timing.endNs,
+                                                  .name = profiler.intern(timing.name),
+                                                  .depth = timing.depth,
+                                                  .thread = Profiler::kGpuThread});
+        });
+    }
 #endif
-            m_input.processEvent(event);
-            if (callbacks.onEvent) {
-                callbacks.onEvent(*this, event);
+
+    void App::beginFrame() {
+        TESERRA_PROFILE_FRAME_MARK();
+#if TESERRA_WITH_PROFILER
+        Profiler::instance().endFrame(); // the engine profiler's frame boundary, read by the Profiler window
+        collectGpuTimings();
+#endif
+        // The frame boundary: a scene switch requested during the previous frame takes effect here. The
+        // active scene stays the same for the rest of the frame, whatever is requested during it.
+        m_scenes.beginFrame();
+        if (scene::Scene* const active = m_scenes.active()) {
+            if (!active->started()) {
+                active->world().resource<Random>().reseed(m_seed);
             }
-            if (std::holds_alternative<platform::WindowCloseRequested>(event) && !m_quitting) {
-                quit();
+            active->run(ecs::Phase::Startup); // only the first frame this scene runs
+        }
+        m_input.beginFrame();
+        m_events.clear();
+        m_frameOpen = true;
+    }
+
+    void App::liveResizeFrame(const AppCallbacks& callbacks) {
+        if (!m_frameOpen) {
+            return; // a frame finished from here quit
+        }
+        // The frame whose poll is underway, with the events so far, ending with the resize; then the next
+        // one, whose events the poll goes on collecting.
+        finishFrame(callbacks);
+        if (!m_quitting) {
+            beginFrame();
+        }
+    }
+
+    // Without a sound device the mix advances only when it is read: read the frame's worth of samples and
+    // drop them, so voices reach their end and free up on time, as they would on a device (#403). A long
+    // stall reads at most kMaxOfflineMixSeconds, like a device that skips ahead.
+    void App::advanceOfflineMix() {
+        if (m_audio->output() != audio::Output::Offline) {
+            return;
+        }
+        const f32 seconds = std::min(m_frameTimer.deltaSeconds(), kMaxOfflineMixSeconds);
+        const auto frames = static_cast<usize>(seconds * static_cast<f32>(m_audio->sampleRate()));
+        m_offlineMix.resize(frames * m_audio->channels()); // within the capacity reserved at initialization
+        if (!m_offlineMix.empty()) {
+            m_audio->render(m_offlineMix);
+        }
+    }
+
+    void App::finishFrame(const AppCallbacks& callbacks) {
+        if (!m_frameOpen) {
+            return;
+        }
+        m_frameOpen = false;
+        updateAndRender(callbacks);
+        advanceOfflineMix();
+        m_audio->update();
+        // After the frame's work was submitted: the device keeps GPU objects past the frames in flight.
+        {
+            TESERRA_PROFILE_SCOPE("Assets end frame");
+            m_assets->endFrame();
+        }
+        ++m_frameCount;
+        if (m_config.maxFrames != 0 && m_frameCount >= m_config.maxFrames && !m_quitting) {
+            quit();
+        }
+        if (m_player && m_player->finished() && !m_quitting) {
+            TESERRA_LOG_INFO(LogCategory::App, "The replay ended after {} frames", m_player->frameCount());
+            quit(); // the last recorded frame has run
+        }
+    }
+
+    void App::updateAndRender(const AppCallbacks& callbacks) {
+#if TESERRA_WITH_DEBUG_UI
+        // The Jobs window's worker count, applied between frames: no job runs now.
+        if (const std::optional<u32> workers = m_jobsWindow.takeRequestedWorkerCount()) {
+            TESERRA_LOG_INFO(LogCategory::App, "Job system: {} worker threads (was {})", *workers,
+                             m_jobs->workerCount());
+            m_jobs->setWorkerCount(*workers);
+        }
+#endif
+        scene::Scene* const active = m_scenes.active();
+        const auto runPhase = [active](ecs::Phase phase) {
+            if (active != nullptr) {
+                active->run(phase);
             }
-            if (const auto* resized = std::get_if<platform::WindowResized>(&event)) {
-                if (rhi::Swapchain* swapchain = m_device ? m_device->swapchain() : nullptr) {
-                    swapchain->resize(resized->framebufferSize);
+        };
+
+        std::chrono::nanoseconds frameTime = m_platform->clock().now();
+        if (m_player) {
+            playReplayFrame(frameTime);
+        }
+        {
+            TESERRA_PROFILE_SCOPE("Events");
+            for (const platform::Event& event : m_events) {
+#if TESERRA_WITH_DEBUG_UI
+                if (debugUiTakes(event)) {
+                    continue;
+                }
+#endif
+                m_input.processEvent(event);
+                if (callbacks.onEvent) {
+                    callbacks.onEvent(*this, event);
+                }
+                if (std::holds_alternative<platform::WindowCloseRequested>(event) && !m_quitting) {
+                    quit();
+                }
+                if (const auto* resized = std::get_if<platform::WindowResized>(&event)) {
+                    if (rhi::Swapchain* swapchain = m_device ? m_device->swapchain() : nullptr) {
+                        swapchain->resize(resized->framebufferSize);
+                    }
                 }
             }
         }
-    }
-    m_actions.update(m_input);
+        m_actions.update(m_input);
 
-    m_frameTimer.tick(frameTime);
-    if (m_recorder) {
-        m_recorder->recordFrame(frameTime - m_lastTick, m_events.events());
-    }
-    m_lastTick = frameTime;
-    // Without an image, the frame stops here: the simulation pauses until the window is restored.
-    m_paused = hasNoImage();
-    if (m_paused) {
-        return;
-    }
-    if (m_config.hotReload.enabled && m_assets.has_value()) {
-        const std::chrono::nanoseconds now = m_platform->clock().now();
-        if (now - m_lastReloadCheck >= m_config.hotReload.interval) {
-            TESERRA_PROFILE_SCOPE("Assets hot reload");
-            m_lastReloadCheck = now;
-            if (m_assets->reloadChanged() > 0) {
-                refreshReloadedScenes();
-            }
+        m_frameTimer.tick(frameTime);
+        if (m_recorder) {
+            m_recorder->recordFrame(frameTime - m_lastTick, m_events.events());
         }
-    }
-#if TESERRA_WITH_DEBUG_UI
-    m_frameTimes[m_frameTimeNext] = m_frameTimer.deltaSeconds() * 1000.0F;
-    m_frameTimeNext = (m_frameTimeNext + 1) % kFrameTimeCount;
-    m_frameTimesRecorded = std::min(m_frameTimesRecorded + 1, kFrameTimeCount);
-    beginDebugUiFrame();
-#endif
-    if (m_consoleVsync != m_vsync) {
-        setVsync(m_consoleVsync); // the console's `render.vsync` changed
-    }
-    if (m_window->mode() == platform::WindowMode::Windowed && !m_window->isMinimized()) {
-        // What displaySettings() says about the window once it goes fullscreen.
-        if (const UVec2 size = m_window->windowSize(); size.x > 0 && size.y > 0) {
-            m_windowedSize = size;
-        }
-    }
-    if (m_consoleStretch != stretchModeName(stretchMode())) {
-        // The console's `render.stretch` changed: a name that is none of the modes is put back.
-        if (const std::optional<renderer::StretchMode> mode =
-                renderer::stretchModeFromName(m_consoleStretch)) {
-            setStretchMode(*mode);
-        } else {
-            TESERRA_LOG_WARN(LogCategory::App, "render.stretch: '{}' is not integer, fit, fill or stretch",
-                             m_consoleStretch);
-            m_consoleStretch = stretchModeName(stretchMode());
-        }
-    }
-    if (active != nullptr) {
-        if (m_consoleTimeScale != m_appliedTimeScale) {
-            active->time().setTimeScale(m_consoleTimeScale); // the console's `time.scale` changed
-            m_appliedTimeScale = m_consoleTimeScale;
-        }
-        active->time().advance(m_frameTimer.deltaSeconds(), m_fixedStep.stepSeconds());
-        ecs::World& world = active->world();
-        if (m_consoleLighting != m_appliedLighting) {
-            if (auto* ambient = world.tryResource<scene::AmbientLight>()) {
-                ambient->enabled = m_consoleLighting; // the console's `render.lighting` changed
-            }
-            m_appliedLighting = m_consoleLighting;
-        }
-        if (platform::Input* input = world.tryResource<platform::Input>()) {
-            *input = m_input; // keeps the capacity of its text
-        } else {
-            world.insertResource<platform::Input>(m_input);
-        }
-        if (scene::AccessibilitySettings* settings = world.tryResource<scene::AccessibilitySettings>()) {
-            *settings = m_accessibility;
-        }
-        if (platform::InputActions* actions = world.tryResource<platform::InputActions>()) {
-            *actions = m_actions;
-        } else {
-            world.insertResource<platform::InputActions>(m_actions);
-        }
-        // What the UI lays out on and where the mouse is.
-        if (scene::UiScreen* screen = world.tryResource<scene::UiScreen>()) {
-            const rhi::Swapchain* swapchain = m_device ? m_device->swapchain() : nullptr;
-            screen->outputSize = swapchain != nullptr ? swapchain->size() : UVec2{0U};
-            screen->windowSize = m_window ? m_window->windowSize() : UVec2{0U};
-            screen->mousePosition = m_input.mousePosition();
-            screen->mouseDown = m_input.isDown(platform::MouseButton::Left);
-            screen->mousePressed = m_input.wasPressed(platform::MouseButton::Left);
-            screen->mouseReleased = m_input.wasReleased(platform::MouseButton::Left);
-            fillUiNavigation(*screen);
-        }
-        if (world.tryResource<audio::Audio>() == nullptr) {
-            world.insertResource<audio::Audio>(audio::Audio{.engine = m_audio.get()});
-        }
-        if (world.tryResource<scene::DefaultFont>() == nullptr) {
-            world.insertResource<scene::DefaultFont>(scene::DefaultFont{.font = m_defaultFont});
-        }
-        // Waves of parallel() systems run on the App's workers (threading.md); the Jobs window can turn it
-        // off.
-        active->systems().setJobSystem(m_jobs.get());
-        active->systems().setParallel(m_parallelSystems);
-    }
-    runPhase(ecs::Phase::PreUpdate);
-
-    // Fixed steps run on game time: slowed, stopped or frozen like the scene's.
-    std::chrono::nanoseconds gameDelta = m_frameTimer.delta();
-    if (active != nullptr && active->time().deltaSeconds() != active->time().unscaledDeltaSeconds()) {
-        gameDelta = std::chrono::duration_cast<std::chrono::nanoseconds>(
-            std::chrono::duration<f32>(active->time().deltaSeconds()));
-    }
-    const u32 steps = m_fixedStep.advance(gameDelta);
-#if TESERRA_WITH_DEBUG_UI
-    m_lastFixedSteps = steps;
-#endif
-    if (m_fixedStep.lastDroppedSteps() != 0) {
-        TESERRA_LOG_WARN(LogCategory::App, "Frame took {} ms: skipped {} fixed steps to catch up",
-                         std::chrono::duration_cast<std::chrono::milliseconds>(m_frameTimer.delta()).count(),
-                         m_fixedStep.lastDroppedSteps());
-    }
-    for (u32 step = 0; step < steps; ++step) {
-        runPhase(ecs::Phase::FixedUpdate);
-        if (callbacks.fixedUpdate) {
-            callbacks.fixedUpdate(*this, m_fixedStep.stepSeconds());
-        }
-    }
-
-    runPhase(ecs::Phase::Update);
-    if (callbacks.update) {
-        callbacks.update(*this, m_frameTimer.deltaSeconds());
-    }
-    runPhase(ecs::Phase::PostUpdate);
-    if (active != nullptr) {
-        if (auto* extraction = active->world().tryResource<scene::RenderExtraction>()) {
-            const rhi::Swapchain* swapchain = m_device ? m_device->swapchain() : nullptr;
-            const UVec2 outputSize = swapchain != nullptr ? swapchain->size() : UVec2{0U};
-            // The App's renderer draws the scene unless the game renders itself.
-            const renderer::Renderer* drawer = m_device && !callbacks.render ? &renderer() : nullptr;
-            extraction->targetSize = drawer != nullptr ? drawer->sceneSize(outputSize) : outputSize;
-            extraction->renderer = drawer;
-            if (m_device && !m_chunkMeshes) {
-                m_chunkMeshes = std::make_unique<renderer::ChunkMeshCache>(*m_device);
-            }
-            extraction->chunkMeshes = m_chunkMeshes.get();
-        }
-    }
-    runPhase(ecs::Phase::Extract);
-#if TESERRA_WITH_DEBUG_UI
-    endDebugUiFrame();
-#endif
-
-    render(callbacks, active);
-    runPhase(ecs::Phase::Last);
-}
-
-void App::render(const AppCallbacks& callbacks, scene::Scene* active) {
-    if (!m_device) {
-        return;
-    }
-    TESERRA_PROFILE_SCOPE("Render");
-    rhi::Device& device = *m_device;
-    rhi::Swapchain* swapchain = device.swapchain();
-#if TESERRA_WITH_PROFILER
-    // GPU timings of this device frame belong to the profiler frame being recorded now (#371).
-    device.setGpuTiming(Profiler::instance().isRecording());
-    m_profilerFrameOfDeviceFrame[device.frameNumber() % m_profilerFrameOfDeviceFrame.size()] =
-        Profiler::instance().currentFrameIndex();
-#endif
-    device.beginFrame();
-    m_backbuffer = swapchain != nullptr ? swapchain->acquireNextImage() : rhi::TextureHandle{};
-    // Without an image (minimized window), there is nothing to render into or present this frame.
-    if (!m_backbuffer.isNull()) {
-        rhi::CommandList& commands = device.acquireCommandList();
-        const scene::RenderExtraction* extraction =
-            active != nullptr ? active->world().tryResource<scene::RenderExtraction>() : nullptr;
-        renderer::Renderer* sceneDrawer = !callbacks.render && extraction != nullptr ? &renderer() : nullptr;
-        if (callbacks.render) {
-            callbacks.render(*this, commands);
-        } else if (sceneDrawer != nullptr) {
-            sceneDrawer->render(
-                extraction->packet,
-                {.texture = m_backbuffer, .format = swapchain->format(), .size = swapchain->size()},
-                commands);
-        } else {
-            commands.beginRenderPass(
-                {.colorAttachments = {{.texture = m_backbuffer, .loadOp = rhi::LoadOp::Clear}}});
-            commands.endRenderPass();
-        }
-#if TESERRA_WITH_DEBUG_UI
-        renderDebugUi({.texture = m_backbuffer, .format = swapchain->format(), .size = swapchain->size()},
-                      commands);
-#endif
-        device.submit(commands);
-        // With vsync, presenting is what paces the loop.
-        TESERRA_PROFILE_SCOPE("Present");
-        swapchain->present();
-    }
-    m_backbuffer = {};
-    device.endFrame();
-}
-
-bool App::hasNoImage() const noexcept {
-    const rhi::Swapchain* swapchain = m_device ? m_device->swapchain() : nullptr;
-    return swapchain != nullptr && (swapchain->size().x == 0 || swapchain->size().y == 0);
-}
-
-renderer::Renderer& App::renderer() {
-    // The message is formatted only when the assertion fails, and then m_initError holds the error.
-    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-    TESERRA_ASSERT(isInitialized(), "The App failed to initialize: {}", *m_initError);
-    TESERRA_ASSERT(m_renderer != nullptr, "The App has no renderer: AppConfig::backend is std::nullopt");
-    return *m_renderer;
-}
-
-void App::fillUiNavigation(scene::UiScreen& screen) {
-    const std::optional<u32> pad = m_input.firstGamepad();
-    const Vec2 stick = pad ? m_input.stick(*pad, platform::GamepadStick::Left) : Vec2{0.0F};
-    // The stick counts once when it goes past half way, until it comes back.
-    const auto held = [](f32 value) { return value > 0.5F; };
-    const bool up = held(stick.y);
-    const bool down = held(-stick.y);
-    const bool left = held(-stick.x);
-    const bool right = held(stick.x);
-    const auto pressed = [&](platform::Key key, platform::GamepadButton button) {
-        return m_input.wasPressed(key) || (pad && m_input.wasPressed(*pad, button));
-    };
-    screen.navUp = pressed(platform::Key::Up, platform::GamepadButton::DpadUp) || (up && !m_uiStickWas.up);
-    screen.navDown =
-        pressed(platform::Key::Down, platform::GamepadButton::DpadDown) || (down && !m_uiStickWas.down);
-    screen.navLeft =
-        pressed(platform::Key::Left, platform::GamepadButton::DpadLeft) || (left && !m_uiStickWas.left);
-    screen.navRight =
-        pressed(platform::Key::Right, platform::GamepadButton::DpadRight) || (right && !m_uiStickWas.right);
-    screen.confirm = pressed(platform::Key::Enter, platform::GamepadButton::South);
-    m_uiStickWas = {.left = left, .up = up, .right = right, .down = down};
-}
-
-Result<void> App::createRenderer() {
-    TESERRA_TRY_ASSIGN(std::unique_ptr<renderer::Renderer> created,
-                       renderer::Renderer::create(*m_device, {.scene = m_config.sceneTarget}));
-    TESERRA_TRY_ASSIGN(
-        std::unique_ptr<renderer::SpritePass> sprites,
-        renderer::SpritePass::create(*m_device, created->frameGroupLayout(), m_config.spritePass));
-#if TESERRA_WITH_DEBUG_UI
-    m_spritePass = sprites.get();
-#endif
-    // The game UI draws with the sprite pass's pipelines, after the scene is composited.
-    auto ui = std::make_unique<renderer::UiPass>(*sprites);
-    created->addPass(std::move(sprites));
-    created->addOverlayPass(std::move(ui));
-    TESERRA_TRY_ASSIGN(std::unique_ptr<renderer::DebugPass> debug,
-                       renderer::DebugPass::create(*m_device, created->frameGroupLayout()));
-#if TESERRA_WITH_DEBUG_UI
-    m_debugPass = debug.get();
-#endif
-    created->addPass(std::move(debug));
-    m_renderer = std::move(created);
-    return {};
-}
-
-void App::quit(int exitCode) noexcept {
-    m_quitting = true;
-    m_exitCode = exitCode;
-}
-
-Result<void> App::mountAssets() {
-    platform::FileSystem& fileSystem = m_platform->fileSystem();
-    assets::MountTable& mounts = m_mounts.emplace(fileSystem);
-    TESERRA_TRY_ASSIGN(const std::string executableDirectory, fileSystem.executableDirectory());
-
-    for (const AssetMount& mount : m_config.mounts) {
-        // An empty directory stays empty, so that mount() reports it.
-        const std::string directory = mount.directory.empty() || isAbsoluteDirectory(mount.directory)
-                                          ? mount.directory
-                                          : executableDirectory + '/' + mount.directory;
-        TESERRA_TRY(mounts.mount(mount.scheme, directory));
-        if (!fileSystem.exists(directory)) {
-            return fail(ErrorCode::NotFound, Module::App,
-                        "The directory '{}' mounted as '{}://' does not exist", directory, mount.scheme);
-        }
-    }
-    for (const std::string_view scheme : kDefaultMounts) {
-        if (!mounts.directory(scheme).has_value()) {
-            TESERRA_TRY(mounts.mount(scheme, executableDirectory + '/' + std::string(scheme)));
-        }
-    }
-    if (!m_config.userDataName.empty() && !mounts.directory(kUserMount).has_value()) {
-        // A game that cannot save still runs.
-        if (Result<std::string> directory = fileSystem.userDataDirectory(m_config.userDataName); directory) {
-            TESERRA_TRY(mounts.mount(kUserMount, *directory));
-        } else {
-            TESERRA_LOG_WARN(LogCategory::App, "No user:// for saves and settings: {}", directory.error());
-        }
-    }
-    return {};
-}
-
-platform::Platform& App::platform() {
-    TESERRA_ASSERT(isInitialized(), "The App failed to initialize: {}", *m_initError);
-    return *m_platform;
-}
-
-assets::AssetRegistry& App::assets() {
-    TESERRA_ASSERT(isInitialized(), "The App failed to initialize: {}", *m_initError);
-    return *m_assets;
-}
-
-JobSystem& App::jobs() {
-    // The message is formatted only when the assertion fails, and then m_initError holds the error.
-    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-    TESERRA_ASSERT(isInitialized(), "The App failed to initialize: {}", *m_initError);
-    return *m_jobs;
-}
-
-audio::AudioEngine& App::audio() {
-    TESERRA_ASSERT(isInitialized(), "The App failed to initialize: {}", *m_initError);
-    return *m_audio;
-}
-
-assets::MountTable& App::mounts() {
-    TESERRA_ASSERT(isInitialized(), "The App failed to initialize: {}", *m_initError);
-    return *m_mounts;
-}
-
-platform::Window& App::window() {
-    TESERRA_ASSERT(isInitialized(), "The App failed to initialize: {}", *m_initError);
-    return *m_window;
-}
-
-#if TESERRA_WITH_DEBUG_UI
-debugui::DebugUi& App::debugUi() {
-    TESERRA_ASSERT(isInitialized(), "The App failed to initialize: {}", *m_initError);
-    TESERRA_ASSERT(m_debugUi != nullptr, "The debug UI is disabled: AppConfig::debugUi.enabled is false");
-    return *m_debugUi;
-}
-
-debugui::LogConsole& App::logConsole() {
-    TESERRA_ASSERT(isInitialized(), "The App failed to initialize: {}", *m_initError);
-    TESERRA_ASSERT(m_logConsole != nullptr, "The debug UI is disabled: AppConfig::debugUi.enabled is false");
-    return *m_logConsole;
-}
-
-void App::setDebugUiOpen(bool open) {
-    if (m_debugUi == nullptr || open == m_debugUiOpen) {
-        return;
-    }
-    m_debugUiOpen = open;
-    if (open) {
-        // ImGui saw no input while closed: keys and buttons it thinks held are released, and the cursor is
-        // where the game's input last saw it.
-        m_debugUi->processEvent(platform::FocusChanged{.focused = false});
-        m_debugUi->processEvent(platform::FocusChanged{.focused = true});
-        m_debugUi->processEvent(platform::MouseMoved{.position = m_input.mousePosition()});
-    }
-}
-
-bool App::debugUiTakes(const platform::Event& event) {
-    if (m_debugUi == nullptr) {
-        return false;
-    }
-    const platform::Key toggleKey = m_config.debugUi.toggleKey;
-    if (const auto* key = std::get_if<platform::KeyChanged>(&event);
-        key != nullptr && toggleKey != platform::Key::Unknown && key->key == toggleKey) {
-        if (key->down && !key->repeat) {
-            setDebugUiOpen(!m_debugUiOpen);
-            m_dropToggleText = true;
-        }
-        return true;
-    }
-    // The text the toggle key typed comes right after its press.
-    if (std::exchange(m_dropToggleText, false) && std::holds_alternative<platform::TextEntered>(event)) {
-        return true;
-    }
-    if (!m_debugUiOpen) {
-        return false;
-    }
-    m_debugUi->processEvent(event);
-    // As of the debug UI's last frame, like ImGui's own backends. Releases always reach the game, so that
-    // nothing it saw pressed stays held.
-    const bool mouse = m_debugUi->wantsMouse();
-    const bool keyboard = m_debugUi->wantsKeyboard();
-    if (const auto* button = std::get_if<platform::MouseButtonChanged>(&event)) {
-        return mouse && button->down;
-    }
-    if (std::holds_alternative<platform::MouseScrolled>(event)) {
-        return mouse;
-    }
-    if (const auto* key = std::get_if<platform::KeyChanged>(&event)) {
-        return keyboard && key->down;
-    }
-    if (std::holds_alternative<platform::TextEntered>(event)) {
-        return keyboard;
-    }
-    return false;
-}
-
-void App::beginDebugUiFrame() {
-    m_debugUiBuilt = false;
-    if (m_debugUi == nullptr || !m_debugUiOpen) {
-        return;
-    }
-    TESERRA_PROFILE_SCOPE("Debug UI begin frame");
-    const UVec2 windowSize = m_window->windowSize();
-    const UVec2 framebufferSize = m_window->framebufferSize();
-    const Vec2 scale =
-        windowSize.x != 0 && windowSize.y != 0 ? Vec2(framebufferSize) / Vec2(windowSize) : Vec2{1.0F};
-    m_debugUi->beginFrame(Vec2(windowSize), scale, m_frameTimer.deltaSeconds());
-}
-
-void App::endDebugUiFrame() {
-    if (m_debugUi == nullptr || !m_debugUi->inFrame()) {
-        return;
-    }
-    TESERRA_PROFILE_SCOPE("Debug UI end frame");
-    if (m_debugUiOpen) { // the game may have closed it during the frame
-        m_debugUi->drawWindows();
-    }
-    m_debugUi->endFrame();
-    m_debugUiBuilt = m_debugUiOpen;
-}
-
-void App::renderDebugUi(const renderer::FrameTarget& output, rhi::CommandList& commands) {
-    if (!m_debugUiBuilt || m_debugRendererFailed) {
-        return;
-    }
-    if (m_debugRenderer == nullptr) {
-        const auto create = [&]() -> Result<void> {
-            // ImGui's vertices and indices; a busy debug UI uses a few hundred kilobytes a frame.
-            TESERRA_TRY_ASSIGN(
-                m_debugRenderer,
-                renderer::Renderer::create(*m_device, {.uploadBytesPerFrame = u64{2} * 1024 * 1024}));
-            TESERRA_TRY_ASSIGN(std::unique_ptr<debugui::ImGuiPass> pass,
-                               debugui::ImGuiPass::create(*m_device));
-            m_imguiPass = pass.get();
-            m_debugRenderer->addOverlayPass(std::move(pass));
-            return {};
-        };
-        if (Result<void> created = create(); !created) {
-            TESERRA_LOG_ERROR(LogCategory::App, "Cannot create the debug UI's renderer: {}", created.error());
-            m_debugRenderer.reset();
-            m_imguiPass = nullptr;
-            m_debugRendererFailed = true;
+        m_lastTick = frameTime;
+        // Without an image, the frame stops here: the simulation pauses until the window is restored.
+        m_paused = hasNoImage();
+        if (m_paused) {
             return;
         }
-    }
-    TESERRA_PROFILE_SCOPE("Debug UI");
-    m_imguiPass->setDrawData(m_debugUi->drawData());
-    m_debugRenderer->renderOverlays(output, commands);
-}
-
-void App::drawStatsWindow() {
-    const usize count = m_frameTimesRecorded;
-    f32 total = 0.0F;
-    f32 longest = 0.0F;
-    for (usize i = 0; i < count; ++i) {
-        total += m_frameTimes[i];
-        longest = std::max(longest, m_frameTimes[i]);
-    }
-    const f32 average = count != 0 ? total / static_cast<f32>(count) : 0.0F;
-    ImGui::Text("%.0f FPS (%.2f ms)", static_cast<double>(average > 0.0F ? 1000.0F / average : 0.0F),
-                static_cast<double>(average));
-    // Oldest first: once the ring is full, the next slot holds the oldest time.
-    const int offset = count == kFrameTimeCount ? static_cast<int>(m_frameTimeNext) : 0;
-    ImGui::PlotLines("##frame times", m_frameTimes.data(), static_cast<int>(count), offset, "frame ms", 0.0F,
-                     std::max(longest * 1.25F, 1000.0F / 30.0F), ImVec2(0.0F, ImGui::GetFontSize() * 4.0F));
-    ImGui::Text("Fixed steps this frame: %u", m_lastFixedSteps);
-    if (const scene::Scene* active = m_scenes.active()) {
-        ImGui::Text("Scene: %.*s, %llu entities", static_cast<int>(active->name().size()),
-                    active->name().data(), static_cast<unsigned long long>(active->world().entityCount()));
-    } else {
-        ImGui::TextUnformatted("Scene: none");
-    }
-    const UVec2 windowSize = m_window->windowSize();
-    const UVec2 framebufferSize = m_window->framebufferSize();
-    ImGui::Text("Window %u x %u, framebuffer %u x %u", windowSize.x, windowSize.y, framebufferSize.x,
-                framebufferSize.y);
-    const char* output = m_audio->output() == audio::Output::Device ? "sound device"
-                         : m_config.audio.enabled                   ? "no sound device"
-                                                                    : "audio off";
-    ImGui::Text("Audio: %u of %u voices, %s", m_audio->voiceCount(), m_audio->maxVoices(), output);
-}
-
-// The Display window (#615): the window mode, the monitor and its video mode, and vsync, next to the
-// Renderer window. The choices go through Window::setMode() and App::setVsync(), as a game's own menu would.
-void App::drawDisplayWindow() {
-    const std::vector<platform::MonitorInfo> monitors = m_platform->monitors();
-    const platform::WindowMode mode = m_window->mode();
-    ImGui::SeparatorText("Window");
-    const UVec2 size = m_window->windowSize();
-    const UVec2 pixels = m_window->framebufferSize();
-    ImGui::Text("Size: %u x %u (%u x %u pixels)", size.x, size.y, pixels.x, pixels.y);
-
-    // The monitor and the video mode the next fullscreen switch uses; the window's own monitor until chosen.
-    const int onMonitor = static_cast<int>(m_window->monitorIndex());
-    const int chosen = m_displayMonitor >= 0 && static_cast<usize>(m_displayMonitor) < monitors.size()
-                           ? m_displayMonitor
-                           : onMonitor;
-    const auto monitorLabel = [&](int index) {
-        const auto at = static_cast<usize>(index);
-        if (at >= monitors.size()) {
-            return std::string("(no monitor)");
-        }
-        const platform::MonitorInfo& monitor = monitors[at];
-        return std::format("{}: {} ({} x {} at {} Hz)", index, monitor.name, monitor.videoMode.size.x,
-                           monitor.videoMode.size.y, monitor.videoMode.refreshRate);
-    };
-
-    std::optional<platform::WindowMode> wanted;
-    if (ImGui::BeginCombo("Mode", std::string(platform::windowModeName(mode)).c_str())) {
-        for (const platform::WindowMode candidate :
-             {platform::WindowMode::Windowed, platform::WindowMode::Fullscreen,
-              platform::WindowMode::ExclusiveFullscreen}) {
-            if (ImGui::Selectable(std::string(platform::windowModeName(candidate)).c_str(),
-                                  candidate == mode)) {
-                wanted = candidate;
+        if (m_config.hotReload.enabled && m_assets.has_value()) {
+            const std::chrono::nanoseconds now = m_platform->clock().now();
+            if (now - m_lastReloadCheck >= m_config.hotReload.interval) {
+                TESERRA_PROFILE_SCOPE("Assets hot reload");
+                m_lastReloadCheck = now;
+                if (m_assets->reloadChanged() > 0) {
+                    refreshReloadedScenes();
+                }
             }
         }
-        ImGui::EndCombo();
-    }
-    bool monitorChanged = false;
-    if (!monitors.empty() && ImGui::BeginCombo("Monitor", monitorLabel(chosen).c_str())) {
-        for (int index = 0; static_cast<usize>(index) < monitors.size(); ++index) {
-            if (ImGui::Selectable(monitorLabel(index).c_str(), index == chosen)) {
-                m_displayMonitor = index;
-                m_displayVideoMode = -1;
-                monitorChanged = true;
+#if TESERRA_WITH_DEBUG_UI
+        m_frameTimes[m_frameTimeNext] = m_frameTimer.deltaSeconds() * 1000.0F;
+        m_frameTimeNext = (m_frameTimeNext + 1) % kFrameTimeCount;
+        m_frameTimesRecorded = std::min(m_frameTimesRecorded + 1, kFrameTimeCount);
+        beginDebugUiFrame();
+#endif
+        if (m_consoleVsync != m_vsync) {
+            setVsync(m_consoleVsync); // the console's `render.vsync` changed
+        }
+        if (m_window->mode() == platform::WindowMode::Windowed && !m_window->isMinimized()) {
+            // What displaySettings() says about the window once it goes fullscreen.
+            if (const UVec2 size = m_window->windowSize(); size.x > 0 && size.y > 0) {
+                m_windowedSize = size;
             }
         }
-        ImGui::EndCombo();
-    }
-    // The video modes of the chosen monitor, for exclusive fullscreen: the monitor's own, or one of its list.
-    bool videoModeChanged = false;
-    if (!monitors.empty() && static_cast<usize>(chosen) < monitors.size()) {
-        const std::vector<platform::VideoMode>& modes = monitors[static_cast<usize>(chosen)].videoModes;
-        const auto modeLabel = [&](int index) {
-            if (index < 0 || static_cast<usize>(index) >= modes.size()) {
-                return std::string("the monitor's current mode");
+        if (m_consoleStretch != stretchModeName(stretchMode())) {
+            // The console's `render.stretch` changed: a name that is none of the modes is put back.
+            if (const std::optional<renderer::StretchMode> mode =
+                    renderer::stretchModeFromName(m_consoleStretch)) {
+                setStretchMode(*mode);
+            } else {
+                TESERRA_LOG_WARN(LogCategory::App,
+                                 "render.stretch: '{}' is not integer, fit, fill or stretch",
+                                 m_consoleStretch);
+                m_consoleStretch = stretchModeName(stretchMode());
             }
-            const platform::VideoMode& video = modes[static_cast<usize>(index)];
-            return std::format("{} x {} at {} Hz", video.size.x, video.size.y, video.refreshRate);
+        }
+        if (active != nullptr) {
+            if (m_consoleTimeScale != m_appliedTimeScale) {
+                active->time().setTimeScale(m_consoleTimeScale); // the console's `time.scale` changed
+                m_appliedTimeScale = m_consoleTimeScale;
+            }
+            active->time().advance(m_frameTimer.deltaSeconds(), m_fixedStep.stepSeconds());
+            ecs::World& world = active->world();
+            if (m_consoleLighting != m_appliedLighting) {
+                if (auto* ambient = world.tryResource<scene::AmbientLight>()) {
+                    ambient->enabled = m_consoleLighting; // the console's `render.lighting` changed
+                }
+                m_appliedLighting = m_consoleLighting;
+            }
+            if (platform::Input* input = world.tryResource<platform::Input>()) {
+                *input = m_input; // keeps the capacity of its text
+            } else {
+                world.insertResource<platform::Input>(m_input);
+            }
+            if (scene::AccessibilitySettings* settings = world.tryResource<scene::AccessibilitySettings>()) {
+                *settings = m_accessibility;
+            }
+            if (platform::InputActions* actions = world.tryResource<platform::InputActions>()) {
+                *actions = m_actions;
+            } else {
+                world.insertResource<platform::InputActions>(m_actions);
+            }
+            // What the UI lays out on and where the mouse is.
+            if (scene::UiScreen* screen = world.tryResource<scene::UiScreen>()) {
+                const rhi::Swapchain* swapchain = m_device ? m_device->swapchain() : nullptr;
+                screen->outputSize = swapchain != nullptr ? swapchain->size() : UVec2{0U};
+                screen->windowSize = m_window ? m_window->windowSize() : UVec2{0U};
+                screen->mousePosition = m_input.mousePosition();
+                screen->mouseDown = m_input.isDown(platform::MouseButton::Left);
+                screen->mousePressed = m_input.wasPressed(platform::MouseButton::Left);
+                screen->mouseReleased = m_input.wasReleased(platform::MouseButton::Left);
+                fillUiNavigation(*screen);
+            }
+            if (world.tryResource<audio::Audio>() == nullptr) {
+                world.insertResource<audio::Audio>(audio::Audio{.engine = m_audio.get()});
+            }
+            if (world.tryResource<scene::DefaultFont>() == nullptr) {
+                world.insertResource<scene::DefaultFont>(scene::DefaultFont{.font = m_defaultFont});
+            }
+            // Waves of parallel() systems run on the App's workers (threading.md); the Jobs window can turn
+            // it off.
+            active->systems().setJobSystem(m_jobs.get());
+            active->systems().setParallel(m_parallelSystems);
+        }
+        runPhase(ecs::Phase::PreUpdate);
+
+        // Fixed steps run on game time: slowed, stopped or frozen like the scene's.
+        std::chrono::nanoseconds gameDelta = m_frameTimer.delta();
+        if (active != nullptr && active->time().deltaSeconds() != active->time().unscaledDeltaSeconds()) {
+            gameDelta = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::duration<f32>(active->time().deltaSeconds()));
+        }
+        const u32 steps = m_fixedStep.advance(gameDelta);
+#if TESERRA_WITH_DEBUG_UI
+        m_lastFixedSteps = steps;
+#endif
+        if (m_fixedStep.lastDroppedSteps() != 0) {
+            TESERRA_LOG_WARN(
+                LogCategory::App, "Frame took {} ms: skipped {} fixed steps to catch up",
+                std::chrono::duration_cast<std::chrono::milliseconds>(m_frameTimer.delta()).count(),
+                m_fixedStep.lastDroppedSteps());
+        }
+        for (u32 step = 0; step < steps; ++step) {
+            runPhase(ecs::Phase::FixedUpdate);
+            if (callbacks.fixedUpdate) {
+                callbacks.fixedUpdate(*this, m_fixedStep.stepSeconds());
+            }
+        }
+
+        runPhase(ecs::Phase::Update);
+        if (callbacks.update) {
+            callbacks.update(*this, m_frameTimer.deltaSeconds());
+        }
+        runPhase(ecs::Phase::PostUpdate);
+        if (active != nullptr) {
+            if (auto* extraction = active->world().tryResource<scene::RenderExtraction>()) {
+                const rhi::Swapchain* swapchain = m_device ? m_device->swapchain() : nullptr;
+                const UVec2 outputSize = swapchain != nullptr ? swapchain->size() : UVec2{0U};
+                // The App's renderer draws the scene unless the game renders itself.
+                const renderer::Renderer* drawer = m_device && !callbacks.render ? &renderer() : nullptr;
+                extraction->targetSize = drawer != nullptr ? drawer->sceneSize(outputSize) : outputSize;
+                extraction->renderer = drawer;
+                if (m_device && !m_chunkMeshes) {
+                    m_chunkMeshes = std::make_unique<renderer::ChunkMeshCache>(*m_device);
+                }
+                extraction->chunkMeshes = m_chunkMeshes.get();
+            }
+        }
+        runPhase(ecs::Phase::Extract);
+#if TESERRA_WITH_DEBUG_UI
+        endDebugUiFrame();
+#endif
+
+        render(callbacks, active);
+        runPhase(ecs::Phase::Last);
+    }
+
+    void App::render(const AppCallbacks& callbacks, scene::Scene* active) {
+        if (!m_device) {
+            return;
+        }
+        TESERRA_PROFILE_SCOPE("Render");
+        rhi::Device& device = *m_device;
+        rhi::Swapchain* swapchain = device.swapchain();
+#if TESERRA_WITH_PROFILER
+        // GPU timings of this device frame belong to the profiler frame being recorded now (#371).
+        device.setGpuTiming(Profiler::instance().isRecording());
+        m_profilerFrameOfDeviceFrame[device.frameNumber() % m_profilerFrameOfDeviceFrame.size()] =
+            Profiler::instance().currentFrameIndex();
+#endif
+        device.beginFrame();
+        m_backbuffer = swapchain != nullptr ? swapchain->acquireNextImage() : rhi::TextureHandle{};
+        // Without an image (minimized window), there is nothing to render into or present this frame.
+        if (!m_backbuffer.isNull()) {
+            rhi::CommandList& commands = device.acquireCommandList();
+            const scene::RenderExtraction* extraction =
+                active != nullptr ? active->world().tryResource<scene::RenderExtraction>() : nullptr;
+            renderer::Renderer* sceneDrawer =
+                !callbacks.render && extraction != nullptr ? &renderer() : nullptr;
+            if (callbacks.render) {
+                callbacks.render(*this, commands);
+            } else if (sceneDrawer != nullptr) {
+                sceneDrawer->render(
+                    extraction->packet,
+                    {.texture = m_backbuffer, .format = swapchain->format(), .size = swapchain->size()},
+                    commands);
+            } else {
+                commands.beginRenderPass(
+                    {.colorAttachments = {{.texture = m_backbuffer, .loadOp = rhi::LoadOp::Clear}}});
+                commands.endRenderPass();
+            }
+#if TESERRA_WITH_DEBUG_UI
+            renderDebugUi({.texture = m_backbuffer, .format = swapchain->format(), .size = swapchain->size()},
+                          commands);
+#endif
+            device.submit(commands);
+            // With vsync, presenting is what paces the loop.
+            TESERRA_PROFILE_SCOPE("Present");
+            swapchain->present();
+        }
+        m_backbuffer = {};
+        device.endFrame();
+    }
+
+    bool App::hasNoImage() const noexcept {
+        const rhi::Swapchain* swapchain = m_device ? m_device->swapchain() : nullptr;
+        return swapchain != nullptr && (swapchain->size().x == 0 || swapchain->size().y == 0);
+    }
+
+    renderer::Renderer& App::renderer() {
+        // The message is formatted only when the assertion fails, and then m_initError holds the error.
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
+        TESERRA_ASSERT(isInitialized(), "The App failed to initialize: {}", *m_initError);
+        TESERRA_ASSERT(m_renderer != nullptr, "The App has no renderer: AppConfig::backend is std::nullopt");
+        return *m_renderer;
+    }
+
+    void App::fillUiNavigation(scene::UiScreen & screen) {
+        const std::optional<u32> pad = m_input.firstGamepad();
+        const Vec2 stick = pad ? m_input.stick(*pad, platform::GamepadStick::Left) : Vec2{0.0F};
+        // The stick counts once when it goes past half way, until it comes back.
+        const auto held = [](f32 value) { return value > 0.5F; };
+        const bool up = held(stick.y);
+        const bool down = held(-stick.y);
+        const bool left = held(-stick.x);
+        const bool right = held(stick.x);
+        const auto pressed = [&](platform::Key key, platform::GamepadButton button) {
+            return m_input.wasPressed(key) || (pad && m_input.wasPressed(*pad, button));
         };
-        if (ImGui::BeginCombo("Video mode", modeLabel(m_displayVideoMode).c_str())) {
-            if (ImGui::Selectable(modeLabel(-1).c_str(), m_displayVideoMode < 0)) {
-                m_displayVideoMode = -1;
-                videoModeChanged = true;
+        screen.navUp =
+            pressed(platform::Key::Up, platform::GamepadButton::DpadUp) || (up && !m_uiStickWas.up);
+        screen.navDown =
+            pressed(platform::Key::Down, platform::GamepadButton::DpadDown) || (down && !m_uiStickWas.down);
+        screen.navLeft =
+            pressed(platform::Key::Left, platform::GamepadButton::DpadLeft) || (left && !m_uiStickWas.left);
+        screen.navRight = pressed(platform::Key::Right, platform::GamepadButton::DpadRight) ||
+                          (right && !m_uiStickWas.right);
+        screen.confirm = pressed(platform::Key::Enter, platform::GamepadButton::South);
+        m_uiStickWas = {.left = left, .up = up, .right = right, .down = down};
+    }
+
+    Result<void> App::createRenderer() {
+        TESERRA_TRY_ASSIGN(std::unique_ptr<renderer::Renderer> created,
+                           renderer::Renderer::create(*m_device, {.scene = m_config.sceneTarget}));
+        TESERRA_TRY_ASSIGN(
+            std::unique_ptr<renderer::SpritePass> sprites,
+            renderer::SpritePass::create(*m_device, created->frameGroupLayout(), m_config.spritePass));
+#if TESERRA_WITH_DEBUG_UI
+        m_spritePass = sprites.get();
+#endif
+        // The game UI draws with the sprite pass's pipelines, after the scene is composited.
+        auto ui = std::make_unique<renderer::UiPass>(*sprites);
+        created->addPass(std::move(sprites));
+        created->addOverlayPass(std::move(ui));
+        TESERRA_TRY_ASSIGN(std::unique_ptr<renderer::DebugPass> debug,
+                           renderer::DebugPass::create(*m_device, created->frameGroupLayout()));
+#if TESERRA_WITH_DEBUG_UI
+        m_debugPass = debug.get();
+#endif
+        created->addPass(std::move(debug));
+        m_renderer = std::move(created);
+        return {};
+    }
+
+    void App::quit(int exitCode) noexcept {
+        m_quitting = true;
+        m_exitCode = exitCode;
+    }
+
+    Result<void> App::mountAssets() {
+        platform::FileSystem& fileSystem = m_platform->fileSystem();
+        assets::MountTable& mounts = m_mounts.emplace(fileSystem);
+        TESERRA_TRY_ASSIGN(const std::string executableDirectory, fileSystem.executableDirectory());
+
+        for (const AssetMount& mount : m_config.mounts) {
+            // An empty directory stays empty, so that mount() reports it.
+            const std::string directory = mount.directory.empty() || isAbsoluteDirectory(mount.directory)
+                                              ? mount.directory
+                                              : executableDirectory + '/' + mount.directory;
+            TESERRA_TRY(mounts.mount(mount.scheme, directory));
+            if (!fileSystem.exists(directory)) {
+                return fail(ErrorCode::NotFound, Module::App,
+                            "The directory '{}' mounted as '{}://' does not exist", directory, mount.scheme);
             }
-            for (int index = 0; static_cast<usize>(index) < modes.size(); ++index) {
-                if (ImGui::Selectable(modeLabel(index).c_str(), index == m_displayVideoMode)) {
-                    m_displayVideoMode = index;
-                    videoModeChanged = true;
+        }
+        for (const std::string_view scheme : kDefaultMounts) {
+            if (!mounts.directory(scheme).has_value()) {
+                TESERRA_TRY(mounts.mount(scheme, executableDirectory + '/' + std::string(scheme)));
+            }
+        }
+        if (!m_config.userDataName.empty() && !mounts.directory(kUserMount).has_value()) {
+            // A game that cannot save still runs.
+            if (Result<std::string> directory = fileSystem.userDataDirectory(m_config.userDataName);
+                directory) {
+                TESERRA_TRY(mounts.mount(kUserMount, *directory));
+            } else {
+                TESERRA_LOG_WARN(LogCategory::App, "No user:// for saves and settings: {}",
+                                 directory.error());
+            }
+        }
+        return {};
+    }
+
+    platform::Platform& App::platform() {
+        TESERRA_ASSERT(isInitialized(), "The App failed to initialize: {}", *m_initError);
+        return *m_platform;
+    }
+
+    assets::AssetRegistry& App::assets() {
+        TESERRA_ASSERT(isInitialized(), "The App failed to initialize: {}", *m_initError);
+        return *m_assets;
+    }
+
+    JobSystem& App::jobs() {
+        // The message is formatted only when the assertion fails, and then m_initError holds the error.
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
+        TESERRA_ASSERT(isInitialized(), "The App failed to initialize: {}", *m_initError);
+        return *m_jobs;
+    }
+
+    audio::AudioEngine& App::audio() {
+        TESERRA_ASSERT(isInitialized(), "The App failed to initialize: {}", *m_initError);
+        return *m_audio;
+    }
+
+    assets::MountTable& App::mounts() {
+        TESERRA_ASSERT(isInitialized(), "The App failed to initialize: {}", *m_initError);
+        return *m_mounts;
+    }
+
+    platform::Window& App::window() {
+        TESERRA_ASSERT(isInitialized(), "The App failed to initialize: {}", *m_initError);
+        return *m_window;
+    }
+
+#if TESERRA_WITH_DEBUG_UI
+    debugui::DebugUi& App::debugUi() {
+        TESERRA_ASSERT(isInitialized(), "The App failed to initialize: {}", *m_initError);
+        TESERRA_ASSERT(m_debugUi != nullptr, "The debug UI is disabled: AppConfig::debugUi.enabled is false");
+        return *m_debugUi;
+    }
+
+    debugui::LogConsole& App::logConsole() {
+        TESERRA_ASSERT(isInitialized(), "The App failed to initialize: {}", *m_initError);
+        TESERRA_ASSERT(m_logConsole != nullptr,
+                       "The debug UI is disabled: AppConfig::debugUi.enabled is false");
+        return *m_logConsole;
+    }
+
+    void App::setDebugUiOpen(bool open) {
+        if (m_debugUi == nullptr || open == m_debugUiOpen) {
+            return;
+        }
+        m_debugUiOpen = open;
+        if (open) {
+            // ImGui saw no input while closed: keys and buttons it thinks held are released, and the cursor
+            // is where the game's input last saw it.
+            m_debugUi->processEvent(platform::FocusChanged{.focused = false});
+            m_debugUi->processEvent(platform::FocusChanged{.focused = true});
+            m_debugUi->processEvent(platform::MouseMoved{.position = m_input.mousePosition()});
+        }
+    }
+
+    bool App::debugUiTakes(const platform::Event& event) {
+        if (m_debugUi == nullptr) {
+            return false;
+        }
+        const platform::Key toggleKey = m_config.debugUi.toggleKey;
+        if (const auto* key = std::get_if<platform::KeyChanged>(&event);
+            key != nullptr && toggleKey != platform::Key::Unknown && key->key == toggleKey) {
+            if (key->down && !key->repeat) {
+                setDebugUiOpen(!m_debugUiOpen);
+                m_dropToggleText = true;
+            }
+            return true;
+        }
+        // The text the toggle key typed comes right after its press.
+        if (std::exchange(m_dropToggleText, false) && std::holds_alternative<platform::TextEntered>(event)) {
+            return true;
+        }
+        if (!m_debugUiOpen) {
+            return false;
+        }
+        m_debugUi->processEvent(event);
+        // As of the debug UI's last frame, like ImGui's own backends. Releases always reach the game, so that
+        // nothing it saw pressed stays held.
+        const bool mouse = m_debugUi->wantsMouse();
+        const bool keyboard = m_debugUi->wantsKeyboard();
+        if (const auto* button = std::get_if<platform::MouseButtonChanged>(&event)) {
+            return mouse && button->down;
+        }
+        if (std::holds_alternative<platform::MouseScrolled>(event)) {
+            return mouse;
+        }
+        if (const auto* key = std::get_if<platform::KeyChanged>(&event)) {
+            return keyboard && key->down;
+        }
+        if (std::holds_alternative<platform::TextEntered>(event)) {
+            return keyboard;
+        }
+        return false;
+    }
+
+    void App::beginDebugUiFrame() {
+        m_debugUiBuilt = false;
+        if (m_debugUi == nullptr || !m_debugUiOpen) {
+            return;
+        }
+        TESERRA_PROFILE_SCOPE("Debug UI begin frame");
+        const UVec2 windowSize = m_window->windowSize();
+        const UVec2 framebufferSize = m_window->framebufferSize();
+        const Vec2 scale =
+            windowSize.x != 0 && windowSize.y != 0 ? Vec2(framebufferSize) / Vec2(windowSize) : Vec2{1.0F};
+        m_debugUi->beginFrame(Vec2(windowSize), scale, m_frameTimer.deltaSeconds());
+    }
+
+    void App::endDebugUiFrame() {
+        if (m_debugUi == nullptr || !m_debugUi->inFrame()) {
+            return;
+        }
+        TESERRA_PROFILE_SCOPE("Debug UI end frame");
+        if (m_debugUiOpen) { // the game may have closed it during the frame
+            m_debugUi->drawWindows();
+        }
+        m_debugUi->endFrame();
+        m_debugUiBuilt = m_debugUiOpen;
+    }
+
+    void App::renderDebugUi(const renderer::FrameTarget& output, rhi::CommandList& commands) {
+        if (!m_debugUiBuilt || m_debugRendererFailed) {
+            return;
+        }
+        if (m_debugRenderer == nullptr) {
+            const auto create = [&]() -> Result<void> {
+                // ImGui's vertices and indices; a busy debug UI uses a few hundred kilobytes a frame.
+                TESERRA_TRY_ASSIGN(
+                    m_debugRenderer,
+                    renderer::Renderer::create(*m_device, {.uploadBytesPerFrame = u64{2} * 1024 * 1024}));
+                TESERRA_TRY_ASSIGN(std::unique_ptr<debugui::ImGuiPass> pass,
+                                   debugui::ImGuiPass::create(*m_device));
+                m_imguiPass = pass.get();
+                m_debugRenderer->addOverlayPass(std::move(pass));
+                return {};
+            };
+            if (Result<void> created = create(); !created) {
+                TESERRA_LOG_ERROR(LogCategory::App, "Cannot create the debug UI's renderer: {}",
+                                  created.error());
+                m_debugRenderer.reset();
+                m_imguiPass = nullptr;
+                m_debugRendererFailed = true;
+                return;
+            }
+        }
+        TESERRA_PROFILE_SCOPE("Debug UI");
+        m_imguiPass->setDrawData(m_debugUi->drawData());
+        m_debugRenderer->renderOverlays(output, commands);
+    }
+
+    void App::drawStatsWindow() {
+        const usize count = m_frameTimesRecorded;
+        f32 total = 0.0F;
+        f32 longest = 0.0F;
+        for (usize i = 0; i < count; ++i) {
+            total += m_frameTimes[i];
+            longest = std::max(longest, m_frameTimes[i]);
+        }
+        const f32 average = count != 0 ? total / static_cast<f32>(count) : 0.0F;
+        ImGui::Text("%.0f FPS (%.2f ms)", static_cast<double>(average > 0.0F ? 1000.0F / average : 0.0F),
+                    static_cast<double>(average));
+        // Oldest first: once the ring is full, the next slot holds the oldest time.
+        const int offset = count == kFrameTimeCount ? static_cast<int>(m_frameTimeNext) : 0;
+        ImGui::PlotLines("##frame times", m_frameTimes.data(), static_cast<int>(count), offset, "frame ms",
+                         0.0F, std::max(longest * 1.25F, 1000.0F / 30.0F),
+                         ImVec2(0.0F, ImGui::GetFontSize() * 4.0F));
+        ImGui::Text("Fixed steps this frame: %u", m_lastFixedSteps);
+        if (const scene::Scene* active = m_scenes.active()) {
+            ImGui::Text("Scene: %.*s, %llu entities", static_cast<int>(active->name().size()),
+                        active->name().data(),
+                        static_cast<unsigned long long>(active->world().entityCount()));
+        } else {
+            ImGui::TextUnformatted("Scene: none");
+        }
+        const UVec2 windowSize = m_window->windowSize();
+        const UVec2 framebufferSize = m_window->framebufferSize();
+        ImGui::Text("Window %u x %u, framebuffer %u x %u", windowSize.x, windowSize.y, framebufferSize.x,
+                    framebufferSize.y);
+        const char* output = m_audio->output() == audio::Output::Device ? "sound device"
+                             : m_config.audio.enabled                   ? "no sound device"
+                                                                        : "audio off";
+        ImGui::Text("Audio: %u of %u voices, %s", m_audio->voiceCount(), m_audio->maxVoices(), output);
+    }
+
+    // The Display window (#615): the window mode, the monitor and its video mode, and vsync, next to the
+    // Renderer window. The choices go through Window::setMode() and App::setVsync(), as a game's own menu
+    // would.
+    void App::drawDisplayWindow() {
+        const std::vector<platform::MonitorInfo> monitors = m_platform->monitors();
+        const platform::WindowMode mode = m_window->mode();
+        ImGui::SeparatorText("Window");
+        const UVec2 size = m_window->windowSize();
+        const UVec2 pixels = m_window->framebufferSize();
+        ImGui::Text("Size: %u x %u (%u x %u pixels)", size.x, size.y, pixels.x, pixels.y);
+
+        // The monitor and the video mode the next fullscreen switch uses; the window's own monitor until
+        // chosen.
+        const int onMonitor = static_cast<int>(m_window->monitorIndex());
+        const int chosen = m_displayMonitor >= 0 && static_cast<usize>(m_displayMonitor) < monitors.size()
+                               ? m_displayMonitor
+                               : onMonitor;
+        const auto monitorLabel = [&](int index) {
+            const auto at = static_cast<usize>(index);
+            if (at >= monitors.size()) {
+                return std::string("(no monitor)");
+            }
+            const platform::MonitorInfo& monitor = monitors[at];
+            return std::format("{}: {} ({} x {} at {} Hz)", index, monitor.name, monitor.videoMode.size.x,
+                               monitor.videoMode.size.y, monitor.videoMode.refreshRate);
+        };
+
+        std::optional<platform::WindowMode> wanted;
+        if (ImGui::BeginCombo("Mode", std::string(platform::windowModeName(mode)).c_str())) {
+            for (const platform::WindowMode candidate :
+                 {platform::WindowMode::Windowed, platform::WindowMode::Fullscreen,
+                  platform::WindowMode::ExclusiveFullscreen}) {
+                if (ImGui::Selectable(std::string(platform::windowModeName(candidate)).c_str(),
+                                      candidate == mode)) {
+                    wanted = candidate;
                 }
             }
             ImGui::EndCombo();
         }
-    }
-    // A change of the mode, or of the monitor or the video mode while a fullscreen mode is on, is applied.
-    if (wanted || ((monitorChanged || videoModeChanged) && mode != platform::WindowMode::Windowed)) {
-        platform::WindowModeOptions options;
-        if (!monitors.empty()) {
-            options.monitor = static_cast<u32>(chosen);
-            if (m_displayVideoMode >= 0 && static_cast<usize>(m_displayVideoMode) <
-                                               monitors[static_cast<usize>(chosen)].videoModes.size()) {
-                options.videoMode =
-                    monitors[static_cast<usize>(chosen)].videoModes[static_cast<usize>(m_displayVideoMode)];
+        bool monitorChanged = false;
+        if (!monitors.empty() && ImGui::BeginCombo("Monitor", monitorLabel(chosen).c_str())) {
+            for (int index = 0; static_cast<usize>(index) < monitors.size(); ++index) {
+                if (ImGui::Selectable(monitorLabel(index).c_str(), index == chosen)) {
+                    m_displayMonitor = index;
+                    m_displayVideoMode = -1;
+                    monitorChanged = true;
+                }
+            }
+            ImGui::EndCombo();
+        }
+        // The video modes of the chosen monitor, for exclusive fullscreen: the monitor's own, or one of its
+        // list.
+        bool videoModeChanged = false;
+        if (!monitors.empty() && static_cast<usize>(chosen) < monitors.size()) {
+            const std::vector<platform::VideoMode>& modes = monitors[static_cast<usize>(chosen)].videoModes;
+            const auto modeLabel = [&](int index) {
+                if (index < 0 || static_cast<usize>(index) >= modes.size()) {
+                    return std::string("the monitor's current mode");
+                }
+                const platform::VideoMode& video = modes[static_cast<usize>(index)];
+                return std::format("{} x {} at {} Hz", video.size.x, video.size.y, video.refreshRate);
+            };
+            if (ImGui::BeginCombo("Video mode", modeLabel(m_displayVideoMode).c_str())) {
+                if (ImGui::Selectable(modeLabel(-1).c_str(), m_displayVideoMode < 0)) {
+                    m_displayVideoMode = -1;
+                    videoModeChanged = true;
+                }
+                for (int index = 0; static_cast<usize>(index) < modes.size(); ++index) {
+                    if (ImGui::Selectable(modeLabel(index).c_str(), index == m_displayVideoMode)) {
+                        m_displayVideoMode = index;
+                        videoModeChanged = true;
+                    }
+                }
+                ImGui::EndCombo();
             }
         }
-        m_window->setMode(wanted.value_or(mode), options);
-    }
-
-    ImGui::SeparatorText("Presenting");
-    bool vsyncOn = vsync();
-    if (ImGui::Checkbox("Vsync", &vsyncOn)) {
-        setVsync(vsyncOn);
-    }
-}
-
-void App::drawRendererWindow() {
-    if (m_renderer == nullptr || m_spritePass == nullptr || m_debugPass == nullptr) {
-        ImGui::TextWrapped(
-            "The App's scene renderer has not drawn: the game renders with a render callback, or "
-            "there is no device.");
-    } else {
-        const renderer::RendererStats& stats = m_renderer->stats();
-        ImGui::SeparatorText("Frame");
-        ImGui::Text("Views: %u, camera render targets: %u", stats.views, stats.renderTargets);
-        ImGui::Text("Scene target: %u x %u", stats.sceneSize.x, stats.sceneSize.y);
-        const renderer::SpritePassStats& sprites = m_spritePass->stats();
-        ImGui::SeparatorText("Sprite pass");
-        ImGui::Text("Sprites: %u in %u batches", sprites.sprites, sprites.batches);
-        ImGui::Text("Tilemap chunks: %u", sprites.tilemapChunks);
-        ImGui::Text("Draw calls: %u", sprites.drawCalls);
-        ImGui::Text("Material pipelines: %llu",
-                    static_cast<unsigned long long>(m_spritePass->materialPipelineCount()));
-        if (scene::Scene* const active = m_scenes.active()) {
-            ImGui::SeparatorText("2D lighting");
-            const auto* extraction = active->world().tryResource<scene::RenderExtraction>();
-            ImGui::Text("Lights: %u drawn, %zu culled", sprites.lights,
-                        extraction != nullptr ? extraction->culledLights : 0);
-            if (auto* ambient = active->world().tryResource<scene::AmbientLight>()) {
-                ImGui::Checkbox("Lighting", &ambient->enabled);
-                ImGui::Checkbox("Show light buffer", &ambient->showBuffer);
+        // A change of the mode, or of the monitor or the video mode while a fullscreen mode is on, is
+        // applied.
+        if (wanted || ((monitorChanged || videoModeChanged) && mode != platform::WindowMode::Windowed)) {
+            platform::WindowModeOptions options;
+            if (!monitors.empty()) {
+                options.monitor = static_cast<u32>(chosen);
+                if (m_displayVideoMode >= 0 && static_cast<usize>(m_displayVideoMode) <
+                                                   monitors[static_cast<usize>(chosen)].videoModes.size()) {
+                    options.videoMode = monitors[static_cast<usize>(chosen)]
+                                            .videoModes[static_cast<usize>(m_displayVideoMode)];
+                }
             }
-            if (auto* post = active->world().tryResource<scene::PostProcess>()) {
-                ImGui::SeparatorText("Post-processing");
-                ImGui::Checkbox("Bloom", &post->bloom.enabled);
-                ImGui::Checkbox("Color grade", &post->colorGrade.enabled);
-                ImGui::Checkbox("Vignette", &post->vignette.enabled);
-                ImGui::Checkbox("Chromatic aberration", &post->aberration.enabled);
-                ImGui::Checkbox("Distortion", &post->distortion.enabled);
-            }
+            m_window->setMode(wanted.value_or(mode), options);
         }
-        const renderer::DebugPassStats& debug = m_debugPass->stats();
-        ImGui::SeparatorText("Debug pass");
-        ImGui::Text("Lines: %u, draw calls: %u", debug.lines, debug.drawCalls);
+
+        ImGui::SeparatorText("Presenting");
+        bool vsyncOn = vsync();
+        if (ImGui::Checkbox("Vsync", &vsyncOn)) {
+            setVsync(vsyncOn);
+        }
     }
-    if (m_imguiPass != nullptr) {
-        const debugui::ImGuiPassStats& imgui = m_imguiPass->stats();
-        ImGui::SeparatorText("Debug UI pass");
-        ImGui::Text("Draw calls: %u, vertices: %u, textures: %u", imgui.drawCalls, imgui.vertices,
-                    imgui.textures);
+
+    void App::drawRendererWindow() {
+        if (m_renderer == nullptr || m_spritePass == nullptr || m_debugPass == nullptr) {
+            ImGui::TextWrapped(
+                "The App's scene renderer has not drawn: the game renders with a render callback, or "
+                "there is no device.");
+        } else {
+            const renderer::RendererStats& stats = m_renderer->stats();
+            ImGui::SeparatorText("Frame");
+            ImGui::Text("Views: %u, camera render targets: %u", stats.views, stats.renderTargets);
+            ImGui::Text("Scene target: %u x %u", stats.sceneSize.x, stats.sceneSize.y);
+            const renderer::SpritePassStats& sprites = m_spritePass->stats();
+            ImGui::SeparatorText("Sprite pass");
+            ImGui::Text("Sprites: %u in %u batches", sprites.sprites, sprites.batches);
+            ImGui::Text("Tilemap chunks: %u", sprites.tilemapChunks);
+            ImGui::Text("Draw calls: %u", sprites.drawCalls);
+            ImGui::Text("Material pipelines: %llu",
+                        static_cast<unsigned long long>(m_spritePass->materialPipelineCount()));
+            if (scene::Scene* const active = m_scenes.active()) {
+                ImGui::SeparatorText("2D lighting");
+                const auto* extraction = active->world().tryResource<scene::RenderExtraction>();
+                ImGui::Text("Lights: %u drawn, %zu culled", sprites.lights,
+                            extraction != nullptr ? extraction->culledLights : 0);
+                if (auto* ambient = active->world().tryResource<scene::AmbientLight>()) {
+                    ImGui::Checkbox("Lighting", &ambient->enabled);
+                    ImGui::Checkbox("Show light buffer", &ambient->showBuffer);
+                }
+                if (auto* post = active->world().tryResource<scene::PostProcess>()) {
+                    ImGui::SeparatorText("Post-processing");
+                    ImGui::Checkbox("Bloom", &post->bloom.enabled);
+                    ImGui::Checkbox("Color grade", &post->colorGrade.enabled);
+                    ImGui::Checkbox("Vignette", &post->vignette.enabled);
+                    ImGui::Checkbox("Chromatic aberration", &post->aberration.enabled);
+                    ImGui::Checkbox("Distortion", &post->distortion.enabled);
+                }
+            }
+            const renderer::DebugPassStats& debug = m_debugPass->stats();
+            ImGui::SeparatorText("Debug pass");
+            ImGui::Text("Lines: %u, draw calls: %u", debug.lines, debug.drawCalls);
+        }
+        if (m_imguiPass != nullptr) {
+            const debugui::ImGuiPassStats& imgui = m_imguiPass->stats();
+            ImGui::SeparatorText("Debug UI pass");
+            ImGui::Text("Draw calls: %u, vertices: %u, textures: %u", imgui.drawCalls, imgui.vertices,
+                        imgui.textures);
+        }
     }
-}
 #endif
 
-rhi::Device& App::device() {
-    TESERRA_ASSERT(isInitialized(), "The App failed to initialize: {}", *m_initError);
-    TESERRA_ASSERT(m_device != nullptr, "The App has no device: AppConfig::backend is std::nullopt");
-    return *m_device;
-}
+    rhi::Device& App::device() {
+        TESERRA_ASSERT(isInitialized(), "The App failed to initialize: {}", *m_initError);
+        TESERRA_ASSERT(m_device != nullptr, "The App has no device: AppConfig::backend is std::nullopt");
+        return *m_device;
+    }
 
 } // namespace teserra::engine

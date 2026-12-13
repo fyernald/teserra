@@ -11,6 +11,9 @@ endif()
 set(scene_audio_tests "")
 if(TARGET teserra_audio)
     set(scene_audio_tests audio_components_test.cpp)
+    if(TARGET teserra_assets)
+        list(APPEND scene_audio_tests scene_file_audio_test.cpp)
+    endif()
 endif()
 
 teserra_add_test(scene
