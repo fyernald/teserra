@@ -469,6 +469,8 @@ void App::registerConsole() {
                           m_accessibility.flash, 0.0F, 1.0F);
     m_console.addVariable("access.lens", "whether chromatic aberration and distortion run",
                           m_accessibility.lensEffects);
+    m_console.addVariable("render.lighting", "whether the active scene is drawn with its lights and darkness",
+                          m_consoleLighting);
     m_console.addVariable("time.scale", "the speed of game time in the active scene, 0 to 4",
                           m_consoleTimeScale, 0.0F, 4.0F);
 }
@@ -725,6 +727,12 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         }
         active->time().advance(m_frameTimer.deltaSeconds(), m_fixedStep.stepSeconds());
         ecs::World& world = active->world();
+        if (m_consoleLighting != m_appliedLighting) {
+            if (auto* ambient = world.tryResource<scene::AmbientLight>()) {
+                ambient->enabled = m_consoleLighting; // the console's `render.lighting` changed
+            }
+            m_appliedLighting = m_consoleLighting;
+        }
         if (platform::Input* input = world.tryResource<platform::Input>()) {
             *input = m_input; // keeps the capacity of its text
         } else {
