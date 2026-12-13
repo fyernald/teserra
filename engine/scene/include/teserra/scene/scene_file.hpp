@@ -156,6 +156,8 @@ public:
         void* (*get)(ecs::World&, ecs::Entity) = nullptr;
         /// Gives the entity a default-constructed component and returns its memory (nullptr for a tag).
         void* (*add)(ecs::World&, ecs::Entity) = nullptr;
+        /// Takes the component off the entity.
+        void (*remove)(ecs::World&, ecs::Entity) = nullptr;
         /// Called once the fields of the component are read and the entities they refer to exist; nullptr for
         /// most. The Parent component builds the Children of its parent here.
         void (*finish)(ecs::World&, ecs::Entity) = nullptr;
@@ -191,6 +193,7 @@ public:
             entry.add = [](ecs::World& world, ecs::Entity entity) -> void* { return &world.add<T>(entity); };
             entry.defaults = std::make_shared<const T>();
         }
+        entry.remove = [](ecs::World& world, ecs::Entity entity) { world.remove<T>(entity); };
         entry.finish = finish;
         if constexpr (detail::HasSceneCodec<T>) {
             entry.writeExtra = [](assets::JsonWriter& json, const void* value, const void* defaults,

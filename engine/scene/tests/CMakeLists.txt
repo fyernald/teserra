@@ -43,3 +43,6 @@ teserra_add_test(scene
 
 # Every public header compiles on its own.
 teserra_add_header_check(scene)
+
+# The golden files of the scene file format (docs/architecture/ecs.md#scene-files): tests/golden/*.scene.json.
+target_compile_definitions(teserra_scene_tests PRIVATE "TESERRA_SCENE_GOLDEN_DIR=\"${PROJECT_SOURCE_DIR}/tests/golden\"")

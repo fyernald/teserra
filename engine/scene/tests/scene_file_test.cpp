@@ -22,6 +22,11 @@
 
 #include <array>
 #include <bit>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -496,4 +501,96 @@ TEST_CASE("Numbers come back as the same f32, to the bit", "[scene][scene_file]"
         CHECK(std::bit_cast<u32>(position.y) == std::bit_cast<u32>(-values[i]));
     }
     CHECK(write(loaded, full) == saved);
+}
+
+namespace {
+
+// The text of the file `name` in tests/golden/, without carriage returns; nothing if it is not there.
+std::optional<std::string> goldenText(std::string_view name) {
+    std::ifstream in(std::filesystem::path(TESERRA_SCENE_GOLDEN_DIR) / std::string(name), std::ios::binary);
+    if (!in) {
+        return std::nullopt;
+    }
+    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::erase(text, '\r');
+    return text;
+}
+
+// Whether TESERRA_UPDATE_GOLDENS is set in the environment.
+bool updateGoldens() {
+#ifdef _MSC_VER
+    char* value = nullptr;
+    usize size = 0;
+    const bool set = _dupenv_s(&value, &size, "TESERRA_UPDATE_GOLDENS") == 0 && value != nullptr;
+    std::free(value); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+    return set;
+#else
+    return std::getenv("TESERRA_UPDATE_GOLDENS") != nullptr; // NOLINT(concurrency-mt-unsafe)
+#endif
+}
+
+// With TESERRA_UPDATE_GOLDENS set, the file is written instead of compared, like --update-goldens of the
+// snapshots.
+void checkGolden(std::string_view name, const std::string& actual) {
+    if (updateGoldens()) {
+        std::ofstream out(std::filesystem::path(TESERRA_SCENE_GOLDEN_DIR) / std::string(name),
+                          std::ios::binary);
+        out << actual;
+        return;
+    }
+    const std::optional<std::string> golden = goldenText(name);
+    REQUIRE(golden.has_value());
+    // A change of the format is a change of this file, which a review sees: run the tests with
+    // TESERRA_UPDATE_GOLDENS=1 to write it, and bump kSceneFileVersion with a migration if old files break.
+    CHECK(actual == golden.value_or(""));
+}
+
+} // namespace
+
+TEST_CASE("The format of a scene file is the golden file", "[scene][scene_file][golden]") {
+    ecs::World world;
+    const ecs::Entity parent = world.create();
+    const ecs::Entity child = world.create();
+    const ecs::Entity camera = world.create();
+    const ecs::Entity bare = world.create();
+    world.add<Transform>(parent, Transform{.position = {1.5F, -2.0F, 0.0F}, .scale = {2.0F, 2.0F, 1.0F}});
+    world.add<Marker>(parent);
+    world.add<Transform>(child, Transform{.position = {0.25F, 0.0F, 0.0F}});
+    world.add<Collider>(child,
+                        Collider{.size = {0.5F, 1.5F}, .offset = {0.0F, 0.25F}, .layer = 4, .mask = 0xF0U});
+    world.add<PointLight2D>(child);
+    setParent(world, child, parent);
+    world.add<Transform>(camera);
+    world.add<CameraFollow>(camera,
+                            CameraFollow{.target = child, .offset = {0.0F, 1.0F}, .smoothTime = 0.3F});
+    world.add<CameraZoom>(camera, CameraZoom{.zoom = 2.0F, .min = 1.0F, .max = 4.0F, .wholePixels = true});
+    world.add<CameraTransition>(
+        camera, CameraTransition{.position = {5.0F, 6.0F}, .duration = 2.0F, .ease = Ease::QuadInOut});
+    world.add<CameraBlend>(camera, CameraBlend{.to = child, .duration = 1.5F, .ease = Ease::BackOut});
+    world.add<ParallaxLayer>(
+        child, ParallaxLayer{.camera = camera, .factor = {0.25F, 1.0F}, .repeat = {32.0F, 0.0F}});
+    world.disable(camera);
+    Gear gear;
+    gear.alive = false;
+    gear.count = 41;
+    gear.speed = 0.3F;
+    gear.target = parent;
+    gear.label = "golden \"gear\"";
+    gear.gait = Gait::Run;
+    gear.mood = Mood::Angry;
+    world.add<Gear>(bare, gear);
+
+    const std::string text = write(world, schema(), countingIds());
+    checkGolden("scene_v1.scene.json", text);
+
+    // And the golden file loads and saves as itself, which is what keeps old files readable.
+    const std::optional<std::string> golden = goldenText("scene_v1.scene.json");
+    if (golden) {
+        ecs::World loaded;
+        const SceneSchema full = schema();
+        const SceneLoad load = read(loaded, full, *golden);
+        CHECK(load.skippedMembers == 0);
+        CHECK(load.entities.size() == 4);
+        CHECK(write(loaded, full) == *golden);
+    }
 }
