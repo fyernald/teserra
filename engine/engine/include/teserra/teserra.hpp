@@ -54,6 +54,7 @@
 #include <teserra/scene/parallax.hpp>
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/post_process.hpp>
+#include <teserra/scene/prefab.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/scene_file.hpp>

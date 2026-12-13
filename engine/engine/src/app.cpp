@@ -18,6 +18,7 @@
 #include <teserra/rhi_null/null_device.hpp>
 #include <teserra/scene/lights.hpp>
 #include <teserra/scene/post_process.hpp>
+#include <teserra/scene/prefab.hpp>
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/ui.hpp>
@@ -342,6 +343,7 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
     assets::AssetRegistry& registry = *m_assets; // checked right after emplace(), unlike after a TESERRA_TRY
     registry.registerLoader<assets::ImageData>(std::make_unique<assets::ImageLoader>());
     registry.registerLoader<assets::TiledMap>(std::make_unique<assets::TiledMapLoader>());
+    scene::registerSceneAssetLoaders(registry);
     if (m_device) {
         TESERRA_TRY(renderer::registerAssetLoaders(registry, *m_device));
         TESERRA_TRY(createRenderer());

@@ -27,17 +27,8 @@ endif()
 set(scene_assets_headers "")
 set(scene_assets_sources "")
 if(TARGET teserra_assets)
-    set(scene_assets_headers include/teserra/scene/scene_file.hpp)
-    set(scene_assets_sources src/scene_file.cpp)
-endif()
-
-# Scene files read and write JSON and load assets by path, which needs the assets module that the portable build
-# leaves out as well.
-set(scene_assets_headers "")
-set(scene_assets_sources "")
-if(TARGET teserra_assets)
-    set(scene_assets_headers include/teserra/scene/scene_file.hpp)
-    set(scene_assets_sources src/scene_file.cpp)
+    set(scene_assets_headers include/teserra/scene/prefab.hpp include/teserra/scene/scene_file.hpp)
+    set(scene_assets_sources src/prefab.cpp src/scene_file.cpp)
 endif()
 
 # AudioSource and AudioListener need the audio module, which the portable build leaves out too.
