@@ -4,10 +4,13 @@
 #include <teserra/core/log.hpp>
 #include <teserra/renderer/camera.hpp>
 #include <teserra/renderer/text_layout.hpp>
+#include <teserra/scene/particles.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/scene_file.hpp>
+#include <teserra/scene/sprite_animation.hpp>
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/tilemap.hpp>
+#include <teserra/scene/ui_widgets.hpp>
 
 #include "scene_file_detail.hpp"
 
@@ -48,6 +51,9 @@ bool same(i32 a, i32 b) {
 bool same(i16 a, i16 b) {
     return a == b;
 }
+bool same(u32 a, u32 b) {
+    return a == b;
+}
 bool same(f32 a, f32 b) {
     return std::bit_cast<u32>(a) == std::bit_cast<u32>(b);
 }
@@ -69,6 +75,9 @@ void emit(JsonWriter& json, i32 value) {
 }
 void emit(JsonWriter& json, i16 value) {
     json.integer(value);
+}
+void emit(JsonWriter& json, u32 value) {
+    json.integer(static_cast<i64>(value));
 }
 void emit(JsonWriter& json, f32 value) {
     writeF32(json, value);
@@ -109,6 +118,12 @@ bool get(const JsonValue& value, i16& out) {
     const bool ok =
         number && *number >= std::numeric_limits<i16>::min() && *number <= std::numeric_limits<i16>::max();
     out = ok ? static_cast<i16>(*number) : out;
+    return ok;
+}
+bool get(const JsonValue& value, u32& out) {
+    const std::optional<i64> number = value.asInt();
+    const bool ok = number && *number >= 0 && *number <= std::numeric_limits<u32>::max();
+    out = ok ? static_cast<u32>(*number) : out;
     return ok;
 }
 bool get(const JsonValue& value, f32& out) {
@@ -161,6 +176,36 @@ bool getEnum(const JsonValue& value, E& out, const std::array<std::string_view, 
 
 constexpr std::array<std::string_view, 3> kBlendNames{"Alpha", "Premultiplied", "Additive"};
 constexpr std::array<std::string_view, 3> kAlignNames{"Left", "Center", "Right"};
+constexpr std::array<std::string_view, 3> kAnimationModeNames{"Loop", "Once", "PingPong"};
+
+// A member of a component that is saved as it is, by name: the plain members of the codecs that also have
+// assets.
+template <typename T, typename V>
+struct Plain {
+    std::string_view name;
+    V T::* member;
+};
+
+template <typename T, typename... Vs>
+void putPlain(JsonWriter& json, const T& value, const T& defaults, const Plain<T, Vs>&... plain) {
+    (put(json, plain.name, value.*plain.member, defaults.*plain.member), ...);
+}
+
+// Reads `member` if it is one of `plain`; Unknown if not.
+template <typename T, typename... Vs>
+SceneMember getPlain(std::string_view member, const JsonValue& value, T& target,
+                     const Plain<T, Vs>&... plain) {
+    SceneMember found = SceneMember::Unknown;
+    const auto take = [&](const auto& one) {
+        if (member != one.name) {
+            return false;
+        }
+        found = result(get(value, target.*one.member));
+        return true;
+    };
+    static_cast<void>((take(plain) || ...));
+    return found;
+}
 
 // ---- assets, by their virtual paths
 // -------------------------------------------------------------------------
@@ -582,12 +627,139 @@ struct SceneCodec<Tilemap> {
     }
 };
 
+// ---- SpriteAnimation
+// ------------------------------------------------------------------------------------------
+
+// What a designer sets of an animation: the clip or the sheet and its frames, the speed and the mode. Where
+// the animation is (time, frame, finished) is not saved: a loaded scene plays it from the start.
+template <>
+struct SceneCodec<SpriteAnimation> {
+    static constexpr auto kFps = Plain<SpriteAnimation, f32>{"fps", &SpriteAnimation::fps};
+    static constexpr auto kPlaying = Plain<SpriteAnimation, bool>{"playing", &SpriteAnimation::playing};
+    static constexpr auto kSpeed = Plain<SpriteAnimation, f32>{"speed", &SpriteAnimation::speed};
+    static constexpr auto kSetSize = Plain<SpriteAnimation, bool>{"setSize", &SpriteAnimation::setSize};
+
+    static void write(JsonWriter& json, const SpriteAnimation& value, const SpriteAnimation& defaults,
+                      const SceneWriteContext& context) {
+        putAsset(json, "clip", value.clip, context);
+        putAsset(json, "sheet", value.sheet, context);
+        if (!value.frames.empty()) {
+            json.key("frames").beginArray(JsonWriter::Layout::Inline);
+            for (const u32 frame : value.frames) {
+                json.integer(static_cast<i64>(frame));
+            }
+            json.endArray();
+        }
+        putEnum(json, "mode", value.mode, defaults.mode, kAnimationModeNames);
+        putPlain(json, value, defaults, kFps, kPlaying, kSpeed, kSetSize);
+    }
+
+    static SceneMember read(std::string_view member, const JsonValue& value, SpriteAnimation& target,
+                            const SceneReadContext& context) {
+        if (member == "clip") {
+            return getAsset(value, target.clip, context);
+        }
+        if (member == "sheet") {
+            return getAsset(value, target.sheet, context);
+        }
+        if (member == "frames") {
+            if (!value.isArray()) {
+                return SceneMember::Bad;
+            }
+            std::vector<u32> frames;
+            bool ok = true;
+            value.forEach([&](const JsonValue& entry) {
+                u32 frame = 0;
+                ok = get(entry, frame) && ok;
+                frames.push_back(frame);
+            });
+            target.frames = ok ? std::move(frames) : std::move(target.frames);
+            return result(ok);
+        }
+        if (member == "mode") {
+            return result(getEnum(value, target.mode, kAnimationModeNames));
+        }
+        return getPlain(member, value, target, kFps, kPlaying, kSpeed, kSetSize);
+    }
+};
+
+// ---- ParticleEmitter
+// ---------------------------------------------------------------------------------------------
+
+// The settings of an emitter, its texture by path. The particles that are alive, the burst waiting and the
+// random state are not saved: a loaded scene starts the emitter again (seed keeps its look).
+template <>
+struct SceneCodec<ParticleEmitter> {
+    using E = ParticleEmitter;
+    static constexpr auto kRate = Plain<E, f32>{"rate", &E::rate};
+    static constexpr auto kEmitting = Plain<E, bool>{"emitting", &E::emitting};
+    static constexpr auto kMax = Plain<E, u32>{"maxParticles", &E::maxParticles};
+    static constexpr auto kLifetime = Plain<E, f32>{"lifetime", &E::lifetime};
+    static constexpr auto kLifetimeJitter = Plain<E, f32>{"lifetimeJitter", &E::lifetimeJitter};
+    static constexpr auto kSpeed = Plain<E, f32>{"speed", &E::speed};
+    static constexpr auto kSpeedJitter = Plain<E, f32>{"speedJitter", &E::speedJitter};
+    static constexpr auto kDirection = Plain<E, f32>{"direction", &E::direction};
+    static constexpr auto kSpread = Plain<E, f32>{"spread", &E::spread};
+    static constexpr auto kSpawnArea = Plain<E, Vec2>{"spawnArea", &E::spawnArea};
+    static constexpr auto kGravity = Plain<E, Vec2>{"gravity", &E::gravity};
+    static constexpr auto kDrag = Plain<E, f32>{"drag", &E::drag};
+    static constexpr auto kStartSize = Plain<E, f32>{"startSize", &E::startSize};
+    static constexpr auto kEndSize = Plain<E, f32>{"endSize", &E::endSize};
+    static constexpr auto kStartColor = Plain<E, Color>{"startColor", &E::startColor};
+    static constexpr auto kEndColor = Plain<E, Color>{"endColor", &E::endColor};
+    static constexpr auto kEmissive = Plain<E, bool>{"emissive", &E::emissive};
+    static constexpr auto kLayer = Plain<E, i16>{"layer", &E::layer};
+    static constexpr auto kSortDepth = Plain<E, f32>{"sortDepth", &E::sortDepth};
+    static constexpr auto kLocalSpace = Plain<E, bool>{"localSpace", &E::localSpace};
+    static constexpr auto kSeed = Plain<E, u32>{"seed", &E::seed};
+    static constexpr auto kStartAngle = Plain<E, f32>{"startAngle", &E::startAngle};
+    static constexpr auto kStartAngleJitter = Plain<E, f32>{"startAngleJitter", &E::startAngleJitter};
+    static constexpr auto kAngularVelocity = Plain<E, f32>{"angularVelocity", &E::angularVelocity};
+    static constexpr auto kAngularVelocityJitter =
+        Plain<E, f32>{"angularVelocityJitter", &E::angularVelocityJitter};
+    static constexpr auto kSwayAmplitude = Plain<E, f32>{"swayAmplitude", &E::swayAmplitude};
+    static constexpr auto kSwayFrequency = Plain<E, f32>{"swayFrequency", &E::swayFrequency};
+    static constexpr auto kWindInfluence = Plain<E, f32>{"windInfluence", &E::windInfluence};
+    static constexpr auto kSnap = Plain<E, bool>{"snapToPixels", &E::snapToPixels};
+
+    static void write(JsonWriter& json, const E& value, const E& defaults, const SceneWriteContext& context) {
+        putAsset(json, "texture", value.texture, context);
+        putEnum(json, "blend", value.blend, defaults.blend, kBlendNames);
+        putPlain(json, value, defaults, kRate, kEmitting, kMax, kLifetime, kLifetimeJitter, kSpeed,
+                 kSpeedJitter, kDirection, kSpread, kSpawnArea, kGravity, kDrag, kStartSize, kEndSize,
+                 kStartColor, kEndColor, kEmissive, kLayer, kSortDepth, kLocalSpace, kSeed, kStartAngle,
+                 kStartAngleJitter, kAngularVelocity, kAngularVelocityJitter, kSwayAmplitude, kSwayFrequency,
+                 kWindInfluence, kSnap);
+    }
+
+    static SceneMember read(std::string_view member, const JsonValue& value, E& target,
+                            const SceneReadContext& context) {
+        if (member == "texture") {
+            return getAsset(value, target.texture, context);
+        }
+        if (member == "blend") {
+            return result(getEnum(value, target.blend, kBlendNames));
+        }
+        return getPlain(member, value, target, kRate, kEmitting, kMax, kLifetime, kLifetimeJitter, kSpeed,
+                        kSpeedJitter, kDirection, kSpread, kSpawnArea, kGravity, kDrag, kStartSize, kEndSize,
+                        kStartColor, kEndColor, kEmissive, kLayer, kSortDepth, kLocalSpace, kSeed,
+                        kStartAngle, kStartAngleJitter, kAngularVelocity, kAngularVelocityJitter,
+                        kSwayAmplitude, kSwayFrequency, kWindInfluence, kSnap);
+    }
+};
+
 void registerRenderSceneComponents(SceneSchema& schema) {
     schema.add<renderer::Camera>();
     schema.add<SpriteRenderer>();
     schema.add<TilemapRenderer>();
     schema.add<Tilemap>();
     schema.add<Text>();
+    schema.add<SpriteAnimation>();
+    schema.add<ParticleEmitter>();
+    schema.add<UiButton>();
+    schema.add<UiSlider>();
+    schema.add<UiProgressBar>();
+    schema.add<UiNineSlice>();
 }
 
 } // namespace teserra::scene

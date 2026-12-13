@@ -13,6 +13,7 @@
 
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
+#include <teserra/ecs/component_meta.hpp>
 #include <teserra/ecs/entity.hpp>
 #include <teserra/ecs/type_key.hpp>
 
@@ -155,3 +156,7 @@ TESERRA_COMPONENT(teserra::scene::UiScreen, "UiScreen");
 TESERRA_COMPONENT(teserra::scene::UiSettings, "UiSettings");
 TESERRA_COMPONENT(teserra::scene::UiPointer, "UiPointer");
 TESERRA_COMPONENT(teserra::scene::UiLayoutScratch, "UiLayoutScratch");
+
+// What a scene file saves of a UiRect: all of it (the resolved rectangle is the UiResolved component).
+TESERRA_FIELDS(teserra::scene::UiRect, anchorMin, anchorMax, pivot, position, size, layer, visible,
+               blocksInput, clipChildren);

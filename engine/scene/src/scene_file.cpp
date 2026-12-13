@@ -15,6 +15,7 @@
 #include <teserra/scene/lights.hpp>
 #include <teserra/scene/parallax.hpp>
 #include <teserra/scene/transform.hpp>
+#include <teserra/scene/ui.hpp>
 
 #include "scene_file_detail.hpp"
 
@@ -494,6 +495,7 @@ SceneSchema SceneSchema::builtIn() {
     schema.add<ParallaxLayer>();
     schema.add<Collider>();
     schema.add<PointLight2D>();
+    schema.add<UiRect>();
 #if TESERRA_HAS_RENDERER
     registerRenderSceneComponents(schema);
 #endif

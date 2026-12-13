@@ -7,12 +7,16 @@
 #include <teserra/renderer/assets.hpp>
 #include <teserra/renderer/camera.hpp>
 #include <teserra/rhi_null/null_device.hpp>
+#include <teserra/scene/particles.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/scene_file.hpp>
+#include <teserra/scene/sprite_animation.hpp>
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/tilemap.hpp>
 #include <teserra/scene/tileset.hpp>
 #include <teserra/scene/transform.hpp>
+#include <teserra/scene/ui.hpp>
+#include <teserra/scene/ui_widgets.hpp>
 #include <teserra/test/log_capture.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -293,4 +297,146 @@ TEST_CASE("A tilemap file with a bad chunk loads the good ones and counts the ba
         {"chunks": []}]}}}]})");
     CHECK(load.skippedMembers == 1);
     CHECK(world.get<Tilemap>(load.entities[0]).layers.size() == 1);
+}
+
+TEST_CASE("The components of sprites, particles and the interface are in the built-in schema",
+          "[scene][scene_file][render]") {
+    const SceneSchema schema = SceneSchema::builtIn();
+    for (const char* name : {"SpriteAnimation", "ParticleEmitter", "UiRect", "UiButton", "UiSlider",
+                             "UiProgressBar", "UiNineSlice"}) {
+        CHECK(schema.find(name) != nullptr);
+    }
+    // What a scene does not save, and why (docs/architecture/ecs.md#scene-files): derived or running state.
+    for (const char* name : {"GlobalTransform", "Children", "UiResolved", "UiWidgetState", "UiFocus", "Tween",
+                             "Timers", "UiClicked", "UiValueChanged", "AnimationFinished"}) {
+        CHECK(schema.find(name) == nullptr);
+    }
+}
+
+TEST_CASE("A sprite animation round trips with its sheet, frames and mode, and not where it is",
+          "[scene][scene_file][render]") {
+    Registry registry;
+    const assets::Asset<renderer::SpriteSheet> sheet =
+        registry.assets.load<renderer::SpriteSheet>("game://strip.sheet", [&] {
+            return renderer::SpriteSheet::grid(registry.texture,
+                                               {.cellSize = {16, 16}, .namePrefix = "walk"});
+        });
+    ecs::World world;
+    SpriteAnimation animation;
+    animation.sheet = sheet;
+    animation.frames = {0, 1, 1, 2};
+    animation.fps = 12.0F;
+    animation.mode = AnimationMode::PingPong;
+    animation.speed = 0.5F;
+    animation.setSize = false;
+    animation.time = 3.0F; // where it is: not saved
+    animation.frame = 2;
+    world.add<SpriteAnimation>(world.create(), animation);
+    const std::string saved = write(world, countingIds(&registry.assets));
+    CHECK(saved.find("\"sheet\": \"game://strip.sheet\"") != std::string::npos);
+    CHECK(saved.find("\"mode\": \"PingPong\"") != std::string::npos);
+    CHECK(saved.find("\"time\"") == std::string::npos);
+
+    ecs::World loaded;
+    CHECK(read(loaded, saved, &registry.assets).skippedMembers == 0);
+    const SpriteAnimation& back = loaded.get<SpriteAnimation>(only(loaded));
+    CHECK(back.sheet.id() == sheet.id());
+    CHECK(back.frames == std::vector<u32>{0, 1, 1, 2});
+    CHECK(back.fps == 12.0F);
+    CHECK(back.mode == AnimationMode::PingPong);
+    CHECK(back.speed == 0.5F);
+    CHECK_FALSE(back.setSize);
+    CHECK(back.playing);
+    CHECK(back.time == 0.0F);
+    CHECK(back.frame == 0);
+    CHECK(write(loaded, countingIds(&registry.assets)) == saved);
+
+    ecs::World bad;
+    const std::string text =
+        R"({"version": 1, "entities": [{"id": "1", "components": {"SpriteAnimation": {"frames": [0, -1], "mode": "Sideways", "fps": 5}}}]})";
+    CHECK(read(bad, text).skippedMembers == 2); // the frames and the mode; the fps is read
+    CHECK(bad.get<SpriteAnimation>(only(bad)).fps == 5.0F);
+}
+
+TEST_CASE("A particle emitter round trips its settings and starts again", "[scene][scene_file][render]") {
+    Registry registry;
+    ecs::World world;
+    ParticleEmitter emitter;
+    emitter.texture = registry.texture;
+    emitter.rate = 40.0F;
+    emitter.maxParticles = 1000;
+    emitter.lifetime = 2.0F;
+    emitter.direction = 1.5F;
+    emitter.gravity = {0.0F, -9.0F};
+    emitter.startColor = {.r = 1.0F, .g = 0.5F, .b = 0.0F, .a = 1.0F};
+    emitter.blend = renderer::SpriteBlend::Alpha;
+    emitter.layer = -3;
+    emitter.localSpace = true;
+    emitter.seed = 77;
+    emitter.windInfluence = 0.25F;
+    emitter.particles.push_back({}); // running state: not saved
+    emitter.pendingBurst = 9;
+    world.add<ParticleEmitter>(world.create(), emitter);
+    const std::string saved = write(world, countingIds(&registry.assets));
+    CHECK(saved.find("\"texture\": \"game://hero\"") != std::string::npos);
+    CHECK(saved.find("pendingBurst") == std::string::npos);
+    CHECK(saved.find("\"emissive\"") == std::string::npos); // a default
+
+    ecs::World loaded;
+    CHECK(read(loaded, saved, &registry.assets).skippedMembers == 0);
+    const ParticleEmitter& back = loaded.get<ParticleEmitter>(only(loaded));
+    CHECK(back.texture.id() == registry.texture.id());
+    CHECK(back.rate == 40.0F);
+    CHECK(back.maxParticles == 1000);
+    CHECK(back.gravity == Vec2{0.0F, -9.0F});
+    CHECK(back.startColor.g == 0.5F);
+    CHECK(back.blend == renderer::SpriteBlend::Alpha);
+    CHECK(back.layer == -3);
+    CHECK(back.localSpace);
+    CHECK(back.seed == 77);
+    CHECK(back.windInfluence == 0.25F);
+    CHECK(back.particles.empty());
+    CHECK(back.pendingBurst == 0);
+    CHECK(write(loaded, countingIds(&registry.assets)) == saved);
+}
+
+TEST_CASE("The interface components round trip, and what they do while running is not saved",
+          "[scene][scene_file][render]") {
+    ecs::World world;
+    const ecs::Entity bar = world.create();
+    world.add<UiRect>(bar, UiRect::anchored({0.0F, 1.0F}, {16.0F, -16.0F}, {200.0F, 24.0F}));
+    world.get<UiRect>(bar).layer = 5;
+    world.get<UiRect>(bar).clipChildren = true;
+    world.add<UiProgressBar>(bar, UiProgressBar{.value = 0.4F,
+                                                .direction = UiFillDirection::BottomToTop,
+                                                .trailDelay = 1.0F,
+                                                .trail = 0.9F,
+                                                .hold = 0.3F});
+    const ecs::Entity button = world.create();
+    world.add<UiButton>(button, UiButton{.disabled = true, .state = UiButtonState::Pressed});
+    world.add<UiSlider>(button, UiSlider{.value = 0.75F, .step = 0.25F});
+    world.add<UiNineSlice>(button, UiNineSlice{.border = {4.0F, 4.0F, 8.0F, 8.0F}, .unitsPerTexel = 0.5F});
+    const std::string saved = write(world);
+    CHECK(saved.find("\"direction\": \"BottomToTop\"") != std::string::npos);
+    CHECK(saved.find("\"state\"") == std::string::npos);
+    CHECK(saved.find("\"hold\"") == std::string::npos);
+
+    ecs::World loaded;
+    CHECK(read(loaded, saved).skippedMembers == 0);
+    ecs::Entity barBack;
+    ecs::Entity buttonBack;
+    loaded.forEachEntity(
+        [&](ecs::Entity entity) { (loaded.has<UiProgressBar>(entity) ? barBack : buttonBack) = entity; });
+    CHECK(loaded.get<UiRect>(barBack).anchorMin == Vec2{0.0F, 1.0F});
+    CHECK(loaded.get<UiRect>(barBack).size == Vec2{200.0F, 24.0F});
+    CHECK(loaded.get<UiRect>(barBack).layer == 5);
+    CHECK(loaded.get<UiRect>(barBack).clipChildren);
+    CHECK(loaded.get<UiProgressBar>(barBack).direction == UiFillDirection::BottomToTop);
+    CHECK(loaded.get<UiProgressBar>(barBack).value == 0.4F);
+    CHECK(loaded.get<UiProgressBar>(barBack).hold == 0.0F);
+    CHECK(loaded.get<UiButton>(buttonBack).disabled);
+    CHECK(loaded.get<UiButton>(buttonBack).state == UiButtonState::Normal);
+    CHECK(loaded.get<UiSlider>(buttonBack).value == 0.75F);
+    CHECK(loaded.get<UiNineSlice>(buttonBack).border == Vec4{4.0F, 4.0F, 8.0F, 8.0F});
+    CHECK(write(loaded) == saved);
 }
