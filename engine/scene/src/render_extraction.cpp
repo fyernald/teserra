@@ -3,6 +3,7 @@
 #include <teserra/core/log.hpp>
 #include <teserra/core/profile.hpp>
 #include <teserra/renderer/debug_draw.hpp>
+#include <teserra/scene/accessibility.hpp>
 #include <teserra/scene/camera_follow.hpp>
 #include <teserra/scene/camera_shake.hpp>
 #include <teserra/scene/lights.hpp>
@@ -385,6 +386,18 @@ std::pair<Vec2, Vec2> filledPart(const Rect& rect, f32 value, UiFillDirection di
     return {rect.position, {rect.size.x * amount, rect.size.y}};
 }
 
+// The player's settings for the engine's effects (#637); the defaults when the scene has none.
+AccessibilitySettings accessibilityOf(ecs::SystemContext& context) {
+    const AccessibilitySettings* const settings = context.tryResource<const AccessibilitySettings>();
+    return settings != nullptr ? *settings : AccessibilitySettings{};
+}
+
+// A sprite's flash at the share the player allows.
+Color flashAt(Color flash, f32 share) noexcept {
+    flash.a *= share;
+    return flash;
+}
+
 // The game UI (docs/adr/0032-game-ui.md): every visible UiRect's SpriteRenderer fills it, and its Text is
 // laid out inside it, in a list of their own drawn through the UI view.
 void extractUi(ecs::SystemContext& context, RenderExtraction& extraction) {
@@ -417,7 +430,7 @@ void extractUi(ecs::SystemContext& context, RenderExtraction& extraction) {
                 const renderer::SpriteDrawItem item{
                     .uv = sprite->uv,
                     .tint = sprite->tint,
-                    .flash = sprite->flash,
+                    .flash = flashAt(sprite->flash, accessibilityOf(context).flash),
                     .texture = texture,
                     .blend = sprite->blend,
                     .material = sprite->material.isReady() ? &sprite->material.get() : nullptr,
@@ -556,6 +569,10 @@ void extractParticles(ecs::SystemContext& context, RenderExtraction& extraction)
 void extractPostProcess(ecs::SystemContext& context, RenderExtraction& extraction) {
     if (const PostProcess* const post = context.tryResource<const PostProcess>()) {
         extraction.packet.post = *post;
+        if (!accessibilityOf(context).lensEffects) {
+            extraction.packet.post.aberration.enabled = false;
+            extraction.packet.post.distortion.enabled = false;
+        }
     }
 }
 
@@ -629,6 +646,7 @@ void renderExtractionSystem(ecs::SystemContext& context) {
 
     const auto time = static_cast<f32>(context.resource<const Time>().elapsedSeconds());
     const f32 pixelsPerUnit = snapPixelsPerUnit(context);
+    const AccessibilitySettings access = accessibilityOf(context);
     for (const auto& [entity, camera, global] : context.view<const Camera, const GlobalTransform>()) {
         UVec2 size = targetSize;
         if (!camera.target.isNull()) {
@@ -653,10 +671,10 @@ void renderExtractionSystem(ecs::SystemContext& context) {
             }
         }
         if (const CameraShake* const shake = context.tryGet<const CameraShake>(entity);
-            shake != nullptr && shake->trauma > 0.0F) {
+            shake != nullptr && shake->trauma > 0.0F && access.shake > 0.0F) {
             const ShakeOffset offset = shakeOffset(*shake);
-            Transform local{.position = {offset.offset, 0.0F}};
-            local.setRotation2D(offset.roll);
+            Transform local{.position = {offset.offset * access.shake, 0.0F}};
+            local.setRotation2D(offset.roll * access.shake);
             shaken = shaken * local.matrix();
         }
         const Mat4 world = snap ? snapToPixels(shaken, pixelsPerUnit) : shaken;
@@ -706,7 +724,7 @@ void renderExtractionSystem(ecs::SystemContext& context) {
             .size = sprite.size,
             .pivot = sprite.pivot,
             .tint = sprite.tint,
-            .flash = sprite.flash,
+            .flash = flashAt(sprite.flash, access.flash),
             .texture = texture,
             .blend = sprite.blend,
             .material = sprite.material.isReady() ? &sprite.material.get() : nullptr,

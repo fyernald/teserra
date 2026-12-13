@@ -296,6 +296,10 @@ Hits land with three small primitives (#429):
 - **Camera limits** (#617). A `CameraLimits` (a world rectangle) next to a `Camera` keeps its view inside the rectangle (`limitView()`), whatever the aspect ratio and zoom: render extraction applies it, where the view's size is known, and moves only the view like shake does, so the camera's `Transform` keeps the unclamped position and the camera waits at an edge until its goal is back inside. A view larger than the rectangle on an axis is centered on it. Orthographic cameras only.
 - **Flash.** `SpriteRenderer::flash` turns a sprite toward a color, white for a hit ([renderer.md](renderer.md#sprite-batcher)).
 
+## Accessibility
+
+`<teserra/scene/accessibility.hpp>` (#637, part of #610). `AccessibilitySettings` is a resource of every scene with the share of the engine's own effects a player gets: `shake` (the share of `CameraShake` that moves the view), `flash` (the share of a sprite's `flash`) and `lensEffects` (chromatic aberration, and distortion with its shockwaves and heat haze). The defaults change nothing; `reducedMotion()` is no shake, flashes at a quarter and no lens effects. It is applied where the frame is extracted, on the packet and not on the game's components, so no game system has to know about it and the game's own values stay as they were. `App::accessibility()` owns the settings and copies them into each scene every frame; the console variables `access.shake`, `access.flash` and `access.lens` change them, so an options screen, a config file (`--set access.shake=0`) and a player at the console all reach the same place. Colorblind modes, UI scale and captions are the next slices of #610.
+
 ## Determinism
 
 A game that replays from a seed and recorded input needs every random choice to come from a seed. `teserra::Random` (`<teserra/core/random.hpp>`, #626, part of #605) is the engine's generator: xoshiro256++ seeded through SplitMix64, written with integer operations, so the same seed gives the same numbers on MSVC, GCC and Clang. `std::uniform_*` and `std::mt19937`'s distributions are not used because they differ between standard libraries.

@@ -29,6 +29,7 @@
 #include <teserra/rhi/command_list.hpp>
 #include <teserra/rhi/device.hpp>
 #include <teserra/rhi/handles.hpp>
+#include <teserra/scene/accessibility.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/scene_manager.hpp>
 #if TESERRA_WITH_DEBUG_UI
@@ -317,6 +318,10 @@ public:
     void setVsync(bool enabled);
     /// Whether the App presents with vsync (the swapchain's mode, or AppConfig::vsync without a device).
     [[nodiscard]] bool vsync() const noexcept;
+    /// The player's settings for the engine's effects (#637): the share of camera shake and sprite flashes
+    /// and whether the lens effects run. Every scene gets a copy each frame; the console's `access.*`
+    /// variables change them.
+    [[nodiscard]] scene::AccessibilitySettings& accessibility() noexcept { return m_accessibility; }
     /// The seed of this run: AppConfig::seed, or the one taken from the clock. Games derive their own streams
     /// from it with `Random{app.seed()}.stream(id)`.
     [[nodiscard]] u64 seed() const noexcept { return m_seed; }
@@ -445,6 +450,7 @@ private:
     std::chrono::nanoseconds m_lastTick{0};      // the time of the previous frame, for the length of the next
     std::vector<platform::Event> m_replayEvents; // reused: the events of a replayed frame
     Console m_console;
+    scene::AccessibilitySettings m_accessibility;
     f32 m_consoleTimeScale = 1.0F; // the `time.scale` variable, applied to the active scene when it changes
     f32 m_appliedTimeScale = 1.0F;
     bool m_consoleVsync = true; // the `render.vsync` variable, applied when it changes

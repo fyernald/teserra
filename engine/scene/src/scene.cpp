@@ -4,6 +4,7 @@
 #include <teserra/core/profile.hpp>
 #include <teserra/core/random.hpp>
 #include <teserra/ecs/events.hpp>
+#include <teserra/scene/accessibility.hpp>
 #include <teserra/scene/camera_follow.hpp>
 #include <teserra/scene/camera_shake.hpp>
 #include <teserra/scene/collision.hpp>
@@ -35,7 +36,8 @@ namespace teserra::scene {
 Scene::Scene(std::string name)
     : m_name(std::move(name)) {
     m_world.insertResource<Time>();
-    m_world.insertResource<Random>(); // seed 1; the App seeds it when the scene first runs
+    m_world.insertResource<Random>();                // seed 1; the App seeds it when the scene first runs
+    m_world.insertResource<AccessibilitySettings>(); // the App copies its own into it
     m_world.insertResource<TransformHierarchyScratch>();
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kTransformSystemName), transformSystem)
         .reads<Transform>()
@@ -167,6 +169,7 @@ Scene::Scene(std::string name)
         .reads<PointLight2D>()
         .readsResource<AmbientLight>()
         .readsResource<PostProcess>()
+        .readsResource<AccessibilitySettings>()
         .reads<UiRect>()
         .reads<UiResolved>()
         .reads<UiNineSlice>()

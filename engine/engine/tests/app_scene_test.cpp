@@ -4,6 +4,7 @@
 
 #include <teserra/core/random.hpp>
 #include <teserra/engine/app.hpp>
+#include <teserra/scene/accessibility.hpp>
 #include <teserra/test/assert.hpp>
 #include <teserra/test/log_capture.hpp>
 
@@ -95,6 +96,28 @@ TEST_CASE("App: the same seed in two Apps gives the same numbers in every scene"
     config.seed = 7;
 
     CHECK(firstRandomNumbers(config) == firstRandomNumbers(config));
+}
+
+TEST_CASE("App: the accessibility settings reach every scene and the console changes them",
+          "[engine][app][scene][accessibility]") {
+    App app(headlessConfig(2), std::make_unique<test::HeadlessPlatform>());
+    scene::Scene& level = app.scenes().create("level");
+    app.accessibility() = scene::AccessibilitySettings::reducedMotion();
+    std::vector<scene::AccessibilitySettings> seen;
+
+    static_cast<void>(app.run(level, {.update = [&](App& running, f32) {
+                                  seen.push_back(level.world().resource<scene::AccessibilitySettings>());
+                                  if (seen.size() == 1) {
+                                      CHECK(running.console().execute("access.shake 0.5").ok);
+                                      CHECK(running.console().execute("access.lens on").ok);
+                                  }
+                              }}));
+
+    REQUIRE(seen.size() == 2);
+    CHECK(seen[0] == scene::AccessibilitySettings::reducedMotion());
+    CHECK(seen[1].shake == 0.5F);
+    CHECK(seen[1].lensEffects);
+    CHECK(seen[1].flash == 0.25F);
 }
 
 TEST_CASE("App: run(scene) activates the scene and switches only at frame boundaries",
