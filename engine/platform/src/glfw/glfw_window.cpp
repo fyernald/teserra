@@ -217,6 +217,17 @@ bool GlfwWindow::isAlwaysOnTop() const {
     return glfwGetWindowAttrib(m_window, GLFW_FLOATING) == GLFW_TRUE;
 }
 
+std::string GlfwWindow::clipboardText() const {
+    assertMainThread();
+    const char* text = glfwGetClipboardString(m_window); // null when the clipboard holds no text
+    return text != nullptr ? std::string(text) : std::string{};
+}
+
+void GlfwWindow::setClipboardText(std::string_view text) {
+    assertMainThread();
+    glfwSetClipboardString(m_window, std::string(text).c_str());
+}
+
 void GlfwWindow::maximize() {
     assertMainThread();
     glfwMaximizeWindow(m_window);

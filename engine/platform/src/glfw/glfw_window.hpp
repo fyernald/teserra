@@ -38,6 +38,8 @@ public:
     void setSizeLimits(std::optional<UVec2> minimum, std::optional<UVec2> maximum) override;
     void setAlwaysOnTop(bool onTop) override;
     [[nodiscard]] bool isAlwaysOnTop() const override;
+    [[nodiscard]] std::string clipboardText() const override;
+    void setClipboardText(std::string_view text) override;
     void maximize() override;
     void minimize() override;
     void restore() override;
