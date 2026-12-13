@@ -12,6 +12,7 @@
 #include <teserra/core/math.hpp>
 #include <teserra/core/result.hpp>
 #include <teserra/core/types.hpp>
+#include <teserra/engine/display_settings.hpp>
 #include <teserra/platform/event.hpp>
 #include <teserra/platform/fixed_step_accumulator.hpp>
 #include <teserra/platform/frame_timer.hpp>
@@ -198,6 +199,15 @@ struct AppConfig {
     /// nothing has called log::configure() before it (log::isConfigured()). A file that cannot be opened
     /// logs a warning and does not fail initialization.
     std::string logFile = "teserra.log";
+    /// A file of the player's display settings, such as "user://display.json" (#615; needs a "user" mount,
+    /// AppConfig::userDataName). A readable one is applied before the window is created: its window mode,
+    /// monitor, video mode, window size and vsync replace `windowMode`, `windowModeOptions`, `windowSize` and
+    /// `vsync` (the `--fullscreen` flag still wins). A missing or corrupt file leaves the config as it is.
+    /// Empty reads and writes nothing.
+    std::string displaySettingsFile{};
+    /// With `displaySettingsFile`: saves App::displaySettings() into it when run() ends, so what the player
+    /// chose, a toggle of fullscreen or a resized window, is there at the next start.
+    bool saveDisplaySettingsOnExit = true;
     CommandLine args{};
 };
 
@@ -318,6 +328,18 @@ public:
     void setVsync(bool enabled);
     /// Whether the App presents with vsync (the swapchain's mode, or AppConfig::vsync without a device).
     [[nodiscard]] bool vsync() const noexcept;
+    /// How the game is shown now (#615): the window's mode and monitor, vsync, the size the window has when
+    /// it is windowed (the last one, while it is fullscreen), and the video mode last asked for. A window
+    /// mode set straight on App::window() with a video mode is not known to the App: the video mode stays
+    /// 0 x 0 (the monitor's own) unless it came through applyDisplaySettings() or the file.
+    [[nodiscard]] DisplaySettings displaySettings() const;
+    /// Applies `settings` while the game runs: vsync, then the window mode with its monitor and video mode,
+    /// and for a windowed window its size (0 x 0 keeps the size). A monitor that does not exist is left out
+    /// with a warning.
+    void applyDisplaySettings(const DisplaySettings& settings);
+    /// Saves displaySettings() to AppConfig::displaySettingsFile. Fails without a file, or when it cannot be
+    /// written (a missing "user" mount, a full disk).
+    [[nodiscard]] Result<void> saveDisplaySettings() const;
     /// The player's settings for the engine's effects (#637): the share of camera shake and sprite flashes
     /// and whether the lens effects run. Every scene gets a copy each frame; the console's `access.*`
     /// variables change them.
@@ -363,6 +385,7 @@ private:
     void start(Result<std::unique_ptr<platform::Platform>> platform);
     // The engine's own commands and variables of the console, and the `--set name=value` flags.
     void registerConsole();
+    void loadDisplaySettingsFile();
     Result<void> loadReplay();
     void playReplayFrame(std::chrono::nanoseconds& now);
     void saveReplay();
@@ -453,8 +476,10 @@ private:
     scene::AccessibilitySettings m_accessibility;
     f32 m_consoleTimeScale = 1.0F; // the `time.scale` variable, applied to the active scene when it changes
     f32 m_appliedTimeScale = 1.0F;
-    bool m_consoleVsync = true; // the `render.vsync` variable, applied when it changes
-    bool m_vsync = true;        // what the App last set, for a run without a swapchain
+    bool m_consoleVsync = true;        // the `render.vsync` variable, applied when it changes
+    bool m_vsync = true;               // what the App last set, for a run without a swapchain
+    UVec2 m_windowedSize{0U};          // the last size the window had while it was windowed
+    platform::VideoMode m_videoMode{}; // the video mode last asked for, for displaySettings()
     bool m_consoleLighting =
         true; // the `render.lighting` variable, applied to the active scene when it changes
     bool m_appliedLighting = true;
