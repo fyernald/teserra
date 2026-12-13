@@ -12,6 +12,7 @@
 
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
+#include <teserra/ecs/component_meta.hpp>
 #include <teserra/ecs/entity.hpp>
 #include <teserra/ecs/type_key.hpp>
 #include <teserra/renderer/sprite_sheet.hpp>
@@ -139,3 +140,11 @@ TESERRA_COMPONENT(teserra::scene::UiProgressBar, "UiProgressBar");
 TESERRA_COMPONENT(teserra::scene::UiNineSlice, "UiNineSlice");
 TESERRA_COMPONENT(teserra::scene::UiFocus, "UiFocus");
 TESERRA_COMPONENT(teserra::scene::UiWidgetState, "UiWidgetState");
+
+// What a scene file saves of the widgets: what a designer sets. The state they move through while the game
+// runs (UiButton::state, the trail and hold of a progress bar) is not saved.
+TESERRA_ENUM(teserra::scene::UiFillDirection, LeftToRight, RightToLeft, BottomToTop);
+TESERRA_FIELDS(teserra::scene::UiButton, disabled, normal, hovered, pressed, focused, disabledColor);
+TESERRA_FIELDS(teserra::scene::UiSlider, value, step, fill);
+TESERRA_FIELDS(teserra::scene::UiProgressBar, value, fill, trailColor, direction, trailDelay, trailSpeed);
+TESERRA_FIELDS(teserra::scene::UiNineSlice, border, unitsPerTexel);
