@@ -33,7 +33,9 @@
 #include <charconv>
 #include <chrono>
 #include <filesystem>
+#include <format>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -369,6 +371,7 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
             "Inspector", [this] { m_entityInspector.drawInspector(m_scenes); }, /*open=*/false);
         m_debugUi->addWindow("Assets", [this] { m_assetList.draw(*m_assets); }, /*open=*/false);
         m_debugUi->addWindow("Renderer", [this] { drawRendererWindow(); }, /*open=*/false);
+        m_debugUi->addWindow("Display", [this] { drawDisplayWindow(); }, /*open=*/false);
         m_debugUi->addWindow(
             "Jobs", [this] { m_jobsWindow.draw(*m_jobs, &m_parallelSystems); }, /*open=*/false);
         m_debugUi->addWindow(
@@ -1175,6 +1178,100 @@ void App::drawStatsWindow() {
                          : m_config.audio.enabled                   ? "no sound device"
                                                                     : "audio off";
     ImGui::Text("Audio: %u of %u voices, %s", m_audio->voiceCount(), m_audio->maxVoices(), output);
+}
+
+// The Display window (#615): the window mode, the monitor and its video mode, and vsync, next to the
+// Renderer window. The choices go through Window::setMode() and App::setVsync(), as a game's own menu would.
+void App::drawDisplayWindow() {
+    const std::vector<platform::MonitorInfo> monitors = m_platform->monitors();
+    const platform::WindowMode mode = m_window->mode();
+    ImGui::SeparatorText("Window");
+    const UVec2 size = m_window->windowSize();
+    const UVec2 pixels = m_window->framebufferSize();
+    ImGui::Text("Size: %u x %u (%u x %u pixels)", size.x, size.y, pixels.x, pixels.y);
+
+    // The monitor and the video mode the next fullscreen switch uses; the window's own monitor until chosen.
+    const int onMonitor = static_cast<int>(m_window->monitorIndex());
+    const int chosen = m_displayMonitor >= 0 && static_cast<usize>(m_displayMonitor) < monitors.size()
+                           ? m_displayMonitor
+                           : onMonitor;
+    const auto monitorLabel = [&](int index) {
+        const auto at = static_cast<usize>(index);
+        if (at >= monitors.size()) {
+            return std::string("(no monitor)");
+        }
+        const platform::MonitorInfo& monitor = monitors[at];
+        return std::format("{}: {} ({} x {} at {} Hz)", index, monitor.name, monitor.videoMode.size.x,
+                           monitor.videoMode.size.y, monitor.videoMode.refreshRate);
+    };
+
+    std::optional<platform::WindowMode> wanted;
+    if (ImGui::BeginCombo("Mode", std::string(platform::windowModeName(mode)).c_str())) {
+        for (const platform::WindowMode candidate :
+             {platform::WindowMode::Windowed, platform::WindowMode::Fullscreen,
+              platform::WindowMode::ExclusiveFullscreen}) {
+            if (ImGui::Selectable(std::string(platform::windowModeName(candidate)).c_str(),
+                                  candidate == mode)) {
+                wanted = candidate;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    bool monitorChanged = false;
+    if (!monitors.empty() && ImGui::BeginCombo("Monitor", monitorLabel(chosen).c_str())) {
+        for (int index = 0; static_cast<usize>(index) < monitors.size(); ++index) {
+            if (ImGui::Selectable(monitorLabel(index).c_str(), index == chosen)) {
+                m_displayMonitor = index;
+                m_displayVideoMode = -1;
+                monitorChanged = true;
+            }
+        }
+        ImGui::EndCombo();
+    }
+    // The video modes of the chosen monitor, for exclusive fullscreen: the monitor's own, or one of its list.
+    bool videoModeChanged = false;
+    if (!monitors.empty() && static_cast<usize>(chosen) < monitors.size()) {
+        const std::vector<platform::VideoMode>& modes = monitors[static_cast<usize>(chosen)].videoModes;
+        const auto modeLabel = [&](int index) {
+            if (index < 0 || static_cast<usize>(index) >= modes.size()) {
+                return std::string("the monitor's current mode");
+            }
+            const platform::VideoMode& video = modes[static_cast<usize>(index)];
+            return std::format("{} x {} at {} Hz", video.size.x, video.size.y, video.refreshRate);
+        };
+        if (ImGui::BeginCombo("Video mode", modeLabel(m_displayVideoMode).c_str())) {
+            if (ImGui::Selectable(modeLabel(-1).c_str(), m_displayVideoMode < 0)) {
+                m_displayVideoMode = -1;
+                videoModeChanged = true;
+            }
+            for (int index = 0; static_cast<usize>(index) < modes.size(); ++index) {
+                if (ImGui::Selectable(modeLabel(index).c_str(), index == m_displayVideoMode)) {
+                    m_displayVideoMode = index;
+                    videoModeChanged = true;
+                }
+            }
+            ImGui::EndCombo();
+        }
+    }
+    // A change of the mode, or of the monitor or the video mode while a fullscreen mode is on, is applied.
+    if (wanted || ((monitorChanged || videoModeChanged) && mode != platform::WindowMode::Windowed)) {
+        platform::WindowModeOptions options;
+        if (!monitors.empty()) {
+            options.monitor = static_cast<u32>(chosen);
+            if (m_displayVideoMode >= 0 && static_cast<usize>(m_displayVideoMode) <
+                                               monitors[static_cast<usize>(chosen)].videoModes.size()) {
+                options.videoMode =
+                    monitors[static_cast<usize>(chosen)].videoModes[static_cast<usize>(m_displayVideoMode)];
+            }
+        }
+        m_window->setMode(wanted.value_or(mode), options);
+    }
+
+    ImGui::SeparatorText("Presenting");
+    bool vsyncOn = vsync();
+    if (ImGui::Checkbox("Vsync", &vsyncOn)) {
+        setVsync(vsyncOn);
+    }
 }
 
 void App::drawRendererWindow() {
