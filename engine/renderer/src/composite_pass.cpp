@@ -119,17 +119,21 @@ void CompositePass::execute(PassContext& context, rhi::CommandList& commands) {
                                   .storeOp = rhi::StoreOp::Store,
                                   .clearColor = {m_letterbox.r, m_letterbox.g, m_letterbox.b, m_letterbox.a},
                               }}});
-    const CompositeRect rect = compositeRect(scene.size, output.size);
+    const CompositeRect rect = compositeRect(scene.size, output.size, m_stretch);
     const rhi::GraphicsPipelineHandle drawPipeline = pipeline(output.format);
     const rhi::BindGroupHandle group = sceneGroup(scene.texture);
     if (rect.size.x >= 1.0F && rect.size.y >= 1.0F && !drawPipeline.isNull() && !group.isNull()) {
         commands.setViewport(
             {.x = rect.position.x, .y = rect.position.y, .width = rect.size.x, .height = rect.size.y});
-        // The rectangle lies inside the output: compositeRect() centers it, or shrinks it to fit.
-        commands.setScissor({.x = static_cast<u32>(rect.position.x),
-                             .y = static_cast<u32>(rect.position.y),
-                             .width = static_cast<u32>(rect.size.x),
-                             .height = static_cast<u32>(rect.size.y)});
+        // The scissor is the part of the rectangle inside the output: StretchMode::Fill reaches beyond it.
+        const f32 left = std::max(rect.position.x, 0.0F);
+        const f32 top = std::max(rect.position.y, 0.0F);
+        const f32 right = std::min(rect.position.x + rect.size.x, static_cast<f32>(output.size.x));
+        const f32 bottom = std::min(rect.position.y + rect.size.y, static_cast<f32>(output.size.y));
+        commands.setScissor({.x = static_cast<u32>(left),
+                             .y = static_cast<u32>(top),
+                             .width = static_cast<u32>(std::max(right - left, 0.0F)),
+                             .height = static_cast<u32>(std::max(bottom - top, 0.0F))});
         commands.bindPipeline(drawPipeline);
         commands.bindGroup(rhi::kMaterialGroup, group);
         commands.draw({.vertexCount = 3});

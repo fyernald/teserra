@@ -89,6 +89,51 @@ TEST_CASE("App on the Null backend: the console's render.vsync and --set change 
                                                  rhi::PresentMode::Fifo});
 }
 
+TEST_CASE("App on the Null backend: the stretch mode starts as AppConfig's and changes while running",
+          "[engine][app][render][stretch]") {
+    AppConfig config = nullConfig(2);
+    config.sceneTarget = {.resolution = {60, 30}, .stretch = renderer::StretchMode::Fit};
+    NullApp fixture(config);
+    REQUIRE(fixture.app.isInitialized());
+    CHECK(fixture.app.stretchMode() == renderer::StretchMode::Fit);
+    CHECK(fixture.app.renderer().composite({160, 90}).size == Vec2{160.0F, 80.0F});
+
+    fixture.app.setStretchMode(renderer::StretchMode::Fill);
+    CHECK(fixture.app.stretchMode() == renderer::StretchMode::Fill);
+    CHECK(fixture.app.renderer().sceneTarget().stretch == renderer::StretchMode::Fill);
+    CHECK(fixture.app.renderer().sceneTarget().resolution == UVec2{60, 30}); // only the mode changed
+    CHECK(fixture.app.renderer().composite({160, 90}).position == Vec2{-10.0F, 0.0F});
+    CHECK(fixture.app.console().execute("render.stretch").output == "render.stretch = fill");
+}
+
+TEST_CASE("App on the Null backend: the console's render.stretch and --set change the stretch mode",
+          "[engine][app][render][stretch]") {
+    const std::array argv{"game", "--set", "render.stretch=stretch"};
+    AppConfig config = nullConfig(4);
+    config.sceneTarget = {.resolution = {60, 30}};
+    config.args = {static_cast<int>(argv.size()), argv.data()};
+    NullApp fixture(config);
+    REQUIRE(fixture.app.isInitialized());
+    CHECK(fixture.app.stretchMode() == renderer::StretchMode::Integer); // the default, until the run starts
+    std::vector<renderer::StretchMode> modes;
+
+    static_cast<void>(fixture.app.run({.update = [&](App& app, f32) {
+        modes.push_back(app.stretchMode());
+        if (modes.size() == 2) {
+            CHECK(app.console().execute("render.stretch FIT").ok);
+        }
+        if (modes.size() == 3) {
+            // Not a mode: the next frame puts the name back.
+            CHECK(app.console().execute("render.stretch keep").ok);
+        }
+    }}));
+
+    CHECK(modes ==
+          std::vector<renderer::StretchMode>{renderer::StretchMode::Stretch, renderer::StretchMode::Stretch,
+                                             renderer::StretchMode::Fit, renderer::StretchMode::Fit});
+    CHECK(fixture.app.console().execute("render.stretch").output == "render.stretch = fit");
+}
+
 TEST_CASE("App on the Null backend: the rhi_clear frame is recorded headlessly", "[engine][app][render]") {
     NullApp fixture(nullConfig(3));
     REQUIRE(fixture.app.isInitialized());

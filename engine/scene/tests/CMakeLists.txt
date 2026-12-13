@@ -10,6 +10,7 @@ endif()
 
 teserra_add_test(scene
     SOURCES
+        camera_blend_test.cpp
         camera_follow_test.cpp
         camera_shake_test.cpp
         camera_transition_test.cpp

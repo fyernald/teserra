@@ -1,8 +1,12 @@
 // A scene's systems: Startup runs once, phases run on the scene's world, and the engine's transform system
 // gives new entities a correct GlobalTransform within the same PostUpdate.
 
+#include <teserra/scene/camera_blend.hpp>
 #include <teserra/scene/camera_follow.hpp>
+#include <teserra/scene/camera_transition.hpp>
+#include <teserra/scene/camera_zoom.hpp>
 #include <teserra/scene/collision.hpp>
+#include <teserra/scene/parallax.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/transform.hpp>
 
@@ -50,6 +54,26 @@ TEST_CASE("Scene: every scene has the camera follow, then the transform system, 
     CHECK(position(kCameraFollowSystemName) < position(kTransformSystemName));
     CHECK(position(kTransformSystemName) < position(kCollisionSystemName));
     CHECK(kTransformSystemName == "teserra.transforms");
+}
+
+TEST_CASE("Scene: the camera blend runs after the shots have moved and before whatever reads the camera",
+          "[scene][schedule]") {
+    Scene level("level");
+    const std::vector<std::string_view> order = level.systems().order(ecs::Phase::PostUpdate);
+    const auto position = [&](std::string_view name) {
+        return std::ranges::find(order, name) - order.begin();
+    };
+    REQUIRE(std::ranges::find(order, kCameraBlendSystemName) != order.end());
+    // The shots are moved by their follow, zoom and transitions; the blend copies where they ended up.
+    CHECK(position(kCameraTransitionSystemName) < position(kCameraBlendSystemName));
+    CHECK(position(kCameraFollowSystemName) < position(kCameraBlendSystemName));
+    CHECK(position(kCameraZoomSystemName) < position(kCameraBlendSystemName));
+    // The transform pass needs the Transform the blend wrote.
+    CHECK(position(kCameraBlendSystemName) < position(kTransformSystemName));
+    // Parallax reads the camera the blend has moved; it only exists in a build with the renderer.
+    if (std::ranges::find(order, kParallaxSystemName) != order.end()) {
+        CHECK(position(kCameraBlendSystemName) < position(kParallaxSystemName));
+    }
 }
 
 TEST_CASE("Scene: systems see the scene's world and Time", "[scene][schedule]") {
