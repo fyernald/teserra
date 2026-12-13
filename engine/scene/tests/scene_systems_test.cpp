@@ -2,12 +2,14 @@
 // gives new entities a correct GlobalTransform within the same PostUpdate.
 
 #include <teserra/scene/camera_follow.hpp>
+#include <teserra/scene/collision.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/transform.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -33,13 +35,20 @@ TEST_CASE("Scene: Startup runs once, other phases every time", "[scene][schedule
     CHECK(updates == 2);
 }
 
-TEST_CASE("Scene: every scene has the camera follow, then the transform system, first in PostUpdate",
+TEST_CASE("Scene: every scene has the camera follow, then the transform system, then the collisions",
           "[scene][schedule]") {
     Scene level("level");
     const std::vector<std::string_view> order = level.systems().order(ecs::Phase::PostUpdate);
-    REQUIRE(order.size() >= 2);
-    CHECK(order[0] == kCameraFollowSystemName); // moves camera Transforms, so the next pass shows this frame
-    CHECK(order[1] == kTransformSystemName);    // then collisions, which need the world positions
+    const auto position = [&](std::string_view name) {
+        return std::ranges::find(order, name) - order.begin();
+    };
+    REQUIRE(std::ranges::find(order, kCameraFollowSystemName) != order.end());
+    REQUIRE(std::ranges::find(order, kTransformSystemName) != order.end());
+    REQUIRE(std::ranges::find(order, kCollisionSystemName) != order.end());
+    // The follow moves camera Transforms, so the next pass shows this frame; the collisions need the world
+    // positions.
+    CHECK(position(kCameraFollowSystemName) < position(kTransformSystemName));
+    CHECK(position(kTransformSystemName) < position(kCollisionSystemName));
     CHECK(kTransformSystemName == "teserra.transforms");
 }
 
