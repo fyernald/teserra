@@ -136,6 +136,16 @@ public:
     /// Removes every source of an action, for a rebind that starts over.
     void clear(ActionId id);
 
+    /// The sources an action was defined with (addButton(), addAxis() or addAxis2D()): what a reset goes
+    /// back to. Only the sources are meaningful; they never change after the definition.
+    [[nodiscard]] const ActionDefinition& defaults(ActionId id) const;
+    /// Whether an action has exactly the sources it was defined with, in the same order.
+    [[nodiscard]] bool isDefault(ActionId id) const;
+    /// Gives an action the sources it was defined with again, for a "reset" button next to a rebind.
+    void resetToDefaults(ActionId id);
+    /// Does that for every action.
+    void resetAllToDefaults();
+
     /// The gamepad that gamepad sources read; without one (the default), the first connected gamepad.
     void setGamepad(std::optional<u32> gamepad) noexcept { m_gamepad = gamepad; }
     [[nodiscard]] std::optional<u32> gamepad() const noexcept { return m_gamepad; }
@@ -165,6 +175,7 @@ public:
 private:
     struct Action {
         ActionDefinition definition;
+        ActionDefinition defaults;
         ActionState state;
     };
 
