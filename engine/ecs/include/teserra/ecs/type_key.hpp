@@ -61,10 +61,15 @@ template <typename T>
 
 // Without MSVC's "struct ", "class " and "enum " prefixes, so that compilers agree on plain types.
 [[nodiscard]] consteval std::string_view withoutKeyword(std::string_view name) noexcept {
-    for (const std::string_view keyword : {"struct ", "class ", "enum "}) {
-        if (name.starts_with(keyword)) {
-            return name.substr(keyword.size());
-        }
+    // Not a loop over a braced list of keywords: MSVC 19.44 crashes on that in constant evaluation (C1001).
+    if (name.starts_with("struct ")) {
+        return name.substr(std::string_view("struct ").size());
+    }
+    if (name.starts_with("class ")) {
+        return name.substr(std::string_view("class ").size());
+    }
+    if (name.starts_with("enum ")) {
+        return name.substr(std::string_view("enum ").size());
     }
     return name;
 }

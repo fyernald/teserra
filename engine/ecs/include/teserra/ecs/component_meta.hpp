@@ -7,6 +7,7 @@
 #include <teserra/core/types.hpp>
 #include <teserra/ecs/type_key.hpp>
 
+#include <memory>
 #include <new>
 #include <span>
 #include <string_view>
@@ -88,7 +89,7 @@ inline constexpr ComponentMeta kComponentMeta{
     .alignment = static_cast<u32>(alignof(T)),
     .tag = std::is_empty_v<T>,
     .moveConstruct = [](void* to, void* from) { ::new (to) T(std::move(*static_cast<T*>(from))); },
-    .destroy = [](void* object) { static_cast<T*>(object)->~T(); },
+    .destroy = [](void* object) { std::destroy_at(static_cast<T*>(object)); },
     .fields = componentFields<T>(),
 };
 

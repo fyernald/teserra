@@ -156,7 +156,7 @@ private:
     }
     template <typename T>
     static void discardPayload(void* payload) noexcept {
-        static_cast<T*>(payload)->~T();
+        std::destroy_at(static_cast<T*>(payload));
     }
 
     // Asserts that `entity` is alive or reserved in this buffer's World. `operation` and `component` name the

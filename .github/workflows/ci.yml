@@ -66,17 +66,25 @@ jobs:
   # profile build (ci-windows-profile, #107). In parallel, so a PR waits no longer than for one of them.
   windows-msvc:
     name: ${{ matrix.name }}
-    runs-on: windows-latest
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - name: windows-msvc
             preset: ci-windows
+            runner: windows-latest
           - name: windows-msvc-release
             preset: ci-windows-release
+            runner: windows-latest
           - name: windows-msvc-profile
             preset: ci-windows-profile
+            runner: windows-latest
+          # The oldest compiler the runners have (Visual Studio 2022 17.14, MSVC 19.44), which crashed on
+          # code that 19.52 accepts (#550). Debug build and tests only: no GPU steps, one runner of them is enough.
+          - name: windows-msvc-2022
+            preset: ci-windows
+            runner: windows-2022
     timeout-minutes: 60
     permissions:
       contents: read
@@ -160,7 +168,7 @@ jobs:
       # build is enough, and llvmpipe adds about a minute. TESERRA_GPU_BACKEND names the backend of the
       # backend-independent GPU tests; a Vulkan backend (lavapipe, same Mesa package) runs this step again.
       - name: Restore Mesa
-        if: matrix.preset == 'ci-windows'
+        if: matrix.name == 'windows-msvc'
         id: mesa-cache
         uses: actions/cache@v6
         with:
@@ -168,7 +176,7 @@ jobs:
           key: mesa-${{ env.MESA_VERSION }}-msvc-x64
 
       - name: Download Mesa
-        if: matrix.preset == 'ci-windows' && steps.mesa-cache.outputs.cache-hit != 'true'
+        if: matrix.name == 'windows-msvc' && steps.mesa-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           $archive = Join-Path $env:RUNNER_TEMP "mesa.7z"
@@ -180,7 +188,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "7z failed with $LASTEXITCODE" }
 
       - name: GPU tests on llvmpipe
-        if: matrix.preset == 'ci-windows'
+        if: matrix.name == 'windows-msvc'
         shell: pwsh
         env:
           TESERRA_REQUIRE_GPU_TESTS: "1"
@@ -208,7 +216,7 @@ jobs:
       # checkout instead of the release tag, and the template's own vcpkg manifest, whose packages the binary
       # cache already has. Then 120 frames on llvmpipe, which must exit with 0 and log nothing at Error or above.
       - name: Game template
-        if: matrix.preset == 'ci-windows'
+        if: matrix.name == 'windows-msvc'
         shell: pwsh
         working-directory: templates/minimal_game
         env:

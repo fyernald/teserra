@@ -63,7 +63,8 @@ TEST_CASE("JsonWriter: escapes strings", "[assets][json_writer]") {
     JsonWriter json;
     json.string("a\"b\\c\nd\te\rf\x01g/h");
 
-    CHECK(json.text() == R"("a\"b\\c\nd\te\rf\u0001g/h")");
+    // Not a raw string: MSVC 19.44 reads the \u0001 in one as a universal character name (C3850).
+    CHECK(json.text() == "\"a\\\"b\\\\c\\nd\\te\\rf\\u0001g/h\"");
 }
 
 TEST_CASE("JsonWriter: a real number reads back as the same real number", "[assets][json_writer]") {
