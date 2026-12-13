@@ -51,6 +51,7 @@ teserra_add_module(scene LAYER 5
     OPTIONAL_DEPENDS renderer assets audio
     PUBLIC_HEADERS
         include/teserra/scene/accessibility.hpp
+        include/teserra/scene/behavior_tree.hpp
         include/teserra/scene/camera_blend.hpp
         include/teserra/scene/camera_follow.hpp
         include/teserra/scene/camera_shake.hpp
@@ -78,6 +79,7 @@ teserra_add_module(scene LAYER 5
         ${scene_assets_headers}
         ${scene_audio_headers}
     SOURCES
+        src/behavior_tree.cpp
         src/camera_blend.cpp
         src/camera_follow.cpp
         src/camera_shake.cpp

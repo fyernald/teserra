@@ -18,6 +18,7 @@ endif()
 
 teserra_add_test(scene
     SOURCES
+        behavior_tree_test.cpp
         camera_blend_test.cpp
         camera_follow_test.cpp
         camera_shake_test.cpp
