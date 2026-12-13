@@ -18,6 +18,7 @@
 #include <array>
 #include <cstddef>
 #include <memory>
+#include <string>
 
 using namespace teserra;
 using namespace teserra::debugui;
@@ -75,6 +76,44 @@ void draw(DebugUi& debugUi, EntityInspector& inspector, scene::SceneManager& sce
 }
 
 } // namespace
+
+// The fields that TESERRA_FIELDS adds: small integers, a string, a rectangle and enums.
+enum class Rank : u8 {
+    Low,
+    High = 200
+};
+enum class Slope : i16 { // NOLINT(performance-enum-size): signed and two bytes on purpose
+    Down = -2,
+    Up = 3
+};
+TESERRA_ENUM(Rank, Low, High);
+TESERRA_ENUM(Slope, Down, Up);
+
+struct MoreFields {
+    i16 layer = -12;
+    u8 level = 250;
+    std::string label = "hero";
+    Rect area{.position = {1.0F, 2.0F}, .size = {30.0F, 40.0F}};
+    Rank rank = Rank::High;
+    Slope slope = Slope::Down;
+    Slope odd = static_cast<Slope>(9);
+};
+TESERRA_FIELDS(MoreFields, layer, level, label, area, rank, slope, odd);
+
+TEST_CASE("formatField: small integers, strings, rectangles and enums read as text",
+          "[debug_ui][inspector]") {
+    const MoreFields value;
+    const auto& fields = ecs::ComponentFields<MoreFields>::kFields;
+    CHECK(formatField(fields[0], &value) == "-12");
+    CHECK(formatField(fields[1], &value) == "250");
+    CHECK(formatField(fields[2], &value) == "\"hero\"");
+    CHECK(formatField(fields[3], &value) == "1, 2, 30 x 40");
+    // An enum shows the name of its value; the unsigned one past 127 is not read as negative.
+    CHECK(formatField(fields[4], &value) == "High");
+    CHECK(formatField(fields[5], &value) == "Down");
+    // A value the table does not name shows its number.
+    CHECK(formatField(fields[6], &value) == "9");
+}
 
 TEST_CASE("formatField: every field type reads as text", "[debug_ui][inspector]") {
     Everything value;

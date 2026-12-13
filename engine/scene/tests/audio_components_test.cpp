@@ -171,3 +171,10 @@ TEST_CASE("AudioSource: a scene without the audio::Audio resource plays nothing"
     level.world().destroyAll();
     registry.endFrame();
 }
+
+TEST_CASE("AudioSource and AudioListener have registered names, for scene files", "[scene][audio][names]") {
+    static_assert(ecs::hasRegisteredName<AudioSource>());
+    static_assert(ecs::hasRegisteredName<AudioListener>());
+    CHECK(ecs::componentName<AudioSource>() == "AudioSource");
+    CHECK(ecs::componentName<AudioListener>() == "AudioListener");
+}

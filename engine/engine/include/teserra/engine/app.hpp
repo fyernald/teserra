@@ -340,6 +340,13 @@ public:
     /// Saves displaySettings() to AppConfig::displaySettingsFile. Fails without a file, or when it cannot be
     /// written (a missing "user" mount, a full disk).
     [[nodiscard]] Result<void> saveDisplaySettings() const;
+    /// How a scene target of a fixed resolution is fitted into the window while the game runs (#615): whole
+    /// factors, the largest scale that fits, filling with a crop, or stretched (renderer::StretchMode). It
+    /// changes from the next frame; without a device it is only remembered for the renderer. The console's
+    /// `render.stretch` (integer, fit, fill or stretch) is the same.
+    void setStretchMode(renderer::StretchMode mode);
+    /// The mode in use: the renderer's, or AppConfig::sceneTarget's without a device.
+    [[nodiscard]] renderer::StretchMode stretchMode() const noexcept;
     /// The player's settings for the engine's effects (#637): the share of camera shake and sprite flashes
     /// and whether the lens effects run. Every scene gets a copy each frame; the console's `access.*`
     /// variables change them.
@@ -478,6 +485,7 @@ private:
     f32 m_appliedTimeScale = 1.0F;
     bool m_consoleVsync = true;        // the `render.vsync` variable, applied when it changes
     bool m_vsync = true;               // what the App last set, for a run without a swapchain
+    std::string m_consoleStretch;      // the `render.stretch` variable, applied when it changes
     UVec2 m_windowedSize{0U};          // the last size the window had while it was windowed
     platform::VideoMode m_videoMode{}; // the video mode last asked for, for displaySettings()
     bool m_consoleLighting =

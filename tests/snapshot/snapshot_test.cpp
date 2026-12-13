@@ -33,6 +33,7 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <format>
 #include <initializer_list>
 #include <span>
 #include <vector>
@@ -210,6 +211,50 @@ TEST_CASE("Snapshot: sprites with blending and layers", "[snapshot][gpu]") {
         snapshot.app().renderer().render(packet, snapshot.output(), commands);
     });
     CHECK(unlit.rgba == image.rgba);
+    device.destroy(white);
+}
+
+TEST_CASE("Snapshot: a 60x30 scene in every stretch mode, in a 160x90 output", "[snapshot][gpu]") {
+    SnapshotRenderer snapshot;
+    rhi::Device& device = snapshot.device();
+    const rhi::TextureHandle white = texture(device, 1, 1, {255, 255, 255, 255});
+    // A scene pixel is a world unit. Colored squares in the four corners, a frame one pixel wide around the
+    // edge, and a cross with a mark off its center: where the scene is cut, scaled or stretched shows, and so
+    // does a flip. Every edge is on a whole scene pixel; at the scale of 8/3 of Fit and Stretch no texel
+    // edge falls on the middle of an output pixel, so a software rasterizer and a GPU agree.
+    const auto quad = [&](Vec2 position, Vec2 size, Color tint) {
+        return renderer::SpriteDrawItem{
+            .world = at(position.x, position.y), .size = size, .tint = tint, .texture = white};
+    };
+    renderer::FramePacket packet;
+    packet.views.push_back(renderer::renderView(
+        renderer::Camera{.projection = renderer::Orthographic{.height = 30.0F}}, Mat4{1.0F}, UVec2{60, 30}));
+    packet.views[0].clearColor = {.r = 0.05F, .g = 0.08F, .b = 0.2F, .a = 1.0F};
+    packet.sprites = {
+        quad({-24.0F, 9.0F}, {6.0F, 6.0F}, {.r = 0.9F, .g = 0.1F, .b = 0.1F, .a = 1.0F}),
+        quad({24.0F, 9.0F}, {6.0F, 6.0F}, {.r = 0.1F, .g = 0.8F, .b = 0.1F, .a = 1.0F}),
+        quad({-24.0F, -9.0F}, {6.0F, 6.0F}, {.r = 0.2F, .g = 0.3F, .b = 1.0F, .a = 1.0F}),
+        quad({24.0F, -9.0F}, {6.0F, 6.0F}, {.r = 0.9F, .g = 0.8F, .b = 0.1F, .a = 1.0F}),
+        quad({0.0F, 0.0F}, {2.0F, 14.0F}, {.r = 0.9F, .g = 0.9F, .b = 0.9F, .a = 1.0F}),
+        quad({0.0F, 0.0F}, {14.0F, 2.0F}, {.r = 0.9F, .g = 0.9F, .b = 0.9F, .a = 1.0F}),
+        quad({10.0F, -3.0F}, {4.0F, 4.0F}, {.r = 0.9F, .g = 0.2F, .b = 0.8F, .a = 1.0F}),
+        quad({0.0F, 14.5F}, {60.0F, 1.0F}, {.r = 0.6F, .g = 0.6F, .b = 0.6F, .a = 1.0F}),
+        quad({0.0F, -14.5F}, {60.0F, 1.0F}, {.r = 0.6F, .g = 0.6F, .b = 0.6F, .a = 1.0F}),
+        quad({-29.5F, 0.0F}, {1.0F, 28.0F}, {.r = 0.6F, .g = 0.6F, .b = 0.6F, .a = 1.0F}),
+        quad({29.5F, 0.0F}, {1.0F, 28.0F}, {.r = 0.6F, .g = 0.6F, .b = 0.6F, .a = 1.0F}),
+    };
+
+    for (const renderer::StretchMode mode : {renderer::StretchMode::Integer, renderer::StretchMode::Fit,
+                                             renderer::StretchMode::Fill, renderer::StretchMode::Stretch}) {
+        snapshot.app().renderer().setSceneTarget(
+            {.resolution = {60, 30},
+             .letterboxColor = {.r = 0.3F, .g = 0.0F, .b = 0.3F, .a = 1.0F},
+             .stretch = mode});
+        const Image image = snapshot.render([&](rhi::CommandList& commands) {
+            snapshot.app().renderer().render(packet, snapshot.output(), commands);
+        });
+        checkSnapshot(std::format("stretch_{}", renderer::stretchModeName(mode)), image);
+    }
     device.destroy(white);
 }
 

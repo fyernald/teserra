@@ -12,6 +12,7 @@
 #include <teserra/test/allocation_counter.hpp>
 #include <teserra/test/assert.hpp>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -342,6 +343,28 @@ TEST_CASE("Renderer: a fixed resolution is scaled by whole factors and letterbox
     CHECK(composite[6] == "EndRenderPass");
 }
 
+TEST_CASE("Renderer: the stretch mode decides where the composite draws", "[renderer][targets]") {
+    Scene scene({.resolution = {60, 30}, .stretch = StretchMode::Fit}, {160, 90});
+    std::vector<std::string> composite = compositeLines(scene.render({}));
+    REQUIRE(composite.size() == 7);
+    CHECK(composite[1] == "SetViewport x=0 y=5 width=160 height=80 minDepth=0 maxDepth=1");
+    CHECK(composite[2] == "SetScissor x=0 y=5 width=160 height=80");
+
+    // Fill reaches beyond the output: the viewport does, the scissor stays inside.
+    scene.renderer->setSceneTarget({.resolution = {60, 30}, .stretch = StretchMode::Fill});
+    CHECK(scene.renderer->composite({160, 90}).position == Vec2{-10.0F, 0.0F});
+    composite = compositeLines(scene.render({}));
+    REQUIRE(composite.size() == 7);
+    CHECK(composite[1] == "SetViewport x=-10 y=0 width=180 height=90 minDepth=0 maxDepth=1");
+    CHECK(composite[2] == "SetScissor x=0 y=0 width=160 height=90");
+
+    scene.renderer->setSceneTarget({.resolution = {60, 30}, .stretch = StretchMode::Stretch});
+    composite = compositeLines(scene.render({}));
+    REQUIRE(composite.size() == 7);
+    CHECK(composite[1] == "SetViewport x=0 y=0 width=160 height=90 minDepth=0 maxDepth=1");
+    CHECK(composite[2] == "SetScissor x=0 y=0 width=160 height=90");
+}
+
 TEST_CASE("Renderer: composite rectangles", "[renderer][targets]") {
     SECTION("whole factors, centered") {
         CHECK(compositeRect({320, 180}, {1280, 720}) ==
@@ -359,6 +382,63 @@ TEST_CASE("Renderer: composite rectangles", "[renderer][targets]") {
         CHECK(rect.scale == 0.5F);
         CHECK(rect.size == Vec2{160.0F, 90.0F});
         CHECK(rect.position == Vec2{0.0F, 15.0F});
+    }
+    SECTION("fit: the largest scale that keeps the aspect ratio, with bars on one axis") {
+        // 60x30 in 160x90: 8/3 horizontally decides, so the scene fills the width and has bars above and
+        // below.
+        const CompositeRect wide = compositeRect({60, 30}, {160, 90}, StretchMode::Fit);
+        CHECK(wide.position == Vec2{0.0F, 5.0F});
+        CHECK(wide.size == Vec2{160.0F, 80.0F});
+        CHECK(wide.scale == Catch::Approx(8.0F / 3.0F));
+        CHECK(wide.axisScale() == Vec2{wide.scale});
+        // A taller output: the width still decides, at 1.5x, and the bars are above and below.
+        const CompositeRect tall = compositeRect({60, 30}, {90, 160}, StretchMode::Fit);
+        CHECK(tall.position == Vec2{0.0F, 57.0F});
+        CHECK(tall.size == Vec2{90.0F, 45.0F});
+        // Where Integer and Fit agree (a whole scale that fills one axis).
+        CHECK(compositeRect({320, 180}, {1280, 720}, StretchMode::Fit) ==
+              compositeRect({320, 180}, {1280, 720}, StretchMode::Integer));
+        // Smaller than the scene: scaled down like Integer.
+        CHECK(compositeRect({320, 180}, {160, 120}, StretchMode::Fit) ==
+              compositeRect({320, 180}, {160, 120}, StretchMode::Integer));
+    }
+    SECTION("fill: the smallest scale that covers the output, cropping one axis") {
+        const CompositeRect fill = compositeRect({60, 30}, {160, 90}, StretchMode::Fill);
+        // 3x vertically decides: 180x90, cut by 10 pixels on each side.
+        CHECK(fill.position == Vec2{-10.0F, 0.0F});
+        CHECK(fill.size == Vec2{180.0F, 90.0F});
+        CHECK(fill.scale == 3.0F);
+        // The middle of the output is the middle of the scene, and the cut edges are outside the scene.
+        CHECK(outputToScene(fill, {80.0F, 45.0F}) == Vec2{30.0F, 15.0F});
+        CHECK(outputToScene(fill, {0.0F, 0.0F}).x > 0.0F);
+        CHECK(outputToScene(fill, {0.0F, 0.0F}).x < 5.0F);
+    }
+    SECTION("stretch: the output is filled whatever the aspect ratio") {
+        const CompositeRect stretch = compositeRect({60, 30}, {160, 90}, StretchMode::Stretch);
+        CHECK(stretch.position == Vec2{0.0F});
+        CHECK(stretch.size == Vec2{160.0F, 90.0F});
+        CHECK(stretch.scale == Catch::Approx(8.0F / 3.0F));
+        CHECK(stretch.scaleY == 3.0F);
+        CHECK(stretch.axisScale().y == 3.0F);
+        CHECK(outputToScene(stretch, {160.0F, 90.0F}) == Vec2{60.0F, 30.0F});
+        CHECK(outputToScene(stretch, {80.0F, 45.0F}) == Vec2{30.0F, 15.0F});
+    }
+    SECTION("every mode gives an empty rectangle for a zero size") {
+        for (const StretchMode mode :
+             {StretchMode::Integer, StretchMode::Fit, StretchMode::Fill, StretchMode::Stretch}) {
+            CHECK(compositeRect({320, 180}, {0, 0}, mode).size == Vec2{0.0F});
+            CHECK(compositeRect({0, 0}, {640, 360}, mode).size == Vec2{0.0F});
+        }
+    }
+    SECTION("the names of the modes round trip, in any case") {
+        for (const StretchMode mode :
+             {StretchMode::Integer, StretchMode::Fit, StretchMode::Fill, StretchMode::Stretch}) {
+            CHECK(stretchModeFromName(stretchModeName(mode)) == mode);
+        }
+        CHECK(stretchModeFromName("Fit") == StretchMode::Fit);
+        CHECK(stretchModeFromName("STRETCH") == StretchMode::Stretch);
+        CHECK_FALSE(stretchModeFromName("").has_value());
+        CHECK_FALSE(stretchModeFromName("keep").has_value());
     }
     SECTION("zero sizes give an empty rectangle") {
         CHECK(compositeRect({320, 180}, {0, 0}).size == Vec2{0.0F});

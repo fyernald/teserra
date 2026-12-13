@@ -538,6 +538,21 @@ void App::loadDisplaySettingsFile() {
                      m_config.vsync ? "on" : "off");
 }
 
+void App::setStretchMode(renderer::StretchMode mode) {
+    m_config.sceneTarget.stretch = mode;
+    m_consoleStretch = stretchModeName(mode);
+    if (m_renderer != nullptr) {
+        renderer::SceneTargetConfig config = m_renderer->sceneTarget();
+        config.stretch = mode;
+        m_renderer->setSceneTarget(config);
+    }
+    TESERRA_LOG_INFO(LogCategory::App, "Stretch mode {}", stretchModeName(mode));
+}
+
+renderer::StretchMode App::stretchMode() const noexcept {
+    return m_renderer != nullptr ? m_renderer->sceneTarget().stretch : m_config.sceneTarget.stretch;
+}
+
 bool App::vsync() const noexcept {
     if (m_device) {
         if (const rhi::Swapchain* swapchain = m_device->swapchain()) {
@@ -554,6 +569,10 @@ void App::registerConsole() {
     m_vsync = m_consoleVsync = m_config.vsync;
     m_console.addVariable("render.vsync", "waits for the display's vertical blank when presenting",
                           m_consoleVsync);
+    m_consoleStretch = stretchModeName(m_config.sceneTarget.stretch);
+    m_console.addVariable("render.stretch",
+                          "how a fixed-resolution scene fits the window: integer, fit, fill or stretch",
+                          m_consoleStretch);
     m_console.addVariable("access.shake", "the share of the camera shake that moves the view, 0 to 1",
                           m_accessibility.shake, 0.0F, 1.0F);
     m_console.addVariable("access.flash", "the share of sprite flashes that is drawn, 0 to 1",
@@ -820,6 +839,17 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         // What displaySettings() says about the window once it goes fullscreen.
         if (const UVec2 size = m_window->windowSize(); size.x > 0 && size.y > 0) {
             m_windowedSize = size;
+        }
+    }
+    if (m_consoleStretch != stretchModeName(stretchMode())) {
+        // The console's `render.stretch` changed: a name that is none of the modes is put back.
+        if (const std::optional<renderer::StretchMode> mode =
+                renderer::stretchModeFromName(m_consoleStretch)) {
+            setStretchMode(*mode);
+        } else {
+            TESERRA_LOG_WARN(LogCategory::App, "render.stretch: '{}' is not integer, fit, fill or stretch",
+                             m_consoleStretch);
+            m_consoleStretch = stretchModeName(stretchMode());
         }
     }
     if (active != nullptr) {
