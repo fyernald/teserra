@@ -397,6 +397,9 @@ Result<void> App::loadReplay() {
 }
 
 void App::playReplayFrame(std::chrono::nanoseconds& now) {
+    if (!m_player) {
+        return;
+    }
     // The recorded input takes the place of the real one; the window's own events (a close request) stay.
     m_replayEvents.clear();
     for (const platform::Event& event : m_events) {
