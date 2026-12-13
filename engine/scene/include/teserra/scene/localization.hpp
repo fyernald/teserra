@@ -1,0 +1,121 @@
+#pragma once
+
+// Localization (docs/architecture/ecs.md#localization, #688, part of #594): the text of a game in several
+// languages, picked by key. A language is a JSON table, a Localizer holds the tables and the language in use,
+// and translate() gives the text of a key with `{name}` placeholders filled from a Variables and the plural
+// form that a count calls for.
+//
+//   {"version": 1, "language": "fr", "strings": {
+//       "menu.play": "Jouer",
+//       "greeting": "Bonjour, {name} !",
+//       "items": {"one": "{count} objet", "other": "{count} objets"}}}
+//
+//   Localizer text;
+//   text.addLanguage(englishJson);
+//   text.addLanguage(frenchJson);
+//   text.setFallback("en");
+//   text.setLanguage("fr");
+//   text.translate("menu.play");                                  // "Jouer"
+//   text.translate("greeting", args);                              // "Bonjour, Ada !"
+//   text.translate("items", 3);                                    // "3 objets"
+//
+// A key that the language lacks falls back to the fallback language, then to the key itself, and is reported
+// once in the log. missingKeys() lists what a language lacks against a reference, for a test that fails on an
+// untranslated key. Needs the assets module (JSON). Main thread.
+
+#include <teserra/core/result.hpp>
+#include <teserra/core/types.hpp>
+#include <teserra/scene/variables.hpp>
+
+#include <array>
+#include <map>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace teserra::scene {
+
+inline constexpr i64 kLocalizationFileVersion = 1;
+
+/// The plural forms of a language, which a count selects among (the categories of the Unicode CLDR).
+enum class PluralCategory : u8 {
+    Zero,
+    One,
+    Two,
+    Few,
+    Many,
+    Other
+};
+
+/// The text of a category as a file writes it: "zero", "one", "two", "few", "many" or "other".
+[[nodiscard]] std::string_view pluralCategoryName(PluralCategory category) noexcept;
+
+/// The form that `count` takes in `language` (a code such as "en", "fr" or "pt-BR": only the part before a
+/// `-` or `_` counts, in any case). English and most European languages have one and other; French and
+/// Portuguese call 0 and 1 one; Russian, Ukrainian and Belarusian have one, few and many; Polish one, few and
+/// many; Czech and Slovak one, few and other; Arabic all six; Japanese, Chinese, Korean, Vietnamese, Thai,
+/// Indonesian and Malay only other. An unknown language follows the English rule. The sign of `count` does
+/// not matter.
+[[nodiscard]] PluralCategory pluralCategory(std::string_view language, i64 count) noexcept;
+
+class Localizer { // NOLINT(bugprone-exception-escape): the implicit move of the maps may allocate
+public:
+    /// Reads a language table and adds it, replacing a table of the same language. Errors, naming the key:
+    /// not a JSON object of version 1 with a "language" and "strings", a string that is not text or a plural
+    /// object, a plural form that is not a category, a plural object without "other".
+    [[nodiscard]] Result<void> addLanguage(std::string_view json);
+
+    /// The language in use (any code, even one without a table: every key then falls back).
+    void setLanguage(std::string_view code);
+    /// The language a missing key is looked up in next.
+    void setFallback(std::string_view code);
+    [[nodiscard]] const std::string& language() const noexcept { return m_language; }
+    [[nodiscard]] const std::string& fallback() const noexcept { return m_fallback; }
+    /// The codes of the languages that have a table, sorted.
+    [[nodiscard]] std::vector<std::string> languages() const;
+    /// Whether the language has a table.
+    [[nodiscard]] bool hasLanguage(std::string_view code) const;
+    /// Changes whenever the language, the fallback or a table changes: things that show text refresh when it
+    /// does.
+    [[nodiscard]] u32 revision() const noexcept { return m_revision; }
+
+    /// The text of `key` in the language in use, with the `{name}` of `arguments` put in. A key that the
+    /// language lacks is looked up in the fallback and then is returned as it is.
+    [[nodiscard]] std::string translate(std::string_view key, const Variables& arguments = {}) const;
+    /// The same for a key with plural forms: the form that `count` takes in the language, with `{count}` set.
+    /// A form that the entry lacks is its "other"; a key that is plain text ignores the count.
+    [[nodiscard]] std::string translate(std::string_view key, i64 count,
+                                        const Variables& arguments = {}) const;
+    /// Whether the language in use has `key` (not counting the fallback).
+    [[nodiscard]] bool has(std::string_view key) const;
+
+    /// The keys of `reference` that `language` lacks, sorted: empty when it is complete. Both must have a
+    /// table; a language without one lacks every key.
+    [[nodiscard]] std::vector<std::string> missingKeys(std::string_view language,
+                                                       std::string_view reference) const;
+
+private:
+    struct Entry {
+        std::string text;
+        std::array<std::string, 6> forms;
+        std::array<bool, 6> hasForm{};
+        bool plural = false;
+    };
+    struct Table { // NOLINT(bugprone-exception-escape): the implicit move of the map may allocate
+        std::map<std::string, Entry, std::less<>> entries;
+    };
+
+    [[nodiscard]] const Entry* find(std::string_view language, std::string_view key) const;
+    [[nodiscard]] std::string render(const Entry& entry, std::string_view language, const i64* count,
+                                     const Variables& arguments) const;
+    void reportMissing(std::string_view language, std::string_view key) const;
+
+    std::map<std::string, Table, std::less<>> m_tables;
+    std::string m_language;
+    std::string m_fallback;
+    u32 m_revision = 0;
+    mutable std::set<std::string> m_reported;
+};
+
+} // namespace teserra::scene
