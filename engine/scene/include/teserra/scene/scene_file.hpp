@@ -14,6 +14,7 @@
 // in every file and every run (a World's own entity handles do not), and its components by registered name
 // with the fields of their ComponentFields, a field that has its default value left out.
 
+#include <teserra/assets/asset_registry.hpp>
 #include <teserra/core/result.hpp>
 #include <teserra/core/types.hpp>
 #include <teserra/ecs/component_meta.hpp>
@@ -27,11 +28,13 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <unordered_map>
 #include <vector>
 
 namespace teserra::assets {
 class JsonValue;
-}
+class JsonWriter;
+} // namespace teserra::assets
 
 namespace teserra::scene {
 
@@ -45,6 +48,85 @@ inline constexpr i64 kSceneFileVersion = 1;
 struct StableId {
     u64 value = 0;
 };
+
+/// What a codec sees while a scene is written: the ids of the entities, and the registry that knows the paths
+/// of assets.
+class SceneWriteContext {
+public:
+    SceneWriteContext(const std::unordered_map<ecs::Entity, u64>& ids,
+                      const assets::AssetRegistry* assets) noexcept
+        : m_ids(&ids), m_assets(assets) {}
+
+    /// The id `entity` is written as, or 0 for an entity that is not in the file.
+    [[nodiscard]] u64 idOf(ecs::Entity entity) const;
+    /// The virtual path `asset` is written as: empty for a null asset, an asset the registry does not know,
+    /// or when writeScene() was given no registry.
+    template <typename T>
+    [[nodiscard]] std::string pathOf(const assets::Asset<T>& asset) const {
+        if (asset.isNull() || m_assets == nullptr) {
+            return {};
+        }
+        return std::string(m_assets->path(asset.id()));
+    }
+
+private:
+    const std::unordered_map<ecs::Entity, u64>* m_ids;
+    const assets::AssetRegistry* m_assets;
+};
+
+/// What a codec sees while a scene is read: the entities of the file by id, and the registry that loads
+/// assets.
+class SceneReadContext {
+public:
+    SceneReadContext(const std::unordered_map<u64, ecs::Entity>& entities,
+                     assets::AssetRegistry* assets) noexcept
+        : m_entities(&entities), m_assets(assets) {}
+
+    /// The new entity of the file's id `id`, or a null entity.
+    [[nodiscard]] ecs::Entity entityOf(u64 id) const;
+    /// Whether assets can be loaded: readScene() was given a registry.
+    [[nodiscard]] bool hasAssets() const noexcept { return m_assets != nullptr; }
+    /// The asset at `path`, loaded through the registry (a path that the game made in code is found as it is
+    /// registered, so it has to be registered before the scene is read); a null asset without a registry.
+    template <typename T>
+    [[nodiscard]] assets::Asset<T> load(std::string_view path) const {
+        return m_assets != nullptr ? m_assets->load<T>(path) : assets::Asset<T>{};
+    }
+
+private:
+    const std::unordered_map<u64, ecs::Entity>* m_entities;
+    assets::AssetRegistry* m_assets;
+};
+
+/// How a codec took a member of a component.
+enum class SceneMember : u8 {
+    /// The codec has no member of that name.
+    Unknown,
+    /// Read into the component.
+    Read,
+    /// It is the codec's member, but the value cannot be used.
+    Bad,
+};
+
+/// Reads and writes what the field table of a component type cannot hold: an asset, a variant, a list.
+/// Specialize it for a type and add the type to a schema; the field table (if the type has one) handles the
+/// plain fields and the codec the other members of the component's JSON object.
+///
+///     template <> struct teserra::scene::SceneCodec<Camera> {
+///         static void write(assets::JsonWriter& json, const Camera& value, const Camera& defaults,
+///                           const SceneWriteContext& context);   // key(...) and a value, for each member
+///         static SceneMember read(std::string_view member, const assets::JsonValue& value, Camera& target,
+///                                 const SceneReadContext& context);
+///     };
+template <typename T>
+struct SceneCodec {};
+
+namespace detail {
+
+template <typename T>
+concept HasSceneCodec = requires { SceneCodec<T>::write; };
+
+} // namespace detail
 
 /// One component of a loaded entity that the schema does not know (written by a newer engine, or by a plugin
 /// that is not loaded): its name and its value as compact JSON, kept so that saving the scene writes it back.
@@ -79,6 +161,11 @@ public:
         void (*finish)(ecs::World&, ecs::Entity) = nullptr;
         /// A default-constructed component, which saved fields are compared with.
         std::shared_ptr<const void> defaults;
+        /// The codec of the type, for the members its field table cannot hold; nullptr without one.
+        void (*writeExtra)(assets::JsonWriter&, const void* value, const void* defaults,
+                           const SceneWriteContext&) = nullptr;
+        SceneMember (*readExtra)(std::string_view member, const assets::JsonValue&, void* target,
+                                 const SceneReadContext&) = nullptr;
     };
 
     /// Adds component type `T`. The type needs a registered name (asserted), no other type of the schema may
@@ -105,6 +192,17 @@ public:
             entry.defaults = std::make_shared<const T>();
         }
         entry.finish = finish;
+        if constexpr (detail::HasSceneCodec<T>) {
+            entry.writeExtra = [](assets::JsonWriter& json, const void* value, const void* defaults,
+                                  const SceneWriteContext& context) {
+                SceneCodec<T>::write(json, *static_cast<const T*>(value), *static_cast<const T*>(defaults),
+                                     context);
+            };
+            entry.readExtra = [](std::string_view member, const assets::JsonValue& value, void* target,
+                                 const SceneReadContext& context) {
+                return SceneCodec<T>::read(member, value, *static_cast<T*>(target), context);
+            };
+        }
         insert(std::move(entry));
     }
 
@@ -120,8 +218,9 @@ public:
     /// The migration of version `from`, or an empty function.
     [[nodiscard]] const Migration& migration(i64 from) const noexcept;
 
-    /// The engine's own components that a file can hold with field tables: Transform, Parent, the camera
-    /// components, ParallaxLayer, Collider, PointLight2D and Disabled.
+    /// The engine's own components that a file can hold: Transform, Parent, the camera components,
+    /// ParallaxLayer, Collider, PointLight2D and Disabled, and with the renderer Camera, SpriteRenderer,
+    /// TilemapRenderer, Tilemap and Text.
     [[nodiscard]] static SceneSchema builtIn();
 
 private:
@@ -136,6 +235,15 @@ struct SceneWriteOptions {
     /// Gives each new id; 0 and an id the scene has are asked again. Empty uses random ones. A test or a tool
     /// that wants the same file every time passes its own.
     std::function<u64()> newId{};
+    /// The registry that knows the virtual paths of the assets the components refer to (sprites, tilesets,
+    /// fonts). Without one an asset is not written, and the log says so.
+    const assets::AssetRegistry* assets = nullptr;
+};
+
+/// How readScene() loads the assets that components refer to.
+struct SceneReadOptions {
+    /// Loads them by path. Without one the components keep no asset, and the log says so.
+    assets::AssetRegistry* assets = nullptr;
 };
 
 /// The scene as JSON text: every entity of `world` that has a component of the schema (or a StableId, or
@@ -155,7 +263,7 @@ struct SceneLoad {
     /// Components that the schema does not know, kept on their entities as UnknownComponents.
     u32 unknownComponents = 0;
     /// Members that could not be used and were left out: a field the component has no more, a value of the
-    /// wrong type or out of range, an entity id that no entity has.
+    /// wrong type or out of range, an entity id that no entity has, an asset that cannot be loaded.
     u32 skippedMembers = 0;
 };
 
@@ -164,8 +272,13 @@ struct SceneLoad {
 /// unknown component is kept, a member that cannot be used is skipped and counted (and logged), and the rest
 /// loads; a file that is not a scene (not JSON, no entities, a duplicate id, a version that is newer than
 /// kSceneFileVersion or that has no migration) fails with the reason and leaves `world` as it was.
-[[nodiscard]] Result<SceneLoad> readScene(ecs::World& world, const SceneSchema& schema,
-                                          std::string_view json);
+[[nodiscard]] Result<SceneLoad> readScene(ecs::World& world, const SceneSchema& schema, std::string_view json,
+                                          const SceneReadOptions& options = {});
+
+/// Adds the engine's components that need codecs to `schema` (Camera, SpriteRenderer, TilemapRenderer,
+/// Tilemap and Text): defined with the renderer's scene sources, so only in a build with the renderer.
+/// SceneSchema::builtIn() calls it.
+void registerRenderSceneComponents(SceneSchema& schema);
 
 } // namespace teserra::scene
 
