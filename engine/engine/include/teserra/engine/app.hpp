@@ -38,6 +38,7 @@
 #include <teserra/debug_ui/console_window.hpp>
 #include <teserra/debug_ui/debug_ui.hpp>
 #include <teserra/debug_ui/entity_inspector.hpp>
+#include <teserra/debug_ui/input_window.hpp>
 #include <teserra/debug_ui/jobs_window.hpp>
 #include <teserra/debug_ui/log_console.hpp>
 #include <teserra/debug_ui/profiler_window.hpp>
@@ -518,6 +519,7 @@ private:
     std::unique_ptr<debugui::LogConsole> m_logConsole;
     debugui::EntityInspector m_entityInspector;
     debugui::AssetList m_assetList;
+    debugui::InputWindow m_inputWindow;
     debugui::JobsWindow m_jobsWindow;
     debugui::ConsoleWindow m_consoleWindow;
     debugui::ProfilerWindow m_profilerWindow;

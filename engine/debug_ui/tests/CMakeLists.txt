@@ -6,6 +6,7 @@ teserra_add_test(debug_ui
         debug_ui_windows_test.cpp
         entity_inspector_test.cpp
         imgui_pass_test.cpp
+        input_window_test.cpp
         jobs_window_test.cpp
         log_console_test.cpp
         profiler_window_test.cpp
