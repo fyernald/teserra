@@ -7,11 +7,13 @@ teserra_add_module(engine LAYER 7
     PUBLIC_HEADERS
         include/teserra/engine/app.hpp
         include/teserra/engine/default_font.hpp
+        include/teserra/engine/display_settings.hpp
         include/teserra/engine/input_bindings.hpp
         include/teserra/teserra.hpp
     SOURCES
         src/app.cpp
         src/default_font.cpp
+        src/display_settings.cpp
         src/input_bindings.cpp
 )
 

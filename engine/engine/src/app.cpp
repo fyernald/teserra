@@ -307,6 +307,10 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
     m_jobs = std::make_unique<JobSystem>(JobSystemConfig{.workerThreads = m_config.workerThreads});
     TESERRA_LOG_DEBUG(LogCategory::App, "Job system: {} worker threads", m_jobs->workerCount());
 
+    loadDisplaySettingsFile();
+    m_windowedSize = m_config.windowSize;
+    m_videoMode = m_config.windowModeOptions.videoMode;
+
     TESERRA_TRY_ASSIGN(m_window, m_platform->createWindow({
                                      .title = m_config.title,
                                      .size = m_config.windowSize,
@@ -450,6 +454,93 @@ void App::setVsync(bool enabled) {
     TESERRA_LOG_INFO(LogCategory::App, "Vsync {}", enabled ? "on" : "off");
 }
 
+DisplaySettings App::displaySettings() const {
+    DisplaySettings settings;
+    settings.mode = m_window->mode();
+    if (settings.mode != platform::WindowMode::Windowed) {
+        settings.monitor = m_window->monitorIndex();
+    }
+    if (settings.mode == platform::WindowMode::ExclusiveFullscreen) {
+        settings.videoMode = m_videoMode;
+    }
+    settings.vsync = vsync();
+    settings.windowSize =
+        settings.mode == platform::WindowMode::Windowed ? m_window->windowSize() : m_windowedSize;
+    return settings;
+}
+
+void App::applyDisplaySettings(const DisplaySettings& settings) {
+    setVsync(settings.vsync);
+    platform::WindowModeOptions options{.monitor = settings.monitor, .videoMode = settings.videoMode};
+    if (options.monitor && *options.monitor >= m_platform->monitors().size()) {
+        TESERRA_LOG_WARN(LogCategory::App, "Monitor {} does not exist: the window's own is used",
+                         *options.monitor);
+        options.monitor.reset();
+    }
+    m_window->setMode(settings.mode, options);
+    if (settings.mode == platform::WindowMode::Windowed && settings.windowSize.x > 0 &&
+        settings.windowSize.y > 0) {
+        m_window->setSize(settings.windowSize);
+        m_windowedSize = settings.windowSize;
+    }
+    m_videoMode = settings.mode == platform::WindowMode::ExclusiveFullscreen ? settings.videoMode
+                                                                             : platform::VideoMode{};
+    TESERRA_LOG_INFO(LogCategory::App, "Display: {}, vsync {}", platform::windowModeName(settings.mode),
+                     settings.vsync ? "on" : "off");
+}
+
+Result<void> App::saveDisplaySettings() const {
+    if (m_config.displaySettingsFile.empty()) {
+        return fail(ErrorCode::InvalidArgument, Module::App, "AppConfig::displaySettingsFile is not set");
+    }
+    if (!m_mounts) {
+        return fail(ErrorCode::NotFound, Module::App, "The App has no mounts to save '{}' to",
+                    m_config.displaySettingsFile);
+    }
+    return engine::saveDisplaySettings(displaySettings(),
+                                       assets::SaveData{*m_mounts, m_config.displaySettingsFile});
+}
+
+void App::loadDisplaySettingsFile() {
+    if (m_config.displaySettingsFile.empty() || !m_mounts) {
+        return;
+    }
+    const DisplaySettings base{.mode = m_config.windowMode,
+                               .monitor = m_config.windowModeOptions.monitor,
+                               .videoMode = m_config.windowModeOptions.videoMode,
+                               .vsync = m_config.vsync,
+                               .windowSize = m_config.windowSize};
+    const std::optional<DisplaySettingsRead> loaded =
+        loadDisplaySettings(assets::SaveData{*m_mounts, m_config.displaySettingsFile}, base);
+    if (!loaded) {
+        return;
+    }
+    const DisplaySettings& settings = loaded->settings;
+    // The command line wins over the file for the window mode: `--fullscreen` is for this run only.
+    bool fullscreenFlag = false;
+    for (int i = 1; i < m_config.args.argc; ++i) {
+        fullscreenFlag = fullscreenFlag || std::string_view(m_config.args.argv[i]) == "--fullscreen";
+    }
+    if (!fullscreenFlag) {
+        m_config.windowMode = settings.mode;
+        m_config.windowModeOptions.monitor = settings.monitor;
+        m_config.windowModeOptions.videoMode = settings.videoMode;
+    }
+    if (m_config.windowModeOptions.monitor &&
+        *m_config.windowModeOptions.monitor >= m_platform->monitors().size()) {
+        TESERRA_LOG_WARN(LogCategory::App,
+                         "Monitor {} of the display settings does not exist: the window's own is used",
+                         *m_config.windowModeOptions.monitor);
+        m_config.windowModeOptions.monitor.reset();
+    }
+    m_config.windowSize = settings.windowSize;
+    m_config.vsync = settings.vsync;
+    m_vsync = m_consoleVsync = settings.vsync; // registerConsole() took them from the config before the file
+    TESERRA_LOG_INFO(LogCategory::App, "Display settings from '{}': {}, vsync {}",
+                     m_config.displaySettingsFile, platform::windowModeName(m_config.windowMode),
+                     m_config.vsync ? "on" : "off");
+}
+
 void App::setStretchMode(renderer::StretchMode mode) {
     m_config.sceneTarget.stretch = mode;
     m_consoleStretch = stretchModeName(mode);
@@ -550,6 +641,11 @@ int App::run(const AppCallbacks& callbacks) {
     }
     m_platform->setLiveResizeHandler({});
     saveReplay();
+    if (!m_config.displaySettingsFile.empty() && m_config.saveDisplaySettingsOnExit) {
+        if (const Result<void> saved = saveDisplaySettings(); !saved) {
+            TESERRA_LOG_WARN(LogCategory::App, "The display settings were not saved: {}", saved.error());
+        }
+    }
 
     TESERRA_LOG_INFO(LogCategory::App, "'{}' ended after {} frames with exit code {}", m_config.title,
                      m_frameCount, m_exitCode);
@@ -741,6 +837,12 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
 #endif
     if (m_consoleVsync != m_vsync) {
         setVsync(m_consoleVsync); // the console's `render.vsync` changed
+    }
+    if (m_window->mode() == platform::WindowMode::Windowed && !m_window->isMinimized()) {
+        // What displaySettings() says about the window once it goes fullscreen.
+        if (const UVec2 size = m_window->windowSize(); size.x > 0 && size.y > 0) {
+            m_windowedSize = size;
+        }
     }
     if (m_consoleStretch != stretchModeName(stretchMode())) {
         // The console's `render.stretch` changed: a name that is none of the modes is put back.
