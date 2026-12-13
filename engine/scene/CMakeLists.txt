@@ -7,6 +7,7 @@ if(TARGET teserra_renderer)
         include/teserra/scene/collision_debug.hpp
         include/teserra/scene/crowd_debug.hpp
         include/teserra/scene/flow_field_debug.hpp
+        include/teserra/scene/parallax.hpp
         include/teserra/scene/particles.hpp
         include/teserra/scene/post_process.hpp
         include/teserra/scene/render_components.hpp
@@ -17,7 +18,7 @@ if(TARGET teserra_renderer)
         include/teserra/scene/tileset.hpp
         include/teserra/scene/ui_widgets.hpp
     )
-    set(scene_render_sources src/collision_debug.cpp src/crowd_debug.cpp src/flow_field_debug.cpp src/particles.cpp src/render_components.cpp src/render_extraction.cpp src/sprite_animation.cpp src/tiled.cpp src/tileset.cpp src/ui_widgets.cpp)
+    set(scene_render_sources src/collision_debug.cpp src/crowd_debug.cpp src/flow_field_debug.cpp src/parallax.cpp src/particles.cpp src/render_components.cpp src/render_extraction.cpp src/sprite_animation.cpp src/tiled.cpp src/tileset.cpp src/ui_widgets.cpp)
 endif()
 
 # AudioSource and AudioListener need the audio module, which the portable build leaves out too.
