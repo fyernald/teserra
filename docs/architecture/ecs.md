@@ -242,6 +242,14 @@ Thousands of agents chasing one target around obstacles share one search instead
 
 The field leads a point: an agent with a size moves with `moveAgainstTiles()` and slides along what it clips. Agents are not obstacles to the field; a crowd keeps them apart and prices where they stand.
 
+### Path finding
+
+`<teserra/scene/path_finder.hpp>` (#634, part of #586). A flow field gives many agents one goal; `PathFinder` gives one agent its own way. `find(grid, from, to, waypoints)` is an A* search of a `NavGrid` with the flow field's costs (10 for a straight step, 14 for a diagonal one, plus the extra cost of the cell entered, and no way cuts a corner), so a path costs exactly what `FlowField::cost()` says; a test checks this on forty random mazes. The waypoints are world positions without the start, ending at `to` itself, or at the nearest free cell within two cells when the goal is blocked. The guess to the goal is the octile distance, which the extra costs never make too high, and of equal estimates the cell nearer the goal goes first.
+
+- **Smoothing** (`PathOptions::smooth`, on by default) keeps a waypoint only where the straight line to the next one is blocked, using `lineOfSight()`: a segment walk (Amanatides and Woo) that needs every cell the segment touches free, and, for a segment through the corner of four cells, the two cells beside it free, like a diagonal step. The search pays the same either way (`lastCost()`).
+- **Memory.** The open list and the per-cell arrays are kept in the `PathFinder`, with a stamp per search instead of clearing, so searches on a grid of the same size allocate nothing. One `PathFinder` per system or thread. `PathOptions::maxExpanded` stops a search that would take too long.
+- **Not yet** (next slices of #586): navigation meshes, a `NavAgent` component that follows a path with avoidance, updating a path when the grid changes, and searches on the job system.
+
 ### Crowds
 
 A horde following one field walks into one pile. `scene::CrowdGrid` (`scene/crowd.hpp`, #459) makes it move like a flock; it is a plain object, in the portable part of the module, that the game fills and asks:
