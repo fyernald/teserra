@@ -88,18 +88,21 @@ ActionId InputActions::add(std::string name, ActionKind kind) {
 ActionId InputActions::addButton(std::string name, std::vector<ActionSource> sources) {
     const ActionId id = add(std::move(name), ActionKind::Button);
     at(id).definition.buttons = std::move(sources);
+    at(id).defaults = at(id).definition;
     return id;
 }
 
 ActionId InputActions::addAxis(std::string name, std::vector<AxisSource> sources) {
     const ActionId id = add(std::move(name), ActionKind::Axis);
     at(id).definition.axes = std::move(sources);
+    at(id).defaults = at(id).definition;
     return id;
 }
 
 ActionId InputActions::addAxis2D(std::string name, std::vector<Axis2DSource> sources) {
     const ActionId id = add(std::move(name), ActionKind::Axis2D);
     at(id).definition.directions = std::move(sources);
+    at(id).defaults = at(id).definition;
     return id;
 }
 
@@ -171,6 +174,32 @@ void InputActions::clear(ActionId id) {
     definition.buttons.clear();
     definition.axes.clear();
     definition.directions.clear();
+}
+
+const ActionDefinition& InputActions::defaults(ActionId id) const {
+    return at(id).defaults;
+}
+
+bool InputActions::isDefault(ActionId id) const {
+    const Action& action = at(id);
+    return action.definition.buttons == action.defaults.buttons &&
+           action.definition.axes == action.defaults.axes &&
+           action.definition.directions == action.defaults.directions;
+}
+
+void InputActions::resetToDefaults(ActionId id) {
+    Action& action = at(id);
+    action.definition.buttons = action.defaults.buttons;
+    action.definition.axes = action.defaults.axes;
+    action.definition.directions = action.defaults.directions;
+}
+
+void InputActions::resetAllToDefaults() {
+    for (Action& action : m_actions) {
+        action.definition.buttons = action.defaults.buttons;
+        action.definition.axes = action.defaults.axes;
+        action.definition.directions = action.defaults.directions;
+    }
 }
 
 void InputActions::update(const Input& input) {
