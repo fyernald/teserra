@@ -38,6 +38,7 @@ teserra_add_module(scene LAYER 5
         include/teserra/scene/accessibility.hpp
         include/teserra/scene/camera_follow.hpp
         include/teserra/scene/camera_shake.hpp
+        include/teserra/scene/camera_zoom.hpp
         include/teserra/scene/collision.hpp
         include/teserra/scene/crowd.hpp
         include/teserra/scene/flow_field.hpp
@@ -58,6 +59,7 @@ teserra_add_module(scene LAYER 5
     SOURCES
         src/camera_follow.cpp
         src/camera_shake.cpp
+        src/camera_zoom.cpp
         src/collision.cpp
         src/crowd.cpp
         src/flow_field.cpp

@@ -43,6 +43,7 @@
 #include <teserra/scene/audio_components.hpp>
 #include <teserra/scene/camera_follow.hpp>
 #include <teserra/scene/camera_shake.hpp>
+#include <teserra/scene/camera_zoom.hpp>
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/crowd.hpp>
 #include <teserra/scene/flow_field.hpp>

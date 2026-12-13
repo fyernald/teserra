@@ -12,6 +12,7 @@ teserra_add_test(scene
     SOURCES
         camera_follow_test.cpp
         camera_shake_test.cpp
+        camera_zoom_test.cpp
         collision_test.cpp
         crowd_test.cpp
         flow_field_test.cpp
