@@ -13,8 +13,8 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
-#include <cstring>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -49,7 +49,7 @@ bool same(i16 a, i16 b) {
     return a == b;
 }
 bool same(f32 a, f32 b) {
-    return std::memcmp(&a, &b, sizeof(f32)) == 0;
+    return std::bit_cast<u32>(a) == std::bit_cast<u32>(b);
 }
 bool same(const Vec2& a, const Vec2& b) {
     return same(a.x, b.x) && same(a.y, b.y);

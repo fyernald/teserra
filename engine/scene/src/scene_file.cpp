@@ -580,6 +580,7 @@ Result<std::string> writeScene(ecs::World& world, const SceneSchema& schema,
         }
         if (const UnknownComponents* unknown = world.tryGet<UnknownComponents>(entity)) {
             std::vector<const UnknownComponent*> kept;
+            kept.reserve(unknown->components.size());
             for (const UnknownComponent& component : unknown->components) {
                 kept.push_back(&component);
             }
