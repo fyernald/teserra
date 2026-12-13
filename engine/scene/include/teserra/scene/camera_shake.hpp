@@ -8,6 +8,7 @@
 
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
+#include <teserra/ecs/component_meta.hpp>
 #include <teserra/ecs/type_key.hpp>
 
 #include <algorithm>
@@ -59,3 +60,4 @@ void cameraShakeSystem(ecs::SystemContext& context);
 } // namespace teserra::scene
 
 TESERRA_COMPONENT(teserra::scene::CameraShake, "CameraShake");
+TESERRA_FIELDS(teserra::scene::CameraShake, decayPerSecond, maxOffset, maxRoll, frequency, seed);

@@ -117,3 +117,68 @@ TEST_CASE("JsonWriter: what it writes parses", "[assets][json_writer]") {
     CHECK(document->root()["quote \"key\""].asString() == "line\nbreak and \xC3\xA9");
     CHECK(document->root()["list"].size() == 3);
 }
+
+TEST_CASE("JsonWriter: an indent puts each member of an expanded container on a line of its own",
+          "[assets][json_writer]") {
+    JsonWriter json(2);
+    json.beginObject();
+    json.key("version").integer(1);
+    json.key("entities").beginArray(JsonWriter::Layout::Expanded);
+    json.beginObject()
+        .key("id")
+        .string("0a")
+        .key("position")
+        .beginArray()
+        .integer(0)
+        .number(1.5)
+        .endArray()
+        .endObject();
+    json.beginObject().key("id").string("0b").endObject();
+    json.endArray();
+    json.endObject();
+    REQUIRE(json.isComplete());
+    CHECK(json.text() == "{\n"
+                         "  \"version\": 1,\n"
+                         "  \"entities\": [\n"
+                         "    {\n"
+                         "      \"id\": \"0a\",\n"
+                         "      \"position\": [0, 1.5]\n"
+                         "    },\n"
+                         "    {\n"
+                         "      \"id\": \"0b\"\n"
+                         "    }\n"
+                         "  ]\n"
+                         "}");
+    // What it writes parses.
+    const Result<JsonDocument> document = JsonDocument::parse(std::string_view(json.text()));
+    REQUIRE(document.has_value());
+    CHECK(document->root()["entities"].size() == 2);
+}
+
+TEST_CASE("JsonWriter: inline containers, empty ones, and containers inside an inline one stay on one line",
+          "[assets][json_writer]") {
+    JsonWriter json(4);
+    json.beginObject();
+    json.key("empty").beginObject().endObject();
+    json.key("none").beginArray(JsonWriter::Layout::Expanded).endArray();
+    json.key("inline").beginObject(JsonWriter::Layout::Inline);
+    json.key("inner").beginObject(JsonWriter::Layout::Expanded).key("a").integer(1).endObject(); // inline too
+    json.endObject();
+    json.endObject();
+    CHECK(json.text() == "{\n"
+                         "    \"empty\": {},\n"
+                         "    \"none\": [],\n"
+                         "    \"inline\": {\"inner\": {\"a\": 1}}\n"
+                         "}");
+}
+
+TEST_CASE("JsonWriter: without an indent every layout is one line, as before", "[assets][json_writer]") {
+    JsonWriter json;
+    json.beginObject().key("a").beginArray(JsonWriter::Layout::Expanded).integer(1).integer(2).endArray();
+    json.key("b").beginObject(JsonWriter::Layout::Expanded).key("c").boolean(true).endObject().endObject();
+    CHECK(json.text() == "{\"a\": [1, 2], \"b\": {\"c\": true}}");
+
+    JsonWriter zero(0);
+    zero.beginArray(JsonWriter::Layout::Expanded).integer(1).endArray();
+    CHECK(zero.text() == "[1]");
+}

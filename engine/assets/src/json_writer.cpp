@@ -14,6 +14,26 @@ constexpr std::string_view kHexDigits = "0123456789abcdef";
 
 } // namespace
 
+void JsonWriter::newLine(usize depth) {
+    m_text += '\n';
+    m_text.append(depth * m_indent, ' ');
+}
+
+void JsonWriter::separate(const Scope& scope) {
+    if (scope.expanded) {
+        if (scope.hasMembers) {
+            m_text += ',';
+        }
+        newLine(m_scopes.size());
+    } else if (scope.hasMembers) {
+        m_text += ", ";
+    }
+}
+
+bool JsonWriter::expandsHere(Layout layout) const noexcept {
+    return m_indent > 0 && layout == Layout::Expanded && (m_scopes.empty() || m_scopes.back().expanded);
+}
+
 void JsonWriter::beforeValue() {
     if (m_scopes.empty()) {
         TESERRA_ASSERT(m_valueCount == 0, "A JSON document has one top-level value");
@@ -26,9 +46,7 @@ void JsonWriter::beforeValue() {
         scope.keyWritten = false;
         return; // key() wrote the separator
     }
-    if (scope.hasMembers) {
-        m_text += ", ";
-    }
+    separate(scope);
     scope.hasMembers = true;
 }
 
@@ -65,31 +83,41 @@ void JsonWriter::writeString(std::string_view value) {
     m_text += '"';
 }
 
-JsonWriter& JsonWriter::beginObject() {
+JsonWriter& JsonWriter::beginObject(Layout layout) {
+    const bool expanded = expandsHere(layout);
     beforeValue();
     m_text += '{';
-    m_scopes.push_back({.isObject = true});
+    m_scopes.push_back({.isObject = true, .expanded = expanded});
     return *this;
 }
 
 JsonWriter& JsonWriter::endObject() {
     TESERRA_ASSERT(!m_scopes.empty() && m_scopes.back().isObject && !m_scopes.back().keyWritten,
                    "endObject() closes an object whose last key has its value");
+    const Scope scope = m_scopes.back();
     m_scopes.pop_back();
+    if (scope.expanded && scope.hasMembers) {
+        newLine(m_scopes.size());
+    }
     m_text += '}';
     return *this;
 }
 
-JsonWriter& JsonWriter::beginArray() {
+JsonWriter& JsonWriter::beginArray(Layout layout) {
+    const bool expanded = expandsHere(layout);
     beforeValue();
     m_text += '[';
-    m_scopes.push_back({});
+    m_scopes.push_back({.expanded = expanded});
     return *this;
 }
 
 JsonWriter& JsonWriter::endArray() {
     TESERRA_ASSERT(!m_scopes.empty() && !m_scopes.back().isObject, "endArray() closes an array");
+    const Scope scope = m_scopes.back();
     m_scopes.pop_back();
+    if (scope.expanded && scope.hasMembers) {
+        newLine(m_scopes.size());
+    }
     m_text += ']';
     return *this;
 }
@@ -98,9 +126,7 @@ JsonWriter& JsonWriter::key(std::string_view name) {
     TESERRA_ASSERT(!m_scopes.empty() && m_scopes.back().isObject && !m_scopes.back().keyWritten,
                    "key() names the next member of an object");
     Scope& scope = m_scopes.back();
-    if (scope.hasMembers) {
-        m_text += ", ";
-    }
+    separate(scope);
     scope.hasMembers = true;
     scope.keyWritten = true;
     writeString(name);

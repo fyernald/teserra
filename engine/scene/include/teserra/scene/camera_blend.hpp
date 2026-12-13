@@ -11,8 +11,10 @@
 #include <teserra/core/easing.hpp>
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
+#include <teserra/ecs/component_meta.hpp>
 #include <teserra/ecs/entity.hpp>
 #include <teserra/ecs/type_key.hpp>
+#include <teserra/scene/ease_names.hpp>
 
 #include <string_view>
 
@@ -78,3 +80,6 @@ void cameraBlendSystem(ecs::SystemContext& context);
 } // namespace teserra::scene
 
 TESERRA_COMPONENT(teserra::scene::CameraBlendFinished, "CameraBlendFinished");
+TESERRA_COMPONENT(teserra::scene::CameraBlend, "CameraBlend");
+// Only what a game sets is saved in a scene: the state of the blend is not.
+TESERRA_FIELDS(teserra::scene::CameraBlend, from, to, duration, ease, unscaled);

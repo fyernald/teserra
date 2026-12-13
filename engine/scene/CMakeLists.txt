@@ -22,6 +22,15 @@ if(TARGET teserra_renderer)
     set(scene_render_sources src/collision_debug.cpp src/crowd_debug.cpp src/flow_field_debug.cpp src/parallax.cpp src/particles.cpp src/render_components.cpp src/render_extraction.cpp src/sprite_animation.cpp src/tiled.cpp src/tileset.cpp src/ui_widgets.cpp src/view_queries.cpp)
 endif()
 
+# Scene files read and write JSON and load assets by path, which needs the assets module that the portable build
+# leaves out as well.
+set(scene_assets_headers "")
+set(scene_assets_sources "")
+if(TARGET teserra_assets)
+    set(scene_assets_headers include/teserra/scene/scene_file.hpp)
+    set(scene_assets_sources src/scene_file.cpp)
+endif()
+
 # AudioSource and AudioListener need the audio module, which the portable build leaves out too.
 set(scene_audio_headers "")
 set(scene_audio_sources "")
@@ -46,6 +55,7 @@ teserra_add_module(scene LAYER 5
         include/teserra/scene/collision.hpp
         include/teserra/scene/crowd.hpp
         include/teserra/scene/flow_field.hpp
+        include/teserra/scene/ease_names.hpp
         include/teserra/scene/hierarchy.hpp
         include/teserra/scene/lights.hpp
         include/teserra/scene/path_finder.hpp
@@ -59,6 +69,7 @@ teserra_add_module(scene LAYER 5
         include/teserra/scene/tween.hpp
         include/teserra/scene/ui.hpp
         ${scene_render_headers}
+        ${scene_assets_headers}
         ${scene_audio_headers}
     SOURCES
         src/camera_blend.cpp
@@ -80,6 +91,7 @@ teserra_add_module(scene LAYER 5
         src/tween.cpp
         src/ui.cpp
         ${scene_render_sources}
+        ${scene_assets_sources}
         ${scene_audio_sources}
 )
 

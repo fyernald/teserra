@@ -8,6 +8,7 @@
 
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
+#include <teserra/ecs/component_meta.hpp>
 #include <teserra/ecs/type_key.hpp>
 
 #include <string_view>
@@ -67,3 +68,4 @@ void cameraZoomSystem(ecs::SystemContext& context);
 } // namespace teserra::scene
 
 TESERRA_COMPONENT(teserra::scene::CameraZoom, "CameraZoom");
+TESERRA_FIELDS(teserra::scene::CameraZoom, zoom, min, max, smoothTime, wholePixels);
