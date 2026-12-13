@@ -7,6 +7,7 @@
 #include <teserra/scene/accessibility.hpp>
 #include <teserra/scene/camera_follow.hpp>
 #include <teserra/scene/camera_shake.hpp>
+#include <teserra/scene/camera_transition.hpp>
 #include <teserra/scene/camera_zoom.hpp>
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/lights.hpp>
@@ -72,16 +73,28 @@ Scene::Scene(std::string name)
         .readsResource<Time>()
         .sendsEvents<TweenFinished>();
 #endif
+    ecs::addEvents<CameraTransitionFinished>(m_world);
+    m_schedule.add(ecs::Phase::PostUpdate, std::string(kCameraTransitionSystemName), cameraTransitionSystem)
+        .writes<CameraTransition>()
+        .writes<CameraZoom>()
+        .writes<CameraFollow>()
+        .writes<Transform>()
+        .readsResource<Time>()
+        .sendsEvents<CameraTransitionFinished>()
+        .before(kTransformSystemName);
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kCameraFollowSystemName), cameraFollowSystem)
         .writes<CameraFollow>()
+        .reads<CameraTransition>()
         .writes<Transform>()
         .reads<GlobalTransform>()
         .reads<Parent>()
         .readsResource<Time>()
+        .after(kCameraTransitionSystemName)
         .before(kTransformSystemName);
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kCameraZoomSystemName), cameraZoomSystem)
         .writes<CameraZoom>()
-        .readsResource<Time>();
+        .readsResource<Time>()
+        .after(kCameraTransitionSystemName);
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kCameraShakeSystemName), cameraShakeSystem)
         .writes<CameraShake>()
         .readsResource<Time>();
