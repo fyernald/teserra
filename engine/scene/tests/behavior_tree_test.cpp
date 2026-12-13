@@ -331,8 +331,11 @@ TEST_CASE("BehaviorTree: many agents share one definition and tick independently
     usize chasing = 0;
     usize patrolling = 0;
     for (const std::string& line : gLog) {
-        chasing += line == "chase" ? 1 : 0;
-        patrolling += line == "patrol" ? 1 : 0;
+        if (line == "chase") {
+            ++chasing;
+        } else if (line == "patrol") {
+            ++patrolling;
+        }
     }
     CHECK(chasing == kAgents / 2);
     CHECK(patrolling == kAgents / 2);
