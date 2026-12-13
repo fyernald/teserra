@@ -185,7 +185,9 @@ public:
                 return nullptr;
             };
         } else {
-            entry.get = [](ecs::World& world, ecs::Entity entity) -> void* { return world.tryGet<T>(entity); };
+            entry.get = [](ecs::World& world, ecs::Entity entity) -> void* {
+                return world.tryGet<T>(entity);
+            };
             entry.add = [](ecs::World& world, ecs::Entity entity) -> void* { return &world.add<T>(entity); };
             entry.defaults = std::make_shared<const T>();
         }
