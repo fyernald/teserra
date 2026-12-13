@@ -155,28 +155,28 @@ Result<DialogueDef> DialogueDef::parse(std::string_view json) {
 
     std::optional<Error> failure;
     usize position = 0;
-    root["nodes"].forEachMember([&](std::string_view id, const JsonValue& json) {
+    root["nodes"].forEachMember([&](std::string_view id, const JsonValue& body) {
         DialogueNode& node = def.m_nodes[position++];
         if (failure) {
             return;
         }
         const std::string where = std::format("Dialogue node '{}'", id);
         const auto record = [&](Error error) { failure = std::move(error); };
-        const std::optional<std::string_view> type = json["type"].asString();
-        if (!json.isObject() || !type) {
+        const std::optional<std::string_view> type = body["type"].asString();
+        if (!body.isObject() || !type) {
             record(fail(ErrorCode::InvalidData, Module::Scene, "{} has no \"type\"", where).value());
             return;
         }
         if (*type == "line") {
             node.type = DialogueNode::Type::Line;
-            node.speaker = std::string(json["speaker"].asString().value_or(""));
-            const std::optional<std::string_view> text = json["text"].asString();
+            node.speaker = std::string(body["speaker"].asString().value_or(""));
+            const std::optional<std::string_view> text = body["text"].asString();
             if (!text) {
                 record(fail(ErrorCode::InvalidData, Module::Scene, "{} has no \"text\"", where).value());
                 return;
             }
             node.text = std::string(*text);
-            Result<u32> next = target(json["next"], where, false);
+            Result<u32> next = target(body["next"], where, false);
             if (!next) {
                 record(next.error());
                 return;
@@ -184,12 +184,12 @@ Result<DialogueDef> DialogueDef::parse(std::string_view json) {
             node.next = *next;
         } else if (*type == "choice") {
             node.type = DialogueNode::Type::Choice;
-            if (!json["options"].isArray() || json["options"].size() == 0) {
+            if (!body["options"].isArray() || body["options"].size() == 0) {
                 record(fail(ErrorCode::InvalidData, Module::Scene, "{} needs a list of \"options\"", where)
                            .value());
                 return;
             }
-            json["options"].forEach([&](const JsonValue& option) {
+            body["options"].forEach([&](const JsonValue& option) {
                 if (failure) {
                     return;
                 }
@@ -217,9 +217,9 @@ Result<DialogueDef> DialogueDef::parse(std::string_view json) {
             });
         } else if (*type == "set") {
             node.type = DialogueNode::Type::Set;
-            const std::optional<std::string_view> variable = json["var"].asString();
-            const bool adds = json["add"].exists();
-            const std::optional<Variables::Value> value = valueOf(adds ? json["add"] : json["value"]);
+            const std::optional<std::string_view> variable = body["var"].asString();
+            const bool adds = body["add"].exists();
+            const std::optional<Variables::Value> value = valueOf(adds ? body["add"] : body["value"]);
             if (!variable || !value || (adds && std::holds_alternative<bool>(*value)) ||
                 (adds && std::holds_alternative<std::string>(*value))) {
                 record(fail(ErrorCode::InvalidData, Module::Scene,
@@ -230,7 +230,7 @@ Result<DialogueDef> DialogueDef::parse(std::string_view json) {
             node.variable = std::string(*variable);
             node.value = *value;
             node.add = adds;
-            Result<u32> next = target(json["next"], where, false);
+            Result<u32> next = target(body["next"], where, false);
             if (!next) {
                 record(next.error());
                 return;
@@ -238,9 +238,9 @@ Result<DialogueDef> DialogueDef::parse(std::string_view json) {
             node.next = *next;
         } else if (*type == "branch") {
             node.type = DialogueNode::Type::Branch;
-            Result<DialogueCondition> condition = parseCondition(json["if"], where, 0);
-            Result<u32> then = target(json["then"], where, false);
-            Result<u32> otherwise = target(json["else"], where, false);
+            Result<DialogueCondition> condition = parseCondition(body["if"], where, 0);
+            Result<u32> then = target(body["then"], where, false);
+            Result<u32> otherwise = target(body["else"], where, false);
             if (!condition || !then || !otherwise) {
                 record(!condition ? condition.error() : !then ? then.error() : otherwise.error());
                 return;
