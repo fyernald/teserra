@@ -283,8 +283,8 @@ struct SceneLoad {
 /// SceneSchema::builtIn() calls it.
 void registerRenderSceneComponents(SceneSchema& schema);
 
-/// Adds AudioSource (a codec: its clip by path, its bus by name) and AudioListener to `schema`: defined with the audio
-/// sources, so only in a build with the audio module. SceneSchema::builtIn() calls it.
+/// Adds AudioSource (a codec: its clip by path, its bus by name) and AudioListener to `schema`: defined with
+/// the audio sources, so only in a build with the audio module. SceneSchema::builtIn() calls it.
 void registerAudioSceneComponents(SceneSchema& schema);
 
 } // namespace teserra::scene
