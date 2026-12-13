@@ -319,3 +319,52 @@ TEST_CASE("describe: readable names of sources", "[platform][input][actions]") {
     CHECK(describe(AxisHalf{GamepadAxis::LeftX, false}) == "LeftX-");
     CHECK(describe(AxisHalf{GamepadAxis::RightTrigger, true}) == "RightTrigger+");
 }
+
+TEST_CASE("InputActions: a rebind can be reset to the sources an action was defined with",
+          "[platform][input][actions]") {
+    InputActions actions;
+    const ActionId jump = actions.addButton("jump", {Key::Space, GamepadButton::South});
+    const ActionId move = actions.addAxis("move", {AxisSource{.negative = Key::A, .positive = Key::D}});
+    const ActionId walk = actions.addAxis2D("walk", {GamepadStick::Left});
+    CHECK(actions.isDefault(jump));
+    CHECK(actions.isDefault(move));
+    CHECK(actions.isDefault(walk));
+    CHECK(actions.defaults(jump).buttons.size() == 2);
+
+    SECTION("one action goes back and the others keep their rebinds") {
+        actions.clear(jump);
+        actions.bind(jump, Key::J);
+        actions.clear(move);
+        CHECK_FALSE(actions.isDefault(jump));
+        CHECK_FALSE(actions.isDefault(move));
+
+        actions.resetToDefaults(jump);
+        CHECK(actions.isDefault(jump));
+        CHECK(actions.definition(jump).buttons == actions.defaults(jump).buttons);
+        CHECK_FALSE(actions.isDefault(move));
+        CHECK(actions.definition(move).axes.empty());
+    }
+    SECTION("all go back") {
+        actions.bind(jump, Key::J);
+        actions.clear(move);
+        actions.bind(walk,
+                     Axis2DKeys{.left = Key::Left, .right = Key::Right, .down = Key::Down, .up = Key::Up});
+
+        actions.resetAllToDefaults();
+        CHECK(actions.isDefault(jump));
+        CHECK(actions.isDefault(move));
+        CHECK(actions.isDefault(walk));
+        CHECK(actions.definition(jump).buttons.size() == 2);
+        CHECK(actions.definition(walk).directions.size() == 1);
+    }
+    SECTION("the defaults do not follow a rebind, and a reset works on what the action reads") {
+        actions.clear(jump);
+        actions.bind(jump, Key::J);
+        CHECK(actions.defaults(jump).buttons.size() == 2);
+
+        Input input;
+        actions.resetToDefaults(jump);
+        frame(input, actions, {keyDown(Key::Space)});
+        CHECK(actions.isDown(jump));
+    }
+}

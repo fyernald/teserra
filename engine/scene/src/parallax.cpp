@@ -10,6 +10,7 @@
 #include <teserra/scene/transform.hpp>
 
 #include <cmath>
+#include <tuple>
 #include <variant>
 
 namespace teserra::scene {
@@ -62,9 +63,9 @@ void parallaxSystem(ecs::SystemContext& context) {
 
     // The camera of a layer that names none: the first one, found once.
     ecs::Entity firstCamera{};
-    for (const auto& [candidate, camera] : context.view<const Camera>()) {
-        firstCamera = candidate;
-        break;
+    auto cameras = context.view<const Camera>();
+    if (const auto first = cameras.begin(); first != cameras.end()) {
+        firstCamera = std::get<0>(*first);
     }
 
     for (auto [entity, layer, transform] : context.view<const ParallaxLayer, Transform>()) {
