@@ -13,6 +13,7 @@ teserra_add_test(engine
         default_font_test.cpp
         console_files_test.cpp
         display_settings_test.cpp
+        scene_reload_test.cpp
         input_bindings_test.cpp
         prelude_test.cpp
     DEPENDS engine

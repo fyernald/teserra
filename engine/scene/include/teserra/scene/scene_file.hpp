@@ -22,6 +22,7 @@
 #include <teserra/ecs/type_key.hpp>
 #include <teserra/ecs/world.hpp>
 
+#include <array>
 #include <functional>
 #include <memory>
 #include <span>
@@ -277,6 +278,40 @@ struct SceneLoad {
 /// kSceneFileVersion or that has no migration) fails with the reason and leaves `world` as it was.
 [[nodiscard]] Result<SceneLoad> readScene(ecs::World& world, const SceneSchema& schema, std::string_view json,
                                           const SceneReadOptions& options = {});
+
+/// Reads `json` again into the entities that an earlier readScene() or reloadScene() made (`previous`), found
+/// by their StableId, for a scene file that changed while the game runs (#671). An entity that is in both
+/// keeps its identity (handles to it stay valid): its components of the schema, its prefab instance and its
+/// place in the hierarchy are taken off and read from the file again, while what a game added that the schema
+/// does not know stays. An entity of `previous` that the file no longer has is destroyed with its instance
+/// parts, and an entity that only the file has is made. A game's runtime changes to the entities of the file
+/// (a moved player) are lost, as they are with any reload. Nothing is touched if the file cannot be read. The
+/// result lists the entities in the order of the file, to be passed as `previous` next time.
+[[nodiscard]] Result<SceneLoad> reloadScene(ecs::World& world, const SceneSchema& schema,
+                                            std::string_view json, const SceneLoad& previous,
+                                            const SceneReadOptions& options = {});
+
+/// The text of a scene file as an asset (`*.scene.json`), so that the registry reloads it when the file
+/// changes and `version()` tells that it did.
+struct SceneFile {
+    std::string json;
+};
+
+/// Loads scene files as SceneFile assets (the extension is "json": a loader is chosen by the type that is
+/// asked for and the extension). Registered by registerSceneAssetLoaders().
+class SceneFileLoader final : public assets::AssetLoader<SceneFile> {
+public:
+    [[nodiscard]] std::string_view typeName() const override { return "SceneFile"; }
+    [[nodiscard]] std::span<const std::string_view> extensions() const override { return kExtensions; }
+    [[nodiscard]] Result<SceneFile> load(assets::AssetLoadContext& context,
+                                         std::span<const std::byte> bytes) override;
+    /// Hot reload: a changed file replaces the text in place; a file that is not JSON leaves the old one.
+    [[nodiscard]] Result<void> reload(assets::AssetLoadContext& context, std::span<const std::byte> bytes,
+                                      SceneFile& asset) override;
+
+private:
+    static constexpr std::array<std::string_view, 1> kExtensions{"json"};
+};
 
 /// Adds the engine's components that need codecs to `schema` (Camera, SpriteRenderer, TilemapRenderer,
 /// Tilemap and Text): defined with the renderer's scene sources, so only in a build with the renderer.

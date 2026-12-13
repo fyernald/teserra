@@ -593,6 +593,53 @@ void App::registerConsole() {
                           m_consoleTimeScale, 0.0F, 4.0F);
 }
 
+void App::watchSceneFile(scene::Scene& scene, std::string path, scene::SceneLoad load) {
+    TESERRA_ASSERT(m_scenes.owns(scene), "App::watchSceneFile() needs a scene created with App::scenes()");
+    if (!m_assets.has_value()) {
+        return;
+    }
+    assets::Asset<scene::SceneFile> asset = m_assets->load<scene::SceneFile>(path);
+    const u32 version = asset.isLoaded() ? asset.version() : 0;
+    m_watchedSceneFiles.push_back({.scene = &scene,
+                                   .path = std::move(path),
+                                   .asset = std::move(asset),
+                                   .version = version,
+                                   .load = std::move(load)});
+}
+
+void App::refreshReloadedScenes() {
+    if (!m_assets.has_value()) {
+        return;
+    }
+    const scene::SceneReadOptions options{.assets = &m_assets.value()};
+    std::erase_if(m_watchedSceneFiles, [&](const WatchedSceneFile& watched) {
+        return !m_scenes.owns(*watched.scene); // the scene was destroyed
+    });
+    for (WatchedSceneFile& watched : m_watchedSceneFiles) {
+        if (!watched.asset.isLoaded() || watched.asset.version() == watched.version) {
+            continue;
+        }
+        watched.version = watched.asset.version();
+        Result<scene::SceneLoad> again = scene::reloadScene(watched.scene->world(), m_sceneSchema,
+                                                            watched.asset.get().json, watched.load, options);
+        if (again) {
+            watched.load = std::move(*again);
+            TESERRA_LOG_INFO(LogCategory::App, "Scene file '{}' read again: {} entities", watched.path,
+                             watched.load.entities.size());
+        } else {
+            TESERRA_LOG_WARN(LogCategory::App, "Scene file '{}' was not read again: {}", watched.path,
+                             again.error());
+        }
+    }
+    m_scenes.forEach([&](scene::Scene& scene) {
+        const u32 rebuilt = scene::refreshPrefabInstances(scene.world(), m_sceneSchema, options);
+        if (rebuilt > 0) {
+            TESERRA_LOG_INFO(LogCategory::App, "Scene '{}': {} prefab instances made again", scene.name(),
+                             rebuilt);
+        }
+    });
+}
+
 ConsoleResult App::execConsoleFile(std::string_view path) {
     constexpr u32 kMaxExecDepth = 8; // a script that runs itself ends here
     if (!m_mounts) {
@@ -733,8 +780,8 @@ void App::collectGpuTimings() {
     if (!m_device) {
         return;
     }
-    // Timings arrive a few frames late; each goes to the profiler frame its device frame was recorded in, if
-    // that frame is still in the history.
+    // Timings arrive a few frames late; each goes to the profiler frame its device frame was recorded in,
+    // if that frame is still in the history.
     Profiler& profiler = Profiler::instance();
     m_device->forEachGpuTiming([&](const rhi::GpuTiming& timing) {
         ProfileFrame* const frame = profiler.frameByIndex(
@@ -757,8 +804,8 @@ void App::beginFrame() {
     Profiler::instance().endFrame(); // the engine profiler's frame boundary, read by the Profiler window
     collectGpuTimings();
 #endif
-    // The frame boundary: a scene switch requested during the previous frame takes effect here. The active
-    // scene stays the same for the rest of the frame, whatever is requested during it.
+    // The frame boundary: a scene switch requested during the previous frame takes effect here. The
+    // active scene stays the same for the rest of the frame, whatever is requested during it.
     m_scenes.beginFrame();
     if (scene::Scene* const active = m_scenes.active()) {
         if (!active->started()) {
@@ -783,9 +830,9 @@ void App::liveResizeFrame(const AppCallbacks& callbacks) {
     }
 }
 
-// Without a sound device the mix advances only when it is read: read the frame's worth of samples and drop
-// them, so voices reach their end and free up on time, as they would on a device (#403). A long stall reads
-// at most kMaxOfflineMixSeconds, like a device that skips ahead.
+// Without a sound device the mix advances only when it is read: read the frame's worth of samples and
+// drop them, so voices reach their end and free up on time, as they would on a device (#403). A long
+// stall reads at most kMaxOfflineMixSeconds, like a device that skips ahead.
 void App::advanceOfflineMix() {
     if (m_audio->output() != audio::Output::Offline) {
         return;
@@ -880,7 +927,9 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         if (now - m_lastReloadCheck >= m_config.hotReload.interval) {
             TESERRA_PROFILE_SCOPE("Assets hot reload");
             m_lastReloadCheck = now;
-            static_cast<void>(m_assets->reloadChanged());
+            if (m_assets->reloadChanged() > 0) {
+                refreshReloadedScenes();
+            }
         }
     }
 #if TESERRA_WITH_DEBUG_UI
@@ -952,8 +1001,8 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         if (world.tryResource<scene::DefaultFont>() == nullptr) {
             world.insertResource<scene::DefaultFont>(scene::DefaultFont{.font = m_defaultFont});
         }
-        // Waves of parallel() systems run on the App's workers (threading.md); the Jobs window can turn it
-        // off.
+        // Waves of parallel() systems run on the App's workers (threading.md); the Jobs window can turn
+        // it off.
         active->systems().setJobSystem(m_jobs.get());
         active->systems().setParallel(m_parallelSystems);
     }
@@ -1202,8 +1251,8 @@ void App::setDebugUiOpen(bool open) {
     }
     m_debugUiOpen = open;
     if (open) {
-        // ImGui saw no input while closed: keys and buttons it thinks held are released, and the cursor is
-        // where the game's input last saw it.
+        // ImGui saw no input while closed: keys and buttons it thinks held are released, and the cursor
+        // is where the game's input last saw it.
         m_debugUi->processEvent(platform::FocusChanged{.focused = false});
         m_debugUi->processEvent(platform::FocusChanged{.focused = true});
         m_debugUi->processEvent(platform::MouseMoved{.position = m_input.mousePosition()});
@@ -1337,7 +1386,8 @@ void App::drawStatsWindow() {
 }
 
 // The Display window (#615): the window mode, the monitor and its video mode, and vsync, next to the
-// Renderer window. The choices go through Window::setMode() and App::setVsync(), as a game's own menu would.
+// Renderer window. The choices go through Window::setMode() and App::setVsync(), as a game's own menu
+// would.
 void App::drawDisplayWindow() {
     const std::vector<platform::MonitorInfo> monitors = m_platform->monitors();
     const platform::WindowMode mode = m_window->mode();
@@ -1346,7 +1396,8 @@ void App::drawDisplayWindow() {
     const UVec2 pixels = m_window->framebufferSize();
     ImGui::Text("Size: %u x %u (%u x %u pixels)", size.x, size.y, pixels.x, pixels.y);
 
-    // The monitor and the video mode the next fullscreen switch uses; the window's own monitor until chosen.
+    // The monitor and the video mode the next fullscreen switch uses; the window's own monitor until
+    // chosen.
     const int onMonitor = static_cast<int>(m_window->monitorIndex());
     const int chosen = m_displayMonitor >= 0 && static_cast<usize>(m_displayMonitor) < monitors.size()
                            ? m_displayMonitor
@@ -1384,7 +1435,8 @@ void App::drawDisplayWindow() {
         }
         ImGui::EndCombo();
     }
-    // The video modes of the chosen monitor, for exclusive fullscreen: the monitor's own, or one of its list.
+    // The video modes of the chosen monitor, for exclusive fullscreen: the monitor's own, or one of its
+    // list.
     bool videoModeChanged = false;
     if (!monitors.empty() && static_cast<usize>(chosen) < monitors.size()) {
         const std::vector<platform::VideoMode>& modes = monitors[static_cast<usize>(chosen)].videoModes;
@@ -1409,7 +1461,8 @@ void App::drawDisplayWindow() {
             ImGui::EndCombo();
         }
     }
-    // A change of the mode, or of the monitor or the video mode while a fullscreen mode is on, is applied.
+    // A change of the mode, or of the monitor or the video mode while a fullscreen mode is on, is
+    // applied.
     if (wanted || ((monitorChanged || videoModeChanged) && mode != platform::WindowMode::Windowed)) {
         platform::WindowModeOptions options;
         if (!monitors.empty()) {

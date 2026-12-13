@@ -31,7 +31,9 @@
 #include <teserra/rhi/device.hpp>
 #include <teserra/rhi/handles.hpp>
 #include <teserra/scene/accessibility.hpp>
+#include <teserra/scene/prefab.hpp>
 #include <teserra/scene/scene.hpp>
+#include <teserra/scene/scene_file.hpp>
 #include <teserra/scene/scene_manager.hpp>
 #if TESERRA_WITH_DEBUG_UI
 #include <teserra/debug_ui/asset_list.hpp>
@@ -376,6 +378,15 @@ public:
     /// The scenes of this App and the active one. Available before initialization too, so that a game can
     /// build its scenes first.
     [[nodiscard]] scene::SceneManager& scenes() noexcept { return m_scenes; }
+    /// The components that scene files the App reads again while the game runs may hold (#671):
+    /// SceneSchema::builtIn(), and a game adds its own with `sceneSchema().add<T>()` before it loads a scene.
+    [[nodiscard]] scene::SceneSchema& sceneSchema() noexcept { return m_sceneSchema; }
+    /// Keeps the entities of `scene` that were read from the scene file at `path` (`load` is what readScene()
+    /// returned for them) up to date with the file: when hot reload (AppConfig::hotReload) loads the file
+    /// again, the entities are read again with reloadScene(). Without hot reload nothing changes. The prefab
+    /// instances of every scene are refreshed whenever a prefab file changed, whether a scene is watched or
+    /// not. Main thread.
+    void watchSceneFile(scene::Scene& scene, std::string path, scene::SceneLoad load);
     [[nodiscard]] const scene::SceneManager& scenes() const noexcept { return m_scenes; }
 
 #if TESERRA_WITH_DEBUG_UI
@@ -407,6 +418,9 @@ private:
     void playReplayFrame(std::chrono::nanoseconds& now);
     void saveReplay();
     void runConsoleFlags();
+    // After the registry reloaded files: scene files that changed are read again, and prefab instances whose
+    // prefab changed are made again.
+    void refreshReloadedScenes();
     // The scripts of the console at startup: AppConfig::autoexecFile, then consoleConfigFile.
     void runConsoleFiles();
     // `exec`: the lines of the file at `path` run on the console.
@@ -496,6 +510,15 @@ private:
     std::chrono::nanoseconds m_lastTick{0};      // the time of the previous frame, for the length of the next
     std::vector<platform::Event> m_replayEvents; // reused: the events of a replayed frame
     Console m_console;
+    scene::SceneSchema m_sceneSchema = scene::SceneSchema::builtIn();
+    struct WatchedSceneFile {
+        scene::Scene* scene = nullptr;
+        std::string path;
+        assets::Asset<scene::SceneFile> asset;
+        u32 version = 0;
+        scene::SceneLoad load;
+    };
+    std::vector<WatchedSceneFile> m_watchedSceneFiles;
     u32 m_execDepth = 0; // exec inside a script, bounded
     scene::AccessibilitySettings m_accessibility;
     f32 m_consoleTimeScale = 1.0F; // the `time.scale` variable, applied to the active scene when it changes

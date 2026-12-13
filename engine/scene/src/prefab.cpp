@@ -49,6 +49,7 @@ Result<void> PrefabLoader::reload(assets::AssetLoadContext& context, std::span<c
 
 void registerSceneAssetLoaders(assets::AssetRegistry& registry) {
     registry.registerLoader<Prefab>(std::make_unique<PrefabLoader>());
+    registry.registerLoader<SceneFile>(std::make_unique<SceneFileLoader>());
 }
 
 namespace detail {
@@ -273,6 +274,16 @@ bool needsRefresh(ecs::World& world, const SceneReadOptions& options,
 
 } // namespace
 
+void destroyPrefabParts(ecs::World& world, ecs::Entity root) {
+    const std::vector<ecs::Entity> members = instanceMembers(world, root);
+    for (usize index = members.size(); index-- > 1;) {
+        if (world.has<Parent>(members[index])) {
+            removeParent(world, members[index]);
+        }
+        world.destroy(members[index]);
+    }
+}
+
 u32 refreshPrefabInstances(ecs::World& world, const SceneSchema& schema, const SceneReadOptions& options) {
     if (options.assets == nullptr) {
         return 0;
@@ -292,12 +303,7 @@ u32 refreshPrefabInstances(ecs::World& world, const SceneSchema& schema, const S
         // What stays: where the root is and what it is attached to, whether it is switched off, and what the
         // game added that the schema does not know. The rest of the root and everything under it is made
         // again.
-        for (usize index = members.size(); index-- > 1;) {
-            if (world.has<Parent>(members[index])) {
-                removeParent(world, members[index]);
-            }
-            world.destroy(members[index]);
-        }
+        destroyPrefabParts(world, root);
         for (const SceneSchema::Entry& entry : schema.entries()) {
             if (entry.name != "Transform" && entry.name != "Parent" && entry.name != "Disabled" &&
                 entry.has(world, root)) {
