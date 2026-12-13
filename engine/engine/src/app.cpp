@@ -572,6 +572,8 @@ void App::registerConsole() {
     m_console.setCheatsEnabled(m_config.cheats);
     m_console.addCommand("quit", "ends the run", [this] { quit(); });
     m_console.addCommand("seed", "prints the seed of this run", [this] { return std::format("{}", m_seed); });
+    m_console.addCommand("exec", "runs the lines of a script file, such as assets://autoexec.cfg",
+                         [this](const std::string& path) { return execConsoleFile(path); });
     m_vsync = m_consoleVsync = m_config.vsync;
     m_console.addVariable("render.vsync", "waits for the display's vertical blank when presenting",
                           m_consoleVsync);
@@ -580,15 +582,62 @@ void App::registerConsole() {
                           "how a fixed-resolution scene fits the window: integer, fit, fill or stretch",
                           m_consoleStretch);
     m_console.addVariable("access.shake", "the share of the camera shake that moves the view, 0 to 1",
-                          m_accessibility.shake, 0.0F, 1.0F);
+                          m_accessibility.shake, 0.0F, 1.0F, {.saved = true});
     m_console.addVariable("access.flash", "the share of sprite flashes that is drawn, 0 to 1",
-                          m_accessibility.flash, 0.0F, 1.0F);
+                          m_accessibility.flash, 0.0F, 1.0F, {.saved = true});
     m_console.addVariable("access.lens", "whether chromatic aberration and distortion run",
-                          m_accessibility.lensEffects);
+                          m_accessibility.lensEffects, {.saved = true});
     m_console.addVariable("render.lighting", "whether the active scene is drawn with its lights and darkness",
                           m_consoleLighting);
     m_console.addVariable("time.scale", "the speed of game time in the active scene, 0 to 4",
                           m_consoleTimeScale, 0.0F, 4.0F);
+}
+
+ConsoleResult App::execConsoleFile(std::string_view path) {
+    constexpr u32 kMaxExecDepth = 8; // a script that runs itself ends here
+    if (!m_mounts) {
+        return {.ok = false, .output = "there are no mounts to read files from"};
+    }
+    if (m_execDepth >= kMaxExecDepth) {
+        return {.ok = false, .output = std::format("exec of '{}' is nested too deep", path)};
+    }
+    const Result<std::vector<std::byte>> bytes = m_mounts->readFile(path);
+    if (!bytes) {
+        return {.ok = false, .output = std::format("cannot read '{}': {}", path, bytes.error())};
+    }
+    const std::string text(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+    ++m_execDepth;
+    ConsoleResult result = m_console.executeScript(text);
+    --m_execDepth;
+    return result;
+}
+
+void App::runConsoleFiles() {
+    for (const std::string& file : {m_config.autoexecFile, m_config.consoleConfigFile}) {
+        if (file.empty() || !m_mounts || !m_mounts->stamp(file).has_value()) {
+            continue; // no file yet is the first run, not a problem
+        }
+        const ConsoleResult result = execConsoleFile(file);
+        if (result.ok) {
+            TESERRA_LOG_INFO(LogCategory::App, "Ran {}", file);
+        } else {
+            TESERRA_LOG_WARN(LogCategory::App, "{}: {}", file, result.output);
+        }
+    }
+}
+
+void App::saveConsoleConfig() const {
+    if (m_config.consoleConfigFile.empty() || !m_mounts) {
+        return;
+    }
+    const std::string script = m_console.savedVariablesScript();
+    if (script.empty()) {
+        return; // nothing is flagged saved: leave the file alone
+    }
+    const std::span<const std::byte> bytes = std::as_bytes(std::span(script));
+    if (const Result<void> saved = m_mounts->writeFile(m_config.consoleConfigFile, bytes); !saved) {
+        TESERRA_LOG_WARN(LogCategory::App, "The console variables were not saved: {}", saved.error());
+    }
 }
 
 void App::runConsoleFlags() {
@@ -628,7 +677,8 @@ int App::run(const AppCallbacks& callbacks) {
         return 1;
     }
     TESERRA_LOG_INFO(LogCategory::App, "Running '{}'", m_config.title);
-    runConsoleFlags(); // after the game added its variables, before the first frame
+    runConsoleFiles(); // after the game added its variables, before the first frame
+    runConsoleFlags(); // the command line wins over the files
 
     TESERRA_PROFILE_THREAD_NAME("Main");
     // While the window system resizes the window inside a poll (a border dragged on Windows), frames are
@@ -644,6 +694,7 @@ int App::run(const AppCallbacks& callbacks) {
     }
     m_platform->setLiveResizeHandler({});
     saveReplay();
+    saveConsoleConfig();
     if (!m_config.displaySettingsFile.empty() && m_config.saveDisplaySettingsOnExit) {
         if (const Result<void> saved = saveDisplaySettings(); !saved) {
             TESERRA_LOG_WARN(LogCategory::App, "The display settings were not saved: {}", saved.error());

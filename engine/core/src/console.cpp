@@ -323,6 +323,36 @@ ConsoleResult Console::executeScript(std::string_view text) {
     return result;
 }
 
+std::string Console::savedVariablesScript() const {
+    std::string script;
+    for (const auto& [name, entry] : m_entries) { // sorted, as the map is
+        const Variable* variable = std::get_if<Variable>(&entry.what);
+        if (variable == nullptr || !entry.flags.saved || entry.flags.cheat) {
+            continue;
+        }
+        script += name;
+        script += " \"";
+        for (const char c : formatValue(*variable)) {
+            if (c == '"' || c == '\\') {
+                script += '\\';
+            }
+            script += c;
+        }
+        script += "\"\n";
+    }
+    return script;
+}
+
+std::vector<std::string> Console::undocumented() const {
+    std::vector<std::string> names;
+    for (const auto& [name, entry] : m_entries) {
+        if (entry.help.empty()) {
+            names.push_back(name);
+        }
+    }
+    return names;
+}
+
 std::vector<std::string> Console::complete(std::string_view prefix) const {
     std::vector<std::string> names;
     for (auto it = m_entries.lower_bound(prefix); it != m_entries.end() && it->first.starts_with(prefix);

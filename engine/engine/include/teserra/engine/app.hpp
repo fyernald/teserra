@@ -209,6 +209,15 @@ struct AppConfig {
     /// With `displaySettingsFile`: saves App::displaySettings() into it when run() ends, so what the player
     /// chose, a toggle of fullscreen or a resized window, is there at the next start.
     bool saveDisplaySettingsOnExit = true;
+    /// A script the console runs before the first frame, one command or variable per line, such as
+    /// "assets://autoexec.cfg" (#677). A missing file is skipped, a line that fails is logged with its
+    /// number. Empty runs nothing. The `exec` command runs any other file the same way.
+    std::string autoexecFile{};
+    /// A file of the player's saved console variables, such as "user://console.cfg" (needs a "user" mount):
+    /// the variables flagged `{.saved = true}` are written into it when run() ends and run from it at the
+    /// next start, after `autoexecFile` and before the `--set` flags, which win over both. Empty reads and
+    /// writes nothing.
+    std::string consoleConfigFile{};
     CommandLine args{};
 };
 
@@ -398,6 +407,11 @@ private:
     void playReplayFrame(std::chrono::nanoseconds& now);
     void saveReplay();
     void runConsoleFlags();
+    // The scripts of the console at startup: AppConfig::autoexecFile, then consoleConfigFile.
+    void runConsoleFiles();
+    // `exec`: the lines of the file at `path` run on the console.
+    ConsoleResult execConsoleFile(std::string_view path);
+    void saveConsoleConfig() const;
     Result<void> initialize(Result<std::unique_ptr<platform::Platform>> platform);
     // Mounts AppConfig::mounts and the defaults on the platform's file system.
     Result<void> mountAssets();
@@ -482,6 +496,7 @@ private:
     std::chrono::nanoseconds m_lastTick{0};      // the time of the previous frame, for the length of the next
     std::vector<platform::Event> m_replayEvents; // reused: the events of a replayed frame
     Console m_console;
+    u32 m_execDepth = 0; // exec inside a script, bounded
     scene::AccessibilitySettings m_accessibility;
     f32 m_consoleTimeScale = 1.0F; // the `time.scale` variable, applied to the active scene when it changes
     f32 m_appliedTimeScale = 1.0F;
