@@ -317,9 +317,9 @@ TEST_CASE("BehaviorTree: many agents share one definition and tick independently
     const u32 root = b.reactiveSelector(
         {b.reactiveSequence({b.condition(playerNear), b.action(chase)}), b.action(patrol)});
     const auto def = std::make_shared<BehaviorTreeDef>(b.build(root));
-    constexpr int kAgents = 500;
+    constexpr usize kAgents = 500;
     std::vector<ecs::Entity> agents;
-    for (int i = 0; i < kAgents; ++i) {
+    for (usize i = 0; i < kAgents; ++i) {
         const ecs::Entity agent = level.scene.spawn();
         level.scene.add<BehaviorTree>(agent, BehaviorTree{def});
         level.tree(agent).blackboard().set(Near, i % 2 == 0);
@@ -336,7 +336,7 @@ TEST_CASE("BehaviorTree: many agents share one definition and tick independently
     }
     CHECK(chasing == kAgents / 2);
     CHECK(patrolling == kAgents / 2);
-    CHECK(def.use_count() >= kAgents);
+    CHECK(static_cast<usize>(def.use_count()) >= kAgents);
     // Not asserted (a debug build on a busy machine is slow), but a whole frame of 500 agents is far from a
     // frame's budget.
     CHECK(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count() < 1000);

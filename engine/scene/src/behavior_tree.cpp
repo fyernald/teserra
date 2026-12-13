@@ -125,15 +125,15 @@ u32 BehaviorTreeBuilder::wait(f32 seconds) {
     return static_cast<u32>(m_nodes.size() - 1);
 }
 
-u32 BehaviorTreeBuilder::condition(BtCondition condition) {
-    TESERRA_ASSERT(condition != nullptr, "a condition node needs a function");
-    m_nodes.push_back({.type = BtNodeType::Condition, .condition = condition});
+u32 BehaviorTreeBuilder::condition(BtCondition test) {
+    TESERRA_ASSERT(test != nullptr, "a condition node needs a function");
+    m_nodes.push_back({.type = BtNodeType::Condition, .condition = test});
     return static_cast<u32>(m_nodes.size() - 1);
 }
 
-u32 BehaviorTreeBuilder::action(BtAction action) {
-    TESERRA_ASSERT(action != nullptr, "an action node needs a function");
-    m_nodes.push_back({.type = BtNodeType::Action, .action = action});
+u32 BehaviorTreeBuilder::action(BtAction task) {
+    TESERRA_ASSERT(task != nullptr, "an action node needs a function");
+    m_nodes.push_back({.type = BtNodeType::Action, .action = task});
     return static_cast<u32>(m_nodes.size() - 1);
 }
 

@@ -189,8 +189,8 @@ public:
     /// `count` times, or for ever for 0.
     u32 repeater(u32 child, u32 count = 0);
     u32 cooldown(u32 child, f32 seconds);
-    u32 condition(BtCondition condition);
-    u32 action(BtAction action);
+    u32 condition(BtCondition test);
+    u32 action(BtAction task);
 
     /// The tree with `root` as its root. The builder can go on to make another.
     [[nodiscard]] BehaviorTreeDef build(u32 root) const;
