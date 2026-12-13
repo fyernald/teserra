@@ -323,3 +323,94 @@ TEST_CASE("A file with a malformed instance is refused before anything is made",
         CHECK(world.entityCount() == 0);
     }
 }
+
+TEST_CASE("refreshPrefabInstances: nothing changed, nothing is made again", "[scene][prefab][reload]") {
+    Files game;
+    ecs::World world;
+    const ecs::Entity goblin =
+        spawnPrefab(world, game.schema, "assets://goblin.prefab.json", game.options).value_or(ecs::Entity{});
+    REQUIRE_FALSE(goblin.isNull());
+    CHECK(refreshPrefabInstances(world, game.schema, game.options) == 0);
+    CHECK(refreshPrefabInstances(world, game.schema, {}) == 0); // no registry
+    CHECK(world.entityCount() == 2);
+}
+
+TEST_CASE(
+    "refreshPrefabInstances: a reloaded prefab is made again, with the overrides and the placement kept",
+    "[scene][prefab][reload]") {
+    Files game;
+    ecs::World world;
+    const assets::Asset<Prefab> asset = game.registry.load<Prefab>("assets://goblin.prefab.json");
+    const ecs::Entity goblin =
+        spawnPrefab(world, game.schema, "assets://goblin.prefab.json", game.options).value_or(ecs::Entity{});
+    const ecs::Entity other =
+        spawnPrefab(world, game.schema, "assets://sword.prefab.json", game.options).value_or(ecs::Entity{});
+    REQUIRE(
+        setPrefabOverride(world, game.schema, goblin, "2/Collider/size", "[4, 4]", game.options).has_value());
+    world.get<Transform>(goblin).position = {10.0F, 20.0F, 0.0F};
+    const ecs::Entity oldChild = childOf(world, goblin);
+
+    // The file changes: the child moves, there is one more child, and the root has a Collider now.
+    game.files.addTextFile("/game/goblin.prefab.json", R"({"version": 1, "root": "1", "entities": [
+        {"id": "1", "components": {"Transform": {"position": [0, 0, 0]}, "Collider": {"size": [0.1, 0.1]}}},
+        {"id": "2", "components": {"Transform": {"position": [2, 0, 0]}, "Parent": {"entity": "1"},
+                                   "Collider": {"size": [0.5, 0.5]}}},
+        {"id": "3", "components": {"Transform": {"position": [3, 0, 0]}, "Parent": {"entity": "1"}}}]})");
+    REQUIRE(game.registry.reload(asset.id()).has_value());
+    CHECK(asset.version() == 1);
+
+    CHECK(refreshPrefabInstances(world, game.schema, game.options) == 1); // the sword is not made again
+    CHECK(world.entityCount() == 4); // the goblin, two children and the sword
+    CHECK(world.isAlive(goblin));    // the instance is the same entity
+    CHECK_FALSE(world.isAlive(oldChild));
+    CHECK(world.isAlive(other));
+    CHECK(world.get<Transform>(goblin).position == Vec3{10.0F, 20.0F, 0.0F}); // where it stood
+    CHECK(world.get<Collider>(goblin).size == Vec2{0.1F});                    // from the new file
+    CHECK(world.get<Children>(goblin).entities.size() == 2);
+    bool moved = false;
+    for (const ecs::Entity child : world.get<Children>(goblin).entities) {
+        if (world.get<PrefabPart>(child).source == 2) {
+            moved = world.get<Transform>(child).position.x == 2.0F;
+            CHECK(world.get<Collider>(child).size == Vec2{4.0F}); // the override of the instance, again
+        }
+    }
+    CHECK(moved);
+    CHECK(world.get<PrefabInstance>(goblin).overrides.size() == 1);
+    CHECK(refreshPrefabInstances(world, game.schema, game.options) == 0); // up to date now
+}
+
+TEST_CASE("refreshPrefabInstances: a prefab that stops being one leaves its instances as they are",
+          "[scene][prefab][reload]") {
+    const test::LogCapture logs;
+    Files game;
+    ecs::World world;
+    const assets::Asset<Prefab> asset = game.registry.load<Prefab>("assets://goblin.prefab.json");
+    const ecs::Entity goblin =
+        spawnPrefab(world, game.schema, "assets://goblin.prefab.json", game.options).value_or(ecs::Entity{});
+    game.files.addTextFile("/game/goblin.prefab.json", "{not json");
+    CHECK_FALSE(game.registry.reload(asset.id()).has_value()); // the asset keeps the old text
+    CHECK(asset.version() == 0);
+    CHECK(refreshPrefabInstances(world, game.schema, game.options) == 0);
+    CHECK(world.entityCount() == 2);
+    CHECK(world.isAlive(goblin));
+}
+
+TEST_CASE("refreshPrefabInstances: a prefab inside a prefab changing makes the outer instance again",
+          "[scene][prefab][reload]") {
+    Files game;
+    ecs::World world;
+    const assets::Asset<Prefab> sword = game.registry.load<Prefab>("assets://sword.prefab.json");
+    const ecs::Entity armed =
+        spawnPrefab(world, game.schema, "assets://armed.prefab.json", game.options).value_or(ecs::Entity{});
+    REQUIRE(setPrefabOverride(world, game.schema, armed, "b/1/Collider/size", "[3, 3]", game.options)
+                .has_value());
+    game.files.addTextFile("/game/sword.prefab.json", R"({"version": 1, "root": "1", "entities": [
+        {"id": "1", "components": {"Collider": {"size": [1, 1]}, "Transform": {}}},
+        {"id": "2", "components": {"Transform": {"position": [0, 1, 0]}, "Parent": {"entity": "1"}}}]})");
+    REQUIRE(game.registry.reload(sword.id()).has_value());
+    CHECK(refreshPrefabInstances(world, game.schema, game.options) == 1);
+    CHECK(world.entityCount() == 3); // the armed root, the sword and its new child
+    const ecs::Entity newSword = childOf(world, armed);
+    CHECK(world.get<Collider>(newSword).size == Vec2{3.0F}); // the override from outside, again
+    CHECK(world.isAlive(armed));
+}

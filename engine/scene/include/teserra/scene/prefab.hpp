@@ -49,6 +49,10 @@ public:
     [[nodiscard]] std::span<const std::string_view> extensions() const override { return kExtensions; }
     [[nodiscard]] Result<Prefab> load(assets::AssetLoadContext& context,
                                       std::span<const std::byte> bytes) override;
+    /// Hot reload: a changed file replaces the text in place (a file that is not a prefab leaves the old
+    /// one).
+    [[nodiscard]] Result<void> reload(assets::AssetLoadContext& context, std::span<const std::byte> bytes,
+                                      Prefab& asset) override;
 
 private:
     static constexpr std::array<std::string_view, 1> kExtensions{"json"};
@@ -74,6 +78,9 @@ struct PrefabInstance {
     std::vector<PrefabOverride> overrides;
     /// The id that the prefab gives its root entity, which the paths of overrides name it by.
     u64 rootId = 0;
+    /// The version of the prefab asset (Asset::version(), which counts its reloads) the instance was made
+    /// from: refreshPrefabInstances() makes the instance again when the asset has a newer one.
+    u32 version = 0;
 };
 
 /// On every entity an instance was expanded into, but its root: the root of the instance and the id of this
@@ -101,6 +108,16 @@ inline constexpr int kMaxPrefabDepth = 16;
 [[nodiscard]] Result<void> setPrefabOverride(ecs::World& world, const SceneSchema& schema,
                                              ecs::Entity instance, std::string_view path,
                                              std::string_view valueJson, const SceneReadOptions& options);
+
+/// Makes the instances again whose prefab was reloaded (the asset has a newer version than the instance was
+/// made from), or that have a prefab inside that was: the entities under the root are destroyed and made
+/// again from the new file, the overrides of the instance are applied to them, and the root stays the same
+/// entity with its `Transform`, `Parent`, `Disabled` and the components a game added that the schema does not
+/// know. What a game attached to the entities under the root is lost with them. A prefab that does not load
+/// leaves its instances as they are. Returns how many instances were made again. Call it after the registry
+/// reloaded changed files (the App's hot reload); it needs `options.assets`.
+[[nodiscard]] u32 refreshPrefabInstances(ecs::World& world, const SceneSchema& schema,
+                                         const SceneReadOptions& options);
 
 } // namespace teserra::scene
 
