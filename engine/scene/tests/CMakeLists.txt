@@ -8,6 +8,11 @@ if(TARGET teserra_assets)
     set(scene_assets_tests prefab_test.cpp scene_file_test.cpp)
 endif()
 
+set(scene_assets_tests "")
+if(TARGET teserra_assets)
+    set(scene_assets_tests scene_file_test.cpp)
+endif()
+
 set(scene_audio_tests "")
 if(TARGET teserra_audio)
     set(scene_audio_tests audio_components_test.cpp)
