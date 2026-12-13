@@ -13,6 +13,7 @@
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/lights.hpp>
 #include <teserra/scene/scene_manager.hpp>
+#include <teserra/scene/state_machine.hpp>
 #include <teserra/scene/timers.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/scene/tween.hpp>
@@ -52,6 +53,7 @@ Scene::Scene(std::string name)
         .writesResource<TransformHierarchyScratch>();
     ecs::addEvents<TweenFinished>(m_world);
     ecs::addEvents<TimerFinished>(m_world);
+    ecs::addEvents<StateChanged>(m_world);
     // First in Update, with the tweens, so the game's own Update systems see this frame's TimerFinished
     // events.
     m_schedule.add(ecs::Phase::Update, std::string(kTimerSystemName), timerSystem)

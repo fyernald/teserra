@@ -65,6 +65,7 @@ teserra_add_module(scene LAYER 5
         include/teserra/scene/path_finder.hpp
         include/teserra/scene/scene.hpp
         include/teserra/scene/scene_manager.hpp
+        include/teserra/scene/state_machine.hpp
         include/teserra/scene/tile_queries.hpp
         include/teserra/scene/tilemap.hpp
         include/teserra/scene/time.hpp
@@ -89,6 +90,7 @@ teserra_add_module(scene LAYER 5
         src/hierarchy.cpp
         src/lights.cpp
         src/scene.cpp
+        src/state_machine.cpp
         src/tile_queries.cpp
         src/tilemap.cpp
         src/transform.cpp
