@@ -7,6 +7,7 @@
 #include <teserra/scene/accessibility.hpp>
 #include <teserra/scene/camera_follow.hpp>
 #include <teserra/scene/camera_shake.hpp>
+#include <teserra/scene/camera_zoom.hpp>
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/lights.hpp>
 #include <teserra/scene/scene_manager.hpp>
@@ -77,6 +78,9 @@ Scene::Scene(std::string name)
         .reads<Parent>()
         .readsResource<Time>()
         .before(kTransformSystemName);
+    m_schedule.add(ecs::Phase::PostUpdate, std::string(kCameraZoomSystemName), cameraZoomSystem)
+        .writes<CameraZoom>()
+        .readsResource<Time>();
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kCameraShakeSystemName), cameraShakeSystem)
         .writes<CameraShake>()
         .readsResource<Time>();
@@ -169,6 +173,7 @@ Scene::Scene(std::string name)
         .reads<Camera>()
         .reads<CameraLimits>()
         .reads<CameraShake>()
+        .reads<CameraZoom>()
         .reads<GlobalTransform>()
         .reads<SpriteRenderer>()
         .reads<TilemapRenderer>()

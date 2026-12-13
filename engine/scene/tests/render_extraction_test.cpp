@@ -13,6 +13,7 @@
 #include <teserra/scene/accessibility.hpp>
 #include <teserra/scene/camera_follow.hpp>
 #include <teserra/scene/camera_shake.hpp>
+#include <teserra/scene/camera_zoom.hpp>
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/collision_debug.hpp>
 #include <teserra/scene/post_process.hpp>
@@ -152,6 +153,41 @@ TEST_CASE("Render extraction: CameraLimits keep the view inside the rectangle, n
     level.world().get<CameraLimits>(camera) = CameraLimits{.min = {-5.0F, -10.0F}, .max = {5.0F, 10.0F}};
     const RenderExtraction& wider = extract(level);
     CHECK(wider.packet.views[0].camera.position.x == Catch::Approx(0.0F));
+}
+
+TEST_CASE("Render extraction: CameraZoom changes how much the view shows, not the Camera",
+          "[scene][render][camera]") {
+    Scene level("zoom");
+    // 200 x 100 target at a height of 10: the view is 20 x 10.
+    const ecs::Entity camera = addCamera(level);
+    level.add<CameraZoom>(camera, CameraZoom{.zoom = 2.0F, .current = 2.0F});
+
+    const RenderExtraction& extraction = extract(level);
+    REQUIRE(extraction.viewBounds.size() == 1);
+    CHECK(extraction.viewBounds[0].max.y - extraction.viewBounds[0].min.y == Catch::Approx(5.0F));
+    CHECK(extraction.viewBounds[0].max.x - extraction.viewBounds[0].min.x == Catch::Approx(10.0F));
+    CHECK(std::get<Orthographic>(level.world().get<Camera>(camera).projection).height == 10.0F);
+
+    SECTION("the limits use the zoomed view") {
+        // The zoomed view is 10 x 5, half 5 x 2.5; the camera at x = 29 is held at 20 - 5.
+        level.world().get<Transform>(camera).position = Vec3{29.0F, 0.0F, 0.0F};
+        level.add<CameraLimits>(camera, CameraLimits{.min = {-20.0F, -10.0F}, .max = {20.0F, 10.0F}});
+        const RenderExtraction& limited = extract(level);
+        CHECK(limited.packet.views[0].camera.position.x == Catch::Approx(15.0F));
+    }
+    SECTION("whole pixels need a PixelSnap, then the view shows a whole number of pixels a texel") {
+        level.world().get<CameraZoom>(camera).wholePixels = true;
+        level.world().get<CameraZoom>(camera).current = 1.3F;
+        // Without PixelSnap the zoom is plain: 10 / 1.3.
+        const RenderExtraction& plain = extract(level);
+        CHECK(plain.viewBounds[0].max.y - plain.viewBounds[0].min.y == Catch::Approx(10.0F / 1.3F));
+
+        level.world().insertResource<PixelSnap>(PixelSnap{.pixelsPerUnit = 16.0F});
+        // 100 pixels over 10 units at 16 texels a unit is 0.625 pixels a texel at zoom 1: 0.8125 rounds
+        // to 1, so the view shows 100 / 16 = 6.25 units.
+        const RenderExtraction& snapped = extract(level);
+        CHECK(snapped.viewBounds[0].max.y - snapped.viewBounds[0].min.y == Catch::Approx(6.25F));
+    }
 }
 
 TEST_CASE("Render extraction: the accessibility settings scale shake and flashes and switch lens effects off",

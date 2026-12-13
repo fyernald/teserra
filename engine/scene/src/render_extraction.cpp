@@ -6,6 +6,7 @@
 #include <teserra/scene/accessibility.hpp>
 #include <teserra/scene/camera_follow.hpp>
 #include <teserra/scene/camera_shake.hpp>
+#include <teserra/scene/camera_zoom.hpp>
 #include <teserra/scene/lights.hpp>
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/post_process.hpp>
@@ -658,10 +659,22 @@ void renderExtractionSystem(ecs::SystemContext& context) {
             size = target->size;
         }
         const bool snap = pixelsPerUnit > 0.0F && std::holds_alternative<Orthographic>(camera.projection);
+        // A CameraZoom changes how much the view shows, not the Camera component.
+        renderer::Camera zoomed;
+        const renderer::Camera* shown = &camera;
+        if (const CameraZoom* const zoom = context.tryGet<const CameraZoom>(entity)) {
+            if (const auto* ortho = std::get_if<Orthographic>(&camera.projection)) {
+                zoomed = camera;
+                std::get<Orthographic>(zoomed.projection).height =
+                    zoomedHeight(ortho->height, zoom->current, zoom->wholePixels,
+                                 static_cast<f32>(size.y) * camera.viewport.size.y, pixelsPerUnit);
+                shown = &zoomed;
+            }
+        }
         // Limits and shake move only the view: the camera's Transform stays as the game set it.
         Mat4 shaken = global.matrix;
         if (const CameraLimits* const limits = context.tryGet<const CameraLimits>(entity)) {
-            if (const auto* ortho = std::get_if<Orthographic>(&camera.projection)) {
+            if (const auto* ortho = std::get_if<Orthographic>(&shown->projection)) {
                 const Vec2 pixels = Vec2{size} * camera.viewport.size;
                 const f32 aspect = pixels.y > 0.0F ? pixels.x / pixels.y : 1.0F;
                 const Vec2 halfView{0.5F * ortho->height * aspect, 0.5F * ortho->height};
@@ -678,7 +691,7 @@ void renderExtractionSystem(ecs::SystemContext& context) {
             shaken = shaken * local.matrix();
         }
         const Mat4 world = snap ? snapToPixels(shaken, pixelsPerUnit) : shaken;
-        extraction.packet.views.push_back(renderer::renderView(camera, world, size, time));
+        extraction.packet.views.push_back(renderer::renderView(*shown, world, size, time));
         extraction.viewBounds.push_back(viewBounds(extraction.packet.views.back().camera));
     }
     extractUi(context, extraction);
