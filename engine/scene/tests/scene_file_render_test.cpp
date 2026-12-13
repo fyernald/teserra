@@ -1,0 +1,296 @@
+// Scene files of the components that need codecs (#662): the camera, sprites, tilemaps and texts, with the
+// assets they refer to written by virtual path and loaded again through a registry.
+
+#include <teserra/assets/asset_registry.hpp>
+#include <teserra/core/result.hpp>
+#include <teserra/ecs/world.hpp>
+#include <teserra/renderer/assets.hpp>
+#include <teserra/renderer/camera.hpp>
+#include <teserra/rhi_null/null_device.hpp>
+#include <teserra/scene/render_components.hpp>
+#include <teserra/scene/scene_file.hpp>
+#include <teserra/scene/text.hpp>
+#include <teserra/scene/tilemap.hpp>
+#include <teserra/scene/tileset.hpp>
+#include <teserra/scene/transform.hpp>
+#include <teserra/test/log_capture.hpp>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <memory>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+using namespace teserra;
+using namespace teserra::scene;
+
+namespace {
+
+SceneWriteOptions countingIds(const assets::AssetRegistry* registry = nullptr) {
+    return {.newId = [next = u64{1}]() mutable { return next++; }, .assets = registry};
+}
+
+// A scene with a texture and a tileset that the game made in code, the way examples do.
+struct Registry {
+    Registry()
+        : device(rhi::null::createHeadlessDevice({})) {
+        texture = assets.load<renderer::Texture>("game://hero", [&]() -> Result<renderer::Texture> {
+            TESERRA_TRY_ASSIGN(const rhi::TextureHandle handle,
+                               device->createTexture({.width = 32, .height = 16}));
+            return renderer::Texture(*device, handle, {32, 16});
+        });
+        tileset = assets.load<Tileset>("game://tiles", [&]() -> Result<Tileset> {
+            return Tileset::grid(texture, {.cellSize = {16, 16}, .count = 2}, {{}, {.solid = true}});
+        });
+    }
+
+    std::unique_ptr<rhi::null::NullDevice> device;
+    assets::AssetRegistry assets;
+    assets::Asset<renderer::Texture> texture;
+    assets::Asset<Tileset> tileset;
+};
+
+std::string write(ecs::World& world, const SceneWriteOptions& options = countingIds()) {
+    const Result<std::string> text = writeScene(world, SceneSchema::builtIn(), options);
+    REQUIRE(text.has_value());
+    return text.value_or("");
+}
+
+SceneLoad read(ecs::World& world, std::string_view text, assets::AssetRegistry* assets = nullptr) {
+    const Result<SceneLoad> loaded = readScene(world, SceneSchema::builtIn(), text, {.assets = assets});
+    REQUIRE(loaded.has_value());
+    return loaded.value_or(SceneLoad{});
+}
+
+ecs::Entity only(ecs::World& world) {
+    ecs::Entity found;
+    world.forEachEntity([&](ecs::Entity entity) { found = entity; });
+    return found;
+}
+
+} // namespace
+
+TEST_CASE("The built-in schema has the render components when there is a renderer",
+          "[scene][scene_file][render]") {
+    const SceneSchema schema = SceneSchema::builtIn();
+    for (const char* name : {"Camera", "SpriteRenderer", "TilemapRenderer", "Tilemap", "Text"}) {
+        CHECK(schema.find(name) != nullptr);
+    }
+}
+
+TEST_CASE("A camera round trips with its projection, and a default camera is empty",
+          "[scene][scene_file][render]") {
+    ecs::World world;
+    const ecs::Entity ortho = world.create();
+    const ecs::Entity persp = world.create();
+    const ecs::Entity plain = world.create();
+    world.add<renderer::Camera>(
+        ortho, renderer::Camera{.projection = renderer::Orthographic{.height = 18.0F, .nearPlane = -10.0F},
+                                .viewport = {.position = {0.5F, 0.0F}, .size = {0.5F, 1.0F}},
+                                .order = 3,
+                                .clearColor = {.r = 0.1F, .g = 0.2F, .b = 0.3F, .a = 1.0F}});
+    world.add<renderer::Camera>(persp, renderer::Camera{.projection = renderer::Perspective{
+                                                            .fovYRadians = 0.9F, .farPlane = 500.0F}});
+    world.add<renderer::Camera>(plain);
+
+    const std::string saved = write(world);
+    CHECK(saved.find("\"Camera\": {}") != std::string::npos);
+    CHECK(saved.find("\"type\": \"Perspective\"") != std::string::npos);
+
+    ecs::World loaded;
+    const SceneLoad load = read(loaded, saved);
+    CHECK(load.skippedMembers == 0);
+    int seen = 0;
+    loaded.forEachEntity([&](ecs::Entity entity) {
+        const renderer::Camera& camera = loaded.get<renderer::Camera>(entity);
+        if (const auto* o = std::get_if<renderer::Orthographic>(&camera.projection);
+            o != nullptr && camera.order == 3) {
+            CHECK(o->height == 18.0F);
+            CHECK(o->nearPlane == -10.0F);
+            CHECK(o->farPlane == 100.0F); // the default
+            CHECK(camera.viewport.position == Vec2{0.5F, 0.0F});
+            CHECK(camera.viewport.size == Vec2{0.5F, 1.0F});
+            CHECK(camera.clearColor.b == 0.3F);
+            ++seen;
+        } else if (const auto* p = std::get_if<renderer::Perspective>(&camera.projection)) {
+            CHECK(p->fovYRadians == 0.9F);
+            CHECK(p->farPlane == 500.0F);
+            CHECK(p->nearPlane == 0.1F);
+            ++seen;
+        }
+    });
+    CHECK(seen == 2);
+    CHECK(write(loaded) == write(loaded));
+}
+
+TEST_CASE("A sprite is written with its texture's path, and loaded again through the registry",
+          "[scene][scene_file][render]") {
+    Registry registry;
+    ecs::World world;
+    const ecs::Entity entity = world.create();
+    world.add<Transform>(entity);
+    SpriteRenderer sprite;
+    sprite.texture = registry.texture;
+    sprite.uv = {.min = {0.0F, 0.5F}, .max = {0.5F, 1.0F}};
+    sprite.size = {2.0F, 1.0F};
+    sprite.tint = {.r = 1.0F, .g = 0.5F, .b = 0.25F, .a = 0.75F};
+    sprite.blend = renderer::SpriteBlend::Additive;
+    sprite.layer = -4;
+    sprite.sortDepth = 1.5F;
+    sprite.emissive = true;
+    sprite.visible = false;
+    world.add<SpriteRenderer>(entity, sprite);
+
+    const std::string saved = write(world, countingIds(&registry.assets));
+    CHECK(saved.find("\"texture\": \"game://hero\"") != std::string::npos);
+    CHECK(saved.find("\"blend\": \"Additive\"") != std::string::npos);
+
+    ecs::World loaded;
+    const SceneLoad load = read(loaded, saved, &registry.assets);
+    CHECK(load.skippedMembers == 0);
+    const SpriteRenderer& back = loaded.get<SpriteRenderer>(only(loaded));
+    CHECK(back.texture == registry.texture); // the asset that the registry has under that path
+    CHECK(back.uv == sprite.uv);
+    CHECK(back.size == sprite.size);
+    CHECK(back.tint.a == 0.75F);
+    CHECK(back.blend == renderer::SpriteBlend::Additive);
+    CHECK(back.layer == -4);
+    CHECK(back.sortDepth == 1.5F);
+    CHECK(back.emissive);
+    CHECK_FALSE(back.visible);
+    CHECK(write(loaded, countingIds(&registry.assets)) == saved);
+}
+
+TEST_CASE("Assets without a registry are left out when writing and skipped when reading",
+          "[scene][scene_file][render]") {
+    const test::LogCapture logs;
+    Registry registry;
+    ecs::World world;
+    SpriteRenderer sprite;
+    sprite.texture = registry.texture;
+    sprite.size = {3.0F, 3.0F};
+    world.add<SpriteRenderer>(world.create(), sprite);
+
+    const std::string without = write(world); // no registry: the path is not known
+    CHECK(without.find("\"texture\"") == std::string::npos);
+    CHECK(without.find("\"size\": [3, 3]") != std::string::npos);
+
+    const std::string with = write(world, countingIds(&registry.assets));
+    ecs::World loaded;
+    const SceneLoad load = read(loaded, with, nullptr); // no registry to load from
+    CHECK(load.skippedMembers == 1);
+    const SpriteRenderer& back = loaded.get<SpriteRenderer>(only(loaded));
+    CHECK(back.texture.isNull());
+    CHECK(back.size == Vec2{3.0F, 3.0F});
+
+    // A path that no loader and no file can make gives the registry's fallback or failure, not an error here.
+    ecs::World missing;
+    const SceneLoad broken = read(missing,
+                                  R"({"version": 1, "entities": [{"id": "1", "components":
+                                      {"SpriteRenderer": {"texture": "game://nothing-here.png"}}}]})",
+                                  &registry.assets);
+    CHECK(broken.skippedMembers == 0);
+    CHECK_FALSE(missing.get<SpriteRenderer>(only(missing)).texture.isNull());
+}
+
+TEST_CASE("A tilemap renderer and its tileset round trip", "[scene][scene_file][render]") {
+    Registry registry;
+    ecs::World world;
+    world.add<TilemapRenderer>(world.create(),
+                               TilemapRenderer{.tileset = registry.tileset,
+                                               .tint = {.r = 0.5F, .g = 0.5F, .b = 1.0F, .a = 1.0F},
+                                               .layer = 2,
+                                               .layerSpacing = 10,
+                                               .visible = false});
+    const std::string saved = write(world, countingIds(&registry.assets));
+    CHECK(saved.find("\"tileset\": \"game://tiles\"") != std::string::npos);
+    ecs::World loaded;
+    CHECK(read(loaded, saved, &registry.assets).skippedMembers == 0);
+    const TilemapRenderer& back = loaded.get<TilemapRenderer>(only(loaded));
+    CHECK(back.tileset == registry.tileset);
+    CHECK(back.layerSpacing == 10);
+    CHECK(back.layer == 2);
+    CHECK_FALSE(back.visible);
+    CHECK(back.tint.b == 1.0F);
+    CHECK(write(loaded, countingIds(&registry.assets)) == saved);
+}
+
+TEST_CASE("A text round trips with its string, color and alignment", "[scene][scene_file][render]") {
+    ecs::World world;
+    Text text;
+    text.text = "Line one\nLine \"two\" \xC3\xA9"; // an e with an acute accent
+    text.size = 0.75F;
+    text.color = {.r = 1.0F, .g = 0.0F, .b = 0.5F, .a = 1.0F};
+    text.align = renderer::TextAlign::Center;
+    text.wrapWidth = 12.0F;
+    text.pivot = {0.5F, 0.5F};
+    text.layer = 100;
+    world.add<Text>(world.create(), text);
+    const std::string saved = write(world);
+    CHECK(saved.find("\"align\": \"Center\"") != std::string::npos);
+
+    ecs::World loaded;
+    CHECK(read(loaded, saved).skippedMembers == 0);
+    const Text& back = loaded.get<Text>(only(loaded));
+    CHECK(back.text == text.text);
+    CHECK(back.size == 0.75F);
+    CHECK(back.color.b == 0.5F);
+    CHECK(back.align == renderer::TextAlign::Center);
+    CHECK(back.wrapWidth == 12.0F);
+    CHECK(back.pivot == Vec2{0.5F});
+    CHECK(back.layer == 100);
+    CHECK(write(loaded) == saved);
+}
+
+TEST_CASE("A tilemap round trips tile by tile, with negative coordinates and several layers",
+          "[scene][scene_file][render]") {
+    ecs::World world;
+    Tilemap map;
+    map.tileSize = {0.5F, 0.5F};
+    TilemapLayer& ground = map.addLayer("ground");
+    ground.setTile({0, 0}, 1);
+    ground.setTile({31, 31}, 2);
+    ground.setTile({32, 0}, 3);
+    ground.setTile({-1, -1}, 4);
+    ground.setTile({-33, 70}, 5);
+    ground.setTile({5, 5}, 6);
+    ground.setTile({5, 5}, kNoTile); // a chunk may end up with its tiles removed
+    TilemapLayer& decor = map.addLayer("decor");
+    decor.setTile({3, 4}, 7);
+    world.add<Tilemap>(world.create(), std::move(map));
+
+    const std::string saved = write(world);
+    CHECK(saved.find("\"name\": \"decor\"") != std::string::npos);
+
+    ecs::World loaded;
+    CHECK(read(loaded, saved).skippedMembers == 0);
+    const Tilemap& back = loaded.get<Tilemap>(only(loaded));
+    CHECK(back.tileSize == Vec2{0.5F});
+    REQUIRE(back.layers.size() == 2);
+    CHECK(back.layers[0].name() == "ground");
+    CHECK(back.layers[1].name() == "decor");
+    CHECK(back.layers[0].tile({0, 0}) == 1);
+    CHECK(back.layers[0].tile({31, 31}) == 2);
+    CHECK(back.layers[0].tile({32, 0}) == 3);
+    CHECK(back.layers[0].tile({-1, -1}) == 4);
+    CHECK(back.layers[0].tile({-33, 70}) == 5);
+    CHECK(back.layers[0].tile({5, 5}) == kNoTile);
+    CHECK(back.layers[1].tile({3, 4}) == 7);
+    CHECK(back.layers[0].chunkCount() == 4); // the four chunks that have a tile
+    CHECK(write(loaded) == saved);
+}
+
+TEST_CASE("A tilemap file with a bad chunk loads the good ones and counts the bad",
+          "[scene][scene_file][render]") {
+    const test::LogCapture logs;
+    ecs::World world;
+    // One chunk with 31 rows instead of 32, and a layer without a name.
+    const SceneLoad load =
+        read(world, R"({"version": 1, "entities": [{"id": "1", "components": {"Tilemap": {"layers": [
+        {"name": "a", "chunks": [{"at": [0, 0], "rows": [[1]]}]},
+        {"chunks": []}]}}}]})");
+    CHECK(load.skippedMembers == 1);
+    CHECK(world.get<Tilemap>(load.entities[0]).layers.size() == 1);
+}

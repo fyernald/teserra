@@ -15,6 +15,8 @@
 #include <teserra/scene/parallax.hpp>
 #include <teserra/scene/transform.hpp>
 
+#include "scene_file_detail.hpp"
+
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -39,80 +41,14 @@ namespace {
 
 using assets::JsonValue;
 using assets::JsonWriter;
+using detail::idFromText;
+using detail::idToText;
+using detail::randomIds;
+using detail::readNumbers;
+using detail::writeF32;
+using detail::writeNumbers;
 using EntityIds = std::unordered_map<ecs::Entity, u64>;
 using IdEntities = std::unordered_map<u64, ecs::Entity>;
-
-// ---- ids -------------------------------------------------------------------------------------------------
-
-std::string idToText(u64 id) {
-    return std::format("{:x}", id);
-}
-
-// A hex number of 1 to 16 digits, not 0.
-std::optional<u64> idFromText(std::string_view text) {
-    if (text.empty() || text.size() > 16) {
-        return std::nullopt;
-    }
-    u64 id = 0;
-    const auto result = std::from_chars(text.data(), text.data() + text.size(), id, 16);
-    if (result.ec != std::errc{} || result.ptr != text.data() + text.size() || id == 0) {
-        return std::nullopt;
-    }
-    return id;
-}
-
-// SplitMix64 from a random seed: ids that do not repeat between runs, scenes or people.
-std::function<u64()> randomIds() {
-    std::random_device device;
-    auto state = std::make_shared<u64>((u64{device()} << 32U) | device());
-    return [state] {
-        *state += 0x9e3779b97f4a7c15ULL;
-        u64 z = *state;
-        z = (z ^ (z >> 30U)) * 0xbf58476d1ce4e5b9ULL;
-        z = (z ^ (z >> 27U)) * 0x94d049bb133111ebULL;
-        return z ^ (z >> 31U);
-    };
-}
-
-// ---- numbers ---------------------------------------------------------------------------------------------
-
-// The shortest text that reads back as the same f32, as a number: 0.1F is written 0.1, not
-// 0.10000000149011612.
-void writeF32(JsonWriter& json, f32 value) {
-    // A whole number reads as 3, not 3.0 (it reads back as the same f32); minus zero keeps its sign.
-    if (std::abs(value) < 1.0e9F && value == std::floor(value) && !(value == 0.0F && std::signbit(value))) {
-        json.integer(static_cast<i64>(value));
-        return;
-    }
-    std::array<char, 40> digits{};
-    const auto written = std::to_chars(digits.data(), digits.data() + digits.size(), value);
-    f64 widened = static_cast<f64>(value);
-    std::from_chars(digits.data(), written.ptr, widened);
-    json.number(widened);
-}
-
-void writeNumbers(JsonWriter& json, std::span<const f32> values) {
-    json.beginArray(JsonWriter::Layout::Inline);
-    for (const f32 value : values) {
-        writeF32(json, value);
-    }
-    json.endArray();
-}
-
-// Exactly `count` numbers of an array.
-bool readNumbers(const JsonValue& value, usize count, f32* out) {
-    if (!value.isArray() || value.size() != count) {
-        return false;
-    }
-    usize index = 0;
-    bool ok = true;
-    value.forEach([&](const JsonValue& element) {
-        const std::optional<f64> number = element.asNumber();
-        ok = ok && number.has_value() && std::isfinite(*number);
-        out[index++] = number ? static_cast<f32>(*number) : 0.0F;
-    });
-    return ok;
-}
 
 // ---- fields ----------------------------------------------------------------------------------------------
 
@@ -497,15 +433,28 @@ void finishParent(ecs::World& world, ecs::Entity child) {
 
 } // namespace
 
+// ---- the contexts of codecs
+// ----------------------------------------------------------------------------------
+
+u64 SceneWriteContext::idOf(ecs::Entity entity) const {
+    const auto found = m_ids->find(entity);
+    return found != m_ids->end() ? found->second : 0;
+}
+
+ecs::Entity SceneReadContext::entityOf(u64 id) const {
+    const auto found = m_entities->find(id);
+    return found != m_entities->end() ? found->second : ecs::Entity{};
+}
+
 // ---- SceneSchema -----------------------------------------------------------------------------------------
 
 void SceneSchema::insert(Entry entry) {
     TESERRA_ASSERT(find(entry.name) == nullptr, "The scene schema has a component named '{}' already",
                    entry.name);
-    TESERRA_ASSERT(
-        entry.meta->tag || !entry.meta->fields.empty(),
-        "Component '{}' has no described fields: describe them with TESERRA_FIELDS to put it in a scene",
-        entry.name);
+    TESERRA_ASSERT(entry.meta->tag || !entry.meta->fields.empty() || entry.writeExtra != nullptr,
+                   "Component '{}' has no described fields or codec: use TESERRA_FIELDS or SceneCodec to put "
+                   "it in a scene",
+                   entry.name);
     m_entries.push_back(std::move(entry));
 }
 
@@ -543,6 +492,9 @@ SceneSchema SceneSchema::builtIn() {
     schema.add<ParallaxLayer>();
     schema.add<Collider>();
     schema.add<PointLight2D>();
+#if TESERRA_HAS_RENDERER
+    registerRenderSceneComponents(schema);
+#endif
     return schema;
 }
 
@@ -597,6 +549,7 @@ Result<std::string> writeScene(ecs::World& world, const SceneSchema& schema,
 
     JsonWriter json(2);
     WriteContext context{.ids = ids};
+    const SceneWriteContext codecContext(ids, options.assets);
     json.beginObject();
     json.key("version").integer(kSceneFileVersion);
     json.key("entities").beginArray(JsonWriter::Layout::Expanded);
@@ -619,6 +572,9 @@ Result<std::string> writeScene(ecs::World& world, const SceneSchema& schema,
                         writeField(json, field, data, context);
                     }
                 }
+            }
+            if (entry.writeExtra != nullptr && data != nullptr && defaults != nullptr) {
+                entry.writeExtra(json, data, defaults, codecContext);
             }
             json.endObject();
         }
@@ -661,7 +617,8 @@ struct EntityPlan {
 
 } // namespace
 
-Result<SceneLoad> readScene(ecs::World& world, const SceneSchema& schema, std::string_view json) {
+Result<SceneLoad> readScene(ecs::World& world, const SceneSchema& schema, std::string_view json,
+                            const SceneReadOptions& options) {
     // The document, migrated to the version this engine writes.
     std::string text(json);
     Result<assets::JsonDocument> parsed = assets::JsonDocument::parse(std::string_view(text));
@@ -746,6 +703,7 @@ Result<SceneLoad> readScene(ecs::World& world, const SceneSchema& schema, std::s
         load.entities.push_back(entity);
     }
 
+    const SceneReadContext codecContext(entities, options.assets);
     std::vector<std::pair<const SceneSchema::Entry*, ecs::Entity>> finishing;
     for (usize index = 0; index < plans.size(); ++index) {
         const ecs::Entity entity = load.entities[index];
@@ -774,8 +732,14 @@ Result<SceneLoad> readScene(ecs::World& world, const SceneSchema& schema, std::s
                 value.forEachMember([&](std::string_view fieldName, const JsonValue& fieldValue) {
                     const auto field =
                         std::ranges::find(entry->meta->fields, fieldName, &ecs::FieldDescriptor::name);
-                    if (field == entry->meta->fields.end() ||
-                        !readField(fieldValue, *field, data, entities)) {
+                    bool used = false;
+                    if (field != entry->meta->fields.end()) {
+                        used = readField(fieldValue, *field, data, entities);
+                    } else if (entry->readExtra != nullptr) {
+                        used =
+                            entry->readExtra(fieldName, fieldValue, data, codecContext) == SceneMember::Read;
+                    }
+                    if (!used) {
                         TESERRA_LOG_WARN(LogCategory::Scene,
                                          "Entity {}: {}.{} could not be used and was left out", idText, name,
                                          fieldName);
