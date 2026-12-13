@@ -10,6 +10,14 @@
 //   writer.key("unlocked").beginArray().string("bolts").string("pierce").endArray();
 //   writer.endObject();
 //   writer.text();   // {"embers": 120, "volume": 0.8, "unlocked": ["bolts", "pierce"]}
+//
+// With an indent, objects and arrays that are begun as Layout::Expanded put each member on a line of its own,
+// which is what files under version control want (one changed value is one changed line); Layout::Inline ones
+// stay on one line, such as a vector.
+//
+//   JsonWriter pretty(2);
+//   pretty.beginObject().key("position").beginArray(JsonWriter::Layout::Inline).integer(0).integer(1).endArray()
+//   .endObject();  // {\n  "position": [0, 1]\n}
 
 #include <teserra/core/types.hpp>
 
@@ -24,9 +32,24 @@ namespace teserra::assets {
 /// asserts in debug builds. Strings are escaped; text that is not valid UTF-8 is written as it is.
 class JsonWriter {
 public:
-    JsonWriter& beginObject();
+    /// Where the members of an object or an array go when the writer has an indent.
+    enum class Layout : u8 {
+        /// Each member on a line of its own, indented one level deeper (what an object is begun with).
+        Expanded,
+        /// All on the line of the opening bracket (what an array is begun with, for the numbers of a vector).
+        Inline,
+    };
+
+    /// A writer that puts everything on one line, as `{"a": 1, "b": [1, 2]}`.
+    JsonWriter() = default;
+    /// A writer that indents by `indent` spaces per level (0: one line): see Layout. A container inside an
+    /// Inline one is Inline, whatever it is begun with, and an empty one is always `{}` or `[]`.
+    explicit JsonWriter(u32 indent)
+        : m_indent(indent) {}
+
+    JsonWriter& beginObject(Layout layout = Layout::Expanded);
     JsonWriter& endObject();
-    JsonWriter& beginArray();
+    JsonWriter& beginArray(Layout layout = Layout::Inline);
     JsonWriter& endArray();
 
     /// The name of the next member of an object.
@@ -51,15 +74,22 @@ private:
         bool isObject = false;
         bool hasMembers = false;
         bool keyWritten = false;
+        bool expanded = false;
     };
 
     // Writes the separator before a value and checks that a value may come here.
     void beforeValue();
+    // The separator before a member of `scope`: ", " on a line, a comma and a new line when expanded.
+    void separate(const Scope& scope);
+    // Whether a container begun with `layout` is expanded here.
+    [[nodiscard]] bool expandsHere(Layout layout) const noexcept;
     void writeString(std::string_view value);
+    void newLine(usize depth);
 
     std::string m_text;
     std::vector<Scope> m_scopes;
     usize m_valueCount = 0;
+    u32 m_indent = 0;
 };
 
 } // namespace teserra::assets

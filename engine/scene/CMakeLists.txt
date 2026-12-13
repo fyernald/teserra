@@ -45,10 +45,12 @@ teserra_add_module(scene LAYER 5
         include/teserra/scene/collision.hpp
         include/teserra/scene/crowd.hpp
         include/teserra/scene/flow_field.hpp
+        include/teserra/scene/ease_names.hpp
         include/teserra/scene/hierarchy.hpp
         include/teserra/scene/lights.hpp
         include/teserra/scene/path_finder.hpp
         include/teserra/scene/scene.hpp
+        include/teserra/scene/scene_file.hpp
         include/teserra/scene/scene_manager.hpp
         include/teserra/scene/tile_queries.hpp
         include/teserra/scene/tilemap.hpp
@@ -72,6 +74,7 @@ teserra_add_module(scene LAYER 5
         src/hierarchy.cpp
         src/lights.cpp
         src/scene.cpp
+        src/scene_file.cpp
         src/tile_queries.cpp
         src/tilemap.cpp
         src/transform.cpp

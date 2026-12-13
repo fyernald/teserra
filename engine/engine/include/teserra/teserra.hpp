@@ -55,6 +55,7 @@
 #include <teserra/scene/post_process.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/scene.hpp>
+#include <teserra/scene/scene_file.hpp>
 #include <teserra/scene/sprite_animation.hpp>
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/tile_queries.hpp>

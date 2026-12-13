@@ -9,6 +9,7 @@
 // The transform system propagates top-down every PostUpdate, and destroys the descendants of destroyed
 // entities through commands.
 
+#include <teserra/ecs/component_meta.hpp>
 #include <teserra/ecs/entity.hpp>
 #include <teserra/ecs/type_key.hpp>
 #include <teserra/ecs/world.hpp>
@@ -48,3 +49,4 @@ inline constexpr u32 kMaxHierarchyDepth = 1024;
 
 TESERRA_COMPONENT(teserra::scene::Parent, "Parent");
 TESERRA_COMPONENT(teserra::scene::Children, "Children");
+TESERRA_FIELDS(teserra::scene::Parent, entity);
