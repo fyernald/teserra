@@ -86,5 +86,5 @@ void addGameplaySystems(scene::Scene& level);
 TESERRA_COMPONENT(demo::Player, "Player");
 TESERRA_COMPONENT(demo::Touch, "Touch");
 TESERRA_COMPONENT(demo::Patrol, "Patrol");
-TESERRA_COMPONENT(demo::CameraFollow, "CameraFollow");
+TESERRA_COMPONENT(demo::CameraFollow, "DemoCameraFollow");
 TESERRA_COMPONENT(demo::HudSlot, "HudSlot");

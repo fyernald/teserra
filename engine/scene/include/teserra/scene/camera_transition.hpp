@@ -69,4 +69,5 @@ void cameraTransitionSystem(ecs::SystemContext& context);
 
 } // namespace teserra::scene
 
+TESERRA_COMPONENT(teserra::scene::CameraTransition, "CameraTransition");
 TESERRA_COMPONENT(teserra::scene::CameraTransitionFinished, "CameraTransitionFinished");

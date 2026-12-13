@@ -8,6 +8,7 @@
 #include <teserra/audio/audio_engine.hpp>
 #include <teserra/core/types.hpp>
 #include <teserra/ecs/entity.hpp>
+#include <teserra/ecs/type_key.hpp>
 
 #include <string_view>
 #include <unordered_map>
@@ -68,3 +69,6 @@ void audioSystem(ecs::SystemContext& ctx);
 void stopAudioSources(ecs::World& world);
 
 } // namespace teserra::scene
+
+TESERRA_COMPONENT(teserra::scene::AudioSource, "AudioSource");
+TESERRA_COMPONENT(teserra::scene::AudioListener, "AudioListener");

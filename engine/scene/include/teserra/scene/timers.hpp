@@ -128,3 +128,5 @@ inline constexpr std::string_view kTimerSystemName = "teserra.timers";
 void timerSystem(ecs::SystemContext& context);
 
 } // namespace teserra::scene
+
+TESERRA_COMPONENT(teserra::scene::Timers, "Timers");
