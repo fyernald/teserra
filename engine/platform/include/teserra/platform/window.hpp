@@ -187,6 +187,11 @@ public:
     }
     /// Keeps the window above the others.
     virtual void setAlwaysOnTop(bool onTop) { static_cast<void>(onTop); }
+    /// The text on the system clipboard, UTF-8 (#621, for the paste of a text field); empty when it holds no
+    /// text, the window system has no clipboard, or the window cannot reach it (a test window).
+    [[nodiscard]] virtual std::string clipboardText() const { return {}; }
+    /// Puts `text` (UTF-8) on the system clipboard; nothing happens where there is none.
+    virtual void setClipboardText(std::string_view text) { static_cast<void>(text); }
     [[nodiscard]] virtual bool isAlwaysOnTop() const { return false; }
     virtual void maximize() {}
     virtual void minimize() {}

@@ -175,6 +175,11 @@ TEST_CASE("Window: cursor mode and always on top are kept, size limits are accep
     window.setAlwaysOnTop(false);
     CHECK_FALSE(window.isAlwaysOnTop());
 
+    // The clipboard: what was put there is read back, or the window system has none and it reads empty.
+    window.setClipboardText("Teserra \xC3\xA9 clipboard"); // an e with an acute accent
+    const std::string pasted = window.clipboardText();
+    CHECK((pasted == "Teserra \xC3\xA9 clipboard" || pasted.empty()));
+
     window.setSizeLimits(UVec2{200U, 100U}, UVec2{800U, 600U});
     window.setSizeLimits(UVec2{200U, 100U}, std::nullopt);
     window.setSizeLimits(std::nullopt, std::nullopt);

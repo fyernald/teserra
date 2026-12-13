@@ -138,6 +138,7 @@ classDiagram
 - **Icon.** `setIcon(images)` takes `WindowImage`s, raw 8-bit RGBA with rows from the top and `size.x * size.y * 4` bytes (checked), in several sizes; the system picks the closest, and an empty list brings back the default. The platform layer sits below the assets layer, so it takes pixels and the game decodes the image.
 - **Cursor mode** (`CursorMode`). `Normal`; `Hidden` (invisible over the window); `Captured` (invisible and locked, raw mouse motion where there is some): `MouseMoved` positions keep going without a limit, so the difference of two positions is the relative movement and `Input::mouseDelta()` is right for a first-person or drag camera; `Confined` (visible, unable to leave the window).
 - **Cursor picture.** `setCursorShape()` shows a standard one (`CursorShape`: arrow, text, crosshair, hand, resize horizontal, vertical and all, not allowed), `setCursorImage(image, hotspot)` a custom one with the pixel to point with. The window owns it until it is replaced or the window is destroyed.
+- **Clipboard** (#621). `Window::clipboardText()` and `Window::setClipboardText()` read and write the text on the system clipboard as UTF-8, for the paste and the copy of a text field (GLFW's clipboard string). A window that cannot reach a clipboard (a test window, a window system without one) reads empty and ignores the write. IME composition is not covered: GLFW reports the characters of a composition once they are committed, as `TextTyped`.
 
 ## Crash capture
 
