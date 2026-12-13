@@ -3,6 +3,7 @@
 #include <teserra/assets/json.hpp>
 #include <teserra/core/log.hpp>
 #include <teserra/scene/hierarchy.hpp>
+#include <teserra/scene/transform.hpp>
 
 #include "scene_file_detail.hpp"
 
@@ -34,6 +35,16 @@ Result<Prefab> PrefabLoader::load(assets::AssetLoadContext& /*context*/, std::sp
     }
     return Prefab{.json = std::string(reinterpret_cast<const char*>(bytes.data()),
                                       bytes.size())}; // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+}
+
+Result<void> PrefabLoader::reload(assets::AssetLoadContext& context, std::span<const std::byte> bytes,
+                                  Prefab& asset) {
+    Result<Prefab> reloaded = load(context, bytes);
+    if (!reloaded) {
+        return Unexpected(reloaded.error()); // the asset keeps what it had
+    }
+    asset = std::move(*reloaded);
+    return {};
 }
 
 void registerSceneAssetLoaders(assets::AssetRegistry& registry) {
@@ -132,6 +143,7 @@ Result<void> fillInstance(const LoadEnv& outer, ecs::Entity root, std::string_vi
     }
     if (PrefabInstance* info = outer.world.tryGet<PrefabInstance>(root)) {
         info->rootId = *rootId;
+        info->version = asset.version();
     }
     const LoadEnv env{.world = outer.world,
                       .schema = outer.schema,
@@ -214,6 +226,109 @@ Result<ecs::Entity> spawnPrefab(ecs::World& world, const SceneSchema& schema, st
         setParent(world, root, parent);
     }
     return root;
+}
+
+namespace {
+
+// The entities that belong to the instance `root`, itself and, through the prefabs inside prefabs, every
+// entity made under it.
+std::vector<ecs::Entity> instanceMembers(ecs::World& world, ecs::Entity root) {
+    std::vector<ecs::Entity> members{root};
+    std::vector<ecs::Entity> parts;
+    world.forEachEntity([&](ecs::Entity entity) {
+        if (world.has<PrefabPart>(entity)) {
+            parts.push_back(entity);
+        }
+    });
+    bool grew = true;
+    while (grew) {
+        grew = false;
+        for (const ecs::Entity part : parts) {
+            const ecs::Entity owner = world.get<PrefabPart>(part).instance;
+            if (std::ranges::find(members, part) == members.end() &&
+                std::ranges::find(members, owner) != members.end()) {
+                members.push_back(part);
+                grew = true;
+            }
+        }
+    }
+    return members;
+}
+
+// Whether the prefab of an instance, or one inside it, has a newer version than the instance was made from.
+bool needsRefresh(ecs::World& world, const SceneReadOptions& options,
+                  const std::vector<ecs::Entity>& members) {
+    for (const ecs::Entity member : members) {
+        const PrefabInstance* info = world.tryGet<PrefabInstance>(member);
+        if (info == nullptr) {
+            continue;
+        }
+        const assets::Asset<Prefab> asset = options.assets->load<Prefab>(info->prefab);
+        if (asset.isLoaded() && asset.version() != info->version) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+u32 refreshPrefabInstances(ecs::World& world, const SceneSchema& schema, const SceneReadOptions& options) {
+    if (options.assets == nullptr) {
+        return 0;
+    }
+    std::vector<ecs::Entity> roots;
+    world.forEachEntity([&](ecs::Entity entity) {
+        if (world.has<PrefabInstance>(entity) && !world.has<PrefabPart>(entity)) {
+            roots.push_back(entity);
+        }
+    });
+    u32 rebuilt = 0;
+    for (const ecs::Entity root : roots) {
+        const std::vector<ecs::Entity> members = instanceMembers(world, root);
+        if (!needsRefresh(world, options, members)) {
+            continue;
+        }
+        // What stays: where the root is and what it is attached to, whether it is switched off, and what the
+        // game added that the schema does not know. The rest of the root and everything under it is made
+        // again.
+        for (usize index = members.size(); index-- > 1;) {
+            if (world.has<Parent>(members[index])) {
+                removeParent(world, members[index]);
+            }
+            world.destroy(members[index]);
+        }
+        for (const SceneSchema::Entry& entry : schema.entries()) {
+            if (entry.name != "Transform" && entry.name != "Parent" && entry.name != "Disabled" &&
+                entry.has(world, root)) {
+                entry.remove(world, root);
+            }
+        }
+        const PrefabInstance info = world.get<PrefabInstance>(root);
+        const detail::IdEntities none;
+        detail::LoadStats stats;
+        const detail::LoadEnv env{
+            .world = world, .schema = schema, .options = options, .entities = none, .stats = stats};
+        // The placement of the root survives the prefab's own: the root's Transform is applied after.
+        const std::optional<Transform> placement =
+            world.has<Transform>(root) ? std::optional<Transform>(world.get<Transform>(root)) : std::nullopt;
+        if (const Result<void> filled = detail::fillInstance(env, root, info.prefab); !filled) {
+            TESERRA_LOG_WARN(LogCategory::Scene, "The prefab '{}' could not be made again: {}", info.prefab,
+                             filled.error().message);
+            continue;
+        }
+        if (placement && world.has<Transform>(root)) {
+            world.get<Transform>(root) = *placement;
+        }
+        for (const PrefabOverride& change : info.overrides) {
+            if (const Result<void> applied = detail::applyOverride(env, root, change); !applied) {
+                TESERRA_LOG_WARN(LogCategory::Scene, "The override '{}' was left out: {}", change.path,
+                                 applied.error().message);
+            }
+        }
+        ++rebuilt;
+    }
+    return rebuilt;
 }
 
 Result<void> setPrefabOverride(ecs::World& world, const SceneSchema& schema, ecs::Entity instance,

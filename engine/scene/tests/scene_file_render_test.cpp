@@ -21,6 +21,10 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -439,4 +443,68 @@ TEST_CASE("The interface components round trip, and what they do while running i
     CHECK(loaded.get<UiSlider>(buttonBack).value == 0.75F);
     CHECK(loaded.get<UiNineSlice>(buttonBack).border == Vec4{4.0F, 4.0F, 8.0F, 8.0F});
     CHECK(write(loaded) == saved);
+}
+
+namespace {
+
+bool updateRenderGoldens() {
+#ifdef _MSC_VER
+    char* value = nullptr;
+    usize size = 0;
+    const bool set = _dupenv_s(&value, &size, "TESERRA_UPDATE_GOLDENS") == 0 && value != nullptr;
+    std::free(value); // NOLINT(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory)
+    return set;
+#else
+    return std::getenv("TESERRA_UPDATE_GOLDENS") != nullptr; // NOLINT(concurrency-mt-unsafe)
+#endif
+}
+
+} // namespace
+
+TEST_CASE("The format of the render components is the golden file", "[scene][scene_file][render][golden]") {
+    Registry registry;
+    ecs::World world;
+    const ecs::Entity sprite = world.create();
+    SpriteRenderer hero;
+    hero.texture = registry.texture;
+    hero.uv = {.min = {0.0F, 0.5F}, .max = {0.5F, 1.0F}};
+    hero.size = {2.0F, 1.0F};
+    hero.blend = renderer::SpriteBlend::Additive;
+    hero.layer = -4;
+    world.add<SpriteRenderer>(sprite, hero);
+    world.add<renderer::Camera>(world.create(),
+                                renderer::Camera{.projection = renderer::Perspective{.fovYRadians = 0.9F},
+                                                 .order = 3,
+                                                 .clearColor = {.r = 0.1F, .g = 0.2F, .b = 0.3F, .a = 1.0F}});
+    world.add<renderer::Camera>(world.create(),
+                                renderer::Camera{.projection = renderer::Orthographic{.height = 18.0F}});
+    Text text;
+    text.text = "Golden \"text\"";
+    text.align = renderer::TextAlign::Center;
+    world.add<Text>(world.create(), text);
+    Tilemap map;
+    map.tileSize = {0.5F, 0.5F};
+    TilemapLayer& ground = map.addLayer("ground");
+    ground.setTile({0, 0}, 1);
+    ground.setTile({-1, 33}, 2);
+    world.add<Tilemap>(world.create(), std::move(map));
+    world.add<TilemapRenderer>(world.create(),
+                               TilemapRenderer{.tileset = registry.tileset, .layerSpacing = 10});
+
+    const std::string saved = write(world, countingIds(&registry.assets));
+    const std::filesystem::path path =
+        std::filesystem::path(TESERRA_SCENE_GOLDEN_DIR) / "scene_v1_render.scene.json";
+    if (updateRenderGoldens()) {
+        std::ofstream(path, std::ios::binary) << saved;
+        return;
+    }
+    std::ifstream in(path, std::ios::binary);
+    REQUIRE(in.good());
+    std::string golden((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::erase(golden, '\r');
+    CHECK(saved == golden);
+
+    ecs::World loaded;
+    CHECK(read(loaded, golden, &registry.assets).skippedMembers == 0);
+    CHECK(write(loaded, countingIds(&registry.assets)) == golden);
 }
