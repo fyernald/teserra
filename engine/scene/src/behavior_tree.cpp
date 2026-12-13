@@ -47,9 +47,11 @@ void Blackboard::erase(u32 key) noexcept {
 
 // ---- the builder -----------------------------------------------------------------------------------------
 
-u32 BehaviorTreeBuilder::composite(BtNodeType type, std::initializer_list<u32> children) {
+u32 BehaviorTreeBuilder::composite(BtNodeType type, std::span<const u32> children, BtParallelPolicy policy) {
     TESERRA_ASSERT(children.size() > 0, "a composite node needs a child");
+    TESERRA_ASSERT(type != BtNodeType::Parallel || children.size() <= 32, "a parallel node has at most 32 children");
     BtNode node{.type = type,
+                .policy = policy,
                 .firstChild = static_cast<u32>(m_children.size()),
                 .childCount = static_cast<u32>(children.size())};
     for (const u32 child : children) {
@@ -70,29 +72,30 @@ u32 BehaviorTreeBuilder::decorator(BtNodeType type, u32 child, f32 value) {
 }
 
 u32 BehaviorTreeBuilder::sequence(std::initializer_list<u32> children) {
-    return composite(BtNodeType::Sequence, children);
+    return composite(BtNodeType::Sequence, std::span<const u32>(children.begin(), children.size()));
 }
 
 u32 BehaviorTreeBuilder::selector(std::initializer_list<u32> children) {
-    return composite(BtNodeType::Selector, children);
+    return composite(BtNodeType::Selector, std::span<const u32>(children.begin(), children.size()));
 }
 
 u32 BehaviorTreeBuilder::reactiveSequence(std::initializer_list<u32> children) {
-    return composite(BtNodeType::ReactiveSequence, children);
+    return composite(BtNodeType::ReactiveSequence, std::span<const u32>(children.begin(), children.size()));
 }
 
 u32 BehaviorTreeBuilder::reactiveSelector(std::initializer_list<u32> children) {
-    return composite(BtNodeType::ReactiveSelector, children);
+    return composite(BtNodeType::ReactiveSelector, std::span<const u32>(children.begin(), children.size()));
 }
 
 u32 BehaviorTreeBuilder::parallel(std::initializer_list<u32> children, BtParallelPolicy policy) {
-    TESERRA_ASSERT(children.size() <= 32, "a parallel node has at most 32 children");
-    const u32 index = composite(BtNodeType::Parallel, children);
-    m_nodes[index].policy = policy;
-    return index;
+    return composite(BtNodeType::Parallel, std::span<const u32>(children.begin(), children.size()), policy);
 }
 
 u32 BehaviorTreeBuilder::utility(std::initializer_list<Scored> choices) {
+    return utility(std::span<const Scored>(choices.begin(), choices.size()));
+}
+
+u32 BehaviorTreeBuilder::utility(std::span<const Scored> choices) {
     TESERRA_ASSERT(choices.size() > 0, "a utility node needs a choice");
     BtNode node{.type = BtNodeType::Utility,
                 .firstChild = static_cast<u32>(m_children.size()),
