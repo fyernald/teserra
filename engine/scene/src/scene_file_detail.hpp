@@ -5,7 +5,11 @@
 
 #include <teserra/assets/json.hpp>
 #include <teserra/assets/json_writer.hpp>
+#include <teserra/core/result.hpp>
 #include <teserra/core/types.hpp>
+#include <teserra/ecs/world.hpp>
+#include <teserra/scene/prefab.hpp>
+#include <teserra/scene/scene_file.hpp>
 
 #include <array>
 #include <charconv>
@@ -16,6 +20,9 @@
 #include <random>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <vector>
 
 namespace teserra::scene::detail {
 
@@ -93,5 +100,61 @@ inline bool readNumbers(const JsonValue& value, usize count, f32* out) {
     });
     return ok;
 }
+
+// ---- reading, for scene files and prefabs
+// ----------------------------------------------------------------------
+
+using IdEntities = std::unordered_map<u64, ecs::Entity>;
+
+struct LoadStats {
+    u32 unknownComponents = 0;
+    u32 skippedMembers = 0;
+};
+
+// Components with a `finish` step, to be finished once everything is made.
+using Finishing = std::vector<std::pair<const SceneSchema::Entry*, ecs::Entity>>;
+
+// What loading entries needs: the world, the schema, the options, the entities that the ids of this file (or
+// this prefab) name, and where to count. `depth` is how many prefabs deep this is.
+struct LoadEnv {
+    ecs::World& world;
+    const SceneSchema& schema;
+    const SceneReadOptions& options;
+    const IdEntities& entities;
+    LoadStats& stats;
+    int depth = 0;
+};
+
+// A parsed scene-format document, migrated to the current version.
+struct ParsedScene {
+    std::optional<assets::JsonDocument> document;
+    i64 fileVersion = 0;
+
+    // The root of the document, or a missing value.
+    [[nodiscard]] JsonValue root() const { return document ? document->root() : JsonValue{}; }
+};
+[[nodiscard]] Result<ParsedScene> parseSceneDocument(std::string_view json, const SceneSchema& schema,
+                                                     std::string_view what);
+
+// One entry of the "entities" list that has passed the checks that need nothing else.
+struct EntryPlan {
+    u64 id = 0;
+    JsonValue entry;
+};
+[[nodiscard]] Result<std::vector<EntryPlan>> planEntries(const JsonValue& list, std::string_view what);
+
+// Makes the content of `entry` on `entity`: a prefab instance's entities, its components, its overrides.
+void loadEntry(const LoadEnv& env, Finishing& finishing, ecs::Entity entity, const JsonValue& entry,
+               std::string_view idText);
+
+// Reads `value` into the member `member` of a component (a field, or a member of its codec); false if it
+// cannot.
+[[nodiscard]] bool applyMember(const LoadEnv& env, const SceneSchema::Entry& entry, std::byte* data,
+                               std::string_view member, const JsonValue& value);
+
+// In prefab.cpp: makes the entities of the prefab at `path` with `root` as its root entity, and one override.
+[[nodiscard]] Result<void> fillInstance(const LoadEnv& env, ecs::Entity root, std::string_view path);
+[[nodiscard]] Result<void> applyOverride(const LoadEnv& env, ecs::Entity instanceRoot,
+                                         const PrefabOverride& change);
 
 } // namespace teserra::scene::detail

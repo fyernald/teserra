@@ -49,7 +49,7 @@ using detail::readNumbers;
 using detail::writeF32;
 using detail::writeNumbers;
 using EntityIds = std::unordered_map<ecs::Entity, u64>;
-using IdEntities = std::unordered_map<u64, ecs::Entity>;
+using detail::IdEntities;
 
 // ---- fields ----------------------------------------------------------------------------------------------
 
@@ -507,9 +507,13 @@ Result<std::string> writeScene(ecs::World& world, const SceneSchema& schema,
     // The entities that belong in the file.
     std::vector<ecs::Entity> saved;
     world.forEachEntity([&](ecs::Entity entity) {
+        if (world.has<PrefabPart>(entity)) {
+            return; // made from a prefab: the instance it belongs to is saved, not this
+        }
         const bool known = std::ranges::any_of(
             schema.entries(), [&](const SceneSchema::Entry& entry) { return entry.has(world, entity); });
-        if (known || world.has<StableId>(entity) || world.has<UnknownComponents>(entity)) {
+        if (known || world.has<StableId>(entity) || world.has<UnknownComponents>(entity) ||
+            world.has<PrefabInstance>(entity)) {
             saved.push_back(entity);
         }
     });
@@ -558,9 +562,31 @@ Result<std::string> writeScene(ecs::World& world, const SceneSchema& schema,
     for (const auto& [id, entity] : ordered) {
         json.beginObject();
         json.key("id").string(idToText(id));
+        // An instance of a prefab is its path and what it overrides; of its own components only the ones that
+        // place it (the others come from the prefab).
+        const PrefabInstance* instance = world.tryGet<PrefabInstance>(entity);
+        if (instance != nullptr) {
+            json.key("prefab").string(instance->prefab);
+            if (!instance->overrides.empty()) {
+                json.key("overrides").beginArray(JsonWriter::Layout::Expanded);
+                for (const PrefabOverride& change : instance->overrides) {
+                    const Result<assets::JsonDocument> value = assets::JsonDocument::parse(change.json);
+                    if (!value) {
+                        continue;
+                    }
+                    json.beginObject();
+                    json.key("path").string(change.path);
+                    json.key("value");
+                    copyValue(json, value->root());
+                    json.endObject();
+                }
+                json.endArray();
+            }
+        }
         json.key("components").beginObject();
         for (const SceneSchema::Entry& entry : schema.entries()) {
-            if (!entry.has(world, entity)) {
+            if (!entry.has(world, entity) ||
+                (instance != nullptr && entry.name != "Transform" && entry.name != "Parent")) {
                 continue;
             }
             json.key(entry.name).beginObject();
@@ -580,7 +606,8 @@ Result<std::string> writeScene(ecs::World& world, const SceneSchema& schema,
             }
             json.endObject();
         }
-        if (const UnknownComponents* unknown = world.tryGet<UnknownComponents>(entity)) {
+        if (const UnknownComponents* unknown = world.tryGet<UnknownComponents>(entity);
+            unknown != nullptr && instance == nullptr) {
             std::vector<const UnknownComponent*> kept;
             kept.reserve(unknown->components.size());
             for (const UnknownComponent& component : unknown->components) {
@@ -608,65 +635,61 @@ Result<std::string> writeScene(ecs::World& world, const SceneSchema& schema,
     return json.text() + "\n";
 }
 
-// ---- readScene -------------------------------------------------------------------------------------------
+// ---- reading: what scene files and prefabs share
+// ----------------------------------------------------------------
 
-namespace {
+namespace detail {
 
-// What the file says about one entity, before anything is made.
-struct EntityPlan {
-    u64 id = 0;
-    JsonValue components;
-};
-
-} // namespace
-
-Result<SceneLoad> readScene(ecs::World& world, const SceneSchema& schema, std::string_view json,
-                            const SceneReadOptions& options) {
-    // The document, migrated to the version this engine writes.
+Result<ParsedScene> parseSceneDocument(std::string_view json, const SceneSchema& schema,
+                                       std::string_view what) {
     std::string text(json);
     Result<assets::JsonDocument> parsed = assets::JsonDocument::parse(std::string_view(text));
     if (!parsed) {
-        return fail(ErrorCode::InvalidData, Module::Scene, "The scene file is not JSON: {}",
+        return fail(ErrorCode::InvalidData, Module::Scene, "The {} is not JSON: {}", what,
                     parsed.error().message);
     }
-    std::optional<assets::JsonDocument> document(std::move(*parsed));
-    const std::optional<i64> fileVersion = document->root()["version"].asInt();
-    if (!document->root().isObject() || !fileVersion) {
-        return fail(ErrorCode::InvalidData, Module::Scene, "The scene file has no integer \"version\"");
+    ParsedScene result;
+    result.document.emplace(std::move(*parsed));
+    const std::optional<i64> fileVersion = result.document->root()["version"].asInt();
+    if (!result.document->root().isObject() || !fileVersion) {
+        return fail(ErrorCode::InvalidData, Module::Scene, "The {} has no integer \"version\"", what);
     }
+    result.fileVersion = *fileVersion;
     if (*fileVersion > kSceneFileVersion) {
         return fail(ErrorCode::Unsupported, Module::Scene,
-                    "The scene file is version {}; this engine reads up to {}: update the engine",
-                    *fileVersion, kSceneFileVersion);
+                    "The {} is version {}; this engine reads up to {}: update the engine", what, *fileVersion,
+                    kSceneFileVersion);
     }
     for (i64 version = *fileVersion; version < kSceneFileVersion; ++version) {
         const SceneSchema::Migration& migrate = schema.migration(version);
         if (!migrate) {
             return fail(ErrorCode::Unsupported, Module::Scene,
-                        "The scene file is version {} and nothing migrates it to version {}", version,
+                        "The {} is version {} and nothing migrates it to version {}", what, version,
                         version + 1);
         }
-        Result<std::string> next = migrate(document->root());
+        Result<std::string> next = migrate(result.document->root());
         if (!next) {
-            return fail(ErrorCode::InvalidData, Module::Scene,
-                        "Migrating the scene file from version {} failed: {}", version, next.error().message);
+            return fail(ErrorCode::InvalidData, Module::Scene, "Migrating the {} from version {} failed: {}",
+                        what, version, next.error().message);
         }
         text = std::move(*next);
         Result<assets::JsonDocument> reparsed = assets::JsonDocument::parse(std::string_view(text));
         if (!reparsed || reparsed->root()["version"].asInt() != version + 1) {
             return fail(ErrorCode::InvalidData, Module::Scene,
-                        "The migration from version {} did not make a version {} scene file", version,
-                        version + 1);
+                        "The migration of the {} from version {} did not make a version {} file", what,
+                        version, version + 1);
         }
-        document.emplace(std::move(*reparsed));
+        result.document.emplace(std::move(*reparsed));
     }
+    return result;
+}
 
-    // Everything that can make the file unusable is checked before anything is made.
-    const JsonValue list = document->root()["entities"];
+Result<std::vector<EntryPlan>> planEntries(const JsonValue& list, std::string_view what) {
     if (!list.isArray()) {
-        return fail(ErrorCode::InvalidData, Module::Scene, "The scene file has no \"entities\" list");
+        return fail(ErrorCode::InvalidData, Module::Scene, "The {} has no \"entities\" list", what);
     }
-    std::vector<EntityPlan> plans;
+    std::vector<EntryPlan> plans;
+    plans.reserve(list.size());
     std::unordered_set<u64> seen;
     std::optional<Error> problem;
     list.forEach([&](const JsonValue& entity) {
@@ -677,87 +700,167 @@ Result<SceneLoad> readScene(ecs::World& world, const SceneSchema& schema, std::s
         const std::optional<std::string_view> idText = entity["id"].asString();
         const std::optional<u64> id = idText ? idFromText(*idText) : std::nullopt;
         if (!entity.isObject() || !id) {
-            problem =
-                Error{ErrorCode::InvalidData, Module::Scene,
-                      std::format("Entity {} of the scene file has no id of 1 to 16 hex digits", number)};
+            problem = Error{ErrorCode::InvalidData, Module::Scene,
+                            std::format("Entity {} of the {} has no id of 1 to 16 hex digits", number, what)};
         } else if (!seen.insert(*id).second) {
             problem = Error{ErrorCode::InvalidData, Module::Scene,
-                            std::format("The id {} is used by two entities of the scene file", *idText)};
+                            std::format("The id {} is used by two entities of the {}", *idText, what)};
         } else if (entity["components"].exists() && !entity["components"].isObject()) {
             problem = Error{ErrorCode::InvalidData, Module::Scene,
                             std::format("The components of entity {} are not an object", *idText)};
+        } else if (entity["prefab"].exists() && !entity["prefab"].isString()) {
+            problem = Error{ErrorCode::InvalidData, Module::Scene,
+                            std::format("The prefab of entity {} is not a path", *idText)};
+        } else if (entity["overrides"].exists() && !entity["overrides"].isArray()) {
+            problem = Error{ErrorCode::InvalidData, Module::Scene,
+                            std::format("The overrides of entity {} are not a list", *idText)};
         } else {
-            plans.push_back({.id = *id, .components = entity["components"]});
+            plans.push_back({.id = *id, .entry = entity});
         }
     });
     if (problem) {
         return Unexpected(*problem);
     }
+    return plans;
+}
+
+bool applyMember(const LoadEnv& env, const SceneSchema::Entry& entry, std::byte* data,
+                 std::string_view member, const JsonValue& value) {
+    const auto field = std::ranges::find(entry.meta->fields, member, &ecs::FieldDescriptor::name);
+    if (field != entry.meta->fields.end()) {
+        return readField(value, *field, data, env.entities);
+    }
+    if (entry.readExtra != nullptr) {
+        const SceneReadContext context(env.entities, env.options.assets);
+        return entry.readExtra(member, value, data, context) == SceneMember::Read;
+    }
+    return false;
+}
+
+namespace {
+
+// The components of one entry's "components" object, made on `entity` (or read into the ones it has).
+void loadComponents(const LoadEnv& env, Finishing& finishing, ecs::Entity entity, const JsonValue& components,
+                    std::string_view idText) {
+    components.forEachMember([&](std::string_view name, const JsonValue& value) {
+        const SceneSchema::Entry* entry = env.schema.find(name);
+        if (entry == nullptr) {
+            // Written by something this build does not have: kept for the next save.
+            UnknownComponents* unknown = env.world.tryGet<UnknownComponents>(entity);
+            if (unknown == nullptr) {
+                unknown = &env.world.add<UnknownComponents>(entity);
+            }
+            unknown->components.push_back({.name = std::string(name), .json = compactText(value)});
+            ++env.stats.unknownComponents;
+            return;
+        }
+        // A component that the entity has already (from a prefab) is read into.
+        const bool had = entry->has(env.world, entity);
+        auto* data =
+            static_cast<std::byte*>(had ? (entry->get != nullptr ? entry->get(env.world, entity) : nullptr)
+                                        : entry->add(env.world, entity));
+        if (!value.isObject()) {
+            TESERRA_LOG_WARN(LogCategory::Scene, "Entity {}: '{}' is not an object; its defaults are used",
+                             idText, name);
+            ++env.stats.skippedMembers;
+        } else if (data != nullptr) {
+            value.forEachMember([&](std::string_view fieldName, const JsonValue& fieldValue) {
+                if (!applyMember(env, *entry, data, fieldName, fieldValue)) {
+                    TESERRA_LOG_WARN(LogCategory::Scene,
+                                     "Entity {}: {}.{} could not be used and was left out", idText, name,
+                                     fieldName);
+                    ++env.stats.skippedMembers;
+                }
+            });
+        }
+        if (entry->finish != nullptr) {
+            finishing.emplace_back(entry, entity);
+        }
+    });
+}
+
+} // namespace
+
+void loadEntry(const LoadEnv& env, Finishing& finishing, ecs::Entity entity, const JsonValue& entry,
+               std::string_view idText) {
+    // An instance of a prefab: its entities first, then what places its root, then its overrides.
+    const JsonValue prefab = entry["prefab"];
+    std::vector<PrefabOverride> overrides;
+    if (prefab.exists()) {
+        PrefabInstance& instance = env.world.add<PrefabInstance>(entity);
+        instance.prefab = std::string(prefab.asString().value_or(""));
+        entry["overrides"].forEach([&](const JsonValue& change) {
+            const std::optional<std::string_view> path = change["path"].asString();
+            if (!path || !change["value"].exists()) {
+                TESERRA_LOG_WARN(LogCategory::Scene, "Entity {}: an override has no path or no value",
+                                 idText);
+                ++env.stats.skippedMembers;
+                return;
+            }
+            overrides.push_back({.path = std::string(*path), .json = compactText(change["value"])});
+        });
+        instance.overrides = overrides;
+        if (const Result<void> filled = fillInstance(env, entity, instance.prefab); !filled) {
+            TESERRA_LOG_WARN(LogCategory::Scene, "Entity {}: the prefab '{}' could not be made: {}", idText,
+                             instance.prefab, filled.error().message);
+            ++env.stats.skippedMembers;
+            overrides.clear();
+        }
+    }
+    loadComponents(env, finishing, entity, entry["components"], idText);
+    for (const PrefabOverride& change : overrides) {
+        if (const Result<void> applied = applyOverride(env, entity, change); !applied) {
+            TESERRA_LOG_WARN(LogCategory::Scene, "Entity {}: the override '{}' was left out: {}", idText,
+                             change.path, applied.error().message);
+            ++env.stats.skippedMembers;
+        }
+    }
+}
+
+} // namespace detail
+
+// ---- readScene -------------------------------------------------------------------------------------------
+
+Result<SceneLoad> readScene(ecs::World& world, const SceneSchema& schema, std::string_view json,
+                            const SceneReadOptions& options) {
+    // The document, migrated to the version this engine writes, and everything that can make it unusable
+    // checked before anything is made.
+    Result<detail::ParsedScene> parsed = detail::parseSceneDocument(json, schema, "scene file");
+    if (!parsed) {
+        return Unexpected(parsed.error());
+    }
+    const Result<std::vector<detail::EntryPlan>> planned =
+        detail::planEntries(parsed->root()["entities"], "scene file");
+    if (!planned) {
+        return Unexpected(planned.error());
+    }
+    const std::vector<detail::EntryPlan>& plans = *planned;
 
     // The entities first, so that a reference can point to one that comes later in the file.
     SceneLoad load;
-    load.fileVersion = *fileVersion;
-    IdEntities entities;
+    load.fileVersion = parsed->fileVersion;
+    detail::IdEntities entities;
     load.entities.reserve(plans.size());
-    for (const EntityPlan& plan : plans) {
+    for (const detail::EntryPlan& plan : plans) {
         const ecs::Entity entity = world.create();
         world.add<StableId>(entity, StableId{.value = plan.id});
         entities.emplace(plan.id, entity);
         load.entities.push_back(entity);
     }
 
-    const SceneReadContext codecContext(entities, options.assets);
-    std::vector<std::pair<const SceneSchema::Entry*, ecs::Entity>> finishing;
+    detail::LoadStats stats;
+    const detail::LoadEnv env{
+        .world = world, .schema = schema, .options = options, .entities = entities, .stats = stats};
+    detail::Finishing finishing;
     for (usize index = 0; index < plans.size(); ++index) {
-        const ecs::Entity entity = load.entities[index];
-        const std::string idText = idToText(plans[index].id);
-        plans[index].components.forEachMember([&](std::string_view name, const JsonValue& value) {
-            const SceneSchema::Entry* entry = schema.find(name);
-            if (entry == nullptr) {
-                // Written by something this build does not have: kept for the next save.
-                UnknownComponents* unknown = world.tryGet<UnknownComponents>(entity);
-                if (unknown == nullptr) {
-                    unknown = &world.add<UnknownComponents>(entity);
-                }
-                unknown->components.push_back({.name = std::string(name), .json = compactText(value)});
-                ++load.unknownComponents;
-                return;
-            }
-            if (entry->has(world, entity)) {
-                return; // a name written twice: the first wins
-            }
-            auto* data = static_cast<std::byte*>(entry->add(world, entity));
-            if (!value.isObject()) {
-                TESERRA_LOG_WARN(LogCategory::Scene,
-                                 "Entity {}: '{}' is not an object; its defaults are used", idText, name);
-                ++load.skippedMembers;
-            } else if (data != nullptr) {
-                value.forEachMember([&](std::string_view fieldName, const JsonValue& fieldValue) {
-                    const auto field =
-                        std::ranges::find(entry->meta->fields, fieldName, &ecs::FieldDescriptor::name);
-                    bool used = false;
-                    if (field != entry->meta->fields.end()) {
-                        used = readField(fieldValue, *field, data, entities);
-                    } else if (entry->readExtra != nullptr) {
-                        used =
-                            entry->readExtra(fieldName, fieldValue, data, codecContext) == SceneMember::Read;
-                    }
-                    if (!used) {
-                        TESERRA_LOG_WARN(LogCategory::Scene,
-                                         "Entity {}: {}.{} could not be used and was left out", idText, name,
-                                         fieldName);
-                        ++load.skippedMembers;
-                    }
-                });
-            }
-            if (entry->finish != nullptr) {
-                finishing.emplace_back(entry, entity);
-            }
-        });
+        detail::loadEntry(env, finishing, load.entities[index], plans[index].entry,
+                          idToText(plans[index].id));
     }
     for (const auto& [entry, entity] : finishing) {
         entry->finish(world, entity);
     }
+    load.unknownComponents = stats.unknownComponents;
+    load.skippedMembers = stats.skippedMembers;
     return load;
 }
 

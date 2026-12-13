@@ -22,6 +22,7 @@ teserra_add_test(scene
         time_test.cpp
         timers_test.cpp
         hierarchy_test.cpp
+        prefab_test.cpp
         scene_file_test.cpp
         scene_systems_test.cpp
         scene_test.cpp

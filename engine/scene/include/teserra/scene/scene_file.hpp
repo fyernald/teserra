@@ -153,7 +153,7 @@ public:
         /// Whether the entity has it, a tag included.
         bool (*has)(const ecs::World&, ecs::Entity) = nullptr;
         /// The component's memory; nullptr for a tag or an entity without it.
-        const void* (*get)(ecs::World&, ecs::Entity) = nullptr;
+        void* (*get)(ecs::World&, ecs::Entity) = nullptr;
         /// Gives the entity a default-constructed component and returns its memory (nullptr for a tag).
         void* (*add)(ecs::World&, ecs::Entity) = nullptr;
         /// Called once the fields of the component are read and the entities they refer to exist; nullptr for
@@ -185,9 +185,7 @@ public:
                 return nullptr;
             };
         } else {
-            entry.get = [](ecs::World& world, ecs::Entity entity) -> const void* {
-                return world.tryGet<T>(entity);
-            };
+            entry.get = [](ecs::World& world, ecs::Entity entity) -> void* { return world.tryGet<T>(entity); };
             entry.add = [](ecs::World& world, ecs::Entity entity) -> void* { return &world.add<T>(entity); };
             entry.defaults = std::make_shared<const T>();
         }

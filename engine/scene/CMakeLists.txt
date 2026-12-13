@@ -50,6 +50,7 @@ teserra_add_module(scene LAYER 5
         include/teserra/scene/hierarchy.hpp
         include/teserra/scene/lights.hpp
         include/teserra/scene/path_finder.hpp
+        include/teserra/scene/prefab.hpp
         include/teserra/scene/scene.hpp
         include/teserra/scene/scene_file.hpp
         include/teserra/scene/scene_manager.hpp
@@ -75,6 +76,7 @@ teserra_add_module(scene LAYER 5
         src/timers.cpp
         src/hierarchy.cpp
         src/lights.cpp
+        src/prefab.cpp
         src/scene.cpp
         src/scene_file.cpp
         src/tile_queries.cpp
