@@ -97,10 +97,10 @@ public:
     [[nodiscard]] UVec2 sceneSize(UVec2 outputSize) const noexcept {
         return sceneTargetSize(m_sceneConfig, outputSize);
     }
-    /// Where the scene shows in an output of `outputSize` pixels (for mapping the mouse to scene pixels with
-    /// outputToScene()).
+    /// Where the scene shows in an output of `outputSize` pixels, as SceneTargetConfig::stretch fits it (for
+    /// mapping the mouse to scene pixels with outputToScene()).
     [[nodiscard]] CompositeRect composite(UVec2 outputSize) const noexcept {
-        return compositeRect(sceneSize(outputSize), outputSize);
+        return compositeRect(sceneSize(outputSize), outputSize, m_sceneConfig.stretch);
     }
 
     /// Creates a target for cameras (Camera::target): a color texture that can also be sampled, e.g. by

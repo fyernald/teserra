@@ -7,6 +7,7 @@
 #include <teserra/core/math.hpp>
 #include <teserra/core/result.hpp>
 #include <teserra/renderer/render_pass.hpp>
+#include <teserra/renderer/render_target.hpp>
 #include <teserra/rhi/device.hpp>
 #include <teserra/rhi/format.hpp>
 #include <teserra/rhi/handles.hpp>
@@ -32,6 +33,8 @@ public:
     void execute(PassContext& context, rhi::CommandList& commands) override;
 
     void setLetterboxColor(Color color) noexcept { m_letterbox = color; }
+    /// How the scene target is fitted into the output (compositeRect()).
+    void setStretchMode(StretchMode mode) noexcept { m_stretch = mode; }
     /// Tone maps what it presents (ToneMapping::AcesFitted of an HDR scene).
     void setToneMapped(bool toneMapped) noexcept { m_toneMapped = toneMapped; }
 
@@ -61,6 +64,7 @@ private:
     rhi::TextureHandle m_groupTexture;
     rhi::BindGroupHandle m_group;
     Color m_letterbox{};
+    StretchMode m_stretch = StretchMode::Integer;
     bool m_toneMapped = false;
 };
 
