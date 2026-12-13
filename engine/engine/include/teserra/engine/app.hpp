@@ -455,6 +455,9 @@ private:
     f32 m_appliedTimeScale = 1.0F;
     bool m_consoleVsync = true; // the `render.vsync` variable, applied when it changes
     bool m_vsync = true;        // what the App last set, for a run without a swapchain
+    bool m_consoleLighting =
+        true; // the `render.lighting` variable, applied to the active scene when it changes
+    bool m_appliedLighting = true;
     platform::InputActions m_actions;
     platform::EventQueue m_events;
     platform::FrameTimer m_frameTimer;
