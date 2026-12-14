@@ -194,12 +194,14 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
     level.add<Transform>(camera);
     level.add<Camera>(camera, Camera{.projection = Orthographic{.height = 10.0F},
                                      .clearColor = {.r = 0.06F, .g = 0.07F, .b = 0.1F, .a = 1.0F}});
-    talk.speaker = addText(level, {-8.0F, 3.0F, 0.0F},
-                           Text{.size = 0.7F, .color = {.r = 1.0F, .g = 0.75F, .b = 0.2F, .a = 1.0F}});
-    talk.body = addText(level, {-8.0F, 2.0F, 0.0F}, Text{.size = 0.6F, .wrapWidth = 16.0F});
+    talk.speaker =
+        addText(level, {-8.0F, 3.0F, 0.0F},
+                Text{.text = {}, .size = 0.7F, .color = {.r = 1.0F, .g = 0.75F, .b = 0.2F, .a = 1.0F}});
+    talk.body = addText(level, {-8.0F, 2.0F, 0.0F}, Text{.text = {}, .size = 0.6F, .wrapWidth = 16.0F});
     level.add<TypedText>(talk.body, TypedText{.charsPerSecond = 45.0F});
-    talk.choices = addText(level, {-8.0F, -1.0F, 0.0F},
-                           Text{.size = 0.55F, .color = {.r = 0.7F, .g = 0.85F, .b = 1.0F, .a = 1.0F}});
+    talk.choices =
+        addText(level, {-8.0F, -1.0F, 0.0F},
+                Text{.text = {}, .size = 0.55F, .color = {.r = 0.7F, .g = 0.85F, .b = 1.0F, .a = 1.0F}});
     talk.status = addText(level, {-8.0F, -4.2F, 0.0F},
                           Text{.text = "Space: continue   1 2 3: choose   R: again   Esc: quit",
                                .size = 0.3F,
