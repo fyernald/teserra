@@ -143,6 +143,8 @@ public:
     bool choose(usize visible);
     [[nodiscard]] const DialogueState& state() const noexcept { return m_state; }
     [[nodiscard]] bool ended() const noexcept { return m_state.kind == DialogueState::Kind::Ended; }
+    /// The conversation this runner walks: its nodes, for a debug view.
+    [[nodiscard]] const DialogueDef& definition() const noexcept { return *m_def; }
 
 private:
     void settle(u32 node);

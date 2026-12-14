@@ -66,6 +66,7 @@
 #include <teserra/scene/time.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/scene/tween.hpp>
+#include <teserra/scene/typed_text.hpp>
 #include <teserra/scene/ui.hpp>
 #include <teserra/scene/ui_widgets.hpp>
 #include <teserra/scene/view_queries.hpp>
