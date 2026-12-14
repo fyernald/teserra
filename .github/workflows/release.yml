@@ -232,6 +232,8 @@ jobs:
       # unpacked archive's smoke test.
       - name: Install packages
         run: |
+          # The Microsoft apt repository of the runner images answers 403 and fails the whole `apt-get update`; nothing here uses it.
+          sudo rm -f /etc/apt/sources.list.d/microsoft*
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build pkg-config \
             libxinerama-dev libxcursor-dev xorg-dev libglu1-mesa-dev \
@@ -361,6 +363,8 @@ jobs:
 
       - name: Install runtime packages
         run: |
+          # The Microsoft apt repository of the runner images answers 403 and fails the whole `apt-get update`; nothing here uses it.
+          sudo rm -f /etc/apt/sources.list.d/microsoft*
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb xauth libgl1-mesa-dri libegl-mesa0 libgl1 \
             libx11-6 libx11-xcb1 libxrandr2 libxinerama1 libxcursor1 libxi6 libxkbcommon0 \

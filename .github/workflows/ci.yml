@@ -302,6 +302,8 @@ jobs:
       # on Linux); Xvfb, Mesa and Weston run the GPU tests and the Wayland window tests.
       - name: Install packages
         run: |
+          # The Microsoft apt repository of the runner images answers 403 and fails the whole `apt-get update`; nothing here uses it.
+          sudo rm -f /etc/apt/sources.list.d/microsoft*
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build pkg-config \
             libxinerama-dev libxcursor-dev xorg-dev libglu1-mesa-dev \
@@ -445,7 +447,10 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Install Ninja
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
+        run: |
+          # The Microsoft apt repository of the runner images answers 403 and fails the whole `apt-get update`; nothing here uses it.
+          sudo rm -f /etc/apt/sources.list.d/microsoft*
+          sudo apt-get update && sudo apt-get install -y ninja-build
 
       - name: Configure vcpkg
         run: |
