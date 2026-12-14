@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdlib>
+#include <format>
 #include <limits>
 #include <span>
 
@@ -103,6 +105,176 @@ PluralCategory pluralCategory(std::string_view language, i64 count) noexcept {
         return mod100 >= 11U ? PluralCategory::Many : PluralCategory::Other;
     }
     return n == 1U ? PluralCategory::One : PluralCategory::Other; // English and the languages that follow it
+}
+
+namespace {
+
+struct Separators {
+    std::string_view group;
+    std::string_view decimal;
+};
+
+Separators separatorsOf(std::string_view language) {
+    const LanguageCode letters = primary(language);
+    const std::string_view code = letters.view();
+    if (oneOf(code, {"de", "es", "it", "pt", "nl", "tr", "id", "da", "el", "vi", "ro", "hr", "sl"})) {
+        return {.group = ".", .decimal = ","};
+    }
+    if (code == "fr") {
+        return {.group = "\xE2\x80\xAF", .decimal = ","}; // a narrow no-break space
+    }
+    if (oneOf(code, {"ru", "uk", "be", "pl", "cs", "sk", "sv", "nb", "no", "fi", "bg", "hu"})) {
+        return {.group = "\xC2\xA0", .decimal = ","}; // a no-break space
+    }
+    return {.group = ",", .decimal = "."};
+}
+
+// The digits of `digits` (no sign) with `group` between each three from the right.
+std::string grouped(std::string_view digits, std::string_view group) {
+    std::string result;
+    result.reserve(digits.size() + ((digits.size() / 3) * group.size()));
+    for (usize index = 0; index < digits.size(); ++index) {
+        if (index > 0 && (digits.size() - index) % 3 == 0) {
+            result += group;
+        }
+        result += digits[index];
+    }
+    return result;
+}
+
+} // namespace
+
+std::string formatInteger(std::string_view language, i64 value) {
+    const Separators separators = separatorsOf(language);
+    const bool negative = value < 0;
+    // The magnitude as unsigned, so the smallest i64 does not overflow.
+    const u64 magnitude = negative ? (~static_cast<u64>(value) + 1U) : static_cast<u64>(value);
+    return (negative ? "-" : "") + grouped(std::to_string(magnitude), separators.group);
+}
+
+std::string formatNumber(std::string_view language, f64 value, int decimals) {
+    if (std::isnan(value)) {
+        return "NaN";
+    }
+    if (std::isinf(value)) {
+        return value < 0.0 ? "-inf" : "inf";
+    }
+    const Separators separators = separatorsOf(language);
+    const int places = std::clamp(decimals, 0, 15);
+    const std::string fixed = std::format("{:.{}f}", std::fabs(value), places);
+    const usize point = fixed.find('.');
+    const std::string_view whole = std::string_view(fixed).substr(0, point);
+    std::string result = grouped(whole, separators.group);
+    if (point != std::string::npos) {
+        result += separators.decimal;
+        result += std::string_view(fixed).substr(point + 1);
+    }
+    // A negative that rounds to zero is not written with a sign.
+    const bool zero = fixed.find_first_of("123456789") == std::string::npos;
+    return (value < 0.0 && !zero ? "-" : "") + result;
+}
+
+std::string formatList(std::string_view language, std::span<const std::string> items) {
+    if (items.empty()) {
+        return {};
+    }
+    if (items.size() == 1) {
+        return items.front();
+    }
+    const LanguageCode letters = primary(language);
+    const std::string_view code = letters.view();
+    std::string_view separator = ", ";
+    std::string_view last; // between the last two
+    bool oxford = false;   // a comma before the last "and" of three or more
+    if (code == "ja") {
+        separator = "\xE3\x80\x81"; // 、
+        last = separator;
+    } else if (code == "zh") {
+        separator = "\xE3\x80\x81";
+        last = "\xE5\x92\x8C"; // 和
+    } else if (code == "ko") {
+        last = ", ";
+    } else if (code == "de") {
+        last = " und ";
+    } else if (code == "fr") {
+        last = " et ";
+    } else if (code == "es") {
+        last = " y ";
+    } else if (oneOf(code, {"it", "pt"})) {
+        last = " e ";
+    } else if (code == "nl") {
+        last = " en ";
+    } else if (code == "sv") {
+        last = " och ";
+    } else if (oneOf(code, {"da", "nb", "no"})) {
+        last = " og ";
+    } else if (code == "pl") {
+        last = " i ";
+    } else if (code == "ru") {
+        last = " \xD0\xB8 "; // и
+    } else if (code == "uk") {
+        last = " \xD1\x96 "; // і
+    } else if (code == "cs") {
+        last = " a ";
+    } else if (code == "tr") {
+        last = " ve ";
+    } else {
+        last = " and "; // English and the languages that follow it
+        oxford = true;
+    }
+    std::string result;
+    for (usize index = 0; index < items.size(); ++index) {
+        if (index > 0) {
+            const bool atLast = index + 1 == items.size();
+            if (!atLast) {
+                result += separator;
+            } else if (oxford && items.size() > 2) {
+                result += ",";
+                result += last;
+            } else {
+                result += last;
+            }
+        }
+        result += items[index];
+    }
+    return result;
+}
+
+std::string formatDate(std::string_view language, i32 year, u32 month, u32 day) {
+    const LanguageCode letters = primary(language);
+    const std::string_view code = letters.view();
+    if (oneOf(code, {"ja", "zh"})) {
+        return std::format("{}/{}/{}", year, month, day);
+    }
+    if (oneOf(code, {"ko", "hu"})) {
+        return std::format("{}. {}. {}.", year, month, day);
+    }
+    if (code == "sv") {
+        return std::format("{}-{:02}-{:02}", year, month, day);
+    }
+    if (code == "nl") {
+        return std::format("{}-{}-{}", day, month, year);
+    }
+    if (oneOf(code, {"de", "ru", "uk", "be", "pl", "cs", "sk", "fi", "nb", "no", "da", "tr", "ro", "bg"})) {
+        return std::format("{:02}.{:02}.{}", day, month, year);
+    }
+    if (oneOf(code, {"fr", "es", "it", "pt", "el", "id", "vi"})) {
+        return std::format("{:02}/{:02}/{}", day, month, year);
+    }
+    return std::format("{}/{}/{}", month, day, year); // English
+}
+
+std::string formatTime(std::string_view language, u32 hour, u32 minute) {
+    const LanguageCode letters = primary(language);
+    const std::string_view code = letters.view();
+    const bool twelveHour =
+        !oneOf(code, {"ja", "zh", "ko", "de", "fr", "es", "it", "pt", "nl", "sv", "da", "nb", "no", "pl",
+                      "ru", "uk", "be", "cs", "sk", "fi", "tr", "ro", "bg", "hu", "el", "id", "vi", "th"});
+    if (!twelveHour) {
+        return std::format("{:02}:{:02}", hour % 24U, minute % 60U);
+    }
+    const u32 clock = hour % 12U == 0U ? 12U : hour % 12U;
+    return std::format("{}:{:02} {}", clock, minute % 60U, hour % 24U >= 12U ? "PM" : "AM");
 }
 
 Result<void> Localizer::addLanguage(std::string_view json) {

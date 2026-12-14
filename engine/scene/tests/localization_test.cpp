@@ -7,6 +7,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -194,4 +196,86 @@ TEST_CASE("Localizer: a table can be replaced, and bad tables are refused with t
     CHECK(message(R"({"version": 1, "language": "de", "strings": {"a": {"lots": "x", "other": "y"}}})")
               .find("lots") != std::string::npos);
     CHECK_FALSE(text.hasLanguage("de")); // nothing was added by a refused file
+}
+
+// ---- formatting by language (#703) ------------------------------------------------------------------------
+
+TEST_CASE("formatInteger and formatNumber: the grouping and decimal separators of the language",
+          "[scene][localization][format]") {
+    CHECK(formatInteger("en", 1234567) == "1,234,567");
+    CHECK(formatInteger("de", 1234567) == "1.234.567");
+    CHECK(formatInteger("fr", 1234567) == "1\xE2\x80\xAF"
+                                          "234\xE2\x80\xAF"
+                                          "567"); // narrow no-break spaces
+    CHECK(formatInteger("ru", 1234567) == "1\xC2\xA0"
+                                          "234\xC2\xA0"
+                                          "567"); // no-break spaces
+    CHECK(formatInteger("ja", 1234567) == "1,234,567");
+    CHECK(formatInteger("en", 999) == "999");
+    CHECK(formatInteger("en", 1000) == "1,000");
+    CHECK(formatInteger("en", -1234) == "-1,234");
+    CHECK(formatInteger("en", 0) == "0");
+    CHECK(formatInteger("en", std::numeric_limits<i64>::min()) == "-9,223,372,036,854,775,808");
+    CHECK(formatNumber("en", 1234567.5, 1) == "1,234,567.5");
+    CHECK(formatNumber("de", 1234567.5, 2) == "1.234.567,50");
+    CHECK(formatNumber("fr", 1234.5, 2) == "1\xE2\x80\xAF"
+                                           "234,50");
+    CHECK(formatNumber("ja", 1234567.5, 0) == "1,234,568"); // rounded to the places
+    CHECK(formatNumber("en", -0.4, 0) == "0");              // a negative that rounds to zero has no sign
+    CHECK(formatNumber("en", -1234.56, 1) == "-1,234.6");
+    CHECK(formatNumber("en", 12.0, 0) == "12");
+    CHECK(formatNumber("xx", 1234.5, 1) == "1,234.5"); // an unknown language follows English
+    CHECK(formatNumber("en", std::nan(""), 2) == "NaN");
+    CHECK(formatNumber("en", std::numeric_limits<f64>::infinity(), 2) == "inf");
+    CHECK(formatNumber("en", 1.5, 99) == "1.500000000000000"); // the places are capped at 15
+}
+
+TEST_CASE("formatList: a list as a sentence of the language", "[scene][localization][format]") {
+    const std::vector<std::string> none;
+    const std::vector<std::string> one{"red"};
+    const std::vector<std::string> two{"red", "green"};
+    const std::vector<std::string> three{"red", "green", "blue"};
+    CHECK(formatList("en", none).empty());
+    CHECK(formatList("en", one) == "red");
+    CHECK(formatList("en", two) == "red and green");
+    CHECK(formatList("en", three) == "red, green, and blue"); // the serial comma
+    CHECK(formatList("de", three) == "red, green und blue");
+    CHECK(formatList("fr", three) == "red, green et blue");
+    CHECK(formatList("es", two) == "red y green");
+    CHECK(formatList("ru", three) == "red, green \xD0\xB8 blue");
+    CHECK(formatList("ja", three) == "red\xE3\x80\x81green\xE3\x80\x81"
+                                     "blue");
+    CHECK(formatList("zh", three) == "red\xE3\x80\x81green\xE5\x92\x8C"
+                                     "blue");
+    CHECK(formatList("xx", three) == "red, green, and blue");
+}
+
+TEST_CASE("formatDate and formatTime: the order, separators and clock of the language",
+          "[scene][localization][format]") {
+    CHECK(formatDate("en", 2026, 12, 4) == "12/4/2026");
+    CHECK(formatDate("de", 2026, 12, 4) == "04.12.2026");
+    CHECK(formatDate("fr", 2026, 12, 4) == "04/12/2026");
+    CHECK(formatDate("ja", 2026, 12, 4) == "2026/12/4");
+    CHECK(formatDate("sv", 2026, 12, 4) == "2026-12-04");
+    CHECK(formatDate("nl", 2026, 12, 4) == "4-12-2026");
+    CHECK(formatDate("ko", 2026, 12, 4) == "2026. 12. 4.");
+    CHECK(formatTime("en", 15, 5) == "3:05 PM");
+    CHECK(formatTime("en", 0, 30) == "12:30 AM");
+    CHECK(formatTime("en", 12, 0) == "12:00 PM");
+    CHECK(formatTime("de", 15, 5) == "15:05");
+    CHECK(formatTime("ja", 7, 9) == "07:09");
+    CHECK(formatTime("en", 25, 61) == "1:01 AM"); // out of range wraps, never garbage
+}
+
+TEST_CASE("Localizer: the formatting follows the language in use", "[scene][localization][format]") {
+    Localizer text;
+    text.setLanguage("de");
+    CHECK(text.formatInteger(1234567) == "1.234.567");
+    CHECK(text.formatNumber(2.5, 2) == "2,50");
+    CHECK(text.formatDate(2026, 12, 14) == "14.12.2026");
+    CHECK(text.formatTime(9, 30) == "09:30");
+    const std::vector<std::string> items{"a", "b", "c"};
+    CHECK(text.formatList(items) == "a, b und c");
+    text.setLanguage("en");
+    CHECK(text.formatNumber(2.5, 2) == "2.50");
 }
