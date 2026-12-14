@@ -592,6 +592,8 @@ void App::registerConsole() {
                           m_accessibility.flash, 0.0F, 1.0F, {.saved = true});
     m_console.addVariable("access.lens", "whether chromatic aberration and distortion run",
                           m_accessibility.lensEffects, {.saved = true});
+    m_console.addVariable("access.particles", "the share of the particles that are emitted, 0 to 1",
+                          m_accessibility.particles, 0.0F, 1.0F, {.saved = true});
     m_console.addVariable("access.uiscale", "the size of the UI and its text, 0.5 to 3",
                           m_accessibility.uiScale, 0.5F, 3.0F, {.saved = true});
     m_console.addVariable(

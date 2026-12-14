@@ -276,6 +276,7 @@ Scene::Scene(std::string name)
         .reads<GlobalTransform>()
         .readsResource<Time>()
         .readsResource<Wind>()
+        .readsResource<AccessibilitySettings>()
         .after(kTransformSystemName);
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kParallaxSystemName), parallaxSystem)
         .reads<ParallaxLayer>()
