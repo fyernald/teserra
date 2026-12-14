@@ -1,6 +1,7 @@
 # API reference (#141, docs/guides/build-and-ci.md#github-actions): Doxygen over the public headers
-# (docs/api/Doxyfile), failing on any warning. Pull requests that change a public header build it; pushes to
-# main also publish it to GitHub Pages.
+# (docs/api/Doxyfile), failing on any warning and on a public symbol without documentation that is not listed in
+# docs/api/undocumented.txt (#596). Pull requests that change a public header build it; pushes to main also
+# publish it to GitHub Pages.
 name: API docs
 
 on:
@@ -9,11 +10,13 @@ on:
     paths:
       - "engine/**/include/**"
       - "docs/api/**"
+      - "tools/scripts/check_api_docs.py"
       - ".github/workflows/api-docs.yml"
   pull_request:
     paths:
       - "engine/**/include/**"
       - "docs/api/**"
+      - "tools/scripts/check_api_docs.py"
       - ".github/workflows/api-docs.yml"
   workflow_dispatch:
 
@@ -44,6 +47,10 @@ jobs:
         run: |
           mkdir -p build/api-docs
           doxygen docs/api/Doxyfile
+
+      # New public API comes with its documentation; the symbols undocumented before the check are listed.
+      - name: Undocumented public symbols
+        run: python3 tools/scripts/check_api_docs.py
 
       - name: Upload the site
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
