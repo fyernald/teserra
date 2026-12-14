@@ -197,6 +197,16 @@ Eight `.parallel()` systems that each write their own component of 100,000 entit
 
 The job statistics show the work split evenly (with 1 worker, the main thread and the worker each ran half the systems), so the low gain with few workers comes from where Windows places the threads on this hybrid CPU: a worker on the main thread's hyperthread sibling or on an E-core runs this compute-bound loop at about half speed. Eight systems cap the speedup at 8×.
 
+## Many entities (`scene/many_entities_bench.cpp`)
+
+Whole frames of a busy scene without a window or a GPU (#357): 20,000 sprites with a collider each move and bounce inside a field, pulse in color and collide with each other, and are extracted for drawing. The two game systems (movement and color) are `.parallel()` and run in one wave; the engine's transforms, collisions and extraction run as they do in a game. The frame runs one by one, then on 1, 2, 4, 8 and all workers, so the gain of the parallel systems shows next to the work that stays on the main thread. `examples/perf_baseline` times the same kind of scene in a window (the `bodies` scene).
+
+```sh
+build/windows-msvc-bench/benchmarks/teserra_scene_bench "[many]" --benchmark-samples 50
+```
+
+The tables of the desktops and the laptop are pasted here when they are run.
+
 ## ECS (`ecs/ecs_bench.cpp`)
 
 Baseline from #114, 50 samples, mean on the reference machine:
