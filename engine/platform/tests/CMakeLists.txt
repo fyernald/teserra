@@ -8,6 +8,7 @@ set(platform_test_sources
     input_test.cpp
     key_test.cpp
     replay_test.cpp
+    rumble_tracker_test.cpp
     system_info_parse_test.cpp
     window_mode_test.cpp
 )

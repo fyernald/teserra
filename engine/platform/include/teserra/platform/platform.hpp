@@ -6,6 +6,7 @@
 #include <teserra/platform/clock.hpp>
 #include <teserra/platform/event.hpp>
 #include <teserra/platform/file_system.hpp>
+#include <teserra/platform/gamepad.hpp>
 #include <teserra/platform/window.hpp>
 
 #include <chrono>
@@ -41,6 +42,25 @@ public:
     /// Processes pending window system messages and appends the resulting events to `queue` (which is not
     /// cleared first). Call once per frame.
     virtual void pollEvents(EventQueue& queue) = 0;
+
+    /// Whether `gamepad` (0 to kMaxGamepads - 1) is connected and has motors the backend can drive (#621). On
+    /// Windows the GLFW backend drives the motors of Xbox-style controllers (XInput); elsewhere, and for
+    /// other controllers, this is false and rumble() does nothing.
+    [[nodiscard]] virtual bool canRumble(u32 gamepad) const {
+        static_cast<void>(gamepad);
+        return false;
+    }
+    /// Starts `rumble` on `gamepad`, replacing the one that runs; the platform ends it after
+    /// `rumble.seconds` of polling time (pollEvents() calls). Strengths are clamped to 0 to 1. Returns
+    /// whether the gamepad rumbles: false for a gamepad that is not connected or cannot, and for an empty
+    /// rumble (no strength or no time), which stops the running one instead.
+    virtual bool rumble(u32 gamepad, const GamepadRumble& rumble) {
+        static_cast<void>(gamepad);
+        static_cast<void>(rumble);
+        return false;
+    }
+    /// Stops the rumble of `gamepad`; nothing if it does not rumble.
+    virtual void stopRumble(u32 gamepad) { static_cast<void>(gamepad); }
 
     /// Like pollEvents(), but first sleeps until a window system message arrives or `timeout` has passed,
     /// so a loop with nothing to draw (a minimized window) does not spin. The default implementation does

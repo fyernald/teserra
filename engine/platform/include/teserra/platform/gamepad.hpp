@@ -57,6 +57,17 @@ enum class GamepadStick : u8 {
     Right,
 };
 
+/// A rumble of a gamepad's two motors (#621): the low frequency one is the heavy motor of the left grip, the
+/// high frequency one the light motor of the right grip. A new rumble replaces the one that runs.
+struct GamepadRumble {
+    /// Strength of the low frequency (heavy) motor, 0 to 1.
+    f32 low = 0.0F;
+    /// Strength of the high frequency (light) motor, 0 to 1.
+    f32 high = 0.0F;
+    /// How long it lasts; the platform stops it by itself. 0 or less does not rumble.
+    f32 seconds = 0.2F;
+};
+
 /// English name of `button` for logs and debug UI ("South", "DpadUp").
 [[nodiscard]] std::string_view gamepadButtonName(GamepadButton button) noexcept;
 /// English name of `axis` for logs and debug UI ("LeftX", "RightTrigger").
