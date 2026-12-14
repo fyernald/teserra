@@ -8,8 +8,9 @@
 Doxygen reads the public headers with docs/api/Doxyfile, but warns about every class, struct, member, free
 function and macro without documentation and writes no site: EXTRACT_ALL is off, and every header counts as
 documented, so the free functions and macros it declares are checked too (Doxygen skips those of undocumented
-files). Registration macros used at file scope, such as TESERRA_COMPONENT(...), are not symbols and are skipped. The symbols undocumented when the check came in are listed in docs/api/undocumented.txt, one per line as
-`<header>: <Doxygen's warning>`, without line numbers so that edits elsewhere in a header do not matter.
+files). Registration macros used at file scope, such as TESERRA_COMPONENT(...), are not symbols and are
+skipped. The symbols undocumented when the check came in are listed in docs/api/undocumented.txt, one per line
+as `<header>: <Doxygen's warning>`, without line numbers so that edits elsewhere in a header do not matter.
 
 A symbol that is undocumented and not on the list fails the check: new public API comes with its `///`
 documentation, so the list only shrinks. Entries that are documented now are reported, and --update removes
