@@ -306,8 +306,8 @@ TEST_CASE("A tilemap file with a bad chunk loads the good ones and counts the ba
 TEST_CASE("The components of sprites, particles and the interface are in the built-in schema",
           "[scene][scene_file][render]") {
     const SceneSchema schema = SceneSchema::builtIn();
-    for (const char* name : {"SpriteAnimation", "ParticleEmitter", "UiRect", "UiButton", "UiSlider",
-                             "UiProgressBar", "UiNineSlice"}) {
+    for (const char* name : {"SpriteAnimation", "ParticleEmitter", "UiRect", "UiContainer", "UiLayoutItem",
+                             "UiButton", "UiSlider", "UiProgressBar", "UiNineSlice"}) {
         CHECK(schema.find(name) != nullptr);
     }
     // What a scene does not save, and why (docs/architecture/ecs.md#scene-files): derived or running state.
@@ -507,4 +507,46 @@ TEST_CASE("The format of the render components is the golden file", "[scene][sce
     ecs::World loaded;
     CHECK(read(loaded, golden, &registry.assets).skippedMembers == 0);
     CHECK(write(loaded, countingIds(&registry.assets)) == golden);
+}
+
+TEST_CASE("A container and its items round trip, with the kind and the alignments by name",
+          "[scene][scene_file][render]") {
+    ecs::World world;
+    const ecs::Entity grid = world.create();
+    world.add<UiRect>(grid, UiRect::filled(4.0F));
+    world.add<UiContainer>(grid, UiContainer{.kind = UiLayoutKind::Grid,
+                                             .spacing = 6.0F,
+                                             .padding = {1.0F, 2.0F, 3.0F, 4.0F},
+                                             .main = UiAlign::Center,
+                                             .cross = UiAlign::End,
+                                             .columns = 3});
+    const ecs::Entity cell = world.create();
+    world.add<UiRect>(cell);
+    world.add<UiLayoutItem>(cell, UiLayoutItem{.grow = 2.5F});
+    const std::string saved = write(world);
+    CHECK(saved.find("\"kind\": \"Grid\"") != std::string::npos);
+    CHECK(saved.find("\"cross\": \"End\"") != std::string::npos);
+
+    ecs::World loaded;
+    CHECK(read(loaded, saved).skippedMembers == 0);
+    bool sawGrid = false;
+    bool sawItem = false;
+    loaded.forEachEntity([&](ecs::Entity entity) {
+        if (const UiContainer* container = loaded.tryGet<UiContainer>(entity)) {
+            sawGrid = true;
+            CHECK(container->kind == UiLayoutKind::Grid);
+            CHECK(container->spacing == 6.0F);
+            CHECK(container->padding == Vec4{1.0F, 2.0F, 3.0F, 4.0F});
+            CHECK(container->main == UiAlign::Center);
+            CHECK(container->cross == UiAlign::End);
+            CHECK(container->columns == 3);
+        }
+        if (const UiLayoutItem* item = loaded.tryGet<UiLayoutItem>(entity)) {
+            sawItem = true;
+            CHECK(item->grow == 2.5F);
+        }
+    });
+    CHECK(sawGrid);
+    CHECK(sawItem);
+    CHECK(write(loaded) == saved);
 }

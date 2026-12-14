@@ -82,6 +82,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 - Locale-aware formatting (#703, [ecs.md](docs/architecture/ecs.md#localization)): `formatInteger`, `formatNumber`, `formatList`, `formatDate` and `formatTime`, also on `Localizer`, with the grouping, decimal separators, list words, date order and clock of the common languages.
 
 - Audio mixer (#706, [audio.md](docs/architecture/audio.md#the-mixer)): `AudioMixer` with decibels, smooth bus fades, named snapshots (a muffled underwater mix) with mutes at the right end of the transition, and a voice crossfade with equal-power curves.
+- UI layout containers (#708, [ecs.md](docs/architecture/ecs.md#ui-containers)): `UiContainer` lays out its UI children vertically, horizontally or in a grid with spacing, padding and alignment, and `UiLayoutItem` shares the free room by weight; hidden children take no room, containers nest, and both are saved in scene files.
 - Sprites cost less CPU (#559): `SpriteBatcher::writeVertices()` computes each corner from the sprite's world axes instead of a full matrix product and rounds the color bytes inline, which takes 10 000 sprites from 1.53 ms to 0.34 ms on a Ryzen 7 5700X, with the same vertices up to float rounding. `teserra_sprite_bench` measures it.
 - Sprites sort faster (#561): `SpriteBatcher::prepare()` uses a stable radix sort instead of `std::sort`, and no longer reads the sprites while sorting emissive ones last; 10 000 sprites take 0.26 ms instead of 0.61 ms, and 0.27 ms instead of 0.83 ms with 2D lighting. The order is the same.
 

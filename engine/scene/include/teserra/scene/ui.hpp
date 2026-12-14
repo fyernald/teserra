@@ -60,6 +60,46 @@ struct UiRect {
     }
 };
 
+/// How a UiContainer arranges its UI children.
+enum class UiLayoutKind : u8 {
+    Vertical,   ///< one column, the first child at the top
+    Horizontal, ///< one row, the first child at the left
+    Grid,       ///< rows of `columns` cells of equal width, the first child at the top left
+};
+
+/// Where a child sits when it does not fill the room it has.
+enum class UiAlign : u8 {
+    Start,
+    Center,
+    End,
+    Stretch
+};
+
+/// Places the UI children of its entity (the UiRects that are its children, in the order of its Children)
+/// instead of their own anchors (docs/architecture/ecs.md#ui-containers, #592). A child keeps its `size` as
+/// the size it wants; its `position` becomes a nudge from the place the container gives it.
+struct UiContainer {
+    UiLayoutKind kind = UiLayoutKind::Vertical;
+    /// UI units between children (between cells, for a grid).
+    f32 spacing = 0.0F;
+    /// Room kept free inside the container: left, bottom, right, top.
+    Vec4 padding{0.0F};
+    /// Where the children sit along the layout direction when there is room left over and none of them grows
+    /// (a grid ignores it).
+    UiAlign main = UiAlign::Start;
+    /// Where a child sits across the layout direction: Stretch fills it. For a grid, in its cell.
+    UiAlign cross = UiAlign::Stretch;
+    /// A grid's columns, at least 1.
+    u32 columns = 2;
+};
+
+/// What a child of a container asks for.
+struct UiLayoutItem {
+    /// Takes this share of the room the children leave free along the layout direction (a child with 2 gets
+    /// twice as much as one with 1); 0 keeps the size.
+    f32 grow = 0.0F;
+};
+
 /// Where a UiRect landed this frame, written by the layout system. Read it, do not write it.
 struct UiResolved {
     /// The rect in UI units, before the visual transform.
@@ -137,6 +177,19 @@ struct UiLayoutScratch {
     /// Per entity index: 1 + the position in `resolved` of this frame's layout of it, or 0.
     std::vector<u32> slots;
     std::vector<UiResolved> resolved;
+    /// Per entity index: 1 + the position in `cells` of the place a container gave it this frame, or 0.
+    std::vector<u32> cellOf;
+    std::vector<Rect> cells;
+    /// Per entity index: whether that container was laid out this frame.
+    std::vector<u8> laidOut;
+    /// Working memory of one container's layout.
+    struct Item {
+        ecs::Entity entity{};
+        Vec2 want{0.0F};
+        f32 grow = 0.0F;
+    };
+    std::vector<Item> items;
+    std::vector<f32> rowHeights;
 };
 
 inline constexpr std::string_view kUiLayoutSystemName = "teserra.ui_layout";
@@ -151,11 +204,18 @@ void uiPointerSystem(ecs::SystemContext& context);
 } // namespace teserra::scene
 
 TESERRA_COMPONENT(teserra::scene::UiRect, "UiRect");
+TESERRA_COMPONENT(teserra::scene::UiContainer, "UiContainer");
+TESERRA_COMPONENT(teserra::scene::UiLayoutItem, "UiLayoutItem");
 TESERRA_COMPONENT(teserra::scene::UiResolved, "UiResolved");
 TESERRA_COMPONENT(teserra::scene::UiScreen, "UiScreen");
 TESERRA_COMPONENT(teserra::scene::UiSettings, "UiSettings");
 TESERRA_COMPONENT(teserra::scene::UiPointer, "UiPointer");
 TESERRA_COMPONENT(teserra::scene::UiLayoutScratch, "UiLayoutScratch");
+
+TESERRA_ENUM(teserra::scene::UiLayoutKind, Vertical, Horizontal, Grid);
+TESERRA_ENUM(teserra::scene::UiAlign, Start, Center, End, Stretch);
+TESERRA_FIELDS(teserra::scene::UiContainer, kind, spacing, padding, main, cross, columns);
+TESERRA_FIELDS(teserra::scene::UiLayoutItem, grow);
 
 // What a scene file saves of a UiRect: all of it (the resolved rectangle is the UiResolved component).
 TESERRA_FIELDS(teserra::scene::UiRect, anchorMin, anchorMax, pivot, position, size, layer, visible,

@@ -13,6 +13,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
+#include <utility>
+#include <vector>
 
 using namespace teserra;
 using namespace teserra::scene;
@@ -167,4 +169,143 @@ TEST_CASE("UI: a steady-state layout allocates nothing", "[scene][ui]") {
     const test::AllocationCounter allocations;
     fixture.level.run(ecs::Phase::PostUpdate);
     CHECK(allocations.count() == 0);
+}
+
+// ---- containers (#708) ------------------------------------------------------------------------------------
+
+namespace {
+
+// A container filling a 400 x 200 area at the bottom left of the screen (y up: it spans y 0 to 200).
+ecs::Entity box(Fixture& fixture, const UiContainer& container, Vec2 size = {400.0F, 200.0F}) {
+    const ecs::Entity entity =
+        fixture.add({.anchorMin = Vec2{0.0F}, .anchorMax = Vec2{0.0F}, .pivot = Vec2{0.0F}, .size = size});
+    fixture.level.add<UiContainer>(entity, container);
+    return entity;
+}
+
+ecs::Entity child(Fixture& fixture, ecs::Entity parent, Vec2 size, f32 grow = 0.0F) {
+    const ecs::Entity entity = fixture.add({.size = size}, parent);
+    if (grow > 0.0F) {
+        fixture.level.add<UiLayoutItem>(entity, UiLayoutItem{.grow = grow});
+    }
+    return entity;
+}
+
+} // namespace
+
+TEST_CASE("UiContainer: a vertical column places children from the top with spacing and padding",
+          "[scene][ui]") {
+    Fixture fixture;
+    const ecs::Entity column = box(
+        fixture, {.kind = UiLayoutKind::Vertical, .spacing = 10.0F, .padding = {20.0F, 5.0F, 20.0F, 15.0F}});
+    const ecs::Entity first = child(fixture, column, {50.0F, 40.0F});
+    const ecs::Entity second = child(fixture, column, {50.0F, 60.0F});
+    fixture.layout();
+    // Inner: x 20 to 380, y 5 to 185 (the top is 200 - 15). Stretch across: the full inner width.
+    checkRect(fixture.rectOf(first), {20.0F, 145.0F}, {360.0F, 40.0F}); // top at 185
+    checkRect(fixture.rectOf(second), {20.0F, 75.0F}, {360.0F, 60.0F}); // 10 below the first
+}
+
+TEST_CASE("UiContainer: a horizontal row, with children that keep their size and are aligned across",
+          "[scene][ui]") {
+    Fixture fixture;
+    const ecs::Entity row =
+        box(fixture, {.kind = UiLayoutKind::Horizontal, .spacing = 8.0F, .cross = UiAlign::Center});
+    const ecs::Entity a = child(fixture, row, {100.0F, 40.0F});
+    const ecs::Entity b = child(fixture, row, {60.0F, 80.0F});
+    fixture.layout();
+    checkRect(fixture.rectOf(a), {0.0F, 80.0F}, {100.0F, 40.0F}); // centered in the 200 high row
+    checkRect(fixture.rectOf(b), {108.0F, 60.0F}, {60.0F, 80.0F});
+}
+
+TEST_CASE("UiContainer: the free room goes to the children that grow, in proportion", "[scene][ui]") {
+    Fixture fixture;
+    const ecs::Entity row = box(fixture, {.kind = UiLayoutKind::Horizontal, .spacing = 10.0F});
+    const ecs::Entity fixed = child(fixture, row, {100.0F, 50.0F});
+    const ecs::Entity one = child(fixture, row, {0.0F, 50.0F}, 1.0F);
+    const ecs::Entity two = child(fixture, row, {0.0F, 50.0F}, 2.0F);
+    fixture.layout();
+    // 400 - 100 - 2 * 10 spacing = 280 free: a third (93.33) and two thirds (186.67).
+    checkRect(fixture.rectOf(fixed), {0.0F, 0.0F}, {100.0F, 200.0F});
+    CHECK(fixture.rectOf(one).size.x == Approx(280.0F / 3.0F));
+    CHECK(fixture.rectOf(two).size.x == Approx(280.0F * 2.0F / 3.0F));
+    CHECK(fixture.rectOf(one).position.x == Approx(110.0F));
+    CHECK(fixture.rectOf(two).position.x == Approx(110.0F + (280.0F / 3.0F) + 10.0F));
+}
+
+TEST_CASE("UiContainer: without growth the children sit at the start, the middle or the end", "[scene][ui]") {
+    for (const auto& [align, expected] : {std::pair{UiAlign::Start, 0.0F}, std::pair{UiAlign::Center, 150.0F},
+                                          std::pair{UiAlign::End, 300.0F}}) {
+        Fixture fixture;
+        const ecs::Entity row = box(fixture, {.kind = UiLayoutKind::Horizontal, .main = align});
+        const ecs::Entity a = child(fixture, row, {100.0F, 40.0F});
+        fixture.layout();
+        CHECK(fixture.rectOf(a).position.x == Approx(expected));
+    }
+}
+
+TEST_CASE("UiContainer: a grid fills rows of equal columns, and the row is as tall as its tallest",
+          "[scene][ui]") {
+    Fixture fixture;
+    const ecs::Entity grid = box(fixture, {.kind = UiLayoutKind::Grid, .spacing = 10.0F, .columns = 3});
+    std::vector<ecs::Entity> cells;
+    cells.reserve(5);
+    const std::array<f32, 5> heights{30.0F, 50.0F, 20.0F, 40.0F, 40.0F};
+    for (const f32 height : heights) {
+        cells.push_back(child(fixture, grid, {10.0F, height}));
+    }
+    fixture.layout();
+    // Cell width (400 - 2 * 10) / 3; the first row is 50 tall (its tallest), the second 40, from the top (y
+    // 200).
+    const f32 cellWidth = 380.0F / 3.0F;
+    checkRect(fixture.rectOf(cells[0]), {0.0F, 150.0F}, {cellWidth, 50.0F});
+    checkRect(fixture.rectOf(cells[1]), {cellWidth + 10.0F, 150.0F}, {cellWidth, 50.0F});
+    checkRect(fixture.rectOf(cells[2]), {(2.0F * (cellWidth + 10.0F)), 150.0F}, {cellWidth, 50.0F});
+    checkRect(fixture.rectOf(cells[3]), {0.0F, 100.0F}, {cellWidth, 40.0F}); // 150 - 10 spacing - 40
+    checkRect(fixture.rectOf(cells[4]), {cellWidth + 10.0F, 100.0F}, {cellWidth, 40.0F});
+}
+
+TEST_CASE("UiContainer: hidden children take no room, containers nest, and a nudge moves a child",
+          "[scene][ui]") {
+    Fixture fixture;
+    const ecs::Entity column = box(fixture, {.kind = UiLayoutKind::Vertical, .spacing = 10.0F});
+    const ecs::Entity top = child(fixture, column, {50.0F, 40.0F});
+    const ecs::Entity hidden = child(fixture, column, {50.0F, 500.0F});
+    fixture.level.world().get<UiRect>(hidden).visible = false;
+    // A nested row of two, 60 tall.
+    const ecs::Entity row = child(fixture, column, {0.0F, 60.0F});
+    fixture.level.add<UiContainer>(row, UiContainer{.kind = UiLayoutKind::Horizontal, .spacing = 4.0F});
+    const ecs::Entity left = child(fixture, row, {30.0F, 10.0F});
+    const ecs::Entity right = child(fixture, row, {30.0F, 10.0F});
+    fixture.level.world().get<UiRect>(top).position = {5.0F, -3.0F}; // a nudge from the place it is given
+    fixture.layout();
+    checkRect(fixture.rectOf(top), {5.0F, 157.0F}, {400.0F, 40.0F}); // 160 - 3
+    checkRect(fixture.rectOf(row), {0.0F, 90.0F},
+              {400.0F, 60.0F}); // after 40 and a spacing, the hidden one skipped
+    checkRect(fixture.rectOf(left), {0.0F, 90.0F}, {30.0F, 60.0F});
+    checkRect(fixture.rectOf(right), {34.0F, 90.0F}, {30.0F, 60.0F});
+    CHECK_FALSE(fixture.level.world().get<UiResolved>(hidden).visible);
+}
+
+TEST_CASE("UiContainer: a container follows its own rect when the screen changes, and a steady frame "
+          "allocates nothing",
+          "[scene][ui]") {
+    Fixture fixture;
+    const ecs::Entity column = fixture.add(UiRect::filled(10.0F));
+    fixture.level.add<UiContainer>(column, UiContainer{.kind = UiLayoutKind::Vertical, .spacing = 6.0F});
+    std::vector<ecs::Entity> rows;
+    rows.reserve(20);
+    for (int index = 0; index < 20; ++index) {
+        rows.push_back(child(fixture, column, {0.0F, 20.0F}));
+    }
+    fixture.layout();
+    const Vec2 screen = uiScreenSize(UiSettings{}, {1280, 720});
+    CHECK(fixture.rectOf(rows[0]).size.x == Approx(screen.x - 20.0F)); // stretched across the inset container
+    fixture.resize({1920, 1080});
+    fixture.layout();
+    CHECK(fixture.rectOf(rows[0]).size.x == Approx(uiScreenSize(UiSettings{}, {1920, 1080}).x - 20.0F));
+    fixture.layout();
+    const test::AllocationCounter counter;
+    fixture.level.run(ecs::Phase::PostUpdate);
+    CHECK(counter.count() == 0);
 }

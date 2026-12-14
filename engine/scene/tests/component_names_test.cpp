@@ -48,7 +48,7 @@ using Saved =
     SavedComponents<Transform, Parent, renderer::Camera, CameraFollow, CameraLimits, CameraZoom, CameraShake,
                     CameraTransition, CameraBlend, ParallaxLayer, SpriteRenderer, SpriteAnimation, Collider,
                     Tilemap, TilemapRenderer, Text, ParticleEmitter, PointLight2D, ecs::Disabled, UiRect,
-                    UiButton, UiSlider, UiProgressBar, UiNineSlice>;
+                    UiContainer, UiLayoutItem, UiButton, UiSlider, UiProgressBar, UiNineSlice>;
 
 } // namespace
 
