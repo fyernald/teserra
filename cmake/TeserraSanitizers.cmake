@@ -26,7 +26,10 @@ if(MSVC)
     add_link_options(/INCREMENTAL:NO)
 elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined)
-    add_link_options(-fsanitize=address,undefined)
+    # A program that links the instrumented static libraries needs the sanitizer runtimes too: the installed
+    # package's test passes this to the game it builds (MSVC's objects name their runtime themselves).
+    set(TESERRA_SANITIZER_LINK_FLAGS "-fsanitize=address,undefined")
+    add_link_options(${TESERRA_SANITIZER_LINK_FLAGS})
 else()
     message(FATAL_ERROR "TESERRA_ENABLE_SANITIZERS: no sanitizer flags known for '${CMAKE_CXX_COMPILER_ID}'")
 endif()

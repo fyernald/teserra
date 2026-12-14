@@ -1,0 +1,6 @@
+# LeakSanitizer suppressions for the Linux asan test presets (docs/guides/build-and-ci.md, Sanitizers).
+# One leak a line, matched against every frame of the allocation's stack. Each needs a reason.
+
+# Without a display, glfwInit() fails while it connects to X11, and the uninstrumented libX11 keeps what it
+# allocated. Every test that skips for want of a window reports it.
+leak:_glfwConnectX11

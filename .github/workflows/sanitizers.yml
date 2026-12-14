@@ -1,6 +1,7 @@
-# AddressSanitizer run of the unit and integration tests (#113, docs/guides/build-and-ci.md#github-actions).
-# On pushes to main, nightly, by hand, and on pull requests labeled `needs-asan` (add the label to a PR that
-# touches memory-sensitive code: the ECS, handle pools, the RHI, command streams).
+# AddressSanitizer runs of the unit and integration tests (#113, docs/guides/build-and-ci.md#github-actions):
+# MSVC on Windows, and Clang with UndefinedBehaviorSanitizer and LeakSanitizer on Linux (#596). On pushes to
+# main, nightly, by hand, and on pull requests labeled `needs-asan` (add the label to a PR that touches
+# memory-sensitive code: the ECS, handle pools, the RHI, command streams).
 name: Sanitizers
 
 on:
@@ -99,3 +100,81 @@ jobs:
         with:
           name: windows-msvc-asan-junit
           path: build/ci-windows-asan/junit.xml
+
+  # The same tests built with Clang, ASan + UBSan, on Linux. UBSan and LeakSanitizer are not in MSVC, so
+  # this job also catches undefined behavior and leaks. As in the Windows job, the GPU and window tests skip
+  # (no display); the vcpkg libraries are not instrumented, so it restores the CI Clang job's binary cache.
+  linux-asan:
+    name: linux-clang-asan
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'needs-asan')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      checks: write # test result annotations
+    env:
+      VCPKG_TRIPLET: x64-linux
+      PRESET: ci-linux-asan
+    steps:
+      - uses: actions/checkout@v7
+
+      # The packages of the CI Linux job that the build needs (vcpkg's glfw3 builds on the system's X11
+      # libraries and its own Wayland).
+      - name: Install packages
+        run: |
+          # The Microsoft apt repository of the runner images answers 403 and fails the whole `apt-get update`; nothing here uses it.
+          sudo rm -f /etc/apt/sources.list.d/microsoft*
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build pkg-config \
+            libxinerama-dev libxcursor-dev xorg-dev libglu1-mesa-dev \
+            libwayland-dev libxkbcommon-dev wayland-protocols extra-cmake-modules
+
+      - name: Configure vcpkg
+        run: |
+          cache="$RUNNER_TEMP/vcpkg-binary-cache"
+          mkdir -p "$cache"
+          {
+            echo "VCPKG_ROOT=$VCPKG_INSTALLATION_ROOT"
+            echo "VCPKG_BINARY_CACHE=$cache"
+            echo "VCPKG_BINARY_SOURCES=clear;files,$cache,readwrite"
+            echo "RUNNER_IMAGE=$ImageOS-$ImageVersion"
+          } >> "$GITHUB_ENV"
+          echo "Compiler: $(clang++ --version | head -1)"
+
+      - name: Restore vcpkg binary cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.VCPKG_BINARY_CACHE }}
+          key: vcpkg-${{ env.VCPKG_TRIPLET }}-clang++-${{ env.RUNNER_IMAGE }}-${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json') }}
+          restore-keys: |
+            vcpkg-${{ env.VCPKG_TRIPLET }}-clang++-${{ env.RUNNER_IMAGE }}-
+
+      - name: Configure
+        run: cmake --preset "$PRESET"
+
+      - name: Build
+        run: cmake --build --preset "$PRESET"
+
+      # A memory error, a leak or undefined behavior stops the test program with a sanitizer report in the
+      # test's output. sanitizers.use_after_free checks that the instrumentation is on.
+      - name: Test
+        run: |
+          echo "::add-matcher::.github/problem-matchers/catch2.json"
+          ctest --preset "$PRESET"
+
+      - name: Annotate test results
+        if: always() && hashFiles('build/ci-linux-asan/junit.xml') != ''
+        uses: mikepenz/action-junit-report@6ef3fdcfcd5f0b5d14df3e659ef19b8c6820f93d # v6.6.1
+        with:
+          report_paths: build/ci-linux-asan/junit.xml
+          check_name: linux-clang-asan tests
+          annotate_only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+          include_passed: false
+          detailed_summary: true
+
+      - name: Upload test results
+        if: always() && hashFiles('build/ci-linux-asan/junit.xml') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-clang-asan-junit
+          path: build/ci-linux-asan/junit.xml

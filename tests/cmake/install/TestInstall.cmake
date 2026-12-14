@@ -4,7 +4,9 @@
 #
 #   cmake -DTESERRA_SOURCE_DIR=... -DTESERRA_BUILD_DIR=... -DTESERRA_WORK_DIR=... -DTESERRA_VERSION=0.2
 #         -DTESERRA_OTHER_VERSION=0.3 -DTESERRA_GENERATOR=... -DTESERRA_MAKE_PROGRAM=... -DTESERRA_CXX_COMPILER=...
-#         -DTESERRA_PREFIX_PATH=... -DTESERRA_BUILD_TYPE=... -P TestInstall.cmake
+#         -DTESERRA_PREFIX_PATH=... -DTESERRA_BUILD_TYPE=... [-DTESERRA_LINKER_FLAGS=...] -P TestInstall.cmake
+#
+# TESERRA_LINKER_FLAGS links the consumer with them, as a sanitizer build needs (TeserraSanitizers.cmake).
 
 foreach(variable IN ITEMS TESERRA_SOURCE_DIR TESERRA_BUILD_DIR TESERRA_WORK_DIR TESERRA_VERSION TESERRA_OTHER_VERSION
                           TESERRA_GENERATOR TESERRA_CXX_COMPILER TESERRA_BUILD_TYPE)
@@ -54,6 +56,9 @@ set(configure_args
 )
 if(TESERRA_MAKE_PROGRAM)
     list(APPEND configure_args "-DCMAKE_MAKE_PROGRAM=${TESERRA_MAKE_PROGRAM}")
+endif()
+if(TESERRA_LINKER_FLAGS)
+    list(APPEND configure_args "-DCMAKE_EXE_LINKER_FLAGS=${TESERRA_LINKER_FLAGS}")
 endif()
 
 # Another minor version is refused.
