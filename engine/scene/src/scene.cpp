@@ -37,6 +37,7 @@
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/sprite_animation.hpp>
 #include <teserra/scene/text.hpp>
+#include <teserra/scene/typed_text.hpp>
 #endif
 #if TESERRA_HAS_RENDERER && TESERRA_HAS_ASSETS
 #include <teserra/scene/localized_text.hpp>
@@ -102,6 +103,13 @@ Scene::Scene(std::string name)
         .writes<Text>()
         .readsResource<Time>()
         .sendsEvents<TweenFinished>();
+    // Dialogue text that types itself out, on real time unless the game says otherwise.
+    ecs::addEvents<TypedTextFinished>(m_world);
+    m_schedule.add(ecs::Phase::Update, std::string(kTypedTextSystemName), typedTextSystem)
+        .writes<TypedText>()
+        .writes<Text>()
+        .readsResource<Time>()
+        .sendsEvents<TypedTextFinished>();
 #else
     m_schedule.add(ecs::Phase::Update, std::string(kTweenSystemName), tweenSystem)
         .writes<Tween>()
