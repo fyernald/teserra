@@ -42,9 +42,9 @@ Result<std::unique_ptr<PostChain>> PostChain::create(rhi::Device& device) {
                                                                    .blob = shaders::kCompositeVert,
                                                                    .debugName = "post vertex"}));
     // In the order of Step.
-    const std::array blobs{std::span(shaders::kBloomDownFrag), std::span(shaders::kBloomUpFrag),
+    const std::array blobs{std::span(shaders::kBloomDownFrag),  std::span(shaders::kBloomUpFrag),
                            std::span(shaders::kColorGradeFrag), std::span(shaders::kVignetteFrag),
-                           std::span(shaders::kLensFrag)};
+                           std::span(shaders::kLensFrag),       std::span(shaders::kColorVisionFrag)};
     for (usize i = 0; i < blobs.size(); ++i) {
         TESERRA_TRY_ASSIGN(
             chain->m_fragments[i],
@@ -86,6 +86,8 @@ PostChain::~PostChain() {
     }
     destroy(m_graded);
     destroy(m_lensed);
+    destroy(m_seen);
+    m_device.destroy(m_visionGroup);
     m_device.destroy(m_lensGroup);
     m_device.destroy(m_sceneGroup);
     for (const Pipeline& each : m_pipelines) {
@@ -285,6 +287,31 @@ void PostChain::lens(rhi::CommandList& commands, FrameTarget& current, const Pos
     current.texture = m_lensed.texture;
 }
 
+void PostChain::colorVision(rhi::CommandList& commands, FrameTarget& current, const ColorVision& settings) {
+    const rhi::GraphicsPipelineHandle drawPipeline = pipeline(Step::Vision, current.format);
+    if (current.texture != m_visionSource) {
+        // The device keeps the old group until the frames that use it are done.
+        m_device.destroy(m_visionGroup);
+        m_visionSource = current.texture;
+        m_visionGroup = createGroup(current.texture, m_nearest);
+    }
+    if (!resize(m_seen, current.size, current.format, "Color vision") || drawPipeline.isNull() ||
+        m_visionGroup.isNull()) {
+        return;
+    }
+    // Row by row: the shader dots each with the color.
+    const Mat3 matrix = colorVisionMatrix(settings);
+    const auto row = [&](int index) {
+        return Vec4{matrix[0][index], matrix[1][index], matrix[2][index], 0.0F};
+    };
+    const Constants constants{.first = row(0), .second = row(1), .third = row(2)};
+    commands.pushDebugGroup("Color vision");
+    draw(commands, m_seen.texture, m_seen.size, rhi::LoadOp::DontCare, drawPipeline, m_visionGroup,
+         bytesOf(constants));
+    commands.popDebugGroup();
+    current.texture = m_seen.texture;
+}
+
 FrameTarget PostChain::run(rhi::CommandList& commands, const FrameTarget& scene,
                            const PostProcess& settings) {
     if (!settings.any()) {
@@ -328,6 +355,9 @@ FrameTarget PostChain::run(rhi::CommandList& commands, const FrameTarget& scene,
                  bytesOf(edges));
             commands.popDebugGroup();
         }
+    }
+    if (settings.colorVision.active()) {
+        colorVision(commands, current, settings.colorVision);
     }
     commands.popDebugGroup();
     return current;
