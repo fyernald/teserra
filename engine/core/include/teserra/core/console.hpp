@@ -200,7 +200,7 @@ private:
         ConsoleFlags flags;
         std::variant<Command, Variable> what;
         // The values each argument completes to, by the index of the argument.
-        std::vector<std::vector<std::string>> argumentValues;
+        std::vector<std::vector<std::string>> argumentValues{};
     };
 
     template <class Tuple, usize... I>
