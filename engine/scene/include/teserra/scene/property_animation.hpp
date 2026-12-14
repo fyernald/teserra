@@ -12,6 +12,9 @@
 //       {"target": "SpriteRenderer.tint", "keys": [{"t": 0, "v": [1, 1, 1, 1]}, {"t": 1, "v": [1, 0, 0,
 //       1]}]}]}
 //
+//   {"version": 1, "duration": 0.8, "loop": true, "tracks": [...], "events": [{"t": 0.2, "name":
+//   "footstep"}]}
+//
 //   const Result<PropertyClip> clip = parsePropertyClip(text, schema);
 //   level.add<AnimationPlayer>(door, AnimationPlayer{std::make_shared<PropertyClip>(*clip)});
 //
@@ -20,6 +23,7 @@
 // animated; a key's easing curve (an `Ease` name, Linear when missing) shapes the way to the next key. Needs
 // the assets module (JSON and the scene schema).
 
+#include <teserra/assets/asset_registry.hpp>
 #include <teserra/core/easing.hpp>
 #include <teserra/core/result.hpp>
 #include <teserra/core/types.hpp>
@@ -67,12 +71,20 @@ struct PropertyTrack {
     [[nodiscard]] u32 width() const noexcept;
 };
 
+/// A frame event of a clip: something that happens at a time, such as a footstep or the moment a blow lands.
+struct ClipEvent {
+    f32 time = 0.0F;
+    std::string name;
+};
+
 /// Tracks over a duration, shared by the players that play it.
 class PropertyClip {
 public:
     [[nodiscard]] f32 duration() const noexcept { return m_duration; }
     [[nodiscard]] bool loops() const noexcept { return m_loop; }
     [[nodiscard]] const std::vector<PropertyTrack>& tracks() const noexcept { return m_tracks; }
+    /// The events, by time.
+    [[nodiscard]] const std::vector<ClipEvent>& events() const noexcept { return m_events; }
 
     /// Writes the values at `time` (clamped to the clip, or wrapped for a clip that loops) into the
     /// components of `entity`; a component the entity lacks is skipped. Returns how many tracks wrote a
@@ -87,17 +99,46 @@ private:
     f32 m_duration = 0.0F;
     bool m_loop = false;
     std::vector<PropertyTrack> m_tracks;
+    std::vector<ClipEvent> m_events;
+};
+
+/// The text of a clip file as an asset (`*.clip.json`), so that the registry reloads it when the file changes
+/// and `version()` tells that it did. An AnimationPlayer with a `source` plays what the file says, read
+/// against the App's schema, and plays the new clip when the file changes, from where it was.
+struct ClipFile {
+    std::string json;
+};
+
+/// Loads clip files as ClipFile assets (the extension is "json": a loader is chosen by the type that is asked
+/// for and the extension). Registered by registerSceneAssetLoaders().
+class ClipFileLoader final : public assets::AssetLoader<ClipFile> {
+public:
+    [[nodiscard]] std::string_view typeName() const override { return "ClipFile"; }
+    [[nodiscard]] std::span<const std::string_view> extensions() const override { return kExtensions; }
+    [[nodiscard]] Result<ClipFile> load(assets::AssetLoadContext& context,
+                                        std::span<const std::byte> bytes) override;
+    /// Hot reload: a changed file replaces the text in place; a file that is not JSON leaves the old one.
+    [[nodiscard]] Result<void> reload(assets::AssetLoadContext& context, std::span<const std::byte> bytes,
+                                      ClipFile& asset) override;
+
+private:
+    static constexpr std::array<std::string_view, 1> kExtensions{"json"};
 };
 
 /// Reads a clip file against `schema`. Errors name the track: not JSON or not version 1, no tracks, a target
 /// that is not `Component.field`, a component the schema lacks, a field the component lacks or that is not
 /// f32, Vec2, Vec3, Vec4 or Color, no keys, keys that do not increase in time, a value of the wrong size, an
-/// unknown ease, a `duration` shorter than the last key.
+/// unknown ease, a `duration` shorter than the last key; a clip event without a name or a time inside the
+/// clip.
 [[nodiscard]] Result<PropertyClip> parsePropertyClip(std::string_view json, const SceneSchema& schema);
 
 /// Plays a clip on its entity.
 struct AnimationPlayer {
     std::shared_ptr<const PropertyClip> clip{};
+    /// A clip file to play instead of `clip`: the system reads it against the schema when it is ready and
+    /// again when the file changes (hot reload), keeping the time. A file that does not read leaves the clip
+    /// as it was.
+    assets::Asset<ClipFile> source{};
     /// Seconds into the clip.
     f32 time = 0.0F;
     /// Multiplies the scene's game time; negative plays backwards.
@@ -107,6 +148,7 @@ struct AnimationPlayer {
     void play() noexcept {
         time = speed < 0.0F && clip != nullptr ? clip->duration() : 0.0F;
         playing = true;
+        started = false;
     }
     void pause() noexcept { playing = false; }
     void resume() noexcept { playing = true; }
@@ -116,8 +158,19 @@ struct AnimationPlayer {
         dirty = true;
     }
 
-    /// For the system: a seek that was not shown yet.
+    /// For the system: a seek that was not shown yet, whether the clip began (its events at time 0 go off
+    /// once), and the version of `source` that `clip` was read from.
     bool dirty = true;
+    bool started = false;
+    u32 sourceVersion = 0;
+    bool sourceRead = false;
+};
+
+/// Sent when a clip passes one of its events, once per pass (also with a long frame or a high speed, and
+/// across the loop point).
+struct AnimationEvent {
+    ecs::Entity entity{};
+    std::string name;
 };
 
 /// Sent when a clip that does not loop reaches its end (or its start, playing backwards).

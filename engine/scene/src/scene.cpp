@@ -64,13 +64,15 @@ Scene::Scene(std::string name)
     // Clips that animate fields by name: the App points the context at its schema.
     m_world.insertResource<AnimationContext>();
     ecs::addEvents<ClipFinished>(m_world);
+    ecs::addEvents<AnimationEvent>(m_world);
     m_schedule
         .add(ecs::Phase::Update, std::string(kPropertyAnimationSystemName),
              [this](ecs::SystemContext& context) { propertyAnimationSystem(context, m_world); })
         .writes<AnimationPlayer>()
         .readsResource<AnimationContext>()
         .readsResource<Time>()
-        .sendsEvents<ClipFinished>();
+        .sendsEvents<ClipFinished>()
+        .sendsEvents<AnimationEvent>();
 #endif
     // First in Update, with the tweens, so the game's own Update systems see this frame's TimerFinished
     // events.

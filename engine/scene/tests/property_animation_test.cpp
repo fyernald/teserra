@@ -3,15 +3,19 @@
 
 #include <teserra/scene/property_animation.hpp>
 
+#include <teserra/assets/mount_table.hpp>
 #include <teserra/ecs/events.hpp>
 #include <teserra/scene/camera_follow.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/time.hpp>
 #include <teserra/scene/transform.hpp>
+#include <teserra/test/log_capture.hpp>
+#include <teserra/test/memory_file_system.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
@@ -177,4 +181,145 @@ TEST_CASE("parsePropertyClip: a bad clip is refused with the track named", "[sce
     CHECK_FALSE(message(R"({"version": 1, "duration": 0.5, "tracks": [{"target": "Transform.position",
         "keys": [{"t": 0, "v": [0,0,0]}, {"t": 1, "v": [1,1,1]}]}]})")
                     .empty()); // shorter than the last key
+}
+
+// ---- events and clip files (#696) -------------------------------------------------------------------------
+
+#include <teserra/assets/mount_table.hpp>
+#include <teserra/test/log_capture.hpp>
+#include <teserra/test/memory_file_system.hpp>
+
+namespace {
+
+// One Update of `seconds` and the names of the events that went off in it.
+std::vector<std::string> events(Level& level, f32 seconds) {
+    auto& sent = level.scene.world().resource<ecs::Events<AnimationEvent>>();
+    ecs::EventCursor cursor = sent.latest();
+    level.scene.time().advance(seconds, 0.02F);
+    level.scene.run(ecs::Phase::Update);
+    std::vector<std::string> names;
+    sent.read(cursor, [&](const AnimationEvent& event) { names.push_back(event.name); });
+    return names;
+}
+
+std::shared_ptr<const PropertyClip> stepClip(const SceneSchema& schema, std::string_view loop) {
+    const std::string json = R"({"version": 1, "duration": 1.0, "loop": )" + std::string(loop) +
+                             R"(, "tracks": [{"target": "Transform.position", "keys": [
+        {"t": 0, "v": [0, 0, 0]}, {"t": 1, "v": [1, 0, 0]}]}],
+        "events": [{"t": 0, "name": "start"}, {"t": 0.5, "name": "step"}, {"t": 1, "name": "end"}]})";
+    return clip(json, schema);
+}
+
+} // namespace
+
+TEST_CASE("AnimationEvent: an event goes off once when the clip passes it", "[scene][animation][events]") {
+    Level level;
+    const ecs::Entity walker = level.scene.spawn();
+    level.scene.add<Transform>(walker);
+    level.scene.add<AnimationPlayer>(walker, AnimationPlayer{.clip = stepClip(level.schema, "false")});
+    CHECK(events(level, 0.25F) == std::vector<std::string>{"start"}); // the event at time 0, once
+    CHECK(events(level, 0.1F).empty());                               // 0.35
+    CHECK(events(level, 0.3F) == std::vector<std::string>{"step"});   // 0.65: passed 0.5
+    CHECK(events(level, 0.1F).empty());
+    CHECK(events(level, 0.5F) == std::vector<std::string>{"end"}); // reached the end: the clip is over
+    CHECK(events(level, 0.5F).empty());                            // and sends nothing more
+}
+
+TEST_CASE("AnimationEvent: a looping clip fires each pass, also with a long frame and a high speed",
+          "[scene][animation][events]") {
+    Level level;
+    const ecs::Entity walker = level.scene.spawn();
+    level.scene.add<Transform>(walker);
+    level.scene.add<AnimationPlayer>(walker, AnimationPlayer{.clip = stepClip(level.schema, "true")});
+    CHECK(events(level, 0.6F) == (std::vector<std::string>{"start", "step"}));
+    // 0.6 to 1.9: the end and start of one loop (the end at 1.0, the start at 1.0 of the next), step at 1.5.
+    const std::vector<std::string> across = events(level, 1.3F);
+    CHECK(std::count(across.begin(), across.end(), "end") == 1);
+    CHECK(std::count(across.begin(), across.end(), "start") == 1);
+    CHECK(std::count(across.begin(), across.end(), "step") == 1);
+
+    // Five times the speed over 1 s: five loops, so five of each, and not more.
+    level.scene.world().get<AnimationPlayer>(walker).speed = 5.0F;
+    const std::vector<std::string> fast = events(level, 1.0F);
+    CHECK(std::count(fast.begin(), fast.end(), "step") == 5);
+    CHECK(std::count(fast.begin(), fast.end(), "start") == 5);
+    CHECK(std::count(fast.begin(), fast.end(), "end") == 5);
+}
+
+TEST_CASE("AnimationEvent: playing backwards fires the events it passes, and play() fires the first again",
+          "[scene][animation][events]") {
+    Level level;
+    const ecs::Entity walker = level.scene.spawn();
+    level.scene.add<Transform>(walker);
+    level.scene.add<AnimationPlayer>(
+        walker, AnimationPlayer{.clip = stepClip(level.schema, "false"), .time = 1.0F, .speed = -1.0F});
+    AnimationPlayer& player = level.scene.world().get<AnimationPlayer>(walker);
+    player.play(); // backwards: from the end
+    CHECK(events(level, 0.3F) == std::vector<std::string>{"end"});
+    CHECK(events(level, 0.3F) == std::vector<std::string>{"step"});  // passed 0.5 going down (0.4)
+    CHECK(events(level, 0.5F) == std::vector<std::string>{"start"}); // reached 0
+    player.speed = 1.0F;
+    player.play(); // from the start again: the event at time 0 once more
+    CHECK(events(level, 0.1F) == std::vector<std::string>{"start"});
+}
+
+TEST_CASE("parsePropertyClip: events are sorted, stretch the duration, and a bad one is refused",
+          "[scene][animation][events]") {
+    const SceneSchema schema = SceneSchema::builtIn();
+    const std::shared_ptr<const PropertyClip> made =
+        clip(R"({"version": 1, "tracks": [{"target": "Transform.position",
+        "keys": [{"t": 0, "v": [0, 0, 0]}]}], "events": [{"t": 2, "name": "late"}, {"t": 0.5, "name": "early"}]})",
+             schema);
+    REQUIRE(made->events().size() == 2);
+    CHECK(made->events()[0].name == "early");
+    CHECK(made->duration() == Approx(2.0F)); // an event after the last key keeps the clip going
+    const auto refused = [&](std::string_view events) {
+        return !parsePropertyClip(R"({"version": 1, "tracks": [{"target": "Transform.position",
+            "keys": [{"t": 0, "v": [0, 0, 0]}]}], "events": )" +
+                                      std::string(events) + "}",
+                                  schema)
+                    .has_value();
+    };
+    CHECK(refused(R"({"t": 1})"));
+    CHECK(refused(R"([{"name": "x"}])"));
+    CHECK(refused(R"([{"t": -1, "name": "x"}])"));
+    CHECK(refused(R"([{"t": 1, "name": ""}])"));
+}
+
+TEST_CASE("AnimationPlayer: a clip file is read when it is ready, and again when it changes",
+          "[scene][animation][assets]") {
+    const test::LogCapture logs;
+    test::MemoryFileSystem files;
+    files.addTextFile("/game/door.clip.json", R"({"version": 1, "tracks": [{"target": "Transform.position",
+        "keys": [{"t": 0, "v": [1, 0, 0]}]}]})");
+    assets::MountTable mounts{files};
+    REQUIRE(mounts.mount("assets", "/game"));
+    assets::AssetRegistry registry{{.mounts = &mounts}};
+    registry.registerLoader<ClipFile>(std::make_unique<ClipFileLoader>());
+    const assets::Asset<ClipFile> file = registry.load<ClipFile>("assets://door.clip.json");
+    REQUIRE(file.isLoaded());
+
+    Level level;
+    const ecs::Entity door = level.scene.spawn();
+    level.scene.add<Transform>(door);
+    level.scene.add<AnimationPlayer>(door, AnimationPlayer{.source = file});
+    static_cast<void>(level.step(0.1F));
+    CHECK(level.scene.world().get<Transform>(door).position.x == Approx(1.0F)); // read from the file
+
+    files.addTextFile("/game/door.clip.json", R"({"version": 1, "tracks": [{"target": "Transform.position",
+        "keys": [{"t": 0, "v": [7, 0, 0]}]}]})");
+    REQUIRE(registry.reload(file.id()).has_value());
+    static_cast<void>(level.step(0.1F));
+    CHECK(level.scene.world().get<Transform>(door).position.x ==
+          Approx(7.0F)); // the new clip, without a call
+
+    // A file that is JSON but a bad clip leaves the clip that plays.
+    files.addTextFile("/game/door.clip.json",
+                      R"({"version": 1, "tracks": [{"target": "Transform.nowhere", "keys": []}]})");
+    REQUIRE(registry.reload(file.id()).has_value());
+    static_cast<void>(level.step(0.1F));
+    CHECK(level.scene.world().get<Transform>(door).position.x == Approx(7.0F));
+    // A file that is not JSON is refused by the loader, and the asset keeps its text.
+    files.addTextFile("/game/door.clip.json", "{oops");
+    CHECK_FALSE(registry.reload(file.id()).has_value());
 }
