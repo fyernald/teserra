@@ -78,6 +78,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 - Evolutions in Lantern Rush (#441): two cards taken far enough make an evolved weapon and a banner says so. Sharp arrows 4 and Piercing arrows 3 make the Lance of Dawn (arrows hit 1.4 times as hard and pass 3 more goblins), Orbit 3 and Shield make the Guardian Ring (one more orb, larger, hitting twice as hard), Swarm 3 and Might 2 make the Hive (3 more sparks, hitting 1.5 times as hard). A demo has all three.
 
 ### Changed
+- Locale-aware formatting (#703, [ecs.md](docs/architecture/ecs.md#localization)): `formatInteger`, `formatNumber`, `formatList`, `formatDate` and `formatTime`, also on `Localizer`, with the grouping, decimal separators, list words, date order and clock of the common languages.
 
 - Sprites cost less CPU (#559): `SpriteBatcher::writeVertices()` computes each corner from the sprite's world axes instead of a full matrix product and rounds the color bytes inline, which takes 10 000 sprites from 1.53 ms to 0.34 ms on a Ryzen 7 5700X, with the same vertices up to float rounding. `teserra_sprite_bench` measures it.
 - Sprites sort faster (#561): `SpriteBatcher::prepare()` uses a stable radix sort instead of `std::sort`, and no longer reads the sprites while sorting emissive ones last; 10 000 sprites take 0.26 ms instead of 0.61 ms, and 0.27 ms instead of 0.83 ms with 2D lighting. The order is the same.

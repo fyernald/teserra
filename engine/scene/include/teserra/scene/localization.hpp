@@ -30,6 +30,7 @@
 #include <array>
 #include <map>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -58,6 +59,23 @@ enum class PluralCategory : u8 {
 /// Indonesian and Malay only other. An unknown language follows the English rule. The sign of `count` does
 /// not matter.
 [[nodiscard]] PluralCategory pluralCategory(std::string_view language, i64 count) noexcept;
+
+/// A whole number with the grouping of the language: 1,234,567 in English, 1.234.567 in German, 1 234 567 in
+/// French (a narrow no-break space) and Russian (a no-break space). A code is read by its part before `-` or
+/// `_`; an unknown language follows English.
+[[nodiscard]] std::string formatInteger(std::string_view language, i64 value);
+/// A number with `decimals` places (0 to 15) with the grouping and the decimal separator of the language:
+/// 1,234.50 in English, 1.234,50 in German, 1 234,50 in French. Rounded to the places; NaN and infinity read
+/// "NaN" and "inf".
+[[nodiscard]] std::string formatNumber(std::string_view language, f64 value, int decimals);
+/// A list as a sentence in the language: "a", "a and b", "a, b, and c" in English; "a, b und c" in German;
+/// "a, b et c" in French; "a、b、c" in Japanese. No items give an empty string.
+[[nodiscard]] std::string formatList(std::string_view language, std::span<const std::string> items);
+/// A numeric date in the order and with the separators of the language: 12/14/2026 in English, 14.12.2026 in
+/// German, 14/12/2026 in French, 2026/12/14 in Japanese.
+[[nodiscard]] std::string formatDate(std::string_view language, i32 year, u32 month, u32 day);
+/// A time of day: 3:05 PM in English, 15:05 in most other languages. `hour` is 0 to 23.
+[[nodiscard]] std::string formatTime(std::string_view language, u32 hour, u32 minute);
 
 class Localizer { // NOLINT(bugprone-exception-escape): the implicit move of the maps may allocate
 public:
@@ -89,6 +107,23 @@ public:
                                         const Variables& arguments = {}) const;
     /// Whether the language in use has `key` (not counting the fallback).
     [[nodiscard]] bool has(std::string_view key) const;
+
+    /// The formatting functions above, in the language in use.
+    [[nodiscard]] std::string formatInteger(i64 value) const {
+        return scene::formatInteger(m_language, value);
+    }
+    [[nodiscard]] std::string formatNumber(f64 value, int decimals) const {
+        return scene::formatNumber(m_language, value, decimals);
+    }
+    [[nodiscard]] std::string formatList(std::span<const std::string> items) const {
+        return scene::formatList(m_language, items);
+    }
+    [[nodiscard]] std::string formatDate(i32 year, u32 month, u32 day) const {
+        return scene::formatDate(m_language, year, month, day);
+    }
+    [[nodiscard]] std::string formatTime(u32 hour, u32 minute) const {
+        return scene::formatTime(m_language, hour, minute);
+    }
 
     /// The keys of `reference` that `language` lacks, sorted: empty when it is complete. Both must have a
     /// table; a language without one lacks every key.
