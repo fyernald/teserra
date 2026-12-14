@@ -83,9 +83,9 @@ struct TiledWangSet {
     std::vector<TiledWangTile> tiles{};
 };
 
-/// The gids of a layer carry Tiled's flags in their top bits: mirrored left to right, mirrored top to bottom, and
-/// turned over the diagonal (a quarter turn is the diagonal and one mirror). Bit 28, a hexagonal map's rotation,
-/// is not supported.
+/// The gids of a layer carry Tiled's flags in their top bits: mirrored left to right, mirrored top to bottom,
+/// and turned over the diagonal (a quarter turn is the diagonal and one mirror). Bit 28, a hexagonal map's
+/// rotation, is not supported.
 inline constexpr u32 kTiledGidFlipX = 0x80000000U;
 /// A gid's flag: mirrored top to bottom.
 inline constexpr u32 kTiledGidFlipY = 0x40000000U;
