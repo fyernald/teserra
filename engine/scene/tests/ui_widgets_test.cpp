@@ -542,3 +542,45 @@ TEST_CASE("UI text input: changes and submits are events, left and right do not 
     fixture.frame();
     CHECK(fixture.shown() == "name");
 }
+
+// ---- tabs (#716) ------------------------------------------------------------------------------------------
+
+TEST_CASE("UI tabs: the panel of the tab that is on shows, and the others hide, in the frame of the click",
+          "[scene][ui][tabs]") {
+    Fixture fixture;
+    constexpr u32 kBar = 3;
+    std::array<ecs::Entity, 3> tabs{};
+    std::array<ecs::Entity, 3> panels{};
+    for (u32 index = 0; index < 3; ++index) {
+        tabs[index] = fixture.button({100.0F + (110.0F * static_cast<f32>(index)), 600.0F}, {100.0F, 30.0F});
+        fixture.level.add<UiToggle>(tabs[index], UiToggle{.on = index == 0});
+        fixture.level.add<UiToggleGroup>(tabs[index], UiToggleGroup{.group = kBar});
+        fixture.level.add<UiTabIndex>(tabs[index], UiTabIndex{.index = index});
+        panels[index] = fixture.level.spawn();
+        fixture.level.add<UiRect>(panels[index], UiRect::filled(20.0F));
+        fixture.level.add<UiTabPanel>(panels[index], UiTabPanel{.group = kBar, .index = index});
+    }
+    fixture.layout();
+    fixture.frame();
+    const auto shown = [&](u32 index) { return fixture.level.world().get<UiRect>(panels[index]).visible; };
+    CHECK(shown(0));
+    CHECK_FALSE(shown(1));
+    CHECK_FALSE(shown(2));
+
+    click(fixture, {370.0F, 610.0F}); // the third tab
+    CHECK_FALSE(shown(0));
+    CHECK_FALSE(shown(1));
+    CHECK(shown(2));
+    click(fixture, {260.0F, 610.0F}); // the second
+    CHECK_FALSE(shown(2));
+    CHECK(shown(1));
+    click(fixture, {260.0F, 610.0F}); // the one that is on stays on: a radio button
+    CHECK(shown(1));
+
+    // A panel of another bar is not touched, and one with no tab that is on hides.
+    const ecs::Entity stranger = fixture.level.spawn();
+    fixture.level.add<UiRect>(stranger, UiRect::filled(0.0F));
+    fixture.level.add<UiTabPanel>(stranger, UiTabPanel{.group = 99, .index = 0});
+    fixture.frame();
+    CHECK_FALSE(fixture.level.world().get<UiRect>(stranger).visible);
+}

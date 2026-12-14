@@ -385,6 +385,22 @@ bool applyEdit(UiTextInput& input, UiScreen& screen) {
 
 } // namespace
 
+void uiTabSystem(ecs::SystemContext& context) {
+    TESERRA_PROFILE_FUNCTION();
+    // Which panel each tab bar shows: the index of the tab that is on, found for every panel of the bar.
+    for (auto [entity, panel, rect] : context.view<const UiTabPanel, UiRect>()) {
+        bool shown = false;
+        for (const auto& [tab, toggle, group, index] :
+             context.view<const UiToggle, const UiToggleGroup, const UiTabIndex>()) {
+            if (toggle.on && group.group == panel.group && index.index == panel.index) {
+                shown = true;
+                break;
+            }
+        }
+        rect.visible = shown;
+    }
+}
+
 void uiTextInputSystem(ecs::SystemContext& context) {
     TESERRA_PROFILE_FUNCTION();
     UiScreen& screen = context.resource<UiScreen>();

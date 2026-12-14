@@ -90,6 +90,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 - UI text input (#714, [ecs.md](docs/architecture/ecs.md#ui-containers)): `UiTextInput` edits a line of UTF-8 text with typing, selection, caret movement by code point, copy, cut and paste through the window's clipboard, a character limit, a placeholder and `UiTextChanged` / `UiTextSubmitted` events; the App feeds the keyboard with key repeat.
 ### Fixed
+- UI tabs (#716, [ecs.md](docs/architecture/ecs.md#ui-containers)): `UiTabIndex` on a toggle in a group is a tab, `UiTabPanel` shows only while its tab is on.
 
 - A crash report on Windows names the error when `MiniDumpWriteDump` fails (`failed with error 0x...`, #667) and writes a smaller dump of the stacks and modules when the full one cannot be read, and then one without the exception record, instead of no report.
 - `main` builds with MSVC 19.44 (Visual Studio 2022 17.14) again (#550): components are destroyed with `std::destroy_at` (the explicit destructor call was error C2300 for `ecs::Disabled`), a component's name no longer comes from a loop over a braced list that crashed the compiler (C1001), and a JSON writer test no longer has `` in a raw string. CI builds and tests with it on a `windows-2022` runner.
