@@ -129,7 +129,7 @@ DESCRIPTIONS = {
     "dialogue": (
         "What you should see: an elder's line typed out letter by letter. Space shows the rest of a line and then\n"
         "moves on; at the question, 1, 2 or 3 picks an answer. When the talk is over, R starts it again; the\n"
-        "elder remembers a traveler who comes back. The ` key opens the debug UI, whose Dialogue window shows the\n"
+        "elder remembers a traveler who comes back. The grave accent key opens the debug UI, whose Dialogue window shows the\n"
         "running node and the variables. Escape quits."
     ),
     "sound": (
