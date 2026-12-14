@@ -144,3 +144,28 @@ TEST_CASE("ConsoleWindow: draws its scrollback and input line in an ImGui window
     CHECK(debugUi->drawData()->TotalVtxCount > 0);
     CHECK(window.lines().size() == 3);
 }
+
+TEST_CASE("completeConsoleInput: the word after the name completes to the values of that argument",
+          "[debug_ui][console]") {
+    Console console;
+    bool shadows = false;
+    console.addVariable("render.shadows", "shadows", shadows);
+    console.addCommand("spawn", "spawns an enemy", [](const std::string&) {});
+    console.setArgumentValues("spawn", 0, {"goblin", "golem", "bat"});
+
+    // One match completes the word and adds a space; several share their prefix and are listed.
+    CHECK(completeConsoleInput(console, "spawn b").text == "spawn bat ");
+    const ConsoleCompletion several = completeConsoleInput(console, "spawn g");
+    CHECK(several.text == "spawn go");
+    CHECK(several.candidates.size() == 2);
+    // A line that ends with a space completes the next argument from nothing.
+    const ConsoleCompletion all = completeConsoleInput(console, "spawn ");
+    CHECK(all.candidates.size() == 3);
+    CHECK(all.text == "spawn ");
+    // A boolean variable, and the second argument of `set`.
+    CHECK(completeConsoleInput(console, "render.shadows tr").text == "render.shadows true ");
+    CHECK(completeConsoleInput(console, "set render.shadows o").candidates.size() == 2);
+    CHECK(completeConsoleInput(console, "set render.sh").text == "set render.shadows ");
+    // What it knows nothing about stays as typed.
+    CHECK(completeConsoleInput(console, "spawn goblin extra").text == "spawn goblin extra");
+}
