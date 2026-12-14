@@ -28,8 +28,8 @@ endif()
 set(scene_assets_headers "")
 set(scene_assets_sources "")
 if(TARGET teserra_assets)
-    set(scene_assets_headers include/teserra/scene/animator.hpp include/teserra/scene/behavior_tree_file.hpp include/teserra/scene/dialogue.hpp include/teserra/scene/localization.hpp include/teserra/scene/prefab.hpp include/teserra/scene/property_animation.hpp include/teserra/scene/scene_file.hpp include/teserra/scene/terrain_wang.hpp include/teserra/scene/variables_file.hpp)
-    set(scene_assets_sources src/animator.cpp src/behavior_tree_file.cpp src/dialogue.cpp src/localization.cpp src/prefab.cpp src/property_animation.cpp src/scene_file.cpp src/terrain_wang.cpp src/variables_file.cpp)
+    set(scene_assets_headers include/teserra/scene/animator.hpp include/teserra/scene/animator_file.hpp include/teserra/scene/behavior_tree_file.hpp include/teserra/scene/dialogue.hpp include/teserra/scene/localization.hpp include/teserra/scene/prefab.hpp include/teserra/scene/property_animation.hpp include/teserra/scene/scene_file.hpp include/teserra/scene/terrain_wang.hpp include/teserra/scene/variables_file.hpp)
+    set(scene_assets_sources src/animator.cpp src/animator_file.cpp src/behavior_tree_file.cpp src/dialogue.cpp src/localization.cpp src/prefab.cpp src/property_animation.cpp src/scene_file.cpp src/terrain_wang.cpp src/variable_json.cpp src/variables_file.cpp)
 endif()
 
 # LocalizedText needs the renderer's Text and the Localizer of the assets module.
