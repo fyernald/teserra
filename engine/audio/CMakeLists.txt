@@ -6,10 +6,12 @@ teserra_add_module(audio LAYER 3
         include/teserra/audio/audio_clip.hpp
         include/teserra/audio/audio_engine.hpp
         include/teserra/audio/mixer.hpp
+        include/teserra/audio/sound_container.hpp
     SOURCES
         src/audio_clip.cpp
         src/audio_engine.cpp
         src/mixer.cpp
+        src/sound_container.cpp
         src/miniaudio.cpp
 )
 
