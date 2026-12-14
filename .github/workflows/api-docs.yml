@@ -34,6 +34,8 @@ jobs:
 
       - name: Install Doxygen
         run: |
+          # The Microsoft apt repository of the runner images answers 403 and fails the whole `apt-get update`; nothing here uses it.
+          sudo rm -f /etc/apt/sources.list.d/microsoft*
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends doxygen
           doxygen --version

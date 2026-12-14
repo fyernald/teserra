@@ -41,6 +41,8 @@ jobs:
       # llvm brings llvm-profdata and llvm-cov of the same version as the default clang.
       - name: Install packages
         run: |
+          # The Microsoft apt repository of the runner images answers 403 and fails the whole `apt-get update`; nothing here uses it.
+          sudo rm -f /etc/apt/sources.list.d/microsoft*
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build llvm
           clang++ --version | head -1
