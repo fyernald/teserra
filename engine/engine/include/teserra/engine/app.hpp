@@ -31,6 +31,7 @@
 #include <teserra/rhi/device.hpp>
 #include <teserra/rhi/handles.hpp>
 #include <teserra/scene/accessibility.hpp>
+#include <teserra/scene/localization.hpp>
 #include <teserra/scene/prefab.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/scene_file.hpp>
@@ -220,6 +221,16 @@ struct AppConfig {
     /// next start, after `autoexecFile` and before the `--set` flags, which win over both. Empty reads and
     /// writes nothing.
     std::string consoleConfigFile{};
+    /// Language tables the App loads at start (docs/architecture/ecs.md#localization, #689), such as
+    /// "assets://lang/en.json": each is a JSON file of one language, read through the mounts. A file that
+    /// cannot be read or is not a language table is logged and skipped.
+    std::vector<std::string> languageFiles{};
+    /// The language in use at the start, such as "en" or "fr"; empty takes `fallbackLanguage`. The console
+    /// variable `game.language` (flagged saved, so `consoleConfigFile` keeps the player's choice) switches it
+    /// while the game runs.
+    std::string language{};
+    /// The language a missing key falls back to.
+    std::string fallbackLanguage = "en";
     CommandLine args{};
 };
 
@@ -381,6 +392,10 @@ public:
     /// The components that scene files the App reads again while the game runs may hold (#671):
     /// SceneSchema::builtIn(), and a game adds its own with `sceneSchema().add<T>()` before it loads a scene.
     [[nodiscard]] scene::SceneSchema& sceneSchema() noexcept { return m_sceneSchema; }
+    /// The translations of the game (AppConfig::languageFiles). Every scene's LocalizationContext points at
+    /// it, so a LocalizedText shows its key in the language in use and again when the language changes:
+    /// `game.language` in the console, or `localizer().setLanguage("fr")`. Main thread.
+    [[nodiscard]] scene::Localizer& localizer() noexcept { return m_localizer; }
     /// Keeps the entities of `scene` that were read from the scene file at `path` (`load` is what readScene()
     /// returned for them) up to date with the file: when hot reload (AppConfig::hotReload) loads the file
     /// again, the entities are read again with reloadScene(). Without hot reload nothing changes. The prefab
@@ -418,6 +433,8 @@ private:
     void playReplayFrame(std::chrono::nanoseconds& now);
     void saveReplay();
     void runConsoleFlags();
+    // AppConfig::languageFiles into m_localizer.
+    void loadLanguages();
     // After the registry reloaded files: scene files that changed are read again, and prefab instances whose
     // prefab changed are made again.
     void refreshReloadedScenes();
@@ -511,6 +528,9 @@ private:
     std::vector<platform::Event> m_replayEvents; // reused: the events of a replayed frame
     Console m_console;
     scene::SceneSchema m_sceneSchema = scene::SceneSchema::builtIn();
+    scene::Localizer m_localizer;
+    std::string m_consoleLanguage; // the `game.language` variable, applied when it changes
+    std::string m_appliedLanguage;
     struct WatchedSceneFile {
         scene::Scene* scene = nullptr;
         std::string path;

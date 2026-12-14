@@ -16,6 +16,11 @@ if(TARGET teserra_audio)
     endif()
 endif()
 
+set(scene_localized_tests "")
+if(TARGET teserra_renderer AND TARGET teserra_assets)
+    set(scene_localized_tests localized_text_test.cpp)
+endif()
+
 teserra_add_test(scene
     SOURCES
         behavior_tree_test.cpp
@@ -41,6 +46,7 @@ teserra_add_test(scene
         ui_test.cpp
         ${scene_render_tests}
         ${scene_assets_tests}
+        ${scene_localized_tests}
         ${scene_audio_tests}
     # The null backend gives the sprite sheet tests a device for their texture assets.
     DEPENDS scene rhi_null
