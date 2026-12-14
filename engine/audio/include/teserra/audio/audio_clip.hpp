@@ -16,7 +16,9 @@ namespace teserra::audio {
 
 /// The data of a clip, shared by the clip's copies and the voices playing it.
 struct ClipData {
+    /// Frames per second of the samples (or of the decoded file).
     u32 sampleRate = 0;
+    /// Samples per frame: 1 (mono) or 2 (stereo).
     u32 channels = 0;
     /// Samples per channel; 0 for a streamed clip whose decoder cannot tell before decoding (OGG Vorbis).
     u64 frameCount = 0;
@@ -56,13 +58,17 @@ public:
     /// decodes it while it plays. The file's header is checked now; errors as decodeAudio().
     [[nodiscard]] static Result<AudioClip> stream(std::span<const std::byte> file);
 
+    /// Frames per second of the clip's samples; 0 for an empty clip.
     [[nodiscard]] u32 sampleRate() const noexcept { return m_data ? m_data->sampleRate : 0; }
+    /// Samples per frame: 1 (mono) or 2 (stereo); 0 for an empty clip.
     [[nodiscard]] u32 channels() const noexcept { return m_data ? m_data->channels : 0; }
     /// Frames: samples per channel. 0 for an empty clip, and for a streamed OGG Vorbis clip (unknown).
     [[nodiscard]] u64 frameCount() const noexcept { return m_data ? m_data->frameCount : 0; }
     /// Length in seconds; 0 when frameCount() is.
     [[nodiscard]] f64 durationSeconds() const noexcept;
+    /// Whether the clip plays nothing: made empty, or the fallback of a clip that failed to load.
     [[nodiscard]] bool isEmpty() const noexcept { return m_data == nullptr; }
+    /// Whether the clip is a file decoded while it plays (stream()) rather than samples in memory.
     [[nodiscard]] bool isStreamed() const noexcept { return m_data != nullptr && !m_data->encoded.empty(); }
     /// A decoded clip's interleaved samples; empty for empty and streamed clips.
     [[nodiscard]] std::span<const f32> samples() const noexcept;
@@ -89,9 +95,11 @@ private:
 /// {"stream": true} (assets::AssetImportSettings::stream).
 class AudioClipLoader final : public assets::AssetLoader<AudioClip> {
 public:
+    /// A loader that decodes with the limits of `config`.
     explicit AudioClipLoader(const AudioDecodeConfig& config = {}) noexcept
         : m_config(config) {}
 
+    /// "AudioClip"
     [[nodiscard]] std::string_view typeName() const override { return "AudioClip"; }
     /// {"wav", "ogg"}
     [[nodiscard]] std::span<const std::string_view> extensions() const override;
