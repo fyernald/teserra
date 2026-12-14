@@ -89,7 +89,10 @@ public:
     /// Writes the values at `time` (clamped to the clip, or wrapped for a clip that loops) into the
     /// components of `entity`; a component the entity lacks is skipped. Returns how many tracks wrote a
     /// value.
-    u32 apply(ecs::World& world, const SceneSchema& schema, ecs::Entity entity, f32 time) const;
+    /// With a `weight` under 1 the value moves only that share of the way from what the field holds to the
+    /// clip's: the second of two clips applied in turn is blended into the first.
+    u32 apply(ecs::World& world, const SceneSchema& schema, ecs::Entity entity, f32 time,
+              f32 weight = 1.0F) const;
     /// The value of a track at `time`: the first key before it, the last key after it, between two keys
     /// eased.
     [[nodiscard]] static std::array<f32, 4> sample(const PropertyTrack& track, f32 time) noexcept;
@@ -156,6 +159,26 @@ struct AnimationPlayer {
     void seek(f32 seconds) noexcept {
         time = seconds;
         dirty = true;
+    }
+
+    /// A clip that is fading out while `clip` fades in (a state change of an Animator): it plays on at its
+    /// own pace for `blendSeconds`, and `clip` is mixed in over it. Set by the Animator, or by a game that
+    /// blends by hand.
+    std::shared_ptr<const PropertyClip> blendFrom{};
+    f32 blendFromTime = 0.0F;
+    f32 blendFromSpeed = 1.0F;
+    f32 blendSeconds = 0.0F;
+    f32 blendElapsed = 0.0F;
+
+    /// Fades into `next` over `seconds` from the clip that plays now, starting `next` from its beginning.
+    void crossfadeTo(std::shared_ptr<const PropertyClip> next, f32 seconds) {
+        blendFrom = seconds > 0.0F ? clip : nullptr;
+        blendFromTime = time;
+        blendFromSpeed = speed;
+        blendSeconds = seconds;
+        blendElapsed = 0.0F;
+        clip = std::move(next);
+        play();
     }
 
     /// For the system: a seek that was not shown yet, whether the clip began (its events at time 0 go off

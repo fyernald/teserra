@@ -1,0 +1,187 @@
+// Animation state machines (#697): states that play clips, transitions on parameters with a blend between
+// them, a trigger that is used up, an attack that returns to idle when it ends, and frame events on the way.
+
+#include <teserra/scene/animator.hpp>
+
+#include <teserra/ecs/events.hpp>
+#include <teserra/scene/scene.hpp>
+#include <teserra/scene/time.hpp>
+#include <teserra/scene/transform.hpp>
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <memory>
+#include <string>
+#include <vector>
+
+using namespace teserra;
+using namespace teserra::scene;
+using Catch::Approx;
+
+namespace {
+
+// A clip that holds the x of the position at `x`, with a hit event at 0.2 s.
+std::shared_ptr<const PropertyClip> holdAt(const SceneSchema& schema, f32 x, bool loop, f32 duration = 1.0F) {
+    const std::string json = std::format(
+        R"({{"version": 1, "duration": {}, "loop": {}, "tracks": [{{"target": "Transform.position",
+            "keys": [{{"t": 0, "v": [{}, 0, 0]}}]}}], "events": [{{"t": 0.2, "name": "hit"}}]}})",
+        duration, loop ? "true" : "false", x);
+    Result<PropertyClip> parsed = parsePropertyClip(json, schema);
+    REQUIRE(parsed.has_value());
+    return std::make_shared<PropertyClip>(std::move(*parsed));
+}
+
+struct Hero {
+    Hero() {
+        scene.world().resource<AnimationContext>().schema = &schema;
+        auto made = std::make_shared<AnimatorDef>();
+        const u32 idle = made->addState("idle", holdAt(schema, 1.0F, true));
+        const u32 run = made->addState("run", holdAt(schema, 2.0F, true), 2.0F);
+        const u32 attack = made->addState("attack", holdAt(schema, 10.0F, false, 0.5F));
+        made->addTransition(idle, run, {{"speed", CompareOp::Greater, 0.1F}}, {.blendSeconds = 0.2F});
+        made->addTransition(run, idle, {{"speed", CompareOp::AtMost, 0.1F}}, {.blendSeconds = 0.2F});
+        made->addTransition(kAnyAnimatorState, attack, {{"attack", CompareOp::Equal, true, true}});
+        made->addTransition(attack, idle, {}, {.waitForEnd = true});
+        def = made;
+        entity = scene.spawn();
+        scene.add<Transform>(entity);
+        scene.add<AnimationPlayer>(entity);
+        scene.add<Animator>(entity, Animator{.def = def});
+    }
+
+    Animator& animator() { return scene.world().get<Animator>(entity); }
+    AnimationPlayer& player() { return scene.world().get<AnimationPlayer>(entity); }
+    f32 x() { return scene.world().get<Transform>(entity).position.x; }
+
+    // One Update; the names of the animation events and the state changes (from, to) of it.
+    void step(f32 seconds, std::vector<std::string>* names = nullptr,
+              std::vector<std::pair<u32, u32>>* changes = nullptr) {
+        auto& sent = scene.world().resource<ecs::Events<AnimationEvent>>();
+        auto& moved = scene.world().resource<ecs::Events<AnimatorStateChanged>>();
+        ecs::EventCursor first = sent.latest();
+        ecs::EventCursor second = moved.latest();
+        scene.time().advance(seconds, 0.02F);
+        scene.run(ecs::Phase::Update);
+        if (names != nullptr) {
+            sent.read(first, [&](const AnimationEvent& event) { names->push_back(event.name); });
+        }
+        if (changes != nullptr) {
+            moved.read(second, [&](const AnimatorStateChanged& change) {
+                changes->emplace_back(change.from, change.to);
+            });
+        }
+    }
+
+    SceneSchema schema = SceneSchema::builtIn();
+    Scene scene{"hero"};
+    std::shared_ptr<const AnimatorDef> def;
+    ecs::Entity entity;
+};
+
+} // namespace
+
+TEST_CASE("AnimatorDef: states are numbered in order and found by name", "[scene][animator]") {
+    Hero hero;
+    CHECK(hero.def->stateCount() == 3);
+    CHECK(hero.def->find("run") == 1);
+    CHECK(hero.def->find("fly") == kAnyAnimatorState);
+    CHECK(hero.def->transitions().size() == 4);
+}
+
+TEST_CASE("Animator: the first state plays, and a parameter moves it to another with a blend",
+          "[scene][animator]") {
+    Hero hero;
+    std::vector<std::pair<u32, u32>> changes;
+    hero.step(0.1F, nullptr, &changes);
+    CHECK(changes == std::vector<std::pair<u32, u32>>{{kAnyAnimatorState, 0}});
+    CHECK(hero.animator().stateName() == "idle");
+    CHECK(hero.x() == Approx(1.0F));
+
+    hero.animator().parameters.set("speed", 3.0F);
+    changes.clear();
+    hero.step(0.1F, nullptr, &changes);
+    CHECK(changes == std::vector<std::pair<u32, u32>>{{0, 1}});
+    CHECK(hero.animator().stateName() == "run");
+    CHECK(hero.player().speed == Approx(2.0F)); // the state's own speed
+    // Halfway through the 0.2 s blend (0.1 s in): between idle (1) and run (2).
+    CHECK(hero.x() > 1.0F);
+    CHECK(hero.x() < 2.0F);
+    hero.step(0.2F);
+    CHECK(hero.x() == Approx(2.0F)); // the blend is over: run alone
+    CHECK(hero.player().blendFrom == nullptr);
+
+    hero.animator().parameters.set("speed", 0.0F);
+    hero.step(0.1F);
+    CHECK(hero.animator().stateName() == "idle");
+}
+
+TEST_CASE(
+    "Animator: a trigger starts the attack from any state and is used up, and the attack ends back in idle",
+    "[scene][animator]") {
+    Hero hero;
+    hero.step(0.1F);
+    hero.animator().parameters.set("speed", 3.0F);
+    hero.step(0.5F);
+    CHECK(hero.animator().stateName() == "run");
+
+    hero.animator().parameters.set("attack", true);
+    std::vector<std::pair<u32, u32>> changes;
+    std::vector<std::string> names;
+    hero.step(0.1F, &names, &changes);
+    CHECK(changes == std::vector<std::pair<u32, u32>>{{1, 2}}); // from run, at once (no blend asked)
+    CHECK(hero.animator().stateName() == "attack");
+    CHECK_FALSE(hero.animator().parameters.getOr<bool>("attack", true)); // used up
+    CHECK(hero.x() == Approx(10.0F));
+    CHECK(names.empty()); // 0.1 s of 0.2
+
+    changes.clear();
+    names.clear();
+    hero.step(0.2F, &names, &changes); // 0.3 s: the hit at 0.2 went off, once
+    CHECK(names == std::vector<std::string>{"hit"});
+    CHECK(changes.empty()); // the attack is not over: waitForEnd
+    hero.step(0.1F, &names, &changes);
+    CHECK(changes.empty());
+    hero.step(0.3F, nullptr, &changes); // 0.7 s: the one-shot attack of 0.5 s ends in this frame ...
+    CHECK(changes.empty());
+    hero.step(0.02F, nullptr, &changes); // ... and the animator sees it ended in the next, so back to idle
+    CHECK(changes == std::vector<std::pair<u32, u32>>{{2, 0}});
+    CHECK(hero.animator().stateName() == "idle");
+
+    // The player is still running by the parameters, so the animator goes on to run; and the trigger has to
+    // be set again to attack again.
+    hero.step(0.1F);
+    CHECK(hero.animator().stateName() == "run");
+    CHECK_FALSE(hero.animator().parameters.getOr<bool>("attack", true));
+}
+
+TEST_CASE("Animator: an animator without a definition or a player does nothing", "[scene][animator]") {
+    Hero hero;
+    const ecs::Entity bare = hero.scene.spawn();
+    hero.scene.add<Animator>(bare);
+    hero.scene.add<AnimationPlayer>(bare);
+    const ecs::Entity noPlayer = hero.scene.spawn();
+    hero.scene.add<Animator>(noPlayer, Animator{.def = hero.def});
+    hero.step(0.1F);
+    CHECK(hero.scene.world().get<Animator>(bare).state == kAnyAnimatorState);
+    CHECK(hero.scene.world().get<Animator>(noPlayer).state == kAnyAnimatorState);
+}
+
+TEST_CASE("AnimationPlayer: crossfadeTo mixes the new clip over the old one, and 0 seconds switches at once",
+          "[scene][animator]") {
+    Hero hero;
+    AnimationPlayer& player = hero.player();
+    player.clip = holdAt(hero.schema, 1.0F, true);
+    hero.step(0.1F);
+    CHECK(hero.x() == Approx(1.0F));
+    player.crossfadeTo(holdAt(hero.schema, 5.0F, true), 0.4F);
+    hero.step(0.1F); // a quarter of the way
+    CHECK(hero.x() == Approx(2.0F));
+    hero.step(0.2F); // three quarters
+    CHECK(hero.x() == Approx(4.0F));
+    hero.step(0.2F); // done
+    CHECK(hero.x() == Approx(5.0F));
+    player.crossfadeTo(holdAt(hero.schema, 9.0F, true), 0.0F);
+    hero.step(0.0F);
+    CHECK(hero.x() == Approx(9.0F));
+}

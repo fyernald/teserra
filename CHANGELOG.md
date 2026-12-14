@@ -76,6 +76,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 - Property animation (#695, [ecs.md](docs/architecture/ecs.md#property-animation)): `PropertyClip` animates fields of an entity's components by name (`Transform.position`, `SpriteRenderer.tint`, a game's own field) from JSON with keyframes and easing, resolved against the scene schema; `AnimationPlayer` plays it with speed, loop, pause and seek, and sends `ClipFinished`.
 - Animation events and clip files (#696, [ecs.md](docs/architecture/ecs.md#property-animation)): clips have named event tracks that send `AnimationEvent` once per pass (long frames, high speed, loops and backwards included), and `ClipFile` assets that reload while the game runs and are read by an `AnimationPlayer`'s `source`.
 - Evolutions in Lantern Rush (#441): two cards taken far enough make an evolved weapon and a banner says so. Sharp arrows 4 and Piercing arrows 3 make the Lance of Dawn (arrows hit 1.4 times as hard and pass 3 more goblins), Orbit 3 and Shield make the Guardian Ring (one more orb, larger, hitting twice as hard), Swarm 3 and Might 2 make the Hive (3 more sparks, hitting 1.5 times as hard). A demo has all three.
+- Animation state machines (#697, [ecs.md](docs/architecture/ecs.md#animator)): `AnimatorDef` and `Animator` switch an `AnimationPlayer` between clips by parameters (comparisons, triggers that are used up, `waitForEnd`), with a crossfade between them (`AnimationPlayer::crossfadeTo`), and send `AnimatorStateChanged`.
 
 ### Changed
 

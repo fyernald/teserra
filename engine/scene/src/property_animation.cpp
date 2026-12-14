@@ -61,7 +61,8 @@ std::array<f32, 4> PropertyClip::sample(const PropertyTrack& track, f32 time) no
     return value;
 }
 
-u32 PropertyClip::apply(ecs::World& world, const SceneSchema& schema, ecs::Entity entity, f32 time) const {
+u32 PropertyClip::apply(ecs::World& world, const SceneSchema& schema, ecs::Entity entity, f32 time,
+                        f32 weight) const {
     const f32 at =
         m_loop && m_duration > 0.0F ? std::fmod(time, m_duration) : std::clamp(time, 0.0F, m_duration);
     u32 written = 0;
@@ -74,9 +75,16 @@ u32 PropertyClip::apply(ecs::World& world, const SceneSchema& schema, ecs::Entit
         if (component == nullptr) {
             continue;
         }
-        const std::array<f32, 4> value = sample(track, at);
-        std::memcpy(static_cast<std::byte*>(component) + track.offset, value.data(),
-                    track.width() * sizeof(f32));
+        std::array<f32, 4> value = sample(track, at);
+        auto* field = static_cast<std::byte*>(component) + track.offset;
+        if (weight < 1.0F) {
+            std::array<f32, 4> held{};
+            std::memcpy(held.data(), field, track.width() * sizeof(f32));
+            for (usize index = 0; index < track.width(); ++index) {
+                value[index] = held[index] + ((value[index] - held[index]) * weight);
+            }
+        }
+        std::memcpy(field, value.data(), track.width() * sizeof(f32));
         ++written;
     }
     return written;
@@ -377,6 +385,19 @@ void propertyAnimationSystem(ecs::SystemContext& context, ecs::World& world) {
                 finished.send({.entity = entity});
             }
             player.dirty = true;
+        }
+        if (player.blendFrom != nullptr) {
+            // The clip that fades out goes on at its own pace, and the new one is mixed in over it.
+            player.blendElapsed += dt;
+            player.blendFromTime += dt * player.blendFromSpeed;
+            if (player.blendElapsed >= player.blendSeconds) {
+                player.blendFrom = nullptr;
+                player.dirty = true; // the last frames are the new clip alone
+            } else {
+                player.blendFrom->apply(world, *schema, entity, player.blendFromTime);
+                clip->apply(world, *schema, entity, player.time, player.blendElapsed / player.blendSeconds);
+                player.dirty = false;
+            }
         }
         if (player.dirty) {
             clip->apply(world, *schema, entity, player.time);
