@@ -4,6 +4,7 @@
 #include <teserra/ecs/events.hpp>
 #include <teserra/ecs/system_context.hpp>
 #include <teserra/scene/render_components.hpp>
+#include <teserra/scene/text.hpp>
 #include <teserra/scene/time.hpp>
 #include <teserra/scene/ui.hpp>
 
@@ -145,8 +146,12 @@ void uiWidgetSystem(ecs::SystemContext& context) {
     const bool sideways = screen.navLeft || screen.navRight;
     if (screen.navUp || screen.navDown || sideways) {
         UiSlider* slider = current != nullptr ? context.tryGet<UiSlider>(focus.focused) : nullptr;
+        // Left and right move the caret of a focused text input, not the focus.
+        const bool typing = current != nullptr && context.has<UiTextInput>(focus.focused);
         if (current == nullptr) {
             focus.focused = first(state.candidates);
+        } else if (typing && sideways) {
+            // the text input system takes them
         } else if (slider != nullptr && sideways) {
             setSlider(context, focus.focused, *slider,
                       slider->value + (screen.navRight ? slider->step : -slider->step));
@@ -232,6 +237,193 @@ void uiWidgetSystem(ecs::SystemContext& context) {
     }
     if (screen.mouseReleased) {
         state.armed = {};
+    }
+}
+
+usize previousCodePoint(std::string_view text, usize index) noexcept {
+    index = std::min(index, text.size());
+    if (index == 0) {
+        return 0;
+    }
+    --index;
+    // Back over the continuation bytes (10xxxxxx) of a multi-byte sequence, but never over more than three.
+    for (int back = 0; back < 3 && index > 0 && (static_cast<u8>(text[index]) & 0xC0U) == 0x80U; ++back) {
+        --index;
+    }
+    return index;
+}
+
+usize nextCodePoint(std::string_view text, usize index) noexcept {
+    if (index >= text.size()) {
+        return text.size();
+    }
+    ++index;
+    for (int forward = 0;
+         forward < 3 && index < text.size() && (static_cast<u8>(text[index]) & 0xC0U) == 0x80U; ++forward) {
+        ++index;
+    }
+    return index;
+}
+
+usize codePointCount(std::string_view text) noexcept {
+    usize count = 0;
+    for (usize index = 0; index < text.size(); index = nextCodePoint(text, index)) {
+        ++count;
+    }
+    return count;
+}
+
+namespace {
+
+// The part of the edit that `shift` and the selection decide: the caret moved to `to`, the anchor following
+// unless the selection grows.
+void moveCaret(UiTextInput& input, usize to, bool extend) {
+    input.cursor = to;
+    if (!extend) {
+        input.anchor = to;
+    }
+}
+
+// Removes the selection, and puts the caret where it was; true if there was one.
+bool removeSelection(UiTextInput& input) {
+    if (input.cursor == input.anchor) {
+        return false;
+    }
+    const usize low = std::min(input.cursor, input.anchor);
+    const usize high = std::max(input.cursor, input.anchor);
+    input.text.erase(low, high - low);
+    input.cursor = input.anchor = low;
+    return true;
+}
+
+// Inserts `text` at the caret in place of the selection, as much of it as `maxChars` allows (whole code
+// points).
+bool insertText(UiTextInput& input, std::string_view text) {
+    bool changed = removeSelection(input);
+    usize take = 0;
+    usize room =
+        input.maxChars == 0
+            ? std::numeric_limits<usize>::max()
+            : (input.maxChars > codePointCount(input.text) ? input.maxChars - codePointCount(input.text) : 0);
+    while (take < text.size() && room > 0) {
+        take = nextCodePoint(text, take);
+        --room;
+    }
+    if (take > 0) {
+        input.text.insert(input.cursor, text.substr(0, take));
+        input.cursor += take;
+        input.anchor = input.cursor;
+        changed = true;
+    }
+    return changed;
+}
+
+// The selected text.
+std::string_view selected(const UiTextInput& input) {
+    const usize low = std::min(input.cursor, input.anchor);
+    const usize high = std::max(input.cursor, input.anchor);
+    return std::string_view(input.text).substr(low, high - low);
+}
+
+// Applies one frame of editing to the focused input; true if its text changed.
+bool applyEdit(UiTextInput& input, UiScreen& screen) {
+    const UiTextEdit& edit = screen.edit;
+    input.cursor = std::min(input.cursor, input.text.size());
+    input.anchor = std::min(input.anchor, input.text.size());
+    bool changed = false;
+    if (edit.selectAll) {
+        input.anchor = 0;
+        input.cursor = input.text.size();
+    }
+    if ((edit.copy || edit.cut) && input.cursor != input.anchor) {
+        screen.copied = std::string(selected(input));
+    }
+    if (edit.cut) {
+        changed = removeSelection(input) || changed;
+    }
+    if (edit.backspace) {
+        if (!removeSelection(input) && input.cursor > 0) {
+            const usize from = previousCodePoint(input.text, input.cursor);
+            input.text.erase(from, input.cursor - from);
+            input.cursor = input.anchor = from;
+        }
+        changed = true;
+    }
+    if (edit.del) {
+        if (!removeSelection(input) && input.cursor < input.text.size()) {
+            input.text.erase(input.cursor, nextCodePoint(input.text, input.cursor) - input.cursor);
+        }
+        changed = true;
+    }
+    if (edit.left) {
+        // Without shift a selection collapses to its low end, as in any text field.
+        moveCaret(input,
+                  !edit.shift && input.cursor != input.anchor ? std::min(input.cursor, input.anchor)
+                                                              : previousCodePoint(input.text, input.cursor),
+                  edit.shift);
+    }
+    if (edit.right) {
+        moveCaret(input,
+                  !edit.shift && input.cursor != input.anchor ? std::max(input.cursor, input.anchor)
+                                                              : nextCodePoint(input.text, input.cursor),
+                  edit.shift);
+    }
+    if (edit.home) {
+        moveCaret(input, 0, edit.shift);
+    }
+    if (edit.end) {
+        moveCaret(input, input.text.size(), edit.shift);
+    }
+    if (!edit.typed.empty()) {
+        changed = insertText(input, edit.typed) || changed;
+    }
+    if (edit.paste && !edit.pasteText.empty()) {
+        changed = insertText(input, edit.pasteText) || changed;
+    }
+    return changed;
+}
+
+} // namespace
+
+void uiTabSystem(ecs::SystemContext& context) {
+    TESERRA_PROFILE_FUNCTION();
+    // Which panel each tab bar shows: the index of the tab that is on, found for every panel of the bar.
+    for (auto [entity, panel, rect] : context.view<const UiTabPanel, UiRect>()) {
+        bool shown = false;
+        for (const auto& [tab, toggle, group, index] :
+             context.view<const UiToggle, const UiToggleGroup, const UiTabIndex>()) {
+            if (toggle.on && group.group == panel.group && index.index == panel.index) {
+                shown = true;
+                break;
+            }
+        }
+        rect.visible = shown;
+    }
+}
+
+void uiTextInputSystem(ecs::SystemContext& context) {
+    TESERRA_PROFILE_FUNCTION();
+    UiScreen& screen = context.resource<UiScreen>();
+    const ecs::Entity focused = context.resource<const UiFocus>().focused;
+    auto& changed = context.resource<ecs::Events<UiTextChanged>>();
+    auto& submitted = context.resource<ecs::Events<UiTextSubmitted>>();
+    screen.copied.clear();
+    if (!focused.isNull()) {
+        if (UiTextInput* input = context.tryGet<UiTextInput>(focused)) {
+            if (applyEdit(*input, screen)) {
+                changed.send({.entity = focused});
+            }
+            if (screen.confirm) {
+                submitted.send({.entity = focused});
+            }
+        }
+    }
+    // What each input shows: its text, or its placeholder while it is empty and not focused.
+    for (auto [entity, input, text] : context.view<const UiTextInput, Text>()) {
+        const std::string& shown = input.text.empty() && entity != focused ? input.placeholder : input.text;
+        if (text.text != shown) {
+            text.text = shown;
+        }
     }
 }
 
