@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "language": "de",
+  "strings": {
+    "title": "Lokalisierung",
+    "greeting": "Hallo, {name}! Schön, dass du wieder da bist.",
+    "apples": {"one": "Du trägst {count} Apfel.", "other": "Du trägst {count} Äpfel."},
+    "hint": "1 English, 2 Français, 3 Deutsch. Hoch und runter ändern die Äpfel."
+  }
+}

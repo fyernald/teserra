@@ -10,6 +10,7 @@
 #include <teserra/scene/lights.hpp>
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/post_process.hpp>
+#include <teserra/scene/scene_fade.hpp>
 #include <teserra/scene/time.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/scene/ui.hpp>
@@ -579,10 +580,25 @@ void extractParticles(ecs::SystemContext& context, RenderExtraction& extraction)
 void extractPostProcess(ecs::SystemContext& context, RenderExtraction& extraction) {
     if (const PostProcess* const post = context.tryResource<const PostProcess>()) {
         extraction.packet.post = *post;
-        if (!accessibilityOf(context).lensEffects) {
-            extraction.packet.post.aberration.enabled = false;
-            extraction.packet.post.distortion.enabled = false;
-        }
+    }
+    // The fade of a scene change, unless the game's own covers more.
+    if (const SceneFade* const fade = context.tryResource<const SceneFade>();
+        fade != nullptr && fade->amount > extraction.packet.post.fade.amount) {
+        extraction.packet.post.fade = {.color = fade->color, .amount = fade->amount};
+    }
+    const AccessibilitySettings& access = accessibilityOf(context);
+    if (!access.lensEffects) {
+        extraction.packet.post.aberration.enabled = false;
+        extraction.packet.post.distortion.enabled = false;
+    }
+    // The player's correction, unless the game simulates a deficiency itself.
+    renderer::ColorVision& vision = extraction.packet.post.colorVision;
+    if (access.colorblind >= kColorblindProtanopia && access.colorblind <= kColorblindTritanopia &&
+        !vision.enabled) {
+        vision = {.enabled = true,
+                  .kind = static_cast<renderer::ColorVisionKind>(access.colorblind - kColorblindProtanopia),
+                  .correct = true,
+                  .strength = access.colorblindStrength};
     }
 }
 

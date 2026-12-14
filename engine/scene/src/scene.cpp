@@ -13,6 +13,7 @@
 #include <teserra/scene/captions.hpp>
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/lights.hpp>
+#include <teserra/scene/scene_fade.hpp>
 #include <teserra/scene/scene_manager.hpp>
 #include <teserra/scene/state_machine.hpp>
 #if TESERRA_HAS_ASSETS
@@ -54,6 +55,7 @@ Scene::Scene(std::string name)
     m_world.insertResource<Random>();                // seed 1; the App seeds it when the scene first runs
     m_world.insertResource<AccessibilitySettings>(); // the App copies its own into it
     m_world.insertResource<CaptionQueue>();
+    m_world.insertResource<SceneFade>(); // the App writes it while it changes scenes
     m_schedule.add(ecs::Phase::PreUpdate, std::string(kCaptionSystemName), captionSystem)
         .writesResource<CaptionQueue>()
         .readsResource<Time>()
@@ -274,6 +276,7 @@ Scene::Scene(std::string name)
         .reads<GlobalTransform>()
         .readsResource<Time>()
         .readsResource<Wind>()
+        .readsResource<AccessibilitySettings>()
         .after(kTransformSystemName);
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kParallaxSystemName), parallaxSystem)
         .reads<ParallaxLayer>()
@@ -301,6 +304,7 @@ Scene::Scene(std::string name)
         .readsResource<AmbientLight>()
         .readsResource<PostProcess>()
         .readsResource<AccessibilitySettings>()
+        .readsResource<SceneFade>()
         .reads<UiRect>()
         .reads<UiResolved>()
         .reads<UiNineSlice>()
