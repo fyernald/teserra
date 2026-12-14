@@ -39,6 +39,7 @@ teserra_add_test(scene
         scene_systems_test.cpp
         scene_test.cpp
         state_machine_test.cpp
+        terrain_test.cpp
         tile_queries_test.cpp
         tilemap_test.cpp
         transform_test.cpp
