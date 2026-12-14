@@ -238,6 +238,13 @@ Scene::Scene(std::string name)
         .sendsEvents<UiTextChanged>()
         .sendsEvents<UiTextSubmitted>()
         .after(kUiWidgetSystemName);
+    m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiTabSystemName), uiTabSystem)
+        .reads<UiTabPanel>()
+        .reads<UiToggle>()
+        .reads<UiToggleGroup>()
+        .reads<UiTabIndex>()
+        .writes<UiRect>()
+        .after(kUiWidgetSystemName);
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kUiProgressSystemName), uiProgressSystem)
         .writes<UiProgressBar>()
         .readsResource<Time>();
