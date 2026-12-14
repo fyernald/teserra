@@ -14,6 +14,9 @@
 #include <teserra/scene/lights.hpp>
 #include <teserra/scene/scene_manager.hpp>
 #include <teserra/scene/state_machine.hpp>
+#if TESERRA_HAS_ASSETS
+#include <teserra/scene/property_animation.hpp>
+#endif
 #include <teserra/scene/timers.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/scene/tween.hpp>
@@ -57,6 +60,18 @@ Scene::Scene(std::string name)
     ecs::addEvents<TweenFinished>(m_world);
     ecs::addEvents<TimerFinished>(m_world);
     ecs::addEvents<StateChanged>(m_world);
+#if TESERRA_HAS_ASSETS
+    // Clips that animate fields by name: the App points the context at its schema.
+    m_world.insertResource<AnimationContext>();
+    ecs::addEvents<ClipFinished>(m_world);
+    m_schedule
+        .add(ecs::Phase::Update, std::string(kPropertyAnimationSystemName),
+             [this](ecs::SystemContext& context) { propertyAnimationSystem(context, m_world); })
+        .writes<AnimationPlayer>()
+        .readsResource<AnimationContext>()
+        .readsResource<Time>()
+        .sendsEvents<ClipFinished>();
+#endif
     // First in Update, with the tweens, so the game's own Update systems see this frame's TimerFinished
     // events.
     m_schedule.add(ecs::Phase::Update, std::string(kTimerSystemName), timerSystem)

@@ -20,6 +20,7 @@
 #include <teserra/scene/localized_text.hpp>
 #include <teserra/scene/post_process.hpp>
 #include <teserra/scene/prefab.hpp>
+#include <teserra/scene/property_animation.hpp>
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/ui.hpp>
@@ -1012,6 +1013,9 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         }
         if (scene::AccessibilitySettings* settings = world.tryResource<scene::AccessibilitySettings>()) {
             *settings = m_accessibility;
+        }
+        if (scene::AnimationContext* animation = world.tryResource<scene::AnimationContext>()) {
+            animation->schema = &m_sceneSchema; // the clips read fields through the App's schema
         }
         if (scene::LocalizationContext* localization = world.tryResource<scene::LocalizationContext>()) {
             localization->localizer = &m_localizer;
