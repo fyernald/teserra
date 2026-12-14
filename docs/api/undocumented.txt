@@ -1249,6 +1249,14 @@ engine/scene/include/teserra/scene/camera_zoom.hpp: Member kCameraZoomSystemName
 engine/scene/include/teserra/scene/camera_zoom.hpp: Member max (variable) of struct teserra::scene::CameraZoom is not documented.
 engine/scene/include/teserra/scene/camera_zoom.hpp: Member started (variable) of struct teserra::scene::CameraZoom is not documented.
 engine/scene/include/teserra/scene/camera_zoom.hpp: Member velocity (variable) of struct teserra::scene::CameraZoom is not documented.
+engine/scene/include/teserra/scene/captions.hpp: Compound teserra::scene::Caption is not documented.
+engine/scene/include/teserra/scene/captions.hpp: Member clear() noexcept (function) of class teserra::scene::CaptionQueue is not documented.
+engine/scene/include/teserra/scene/captions.hpp: Member direction (variable) of struct teserra::scene::Caption is not documented.
+engine/scene/include/teserra/scene/captions.hpp: Member enabled() const noexcept (function) of class teserra::scene::CaptionQueue is not documented.
+engine/scene/include/teserra/scene/captions.hpp: Member kCaptionSystemName (variable) of namespace teserra::scene is not documented.
+engine/scene/include/teserra/scene/captions.hpp: Member remaining (variable) of struct teserra::scene::Caption is not documented.
+engine/scene/include/teserra/scene/captions.hpp: Member setEnabled(bool enabled) noexcept (function) of class teserra::scene::CaptionQueue is not documented.
+engine/scene/include/teserra/scene/captions.hpp: Member text (variable) of struct teserra::scene::Caption is not documented.
 engine/scene/include/teserra/scene/collision.hpp: Compound teserra::ecs::ComponentFields< teserra::scene::Collider > is not documented.
 engine/scene/include/teserra/scene/collision.hpp: Compound teserra::scene::CollisionState::Box is not documented.
 engine/scene/include/teserra/scene/collision.hpp: Member a (variable) of struct teserra::scene::CollisionEnded is not documented.
@@ -1623,6 +1631,7 @@ engine/scene/include/teserra/scene/ui.hpp: Member entity (variable) of struct te
 engine/scene/include/teserra/scene/ui.hpp: Member grow (variable) of struct teserra::scene::UiLayoutScratch::Item is not documented.
 engine/scene/include/teserra/scene/ui.hpp: Member home (variable) of struct teserra::scene::UiTextEdit is not documented.
 engine/scene/include/teserra/scene/ui.hpp: Member items (variable) of struct teserra::scene::UiLayoutScratch is not documented.
+engine/scene/include/teserra/scene/ui.hpp: Member kMaxUiUserScale (variable) of namespace teserra::scene is not documented.
 engine/scene/include/teserra/scene/ui.hpp: Member kUiLayoutSystemName (variable) of namespace teserra::scene is not documented.
 engine/scene/include/teserra/scene/ui.hpp: Member kUiPointerSystemName (variable) of namespace teserra::scene is not documented.
 engine/scene/include/teserra/scene/ui.hpp: Member kind (variable) of struct teserra::scene::UiContainer is not documented.
@@ -1672,7 +1681,10 @@ engine/scene/include/teserra/scene/ui_widgets.hpp: Member hold (variable) of str
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member hold (variable) of struct teserra::scene::UiProgressBar is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member hovered (variable) of struct teserra::prelude::UiButton is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member hovered (variable) of struct teserra::scene::UiButton is not documented.
+engine/scene/include/teserra/scene/ui_widgets.hpp: Member index (variable) of struct teserra::scene::UiTabIndex is not documented.
+engine/scene/include/teserra/scene/ui_widgets.hpp: Member index (variable) of struct teserra::scene::UiTabPanel is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member kUiProgressSystemName (variable) of namespace teserra::scene is not documented.
+engine/scene/include/teserra/scene/ui_widgets.hpp: Member kUiTabSystemName (variable) of namespace teserra::scene is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member kUiTextInputSystemName (variable) of namespace teserra::scene is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member kUiWidgetSystemName (variable) of namespace teserra::scene is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member nextCodePoint(std::string_view text, usize index) noexcept (function) of namespace teserra::scene is not documented.
