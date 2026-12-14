@@ -11,6 +11,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <array>
 #include <cstddef>
 #include <map>
 #include <memory>
@@ -339,4 +340,60 @@ TEST_CASE("Tiled: broken data fails with the layer and tile", "[assets][tiled]")
     REQUIRE_FALSE(missing.has_value());
     CHECK(missing.error().code == ErrorCode::NotFound);
     CHECK_THAT(missing.error().message, ContainsSubstring("tileset 'assets://tiles/terrain.tsj'"));
+}
+
+// ---- Wang sets (#729) -------------------------------------------------------------------------------------
+
+namespace {
+
+// A map with one embedded tileset of 4 tiles and a mixed Wang set of one color.
+std::string wangMap(std::string_view wangsets) {
+    return std::string(R"({"height":1,"width":1,"tilewidth":16,"tileheight":16,"infinite":false,
+ "layers":[{"data":[1],"height":1,"id":1,"name":"ground","type":"tilelayer","width":1,"x":0,"y":0}],
+ "tilesets":[{"firstgid":1,"name":"grass","image":"grass.png","imagewidth":32,"imageheight":32,
+   "tilewidth":16,"tileheight":16,"columns":2,"tilecount":4,"margin":0,"spacing":0,"wangsets":)") +
+           std::string(wangsets) + "}]}";
+}
+
+} // namespace
+
+TEST_CASE("Tiled: the Wang sets of a tileset are read with their colors and tiles", "[assets][tiled]") {
+    Files files;
+    const Result<TiledMap> map = parse(wangMap(R"([{"name":"ground","type":"mixed",
+        "colors":[{"name":"grass","color":"#ff0000","tile":-1,"probability":1}],
+        "wangtiles":[{"tileid":0,"wangid":[0,0,0,0,0,0,0,0]},
+                     {"tileid":3,"wangid":[1,1,1,1,1,1,1,1]}]}])"),
+                                       files);
+    REQUIRE(map.has_value());
+    REQUIRE(map->tilesets.size() == 1);
+    REQUIRE(map->tilesets[0].wangSets.size() == 1);
+    const TiledWangSet& set = map->tilesets[0].wangSets[0];
+    CHECK(set.name == "ground");
+    CHECK(set.type == "mixed");
+    CHECK(set.colorCount == 1);
+    REQUIRE(set.tiles.size() == 2);
+    CHECK(set.tiles[1].tileId == 3);
+    CHECK(set.tiles[1].wangId == std::array<u8, 8>{1, 1, 1, 1, 1, 1, 1, 1});
+}
+
+TEST_CASE("Tiled: a Wang set that does not read names the tileset, the set and the tile", "[assets][tiled]") {
+    Files files;
+    const auto message = [&](std::string_view wangsets) {
+        const Result<TiledMap> map = parse(wangMap(wangsets), files);
+        return map ? std::string{} : map.error().message;
+    };
+    CHECK_THAT(message(R"([{"name":"g","type":"hexagonal","colors":[{}],"wangtiles":[]}])"),
+               ContainsSubstring("edge, corner or mixed"));
+    CHECK_THAT(
+        message(
+            R"([{"name":"g","type":"edge","colors":[{}],"wangtiles":[{"tileid":9,"wangid":[0,0,0,0,0,0,0,0]}]}])"),
+        ContainsSubstring("tile 9"));
+    CHECK_THAT(
+        message(R"([{"name":"g","type":"edge","colors":[{}],"wangtiles":[{"tileid":1,"wangid":[0,0,0]}]}])"),
+        ContainsSubstring("8 numbers"));
+    CHECK_THAT(
+        message(
+            R"([{"name":"g","type":"edge","colors":[{}],"wangtiles":[{"tileid":1,"wangid":[0,0,0,0,0,0,0,5]}]}])"),
+        ContainsSubstring("0 to 1"));
+    CHECK(message("[]").empty()); // no sets is fine
 }

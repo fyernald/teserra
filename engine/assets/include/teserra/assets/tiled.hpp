@@ -60,6 +60,24 @@ struct TiledTile {
     TiledProperties properties{};
 };
 
+/// A tile of a Wang set: which of its eight positions are the set's colors. `wangId` goes round the tile from
+/// the top: top, top right, right, bottom right, bottom, bottom left, left, top left; 0 is no color, n the
+/// n-th color.
+struct TiledWangTile {
+    /// The tile's index in its tileset, from 0.
+    u32 tileId = 0;
+    std::array<u8, 8> wangId{};
+};
+
+/// A Wang set of a tileset: Tiled's autotiling rule (docs/architecture/renderer.md#terrains). `type` is
+/// "edge", "corner" or "mixed".
+struct TiledWangSet {
+    std::string name{};
+    std::string type{};
+    u32 colorCount = 0;
+    std::vector<TiledWangTile> tiles{};
+};
+
 /// A tileset cut from one image in a grid.
 struct TiledTileset {
     /// The global tile id (gid) of the tileset's first tile; layer data uses gids.
@@ -78,6 +96,8 @@ struct TiledTileset {
     /// The tiles with properties, by id.
     std::vector<TiledTile> tiles{};
     TiledProperties properties{};
+    /// The Wang sets of the tileset.
+    std::vector<TiledWangSet> wangSets{};
 
     /// Whether `gid` is one of this tileset's tiles.
     [[nodiscard]] bool contains(u32 gid) const noexcept {

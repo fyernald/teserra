@@ -98,6 +98,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 - `main` builds with MSVC 19.44 (Visual Studio 2022 17.14) again (#550): components are destroyed with `std::destroy_at` (the explicit destructor call was error C2300 for `ecs::Disabled`), a component's name no longer comes from a loop over a braced list that crashed the compiler (C1001), and a JSON writer test no longer has `` in a raw string. CI builds and tests with it on a `windows-2022` runner.
 - Console completion of arguments (#727, [overview.md](docs/architecture/overview.md#console)): Tab completes names for `help`, `get` and `set`, booleans, and the values a game gives with `Console::setArgumentValues()`.
 - `ecs::EntityPool` asserts, naming the pool, when it would hand out an entity that `World::destroy()` destroyed, instead of failing later in `World::enable()` or, with `RecycleOldest`, returning the dead entity without a word (#563). Release pooled entities instead of destroying them.
+- Tiled Wang sets (#729, [renderer.md](docs/architecture/renderer.md#tilemaps)): the loader reads a tileset's Wang sets and `terrainFromWangSet()` turns an edge or mixed set into an edges or blob `Terrain` with global tile ids.
 - Two profiling zones in one scope compile with Tracy on (#425): `TESERRA_PROFILE_SCOPE` and `TESERRA_PROFILE_FUNCTION` name their Tracy zone by line instead of all `___tracy_scoped_zone`, which failed with C2374 in the profile presets.
 
 ## [0.3.5] - 2026-12-05
