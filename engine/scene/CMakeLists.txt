@@ -7,6 +7,7 @@ if(TARGET teserra_renderer)
         include/teserra/scene/collision_debug.hpp
         include/teserra/scene/crowd_debug.hpp
         include/teserra/scene/flow_field_debug.hpp
+        include/teserra/scene/path_debug.hpp
         include/teserra/scene/parallax.hpp
         include/teserra/scene/particles.hpp
         include/teserra/scene/post_process.hpp
@@ -20,7 +21,7 @@ if(TARGET teserra_renderer)
         include/teserra/scene/ui_widgets.hpp
         include/teserra/scene/view_queries.hpp
     )
-    set(scene_render_sources src/collision_debug.cpp src/crowd_debug.cpp src/flow_field_debug.cpp src/parallax.cpp src/particles.cpp src/render_components.cpp src/render_extraction.cpp src/scene_file_render.cpp src/sprite_animation.cpp src/tiled.cpp src/tileset.cpp src/typed_text.cpp src/ui_widgets.cpp src/view_queries.cpp)
+    set(scene_render_sources src/collision_debug.cpp src/crowd_debug.cpp src/flow_field_debug.cpp src/parallax.cpp src/path_debug.cpp src/particles.cpp src/render_components.cpp src/render_extraction.cpp src/scene_file_render.cpp src/sprite_animation.cpp src/tiled.cpp src/tileset.cpp src/typed_text.cpp src/ui_widgets.cpp src/view_queries.cpp)
 endif()
 
 # Scene files read and write JSON and load assets by path, which needs the assets module that the portable build
@@ -75,6 +76,7 @@ teserra_add_module(scene LAYER 5
         include/teserra/scene/hierarchy.hpp
         include/teserra/scene/lights.hpp
         include/teserra/scene/path_finder.hpp
+        include/teserra/scene/path_follower.hpp
         include/teserra/scene/scene.hpp
         include/teserra/scene/scene_manager.hpp
         include/teserra/scene/state_machine.hpp
@@ -103,6 +105,7 @@ teserra_add_module(scene LAYER 5
         src/crowd.cpp
         src/flow_field.cpp
         src/path_finder.cpp
+        src/path_follower.cpp
         src/timers.cpp
         src/hierarchy.cpp
         src/lights.cpp
