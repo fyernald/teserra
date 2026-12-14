@@ -96,9 +96,9 @@ void addHud(scene::Scene& level, const BusyScene& keep) {
     level.add<scene::UiButton>(slider);
     level.add<scene::UiSlider>(slider);
     level.add<scene::UiProgressBar>(row({184.0F, 16.0F}));
-    const ecs::Entity counter = row({184.0F, 24.0F});
-    level.add<scene::Text>(counter, scene::Text{.text = "Frame 0", .size = 18.0F});
-    level.add<FrameCounter>(counter);
+    const ecs::Entity frameLabel = row({184.0F, 24.0F});
+    level.add<scene::Text>(frameLabel, scene::Text{.text = "Frame 0", .size = 18.0F});
+    level.add<FrameCounter>(frameLabel);
 
     level.systems()
         .add(ecs::Phase::Update, "hud",
