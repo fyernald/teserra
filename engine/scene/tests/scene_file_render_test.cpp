@@ -362,6 +362,23 @@ TEST_CASE("A sprite animation round trips with its sheet, frames and mode, and n
     CHECK(bad.get<SpriteAnimation>(only(bad)).fps == 5.0F);
 }
 
+TEST_CASE("A particle attractor round trips its settings", "[scene][scene_file][render]") {
+    ecs::World world;
+    world.add<ParticleAttractor>(world.create(),
+                                 ParticleAttractor{.strength = -4.0F, .radius = 3.0F, .absorbRadius = 0.5F});
+    const std::string saved = write(world);
+    CHECK(saved.find("\"ParticleAttractor\"") != std::string::npos);
+    CHECK(saved.find("\"enabled\"") == std::string::npos); // a default
+
+    ecs::World loaded;
+    CHECK(read(loaded, saved).skippedMembers == 0);
+    const ParticleAttractor& back = loaded.get<ParticleAttractor>(only(loaded));
+    CHECK(back.strength == -4.0F);
+    CHECK(back.radius == 3.0F);
+    CHECK(back.absorbRadius == 0.5F);
+    CHECK(back.enabled);
+}
+
 TEST_CASE("A particle emitter round trips its settings and starts again", "[scene][scene_file][render]") {
     Registry registry;
     ecs::World world;
@@ -378,6 +395,7 @@ TEST_CASE("A particle emitter round trips its settings and starts again", "[scen
     emitter.localSpace = true;
     emitter.seed = 77;
     emitter.windInfluence = 0.25F;
+    emitter.attractorInfluence = 0.5F;
     emitter.particles.push_back({}); // running state: not saved
     emitter.pendingBurst = 9;
     world.add<ParticleEmitter>(world.create(), emitter);
@@ -399,6 +417,7 @@ TEST_CASE("A particle emitter round trips its settings and starts again", "[scen
     CHECK(back.localSpace);
     CHECK(back.seed == 77);
     CHECK(back.windInfluence == 0.25F);
+    CHECK(back.attractorInfluence == 0.5F);
     CHECK(back.particles.empty());
     CHECK(back.pendingBurst == 0);
     CHECK(write(loaded, countingIds(&registry.assets)) == saved);

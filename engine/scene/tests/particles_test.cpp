@@ -368,3 +368,93 @@ TEST_CASE("Particles: snapping draws them on the pixel grid", "[scene][particles
     CHECK(xs[0] == Approx(-1.13F));
     CHECK(xs[1] == Approx(1.25F));
 }
+
+namespace {
+
+ecs::Entity addAttractor(Fixture& fixture, ParticleAttractor attractor, Vec3 position) {
+    const ecs::Entity entity = fixture.level.spawn();
+    fixture.level.add<Transform>(entity, Transform{.position = position});
+    fixture.level.add<ParticleAttractor>(entity, attractor);
+    return entity;
+}
+
+} // namespace
+
+TEST_CASE("Particles: an attractor pulls those it influences, less the farther they are",
+          "[scene][particles][attractor]") {
+    Fixture fixture;
+    // Strength 10 at the center, nothing at 4 units: 5 at the emitters, 2 units away.
+    addAttractor(fixture, {.strength = 10.0F, .radius = 4.0F}, {2.0F, 0.0F, 0.0F});
+    const ecs::Entity full =
+        fixture.addEmitter({.rate = 0.0F, .lifetime = 100.0F, .speed = 0.0F, .attractorInfluence = 1.0F});
+    const ecs::Entity half =
+        fixture.addEmitter({.rate = 0.0F, .lifetime = 100.0F, .speed = 0.0F, .attractorInfluence = 0.5F});
+    const ecs::Entity none = fixture.addEmitter({.rate = 0.0F, .lifetime = 100.0F, .speed = 0.0F});
+    const ecs::Entity far = fixture.addEmitter(
+        {.rate = 0.0F, .lifetime = 100.0F, .speed = 0.0F, .attractorInfluence = 1.0F}, {-3.0F, 0.0F, 0.0F});
+    for (const ecs::Entity emitter : {full, half, none, far}) {
+        fixture.emitter(emitter).burst(1);
+    }
+    fixture.step(); // emitted
+    fixture.step(0.1F);
+
+    CHECK(fixture.emitter(full).live()[0].velocity.x == Approx(0.5F));
+    CHECK(fixture.emitter(full).live()[0].velocity.y == Approx(0.0F).margin(1.0e-6F));
+    CHECK(fixture.emitter(full).live()[0].position.x == Approx(0.05F));
+    CHECK(fixture.emitter(half).live()[0].velocity.x == Approx(0.25F));
+    CHECK(fixture.emitter(none).live()[0].position == Vec2{0.0F});
+    CHECK(fixture.emitter(far).live()[0].position == Vec2{-3.0F, 0.0F}); // 5 units away: out of reach
+}
+
+TEST_CASE("Particles: a negative strength pushes, and several attractors add up",
+          "[scene][particles][attractor]") {
+    Fixture fixture;
+    addAttractor(fixture, {.strength = -10.0F, .radius = 4.0F}, {2.0F, 0.0F, 0.0F});
+    addAttractor(fixture, {.strength = 10.0F, .radius = 4.0F}, {0.0F, 2.0F, 0.0F});
+    const ecs::Entity entity =
+        fixture.addEmitter({.rate = 0.0F, .lifetime = 100.0F, .speed = 0.0F, .attractorInfluence = 1.0F});
+    fixture.emitter(entity).burst(1);
+    fixture.step();
+    fixture.step(0.1F);
+
+    const Particle& particle = fixture.emitter(entity).live()[0];
+    CHECK(particle.velocity.x == Approx(-0.5F)); // pushed away from the first
+    CHECK(particle.velocity.y == Approx(0.5F));  // pulled toward the second
+}
+
+TEST_CASE("Particles: an attractor swallows those that come close, and only the ones it influences",
+          "[scene][particles][attractor]") {
+    Fixture fixture;
+    const ecs::Entity sink =
+        addAttractor(fixture, {.strength = 0.0F, .radius = 0.0F, .absorbRadius = 0.5F}, {0.2F, 0.0F, 0.0F});
+    const ecs::Entity swallowed =
+        fixture.addEmitter({.rate = 0.0F, .lifetime = 100.0F, .speed = 0.0F, .attractorInfluence = 1.0F});
+    const ecs::Entity kept = fixture.addEmitter({.rate = 0.0F, .lifetime = 100.0F, .speed = 0.0F});
+    fixture.emitter(swallowed).burst(3);
+    fixture.emitter(kept).burst(3);
+    fixture.step();
+    CHECK(fixture.emitter(swallowed).live().size() == 3); // emitted this frame, after the pull
+
+    fixture.step();
+    CHECK(fixture.emitter(swallowed).live().empty());
+    CHECK(fixture.emitter(kept).live().size() == 3);
+
+    // A disabled attractor does nothing.
+    fixture.level.world().get<ParticleAttractor>(sink).enabled = false;
+    fixture.emitter(swallowed).burst(2);
+    fixture.step();
+    fixture.step();
+    CHECK(fixture.emitter(swallowed).live().size() == 2);
+}
+
+TEST_CASE("Particles: attractors leave local-space particles alone", "[scene][particles][attractor]") {
+    Fixture fixture;
+    addAttractor(fixture, {.strength = 10.0F, .radius = 4.0F, .absorbRadius = 0.5F}, {0.2F, 0.0F, 0.0F});
+    const ecs::Entity local = fixture.addEmitter(
+        {.rate = 0.0F, .lifetime = 100.0F, .speed = 0.0F, .localSpace = true, .attractorInfluence = 1.0F});
+    fixture.emitter(local).burst(1);
+    fixture.step();
+    fixture.step();
+    REQUIRE(fixture.emitter(local).live().size() == 1);
+    CHECK(fixture.emitter(local).live()[0].position == Vec2{0.0F});
+}
