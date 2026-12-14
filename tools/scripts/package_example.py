@@ -84,6 +84,7 @@ PACKAGED_EXAMPLES = (
     "demo_game",
     "sound",
     "text",
+    "dialogue",
     "particles",
     "pixel_perfect",
     "tilemap",
@@ -124,6 +125,12 @@ DESCRIPTIONS = {
         "What you should see: lines of text from the engine's default font at several sizes, a centered title, a\n"
         "wrapped paragraph and a frame-time counter, while the camera zooms in and out. The letters should stay\n"
         "sharp at every zoom. Space pauses the zoom, O outlines the text, Escape quits."
+    ),
+    "dialogue": (
+        "What you should see: an elder's line typed out letter by letter. Space shows the rest of a line and then\n"
+        "moves on; at the question, 1, 2 or 3 picks an answer. When the talk is over, R starts it again; the\n"
+        "elder remembers a traveler who comes back. The ` key opens the debug UI, whose Dialogue window shows the\n"
+        "running node and the variables. Escape quits."
     ),
     "sound": (
         "What you should hear: a looping tune from the start. Space plays a blip; Left and Right move it\n"
