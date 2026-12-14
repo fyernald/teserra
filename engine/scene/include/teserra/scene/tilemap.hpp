@@ -21,10 +21,43 @@
 
 namespace teserra::scene {
 
-/// A tile of a tileset: 0 (kNoTile) is no tile, n >= 1 is tile n - 1 of the tileset (Tiled's convention,
-/// without its flip bits).
+/// A tile of a tileset: 0 (kNoTile) is no tile, n >= 1 is tile n - 1 of the tileset (Tiled's convention). The
+/// top three bits are flip flags (kTileFlipX and the others, #750): the tile's art mirrored or turned, as
+/// Tiled stores it. `tileIndex()` is the tile without them; the tileset's contains(), uv() and properties()
+/// read it that way, so a flipped tile is solid or not as its tile is. Compare tiles with `tileIndex(a) ==
+/// tileIndex(b)` when the flags do not matter.
 using TileId = u32;
 inline constexpr TileId kNoTile = 0;
+/// The tile's art mirrored left to right.
+inline constexpr TileId kTileFlipX = 0x80000000U;
+/// The tile's art mirrored top to bottom.
+inline constexpr TileId kTileFlipY = 0x40000000U;
+/// The tile's art turned over its diagonal from the top-left corner to the bottom-right one, before the
+/// mirrors (a quarter turn clockwise is kTileFlipDiagonal | kTileFlipX).
+inline constexpr TileId kTileFlipDiagonal = 0x20000000U;
+/// The flags of a TileId.
+inline constexpr TileId kTileFlagMask = kTileFlipX | kTileFlipY | kTileFlipDiagonal;
+
+/// The tile of `tile` without its flip flags.
+[[nodiscard]] constexpr TileId tileIndex(TileId tile) noexcept {
+    return tile & ~kTileFlagMask;
+}
+
+/// Where the corner `corner` of a drawn tile is in the tile's art: both in the unit square with the origin at
+/// the top-left corner, y down. The flags turn the art, so the corner of the screen shows another point of
+/// it.
+[[nodiscard]] constexpr Vec2 tileArtCorner(TileId tile, Vec2 corner) noexcept {
+    if ((tile & kTileFlipY) != 0) {
+        corner.y = 1.0F - corner.y;
+    }
+    if ((tile & kTileFlipX) != 0) {
+        corner.x = 1.0F - corner.x;
+    }
+    if ((tile & kTileFlipDiagonal) != 0) {
+        corner = {corner.y, corner.x};
+    }
+    return corner;
+}
 
 /// Width and height of a chunk, in tiles.
 inline constexpr i32 kTilemapChunkSize = 32;

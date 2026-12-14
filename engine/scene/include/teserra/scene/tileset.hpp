@@ -56,13 +56,18 @@ public:
     /// Number of tiles: valid ids are 1 to tileCount().
     [[nodiscard]] usize tileCount() const noexcept { return m_sheet.regions().size(); }
 
-    /// Whether `tile` names a tile of this set (kNoTile does not).
-    [[nodiscard]] bool contains(TileId tile) const noexcept { return tile != kNoTile && tile <= tileCount(); }
+    /// Whether `tile` names a tile of this set (kNoTile does not); the flip flags do not count.
+    [[nodiscard]] bool contains(TileId tile) const noexcept {
+        tile = tileIndex(tile);
+        return tile != kNoTile && tile <= tileCount();
+    }
 
-    /// The UVs of `tile`, top-left origin; asserts that the tileset contains it.
+    /// The UVs of `tile` (without a flip: see tileArtCorner()), top-left origin; asserts that the tileset
+    /// contains it.
     [[nodiscard]] renderer::UvRect uv(TileId tile) const;
 
-    /// The properties of `tile`; the defaults for kNoTile, unknown tiles and tiles without properties.
+    /// The properties of `tile` (its flip flags do not count); the defaults for kNoTile, unknown tiles and
+    /// tiles without properties.
     [[nodiscard]] const TileProperties& properties(TileId tile) const noexcept;
 
     [[nodiscard]] bool isSolid(TileId tile) const noexcept { return properties(tile).solid; }

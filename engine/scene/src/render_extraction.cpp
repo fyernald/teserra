@@ -85,15 +85,20 @@ void writeChunkVertices(const TilemapChunk& chunk, IVec2 chunkCoord, Vec2 tileSi
             const renderer::UvRect uv = tileset.uv(tile);
             const Vec2 uvMin = uv.min + uvInset;
             const Vec2 uvMax = uv.max - uvInset;
-            const auto corner = [&](f32 px, f32 py, f32 u, f32 v) {
+            // The corner of the screen quad at (cx, cy) in the unit square (origin top-left) shows that point
+            // of the tile's art, turned by the tile's flip flags.
+            const auto corner = [&](f32 px, f32 py, f32 cx, f32 cy) {
+                const Vec2 art = tileArtCorner(tile, {cx, cy});
                 vertices.push_back(
-                    {.position = Vec3{world * Vec4{px, py, 0.0F, 1.0F}}, .uv = {u, v}, .color = color});
+                    {.position = Vec3{world * Vec4{px, py, 0.0F, 1.0F}},
+                     .uv = {uvMin.x + (art.x * (uvMax.x - uvMin.x)), uvMin.y + (art.y * (uvMax.y - uvMin.y))},
+                     .color = color});
             };
             // Top-left, bottom-left, bottom-right, top-right; UVs have their origin at the top-left.
-            corner(min.x, max.y, uvMin.x, uvMin.y);
-            corner(min.x, min.y, uvMin.x, uvMax.y);
-            corner(max.x, min.y, uvMax.x, uvMax.y);
-            corner(max.x, max.y, uvMax.x, uvMin.y);
+            corner(min.x, max.y, 0.0F, 0.0F);
+            corner(min.x, min.y, 0.0F, 1.0F);
+            corner(max.x, min.y, 1.0F, 1.0F);
+            corner(max.x, max.y, 1.0F, 0.0F);
         }
     }
 }
