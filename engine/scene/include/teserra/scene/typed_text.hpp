@@ -69,6 +69,7 @@ struct TypedText { // NOLINT(bugprone-exception-escape): the implicit move of th
 
 /// Sent when the last character of a TypedText shows, once for each text, also after skip().
 struct TypedTextFinished {
+    /// The entity whose text is complete.
     ecs::Entity entity{};
 };
 
