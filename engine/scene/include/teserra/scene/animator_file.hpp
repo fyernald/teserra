@@ -1,0 +1,58 @@
+#pragma once
+
+// Animators from JSON (docs/architecture/ecs.md#animator, part of #589): a designer edits the states and the
+// transitions, the game supplies the clips. The clips are named in the file and looked up in the
+// AnimatorClips that the game fills, from clip files or code.
+//
+//   {"version": 1,
+//    "states": [{"name": "idle", "clip": "idle"},
+//               {"name": "run", "clip": "run", "speed": 1.5},
+//               {"name": "attack", "clip": "attack"}],
+//    "transitions": [
+//        {"from": "idle", "to": "run", "blendSeconds": 0.15,
+//         "when": [{"var": "speed", "op": ">", "value": 0.1}]},
+//        {"from": "run", "to": "idle", "blendSeconds": 0.15,
+//         "when": [{"var": "speed", "op": "<=", "value": 0.1}]},
+//        {"from": "*", "to": "attack",
+//         "when": [{"var": "attack", "op": "==", "value": true, "consume": true}]},
+//        {"from": "attack", "to": "idle", "waitForEnd": true, "blendSeconds": 0.1}]}
+//
+//   AnimatorClips clips{{"idle", idleClip}, {"run", runClip}, {"attack", attackClip}};
+//   const Result<AnimatorDef> def = parseAnimatorDef(text, clips);
+//   level.add<Animator>(hero, Animator{std::make_shared<AnimatorDef>(std::move(*def))});
+//
+// The first state is the one an animator starts in. A transition from "*" leaves every state. A condition is
+// a comparison of a parameter, as in dialogue files; "consume" makes it a trigger. Needs the assets module
+// (JSON).
+
+#include <teserra/core/result.hpp>
+#include <teserra/core/types.hpp>
+#include <teserra/scene/animator.hpp>
+#include <teserra/scene/property_animation.hpp>
+
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <string_view>
+
+namespace teserra::scene {
+
+/// The version of animator files this engine reads.
+inline constexpr i64 kAnimatorFileVersion = 1;
+
+/// The `from` of a transition in an animator file that leaves every state (kAnyAnimatorState).
+inline constexpr std::string_view kAnyAnimatorStateName = "*";
+
+/// The clips an animator file may name, by the name the file gives them.
+using AnimatorClips = std::map<std::string, std::shared_ptr<const PropertyClip>, std::less<>>;
+
+/// Reads an animator file. Errors name the state or the transition (`states[1]`, `transitions[2].when[0]`):
+/// not a JSON object of version 1, no states, a state without a name, two states with the same name or one
+/// called "*", a clip that is not in `clips`, a speed that is not a number, a transition whose `from` or `to`
+/// names no state, a condition that is not a comparison of a parameter (`var`, `op`, `value`), a consumed
+/// condition whose value is not a boolean, a `blendSeconds` that is not 0 or more, a `waitForEnd` that is not
+/// a boolean.
+[[nodiscard]] Result<AnimatorDef> parseAnimatorDef(std::string_view json, const AnimatorClips& clips);
+
+} // namespace teserra::scene
