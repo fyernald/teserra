@@ -252,7 +252,8 @@ f32 uiScale(const UiSettings& settings, UVec2 outputSize) noexcept {
     if (outputSize.x == 0 || outputSize.y == 0 || !(settings.referenceHeight > 0.0F)) {
         return 0.0F;
     }
-    const f32 scale = static_cast<f32>(outputSize.y) / settings.referenceHeight;
+    const f32 user = std::clamp(settings.userScale, kMinUiUserScale, kMaxUiUserScale);
+    const f32 scale = static_cast<f32>(outputSize.y) / settings.referenceHeight * user;
     return settings.integerScale ? std::max(std::floor(scale), 1.0F) : scale;
 }
 
