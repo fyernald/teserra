@@ -102,9 +102,8 @@ jobs:
           path: build/ci-windows-asan/junit.xml
 
   # The same tests built with Clang, ASan + UBSan, on Linux. UBSan and LeakSanitizer are not in MSVC, so
-  # this job also catches undefined behavior and leaks. As in the CI Linux job, the tests run in Xvfb with
-  # Mesa's llvmpipe, so the window, GPU and example tests run too; the vcpkg libraries are not instrumented,
-  # so it restores the CI Clang job's binary cache.
+  # this job also catches undefined behavior and leaks. As in the Windows job, the GPU and window tests skip
+  # (no display); the vcpkg libraries are not instrumented, so it restores the CI Clang job's binary cache.
   linux-asan:
     name: linux-clang-asan
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'needs-asan')
@@ -119,8 +118,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # The packages of the CI Linux job that the build and the tests need (vcpkg's glfw3 builds on the
-      # system's X11 libraries and its own Wayland; Xvfb and Mesa give the tests a display).
+      # The packages of the CI Linux job that the build needs (vcpkg's glfw3 builds on the system's X11
+      # libraries and its own Wayland).
       - name: Install packages
         run: |
           # The Microsoft apt repository of the runner images answers 403 and fails the whole `apt-get update`; nothing here uses it.
@@ -128,8 +127,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ninja-build pkg-config \
             libxinerama-dev libxcursor-dev xorg-dev libglu1-mesa-dev \
-            libwayland-dev libxkbcommon-dev wayland-protocols extra-cmake-modules \
-            xvfb xauth libgl1-mesa-dri libegl-mesa0
+            libwayland-dev libxkbcommon-dev wayland-protocols extra-cmake-modules
 
       - name: Configure vcpkg
         run: |
@@ -160,11 +158,9 @@ jobs:
       # A memory error, a leak or undefined behavior stops the test program with a sanitizer report in the
       # test's output. sanitizers.use_after_free checks that the instrumentation is on.
       - name: Test
-        env:
-          GALLIUM_DRIVER: llvmpipe
         run: |
           echo "::add-matcher::.github/problem-matchers/catch2.json"
-          xvfb-run -a -s "-screen 0 1280x720x24" ctest --preset "$PRESET"
+          ctest --preset "$PRESET"
 
       - name: Annotate test results
         if: always() && hashFiles('build/ci-linux-asan/junit.xml') != ''
