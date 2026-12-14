@@ -97,6 +97,23 @@ struct ActionState {
     f32 value = 0.0F;
     /// A 2D axis: the direction, +Y up, length up to 1. Zero for the other kinds.
     Vec2 vector{0.0F};
+    /// A button with a hold time (ButtonBehavior::holdSeconds): how far the hold has come, 0 to 1, for a ring
+    /// that fills while the player holds. 0 for an action without one, and 1 once it went down.
+    f32 holdProgress = 0.0F;
+};
+
+/// How a button action turns the input into its state, for players who cannot hold a key or hit one by
+/// accident (accessibility, #610). The default is what the input does.
+struct ButtonBehavior {
+    /// Each press flips the action: down until pressed again, so a held action (sprint, aim) needs no held
+    /// key.
+    bool toggle = false;
+    /// Seconds the input must be held before the action goes down: a confirm that a slip of the finger does
+    /// not make. 0 for none. With `toggle`, the flip comes when the hold completes. Needs update() to be
+    /// given the frame's delta.
+    f32 holdSeconds = 0.0F;
+
+    friend bool operator==(const ButtonBehavior&, const ButtonBehavior&) = default;
 };
 
 /// The definition of an action: its name, its kind and the sources of that kind.
@@ -151,7 +168,13 @@ public:
     [[nodiscard]] std::optional<u32> gamepad() const noexcept { return m_gamepad; }
 
     /// Reads every action's sources from `input`: call it once per frame, after the frame's events.
-    void update(const Input& input);
+    /// `deltaSeconds` is the frame's length, which a hold time counts (0 where there is none).
+    void update(const Input& input, f32 deltaSeconds = 0.0F);
+
+    /// How a button action turns the input into its state (see ButtonBehavior). Asserts the action is a
+    /// button.
+    void setBehavior(ActionId id, ButtonBehavior behavior);
+    [[nodiscard]] ButtonBehavior behavior(ActionId id) const;
 
     [[nodiscard]] const ActionState& state(ActionId id) const;
     [[nodiscard]] bool isDown(ActionId id) const { return state(id).down; }
@@ -177,9 +200,17 @@ private:
         ActionDefinition definition;
         ActionDefinition defaults;
         ActionState state;
+        ButtonBehavior behavior;
+        // The state of a button behind its behavior: held long enough, and flipped.
+        f32 heldSeconds = 0.0F;
+        bool held = false;
+        bool toggled = false;
     };
 
     [[nodiscard]] ActionId add(std::string name, ActionKind kind);
+    // Turns the raw state of a button into the one its behavior asks for; returns whether a press edge
+    // between two polls still counts.
+    static bool applyBehavior(Action& action, ActionState& next, bool edgePressed, f32 deltaSeconds);
     [[nodiscard]] ActionId requireId(std::string_view name) const;
     [[nodiscard]] Action& at(ActionId id);
     [[nodiscard]] const Action& at(ActionId id) const;

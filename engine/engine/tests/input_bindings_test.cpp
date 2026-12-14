@@ -182,3 +182,49 @@ TEST_CASE("Input bindings: a missing file, a corrupt one and another version lea
     CHECK(game.actions.definition(game.jump).buttons ==
           std::vector<ActionSource>{Key::Space, GamepadButton::South});
 }
+
+TEST_CASE("Input bindings: a toggle and a hold time are saved, and a plain action writes neither",
+          "[engine][input_bindings]") {
+    test::MemoryFileSystem files;
+    files.addDirectory("/user/game");
+    assets::MountTable mounts{files};
+    REQUIRE(mounts.mount("user", "/user/game"));
+    const assets::SaveData file{mounts, "user://input.json"};
+    Game player;
+    player.actions.setBehavior(player.jump, {.toggle = true, .holdSeconds = 0.4F});
+    REQUIRE(saveInputBindings(player.actions, file).has_value());
+
+    Game later;
+    const InputBindingsReport report = loadInputBindings(later.actions, file);
+    CHECK(report.applied == 3);
+    CHECK(report.skipped == 0);
+    CHECK(later.actions.behavior(later.jump) == ButtonBehavior{.toggle = true, .holdSeconds = 0.4F});
+
+    // An action the player left alone has no behavior keys, and keeps what the game gave it.
+    Game plain;
+    plain.actions.setBehavior(plain.jump, {.toggle = true});
+    const assets::SaveData other{mounts, "user://plain.json"};
+    Game untouched;
+    REQUIRE(saveInputBindings(untouched.actions, other).has_value());
+    const InputBindingsReport again = loadInputBindings(plain.actions, other);
+    CHECK(again.applied == 3);
+    CHECK(plain.actions.behavior(plain.jump) == ButtonBehavior{.toggle = true});
+}
+
+TEST_CASE("Input bindings: a behavior that is not a boolean and a number is skipped whole",
+          "[engine][input_bindings]") {
+    const test::LogCapture logs;
+    test::MemoryFileSystem files;
+    files.addDirectory("/user/game");
+    assets::MountTable mounts{files};
+    REQUIRE(mounts.mount("user", "/user/game"));
+    files.addTextFile("/user/game/input.json",
+                      R"({"version": 1, "actions": {"jump": {"buttons": ["Key:J"], "toggle": "yes"}}})");
+    Game player;
+    const InputBindingsReport report =
+        loadInputBindings(player.actions, assets::SaveData{mounts, "user://input.json"});
+    CHECK(report.skipped == 1);
+    CHECK(player.actions.definition(player.jump).buttons ==
+          std::vector<ActionSource>{Key::Space, GamepadButton::South}); // the defaults stay
+    CHECK(player.actions.behavior(player.jump) == ButtonBehavior{});
+}
