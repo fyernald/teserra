@@ -251,3 +251,110 @@ TEST_CASE("UI widgets: nine-slice corners keep their size at any panel size", "[
         CHECK(corners == 4);
     }
 }
+
+// ---- toggles (#710) ---------------------------------------------------------------------------------------
+
+namespace {
+
+// Click the button at `ui` with the mouse: a press and a release on it, over two frames.
+void click(Fixture& fixture, Vec2 ui) {
+    fixture.mouse(ui);
+    fixture.frame();
+    fixture.screen().mousePressed = true;
+    fixture.screen().mouseDown = true;
+    fixture.frame();
+    fixture.screen().mouseDown = false;
+    fixture.screen().mouseReleased = true;
+    fixture.frame();
+}
+
+std::vector<UiToggled> drain(Fixture& fixture, ecs::EventCursor& cursor) {
+    std::vector<UiToggled> events;
+    fixture.level.world().resource<ecs::Events<UiToggled>>().read(
+        cursor, [&](const UiToggled& event) { events.push_back(event); });
+    return events;
+}
+
+} // namespace
+
+TEST_CASE("UI toggles: a click or confirm flips it and sends the new state once", "[scene][ui]") {
+    Fixture fixture;
+    const ecs::Entity box = fixture.button({100.0F, 100.0F});
+    fixture.level.add<UiToggle>(box);
+    fixture.layout();
+    ecs::EventCursor cursor = fixture.level.world().resource<ecs::Events<UiToggled>>().latest();
+
+    click(fixture, {120.0F, 110.0F});
+    CHECK(fixture.level.world().get<UiToggle>(box).on);
+    std::vector<UiToggled> events = drain(fixture, cursor);
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].entity == box);
+    CHECK(events[0].on);
+    fixture.frame();
+    CHECK(drain(fixture, cursor).empty()); // not again on the next frame
+
+    click(fixture, {120.0F, 110.0F});
+    CHECK_FALSE(fixture.level.world().get<UiToggle>(box).on);
+    events = drain(fixture, cursor);
+    REQUIRE(events.size() == 1);
+    CHECK_FALSE(events[0].on);
+
+    // The focused toggle flips on confirm, with no mouse.
+    fixture.mouse({0.0F, 0.0F});
+    fixture.screen().confirm = true;
+    fixture.frame();
+    CHECK(fixture.level.world().get<UiToggle>(box).on);
+    CHECK(drain(fixture, cursor).size() == 1);
+}
+
+TEST_CASE("UI toggles: a toggle is tinted by its button state and by its on color while on", "[scene][ui]") {
+    Fixture fixture;
+    const ecs::Entity box = fixture.button({100.0F, 100.0F});
+    fixture.level.add<SpriteRenderer>(box);
+    fixture.level.add<UiToggle>(
+        box, UiToggle{.on = false, .onColor = {.r = 0.5F, .g = 1.0F, .b = 1.0F, .a = 1.0F}});
+    fixture.layout();
+    fixture.mouse({0.0F, 0.0F});
+    fixture.frame();
+    const Color off = fixture.level.world().get<SpriteRenderer>(box).tint;
+    fixture.level.world().get<UiToggle>(box).on = true;
+    fixture.frame();
+    const Color on = fixture.level.world().get<SpriteRenderer>(box).tint;
+    CHECK(on.r == Approx(off.r * 0.5F));
+    CHECK(on.g == Approx(off.g));
+    CHECK(on.a == Approx(off.a));
+}
+
+TEST_CASE("UI toggles: toggles of a group are radio buttons, exactly one on", "[scene][ui]") {
+    Fixture fixture;
+    std::array<ecs::Entity, 3> options{};
+    for (usize index = 0; index < options.size(); ++index) {
+        options[index] = fixture.button({100.0F + (150.0F * static_cast<f32>(index)), 100.0F});
+        fixture.level.add<UiToggle>(options[index]);
+        fixture.level.add<UiToggleGroup>(options[index], UiToggleGroup{.group = 7});
+    }
+    const ecs::Entity alone = fixture.button({100.0F, 300.0F}); // a toggle outside the group
+    fixture.level.add<UiToggle>(alone);
+    fixture.layout();
+    ecs::EventCursor cursor = fixture.level.world().resource<ecs::Events<UiToggled>>().latest();
+    const auto on = [&](ecs::Entity entity) { return fixture.level.world().get<UiToggle>(entity).on; };
+
+    click(fixture, {120.0F, 110.0F}); // the first
+    CHECK(on(options[0]));
+    CHECK(drain(fixture, cursor).size() == 1);
+    click(fixture, {420.0F, 110.0F}); // the third: the first goes off
+    CHECK_FALSE(on(options[0]));
+    CHECK(on(options[2]));
+    const std::vector<UiToggled> events = drain(fixture, cursor);
+    REQUIRE(events.size() == 2); // the third on, the first off
+    CHECK(events[0].entity == options[2]);
+    CHECK(events[1].entity == options[0]);
+    CHECK_FALSE(events[1].on);
+    click(fixture, {420.0F, 110.0F}); // a click on the one that is on does nothing
+    CHECK(on(options[2]));
+    CHECK(drain(fixture, cursor).empty());
+
+    click(fixture, {120.0F, 310.0F}); // the one outside the group flips on its own
+    CHECK(on(alone));
+    CHECK(on(options[2]));
+}

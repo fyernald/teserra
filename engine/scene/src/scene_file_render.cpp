@@ -558,6 +558,8 @@ void registerRenderSceneComponents(SceneSchema& schema) {
     schema.add<UiSlider>();
     schema.add<UiProgressBar>();
     schema.add<UiNineSlice>();
+    schema.add<UiToggle>();
+    schema.add<UiToggleGroup>();
 }
 
 } // namespace teserra::scene

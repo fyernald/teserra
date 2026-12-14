@@ -50,6 +50,26 @@ struct UiButton {
 };
 
 /// A button was clicked.
+/// A switch that each click or confirm of its button flips (#710, docs/architecture/ecs.md#ui-toggles): a
+/// checkbox, a toggle, an option of a group. Needs a UiButton on the same entity. While on, its sprite is
+/// also tinted by `onColor` (multiplied with the button's state color), which a checkbox shows as a mark.
+struct UiToggle {
+    bool on = false;
+    Color onColor{.r = 0.6F, .g = 1.0F, .b = 0.6F, .a = 1.0F};
+};
+
+/// Toggles of the same non-zero group id act as radio buttons: turning one on turns the others of the group
+/// off, and a click on the one that is on does nothing, so exactly one stays on.
+struct UiToggleGroup {
+    u32 group = 0;
+};
+
+/// Sent when a toggle changes: by a click or confirm, or because another of its group was turned on.
+struct UiToggled {
+    ecs::Entity entity{};
+    bool on = false;
+};
+
 struct UiClicked {
     ecs::Entity entity{};
 };
@@ -134,6 +154,9 @@ void uiProgressSystem(ecs::SystemContext& context);
 
 TESERRA_COMPONENT(teserra::scene::UiButton, "UiButton");
 TESERRA_COMPONENT(teserra::scene::UiClicked, "UiClicked");
+TESERRA_COMPONENT(teserra::scene::UiToggle, "UiToggle");
+TESERRA_COMPONENT(teserra::scene::UiToggleGroup, "UiToggleGroup");
+TESERRA_COMPONENT(teserra::scene::UiToggled, "UiToggled");
 TESERRA_COMPONENT(teserra::scene::UiSlider, "UiSlider");
 TESERRA_COMPONENT(teserra::scene::UiValueChanged, "UiValueChanged");
 TESERRA_COMPONENT(teserra::scene::UiProgressBar, "UiProgressBar");
@@ -146,5 +169,7 @@ TESERRA_COMPONENT(teserra::scene::UiWidgetState, "UiWidgetState");
 TESERRA_ENUM(teserra::scene::UiFillDirection, LeftToRight, RightToLeft, BottomToTop);
 TESERRA_FIELDS(teserra::scene::UiButton, disabled, normal, hovered, pressed, focused, disabledColor);
 TESERRA_FIELDS(teserra::scene::UiSlider, value, step, fill);
+TESERRA_FIELDS(teserra::scene::UiToggle, on, onColor);
+TESERRA_FIELDS(teserra::scene::UiToggleGroup, group);
 TESERRA_FIELDS(teserra::scene::UiProgressBar, value, fill, trailColor, direction, trailDelay, trailSpeed);
 TESERRA_FIELDS(teserra::scene::UiNineSlice, border, unitsPerTexel);
