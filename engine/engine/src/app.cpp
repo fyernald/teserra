@@ -593,6 +593,11 @@ void App::registerConsole() {
                           m_accessibility.lensEffects, {.saved = true});
     m_console.addVariable("access.uiscale", "the size of the UI and its text, 0.5 to 3",
                           m_accessibility.uiScale, 0.5F, 3.0F, {.saved = true});
+    m_console.addVariable(
+        "access.colorblind", "the color vision correction: 0 off, 1 protanopia, 2 deuteranopia, 3 tritanopia",
+        m_accessibility.colorblind, scene::kColorblindOff, scene::kColorblindTritanopia, {.saved = true});
+    m_console.addVariable("access.colorblindstrength", "how much of the correction is applied, 0 to 1",
+                          m_accessibility.colorblindStrength, 0.0F, 1.0F, {.saved = true});
     m_console.addVariable("access.captions", "whether captions of sounds and speech are shown",
                           m_accessibility.captions, {.saved = true});
     m_console.addVariable("render.lighting", "whether the active scene is drawn with its lights and darkness",
@@ -1617,6 +1622,14 @@ void App::drawRendererWindow() {
                 ImGui::Checkbox("Vignette", &post->vignette.enabled);
                 ImGui::Checkbox("Chromatic aberration", &post->aberration.enabled);
                 ImGui::Checkbox("Distortion", &post->distortion.enabled);
+                ImGui::Checkbox("Color vision", &post->colorVision.enabled);
+                if (post->colorVision.enabled) {
+                    int kind = static_cast<int>(post->colorVision.kind);
+                    ImGui::Combo("Deficiency", &kind, "Protanopia\0Deuteranopia\0Tritanopia\0");
+                    post->colorVision.kind = static_cast<renderer::ColorVisionKind>(kind);
+                    ImGui::Checkbox("Correct instead of simulate", &post->colorVision.correct);
+                    ImGui::SliderFloat("Strength", &post->colorVision.strength, 0.0F, 1.0F);
+                }
             }
         }
         const renderer::DebugPassStats& debug = m_debugPass->stats();

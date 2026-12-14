@@ -2,8 +2,8 @@
 
 // The post-process chain (docs/architecture/renderer.md#post-processing), run by the renderer between the
 // scene's passes and the composite: bloom into the scene target, a graded copy of it, a bent copy of that
-// (the lens effects), and a vignette over whichever of them is presented. Textures and pipelines are created
-// when an effect first needs them.
+// (the lens effects), a vignette over whichever of them is presented, and last a copy through the color
+// vision matrix. Textures and pipelines are created when an effect first needs them.
 
 #include <teserra/core/math.hpp>
 #include <teserra/core/result.hpp>
@@ -45,7 +45,8 @@ private:
         BloomUp,
         Grade,
         Vignette,
-        Lens
+        Lens,
+        Vision
     };
 
     struct Pipeline {
@@ -66,6 +67,7 @@ private:
     struct Constants {
         Vec4 first{0.0F};
         Vec4 second{0.0F};
+        Vec4 third{0.0F}; ///< the color vision matrix's last row
     };
 
     /// The push constants of lens.frag, all there are.
@@ -94,10 +96,12 @@ private:
     void bloom(rhi::CommandList& commands, const FrameTarget& scene, const Bloom& settings);
     /// Writes `current` bent by the lens effects into a copy, and makes that current.
     void lens(rhi::CommandList& commands, FrameTarget& current, const PostProcess& settings);
+    /// Writes `current` through the color vision matrix into a copy, and makes that current.
+    void colorVision(rhi::CommandList& commands, FrameTarget& current, const ColorVision& settings);
 
     rhi::Device& m_device;
     rhi::ShaderModuleHandle m_vertex{};
-    std::array<rhi::ShaderModuleHandle, 5> m_fragments{}; ///< by Step
+    std::array<rhi::ShaderModuleHandle, 6> m_fragments{}; ///< by Step
     rhi::BindGroupLayoutHandle m_textureLayout{};
     rhi::PipelineLayoutHandle m_sampledLayout{};
     rhi::PipelineLayoutHandle m_plainLayout{}; ///< without a texture, for the vignette
@@ -108,9 +112,13 @@ private:
     std::array<Image, kMaxBloomLevels> m_mips{};
     Image m_graded{};
     Image m_lensed{};
+    Image m_seen{}; ///< the picture through the color vision matrix
     /// The texture the lens samples and its group, recreated when it is another.
     rhi::TextureHandle m_lensSource{};
     rhi::BindGroupHandle m_lensGroup{};
+    /// The texture the color vision pass samples and its group, recreated when it is another.
+    rhi::TextureHandle m_visionSource{};
+    rhi::BindGroupHandle m_visionGroup{};
     rhi::TextureHandle m_sceneTexture{};
     rhi::BindGroupHandle m_sceneGroup{};
 };
