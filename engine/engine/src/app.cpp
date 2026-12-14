@@ -17,6 +17,7 @@
 #include <teserra/renderer/sprite_pass.hpp>
 #include <teserra/rhi_null/null_device.hpp>
 #include <teserra/scene/lights.hpp>
+#include <teserra/scene/localized_text.hpp>
 #include <teserra/scene/post_process.hpp>
 #include <teserra/scene/prefab.hpp>
 #include <teserra/scene/render_extraction.hpp>
@@ -299,6 +300,7 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
     }
     TESERRA_LOG_INFO(LogCategory::App, "Machine: {}", platform::describeSystem(platform::systemInfo()));
     TESERRA_TRY(mountAssets());
+    loadLanguages();
     if (m_config.crashReports) {
         // Before the workers start: on Linux only the installing thread gets the alternate signal stack.
         // mountAssets() made the table.
@@ -589,6 +591,8 @@ void App::registerConsole() {
                           m_accessibility.lensEffects, {.saved = true});
     m_console.addVariable("render.lighting", "whether the active scene is drawn with its lights and darkness",
                           m_consoleLighting);
+    m_console.addVariable("game.language", "the language of the game's text, such as en or fr",
+                          m_consoleLanguage, {.saved = true});
     m_console.addVariable("time.scale", "the speed of game time in the active scene, 0 to 4",
                           m_consoleTimeScale, 0.0F, 4.0F);
 }
@@ -685,6 +689,27 @@ void App::saveConsoleConfig() const {
     if (const Result<void> saved = m_mounts->writeFile(m_config.consoleConfigFile, bytes); !saved) {
         TESERRA_LOG_WARN(LogCategory::App, "The console variables were not saved: {}", saved.error());
     }
+}
+
+void App::loadLanguages() {
+    if (m_mounts.has_value()) {
+        for (const std::string& file : m_config.languageFiles) {
+            const Result<std::vector<std::byte>> bytes = m_mounts->readFile(file);
+            if (!bytes) {
+                TESERRA_LOG_WARN(LogCategory::App, "The language file '{}' cannot be read: {}", file,
+                                 bytes.error());
+                continue;
+            }
+            const std::string text(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+            if (const Result<void> added = m_localizer.addLanguage(text); !added) {
+                TESERRA_LOG_WARN(LogCategory::App, "The language file '{}' was not used: {}", file,
+                                 added.error());
+            }
+        }
+    }
+    m_localizer.setFallback(m_config.fallbackLanguage);
+    m_localizer.setLanguage(m_config.language.empty() ? m_config.fallbackLanguage : m_config.language);
+    m_consoleLanguage = m_appliedLanguage = m_localizer.language();
 }
 
 void App::runConsoleFlags() {
@@ -959,6 +984,14 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
             m_consoleStretch = stretchModeName(stretchMode());
         }
     }
+    // The language: the console's `game.language` wins when it changed, else a change through localizer() is
+    // shown in the variable.
+    if (m_consoleLanguage != m_appliedLanguage) {
+        m_localizer.setLanguage(m_consoleLanguage);
+    } else if (m_localizer.language() != m_appliedLanguage) {
+        m_consoleLanguage = m_localizer.language();
+    }
+    m_appliedLanguage = m_localizer.language();
     if (active != nullptr) {
         if (m_consoleTimeScale != m_appliedTimeScale) {
             active->time().setTimeScale(m_consoleTimeScale); // the console's `time.scale` changed
@@ -979,6 +1012,9 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         }
         if (scene::AccessibilitySettings* settings = world.tryResource<scene::AccessibilitySettings>()) {
             *settings = m_accessibility;
+        }
+        if (scene::LocalizationContext* localization = world.tryResource<scene::LocalizationContext>()) {
+            localization->localizer = &m_localizer;
         }
         if (platform::InputActions* actions = world.tryResource<platform::InputActions>()) {
             *actions = m_actions;
