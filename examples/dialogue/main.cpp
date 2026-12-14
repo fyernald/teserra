@@ -1,7 +1,7 @@
 // Dialogue (#682, docs/architecture/ecs.md#dialogue): a conversation from a JSON file walked by a
 // DialogueRunner, its lines typed out by a TypedText, choices picked with the number keys, and the flags it
-// sets saved through user:// so the elder remembers the traveler after a restart. The debug UI (the ` key) has a
-// Dialogue window with the running node and the variables.
+// sets saved through user:// so the elder remembers the traveler after a restart. The debug UI (the ` key)
+// has a Dialogue window with the running node and the variables.
 //
 //   Space or Enter   shows the rest of a line while it types, then moves on
 //   1, 2, 3          picks a choice
