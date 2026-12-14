@@ -61,6 +61,7 @@ teserra_add_module(scene LAYER 5
         include/teserra/scene/accessibility.hpp
         include/teserra/scene/behavior_tree.hpp
         include/teserra/scene/camera_blend.hpp
+        include/teserra/scene/captions.hpp
         include/teserra/scene/camera_follow.hpp
         include/teserra/scene/camera_shake.hpp
         include/teserra/scene/camera_transition.hpp
@@ -91,6 +92,7 @@ teserra_add_module(scene LAYER 5
     SOURCES
         src/behavior_tree.cpp
         src/camera_blend.cpp
+        src/captions.cpp
         src/camera_follow.cpp
         src/camera_shake.cpp
         src/camera_transition.cpp

@@ -13,6 +13,7 @@ teserra_add_test(engine
         default_font_test.cpp
         console_files_test.cpp
         display_settings_test.cpp
+        text_input_app_test.cpp
         localization_app_test.cpp
         scene_reload_test.cpp
         input_bindings_test.cpp
