@@ -44,7 +44,8 @@ Result<std::unique_ptr<PostChain>> PostChain::create(rhi::Device& device) {
     // In the order of Step.
     const std::array blobs{std::span(shaders::kBloomDownFrag),  std::span(shaders::kBloomUpFrag),
                            std::span(shaders::kColorGradeFrag), std::span(shaders::kVignetteFrag),
-                           std::span(shaders::kLensFrag),       std::span(shaders::kColorVisionFrag)};
+                           std::span(shaders::kLensFrag),       std::span(shaders::kColorVisionFrag),
+                           std::span(shaders::kFadeFrag)};
     for (usize i = 0; i < blobs.size(); ++i) {
         TESERRA_TRY_ASSIGN(
             chain->m_fragments[i],
@@ -119,16 +120,16 @@ rhi::GraphicsPipelineHandle PostChain::pipeline(Step step, rhi::Format format) {
                  .dstColor = rhi::BlendFactor::One,
                  .srcAlpha = rhi::BlendFactor::Zero,
                  .dstAlpha = rhi::BlendFactor::One};
-    } else if (step == Step::Vignette) {
+    } else if (step == Step::Vignette || step == Step::Fade) {
         blend = {.enabled = true,
                  .srcColor = rhi::BlendFactor::SrcAlpha,
                  .dstColor = rhi::BlendFactor::OneMinusSrcAlpha,
                  .srcAlpha = rhi::BlendFactor::Zero,
                  .dstAlpha = rhi::BlendFactor::One};
     }
-    const rhi::PipelineLayoutHandle layout = step == Step::Vignette ? m_plainLayout
-                                             : step == Step::Lens   ? m_lensLayout
-                                                                    : m_sampledLayout;
+    const rhi::PipelineLayoutHandle layout = step == Step::Vignette || step == Step::Fade ? m_plainLayout
+                                             : step == Step::Lens                         ? m_lensLayout
+                                                                                          : m_sampledLayout;
     Result<rhi::GraphicsPipelineHandle> created =
         m_device.createGraphicsPipeline({.vertexShader = m_vertex,
                                          .fragmentShader = m_fragments[static_cast<usize>(step)],
@@ -358,6 +359,17 @@ FrameTarget PostChain::run(rhi::CommandList& commands, const FrameTarget& scene,
     }
     if (settings.colorVision.active()) {
         colorVision(commands, current, settings.colorVision);
+    }
+    if (const ScreenFade& fade = settings.fade; fade.active()) {
+        const rhi::GraphicsPipelineHandle drawPipeline = pipeline(Step::Fade, current.format);
+        if (!drawPipeline.isNull()) {
+            commands.pushDebugGroup("Fade");
+            const Constants cover{
+                .first = {fade.color.r, fade.color.g, fade.color.b, std::clamp(fade.amount, 0.0F, 1.0F)}};
+            draw(commands, current.texture, current.size, rhi::LoadOp::Load, drawPipeline, {},
+                 bytesOf(cover));
+            commands.popDebugGroup();
+        }
     }
     commands.popDebugGroup();
     return current;

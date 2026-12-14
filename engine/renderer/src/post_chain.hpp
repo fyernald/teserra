@@ -46,7 +46,8 @@ private:
         Grade,
         Vignette,
         Lens,
-        Vision
+        Vision,
+        Fade
     };
 
     struct Pipeline {
@@ -101,7 +102,7 @@ private:
 
     rhi::Device& m_device;
     rhi::ShaderModuleHandle m_vertex{};
-    std::array<rhi::ShaderModuleHandle, 6> m_fragments{}; ///< by Step
+    std::array<rhi::ShaderModuleHandle, 7> m_fragments{}; ///< by Step
     rhi::BindGroupLayoutHandle m_textureLayout{};
     rhi::PipelineLayoutHandle m_sampledLayout{};
     rhi::PipelineLayoutHandle m_plainLayout{}; ///< without a texture, for the vignette
