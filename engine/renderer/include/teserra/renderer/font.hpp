@@ -59,11 +59,13 @@ public:
     /// this font shows them. A font in the list that has not loaded yet is skipped until it has. Do not list
     /// a font that lists this one: it would keep both alive.
     void setFallbacks(std::vector<assets::Asset<Font>> fonts);
+    /// The fonts set with setFallbacks().
     [[nodiscard]] std::span<const assets::Asset<Font>> fallbacks() const noexcept { return m_fallbacks; }
 
     /// Fills `out` with the fonts to lay a text out with: this one first, then its fallbacks and theirs, each
     /// once, the ones that are not ready left out. At most `kMaxChain` fonts.
     void collectChain(std::vector<const Font*>& out) const;
+    /// The most fonts collectChain() gives.
     static constexpr usize kMaxChain = 8;
 
     /// Logs a warning the first time `codepoint` is missing from the whole chain of a text of this font (once
