@@ -8,7 +8,7 @@
 Doxygen reads the public headers with docs/api/Doxyfile, but warns about every class, struct, member, free
 function and macro without documentation and writes no site: EXTRACT_ALL is off, and every header counts as
 documented, so the free functions and macros it declares are checked too (Doxygen skips those of undocumented
-files). The symbols undocumented when the check came in are listed in docs/api/undocumented.txt, one per line as
+files). Registration macros used at file scope, such as TESERRA_COMPONENT(...), are not symbols and are skipped. The symbols undocumented when the check came in are listed in docs/api/undocumented.txt, one per line as
 `<header>: <Doxygen's warning>`, without line numbers so that edits elsewhere in a header do not matter.
 
 A symbol that is undocumented and not on the list fails the check: new public API comes with its `///`
@@ -39,6 +39,9 @@ LIST_HEADER = """\
 """
 
 _WARNING = re.compile(r"^(?P<path>.*?):(?P<line>\d+): (?:warning: )?(?P<message>.+ is not documented\.)\s*$")
+# A registration macro used at file scope, such as `TESERRA_COMPONENT(Sprite, "Sprite")`, which Doxygen reads as
+# a function of the file. It declares no API (functions are camelBack, ADR-0021), so it needs no documentation.
+_MACRO_CALL = re.compile(r"^Member [A-Z][A-Z0-9_]*\(.*\) \(function\) of file ")
 # docs/api/Doxyfile's INPUT_FILTER: `.md#anchor` links are escaped so Doxygen does not read the `#` as a command.
 _MD_ANCHOR = re.compile(r"[.]md#")
 
@@ -53,7 +56,7 @@ def undocumented(log: str, root: Path) -> list[str]:
     entries = []
     for line in log.splitlines():
         match = _WARNING.match(line)
-        if not match:
+        if not match or _MACRO_CALL.match(match["message"]):
             continue
         path = Path(match["path"])
         if path.is_absolute() and path.is_relative_to(root):

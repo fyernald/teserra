@@ -24,6 +24,23 @@ class CheckApiDocsTest(TreeTestCase):
             "documented.",
         ])
 
+    def test_registration_macros_used_at_file_scope_are_not_symbols(self) -> None:
+        log = (
+            "a.hpp:30: warning: Member TESERRA_COMPONENT(teserra::scene::UiButton, \"UiButton\") (function) of file "
+            "a.hpp is not documented.\n"
+            "a.hpp:31: warning: Member TESERRA_FIELDS(teserra::scene::UiButton, disabled) (function) of file a.hpp is "
+            "not documented.\n"
+            "a.hpp:40: warning: Member nextCodePoint(std::string_view text, usize index) noexcept (function) of "
+            "namespace teserra::scene is not documented.\n"
+            "a.hpp:50: warning: Member TESERRA_LOG_INFO(category,...) (macro definition) of file a.hpp is not "
+            "documented.\n"
+        )
+        self.assertEqual(check_api_docs.undocumented(log, self.root), [
+            "a.hpp: Member TESERRA_LOG_INFO(category,...) (macro definition) of file a.hpp is not documented.",
+            "a.hpp: Member nextCodePoint(std::string_view text, usize index) noexcept (function) of namespace "
+            "teserra::scene is not documented.",
+        ])
+
     def test_a_new_symbol_is_reported_and_a_documented_one_is_noted(self) -> None:
         listed = ["a.hpp: Member x is not documented.", "a.hpp: Member y is not documented."]
         found = ["a.hpp: Member y is not documented.", "b.hpp: Member z is not documented."]
