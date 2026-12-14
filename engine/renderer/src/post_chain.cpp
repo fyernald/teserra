@@ -301,7 +301,7 @@ void PostChain::colorVision(rhi::CommandList& commands, FrameTarget& current, co
     }
     // Row by row: the shader dots each with the color.
     const Mat3 matrix = colorVisionMatrix(settings);
-    const auto row = [&](glm::length_t index) {
+    const auto row = [&](int index) {
         return Vec4{matrix[0][index], matrix[1][index], matrix[2][index], 0.0F};
     };
     const Constants constants{.first = row(0), .second = row(1), .third = row(2)};
