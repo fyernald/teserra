@@ -54,10 +54,20 @@ struct TiledProperties {
 };
 
 /// A tile of a tileset with custom properties (Tiled lists only those).
+/// A frame of an animated tile (#757): another tile of the same tileset and how long it shows.
+struct TiledFrame {
+    /// The tile's index in its tileset, from 0.
+    u32 tileId = 0;
+    /// Seconds the frame shows (Tiled saves milliseconds).
+    f32 seconds = 0.0F;
+};
+
 struct TiledTile {
     /// The tile's index in its tileset, from 0.
     u32 id = 0;
     TiledProperties properties{};
+    /// The frames of an animated tile, in order; empty for a tile that does not move.
+    std::vector<TiledFrame> animation{};
 };
 
 /// A tile of a Wang set: which of its eight positions are the set's colors. `wangId` goes round the tile from
