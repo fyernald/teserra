@@ -67,6 +67,7 @@ struct ParticleAttractor {
     f32 radius = 5.0F;
     /// Particles that come closer than this die, as if swallowed; 0 swallows none.
     f32 absorbRadius = 0.0F;
+    /// False leaves the particles alone, as if the attractor were not there.
     bool enabled = true;
 };
 
