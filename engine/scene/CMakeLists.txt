@@ -31,6 +31,14 @@ if(TARGET teserra_assets)
     set(scene_assets_sources src/behavior_tree_file.cpp src/dialogue.cpp src/localization.cpp src/prefab.cpp src/property_animation.cpp src/scene_file.cpp src/variables_file.cpp)
 endif()
 
+# LocalizedText needs the renderer's Text and the Localizer of the assets module.
+set(scene_localized_headers "")
+set(scene_localized_sources "")
+if(TARGET teserra_renderer AND TARGET teserra_assets)
+    set(scene_localized_headers include/teserra/scene/localized_text.hpp)
+    set(scene_localized_sources src/localized_text.cpp)
+endif()
+
 # AudioSource and AudioListener need the audio module, which the portable build leaves out too.
 set(scene_audio_headers "")
 set(scene_audio_sources "")
@@ -77,6 +85,7 @@ teserra_add_module(scene LAYER 5
         include/teserra/scene/ui.hpp
         ${scene_render_headers}
         ${scene_assets_headers}
+        ${scene_localized_headers}
         ${scene_audio_headers}
     SOURCES
         src/behavior_tree.cpp
@@ -102,6 +111,7 @@ teserra_add_module(scene LAYER 5
         src/ui.cpp
         ${scene_render_sources}
         ${scene_assets_sources}
+        ${scene_localized_sources}
         ${scene_audio_sources}
 )
 

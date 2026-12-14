@@ -36,6 +36,9 @@
 #include <teserra/scene/sprite_animation.hpp>
 #include <teserra/scene/text.hpp>
 #endif
+#if TESERRA_HAS_RENDERER && TESERRA_HAS_ASSETS
+#include <teserra/scene/localized_text.hpp>
+#endif
 
 #include <algorithm>
 #include <utility>
@@ -130,6 +133,15 @@ Scene::Scene(std::string name)
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kCameraShakeSystemName), cameraShakeSystem)
         .writes<CameraShake>()
         .readsResource<Time>();
+#if TESERRA_HAS_RENDERER && TESERRA_HAS_ASSETS
+    // Texts that follow the language; the App points the context at its Localizer.
+    m_world.insertResource<LocalizationContext>();
+    m_schedule.add(ecs::Phase::PostUpdate, std::string(kLocalizedTextSystemName), localizedTextSystem)
+        .writes<LocalizedText>()
+        .writes<Text>()
+        .readsResource<LocalizationContext>()
+        .before(kTransformSystemName);
+#endif
     m_world.insertResource<UiScreen>();
     m_world.insertResource<UiSettings>();
     m_world.insertResource<UiPointer>();
