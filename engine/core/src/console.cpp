@@ -364,6 +364,75 @@ std::vector<std::string> Console::complete(std::string_view prefix) const {
     return names;
 }
 
+void Console::setArgumentValues(std::string_view name, usize index, std::vector<std::string> values) {
+    const auto found = m_entries.find(name);
+    TESERRA_ASSERT(found != m_entries.end(),
+                   "setArgumentValues() names '{}', which is not a command or variable", name);
+    if (found == m_entries.end()) {
+        return;
+    }
+    std::vector<std::vector<std::string>>& all = found->second.argumentValues;
+    if (all.size() <= index) {
+        all.resize(index + 1);
+    }
+    all[index] = std::move(values);
+}
+
+std::vector<std::string> Console::completeArguments(std::span<const std::string> words) const {
+    std::vector<std::string> matches;
+    if (words.size() < 2) {
+        return matches;
+    }
+    const std::string& name = words.front();
+    const usize index = words.size() - 2; // the argument being typed
+    const std::string& prefix = words.back();
+    const auto add = [&](const std::string& value) {
+        if (value.starts_with(prefix)) {
+            matches.push_back(value);
+        }
+    };
+    const auto addNames = [&] {
+        for (const std::string& entry : complete(prefix)) {
+            matches.push_back(entry);
+        }
+    };
+    const auto addBooleans = [&] {
+        for (const char* value : {"false", "off", "on", "true"}) {
+            add(value);
+        }
+    };
+    if (name == "help" || name == "get") {
+        if (index == 0) {
+            addNames();
+        }
+    } else if (name == "set") {
+        if (index == 0) {
+            addNames();
+        } else if (index == 1 && words.size() >= 3) {
+            const auto variable = m_entries.find(words[1]);
+            if (variable != m_entries.end() && std::holds_alternative<Variable>(variable->second.what) &&
+                std::holds_alternative<bool*>(std::get<Variable>(variable->second.what).value)) {
+                addBooleans();
+            }
+        }
+    } else if (const auto found = m_entries.find(name);
+               found != m_entries.end() && (!found->second.flags.cheat || m_cheats)) {
+        const Entry& entry = found->second;
+        if (index < entry.argumentValues.size()) {
+            for (const std::string& value : entry.argumentValues[index]) {
+                add(value);
+            }
+        }
+        if (index == 0 && std::holds_alternative<Variable>(entry.what) &&
+            std::holds_alternative<bool*>(std::get<Variable>(entry.what).value)) {
+            addBooleans();
+        }
+    }
+    std::ranges::sort(matches);
+    matches.erase(std::unique(matches.begin(), matches.end()), matches.end());
+    return matches;
+}
+
 std::string Console::commonPrefix(std::span<const std::string> names) {
     if (names.empty()) {
         return {};

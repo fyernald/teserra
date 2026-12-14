@@ -154,6 +154,15 @@ public:
 
     /// The names that start with `prefix`, sorted. Cheats are listed only while they are enabled.
     [[nodiscard]] std::vector<std::string> complete(std::string_view prefix) const;
+    /// Gives the values that argument `index` (from 0, after the name) of the command `name` completes to,
+    /// for Tab: a player types `spawn gob` and gets `goblin`. A variable needs none for a boolean (true,
+    /// false, on, off).
+    void setArgumentValues(std::string_view name, usize index, std::vector<std::string> values);
+    /// What the word being typed completes to: `words` are the line's words so far (the name first), the last
+    /// being the partial one (empty when the line ends with a space). The names for `help`, `get` and the
+    /// first argument of `set`; the values of a boolean variable for the second of `set` and the first of the
+    /// variable itself; and whatever setArgumentValues() gave. Sorted; cheats only while they are enabled.
+    [[nodiscard]] std::vector<std::string> completeArguments(std::span<const std::string> words) const;
     /// The longest text all of `names` start with: what Tab completes to.
     [[nodiscard]] static std::string commonPrefix(std::span<const std::string> names);
 
@@ -190,6 +199,8 @@ private:
         std::string help;
         ConsoleFlags flags;
         std::variant<Command, Variable> what;
+        // The values each argument completes to, by the index of the argument.
+        std::vector<std::vector<std::string>> argumentValues{};
     };
 
     template <class Tuple, usize... I>

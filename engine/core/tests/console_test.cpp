@@ -254,3 +254,34 @@ TEST_CASE("Console: a duplicate name asserts", "[core][console]") {
     CHECK(message == "The console has 'flag' already");
 }
 #endif
+
+TEST_CASE("Console: arguments complete to the names and values the console knows", "[core][console]") {
+    Console console;
+    bool shadows = false;
+    i32 lives = 3;
+    console.addVariable("render.shadows", "shadows", shadows);
+    console.addVariable("render.scale", "scale", lives, 1, 9);
+    console.addCommand("spawn", "spawns an enemy", [](const std::string&) {});
+    console.addCommand("god", "no damage", [] {}, {.cheat = true});
+    console.setArgumentValues("spawn", 0, {"goblin", "golem", "bat"});
+
+    const auto complete = [&](std::vector<std::string> words) { return console.completeArguments(words); };
+    using Words = std::vector<std::string>;
+    CHECK(complete({"spawn", "go"}) == Words{"goblin", "golem"});
+    CHECK(complete({"spawn", ""}) == Words{"bat", "goblin", "golem"});
+    CHECK(complete({"spawn", "x"}).empty());
+    CHECK(complete({"spawn", "goblin", ""}).empty());               // no values for a second argument
+    CHECK(complete({"render.shadows", "o"}) == Words{"off", "on"}); // a boolean variable
+    CHECK(complete({"render.scale", ""}).empty());                  // a number has no values
+    CHECK(complete({"set", "render.s"}) == Words{"render.scale", "render.shadows"});
+    CHECK(complete({"set", "render.shadows", "t"}) == Words{"true"});
+    CHECK(complete({"set", "render.scale", ""}).empty());
+    CHECK(complete({"get", "ren"}) == Words{"render.scale", "render.shadows"});
+    CHECK(complete({"help", "sp"}) == Words{"spawn"});
+    CHECK(complete({"spawn"}).empty()); // the name itself is completed by complete()
+    CHECK(complete({"nothing", ""}).empty());
+    // Cheats stay out until they are on.
+    CHECK(complete({"get", "go"}).empty());
+    console.setCheatsEnabled(true);
+    CHECK(complete({"get", "go"}) == Words{"god"});
+}

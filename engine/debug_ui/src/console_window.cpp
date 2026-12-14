@@ -52,8 +52,31 @@ void ConsoleHistory::stopWalking() noexcept {
 
 ConsoleCompletion completeConsoleInput(const Console& console, std::string_view input) {
     ConsoleCompletion completion{.text = std::string(input), .candidates = {}};
-    // Only the name at the start: once the line has a space, the console has nothing to offer.
     if (input.find(' ') != std::string_view::npos) {
+        // After the name: the word being typed completes to the values the console knows for that argument.
+        std::vector<std::string> words;
+        usize start = 0;
+        while (start <= input.size()) {
+            const usize end = input.find(' ', start);
+            words.emplace_back(
+                input.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start));
+            if (end == std::string_view::npos) {
+                break;
+            }
+            start = end + 1;
+        }
+        const std::string partial = words.back();
+        std::vector<std::string> values = console.completeArguments(words);
+        if (values.empty()) {
+            return completion;
+        }
+        const std::string before(input.substr(0, input.size() - partial.size()));
+        if (values.size() == 1) {
+            completion.text = before + values.front() + ' ';
+            return completion;
+        }
+        completion.text = before + Console::commonPrefix(values);
+        completion.candidates = std::move(values);
         return completion;
     }
     std::vector<std::string> matches = console.complete(input);
