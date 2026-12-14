@@ -591,6 +591,8 @@ void App::registerConsole() {
                           m_accessibility.flash, 0.0F, 1.0F, {.saved = true});
     m_console.addVariable("access.lens", "whether chromatic aberration and distortion run",
                           m_accessibility.lensEffects, {.saved = true});
+    m_console.addVariable("access.captions", "whether captions of sounds and speech are shown",
+                          m_accessibility.captions, {.saved = true});
     m_console.addVariable("render.lighting", "whether the active scene is drawn with its lights and darkness",
                           m_consoleLighting);
     m_console.addVariable("game.language", "the language of the game's text, such as en or fr",
