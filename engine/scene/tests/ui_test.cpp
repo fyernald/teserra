@@ -309,3 +309,45 @@ TEST_CASE("UiContainer: a container follows its own rect when the screen changes
     fixture.level.run(ecs::Phase::PostUpdate);
     CHECK(counter.count() == 0);
 }
+
+// ---- the player's scale (#724)
+// -----------------------------------------------------------------------------
+
+TEST_CASE("UiSettings: the player's scale multiplies the pixels per unit and shrinks the screen in UI units",
+          "[scene][ui]") {
+    UiSettings settings;
+    const UVec2 output{1280, 720};
+    CHECK(uiScale(settings, output) == Approx(1.0F));
+    CHECK(uiScreenSize(settings, output).x == Approx(1280.0F));
+    settings.userScale = 2.0F;
+    CHECK(uiScale(settings, output) == Approx(2.0F));
+    CHECK(uiScreenSize(settings, output).x == Approx(640.0F));
+    CHECK(uiScreenSize(settings, output).y == Approx(360.0F));
+    // Safe limits: nothing smaller than half or bigger than three times.
+    settings.userScale = 0.1F;
+    CHECK(uiScale(settings, output) == Approx(kMinUiUserScale));
+    settings.userScale = 50.0F;
+    CHECK(uiScale(settings, output) == Approx(kMaxUiUserScale));
+    // Pixel art keeps whole numbers: the product rounds down, at least 1.
+    settings = {.integerScale = true, .userScale = 1.5F};
+    CHECK(uiScale(settings, {1920, 1080}) == Approx(2.0F)); // 1.5 * 1.5 = 2.25
+    CHECK(uiScale(settings, {640, 720}) == Approx(1.0F));
+}
+
+TEST_CASE("UiSettings: anchored rects keep their corners and a container follows when the scale grows",
+          "[scene][ui]") {
+    Fixture fixture;
+    const ecs::Entity corner = fixture.add(UiRect::anchored({1.0F, 1.0F}, {-10.0F, -10.0F}, {100.0F, 40.0F}));
+    const ecs::Entity column = fixture.add(UiRect::filled(0.0F));
+    fixture.level.add<UiContainer>(column, UiContainer{.kind = UiLayoutKind::Vertical});
+    const ecs::Entity row = fixture.add({.size = {0.0F, 50.0F}}, column);
+    fixture.layout();
+    CHECK(fixture.rectOf(corner).position.x + fixture.rectOf(corner).size.x == Approx(1280.0F - 10.0F));
+    fixture.level.world().resource<UiSettings>().userScale = 2.0F;
+    fixture.layout();
+    // The screen is 640 by 360 UI units now: the corner's rect still sits 10 units from the top right, the
+    // same units twice the pixels, and the column fills the smaller screen.
+    CHECK(fixture.rectOf(corner).position.x + fixture.rectOf(corner).size.x == Approx(640.0F - 10.0F));
+    CHECK(fixture.rectOf(corner).position.y + fixture.rectOf(corner).size.y == Approx(360.0F - 10.0F));
+    CHECK(fixture.rectOf(row).size.x == Approx(640.0F));
+}

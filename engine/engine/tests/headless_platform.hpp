@@ -26,8 +26,8 @@ using Journal = std::vector<std::string>;
 
 class HeadlessWindow final : public platform::Window {
 public:
-    HeadlessWindow(platform::WindowDesc desc, Journal* journal)
-        : m_desc(std::move(desc)), m_journal(journal) {}
+    HeadlessWindow(platform::WindowDesc desc, Journal* journal, std::string* clipboard = nullptr)
+        : m_desc(std::move(desc)), m_journal(journal), m_clipboard(clipboard) {}
     // The journal may allocate; running out of memory in a test ends the run anyway.
     ~HeadlessWindow() override { record(m_journal, "window destroyed"); } // NOLINT(bugprone-exception-escape)
 
@@ -45,6 +45,14 @@ public:
     [[nodiscard]] bool isFocused() const override { return true; }
     [[nodiscard]] platform::NativeWindowHandle nativeHandle() const override { return {}; }
     [[nodiscard]] platform::OpenGlContext* openGlContext() override { return nullptr; }
+    [[nodiscard]] std::string clipboardText() const override {
+        return m_clipboard != nullptr ? *m_clipboard : std::string{};
+    }
+    void setClipboardText(std::string_view text) override {
+        if (m_clipboard != nullptr) {
+            *m_clipboard = std::string(text);
+        }
+    }
 
     static void record(Journal* journal, std::string entry) {
         if (journal != nullptr) {
@@ -55,6 +63,7 @@ public:
 private:
     platform::WindowDesc m_desc;
     Journal* m_journal;
+    std::string* m_clipboard;
 };
 
 class HeadlessPlatform final : public platform::Platform {
@@ -77,6 +86,9 @@ public:
         return used;
     }
 
+    /// The text on this platform's pretend clipboard, for tests that copy and paste.
+    [[nodiscard]] std::string& clipboard() noexcept { return m_clipboard; }
+
     /// Delivers `event` from the `poll`-th pollEvents() call, counting from 1 (the first frame).
     void queueEvent(u64 poll, const platform::Event& event) { m_scriptedEvents[poll].push_back(event); }
 
@@ -92,7 +104,7 @@ public:
     [[nodiscard]] Result<std::unique_ptr<platform::Window>>
     createWindow(const platform::WindowDesc& desc) override {
         m_lastWindowDesc = desc;
-        return std::make_unique<HeadlessWindow>(desc, m_journal);
+        return std::make_unique<HeadlessWindow>(desc, m_journal, &m_clipboard);
     }
 
     void pollEvents(platform::EventQueue& queue) override {
@@ -145,6 +157,7 @@ private:
     std::unique_ptr<platform::FileSystem> m_fileSystem = std::make_unique<platform::NativeFileSystem>();
     std::vector<std::chrono::nanoseconds> m_frameTimes{std::chrono::milliseconds{16}};
     std::map<u64, std::vector<platform::Event>> m_scriptedEvents;
+    std::string m_clipboard;
     std::map<u64, std::vector<LiveResize>> m_liveResizes;
     platform::WindowDesc m_lastWindowDesc;
     u64 m_polls = 0;

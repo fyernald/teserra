@@ -10,6 +10,7 @@
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/scene.hpp>
+#include <teserra/scene/text.hpp>
 #include <teserra/scene/ui.hpp>
 
 #include <catch2/catch_approx.hpp>
@@ -19,6 +20,7 @@
 #include <cstddef>
 #include <memory>
 #include <set>
+#include <string>
 #include <vector>
 
 using namespace teserra;
@@ -357,4 +359,228 @@ TEST_CASE("UI toggles: toggles of a group are radio buttons, exactly one on", "[
     click(fixture, {120.0F, 310.0F}); // the one outside the group flips on its own
     CHECK(on(alone));
     CHECK(on(options[2]));
+}
+
+// ---- text input (#714) ------------------------------------------------------------------------------------
+
+namespace {
+
+struct TextFixture : Fixture {
+    TextFixture() {
+        field = button({100.0F, 100.0F}, {200.0F, 30.0F});
+        level.add<UiTextInput>(field, UiTextInput{.placeholder = "name"});
+        level.add<Text>(field);
+        layout();
+        level.world().resource<UiFocus>().focused = field;
+    }
+
+    UiTextInput& input() { return level.world().get<UiTextInput>(field); }
+    std::string shown() { return level.world().get<Text>(field).text; }
+
+    // One frame with `edit` as the keyboard's work; the events of it.
+    void type(UiTextEdit edit) {
+        screen().edit = std::move(edit);
+        frame();
+        screen().edit = {};
+    }
+    void type(std::string text) { type(UiTextEdit{.typed = std::move(text)}); }
+
+    ecs::Entity field;
+};
+
+} // namespace
+
+TEST_CASE(
+    "UI text input: typed text is inserted at the caret and shown, backspace and delete remove code points",
+    "[scene][ui][text_input]") {
+    TextFixture fixture;
+    fixture.frame();
+    CHECK(fixture.shown()
+              .empty()); // a focused empty field shows nothing: the placeholder is for one without focus
+    fixture.type("abc");
+    CHECK(fixture.input().text == "abc");
+    CHECK(fixture.input().cursor == 3);
+    CHECK(fixture.shown() == "abc");
+    fixture.type(UiTextEdit{.left = true});
+    fixture.type("X");
+    CHECK(fixture.input().text == "abXc"); // at the caret, not at the end
+    fixture.type(UiTextEdit{.backspace = true});
+    CHECK(fixture.input().text == "abc");
+    fixture.type(UiTextEdit{.del = true});
+    CHECK(fixture.input().text == "ab");
+    fixture.type(UiTextEdit{.del = true});
+    CHECK(fixture.input().text == "ab"); // nothing after the caret
+    fixture.type(UiTextEdit{.home = true});
+    fixture.type(UiTextEdit{.backspace = true});
+    CHECK(fixture.input().text == "ab"); // nothing before it
+    fixture.type(UiTextEdit{.end = true});
+    CHECK(fixture.input().cursor == 2);
+}
+
+TEST_CASE("UI text input: the caret moves by code points over multi-byte characters",
+          "[scene][ui][text_input]") {
+    TextFixture fixture;
+    fixture.type("a\xC3\xA9\xE2\x82\xAC\xF0\x9F\x99\x82z"); // a, e acute, euro sign, a smiling face, z: 1 + 2
+                                                            // + 3 + 4 + 1 bytes
+    CHECK(fixture.input().text.size() == 11);
+    CHECK(codePointCount(fixture.input().text) == 5);
+    fixture.type(UiTextEdit{.left = true});
+    CHECK(fixture.input().cursor == 10);
+    fixture.type(UiTextEdit{.left = true}); // over the 4-byte face
+    CHECK(fixture.input().cursor == 6);
+    fixture.type(UiTextEdit{.backspace = true}); // the 3-byte euro sign, whole
+    CHECK(fixture.input().text == "a\xC3\xA9\xF0\x9F\x99\x82z");
+    fixture.type(UiTextEdit{.right = true}); // over the face
+    fixture.type(UiTextEdit{.del = true});   // the z
+    CHECK(fixture.input().text == "a\xC3\xA9\xF0\x9F\x99\x82");
+    CHECK(previousCodePoint("\xC3\xA9", 2) == 0);
+    CHECK(nextCodePoint("\xC3\xA9", 0) == 2);
+    CHECK(nextCodePoint("ab", 2) == 2);
+    CHECK(previousCodePoint("ab", 0) == 0);
+}
+
+TEST_CASE("UI text input: shift extends a selection that typing, delete and the arrows then use",
+          "[scene][ui][text_input]") {
+    TextFixture fixture;
+    fixture.type("hello world");
+    fixture.type(UiTextEdit{.left = true, .shift = true});
+    fixture.type(UiTextEdit{.left = true, .shift = true});
+    CHECK(fixture.input().cursor == 9);
+    CHECK(fixture.input().anchor == 11);
+    fixture.type("LD"); // replaces the selection
+    CHECK(fixture.input().text == "hello worLD");
+    fixture.type(UiTextEdit{.selectAll = true});
+    CHECK(fixture.input().anchor == 0);
+    CHECK(fixture.input().cursor == 11);
+    fixture.type(UiTextEdit{.left = true}); // collapses to the low end
+    CHECK(fixture.input().cursor == 0);
+    CHECK(fixture.input().anchor == 0);
+    fixture.type(UiTextEdit{.end = true, .shift = true});
+    fixture.type(UiTextEdit{.backspace = true}); // removes the selection, not one character
+    CHECK(fixture.input().text.empty());
+    fixture.type("xy");
+    fixture.type(UiTextEdit{.home = true, .shift = true});
+    fixture.type(UiTextEdit{.right = true}); // collapses to the high end
+    CHECK(fixture.input().cursor == 2);
+}
+
+TEST_CASE("UI text input: copy and cut go out through the screen and paste comes in",
+          "[scene][ui][text_input]") {
+    TextFixture fixture;
+    fixture.type("hello world");
+    fixture.type(UiTextEdit{.home = true});
+    fixture.type(UiTextEdit{.right = true, .shift = true});
+    fixture.type(UiTextEdit{.right = true, .shift = true});
+    fixture.type(UiTextEdit{.right = true, .shift = true});
+    fixture.type(UiTextEdit{.right = true, .shift = true});
+    fixture.type(UiTextEdit{.right = true, .shift = true});
+    fixture.screen().edit = UiTextEdit{.copy = true};
+    fixture.frame();
+    CHECK(fixture.screen().copied == "hello");
+    CHECK(fixture.input().text == "hello world"); // copy changes nothing
+    fixture.screen().edit = UiTextEdit{.cut = true};
+    fixture.frame();
+    CHECK(fixture.screen().copied == "hello");
+    CHECK(fixture.input().text == " world");
+    fixture.screen().edit = {};
+    fixture.frame();
+    CHECK(fixture.screen().copied.empty()); // nothing to copy the frame after
+    fixture.type(UiTextEdit{.end = true});
+    fixture.type(UiTextEdit{.paste = true, .pasteText = "!\xC3\xA9"});
+    CHECK(fixture.input().text == " world!\xC3\xA9");
+    // A copy with nothing selected copies nothing.
+    fixture.screen().edit = UiTextEdit{.copy = true};
+    fixture.frame();
+    CHECK(fixture.screen().copied.empty());
+}
+
+TEST_CASE("UI text input: the most characters a field holds, whole code points", "[scene][ui][text_input]") {
+    TextFixture fixture;
+    fixture.input().maxChars = 4;
+    fixture.type("ab\xC3\xA9");
+    CHECK(codePointCount(fixture.input().text) == 3);
+    fixture.type("cdef"); // room for one more
+    CHECK(fixture.input().text == "ab\xC3\xA9"
+                                  "c");
+    fixture.type(UiTextEdit{.paste = true, .pasteText = "zzz"});
+    CHECK(codePointCount(fixture.input().text) == 4);
+    fixture.type(UiTextEdit{.backspace = true});
+    fixture.type(
+        UiTextEdit{.paste = true, .pasteText = "\xC3\xA9\xC3\xA9"}); // two 2-byte characters, room for one
+    CHECK(fixture.input().text == "ab\xC3\xA9\xC3\xA9");
+}
+
+TEST_CASE("UI text input: changes and submits are events, left and right do not move the focus, and an "
+          "unfocused field "
+          "shows its placeholder",
+          "[scene][ui][text_input]") {
+    TextFixture fixture;
+    const ecs::Entity other = fixture.button({400.0F, 100.0F});
+    fixture.layout();
+    ecs::EventCursor changes = fixture.level.world().resource<ecs::Events<UiTextChanged>>().latest();
+    ecs::EventCursor submits = fixture.level.world().resource<ecs::Events<UiTextSubmitted>>().latest();
+    const auto count = [&](auto& cursor, auto type) {
+        usize total = 0;
+        fixture.level.world().resource<ecs::Events<decltype(type)>>().read(cursor,
+                                                                           [&](const auto&) { ++total; });
+        return total;
+    };
+    fixture.type("a");
+    CHECK(count(changes, UiTextChanged{}) == 1);
+    fixture.type(UiTextEdit{.left = true}); // moving the caret is not a change
+    CHECK(count(changes, UiTextChanged{}) == 0);
+    fixture.screen().navRight = true; // the same key: the focus stays on the field
+    fixture.type(UiTextEdit{.right = true});
+    CHECK(fixture.level.world().resource<UiFocus>().focused == fixture.field);
+    fixture.screen().confirm = true;
+    fixture.frame();
+    CHECK(count(submits, UiTextSubmitted{}) == 1);
+    // Focus elsewhere: the empty field shows its placeholder again.
+    fixture.input().text.clear();
+    fixture.input().cursor = fixture.input().anchor = 0;
+    fixture.level.world().resource<UiFocus>().focused = other;
+    fixture.frame();
+    CHECK(fixture.shown() == "name");
+}
+
+// ---- tabs (#716) ------------------------------------------------------------------------------------------
+
+TEST_CASE("UI tabs: the panel of the tab that is on shows, and the others hide, in the frame of the click",
+          "[scene][ui][tabs]") {
+    Fixture fixture;
+    constexpr u32 kBar = 3;
+    std::array<ecs::Entity, 3> tabs{};
+    std::array<ecs::Entity, 3> panels{};
+    for (u32 index = 0; index < 3; ++index) {
+        tabs[index] = fixture.button({100.0F + (110.0F * static_cast<f32>(index)), 600.0F}, {100.0F, 30.0F});
+        fixture.level.add<UiToggle>(tabs[index], UiToggle{.on = index == 0});
+        fixture.level.add<UiToggleGroup>(tabs[index], UiToggleGroup{.group = kBar});
+        fixture.level.add<UiTabIndex>(tabs[index], UiTabIndex{.index = index});
+        panels[index] = fixture.level.spawn();
+        fixture.level.add<UiRect>(panels[index], UiRect::filled(20.0F));
+        fixture.level.add<UiTabPanel>(panels[index], UiTabPanel{.group = kBar, .index = index});
+    }
+    fixture.layout();
+    fixture.frame();
+    const auto shown = [&](u32 index) { return fixture.level.world().get<UiRect>(panels[index]).visible; };
+    CHECK(shown(0));
+    CHECK_FALSE(shown(1));
+    CHECK_FALSE(shown(2));
+
+    click(fixture, {370.0F, 610.0F}); // the third tab
+    CHECK_FALSE(shown(0));
+    CHECK_FALSE(shown(1));
+    CHECK(shown(2));
+    click(fixture, {260.0F, 610.0F}); // the second
+    CHECK_FALSE(shown(2));
+    CHECK(shown(1));
+    click(fixture, {260.0F, 610.0F}); // the one that is on stays on: a radio button
+    CHECK(shown(1));
+
+    // A panel of another bar is not touched, and one with no tab that is on hides.
+    const ecs::Entity stranger = fixture.level.spawn();
+    fixture.level.add<UiRect>(stranger, UiRect::filled(0.0F));
+    fixture.level.add<UiTabPanel>(stranger, UiTabPanel{.group = 99, .index = 0});
+    fixture.frame();
+    CHECK_FALSE(fixture.level.world().get<UiRect>(stranger).visible);
 }
