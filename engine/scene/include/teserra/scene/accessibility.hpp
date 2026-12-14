@@ -30,6 +30,10 @@ struct AccessibilitySettings {
     /// Whether captions of sounds and speech are shown (CaptionQueue): off by default, a player turns them
     /// on.
     bool captions = false;
+    /// The share of the particles of every emitter that are emitted, 0 to 1 (#754): of its rate and of its
+    /// bursts, so a player who wants less motion gets fewer sparks and puffs. Particles that are alive are
+    /// not removed.
+    f32 particles = 1.0F;
     /// The size of the UI and its text, 0.5 to 3: the App puts it into every scene's UiSettings::userScale.
     f32 uiScale = 1.0F;
     /// The color vision correction (#744) for the player: 0 off, 1 protanopia, 2 deuteranopia, 3 tritanopia
@@ -39,12 +43,14 @@ struct AccessibilitySettings {
     /// How much of the correction is applied, 0 to 1.
     f32 colorblindStrength = 1.0F;
 
-    /// The settings for players who want less motion: no shake, flashes at a quarter and no lens effects.
+    /// The settings for players who want less motion: no shake, flashes and particles at a quarter and no
+    /// lens effects.
     [[nodiscard]] static constexpr AccessibilitySettings reducedMotion() noexcept {
         return {.shake = 0.0F,
                 .flash = 0.25F,
                 .lensEffects = false,
                 .captions = false,
+                .particles = 0.25F,
                 .uiScale = 1.0F,
                 .colorblind = kColorblindOff,
                 .colorblindStrength = 1.0F};
