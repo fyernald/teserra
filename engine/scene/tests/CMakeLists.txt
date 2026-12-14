@@ -32,6 +32,7 @@ teserra_add_test(scene
         captions_test.cpp
         collision_test.cpp
         crowd_test.cpp
+        determinism_test.cpp
         flow_field_test.cpp
         path_finder_test.cpp
         time_test.cpp
