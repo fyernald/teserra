@@ -121,7 +121,9 @@ enum class ColorVisionKind : u8 {
 /// it shows what someone with the deficiency sees (a check for developers); with it on, it shifts the colors
 /// they confuse toward ones they can tell apart (an option for players).
 struct ColorVision {
+    /// Whether the effect runs.
     bool enabled = false;
+    /// The deficiency to simulate or correct.
     ColorVisionKind kind = ColorVisionKind::Deuteranopia;
     /// Off simulates the deficiency; on corrects for it.
     bool correct = false;
