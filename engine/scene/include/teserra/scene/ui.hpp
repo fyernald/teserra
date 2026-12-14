@@ -17,6 +17,7 @@
 #include <teserra/ecs/entity.hpp>
 #include <teserra/ecs/type_key.hpp>
 
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -116,6 +117,37 @@ struct UiResolved {
     u16 depth = 0;
 };
 
+/// What the keyboard did this frame for a text field that has the focus (UiTextInput), filled by the App each
+/// frame: the text typed, the editing keys and what a paste brings. Nothing here when no text field is
+/// focused (the App does not read the clipboard for a paste then).
+struct UiTextEdit {
+    /// UTF-8 typed this frame.
+    std::string typed{};
+    bool backspace = false;
+    bool del = false;
+    bool left = false;
+    bool right = false;
+    bool home = false;
+    bool end = false;
+    /// Shift is held: left, right, home and end extend the selection.
+    bool shift = false;
+    bool selectAll = false;
+    bool copy = false;
+    bool cut = false;
+    /// Paste was asked for; `pasteText` is the clipboard's text.
+    bool paste = false;
+    std::string pasteText{};
+
+    /// Clears everything in place, keeping the strings' memory: a fresh UiTextEdit would construct two
+    /// strings, which allocates in some debug builds of the standard library, and the App does this every
+    /// frame.
+    void reset() noexcept {
+        typed.clear();
+        pasteText.clear();
+        backspace = del = left = right = home = end = shift = selectAll = copy = cut = paste = false;
+    }
+};
+
 /// The screen the UI is laid out on, a resource of every Scene that the App fills each frame.
 struct UiScreen {
     /// The output's size in framebuffer pixels; zero lays nothing out.
@@ -135,6 +167,11 @@ struct UiScreen {
     bool navLeft = false;
     bool navRight = false;
     bool confirm = false;
+    /// Text editing of this frame, for the focused UiTextInput.
+    UiTextEdit edit{};
+    /// What a copy or cut of a text field wants on the system clipboard this frame (the App writes it there);
+    /// empty when there is none.
+    std::string copied{};
 };
 
 /// How UI units map to pixels, a resource of every Scene.
@@ -143,7 +180,15 @@ struct UiSettings {
     f32 referenceHeight = 720.0F;
     /// Rounds the scale down to a whole number (at least 1), for pixel art.
     bool integerScale = false;
+    /// The player's size setting (docs/architecture/ecs.md#accessibility): multiplies the pixels per UI unit,
+    /// so 2 makes everything twice as big and the screen half as many UI units. Kept between kMinUiUserScale
+    /// and kMaxUiUserScale.
+    f32 userScale = 1.0F;
 };
+
+/// The limits of UiSettings::userScale: small text stays readable and a layout still fits.
+inline constexpr f32 kMinUiUserScale = 0.5F;
+inline constexpr f32 kMaxUiUserScale = 3.0F;
 
 /// Pixels per UI unit for an output of `outputSize`; 0 for an empty output.
 [[nodiscard]] f32 uiScale(const UiSettings& settings, UVec2 outputSize) noexcept;
