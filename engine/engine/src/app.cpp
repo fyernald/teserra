@@ -379,6 +379,9 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
             "Entities", [this] { m_entityInspector.drawEntityList(m_scenes); }, /*open=*/false);
         m_debugUi->addWindow(
             "Inspector", [this] { m_entityInspector.drawInspector(m_scenes); }, /*open=*/false);
+        m_debugUi->addWindow(
+            "State machines", [this] { m_stateMachineWindow.draw(m_scenes, &m_entityInspector); },
+            /*open=*/false);
         m_debugUi->addWindow("Input", [this] { m_inputWindow.draw(m_actions); }, /*open=*/false);
         m_debugUi->addWindow("Assets", [this] { m_assetList.draw(*m_assets); }, /*open=*/false);
         m_debugUi->addWindow("Renderer", [this] { drawRendererWindow(); }, /*open=*/false);
