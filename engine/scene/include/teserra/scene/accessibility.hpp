@@ -18,10 +18,13 @@ struct AccessibilitySettings {
     f32 flash = 1.0F;
     /// Whether the lens effects run: chromatic aberration, and distortion with its shockwaves and heat haze.
     bool lensEffects = true;
+    /// Whether captions of sounds and speech are shown (CaptionQueue): off by default, a player turns them
+    /// on.
+    bool captions = false;
 
     /// The settings for players who want less motion: no shake, flashes at a quarter and no lens effects.
     [[nodiscard]] static constexpr AccessibilitySettings reducedMotion() noexcept {
-        return {.shake = 0.0F, .flash = 0.25F, .lensEffects = false};
+        return {.shake = 0.0F, .flash = 0.25F, .lensEffects = false, .captions = false};
     }
 
     friend constexpr bool operator==(const AccessibilitySettings&, const AccessibilitySettings&) = default;
