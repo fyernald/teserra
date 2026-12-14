@@ -31,7 +31,9 @@ enum class MachineKind : u8 {
 
 /// One row of the State machines window: an entity's machine and where it is.
 struct MachineRow {
+    /// The entity that has the machine.
     ecs::Entity entity{};
+    /// Whether the row is a StateMachine or an Animator.
     MachineKind kind = MachineKind::StateMachine;
     /// The name of the current state; empty before the machine first ran.
     std::string_view state;
