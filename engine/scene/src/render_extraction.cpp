@@ -579,10 +579,20 @@ void extractParticles(ecs::SystemContext& context, RenderExtraction& extraction)
 void extractPostProcess(ecs::SystemContext& context, RenderExtraction& extraction) {
     if (const PostProcess* const post = context.tryResource<const PostProcess>()) {
         extraction.packet.post = *post;
-        if (!accessibilityOf(context).lensEffects) {
-            extraction.packet.post.aberration.enabled = false;
-            extraction.packet.post.distortion.enabled = false;
-        }
+    }
+    const AccessibilitySettings& access = accessibilityOf(context);
+    if (!access.lensEffects) {
+        extraction.packet.post.aberration.enabled = false;
+        extraction.packet.post.distortion.enabled = false;
+    }
+    // The player's correction, unless the game simulates a deficiency itself.
+    renderer::ColorVision& vision = extraction.packet.post.colorVision;
+    if (access.colorblind >= kColorblindProtanopia && access.colorblind <= kColorblindTritanopia &&
+        !vision.enabled) {
+        vision = {.enabled = true,
+                  .kind = static_cast<renderer::ColorVisionKind>(access.colorblind - kColorblindProtanopia),
+                  .correct = true,
+                  .strength = access.colorblindStrength};
     }
 }
 

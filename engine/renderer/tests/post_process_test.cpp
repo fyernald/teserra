@@ -8,9 +8,12 @@
 #include <teserra/rhi_null/null_device.hpp>
 #include <teserra/test/allocation_counter.hpp>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <iterator>
 #include <memory>
 #include <sstream>
@@ -222,6 +225,7 @@ TEST_CASE("Post-processing: steady-state frames create nothing and allocate noth
     frames.packet.post.colorGrade.enabled = true;
     frames.packet.post.vignette.enabled = true;
     frames.packet.post.aberration.enabled = true;
+    frames.packet.post.colorVision.enabled = true;
     frames.packet.post.distortion = {.enabled = true};
     frames.packet.post.distortion.hazes[0] = {.radius = 0.1F, .strength = 2.0F};
     for (int warmUp = 0; warmUp < 3; ++warmUp) {
@@ -238,4 +242,110 @@ TEST_CASE("Post-processing: steady-state frames create nothing and allocate noth
     }
     CHECK(allocations == 0);
     CHECK(frames.device->liveObjectCount() == objects);
+}
+
+namespace {
+
+Vec3 through(const ColorVision& vision, Vec3 color) {
+    return colorVisionMatrix(vision) * color;
+}
+
+} // namespace
+
+TEST_CASE("colorVisionMatrix: the simulation matrices keep grays, and change what each type confuses",
+          "[renderer][post][colorvision]") {
+    using Catch::Approx;
+    constexpr std::array kKinds{ColorVisionKind::Protanopia, ColorVisionKind::Deuteranopia,
+                                ColorVisionKind::Tritanopia};
+    for (const ColorVisionKind kind : kKinds) {
+        const ColorVision vision{.enabled = true, .kind = kind};
+        // Gray has no hue to lose: it stays as it is.
+        const Vec3 gray = through(vision, Vec3{0.5F});
+        CHECK(gray.x == Approx(0.5F).margin(1e-4));
+        CHECK(gray.y == Approx(0.5F).margin(1e-4));
+        CHECK(gray.z == Approx(0.5F).margin(1e-4));
+    }
+    // Snapshots of pure red, green and blue through each simulation (Machado 2009, severity 1): the columns.
+    const Vec3 protanRed =
+        through({.enabled = true, .kind = ColorVisionKind::Protanopia}, {1.0F, 0.0F, 0.0F});
+    CHECK(protanRed.x == Approx(0.152286F));
+    CHECK(protanRed.y == Approx(0.114503F));
+    CHECK(protanRed.z == Approx(-0.003882F));
+    const Vec3 deutanGreen =
+        through({.enabled = true, .kind = ColorVisionKind::Deuteranopia}, {0.0F, 1.0F, 0.0F});
+    CHECK(deutanGreen.x == Approx(0.860646F));
+    CHECK(deutanGreen.y == Approx(0.672501F));
+    CHECK(deutanGreen.z == Approx(0.042940F));
+    const Vec3 tritanBlue =
+        through({.enabled = true, .kind = ColorVisionKind::Tritanopia}, {0.0F, 0.0F, 1.0F});
+    CHECK(tritanBlue.x == Approx(-0.178779F));
+    CHECK(tritanBlue.y == Approx(0.147602F));
+    CHECK(tritanBlue.z == Approx(0.303900F));
+    // Red and green come together for the types that confuse them.
+    const ColorVision deutan{.enabled = true, .kind = ColorVisionKind::Deuteranopia};
+    const Vec3 red = through(deutan, {1.0F, 0.0F, 0.0F});
+    const Vec3 green = through(deutan, {0.0F, 0.8F, 0.0F});
+    CHECK(std::abs(red.x - green.x) < 0.6F);
+}
+
+TEST_CASE("colorVisionMatrix: strength blends with the identity, and nothing changes while it is off",
+          "[renderer][post][colorvision]") {
+    using Catch::Approx;
+    const Mat3 identity{1.0F};
+    CHECK(colorVisionMatrix({}) == identity);
+    CHECK(colorVisionMatrix({.enabled = true, .strength = 0.0F}) == identity);
+    CHECK(colorVisionMatrix({.enabled = false, .strength = 1.0F}) == identity);
+    CHECK_FALSE(ColorVision{.enabled = true, .strength = 0.0F}.active());
+
+    const Vec3 full = through({.enabled = true, .kind = ColorVisionKind::Protanopia}, {1.0F, 0.0F, 0.0F});
+    const Vec3 half =
+        through({.enabled = true, .kind = ColorVisionKind::Protanopia, .strength = 0.5F}, {1.0F, 0.0F, 0.0F});
+    CHECK(half.x == Approx((full.x + 1.0F) * 0.5F));
+    CHECK(half.y == Approx(full.y * 0.5F));
+    // More than 1 counts as 1.
+    CHECK(colorVisionMatrix({.enabled = true, .strength = 3.0F}) ==
+          colorVisionMatrix({.enabled = true, .strength = 1.0F}));
+}
+
+TEST_CASE("colorVisionMatrix: the correction moves what the simulation loses into channels that are kept",
+          "[renderer][post][colorvision]") {
+    using Catch::Approx;
+    // For deuteranopia, the part of a pure red that the simulation changes is added to green and blue:
+    // out = c + shift * (c - seen), with seen = (0.367322, 0.280085, -0.01182) for red.
+    const Vec3 corrected = through({.enabled = true, .kind = ColorVisionKind::Deuteranopia, .correct = true},
+                                   {1.0F, 0.0F, 0.0F});
+    const Vec3 seen = through({.enabled = true, .kind = ColorVisionKind::Deuteranopia}, {1.0F, 0.0F, 0.0F});
+    const Vec3 lost = Vec3{1.0F, 0.0F, 0.0F} - seen;
+    CHECK(corrected.x == Approx(1.0F));
+    CHECK(corrected.y == Approx(0.7F * lost.x + lost.y));
+    CHECK(corrected.z == Approx(0.7F * lost.x + lost.z));
+    // A tritan correction moves blue's loss into red and green instead.
+    const Vec3 blue =
+        through({.enabled = true, .kind = ColorVisionKind::Tritanopia, .correct = true}, {0.0F, 0.0F, 1.0F});
+    const Vec3 seenBlue = through({.enabled = true, .kind = ColorVisionKind::Tritanopia}, {0.0F, 0.0F, 1.0F});
+    const Vec3 lostBlue = Vec3{0.0F, 0.0F, 1.0F} - seenBlue;
+    CHECK(blue.z == Approx(1.0F)); // the shift adds nothing to blue
+    CHECK(blue.x == Approx(lostBlue.x + 0.7F * lostBlue.z));
+    // Gray has nothing to lose, so the correction leaves it.
+    const Vec3 gray =
+        through({.enabled = true, .kind = ColorVisionKind::Protanopia, .correct = true}, Vec3{0.4F});
+    CHECK(gray.x == Approx(0.4F).margin(1e-4));
+    CHECK(gray.y == Approx(0.4F).margin(1e-4));
+}
+
+TEST_CASE("Post-processing: color vision runs last, over the vignette, and only while it changes the picture",
+          "[renderer][post][colorvision]") {
+    Frames frames;
+    frames.packet.post.colorVision = {.enabled = true, .strength = 0.0F};
+    CHECK_FALSE(frames.packet.post.any());
+    CHECK(count(frames.commands(), "Draw ") == 1);
+
+    frames.packet.post.colorVision.strength = 1.0F;
+    frames.packet.post.vignette.enabled = true;
+    CHECK(frames.packet.post.any());
+    const std::vector<std::string> lines = frames.commands();
+    CHECK(count(lines, R"(PushDebugGroup "Color vision")") == 1);
+    CHECK(lineOf(lines, R"(PushDebugGroup "Vignette")") < lineOf(lines, R"(PushDebugGroup "Color vision")"));
+    CHECK(lineOf(lines, R"(PushDebugGroup "Color vision")") < lineOf(lines, R"(PushDebugGroup "Composite")"));
+    CHECK(count(lines, "Draw ") == 3); // the vignette, the color vision and the composite
 }
