@@ -450,6 +450,9 @@ private:
     Result<void> createRenderer();
     // Menu input for the UI: arrows, d-pad and left stick edges, Enter and South.
     void fillUiNavigation(scene::UiScreen& screen);
+    // The keyboard's editing of the frame for a focused UiTextInput (#714): typed text, the editing keys with
+    // repeat while held, and the clipboard.
+    void fillUiTextEdit(scene::UiScreen& screen);
     // One frame of the main loop: beginFrame(), the poll, finishFrame().
     void runFrame(const AppCallbacks& callbacks);
     // The frame boundary (scene switch, Startup) and a fresh input state and event queue.
@@ -564,6 +567,8 @@ private:
         bool down = false;
     };
     StickDirections m_uiStickWas{};
+    // Seconds until a held editing key repeats, for backspace, delete, left, right, home and end.
+    std::array<f32, 6> m_uiKeyRepeat{};
     platform::FixedStepAccumulator m_fixedStep;
     u64 m_frameCount = 0;
     bool m_frameOpen = false; // between beginFrame() and finishFrame()
