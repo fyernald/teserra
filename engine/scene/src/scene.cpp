@@ -15,6 +15,7 @@
 #include <teserra/scene/scene_manager.hpp>
 #include <teserra/scene/state_machine.hpp>
 #if TESERRA_HAS_ASSETS
+#include <teserra/scene/animator.hpp>
 #include <teserra/scene/property_animation.hpp>
 #endif
 #include <teserra/scene/timers.hpp>
@@ -65,6 +66,12 @@ Scene::Scene(std::string name)
     m_world.insertResource<AnimationContext>();
     ecs::addEvents<ClipFinished>(m_world);
     ecs::addEvents<AnimationEvent>(m_world);
+    ecs::addEvents<AnimatorStateChanged>(m_world);
+    m_schedule.add(ecs::Phase::Update, std::string(kAnimatorSystemName), animatorSystem)
+        .writes<Animator>()
+        .writes<AnimationPlayer>()
+        .sendsEvents<AnimatorStateChanged>()
+        .before(kPropertyAnimationSystemName);
     m_schedule
         .add(ecs::Phase::Update, std::string(kPropertyAnimationSystemName),
              [this](ecs::SystemContext& context) { propertyAnimationSystem(context, m_world); })

@@ -1,0 +1,135 @@
+#pragma once
+
+// Animation state machines (docs/architecture/ecs.md#animator, #697, part of #589): a character that idles,
+// runs and attacks, switching between clips by parameters the game sets, with a blend between them. The
+// states and the transitions are an AnimatorDef shared by the characters that have it; an entity has an
+// Animator with the parameters and an AnimationPlayer that plays what the Animator picks.
+//
+//   auto def = std::make_shared<AnimatorDef>();
+//   const u32 idle = def->addState("idle", idleClip);
+//   const u32 run = def->addState("run", runClip);
+//   const u32 attack = def->addState("attack", attackClip);
+//   def->addTransition(idle, run, {{"speed", CompareOp::Greater, 0.1F}}, {.blendSeconds = 0.15F});
+//   def->addTransition(run, idle, {{"speed", CompareOp::AtMost, 0.1F}}, {.blendSeconds = 0.15F});
+//   def->addTransition(kAnyAnimatorState, attack, {{"attack", CompareOp::Equal, true, /*consume=*/true}});
+//   def->addTransition(attack, idle, {}, {.waitForEnd = true, .blendSeconds = 0.1F});
+//
+//   level.add<AnimationPlayer>(hero);
+//   level.add<Animator>(hero, Animator{def});
+//   level.world().get<Animator>(hero).parameters.set("speed", 3.0F);      // from the game's own systems
+//   level.world().get<Animator>(hero).parameters.set("attack", true);     // a trigger: used up by its
+//   transition
+//
+// The AnimationPlayer's events (clip events such as the moment a blow lands) go off as in any clip. Needs the
+// assets module (the clips are property clips).
+
+#include <teserra/core/types.hpp>
+#include <teserra/ecs/entity.hpp>
+#include <teserra/ecs/type_key.hpp>
+#include <teserra/scene/property_animation.hpp>
+#include <teserra/scene/variables.hpp>
+
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace teserra::ecs {
+class SystemContext;
+}
+
+namespace teserra::scene {
+
+/// The `from` of a transition that leaves every state.
+inline constexpr u32 kAnyAnimatorState = 0xFFFFFFFFU;
+
+/// A test of a parameter: it compares with `op` to `value` (a boolean, an integer, a float or a string; see
+/// compareVariable()), and a `consume` condition resets a boolean parameter (a trigger) to false when its
+/// transition is taken.
+struct AnimatorCondition {
+    std::string parameter;
+    CompareOp op = CompareOp::Equal;
+    Variables::Value value{true};
+    bool consume = false;
+};
+
+/// How a transition behaves once its conditions hold.
+struct TransitionOptions {
+    /// Seconds to fade from the clip that plays into the next; 0 switches at once.
+    f32 blendSeconds = 0.0F;
+    /// Only after the clip that plays ended: for a clip that does not loop (an attack that returns to idle),
+    /// and never for one that loops.
+    bool waitForEnd = false;
+};
+
+struct AnimatorState {
+    std::string name;
+    std::shared_ptr<const PropertyClip> clip;
+    /// Multiplies the player's speed in this state.
+    f32 speed = 1.0F;
+};
+
+struct AnimatorTransition {
+    u32 from = kAnyAnimatorState;
+    u32 to = 0;
+    /// All of them must hold; none always holds.
+    std::vector<AnimatorCondition> conditions;
+    TransitionOptions options;
+};
+
+/// The states and transitions of one kind of character.
+class AnimatorDef {
+public:
+    /// Adds a state that plays `clip` and returns its id, which is its index: the first is the one an
+    /// animator starts in.
+    u32 addState(std::string name, std::shared_ptr<const PropertyClip> clip, f32 speed = 1.0F);
+    /// A transition from `from` (or kAnyAnimatorState) to `to`, in priority order: the transitions of the
+    /// current state are tested in the order added, then the any-state ones (skipped when they lead to the
+    /// state the animator is in). Asserts that the states exist.
+    void addTransition(u32 from, u32 to, std::vector<AnimatorCondition> conditions = {},
+                       TransitionOptions options = {});
+
+    [[nodiscard]] usize stateCount() const noexcept { return m_states.size(); }
+    [[nodiscard]] const std::vector<AnimatorState>& states() const noexcept { return m_states; }
+    [[nodiscard]] const std::vector<AnimatorTransition>& transitions() const noexcept {
+        return m_transitions;
+    }
+    /// The id of the state called `name`, or kAnyAnimatorState.
+    [[nodiscard]] u32 find(std::string_view name) const noexcept;
+
+private:
+    std::vector<AnimatorState> m_states;
+    std::vector<AnimatorTransition> m_transitions;
+};
+
+/// The animator of an entity: its definition, its parameters and its state.
+struct Animator { // NOLINT(bugprone-exception-escape): the implicit move of the parameters may allocate
+    std::shared_ptr<const AnimatorDef> def{};
+    /// What the game tells it: booleans, triggers, numbers.
+    Variables parameters{};
+    /// The current state (kAnyAnimatorState before the first update).
+    u32 state = kAnyAnimatorState;
+
+    [[nodiscard]] std::string_view stateName() const noexcept {
+        return def != nullptr && state < def->stateCount() ? std::string_view(def->states()[state].name)
+                                                           : std::string_view{};
+    }
+};
+
+/// Sent when an animator moves to another state.
+struct AnimatorStateChanged {
+    ecs::Entity entity{};
+    u32 from = kAnyAnimatorState;
+    u32 to = 0;
+};
+
+inline constexpr std::string_view kAnimatorSystemName = "teserra.animator";
+
+/// Enters the first state of every Animator, tests its transitions and starts the clip of the state it moves
+/// to on the entity's AnimationPlayer (crossfading when the transition asks). Registered by Scene in Update,
+/// before the property animation system.
+void animatorSystem(ecs::SystemContext& context);
+
+} // namespace teserra::scene
+
+TESERRA_COMPONENT(teserra::scene::Animator, "Animator");
