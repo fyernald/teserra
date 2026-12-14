@@ -85,6 +85,7 @@ PACKAGED_EXAMPLES = (
     "sound",
     "text",
     "transitions",
+    "localization",
     "dialogue",
     "particles",
     "pixel_perfect",
@@ -126,6 +127,11 @@ DESCRIPTIONS = {
         "What you should see: lines of text from the engine's default font at several sizes, a centered title, a\n"
         "wrapped paragraph and a frame-time counter, while the camera zooms in and out. The letters should stay\n"
         "sharp at every zoom. Space pauses the zoom, O outlines the text, Escape quits."
+    ),
+    "localization": (
+        "What you should see: a title, a greeting for Ada, a line about apples and a hint, in English. 1, 2 and 3\n"
+        "switch to English, French and German while it runs; Up and Down change the number of apples, so you can\n"
+        "see the plural forms. The German text lacks the tip line, which stays in English. Escape quits."
     ),
     "dialogue": (
         "What you should see: an elder's line typed out letter by letter. Space shows the rest of a line and then\n"
