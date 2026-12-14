@@ -176,7 +176,7 @@ Result<void> readTilesetFields(JsonValue object, std::string_view filePath, std:
     TESERRA_TRY_ASSIGN(tileset.columns, readCount(object, "columns", named, 1));
     TESERRA_TRY_ASSIGN(tileset.tileCount, readCount(object, "tilecount", named, 1));
     TESERRA_TRY_ASSIGN(tileset.properties, readProperties(object, named, filePath));
-    return forEachIn(object, "tiles", named, [&](JsonValue item) -> Result<void> {
+    Result<void> tilesRead = forEachIn(object, "tiles", named, [&](JsonValue item) -> Result<void> {
         TESERRA_TRY_ASSIGN(const u32 id, readCount(item, "id", named, 0));
         const std::string tileContext = std::format("{}: tile {}", named, id);
         if (id >= tileset.tileCount) {
@@ -191,6 +191,55 @@ Result<void> readTilesetFields(JsonValue object, std::string_view filePath, std:
             tileset.tiles.push_back({.id = id, .properties = std::move(properties)});
         }
         return {};
+    });
+    if (!tilesRead) {
+        return tilesRead;
+    }
+    return forEachIn(object, "wangsets", named, [&](JsonValue item) -> Result<void> {
+        TiledWangSet set;
+        TESERRA_TRY_ASSIGN(set.name, readString(item, "name", named, ""));
+        const std::string setContext = std::format("{}: Wang set '{}'", named, set.name);
+        TESERRA_TRY_ASSIGN(set.type, readString(item, "type", setContext, "mixed"));
+        if (set.type != "edge" && set.type != "corner" && set.type != "mixed") {
+            return Unexpected(
+                invalid(setContext, std::format("'type' is edge, corner or mixed, not '{}'", set.type)));
+        }
+        set.colorCount = item["colors"].isArray() ? static_cast<u32>(item["colors"].size()) : 0U;
+        return forEachIn(
+                   item, "wangtiles", setContext,
+                   [&](JsonValue entry) -> Result<void> {
+                       TiledWangTile tile;
+                       TESERRA_TRY_ASSIGN(tile.tileId, readCount(entry, "tileid", setContext, 0));
+                       const std::string tileContext = std::format("{}: tile {}", setContext, tile.tileId);
+                       if (tile.tileId >= tileset.tileCount) {
+                           return Unexpected(invalid(
+                               tileContext, std::format("the tileset has {} tiles", tileset.tileCount)));
+                       }
+                       const JsonValue ids = entry["wangid"];
+                       if (!ids.isArray() || ids.size() != tile.wangId.size()) {
+                           return Unexpected(invalid(tileContext, "'wangid' must be an array of 8 numbers"));
+                       }
+                       usize position = 0;
+                       bool ok = true;
+                       ids.forEach([&](JsonValue value) {
+                           const std::optional<i64> color = value.asInt();
+                           ok = ok && color && *color >= 0 && *color <= static_cast<i64>(set.colorCount);
+                           tile.wangId[position++] =
+                               color ? static_cast<u8>(std::clamp<i64>(*color, 0, 255)) : u8{0};
+                       });
+                       if (!ok) {
+                           return Unexpected(
+                               invalid(tileContext,
+                                       std::format("'wangid' holds the numbers 0 to {} (the set's colors)",
+                                                   set.colorCount)));
+                       }
+                       set.tiles.push_back(tile);
+                       return {};
+                   })
+            .and_then([&]() -> Result<void> {
+                tileset.wangSets.push_back(std::move(set));
+                return {};
+            });
     });
 }
 
