@@ -32,22 +32,29 @@ namespace teserra::audio {
 
 /// What each bus is set to, in the order of `Bus` (Master, Music, Effects).
 struct MixSnapshot {
+    /// Each bus's linear gain.
     std::array<f32, kBusCount> gains{1.0F, 1.0F, 1.0F};
+    /// Whether each bus is silenced.
     std::array<bool, kBusCount> muted{};
 };
 
+/// Ramps an AudioEngine's bus and voice volumes over time: fades of a bus, transitions between named
+/// snapshots of the buses and crossfades of two voices, with smooth curves so nothing clicks. It sets the
+/// engine only in update(), once a frame. Main thread only, like the engine.
 class AudioMixer {
 public:
     /// Names a snapshot; a snapshot of that name is replaced.
     void defineSnapshot(std::string name, const MixSnapshot& snapshot);
+    /// Whether a snapshot of that name is defined.
     [[nodiscard]] bool hasSnapshot(std::string_view name) const;
 
     /// Blends every bus into the snapshot `name` over `seconds` (0 at once). A bus the snapshot unmutes is
     /// unmuted when the transition starts, and one it mutes is muted when it ends, so the fade is heard.
     /// False for a snapshot that is not defined, changing nothing.
     bool transitionTo(std::string_view name, f32 seconds);
-    /// Fades one bus to a linear gain (or decibels) over `seconds`, from where it is now.
+    /// Fades one bus to a linear gain over `seconds`, from where it is now.
     void fadeBus(Bus bus, f32 gain, f32 seconds);
+    /// Fades one bus to `decibels` (decibelsToGain()) over `seconds`, from where it is now.
     void fadeBusDecibels(Bus bus, f32 decibels, f32 seconds) {
         fadeBus(bus, decibelsToGain(decibels), seconds);
     }

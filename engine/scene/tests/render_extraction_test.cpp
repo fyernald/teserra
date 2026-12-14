@@ -18,6 +18,7 @@
 #include <teserra/scene/collision_debug.hpp>
 #include <teserra/scene/post_process.hpp>
 #include <teserra/scene/scene.hpp>
+#include <teserra/scene/scene_fade.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/test/allocation_counter.hpp>
 
@@ -492,4 +493,56 @@ TEST_CASE("Render extraction: cameras with a render target get its size", "[scen
         CHECK(extract(level).packet.views.size() == 1);
     }
     level.world().resource<RenderExtraction>().renderer = nullptr;
+}
+
+TEST_CASE("Render extraction: the player's color correction is a post effect unless the game simulates one",
+          "[scene][render][accessibility]") {
+    Scene level("colorblind");
+    addCamera(level);
+    CHECK_FALSE(extract(level).packet.post.colorVision.enabled);
+
+    level.world().resource<AccessibilitySettings>().colorblind = kColorblindTritanopia;
+    level.world().resource<AccessibilitySettings>().colorblindStrength = 0.5F;
+    const renderer::ColorVision& corrected = extract(level).packet.post.colorVision;
+    CHECK(corrected.enabled);
+    CHECK(corrected.correct);
+    CHECK(corrected.kind == renderer::ColorVisionKind::Tritanopia);
+    CHECK(corrected.strength == 0.5F);
+    CHECK(extract(level).packet.post.any());
+
+    // The scene's PostProcess is a game's own, and not changed.
+    CHECK_FALSE(level.world().resource<renderer::PostProcess>().colorVision.enabled);
+
+    // A simulation of the game wins while it runs.
+    level.world().resource<renderer::PostProcess>().colorVision = {
+        .enabled = true, .kind = renderer::ColorVisionKind::Protanopia, .correct = false};
+    const renderer::ColorVision& simulated = extract(level).packet.post.colorVision;
+    CHECK(simulated.kind == renderer::ColorVisionKind::Protanopia);
+    CHECK_FALSE(simulated.correct);
+
+    // Off again, and out of range values are none.
+    level.world().resource<renderer::PostProcess>().colorVision = {};
+    level.world().resource<AccessibilitySettings>().colorblind = 7;
+    CHECK_FALSE(extract(level).packet.post.colorVision.enabled);
+    level.world().resource<AccessibilitySettings>().colorblind = kColorblindOff;
+    CHECK_FALSE(extract(level).packet.post.colorVision.enabled);
+}
+
+TEST_CASE("Render extraction: the scene's fade becomes the last post effect, unless the game's covers more",
+          "[scene][render][fade]") {
+    Scene level("fade");
+    addCamera(level);
+    CHECK_FALSE(extract(level).packet.post.fade.active());
+
+    level.world().resource<SceneFade>() = {.color = {.r = 1.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F},
+                                           .amount = 0.4F};
+    const renderer::ScreenFade& fade = extract(level).packet.post.fade;
+    CHECK(fade.active());
+    CHECK(fade.amount == 0.4F);
+    CHECK(fade.color.r == 1.0F);
+
+    level.world().resource<renderer::PostProcess>().fade = {.amount = 0.9F};
+    CHECK(extract(level).packet.post.fade.amount == 0.9F);
+    level.world().resource<renderer::PostProcess>().fade = {.amount = 0.1F};
+    CHECK(extract(level).packet.post.fade.amount == 0.4F);
 }

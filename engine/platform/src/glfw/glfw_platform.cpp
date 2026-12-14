@@ -4,6 +4,7 @@
 #include <teserra/core/log.hpp>
 
 #include "glfw/glfw_monitors.hpp"
+#include "glfw/glfw_rumble.hpp"
 #include "glfw/glfw_window.hpp"
 #include <GLFW/glfw3.h>
 
@@ -104,6 +105,10 @@ Result<std::unique_ptr<Platform>> Platform::create(const PlatformDesc& /*desc*/)
 
 GlfwPlatform::~GlfwPlatform() {
     TESERRA_ASSERT(m_mainThread.isCurrent(), "The Platform must be destroyed on the main thread");
+    // A controller left rumbling would go on after the game.
+    for (u32 gamepad = 0; gamepad < kMaxGamepads; ++gamepad) {
+        stopRumble(gamepad);
+    }
     TESERRA_ASSERT(m_windowCount == 0, "Destroy all {} windows before the Platform", m_windowCount);
     glfwTerminate();
     platformExists = false;
@@ -167,6 +172,46 @@ void GlfwPlatform::pollEvents(EventQueue& queue) {
     m_polling = nullptr;
     handOver(queue);
     pollGamepads(queue);
+    // The rumbles run for the time the polls cover, so a game that stalls does not leave a controller
+    // buzzing.
+    const std::chrono::nanoseconds now = m_clock.now();
+    const f32 seconds = std::chrono::duration<f32>(now - m_lastPoll).count();
+    m_lastPoll = now;
+    const u32 ended = m_rumbles.update(seconds);
+    for (u32 gamepad = 0; gamepad < kMaxGamepads; ++gamepad) {
+        if ((ended & (1U << gamepad)) != 0) {
+            setMotors(GLFW_JOYSTICK_1 + static_cast<int>(gamepad), 0.0F, 0.0F);
+        }
+    }
+}
+
+bool GlfwPlatform::canRumble(u32 gamepad) const {
+    return gamepad < kMaxGamepads && m_gamepads.wasConnected(gamepad) &&
+           canDriveMotors(GLFW_JOYSTICK_1 + static_cast<int>(gamepad));
+}
+
+bool GlfwPlatform::rumble(u32 gamepad, const GamepadRumble& rumble) {
+    if (gamepad >= kMaxGamepads) {
+        return false;
+    }
+    const GamepadRumble clamped = clampRumble(rumble);
+    if (!isRumbling(clamped)) {
+        stopRumble(gamepad);
+        return false;
+    }
+    if (!m_gamepads.wasConnected(gamepad) ||
+        !setMotors(GLFW_JOYSTICK_1 + static_cast<int>(gamepad), clamped.low, clamped.high)) {
+        return false;
+    }
+    return m_rumbles.start(gamepad, clamped);
+}
+
+void GlfwPlatform::stopRumble(u32 gamepad) {
+    if (gamepad >= kMaxGamepads || !m_rumbles.active(gamepad)) {
+        return;
+    }
+    m_rumbles.stop(gamepad);
+    setMotors(GLFW_JOYSTICK_1 + static_cast<int>(gamepad), 0.0F, 0.0F);
 }
 
 void GlfwPlatform::waitEvents(EventQueue& queue, std::chrono::nanoseconds timeout) {
@@ -215,6 +260,7 @@ void GlfwPlatform::pollGamepads(EventQueue& queue) {
                 TESERRA_LOG_INFO(LogCategory::Platform, "Gamepad {} connected: {}", index,
                                  name != nullptr ? name : "unknown");
             } else {
+                m_rumbles.stop(index);
                 TESERRA_LOG_INFO(LogCategory::Platform, "Gamepad {} disconnected", index);
             }
         }

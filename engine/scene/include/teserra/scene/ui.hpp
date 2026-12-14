@@ -66,6 +66,7 @@ enum class UiLayoutKind : u8 {
     Vertical,   ///< one column, the first child at the top
     Horizontal, ///< one row, the first child at the left
     Grid,       ///< rows of `columns` cells of equal width, the first child at the top left
+    Wrap,       ///< rows from the left that wrap: a child that does not fit its row starts the next one
 };
 
 /// Where a child sits when it does not fill the room it has.
@@ -86,7 +87,7 @@ struct UiContainer {
     /// Room kept free inside the container: left, bottom, right, top.
     Vec4 padding{0.0F};
     /// Where the children sit along the layout direction when there is room left over and none of them grows
-    /// (a grid ignores it).
+    /// (a grid ignores it; a wrap places each row in its width with it).
     UiAlign main = UiAlign::Start;
     /// Where a child sits across the layout direction: Stretch fills it. For a grid, in its cell.
     UiAlign cross = UiAlign::Stretch;
@@ -97,8 +98,14 @@ struct UiContainer {
 /// What a child of a container asks for.
 struct UiLayoutItem {
     /// Takes this share of the room the children leave free along the layout direction (a child with 2 gets
-    /// twice as much as one with 1); 0 keeps the size.
+    /// twice as much as one with 1); 0 keeps the size. A wrap container ignores it.
     f32 grow = 0.0F;
+    /// The smallest size the container gives it, per axis, even when the container is smaller (the child
+    /// then overflows); 0 for none.
+    Vec2 minSize{0.0F};
+    /// The largest size the container gives it, per axis, when it grows or stretches: the room a growing
+    /// child cannot take goes to the others. 0 for no limit; minSize wins over it.
+    Vec2 maxSize{0.0F};
 };
 
 /// Where a UiRect landed this frame, written by the layout system. Read it, do not write it.
@@ -232,9 +239,21 @@ struct UiLayoutScratch {
         ecs::Entity entity{};
         Vec2 want{0.0F};
         f32 grow = 0.0F;
+        /// The child's UiLayoutItem::minSize: per axis, 0 for none.
+        Vec2 minSize{0.0F};
+        /// The child's UiLayoutItem::maxSize: per axis, 0 for none.
+        Vec2 maxSize{0.0F};
+        /// Along the layout direction of a row or column, while it is laid out.
+        f32 size = 0.0F;
+        /// Grown to its maximum: the rest of the room goes to the others.
+        bool full = false;
     };
     std::vector<Item> items;
     std::vector<f32> rowHeights;
+    /// A wrap container's rows: the position in `items` of the first item of each.
+    std::vector<usize> rowStarts;
+    /// A wrap container's rows: the width of each, its items and the gaps between them.
+    std::vector<f32> rowWidths;
 };
 
 inline constexpr std::string_view kUiLayoutSystemName = "teserra.ui_layout";
@@ -257,10 +276,10 @@ TESERRA_COMPONENT(teserra::scene::UiSettings, "UiSettings");
 TESERRA_COMPONENT(teserra::scene::UiPointer, "UiPointer");
 TESERRA_COMPONENT(teserra::scene::UiLayoutScratch, "UiLayoutScratch");
 
-TESERRA_ENUM(teserra::scene::UiLayoutKind, Vertical, Horizontal, Grid);
+TESERRA_ENUM(teserra::scene::UiLayoutKind, Vertical, Horizontal, Grid, Wrap);
 TESERRA_ENUM(teserra::scene::UiAlign, Start, Center, End, Stretch);
 TESERRA_FIELDS(teserra::scene::UiContainer, kind, spacing, padding, main, cross, columns);
-TESERRA_FIELDS(teserra::scene::UiLayoutItem, grow);
+TESERRA_FIELDS(teserra::scene::UiLayoutItem, grow, minSize, maxSize);
 
 // What a scene file saves of a UiRect: all of it (the resolved rectangle is the UiResolved component).
 TESERRA_FIELDS(teserra::scene::UiRect, anchorMin, anchorMax, pivot, position, size, layer, visible,

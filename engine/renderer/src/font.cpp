@@ -1,10 +1,13 @@
 #include <teserra/renderer/font.hpp>
 
+#include <teserra/core/log.hpp>
 #include <teserra/rhi/shader_blob.hpp>
 
 #include <teserra_renderer/shaders.hpp>
 
+#include <algorithm>
 #include <array>
+#include <mutex>
 #include <string>
 #include <utility>
 
@@ -52,8 +55,19 @@ assets::Asset<Material> textMaterial(assets::AssetRegistry& registry, rhi::Devic
 
 } // namespace
 
-Font::Font(FontData data, assets::Asset<Texture> atlas, MaterialInstance material) noexcept
-    : m_data(std::move(data)), m_atlas(std::move(atlas)), m_material(std::move(material)) {
+// The code points already reported for a font. A mutex: texts of one font may be extracted on several
+// threads.
+struct Font::MissingGlyphs {
+    std::mutex mutex;
+    std::vector<u32> reported;
+};
+
+Font::Font(FontData data, assets::Asset<Texture> atlas, MaterialInstance material, std::string name) noexcept
+    : m_data(std::move(data)),
+      m_atlas(std::move(atlas)),
+      m_material(std::move(material)),
+      m_name(std::move(name)),
+      m_missing(std::make_shared<MissingGlyphs>()) {
 }
 
 Result<Font> Font::create(assets::AssetRegistry& registry, rhi::Device& device, FontData data,
@@ -85,12 +99,51 @@ Result<Font> Font::create(assets::AssetRegistry& registry, rhi::Device& device, 
     instance.set("outlineColor", Vec4{0.0F});
     data.atlasPixels.clear();
     data.atlasPixels.shrink_to_fit();
-    return Font(std::move(data), std::move(atlas), std::move(instance));
+    return Font(std::move(data), std::move(atlas), std::move(instance), std::string(path));
 }
 
 void Font::setOutline(const Color& color, f32 width) {
     m_material.set("outlineColor", color);
     m_material.set("outlineWidth", width < 0.0F ? 0.0F : (width > 0.5F ? 0.5F : width));
+}
+
+void Font::setFallbacks(std::vector<assets::Asset<Font>> fonts) {
+    m_fallbacks = std::move(fonts);
+}
+
+void Font::collectChain(std::vector<const Font*>& out) const {
+    out.clear();
+    out.push_back(this);
+    // Depth first: a font's own fallbacks come before the next sibling's.
+    const auto append = [&out](const auto& self, const Font& font) -> void {
+        for (const assets::Asset<Font>& fallback : font.m_fallbacks) {
+            if (out.size() >= kMaxChain) {
+                return;
+            }
+            if (fallback.isNull() || !fallback.isReady() || !fallback.get().atlas().isReady()) {
+                continue;
+            }
+            const Font* const next = &fallback.get();
+            if (std::ranges::find(out, next) != out.end()) {
+                continue;
+            }
+            out.push_back(next);
+            self(self, *next);
+        }
+    };
+    append(append, *this);
+}
+
+void Font::reportMissingGlyph(u32 codepoint) const {
+    {
+        const std::scoped_lock lock(m_missing->mutex);
+        if (std::ranges::find(m_missing->reported, codepoint) != m_missing->reported.end()) {
+            return;
+        }
+        m_missing->reported.push_back(codepoint);
+    }
+    TESERRA_LOG_WARN(LogCategory::Renderer, "Font '{}' and its fallbacks have no glyph for U+{:04X}", m_name,
+                     codepoint);
 }
 
 std::span<const std::string_view> FontLoader::extensions() const {

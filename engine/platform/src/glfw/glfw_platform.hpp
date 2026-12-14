@@ -5,6 +5,7 @@
 
 #include "common/gamepad_tracker.hpp"
 #include "common/main_thread.hpp"
+#include "common/rumble_tracker.hpp"
 
 #include <chrono>
 #include <vector>
@@ -21,6 +22,9 @@ public:
     [[nodiscard]] Result<std::unique_ptr<Window>> createWindow(const WindowDesc& desc) override;
     [[nodiscard]] std::vector<MonitorInfo> monitors() const override;
     void pollEvents(EventQueue& queue) override;
+    [[nodiscard]] bool canRumble(u32 gamepad) const override;
+    bool rumble(u32 gamepad, const GamepadRumble& rumble) override;
+    void stopRumble(u32 gamepad) override;
     void waitEvents(EventQueue& queue, std::chrono::nanoseconds timeout) override;
     [[nodiscard]] const Clock& clock() const noexcept override { return m_clock; }
     [[nodiscard]] FileSystem& fileSystem() noexcept override { return m_fileSystem; }
@@ -46,7 +50,9 @@ private:
     NativeFileSystem m_fileSystem;
     std::vector<Event> m_pending; // events from GLFW callbacks since the last pollEvents()
     GamepadTracker m_gamepads;
-    EventQueue* m_polling = nullptr; // the queue of the poll underway, if any
+    RumbleTracker m_rumbles;
+    std::chrono::nanoseconds m_lastPoll{}; // the clock at the last poll, for counting rumbles down
+    EventQueue* m_polling = nullptr;       // the queue of the poll underway, if any
     bool m_inLiveResize = false;
     u32 m_windowCount = 0;
 };

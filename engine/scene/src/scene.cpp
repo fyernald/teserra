@@ -13,6 +13,7 @@
 #include <teserra/scene/captions.hpp>
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/lights.hpp>
+#include <teserra/scene/scene_fade.hpp>
 #include <teserra/scene/scene_manager.hpp>
 #include <teserra/scene/state_machine.hpp>
 #if TESERRA_HAS_ASSETS
@@ -37,6 +38,7 @@
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/sprite_animation.hpp>
 #include <teserra/scene/text.hpp>
+#include <teserra/scene/typed_text.hpp>
 #endif
 #if TESERRA_HAS_RENDERER && TESERRA_HAS_ASSETS
 #include <teserra/scene/localized_text.hpp>
@@ -53,6 +55,7 @@ Scene::Scene(std::string name)
     m_world.insertResource<Random>();                // seed 1; the App seeds it when the scene first runs
     m_world.insertResource<AccessibilitySettings>(); // the App copies its own into it
     m_world.insertResource<CaptionQueue>();
+    m_world.insertResource<SceneFade>(); // the App writes it while it changes scenes
     m_schedule.add(ecs::Phase::PreUpdate, std::string(kCaptionSystemName), captionSystem)
         .writesResource<CaptionQueue>()
         .readsResource<Time>()
@@ -102,6 +105,13 @@ Scene::Scene(std::string name)
         .writes<Text>()
         .readsResource<Time>()
         .sendsEvents<TweenFinished>();
+    // Dialogue text that types itself out, on real time unless the game says otherwise.
+    ecs::addEvents<TypedTextFinished>(m_world);
+    m_schedule.add(ecs::Phase::Update, std::string(kTypedTextSystemName), typedTextSystem)
+        .writes<TypedText>()
+        .writes<Text>()
+        .readsResource<Time>()
+        .sendsEvents<TypedTextFinished>();
 #else
     m_schedule.add(ecs::Phase::Update, std::string(kTweenSystemName), tweenSystem)
         .writes<Tween>()
@@ -266,6 +276,7 @@ Scene::Scene(std::string name)
         .reads<GlobalTransform>()
         .readsResource<Time>()
         .readsResource<Wind>()
+        .readsResource<AccessibilitySettings>()
         .after(kTransformSystemName);
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kParallaxSystemName), parallaxSystem)
         .reads<ParallaxLayer>()
@@ -293,6 +304,7 @@ Scene::Scene(std::string name)
         .readsResource<AmbientLight>()
         .readsResource<PostProcess>()
         .readsResource<AccessibilitySettings>()
+        .readsResource<SceneFade>()
         .reads<UiRect>()
         .reads<UiResolved>()
         .reads<UiNineSlice>()

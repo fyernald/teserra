@@ -1,9 +1,12 @@
 #include <teserra/debug_ui/console_window.hpp>
 
+#include "log_style.hpp"
 #include <imgui.h>
 
 #include <algorithm>
 #include <cstring>
+#include <format>
+#include <utility>
 
 namespace teserra::debugui {
 
@@ -92,16 +95,50 @@ ConsoleCompletion completeConsoleInput(const Console& console, std::string_view 
     return completion;
 }
 
+void ConsoleWindow::push(ConsoleLine line) {
+    m_lines.push_back(std::move(line));
+    if (m_lines.size() > kMaxLines) {
+        m_lines.pop_front();
+    }
+}
+
 void ConsoleWindow::print(std::string_view text, bool ok) {
     while (!text.empty()) {
         const usize end = text.find('\n');
-        m_lines.push_back({.text = std::string(text.substr(0, end)), .ok = ok});
+        push({.text = std::string(text.substr(0, end)), .ok = ok, .level = std::nullopt});
         text = end == std::string_view::npos ? std::string_view{} : text.substr(end + 1);
     }
-    while (m_lines.size() > kMaxLines) {
-        m_lines.pop_front();
-    }
     m_scrollToEnd = true;
+}
+
+void ConsoleWindow::followLog(const LogBuffer* log) {
+    m_log = log;
+    m_nextLogSequence = 0;
+}
+
+void ConsoleWindow::update() {
+    if (m_log == nullptr) {
+        return;
+    }
+    m_received.clear();
+    m_nextLogSequence = m_log->copyFrom(m_nextLogSequence, m_received);
+    for (const LogEntry& entry : m_received) {
+        if (!m_logFilter.passes(entry)) {
+            continue;
+        }
+        const std::string_view category = log::categoryName(entry.category);
+        std::string_view message = entry.message;
+        do {
+            // A message of several lines keeps its level and category on each.
+            const usize end = message.find('\n');
+            push({.text = std::format("{} [{}] {}", detail::levelName(entry.level), category,
+                                      message.substr(0, end)),
+                  .ok = true,
+                  .level = entry.level});
+            message = end == std::string_view::npos ? std::string_view{} : message.substr(end + 1);
+        } while (!message.empty());
+        m_logArrived = true;
+    }
 }
 
 ConsoleResult ConsoleWindow::run(Console& console, std::string_view line) {
@@ -154,20 +191,26 @@ int onInputEvent(ImGuiInputTextCallbackData* data) {
 } // namespace
 
 void ConsoleWindow::draw(Console& console) {
+    update();
     const f32 footer = ImGui::GetStyle().ItemSpacing.y + ImGui::GetFrameHeightWithSpacing();
     if (ImGui::BeginChild("console_scrollback", ImVec2(0.0F, -footer), ImGuiChildFlags_None,
                           ImGuiWindowFlags_HorizontalScrollbar)) {
+        // The log follows the newest line unless the player scrolled up; what they run always shows.
+        const bool atEnd = ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 1.0F;
         for (const ConsoleLine& line : m_lines) {
-            if (line.ok) {
+            if (line.level) {
+                ImGui::TextColored(detail::levelColor(*line.level), "%s", line.text.c_str());
+            } else if (line.ok) {
                 ImGui::TextUnformatted(line.text.c_str());
             } else {
                 ImGui::TextColored(ImVec4(1.0F, 0.4F, 0.4F, 1.0F), "%s", line.text.c_str());
             }
         }
-        if (m_scrollToEnd) {
+        if (m_scrollToEnd || (m_logArrived && atEnd)) {
             ImGui::SetScrollHereY(1.0F);
-            m_scrollToEnd = false;
         }
+        m_scrollToEnd = false;
+        m_logArrived = false;
     }
     ImGui::EndChild();
     ImGui::Separator();

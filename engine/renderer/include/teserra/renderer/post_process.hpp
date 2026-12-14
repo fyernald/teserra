@@ -2,8 +2,8 @@
 
 // Post-processing of the main scene target (docs/architecture/renderer.md#post-processing): effects the
 // renderer runs between the scene's passes and the composite, in this order: bloom, color grade, the lens
-// effects (distortion and chromatic aberration, one pass), vignette. All are off by default, and a frame
-// without them records exactly what it would without post-processing.
+// effects (distortion and chromatic aberration, one pass), vignette, color vision, fade. All are off by
+// default, and a frame without them records exactly what it would without post-processing.
 
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
@@ -107,6 +107,53 @@ struct Distortion {
     }
 };
 
+/// Which kind of color vision deficiency: the cones that are missing or weak.
+enum class ColorVisionKind : u8 {
+    /// No red cones: reds look dark, and red and green are confused.
+    Protanopia,
+    /// No green cones: red and green are confused (the most common).
+    Deuteranopia,
+    /// No blue cones: blue and green, yellow and violet are confused.
+    Tritanopia,
+};
+
+/// A color vision deficiency (#744), as a matrix over the final picture in linear light: with `correct` off,
+/// it shows what someone with the deficiency sees (a check for developers); with it on, it shifts the colors
+/// they confuse toward ones they can tell apart (an option for players).
+struct ColorVision {
+    /// Whether the effect runs.
+    bool enabled = false;
+    /// The deficiency to simulate or correct.
+    ColorVisionKind kind = ColorVisionKind::Deuteranopia;
+    /// Off simulates the deficiency; on corrects for it.
+    bool correct = false;
+    /// 0 to 1: how severe the simulated deficiency is, or how much of the correction is applied. 0 changes
+    /// nothing.
+    f32 strength = 1.0F;
+
+    /// Whether it changes the picture.
+    [[nodiscard]] bool active() const noexcept { return enabled && strength > 0.0F; }
+};
+
+/// The 3x3 matrix of `vision` for linear RGB (`matrix * rgb`): the simulation matrices of Machado, Oliveira
+/// and Fernandes (2009) at full severity, blended with the identity by `strength`; the correction adds the
+/// error of that simulation back into the channels the viewer can use (red's into green and blue for
+/// protanopia and deuteranopia, blue's into red and green for tritanopia). The identity when `vision` does
+/// not change the picture.
+[[nodiscard]] Mat3 colorVisionMatrix(const ColorVision& vision) noexcept;
+
+/// A flat color laid over the whole picture, as the last of all effects (#752): the screen fading to black
+/// and back around a change of scene.
+struct ScreenFade {
+    /// Linear; alpha is not used.
+    Color color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
+    /// How much of `color` covers the picture, 0 (none: no pass runs) to 1 (all of it).
+    f32 amount = 0.0F;
+
+    /// Whether it changes the picture.
+    [[nodiscard]] bool active() const noexcept { return amount > 0.0F; }
+};
+
 /// The effects of a frame (FramePacket::post).
 struct PostProcess {
     Bloom bloom{};
@@ -114,6 +161,10 @@ struct PostProcess {
     Vignette vignette{};
     ChromaticAberration aberration{};
     Distortion distortion{};
+    /// Last of all, over everything the other effects made, so it shows what the player gets.
+    ColorVision colorVision{};
+    /// Over all of them.
+    ScreenFade fade{};
     /// The lens effects move the picture by whole multiples of this many pixels of the scene target, and
     /// sample it unfiltered: with the size of an art pixel on screen, pixel art stays crisp.
     u32 pixelStep = 1;
@@ -121,7 +172,7 @@ struct PostProcess {
     /// Whether any effect runs.
     [[nodiscard]] bool any() const noexcept {
         return bloom.enabled || colorGrade.enabled || vignette.enabled || aberration.active() ||
-               distortion.active();
+               distortion.active() || colorVision.active() || fade.active();
     }
 };
 

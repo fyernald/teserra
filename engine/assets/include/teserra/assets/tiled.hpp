@@ -60,6 +60,42 @@ struct TiledTile {
     TiledProperties properties{};
 };
 
+/// A tile of a Wang set: which of its eight positions are the set's colors. `wangId` goes round the tile from
+/// the top: top, top right, right, bottom right, bottom, bottom left, left, top left; 0 is no color, n the
+/// n-th color.
+struct TiledWangTile {
+    /// The tile's index in its tileset, from 0.
+    u32 tileId = 0;
+    /// The color at each of the eight positions (see above); 0 for none.
+    std::array<u8, 8> wangId{};
+};
+
+/// A Wang set of a tileset: Tiled's autotiling rule (docs/architecture/renderer.md#terrains). `type` is
+/// "edge", "corner" or "mixed".
+struct TiledWangSet {
+    /// The set's name in Tiled.
+    std::string name{};
+    /// "edge", "corner" or "mixed".
+    std::string type{};
+    /// How many colors the set has (the numbers a `wangId` may hold are 0 to this).
+    u32 colorCount = 0;
+    /// The tiles that have a `wangid` in this set.
+    std::vector<TiledWangTile> tiles{};
+};
+
+/// The gids of a layer carry Tiled's flags in their top bits: mirrored left to right, mirrored top to bottom,
+/// and turned over the diagonal (a quarter turn is the diagonal and one mirror). Bit 28, a hexagonal map's
+/// rotation, is not supported.
+inline constexpr u32 kTiledGidFlipX = 0x80000000U;
+/// A gid's flag: mirrored top to bottom.
+inline constexpr u32 kTiledGidFlipY = 0x40000000U;
+/// A gid's flag: turned over the diagonal from the top-left corner to the bottom-right one.
+inline constexpr u32 kTiledGidFlipDiagonal = 0x20000000U;
+/// The bits of a gid that are flags.
+inline constexpr u32 kTiledGidFlagMask = kTiledGidFlipX | kTiledGidFlipY | kTiledGidFlipDiagonal;
+/// The bits of a gid that name the tile.
+inline constexpr u32 kTiledGidIndexMask = ~kTiledGidFlagMask & ~0x10000000U;
+
 /// A tileset cut from one image in a grid.
 struct TiledTileset {
     /// The global tile id (gid) of the tileset's first tile; layer data uses gids.
@@ -78,9 +114,12 @@ struct TiledTileset {
     /// The tiles with properties, by id.
     std::vector<TiledTile> tiles{};
     TiledProperties properties{};
+    /// The Wang sets of the tileset.
+    std::vector<TiledWangSet> wangSets{};
 
-    /// Whether `gid` is one of this tileset's tiles.
+    /// Whether `gid` is one of this tileset's tiles; the flip flags in its top bits are not part of it.
     [[nodiscard]] bool contains(u32 gid) const noexcept {
+        gid &= kTiledGidIndexMask;
         return gid >= firstGid && gid - firstGid < tileCount;
     }
     /// The properties of tile `id` (from 0); nullptr if it has none.

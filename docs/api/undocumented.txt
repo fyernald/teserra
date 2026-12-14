@@ -91,41 +91,6 @@ engine/assets/include/teserra/assets/tiled.hpp: Member value (variable) of struc
 engine/assets/include/teserra/assets/tiled.hpp: Member visible (variable) of struct teserra::assets::TiledObject is not documented.
 engine/assets/include/teserra/assets/tiled.hpp: Member visible (variable) of struct teserra::assets::TiledObjectLayer is not documented.
 engine/assets/include/teserra/assets/tiled.hpp: Member visible (variable) of struct teserra::assets::TiledTileLayer is not documented.
-engine/audio/include/teserra/audio/audio_clip.hpp: Member AudioClipLoader(const AudioDecodeConfig &config={}) noexcept (function) of class teserra::audio::AudioClipLoader is not documented.
-engine/audio/include/teserra/audio/audio_clip.hpp: Member channels (variable) of struct teserra::audio::ClipData is not documented.
-engine/audio/include/teserra/audio/audio_clip.hpp: Member channels() const noexcept (function) of class teserra::audio::AudioClip is not documented.
-engine/audio/include/teserra/audio/audio_clip.hpp: Member channels() const noexcept (function) of class teserra::prelude::AudioClip is not documented.
-engine/audio/include/teserra/audio/audio_clip.hpp: Member isEmpty() const noexcept (function) of class teserra::audio::AudioClip is not documented.
-engine/audio/include/teserra/audio/audio_clip.hpp: Member isEmpty() const noexcept (function) of class teserra::prelude::AudioClip is not documented.
-engine/audio/include/teserra/audio/audio_clip.hpp: Member isStreamed() const noexcept (function) of class teserra::audio::AudioClip is not documented.
-engine/audio/include/teserra/audio/audio_clip.hpp: Member isStreamed() const noexcept (function) of class teserra::prelude::AudioClip is not documented.
-engine/audio/include/teserra/audio/audio_clip.hpp: Member sampleRate (variable) of struct teserra::audio::ClipData is not documented.
-engine/audio/include/teserra/audio/audio_clip.hpp: Member sampleRate() const noexcept (function) of class teserra::audio::AudioClip is not documented.
-engine/audio/include/teserra/audio/audio_clip.hpp: Member sampleRate() const noexcept (function) of class teserra::prelude::AudioClip is not documented.
-engine/audio/include/teserra/audio/audio_clip.hpp: Member typeName() const override (function) of class teserra::audio::AudioClipLoader is not documented.
-engine/audio/include/teserra/audio/audio_engine.hpp: Member busVolume(Bus bus) const noexcept (function) of class teserra::audio::AudioEngine is not documented.
-engine/audio/include/teserra/audio/audio_engine.hpp: Member channels() const noexcept (function) of class teserra::audio::AudioEngine is not documented.
-engine/audio/include/teserra/audio/audio_engine.hpp: Member engine (variable) of struct teserra::audio::Audio is not documented.
-engine/audio/include/teserra/audio/audio_engine.hpp: Member isBusMuted(Bus bus) const noexcept (function) of class teserra::audio::AudioEngine is not documented.
-engine/audio/include/teserra/audio/audio_engine.hpp: Member listenerPosition() const noexcept (function) of class teserra::audio::AudioEngine is not documented.
-engine/audio/include/teserra/audio/audio_engine.hpp: Member maxDistance (variable) of struct teserra::audio::PlayParams is not documented.
-engine/audio/include/teserra/audio/audio_engine.hpp: Member maxVoices() const noexcept (function) of class teserra::audio::AudioEngine is not documented.
-engine/audio/include/teserra/audio/audio_engine.hpp: Member output (variable) of struct teserra::audio::AudioEngineConfig is not documented.
-engine/audio/include/teserra/audio/audio_engine.hpp: Member output() const noexcept (function) of class teserra::audio::AudioEngine is not documented.
-engine/audio/include/teserra/audio/audio_engine.hpp: Member pitch(VoiceHandle voice) const (function) of class teserra::audio::AudioEngine is not documented.
-engine/audio/include/teserra/audio/audio_engine.hpp: Member sampleRate() const noexcept (function) of class teserra::audio::AudioEngine is not documented.
-engine/audio/include/teserra/audio/audio_engine.hpp: Member setDistances(VoiceHandle voice, f32 minDistance, f32 maxDistance) (function) of class teserra::audio::AudioEngine is not documented.
-engine/audio/include/teserra/audio/audio_engine.hpp: Member setLooping(VoiceHandle voice, bool loop) (function) of class teserra::audio::AudioEngine is not documented.
-engine/audio/include/teserra/audio/audio_engine.hpp: Member setPan(VoiceHandle voice, f32 pan) (function) of class teserra::audio::AudioEngine is not documented.
-engine/audio/include/teserra/audio/audio_engine.hpp: Member setPitch(VoiceHandle voice, f32 pitch) (function) of class teserra::audio::AudioEngine is not documented.
-engine/audio/include/teserra/audio/audio_engine.hpp: Member setPosition(VoiceHandle voice, Vec3 position) (function) of class teserra::audio::AudioEngine is not documented.
-engine/audio/include/teserra/audio/audio_engine.hpp: Member setVolume(VoiceHandle voice, f32 volume) (function) of class teserra::audio::AudioEngine is not documented.
-engine/audio/include/teserra/audio/audio_engine.hpp: Member volumeVariation (variable) of struct teserra::audio::PlayParams is not documented.
-engine/audio/include/teserra/audio/mixer.hpp: Compound teserra::audio::AudioMixer is not documented.
-engine/audio/include/teserra/audio/mixer.hpp: Member fadeBusDecibels(Bus bus, f32 decibels, f32 seconds) (function) of class teserra::audio::AudioMixer is not documented.
-engine/audio/include/teserra/audio/mixer.hpp: Member gains (variable) of struct teserra::audio::MixSnapshot is not documented.
-engine/audio/include/teserra/audio/mixer.hpp: Member hasSnapshot(std::string_view name) const (function) of class teserra::audio::AudioMixer is not documented.
-engine/audio/include/teserra/audio/mixer.hpp: Member muted (variable) of struct teserra::audio::MixSnapshot is not documented.
 engine/core/include/teserra/core/assert.hpp: Member TESERRA_DETAIL_ASSERT_CHECK(assertKind, condition, text,...) (macro definition) of file assert.hpp is not documented.
 engine/core/include/teserra/core/assert.hpp: Member kind (variable) of struct teserra::AssertInfo is not documented.
 engine/core/include/teserra/core/assert.hpp: Member location (variable) of struct teserra::AssertInfo is not documented.
