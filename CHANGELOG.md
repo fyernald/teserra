@@ -84,7 +84,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Fixed
 
-- A crash report on Windows names the error when `MiniDumpWriteDump` fails (`failed with error 0x...`, #667) and writes a smaller dump of the stacks and modules when the full one cannot be read, instead of no report.
+- A crash report on Windows names the error when `MiniDumpWriteDump` fails (`failed with error 0x...`, #667) and writes a smaller dump of the stacks and modules when the full one cannot be read, and then one without the exception record, instead of no report.
 - `main` builds with MSVC 19.44 (Visual Studio 2022 17.14) again (#550): components are destroyed with `std::destroy_at` (the explicit destructor call was error C2300 for `ecs::Disabled`), a component's name no longer comes from a loop over a braced list that crashed the compiler (C1001), and a JSON writer test no longer has `` in a raw string. CI builds and tests with it on a `windows-2022` runner.
 - `ecs::EntityPool` asserts, naming the pool, when it would hand out an entity that `World::destroy()` destroyed, instead of failing later in `World::enable()` or, with `RecycleOldest`, returning the dead entity without a word (#563). Release pooled entities instead of destroying them.
 - Two profiling zones in one scope compile with Tracy on (#425): `TESERRA_PROFILE_SCOPE` and `TESERRA_PROFILE_FUNCTION` name their Tracy zone by line instead of all `___tracy_scoped_zone`, which failed with C2374 in the profile presets.

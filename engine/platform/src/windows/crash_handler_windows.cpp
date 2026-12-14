@@ -120,16 +120,24 @@ void writeMinidump() noexcept {
     // which stays small enough to send. Where dbghelp cannot read all that (a partial copy of memory that
     // changes or goes away under it, seen on a CI runner, #667), a smaller dump of the stacks and the modules
     // is better than no report: the file is emptied and written again.
-    constexpr std::array<int, 2> kTypes{
-        MiniDumpWithIndirectlyReferencedMemory | MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules,
-        MiniDumpNormal | MiniDumpWithThreadInfo,
+    struct Attempt {
+        int type;
+        bool withException;
     };
+    constexpr std::array<Attempt, 3> kAttempts{{
+        {MiniDumpWithIndirectlyReferencedMemory | MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules, true},
+        {MiniDumpNormal | MiniDumpWithThreadInfo, true},
+        // Without the exception record: dbghelp answers ERROR_INVALID_USER_BUFFER (0x800706f8) for an
+        // exception record it cannot read on some machines (seen on a CI runner, #667), and the dump of all
+        // the threads and modules without it still shows where every thread was.
+        {MiniDumpNormal | MiniDumpWithThreadInfo, false},
+    }};
     bool hasContent = false;
     DWORD error = 0;
-    for (const int type : kTypes) {
-        const BOOL written =
-            MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), file,
-                              static_cast<MINIDUMP_TYPE>(type), &exception, nullptr, nullptr);
+    for (const Attempt& attempt : kAttempts) {
+        const BOOL written = MiniDumpWriteDump(
+            GetCurrentProcess(), GetCurrentProcessId(), file, static_cast<MINIDUMP_TYPE>(attempt.type),
+            attempt.withException ? &exception : nullptr, nullptr, nullptr);
         error = written != FALSE ? 0 : GetLastError();
         LARGE_INTEGER size{};
         hasContent = written != FALSE && GetFileSizeEx(file, &size) != FALSE && size.QuadPart > 0;
