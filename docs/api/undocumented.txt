@@ -1,6 +1,7 @@
 # Public symbols without documentation (#596), written by `python tools/scripts/check_api_docs.py --update`.
 # The CI api-docs job fails on an undocumented symbol that is not listed here: document new API with `///`
-# instead of adding it. Remove entries by documenting their symbols and running --update.
+# instead of adding it. Remove entries by documenting their symbols and running --update with the Doxygen version
+# of that job (it prints it), since other versions word some warnings differently.
 engine/assets/include/teserra/assets/asset_id.hpp: Compound std::hash< teserra::assets::AssetId > is not documented.
 engine/assets/include/teserra/assets/asset_id.hpp: Member format(teserra::assets::AssetId id, std::format_context &context) const (function) of struct std::formatter< teserra::assets::AssetId > is not documented.
 engine/assets/include/teserra/assets/asset_id.hpp: Member operator()(teserra::assets::AssetId id) const noexcept (function) of struct std::hash< teserra::assets::AssetId > is not documented.
@@ -9,11 +10,15 @@ engine/assets/include/teserra/assets/asset_id.hpp: Member operator==(AssetId, As
 engine/assets/include/teserra/assets/asset_id.hpp: Member value (variable) of struct teserra::assets::AssetId is not documented.
 engine/assets/include/teserra/assets/asset_registry.hpp: Compound teserra::assets::AssetRegistryConfig is not documented.
 engine/assets/include/teserra/assets/asset_registry.hpp: Member Asset(Asset &&other) noexcept (function) of class teserra::assets::Asset is not documented.
+engine/assets/include/teserra/assets/asset_registry.hpp: Member Asset(Asset &&other) noexcept (function) of class teserra::prelude::Asset is not documented.
 engine/assets/include/teserra/assets/asset_registry.hpp: Member Asset(const Asset &other) noexcept (function) of class teserra::assets::Asset is not documented.
+engine/assets/include/teserra/assets/asset_registry.hpp: Member Asset(const Asset &other) noexcept (function) of class teserra::prelude::Asset is not documented.
 engine/assets/include/teserra/assets/asset_registry.hpp: Member AssetRegistry(AssetRegistryConfig config={}) (function) of class teserra::assets::AssetRegistry is not documented.
 engine/assets/include/teserra/assets/asset_registry.hpp: Member id (variable) of struct teserra::assets::AssetInfo is not documented.
 engine/assets/include/teserra/assets/asset_registry.hpp: Member operator=(Asset &&other) noexcept (function) of class teserra::assets::Asset is not documented.
+engine/assets/include/teserra/assets/asset_registry.hpp: Member operator=(Asset &&other) noexcept (function) of class teserra::prelude::Asset is not documented.
 engine/assets/include/teserra/assets/asset_registry.hpp: Member operator=(const Asset &other) noexcept (function) of class teserra::assets::Asset is not documented.
+engine/assets/include/teserra/assets/asset_registry.hpp: Member operator=(const Asset &other) noexcept (function) of class teserra::prelude::Asset is not documented.
 engine/assets/include/teserra/assets/asset_registry.hpp: Member operator==(const AssetImportSettings &, const AssetImportSettings &)=default (friend) of struct teserra::assets::AssetImportSettings is not documented.
 engine/assets/include/teserra/assets/asset_registry.hpp: Member state (variable) of struct teserra::assets::AssetInfo is not documented.
 engine/assets/include/teserra/assets/image.hpp: Member ImageLoader(const ImageDecodeConfig &config={}) noexcept (function) of class teserra::assets::ImageLoader is not documented.
@@ -30,16 +35,27 @@ engine/assets/include/teserra/assets/json.hpp: Member isObject() const noexcept 
 engine/assets/include/teserra/assets/json.hpp: Member isString() const noexcept (function) of class teserra::assets::JsonValue is not documented.
 engine/assets/include/teserra/assets/json.hpp: Member operator=(JsonDocument &&other) noexcept (function) of class teserra::assets::JsonDocument is not documented.
 engine/assets/include/teserra/assets/json_writer.hpp: Member beginArray(Layout layout=Layout::Inline) (function) of class teserra::assets::JsonWriter is not documented.
+engine/assets/include/teserra/assets/json_writer.hpp: Member beginArray(Layout layout=Layout::Inline) (function) of class teserra::prelude::JsonWriter is not documented.
 engine/assets/include/teserra/assets/json_writer.hpp: Member beginObject(Layout layout=Layout::Expanded) (function) of class teserra::assets::JsonWriter is not documented.
+engine/assets/include/teserra/assets/json_writer.hpp: Member beginObject(Layout layout=Layout::Expanded) (function) of class teserra::prelude::JsonWriter is not documented.
 engine/assets/include/teserra/assets/json_writer.hpp: Member boolean(bool value) (function) of class teserra::assets::JsonWriter is not documented.
+engine/assets/include/teserra/assets/json_writer.hpp: Member boolean(bool value) (function) of class teserra::prelude::JsonWriter is not documented.
 engine/assets/include/teserra/assets/json_writer.hpp: Member endArray() (function) of class teserra::assets::JsonWriter is not documented.
+engine/assets/include/teserra/assets/json_writer.hpp: Member endArray() (function) of class teserra::prelude::JsonWriter is not documented.
 engine/assets/include/teserra/assets/json_writer.hpp: Member endObject() (function) of class teserra::assets::JsonWriter is not documented.
+engine/assets/include/teserra/assets/json_writer.hpp: Member endObject() (function) of class teserra::prelude::JsonWriter is not documented.
 engine/assets/include/teserra/assets/json_writer.hpp: Member integer(i64 value) (function) of class teserra::assets::JsonWriter is not documented.
+engine/assets/include/teserra/assets/json_writer.hpp: Member integer(i64 value) (function) of class teserra::prelude::JsonWriter is not documented.
 engine/assets/include/teserra/assets/json_writer.hpp: Member null() (function) of class teserra::assets::JsonWriter is not documented.
+engine/assets/include/teserra/assets/json_writer.hpp: Member null() (function) of class teserra::prelude::JsonWriter is not documented.
 engine/assets/include/teserra/assets/json_writer.hpp: Member string(std::string_view value) (function) of class teserra::assets::JsonWriter is not documented.
+engine/assets/include/teserra/assets/json_writer.hpp: Member string(std::string_view value) (function) of class teserra::prelude::JsonWriter is not documented.
 engine/assets/include/teserra/assets/save_data.hpp: Member SaveData(const MountTable &mounts, std::string path) (function) of class teserra::assets::SaveData is not documented.
+engine/assets/include/teserra/assets/save_data.hpp: Member SaveData(const MountTable &mounts, std::string path) (function) of class teserra::prelude::SaveData is not documented.
 engine/assets/include/teserra/assets/save_data.hpp: Member path() const noexcept (function) of class teserra::assets::SaveData is not documented.
+engine/assets/include/teserra/assets/save_data.hpp: Member path() const noexcept (function) of class teserra::prelude::SaveData is not documented.
 engine/assets/include/teserra/assets/save_data.hpp: Member status (variable) of struct teserra::assets::SaveLoad is not documented.
+engine/assets/include/teserra/assets/save_data.hpp: Member status (variable) of struct teserra::prelude::SaveLoad is not documented.
 engine/assets/include/teserra/assets/tiled.hpp: Member columns (variable) of struct teserra::assets::TiledTileset is not documented.
 engine/assets/include/teserra/assets/tiled.hpp: Member findObjectLayer(std::string_view name) const noexcept (function) of struct teserra::assets::TiledMap is not documented.
 engine/assets/include/teserra/assets/tiled.hpp: Member findTileLayer(std::string_view name) const noexcept (function) of struct teserra::assets::TiledMap is not documented.
@@ -78,10 +94,14 @@ engine/assets/include/teserra/assets/tiled.hpp: Member visible (variable) of str
 engine/audio/include/teserra/audio/audio_clip.hpp: Member AudioClipLoader(const AudioDecodeConfig &config={}) noexcept (function) of class teserra::audio::AudioClipLoader is not documented.
 engine/audio/include/teserra/audio/audio_clip.hpp: Member channels (variable) of struct teserra::audio::ClipData is not documented.
 engine/audio/include/teserra/audio/audio_clip.hpp: Member channels() const noexcept (function) of class teserra::audio::AudioClip is not documented.
+engine/audio/include/teserra/audio/audio_clip.hpp: Member channels() const noexcept (function) of class teserra::prelude::AudioClip is not documented.
 engine/audio/include/teserra/audio/audio_clip.hpp: Member isEmpty() const noexcept (function) of class teserra::audio::AudioClip is not documented.
+engine/audio/include/teserra/audio/audio_clip.hpp: Member isEmpty() const noexcept (function) of class teserra::prelude::AudioClip is not documented.
 engine/audio/include/teserra/audio/audio_clip.hpp: Member isStreamed() const noexcept (function) of class teserra::audio::AudioClip is not documented.
+engine/audio/include/teserra/audio/audio_clip.hpp: Member isStreamed() const noexcept (function) of class teserra::prelude::AudioClip is not documented.
 engine/audio/include/teserra/audio/audio_clip.hpp: Member sampleRate (variable) of struct teserra::audio::ClipData is not documented.
 engine/audio/include/teserra/audio/audio_clip.hpp: Member sampleRate() const noexcept (function) of class teserra::audio::AudioClip is not documented.
+engine/audio/include/teserra/audio/audio_clip.hpp: Member sampleRate() const noexcept (function) of class teserra::prelude::AudioClip is not documented.
 engine/audio/include/teserra/audio/audio_clip.hpp: Member typeName() const override (function) of class teserra::audio::AudioClipLoader is not documented.
 engine/audio/include/teserra/audio/audio_engine.hpp: Member busVolume(Bus bus) const noexcept (function) of class teserra::audio::AudioEngine is not documented.
 engine/audio/include/teserra/audio/audio_engine.hpp: Member channels() const noexcept (function) of class teserra::audio::AudioEngine is not documented.
@@ -157,24 +177,35 @@ engine/core/include/teserra/core/math.hpp: Member UVec2 (typedef) of namespace t
 engine/core/include/teserra/core/math.hpp: Member Vec3 (typedef) of namespace teserra is not documented.
 engine/core/include/teserra/core/math.hpp: Member Vec4 (typedef) of namespace teserra is not documented.
 engine/core/include/teserra/core/math.hpp: Member a (variable) of struct teserra::Color is not documented.
+engine/core/include/teserra/core/math.hpp: Member a (variable) of struct teserra::prelude::Color is not documented.
 engine/core/include/teserra/core/math.hpp: Member b (variable) of struct teserra::Color is not documented.
+engine/core/include/teserra/core/math.hpp: Member b (variable) of struct teserra::prelude::Color is not documented.
 engine/core/include/teserra/core/math.hpp: Member dot(const Vec3 &a, const Vec3 &b) noexcept (function) of namespace teserra::math is not documented.
 engine/core/include/teserra/core/math.hpp: Member dot(const Vec4 &a, const Vec4 &b) noexcept (function) of namespace teserra::math is not documented.
 engine/core/include/teserra/core/math.hpp: Member g (variable) of struct teserra::Color is not documented.
+engine/core/include/teserra/core/math.hpp: Member g (variable) of struct teserra::prelude::Color is not documented.
 engine/core/include/teserra/core/math.hpp: Member inverse(const Mat3 &m) noexcept (function) of namespace teserra::math is not documented.
 engine/core/include/teserra/core/math.hpp: Member length(const Vec3 &v) noexcept (function) of namespace teserra::math is not documented.
 engine/core/include/teserra/core/math.hpp: Member lerp(const Color &a, const Color &b, f32 t) noexcept (function) of namespace teserra::math is not documented.
 engine/core/include/teserra/core/math.hpp: Member max (variable) of struct teserra::Aabb is not documented.
+engine/core/include/teserra/core/math.hpp: Member max (variable) of struct teserra::prelude::Aabb is not documented.
 engine/core/include/teserra/core/math.hpp: Member min (variable) of struct teserra::Aabb is not documented.
+engine/core/include/teserra/core/math.hpp: Member min (variable) of struct teserra::prelude::Aabb is not documented.
 engine/core/include/teserra/core/math.hpp: Member normalize(const Quat &q) noexcept (function) of namespace teserra::math is not documented.
 engine/core/include/teserra/core/math.hpp: Member normalize(const Vec3 &v) noexcept (function) of namespace teserra::math is not documented.
 engine/core/include/teserra/core/math.hpp: Member normalize(const Vec4 &v) noexcept (function) of namespace teserra::math is not documented.
 engine/core/include/teserra/core/math.hpp: Member operator==(const Aabb &, const Aabb &)=default (friend) of struct teserra::Aabb is not documented.
+engine/core/include/teserra/core/math.hpp: Member operator==(const Aabb &, const Aabb &)=default (friend) of struct teserra::prelude::Aabb is not documented.
 engine/core/include/teserra/core/math.hpp: Member operator==(const Color &, const Color &)=default (friend) of struct teserra::Color is not documented.
+engine/core/include/teserra/core/math.hpp: Member operator==(const Color &, const Color &)=default (friend) of struct teserra::prelude::Color is not documented.
 engine/core/include/teserra/core/math.hpp: Member operator==(const Rect &, const Rect &)=default (friend) of struct teserra::Rect is not documented.
+engine/core/include/teserra/core/math.hpp: Member operator==(const Rect &, const Rect &)=default (friend) of struct teserra::prelude::Rect is not documented.
 engine/core/include/teserra/core/math.hpp: Member position (variable) of struct teserra::Rect is not documented.
+engine/core/include/teserra/core/math.hpp: Member position (variable) of struct teserra::prelude::Rect is not documented.
 engine/core/include/teserra/core/math.hpp: Member r (variable) of struct teserra::Color is not documented.
+engine/core/include/teserra/core/math.hpp: Member r (variable) of struct teserra::prelude::Color is not documented.
 engine/core/include/teserra/core/math.hpp: Member size (variable) of struct teserra::Rect is not documented.
+engine/core/include/teserra/core/math.hpp: Member size (variable) of struct teserra::prelude::Rect is not documented.
 engine/core/include/teserra/core/profile.hpp: Member TESERRA_DETAIL_ENGINE_SCOPE(name) (macro definition) of file profile.hpp is not documented.
 engine/core/include/teserra/core/profile.hpp: Member TESERRA_DETAIL_ENGINE_SCOPE_DYNAMIC(name) (macro definition) of file profile.hpp is not documented.
 engine/core/include/teserra/core/profile.hpp: Member TESERRA_DETAIL_ENGINE_THREAD_NAME(name) (macro definition) of file profile.hpp is not documented.
@@ -221,6 +252,7 @@ engine/core/include/teserra/core/result.hpp: Member code (variable) of struct te
 engine/core/include/teserra/core/result.hpp: Member format(const teserra::Error &error, std::format_context &context) const (function) of struct std::formatter< teserra::Error > is not documented.
 engine/core/include/teserra/core/result.hpp: Member format(teserra::ErrorCode code, std::format_context &context) const (function) of struct std::formatter< teserra::ErrorCode > is not documented.
 engine/core/include/teserra/core/result.hpp: Member format(teserra::Module module, std::format_context &context) const (function) of struct std::formatter< teserra::Module > is not documented.
+engine/core/include/teserra/core/result.hpp: Member module (variable) of struct teserra::Error is not documented.
 engine/core/include/teserra/core/result.hpp: Member operator==(const Error &, const Error &)=default (friend) of struct teserra::Error is not documented.
 engine/core/include/teserra/core/result.hpp: Member parse(std::format_parse_context &context) (function) of struct std::formatter< teserra::Error > is not documented.
 engine/core/include/teserra/core/types.hpp: Member f32 (typedef) of namespace teserra is not documented.
@@ -279,8 +311,11 @@ engine/debug_ui/include/teserra/debug_ui/profiler_window.hpp: Member name (varia
 engine/debug_ui/include/teserra/debug_ui/profiler_window.hpp: Member totalNs (variable) of struct teserra::debugui::ZoneStats is not documented.
 engine/debug_ui/include/teserra/debug_ui/profiler_window.hpp: Member worstNs (variable) of struct teserra::debugui::FrameStats is not documented.
 engine/ecs/include/teserra/ecs/commands.hpp: Member Commands(World &world) noexcept (function) of class teserra::ecs::Commands is not documented.
+engine/ecs/include/teserra/ecs/commands.hpp: Member Commands(World &world) noexcept (function) of class teserra::prelude::Commands is not documented.
 engine/ecs/include/teserra/ecs/commands.hpp: Member empty() const noexcept (function) of class teserra::ecs::Commands is not documented.
+engine/ecs/include/teserra/ecs/commands.hpp: Member empty() const noexcept (function) of class teserra::prelude::Commands is not documented.
 engine/ecs/include/teserra/ecs/commands.hpp: Member world() const noexcept (function) of class teserra::ecs::Commands is not documented.
+engine/ecs/include/teserra/ecs/commands.hpp: Member world() const noexcept (function) of class teserra::prelude::Commands is not documented.
 engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_ENUM_VALUE(Type, value) (macro definition) of file component_meta.hpp is not documented.
 engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_EXPAND(...) (macro definition) of file component_meta.hpp is not documented.
 engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FIELD(Type, member) (macro definition) of file component_meta.hpp is not documented.
@@ -331,19 +366,13 @@ engine/ecs/include/teserra/ecs/component_meta.hpp: Member size (variable) of str
 engine/ecs/include/teserra/ecs/component_meta.hpp: Member type (variable) of struct teserra::ecs::FieldDescriptor is not documented.
 engine/ecs/include/teserra/ecs/component_meta.hpp: Member value (variable) of struct teserra::ecs::EnumValue is not documented.
 engine/ecs/include/teserra/ecs/component_pool.hpp: Member ComponentPoolBase(const ComponentMeta &meta) noexcept (function) of class teserra::ecs::ComponentPoolBase is not documented.
-engine/ecs/include/teserra/ecs/component_pool.hpp: Member ComponentPoolBase(const ComponentMeta &meta) noexcept (function) of class teserra::ecs::ComponentPoolBase is not documented.
 engine/ecs/include/teserra/ecs/component_pool.hpp: Member Lock(Lock &&other) noexcept (function) of class teserra::ecs::ComponentPoolBase::Lock is not documented.
 engine/ecs/include/teserra/ecs/component_pool.hpp: Member Lock(const ComponentPoolBase &pool) noexcept (function) of class teserra::ecs::ComponentPoolBase::Lock is not documented.
 engine/ecs/include/teserra/ecs/component_pool.hpp: Member components() const noexcept (function) of class teserra::ecs::ComponentPool is not documented.
 engine/ecs/include/teserra/ecs/component_pool.hpp: Member denseIndex(u32 entityIndex) const noexcept (function) of class teserra::ecs::ComponentPoolBase is not documented.
-engine/ecs/include/teserra/ecs/component_pool.hpp: Member denseIndex(u32 entityIndex) const noexcept (function) of class teserra::ecs::ComponentPoolBase is not documented.
-engine/ecs/include/teserra/ecs/component_pool.hpp: Member eraseEntity(Entity entity) (function) of class teserra::ecs::ComponentPoolBase is not documented.
 engine/ecs/include/teserra/ecs/component_pool.hpp: Member eraseEntity(Entity entity) (function) of class teserra::ecs::ComponentPoolBase is not documented.
 engine/ecs/include/teserra/ecs/component_pool.hpp: Member insertEntity(Entity entity) (function) of class teserra::ecs::ComponentPoolBase is not documented.
-engine/ecs/include/teserra/ecs/component_pool.hpp: Member insertEntity(Entity entity) (function) of class teserra::ecs::ComponentPoolBase is not documented.
 engine/ecs/include/teserra/ecs/component_pool.hpp: Member isLocked() const noexcept (function) of class teserra::ecs::ComponentPoolBase is not documented.
-engine/ecs/include/teserra/ecs/component_pool.hpp: Member isLocked() const noexcept (function) of class teserra::ecs::ComponentPoolBase is not documented.
-engine/ecs/include/teserra/ecs/component_pool.hpp: Member kAbsent (variable) of class teserra::ecs::ComponentPoolBase is not documented.
 engine/ecs/include/teserra/ecs/component_pool.hpp: Member kAbsent (variable) of class teserra::ecs::ComponentPoolBase is not documented.
 engine/ecs/include/teserra/ecs/component_pool.hpp: Member kTag (variable) of class teserra::ecs::ComponentPool is not documented.
 engine/ecs/include/teserra/ecs/component_pool.hpp: Member removeAt(Entity entity)=0 (function) of class teserra::ecs::ComponentPoolBase is not documented.
@@ -365,6 +394,7 @@ engine/ecs/include/teserra/ecs/system_context.hpp: Member readsResource(TypeKey 
 engine/ecs/include/teserra/ecs/system_context.hpp: Member resourceReads (variable) of struct teserra::ecs::SystemAccess is not documented.
 engine/ecs/include/teserra/ecs/system_context.hpp: Member resourceWrites (variable) of struct teserra::ecs::SystemAccess is not documented.
 engine/ecs/include/teserra/ecs/system_context.hpp: Member systemName() const noexcept (function) of class teserra::ecs::SystemContext is not documented.
+engine/ecs/include/teserra/ecs/system_context.hpp: Member systemName() const noexcept (function) of class teserra::prelude::SystemContext is not documented.
 engine/ecs/include/teserra/ecs/type_key.hpp: Compound std::hash< teserra::ecs::TypeKey > is not documented.
 engine/ecs/include/teserra/ecs/type_key.hpp: Member operator()(teserra::ecs::TypeKey key) const noexcept (function) of struct std::hash< teserra::ecs::TypeKey > is not documented.
 engine/ecs/include/teserra/ecs/type_key.hpp: Member operator<=>(TypeKey, TypeKey) noexcept=default (friend) of struct teserra::ecs::TypeKey is not documented.
@@ -380,45 +410,75 @@ engine/ecs/include/teserra/ecs/view.hpp: Member operator++(int) noexcept (functi
 engine/ecs/include/teserra/ecs/view.hpp: Member operator==(const Iterator &a, const Iterator &b) noexcept (friend) of class teserra::ecs::View< TypeList< Included... >, TypeList< Excluded... > >::Iterator is not documented.
 engine/ecs/include/teserra/ecs/view.hpp: Member value_type (typedef) of class teserra::ecs::View< TypeList< Included... >, TypeList< Excluded... > >::Iterator is not documented.
 engine/ecs/include/teserra/ecs/world.hpp: Member World(World &&) noexcept=default (function) of class teserra::ecs::World is not documented.
+engine/ecs/include/teserra/ecs/world.hpp: Member World(World &&) noexcept=default (function) of class teserra::prelude::World is not documented.
 engine/ecs/include/teserra/ecs/world.hpp: Member operator=(World &&other) noexcept (function) of class teserra::ecs::World is not documented.
+engine/ecs/include/teserra/ecs/world.hpp: Member operator=(World &&other) noexcept (function) of class teserra::prelude::World is not documented.
 engine/ecs/include/teserra/ecs/world.hpp: Member resource() const (function) of class teserra::ecs::World is not documented.
+engine/ecs/include/teserra/ecs/world.hpp: Member resource() const (function) of class teserra::prelude::World is not documented.
 engine/ecs/include/teserra/ecs/world.hpp: Member tryPool() const (function) of class teserra::ecs::World is not documented.
+engine/ecs/include/teserra/ecs/world.hpp: Member tryPool() const (function) of class teserra::prelude::World is not documented.
 engine/ecs/include/teserra/ecs/world.hpp: Member tryResource() const (function) of class teserra::ecs::World is not documented.
+engine/ecs/include/teserra/ecs/world.hpp: Member tryResource() const (function) of class teserra::prelude::World is not documented.
 engine/engine/include/teserra/engine/app.hpp: Member actions() const noexcept (function) of class teserra::engine::App is not documented.
+engine/engine/include/teserra/engine/app.hpp: Member actions() const noexcept (function) of class teserra::prelude::App is not documented.
 engine/engine/include/teserra/engine/app.hpp: Member argc (variable) of struct teserra::engine::CommandLine is not documented.
 engine/engine/include/teserra/engine/app.hpp: Member args (variable) of struct teserra::engine::AppConfig is not documented.
+engine/engine/include/teserra/engine/app.hpp: Member args (variable) of struct teserra::prelude::AppConfig is not documented.
 engine/engine/include/teserra/engine/app.hpp: Member argv (variable) of struct teserra::engine::CommandLine is not documented.
 engine/engine/include/teserra/engine/app.hpp: Member audio (variable) of struct teserra::engine::AppConfig is not documented.
+engine/engine/include/teserra/engine/app.hpp: Member audio (variable) of struct teserra::prelude::AppConfig is not documented.
 engine/engine/include/teserra/engine/app.hpp: Member channels (variable) of struct teserra::engine::AudioSettings is not documented.
 engine/engine/include/teserra/engine/app.hpp: Member debugUi (variable) of struct teserra::engine::AppConfig is not documented.
+engine/engine/include/teserra/engine/app.hpp: Member debugUi (variable) of struct teserra::prelude::AppConfig is not documented.
 engine/engine/include/teserra/engine/app.hpp: Member fixedStep() const noexcept (function) of class teserra::engine::App is not documented.
+engine/engine/include/teserra/engine/app.hpp: Member fixedStep() const noexcept (function) of class teserra::prelude::App is not documented.
 engine/engine/include/teserra/engine/app.hpp: Member frameTimer() const noexcept (function) of class teserra::engine::App is not documented.
+engine/engine/include/teserra/engine/app.hpp: Member frameTimer() const noexcept (function) of class teserra::prelude::App is not documented.
 engine/engine/include/teserra/engine/app.hpp: Member hotReload (variable) of struct teserra::engine::AppConfig is not documented.
+engine/engine/include/teserra/engine/app.hpp: Member hotReload (variable) of struct teserra::prelude::AppConfig is not documented.
 engine/engine/include/teserra/engine/app.hpp: Member input() const noexcept (function) of class teserra::engine::App is not documented.
+engine/engine/include/teserra/engine/app.hpp: Member input() const noexcept (function) of class teserra::prelude::App is not documented.
 engine/engine/include/teserra/engine/app.hpp: Member interval (variable) of struct teserra::engine::HotReloadSettings is not documented.
 engine/engine/include/teserra/engine/app.hpp: Member isInitialized() const noexcept (function) of class teserra::engine::App is not documented.
+engine/engine/include/teserra/engine/app.hpp: Member isInitialized() const noexcept (function) of class teserra::prelude::App is not documented.
 engine/engine/include/teserra/engine/app.hpp: Member isQuitting() const noexcept (function) of class teserra::engine::App is not documented.
+engine/engine/include/teserra/engine/app.hpp: Member isQuitting() const noexcept (function) of class teserra::prelude::App is not documented.
 engine/engine/include/teserra/engine/app.hpp: Member resizable (variable) of struct teserra::engine::AppConfig is not documented.
+engine/engine/include/teserra/engine/app.hpp: Member resizable (variable) of struct teserra::prelude::AppConfig is not documented.
 engine/engine/include/teserra/engine/app.hpp: Member scenes() const noexcept (function) of class teserra::engine::App is not documented.
+engine/engine/include/teserra/engine/app.hpp: Member scenes() const noexcept (function) of class teserra::prelude::App is not documented.
 engine/engine/include/teserra/engine/app.hpp: Member scheme (variable) of struct teserra::engine::AssetMount is not documented.
 engine/engine/include/teserra/engine/app.hpp: Member title (variable) of struct teserra::engine::AppConfig is not documented.
+engine/engine/include/teserra/engine/app.hpp: Member title (variable) of struct teserra::prelude::AppConfig is not documented.
 engine/engine/include/teserra/engine/app.hpp: Member window() (function) of class teserra::engine::App is not documented.
+engine/engine/include/teserra/engine/app.hpp: Member window() (function) of class teserra::prelude::App is not documented.
 engine/engine/include/teserra/engine/app.hpp: Member windowVisible (variable) of struct teserra::engine::AppConfig is not documented.
+engine/engine/include/teserra/engine/app.hpp: Member windowVisible (variable) of struct teserra::prelude::AppConfig is not documented.
 engine/engine/include/teserra/engine/display_settings.hpp: Member mode (variable) of struct teserra::engine::DisplaySettings is not documented.
 engine/engine/include/teserra/engine/display_settings.hpp: Member operator==(const DisplaySettings &, const DisplaySettings &)=default (friend) of struct teserra::engine::DisplaySettings is not documented.
 engine/engine/include/teserra/engine/display_settings.hpp: Member settings (variable) of struct teserra::engine::DisplaySettingsRead is not documented.
+engine/engine/include/teserra/teserra.hpp: Member ActionKind (enumeration) of namespace teserra::prelude is not documented.
+engine/engine/include/teserra/teserra.hpp: Member IVec2 (typedef) of namespace teserra::prelude is not documented.
+engine/engine/include/teserra/teserra.hpp: Member Mat3 (typedef) of namespace teserra::prelude is not documented.
+engine/engine/include/teserra/teserra.hpp: Member Mat4 (typedef) of namespace teserra::prelude is not documented.
+engine/engine/include/teserra/teserra.hpp: Member Quat (typedef) of namespace teserra::prelude is not documented.
+engine/engine/include/teserra/teserra.hpp: Member UVec2 (typedef) of namespace teserra::prelude is not documented.
+engine/engine/include/teserra/teserra.hpp: Member Vec3 (typedef) of namespace teserra::prelude is not documented.
+engine/engine/include/teserra/teserra.hpp: Member Vec4 (typedef) of namespace teserra::prelude is not documented.
+engine/engine/include/teserra/teserra.hpp: Member f32 (typedef) of namespace teserra::prelude is not documented.
+engine/engine/include/teserra/teserra.hpp: Member f64 (typedef) of namespace teserra::prelude is not documented.
+engine/engine/include/teserra/teserra.hpp: Member i16 (typedef) of namespace teserra::prelude is not documented.
+engine/engine/include/teserra/teserra.hpp: Member i32 (typedef) of namespace teserra::prelude is not documented.
+engine/engine/include/teserra/teserra.hpp: Member i64 (typedef) of namespace teserra::prelude is not documented.
+engine/engine/include/teserra/teserra.hpp: Member i8 (typedef) of namespace teserra::prelude is not documented.
+engine/engine/include/teserra/teserra.hpp: Member u16 (typedef) of namespace teserra::prelude is not documented.
+engine/engine/include/teserra/teserra.hpp: Member u32 (typedef) of namespace teserra::prelude is not documented.
+engine/engine/include/teserra/teserra.hpp: Member u64 (typedef) of namespace teserra::prelude is not documented.
+engine/engine/include/teserra/teserra.hpp: Member usize (typedef) of namespace teserra::prelude is not documented.
 engine/platform/include/teserra/platform/clock.hpp: Member Clock(Clock &&)=default (function) of class teserra::platform::Clock is not documented.
-engine/platform/include/teserra/platform/clock.hpp: Member Clock(Clock &&)=default (function) of class teserra::platform::Clock is not documented.
-engine/platform/include/teserra/platform/clock.hpp: Member Clock(Clock &&)=default (function) of class teserra::platform::Clock is not documented.
-engine/platform/include/teserra/platform/clock.hpp: Member Clock(const Clock &)=default (function) of class teserra::platform::Clock is not documented.
-engine/platform/include/teserra/platform/clock.hpp: Member Clock(const Clock &)=default (function) of class teserra::platform::Clock is not documented.
 engine/platform/include/teserra/platform/clock.hpp: Member Clock(const Clock &)=default (function) of class teserra::platform::Clock is not documented.
 engine/platform/include/teserra/platform/clock.hpp: Member ManualClock(std::chrono::nanoseconds start=std::chrono::nanoseconds{0}) noexcept (function) of class teserra::platform::ManualClock is not documented.
 engine/platform/include/teserra/platform/clock.hpp: Member operator=(Clock &&)=default (function) of class teserra::platform::Clock is not documented.
-engine/platform/include/teserra/platform/clock.hpp: Member operator=(Clock &&)=default (function) of class teserra::platform::Clock is not documented.
-engine/platform/include/teserra/platform/clock.hpp: Member operator=(Clock &&)=default (function) of class teserra::platform::Clock is not documented.
-engine/platform/include/teserra/platform/clock.hpp: Member operator=(const Clock &)=default (function) of class teserra::platform::Clock is not documented.
-engine/platform/include/teserra/platform/clock.hpp: Member operator=(const Clock &)=default (function) of class teserra::platform::Clock is not documented.
 engine/platform/include/teserra/platform/clock.hpp: Member operator=(const Clock &)=default (function) of class teserra::platform::Clock is not documented.
 engine/platform/include/teserra/platform/crash_bundle.hpp: Compound teserra::platform::CrashBundle is not documented.
 engine/platform/include/teserra/platform/crash_bundle.hpp: Compound teserra::platform::CrashBundleDesc is not documented.
@@ -449,13 +509,9 @@ engine/platform/include/teserra/platform/event.hpp: Member operator==(const Wind
 engine/platform/include/teserra/platform/event.hpp: Member operator==(const WindowResized &, const WindowResized &)=default (friend) of struct teserra::platform::WindowResized is not documented.
 engine/platform/include/teserra/platform/event.hpp: Member size() const noexcept (function) of class teserra::platform::EventQueue is not documented.
 engine/platform/include/teserra/platform/file_system.hpp: Member FileSystem(FileSystem &&)=default (function) of class teserra::platform::FileSystem is not documented.
-engine/platform/include/teserra/platform/file_system.hpp: Member FileSystem(FileSystem &&)=default (function) of class teserra::platform::FileSystem is not documented.
-engine/platform/include/teserra/platform/file_system.hpp: Member FileSystem(const FileSystem &)=default (function) of class teserra::platform::FileSystem is not documented.
 engine/platform/include/teserra/platform/file_system.hpp: Member FileSystem(const FileSystem &)=default (function) of class teserra::platform::FileSystem is not documented.
 engine/platform/include/teserra/platform/file_system.hpp: Member modified (variable) of struct teserra::platform::FileStamp is not documented.
 engine/platform/include/teserra/platform/file_system.hpp: Member operator=(FileSystem &&)=default (function) of class teserra::platform::FileSystem is not documented.
-engine/platform/include/teserra/platform/file_system.hpp: Member operator=(FileSystem &&)=default (function) of class teserra::platform::FileSystem is not documented.
-engine/platform/include/teserra/platform/file_system.hpp: Member operator=(const FileSystem &)=default (function) of class teserra::platform::FileSystem is not documented.
 engine/platform/include/teserra/platform/file_system.hpp: Member operator=(const FileSystem &)=default (function) of class teserra::platform::FileSystem is not documented.
 engine/platform/include/teserra/platform/file_system.hpp: Member operator==(const FileStamp &, const FileStamp &)=default (friend) of struct teserra::platform::FileStamp is not documented.
 engine/platform/include/teserra/platform/file_system.hpp: Member size (variable) of struct teserra::platform::FileStamp is not documented.
@@ -465,50 +521,90 @@ engine/platform/include/teserra/platform/fixed_step_accumulator.hpp: Member step
 engine/platform/include/teserra/platform/fixed_step_accumulator.hpp: Member stepSeconds() const noexcept (function) of class teserra::platform::FixedStepAccumulator is not documented.
 engine/platform/include/teserra/platform/frame_timer.hpp: Member deltaSeconds() const noexcept (function) of class teserra::platform::FrameTimer is not documented.
 engine/platform/include/teserra/platform/input.hpp: Member gamepadDeadzones() const noexcept (function) of class teserra::platform::Input is not documented.
+engine/platform/include/teserra/platform/input.hpp: Member gamepadDeadzones() const noexcept (function) of class teserra::prelude::Input is not documented.
 engine/platform/include/teserra/platform/input.hpp: Member isDown(MouseButton button) const (function) of class teserra::platform::Input is not documented.
+engine/platform/include/teserra/platform/input.hpp: Member isDown(MouseButton button) const (function) of class teserra::prelude::Input is not documented.
 engine/platform/include/teserra/platform/input.hpp: Member isDown(u32 gamepad, GamepadButton button) const (function) of class teserra::platform::Input is not documented.
+engine/platform/include/teserra/platform/input.hpp: Member isDown(u32 gamepad, GamepadButton button) const (function) of class teserra::prelude::Input is not documented.
 engine/platform/include/teserra/platform/input.hpp: Member operator==(const GamepadDeadzones &, const GamepadDeadzones &)=default (friend) of struct teserra::platform::GamepadDeadzones is not documented.
 engine/platform/include/teserra/platform/input.hpp: Member wasPressed(MouseButton button) const (function) of class teserra::platform::Input is not documented.
+engine/platform/include/teserra/platform/input.hpp: Member wasPressed(MouseButton button) const (function) of class teserra::prelude::Input is not documented.
 engine/platform/include/teserra/platform/input.hpp: Member wasReleased(MouseButton button) const (function) of class teserra::platform::Input is not documented.
+engine/platform/include/teserra/platform/input.hpp: Member wasReleased(MouseButton button) const (function) of class teserra::prelude::Input is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member ActionKind (enumeration) of namespace teserra::platform is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member addAxis(std::string name, std::vector< AxisSource > sources={}) (function) of class teserra::platform::InputActions is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member addAxis(std::string name, std::vector< AxisSource > sources={}) (function) of class teserra::prelude::InputActions is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member addAxis2D(std::string name, std::vector< Axis2DSource > sources={}) (function) of class teserra::platform::InputActions is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member addAxis2D(std::string name, std::vector< Axis2DSource > sources={}) (function) of class teserra::prelude::InputActions is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member axis (variable) of struct teserra::platform::AxisHalf is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member axis (variable) of struct teserra::prelude::AxisHalf is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member behavior(ActionId id) const (function) of class teserra::platform::InputActions is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member behavior(ActionId id) const (function) of class teserra::prelude::InputActions is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member bind(ActionId id, const Axis2DSource &source) (function) of class teserra::platform::InputActions is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member bind(ActionId id, const Axis2DSource &source) (function) of class teserra::prelude::InputActions is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member bind(ActionId id, const AxisSource &source) (function) of class teserra::platform::InputActions is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member bind(ActionId id, const AxisSource &source) (function) of class teserra::prelude::InputActions is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member definition(ActionId id) const (function) of class teserra::platform::InputActions is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member definition(ActionId id) const (function) of class teserra::prelude::InputActions is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member down (variable) of struct teserra::platform::Axis2DKeys is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member down (variable) of struct teserra::prelude::Axis2DKeys is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member gamepad() const noexcept (function) of class teserra::platform::InputActions is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member gamepad() const noexcept (function) of class teserra::prelude::InputActions is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member index (variable) of struct teserra::platform::ActionId is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member index (variable) of struct teserra::prelude::ActionId is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member isDown(ActionId id) const (function) of class teserra::platform::InputActions is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member isDown(ActionId id) const (function) of class teserra::prelude::InputActions is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member isDown(std::string_view name) const (function) of class teserra::platform::InputActions is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member isDown(std::string_view name) const (function) of class teserra::prelude::InputActions is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member isNull() const noexcept (function) of struct teserra::platform::ActionId is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member isNull() const noexcept (function) of struct teserra::prelude::ActionId is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member kind (variable) of struct teserra::platform::ActionDefinition is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member left (variable) of struct teserra::platform::Axis2DKeys is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member left (variable) of struct teserra::prelude::Axis2DKeys is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member name (variable) of struct teserra::platform::ActionDefinition is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member negative (variable) of struct teserra::platform::AxisSource is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member negative (variable) of struct teserra::prelude::AxisSource is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member operator==(const ActionId &, const ActionId &)=default (friend) of struct teserra::platform::ActionId is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member operator==(const ActionId &, const ActionId &)=default (friend) of struct teserra::prelude::ActionId is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member operator==(const Axis2DKeys &, const Axis2DKeys &)=default (friend) of struct teserra::platform::Axis2DKeys is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member operator==(const Axis2DKeys &, const Axis2DKeys &)=default (friend) of struct teserra::prelude::Axis2DKeys is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member operator==(const AxisHalf &, const AxisHalf &)=default (friend) of struct teserra::platform::AxisHalf is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member operator==(const AxisHalf &, const AxisHalf &)=default (friend) of struct teserra::prelude::AxisHalf is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member operator==(const AxisSource &, const AxisSource &)=default (friend) of struct teserra::platform::AxisSource is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member operator==(const AxisSource &, const AxisSource &)=default (friend) of struct teserra::prelude::AxisSource is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member operator==(const ButtonBehavior &, const ButtonBehavior &)=default (friend) of struct teserra::platform::ButtonBehavior is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member positive (variable) of struct teserra::platform::AxisHalf is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member positive (variable) of struct teserra::platform::AxisSource is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member positive (variable) of struct teserra::prelude::AxisHalf is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member positive (variable) of struct teserra::prelude::AxisSource is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member right (variable) of struct teserra::platform::Axis2DKeys is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member right (variable) of struct teserra::prelude::Axis2DKeys is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member size() const noexcept (function) of class teserra::platform::InputActions is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member size() const noexcept (function) of class teserra::prelude::InputActions is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member state(ActionId id) const (function) of class teserra::platform::InputActions is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member state(ActionId id) const (function) of class teserra::prelude::InputActions is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member unbind(ActionId id, const Axis2DSource &source) (function) of class teserra::platform::InputActions is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member unbind(ActionId id, const Axis2DSource &source) (function) of class teserra::prelude::InputActions is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member unbind(ActionId id, const AxisSource &source) (function) of class teserra::platform::InputActions is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member unbind(ActionId id, const AxisSource &source) (function) of class teserra::prelude::InputActions is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member up (variable) of struct teserra::platform::Axis2DKeys is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member up (variable) of struct teserra::prelude::Axis2DKeys is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member value(ActionId id) const (function) of class teserra::platform::InputActions is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member value(ActionId id) const (function) of class teserra::prelude::InputActions is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member value(std::string_view name) const (function) of class teserra::platform::InputActions is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member value(std::string_view name) const (function) of class teserra::prelude::InputActions is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member vector(ActionId id) const (function) of class teserra::platform::InputActions is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member vector(ActionId id) const (function) of class teserra::prelude::InputActions is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member vector(std::string_view name) const (function) of class teserra::platform::InputActions is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member vector(std::string_view name) const (function) of class teserra::prelude::InputActions is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member wasPressed(ActionId id) const (function) of class teserra::platform::InputActions is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member wasPressed(ActionId id) const (function) of class teserra::prelude::InputActions is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member wasPressed(std::string_view name) const (function) of class teserra::platform::InputActions is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member wasPressed(std::string_view name) const (function) of class teserra::prelude::InputActions is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member wasReleased(ActionId id) const (function) of class teserra::platform::InputActions is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member wasReleased(ActionId id) const (function) of class teserra::prelude::InputActions is not documented.
 engine/platform/include/teserra/platform/input_actions.hpp: Member wasReleased(std::string_view name) const (function) of class teserra::platform::InputActions is not documented.
+engine/platform/include/teserra/platform/input_actions.hpp: Member wasReleased(std::string_view name) const (function) of class teserra::prelude::InputActions is not documented.
 engine/platform/include/teserra/platform/opengl_context.hpp: Member OpenGlContext(OpenGlContext &&)=default (function) of class teserra::platform::OpenGlContext is not documented.
 engine/platform/include/teserra/platform/opengl_context.hpp: Member OpenGlContext(const OpenGlContext &)=default (function) of class teserra::platform::OpenGlContext is not documented.
 engine/platform/include/teserra/platform/opengl_context.hpp: Member operator=(OpenGlContext &&)=default (function) of class teserra::platform::OpenGlContext is not documented.
@@ -553,10 +649,13 @@ engine/platform/include/teserra/platform/window.hpp: Member size (variable) of s
 engine/platform/include/teserra/platform/window.hpp: Member size (variable) of struct teserra::platform::WindowImage is not documented.
 engine/platform/include/teserra/platform/window.hpp: Member title (variable) of struct teserra::platform::WindowDesc is not documented.
 engine/platform/include/teserra/platform/window.hpp: Member window (variable) of struct teserra::platform::NativeWindowHandle is not documented.
+engine/renderer/include/teserra/renderer/animation_clip.hpp: Member fps (variable) of struct teserra::prelude::AnimationClip is not documented.
 engine/renderer/include/teserra/renderer/animation_clip.hpp: Member fps (variable) of struct teserra::renderer::AnimationClip is not documented.
+engine/renderer/include/teserra/renderer/animation_clip.hpp: Member mode (variable) of struct teserra::prelude::AnimationClip is not documented.
 engine/renderer/include/teserra/renderer/animation_clip.hpp: Member mode (variable) of struct teserra::renderer::AnimationClip is not documented.
 engine/renderer/include/teserra/renderer/animation_clip.hpp: Member reload(assets::AssetLoadContext &context, std::span< const std::byte > bytes, AnimationClip &asset) override (function) of class teserra::renderer::AnimationClipLoader is not documented.
 engine/renderer/include/teserra/renderer/animation_clip.hpp: Member typeName() const override (function) of class teserra::renderer::AnimationClipLoader is not documented.
+engine/renderer/include/teserra/renderer/assets.hpp: Member format() const noexcept (function) of class teserra::prelude::Texture is not documented.
 engine/renderer/include/teserra/renderer/assets.hpp: Member format() const noexcept (function) of class teserra::renderer::Texture is not documented.
 engine/renderer/include/teserra/renderer/assets.hpp: Member kFallbackCheckSize (variable) of namespace teserra::renderer is not documented.
 engine/renderer/include/teserra/renderer/assets.hpp: Member stage() const noexcept (function) of class teserra::renderer::Shader is not documented.
@@ -567,7 +666,10 @@ engine/renderer/include/teserra/renderer/camera.hpp: Member cell (variable) of s
 engine/renderer/include/teserra/renderer/camera.hpp: Member clearColor (variable) of struct teserra::renderer::Camera is not documented.
 engine/renderer/include/teserra/renderer/camera.hpp: Member farPlane (variable) of struct teserra::renderer::Orthographic is not documented.
 engine/renderer/include/teserra/renderer/camera.hpp: Member farPlane (variable) of struct teserra::renderer::Perspective is not documented.
+engine/renderer/include/teserra/renderer/camera.hpp: Member farPlane (variable) of struct teserra::scene::Orthographic is not documented.
+engine/renderer/include/teserra/renderer/camera.hpp: Member farPlane (variable) of struct teserra::scene::Perspective is not documented.
 engine/renderer/include/teserra/renderer/camera.hpp: Member height (variable) of struct teserra::renderer::Orthographic is not documented.
+engine/renderer/include/teserra/renderer/camera.hpp: Member height (variable) of struct teserra::scene::Orthographic is not documented.
 engine/renderer/include/teserra/renderer/camera.hpp: Member max() const noexcept (function) of struct teserra::renderer::LightGrid is not documented.
 engine/renderer/include/teserra/renderer/camera.hpp: Member min (variable) of struct teserra::renderer::LightGrid is not documented.
 engine/renderer/include/teserra/renderer/camera.hpp: Member projection (variable) of struct teserra::renderer::Camera is not documented.
@@ -589,15 +691,22 @@ engine/renderer/include/teserra/renderer/chunk_mesh_cache.hpp: Member scope (var
 engine/renderer/include/teserra/renderer/chunk_mesh_cache.hpp: Member vertexBuffer (variable) of struct teserra::renderer::ChunkMesh is not documented.
 engine/renderer/include/teserra/renderer/debug_draw.hpp: Member TESERRA_WITH_DEBUG_DRAW (macro definition) of file debug_draw.hpp is not documented.
 engine/renderer/include/teserra/renderer/debug_draw.hpp: Member color (variable) of struct teserra::renderer::DebugVertex is not documented.
+engine/renderer/include/teserra/renderer/debug_draw.hpp: Member isEnabled() const noexcept (function) of class teserra::prelude::DebugDrawList is not documented.
 engine/renderer/include/teserra/renderer/debug_draw.hpp: Member isEnabled() const noexcept (function) of class teserra::renderer::DebugDrawList is not documented.
+engine/renderer/include/teserra/renderer/debug_draw.hpp: Member line(const Vec3 &a, const Vec3 &b, const Color &color) (function) of class teserra::prelude::DebugDrawList is not documented.
 engine/renderer/include/teserra/renderer/debug_draw.hpp: Member line(const Vec3 &a, const Vec3 &b, const Color &color) (function) of class teserra::renderer::DebugDrawList is not documented.
+engine/renderer/include/teserra/renderer/debug_draw.hpp: Member lineCount() const noexcept (function) of class teserra::prelude::DebugDrawList is not documented.
 engine/renderer/include/teserra/renderer/debug_draw.hpp: Member lineCount() const noexcept (function) of class teserra::renderer::DebugDrawList is not documented.
 engine/renderer/include/teserra/renderer/debug_draw.hpp: Member position (variable) of struct teserra::renderer::DebugVertex is not documented.
 engine/renderer/include/teserra/renderer/debug_pass.hpp: Member drawCalls (variable) of struct teserra::renderer::DebugPassStats is not documented.
 engine/renderer/include/teserra/renderer/debug_pass.hpp: Member lines (variable) of struct teserra::renderer::DebugPassStats is not documented.
+engine/renderer/include/teserra/renderer/font.hpp: Member Font(Font &&) noexcept=default (function) of class teserra::prelude::Font is not documented.
 engine/renderer/include/teserra/renderer/font.hpp: Member Font(Font &&) noexcept=default (function) of class teserra::renderer::Font is not documented.
+engine/renderer/include/teserra/renderer/font.hpp: Member atlas() const noexcept (function) of class teserra::prelude::Font is not documented.
 engine/renderer/include/teserra/renderer/font.hpp: Member atlas() const noexcept (function) of class teserra::renderer::Font is not documented.
+engine/renderer/include/teserra/renderer/font.hpp: Member kind() const noexcept (function) of class teserra::prelude::Font is not documented.
 engine/renderer/include/teserra/renderer/font.hpp: Member kind() const noexcept (function) of class teserra::renderer::Font is not documented.
+engine/renderer/include/teserra/renderer/font.hpp: Member operator=(Font &&) noexcept=default (function) of class teserra::prelude::Font is not documented.
 engine/renderer/include/teserra/renderer/font.hpp: Member operator=(Font &&) noexcept=default (function) of class teserra::renderer::Font is not documented.
 engine/renderer/include/teserra/renderer/font.hpp: Member typeName() const override (function) of class teserra::renderer::FontLoader is not documented.
 engine/renderer/include/teserra/renderer/font_data.hpp: Member advance (variable) of struct teserra::renderer::KerningPair is not documented.
@@ -615,13 +724,18 @@ engine/renderer/include/teserra/renderer/frame_packet.hpp: Member camera (variab
 engine/renderer/include/teserra/renderer/frame_packet.hpp: Member falloff (variable) of struct teserra::renderer::LightDrawItem is not documented.
 engine/renderer/include/teserra/renderer/frame_packet.hpp: Member lightDither (variable) of struct teserra::renderer::FramePacket is not documented.
 engine/renderer/include/teserra/renderer/frame_packet.hpp: Member max (variable) of struct teserra::renderer::UvRect is not documented.
+engine/renderer/include/teserra/renderer/frame_packet.hpp: Member max (variable) of struct teserra::scene::UvRect is not documented.
 engine/renderer/include/teserra/renderer/frame_packet.hpp: Member min (variable) of struct teserra::renderer::UvRect is not documented.
+engine/renderer/include/teserra/renderer/frame_packet.hpp: Member min (variable) of struct teserra::scene::UvRect is not documented.
 engine/renderer/include/teserra/renderer/frame_packet.hpp: Member operator==(const UvRect &, const UvRect &)=default (friend) of struct teserra::renderer::UvRect is not documented.
+engine/renderer/include/teserra/renderer/frame_packet.hpp: Member operator==(const UvRect &, const UvRect &)=default (friend) of struct teserra::scene::UvRect is not documented.
 engine/renderer/include/teserra/renderer/frame_packet.hpp: Member position (variable) of struct teserra::renderer::LightDrawItem is not documented.
 engine/renderer/include/teserra/renderer/frame_packet.hpp: Member quadCount (variable) of struct teserra::renderer::TilemapChunkDrawItem is not documented.
 engine/renderer/include/teserra/renderer/frame_packet.hpp: Member texture (variable) of struct teserra::renderer::SpriteDrawItem is not documented.
 engine/renderer/include/teserra/renderer/frame_packet.hpp: Member uv (variable) of struct teserra::renderer::SpriteDrawItem is not documented.
+engine/renderer/include/teserra/renderer/material.hpp: Member Material(Material &&) noexcept=default (function) of class teserra::prelude::Material is not documented.
 engine/renderer/include/teserra/renderer/material.hpp: Member Material(Material &&) noexcept=default (function) of class teserra::renderer::Material is not documented.
+engine/renderer/include/teserra/renderer/material.hpp: Member MaterialInstance(MaterialInstance &&) noexcept=default (function) of class teserra::prelude::MaterialInstance is not documented.
 engine/renderer/include/teserra/renderer/material.hpp: Member MaterialInstance(MaterialInstance &&) noexcept=default (function) of class teserra::renderer::MaterialInstance is not documented.
 engine/renderer/include/teserra/renderer/material.hpp: Member MaterialInstanceLoader(rhi::Device &device) noexcept (function) of class teserra::renderer::MaterialInstanceLoader is not documented.
 engine/renderer/include/teserra/renderer/material.hpp: Member MaterialLoader(rhi::Device &device) noexcept (function) of class teserra::renderer::MaterialLoader is not documented.
@@ -633,19 +747,25 @@ engine/renderer/include/teserra/renderer/material.hpp: Member depthTest (variabl
 engine/renderer/include/teserra/renderer/material.hpp: Member depthWrite (variable) of struct teserra::renderer::MaterialState is not documented.
 engine/renderer/include/teserra/renderer/material.hpp: Member empty() const noexcept (function) of struct teserra::renderer::MaterialLayout is not documented.
 engine/renderer/include/teserra/renderer/material.hpp: Member fragment (variable) of struct teserra::renderer::MaterialDesc is not documented.
+engine/renderer/include/teserra/renderer/material.hpp: Member fragmentShader() const (function) of class teserra::prelude::Material is not documented.
 engine/renderer/include/teserra/renderer/material.hpp: Member fragmentShader() const (function) of class teserra::renderer::Material is not documented.
 engine/renderer/include/teserra/renderer/material.hpp: Member name (variable) of struct teserra::renderer::MaterialParameter is not documented.
 engine/renderer/include/teserra/renderer/material.hpp: Member name (variable) of struct teserra::renderer::MaterialTextureSlot is not documented.
+engine/renderer/include/teserra/renderer/material.hpp: Member name() const noexcept (function) of class teserra::prelude::Material is not documented.
 engine/renderer/include/teserra/renderer/material.hpp: Member name() const noexcept (function) of class teserra::renderer::Material is not documented.
+engine/renderer/include/teserra/renderer/material.hpp: Member operator=(Material &&) noexcept=default (function) of class teserra::prelude::Material is not documented.
 engine/renderer/include/teserra/renderer/material.hpp: Member operator=(Material &&) noexcept=default (function) of class teserra::renderer::Material is not documented.
+engine/renderer/include/teserra/renderer/material.hpp: Member operator=(MaterialInstance &&) noexcept=default (function) of class teserra::prelude::MaterialInstance is not documented.
 engine/renderer/include/teserra/renderer/material.hpp: Member operator=(MaterialInstance &&) noexcept=default (function) of class teserra::renderer::MaterialInstance is not documented.
 engine/renderer/include/teserra/renderer/material.hpp: Member operator==(const MaterialState &, const MaterialState &)=default (friend) of struct teserra::renderer::MaterialState is not documented.
 engine/renderer/include/teserra/renderer/material.hpp: Member parameter(std::string_view name) const noexcept (function) of struct teserra::renderer::MaterialLayout is not documented.
 engine/renderer/include/teserra/renderer/material.hpp: Member parameters (variable) of struct teserra::renderer::MaterialLayout is not documented.
+engine/renderer/include/teserra/renderer/material.hpp: Member sampler() const noexcept (function) of class teserra::prelude::Material is not documented.
 engine/renderer/include/teserra/renderer/material.hpp: Member sampler() const noexcept (function) of class teserra::renderer::Material is not documented.
 engine/renderer/include/teserra/renderer/material.hpp: Member scalarType (variable) of struct teserra::renderer::MaterialParameter is not documented.
 engine/renderer/include/teserra/renderer/material.hpp: Member size (variable) of struct teserra::renderer::MaterialParameter is not documented.
 engine/renderer/include/teserra/renderer/material.hpp: Member state (variable) of struct teserra::renderer::MaterialDesc is not documented.
+engine/renderer/include/teserra/renderer/material.hpp: Member state() const noexcept (function) of class teserra::prelude::Material is not documented.
 engine/renderer/include/teserra/renderer/material.hpp: Member state() const noexcept (function) of class teserra::renderer::Material is not documented.
 engine/renderer/include/teserra/renderer/material.hpp: Member texture(std::string_view name) const noexcept (function) of struct teserra::renderer::MaterialLayout is not documented.
 engine/renderer/include/teserra/renderer/material.hpp: Member typeName() const override (function) of class teserra::renderer::MaterialInstanceLoader is not documented.
@@ -670,20 +790,32 @@ engine/renderer/include/teserra/renderer/pipeline_cache.hpp: Member state (varia
 engine/renderer/include/teserra/renderer/pipeline_cache.hpp: Member vertexLayout (variable) of struct teserra::renderer::PipelineKey is not documented.
 engine/renderer/include/teserra/renderer/pipeline_cache.hpp: Member vertexShader (variable) of struct teserra::renderer::PipelineKey is not documented.
 engine/renderer/include/teserra/renderer/post_process.hpp: Member aberration (variable) of struct teserra::renderer::PostProcess is not documented.
+engine/renderer/include/teserra/renderer/post_process.hpp: Member aberration (variable) of struct teserra::scene::PostProcess is not documented.
 engine/renderer/include/teserra/renderer/post_process.hpp: Member bloom (variable) of struct teserra::renderer::PostProcess is not documented.
+engine/renderer/include/teserra/renderer/post_process.hpp: Member bloom (variable) of struct teserra::scene::PostProcess is not documented.
 engine/renderer/include/teserra/renderer/post_process.hpp: Member colorGrade (variable) of struct teserra::renderer::PostProcess is not documented.
+engine/renderer/include/teserra/renderer/post_process.hpp: Member colorGrade (variable) of struct teserra::scene::PostProcess is not documented.
 engine/renderer/include/teserra/renderer/post_process.hpp: Member distortion (variable) of struct teserra::renderer::PostProcess is not documented.
+engine/renderer/include/teserra/renderer/post_process.hpp: Member distortion (variable) of struct teserra::scene::PostProcess is not documented.
 engine/renderer/include/teserra/renderer/post_process.hpp: Member enabled (variable) of struct teserra::renderer::Bloom is not documented.
 engine/renderer/include/teserra/renderer/post_process.hpp: Member enabled (variable) of struct teserra::renderer::ChromaticAberration is not documented.
 engine/renderer/include/teserra/renderer/post_process.hpp: Member enabled (variable) of struct teserra::renderer::ColorGrade is not documented.
 engine/renderer/include/teserra/renderer/post_process.hpp: Member enabled (variable) of struct teserra::renderer::Distortion is not documented.
 engine/renderer/include/teserra/renderer/post_process.hpp: Member enabled (variable) of struct teserra::renderer::Vignette is not documented.
+engine/renderer/include/teserra/renderer/post_process.hpp: Member enabled (variable) of struct teserra::scene::Bloom is not documented.
+engine/renderer/include/teserra/renderer/post_process.hpp: Member enabled (variable) of struct teserra::scene::ChromaticAberration is not documented.
+engine/renderer/include/teserra/renderer/post_process.hpp: Member enabled (variable) of struct teserra::scene::ColorGrade is not documented.
+engine/renderer/include/teserra/renderer/post_process.hpp: Member enabled (variable) of struct teserra::scene::Distortion is not documented.
+engine/renderer/include/teserra/renderer/post_process.hpp: Member enabled (variable) of struct teserra::scene::Vignette is not documented.
 engine/renderer/include/teserra/renderer/post_process.hpp: Member hazes (variable) of struct teserra::renderer::Distortion is not documented.
+engine/renderer/include/teserra/renderer/post_process.hpp: Member hazes (variable) of struct teserra::scene::Distortion is not documented.
 engine/renderer/include/teserra/renderer/post_process.hpp: Member kMaxBloomLevels (variable) of namespace teserra::renderer is not documented.
 engine/renderer/include/teserra/renderer/post_process.hpp: Member kMaxHeatHazes (variable) of namespace teserra::renderer is not documented.
 engine/renderer/include/teserra/renderer/post_process.hpp: Member kMaxShockwaves (variable) of namespace teserra::renderer is not documented.
 engine/renderer/include/teserra/renderer/post_process.hpp: Member shockwaves (variable) of struct teserra::renderer::Distortion is not documented.
+engine/renderer/include/teserra/renderer/post_process.hpp: Member shockwaves (variable) of struct teserra::scene::Distortion is not documented.
 engine/renderer/include/teserra/renderer/post_process.hpp: Member vignette (variable) of struct teserra::renderer::PostProcess is not documented.
+engine/renderer/include/teserra/renderer/post_process.hpp: Member vignette (variable) of struct teserra::scene::PostProcess is not documented.
 engine/renderer/include/teserra/renderer/render_pass.hpp: Member format (variable) of struct teserra::renderer::FrameTarget is not documented.
 engine/renderer/include/teserra/renderer/render_pass.hpp: Member frameSlot() const noexcept (function) of class teserra::renderer::PassContext is not documented.
 engine/renderer/include/teserra/renderer/render_pass.hpp: Member size (variable) of struct teserra::renderer::FrameTarget is not documented.
@@ -709,6 +841,7 @@ engine/renderer/include/teserra/renderer/sprite_sheet.hpp: Member name (variable
 engine/renderer/include/teserra/renderer/sprite_sheet.hpp: Member name (variable) of struct teserra::renderer::SpriteRegion is not documented.
 engine/renderer/include/teserra/renderer/sprite_sheet.hpp: Member operator==(const SheetClip &, const SheetClip &)=default (friend) of struct teserra::renderer::SheetClip is not documented.
 engine/renderer/include/teserra/renderer/sprite_sheet.hpp: Member operator==(const SpriteRegion &, const SpriteRegion &)=default (friend) of struct teserra::renderer::SpriteRegion is not documented.
+engine/renderer/include/teserra/renderer/sprite_sheet.hpp: Member pixelsPerUnit() const noexcept (function) of class teserra::prelude::SpriteSheet is not documented.
 engine/renderer/include/teserra/renderer/sprite_sheet.hpp: Member pixelsPerUnit() const noexcept (function) of class teserra::renderer::SpriteSheet is not documented.
 engine/renderer/include/teserra/renderer/sprite_sheet.hpp: Member reload(assets::AssetLoadContext &context, std::span< const std::byte > bytes, SpriteSheet &asset) override (function) of class teserra::renderer::SpriteSheetLoader is not documented.
 engine/renderer/include/teserra/renderer/sprite_sheet.hpp: Member typeName() const override (function) of class teserra::renderer::SpriteSheetLoader is not documented.
@@ -1021,11 +1154,16 @@ engine/scene/include/teserra/scene/animator.hpp: Member transitions() const noex
 engine/scene/include/teserra/scene/animator.hpp: Member value (variable) of struct teserra::scene::AnimatorCondition is not documented.
 engine/scene/include/teserra/scene/audio_components.hpp: Member TESERRA_COMPONENT(teserra::scene::AudioListener, "AudioListener") (function) of file audio_components.hpp is not documented.
 engine/scene/include/teserra/scene/audio_components.hpp: Member TESERRA_COMPONENT(teserra::scene::AudioSource, "AudioSource") (function) of file audio_components.hpp is not documented.
+engine/scene/include/teserra/scene/audio_components.hpp: Member bus (variable) of struct teserra::prelude::AudioSource is not documented.
 engine/scene/include/teserra/scene/audio_components.hpp: Member bus (variable) of struct teserra::scene::AudioSource is not documented.
+engine/scene/include/teserra/scene/audio_components.hpp: Member clip (variable) of struct teserra::prelude::AudioSource is not documented.
 engine/scene/include/teserra/scene/audio_components.hpp: Member clip (variable) of struct teserra::scene::AudioSource is not documented.
+engine/scene/include/teserra/scene/audio_components.hpp: Member loop (variable) of struct teserra::prelude::AudioSource is not documented.
 engine/scene/include/teserra/scene/audio_components.hpp: Member loop (variable) of struct teserra::scene::AudioSource is not documented.
+engine/scene/include/teserra/scene/audio_components.hpp: Member maxDistance (variable) of struct teserra::prelude::AudioSource is not documented.
 engine/scene/include/teserra/scene/audio_components.hpp: Member maxDistance (variable) of struct teserra::scene::AudioSource is not documented.
 engine/scene/include/teserra/scene/audio_components.hpp: Member voices (variable) of struct teserra::scene::AudioSourceVoices is not documented.
+engine/scene/include/teserra/scene/audio_components.hpp: Member volume (variable) of struct teserra::prelude::AudioSource is not documented.
 engine/scene/include/teserra/scene/audio_components.hpp: Member volume (variable) of struct teserra::scene::AudioSource is not documented.
 engine/scene/include/teserra/scene/behavior_tree.hpp: Member BehaviorTree(std::shared_ptr< const BehaviorTreeDef > def) (function) of class teserra::scene::BehaviorTree is not documented.
 engine/scene/include/teserra/scene/behavior_tree.hpp: Member TESERRA_COMPONENT(teserra::scene::BehaviorTree, "BehaviorTree") (function) of file behavior_tree.hpp is not documented.
@@ -1090,13 +1228,21 @@ engine/scene/include/teserra/scene/camera_follow.hpp: Member TESERRA_COMPONENT(t
 engine/scene/include/teserra/scene/camera_follow.hpp: Member TESERRA_FIELDS(teserra::scene::CameraFollow, target, offset, smoothTime, deadZone, lookAhead, lookAheadSmoothTime) (function) of file camera_follow.hpp is not documented.
 engine/scene/include/teserra/scene/camera_follow.hpp: Member TESERRA_FIELDS(teserra::scene::CameraLimits, min, max) (function) of file camera_follow.hpp is not documented.
 engine/scene/include/teserra/scene/camera_follow.hpp: Member kCameraFollowSystemName (variable) of namespace teserra::scene is not documented.
+engine/scene/include/teserra/scene/camera_follow.hpp: Member lastTarget (variable) of struct teserra::prelude::CameraFollow is not documented.
 engine/scene/include/teserra/scene/camera_follow.hpp: Member lastTarget (variable) of struct teserra::scene::CameraFollow is not documented.
+engine/scene/include/teserra/scene/camera_follow.hpp: Member lookAheadOffset (variable) of struct teserra::prelude::CameraFollow is not documented.
 engine/scene/include/teserra/scene/camera_follow.hpp: Member lookAheadOffset (variable) of struct teserra::scene::CameraFollow is not documented.
+engine/scene/include/teserra/scene/camera_follow.hpp: Member lookAheadVelocity (variable) of struct teserra::prelude::CameraFollow is not documented.
 engine/scene/include/teserra/scene/camera_follow.hpp: Member lookAheadVelocity (variable) of struct teserra::scene::CameraFollow is not documented.
+engine/scene/include/teserra/scene/camera_follow.hpp: Member max (variable) of struct teserra::prelude::CameraLimits is not documented.
 engine/scene/include/teserra/scene/camera_follow.hpp: Member max (variable) of struct teserra::scene::CameraLimits is not documented.
+engine/scene/include/teserra/scene/camera_follow.hpp: Member min (variable) of struct teserra::prelude::CameraLimits is not documented.
 engine/scene/include/teserra/scene/camera_follow.hpp: Member min (variable) of struct teserra::scene::CameraLimits is not documented.
+engine/scene/include/teserra/scene/camera_follow.hpp: Member started (variable) of struct teserra::prelude::CameraFollow is not documented.
 engine/scene/include/teserra/scene/camera_follow.hpp: Member started (variable) of struct teserra::scene::CameraFollow is not documented.
+engine/scene/include/teserra/scene/camera_follow.hpp: Member target (variable) of struct teserra::prelude::CameraFollow is not documented.
 engine/scene/include/teserra/scene/camera_follow.hpp: Member target (variable) of struct teserra::scene::CameraFollow is not documented.
+engine/scene/include/teserra/scene/camera_follow.hpp: Member velocity (variable) of struct teserra::prelude::CameraFollow is not documented.
 engine/scene/include/teserra/scene/camera_follow.hpp: Member velocity (variable) of struct teserra::scene::CameraFollow is not documented.
 engine/scene/include/teserra/scene/camera_shake.hpp: Member TESERRA_COMPONENT(teserra::scene::CameraShake, "CameraShake") (function) of file camera_shake.hpp is not documented.
 engine/scene/include/teserra/scene/camera_shake.hpp: Member TESERRA_FIELDS(teserra::scene::CameraShake, decayPerSecond, maxOffset, maxRoll, frequency, seed) (function) of file camera_shake.hpp is not documented.
@@ -1145,18 +1291,28 @@ engine/scene/include/teserra/scene/collision.hpp: Member kFields (variable) of s
 engine/scene/include/teserra/scene/collision.hpp: Member layer (variable) of struct teserra::scene::CollisionState::Box is not documented.
 engine/scene/include/teserra/scene/collision.hpp: Member mask (variable) of struct teserra::scene::CollisionState::Box is not documented.
 engine/scene/include/teserra/scene/collision.hpp: Member moved (variable) of struct teserra::scene::MoveResult is not documented.
+engine/scene/include/teserra/scene/collision.hpp: Member offset (variable) of struct teserra::prelude::Collider is not documented.
 engine/scene/include/teserra/scene/collision.hpp: Member offset (variable) of struct teserra::scene::Collider is not documented.
 engine/scene/include/teserra/scene/collision.hpp: Member overlapping (variable) of struct teserra::scene::CollisionState is not documented.
 engine/scene/include/teserra/scene/collision.hpp: Member previous (variable) of struct teserra::scene::CollisionState is not documented.
+engine/scene/include/teserra/scene/collision.hpp: Member size (variable) of struct teserra::prelude::Collider is not documented.
 engine/scene/include/teserra/scene/collision.hpp: Member size (variable) of struct teserra::scene::Collider is not documented.
 engine/scene/include/teserra/scene/collision_debug.hpp: Member enabled (variable) of struct teserra::scene::CollisionDebug is not documented.
+engine/scene/include/teserra/scene/crowd.hpp: Member body(u32 index) const noexcept (function) of class teserra::prelude::CrowdGrid is not documented.
 engine/scene/include/teserra/scene/crowd.hpp: Member body(u32 index) const noexcept (function) of class teserra::scene::CrowdGrid is not documented.
+engine/scene/include/teserra/scene/crowd.hpp: Member cellSize() const noexcept (function) of class teserra::prelude::CrowdGrid is not documented.
 engine/scene/include/teserra/scene/crowd.hpp: Member cellSize() const noexcept (function) of class teserra::scene::CrowdGrid is not documented.
+engine/scene/include/teserra/scene/crowd.hpp: Member height() const noexcept (function) of class teserra::prelude::CrowdGrid is not documented.
 engine/scene/include/teserra/scene/crowd.hpp: Member height() const noexcept (function) of class teserra::scene::CrowdGrid is not documented.
+engine/scene/include/teserra/scene/crowd.hpp: Member position (variable) of struct teserra::prelude::CrowdBody is not documented.
 engine/scene/include/teserra/scene/crowd.hpp: Member position (variable) of struct teserra::scene::CrowdBody is not documented.
+engine/scene/include/teserra/scene/crowd.hpp: Member radius (variable) of struct teserra::prelude::CrowdBody is not documented.
 engine/scene/include/teserra/scene/crowd.hpp: Member radius (variable) of struct teserra::scene::CrowdBody is not documented.
+engine/scene/include/teserra/scene/crowd.hpp: Member size() const noexcept (function) of class teserra::prelude::CrowdGrid is not documented.
 engine/scene/include/teserra/scene/crowd.hpp: Member size() const noexcept (function) of class teserra::scene::CrowdGrid is not documented.
+engine/scene/include/teserra/scene/crowd.hpp: Member velocity (variable) of struct teserra::prelude::CrowdBody is not documented.
 engine/scene/include/teserra/scene/crowd.hpp: Member velocity (variable) of struct teserra::scene::CrowdBody is not documented.
+engine/scene/include/teserra/scene/crowd.hpp: Member width() const noexcept (function) of class teserra::prelude::CrowdGrid is not documented.
 engine/scene/include/teserra/scene/crowd.hpp: Member width() const noexcept (function) of class teserra::scene::CrowdGrid is not documented.
 engine/scene/include/teserra/scene/crowd_debug.hpp: Compound teserra::scene::CrowdDebugStyle is not documented.
 engine/scene/include/teserra/scene/crowd_debug.hpp: Member crowded (variable) of struct teserra::scene::CrowdDebugStyle is not documented.
@@ -1195,14 +1351,22 @@ engine/scene/include/teserra/scene/dialogue.hpp: Member value (variable) of stru
 engine/scene/include/teserra/scene/dialogue.hpp: Member value (variable) of struct teserra::scene::DialogueNode is not documented.
 engine/scene/include/teserra/scene/dialogue.hpp: Member variable (variable) of struct teserra::scene::DialogueCondition is not documented.
 engine/scene/include/teserra/scene/ease_names.hpp: Member TESERRA_ENUM(teserra::Ease, Linear, SineIn, SineOut, SineInOut, QuadIn, QuadOut, QuadInOut, CubicIn, CubicOut, CubicInOut, QuartIn, QuartOut, QuartInOut, ExpoIn, ExpoOut, ExpoInOut, BackIn, BackOut, BackInOut, ElasticIn, ElasticOut, ElasticInOut, BounceIn, BounceOut, BounceInOut) (function) of file ease_names.hpp is not documented.
+engine/scene/include/teserra/scene/flow_field.hpp: Member building() const noexcept (function) of class teserra::prelude::AsyncFlowField is not documented.
 engine/scene/include/teserra/scene/flow_field.hpp: Member building() const noexcept (function) of class teserra::scene::AsyncFlowField is not documented.
+engine/scene/include/teserra/scene/flow_field.hpp: Member cellSize() const noexcept (function) of class teserra::prelude::NavGrid is not documented.
 engine/scene/include/teserra/scene/flow_field.hpp: Member cellSize() const noexcept (function) of class teserra::scene::NavGrid is not documented.
+engine/scene/include/teserra/scene/flow_field.hpp: Member contains(IVec2 cell) const noexcept (function) of class teserra::prelude::NavGrid is not documented.
 engine/scene/include/teserra/scene/flow_field.hpp: Member contains(IVec2 cell) const noexcept (function) of class teserra::scene::NavGrid is not documented.
+engine/scene/include/teserra/scene/flow_field.hpp: Member extraCost(IVec2 cell) const noexcept (function) of class teserra::prelude::NavGrid is not documented.
 engine/scene/include/teserra/scene/flow_field.hpp: Member extraCost(IVec2 cell) const noexcept (function) of class teserra::scene::NavGrid is not documented.
+engine/scene/include/teserra/scene/flow_field.hpp: Member height() const noexcept (function) of class teserra::prelude::NavGrid is not documented.
 engine/scene/include/teserra/scene/flow_field.hpp: Member height() const noexcept (function) of class teserra::scene::NavGrid is not documented.
+engine/scene/include/teserra/scene/flow_field.hpp: Member kDiagonalCost (variable) of class teserra::prelude::FlowField is not documented.
 engine/scene/include/teserra/scene/flow_field.hpp: Member kDiagonalCost (variable) of class teserra::scene::FlowField is not documented.
+engine/scene/include/teserra/scene/flow_field.hpp: Member kStraightCost (variable) of class teserra::prelude::FlowField is not documented.
 engine/scene/include/teserra/scene/flow_field.hpp: Member kStraightCost (variable) of class teserra::scene::FlowField is not documented.
 engine/scene/include/teserra/scene/flow_field.hpp: Member operator()(TileId tile) const noexcept (function) of struct teserra::scene::AnyTileBlocks is not documented.
+engine/scene/include/teserra/scene/flow_field.hpp: Member width() const noexcept (function) of class teserra::prelude::NavGrid is not documented.
 engine/scene/include/teserra/scene/flow_field.hpp: Member width() const noexcept (function) of class teserra::scene::NavGrid is not documented.
 engine/scene/include/teserra/scene/flow_field_debug.hpp: Compound teserra::scene::FlowFieldDebugStyle is not documented.
 engine/scene/include/teserra/scene/flow_field_debug.hpp: Member drawFlowField(renderer::DebugDrawList &draw, const FlowField &field, Vec2 min, Vec2 max, const FlowFieldDebugStyle &style={}) (function) of namespace teserra::scene is not documented.
@@ -1211,12 +1375,15 @@ engine/scene/include/teserra/scene/flow_field_debug.hpp: Member z (variable) of 
 engine/scene/include/teserra/scene/hierarchy.hpp: Member TESERRA_COMPONENT(teserra::scene::Children, "Children") (function) of file hierarchy.hpp is not documented.
 engine/scene/include/teserra/scene/hierarchy.hpp: Member TESERRA_COMPONENT(teserra::scene::Parent, "Parent") (function) of file hierarchy.hpp is not documented.
 engine/scene/include/teserra/scene/hierarchy.hpp: Member TESERRA_FIELDS(teserra::scene::Parent, entity) (function) of file hierarchy.hpp is not documented.
+engine/scene/include/teserra/scene/hierarchy.hpp: Member entities (variable) of struct teserra::prelude::Children is not documented.
 engine/scene/include/teserra/scene/hierarchy.hpp: Member entities (variable) of struct teserra::scene::Children is not documented.
+engine/scene/include/teserra/scene/hierarchy.hpp: Member entity (variable) of struct teserra::prelude::Parent is not documented.
 engine/scene/include/teserra/scene/hierarchy.hpp: Member entity (variable) of struct teserra::scene::Parent is not documented.
 engine/scene/include/teserra/scene/lights.hpp: Compound teserra::ecs::ComponentFields< teserra::scene::AmbientLight > is not documented.
 engine/scene/include/teserra/scene/lights.hpp: Compound teserra::ecs::ComponentFields< teserra::scene::PointLight2D > is not documented.
 engine/scene/include/teserra/scene/lights.hpp: Member TESERRA_COMPONENT(teserra::scene::AmbientLight, "AmbientLight") (function) of file lights.hpp is not documented.
 engine/scene/include/teserra/scene/lights.hpp: Member TESERRA_COMPONENT(teserra::scene::PointLight2D, "PointLight2D") (function) of file lights.hpp is not documented.
+engine/scene/include/teserra/scene/lights.hpp: Member dither (variable) of struct teserra::prelude::AmbientLight is not documented.
 engine/scene/include/teserra/scene/lights.hpp: Member dither (variable) of struct teserra::scene::AmbientLight is not documented.
 engine/scene/include/teserra/scene/lights.hpp: Member kFields (variable) of struct teserra::ecs::ComponentFields< teserra::scene::AmbientLight > is not documented.
 engine/scene/include/teserra/scene/lights.hpp: Member kFields (variable) of struct teserra::ecs::ComponentFields< teserra::scene::PointLight2D > is not documented.
@@ -1241,31 +1408,52 @@ engine/scene/include/teserra/scene/parallax.hpp: Member kParallaxSystemName (var
 engine/scene/include/teserra/scene/particles.hpp: Member TESERRA_COMPONENT(teserra::scene::ParticleEmitter, "ParticleEmitter") (function) of file particles.hpp is not documented.
 engine/scene/include/teserra/scene/particles.hpp: Member TESERRA_COMPONENT(teserra::scene::Wind, "Wind") (function) of file particles.hpp is not documented.
 engine/scene/include/teserra/scene/particles.hpp: Member age (variable) of struct teserra::scene::Particle is not documented.
+engine/scene/include/teserra/scene/particles.hpp: Member angularVelocity (variable) of struct teserra::prelude::ParticleEmitter is not documented.
 engine/scene/include/teserra/scene/particles.hpp: Member angularVelocity (variable) of struct teserra::scene::ParticleEmitter is not documented.
+engine/scene/include/teserra/scene/particles.hpp: Member angularVelocityJitter (variable) of struct teserra::prelude::ParticleEmitter is not documented.
 engine/scene/include/teserra/scene/particles.hpp: Member angularVelocityJitter (variable) of struct teserra::scene::ParticleEmitter is not documented.
+engine/scene/include/teserra/scene/particles.hpp: Member blend (variable) of struct teserra::prelude::ParticleEmitter is not documented.
 engine/scene/include/teserra/scene/particles.hpp: Member blend (variable) of struct teserra::scene::ParticleEmitter is not documented.
+engine/scene/include/teserra/scene/particles.hpp: Member drag (variable) of struct teserra::prelude::ParticleEmitter is not documented.
 engine/scene/include/teserra/scene/particles.hpp: Member drag (variable) of struct teserra::scene::ParticleEmitter is not documented.
+engine/scene/include/teserra/scene/particles.hpp: Member emitDebt (variable) of struct teserra::prelude::ParticleEmitter is not documented.
 engine/scene/include/teserra/scene/particles.hpp: Member emitDebt (variable) of struct teserra::scene::ParticleEmitter is not documented.
+engine/scene/include/teserra/scene/particles.hpp: Member emitting (variable) of struct teserra::prelude::ParticleEmitter is not documented.
 engine/scene/include/teserra/scene/particles.hpp: Member emitting (variable) of struct teserra::scene::ParticleEmitter is not documented.
+engine/scene/include/teserra/scene/particles.hpp: Member endColor (variable) of struct teserra::prelude::ParticleEmitter is not documented.
 engine/scene/include/teserra/scene/particles.hpp: Member endColor (variable) of struct teserra::scene::ParticleEmitter is not documented.
+engine/scene/include/teserra/scene/particles.hpp: Member endSize (variable) of struct teserra::prelude::ParticleEmitter is not documented.
 engine/scene/include/teserra/scene/particles.hpp: Member endSize (variable) of struct teserra::scene::ParticleEmitter is not documented.
 engine/scene/include/teserra/scene/particles.hpp: Member kParticleSystemName (variable) of namespace teserra::scene is not documented.
+engine/scene/include/teserra/scene/particles.hpp: Member layer (variable) of struct teserra::prelude::ParticleEmitter is not documented.
 engine/scene/include/teserra/scene/particles.hpp: Member layer (variable) of struct teserra::scene::ParticleEmitter is not documented.
 engine/scene/include/teserra/scene/particles.hpp: Member lifetime (variable) of struct teserra::scene::Particle is not documented.
+engine/scene/include/teserra/scene/particles.hpp: Member lifetimeJitter (variable) of struct teserra::prelude::ParticleEmitter is not documented.
 engine/scene/include/teserra/scene/particles.hpp: Member lifetimeJitter (variable) of struct teserra::scene::ParticleEmitter is not documented.
+engine/scene/include/teserra/scene/particles.hpp: Member particles (variable) of struct teserra::prelude::ParticleEmitter is not documented.
 engine/scene/include/teserra/scene/particles.hpp: Member particles (variable) of struct teserra::scene::ParticleEmitter is not documented.
+engine/scene/include/teserra/scene/particles.hpp: Member pendingBurst (variable) of struct teserra::prelude::ParticleEmitter is not documented.
 engine/scene/include/teserra/scene/particles.hpp: Member pendingBurst (variable) of struct teserra::scene::ParticleEmitter is not documented.
 engine/scene/include/teserra/scene/particles.hpp: Member position (variable) of struct teserra::scene::Particle is not documented.
+engine/scene/include/teserra/scene/particles.hpp: Member random (variable) of struct teserra::prelude::ParticleEmitter is not documented.
 engine/scene/include/teserra/scene/particles.hpp: Member random (variable) of struct teserra::scene::ParticleEmitter is not documented.
+engine/scene/include/teserra/scene/particles.hpp: Member sortDepth (variable) of struct teserra::prelude::ParticleEmitter is not documented.
 engine/scene/include/teserra/scene/particles.hpp: Member sortDepth (variable) of struct teserra::scene::ParticleEmitter is not documented.
+engine/scene/include/teserra/scene/particles.hpp: Member speedJitter (variable) of struct teserra::prelude::ParticleEmitter is not documented.
 engine/scene/include/teserra/scene/particles.hpp: Member speedJitter (variable) of struct teserra::scene::ParticleEmitter is not documented.
 engine/scene/include/teserra/scene/particles.hpp: Member spin (variable) of struct teserra::scene::Particle is not documented.
+engine/scene/include/teserra/scene/particles.hpp: Member spread (variable) of struct teserra::prelude::ParticleEmitter is not documented.
 engine/scene/include/teserra/scene/particles.hpp: Member spread (variable) of struct teserra::scene::ParticleEmitter is not documented.
+engine/scene/include/teserra/scene/particles.hpp: Member startAngleJitter (variable) of struct teserra::prelude::ParticleEmitter is not documented.
 engine/scene/include/teserra/scene/particles.hpp: Member startAngleJitter (variable) of struct teserra::scene::ParticleEmitter is not documented.
+engine/scene/include/teserra/scene/particles.hpp: Member startColor (variable) of struct teserra::prelude::ParticleEmitter is not documented.
 engine/scene/include/teserra/scene/particles.hpp: Member startColor (variable) of struct teserra::scene::ParticleEmitter is not documented.
+engine/scene/include/teserra/scene/particles.hpp: Member swayFrequency (variable) of struct teserra::prelude::ParticleEmitter is not documented.
 engine/scene/include/teserra/scene/particles.hpp: Member swayFrequency (variable) of struct teserra::scene::ParticleEmitter is not documented.
 engine/scene/include/teserra/scene/particles.hpp: Member velocity (variable) of struct teserra::scene::Particle is not documented.
 engine/scene/include/teserra/scene/post_process.hpp: Member TESERRA_COMPONENT(teserra::renderer::PostProcess, "PostProcess") (function) of file post_process.hpp is not documented.
+engine/scene/include/teserra/scene/post_process.hpp: Member kMaxHeatHazes (variable) of namespace teserra::scene is not documented.
+engine/scene/include/teserra/scene/post_process.hpp: Member kMaxShockwaves (variable) of namespace teserra::scene is not documented.
 engine/scene/include/teserra/scene/prefab.hpp: Member TESERRA_COMPONENT(teserra::scene::PrefabInstance, "PrefabInstance") (function) of file prefab.hpp is not documented.
 engine/scene/include/teserra/scene/prefab.hpp: Member TESERRA_COMPONENT(teserra::scene::PrefabPart, "PrefabPart") (function) of file prefab.hpp is not documented.
 engine/scene/include/teserra/scene/prefab.hpp: Member instance (variable) of struct teserra::scene::PrefabPart is not documented.
@@ -1310,12 +1498,19 @@ engine/scene/include/teserra/scene/render_components.hpp: Member TESERRA_COMPONE
 engine/scene/include/teserra/scene/render_components.hpp: Member TESERRA_COMPONENT(teserra::scene::PixelSnap, "PixelSnap") (function) of file render_components.hpp is not documented.
 engine/scene/include/teserra/scene/render_components.hpp: Member TESERRA_COMPONENT(teserra::scene::SpriteRenderer, "SpriteRenderer") (function) of file render_components.hpp is not documented.
 engine/scene/include/teserra/scene/render_components.hpp: Member TESERRA_COMPONENT(teserra::scene::TilemapRenderer, "TilemapRenderer") (function) of file render_components.hpp is not documented.
+engine/scene/include/teserra/scene/render_components.hpp: Member blend (variable) of struct teserra::prelude::SpriteRenderer is not documented.
+engine/scene/include/teserra/scene/render_components.hpp: Member blend (variable) of struct teserra::prelude::TilemapRenderer is not documented.
 engine/scene/include/teserra/scene/render_components.hpp: Member blend (variable) of struct teserra::scene::SpriteRenderer is not documented.
 engine/scene/include/teserra/scene/render_components.hpp: Member blend (variable) of struct teserra::scene::TilemapRenderer is not documented.
+engine/scene/include/teserra/scene/scene.hpp: Member Scene(std::string name) (function) of class teserra::prelude::Scene is not documented.
 engine/scene/include/teserra/scene/scene.hpp: Member Scene(std::string name) (function) of class teserra::scene::Scene is not documented.
+engine/scene/include/teserra/scene/scene.hpp: Member exit() (function) of class teserra::prelude::Scene is not documented.
 engine/scene/include/teserra/scene/scene.hpp: Member exit() (function) of class teserra::scene::Scene is not documented.
+engine/scene/include/teserra/scene/scene.hpp: Member onExit(std::function< void(Scene &)> hook) (function) of class teserra::prelude::Scene is not documented.
 engine/scene/include/teserra/scene/scene.hpp: Member onExit(std::function< void(Scene &)> hook) (function) of class teserra::scene::Scene is not documented.
+engine/scene/include/teserra/scene/scene.hpp: Member time() const (function) of class teserra::prelude::Scene is not documented.
 engine/scene/include/teserra/scene/scene.hpp: Member time() const (function) of class teserra::scene::Scene is not documented.
+engine/scene/include/teserra/scene/scene.hpp: Member world() const noexcept (function) of class teserra::prelude::Scene is not documented.
 engine/scene/include/teserra/scene/scene.hpp: Member world() const noexcept (function) of class teserra::scene::Scene is not documented.
 engine/scene/include/teserra/scene/scene_file.hpp: Member SceneReadContext(const std::unordered_map< u64, ecs::Entity > &entities, assets::AssetRegistry *assets) noexcept (function) of class teserra::scene::SceneReadContext is not documented.
 engine/scene/include/teserra/scene/scene_file.hpp: Member SceneWriteContext(const std::unordered_map< ecs::Entity, u64 > &ids, const assets::AssetRegistry *assets) noexcept (function) of class teserra::scene::SceneWriteContext is not documented.
@@ -1335,11 +1530,16 @@ engine/scene/include/teserra/scene/scene_manager.hpp: Member active() const noex
 engine/scene/include/teserra/scene/scene_manager.hpp: Member hasPendingSwitch() const noexcept (function) of class teserra::scene::SceneManager is not documented.
 engine/scene/include/teserra/scene/sprite_animation.hpp: Member TESERRA_COMPONENT(teserra::scene::AnimationFinished, "AnimationFinished") (function) of file sprite_animation.hpp is not documented.
 engine/scene/include/teserra/scene/sprite_animation.hpp: Member TESERRA_COMPONENT(teserra::scene::SpriteAnimation, "SpriteAnimation") (function) of file sprite_animation.hpp is not documented.
+engine/scene/include/teserra/scene/sprite_animation.hpp: Member entity (variable) of struct teserra::prelude::AnimationFinished is not documented.
 engine/scene/include/teserra/scene/sprite_animation.hpp: Member entity (variable) of struct teserra::scene::AnimationFinished is not documented.
+engine/scene/include/teserra/scene/sprite_animation.hpp: Member fps (variable) of struct teserra::prelude::SpriteAnimation is not documented.
 engine/scene/include/teserra/scene/sprite_animation.hpp: Member fps (variable) of struct teserra::scene::SpriteAnimation is not documented.
+engine/scene/include/teserra/scene/sprite_animation.hpp: Member frame (variable) of struct teserra::prelude::SpriteAnimation is not documented.
 engine/scene/include/teserra/scene/sprite_animation.hpp: Member frame (variable) of struct teserra::scene::SpriteAnimation is not documented.
 engine/scene/include/teserra/scene/sprite_animation.hpp: Member kSpriteAnimationSystemName (variable) of namespace teserra::scene is not documented.
+engine/scene/include/teserra/scene/sprite_animation.hpp: Member mode (variable) of struct teserra::prelude::SpriteAnimation is not documented.
 engine/scene/include/teserra/scene/sprite_animation.hpp: Member mode (variable) of struct teserra::scene::SpriteAnimation is not documented.
+engine/scene/include/teserra/scene/sprite_animation.hpp: Member playing (variable) of struct teserra::prelude::SpriteAnimation is not documented.
 engine/scene/include/teserra/scene/sprite_animation.hpp: Member playing (variable) of struct teserra::scene::SpriteAnimation is not documented.
 engine/scene/include/teserra/scene/state_machine.hpp: Compound teserra::scene::StateActions is not documented.
 engine/scene/include/teserra/scene/state_machine.hpp: Compound teserra::scene::StateMachineDef::State is not documented.
@@ -1368,33 +1568,29 @@ engine/scene/include/teserra/scene/terrain.hpp: Compound teserra::scene::Terrain
 engine/scene/include/teserra/scene/terrain.hpp: Member isBlob() const noexcept (function) of class teserra::scene::Terrain is not documented.
 engine/scene/include/teserra/scene/terrain.hpp: Member kBlobTileCount (variable) of namespace teserra::scene is not documented.
 engine/scene/include/teserra/scene/terrain.hpp: Member kEast (variable) of namespace teserra::scene::neighbor is not documented.
-engine/scene/include/teserra/scene/terrain.hpp: Member kEast (variable) of namespace teserra::scene::neighbor is not documented.
-engine/scene/include/teserra/scene/terrain.hpp: Member kNorth (variable) of namespace teserra::scene::neighbor is not documented.
 engine/scene/include/teserra/scene/terrain.hpp: Member kNorth (variable) of namespace teserra::scene::neighbor is not documented.
 engine/scene/include/teserra/scene/terrain.hpp: Member kNorthEast (variable) of namespace teserra::scene::neighbor is not documented.
-engine/scene/include/teserra/scene/terrain.hpp: Member kNorthEast (variable) of namespace teserra::scene::neighbor is not documented.
-engine/scene/include/teserra/scene/terrain.hpp: Member kNorthWest (variable) of namespace teserra::scene::neighbor is not documented.
 engine/scene/include/teserra/scene/terrain.hpp: Member kNorthWest (variable) of namespace teserra::scene::neighbor is not documented.
 engine/scene/include/teserra/scene/terrain.hpp: Member kSouth (variable) of namespace teserra::scene::neighbor is not documented.
-engine/scene/include/teserra/scene/terrain.hpp: Member kSouth (variable) of namespace teserra::scene::neighbor is not documented.
-engine/scene/include/teserra/scene/terrain.hpp: Member kSouthEast (variable) of namespace teserra::scene::neighbor is not documented.
 engine/scene/include/teserra/scene/terrain.hpp: Member kSouthEast (variable) of namespace teserra::scene::neighbor is not documented.
 engine/scene/include/teserra/scene/terrain.hpp: Member kSouthWest (variable) of namespace teserra::scene::neighbor is not documented.
-engine/scene/include/teserra/scene/terrain.hpp: Member kSouthWest (variable) of namespace teserra::scene::neighbor is not documented.
-engine/scene/include/teserra/scene/terrain.hpp: Member kWest (variable) of namespace teserra::scene::neighbor is not documented.
 engine/scene/include/teserra/scene/terrain.hpp: Member kWest (variable) of namespace teserra::scene::neighbor is not documented.
 engine/scene/include/teserra/scene/text.hpp: Member TESERRA_COMPONENT(teserra::scene::DefaultFont, "DefaultFont") (function) of file text.hpp is not documented.
 engine/scene/include/teserra/scene/text.hpp: Member TESERRA_COMPONENT(teserra::scene::Text, "Text") (function) of file text.hpp is not documented.
+engine/scene/include/teserra/scene/text.hpp: Member align (variable) of struct teserra::prelude::Text is not documented.
 engine/scene/include/teserra/scene/text.hpp: Member align (variable) of struct teserra::scene::Text is not documented.
 engine/scene/include/teserra/scene/text.hpp: Member font (variable) of struct teserra::scene::DefaultFont is not documented.
+engine/scene/include/teserra/scene/text.hpp: Member visible (variable) of struct teserra::prelude::Text is not documented.
 engine/scene/include/teserra/scene/text.hpp: Member visible (variable) of struct teserra::scene::Text is not documented.
 engine/scene/include/teserra/scene/tile_queries.hpp: Member TilemapQuery(const Tilemap &map, const Mat4 &world) noexcept (function) of class teserra::scene::TilemapQuery is not documented.
 engine/scene/include/teserra/scene/tilemap.hpp: Member TESERRA_COMPONENT(teserra::scene::Tilemap, "Tilemap") (function) of file tilemap.hpp is not documented.
 engine/scene/include/teserra/scene/tilemap.hpp: Member TilemapLayer(std::string name) (function) of class teserra::scene::TilemapLayer is not documented.
 engine/scene/include/teserra/scene/tilemap.hpp: Member dirtyChunkCount() const noexcept (function) of class teserra::scene::TilemapLayer is not documented.
+engine/scene/include/teserra/scene/tilemap.hpp: Member findLayer(std::string_view name) const noexcept (function) of struct teserra::prelude::Tilemap is not documented.
 engine/scene/include/teserra/scene/tilemap.hpp: Member findLayer(std::string_view name) const noexcept (function) of struct teserra::scene::Tilemap is not documented.
 engine/scene/include/teserra/scene/tilemap.hpp: Member kNoTile (variable) of namespace teserra::scene is not documented.
 engine/scene/include/teserra/scene/tilemap.hpp: Member tiles (variable) of struct teserra::scene::TilemapChunk is not documented.
+engine/scene/include/teserra/scene/tileset.hpp: Member isSolid(TileId tile) const noexcept (function) of class teserra::prelude::Tileset is not documented.
 engine/scene/include/teserra/scene/tileset.hpp: Member isSolid(TileId tile) const noexcept (function) of class teserra::scene::Tileset is not documented.
 engine/scene/include/teserra/scene/tileset.hpp: Member operator==(const TileProperties &, const TileProperties &)=default (friend) of struct teserra::scene::TileProperties is not documented.
 engine/scene/include/teserra/scene/timers.hpp: Member TESERRA_COMPONENT(teserra::scene::Timers, "Timers") (function) of file timers.hpp is not documented.
@@ -1421,29 +1617,47 @@ engine/scene/include/teserra/scene/transform.hpp: Member child (variable) of str
 engine/scene/include/teserra/scene/transform.hpp: Member depth (variable) of struct teserra::scene::TransformHierarchyScratch::Entry is not documented.
 engine/scene/include/teserra/scene/transform.hpp: Member entity (variable) of struct teserra::scene::TransformHierarchyScratch::Entry is not documented.
 engine/scene/include/teserra/scene/transform.hpp: Member kFields (variable) of struct teserra::ecs::ComponentFields< teserra::scene::Transform > is not documented.
+engine/scene/include/teserra/scene/transform.hpp: Member matrix (variable) of struct teserra::prelude::GlobalTransform is not documented.
 engine/scene/include/teserra/scene/transform.hpp: Member matrix (variable) of struct teserra::scene::GlobalTransform is not documented.
 engine/scene/include/teserra/scene/transform.hpp: Member missing (variable) of struct teserra::scene::TransformHierarchyScratch is not documented.
 engine/scene/include/teserra/scene/transform.hpp: Member order (variable) of struct teserra::scene::TransformHierarchyScratch is not documented.
 engine/scene/include/teserra/scene/transform.hpp: Member parent (variable) of struct teserra::scene::TransformHierarchyScratch::Link is not documented.
+engine/scene/include/teserra/scene/transform.hpp: Member position (variable) of struct teserra::prelude::Transform is not documented.
 engine/scene/include/teserra/scene/transform.hpp: Member position (variable) of struct teserra::scene::Transform is not documented.
+engine/scene/include/teserra/scene/transform.hpp: Member position2D() const noexcept (function) of struct teserra::prelude::Transform is not documented.
 engine/scene/include/teserra/scene/transform.hpp: Member position2D() const noexcept (function) of struct teserra::scene::Transform is not documented.
+engine/scene/include/teserra/scene/transform.hpp: Member rotation (variable) of struct teserra::prelude::Transform is not documented.
 engine/scene/include/teserra/scene/transform.hpp: Member rotation (variable) of struct teserra::scene::Transform is not documented.
+engine/scene/include/teserra/scene/transform.hpp: Member scale (variable) of struct teserra::prelude::Transform is not documented.
 engine/scene/include/teserra/scene/transform.hpp: Member scale (variable) of struct teserra::scene::Transform is not documented.
+engine/scene/include/teserra/scene/transform.hpp: Member scale2D() const noexcept (function) of struct teserra::prelude::Transform is not documented.
 engine/scene/include/teserra/scene/transform.hpp: Member scale2D() const noexcept (function) of struct teserra::scene::Transform is not documented.
 engine/scene/include/teserra/scene/tween.hpp: Member TESERRA_COMPONENT(teserra::scene::Tween, "Tween") (function) of file tween.hpp is not documented.
 engine/scene/include/teserra/scene/tween.hpp: Member TESERRA_COMPONENT(teserra::scene::TweenFinished, "TweenFinished") (function) of file tween.hpp is not documented.
+engine/scene/include/teserra/scene/tween.hpp: Member count (variable) of struct teserra::prelude::Tween is not documented.
 engine/scene/include/teserra/scene/tween.hpp: Member count (variable) of struct teserra::scene::Tween is not documented.
+engine/scene/include/teserra/scene/tween.hpp: Member ease (variable) of struct teserra::prelude::TweenTrack is not documented.
 engine/scene/include/teserra/scene/tween.hpp: Member ease (variable) of struct teserra::scene::TweenTrack is not documented.
+engine/scene/include/teserra/scene/tween.hpp: Member entity (variable) of struct teserra::prelude::TweenFinished is not documented.
 engine/scene/include/teserra/scene/tween.hpp: Member entity (variable) of struct teserra::scene::TweenFinished is not documented.
 engine/scene/include/teserra/scene/tween.hpp: Member kTweenSystemName (variable) of namespace teserra::scene is not documented.
+engine/scene/include/teserra/scene/tween.hpp: Member mode (variable) of struct teserra::prelude::TweenTrack is not documented.
 engine/scene/include/teserra/scene/tween.hpp: Member mode (variable) of struct teserra::scene::TweenTrack is not documented.
+engine/scene/include/teserra/scene/tween.hpp: Member position(Vec3 from, Vec3 to, f32 duration, Ease curve=Ease::Linear) noexcept (function) of struct teserra::prelude::TweenTrack is not documented.
 engine/scene/include/teserra/scene/tween.hpp: Member position(Vec3 from, Vec3 to, f32 duration, Ease curve=Ease::Linear) noexcept (function) of struct teserra::scene::TweenTrack is not documented.
+engine/scene/include/teserra/scene/tween.hpp: Member rotation(f32 from, f32 to, f32 duration, Ease curve=Ease::Linear) noexcept (function) of struct teserra::prelude::TweenTrack is not documented.
 engine/scene/include/teserra/scene/tween.hpp: Member rotation(f32 from, f32 to, f32 duration, Ease curve=Ease::Linear) noexcept (function) of struct teserra::scene::TweenTrack is not documented.
+engine/scene/include/teserra/scene/tween.hpp: Member scale(Vec3 from, Vec3 to, f32 duration, Ease curve=Ease::Linear) noexcept (function) of struct teserra::prelude::TweenTrack is not documented.
 engine/scene/include/teserra/scene/tween.hpp: Member scale(Vec3 from, Vec3 to, f32 duration, Ease curve=Ease::Linear) noexcept (function) of struct teserra::scene::TweenTrack is not documented.
+engine/scene/include/teserra/scene/tween.hpp: Member spriteColor(Color from, Color to, f32 duration, Ease curve=Ease::Linear) noexcept (function) of struct teserra::prelude::TweenTrack is not documented.
 engine/scene/include/teserra/scene/tween.hpp: Member spriteColor(Color from, Color to, f32 duration, Ease curve=Ease::Linear) noexcept (function) of struct teserra::scene::TweenTrack is not documented.
+engine/scene/include/teserra/scene/tween.hpp: Member target (variable) of struct teserra::prelude::TweenFinished is not documented.
+engine/scene/include/teserra/scene/tween.hpp: Member target (variable) of struct teserra::prelude::TweenTrack is not documented.
 engine/scene/include/teserra/scene/tween.hpp: Member target (variable) of struct teserra::scene::TweenFinished is not documented.
 engine/scene/include/teserra/scene/tween.hpp: Member target (variable) of struct teserra::scene::TweenTrack is not documented.
+engine/scene/include/teserra/scene/tween.hpp: Member textColor(Color from, Color to, f32 duration, Ease curve=Ease::Linear) noexcept (function) of struct teserra::prelude::TweenTrack is not documented.
 engine/scene/include/teserra/scene/tween.hpp: Member textColor(Color from, Color to, f32 duration, Ease curve=Ease::Linear) noexcept (function) of struct teserra::scene::TweenTrack is not documented.
+engine/scene/include/teserra/scene/tween.hpp: Member to (variable) of struct teserra::prelude::TweenTrack is not documented.
 engine/scene/include/teserra/scene/tween.hpp: Member to (variable) of struct teserra::scene::TweenTrack is not documented.
 engine/scene/include/teserra/scene/ui.hpp: Compound teserra::scene::UiLayoutScratch::Node is not documented.
 engine/scene/include/teserra/scene/ui.hpp: Member TESERRA_COMPONENT(teserra::scene::UiContainer, "UiContainer") (function) of file ui.hpp is not documented.
@@ -1459,6 +1673,7 @@ engine/scene/include/teserra/scene/ui.hpp: Member TESERRA_ENUM(teserra::scene::U
 engine/scene/include/teserra/scene/ui.hpp: Member TESERRA_FIELDS(teserra::scene::UiContainer, kind, spacing, padding, main, cross, columns) (function) of file ui.hpp is not documented.
 engine/scene/include/teserra/scene/ui.hpp: Member TESERRA_FIELDS(teserra::scene::UiLayoutItem, grow) (function) of file ui.hpp is not documented.
 engine/scene/include/teserra/scene/ui.hpp: Member TESERRA_FIELDS(teserra::scene::UiRect, anchorMin, anchorMax, pivot, position, size, layer, visible, blocksInput, clipChildren) (function) of file ui.hpp is not documented.
+engine/scene/include/teserra/scene/ui.hpp: Member anchorMax (variable) of struct teserra::prelude::UiRect is not documented.
 engine/scene/include/teserra/scene/ui.hpp: Member anchorMax (variable) of struct teserra::scene::UiRect is not documented.
 engine/scene/include/teserra/scene/ui.hpp: Member cells (variable) of struct teserra::scene::UiLayoutScratch is not documented.
 engine/scene/include/teserra/scene/ui.hpp: Member clipped (variable) of struct teserra::scene::UiResolved is not documented.
@@ -1503,29 +1718,46 @@ engine/scene/include/teserra/scene/ui_widgets.hpp: Member TESERRA_FIELDS(teserra
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member UiFillDirection (enumeration) of namespace teserra::scene is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member candidates (variable) of struct teserra::scene::UiWidgetState is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member center (variable) of struct teserra::scene::UiWidgetState::Candidate is not documented.
+engine/scene/include/teserra/scene/ui_widgets.hpp: Member direction (variable) of struct teserra::prelude::UiProgressBar is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member direction (variable) of struct teserra::scene::UiProgressBar is not documented.
+engine/scene/include/teserra/scene/ui_widgets.hpp: Member disabled (variable) of struct teserra::prelude::UiButton is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member disabled (variable) of struct teserra::scene::UiButton is not documented.
+engine/scene/include/teserra/scene/ui_widgets.hpp: Member disabledColor (variable) of struct teserra::prelude::UiButton is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member disabledColor (variable) of struct teserra::scene::UiButton is not documented.
+engine/scene/include/teserra/scene/ui_widgets.hpp: Member entity (variable) of struct teserra::prelude::UiClicked is not documented.
+engine/scene/include/teserra/scene/ui_widgets.hpp: Member entity (variable) of struct teserra::prelude::UiValueChanged is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member entity (variable) of struct teserra::scene::UiClicked is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member entity (variable) of struct teserra::scene::UiToggled is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member entity (variable) of struct teserra::scene::UiValueChanged is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member entity (variable) of struct teserra::scene::UiWidgetState::Candidate is not documented.
+engine/scene/include/teserra/scene/ui_widgets.hpp: Member fill (variable) of struct teserra::prelude::UiProgressBar is not documented.
+engine/scene/include/teserra/scene/ui_widgets.hpp: Member fill (variable) of struct teserra::prelude::UiSlider is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member fill (variable) of struct teserra::scene::UiProgressBar is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member fill (variable) of struct teserra::scene::UiSlider is not documented.
+engine/scene/include/teserra/scene/ui_widgets.hpp: Member focused (variable) of struct teserra::prelude::UiButton is not documented.
+engine/scene/include/teserra/scene/ui_widgets.hpp: Member focused (variable) of struct teserra::prelude::UiFocus is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member focused (variable) of struct teserra::scene::UiButton is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member focused (variable) of struct teserra::scene::UiFocus is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member group (variable) of struct teserra::scene::UiToggleGroup is not documented.
+engine/scene/include/teserra/scene/ui_widgets.hpp: Member hold (variable) of struct teserra::prelude::UiProgressBar is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member hold (variable) of struct teserra::scene::UiProgressBar is not documented.
+engine/scene/include/teserra/scene/ui_widgets.hpp: Member hovered (variable) of struct teserra::prelude::UiButton is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member hovered (variable) of struct teserra::scene::UiButton is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member kUiProgressSystemName (variable) of namespace teserra::scene is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member kUiWidgetSystemName (variable) of namespace teserra::scene is not documented.
+engine/scene/include/teserra/scene/ui_widgets.hpp: Member normal (variable) of struct teserra::prelude::UiButton is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member normal (variable) of struct teserra::scene::UiButton is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member on (variable) of struct teserra::scene::UiToggle is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member on (variable) of struct teserra::scene::UiToggled is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member onColor (variable) of struct teserra::scene::UiToggle is not documented.
+engine/scene/include/teserra/scene/ui_widgets.hpp: Member pressed (variable) of struct teserra::prelude::UiButton is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member pressed (variable) of struct teserra::scene::UiButton is not documented.
+engine/scene/include/teserra/scene/ui_widgets.hpp: Member trailColor (variable) of struct teserra::prelude::UiProgressBar is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member trailColor (variable) of struct teserra::scene::UiProgressBar is not documented.
+engine/scene/include/teserra/scene/ui_widgets.hpp: Member trailSpeed (variable) of struct teserra::prelude::UiProgressBar is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member trailSpeed (variable) of struct teserra::scene::UiProgressBar is not documented.
+engine/scene/include/teserra/scene/ui_widgets.hpp: Member value (variable) of struct teserra::prelude::UiSlider is not documented.
+engine/scene/include/teserra/scene/ui_widgets.hpp: Member value (variable) of struct teserra::prelude::UiValueChanged is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member value (variable) of struct teserra::scene::UiSlider is not documented.
 engine/scene/include/teserra/scene/ui_widgets.hpp: Member value (variable) of struct teserra::scene::UiValueChanged is not documented.
 engine/scene/include/teserra/scene/variables.hpp: Compound teserra::scene::Variables is not documented.

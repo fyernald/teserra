@@ -34,7 +34,8 @@ LIST_FILE = Path("docs/api/undocumented.txt")
 LIST_HEADER = """\
 # Public symbols without documentation (#596), written by `python tools/scripts/check_api_docs.py --update`.
 # The CI api-docs job fails on an undocumented symbol that is not listed here: document new API with `///`
-# instead of adding it. Remove entries by documenting their symbols and running --update.
+# instead of adding it. Remove entries by documenting their symbols and running --update with the Doxygen version
+# of that job (it prints it), since other versions word some warnings differently.
 """
 
 _WARNING = re.compile(r"^(?P<path>.*?):(?P<line>\d+): (?:warning: )?(?P<message>.+ is not documented\.)\s*$")
