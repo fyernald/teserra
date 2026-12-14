@@ -4,9 +4,7 @@
 //   teserra_perf_baseline --scene sprites --count 10000       spinning sprites
 //   teserra_perf_baseline --scene bodies --count 5000         bouncing colliders with a sprite each
 //   teserra_perf_baseline --scene particles --count 50000     a fountain that keeps that many particles alive
-//   teserra_perf_baseline --scene tilemap --count 1024        a map that many tiles wide and high, two
-//   layers,
-//                                                             under a camera that pans over it
+//   teserra_perf_baseline --scene tilemap --count 1024        a two-layer map that many tiles across, panned
 //   teserra_perf_baseline --scene ui --count 500              buttons, bars, sliders and labels on the screen
 //   teserra_perf_baseline --scene lights --count 1000         flickering lights over a dark ground
 //   teserra_perf_baseline --scene combined --count 10000      all of them at once, as in a busy game frame
