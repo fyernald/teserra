@@ -249,7 +249,17 @@ The field leads a point: an agent with a size moves with `moveAgainstTiles()` an
 
 - **Smoothing** (`PathOptions::smooth`, on by default) keeps a waypoint only where the straight line to the next one is blocked, using `lineOfSight()`: a segment walk (Amanatides and Woo) that needs every cell the segment touches free, and, for a segment through the corner of four cells, the two cells beside it free, like a diagonal step. The search pays the same either way (`lastCost()`).
 - **Memory.** The open list and the per-cell arrays are kept in the `PathFinder`, with a stamp per search instead of clearing, so searches on a grid of the same size allocate nothing. One `PathFinder` per system or thread. `PathOptions::maxExpanded` stops a search that would take too long.
-- **Not yet** (next slices of #586): navigation meshes, a `NavAgent` component that follows a path with avoidance, updating a path when the grid changes, and searches on the job system.
+- **Not yet** (next slices of #586): navigation meshes and searches on the job system. Following a way is the next section.
+
+### Path following
+
+`<teserra/scene/path_follower.hpp>` (part of #586). A `PathFollower` is one agent's way to its own target: the game keeps one per agent (in a component of its own) and calls `update(finder, grid, position, speed, deltaSeconds)` once a frame, which returns the velocity the agent wants. It steers and does not move, so the velocity mixes with avoidance (`CrowdGrid::steer()`) and the agent moves by it against the walls (`moveAgainstTiles()`).
+
+- **Searching.** `setTarget()` gives the target; a new one after `stop()` is searched at the next update. After that the follower searches again when the grid changes (`NavGrid::revision()`), at once, and, no more often than `repathInterval` (a quarter second by default), when the target moved more than `repathDistance` from where the way was searched to, or when the next waypoint is out of sight (`keepInSight`), as after a push by avoidance. A chase of a moving target therefore costs a few searches a second, and `searchCount()` tells how many.
+- **Following.** The agent heads for the next waypoint and moves on to the one after within `waypointRadius`. Within `slowRadius` of the end it slows in proportion, and its last step is never longer than what reaches the end, so it does not overshoot; within `arriveRadius` it is `Arrived` and stands still. Pushed away from the end, it walks back.
+- **States.** `status()` is `Idle`, `Following`, `Arrived` or `Unreachable`; an unreachable target waits for a change of the grid or a move of the target before the next search. `remaining()` is the way ahead.
+- **Memory.** The waypoints stay in the follower, so following allocates nothing after the first search on a grid, like `PathFinder` itself.
+- **Debugging:** `drawPath()` (`scene/path_debug.hpp`) draws a follower's way ahead from the agent, a cross on each waypoint and a larger one on the end, or any list of waypoints.
 
 ### Crowds
 
