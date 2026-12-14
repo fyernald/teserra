@@ -84,6 +84,7 @@ PACKAGED_EXAMPLES = (
     "demo_game",
     "sound",
     "text",
+    "input_actions",
     "particles",
     "pixel_perfect",
     "tilemap",
@@ -124,6 +125,12 @@ DESCRIPTIONS = {
         "What you should see: lines of text from the engine's default font at several sizes, a centered title, a\n"
         "wrapped paragraph and a frame-time counter, while the camera zooms in and out. The letters should stay\n"
         "sharp at every zoom. Space pauses the zoom, O outlines the text, Escape quits."
+    ),
+    "input_actions": (
+        "What you should see: an @ that you move with WASD, the arrows or a gamepad's left stick, and a hit with Space,\n"
+        "a left click or the gamepad's South button, which shakes the screen and rumbles a gamepad. Tab (or Start)\n"
+        "opens a rebind screen: Up and Down choose an action, Enter asks for the new key or button, R puts the\n"
+        "defaults back, Tab leaves; your choices are still there next time. Escape quits."
     ),
     "sound": (
         "What you should hear: a looping tune from the start. Space plays a blip; Left and Right move it\n"
