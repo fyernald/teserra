@@ -493,3 +493,36 @@ TEST_CASE("Render extraction: cameras with a render target get its size", "[scen
     }
     level.world().resource<RenderExtraction>().renderer = nullptr;
 }
+
+TEST_CASE("Render extraction: the player's color correction is a post effect unless the game simulates one",
+          "[scene][render][accessibility]") {
+    Scene level("colorblind");
+    addCamera(level);
+    CHECK_FALSE(extract(level).packet.post.colorVision.enabled);
+
+    level.world().resource<AccessibilitySettings>().colorblind = kColorblindTritanopia;
+    level.world().resource<AccessibilitySettings>().colorblindStrength = 0.5F;
+    const renderer::ColorVision& corrected = extract(level).packet.post.colorVision;
+    CHECK(corrected.enabled);
+    CHECK(corrected.correct);
+    CHECK(corrected.kind == renderer::ColorVisionKind::Tritanopia);
+    CHECK(corrected.strength == 0.5F);
+    CHECK(extract(level).packet.post.any());
+
+    // The scene's PostProcess is a game's own, and not changed.
+    CHECK_FALSE(level.world().resource<renderer::PostProcess>().colorVision.enabled);
+
+    // A simulation of the game wins while it runs.
+    level.world().resource<renderer::PostProcess>().colorVision = {
+        .enabled = true, .kind = renderer::ColorVisionKind::Protanopia, .correct = false};
+    const renderer::ColorVision& simulated = extract(level).packet.post.colorVision;
+    CHECK(simulated.kind == renderer::ColorVisionKind::Protanopia);
+    CHECK_FALSE(simulated.correct);
+
+    // Off again, and out of range values are none.
+    level.world().resource<renderer::PostProcess>().colorVision = {};
+    level.world().resource<AccessibilitySettings>().colorblind = 7;
+    CHECK_FALSE(extract(level).packet.post.colorVision.enabled);
+    level.world().resource<AccessibilitySettings>().colorblind = kColorblindOff;
+    CHECK_FALSE(extract(level).packet.post.colorVision.enabled);
+}
