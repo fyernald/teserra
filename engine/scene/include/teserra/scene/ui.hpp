@@ -180,7 +180,15 @@ struct UiSettings {
     f32 referenceHeight = 720.0F;
     /// Rounds the scale down to a whole number (at least 1), for pixel art.
     bool integerScale = false;
+    /// The player's size setting (docs/architecture/ecs.md#accessibility): multiplies the pixels per UI unit,
+    /// so 2 makes everything twice as big and the screen half as many UI units. Kept between kMinUiUserScale
+    /// and kMaxUiUserScale.
+    f32 userScale = 1.0F;
 };
+
+/// The limits of UiSettings::userScale: small text stays readable and a layout still fits.
+inline constexpr f32 kMinUiUserScale = 0.5F;
+inline constexpr f32 kMaxUiUserScale = 3.0F;
 
 /// Pixels per UI unit for an output of `outputSize`; 0 for an empty output.
 [[nodiscard]] f32 uiScale(const UiSettings& settings, UVec2 outputSize) noexcept;
