@@ -33,6 +33,7 @@
 #include <initializer_list>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <variant>
 #include <vector>
@@ -185,6 +186,11 @@ public:
         u32 node = 0;
     };
     u32 utility(std::initializer_list<Scored> choices);
+    /// The same from a list that is not known at compile time (a tree read from a file): `type` is Sequence,
+    /// Selector, ReactiveSequence, ReactiveSelector or Parallel (with `policy`).
+    u32 composite(BtNodeType type, std::span<const u32> children,
+                  BtParallelPolicy policy = BtParallelPolicy::AllSucceed);
+    u32 utility(std::span<const Scored> choices);
     u32 inverter(u32 child);
     /// `count` times, or for ever for 0.
     u32 repeater(u32 child, u32 count = 0);
@@ -196,7 +202,6 @@ public:
     [[nodiscard]] BehaviorTreeDef build(u32 root) const;
 
 private:
-    u32 composite(BtNodeType type, std::initializer_list<u32> children);
     u32 decorator(BtNodeType type, u32 child, f32 value);
 
     std::vector<BtNode> m_nodes;
