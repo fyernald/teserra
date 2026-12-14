@@ -10,11 +10,18 @@
 // The block's origin is the top-left corner of its first line; y goes up (ADR-0024), so lines go down to
 // negative y. Units are those of `size`: world units per em for world-space text, pixels per em for UI text.
 // No shaping: ligatures, complex scripts and right-to-left text are not supported (ADR-0031).
+//
+// A font chain (#690) lays out text a font does not cover: the first font of the list that has a code point's
+// glyph draws it, so one string can show Latin, Cyrillic and CJK from three fonts.
+//
+//   const FontData* chain[] = {&latin, &cjk};
+//   layoutText(chain, "Score 点数", {.size = 0.5F}, layout);    // glyph.font says which one drew a glyph
 
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
 #include <teserra/renderer/font_data.hpp>
 
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -47,6 +54,9 @@ struct PositionedGlyph {
     UvRect uv{};
     /// The line it is on, from 0.
     u32 line = 0;
+    /// The font of the chain that has the glyph: its index in the list given to layoutText(), 0 for a single
+    /// font.
+    u32 font = 0;
 };
 
 /// A laid-out text: its quads and its size.
@@ -57,6 +67,9 @@ struct TextLayout {
     Vec2 size{0.0F};
     /// Lines, at least 1 for non-empty text.
     u32 lineCount = 0;
+    /// The code points no font of the chain has a glyph for, each once, in the order they appear. They were
+    /// drawn as the fallback glyph of the first font that has one (or skipped).
+    std::vector<u32> missing;
     /// Scratch memory of layoutText(), reused.
     std::vector<f32> lineWidths;
 };
@@ -66,8 +79,20 @@ struct TextLayout {
 void layoutText(const FontData& font, std::string_view text, const TextLayoutOptions& options,
                 TextLayout& out);
 
+/// Lays out `text` in a chain of fonts: every code point is drawn by the first font of `fonts` that has a
+/// glyph for it. The first font sets the line height and the ascender (the other fonts' glyphs sit on the
+/// same baseline), and kerning applies between two glyphs of the same font only. A code point no font has is
+/// drawn as the fallback glyph of the first font that has one, and listed in `out.missing`. Empty `fonts`
+/// lays out nothing; null entries are skipped.
+void layoutText(std::span<const FontData* const> fonts, std::string_view text,
+                const TextLayoutOptions& options, TextLayout& out);
+
 /// The size of `text`'s block, as layoutText() would give it.
 [[nodiscard]] Vec2 measureText(const FontData& font, std::string_view text, const TextLayoutOptions& options);
+
+/// The size of `text`'s block in a chain of fonts, as layoutText() would give it.
+[[nodiscard]] Vec2 measureText(std::span<const FontData* const> fonts, std::string_view text,
+                               const TextLayoutOptions& options);
 
 /// Decodes one code point at `text[offset]`, advancing `offset`; U+FFFD for an invalid or truncated sequence
 /// (consuming one byte).

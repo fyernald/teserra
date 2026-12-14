@@ -30,6 +30,7 @@ Start with the [architecture overview](architecture/overview.md). The backlog an
 | [build-and-ci.md](guides/build-and-ci.md) | CMake, presets, vcpkg, CI jobs, layer/leak checks |
 | [testing-strategy.md](guides/testing-strategy.md) | Unit, null-backend, GPU, snapshot tests, benchmarks |
 | [repository-layout.md](guides/repository-layout.md) | Where everything lives |
+| [accessibility.md](guides/accessibility.md) | A checklist for game makers: the engine's accessibility options and what stays the game's job |
 
 ## Process
 
