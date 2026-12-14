@@ -910,7 +910,8 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
             }
         }
     }
-    m_actions.update(m_input);
+    m_actions.update(m_input,
+                     std::clamp(std::chrono::duration<f32>(frameTime - m_lastTick).count(), 0.0F, 0.25F));
 
     m_frameTimer.tick(frameTime);
     if (m_recorder) {

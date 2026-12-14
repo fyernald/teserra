@@ -202,7 +202,50 @@ void InputActions::resetAllToDefaults() {
     }
 }
 
-void InputActions::update(const Input& input) {
+bool InputActions::applyBehavior(Action& action, ActionState& next, bool edgePressed, f32 deltaSeconds) {
+    const ButtonBehavior& behavior = action.behavior;
+    const bool rawDown = next.down;
+    const bool wasHeld = action.held;
+    bool heldDown = rawDown;
+    bool pressEdge = !wasHeld && (rawDown || edgePressed);
+    if (behavior.holdSeconds > 0.0F) {
+        // The input counts while it is down, and the action goes down once it was down for the hold time.
+        action.heldSeconds = rawDown ? action.heldSeconds + deltaSeconds : 0.0F;
+        heldDown = rawDown && action.heldSeconds >= behavior.holdSeconds;
+        pressEdge = heldDown && !wasHeld;
+        next.holdProgress = heldDown ? 1.0F : std::min(action.heldSeconds / behavior.holdSeconds, 1.0F);
+        edgePressed = false; // a tap is not a hold
+    }
+    action.held = heldDown;
+    if (behavior.toggle) {
+        if (pressEdge) {
+            action.toggled = !action.toggled;
+        }
+        next.down = action.toggled;
+        next.value = next.down ? 1.0F : 0.0F;
+        return false; // the flip above is the press
+    }
+    next.down = heldDown;
+    if (!heldDown) {
+        next.value = 0.0F;
+    }
+    return edgePressed;
+}
+
+void InputActions::setBehavior(ActionId id, ButtonBehavior behavior) {
+    Action& action = at(id);
+    TESERRA_ASSERT(action.definition.kind == ActionKind::Button, "only a button action has a behavior");
+    action.behavior = behavior;
+    action.heldSeconds = 0.0F;
+    action.held = false;
+    action.toggled = false;
+}
+
+ButtonBehavior InputActions::behavior(ActionId id) const {
+    return at(id).behavior;
+}
+
+void InputActions::update(const Input& input, f32 deltaSeconds) {
     const std::optional<u32> pad = m_gamepad ? m_gamepad : input.firstGamepad();
     for (Action& action : m_actions) {
         const ActionDefinition& definition = action.definition;
@@ -234,6 +277,10 @@ void InputActions::update(const Input& input) {
                 next.value = math::length(next.vector);
                 next.down = next.value >= kPressThreshold;
                 break;
+        }
+        if (definition.kind == ActionKind::Button &&
+            (action.behavior.toggle || action.behavior.holdSeconds > 0.0F)) {
+            edgePressed = applyBehavior(action, next, edgePressed, deltaSeconds);
         }
         // A press is a new press only when the action was not down already (a second key does not count). A
         // tap between two polls ends the frame up, and still reports its press and its release.

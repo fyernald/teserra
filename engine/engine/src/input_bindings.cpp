@@ -3,6 +3,8 @@
 #include <teserra/core/log.hpp>
 
 #include <algorithm>
+#include <cmath>
+#include <optional>
 #include <type_traits>
 #include <variant>
 #include <vector>
@@ -112,6 +114,12 @@ void writeInputBindings(const platform::InputActions& actions, assets::JsonWrite
                     json.string(sourceToText(source));
                 }
                 json.endArray();
+                // The accessibility behavior, only when the player changed it from the plain one.
+                if (const platform::ButtonBehavior behavior = actions.behavior({.index = index});
+                    behavior != platform::ButtonBehavior{}) {
+                    json.key("toggle").boolean(behavior.toggle);
+                    json.key("holdSeconds").number(static_cast<f64>(behavior.holdSeconds));
+                }
                 break;
             case platform::ActionKind::Axis:
                 json.key("axes").beginArray();
@@ -170,9 +178,21 @@ InputBindingsReport readInputBindings(platform::InputActions& actions,
         std::vector<AxisSource> axes;
         std::vector<Axis2DSource> directions;
         bool readable = true;
+        std::optional<platform::ButtonBehavior> behavior;
         switch (actions.definition(id).kind) {
             case platform::ActionKind::Button:
                 readable = entry["buttons"].isArray();
+                if (entry["toggle"].exists() || entry["holdSeconds"].exists()) {
+                    platform::ButtonBehavior read;
+                    const std::optional<bool> toggle = entry["toggle"].asBool();
+                    const std::optional<f64> hold = entry["holdSeconds"].asNumber();
+                    readable =
+                        readable && (!entry["toggle"].exists() || toggle.has_value()) &&
+                        (!entry["holdSeconds"].exists() || (hold && std::isfinite(*hold) && *hold >= 0.0));
+                    read.toggle = toggle.value_or(false);
+                    read.holdSeconds = static_cast<f32>(hold.value_or(0.0));
+                    behavior = read;
+                }
                 entry["buttons"].forEach([&](assets::JsonValue element) {
                     const std::optional<platform::ActionSource> source = sourceOf(element);
                     readable = readable && source.has_value();
@@ -225,6 +245,9 @@ InputBindingsReport readInputBindings(platform::InputActions& actions,
         }
         for (const Axis2DSource& source : directions) {
             actions.bind(id, source);
+        }
+        if (behavior) {
+            actions.setBehavior(id, *behavior);
         }
         ++report.applied;
     });

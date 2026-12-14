@@ -368,3 +368,141 @@ TEST_CASE("InputActions: a rebind can be reset to the sources an action was defi
         CHECK(actions.isDown(jump));
     }
 }
+
+// ---- behaviors for accessibility (#610) -------------------------------------------------------------------
+
+namespace {
+
+// One frame of the main loop that is `seconds` long.
+void timedFrame(Input& input, InputActions& actions, f32 seconds, std::initializer_list<Event> events = {}) {
+    input.beginFrame();
+    for (const Event& event : events) {
+        input.processEvent(event);
+    }
+    actions.update(input, seconds);
+}
+
+} // namespace
+
+TEST_CASE("InputActions: a toggle action goes down on a press and up on the next, with no key held",
+          "[platform][input_actions][behavior]") {
+    Input input;
+    InputActions actions;
+    const ActionId sprint = actions.addButton("sprint", {Key::LeftShift});
+    CHECK(actions.behavior(sprint) == ButtonBehavior{});
+    actions.setBehavior(sprint, {.toggle = true});
+
+    timedFrame(input, actions, 0.016F);
+    CHECK_FALSE(actions.isDown(sprint));
+    timedFrame(input, actions, 0.016F, {keyDown(Key::LeftShift)});
+    CHECK(actions.isDown(sprint));
+    CHECK(actions.wasPressed(sprint));
+    CHECK(actions.value(sprint) == Approx(1.0F));
+    timedFrame(input, actions, 0.016F, {keyUp(Key::LeftShift)}); // the key is let go: still down
+    CHECK(actions.isDown(sprint));
+    CHECK_FALSE(actions.wasPressed(sprint));
+    CHECK_FALSE(actions.wasReleased(sprint));
+    timedFrame(input, actions, 0.016F);
+    CHECK(actions.isDown(sprint));
+    timedFrame(input, actions, 0.016F, {keyDown(Key::LeftShift)}); // pressed again: off
+    CHECK_FALSE(actions.isDown(sprint));
+    CHECK(actions.wasReleased(sprint));
+    CHECK(actions.value(sprint) == Approx(0.0F));
+    timedFrame(input, actions, 0.016F, {keyUp(Key::LeftShift)});
+    CHECK_FALSE(actions.isDown(sprint));
+}
+
+TEST_CASE("InputActions: a tap between two polls flips a toggle", "[platform][input_actions][behavior]") {
+    Input input;
+    InputActions actions;
+    const ActionId aim = actions.addButton("aim", {MouseButton::Right});
+    actions.setBehavior(aim, {.toggle = true});
+    timedFrame(input, actions, 0.016F,
+               {MouseButtonChanged{.button = MouseButton::Right, .down = true},
+                MouseButtonChanged{.button = MouseButton::Right, .down = false}});
+    CHECK(actions.isDown(aim)); // the tap turned it on
+    CHECK(actions.wasPressed(aim));
+}
+
+TEST_CASE("InputActions: a hold time makes the action go down once the input was held that long",
+          "[platform][input_actions][behavior]") {
+    Input input;
+    InputActions actions;
+    const ActionId confirm = actions.addButton("confirm", {Key::Enter});
+    actions.setBehavior(confirm, {.holdSeconds = 0.5F});
+
+    timedFrame(input, actions, 0.1F, {keyDown(Key::Enter)});
+    CHECK_FALSE(actions.isDown(confirm));
+    CHECK(actions.state(confirm).holdProgress == Approx(0.2F));
+    timedFrame(input, actions, 0.2F);
+    CHECK_FALSE(actions.isDown(confirm));
+    CHECK(actions.state(confirm).holdProgress == Approx(0.6F));
+    timedFrame(input, actions, 0.25F); // 0.55 s: held long enough
+    CHECK(actions.isDown(confirm));
+    CHECK(actions.wasPressed(confirm));
+    CHECK(actions.state(confirm).holdProgress == Approx(1.0F));
+    timedFrame(input, actions, 0.1F);
+    CHECK(actions.isDown(confirm));
+    CHECK_FALSE(actions.wasPressed(confirm)); // only once
+    timedFrame(input, actions, 0.1F, {keyUp(Key::Enter)});
+    CHECK_FALSE(actions.isDown(confirm));
+    CHECK(actions.wasReleased(confirm));
+    CHECK(actions.state(confirm).holdProgress == Approx(0.0F));
+}
+
+TEST_CASE("InputActions: letting go early, or a tap, never makes a hold action go down",
+          "[platform][input_actions][behavior]") {
+    Input input;
+    InputActions actions;
+    const ActionId confirm = actions.addButton("confirm", {Key::Enter});
+    actions.setBehavior(confirm, {.holdSeconds = 0.5F});
+    timedFrame(input, actions, 0.3F, {keyDown(Key::Enter)});
+    timedFrame(input, actions, 0.1F, {keyUp(Key::Enter)}); // let go at 0.4 s
+    CHECK_FALSE(actions.wasPressed(confirm));
+    // The time starts over with the next press.
+    timedFrame(input, actions, 0.3F, {keyDown(Key::Enter)});
+    CHECK_FALSE(actions.isDown(confirm));
+    CHECK(actions.state(confirm).holdProgress == Approx(0.6F));
+    timedFrame(input, actions, 0.1F, {keyUp(Key::Enter)});
+    timedFrame(input, actions, 0.016F, {keyDown(Key::Enter), keyUp(Key::Enter)}); // a tap in one frame
+    CHECK_FALSE(actions.isDown(confirm));
+    CHECK_FALSE(actions.wasPressed(confirm));
+}
+
+TEST_CASE("InputActions: a toggle with a hold time flips when the hold completes",
+          "[platform][input_actions][behavior]") {
+    Input input;
+    InputActions actions;
+    const ActionId aim = actions.addButton("aim", {Key::Q});
+    actions.setBehavior(aim, {.toggle = true, .holdSeconds = 0.3F});
+    timedFrame(input, actions, 0.2F, {keyDown(Key::Q)});
+    CHECK_FALSE(actions.isDown(aim));
+    timedFrame(input, actions, 0.2F);
+    CHECK(actions.isDown(aim)); // 0.4 s: held long enough, flipped on
+    timedFrame(input, actions, 0.2F);
+    CHECK(actions.isDown(aim)); // still held: no second flip
+    timedFrame(input, actions, 0.2F, {keyUp(Key::Q)});
+    CHECK(actions.isDown(aim)); // let go: stays on
+    timedFrame(input, actions, 0.2F, {keyDown(Key::Q)});
+    timedFrame(input, actions, 0.2F);
+    CHECK_FALSE(actions.isDown(aim)); // held again: flipped off
+}
+
+TEST_CASE("InputActions: setBehavior resets the state behind it, and an axis has none",
+          "[platform][input_actions][behavior]") {
+    Input input;
+    InputActions actions;
+    const ActionId sprint = actions.addButton("sprint", {Key::LeftShift});
+    actions.setBehavior(sprint, {.toggle = true});
+    timedFrame(input, actions, 0.016F, {keyDown(Key::LeftShift)});
+    CHECK(actions.isDown(sprint));
+    actions.setBehavior(sprint, {}); // back to the plain behavior
+    timedFrame(input, actions, 0.016F);
+    CHECK(actions.isDown(sprint)); // the key is still held
+    timedFrame(input, actions, 0.016F, {keyUp(Key::LeftShift)});
+    CHECK_FALSE(actions.isDown(sprint));
+#if TESERRA_ENABLE_ASSERTS
+    const ActionId move = actions.addAxis("move");
+    CHECK_FALSE(assertMessage([&] { actions.setBehavior(move, {.toggle = true}); }).empty());
+#endif
+}
