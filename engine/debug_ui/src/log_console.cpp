@@ -1,5 +1,6 @@
 #include <teserra/debug_ui/log_console.hpp>
 
+#include "log_style.hpp"
 #include <imgui.h>
 
 #include <algorithm>
@@ -11,51 +12,15 @@ namespace teserra::debugui {
 
 namespace {
 
+using detail::levelColor;
+using detail::levelName;
+
 [[nodiscard]] bool containsIgnoringCase(std::string_view text, std::string_view part) noexcept {
     if (part.empty()) {
         return true;
     }
     const auto lower = [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); };
     return std::ranges::search(text, part, {}, lower, lower).begin() != text.end();
-}
-
-[[nodiscard]] const char* levelName(LogLevel level) noexcept {
-    switch (level) {
-        case LogLevel::Trace:
-            return "trace";
-        case LogLevel::Debug:
-            return "debug";
-        case LogLevel::Info:
-            return "info";
-        case LogLevel::Warn:
-            return "warn";
-        case LogLevel::Error:
-            return "error";
-        case LogLevel::Critical:
-            return "critical";
-        case LogLevel::Off:
-            break;
-    }
-    return "off";
-}
-
-[[nodiscard]] ImVec4 levelColor(LogLevel level) noexcept {
-    switch (level) {
-        case LogLevel::Trace:
-            return {0.55F, 0.55F, 0.55F, 1.0F};
-        case LogLevel::Debug:
-            return {0.55F, 0.75F, 0.95F, 1.0F};
-        case LogLevel::Info:
-            return {0.9F, 0.9F, 0.9F, 1.0F};
-        case LogLevel::Warn:
-            return {1.0F, 0.85F, 0.3F, 1.0F};
-        case LogLevel::Error:
-            return {1.0F, 0.4F, 0.35F, 1.0F};
-        case LogLevel::Critical:
-        case LogLevel::Off:
-            break;
-    }
-    return {1.0F, 0.35F, 0.9F, 1.0F};
 }
 
 constexpr std::array kLevels{LogLevel::Trace, LogLevel::Debug, LogLevel::Info,

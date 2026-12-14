@@ -374,6 +374,7 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
         TESERRA_TRY_ASSIGN(m_debugUi, debugui::DebugUi::create({.contentScale = m_window->contentScale().x}));
         m_debugUi->addWindow("Stats", [this] { drawStatsWindow(); });
         m_logConsole = std::make_unique<debugui::LogConsole>();
+        m_consoleWindow.followLog(&m_logConsole->buffer());
         m_debugUi->addWindow("Log", [this] { m_logConsole->draw(); }, /*open=*/false);
         m_debugUi->addWindow("Console", [this] { m_consoleWindow.draw(m_console); }, /*open=*/false);
         m_debugUi->addWindow(
