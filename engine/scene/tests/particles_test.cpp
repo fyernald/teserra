@@ -7,6 +7,7 @@
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/renderer/assets.hpp>
 #include <teserra/rhi_null/null_device.hpp>
+#include <teserra/scene/accessibility.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/scene.hpp>
@@ -457,4 +458,36 @@ TEST_CASE("Particles: attractors leave local-space particles alone", "[scene][pa
     fixture.step();
     REQUIRE(fixture.emitter(local).live().size() == 1);
     CHECK(fixture.emitter(local).live()[0].position == Vec2{0.0F});
+}
+
+TEST_CASE("Particles: the accessibility share scales the rate and the bursts",
+          "[scene][particles][accessibility]") {
+    Fixture fixture;
+    const ecs::Entity stream = fixture.addEmitter(
+        ParticleEmitter{.rate = 100.0F, .maxParticles = 1000, .lifetime = 10.0F, .speed = 0.0F}, Vec3{0.0F});
+    const ecs::Entity puff = fixture.addEmitter(
+        ParticleEmitter{.rate = 0.0F, .maxParticles = 1000, .lifetime = 10.0F, .speed = 0.0F}, Vec3{0.0F});
+
+    // The defaults change nothing: 100 a second for a second, and a burst of 40.
+    fixture.emitter(puff).burst(40);
+    fixture.step(1.0F);
+    CHECK(fixture.emitter(stream).live().size() == 100);
+    CHECK(fixture.emitter(puff).live().size() == 40);
+
+    // Half the share: half of the rate and half of a burst. What is alive stays.
+    fixture.level.world().resource<AccessibilitySettings>().particles = 0.5F;
+    fixture.emitter(puff).burst(40);
+    fixture.step(1.0F);
+    CHECK(fixture.emitter(stream).live().size() == 150);
+    CHECK(fixture.emitter(puff).live().size() == 60);
+
+    // None: nothing new, the live ones go on.
+    fixture.level.world().resource<AccessibilitySettings>().particles = 0.0F;
+    fixture.emitter(puff).burst(40);
+    fixture.step(1.0F);
+    CHECK(fixture.emitter(stream).live().size() == 150);
+    CHECK(fixture.emitter(puff).live().size() == 60);
+
+    // The preset keeps a quarter.
+    CHECK(AccessibilitySettings::reducedMotion().particles == 0.25F);
 }

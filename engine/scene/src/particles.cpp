@@ -2,6 +2,7 @@
 
 #include <teserra/core/profile.hpp>
 #include <teserra/ecs/system_context.hpp>
+#include <teserra/scene/accessibility.hpp>
 #include <teserra/scene/time.hpp>
 #include <teserra/scene/transform.hpp>
 
@@ -121,6 +122,9 @@ void particleSystem(ecs::SystemContext& context) {
     const f32 dt = context.resource<const Time>().deltaSeconds();
     const Wind* const wind = context.tryResource<const Wind>();
     const Attractors attractors = placeAttractors(context);
+    const AccessibilitySettings* const access = context.tryResource<const AccessibilitySettings>();
+    // The player's share of the particles (#754): of the rate and of the bursts.
+    const f32 share = access != nullptr ? std::clamp(access->particles, 0.0F, 1.0F) : 1.0F;
     for (auto [entity, emitter, global] : context.view<ParticleEmitter, const GlobalTransform>()) {
         if (emitter.particles.capacity() < emitter.maxParticles) {
             emitter.particles.reserve(emitter.maxParticles);
@@ -164,11 +168,14 @@ void particleSystem(ecs::SystemContext& context) {
 
         // Emit: the rate's share of this frame (carried over in fractions) and any burst, up to the cap.
         if (emitter.emitting) {
-            emitter.emitDebt += emitter.rate * dt;
+            emitter.emitDebt += emitter.rate * dt * share;
         }
         const auto fromRate = static_cast<u32>(std::max(0.0F, std::floor(emitter.emitDebt)));
         emitter.emitDebt -= static_cast<f32>(fromRate);
-        const u32 wanted = fromRate + emitter.pendingBurst;
+        const u32 wanted =
+            fromRate + (share < 1.0F
+                            ? static_cast<u32>(std::lround(static_cast<f32>(emitter.pendingBurst) * share))
+                            : emitter.pendingBurst);
         emitter.pendingBurst = 0;
         // World-space particles start at the emitter's position and turn with its rotation; local-space ones
         // start at the origin of its space, which the extraction places with its matrix.

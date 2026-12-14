@@ -3,9 +3,9 @@
 #include <teserra/assets/json.hpp>
 #include <teserra/core/log.hpp>
 
+#include "variable_json.hpp"
+
 #include <algorithm>
-#include <cmath>
-#include <limits>
 #include <unordered_map>
 
 namespace teserra::scene {
@@ -40,24 +40,6 @@ u32 DialogueDef::find(std::string_view id) const noexcept {
 namespace {
 
 constexpr int kMaxConditionDepth = 16;
-
-std::optional<Variables::Value> valueOf(const JsonValue& json) {
-    if (const std::optional<bool> flag = json.asBool()) {
-        return Variables::Value{*flag};
-    }
-    if (const std::optional<i64> integer = json.asInt(); integer &&
-                                                         *integer >= std::numeric_limits<i32>::min() &&
-                                                         *integer <= std::numeric_limits<i32>::max()) {
-        return Variables::Value{static_cast<i32>(*integer)};
-    }
-    if (const std::optional<f64> number = json.asNumber(); number && std::isfinite(*number)) {
-        return Variables::Value{static_cast<f32>(*number)};
-    }
-    if (const std::optional<std::string_view> text = json.asString()) {
-        return Variables::Value{std::string(*text)};
-    }
-    return std::nullopt;
-}
 
 Result<DialogueCondition> parseCondition(const JsonValue& json, std::string_view where, int depth) {
     if (!json.isObject() || depth > kMaxConditionDepth) {
@@ -100,18 +82,15 @@ Result<DialogueCondition> parseCondition(const JsonValue& json, std::string_view
         }
         return condition;
     }
-    const std::optional<std::string_view> variable = json["var"].asString();
-    const std::optional<std::string_view> opText = json["op"].asString();
-    const std::optional<CompareOp> op = opText ? compareOpFromName(*opText) : std::nullopt;
-    const std::optional<Variables::Value> value = valueOf(json["value"]);
-    if (!variable || !op || !value) {
+    std::optional<detail::VariableComparison> comparison = detail::comparisonFromJson(json);
+    if (!comparison) {
         return fail(ErrorCode::InvalidData, Module::Scene,
                     "{}: a comparison has a \"var\", an \"op\" (==, !=, <, <=, > or >=) and a \"value\"",
                     where);
     }
-    condition.variable = std::string(*variable);
-    condition.op = *op;
-    condition.value = *value;
+    condition.variable = std::move(comparison->variable);
+    condition.op = comparison->op;
+    condition.value = std::move(comparison->value);
     return condition;
 }
 
@@ -222,7 +201,8 @@ Result<DialogueDef> DialogueDef::parse(std::string_view json) {
             node.type = DialogueNode::Type::Set;
             const std::optional<std::string_view> variable = body["var"].asString();
             const bool adds = body["add"].exists();
-            const std::optional<Variables::Value> value = valueOf(adds ? body["add"] : body["value"]);
+            const std::optional<Variables::Value> value =
+                detail::variableFromJson(adds ? body["add"] : body["value"]);
             if (!variable || !value || (adds && std::holds_alternative<bool>(*value)) ||
                 (adds && std::holds_alternative<std::string>(*value))) {
                 record(fail(ErrorCode::InvalidData, Module::Scene,

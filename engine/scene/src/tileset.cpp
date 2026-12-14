@@ -33,10 +33,11 @@ Result<Tileset> Tileset::grid(assets::Asset<renderer::Texture> texture, const re
 
 renderer::UvRect Tileset::uv(TileId tile) const {
     TESERRA_ASSERT(contains(tile), "Tile {} is not in a tileset of {} tiles", tile, tileCount());
-    return m_sheet.uv(tile - 1);
+    return m_sheet.uv(tileIndex(tile) - 1);
 }
 
 const TileProperties& Tileset::properties(TileId tile) const noexcept {
+    tile = tileIndex(tile);
     if (tile == kNoTile || tile > m_properties.size()) {
         return kDefaultProperties;
     }

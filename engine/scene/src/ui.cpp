@@ -1,5 +1,6 @@
 #include <teserra/scene/ui.hpp>
 
+#include <teserra/core/assert.hpp>
 #include <teserra/core/profile.hpp>
 #include <teserra/ecs/commands.hpp>
 #include <teserra/ecs/system_context.hpp>
@@ -71,6 +72,197 @@ f32 alignedOffset(UiAlign align, f32 room, f32 size) noexcept {
     return 0.0F;
 }
 
+// `size` kept between a child's `min` and `max` (0: no limit); the minimum wins over the maximum.
+f32 limitedSize(f32 size, f32 min, f32 max) noexcept {
+    if (max > 0.0F) {
+        size = std::min(size, max);
+    }
+    return std::max(size, min);
+}
+
+// The visible UI children of a container in `scratch.items`, with the size each wants inside its limits.
+void gatherItems(ecs::SystemContext& context, const Children& children, UiLayoutScratch& scratch) {
+    scratch.items.clear();
+    for (const ecs::Entity child : children.entities) {
+        const UiRect* rect = context.isAlive(child) ? context.tryGet<const UiRect>(child) : nullptr;
+        if (rect == nullptr || !rect->visible) {
+            continue; // a hidden child takes no room
+        }
+        UiLayoutScratch::Item item;
+        item.entity = child;
+        if (const UiLayoutItem* layoutItem = context.tryGet<const UiLayoutItem>(child)) {
+            item.grow = std::max(layoutItem->grow, 0.0F);
+            item.minSize = {std::max(layoutItem->minSize.x, 0.0F), std::max(layoutItem->minSize.y, 0.0F)};
+            item.maxSize = {std::max(layoutItem->maxSize.x, 0.0F), std::max(layoutItem->maxSize.y, 0.0F)};
+        }
+        item.want = {limitedSize(std::max(rect->size.x, 0.0F), item.minSize.x, item.maxSize.x),
+                     limitedSize(std::max(rect->size.y, 0.0F), item.minSize.y, item.maxSize.y)};
+        scratch.items.push_back(item);
+    }
+}
+
+// Records `cell` as the place of `item`'s entity this frame.
+void placeItem(UiLayoutScratch& scratch, const UiLayoutScratch::Item& item, const Rect& cell) {
+    const u32 slot = static_cast<u32>(scratch.cells.size()) + 1U;
+    scratch.cells.push_back(cell);
+    if (item.entity.index() >= scratch.cellOf.size()) {
+        scratch.cellOf.resize(usize{item.entity.index()} + 1U, 0U);
+    }
+    scratch.cellOf[item.entity.index()] = slot;
+}
+
+// A child's size across the layout direction in `room`: all of it for Stretch, else its own; in its limits.
+f32 crossSize(UiAlign cross, f32 room, f32 want, f32 min, f32 max) noexcept {
+    return limitedSize(cross == UiAlign::Stretch ? room : std::min(want, room), min, max);
+}
+
+// Rows of `columns` cells of equal width, each row as tall as its tallest child.
+void layoutGrid(const UiContainer& container, const Rect& inner, UiLayoutScratch& scratch) {
+    const u32 columns = std::max(container.columns, 1U);
+    const f32 cellWidth =
+        std::max(inner.size.x - (container.spacing * static_cast<f32>(columns - 1U)), 0.0F) /
+        static_cast<f32>(columns);
+    const usize rows = (scratch.items.size() + columns - 1U) / columns;
+    scratch.rowHeights.assign(rows, 0.0F);
+    for (usize index = 0; index < scratch.items.size(); ++index) {
+        scratch.rowHeights[index / columns] =
+            std::max(scratch.rowHeights[index / columns], scratch.items[index].want.y);
+    }
+    f32 top = inner.position.y + inner.size.y;
+    for (usize row = 0; row < rows; ++row) {
+        for (u32 column = 0; column < columns; ++column) {
+            const usize index = (row * columns) + column;
+            if (index >= scratch.items.size()) {
+                break;
+            }
+            const UiLayoutScratch::Item& item = scratch.items[index];
+            const f32 cellX = inner.position.x + (static_cast<f32>(column) * (cellWidth + container.spacing));
+            const f32 width =
+                crossSize(container.cross, cellWidth, item.want.x, item.minSize.x, item.maxSize.x);
+            const f32 height = crossSize(container.cross, scratch.rowHeights[row], item.want.y,
+                                         item.minSize.y, item.maxSize.y);
+            placeItem(
+                scratch, item,
+                {.position = {cellX + alignedOffset(container.cross, cellWidth, width),
+                              top - height - alignedOffset(container.cross, scratch.rowHeights[row], height)},
+                 .size = {width, height}});
+        }
+        top -= scratch.rowHeights[row] + container.spacing;
+    }
+}
+
+// Rows from the left that wrap: a child that does not fit what is left of its row starts the next one. Each
+// row is as tall as its tallest child; `main` places a row's children in its width, `cross` a child in its
+// row.
+void layoutWrap(const UiContainer& container, const Rect& inner, UiLayoutScratch& scratch) {
+    // A row is the items from its start to the next row's start: its width with the spacing, its height.
+    scratch.rowStarts.clear();
+    scratch.rowWidths.clear();
+    scratch.rowHeights.clear();
+    for (usize index = 0; index < scratch.items.size(); ++index) {
+        const Vec2 want = scratch.items[index].want;
+        const bool fits = !scratch.rowStarts.empty() &&
+                          scratch.rowWidths.back() + container.spacing + want.x <= inner.size.x;
+        if (fits) {
+            scratch.rowWidths.back() += container.spacing + want.x;
+            scratch.rowHeights.back() = std::max(scratch.rowHeights.back(), want.y);
+        } else {
+            scratch.rowStarts.push_back(index); // a child wider than the row has one of its own
+            scratch.rowWidths.push_back(want.x);
+            scratch.rowHeights.push_back(want.y);
+        }
+    }
+    f32 top = inner.position.y + inner.size.y;
+    for (usize row = 0; row < scratch.rowStarts.size(); ++row) {
+        const usize end =
+            row + 1 < scratch.rowStarts.size() ? scratch.rowStarts[row + 1] : scratch.items.size();
+        const f32 height = scratch.rowHeights[row];
+        f32 x = inner.position.x + alignedOffset(container.main, inner.size.x, scratch.rowWidths[row]);
+        for (usize index = scratch.rowStarts[row]; index < end; ++index) {
+            const UiLayoutScratch::Item& item = scratch.items[index];
+            const f32 itemHeight =
+                crossSize(container.cross, height, item.want.y, item.minSize.y, item.maxSize.y);
+            placeItem(scratch, item,
+                      {.position = {x, top - itemHeight - alignedOffset(container.cross, height, itemHeight)},
+                       .size = {item.want.x, itemHeight}});
+            x += item.want.x + container.spacing;
+        }
+        top -= height + container.spacing;
+    }
+}
+
+// Shares `free` room among the growing items in proportion to their `grow`, along one axis, into each
+// item's `size`: what a child cannot take past its maximum goes to the others.
+void growItems(UiLayoutScratch& scratch, bool horizontal, f32 free) {
+    for (usize pass = 0; pass < scratch.items.size() && free > 0.0F; ++pass) {
+        f32 growth = 0.0F;
+        for (const UiLayoutScratch::Item& item : scratch.items) {
+            growth += item.full ? 0.0F : item.grow;
+        }
+        if (growth <= 0.0F) {
+            return;
+        }
+        f32 given = 0.0F;
+        bool filled = false;
+        for (UiLayoutScratch::Item& item : scratch.items) {
+            if (item.full || item.grow <= 0.0F) {
+                continue;
+            }
+            const f32 max = horizontal ? item.maxSize.x : item.maxSize.y;
+            f32 size = item.size + (free * item.grow / growth);
+            if (max > 0.0F && size >= max) {
+                size = std::max(max, item.size);
+                item.full = true;
+                filled = true;
+            }
+            given += size - item.size;
+            item.size = size;
+        }
+        free -= given;
+        if (!filled) {
+            return; // everyone took their whole share
+        }
+    }
+}
+
+// One row (Horizontal) or column (Vertical): children in order with their own size along it, the free room
+// going to the children that grow.
+void layoutLine(const UiContainer& container, const Rect& inner, UiLayoutScratch& scratch) {
+    const bool horizontal = container.kind == UiLayoutKind::Horizontal;
+    const f32 mainRoom = horizontal ? inner.size.x : inner.size.y;
+    const f32 crossRoom = horizontal ? inner.size.y : inner.size.x;
+    f32 wanted = container.spacing * static_cast<f32>(scratch.items.size() - 1U);
+    bool grows = false;
+    for (UiLayoutScratch::Item& item : scratch.items) {
+        item.size = horizontal ? item.want.x : item.want.y;
+        item.full = false;
+        wanted += item.size;
+        grows = grows || item.grow > 0.0F;
+    }
+    if (grows) {
+        growItems(scratch, horizontal, mainRoom - wanted);
+    }
+    f32 offset = grows ? 0.0F : alignedOffset(container.main, mainRoom, wanted);
+    for (const UiLayoutScratch::Item& item : scratch.items) {
+        const f32 mainSize = item.size;
+        const f32 across =
+            horizontal ? crossSize(container.cross, crossRoom, item.want.y, item.minSize.y, item.maxSize.y)
+                       : crossSize(container.cross, crossRoom, item.want.x, item.minSize.x, item.maxSize.x);
+        const f32 crossOffset = alignedOffset(container.cross, crossRoom, across);
+        Rect cell;
+        if (horizontal) {
+            cell = {.position = {inner.position.x + offset, inner.position.y + crossOffset},
+                    .size = {mainSize, across}};
+        } else {
+            cell = {.position = {inner.position.x + crossOffset,
+                                 inner.position.y + inner.size.y - offset - mainSize},
+                    .size = {across, mainSize}};
+        }
+        placeItem(scratch, item, cell);
+        offset += mainSize + container.spacing;
+    }
+}
+
 // The places a container gives its UI children, in `scratch.cells`, found through `scratch.cellOf` by entity
 // index. `inner` is the container's rect inside its padding, y up: the first child of a vertical container is
 // at the top.
@@ -80,99 +272,23 @@ void layoutContainer(ecs::SystemContext& context, const UiContainer& container, 
     const Rect inner{
         .position = {outer.position.x + pad.x, outer.position.y + pad.y},
         .size = {std::max(outer.size.x - pad.x - pad.z, 0.0F), std::max(outer.size.y - pad.y - pad.w, 0.0F)}};
-    scratch.items.clear();
-    for (const ecs::Entity child : children.entities) {
-        const UiRect* rect = context.isAlive(child) ? context.tryGet<const UiRect>(child) : nullptr;
-        if (rect == nullptr || !rect->visible) {
-            continue; // a hidden child takes no room
-        }
-        UiLayoutScratch::Item item;
-        item.entity = child;
-        item.want = {std::max(rect->size.x, 0.0F), std::max(rect->size.y, 0.0F)};
-        if (const UiLayoutItem* layoutItem = context.tryGet<const UiLayoutItem>(child)) {
-            item.grow = std::max(layoutItem->grow, 0.0F);
-        }
-        scratch.items.push_back(item);
-    }
-    const auto place = [&](const UiLayoutScratch::Item& item, const Rect& cell) {
-        const u32 slot = static_cast<u32>(scratch.cells.size()) + 1U;
-        scratch.cells.push_back(cell);
-        if (item.entity.index() >= scratch.cellOf.size()) {
-            scratch.cellOf.resize(usize{item.entity.index()} + 1U, 0U);
-        }
-        scratch.cellOf[item.entity.index()] = slot;
-    };
+    gatherItems(context, children, scratch);
     if (scratch.items.empty()) {
         return;
     }
-    const f32 count = static_cast<f32>(scratch.items.size());
-    if (container.kind == UiLayoutKind::Grid) {
-        const u32 columns = std::max(container.columns, 1U);
-        const f32 cellWidth =
-            std::max(inner.size.x - (container.spacing * static_cast<f32>(columns - 1U)), 0.0F) /
-            static_cast<f32>(columns);
-        const usize rows = (scratch.items.size() + columns - 1U) / columns;
-        scratch.rowHeights.assign(rows, 0.0F);
-        for (usize index = 0; index < scratch.items.size(); ++index) {
-            scratch.rowHeights[index / columns] =
-                std::max(scratch.rowHeights[index / columns], scratch.items[index].want.y);
-        }
-        f32 top = inner.position.y + inner.size.y;
-        for (usize row = 0; row < rows; ++row) {
-            for (u32 column = 0; column < columns; ++column) {
-                const usize index = (row * columns) + column;
-                if (index >= scratch.items.size()) {
-                    break;
-                }
-                const UiLayoutScratch::Item& item = scratch.items[index];
-                const f32 cellX =
-                    inner.position.x + (static_cast<f32>(column) * (cellWidth + container.spacing));
-                const f32 width =
-                    container.cross == UiAlign::Stretch ? cellWidth : std::min(item.want.x, cellWidth);
-                const f32 height =
-                    container.cross == UiAlign::Stretch ? scratch.rowHeights[row] : item.want.y;
-                place(item,
-                      {.position = {cellX + alignedOffset(container.cross, cellWidth, width),
-                                    top - height -
-                                        alignedOffset(container.cross, scratch.rowHeights[row], height)},
-                       .size = {width, height}});
-            }
-            top -= scratch.rowHeights[row] + container.spacing;
-        }
-        return;
+    switch (container.kind) {
+        case UiLayoutKind::Grid:
+            layoutGrid(container, inner, scratch);
+            return;
+        case UiLayoutKind::Wrap:
+            layoutWrap(container, inner, scratch);
+            return;
+        case UiLayoutKind::Vertical:
+        case UiLayoutKind::Horizontal:
+            layoutLine(container, inner, scratch);
+            return;
     }
-    const bool horizontal = container.kind == UiLayoutKind::Horizontal;
-    const f32 mainRoom = horizontal ? inner.size.x : inner.size.y;
-    const f32 crossRoom = horizontal ? inner.size.y : inner.size.x;
-    f32 wanted = container.spacing * (count - 1.0F);
-    f32 growth = 0.0F;
-    for (const UiLayoutScratch::Item& item : scratch.items) {
-        wanted += horizontal ? item.want.x : item.want.y;
-        growth += item.grow;
-    }
-    const f32 free = mainRoom - wanted;
-    f32 offset = growth > 0.0F ? 0.0F : alignedOffset(container.main, mainRoom, wanted);
-    for (const UiLayoutScratch::Item& item : scratch.items) {
-        f32 mainSize = horizontal ? item.want.x : item.want.y;
-        if (growth > 0.0F && free > 0.0F) {
-            mainSize += free * item.grow / growth;
-        }
-        const f32 wantCross = horizontal ? item.want.y : item.want.x;
-        const f32 crossSize =
-            container.cross == UiAlign::Stretch ? crossRoom : std::min(wantCross, crossRoom);
-        const f32 crossOffset = alignedOffset(container.cross, crossRoom, crossSize);
-        Rect cell;
-        if (horizontal) {
-            cell = {.position = {inner.position.x + offset, inner.position.y + crossOffset},
-                    .size = {mainSize, crossSize}};
-        } else {
-            cell = {.position = {inner.position.x + crossOffset,
-                                 inner.position.y + inner.size.y - offset - mainSize},
-                    .size = {crossSize, mainSize}};
-        }
-        place(item, cell);
-        offset += mainSize + container.spacing;
-    }
+    TESERRA_UNREACHABLE();
 }
 
 UiResolved resolve(const UiRect& rect, const Transform* local, const UiResolved* parent,

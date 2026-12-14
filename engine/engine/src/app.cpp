@@ -22,6 +22,7 @@
 #include <teserra/scene/prefab.hpp>
 #include <teserra/scene/property_animation.hpp>
 #include <teserra/scene/render_extraction.hpp>
+#include <teserra/scene/scene_fade.hpp>
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/ui.hpp>
 #include <teserra/scene/ui_widgets.hpp>
@@ -373,12 +374,16 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
         TESERRA_TRY_ASSIGN(m_debugUi, debugui::DebugUi::create({.contentScale = m_window->contentScale().x}));
         m_debugUi->addWindow("Stats", [this] { drawStatsWindow(); });
         m_logConsole = std::make_unique<debugui::LogConsole>();
+        m_consoleWindow.followLog(&m_logConsole->buffer());
         m_debugUi->addWindow("Log", [this] { m_logConsole->draw(); }, /*open=*/false);
         m_debugUi->addWindow("Console", [this] { m_consoleWindow.draw(m_console); }, /*open=*/false);
         m_debugUi->addWindow(
             "Entities", [this] { m_entityInspector.drawEntityList(m_scenes); }, /*open=*/false);
         m_debugUi->addWindow(
             "Inspector", [this] { m_entityInspector.drawInspector(m_scenes); }, /*open=*/false);
+        m_debugUi->addWindow(
+            "State machines", [this] { m_stateMachineWindow.draw(m_scenes, &m_entityInspector); },
+            /*open=*/false);
         m_debugUi->addWindow("Input", [this] { m_inputWindow.draw(m_actions); }, /*open=*/false);
         m_debugUi->addWindow("Assets", [this] { m_assetList.draw(*m_assets); }, /*open=*/false);
         m_debugUi->addWindow("Renderer", [this] { drawRendererWindow(); }, /*open=*/false);
@@ -591,8 +596,15 @@ void App::registerConsole() {
                           m_accessibility.flash, 0.0F, 1.0F, {.saved = true});
     m_console.addVariable("access.lens", "whether chromatic aberration and distortion run",
                           m_accessibility.lensEffects, {.saved = true});
+    m_console.addVariable("access.particles", "the share of the particles that are emitted, 0 to 1",
+                          m_accessibility.particles, 0.0F, 1.0F, {.saved = true});
     m_console.addVariable("access.uiscale", "the size of the UI and its text, 0.5 to 3",
                           m_accessibility.uiScale, 0.5F, 3.0F, {.saved = true});
+    m_console.addVariable(
+        "access.colorblind", "the color vision correction: 0 off, 1 protanopia, 2 deuteranopia, 3 tritanopia",
+        m_accessibility.colorblind, scene::kColorblindOff, scene::kColorblindTritanopia, {.saved = true});
+    m_console.addVariable("access.colorblindstrength", "how much of the correction is applied, 0 to 1",
+                          m_accessibility.colorblindStrength, 0.0F, 1.0F, {.saved = true});
     m_console.addVariable("access.captions", "whether captions of sounds and speech are shown",
                           m_accessibility.captions, {.saved = true});
     m_console.addVariable("render.lighting", "whether the active scene is drawn with its lights and darkness",
@@ -829,6 +841,34 @@ void App::collectGpuTimings() {
 }
 #endif
 
+bool App::transitionTo(scene::Scene& scene, const SceneTransition& transition) {
+    TESERRA_ASSERT(m_scenes.owns(scene), "transitionTo() needs a scene of scenes()");
+    if (m_transition.target != nullptr) {
+        return false;
+    }
+    m_transition = {.target = &scene, .elapsed = 0.0F, .options = transition, .switched = false};
+    return true;
+}
+
+void App::updateTransition(f32 seconds) {
+    if (m_transition.target == nullptr) {
+        return;
+    }
+    if (!m_scenes.owns(*m_transition.target)) {
+        m_transition = {}; // the scene was destroyed: no change, and no fade left behind
+        return;
+    }
+    m_transition.elapsed += seconds;
+    // The middle, when the picture is covered: the switch takes effect at the next frame boundary.
+    if (!m_transition.switched && m_transition.elapsed >= m_transition.options.seconds * 0.5F) {
+        m_scenes.switchTo(*m_transition.target);
+        m_transition.switched = true;
+    }
+    if (m_transition.elapsed >= m_transition.options.seconds) {
+        m_transition = {};
+    }
+}
+
 void App::beginFrame() {
     TESERRA_PROFILE_FRAME_MARK();
 #if TESERRA_WITH_PROFILER
@@ -998,6 +1038,7 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         m_consoleLanguage = m_localizer.language();
     }
     m_appliedLanguage = m_localizer.language();
+    updateTransition(m_frameTimer.deltaSeconds());
     if (active != nullptr) {
         if (m_consoleTimeScale != m_appliedTimeScale) {
             active->time().setTimeScale(m_consoleTimeScale); // the console's `time.scale` changed
@@ -1021,6 +1062,15 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         }
         if (scene::UiSettings* ui = world.tryResource<scene::UiSettings>()) {
             ui->userScale = m_accessibility.uiScale;
+        }
+        if (scene::SceneFade* fade = world.tryResource<scene::SceneFade>()) {
+            // The App owns it: the fade of a transition, or none (a scene that was left covered starts
+            // clear).
+            *fade = m_transition.target != nullptr
+                        ? scene::SceneFade{.color = m_transition.options.color,
+                                           .amount = scene::fadeAmount(m_transition.elapsed,
+                                                                       m_transition.options.seconds)}
+                        : scene::SceneFade{};
         }
         if (scene::AnimationContext* animation = world.tryResource<scene::AnimationContext>()) {
             animation->schema = &m_sceneSchema; // the clips read fields through the App's schema
@@ -1617,6 +1667,14 @@ void App::drawRendererWindow() {
                 ImGui::Checkbox("Vignette", &post->vignette.enabled);
                 ImGui::Checkbox("Chromatic aberration", &post->aberration.enabled);
                 ImGui::Checkbox("Distortion", &post->distortion.enabled);
+                ImGui::Checkbox("Color vision", &post->colorVision.enabled);
+                if (post->colorVision.enabled) {
+                    int kind = static_cast<int>(post->colorVision.kind);
+                    ImGui::Combo("Deficiency", &kind, "Protanopia\0Deuteranopia\0Tritanopia\0");
+                    post->colorVision.kind = static_cast<renderer::ColorVisionKind>(kind);
+                    ImGui::Checkbox("Correct instead of simulate", &post->colorVision.correct);
+                    ImGui::SliderFloat("Strength", &post->colorVision.strength, 0.0F, 1.0F);
+                }
             }
         }
         const renderer::DebugPassStats& debug = m_debugPass->stats();

@@ -10,6 +10,7 @@
 #include <teserra/scene/lights.hpp>
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/post_process.hpp>
+#include <teserra/scene/scene_fade.hpp>
 #include <teserra/scene/time.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/scene/ui.hpp>
@@ -84,15 +85,20 @@ void writeChunkVertices(const TilemapChunk& chunk, IVec2 chunkCoord, Vec2 tileSi
             const renderer::UvRect uv = tileset.uv(tile);
             const Vec2 uvMin = uv.min + uvInset;
             const Vec2 uvMax = uv.max - uvInset;
-            const auto corner = [&](f32 px, f32 py, f32 u, f32 v) {
+            // The corner of the screen quad at (cx, cy) in the unit square (origin top-left) shows that point
+            // of the tile's art, turned by the tile's flip flags.
+            const auto corner = [&](f32 px, f32 py, f32 cx, f32 cy) {
+                const Vec2 art = tileArtCorner(tile, {cx, cy});
                 vertices.push_back(
-                    {.position = Vec3{world * Vec4{px, py, 0.0F, 1.0F}}, .uv = {u, v}, .color = color});
+                    {.position = Vec3{world * Vec4{px, py, 0.0F, 1.0F}},
+                     .uv = {uvMin.x + (art.x * (uvMax.x - uvMin.x)), uvMin.y + (art.y * (uvMax.y - uvMin.y))},
+                     .color = color});
             };
             // Top-left, bottom-left, bottom-right, top-right; UVs have their origin at the top-left.
-            corner(min.x, max.y, uvMin.x, uvMin.y);
-            corner(min.x, min.y, uvMin.x, uvMax.y);
-            corner(max.x, min.y, uvMax.x, uvMax.y);
-            corner(max.x, max.y, uvMax.x, uvMin.y);
+            corner(min.x, max.y, 0.0F, 0.0F);
+            corner(min.x, min.y, 0.0F, 1.0F);
+            corner(max.x, min.y, 1.0F, 1.0F);
+            corner(max.x, max.y, 1.0F, 0.0F);
         }
     }
 }
@@ -231,6 +237,25 @@ Aabb chunkBounds(IVec2 chunkCoord, Vec2 tileSize, const Mat4& world) noexcept {
 
 namespace {
 
+// Lays `text` out in `font` and its fallbacks into extraction.textLayout (#690); extraction.fontChain says
+// which font drew each glyph. The characters no font has are reported once.
+void layoutTextInChain(RenderExtraction& extraction, const renderer::Font& font, const Text& text) {
+    font.collectChain(extraction.fontChain);
+    extraction.fontDataChain.clear();
+    for (const renderer::Font* link : extraction.fontChain) {
+        extraction.fontDataChain.push_back(&link->data());
+    }
+    renderer::layoutText(extraction.fontDataChain, text.text,
+                         {.size = text.size,
+                          .align = text.align,
+                          .wrapWidth = text.wrapWidth,
+                          .lineSpacing = text.lineSpacing},
+                         extraction.textLayout);
+    for (const u32 codepoint : extraction.textLayout.missing) {
+        font.reportMissingGlyph(codepoint);
+    }
+}
+
 // Every visible Text becomes one sprite per glyph, drawn with its font's material (#381).
 void extractTexts(ecs::SystemContext& context, RenderExtraction& extraction) {
     const DefaultFont* const fallback = context.tryResource<const DefaultFont>();
@@ -247,13 +272,8 @@ void extractTexts(ecs::SystemContext& context, RenderExtraction& extraction) {
         if (!font.atlas().isReady()) {
             continue;
         }
-        renderer::TextLayout& layout = extraction.textLayout;
-        renderer::layoutText(font.data(), text.text,
-                             {.size = text.size,
-                              .align = text.align,
-                              .wrapWidth = text.wrapWidth,
-                              .lineSpacing = text.lineSpacing},
-                             layout);
+        layoutTextInChain(extraction, font, text);
+        const renderer::TextLayout& layout = extraction.textLayout;
         // The block's top-left corner is at -pivot * size from the origin (y up, so the block goes down).
         const Vec2 offset{-text.pivot.x * layout.size.x, text.pivot.y * layout.size.y};
         Aabb block = emptyBox();
@@ -265,8 +285,8 @@ void extractTexts(ecs::SystemContext& context, RenderExtraction& extraction) {
         if (!seenByAnyView(block, extraction.viewBounds)) {
             continue;
         }
-        const rhi::TextureHandle atlas = font.atlas().get().handle();
         for (const renderer::PositionedGlyph& glyph : layout.glyphs) {
+            const renderer::Font& drawn = *extraction.fontChain[glyph.font];
             const Vec2 bottomLeft = glyph.min + offset;
             Mat4 place{1.0F};
             place[3] = Vec4{bottomLeft, 0.0F, 1.0F};
@@ -276,9 +296,9 @@ void extractTexts(ecs::SystemContext& context, RenderExtraction& extraction) {
                 .size = glyph.max - glyph.min,
                 .pivot = {0.0F, 1.0F}, // the quad's bottom-left corner at the glyph's position
                 .tint = text.color,
-                .texture = atlas,
+                .texture = drawn.atlas().get().handle(),
                 .blend = renderer::SpriteBlend::Alpha,
-                .material = &font.material(),
+                .material = &drawn.material(),
                 .layer = text.layer,
                 .sortDepth = text.sortDepth,
                 .emissive = text.emissive,
@@ -474,26 +494,21 @@ void extractUi(ecs::SystemContext& context, RenderExtraction& extraction) {
             continue;
         }
         const renderer::Font& font = asset.get();
-        renderer::TextLayout& layout = extraction.textLayout;
-        renderer::layoutText(font.data(), text->text,
-                             {.size = text->size,
-                              .align = text->align,
-                              .wrapWidth = text->wrapWidth,
-                              .lineSpacing = text->lineSpacing},
-                             layout);
+        layoutTextInChain(extraction, font, *text);
+        const renderer::TextLayout& layout = extraction.textLayout;
         // text.pivot (top-left origin) maps that point of the block onto the same point of the rect.
         const Vec2 anchor{resolved.rect.position.x + (text->pivot.x * resolved.rect.size.x),
                           resolved.rect.position.y + resolved.rect.size.y -
                               (text->pivot.y * resolved.rect.size.y)};
         const Vec2 offset{-text->pivot.x * layout.size.x, text->pivot.y * layout.size.y};
-        const rhi::TextureHandle atlas = font.atlas().get().handle();
         for (const renderer::PositionedGlyph& glyph : layout.glyphs) {
+            const renderer::Font& drawn = *extraction.fontChain[glyph.font];
             pushUiQuad(sprites, resolved, anchor + offset + glyph.min, glyph.max - glyph.min,
                        {.uv = glyph.uv,
                         .tint = text->color,
-                        .texture = atlas,
+                        .texture = drawn.atlas().get().handle(),
                         .blend = renderer::SpriteBlend::Alpha,
-                        .material = &font.material(),
+                        .material = &drawn.material(),
                         .sortDepth = depth + 1.0F});
         }
     }
@@ -570,10 +585,25 @@ void extractParticles(ecs::SystemContext& context, RenderExtraction& extraction)
 void extractPostProcess(ecs::SystemContext& context, RenderExtraction& extraction) {
     if (const PostProcess* const post = context.tryResource<const PostProcess>()) {
         extraction.packet.post = *post;
-        if (!accessibilityOf(context).lensEffects) {
-            extraction.packet.post.aberration.enabled = false;
-            extraction.packet.post.distortion.enabled = false;
-        }
+    }
+    // The fade of a scene change, unless the game's own covers more.
+    if (const SceneFade* const fade = context.tryResource<const SceneFade>();
+        fade != nullptr && fade->amount > extraction.packet.post.fade.amount) {
+        extraction.packet.post.fade = {.color = fade->color, .amount = fade->amount};
+    }
+    const AccessibilitySettings& access = accessibilityOf(context);
+    if (!access.lensEffects) {
+        extraction.packet.post.aberration.enabled = false;
+        extraction.packet.post.distortion.enabled = false;
+    }
+    // The player's correction, unless the game simulates a deficiency itself.
+    renderer::ColorVision& vision = extraction.packet.post.colorVision;
+    if (access.colorblind >= kColorblindProtanopia && access.colorblind <= kColorblindTritanopia &&
+        !vision.enabled) {
+        vision = {.enabled = true,
+                  .kind = static_cast<renderer::ColorVisionKind>(access.colorblind - kColorblindProtanopia),
+                  .correct = true,
+                  .strength = access.colorblindStrength};
     }
 }
 

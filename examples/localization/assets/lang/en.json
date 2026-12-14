@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "language": "en",
+  "strings": {
+    "title": "Localization",
+    "greeting": "Hello, {name}! Welcome back.",
+    "apples": {"one": "You carry {count} apple.", "other": "You carry {count} apples."},
+    "hint": "1 English, 2 Français, 3 Deutsch. Up and Down change the apples.",
+    "tip": "Tip: a line a language lacks shows in English."
+  }
+}

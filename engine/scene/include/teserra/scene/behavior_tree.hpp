@@ -18,6 +18,9 @@
 //       .add(ecs::Phase::Update, "guard_ai", behaviorTreeSystem)
 //       .writes<BehaviorTree>().writes<Transform>().readsResource<Time>();
 //
+// With many agents whose tasks change only their own entity, parallelBehaviorTreeSystem() ticks them on the
+// job system instead.
+//
 // Every frame the tree is ticked from the root. A leaf returns Success, Failure or Running. A sequence or
 // selector remembers the child it is on while that runs and resumes there (so `sequence({wait(2), shoot})`
 // waits two seconds once); the reactive ones start from the first child every tick, so their conditions are
@@ -266,6 +269,17 @@ inline constexpr std::string_view kBehaviorTreeSystemName = "teserra.behavior_tr
 /// Ticks the tree of every BehaviorTree once. Not registered by Scene: a game adds it with the access its
 /// tasks use (see the top of this file).
 void behaviorTreeSystem(ecs::SystemContext& context);
+
+/// How many agents a slice of parallelBehaviorTreeSystem() ticks.
+inline constexpr usize kBehaviorTreeGrain = 64;
+
+/// Ticks the tree of every BehaviorTree once, like behaviorTreeSystem(), with the agents split in slices of
+/// kBehaviorTreeGrain over the schedule's job system (SystemContext::jobs()); without one it is
+/// behaviorTreeSystem(). The tasks of several agents run at the same time, so it is for trees whose tasks
+/// change only their own entity (its components and blackboard) and read only what no task of the system
+/// changes: no commands(), no events, no shared counters. Such a tree ends every frame as it would on one
+/// thread.
+void parallelBehaviorTreeSystem(ecs::SystemContext& context);
 
 /// Ticks one tree of an agent now, outside the system (a test, or an agent that thinks on its own schedule),
 /// and returns how it ended.

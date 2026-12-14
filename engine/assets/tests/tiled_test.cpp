@@ -303,8 +303,8 @@ TEST_CASE("Tiled: unsupported features fail with errors that name them", "[asset
     unsupported(
         edited(R"("data":[1, 1, 2, 2,)", R"("encoding":"base64", "compression":"zlib", "data":[1, 1, 2, 2,)"),
         "layer 'ground': 'base64' layer data with compression is not supported");
-    unsupported(edited("0, 10, 0, 0]", "0, 2147483658, 0, 0]"), // 10 | flipped horizontally
-                "layer 'decor': tile (1, 2) is flipped or rotated");
+    unsupported(edited("0, 10, 0, 0]", "0, 268435466, 0, 0]"), // 10 | the rotation of hexagonal maps
+                "layer 'decor': tile (1, 2) has a hexagonal rotation");
     unsupported(edited(R"("type":"objectgroup")", R"("type":"group")"),
                 "layer 'spawns': group layers are not supported");
     unsupported(edited(R"("type":"objectgroup")", R"("type":"imagelayer")"),
@@ -315,6 +315,26 @@ TEST_CASE("Tiled: unsupported features fail with errors that name them", "[asset
                 "only JSON tilesets (.tsj) are supported");
     unsupported(edited(R"("type":"bool")", R"("type":"class")"),
                 "map: property 'night': properties of type 'class'");
+}
+
+TEST_CASE("Tiled: flipped and turned tiles keep their flags in the gids", "[assets][tiled][flip]") {
+    // 10 flipped horizontally, 9 turned over the diagonal and flipped vertically (a quarter turn the other
+    // way).
+    const std::string text = edited("0, 10, 0, 0]", "0, 2147483658, 0, 0]");
+    Files files;
+    const Result<TiledMap> map = parse(text, files);
+    REQUIRE(map.has_value());
+    const TiledTileLayer* decor = map->findTileLayer("decor");
+    REQUIRE(decor != nullptr);
+    CHECK(decor->gid(1, 2) == (10U | kTiledGidFlipX));
+    CHECK((decor->gid(1, 2) & kTiledGidIndexMask) == 10U);
+    // The tileset of a flipped gid is the one of its tile.
+    REQUIRE(map->tilesetOf(decor->gid(1, 2)) != nullptr);
+    CHECK(map->tilesetOf(decor->gid(1, 2)) == map->tilesetOf(10));
+    const std::string turned = edited("0, 10, 0, 0]", "0, 1610612745, 0, 0]"); // 9 | diagonal | flip y
+    const Result<TiledMap> other = parse(turned, files);
+    REQUIRE(other.has_value());
+    CHECK(other->findTileLayer("decor")->gid(1, 2) == (9U | kTiledGidFlipDiagonal | kTiledGidFlipY));
 }
 
 TEST_CASE("Tiled: broken data fails with the layer and tile", "[assets][tiled]") {

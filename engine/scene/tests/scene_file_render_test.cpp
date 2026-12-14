@@ -541,7 +541,8 @@ TEST_CASE("A container and its items round trip, with the kind and the alignment
                                              .columns = 3});
     const ecs::Entity cell = world.create();
     world.add<UiRect>(cell);
-    world.add<UiLayoutItem>(cell, UiLayoutItem{.grow = 2.5F});
+    world.add<UiLayoutItem>(cell,
+                            UiLayoutItem{.grow = 2.5F, .minSize = {10.0F, 20.0F}, .maxSize = {300.0F, 0.0F}});
     const std::string saved = write(world);
     CHECK(saved.find("\"kind\": \"Grid\"") != std::string::npos);
     CHECK(saved.find("\"cross\": \"End\"") != std::string::npos);
@@ -563,6 +564,8 @@ TEST_CASE("A container and its items round trip, with the kind and the alignment
         if (const UiLayoutItem* item = loaded.tryGet<UiLayoutItem>(entity)) {
             sawItem = true;
             CHECK(item->grow == 2.5F);
+            CHECK(item->minSize == Vec2{10.0F, 20.0F});
+            CHECK(item->maxSize == Vec2{300.0F, 0.0F});
         }
     });
     CHECK(sawGrid);

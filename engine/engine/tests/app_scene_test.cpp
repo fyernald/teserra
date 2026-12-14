@@ -5,6 +5,7 @@
 #include <teserra/core/random.hpp>
 #include <teserra/engine/app.hpp>
 #include <teserra/scene/accessibility.hpp>
+#include <teserra/scene/scene_fade.hpp>
 #include <teserra/test/assert.hpp>
 #include <teserra/test/log_capture.hpp>
 
@@ -258,3 +259,58 @@ TEST_CASE("App: run() with a scene of another App asserts", "[engine][app][scene
 }
 
 #endif
+
+TEST_CASE("App: transitionTo fades out, switches in the middle and fades back in",
+          "[engine][app][scene][fade]") {
+    auto platform = std::make_unique<test::HeadlessPlatform>();
+    test::HeadlessPlatform& headless = *platform;
+    headless.setFrameTimes({100ms});
+    App app(headlessConfig(10), std::move(platform));
+    scene::Scene& menu = app.scenes().create("menu");
+    scene::Scene& level = app.scenes().create("level");
+
+    std::vector<std::string> names;
+    std::vector<f32> amounts; // the fade of the active scene in each update
+    bool secondRefused = false;
+    const int exitCode = app.run(menu, {.update = [&](App& running, f32) {
+                                     scene::Scene* const active = running.scenes().active();
+                                     names.emplace_back(active->name());
+                                     amounts.push_back(active->world().resource<scene::SceneFade>().amount);
+                                     if (running.frameCount() == 0) {
+                                         CHECK_FALSE(running.isTransitioning());
+                                         CHECK(running.transitionTo(level, {.seconds = 0.7F}));
+                                         secondRefused = !running.transitionTo(menu);
+                                         CHECK(running.isTransitioning());
+                                     }
+                                 }});
+
+    CHECK(exitCode == 0);
+    CHECK(secondRefused);
+    CHECK_FALSE(app.isTransitioning());
+    // 0.1 s frames, 0.7 s in all: the covered middle is at 0.35 s, so frame 4 (0.4 s) requests the switch,
+    // and it takes effect at the next frame.
+    REQUIRE(names.size() == 10);
+    CHECK(names[0] == "menu");
+    CHECK(names[4] == "menu");
+    CHECK(names[5] == "level");
+    CHECK(names[9] == "level");
+    CHECK(amounts[0] == 0.0F);
+    CHECK(amounts[1] == Catch::Approx(0.1F / 0.35F));
+    CHECK(amounts[3] == Catch::Approx(0.3F / 0.35F));
+    CHECK(amounts[4] == Catch::Approx(0.3F / 0.35F)); // past the middle: 0.4 s is 0.3 s from the end
+    CHECK(amounts[5] == Catch::Approx(0.2F / 0.35F)); // the new scene is still partly covered
+    CHECK(amounts[6] == Catch::Approx(0.1F / 0.35F));
+    CHECK(amounts[7] == 0.0F);
+    CHECK(amounts[9] == 0.0F);
+}
+
+TEST_CASE("fadeAmount: up over the first half, down over the second, nothing outside", "[scene][fade]") {
+    CHECK(scene::fadeAmount(0.0F, 1.0F) == 0.0F);
+    CHECK(scene::fadeAmount(0.25F, 1.0F) == Catch::Approx(0.5F));
+    CHECK(scene::fadeAmount(0.5F, 1.0F) == Catch::Approx(1.0F));
+    CHECK(scene::fadeAmount(0.75F, 1.0F) == Catch::Approx(0.5F));
+    CHECK(scene::fadeAmount(1.0F, 1.0F) == 0.0F);
+    CHECK(scene::fadeAmount(2.0F, 1.0F) == 0.0F);
+    CHECK(scene::fadeAmount(-1.0F, 1.0F) == 0.0F);
+    CHECK(scene::fadeAmount(0.5F, 0.0F) == 0.0F);
+}
