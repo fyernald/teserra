@@ -195,6 +195,15 @@
       }
     },
     {
+      "name": "linux-clang-asan",
+      "displayName": "Linux Clang AddressSanitizer",
+      "description": "Clang Debug with ASan + UBSan (TESERRA_ENABLE_SANITIZERS): memory errors, leaks and undefined behavior stop the program with a report",
+      "inherits": "linux-clang-debug",
+      "cacheVariables": {
+        "TESERRA_ENABLE_SANITIZERS": "ON"
+      }
+    },
+    {
       "name": "ci-linux-gcc",
       "displayName": "CI Linux (GCC)",
       "description": "GitHub Actions: GCC Debug with warnings as errors and SPIR-V validation",
@@ -212,6 +221,15 @@
       "cacheVariables": {
         "TESERRA_WARNINGS_AS_ERRORS": "ON",
         "TESERRA_SHADER_VALIDATION": "ON"
+      }
+    },
+    {
+      "name": "ci-linux-asan",
+      "displayName": "CI Linux AddressSanitizer (Clang)",
+      "description": "GitHub Actions: the Linux asan build with warnings as errors, for the sanitizer workflow",
+      "inherits": "linux-clang-asan",
+      "cacheVariables": {
+        "TESERRA_WARNINGS_AS_ERRORS": "ON"
       }
     },
     {
@@ -262,8 +280,10 @@
     { "name": "linux-clang-debug", "configurePreset": "linux-clang-debug" },
     { "name": "linux-gcc-release", "configurePreset": "linux-gcc-release" },
     { "name": "linux-clang-release", "configurePreset": "linux-clang-release" },
+    { "name": "linux-clang-asan", "configurePreset": "linux-clang-asan" },
     { "name": "ci-linux-gcc", "configurePreset": "ci-linux-gcc" },
     { "name": "ci-linux-clang", "configurePreset": "ci-linux-clang" },
+    { "name": "ci-linux-asan", "configurePreset": "ci-linux-asan" },
     { "name": "linux-gcc-portable", "configurePreset": "linux-gcc-portable" },
     { "name": "linux-clang-portable", "configurePreset": "linux-clang-portable" },
     { "name": "linux-clang-coverage", "configurePreset": "linux-clang-coverage" }
@@ -335,6 +355,23 @@
       "name": "ci-linux-clang",
       "inherits": "test-base",
       "configurePreset": "ci-linux-clang",
+      "output": {
+        "outputOnFailure": true,
+        "outputJUnitFile": "junit.xml"
+      }
+    },
+    {
+      "name": "linux-clang-asan",
+      "inherits": "test-base",
+      "configurePreset": "linux-clang-asan",
+      "environment": {
+        "UBSAN_OPTIONS": "print_stacktrace=1"
+      }
+    },
+    {
+      "name": "ci-linux-asan",
+      "inherits": "linux-clang-asan",
+      "configurePreset": "ci-linux-asan",
       "output": {
         "outputOnFailure": true,
         "outputJUnitFile": "junit.xml"
