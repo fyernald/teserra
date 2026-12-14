@@ -390,7 +390,7 @@ void uiTabSystem(ecs::SystemContext& context) {
     // Which panel each tab bar shows: the index of the tab that is on, found for every panel of the bar.
     for (auto [entity, panel, rect] : context.view<const UiTabPanel, UiRect>()) {
         bool shown = false;
-        for (auto [tab, toggle, group, index] :
+        for (const auto& [tab, toggle, group, index] :
              context.view<const UiToggle, const UiToggleGroup, const UiTabIndex>()) {
             if (toggle.on && group.group == panel.group && index.index == panel.index) {
                 shown = true;
