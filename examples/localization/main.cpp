@@ -26,7 +26,7 @@ namespace {
 Entity addLine(Scene& level, Vec3 position, f32 size, Color color, LocalizedText text) {
     const Entity entity = level.spawn();
     level.add<Transform>(entity, Transform{.position = position});
-    level.add<Text>(entity, Text{.size = size, .color = color, .wrapWidth = 17.0F});
+    level.add<Text>(entity, Text{.text = {}, .size = size, .color = color, .wrapWidth = 17.0F});
     level.add<LocalizedText>(entity, std::move(text));
     return entity;
 }
