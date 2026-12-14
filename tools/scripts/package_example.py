@@ -134,6 +134,7 @@ DESCRIPTIONS = {
         "a left click or the gamepad's South button, which shakes the screen and rumbles a gamepad. Tab (or Start)\n"
         "opens a rebind screen: Up and Down choose an action, Enter asks for the new key or button, R puts the\n"
         "defaults back, Tab leaves; your choices are still there next time. Escape quits."
+    ),
     "localization": (
         "What you should see: a title, a greeting for Ada, a line about apples and a hint, in English. 1, 2 and 3\n"
         "switch to English, French and German while it runs; Up and Down change the number of apples, so you can\n"
