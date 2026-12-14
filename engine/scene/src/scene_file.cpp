@@ -496,6 +496,8 @@ SceneSchema SceneSchema::builtIn() {
     schema.add<Collider>();
     schema.add<PointLight2D>();
     schema.add<UiRect>();
+    schema.add<UiContainer>();
+    schema.add<UiLayoutItem>();
 #if TESERRA_HAS_RENDERER
     registerRenderSceneComponents(schema);
 #endif

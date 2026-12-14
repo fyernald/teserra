@@ -56,13 +56,134 @@ Rect transformedBounds(const Mat4& visual, const Rect& rect) noexcept {
     return {.position = min, .size = max - min};
 }
 
+// Where a position of `align` puts something of `size` in `room` along one axis (0 is the low end): its
+// offset.
+f32 alignedOffset(UiAlign align, f32 room, f32 size) noexcept {
+    switch (align) {
+        case UiAlign::Center:
+            return (room - size) * 0.5F;
+        case UiAlign::End:
+            return room - size;
+        case UiAlign::Start:
+        case UiAlign::Stretch:
+            return 0.0F;
+    }
+    return 0.0F;
+}
+
+// The places a container gives its UI children, in `scratch.cells`, found through `scratch.cellOf` by entity
+// index. `inner` is the container's rect inside its padding, y up: the first child of a vertical container is
+// at the top.
+void layoutContainer(ecs::SystemContext& context, const UiContainer& container, const Children& children,
+                     const Rect& outer, UiLayoutScratch& scratch) {
+    const Vec4& pad = container.padding; // left, bottom, right, top
+    const Rect inner{
+        .position = {outer.position.x + pad.x, outer.position.y + pad.y},
+        .size = {std::max(outer.size.x - pad.x - pad.z, 0.0F), std::max(outer.size.y - pad.y - pad.w, 0.0F)}};
+    scratch.items.clear();
+    for (const ecs::Entity child : children.entities) {
+        const UiRect* rect = context.isAlive(child) ? context.tryGet<const UiRect>(child) : nullptr;
+        if (rect == nullptr || !rect->visible) {
+            continue; // a hidden child takes no room
+        }
+        UiLayoutScratch::Item item;
+        item.entity = child;
+        item.want = {std::max(rect->size.x, 0.0F), std::max(rect->size.y, 0.0F)};
+        if (const UiLayoutItem* layoutItem = context.tryGet<const UiLayoutItem>(child)) {
+            item.grow = std::max(layoutItem->grow, 0.0F);
+        }
+        scratch.items.push_back(item);
+    }
+    const auto place = [&](const UiLayoutScratch::Item& item, const Rect& cell) {
+        const u32 slot = static_cast<u32>(scratch.cells.size()) + 1U;
+        scratch.cells.push_back(cell);
+        if (item.entity.index() >= scratch.cellOf.size()) {
+            scratch.cellOf.resize(usize{item.entity.index()} + 1U, 0U);
+        }
+        scratch.cellOf[item.entity.index()] = slot;
+    };
+    if (scratch.items.empty()) {
+        return;
+    }
+    const f32 count = static_cast<f32>(scratch.items.size());
+    if (container.kind == UiLayoutKind::Grid) {
+        const u32 columns = std::max(container.columns, 1U);
+        const f32 cellWidth =
+            std::max(inner.size.x - (container.spacing * static_cast<f32>(columns - 1U)), 0.0F) /
+            static_cast<f32>(columns);
+        const usize rows = (scratch.items.size() + columns - 1U) / columns;
+        scratch.rowHeights.assign(rows, 0.0F);
+        for (usize index = 0; index < scratch.items.size(); ++index) {
+            scratch.rowHeights[index / columns] =
+                std::max(scratch.rowHeights[index / columns], scratch.items[index].want.y);
+        }
+        f32 top = inner.position.y + inner.size.y;
+        for (usize row = 0; row < rows; ++row) {
+            for (u32 column = 0; column < columns; ++column) {
+                const usize index = (row * columns) + column;
+                if (index >= scratch.items.size()) {
+                    break;
+                }
+                const UiLayoutScratch::Item& item = scratch.items[index];
+                const f32 cellX =
+                    inner.position.x + (static_cast<f32>(column) * (cellWidth + container.spacing));
+                const f32 width =
+                    container.cross == UiAlign::Stretch ? cellWidth : std::min(item.want.x, cellWidth);
+                const f32 height =
+                    container.cross == UiAlign::Stretch ? scratch.rowHeights[row] : item.want.y;
+                place(item,
+                      {.position = {cellX + alignedOffset(container.cross, cellWidth, width),
+                                    top - height -
+                                        alignedOffset(container.cross, scratch.rowHeights[row], height)},
+                       .size = {width, height}});
+            }
+            top -= scratch.rowHeights[row] + container.spacing;
+        }
+        return;
+    }
+    const bool horizontal = container.kind == UiLayoutKind::Horizontal;
+    const f32 mainRoom = horizontal ? inner.size.x : inner.size.y;
+    const f32 crossRoom = horizontal ? inner.size.y : inner.size.x;
+    f32 wanted = container.spacing * (count - 1.0F);
+    f32 growth = 0.0F;
+    for (const UiLayoutScratch::Item& item : scratch.items) {
+        wanted += horizontal ? item.want.x : item.want.y;
+        growth += item.grow;
+    }
+    const f32 free = mainRoom - wanted;
+    f32 offset = growth > 0.0F ? 0.0F : alignedOffset(container.main, mainRoom, wanted);
+    for (const UiLayoutScratch::Item& item : scratch.items) {
+        f32 mainSize = horizontal ? item.want.x : item.want.y;
+        if (growth > 0.0F && free > 0.0F) {
+            mainSize += free * item.grow / growth;
+        }
+        const f32 wantCross = horizontal ? item.want.y : item.want.x;
+        const f32 crossSize =
+            container.cross == UiAlign::Stretch ? crossRoom : std::min(wantCross, crossRoom);
+        const f32 crossOffset = alignedOffset(container.cross, crossRoom, crossSize);
+        Rect cell;
+        if (horizontal) {
+            cell = {.position = {inner.position.x + offset, inner.position.y + crossOffset},
+                    .size = {mainSize, crossSize}};
+        } else {
+            cell = {.position = {inner.position.x + crossOffset,
+                                 inner.position.y + inner.size.y - offset - mainSize},
+                    .size = {crossSize, mainSize}};
+        }
+        place(item, cell);
+        offset += mainSize + container.spacing;
+    }
+}
+
 UiResolved resolve(const UiRect& rect, const Transform* local, const UiResolved* parent,
-                   const UiRect* parentRect, Vec2 screen) noexcept {
+                   const UiRect* parentRect, Vec2 screen, const Rect* cell = nullptr) noexcept {
     const Rect area = parent != nullptr ? parent->rect : Rect{.position = Vec2{0.0F}, .size = screen};
     const Vec2 anchorMin = area.position + (area.size * rect.anchorMin);
     const Vec2 anchorMax = area.position + (area.size * rect.anchorMax);
-    const Vec2 size = (anchorMax - anchorMin) + rect.size;
-    const Vec2 pivot = anchorMin + ((anchorMax - anchorMin) * rect.pivot) + rect.position;
+    // A child of a container is placed in the cell the container gave it; its position is a nudge from there.
+    const Vec2 size = cell != nullptr ? cell->size : (anchorMax - anchorMin) + rect.size;
+    const Vec2 pivot = cell != nullptr ? cell->position + (cell->size * rect.pivot) + rect.position
+                                       : anchorMin + ((anchorMax - anchorMin) * rect.pivot) + rect.position;
 
     UiResolved out;
     out.rect = {.position = pivot - (size * rect.pivot), .size = size};
@@ -169,6 +290,9 @@ void uiLayoutSystem(ecs::SystemContext& context) {
     UiLayoutScratch& scratch = context.resource<UiLayoutScratch>();
     scratch.order.clear();
     scratch.resolved.clear();
+    scratch.cells.clear();
+    std::fill(scratch.cellOf.begin(), scratch.cellOf.end(), 0U);
+    std::fill(scratch.laidOut.begin(), scratch.laidOut.end(), u8{0});
     u32 highest = 0;
     for (const auto& [entity, rect] : context.view<const UiRect>()) {
         UiLayoutScratch::Node node{.entity = entity};
@@ -196,9 +320,29 @@ void uiLayoutSystem(ecs::SystemContext& context) {
             }
         }
         const UiRect& rect = *context.tryGet<const UiRect>(node.entity);
+        // A child of a container: the container lays out all its children when the first one comes up.
+        const Rect* cell = nullptr;
+        if (parent != nullptr) {
+            const UiContainer* container = context.tryGet<const UiContainer>(node.parent);
+            const Children* siblings =
+                container != nullptr ? context.tryGet<const Children>(node.parent) : nullptr;
+            if (siblings != nullptr) {
+                if (node.parent.index() >= scratch.laidOut.size()) {
+                    scratch.laidOut.resize(usize{node.parent.index()} + 1U, u8{0});
+                }
+                if (scratch.laidOut[node.parent.index()] == 0U) {
+                    scratch.laidOut[node.parent.index()] = 1U;
+                    layoutContainer(context, *container, *siblings, parent->rect, scratch);
+                }
+                if (node.entity.index() < scratch.cellOf.size() &&
+                    scratch.cellOf[node.entity.index()] != 0U) {
+                    cell = &scratch.cells[scratch.cellOf[node.entity.index()] - 1U];
+                }
+            }
+        }
         // Computed before push_back, which may move the vector the parent points into.
         const UiResolved result =
-            resolve(rect, context.tryGet<const Transform>(node.entity), parent, parentRect, screen);
+            resolve(rect, context.tryGet<const Transform>(node.entity), parent, parentRect, screen, cell);
         scratch.resolved.push_back(result);
         scratch.slots[node.entity.index()] = static_cast<u32>(scratch.resolved.size());
         if (UiResolved* out = context.tryGet<UiResolved>(node.entity)) {
