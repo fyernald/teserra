@@ -27,8 +27,8 @@ endif()
 set(scene_assets_headers "")
 set(scene_assets_sources "")
 if(TARGET teserra_assets)
-    set(scene_assets_headers include/teserra/scene/behavior_tree_file.hpp include/teserra/scene/dialogue.hpp include/teserra/scene/prefab.hpp include/teserra/scene/scene_file.hpp include/teserra/scene/variables_file.hpp)
-    set(scene_assets_sources src/behavior_tree_file.cpp src/dialogue.cpp src/prefab.cpp src/scene_file.cpp src/variables_file.cpp)
+    set(scene_assets_headers include/teserra/scene/behavior_tree_file.hpp include/teserra/scene/dialogue.hpp include/teserra/scene/localization.hpp include/teserra/scene/prefab.hpp include/teserra/scene/scene_file.hpp include/teserra/scene/variables_file.hpp)
+    set(scene_assets_sources src/behavior_tree_file.cpp src/dialogue.cpp src/localization.cpp src/prefab.cpp src/scene_file.cpp src/variables_file.cpp)
 endif()
 
 # AudioSource and AudioListener need the audio module, which the portable build leaves out too.
