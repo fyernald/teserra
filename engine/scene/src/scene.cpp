@@ -212,12 +212,15 @@ Scene::Scene(std::string name)
     ecs::addEvents<UiClicked>(m_world);
     ecs::addEvents<UiValueChanged>(m_world);
     ecs::addEvents<UiToggled>(m_world);
+    ecs::addEvents<UiTextChanged>(m_world);
+    ecs::addEvents<UiTextSubmitted>(m_world);
     m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiWidgetSystemName), uiWidgetSystem)
         .reads<UiResolved>()
         .writes<UiButton>()
         .writes<UiSlider>()
         .writes<UiToggle>()
         .reads<UiToggleGroup>()
+        .reads<UiTextInput>()
         .writes<SpriteRenderer>()
         .readsResource<UiScreen>()
         .writesResource<UiPointer>()
@@ -227,6 +230,14 @@ Scene::Scene(std::string name)
         .sendsEvents<UiValueChanged>()
         .sendsEvents<UiToggled>()
         .after(kUiPointerSystemName);
+    m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiTextInputSystemName), uiTextInputSystem)
+        .writes<UiTextInput>()
+        .writes<Text>()
+        .writesResource<UiScreen>()
+        .readsResource<UiFocus>()
+        .sendsEvents<UiTextChanged>()
+        .sendsEvents<UiTextSubmitted>()
+        .after(kUiWidgetSystemName);
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kUiProgressSystemName), uiProgressSystem)
         .writes<UiProgressBar>()
         .readsResource<Time>();

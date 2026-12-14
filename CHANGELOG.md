@@ -89,6 +89,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 - Sprites sort faster (#561): `SpriteBatcher::prepare()` uses a stable radix sort instead of `std::sort`, and no longer reads the sprites while sorting emissive ones last; 10 000 sprites take 0.26 ms instead of 0.61 ms, and 0.27 ms instead of 0.83 ms with 2D lighting. The order is the same.
 - Terrains (#712, [renderer.md](docs/architecture/renderer.md#tilemaps)): `Terrain::edges()` and `Terrain::blob()` pick the tile of a cell from its neighbors, and `paintTerrain()`, `eraseTerrain()` and `retileTerrainArea()` place edges and corners on a `TilemapLayer`.
 
+- UI text input (#714, [ecs.md](docs/architecture/ecs.md#ui-containers)): `UiTextInput` edits a line of UTF-8 text with typing, selection, caret movement by code point, copy, cut and paste through the window's clipboard, a character limit, a placeholder and `UiTextChanged` / `UiTextSubmitted` events; the App feeds the keyboard with key repeat.
 ### Fixed
 
 - A crash report on Windows names the error when `MiniDumpWriteDump` fails (`failed with error 0x...`, #667) and writes a smaller dump of the stacks and modules when the full one cannot be read, and then one without the exception record, instead of no report.
