@@ -1,0 +1,167 @@
+// The AudioMixer (#706) on the offline output: bus fades, snapshots with mutes, a voice crossfade and a fade
+// out, checked on the samples that come out.
+
+#include <teserra/audio/mixer.hpp>
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <memory>
+#include <vector>
+
+using namespace teserra;
+using namespace teserra::audio;
+using Catch::Approx;
+
+namespace {
+
+constexpr u32 kRate = 48'000;
+constexpr usize kBlock = 480; // 10 ms: the mixer is updated between blocks, as the App does between frames
+
+std::unique_ptr<AudioEngine> offlineEngine() {
+    auto engine = AudioEngine::create({.output = Output::Offline, .maxVoices = 8});
+    REQUIRE(engine.has_value());
+    return std::move(*engine);
+}
+
+// A mono clip of four seconds of `value`.
+AudioClip constantClip(f32 value) {
+    const std::vector<f32> samples(static_cast<usize>(kRate) * 4U, value);
+    return *AudioClip::create(kRate, 1, samples);
+}
+
+// The level of the left channel in the middle of the next block.
+f32 renderBlock(AudioEngine& engine) {
+    std::vector<f32> mix(kBlock * 2);
+    engine.render(mix);
+    return mix[kBlock];
+}
+
+} // namespace
+
+TEST_CASE("decibels and gains convert both ways, with silence at -80 dB", "[audio][mixer]") {
+    CHECK(decibelsToGain(0.0F) == Approx(1.0F));
+    CHECK(decibelsToGain(-6.0206F) == Approx(0.5F).epsilon(0.001));
+    CHECK(decibelsToGain(20.0F) == Approx(10.0F));
+    CHECK(decibelsToGain(-80.0F) == 0.0F);
+    CHECK(decibelsToGain(-120.0F) == 0.0F);
+    CHECK(gainToDecibels(1.0F) == Approx(0.0F));
+    CHECK(gainToDecibels(0.5F) == Approx(-6.0206F).epsilon(0.001));
+    CHECK(gainToDecibels(0.0F) == -80.0F);
+    CHECK(gainToDecibels(decibelsToGain(-12.0F)) == Approx(-12.0F));
+}
+
+TEST_CASE("AudioMixer: a bus fade moves smoothly from where it is to the target", "[audio][mixer]") {
+    const auto engine = offlineEngine();
+    AudioMixer mixer;
+    mixer.fadeBus(Bus::Music, 0.0F, 1.0F);
+    CHECK(mixer.fading());
+    mixer.update(*engine, 0.25F);
+    const f32 quarter = engine->busVolume(Bus::Music);
+    mixer.update(*engine, 0.25F);
+    CHECK(engine->busVolume(Bus::Music) ==
+          Approx(0.5F));   // half of the time, half of the way (a smooth curve)
+    CHECK(quarter > 0.5F); // slow at the start: more than the straight line's 0.75
+    CHECK(quarter < 1.0F);
+    mixer.update(*engine, 0.5F);
+    CHECK(engine->busVolume(Bus::Music) == Approx(0.0F));
+    CHECK_FALSE(mixer.fading());
+    CHECK(engine->busVolume(Bus::Effects) == Approx(1.0F)); // the other buses did not move
+    // A new fade starts from where the bus is.
+    mixer.fadeBusDecibels(Bus::Music, -6.0206F, 0.0F);
+    mixer.update(*engine, 0.0F);
+    CHECK(engine->busVolume(Bus::Music) == Approx(0.5F).epsilon(0.001));
+    CHECK(mixer.gain(Bus::Music) == Approx(0.5F).epsilon(0.001));
+}
+
+TEST_CASE(
+    "AudioMixer: a snapshot blends every bus, and its mutes come at the end and are lifted at the start",
+    "[audio][mixer]") {
+    const auto engine = offlineEngine();
+    AudioMixer mixer;
+    mixer.defineSnapshot("underwater", {.gains = {1.0F, 0.2F, 0.5F}});
+    mixer.defineSnapshot("silent music", {.gains = {1.0F, 0.0F, 1.0F}, .muted = {false, true, false}});
+    CHECK(mixer.hasSnapshot("underwater"));
+    CHECK_FALSE(mixer.transitionTo("nowhere", 1.0F));
+
+    REQUIRE(mixer.transitionTo("underwater", 1.0F));
+    mixer.update(*engine, 1.0F);
+    CHECK(engine->busVolume(Bus::Music) == Approx(0.2F));
+    CHECK(engine->busVolume(Bus::Effects) == Approx(0.5F));
+    CHECK(engine->busVolume(Bus::Master) == Approx(1.0F));
+
+    REQUIRE(mixer.transitionTo("silent music", 1.0F));
+    mixer.update(*engine, 0.5F);
+    CHECK_FALSE(engine->isBusMuted(Bus::Music)); // still fading, so still heard
+    mixer.update(*engine, 0.5F);
+    CHECK(engine->isBusMuted(Bus::Music)); // muted when it ended
+
+    REQUIRE(mixer.transitionTo("underwater", 1.0F));
+    mixer.update(*engine, 0.01F);
+    CHECK_FALSE(engine->isBusMuted(Bus::Music)); // lifted as the transition starts, so the fade up is heard
+    mixer.update(*engine, 1.0F);
+    CHECK(engine->busVolume(Bus::Music) == Approx(0.2F));
+}
+
+TEST_CASE("AudioMixer: crossfading two voices has no step and keeps the loudness", "[audio][mixer]") {
+    const auto engine = offlineEngine();
+    const AudioClip clip = constantClip(0.5F);
+    const VoiceHandle outgoing = engine->play(clip, {.volume = 1.0F, .loop = true});
+    const VoiceHandle incoming = engine->play(clip, {.volume = 1.0F, .loop = true});
+    AudioMixer mixer;
+    mixer.crossfade(*engine, outgoing, incoming, 1.0F);
+    CHECK(engine->volume(incoming) == Approx(0.0F)); // it comes in from silence
+    std::vector<f32> levels;
+    for (int block = 0; block < 100; ++block) { // one second in 10 ms blocks
+        mixer.update(*engine, 0.01F);
+        levels.push_back(renderBlock(*engine));
+    }
+    f32 biggestStep = 0.0F;
+    for (usize index = 1; index < levels.size(); ++index) {
+        biggestStep = std::max(biggestStep, std::abs(levels[index] - levels[index - 1]));
+    }
+    // Two equal clips of 0.5 with equal-power gains: the sum is about 0.5 * (sin + cos), between 0.5 and
+    // 0.707.
+    CHECK(biggestStep < 0.02F); // no step
+    for (const f32 level : levels) {
+        CHECK(level >= 0.49F);
+        CHECK(level <= 0.71F);
+    }
+    CHECK(levels.back() == Approx(0.5F).margin(0.01)); // the incoming alone at its own volume
+    mixer.update(*engine, 0.02F); // a little over the second: the sum of a hundred 0.01 is a hair short
+    engine->update();
+    CHECK_FALSE(engine->isPlaying(outgoing)); // the outgoing was stopped
+    CHECK(engine->isPlaying(incoming));
+    CHECK_FALSE(mixer.fading());
+}
+
+TEST_CASE("AudioMixer: a voice fades to a volume, a fade out stops it, and a gone voice is dropped",
+          "[audio][mixer]") {
+    const auto engine = offlineEngine();
+    const AudioClip clip = constantClip(1.0F);
+    const VoiceHandle voice = engine->play(clip, {.volume = 1.0F, .loop = true});
+    AudioMixer mixer;
+    mixer.fadeVoice(*engine, voice, 0.5F, 1.0F);
+    mixer.update(*engine, 1.0F);
+    CHECK(engine->volume(voice) == Approx(0.5F));
+    CHECK(engine->isPlaying(voice));
+    mixer.fadeVoice(*engine, voice, 0.0F, 0.5F, true);
+    mixer.update(*engine, 0.25F);
+    CHECK(engine->isPlaying(voice));
+    mixer.update(*engine, 0.25F);
+    CHECK_FALSE(engine->isPlaying(voice)); // stopped at the end of the fade out
+    CHECK_FALSE(mixer.fading());
+
+    // A voice stopped by something else while it fades does not leave a fade behind.
+    const VoiceHandle other = engine->play(clip, {.volume = 1.0F, .loop = true});
+    mixer.fadeVoice(*engine, other, 0.0F, 5.0F);
+    engine->stop(other);
+    mixer.update(*engine, 0.1F);
+    CHECK_FALSE(mixer.fading());
+    // A null handle is skipped.
+    mixer.fadeVoice(*engine, VoiceHandle{}, 0.0F, 1.0F);
+    mixer.crossfade(*engine, VoiceHandle{}, VoiceHandle{}, 1.0F);
+    CHECK_FALSE(mixer.fading());
+}

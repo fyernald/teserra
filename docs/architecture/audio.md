@@ -71,6 +71,15 @@ engine->setBusMuted(audio::Bus::Master, true);   // everything off
 - `setBusVolume()` (linear, default 1) multiplies with the voices' own volumes and with Master's: a voice at 0.8 on Music at 0.5 with Master at 0.5 plays at 0.2. `setBusMuted()` silences a bus and keeps its volume; its voices go on playing silently.
 - The buses are miniaudio sound groups (Master is the engine's own volume). User-defined buses are future work.
 
+## The mixer
+
+`<teserra/audio/mixer.hpp>` (#706, part of #593). The engine's buses have a linear volume and a mute; an `AudioMixer` changes them smoothly, on top of the engine and without changing how it mixes. Call `update(engine, deltaSeconds)` once a frame: every fade moves by the frame and is written to the engine, along an S-shaped curve that starts and ends flat, so a level never steps (a step is a click).
+
+- **Decibels.** `decibelsToGain()` and `gainToDecibels()`: 0 dB is 1, -6 dB about half, -80 dB or less is silence. `fadeBus(bus, gain, seconds)` and `fadeBusDecibels()` fade one bus from where it is.
+- **Snapshots.** `defineSnapshot(name, {.gains = {master, music, effects}, .muted = {...}})` names a mix, such as a muffled underwater one, and `transitionTo(name, seconds)` blends every bus into it. A bus the snapshot unmutes is unmuted when the transition starts and one it mutes is muted when it ends, so the fade is heard either way. An undefined name returns false and changes nothing.
+- **Voices.** `fadeVoice(engine, voice, volume, seconds, stopAtEnd)` fades one voice (a fade out stops it), and `crossfade(engine, outgoing, incoming, seconds)` fades one out and the other up from silence to the volume it has with equal-power curves, so two tracks keep about the same loudness and the rendered samples show no step. A stale or null handle is skipped, and a voice that ended while it faded leaves no fade behind.
+- **Not yet:** effects on a bus (low-pass, reverb, delay), streaming music from disk with a loop point, randomized containers and the debug view of the buses (#593).
+
 ## Positional sound
 
 ```cpp

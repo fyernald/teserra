@@ -5,9 +5,11 @@ teserra_add_module(audio LAYER 3
     PUBLIC_HEADERS
         include/teserra/audio/audio_clip.hpp
         include/teserra/audio/audio_engine.hpp
+        include/teserra/audio/mixer.hpp
     SOURCES
         src/audio_clip.cpp
         src/audio_engine.cpp
+        src/mixer.cpp
         src/miniaudio.cpp
 )
 
