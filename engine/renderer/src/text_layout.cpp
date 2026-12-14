@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <span>
 
 namespace teserra::renderer {
 
@@ -10,6 +11,37 @@ namespace {
 
 constexpr u32 kReplacement = 0xFFFD;
 constexpr usize kNoBreak = std::numeric_limits<usize>::max();
+
+// A code point's glyph and the font of the chain it comes from.
+struct ChainGlyph {
+    const GlyphMetrics* glyph = nullptr;
+    u32 font = 0;
+};
+
+// The glyph of the first font that has one. Without any, the fallback glyph of the first font that has one is
+// used, and the code point is listed once in `missing`.
+ChainGlyph findInChain(std::span<const FontData* const> fonts, u32 codepoint, std::vector<u32>& missing) {
+    for (usize i = 0; i < fonts.size(); ++i) {
+        if (fonts[i] == nullptr) {
+            continue;
+        }
+        if (const GlyphMetrics* glyph = fonts[i]->find(codepoint); glyph != nullptr) {
+            return {.glyph = glyph, .font = static_cast<u32>(i)};
+        }
+    }
+    if (std::ranges::find(missing, codepoint) == missing.end()) {
+        missing.push_back(codepoint);
+    }
+    for (usize i = 0; i < fonts.size(); ++i) {
+        if (fonts[i] == nullptr) {
+            continue;
+        }
+        if (const GlyphMetrics* glyph = fonts[i]->fallback(); glyph != nullptr) {
+            return {.glyph = glyph, .font = static_cast<u32>(i)};
+        }
+    }
+    return {};
+}
 
 } // namespace
 
@@ -60,13 +92,22 @@ u32 decodeUtf8(std::string_view text, usize& offset) noexcept {
 
 void layoutText(const FontData& font, std::string_view text, const TextLayoutOptions& options,
                 TextLayout& out) {
+    const std::array<const FontData*, 1> chain{&font};
+    layoutText(chain, text, options, out);
+}
+
+void layoutText(std::span<const FontData* const> fonts, std::string_view text,
+                const TextLayoutOptions& options, TextLayout& out) {
     out.glyphs.clear();
     out.lineWidths.clear();
+    out.missing.clear();
     out.size = Vec2{0.0F};
     out.lineCount = 0;
-    if (text.empty()) {
+    const auto first = std::ranges::find_if(fonts, [](const FontData* font) { return font != nullptr; });
+    if (text.empty() || first == fonts.end()) {
         return;
     }
+    const FontData& font = **first; // sets the lines
     const f32 size = options.size;
     const f32 wrap = options.wrapWidth;
 
@@ -80,6 +121,7 @@ void layoutText(const FontData& font, std::string_view text, const TextLayoutOpt
     f32 widthBeforeBreak = 0.0F;
     f32 penAfterBreak = 0.0F;
     u32 previous = 0;
+    u32 previousFont = 0;
 
     const auto finishLine = [&](usize end, f32 width) {
         for (usize i = lineStart; i < end; ++i) {
@@ -102,15 +144,15 @@ void layoutText(const FontData& font, std::string_view text, const TextLayoutOpt
             previous = 0;
             continue;
         }
-        const GlyphMetrics* glyph = font.find(codepoint);
+        const auto [glyph, glyphFont] = findInChain(fonts, codepoint, out.missing);
         if (glyph == nullptr) {
-            glyph = font.fallback();
-            if (glyph == nullptr) {
-                previous = 0;
-                continue;
-            }
+            previous = 0;
+            continue;
         }
-        const f32 kerning = previous != 0 ? font.kerningBetween(previous, glyph->codepoint) * size : 0.0F;
+        // Kerning is a font's own: between glyphs of two fonts there is none.
+        const f32 kerning = previous != 0 && previousFont == glyphFont
+                                ? fonts[glyphFont]->kerningBetween(previous, glyph->codepoint) * size
+                                : 0.0F;
         const f32 advance = glyph->advance * size;
         if (codepoint == ' ') {
             if (lineHasGlyphs) {
@@ -120,6 +162,7 @@ void layoutText(const FontData& font, std::string_view text, const TextLayoutOpt
             }
             pen += kerning + advance;
             previous = codepoint;
+            previousFont = glyphFont;
             continue;
         }
 
@@ -150,12 +193,14 @@ void layoutText(const FontData& font, std::string_view text, const TextLayoutOpt
             out.glyphs.push_back(
                 PositionedGlyph{.min = {x + (glyph->planeMin.x * size), glyph->planeMin.y * size},
                                 .max = {x + (glyph->planeMax.x * size), glyph->planeMax.y * size},
-                                .uv = glyph->uv});
+                                .uv = glyph->uv,
+                                .font = glyphFont});
         }
         pen = x + advance;
         inkWidth = pen;
         lineHasGlyphs = true;
         previous = glyph->codepoint;
+        previousFont = glyphFont;
     }
     finishLine(out.glyphs.size(), inkWidth);
 
@@ -178,6 +223,13 @@ void layoutText(const FontData& font, std::string_view text, const TextLayoutOpt
 Vec2 measureText(const FontData& font, std::string_view text, const TextLayoutOptions& options) {
     thread_local TextLayout scratch;
     layoutText(font, text, options, scratch);
+    return scratch.size;
+}
+
+Vec2 measureText(std::span<const FontData* const> fonts, std::string_view text,
+                 const TextLayoutOptions& options) {
+    thread_local TextLayout scratch;
+    layoutText(fonts, text, options, scratch);
     return scratch.size;
 }
 

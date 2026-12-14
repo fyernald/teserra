@@ -85,6 +85,7 @@ PACKAGED_EXAMPLES = (
     "sound",
     "text",
     "localization",
+    "dialogue",
     "particles",
     "pixel_perfect",
     "tilemap",
@@ -130,6 +131,12 @@ DESCRIPTIONS = {
         "What you should see: a title, a greeting for Ada, a line about apples and a hint, in English. 1, 2 and 3\n"
         "switch to English, French and German while it runs; Up and Down change the number of apples, so you can\n"
         "see the plural forms. The German text lacks the tip line, which stays in English. Escape quits."
+    ),
+    "dialogue": (
+        "What you should see: an elder's line typed out letter by letter. Space shows the rest of a line and then\n"
+        "moves on; at the question, 1, 2 or 3 picks an answer. When the talk is over, R starts it again; the\n"
+        "elder remembers a traveler who comes back. The grave accent key opens the debug UI, whose Dialogue window shows the\n"
+        "running node and the variables. Escape quits."
     ),
     "sound": (
         "What you should hear: a looping tune from the start. Space plays a blip; Left and Right move it\n"
