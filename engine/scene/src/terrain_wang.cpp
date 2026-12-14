@@ -80,22 +80,24 @@ Result<Terrain> terrainFromWangSet(const assets::TiledTileset& tileset, const as
             mask |= (index & 2U) != 0U ? neighbor::kEast : u8{0};
             mask |= (index & 4U) != 0U ? neighbor::kSouth : u8{0};
             mask |= (index & 8U) != 0U ? neighbor::kWest : u8{0};
-            if (!byMask[mask]) {
+            const std::optional<TileId>& found = byMask[mask];
+            if (!found.has_value()) {
                 return fail(ErrorCode::NotFound, Module::Scene, "{}: no tile with color {} at: {}", where,
                             color, describeMask(mask));
             }
-            tiles[sideIndex(mask)] = *byMask[mask];
+            tiles[sideIndex(mask)] = found.value();
         }
         return Terrain::edges(tiles);
     }
     std::array<TileId, kBlobTileCount> tiles{};
     const std::array<u8, kBlobTileCount>& masks = blobMasks();
     for (usize index = 0; index < masks.size(); ++index) {
-        if (!byMask[masks[index]]) {
+        const std::optional<TileId>& found = byMask[masks[index]];
+        if (!found.has_value()) {
             return fail(ErrorCode::NotFound, Module::Scene, "{}: no tile with color {} at: {}", where, color,
                         describeMask(masks[index]));
         }
-        tiles[index] = *byMask[masks[index]];
+        tiles[index] = found.value();
     }
     return Terrain::blob(tiles);
 }
