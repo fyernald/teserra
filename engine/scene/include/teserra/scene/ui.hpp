@@ -239,7 +239,9 @@ struct UiLayoutScratch {
         ecs::Entity entity{};
         Vec2 want{0.0F};
         f32 grow = 0.0F;
+        /// The child's UiLayoutItem::minSize: per axis, 0 for none.
         Vec2 minSize{0.0F};
+        /// The child's UiLayoutItem::maxSize: per axis, 0 for none.
         Vec2 maxSize{0.0F};
         /// Along the layout direction of a row or column, while it is laid out.
         f32 size = 0.0F;
@@ -248,8 +250,9 @@ struct UiLayoutScratch {
     };
     std::vector<Item> items;
     std::vector<f32> rowHeights;
-    /// A wrap container's rows: the first item of each and its width.
+    /// A wrap container's rows: the position in `items` of the first item of each.
     std::vector<usize> rowStarts;
+    /// A wrap container's rows: the width of each, its items and the gaps between them.
     std::vector<f32> rowWidths;
 };
 
