@@ -35,11 +35,11 @@ struct LocalizationContext {
 
 /// A key and what it needs; the Text of the entity shows the translation.
 struct LocalizedText { // NOLINT(bugprone-exception-escape): the implicit move of the strings may allocate
-    std::string key;
+    std::string key{};
     /// A count picks the plural form (and is `{count}`); empty for text without one.
-    std::optional<i64> count;
+    std::optional<i64> count{};
     /// The `{name}` placeholders.
-    Variables arguments;
+    Variables arguments{};
 
     /// Sets a placeholder and has the text shown again.
     template <typename T>
