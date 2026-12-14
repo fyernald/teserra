@@ -62,6 +62,31 @@ void setSlider(ecs::SystemContext& context, ecs::Entity entity, UiSlider& slider
     }
 }
 
+// A click or confirm on a toggle: it flips, and turning one of a group on turns the others of the group off.
+// A click on the one that is on in a group does nothing (a radio button stays on).
+void flipToggle(ecs::SystemContext& context, ecs::Entity entity) {
+    UiToggle* toggle = context.tryGet<UiToggle>(entity);
+    if (toggle == nullptr) {
+        return;
+    }
+    const UiToggleGroup* group = context.tryGet<const UiToggleGroup>(entity);
+    const u32 groupId = group != nullptr ? group->group : 0U;
+    if (groupId != 0U && toggle->on) {
+        return;
+    }
+    toggle->on = !toggle->on;
+    auto& toggled = context.resource<ecs::Events<UiToggled>>();
+    toggled.send({.entity = entity, .on = toggle->on});
+    if (groupId != 0U && toggle->on) {
+        for (auto [other, otherToggle, otherGroup] : context.view<UiToggle, const UiToggleGroup>()) {
+            if (other != entity && otherGroup.group == groupId && otherToggle.on) {
+                otherToggle.on = false;
+                toggled.send({.entity = other, .on = false});
+            }
+        }
+    }
+}
+
 } // namespace
 
 UiNineSlice uiNineSliceOf(const renderer::SpriteRegion& region, f32 unitsPerTexel) noexcept {
@@ -160,6 +185,7 @@ void uiWidgetSystem(ecs::SystemContext& context) {
     }
     if (!clicked.isNull()) {
         clicks.send({.entity = clicked});
+        flipToggle(context, clicked);
     }
 
     for (auto [entity, button] : context.view<UiButton>()) {
@@ -175,21 +201,31 @@ void uiWidgetSystem(ecs::SystemContext& context) {
             button.state = UiButtonState::Normal;
         }
         if (SpriteRenderer* sprite = context.tryGet<SpriteRenderer>(entity)) {
+            const UiToggle* toggle = context.tryGet<const UiToggle>(entity);
+            const auto tinted = [&](const Color& color) {
+                if (toggle == nullptr || !toggle->on) {
+                    return color;
+                }
+                return Color{.r = color.r * toggle->onColor.r,
+                             .g = color.g * toggle->onColor.g,
+                             .b = color.b * toggle->onColor.b,
+                             .a = color.a * toggle->onColor.a};
+            };
             switch (button.state) {
                 case UiButtonState::Normal:
-                    sprite->tint = button.normal;
+                    sprite->tint = tinted(button.normal);
                     break;
                 case UiButtonState::Hovered:
-                    sprite->tint = button.hovered;
+                    sprite->tint = tinted(button.hovered);
                     break;
                 case UiButtonState::Pressed:
-                    sprite->tint = button.pressed;
+                    sprite->tint = tinted(button.pressed);
                     break;
                 case UiButtonState::Focused:
-                    sprite->tint = button.focused;
+                    sprite->tint = tinted(button.focused);
                     break;
                 case UiButtonState::Disabled:
-                    sprite->tint = button.disabledColor;
+                    sprite->tint = tinted(button.disabledColor);
                     break;
             }
         }
