@@ -4,6 +4,7 @@ teserra_add_test(audio
         audio_decode_test.cpp
         audio_engine_test.cpp
         mixer_test.cpp
+        sound_container_test.cpp
         audio_device_test.cpp
     DEPENDS audio
 )
