@@ -10,6 +10,7 @@
 #include <teserra/scene/camera_shake.hpp>
 #include <teserra/scene/camera_transition.hpp>
 #include <teserra/scene/camera_zoom.hpp>
+#include <teserra/scene/captions.hpp>
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/lights.hpp>
 #include <teserra/scene/scene_manager.hpp>
@@ -51,6 +52,11 @@ Scene::Scene(std::string name)
     m_world.insertResource<Time>();
     m_world.insertResource<Random>();                // seed 1; the App seeds it when the scene first runs
     m_world.insertResource<AccessibilitySettings>(); // the App copies its own into it
+    m_world.insertResource<CaptionQueue>();
+    m_schedule.add(ecs::Phase::PreUpdate, std::string(kCaptionSystemName), captionSystem)
+        .writesResource<CaptionQueue>()
+        .readsResource<Time>()
+        .readsResource<AccessibilitySettings>();
     m_world.insertResource<TransformHierarchyScratch>();
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kTransformSystemName), transformSystem)
         .reads<Transform>()
@@ -237,6 +243,13 @@ Scene::Scene(std::string name)
         .readsResource<UiFocus>()
         .sendsEvents<UiTextChanged>()
         .sendsEvents<UiTextSubmitted>()
+        .after(kUiWidgetSystemName);
+    m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiTabSystemName), uiTabSystem)
+        .reads<UiTabPanel>()
+        .reads<UiToggle>()
+        .reads<UiToggleGroup>()
+        .reads<UiTabIndex>()
+        .writes<UiRect>()
         .after(kUiWidgetSystemName);
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kUiProgressSystemName), uiProgressSystem)
         .writes<UiProgressBar>()

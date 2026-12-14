@@ -591,6 +591,10 @@ void App::registerConsole() {
                           m_accessibility.flash, 0.0F, 1.0F, {.saved = true});
     m_console.addVariable("access.lens", "whether chromatic aberration and distortion run",
                           m_accessibility.lensEffects, {.saved = true});
+    m_console.addVariable("access.uiscale", "the size of the UI and its text, 0.5 to 3",
+                          m_accessibility.uiScale, 0.5F, 3.0F, {.saved = true});
+    m_console.addVariable("access.captions", "whether captions of sounds and speech are shown",
+                          m_accessibility.captions, {.saved = true});
     m_console.addVariable("render.lighting", "whether the active scene is drawn with its lights and darkness",
                           m_consoleLighting);
     m_console.addVariable("game.language", "the language of the game's text, such as en or fr",
@@ -1014,6 +1018,9 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         }
         if (scene::AccessibilitySettings* settings = world.tryResource<scene::AccessibilitySettings>()) {
             *settings = m_accessibility;
+        }
+        if (scene::UiSettings* ui = world.tryResource<scene::UiSettings>()) {
+            ui->userScale = m_accessibility.uiScale;
         }
         if (scene::AnimationContext* animation = world.tryResource<scene::AnimationContext>()) {
             animation->schema = &m_sceneSchema; // the clips read fields through the App's schema

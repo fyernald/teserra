@@ -91,8 +91,11 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 - UI text input (#714, [ecs.md](docs/architecture/ecs.md#ui-containers)): `UiTextInput` edits a line of UTF-8 text with typing, selection, caret movement by code point, copy, cut and paste through the window's clipboard, a character limit, a placeholder and `UiTextChanged` / `UiTextSubmitted` events; the App feeds the keyboard with key repeat.
 ### Fixed
+- UI tabs (#716, [ecs.md](docs/architecture/ecs.md#ui-containers)): `UiTabIndex` on a toggle in a group is a tab, `UiTabPanel` shows only while its tab is on.
 
+- Captions (#722, [ecs.md](docs/architecture/ecs.md#accessibility)): `CaptionQueue` with timed captions, `captionDirection()` and `formatCaption()`, turned on by `AccessibilitySettings::captions` (`access.captions`, saved).
 - A crash report on Windows names the error when `MiniDumpWriteDump` fails (`failed with error 0x...`, #667) and writes a smaller dump of the stacks and modules when the full one cannot be read, and then one without the exception record, instead of no report.
+- A player's UI scale (#724, [ecs.md](docs/architecture/ecs.md#accessibility)): `AccessibilitySettings::uiScale` (`access.uiscale`, saved) multiplies the pixels per UI unit through `UiSettings::userScale`, limited to 0.5 to 3, and the whole UI follows.
 - `main` builds with MSVC 19.44 (Visual Studio 2022 17.14) again (#550): components are destroyed with `std::destroy_at` (the explicit destructor call was error C2300 for `ecs::Disabled`), a component's name no longer comes from a loop over a braced list that crashed the compiler (C1001), and a JSON writer test no longer has `` in a raw string. CI builds and tests with it on a `windows-2022` runner.
 - `ecs::EntityPool` asserts, naming the pool, when it would hand out an entity that `World::destroy()` destroyed, instead of failing later in `World::enable()` or, with `RecycleOldest`, returning the dead entity without a word (#563). Release pooled entities instead of destroying them.
 - Two profiling zones in one scope compile with Tracy on (#425): `TESERRA_PROFILE_SCOPE` and `TESERRA_PROFILE_FUNCTION` name their Tracy zone by line instead of all `___tracy_scoped_zone`, which failed with C2374 in the profile presets.
