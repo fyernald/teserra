@@ -231,6 +231,25 @@ Aabb chunkBounds(IVec2 chunkCoord, Vec2 tileSize, const Mat4& world) noexcept {
 
 namespace {
 
+// Lays `text` out in `font` and its fallbacks into extraction.textLayout (#690); extraction.fontChain says
+// which font drew each glyph. The characters no font has are reported once.
+void layoutTextInChain(RenderExtraction& extraction, const renderer::Font& font, const Text& text) {
+    font.collectChain(extraction.fontChain);
+    extraction.fontDataChain.clear();
+    for (const renderer::Font* link : extraction.fontChain) {
+        extraction.fontDataChain.push_back(&link->data());
+    }
+    renderer::layoutText(extraction.fontDataChain, text.text,
+                         {.size = text.size,
+                          .align = text.align,
+                          .wrapWidth = text.wrapWidth,
+                          .lineSpacing = text.lineSpacing},
+                         extraction.textLayout);
+    for (const u32 codepoint : extraction.textLayout.missing) {
+        font.reportMissingGlyph(codepoint);
+    }
+}
+
 // Every visible Text becomes one sprite per glyph, drawn with its font's material (#381).
 void extractTexts(ecs::SystemContext& context, RenderExtraction& extraction) {
     const DefaultFont* const fallback = context.tryResource<const DefaultFont>();
@@ -247,13 +266,8 @@ void extractTexts(ecs::SystemContext& context, RenderExtraction& extraction) {
         if (!font.atlas().isReady()) {
             continue;
         }
-        renderer::TextLayout& layout = extraction.textLayout;
-        renderer::layoutText(font.data(), text.text,
-                             {.size = text.size,
-                              .align = text.align,
-                              .wrapWidth = text.wrapWidth,
-                              .lineSpacing = text.lineSpacing},
-                             layout);
+        layoutTextInChain(extraction, font, text);
+        const renderer::TextLayout& layout = extraction.textLayout;
         // The block's top-left corner is at -pivot * size from the origin (y up, so the block goes down).
         const Vec2 offset{-text.pivot.x * layout.size.x, text.pivot.y * layout.size.y};
         Aabb block = emptyBox();
@@ -265,8 +279,8 @@ void extractTexts(ecs::SystemContext& context, RenderExtraction& extraction) {
         if (!seenByAnyView(block, extraction.viewBounds)) {
             continue;
         }
-        const rhi::TextureHandle atlas = font.atlas().get().handle();
         for (const renderer::PositionedGlyph& glyph : layout.glyphs) {
+            const renderer::Font& drawn = *extraction.fontChain[glyph.font];
             const Vec2 bottomLeft = glyph.min + offset;
             Mat4 place{1.0F};
             place[3] = Vec4{bottomLeft, 0.0F, 1.0F};
@@ -276,9 +290,9 @@ void extractTexts(ecs::SystemContext& context, RenderExtraction& extraction) {
                 .size = glyph.max - glyph.min,
                 .pivot = {0.0F, 1.0F}, // the quad's bottom-left corner at the glyph's position
                 .tint = text.color,
-                .texture = atlas,
+                .texture = drawn.atlas().get().handle(),
                 .blend = renderer::SpriteBlend::Alpha,
-                .material = &font.material(),
+                .material = &drawn.material(),
                 .layer = text.layer,
                 .sortDepth = text.sortDepth,
                 .emissive = text.emissive,
@@ -474,26 +488,21 @@ void extractUi(ecs::SystemContext& context, RenderExtraction& extraction) {
             continue;
         }
         const renderer::Font& font = asset.get();
-        renderer::TextLayout& layout = extraction.textLayout;
-        renderer::layoutText(font.data(), text->text,
-                             {.size = text->size,
-                              .align = text->align,
-                              .wrapWidth = text->wrapWidth,
-                              .lineSpacing = text->lineSpacing},
-                             layout);
+        layoutTextInChain(extraction, font, *text);
+        const renderer::TextLayout& layout = extraction.textLayout;
         // text.pivot (top-left origin) maps that point of the block onto the same point of the rect.
         const Vec2 anchor{resolved.rect.position.x + (text->pivot.x * resolved.rect.size.x),
                           resolved.rect.position.y + resolved.rect.size.y -
                               (text->pivot.y * resolved.rect.size.y)};
         const Vec2 offset{-text->pivot.x * layout.size.x, text->pivot.y * layout.size.y};
-        const rhi::TextureHandle atlas = font.atlas().get().handle();
         for (const renderer::PositionedGlyph& glyph : layout.glyphs) {
+            const renderer::Font& drawn = *extraction.fontChain[glyph.font];
             pushUiQuad(sprites, resolved, anchor + offset + glyph.min, glyph.max - glyph.min,
                        {.uv = glyph.uv,
                         .tint = text->color,
-                        .texture = atlas,
+                        .texture = drawn.atlas().get().handle(),
                         .blend = renderer::SpriteBlend::Alpha,
-                        .material = &font.material(),
+                        .material = &drawn.material(),
                         .sortDepth = depth + 1.0F});
         }
     }

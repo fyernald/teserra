@@ -10,7 +10,9 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <cstddef>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -180,4 +182,129 @@ TEST_CASE("layoutText: reusing a layout allocates nothing", "[renderer][text][al
     layoutText(font, "Score: 1300\nLives: 2", {.align = TextAlign::Center, .wrapWidth = 4.0F}, text);
     CHECK(counter.count() == 0);
     CHECK(measureText(font, "AB", {}).x == Approx(1.2F));
+}
+
+namespace {
+
+// A square font: every glyph of `characters` (code points) is one em wide and tall, advance 1.1, ascender
+// 0.9, line height 1.5. Latin and CJK fonts of a chain differ in the characters they cover.
+FontData squareFont(std::span<const u32> characters, f32 lineHeight = 1.5F) {
+    FontData font;
+    font.metrics = {.ascender = 0.9F, .descender = -0.3F, .lineHeight = lineHeight};
+    f32 u = 0.0F;
+    for (const u32 codepoint : characters) {
+        font.glyphs.push_back({.codepoint = codepoint,
+                               .advance = 1.1F,
+                               .planeMin = {0.05F, -0.1F},
+                               .planeMax = {1.05F, 0.9F},
+                               .uv = {.min = {u, 0.0F}, .max = {u + 0.01F, 1.0F}}});
+        u += 0.01F;
+    }
+    font.sort();
+    return font;
+}
+
+constexpr u32 kPoint = 0x70B9; // 点
+constexpr u32 kCount = 0x6570; // 数
+constexpr u32 kSmile = 0x263A; // ☺
+
+} // namespace
+
+TEST_CASE("layoutText: a font chain draws each character with the first font that has it",
+          "[renderer][text]") {
+    const FontData latin = monoFont();
+    constexpr std::array<u32, 2> kCjk{kPoint, kCount};
+    const FontData cjk = squareFont(kCjk);
+    const std::array<const FontData*, 2> chain{&latin, &cjk};
+
+    TextLayout text;
+    layoutText(chain, "AB\xE7\x82\xB9\xE6\x95\xB0", {.size = 2.0F}, text); // A B 点 数
+    REQUIRE(text.glyphs.size() == 4);
+    CHECK(text.glyphs[0].font == 0);
+    CHECK(text.glyphs[1].font == 0);
+    CHECK(text.glyphs[2].font == 1);
+    CHECK(text.glyphs[3].font == 1);
+    CHECK(text.glyphs[2].uv == cjk.find(kPoint)->uv);
+    CHECK(text.missing.empty());
+    // The pen moves by each glyph's own advance, in the units of `size`: 2 * 0.6 twice, then 2 * 1.1.
+    CHECK(text.glyphs[2].min.x == Approx(2.4F + 0.1F));
+    CHECK(text.glyphs[2].max.x - text.glyphs[2].min.x == Approx(2.0F));
+    CHECK(text.glyphs[3].min.x == Approx(2.4F + 2.2F + 0.1F));
+    CHECK(text.size.x == Approx(2.4F + 4.4F));
+    // The first font sets the lines: its ascender, and its line height for the next line.
+    CHECK(text.glyphs[2].max.y == Approx(-0.8F * 2.0F + 0.9F * 2.0F));
+    CHECK(measureText(chain, "AB\xE7\x82\xB9", {.size = 2.0F}).x == Approx(2.4F + 2.2F));
+}
+
+TEST_CASE("layoutText: kerning applies inside one font of a chain, not between two", "[renderer][text]") {
+    const FontData latin = monoFont();
+    constexpr std::array<u32, 2> kCjk{'V', kPoint};
+    FontData other = squareFont(kCjk);
+    other.kerning.push_back({.first = 'A', .second = 'V', .advance = -0.5F});
+    const std::array<const FontData*, 2> chain{&latin, &other};
+    TextLayout text;
+    // 'V' is in the Latin font, so "AV" kerns by its -0.1 em and the other font's pair is not used.
+    layoutText(chain, "AV", {}, text);
+    REQUIRE(text.glyphs.size() == 2);
+    CHECK(text.glyphs[1].min.x == Approx(0.6F - 0.1F + 0.05F));
+    // 'A' from the Latin font and a glyph of the second font: no kerning between them.
+    const FontData onlyA = monoFont("A");
+    const std::array<const FontData*, 2> split{&onlyA, &other};
+    layoutText(split, "AV", {}, text);
+    REQUIRE(text.glyphs.size() == 2);
+    CHECK(text.glyphs[0].font == 0);
+    CHECK(text.glyphs[1].font == 1);
+    CHECK(text.glyphs[1].min.x == Approx(0.6F + 0.05F));
+}
+
+TEST_CASE("layoutText: a character no font has is listed once and drawn with a fallback glyph",
+          "[renderer][text]") {
+    const FontData latin = monoFont();
+    constexpr std::array<u32, 1> kCjk{kPoint};
+    const FontData cjk = squareFont(kCjk);
+    const std::array<const FontData*, 2> chain{&latin, &cjk};
+    TextLayout text;
+    layoutText(chain,
+               "A\xE2\x98\xBA\xE2\x98\xBA\xE2\x98\xBA"
+               "B",
+               {}, text); // A ☺ ☺ ☺ B
+    REQUIRE(text.glyphs.size() == 5);
+    CHECK(text.missing == std::vector<u32>{kSmile});
+    CHECK(text.glyphs[1].font == 0);
+    CHECK(text.glyphs[1].uv == latin.find('?')->uv);
+    // The list is for this layout only.
+    layoutText(chain, "AB", {}, text);
+    CHECK(text.missing.empty());
+    // Without a '?' in the first font the second one's fallback glyph is used.
+    const FontData noFallback = monoFont("AB");
+    constexpr std::array<u32, 2> kQuestion{'?', kPoint};
+    const FontData withQuestion = squareFont(kQuestion);
+    const std::array<const FontData*, 2> second{&noFallback, &withQuestion};
+    layoutText(second, "A\xE2\x98\xBA", {}, text);
+    REQUIRE(text.glyphs.size() == 2);
+    CHECK(text.glyphs[1].font == 1);
+}
+
+TEST_CASE("layoutText: a chain skips null fonts, and an empty chain lays out nothing", "[renderer][text]") {
+    const FontData latin = monoFont();
+    const std::array<const FontData*, 2> withNull{nullptr, &latin};
+    TextLayout text;
+    layoutText(withNull, "AB", {}, text);
+    REQUIRE(text.glyphs.size() == 2);
+    CHECK(text.glyphs[0].font == 1);
+    layoutText(std::span<const FontData* const>{}, "AB", {}, text);
+    CHECK(text.glyphs.empty());
+    CHECK(text.lineCount == 0);
+}
+
+TEST_CASE("layoutText: a font chain reuses the layout's memory", "[renderer][text][allocation]") {
+    const FontData latin = monoFont();
+    constexpr std::array<u32, 2> kCjk{kPoint, kCount};
+    const FontData cjk = squareFont(kCjk);
+    const std::array<const FontData*, 2> chain{&latin, &cjk};
+    TextLayout text;
+    layoutText(chain, "Score \xE7\x82\xB9\xE6\x95\xB0 \xE2\x98\xBA\nLives", {.wrapWidth = 4.0F}, text);
+    const test::AllocationCounter counter;
+    layoutText(chain, "Score \xE7\x82\xB9\xE6\x95\xB0 \xE2\x98\xBA\nLives", {.wrapWidth = 4.0F}, text);
+    CHECK(counter.count() == 0);
 }
