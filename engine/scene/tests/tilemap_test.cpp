@@ -157,3 +157,52 @@ TEST_CASE("Tilemap: is a component", "[scene][tilemap]") {
     CHECK(world.get<Tilemap>(entity).layers.front().tile({-5, 7}) == 4);
     CHECK(ecs::componentName<Tilemap>() == "Tilemap");
 }
+
+TEST_CASE("TileId: flip flags are the top bits, and tileIndex() drops them", "[scene][tilemap][flip]") {
+    CHECK(tileIndex(5) == 5);
+    CHECK(tileIndex(5 | kTileFlipX | kTileFlipDiagonal) == 5);
+    CHECK(tileIndex(kTileFlagMask) == kNoTile);
+    // A flipped tile is still a tile of a layer, and reads back with its flags.
+    TilemapLayer layer("ground");
+    layer.setTile({1, 2}, 7 | kTileFlipY);
+    CHECK(layer.tile({1, 2}) == (7 | kTileFlipY));
+    CHECK(layer.chunk({0, 0})->tileCount == 1);
+}
+
+TEST_CASE("tileArtCorner: the eight flips turn the art the way Tiled does", "[scene][tilemap][flip]") {
+    // The corners of the drawn quad: top-left, top-right, bottom-left, bottom-right.
+    constexpr Vec2 kTopLeft{0.0F, 0.0F};
+    constexpr Vec2 kTopRight{1.0F, 0.0F};
+    constexpr Vec2 kBottomLeft{0.0F, 1.0F};
+    constexpr Vec2 kBottomRight{1.0F, 1.0F};
+    // No flags: the art as it is.
+    CHECK(tileArtCorner(1, kTopLeft) == kTopLeft);
+    CHECK(tileArtCorner(1, kBottomRight) == kBottomRight);
+    // Mirrored left to right: the left of the screen shows the right of the art.
+    CHECK(tileArtCorner(1 | kTileFlipX, kTopLeft) == kTopRight);
+    CHECK(tileArtCorner(1 | kTileFlipX, kBottomRight) == kBottomLeft);
+    // Mirrored top to bottom.
+    CHECK(tileArtCorner(1 | kTileFlipY, kTopLeft) == kBottomLeft);
+    // Both: a half turn.
+    CHECK(tileArtCorner(1 | kTileFlipX | kTileFlipY, kTopLeft) == kBottomRight);
+    // Over the diagonal: the top-right of the screen shows the bottom-left of the art.
+    CHECK(tileArtCorner(1 | kTileFlipDiagonal, kTopRight) == kBottomLeft);
+    CHECK(tileArtCorner(1 | kTileFlipDiagonal, kTopLeft) == kTopLeft);
+    // A quarter turn clockwise (diagonal and X): the art's top-left lands on the screen's top-right, so the
+    // screen's top-right shows the art's top-left.
+    CHECK(tileArtCorner(1 | kTileFlipDiagonal | kTileFlipX, kTopRight) == kTopLeft);
+    CHECK(tileArtCorner(1 | kTileFlipDiagonal | kTileFlipX, kBottomRight) == kTopRight);
+    // A quarter turn the other way (diagonal and Y): the art's top-left lands on the screen's bottom-left.
+    CHECK(tileArtCorner(1 | kTileFlipDiagonal | kTileFlipY, kBottomLeft) == kTopLeft);
+    // The three flags: another quarter turn, with a mirror. Every one of the eight is a different map of
+    // corners.
+    std::set<std::array<float, 8>> maps;
+    for (TileId flags = 0; flags < 8; ++flags) {
+        const TileId tile = 1 | (flags << 29U);
+        const Vec2 a = tileArtCorner(tile, kTopLeft);
+        const Vec2 b = tileArtCorner(tile, kTopRight);
+        const Vec2 c = tileArtCorner(tile, kBottomLeft);
+        maps.insert({a.x, a.y, b.x, b.y, c.x, c.y, 0.0F, 0.0F});
+    }
+    CHECK(maps.size() == 8);
+}

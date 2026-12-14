@@ -115,3 +115,23 @@ TEST_CASE("Tiled in a scene: object rectangles in the map's local space", "[scen
     CHECK(bounds.min == Vec3{0.5F, 1.25F, 0.0F}); // y: (32 - 4 - 8) / 16
     CHECK(bounds.max == Vec3{1.5F, 1.75F, 0.0F});
 }
+
+TEST_CASE("Tiled in a scene: the flip flags of a gid become the flags of the tile", "[scene][tiled][flip]") {
+    assets::TiledMap map = twoRowMap();
+    // The tile 2 mirrored left to right, the tile 4 turned a quarter turn (diagonal and horizontal), and a
+    // flag on no tile at all, which is no tile.
+    map.tileLayers[0].gids = {2U | assets::kTiledGidFlipX,
+                              4U | assets::kTiledGidFlipDiagonal | assets::kTiledGidFlipX,
+                              assets::kTiledGidFlipY,
+                              3,
+                              4,
+                              4};
+    const Result<Tilemap> converted = tilemapFromTiled(map);
+    REQUIRE(converted.has_value());
+    const TilemapLayer& ground = converted->layers[0];
+    CHECK(ground.tile({0, 1}) == (2 | kTileFlipX));
+    CHECK(ground.tile({1, 1}) == (4 | kTileFlipDiagonal | kTileFlipX));
+    CHECK(ground.tile({2, 1}) == kNoTile);
+    CHECK(ground.tile({0, 0}) == 3);
+    CHECK(tileIndex(ground.tile({1, 1})) == 4);
+}

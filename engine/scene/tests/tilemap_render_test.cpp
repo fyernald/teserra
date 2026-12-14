@@ -18,6 +18,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <cstring>
 #include <memory>
 #include <vector>
@@ -242,4 +243,34 @@ TEST_CASE("Tilemap extraction: a steady-state Extract of a 256x256, 3-layer map 
     CHECK(allocations == 0);
     CHECK(chunks == 12); // the four chunks around the origin, in three layers
     CHECK(culled == (64 * 3) - 12);
+}
+
+TEST_CASE("Tilemap extraction: flip flags turn the UVs of a tile's quad", "[scene][render][tilemap][flip]") {
+    TilemapScene scene;
+    Tilemap tiles{.tileSize = {1.0F, 1.0F}};
+    TilemapLayer& layer = tiles.addLayer("ground");
+    layer.setTile({0, 0}, 2);
+    layer.setTile({1, 0}, 2 | kTileFlipX);
+    static_cast<void>(scene.addMap(std::move(tiles)));
+
+    const RenderExtraction& extraction = scene.extract();
+    REQUIRE(extraction.packet.tilemapChunks.size() == 1);
+    const std::span<const std::byte> bytes =
+        scene.device->bufferData(extraction.packet.tilemapChunks[0].vertexBuffer);
+    std::array<renderer::SpriteVertex, 8> vertices{};
+    REQUIRE(bytes.size() >= sizeof(vertices));
+    std::memcpy(vertices.data(), bytes.data(), sizeof(vertices));
+
+    // The plain tile (the right half of the sheet): its top-left corner shows the art's top-left.
+    const f32 insetU = 1.0F / 64.0F / 32.0F;
+    CHECK(vertices[0].uv.x == Catch::Approx(0.5F + insetU));
+    CHECK(vertices[3].uv.x == Catch::Approx(1.0F - insetU));
+    // The mirrored tile has the same corners' UVs swapped in x: its left shows the art's right.
+    CHECK(vertices[4].uv.x == Catch::Approx(1.0F - insetU));
+    CHECK(vertices[7].uv.x == Catch::Approx(0.5F + insetU));
+    CHECK(vertices[4].uv.y == vertices[0].uv.y);
+    // And a flipped tile is still a tile of the set.
+    CHECK(scene.tileset.get().contains(2 | kTileFlipX | kTileFlipDiagonal));
+    CHECK_FALSE(scene.tileset.get().contains(3 | kTileFlipX));
+    CHECK_FALSE(scene.tileset.get().contains(kTileFlipX));
 }

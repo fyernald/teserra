@@ -25,7 +25,7 @@ Result<Tilemap> tilemapFromTiled(const assets::TiledMap& map, usize tilesetIndex
         for (u32 row = 0; row < source.size.y; ++row) {
             for (u32 column = 0; column < source.size.x; ++column) {
                 const u32 gid = source.gid(column, row);
-                if (gid == 0) {
+                if ((gid & assets::kTiledGidIndexMask) == 0) {
                     continue;
                 }
                 if (!tileset.contains(gid)) {
@@ -36,7 +36,11 @@ Result<Tilemap> tilemapFromTiled(const assets::TiledMap& map, usize tilesetIndex
                                 source.name, column, row, other != nullptr ? other->name : "?", tileset.name);
                 }
                 const IVec2 coord{static_cast<i32>(column), static_cast<i32>(source.size.y - 1 - row)};
-                layer.setTile(coord, gid - tileset.firstGid + 1);
+                // The flip flags are the same bits in a gid and in a TileId.
+                static_assert(assets::kTiledGidFlipX == kTileFlipX && assets::kTiledGidFlipY == kTileFlipY &&
+                              assets::kTiledGidFlipDiagonal == kTileFlipDiagonal);
+                layer.setTile(coord, ((gid & assets::kTiledGidIndexMask) - tileset.firstGid + 1) |
+                                         (gid & assets::kTiledGidFlagMask));
             }
         }
     }

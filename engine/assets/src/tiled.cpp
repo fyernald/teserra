@@ -12,8 +12,8 @@ namespace teserra::assets {
 
 namespace {
 
-// Tiled stores flips and rotations in the top bits of a gid.
-constexpr u32 kGidFlagMask = 0xF0000000U;
+// Bit 28 of a gid is the rotation of hexagonal maps, which is not supported (the other flags are).
+constexpr u32 kGidHexRotationBit = 0x10000000U;
 
 Error invalid(std::string_view context, std::string_view message) {
     return Error{.code = ErrorCode::InvalidData,
@@ -315,13 +315,13 @@ Result<TiledTileLayer> readTileLayer(JsonValue object, const TiledMap& map, std:
             return false;
         }
         const auto value = static_cast<u32>(*gid);
-        if ((value & kGidFlagMask) != 0) {
+        if ((value & kGidHexRotationBit) != 0) {
             result = Unexpected(unsupported(
                 context,
-                std::format("tile ({}, {}) is flipped or rotated, which is not supported", column, row)));
+                std::format("tile ({}, {}) has a hexagonal rotation, which is not supported", column, row)));
             return false;
         }
-        if (value != 0 && map.tilesetOf(value) == nullptr) {
+        if ((value & kTiledGidIndexMask) != 0 && map.tilesetOf(value) == nullptr) {
             result = Unexpected(invalid(
                 context, std::format("tile ({}, {}) has id {}, which is in no tileset", column, row, value)));
             return false;
