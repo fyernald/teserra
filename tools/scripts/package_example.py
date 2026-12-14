@@ -84,6 +84,8 @@ PACKAGED_EXAMPLES = (
     "demo_game",
     "sound",
     "text",
+    "transitions",
+    "localization",
     "dialogue",
     "particles",
     "pixel_perfect",
@@ -126,11 +128,20 @@ DESCRIPTIONS = {
         "wrapped paragraph and a frame-time counter, while the camera zooms in and out. The letters should stay\n"
         "sharp at every zoom. Space pauses the zoom, O outlines the text, Escape quits."
     ),
+    "localization": (
+        "What you should see: a title, a greeting for Ada, a line about apples and a hint, in English. 1, 2 and 3\n"
+        "switch to English, French and German while it runs; Up and Down change the number of apples, so you can\n"
+        "see the plural forms. The German text lacks the tip line, which stays in English. Escape quits."
+    ),
     "dialogue": (
         "What you should see: an elder's line typed out letter by letter. Space shows the rest of a line and then\n"
         "moves on; at the question, 1, 2 or 3 picks an answer. When the talk is over, R starts it again; the\n"
         "elder remembers a traveler who comes back. The grave accent key opens the debug UI, whose Dialogue window shows the\n"
         "running node and the variables. Escape quits."
+    ),
+    "transitions": (
+        "What you should see: a blue scene named Day. Space fades the picture to black, switches to a dark scene\n"
+        "named Night while the screen is covered and fades back in; W does the same through white. Escape quits."
     ),
     "sound": (
         "What you should hear: a looping tune from the start. Space plays a blip; Left and Right move it\n"

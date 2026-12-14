@@ -22,6 +22,7 @@
 #include <teserra/scene/prefab.hpp>
 #include <teserra/scene/property_animation.hpp>
 #include <teserra/scene/render_extraction.hpp>
+#include <teserra/scene/scene_fade.hpp>
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/ui.hpp>
 #include <teserra/scene/ui_widgets.hpp>
@@ -836,6 +837,34 @@ void App::collectGpuTimings() {
 }
 #endif
 
+bool App::transitionTo(scene::Scene& scene, const SceneTransition& transition) {
+    TESERRA_ASSERT(m_scenes.owns(scene), "transitionTo() needs a scene of scenes()");
+    if (m_transition.target != nullptr) {
+        return false;
+    }
+    m_transition = {.target = &scene, .elapsed = 0.0F, .options = transition, .switched = false};
+    return true;
+}
+
+void App::updateTransition(f32 seconds) {
+    if (m_transition.target == nullptr) {
+        return;
+    }
+    if (!m_scenes.owns(*m_transition.target)) {
+        m_transition = {}; // the scene was destroyed: no change, and no fade left behind
+        return;
+    }
+    m_transition.elapsed += seconds;
+    // The middle, when the picture is covered: the switch takes effect at the next frame boundary.
+    if (!m_transition.switched && m_transition.elapsed >= m_transition.options.seconds * 0.5F) {
+        m_scenes.switchTo(*m_transition.target);
+        m_transition.switched = true;
+    }
+    if (m_transition.elapsed >= m_transition.options.seconds) {
+        m_transition = {};
+    }
+}
+
 void App::beginFrame() {
     TESERRA_PROFILE_FRAME_MARK();
 #if TESERRA_WITH_PROFILER
@@ -1005,6 +1034,7 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         m_consoleLanguage = m_localizer.language();
     }
     m_appliedLanguage = m_localizer.language();
+    updateTransition(m_frameTimer.deltaSeconds());
     if (active != nullptr) {
         if (m_consoleTimeScale != m_appliedTimeScale) {
             active->time().setTimeScale(m_consoleTimeScale); // the console's `time.scale` changed
@@ -1028,6 +1058,15 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         }
         if (scene::UiSettings* ui = world.tryResource<scene::UiSettings>()) {
             ui->userScale = m_accessibility.uiScale;
+        }
+        if (scene::SceneFade* fade = world.tryResource<scene::SceneFade>()) {
+            // The App owns it: the fade of a transition, or none (a scene that was left covered starts
+            // clear).
+            *fade = m_transition.target != nullptr
+                        ? scene::SceneFade{.color = m_transition.options.color,
+                                           .amount = scene::fadeAmount(m_transition.elapsed,
+                                                                       m_transition.options.seconds)}
+                        : scene::SceneFade{};
         }
         if (scene::AnimationContext* animation = world.tryResource<scene::AnimationContext>()) {
             animation->schema = &m_sceneSchema; // the clips read fields through the App's schema
