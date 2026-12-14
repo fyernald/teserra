@@ -265,6 +265,75 @@ TEST_CASE("UiContainer: a grid fills rows of equal columns, and the row is as ta
     checkRect(fixture.rectOf(cells[4]), {cellWidth + 10.0F, 100.0F}, {cellWidth, 40.0F});
 }
 
+TEST_CASE("UiContainer: a wrap fills rows from the left and starts a new one for a child that does not fit",
+          "[scene][ui]") {
+    Fixture fixture;
+    const ecs::Entity wrap = box(fixture, {.kind = UiLayoutKind::Wrap, .spacing = 10.0F});
+    const ecs::Entity a = child(fixture, wrap, {150.0F, 30.0F});
+    const ecs::Entity b = child(fixture, wrap, {150.0F, 50.0F});
+    const ecs::Entity c = child(fixture, wrap, {150.0F, 20.0F}); // 150 + 10 + 150 + 10 + 150 > 400
+    const ecs::Entity wide = child(fixture, wrap, {500.0F, 40.0F});
+    const ecs::Entity d = child(fixture, wrap, {60.0F, 40.0F});
+    fixture.layout();
+    // Row 1 (a, b) is 50 tall from the top (y 200); row 2 (c) 20 tall; the wide one has a row of its own.
+    checkRect(fixture.rectOf(a), {0.0F, 150.0F}, {150.0F, 50.0F}); // stretched to the row
+    checkRect(fixture.rectOf(b), {160.0F, 150.0F}, {150.0F, 50.0F});
+    checkRect(fixture.rectOf(c), {0.0F, 120.0F}, {150.0F, 20.0F});   // 150 - 10 - 20
+    checkRect(fixture.rectOf(wide), {0.0F, 70.0F}, {500.0F, 40.0F}); // overflows its row
+    checkRect(fixture.rectOf(d), {0.0F, 20.0F}, {60.0F, 40.0F});
+}
+
+TEST_CASE("UiContainer: a wrap places each row with main and each child in its row with cross",
+          "[scene][ui]") {
+    Fixture fixture;
+    const ecs::Entity wrap =
+        box(fixture,
+            {.kind = UiLayoutKind::Wrap, .spacing = 10.0F, .main = UiAlign::Center, .cross = UiAlign::End});
+    const ecs::Entity a = child(fixture, wrap, {100.0F, 30.0F});
+    const ecs::Entity b = child(fixture, wrap, {100.0F, 60.0F});
+    const ecs::Entity c = child(fixture, wrap, {300.0F, 20.0F});
+    fixture.layout();
+    // Row 1 is 210 wide in 400: it starts at 95. a sits at the bottom of the 60 tall row.
+    checkRect(fixture.rectOf(a), {95.0F, 140.0F}, {100.0F, 30.0F});
+    checkRect(fixture.rectOf(b), {205.0F, 140.0F}, {100.0F, 60.0F});
+    checkRect(fixture.rectOf(c), {50.0F, 110.0F}, {300.0F, 20.0F}); // 140 - 10 - 20, centered
+}
+
+TEST_CASE("UiLayoutItem: a growing child stops at its maximum and the others take the rest", "[scene][ui]") {
+    Fixture fixture;
+    const ecs::Entity row = box(fixture, {.kind = UiLayoutKind::Horizontal});
+    const ecs::Entity capped = child(fixture, row, {0.0F, 50.0F}, 1.0F);
+    fixture.level.world().get<UiLayoutItem>(capped).maxSize = {50.0F, 0.0F};
+    const ecs::Entity one = child(fixture, row, {0.0F, 50.0F}, 1.0F);
+    const ecs::Entity two = child(fixture, row, {0.0F, 50.0F}, 2.0F);
+    fixture.layout();
+    // A quarter of 400 is 100, past the 50 of the cap: the other 350 is shared one to two.
+    CHECK(fixture.rectOf(capped).size.x == Approx(50.0F));
+    CHECK(fixture.rectOf(one).size.x == Approx(350.0F / 3.0F));
+    CHECK(fixture.rectOf(two).size.x == Approx(350.0F * 2.0F / 3.0F));
+    CHECK(fixture.rectOf(two).position.x == Approx(50.0F + (350.0F / 3.0F)));
+}
+
+TEST_CASE("UiLayoutItem: limits hold across the layout direction and a minimum overflows a small container",
+          "[scene][ui]") {
+    Fixture fixture;
+    const ecs::Entity column = box(fixture, {.kind = UiLayoutKind::Vertical}, {100.0F, 200.0F});
+    const ecs::Entity narrow = child(fixture, column, {0.0F, 40.0F});
+    fixture.level.add<UiLayoutItem>(narrow, UiLayoutItem{.maxSize = {60.0F, 0.0F}});
+    const ecs::Entity wide = child(fixture, column, {0.0F, 10.0F});
+    fixture.level.add<UiLayoutItem>(wide, UiLayoutItem{.minSize = {150.0F, 30.0F}});
+    fixture.layout();
+    checkRect(fixture.rectOf(narrow), {0.0F, 160.0F}, {60.0F, 40.0F}); // stretched, then held at 60
+    checkRect(fixture.rectOf(wide), {0.0F, 130.0F}, {150.0F, 30.0F});  // wider than the 100 of the column
+
+    Fixture gridFixture;
+    const ecs::Entity grid = box(gridFixture, {.kind = UiLayoutKind::Grid, .columns = 2});
+    const ecs::Entity cell = child(gridFixture, grid, {10.0F, 30.0F});
+    gridFixture.level.add<UiLayoutItem>(cell, UiLayoutItem{.maxSize = {80.0F, 0.0F}});
+    gridFixture.layout();
+    checkRect(gridFixture.rectOf(cell), {0.0F, 170.0F}, {80.0F, 30.0F}); // in a 200 wide cell
+}
+
 TEST_CASE("UiContainer: hidden children take no room, containers nest, and a nudge moves a child",
           "[scene][ui]") {
     Fixture fixture;
