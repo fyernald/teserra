@@ -66,15 +66,20 @@ struct TiledTile {
 struct TiledWangTile {
     /// The tile's index in its tileset, from 0.
     u32 tileId = 0;
+    /// The color at each of the eight positions (see above); 0 for none.
     std::array<u8, 8> wangId{};
 };
 
 /// A Wang set of a tileset: Tiled's autotiling rule (docs/architecture/renderer.md#terrains). `type` is
 /// "edge", "corner" or "mixed".
 struct TiledWangSet {
+    /// The set's name in Tiled.
     std::string name{};
+    /// "edge", "corner" or "mixed".
     std::string type{};
+    /// How many colors the set has (the numbers a `wangId` may hold are 0 to this).
     u32 colorCount = 0;
+    /// The tiles that have a `wangid` in this set.
     std::vector<TiledWangTile> tiles{};
 };
 
