@@ -3,6 +3,7 @@
 
 #include <teserra/scene/behavior_tree.hpp>
 
+#include <teserra/core/job_system.hpp>
 #include <teserra/ecs/system_context.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/time.hpp>
@@ -11,6 +12,7 @@
 
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -355,4 +357,96 @@ TEST_CASE("BehaviorTree: an agent without a tree fails and a destroyed one is go
     level.scene.world().destroy(bare);
     level.tick(); // nothing to tick: no call on a dead entity
     CHECK(gLog.empty());
+}
+
+namespace {
+
+// An agent that walks ahead at its own pace and steps back past a line: its tasks change only its own Walker.
+struct Walker {
+    f32 position = 0.0F;
+    u32 steps = 0;
+};
+
+BtStatus stride(BtContext& context) {
+    Walker& walker = *context.system.tryGet<Walker>(context.entity);
+    walker.position += context.deltaSeconds * static_cast<f32>(1 + (context.entity.index() % 7));
+    ++walker.steps;
+    return walker.steps % 3 == 0 ? BtStatus::Success : BtStatus::Running;
+}
+BtStatus stepBack(BtContext& context) {
+    context.system.tryGet<Walker>(context.entity)->position -= 3.0F;
+    return BtStatus::Success;
+}
+bool pastTheLine(const BtContext& context) {
+    return context.system.tryGet<const Walker>(context.entity)->position > 4.0F;
+}
+
+struct WalkerRun {
+    std::vector<Walker> walkers;
+    std::vector<BtStatus> statuses;
+};
+
+WalkerRun runWalkers(const ecs::Schedule::SystemFunction& system, std::optional<u32> workers) {
+    Scene scene{"walkers"};
+    std::optional<JobSystem> jobs;
+    if (workers) {
+        jobs.emplace(JobSystemConfig{.workerThreads = workers});
+        scene.systems().setJobSystem(&*jobs);
+    }
+    scene.systems()
+        .add(ecs::Phase::Update, "walkers", system)
+        .writes<BehaviorTree>()
+        .writes<Walker>()
+        .readsResource<Time>();
+    BehaviorTreeBuilder b;
+    const u32 root = b.reactiveSelector({b.sequence({b.condition(pastTheLine), b.action(stepBack)}),
+                                         b.sequence({b.action(stride), b.wait(0.15F)})});
+    const auto def = std::make_shared<BehaviorTreeDef>(b.build(root));
+    std::vector<ecs::Entity> agents;
+    for (usize i = 0; i < 1000; ++i) {
+        const ecs::Entity agent = scene.spawn();
+        scene.add<Walker>(agent);
+        if (i % 10 != 3) { // gaps in the view: entities without a tree
+            scene.add<BehaviorTree>(agent, BehaviorTree{def});
+        }
+        agents.push_back(agent);
+    }
+    for (int frame = 0; frame < 120; ++frame) {
+        scene.time().advance(0.05F, 0.02F);
+        scene.run(ecs::Phase::Update);
+    }
+    WalkerRun run;
+    for (const ecs::Entity agent : agents) {
+        run.walkers.push_back(scene.world().get<Walker>(agent));
+        const BehaviorTree* tree = scene.world().tryGet<BehaviorTree>(agent);
+        run.statuses.push_back(tree != nullptr ? tree->lastStatus() : BtStatus::Failure);
+    }
+    scene.systems().setJobSystem(nullptr);
+    return run;
+}
+
+} // namespace
+
+TEST_CASE("BehaviorTree: the parallel system ticks every agent as the single-threaded one does",
+          "[scene][behavior_tree]") {
+    const WalkerRun reference = runWalkers(behaviorTreeSystem, std::nullopt);
+    // The walkers moved, stepped back past the line and took different paths.
+    CHECK(reference.walkers[0].steps > 10);
+    CHECK(reference.walkers[3].steps == 0); // no tree
+    CHECK(reference.walkers[1].position != reference.walkers[2].position);
+
+    for (const std::optional<u32> workers :
+         {std::optional<u32>{}, std::optional<u32>{0U}, std::optional<u32>{1U}, std::optional<u32>{4U}}) {
+        INFO("workers: " << (workers ? std::to_string(*workers) : "no job system"));
+        const WalkerRun run = runWalkers(parallelBehaviorTreeSystem, workers);
+        REQUIRE(run.walkers.size() == reference.walkers.size());
+        usize differences = 0;
+        for (usize i = 0; i < run.walkers.size(); ++i) {
+            const bool same = run.walkers[i].position == reference.walkers[i].position &&
+                              run.walkers[i].steps == reference.walkers[i].steps &&
+                              run.statuses[i] == reference.statuses[i];
+            differences += same ? 0U : 1U;
+        }
+        CHECK(differences == 0);
+    }
 }
