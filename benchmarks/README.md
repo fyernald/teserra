@@ -28,7 +28,7 @@ python tools/scripts/run_benchmarks.py --samples 10 --only core,ecs     # a quic
 
 ## Frame times of whole scenes
 
-The micro-benchmarks above time one piece in a loop. The frame-time baseline (#581) times whole frames of a running game: `examples/perf_baseline` builds one reference scene, warms it up (a number of frames and a number of seconds, so particles reach their steady count), and measures the frame times of a stretch with vsync off, in a real window, through the same path a game takes: systems, collision, extraction, sprite pass and present.
+The micro-benchmarks above time one piece in a loop. The frame-time baseline (#581) times whole frames of a running game: `examples/perf_baseline` builds one reference scene, warms it up (a number of frames and a number of seconds, so particles reach their steady count), and measures the frame times of a stretch with vsync off, in a real window, through the same path a game takes: systems, collision, UI layout, extraction, sprite, tilemap, light and UI passes and present.
 
 | Scene | What it does |
 |---|---|
@@ -36,6 +36,10 @@ The micro-benchmarks above time one piece in a loop. The frame-time baseline (#5
 | `sprites` | N sprites in four layers, each spinning every frame |
 | `bodies` | N colliders with a sprite each, bouncing inside a box: the collision system finds the pairs every frame |
 | `particles` | A fountain that keeps N particles alive |
+| `tilemap` | A map of N x N tiles in two layers (a full ground, decor on about one tile in seven) under a camera that pans over it, so chunks come into view and leave it |
+| `ui` | N widgets in a grid over the screen: buttons with a label, progress bars that drain every frame, sliders and labels |
+| `lights` | N flickering point lights over a dark ground of sprites |
+| `combined` | A busy game frame: N sprites and N particles, N/4 bodies, N/20 lights and N/50 widgets over a 128 x 128 map |
 
 ```sh
 cmake --preset windows-msvc-bench && cmake --build --preset windows-msvc-bench
@@ -44,7 +48,7 @@ python tools/scripts/run_perf_baseline.py --only sprites --measure 300  # some o
 build/windows-msvc-bench/examples/perf_baseline/teserra_perf_baseline --scene sprites --count 10000
 ```
 
-The report has the machine table of `run_benchmarks.py` and one row per scene and count: the sprites drawn, the average, median, 99th percentile and worst frame time in milliseconds, and the FPS. Run it in a Release build on an idle machine, with the power plan on high performance, and compare numbers from the same machine only. Debug numbers are flagged in the report and mean nothing. The tables of the reference machine and of the desktops are pasted below when they exist; the budgets they are held to are the next step of #581.
+The report has the machine table of `run_benchmarks.py` and one row per scene and count: what was drawn (sprites, or tiles in `tilemap`, UI quads in `ui` and lights in `lights`), the average, median, 99th percentile and worst frame time in milliseconds, and the FPS. Run it in a Release build on an idle machine, with the power plan on high performance, and compare numbers from the same machine only. Debug numbers are flagged in the report and mean nothing. The tables of the reference machine and of the desktops are pasted below when they exist; the budgets they are held to are the next step of #581.
 
 ## Reference machine
 
@@ -196,6 +200,16 @@ Eight `.parallel()` systems that each write their own component of 100,000 entit
 | Speedup | 1× | 1.0× | 1.4× | 2.0× | 2.8× | 3.4× |
 
 The job statistics show the work split evenly (with 1 worker, the main thread and the worker each ran half the systems), so the low gain with few workers comes from where Windows places the threads on this hybrid CPU: a worker on the main thread's hyperthread sibling or on an E-core runs this compute-bound loop at about half speed. Eight systems cap the speedup at 8×.
+
+## Many entities (`scene/many_entities_bench.cpp`)
+
+Whole frames of a busy scene without a window or a GPU (#357): 20,000 sprites with a collider each move and bounce inside a field, pulse in color and collide with each other, and are extracted for drawing. The two game systems (movement and color) are `.parallel()` and run in one wave; the engine's transforms, collisions and extraction run as they do in a game. The frame runs one by one, then on 1, 2, 4, 8 and all workers, so the gain of the parallel systems shows next to the work that stays on the main thread. `examples/perf_baseline` times the same kind of scene in a window (the `bodies` scene).
+
+```sh
+build/windows-msvc-bench/benchmarks/teserra_scene_bench "[many]" --benchmark-samples 50
+```
+
+The tables of the desktops and the laptop are pasted here when they are run.
 
 ## ECS (`ecs/ecs_bench.cpp`)
 

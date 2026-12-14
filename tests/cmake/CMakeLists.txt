@@ -86,6 +86,7 @@ if(TESERRA_INSTALL AND TARGET teserra_engine)
             "-DTESERRA_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
             "-DTESERRA_PREFIX_PATH=${_teserra_fixture_prefix_path}"
             "-DTESERRA_BUILD_TYPE=$<CONFIG>"
+            "-DTESERRA_LINKER_FLAGS=${TESERRA_SANITIZER_LINK_FLAGS}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/install/TestInstall.cmake"
     )
     set_tests_properties(cmake.install.find_package PROPERTIES LABELS "cmake" TIMEOUT 600)

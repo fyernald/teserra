@@ -9,8 +9,8 @@
 Each scene runs in its own process (examples/perf_baseline): a warmup, then the frame times of a measured
 stretch with vsync off, in a real window. The report has a table of machine facts (the same as
 run_benchmarks.py) and one row per scene with the average, median, 99th percentile and worst frame time, and
-the sprites that were drawn. A scene that fails is listed as failed and the others still run; the exit
-status is then 1.
+what was drawn (sprites, tiles, UI quads or lights, as the scene has them). A scene that fails is listed as
+failed and the others still run; the exit status is then 1.
 """
 
 from __future__ import annotations
@@ -35,6 +35,13 @@ SCENES: list[tuple[str, int]] = [
     ("bodies", 1_000),
     ("bodies", 5_000),
     ("particles", 50_000),
+    ("tilemap", 256),
+    ("tilemap", 1_024),
+    ("ui", 200),
+    ("ui", 1_000),
+    ("lights", 1_000),
+    ("lights", 5_000),
+    ("combined", 10_000),
 ]
 
 

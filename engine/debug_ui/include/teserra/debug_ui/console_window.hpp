@@ -54,8 +54,10 @@ struct ConsoleCompletion {
 };
 
 /// Completes the command or variable name at the start of `input`: a single match, or the longest text the
-/// matches share. A name that is complete and unique gets a space after it. Words after the name are left
-/// alone, as the console knows no values to offer.
+/// matches share. A name that is complete and unique gets a space after it. Once the line has a space, the
+/// word being typed completes to the values the console knows for that argument
+/// (Console::completeArguments(): variable names for `get` and `set`, true and false for a boolean, what a
+/// game gave with Console::setArgumentValues()); a word it knows nothing for is left alone.
 [[nodiscard]] ConsoleCompletion completeConsoleInput(const Console& console, std::string_view input);
 
 /// A line of the scrollback.
