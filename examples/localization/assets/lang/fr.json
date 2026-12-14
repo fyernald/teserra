@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "language": "fr",
+  "strings": {
+    "title": "Localisation",
+    "greeting": "Bonjour, {name} ! Content de te revoir.",
+    "apples": {"one": "Tu portes {count} pomme.", "other": "Tu portes {count} pommes."},
+    "hint": "1 English, 2 Français, 3 Deutsch. Haut et bas changent les pommes.",
+    "tip": "Astuce : une ligne qui manque à une langue s'affiche en anglais."
+  }
+}

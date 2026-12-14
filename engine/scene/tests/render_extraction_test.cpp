@@ -18,6 +18,7 @@
 #include <teserra/scene/collision_debug.hpp>
 #include <teserra/scene/post_process.hpp>
 #include <teserra/scene/scene.hpp>
+#include <teserra/scene/scene_fade.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/test/allocation_counter.hpp>
 
@@ -525,4 +526,23 @@ TEST_CASE("Render extraction: the player's color correction is a post effect unl
     CHECK_FALSE(extract(level).packet.post.colorVision.enabled);
     level.world().resource<AccessibilitySettings>().colorblind = kColorblindOff;
     CHECK_FALSE(extract(level).packet.post.colorVision.enabled);
+}
+
+TEST_CASE("Render extraction: the scene's fade becomes the last post effect, unless the game's covers more",
+          "[scene][render][fade]") {
+    Scene level("fade");
+    addCamera(level);
+    CHECK_FALSE(extract(level).packet.post.fade.active());
+
+    level.world().resource<SceneFade>() = {.color = {.r = 1.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F},
+                                           .amount = 0.4F};
+    const renderer::ScreenFade& fade = extract(level).packet.post.fade;
+    CHECK(fade.active());
+    CHECK(fade.amount == 0.4F);
+    CHECK(fade.color.r == 1.0F);
+
+    level.world().resource<renderer::PostProcess>().fade = {.amount = 0.9F};
+    CHECK(extract(level).packet.post.fade.amount == 0.9F);
+    level.world().resource<renderer::PostProcess>().fade = {.amount = 0.1F};
+    CHECK(extract(level).packet.post.fade.amount == 0.4F);
 }

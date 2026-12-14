@@ -60,6 +60,7 @@ teserra_add_module(scene LAYER 5
     OPTIONAL_DEPENDS renderer assets audio
     PUBLIC_HEADERS
         include/teserra/scene/accessibility.hpp
+        include/teserra/scene/scene_fade.hpp
         include/teserra/scene/behavior_tree.hpp
         include/teserra/scene/camera_blend.hpp
         include/teserra/scene/captions.hpp
