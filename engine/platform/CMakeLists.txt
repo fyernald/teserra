@@ -37,6 +37,7 @@ target_sources(teserra_platform PRIVATE
     src/common/mouse_button.cpp
     src/common/native_file_system.cpp
     src/common/replay.cpp
+    src/common/rumble_tracker.cpp
     src/common/system_info.cpp
     src/common/window_mode.cpp
 )
@@ -87,10 +88,10 @@ if(NOT TESERRA_PORTABLE_ONLY)
             src/glfw/glfw_window.cpp
         )
         if(WIN32)
-            target_sources(teserra_platform PRIVATE src/glfw/glfw_native_windows.cpp)
+            target_sources(teserra_platform PRIVATE src/glfw/glfw_native_windows.cpp src/glfw/glfw_rumble_windows.cpp)
         elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             # X11 or Wayland, whichever GLFW picks at run time; vcpkg's glfw3 builds both (vcpkg.json).
-            target_sources(teserra_platform PRIVATE src/glfw/glfw_native_linux.cpp)
+            target_sources(teserra_platform PRIVATE src/glfw/glfw_native_linux.cpp src/glfw/glfw_rumble_linux.cpp)
         else()
             message(FATAL_ERROR "teserra_platform: the GLFW backend has no native-handle implementation for "
                 "${CMAKE_SYSTEM_NAME} yet (see the new platform port checklist in platform-abstraction.md)")
