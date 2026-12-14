@@ -113,6 +113,14 @@ struct AssetMount {
     std::string directory;
 };
 
+/// How a scene change fades (App::transitionTo()).
+struct SceneTransition {
+    /// All of it: the first half fades to `color`, the second half fades back.
+    f32 seconds = 0.5F;
+    /// The color the screen fades to, linear.
+    Color color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
+};
+
 /// Settings of an App. The engine flags in `args` override the matching fields:
 ///   --frames N        maxFrames = N (exit after N frames, e.g. for smoke runs)
 ///   --hidden-window   windowVisible = false
@@ -294,6 +302,14 @@ public:
     /// Switches requested with scenes().switchTo() take effect at the next frame boundary.
     [[nodiscard]] int run(scene::Scene& scene, const AppCallbacks& callbacks = {});
 
+    /// Changes to `scene` with a fade (#752): the picture fades to the color, `scene` becomes the active one
+    /// in the middle (at a frame boundary, as scenes().switchTo()), and the picture fades back in. It counts
+    /// real time, so a paused game still fades. Returns false, doing nothing, while another transition runs
+    /// or when `scene` is not one of scenes() (asserted). Only while run() runs.
+    bool transitionTo(scene::Scene& scene, const SceneTransition& transition = {});
+    /// Whether a transition runs.
+    [[nodiscard]] bool isTransitioning() const noexcept { return m_transition.target != nullptr; }
+
     /// Ends run() after the current frame, which returns `exitCode`; the last call wins. A close
     /// request or reaching maxFrames calls quit(0) unless the game already quit.
     void quit(int exitCode = 0) noexcept;
@@ -457,6 +473,8 @@ private:
     void runFrame(const AppCallbacks& callbacks);
     // The frame boundary (scene switch, Startup) and a fresh input state and event queue.
     void beginFrame();
+    /// Counts the transition of transitionTo() on, and switches scenes at its middle.
+    void updateTransition(f32 seconds);
     // Handles the frame's events, updates, renders and ends the frame; nothing if no frame is open.
     void finishFrame(const AppCallbacks& callbacks);
     void advanceOfflineMix();
@@ -544,6 +562,13 @@ private:
     std::vector<WatchedSceneFile> m_watchedSceneFiles;
     u32 m_execDepth = 0; // exec inside a script, bounded
     scene::AccessibilitySettings m_accessibility;
+    struct TransitionState {
+        scene::Scene* target = nullptr;
+        f32 elapsed = 0.0F;
+        SceneTransition options{};
+        bool switched = false;
+    };
+    TransitionState m_transition;
     f32 m_consoleTimeScale = 1.0F; // the `time.scale` variable, applied to the active scene when it changes
     f32 m_appliedTimeScale = 1.0F;
     bool m_consoleVsync = true;        // the `render.vsync` variable, applied when it changes

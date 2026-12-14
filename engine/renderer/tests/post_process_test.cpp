@@ -349,3 +349,21 @@ TEST_CASE("Post-processing: color vision runs last, over the vignette, and only 
     CHECK(lineOf(lines, R"(PushDebugGroup "Color vision")") < lineOf(lines, R"(PushDebugGroup "Composite")"));
     CHECK(count(lines, "Draw ") == 3); // the vignette, the color vision and the composite
 }
+
+TEST_CASE("Post-processing: the fade covers everything, last, and only while it has an amount",
+          "[renderer][post][fade]") {
+    Frames frames;
+    frames.packet.post.fade = {.amount = 0.0F};
+    CHECK_FALSE(frames.packet.post.any());
+    CHECK(count(frames.commands(), "Draw ") == 1);
+
+    frames.packet.post.fade.amount = 0.5F;
+    frames.packet.post.colorVision = {.enabled = true};
+    frames.packet.post.vignette.enabled = true;
+    CHECK(frames.packet.post.any());
+    const std::vector<std::string> lines = frames.commands();
+    CHECK(count(lines, R"(PushDebugGroup "Fade")") == 1);
+    CHECK(lineOf(lines, R"(PushDebugGroup "Color vision")") < lineOf(lines, R"(PushDebugGroup "Fade")"));
+    CHECK(lineOf(lines, R"(PushDebugGroup "Fade")") < lineOf(lines, R"(PushDebugGroup "Composite")"));
+    CHECK(count(lines, "Draw ") == 4); // the vignette, the color vision, the fade and the composite
+}

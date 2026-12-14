@@ -84,6 +84,7 @@ PACKAGED_EXAMPLES = (
     "demo_game",
     "sound",
     "text",
+    "transitions",
     "localization",
     "dialogue",
     "particles",
@@ -137,6 +138,10 @@ DESCRIPTIONS = {
         "moves on; at the question, 1, 2 or 3 picks an answer. When the talk is over, R starts it again; the\n"
         "elder remembers a traveler who comes back. The grave accent key opens the debug UI, whose Dialogue window shows the\n"
         "running node and the variables. Escape quits."
+    ),
+    "transitions": (
+        "What you should see: a blue scene named Day. Space fades the picture to black, switches to a dark scene\n"
+        "named Night while the screen is covered and fades back in; W does the same through white. Escape quits."
     ),
     "sound": (
         "What you should hear: a looping tune from the start. Space plays a blip; Left and Right move it\n"

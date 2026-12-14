@@ -394,6 +394,10 @@ Hits land with three small primitives (#429):
 
 **UI size** (#724, part of #610). `AccessibilitySettings::uiScale` (0.5 to 3, `access.uiscale` in the console, saved) is the player's size setting for the UI and its text: the App puts it into every scene's `UiSettings::userScale`, which multiplies the pixels per UI unit, so a scale of 2 draws everything twice as big and leaves the screen half as many UI units (640 by 360 for a 1280 by 720 output) with every anchor, container and text following; `integerScale` still rounds the product down to a whole number of at least 1. The limits (`kMinUiUserScale`, `kMaxUiUserScale`) keep small text readable and a layout fitting.
 
+## Scene fade
+
+<a id="scene-fade"></a>`<teserra/scene/scene_fade.hpp>` (#752, part of #612). `App::transitionTo(scene, {.seconds = 0.5F, .color})` changes scenes with a fade: the picture fades to the color over the first half, `scene` becomes the active one in the middle (the App calls `scenes().switchTo()` there, so it takes effect at the next frame boundary and the new scene's first frame is still covered) and the picture fades back over the second half. It counts real time, so a paused or slowed game still fades; a second call while one runs returns false and does nothing, and a scene that is destroyed meanwhile ends it without a switch. `App::isTransitioning()` tells whether one runs. The App writes the `SceneFade {color, amount}` resource of the active scene every frame (the amount comes from `fadeAmount(elapsed, seconds)`: up over the first half, down over the second), render extraction puts it into `PostProcess::fade`, which the post chain draws last, over every other effect, as one alpha-blended color: a frame with no fade records no pass. A game that fades by itself sets `PostProcess::fade`; the larger amount of the two wins. Wipes and custom shader transitions are for later slices of #612. [`examples/transitions`](../../examples/transitions/main.cpp) shows it.
+
 ## Scene files
 
 `<teserra/scene/scene_file.hpp>`, [ADR-0034](../adr/0034-scene-file-format.md), #661 (part of #582).
