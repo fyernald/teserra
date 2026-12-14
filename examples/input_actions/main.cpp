@@ -182,11 +182,13 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
                     Text{.text = "@", .size = 1.2F, .align = TextAlign::Center, .pivot = {0.5F, 0.5F}});
     demo.hud = level.spawn();
     level.add<Transform>(demo.hud, Transform{.position = {-8.5F, 4.6F, 0.0F}});
-    level.add<Text>(demo.hud, Text{.size = 0.4F, .color = {.r = 0.8F, .g = 0.85F, .b = 1.0F, .a = 1.0F}});
+    level.add<Text>(demo.hud,
+                    Text{.text = {}, .size = 0.4F, .color = {.r = 0.8F, .g = 0.85F, .b = 1.0F, .a = 1.0F}});
     demo.rebind = level.spawn();
     level.add<Transform>(demo.rebind, Transform{.position = {-6.0F, 2.0F, 1.0F}});
-    level.add<Text>(demo.rebind,
-                    Text{.size = 0.45F, .color = {.r = 1.0F, .g = 0.85F, .b = 0.3F, .a = 1.0F}, .layer = 5});
+    level.add<Text>(
+        demo.rebind,
+        Text{.text = {}, .size = 0.45F, .color = {.r = 1.0F, .g = 0.85F, .b = 0.3F, .a = 1.0F}, .layer = 5});
 
     const int exitCode =
         app.run(level, {.update = [&](App& running, f32 seconds) {
