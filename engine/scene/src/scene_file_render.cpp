@@ -560,6 +560,7 @@ void registerRenderSceneComponents(SceneSchema& schema) {
     schema.add<UiNineSlice>();
     schema.add<UiToggle>();
     schema.add<UiToggleGroup>();
+    schema.add<UiTextInput>();
 }
 
 } // namespace teserra::scene

@@ -24,6 +24,7 @@
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/ui.hpp>
+#include <teserra/scene/ui_widgets.hpp>
 #if TESERRA_HAS_RHI_OPENGL
 #include <teserra/rhi_opengl/opengl_backend.hpp>
 #endif
@@ -1035,6 +1036,12 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
             screen->mousePressed = m_input.wasPressed(platform::MouseButton::Left);
             screen->mouseReleased = m_input.wasReleased(platform::MouseButton::Left);
             fillUiNavigation(*screen);
+            screen->edit.reset();
+            const scene::UiFocus* focus = world.tryResource<scene::UiFocus>();
+            if (focus != nullptr && !focus->focused.isNull() && world.isAlive(focus->focused) &&
+                world.has<scene::UiTextInput>(focus->focused)) {
+                fillUiTextEdit(*screen);
+            }
         }
         if (world.tryResource<audio::Audio>() == nullptr) {
             world.insertResource<audio::Audio>(audio::Audio{.engine = m_audio.get()});
@@ -1048,6 +1055,13 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         active->systems().setParallel(m_parallelSystems);
     }
     runPhase(ecs::Phase::PreUpdate);
+    if (active != nullptr && m_window) {
+        // A copy or cut of a text field goes to the system clipboard.
+        if (const scene::UiScreen* screen = active->world().tryResource<scene::UiScreen>();
+            screen != nullptr && !screen->copied.empty()) {
+            m_window->setClipboardText(screen->copied);
+        }
+    }
 
     // Fixed steps run on game time: slowed, stopped or frozen like the scene's.
     std::chrono::nanoseconds gameDelta = m_frameTimer.delta();
@@ -1179,6 +1193,45 @@ void App::fillUiNavigation(scene::UiScreen& screen) {
         pressed(platform::Key::Right, platform::GamepadButton::DpadRight) || (right && !m_uiStickWas.right);
     screen.confirm = pressed(platform::Key::Enter, platform::GamepadButton::South);
     m_uiStickWas = {.left = left, .up = up, .right = right, .down = down};
+}
+
+void App::fillUiTextEdit(scene::UiScreen& screen) {
+    scene::UiTextEdit& edit = screen.edit;
+    edit.typed = m_input.text();
+    const f32 dt = m_frameTimer.deltaSeconds();
+    // A key counts when it goes down, and again every 0.03 s once it was held for 0.4 s.
+    const auto repeating = [&](platform::Key key, usize slot) {
+        if (m_input.wasPressed(key)) {
+            m_uiKeyRepeat[slot] = 0.4F;
+            return true;
+        }
+        if (!m_input.isDown(key)) {
+            m_uiKeyRepeat[slot] = 0.0F;
+            return false;
+        }
+        m_uiKeyRepeat[slot] -= dt;
+        if (m_uiKeyRepeat[slot] > 0.0F) {
+            return false;
+        }
+        m_uiKeyRepeat[slot] += 0.03F;
+        return true;
+    };
+    edit.backspace = repeating(platform::Key::Backspace, 0);
+    edit.del = repeating(platform::Key::Delete, 1);
+    edit.left = repeating(platform::Key::Left, 2);
+    edit.right = repeating(platform::Key::Right, 3);
+    edit.home = repeating(platform::Key::Home, 4);
+    edit.end = repeating(platform::Key::End, 5);
+    edit.shift = m_input.isDown(platform::Key::LeftShift) || m_input.isDown(platform::Key::RightShift);
+    const bool control =
+        m_input.isDown(platform::Key::LeftControl) || m_input.isDown(platform::Key::RightControl);
+    edit.selectAll = control && m_input.wasPressed(platform::Key::A);
+    edit.copy = control && m_input.wasPressed(platform::Key::C);
+    edit.cut = control && m_input.wasPressed(platform::Key::X);
+    edit.paste = control && m_input.wasPressed(platform::Key::V);
+    if (edit.paste && m_window) {
+        edit.pasteText = m_window->clipboardText(); // read only when asked for
+    }
 }
 
 Result<void> App::createRenderer() {

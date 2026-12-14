@@ -17,6 +17,7 @@
 #include <teserra/ecs/type_key.hpp>
 #include <teserra/renderer/sprite_sheet.hpp>
 
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -62,6 +63,33 @@ struct UiToggle {
 /// off, and a click on the one that is on does nothing, so exactly one stays on.
 struct UiToggleGroup {
     u32 group = 0;
+};
+
+/// A line of text the player types (docs/architecture/ecs.md#ui-text-input, #714). Needs a UiButton on the
+/// same entity for focus and the mouse. While it has the focus it edits with what the keyboard did
+/// (UiScreen::edit): typed text replaces the selection, backspace and delete remove it or a code point, left
+/// and right move the caret by a code point (shift extends the selection), home and end go to the ends,
+/// select all, copy, cut and paste work through the UiScreen (`copied` out, `edit.pasteText` in). Indices are
+/// byte offsets on code point boundaries. The entity's Text shows `text`, or `placeholder` while it is empty
+/// and not focused.
+struct UiTextInput {
+    std::string text{};
+    /// The caret, and the other end of the selection (equal when nothing is selected).
+    usize cursor = 0;
+    usize anchor = 0;
+    /// The most code points `text` may hold; 0 for no limit.
+    u32 maxChars = 0;
+    std::string placeholder{};
+};
+
+/// Sent when the text of an input changed.
+struct UiTextChanged {
+    ecs::Entity entity{};
+};
+
+/// Sent when Enter is pressed in a focused input (the UiScreen's confirm).
+struct UiTextSubmitted {
+    ecs::Entity entity{};
 };
 
 /// Sent when a toggle changes: by a click or confirm, or because another of its group was turned on.
@@ -144,11 +172,22 @@ struct UiWidgetState {
 
 inline constexpr std::string_view kUiWidgetSystemName = "teserra.ui_widgets";
 inline constexpr std::string_view kUiProgressSystemName = "teserra.ui_progress";
+inline constexpr std::string_view kUiTextInputSystemName = "teserra.ui_text_input";
 
 /// Button states, clicks, sliders and focus navigation. Registered by Scene in PreUpdate after the pointer.
 void uiWidgetSystem(ecs::SystemContext& context);
 /// Eases progress bars' trails on real time. Registered by Scene in PostUpdate.
 void uiProgressSystem(ecs::SystemContext& context);
+/// Edits the UiTextInput that has the focus with the keyboard of the frame (UiScreen::edit), and shows the
+/// text of every input on its Text. Registered by Scene in PreUpdate, after the widget system.
+void uiTextInputSystem(ecs::SystemContext& context);
+
+/// The byte offset of the code point boundary before `index` in `text` (0 at the start) and the one after it
+/// (the size at the end): what the caret moves by. Bytes that are not UTF-8 count as one code point each.
+[[nodiscard]] usize previousCodePoint(std::string_view text, usize index) noexcept;
+[[nodiscard]] usize nextCodePoint(std::string_view text, usize index) noexcept;
+/// How many code points `text` holds.
+[[nodiscard]] usize codePointCount(std::string_view text) noexcept;
 
 } // namespace teserra::scene
 
@@ -157,6 +196,9 @@ TESERRA_COMPONENT(teserra::scene::UiClicked, "UiClicked");
 TESERRA_COMPONENT(teserra::scene::UiToggle, "UiToggle");
 TESERRA_COMPONENT(teserra::scene::UiToggleGroup, "UiToggleGroup");
 TESERRA_COMPONENT(teserra::scene::UiToggled, "UiToggled");
+TESERRA_COMPONENT(teserra::scene::UiTextInput, "UiTextInput");
+TESERRA_COMPONENT(teserra::scene::UiTextChanged, "UiTextChanged");
+TESERRA_COMPONENT(teserra::scene::UiTextSubmitted, "UiTextSubmitted");
 TESERRA_COMPONENT(teserra::scene::UiSlider, "UiSlider");
 TESERRA_COMPONENT(teserra::scene::UiValueChanged, "UiValueChanged");
 TESERRA_COMPONENT(teserra::scene::UiProgressBar, "UiProgressBar");
@@ -171,5 +213,6 @@ TESERRA_FIELDS(teserra::scene::UiButton, disabled, normal, hovered, pressed, foc
 TESERRA_FIELDS(teserra::scene::UiSlider, value, step, fill);
 TESERRA_FIELDS(teserra::scene::UiToggle, on, onColor);
 TESERRA_FIELDS(teserra::scene::UiToggleGroup, group);
+TESERRA_FIELDS(teserra::scene::UiTextInput, text, maxChars, placeholder);
 TESERRA_FIELDS(teserra::scene::UiProgressBar, value, fill, trailColor, direction, trailDelay, trailSpeed);
 TESERRA_FIELDS(teserra::scene::UiNineSlice, border, unitsPerTexel);
