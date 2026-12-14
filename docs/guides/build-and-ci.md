@@ -354,9 +354,10 @@ CI runs it on pull requests in `linux (clang, ubuntu-26.04)`, after the build, w
 `TESERRA_ENABLE_SANITIZERS` (#113) builds every Teserra target with AddressSanitizer: heap and stack buffer overflows, use after free and double frees stop the program with a report.
 
 - **MSVC:** `/fsanitize=address`. `/RTC` checks are removed and incremental linking is off, because ASan works with neither. The vcpkg libraries are not instrumented, so the STL's container annotations (`_DISABLE_VECTOR_ANNOTATION`, `_DISABLE_STRING_ANNOTATION`, `_DISABLE_OPTIONAL_ANNOTATION`) are turned off: instrumented and plain code must agree on those layouts to link. That leaves out container-overflow reports; heap, stack and use-after-free checks stay. Tests need the ASan runtime (`clang_rt.asan_dynamic-x86_64.dll`) on `PATH`, which a Visual Studio developer environment provides.
-- **Clang/GCC** (the Linux port): `-fsanitize=address,undefined` with frame pointers, UBSan errors fatal. LeakSanitizer is on with ASan there, so a leak at exit fails the test too. The test presets set `UBSAN_OPTIONS=print_stacktrace=1`, so a UBSan report shows where it happened.
+- **Clang/GCC** (the Linux port): `-fsanitize=address,undefined` with frame pointers, UBSan errors fatal. LeakSanitizer is on with ASan there, so a leak at exit fails the test too. The test presets set `UBSAN_OPTIONS=print_stacktrace=1`, so a UBSan report shows where it happened. They also set `LSAN_OPTIONS` to read the suppressions in `tests/sanitizers/lsan.supp`.
 - **Proof it is on:** `sanitizers.use_after_free` (`tests/sanitizers/`) reads freed memory and passes only when ASan stops it with a `heap-use-after-free` report.
 - **Known false positives:** none so far. The whole suite (669 tests, the GPU tests on an NVIDIA driver included) ran clean when the job was added. Add any found here with the suppression used and why.
+- **Known leaks outside Teserra:** on Linux without a display, `glfwInit()` fails while it connects to X11 and libX11, which is not instrumented, keeps what it allocated. `tests/sanitizers/lsan.supp` suppresses that leak (`leak:_glfwConnectX11`), so the window and GPU tests skip there instead of failing. A new suppression goes in that file with its reason.
 
 ## Release symbols
 
