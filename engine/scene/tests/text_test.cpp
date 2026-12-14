@@ -157,3 +157,82 @@ TEST_CASE("Text: steady-state extraction allocates nothing", "[scene][text][allo
     CHECK(counter.count() == 0);
     CHECK(extraction.packet.sprites.size() == usize{20} * 13);
 }
+
+namespace {
+
+// A font of two CJK characters, one em wide and tall, advance 1.1.
+renderer::FontData cjkFont() {
+    renderer::FontData font;
+    font.metrics = {.ascender = 0.9F, .descender = -0.3F, .lineHeight = 1.5F};
+    f32 u = 0.0F;
+    for (const u32 codepoint : {u32{0x70B9}, u32{0x6570}}) { // 点 数
+        font.glyphs.push_back({.codepoint = codepoint,
+                               .advance = 1.1F,
+                               .planeMin = {0.05F, -0.1F},
+                               .planeMax = {1.05F, 0.9F},
+                               .uv = {.min = {u, 0.0F}, .max = {u + 0.03F, 1.0F}}});
+        u += 0.03F;
+    }
+    font.atlasSize = {4, 4};
+    font.atlasPixels = std::vector<std::byte>(64, std::byte{255});
+    font.sort();
+    return font;
+}
+
+} // namespace
+
+TEST_CASE("Text: a font's fallbacks draw the characters it lacks, with their own atlas", "[scene][text]") {
+    Fixture fixture;
+    const assets::Asset<renderer::Font> cjk = fixture.registry.load<renderer::Font>("test://cjk.tfont", [&] {
+        return renderer::Font::create(fixture.registry, *fixture.device, cjkFont(), "test://cjk.tfont");
+    });
+    REQUIRE(cjk.isLoaded());
+    fixture.font.edit().setFallbacks({cjk});
+    CHECK(fixture.font.get().fallbacks().size() == 1);
+
+    const ecs::Entity label = fixture.level.spawn();
+    fixture.level.add<Transform>(label);
+    fixture.level.add<Text>(label, Text{.font = fixture.font, .text = "A\xE7\x82\xB9\xE6\x95\xB0"});
+    const RenderExtraction& extraction = fixture.extract();
+
+    REQUIRE(extraction.packet.sprites.size() == 3);
+    const renderer::Font& mono = fixture.font.get();
+    CHECK(extraction.packet.sprites[0].texture == mono.atlas().get().handle());
+    CHECK(extraction.packet.sprites[0].material == &mono.material());
+    CHECK(extraction.packet.sprites[1].texture == cjk.get().atlas().get().handle());
+    CHECK(extraction.packet.sprites[1].material == &cjk.get().material());
+    CHECK(extraction.packet.sprites[1].uv == cjk.get().data().find(0x70B9)->uv);
+    CHECK(extraction.packet.sprites[2].material == &cjk.get().material());
+    // The CJK glyphs follow the 'A' at the pen: 0.6 em for 'A', 1.1 em for each CJK character.
+    CHECK(extraction.packet.sprites[1].world[3].x - extraction.packet.sprites[0].world[3].x == Approx(0.6F));
+    CHECK(extraction.packet.sprites[2].world[3].x - extraction.packet.sprites[1].world[3].x == Approx(1.1F));
+
+    // Without the fallback the same text draws the '?' of the first font for each of them.
+    fixture.font.edit().setFallbacks({});
+    const RenderExtraction& without = fixture.extract();
+    REQUIRE(without.packet.sprites.size() == 3);
+    CHECK(without.packet.sprites[1].material == &mono.material());
+    CHECK(without.packet.sprites[1].uv == mono.data().find('?')->uv);
+}
+
+TEST_CASE("Text: a fallback chain skips fonts that are not ready and does not loop", "[scene][text]") {
+    Fixture fixture;
+    const assets::Asset<renderer::Font> cjk = fixture.registry.load<renderer::Font>("test://cjk.tfont", [&] {
+        return renderer::Font::create(fixture.registry, *fixture.device, cjkFont(), "test://cjk.tfont");
+    });
+    const assets::Asset<renderer::Font> missing =
+        fixture.registry.load<renderer::Font>("test://broken.tfont", [&]() -> Result<renderer::Font> {
+            return fail(ErrorCode::InvalidData, Module::Renderer, "broken");
+        });
+    // The broken font is skipped, the same font twice counts once, and a font listing the first one is not
+    // followed back to it.
+    cjk.edit().setFallbacks({fixture.font});
+    fixture.font.edit().setFallbacks({missing, cjk, cjk});
+    std::vector<const renderer::Font*> chain;
+    fixture.font.get().collectChain(chain);
+    REQUIRE(chain.size() == 2);
+    CHECK(chain[0] == &fixture.font.get());
+    CHECK(chain[1] == &cjk.get());
+    cjk.edit().setFallbacks({});
+    fixture.font.edit().setFallbacks({});
+}

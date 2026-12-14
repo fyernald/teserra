@@ -55,6 +55,10 @@ struct RenderExtraction {
     std::vector<renderer::SpriteVertex> chunkVertices;
     /// The layout of the text being extracted; reused.
     renderer::TextLayout textLayout;
+    /// The fonts the text being extracted is laid out in (its font and the fallbacks), and their data in the
+    /// same order: what `textLayout`'s glyphs index with PositionedGlyph::font. Reused.
+    std::vector<const renderer::Font*> fontChain;
+    std::vector<const renderer::FontData*> fontDataChain;
 };
 
 /// `world` moved so that its translation's x and y are whole multiples of 1 / pixelsPerUnit.
