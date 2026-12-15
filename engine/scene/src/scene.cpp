@@ -273,6 +273,7 @@ Scene::Scene(std::string name)
     m_world.insertResource<Wind>();
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kParticleSystemName), particleSystem)
         .writes<ParticleEmitter>()
+        .reads<ParticleAttractor>()
         .reads<GlobalTransform>()
         .readsResource<Time>()
         .readsResource<Wind>()

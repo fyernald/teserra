@@ -78,7 +78,15 @@ engine->setBusMuted(audio::Bus::Master, true);   // everything off
 - **Decibels.** `decibelsToGain()` and `gainToDecibels()`: 0 dB is 1, -6 dB about half, -80 dB or less is silence. `fadeBus(bus, gain, seconds)` and `fadeBusDecibels()` fade one bus from where it is.
 - **Snapshots.** `defineSnapshot(name, {.gains = {master, music, effects}, .muted = {...}})` names a mix, such as a muffled underwater one, and `transitionTo(name, seconds)` blends every bus into it. A bus the snapshot unmutes is unmuted when the transition starts and one it mutes is muted when it ends, so the fade is heard either way. An undefined name returns false and changes nothing.
 - **Voices.** `fadeVoice(engine, voice, volume, seconds, stopAtEnd)` fades one voice (a fade out stops it), and `crossfade(engine, outgoing, incoming, seconds)` fades one out and the other up from silence to the volume it has with equal-power curves, so two tracks keep about the same loudness and the rendered samples show no step. A stale or null handle is skipped, and a voice that ended while it faded leaves no fade behind.
-- **Not yet:** effects on a bus (low-pass, reverb, delay), streaming music from disk with a loop point, randomized containers and the debug view of the buses (#593).
+- **Not yet:** effects on a bus (low-pass, reverb, delay), streaming music from disk with a loop point and the debug view of the buses (#593).
+
+## Containers and playlists
+
+`<teserra/audio/sound_container.hpp>` (part of #593). Both pick from their clips with their own `Random`, so the same seed picks the same clips in the same order, and neither changes how the engine mixes.
+
+- **SoundContainer.** A few takes of one sound, such as footsteps: `play(engine, params)` picks a clip and plays it with the params, which can still vary the pitch and volume of each start. `PickOrder::Random` picks any clip but the last one played, `Shuffle` plays every clip once per round in a random order and never starts a round with the clip that ended the one before, and `Sequence` plays them in order. With one clip it always plays that one; empty, it plays nothing. `next()` picks without playing, `startRound()` starts a new round and `reset()` starts the picks over.
+- **Playlist.** Tracks that play one after another, on the Music bus by default: `start(engine)` plays the first track of a round and `update(engine)`, once a frame after the engine's, starts the next when the one playing ended, so up to a frame separates two tracks. It plays in order or shuffled, and repeats or stops after one round. A track the engine does not play (every voice busy, an empty clip) counts as ended. `skip(engine)` moves on at once; `skip(engine, false)` leaves the old track playing, so an `AudioMixer` can crossfade the two. A track never loops, as it would never end.
+- **Not yet:** a container or playlist as a scene component or a clip file, weights per clip, and a gapless or timed crossfade between tracks.
 
 ## Positional sound
 
@@ -131,6 +139,7 @@ The mix format is `AudioEngineConfig::sampleRate` (default 48 kHz) and `channels
 ## Testing
 
 - Offline-output tests play clips of constant values, which every resampler keeps, and check the mixed samples: volumes, panning, looping, ends, stopping, pitch, resampling and released clips (`engine/audio/tests/`).
+- Container tests check the picks of each order on indices (no repeat in Random, whole rounds in Shuffle, the same picks for the same seed), and a playlist of clips of different constant values moves from track to track on the offline output.
 - Decoding tests write WAV files in code (`engine/audio/tests/wav.hpp`) and decode them to exact samples; `tone.ogg`, an original tone written by `tools/scripts/make_audio_fixtures.py`, decodes close to its sine, and streamed clips mix the same samples as decoded ones.
 - A device test opens the default device and skips when there is none (CI machines). Example smoke runs pass `--no-audio`, so a test run plays no sound.
 - The leak check keeps miniaudio's names (`ma_*`, `MA_*`) and `<miniaudio.h>` inside `engine/audio/src/`.

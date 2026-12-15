@@ -5,7 +5,7 @@
 // after the transforms, and render extraction draws each live particle as a sprite item, so they sort with
 // sprites by layer. Steady state allocates nothing: an emitter's storage is reserved to its cap on its first
 // update. Particles can turn, swing from side to side and drift with the scene's Wind (#457): leaves, rain,
-// blown dust.
+// blown dust. ParticleAttractor entities pull them in or push them away (#595): a vortex, a magnet, a blast.
 //
 //   const ecs::Entity torch = level.spawn();
 //   level.add<Transform>(torch, Transform{.position = {2.0F, 0.0F, 0.0F}});
@@ -22,6 +22,7 @@
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
+#include <teserra/ecs/component_meta.hpp>
 #include <teserra/ecs/type_key.hpp>
 #include <teserra/renderer/assets.hpp>
 #include <teserra/renderer/frame_packet.hpp>
@@ -55,6 +56,23 @@ struct Wind {
     /// Units a second.
     Vec2 velocity{};
 };
+
+/// A point at the entity's GlobalTransform that pulls the world-space particles of emitters with an
+/// attractorInfluence toward it, or pushes them away: a portal that drinks sparks, a magnet, a blast wave.
+/// The pull is `strength` at the center and falls off linearly to nothing at `radius`.
+struct ParticleAttractor {
+    /// Units a second squared toward the attractor at its center; negative pushes particles away.
+    f32 strength = 10.0F;
+    /// How far it reaches, in world units; 0 or less reaches nothing.
+    f32 radius = 5.0F;
+    /// Particles that come closer than this die, as if swallowed; 0 swallows none.
+    f32 absorbRadius = 0.0F;
+    /// False leaves the particles alone, as if the attractor were not there.
+    bool enabled = true;
+};
+
+/// How many attractors act on the particles at once: past it, the ones later in the view are left out.
+inline constexpr usize kMaxParticleAttractors = 32;
 
 /// Spawns and draws particles at the entity's GlobalTransform. The settings are plain fields; the live
 /// particles and the emission state belong to the particle system.
@@ -109,6 +127,9 @@ struct ParticleEmitter {
     f32 swayFrequency = 1.0F;
     /// How much of the scene's Wind carries world-space particles: 0 none, 1 at the wind's speed.
     f32 windInfluence = 0.0F;
+    /// How much the scene's ParticleAttractors move world-space particles: 0 none, 1 at their full strength.
+    /// A local-space emitter's particles are left alone, as by the wind.
+    f32 attractorInfluence = 0.0F;
     /// Draws particles on the PixelSnap grid, if the scene has one, so pixel art does not shimmer.
     bool snapToPixels = false;
 
@@ -127,10 +148,13 @@ struct ParticleEmitter {
 inline constexpr std::string_view kParticleSystemName = "teserra.particles";
 
 /// Ages, moves, turns and removes particles, then emits new ones (rate and bursts), for every ParticleEmitter
-/// with a GlobalTransform. Registered by Scene in PostUpdate, after the transforms.
+/// with a GlobalTransform; ParticleAttractors with a GlobalTransform pull and swallow world-space ones.
+/// Registered by Scene in PostUpdate, after the transforms.
 void particleSystem(ecs::SystemContext& context);
 
 } // namespace teserra::scene
 
 TESERRA_COMPONENT(teserra::scene::ParticleEmitter, "ParticleEmitter");
 TESERRA_COMPONENT(teserra::scene::Wind, "Wind");
+TESERRA_COMPONENT(teserra::scene::ParticleAttractor, "ParticleAttractor");
+TESERRA_FIELDS(teserra::scene::ParticleAttractor, strength, radius, absorbRadius, enabled);

@@ -28,6 +28,7 @@ enum class Output : u8 {
 
 /// Creation parameters of an AudioEngine.
 struct AudioEngineConfig {
+    /// The sound device, or an offline mix that render() pulls.
     Output output = Output::Device;
     /// The mix's sample rate; the device converts it if it runs at another.
     u32 sampleRate = 48'000;
@@ -44,7 +45,9 @@ struct AudioEngineConfig {
 enum class Bus : u8 {
     /// Everything: Music, Effects and the voices played on Master directly.
     Master,
+    /// Music and ambience, under Master.
     Music,
+    /// Sound effects, the default of PlayParams::bus, under Master.
     Effects,
 };
 
@@ -71,6 +74,7 @@ struct PlayParams {
     /// A spatial voice plays at full volume up to minDistance from the listener, fades linearly, and is
     /// silent from maxDistance on.
     f32 minDistance = 1.0F;
+    /// The distance from the listener at which a spatial voice is silent; greater than minDistance.
     f32 maxDistance = 20.0F;
     /// How much the voice matters. When every voice is busy, a new one stops the least important, oldest
     /// voice and takes its place, if its own priority is higher; otherwise it is not played.
@@ -83,6 +87,7 @@ struct PlayParams {
     /// Each start varies the pitch and the volume by up to this share either way (0.1: 90% to 110%), so a
     /// sound repeated often does not tick like a clock.
     f32 pitchVariation = 0.0F;
+    /// Each start varies the volume by up to this share either way, as pitchVariation does the pitch.
     f32 volumeVariation = 0.0F;
 };
 
@@ -111,9 +116,13 @@ public:
     AudioEngine(AudioEngine&&) = delete;
     AudioEngine& operator=(AudioEngine&&) = delete;
 
+    /// Where the mix goes, as created.
     [[nodiscard]] Output output() const noexcept { return m_output; }
+    /// The mix's sample rate in frames per second.
     [[nodiscard]] u32 sampleRate() const noexcept { return m_sampleRate; }
+    /// The mix's channels: 1 (mono) or 2 (stereo).
     [[nodiscard]] u32 channels() const noexcept { return m_channels; }
+    /// Voices that can play at once (AudioEngineConfig::maxVoices).
     [[nodiscard]] u32 maxVoices() const noexcept;
     /// Voices that have not been reclaimed: playing, or ended since the last update().
     [[nodiscard]] u32 voiceCount() const noexcept;
@@ -130,29 +139,41 @@ public:
     /// Whether the voice is still playing: false once it reached the end of a clip it does not loop, after
     /// stop(), and for stale or null handles.
     [[nodiscard]] bool isPlaying(VoiceHandle voice) const;
-    /// A voice's volume and pitch, with what its start varied them by; 0 for a stale or null handle.
+    /// A voice's volume, with what its start varied it by; 0 for a stale or null handle.
     [[nodiscard]] f32 volume(VoiceHandle voice) const;
+    /// A voice's pitch, with what its start varied it by; 0 for a stale or null handle.
     [[nodiscard]] f32 pitch(VoiceHandle voice) const;
-    // A voice's settings, as in PlayParams; nothing for a stale or null handle.
+    /// Sets a voice's linear gain (PlayParams::volume); nothing for a stale or null handle.
     void setVolume(VoiceHandle voice, f32 volume);
+    /// Sets a voice's speed and pitch (PlayParams::pitch), greater than 0; nothing for a stale or null
+    /// handle.
     void setPitch(VoiceHandle voice, f32 pitch);
+    /// Sets a voice's stereo balance from -1 to 1 (PlayParams::pan); nothing for a stale or null handle.
     void setPan(VoiceHandle voice, f32 pan);
+    /// Makes a voice start over at the end, or end there (PlayParams::loop); nothing for a stale or null
+    /// handle.
     void setLooping(VoiceHandle voice, bool loop);
-    /// A voice's spatial settings, as in PlayParams; nothing for a stale or null handle.
+    /// Makes a voice positional or not (PlayParams::spatial); nothing for a stale or null handle.
     void setSpatial(VoiceHandle voice, bool spatial);
+    /// Moves a spatial voice (PlayParams::position); nothing for a stale or null handle.
     void setPosition(VoiceHandle voice, Vec3 position);
+    /// Sets where a spatial voice starts to fade and where it is silent (PlayParams::minDistance and
+    /// maxDistance); nothing for a stale or null handle.
     void setDistances(VoiceHandle voice, f32 minDistance, f32 maxDistance);
 
     /// Where spatial voices are heard from (default the origin). The listener faces -Z with +Y up, so in 2D
     /// a voice at a greater x than the listener is on the right.
     void setListenerPosition(Vec3 position);
+    /// Where spatial voices are heard from.
     [[nodiscard]] Vec3 listenerPosition() const noexcept { return m_listener; }
 
     /// A bus's linear gain (default 1), applied to every voice of the bus; Master's applies to everything.
     void setBusVolume(Bus bus, f32 volume);
+    /// A bus's linear gain, as last set.
     [[nodiscard]] f32 busVolume(Bus bus) const noexcept;
     /// Silences a bus without losing its volume.
     void setBusMuted(Bus bus, bool muted);
+    /// Whether a bus is silenced (setBusMuted()).
     [[nodiscard]] bool isBusMuted(Bus bus) const noexcept;
 
     /// Reclaims the voices that ended, which makes their handles stale. Call it once per frame.
@@ -182,6 +203,7 @@ private:
 ///         ctx.resource<audio::Audio>().engine->play(coinClip);
 ///     }).writesResource<audio::Audio>();
 struct Audio {
+    /// The App's engine; null in a world without audio, such as a test's.
     AudioEngine* engine = nullptr;
 };
 

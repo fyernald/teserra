@@ -58,10 +58,10 @@ struct LogFilter {
     /// Messages below this level are hidden.
     LogLevel minimumLevel = LogLevel::Trace;
     /// Categories whose messages are hidden, by their value.
-    std::bitset<log::kMaxCategories> hiddenCategories;
+    std::bitset<log::kMaxCategories> hiddenCategories{};
     /// Shown messages contain this text, ignoring case, in the message or the category's name; empty
     /// shows all.
-    std::string text;
+    std::string text{};
 
     [[nodiscard]] bool passes(const LogEntry& entry) const;
 };
@@ -91,6 +91,8 @@ public:
     /// The messages taken so far, oldest first.
     [[nodiscard]] const std::deque<LogEntry>& entries() const noexcept { return m_entries; }
     [[nodiscard]] LogFilter& filter() noexcept { return m_filter; }
+    /// The messages received, for another window to show them too (ConsoleWindow::followLog()).
+    [[nodiscard]] const LogBuffer& buffer() const noexcept { return m_buffer; }
 
 private:
     LogBuffer m_buffer; // before m_sink, which writes to it until it is destroyed

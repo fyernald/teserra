@@ -518,6 +518,7 @@ struct SceneCodec<ParticleEmitter> {
     static constexpr auto kSwayAmplitude = Plain<E, f32>{"swayAmplitude", &E::swayAmplitude};
     static constexpr auto kSwayFrequency = Plain<E, f32>{"swayFrequency", &E::swayFrequency};
     static constexpr auto kWindInfluence = Plain<E, f32>{"windInfluence", &E::windInfluence};
+    static constexpr auto kAttractorInfluence = Plain<E, f32>{"attractorInfluence", &E::attractorInfluence};
     static constexpr auto kSnap = Plain<E, bool>{"snapToPixels", &E::snapToPixels};
 
     static void write(JsonWriter& json, const E& value, const E& defaults, const SceneWriteContext& context) {
@@ -527,7 +528,7 @@ struct SceneCodec<ParticleEmitter> {
                  kSpeedJitter, kDirection, kSpread, kSpawnArea, kGravity, kDrag, kStartSize, kEndSize,
                  kStartColor, kEndColor, kEmissive, kLayer, kSortDepth, kLocalSpace, kSeed, kStartAngle,
                  kStartAngleJitter, kAngularVelocity, kAngularVelocityJitter, kSwayAmplitude, kSwayFrequency,
-                 kWindInfluence, kSnap);
+                 kWindInfluence, kAttractorInfluence, kSnap);
     }
 
     static SceneMember read(std::string_view member, const JsonValue& value, E& target,
@@ -542,7 +543,7 @@ struct SceneCodec<ParticleEmitter> {
                         kSpeedJitter, kDirection, kSpread, kSpawnArea, kGravity, kDrag, kStartSize, kEndSize,
                         kStartColor, kEndColor, kEmissive, kLayer, kSortDepth, kLocalSpace, kSeed,
                         kStartAngle, kStartAngleJitter, kAngularVelocity, kAngularVelocityJitter,
-                        kSwayAmplitude, kSwayFrequency, kWindInfluence, kSnap);
+                        kSwayAmplitude, kSwayFrequency, kWindInfluence, kAttractorInfluence, kSnap);
     }
 };
 
@@ -554,6 +555,7 @@ void registerRenderSceneComponents(SceneSchema& schema) {
     schema.add<Text>();
     schema.add<SpriteAnimation>();
     schema.add<ParticleEmitter>();
+    schema.add<ParticleAttractor>();
     schema.add<UiButton>();
     schema.add<UiSlider>();
     schema.add<UiProgressBar>();

@@ -4,9 +4,10 @@
 #include <teserra/assets/json_writer.hpp>
 #include <teserra/core/log.hpp>
 
-#include <cmath>
-#include <limits>
+#include "variable_json.hpp"
+
 #include <string>
+#include <utility>
 
 namespace teserra::scene {
 
@@ -49,16 +50,8 @@ VariablesLoad loadVariables(Variables& variables, const assets::SaveData& file) 
     }
     result.loaded = true;
     found.document->root()["variables"].forEachMember([&](std::string_view name, assets::JsonValue value) {
-        if (const std::optional<bool> flag = value.asBool()) {
-            variables.set(name, *flag);
-        } else if (const std::optional<i64> integer = value.asInt();
-                   integer && *integer >= std::numeric_limits<i32>::min() &&
-                   *integer <= std::numeric_limits<i32>::max()) {
-            variables.set(name, static_cast<i32>(*integer));
-        } else if (const std::optional<f64> number = value.asNumber(); number && std::isfinite(*number)) {
-            variables.set(name, static_cast<f32>(*number));
-        } else if (const std::optional<std::string_view> text = value.asString()) {
-            variables.set(name, *text);
+        if (std::optional<Variables::Value> read = detail::variableFromJson(value)) {
+            variables.setValue(name, std::move(*read));
         } else {
             ++result.skipped;
             TESERRA_LOG_WARN(LogCategory::Scene,

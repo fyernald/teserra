@@ -1,6 +1,7 @@
 #include <teserra/scene/behavior_tree.hpp>
 
 #include <teserra/core/assert.hpp>
+#include <teserra/core/job_system.hpp>
 #include <teserra/core/profile.hpp>
 #include <teserra/ecs/system_context.hpp>
 #include <teserra/scene/time.hpp>
@@ -399,6 +400,26 @@ void behaviorTreeSystem(ecs::SystemContext& context) {
     for (auto [entity, tree] : context.view<BehaviorTree>()) {
         static_cast<void>(tickBehaviorTree(context, entity, tree, dt));
     }
+}
+
+void parallelBehaviorTreeSystem(ecs::SystemContext& context) {
+    JobSystem* jobs = context.jobs();
+    if (jobs == nullptr) {
+        behaviorTreeSystem(context);
+        return;
+    }
+    TESERRA_PROFILE_FUNCTION();
+    const f32 dt = context.resource<const Time>().deltaSeconds();
+    const auto agents = context.view<BehaviorTree>();
+    using Iterator = decltype(agents.begin());
+    // A slice walks the view's positions [first, last): an iterator built at a position starts at the first
+    // agent from there, so the slices cover every agent once.
+    jobs->parallelFor(0, agents.leaderSize(), kBehaviorTreeGrain, [&](usize first, usize last) {
+        for (Iterator agent(&agents, first), end(&agents, last); agent != end; ++agent) {
+            auto [entity, tree] = *agent;
+            static_cast<void>(tickBehaviorTree(context, entity, tree, dt));
+        }
+    });
 }
 
 } // namespace teserra::scene

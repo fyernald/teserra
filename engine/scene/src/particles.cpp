@@ -7,8 +7,11 @@
 #include <teserra/scene/transform.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
+#include <optional>
+#include <span>
 
 namespace teserra::scene {
 
@@ -57,12 +60,68 @@ void spawn(ParticleEmitter& emitter, Vec2 origin, f32 turn) {
     });
 }
 
+// An attractor where it is this frame.
+struct PlacedAttractor {
+    Vec2 position{};
+    f32 strength = 0.0F;
+    f32 radius = 0.0F;
+    f32 absorbRadiusSquared = 0.0F;
+};
+
+struct Attractors {
+    std::array<PlacedAttractor, kMaxParticleAttractors> placed{};
+    usize count = 0;
+
+    [[nodiscard]] std::span<const PlacedAttractor> active() const noexcept { return {placed.data(), count}; }
+};
+
+Attractors placeAttractors(ecs::SystemContext& context) {
+    Attractors attractors;
+    for (auto [entity, attractor, global] : context.view<const ParticleAttractor, const GlobalTransform>()) {
+        if (attractors.count == kMaxParticleAttractors) {
+            break;
+        }
+        const bool reaches = attractor.radius > 0.0F && attractor.strength != 0.0F;
+        if (!attractor.enabled || (!reaches && attractor.absorbRadius <= 0.0F)) {
+            continue;
+        }
+        attractors.placed[attractors.count++] = {
+            .position = Vec2{global.matrix[3]},
+            .strength = reaches ? attractor.strength : 0.0F,
+            .radius = std::max(attractor.radius, 0.0F),
+            .absorbRadiusSquared =
+                attractor.absorbRadius > 0.0F ? attractor.absorbRadius * attractor.absorbRadius : 0.0F,
+        };
+    }
+    return attractors;
+}
+
+// The pull of the attractors on a particle at `position`, in units a second squared, or nothing when one of
+// them swallows it.
+std::optional<Vec2> attraction(std::span<const PlacedAttractor> attractors, Vec2 position) noexcept {
+    Vec2 pull{0.0F};
+    for (const PlacedAttractor& attractor : attractors) {
+        const Vec2 toward = attractor.position - position;
+        const f32 distanceSquared = math::dot(toward, toward);
+        if (distanceSquared < attractor.absorbRadiusSquared) {
+            return std::nullopt;
+        }
+        if (distanceSquared >= attractor.radius * attractor.radius || distanceSquared <= 1.0e-12F) {
+            continue;
+        }
+        const f32 distance = std::sqrt(distanceSquared);
+        pull += toward * (attractor.strength * (1.0F - (distance / attractor.radius)) / distance);
+    }
+    return pull;
+}
+
 } // namespace
 
 void particleSystem(ecs::SystemContext& context) {
     TESERRA_PROFILE_FUNCTION();
     const f32 dt = context.resource<const Time>().deltaSeconds();
     const Wind* const wind = context.tryResource<const Wind>();
+    const Attractors attractors = placeAttractors(context);
     const AccessibilitySettings* const access = context.tryResource<const AccessibilitySettings>();
     // The player's share of the particles (#754): of the rate and of the bursts.
     const f32 share = access != nullptr ? std::clamp(access->particles, 0.0F, 1.0F) : 1.0F;
@@ -81,15 +140,21 @@ void particleSystem(ecs::SystemContext& context) {
                                ? wind->velocity * (emitter.windInfluence * dt)
                                : Vec2{0.0F};
         const f32 swing = emitter.swayFrequency * kTau;
+        const std::span<const PlacedAttractor> pulling =
+            emitter.attractorInfluence != 0.0F && !emitter.localSpace ? attractors.active()
+                                                                      : std::span<const PlacedAttractor>{};
         for (usize i = 0; i < emitter.particles.size();) {
             Particle& particle = emitter.particles[i];
             particle.age += dt;
-            if (particle.age >= particle.lifetime) {
+            const std::optional<Vec2> pull =
+                pulling.empty() ? std::optional<Vec2>{Vec2{0.0F}} : attraction(pulling, particle.position);
+            if (particle.age >= particle.lifetime || !pull) {
                 particle = emitter.particles.back();
                 emitter.particles.pop_back();
                 continue;
             }
-            particle.velocity = (particle.velocity + (emitter.gravity * dt)) * keep;
+            const Vec2 acceleration = emitter.gravity + (*pull * emitter.attractorInfluence);
+            particle.velocity = (particle.velocity + (acceleration * dt)) * keep;
             particle.position += (particle.velocity * dt) + drift;
             if (emitter.swayAmplitude != 0.0F) {
                 // The step of the swing's sine since last frame, so the position stays where the particle is.

@@ -1,14 +1,18 @@
 #pragma once
 
 // The debug UI's console window (#624): an input line with history and Tab completion over a Console
-// (<teserra/core/console.hpp>), and the scrollback of what was run.
+// (<teserra/core/console.hpp>), and the scrollback of what was run. With followLog() (#611), the log's
+// messages come into the same scrollback, colored by level, between the commands.
 //
 //   Console console;
 //   debugui::ConsoleWindow window;
+//   window.followLog(&logConsole.buffer());
 //   debugUi.addWindow("Console", [&] { window.draw(console); }, /*open=*/false);
 
 #include <teserra/core/console.hpp>
+#include <teserra/core/log.hpp>
 #include <teserra/core/types.hpp>
+#include <teserra/debug_ui/log_console.hpp>
 
 #include <array>
 #include <deque>
@@ -65,6 +69,8 @@ struct ConsoleLine {
     std::string text;
     /// An echoed command and output are shown plain, a refused line in red.
     bool ok = true;
+    /// A message of the log: its level, which colors the line. Nothing for the console's own lines.
+    std::optional<LogLevel> level;
 };
 
 /// The window: draws the scrollback and the input line, and runs what is typed on a Console. Main thread.
@@ -72,8 +78,18 @@ class ConsoleWindow {
 public:
     static constexpr usize kMaxLines = 500;
 
-    /// Draws into the current ImGui window and runs the line the player enters on `console`.
+    /// Draws into the current ImGui window and runs the line the player enters on `console`. Takes the log's
+    /// new messages first (update()).
     void draw(Console& console);
+
+    /// Shows the messages of `log` in the scrollback, from the oldest it still keeps, each line as
+    /// `level [category] message`; nothing stops following. `log` must outlive the window or be unfollowed.
+    void followLog(const LogBuffer* log);
+    /// Which log messages are taken: Info and above by default. A change applies to messages taken after it.
+    [[nodiscard]] LogFilter& logFilter() noexcept { return m_logFilter; }
+    /// Adds the messages the followed log received since the last update() that pass logFilter(), dropping
+    /// the oldest lines past kMaxLines. draw() calls it.
+    void update();
 
     /// Adds lines to the scrollback (one per line break), dropping the oldest past kMaxLines.
     void print(std::string_view text, bool ok = true);
@@ -85,10 +101,17 @@ public:
     [[nodiscard]] ConsoleHistory& history() noexcept { return m_history; }
 
 private:
+    void push(ConsoleLine line);
+
     std::deque<ConsoleLine> m_lines;
     ConsoleHistory m_history;
+    const LogBuffer* m_log = nullptr;
+    u64 m_nextLogSequence = 0;
+    LogFilter m_logFilter{.minimumLevel = LogLevel::Info};
+    std::deque<LogEntry> m_received; // reused by update()
     std::array<char, 512> m_input{};
     bool m_scrollToEnd = true;
+    bool m_logArrived = false; // since the last draw
     bool m_focusInput = false;
 };
 
