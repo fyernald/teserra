@@ -56,3 +56,4 @@ Small, reversible decisions belong in the issue's design note instead. A larger 
 | [0032](0032-game-ui.md) | Game UI as entities, anchored rects in a UI view after the scene | Accepted |
 | [0033](0033-2d-physics-library.md) | 2D physics on Box2D v3, behind engine-owned components | Proposed |
 | [0034](0034-scene-file-format.md) | Scenes and prefabs as versioned JSON with stable entity ids | Proposed |
+| [0036](0036-tile-terrains-and-shapes.md) | Terrains from Tiled Wang sets, and tile shapes in the tile sweep | Proposed |
