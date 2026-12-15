@@ -25,6 +25,9 @@ constexpr usize kMaxPathLength = 0xFFFF;
 // LZ4 blocks hold at most LZ4_MAX_INPUT_SIZE bytes; larger files are stored.
 constexpr u64 kMaxLz4Size = static_cast<u64>(LZ4_MAX_INPUT_SIZE);
 constexpr u64 kMaxInt = static_cast<u64>(std::numeric_limits<int>::max());
+// An LZ4 block decompresses to at most 255 times its size, so a larger size is a damaged entry and is
+// rejected before its buffer is allocated.
+constexpr u64 kMaxLz4Ratio = 255;
 
 // Appends little-endian numbers and bytes to a pack being written.
 class ByteWriter {
@@ -184,6 +187,11 @@ readTable(std::string_view name, std::span<const std::byte> table, u32 count, u6
                                 entry.offset <= tableOffset && entry.storedSize <= tableOffset - entry.offset;
         if (!storedSizeFits || !insideData) {
             return invalidPack(name, std::format("entry '{}' points outside the pack's data", entry.path));
+        }
+        if (entry.codec == PackCodec::Lz4 && entry.size > entry.storedSize * kMaxLz4Ratio) {
+            return invalidPack(name,
+                               std::format("entry '{}' claims {} bytes, more than its {} LZ4 bytes can hold",
+                                           entry.path, entry.size, entry.storedSize));
         }
         entries.push_back(std::move(entry));
     }

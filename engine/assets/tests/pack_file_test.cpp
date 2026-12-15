@@ -230,6 +230,12 @@ TEST_CASE("PackFile: rejects files that are not valid packs", "[assets][pack_fil
         writeNumber(damaged, firstCodec, 1, 7);
         problem = "unknown codec 7";
     }
+    SECTION("an LZ4 entry larger than its stored bytes can hold") {
+        const usize firstSize = table + 8;
+        const usize firstStoredSize = table + 16;
+        writeNumber(damaged, firstSize, 8, readNumber(pack, firstStoredSize, 8) * 255 + 1);
+        problem = "more than its";
+    }
     SECTION("an entry inside the header") {
         writeNumber(damaged, firstOffset, 8, 16);
         problem = "outside the pack's data";
@@ -280,9 +286,10 @@ TEST_CASE("PackFile: a damaged entry does not read as valid content", "[assets][
         CHECK(opened->readFile("maps/level.tmj") == level);
     }
     SECTION("an LZ4 block cut short") {
-        // A stored size of one byte cannot decompress to 2000 bytes.
+        // One stored byte fewer cannot decompress to the 2000 bytes, though it could hold them.
+        REQUIRE(levelEntry.storedSize - 1 >= 2000 / 255 + 1);
         const usize table = tableOffset(pack);
-        writeNumber(pack, table + 16, 8, 1);
+        writeNumber(pack, table + 16, 8, levelEntry.storedSize - 1);
         Result<PackFile> opened = openBytes(pack);
         REQUIRE(opened.has_value());
         requireError(opened->readFile("maps/level.tmj"), ErrorCode::InvalidData, "does not decompress");
