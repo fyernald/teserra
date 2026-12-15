@@ -274,3 +274,52 @@ TEST_CASE("Tilemap extraction: flip flags turn the UVs of a tile's quad", "[scen
     CHECK_FALSE(scene.tileset.get().contains(3 | kTileFlipX));
     CHECK_FALSE(scene.tileset.get().contains(kTileFlipX));
 }
+
+TEST_CASE("Tilemap extraction: animated tiles rebuild only the chunks that have one, when a frame changes",
+          "[scene][render][tilemap][animation]") {
+    TilemapScene scene;
+    // The tileset of the fixture has two tiles; tile 1 shows tile 2 for a second after its own second.
+    scene.tileset.edit() =
+        Tileset::grid(scene.tileset.get().sheet().texture(), {.cellSize = {16, 16}},
+                      {{.animation = {{.tile = 1, .seconds = 1.0F}, {.tile = 2, .seconds = 1.0F}}}})
+            .value();
+    Tilemap tiles{.tileSize = {1.0F, 1.0F}};
+    TilemapLayer& layer = tiles.addLayer("ground");
+    layer.setTile({0, 0}, 1);  // chunk (0, 0): animated
+    layer.setTile({-1, 0}, 2); // chunk (-1, 0): a plain tile
+    static_cast<void>(scene.addMap(std::move(tiles)));
+
+    // How many of the two chunks start with a quad from the left half of the sheet (tile 1), whatever the
+    // order the layer lists them in.
+    const auto onTheLeft = [&](const RenderExtraction& extraction) {
+        usize left = 0;
+        for (const renderer::TilemapChunkDrawItem& chunk : extraction.packet.tilemapChunks) {
+            const std::span<const std::byte> bytes = scene.device->bufferData(chunk.vertexBuffer);
+            renderer::SpriteVertex vertex{};
+            std::memcpy(&vertex, bytes.data(), sizeof(vertex));
+            left += vertex.uv.x < 0.25F ? 1U : 0U;
+        }
+        return left;
+    };
+    const RenderExtraction& first = scene.extract();
+    REQUIRE(first.packet.tilemapChunks.size() == 2);
+    CHECK(scene.cache.buildCount() == 2);
+    CHECK(onTheLeft(first) == 1); // the animated tile shows tile 1, the plain one is tile 2
+
+    // The frame has not changed: nothing rebuilds.
+    scene.level.time().advance(0.4F, 0.1F);
+    CHECK(scene.extract().builtChunks == 0);
+
+    // A second in, tile 1 shows tile 2: only the chunk with the animated tile rebuilds.
+    scene.level.time().advance(0.7F, 0.1F);
+    const RenderExtraction& later = scene.extract();
+    CHECK(later.builtChunks == 1);
+    CHECK(scene.cache.buildCount() == 3);
+    CHECK(onTheLeft(later) == 0);
+    // And it settles again until the next frame.
+    CHECK(scene.extract().builtChunks == 0);
+    scene.level.time().advance(1.0F, 0.1F); // two seconds in: back to tile 1
+    const RenderExtraction& again = scene.extract();
+    CHECK(again.builtChunks == 1);
+    CHECK(onTheLeft(again) == 1);
+}
