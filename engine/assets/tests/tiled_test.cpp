@@ -21,6 +21,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace teserra;
@@ -426,6 +427,31 @@ TEST_CASE("Tiled: broken base64 layer data names the layer", "[assets][tiled][en
     invalid(
         R"("encoding":"base64", "data":"AQAAAAEAAAACAAAAAgAAAAEAAAADAAAAAwAAAAIAAAAEAAAABAAAAAQAAAALAAAA")",
         "layer 'ground': tile (3, 2) has id 11, which is in no tileset");
+}
+
+TEST_CASE("Tiled: a layer larger than its data fails before the layer is allocated",
+          "[assets][tiled][encoding]") {
+    // 2147483647 x 2147483647 tiles would need 16 EiB: the data is checked against the size first.
+    const auto huge = [](std::string_view data) {
+        std::string text = groundData(data);
+        for (const auto& [from, to] :
+             {std::pair<std::string_view, std::string_view>{"\"height\":3,\n         \"id\":1",
+                                                            "\"height\":2147483647,\n         \"id\":1"},
+              {"\"width\":4,\n         \"x\":0", "\"width\":2147483647,\n         \"x\":0"}}) {
+            const usize at = text.find(from);
+            REQUIRE(at != std::string::npos);
+            text.replace(at, from.size(), to);
+        }
+        return text;
+    };
+    const std::array<std::string_view, 3> data{
+        R"("data":[1, 1, 2, 2, 1, 3, 3, 2, 4, 4, 4, 4])", R"("encoding":"base64", "data":"AQAAAA==")",
+        R"("encoding":"base64", "compression":"zlib", "data":"eNpjZGBgYARiJigGsZmhGMRnQcMAAqgAIA==")"};
+    for (const std::string_view layerData : data) {
+        const Error error = parseError(huge(layerData));
+        CHECK(error.code == ErrorCode::InvalidData);
+        CHECK_THAT(error.message, ContainsSubstring("2147483647x2147483647"));
+    }
 }
 
 TEST_CASE("Tiled: flipped and turned tiles keep their flags in the gids", "[assets][tiled][flip]") {

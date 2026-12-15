@@ -308,6 +308,9 @@ Result<TiledTileset> readTileset(JsonValue entry, std::string_view mapPath, usiz
     return tileset;
 }
 
+// The most that a deflate stream can grow when decoded: a match of 258 bytes takes at least two bits.
+constexpr usize kMaxDeflateRatio = 1032;
+
 // The value of a base64 digit (RFC 4648, the standard alphabet); -1 for any other character.
 constexpr std::array<i8, 256> kBase64Digits = [] {
     std::array<i8, 256> digits{};
@@ -356,7 +359,6 @@ Result<std::vector<u32>> readLayerData(JsonValue object, UVec2 size, std::string
     TESERRA_TRY_ASSIGN(const std::string compression, readString(object, "compression", context, ""));
     const JsonValue data = object["data"];
     std::vector<u32> gids;
-    gids.reserve(count);
     if (encoding == "csv") {
         if (!compression.empty()) {
             return Unexpected(
@@ -370,6 +372,7 @@ Result<std::vector<u32>> readLayerData(JsonValue object, UVec2 size, std::string
             return Unexpected(invalid(context, std::format("'data' has {} tiles, not {} ({}x{})", data.size(),
                                                            count, size.x, size.y)));
         }
+        gids.reserve(count);
         Result<void> result;
         data.forEach([&](JsonValue element) {
             const std::optional<i64> gid = element.asInt();
@@ -406,19 +409,33 @@ Result<std::vector<u32>> readLayerData(JsonValue object, UVec2 size, std::string
     if (!encoded) {
         return Unexpected(invalid(context, "'data' is not base64 text"));
     }
-    std::vector<std::byte> bytes(count * sizeof(u32));
+    // The sizes are checked before anything of the layer's size is allocated: width and height come from the
+    // file, and their product can be far more than the data holds.
+    std::vector<std::byte> bytes;
     if (compression.empty()) {
-        if (encoded->size() != bytes.size()) {
-            return Unexpected(invalid(context, std::format("'data' has {} bytes, not {} for {}x{} tiles",
-                                                           encoded->size(), bytes.size(), size.x, size.y)));
+        if (encoded->size() % sizeof(u32) != 0 || encoded->size() / sizeof(u32) != count) {
+            return Unexpected(
+                invalid(context, std::format("'data' has {} bytes, not {} for {}x{} tiles", encoded->size(),
+                                             count * sizeof(u32), size.x, size.y)));
         }
         bytes = std::move(*encoded);
-    } else if (!detail::inflateExactly(
-                   *encoded, compression == "zlib" ? detail::DeflateFrame::Zlib : detail::DeflateFrame::Gzip,
-                   bytes)) {
-        return Unexpected(invalid(
-            context, std::format("'data' is not {} data of {}x{} tiles", compression, size.x, size.y)));
+    } else {
+        const auto notCompressed = [&] {
+            return Unexpected(invalid(
+                context, std::format("'data' is not {} data of {}x{} tiles", compression, size.x, size.y)));
+        };
+        // No deflate stream decodes to more than kMaxDeflateRatio times its size.
+        if (count > encoded->size() * kMaxDeflateRatio / sizeof(u32)) {
+            return notCompressed();
+        }
+        bytes.resize(count * sizeof(u32));
+        if (!detail::inflateExactly(
+                *encoded, compression == "zlib" ? detail::DeflateFrame::Zlib : detail::DeflateFrame::Gzip,
+                bytes)) {
+            return notCompressed();
+        }
     }
+    gids.reserve(count);
     for (usize at = 0; at < bytes.size(); at += sizeof(u32)) {
         gids.push_back(std::to_integer<u32>(bytes[at]) | (std::to_integer<u32>(bytes[at + 1]) << 8U) |
                        (std::to_integer<u32>(bytes[at + 2]) << 16U) |
