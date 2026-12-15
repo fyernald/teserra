@@ -38,6 +38,9 @@ BtStatus chase(BtContext&) {
 BtStatus patrol(BtContext&) {
     return BtStatus::Running;
 }
+f32 alwaysOne(const BtContext&) {
+    return 1.0F;
+}
 bool playerNear(const BtContext& context) {
     return context.blackboard.getOr<bool>(Near, false);
 }
@@ -114,7 +117,7 @@ TEST_CASE("describeNode: the type of a node and what it needs, a leaf with its n
     const u32 cooling = b.cooldown(named, 2.0F);
     const u32 all = b.parallel({named, unnamed});
     const u32 any = b.parallel({named, unnamed}, scene::BtParallelPolicy::AnySucceeds);
-    const u32 choice = b.utility({{.score = [](const BtContext&) { return 1.0F; }, .node = named}});
+    const u32 choice = b.utility({{.score = alwaysOne, .node = named}});
     const u32 sequence = b.sequence({wait});
     const u32 selector = b.selector({sequence});
     const u32 reactiveSequence = b.reactiveSequence({selector});
