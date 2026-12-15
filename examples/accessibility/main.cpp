@@ -37,6 +37,9 @@ constexpr f32 kViewHeight = 10.0F;
 constexpr f32 kRowHeight = 28.0F;
 constexpr f32 kPanelWidth = 400.0F;
 constexpr f32 kEpsilon = 0.0005F;
+// White text on the dark panel, and dark text on the light buttons: the contrast is the point of the example.
+constexpr Color kLight{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+constexpr Color kDark{.r = 0.02F, .g = 0.03F, .b = 0.05F, .a = 1.0F};
 constexpr std::array<std::string_view, 4> kColorblindNames = {"off", "protanopia", "deuteranopia",
                                                               "tritanopia"};
 
@@ -152,7 +155,7 @@ void buildStage(Scene& level, Demo& demo, const Asset<Texture>& white, const Ass
     }
     // A fountain.
     const Entity fountain = level.spawn();
-    level.add<Transform>(fountain, Transform{.position = {-1.5F, -4.4F, 0.0F}});
+    level.add<Transform>(fountain, Transform{.position = {-1.5F, -3.8F, 0.0F}});
     level.add<ParticleEmitter>(fountain,
                                ParticleEmitter{.texture = dot,
                                                .rate = 120.0F,
@@ -168,9 +171,9 @@ void buildStage(Scene& level, Demo& demo, const Asset<Texture>& white, const Ass
                                                .endSize = 0.06F,
                                                .startColor = {.r = 0.4F, .g = 0.8F, .b = 1.0F, .a = 1.0F},
                                                .endColor = {.r = 0.1F, .g = 0.3F, .b = 1.0F, .a = 0.0F}});
-    addCaption(level, {-1.5F, -4.9F}, "particles", 0.35F);
+    addCaption(level, {-1.5F, -4.5F}, "particles", 0.35F);
     // The captions of the sounds that "play" on the stage, below the picture.
-    demo.captions = addCaption(level, {-4.0F, 4.3F}, {}, 0.5F);
+    demo.captions = addCaption(level, {-5.5F, 4.3F}, {}, 0.5F);
     // A lens effect over everything: the options screen switches it off.
     level.world().resource<PostProcess>().aberration = {.enabled = true, .offset = 6.0F};
 }
@@ -225,10 +228,12 @@ struct Builder {
         level.add<SpriteRenderer>(entity, SpriteRenderer{.texture = white, .tint = tint});
         return entity;
     }
-    Entity text(Entity parent, const UiRect& place, std::string words, f32 size, bool centered) {
+    Entity text(Entity parent, const UiRect& place, std::string words, f32 size, bool centered,
+                Color color = kLight) {
         const Entity entity = rect(parent, place);
         level.add<Text>(entity, Text{.text = std::move(words),
                                      .size = size,
+                                     .color = color,
                                      .align = centered ? TextAlign::Center : TextAlign::Left,
                                      .pivot = {centered ? 0.5F : 0.0F, 0.5F}});
         return entity;
@@ -250,14 +255,23 @@ Row& addRow(Builder& build, Demo& demo, Entity panel, Row row) {
         UiRect::anchored({1.0F, 1.0F}, {-14.0F, y}, {row.kind == Kind::Slider ? 140.0F : 84.0F, 20.0F});
     row.control = build.box(panel, place, track);
     build.level.world().get<UiRect>(row.control).layer = 1;
-    build.level.add<UiButton>(row.control);
+    if (row.kind == Kind::Slider) {
+        // A dark track, so the orange fill stands out.
+        build.level.add<UiButton>(row.control,
+                                  UiButton{.normal = {.r = 0.1F, .g = 0.12F, .b = 0.2F, .a = 1.0F},
+                                           .hovered = {.r = 0.16F, .g = 0.19F, .b = 0.3F, .a = 1.0F},
+                                           .pressed = {.r = 0.07F, .g = 0.08F, .b = 0.14F, .a = 1.0F},
+                                           .focused = {.r = 0.25F, .g = 0.28F, .b = 0.45F, .a = 1.0F}});
+    } else {
+        build.level.add<UiButton>(row.control);
+    }
     if (row.kind == Kind::Slider) {
         build.level.add<UiSlider>(row.control, UiSlider{.value = 0.5F, .step = 0.05F});
     } else if (row.kind == Kind::Toggle) {
         build.level.add<UiToggle>(row.control);
-        row.words = build.text(row.control, UiRect::filled(), "", 16.0F, true);
+        row.words = build.text(row.control, UiRect::filled(), "", 16.0F, true, kDark);
     } else {
-        row.words = build.text(row.control, UiRect::filled(), "", 14.0F, true);
+        row.words = build.text(row.control, UiRect::filled(), "", 14.0F, true, kDark);
     }
     demo.rows.push_back(std::move(row));
     return demo.rows.back();
@@ -268,7 +282,7 @@ Entity addButton(Builder& build, Entity panel, Vec2 position, Vec2 size, std::st
                                     {.r = 0.28F, .g = 0.3F, .b = 0.42F, .a = 1.0F});
     build.level.world().get<UiRect>(button).layer = 1;
     build.level.add<UiButton>(button);
-    build.text(button, UiRect::filled(), std::move(words), 15.0F, true);
+    build.text(button, UiRect::filled(), std::move(words), 15.0F, true, kDark);
     return button;
 }
 
