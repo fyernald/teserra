@@ -718,7 +718,7 @@ TEST_CASE("Tiled: broken layers name the layer with its groups", "[assets][tiled
     invalid(layeredEdited(R"("tintcolor":"#80ff0000")", R"("tintcolor":"#80ff000")"), "not a color");
     invalid(layeredEdited(R"("tintcolor":"#80ff0000")", R"("tintcolor":"#80ff00 0")"), "not a color");
     invalid(layeredEdited(R"("tintcolor":"#ffffff")", R"("tintcolor":7)"),
-            "layer 'background/hills': 'tintcolor' must be a string, not number");
+            "layer 'background/hills': 'tintcolor' must be a string, not integer");
     invalid(layeredEdited(R"("parallaxy":0.75,)", R"("parallaxy":"far",)"),
             "layer 'background/hills/near': 'parallaxy' must be a number, not string");
     invalid(layeredEdited(R"("data":[1, 0],)", R"("data":[1, 2],)"),
@@ -726,7 +726,7 @@ TEST_CASE("Tiled: broken layers name the layer with its groups", "[assets][tiled
     invalid(layeredEdited(R"("type":"imagelayer")", R"("type":"lightlayer")"),
             "layer 'background/sky': no layer type is called 'lightlayer'");
     invalid(layeredEdited(R"("repeatx":true,)", R"("repeatx":1,)"),
-            "layer 'background/sky': 'repeatx' must be a boolean, not number");
+            "layer 'background/sky': 'repeatx' must be a boolean, not integer");
 
     // Groups in groups, 65 deep.
     std::string deep = R"({"height":1,"width":1,"tilewidth":16,"tileheight":16,"layers":[)";
