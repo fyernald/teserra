@@ -33,7 +33,7 @@ struct AgentRow {
     /// How many nodes were running at the end of the last tick.
     u32 running = 0;
     /// The name of the first action that was running, or empty when none was or it has no name.
-    std::string_view action;
+    std::string_view action{};
 };
 
 /// Fills `rows` with every BehaviorTree of `world`, in the order of its view. The names point into the trees'
