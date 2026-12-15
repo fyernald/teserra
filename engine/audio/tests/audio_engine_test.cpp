@@ -11,7 +11,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <ranges>
 #include <vector>
@@ -455,4 +457,109 @@ TEST_CASE("AudioEngine: voices lists the playing voices, the oldest first, with 
     engine->stop(music);
     REQUIRE(engine->voices().size() == 1);
     CHECK(engine->voices()[0].handle == effect);
+namespace {
+
+// A mono sine of `frequency` Hz and amplitude 1, `frames` long.
+AudioClip sineClip(f32 frequency, usize frames) {
+    std::vector<f32> samples(frames);
+    for (usize index = 0; index < frames; ++index) {
+        samples[index] = std::sin(2.0F * std::numbers::pi_v<f32> * frequency * static_cast<f32>(index) /
+                                  static_cast<f32>(kRate));
+    }
+    return *AudioClip::create(kRate, 1, samples);
+}
+
+// The root mean square of the left channel over the second half of `mix`, after the filters settled.
+f32 rms(const std::vector<f32>& mix) {
+    const usize frames = mix.size() / 2;
+    const usize first = frames / 2;
+    f64 sum = 0.0;
+    for (usize frame = first; frame < frames; ++frame) {
+        sum += static_cast<f64>(left(mix, frame)) * static_cast<f64>(left(mix, frame));
+    }
+    return static_cast<f32>(std::sqrt(sum / static_cast<f64>(frames - first)));
+}
+
+// The level of a tone played on `bus` while `setup` has run.
+template <typename Setup>
+f32 levelOf(f32 frequency, Bus bus, Setup&& setup) {
+    const auto engine = offlineEngine();
+    setup(*engine);
+    const AudioClip clip = sineClip(frequency, 24'000);
+    REQUIRE_FALSE(engine->play(clip, {.bus = bus}).isNull());
+    return rms(render(*engine, 8192));
+}
+
+} // namespace
+
+TEST_CASE("AudioEngine: a low-pass filter on a bus removes a tone above its cutoff",
+          "[audio][engine][filter]") {
+    constexpr f32 kUnfiltered = 0.7071F; // the RMS of a sine of amplitude 1
+    CHECK(levelOf(10'000.0F, Bus::Effects, [](AudioEngine&) {}) == Approx(kUnfiltered).margin(0.02));
+    CHECK(levelOf(10'000.0F, Bus::Effects, [](AudioEngine& e) { e.setBusLowPass(Bus::Effects, 500.0F); }) <
+          0.01F);
+    // A tone far below the cutoff passes.
+    CHECK(levelOf(100.0F, Bus::Effects, [](AudioEngine& e) { e.setBusLowPass(Bus::Effects, 5000.0F); }) ==
+          Approx(kUnfiltered).margin(0.03));
+    // The filter belongs to its bus: Music is not touched.
+    CHECK(levelOf(10'000.0F, Bus::Music, [](AudioEngine& e) { e.setBusLowPass(Bus::Effects, 500.0F); }) ==
+          Approx(kUnfiltered).margin(0.02));
+}
+
+TEST_CASE("AudioEngine: a high-pass filter on a bus removes a tone below its cutoff",
+          "[audio][engine][filter]") {
+    constexpr f32 kUnfiltered = 0.7071F;
+    CHECK(levelOf(100.0F, Bus::Music, [](AudioEngine& e) { e.setBusHighPass(Bus::Music, 4000.0F); }) < 0.01F);
+    CHECK(levelOf(10'000.0F, Bus::Music, [](AudioEngine& e) { e.setBusHighPass(Bus::Music, 1000.0F); }) ==
+          Approx(kUnfiltered).margin(0.03));
+}
+
+TEST_CASE("AudioEngine: a filter set to 0 is out of the path, and Music and Effects filter apart",
+          "[audio][engine][filter]") {
+    constexpr f32 kUnfiltered = 0.7071F;
+    for (const Bus bus : {Bus::Music, Bus::Effects}) {
+        CHECK(levelOf(10'000.0F, bus, [](AudioEngine& e) {
+                  e.setBusLowPass(Bus::Music, 500.0F);
+                  e.setBusLowPass(Bus::Effects, 500.0F);
+              }) < 0.01F);
+    }
+    CHECK(levelOf(10'000.0F, Bus::Master, [](AudioEngine& e) { e.setBusLowPass(Bus::Music, 500.0F); }) ==
+          Approx(kUnfiltered).margin(0.02)); // a voice on Master passes both
+    // Turned on and off again, the mix is what it was without a filter.
+    const auto engine = offlineEngine();
+    const AudioClip constant = constantClip(0.5F, 48'000);
+    engine->setBusLowPass(Bus::Effects, 300.0F);
+    engine->setBusHighPass(Bus::Effects, 100.0F);
+    engine->setBusLowPass(Bus::Effects, 0.0F);
+    engine->setBusHighPass(Bus::Effects, 0.0F);
+    engine->play(constant);
+    const std::vector<f32> mix = render(*engine, 2048);
+    CHECK(left(mix, 1024) == Approx(0.5F)); // exact: no filter touches it
+    CHECK(levelOf(10'000.0F, Bus::Effects, [](AudioEngine& e) {
+              e.setBusLowPass(Bus::Effects, 500.0F);
+              e.setBusLowPass(Bus::Effects, 0.0F);
+          }) == Approx(kUnfiltered).margin(0.02));
+}
+
+TEST_CASE("AudioEngine: the cutoff of a filter is kept in range and can change while a voice plays",
+          "[audio][engine][filter]") {
+    const auto engine = offlineEngine();
+    CHECK(engine->busLowPass(Bus::Music) == 0.0F);
+    CHECK(engine->busHighPass(Bus::Music) == 0.0F);
+    engine->setBusLowPass(Bus::Music, 1.0F);
+    CHECK(engine->busLowPass(Bus::Music) == 20.0F);
+    engine->setBusLowPass(Bus::Music, 1.0e9F);
+    CHECK(engine->busLowPass(Bus::Music) == Approx(static_cast<f32>(kRate) * 0.45F));
+    engine->setBusHighPass(Bus::Music, -5.0F);
+    CHECK(engine->busHighPass(Bus::Music) == 0.0F);
+
+    const AudioClip clip = sineClip(10'000.0F, 48'000);
+    engine->play(clip, {.bus = Bus::Music});
+    engine->setBusLowPass(Bus::Music, 20'000.0F);
+    const f32 open = rms(render(*engine, 4096));
+    engine->setBusLowPass(Bus::Music, 300.0F); // closed while it plays
+    render(*engine, 2048);
+    const f32 closed = rms(render(*engine, 4096));
+    CHECK(open > 0.5F);
+    CHECK(closed < 0.02F);
 }
