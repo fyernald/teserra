@@ -52,13 +52,17 @@ Result<Tileset> tilesetFromTiled(const assets::TiledTileset& tileset, assets::As
     std::vector<TileProperties> properties;
     for (const assets::TiledTile& tile : tileset.tiles) {
         const std::optional<bool> solid = tile.properties.getBool("solid");
-        if (!solid) {
+        if (!solid && tile.animation.empty()) {
             continue;
         }
         if (properties.size() <= tile.id) {
             properties.resize(static_cast<usize>(tile.id) + 1);
         }
-        properties[tile.id].solid = *solid;
+        properties[tile.id].solid = solid.value_or(false);
+        for (const assets::TiledFrame& frame : tile.animation) {
+            // A frame names a tile by its index in the set, from 0; a TileId counts from 1.
+            properties[tile.id].animation.push_back({.tile = frame.tileId + 1, .seconds = frame.seconds});
+        }
     }
     return Tileset::grid(registry.load<renderer::Texture>(tileset.image),
                          {.cellSize = tileset.tileSize,
