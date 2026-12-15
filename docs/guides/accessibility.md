@@ -33,7 +33,7 @@ The engine limits what it draws itself: shake, the flash of a sprite and the len
 - **Timing.** A quick-time event, a short window to press a button or a hold that must be kept up needs a setting that lengthens or removes it; `setBehavior()` does the input half.
 - **Contrast and size.** Small text over a busy picture is hard to read for many players. Give text a dark panel or an outline (`Font::setOutline()`), and test the UI at `uiScale` 2.
 - **Sound.** Put every sound that carries information (a warning, a hit, an enemy behind the player) in `CaptionQueue`, and give the player a volume for each audio bus.
-- **An options screen.** Offer these settings in the game, in one place, early, and save them. The `input_actions` and `dialogue` examples show a saved rebind screen and saved flags.
+- **An options screen.** Offer these settings in the game, in one place, early, and save them. The `accessibility` example is such a screen for every setting of this page (sliders, toggles and two presets, saved through `consoleConfigFile`); `input_actions` and `dialogue` show a saved rebind screen and saved flags.
 
 ## Checking a game
 
