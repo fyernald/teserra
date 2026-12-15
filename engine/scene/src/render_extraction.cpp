@@ -67,10 +67,12 @@ u64 meshTag(const TilemapRenderer& tilemap, rhi::TextureHandle texture, Vec2 til
 // Writes the quads of the tiles of `chunk` at `chunkCoord`, placed by `world`, in the corner order of
 // SpriteBatcher::writeVertices(). UVs are pulled in by a fraction of a texel, so a sample at a tile's edge
 // never reaches the neighboring tile of the sheet.
-void writeChunkVertices(const TilemapChunk& chunk, IVec2 chunkCoord, Vec2 tileSize, const Mat4& world,
-                        const Tileset& tileset, Vec2 uvInset, std::array<u8, 4> color,
+// Returns whether the chunk has an animated tile, which `seconds` (game time) picks the frame of.
+bool writeChunkVertices(const TilemapChunk& chunk, IVec2 chunkCoord, Vec2 tileSize, const Mat4& world,
+                        const Tileset& tileset, f64 seconds, Vec2 uvInset, std::array<u8, 4> color,
                         std::vector<renderer::SpriteVertex>& vertices) {
     vertices.clear();
+    bool animated = false;
     const IVec2 origin = chunkCoord * kTilemapChunkSize;
     for (i32 y = 0; y < kTilemapChunkSize; ++y) {
         for (i32 x = 0; x < kTilemapChunkSize; ++x) {
@@ -82,7 +84,10 @@ void writeChunkVertices(const TilemapChunk& chunk, IVec2 chunkCoord, Vec2 tileSi
             // Corners from integer tile coordinates, so neighboring tiles share their edges exactly.
             const Vec2 min = Vec2{origin + IVec2{x, y}} * tileSize;
             const Vec2 max = Vec2{origin + IVec2{x + 1, y + 1}} * tileSize;
-            const renderer::UvRect uv = tileset.uv(tile);
+            // An animated tile draws as the frame of the moment, with its own flip flags.
+            const TileId drawn = tileset.shown(tile, seconds);
+            animated = animated || tileset.isAnimated(tile);
+            const renderer::UvRect uv = tileset.uv(drawn);
             const Vec2 uvMin = uv.min + uvInset;
             const Vec2 uvMax = uv.max - uvInset;
             // The corner of the screen quad at (cx, cy) in the unit square (origin top-left) shows that point
@@ -101,6 +106,7 @@ void writeChunkVertices(const TilemapChunk& chunk, IVec2 chunkCoord, Vec2 tileSi
             corner(max.x, max.y, 1.0F, 0.0F);
         }
     }
+    return animated;
 }
 
 // Rounds `value` to the nearest whole multiple of 1 / pixelsPerUnit.
@@ -137,6 +143,10 @@ void extractTilemaps(ecs::SystemContext& context, RenderExtraction& extraction, 
         const std::array<u8, 4> color{unorm8(tilemap.tint.r), unorm8(tilemap.tint.g), unorm8(tilemap.tint.b),
                                       unorm8(tilemap.tint.a)};
         const u64 tag = meshTag(tilemap, textureHandle, map.tileSize);
+        // Chunks with animated tiles are made from the frame each tile shows, so they rebuild when it
+        // changes.
+        const f64 seconds = context.resource<const Time>().elapsedSeconds();
+        const u64 animatedTag = tag ^ tileset.animationPhase(seconds);
         const u64 owner = std::hash<ecs::Entity>{}(entity);
 
         for (u32 layerIndex = 0; layerIndex < map.layers.size(); ++layerIndex) {
@@ -153,11 +163,13 @@ void extractTilemaps(ecs::SystemContext& context, RenderExtraction& extraction, 
                 const renderer::ChunkMeshKey key{
                     .scope = &extraction, .owner = owner, .layer = layerIndex, .chunk = chunkCoord};
                 const renderer::ChunkMesh* mesh = cache.find(key);
-                if (mesh == nullptr || chunk.dirty || mesh->tag != tag || mesh->world != global.matrix) {
-                    writeChunkVertices(chunk, chunkCoord, map.tileSize, global.matrix, tileset, uvInset,
-                                       color, extraction.chunkVertices);
-                    Result<const renderer::ChunkMesh*> built =
-                        cache.build(key, extraction.chunkVertices, global.matrix, tag);
+                if (mesh == nullptr || chunk.dirty || mesh->tag != (mesh->animated ? animatedTag : tag) ||
+                    mesh->world != global.matrix) {
+                    const bool animated =
+                        writeChunkVertices(chunk, chunkCoord, map.tileSize, global.matrix, tileset, seconds,
+                                           uvInset, color, extraction.chunkVertices);
+                    Result<const renderer::ChunkMesh*> built = cache.build(
+                        key, extraction.chunkVertices, global.matrix, animated ? animatedTag : tag, animated);
                     if (!built) {
                         TESERRA_LOG_ERROR(LogCategory::Renderer, "Cannot build tilemap chunk ({}, {}): {}",
                                           chunkCoord.x, chunkCoord.y, built.error());

@@ -8,11 +8,14 @@
 #include <teserra/assets/mount_table.hpp>
 #include <teserra/test/memory_file_system.hpp>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
+#include <format>
 #include <map>
 #include <memory>
 #include <string>
@@ -389,6 +392,39 @@ TEST_CASE("Tiled: flipped and turned tiles keep their flags in the gids", "[asse
     const Result<TiledMap> other = parse(turned, files);
     REQUIRE(other.has_value());
     CHECK(other->findTileLayer("decor")->gid(1, 2) == (9U | kTiledGidFlipDiagonal | kTiledGidFlipY));
+}
+
+TEST_CASE("Tiled: animated tiles keep their frames, in seconds", "[assets][tiled][animation]") {
+    const auto withAnimation = [](std::string_view frames) {
+        std::string tileset(kTerrain);
+        const usize at = tileset.find(R"("id":3,)");
+        REQUIRE(at != std::string::npos);
+        tileset.insert(at, std::format(R"("animation":[{}], )", frames));
+        return tileset;
+    };
+    Files files;
+    files.byPath["assets://tiles/terrain.tsj"] =
+        withAnimation(R"({"duration":100,"tileid":3},{"duration":250,"tileid":5})");
+    const Result<TiledMap> map = parse(kLevel, files);
+    REQUIRE(map.has_value());
+    const TiledTileset& terrain = map->tilesets[0];
+    const auto tile = std::ranges::find(terrain.tiles, 3U, &TiledTile::id);
+    REQUIRE(tile != terrain.tiles.end());
+    REQUIRE(tile->animation.size() == 2);
+    CHECK(tile->animation[0].tileId == 3);
+    CHECK(tile->animation[0].seconds == Catch::Approx(0.1F));
+    CHECK(tile->animation[1].tileId == 5);
+    CHECK(tile->animation[1].seconds == Catch::Approx(0.25F));
+    CHECK(tile->properties.getBool("solid") == true); // the other properties are still there
+
+    // A frame of a tile the tileset does not have, or of no time, fails and names the tile.
+    files.byPath["assets://tiles/terrain.tsj"] = withAnimation(R"({"duration":100,"tileid":8})");
+    const Result<TiledMap> outside = parse(kLevel, files);
+    REQUIRE_FALSE(outside.has_value());
+    CHECK_THAT(outside.error().message, ContainsSubstring("tile 3"));
+    CHECK_THAT(outside.error().message, ContainsSubstring("an animation frame shows tile 8"));
+    files.byPath["assets://tiles/terrain.tsj"] = withAnimation(R"({"duration":0,"tileid":1})");
+    CHECK_FALSE(parse(kLevel, files).has_value());
 }
 
 TEST_CASE("Tiled: broken data fails with the layer and tile", "[assets][tiled]") {
