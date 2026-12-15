@@ -60,11 +60,13 @@ struct ContrastOptions {
 struct ContrastIssue {
     /// The entity with the Text.
     ecs::Entity entity{};
-    /// The ratio found, and the least it needs (ContrastOptions::normal or large).
+    /// The contrast ratio found.
     f32 ratio = 1.0F;
+    /// The least ratio it needs (ContrastOptions::normal or large).
     f32 required = kContrastAA;
-    /// The text's color and the background's, both opaque after blending.
+    /// The text's color, opaque after blending over the background.
     Color text{};
+    /// The color behind the text, opaque after blending.
     Color background{};
     /// The size of the text, in UI units per em.
     f32 size = 0.0F;
