@@ -104,13 +104,16 @@ struct TileCollision {
     /// lands on it.
     bool oneWay = false;
 
+    /// Whether every field is the same.
     friend bool operator==(const TileCollision&, const TileCollision&) = default;
 };
 
 /// The outline of a tile's shape in the tile's unit square ((0, 0) at the bottom-left corner, +Y up):
 /// `count` corners, counter-clockwise. Every shape is convex.
 struct TileOutline {
+    /// The corners, the first `count` of them used.
     std::array<Vec2, 4> corners{};
+    /// How many corners the shape has: 3 or 4.
     u32 count = 0;
 };
 
