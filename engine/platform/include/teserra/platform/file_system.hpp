@@ -43,9 +43,13 @@ public:
 
 protected:
     FileReader() = default;
+    /// Copies an implementation's base; protected, so that a FileReader is never copied apart from one.
     FileReader(const FileReader&) = default;
+    /// Copies an implementation's base, as the copy constructor does.
     FileReader& operator=(const FileReader&) = default;
+    /// Moves an implementation's base, as the copy constructor copies it.
     FileReader(FileReader&&) = default;
+    /// Moves an implementation's base, as the copy constructor copies it.
     FileReader& operator=(FileReader&&) = default;
 };
 
