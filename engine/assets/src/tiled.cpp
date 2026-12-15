@@ -183,12 +183,28 @@ Result<void> readTilesetFields(JsonValue object, std::string_view filePath, std:
             return Unexpected(
                 invalid(tileContext, std::format("the tileset has {} tiles", tileset.tileCount)));
         }
-        if (item["animation"].exists()) {
-            return Unexpected(unsupported(tileContext, "animated tiles are not supported"));
+        std::vector<TiledFrame> animation;
+        Result<void> framesRead =
+            forEachIn(item, "animation", tileContext, [&](JsonValue frame) -> Result<void> {
+                TESERRA_TRY_ASSIGN(const u32 frameTile, readCount(frame, "tileid", tileContext, 0));
+                TESERRA_TRY_ASSIGN(const u32 milliseconds, readCount(frame, "duration", tileContext, 1));
+                if (frameTile >= tileset.tileCount) {
+                    return Unexpected(
+                        invalid(tileContext,
+                                std::format("an animation frame shows tile {}, and the tileset has {} tiles",
+                                            frameTile, tileset.tileCount)));
+                }
+                animation.push_back(
+                    {.tileId = frameTile, .seconds = static_cast<f32>(milliseconds) / 1000.0F});
+                return {};
+            });
+        if (!framesRead) {
+            return framesRead;
         }
         TESERRA_TRY_ASSIGN(TiledProperties properties, readProperties(item, tileContext, filePath));
-        if (!properties.items.empty()) {
-            tileset.tiles.push_back({.id = id, .properties = std::move(properties)});
+        if (!properties.items.empty() || !animation.empty()) {
+            tileset.tiles.push_back(
+                {.id = id, .properties = std::move(properties), .animation = std::move(animation)});
         }
         return {};
     });
