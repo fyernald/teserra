@@ -66,9 +66,12 @@ Color compositeOver(Color top, Color bottom) noexcept {
 void collectContrastIssues(ecs::World& world, std::vector<ContrastIssue>& issues,
                            const ContrastOptions& options) {
     Color fallback{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
+    bool first = true;
     for (const auto& [entity, camera] : world.view<const Camera>()) {
-        fallback = camera.clearColor;
-        break;
+        if (first) {
+            fallback = camera.clearColor;
+            first = false;
+        }
     }
     collectContrastIssues(world, issues, fallback, options);
 }
