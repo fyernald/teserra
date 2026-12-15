@@ -211,9 +211,10 @@ public:
     /// `count` times, or for ever for 0.
     u32 repeater(u32 child, u32 count = 0);
     u32 cooldown(u32 child, f32 seconds);
-    /// The optional `name` of a leaf is only for debug views (BehaviorTreeDef::name()); a tree file gives its
-    /// leaves their names.
+    /// A yes or no. The optional `name` is only for debug views (BehaviorTreeDef::name()); a tree file gives
+    /// its leaves their names.
     u32 condition(BtCondition test, std::string name = {});
+    /// A task, with an optional `name` like a condition's.
     u32 action(BtAction task, std::string name = {});
 
     /// The tree with `root` as its root. The builder can go on to make another.
