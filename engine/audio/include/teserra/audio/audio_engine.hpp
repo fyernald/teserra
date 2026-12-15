@@ -98,8 +98,9 @@ struct VoiceInfo {
     VoiceHandle handle{};
     /// The bus it plays into.
     Bus bus = Bus::Effects;
-    /// Its volume and pitch, with what its start varied them by.
+    /// Its volume, with what its start varied it by.
     f32 volume = 1.0F;
+    /// Its pitch, with what its start varied it by.
     f32 pitch = 1.0F;
     /// Its priority (PlayParams::priority).
     u8 priority = 0;
@@ -107,8 +108,9 @@ struct VoiceInfo {
     bool loop = false;
     /// Whether it is positional.
     bool spatial = false;
-    /// Seconds it has played, and the length of its clip in seconds; 0 when the length is not known.
+    /// Seconds it has played.
     f32 seconds = 0.0F;
+    /// The length of its clip in seconds; 0 when the length is not known.
     f32 length = 0.0F;
 };
 
