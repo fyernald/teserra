@@ -51,16 +51,20 @@ Result<Tilemap> tilemapFromTiled(const assets::TiledMap& map, usize tilesetIndex
 
 namespace {
 
-// The properties Tiled gives `tile`; nothing when it sets none of them.
+// The properties Tiled gives `tile`; nothing when it sets none of them and has no animation.
 Result<std::optional<TileProperties>> tilePropertiesOf(const assets::TiledTileset& tileset,
                                                        const assets::TiledTile& tile) {
     const std::optional<bool> solid = tile.properties.getBool("solid");
     const std::optional<std::string_view> shapeName = tile.properties.getString("shape");
     const std::optional<bool> oneWay = tile.properties.getBool("one_way");
-    if (!solid && !shapeName && !oneWay) {
+    if (!solid && !shapeName && !oneWay && tile.animation.empty()) {
         return std::optional<TileProperties>{};
     }
     TileProperties properties{.solid = solid.value_or(false), .oneWay = oneWay.value_or(false)};
+    for (const assets::TiledFrame& frame : tile.animation) {
+        // A frame names a tile by its index in the set, from 0; a TileId counts from 1.
+        properties.animation.push_back({.tile = frame.tileId + 1, .seconds = frame.seconds});
+    }
     if (shapeName) {
         const std::optional<TileShape> shape = tileShapeNamed(*shapeName);
         if (!shape) {

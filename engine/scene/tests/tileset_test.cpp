@@ -215,3 +215,59 @@ TEST_CASE("moveInTilemap: a missing map moves freely; misuse asserts", "[scene][
     }
 #endif
 }
+
+TEST_CASE("Tileset: an animated tile shows its frames in order and starts over",
+          "[scene][tilemap][animation]") {
+    TextureFixture fixture;
+    // Four tiles; tile 1 is water that cycles 2, 3, 4 for 0.5, 0.25 and 0.25 seconds; tile 2 stays.
+    const Tileset tileset = Tileset::grid(fixture.texture({64, 16}), {.cellSize = {16, 16}},
+                                          {{.animation = {{.tile = 2, .seconds = 0.5F},
+                                                          {.tile = 3, .seconds = 0.25F},
+                                                          {.tile = 4, .seconds = 0.25F}}}})
+                                .value();
+    CHECK(tileset.hasAnimations());
+    CHECK(tileset.isAnimated(1));
+    CHECK_FALSE(tileset.isAnimated(2));
+    CHECK(tileset.shown(1, 0.0) == 2);
+    CHECK(tileset.shown(1, 0.49) == 2);
+    CHECK(tileset.shown(1, 0.5) == 3);
+    CHECK(tileset.shown(1, 0.8) == 4);
+    CHECK(tileset.shown(1, 1.0) == 2); // from the first again
+    CHECK(tileset.shown(1, 2.6) == 3);
+    CHECK(tileset.shown(1, -1.0) == 2); // before the start counts as the start
+    CHECK(tileset.shown(2, 0.7) == 2);  // a tile that does not move
+    CHECK(tileset.shown(kNoTile, 0.7) == kNoTile);
+    // The flip flags of the tile stay on the frame.
+    CHECK(tileset.shown(1 | kTileFlipX, 0.6) == (3 | kTileFlipX));
+    CHECK(tileset.isAnimated(1 | kTileFlipY));
+    // Its other properties are the tile's own.
+    CHECK_FALSE(tileset.isSolid(1));
+}
+
+TEST_CASE("Tileset: the animation phase changes only when a frame does", "[scene][tilemap][animation]") {
+    TextureFixture fixture;
+    const Tileset moving =
+        Tileset::grid(fixture.texture({64, 16}), {.cellSize = {16, 16}},
+                      {{.animation = {{.tile = 2, .seconds = 0.5F}, {.tile = 3, .seconds = 0.5F}}},
+                       {},
+                       {.animation = {{.tile = 4, .seconds = 0.3F}, {.tile = 3, .seconds = 0.3F}}}})
+            .value();
+    const Tileset still = Tileset::grid(fixture.texture({64, 16}), {.cellSize = {16, 16}}).value();
+    CHECK(still.animationPhase(1.0) == 0);
+    CHECK_FALSE(still.hasAnimations());
+    CHECK(moving.animationPhase(0.0) == moving.animationPhase(0.29));
+    CHECK(moving.animationPhase(0.29) != moving.animationPhase(0.31)); // tile 3's second frame
+    CHECK(moving.animationPhase(0.31) != moving.animationPhase(0.51)); // tile 1's
+    CHECK(moving.animationPhase(0.0) == moving.animationPhase(2.0));   // both back at their first frame
+}
+
+TEST_CASE("Tileset: frames of tiles it does not have, or of no time, are left out",
+          "[scene][tilemap][animation]") {
+    TextureFixture fixture;
+    const Tileset tileset =
+        Tileset::grid(fixture.texture({32, 16}), {.cellSize = {16, 16}},
+                      {{.animation = {{.tile = 9, .seconds = 1.0F}, {.tile = 2, .seconds = 0.0F}}}})
+            .value();
+    CHECK_FALSE(tileset.hasAnimations());
+    CHECK(tileset.shown(1, 3.0) == 1);
+}

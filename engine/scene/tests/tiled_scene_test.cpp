@@ -169,3 +169,38 @@ TEST_CASE("Tiled in a scene: the shape and one_way properties of a tile", "[scen
     CHECK_THAT(unknown.error().message,
                ContainsSubstring("Tileset 'terrain', tile 0: no tile shape is called 'ramp'"));
 }
+
+TEST_CASE("Tiled in a scene: the frames of an animated tile become its tileset's animation",
+          "[scene][tiled][animation]") {
+    assets::TiledTileset tileset{.firstGid = 1, .name = "water", .tileCount = 4};
+    // Tile 0 shows tiles 0, 1 and 2 (indices from 0) for a tenth of a second each, and is solid; tile 2 only
+    // has a frame of its own.
+    tileset.tiles.push_back({.id = 0,
+                             .properties = {{{.name = "solid", .value = true}}},
+                             .animation = {{.tileId = 0, .seconds = 0.1F},
+                                           {.tileId = 1, .seconds = 0.1F},
+                                           {.tileId = 2, .seconds = 0.1F}}});
+    tileset.tiles.push_back({.id = 2, .animation = {{.tileId = 3, .seconds = 0.5F}}});
+    test::MemoryFileSystem files;
+    const std::vector<u8> texels(usize{64} * 16 * 4, 200);
+    files.addFile("/game/assets/water.png", test::writePng(64, 16, test::PngColor::Rgba, texels));
+    assets::MountTable mounts{files};
+    REQUIRE(mounts.mount("assets", "/game/assets"));
+    const std::unique_ptr<rhi::null::NullDevice> device = rhi::null::createHeadlessDevice({});
+    assets::AssetRegistry registry{{.mounts = &mounts}};
+    REQUIRE(renderer::registerAssetLoaders(registry, *device));
+    tileset.image = "assets://water.png";
+    tileset.tileSize = {16, 16};
+    tileset.imageSize = {64, 16};
+    tileset.columns = 4;
+    const Result<Tileset> converted = tilesetFromTiled(tileset, registry, 16.0F);
+    REQUIRE(converted.has_value());
+    CHECK(converted->hasAnimations());
+    CHECK(converted->isSolid(1));
+    CHECK(converted->properties(1).animation == std::vector<TileFrame>{{.tile = 1, .seconds = 0.1F},
+                                                                       {.tile = 2, .seconds = 0.1F},
+                                                                       {.tile = 3, .seconds = 0.1F}});
+    CHECK(converted->shown(1, 0.25) == 3);
+    CHECK_FALSE(converted->isSolid(3));
+    CHECK(converted->shown(3, 0.0) == 4);
+}

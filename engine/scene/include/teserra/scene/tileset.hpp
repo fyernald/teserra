@@ -28,6 +28,17 @@
 
 namespace teserra::scene {
 
+/// A frame of an animated tile (#757): the tile of the set that shows, and for how long.
+struct TileFrame {
+    /// The tile of the same tileset that shows (1 or more, as TileId).
+    TileId tile = kNoTile;
+    /// Seconds it shows.
+    f32 seconds = 0.1F;
+
+    /// Whether two frames show the same tile for the same time.
+    friend bool operator==(const TileFrame&, const TileFrame&) = default;
+};
+
 /// What gameplay knows about a tile. More properties come with Tiled custom properties (#90).
 struct TileProperties {
     /// Blocks movement (tile queries and collision).
@@ -36,6 +47,10 @@ struct TileProperties {
     TileShape shape = TileShape::Full;
     /// A solid tile blocks only boxes that come down onto it from above (TileCollision::oneWay).
     bool oneWay = false;
+    /// The frames the tile cycles through while the game runs (water, a torch), from the first again after
+    /// the last; empty for a tile that stays as it is. The tile draws as the frame of the scene's game time;
+    /// the tile in a layer, its solidity and its other properties stay those of the tile itself.
+    std::vector<TileFrame> animation{};
 
     friend bool operator==(const TileProperties&, const TileProperties&) = default;
 };
@@ -83,10 +98,21 @@ public:
         return {
             .solid = tileProperties.solid, .shape = tileProperties.shape, .oneWay = tileProperties.oneWay};
     }
+    /// Whether any tile of the set is animated.
+    [[nodiscard]] bool hasAnimations() const noexcept { return m_animated; }
+    /// Whether `tile` is an animated tile of this set (its flip flags do not count).
+    [[nodiscard]] bool isAnimated(TileId tile) const noexcept;
+    /// The tile to draw for `tile` at game time `seconds`: the frame of its animation, with the flip flags of
+    /// `tile`; `tile` itself when it does not move.
+    [[nodiscard]] TileId shown(TileId tile, f64 seconds) const noexcept;
+    /// A number that changes whenever any animated tile of the set shows another frame, and that is 0 for a
+    /// set without animations: what a mesh built at `seconds` was made from.
+    [[nodiscard]] u64 animationPhase(f64 seconds) const noexcept;
 
 private:
     renderer::SpriteSheet m_sheet;
     std::vector<TileProperties> m_properties;
+    bool m_animated = false;
 };
 
 /// Whether the tile of `layer` at `worldPos` is solid in `tileset`.
