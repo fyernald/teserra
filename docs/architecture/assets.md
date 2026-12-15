@@ -168,7 +168,7 @@ v1 imports maps saved by [Tiled](https://www.mapeditor.org/) in its JSON format 
 
   `TiledProperties::getBool/getInt/getNumber/getString(name)` read them.
 - **Errors name what they are about**, with Tiled's tile coordinates (column, row from the top): `layer 'ground': tile (3, 2) has id 11, which is in no tileset`.
-  - `Unsupported`: infinite maps, other orientations, zstd layer data, the rotation of hexagonal maps, text objects, objects from templates (detach them in Tiled), TSX tilesets, image-collection tilesets, animated tiles and `class` properties.
+  - `Unsupported`: infinite maps, other orientations, zstd layer data, the rotation of hexagonal maps, text objects, objects from templates (detach them in Tiled), TSX tilesets, image-collection tilesets and `class` properties.
   - `InvalidData`: broken JSON, missing or mistyped fields, wrong data sizes, gids of no tileset, and paths that leave their mount point.
 - **Into a scene** (`<teserra/scene/tiled.hpp>`, with the renderer):
   - `tilemapFromTiled(map, tilesetIndex, pixelsPerUnit)` makes a `scene::Tilemap`. Rows are flipped so the bottom-left tile is (0, 0) and +Y is up (ADR-0024); pixels are divided by `pixelsPerUnit`. A tilemap uses one tileset in v1, and a tile of another tileset is `Unsupported`.

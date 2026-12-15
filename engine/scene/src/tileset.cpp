@@ -4,6 +4,8 @@
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/transform.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <utility>
 
 namespace teserra::scene {
@@ -18,6 +20,13 @@ Tileset::Tileset(renderer::SpriteSheet sheet, std::vector<TileProperties> proper
     : m_sheet(std::move(sheet)), m_properties(std::move(properties)) {
     TESERRA_ASSERT(m_properties.size() <= tileCount(), "A tileset of {} tiles got properties for {}",
                    tileCount(), m_properties.size());
+    // A frame of a tile that is not in the set, or of no time, is left out, so shown() never needs to check.
+    for (TileProperties& tile : m_properties) {
+        std::erase_if(tile.animation, [&](const TileFrame& frame) {
+            return !(frame.seconds > 0.0F) || !contains(frame.tile);
+        });
+        m_animated = m_animated || !tile.animation.empty();
+    }
 }
 
 Result<Tileset> Tileset::grid(assets::Asset<renderer::Texture> texture, const renderer::SpriteGrid& grid,
@@ -34,6 +43,57 @@ Result<Tileset> Tileset::grid(assets::Asset<renderer::Texture> texture, const re
 renderer::UvRect Tileset::uv(TileId tile) const {
     TESERRA_ASSERT(contains(tile), "Tile {} is not in a tileset of {} tiles", tile, tileCount());
     return m_sheet.uv(tileIndex(tile) - 1);
+}
+
+namespace {
+
+f32 durationOf(const std::vector<TileFrame>& frames) noexcept {
+    f32 total = 0.0F;
+    for (const TileFrame& frame : frames) {
+        total += frame.seconds;
+    }
+    return total;
+}
+
+// The index of the frame showing `seconds` into the animation of `frames`.
+usize frameAt(const std::vector<TileFrame>& frames, f64 seconds) noexcept {
+    const f64 total = durationOf(frames);
+    f64 left = std::fmod(std::max(seconds, 0.0), total);
+    for (usize i = 0; i < frames.size(); ++i) {
+        left -= frames[i].seconds;
+        if (left < 0.0) {
+            return i;
+        }
+    }
+    return frames.size() - 1;
+}
+
+} // namespace
+
+bool Tileset::isAnimated(TileId tile) const noexcept {
+    return m_animated && !properties(tile).animation.empty();
+}
+
+TileId Tileset::shown(TileId tile, f64 seconds) const noexcept {
+    if (!isAnimated(tile)) {
+        return tile;
+    }
+    const std::vector<TileFrame>& frames = properties(tile).animation;
+    return frames[frameAt(frames, seconds)].tile | (tile & kTileFlagMask);
+}
+
+u64 Tileset::animationPhase(f64 seconds) const noexcept {
+    if (!m_animated) {
+        return 0;
+    }
+    u64 phase = 0x9E3779B97F4A7C15ULL;
+    for (usize i = 0; i < m_properties.size(); ++i) {
+        if (!m_properties[i].animation.empty()) {
+            phase = (phase * 0x100000001B3ULL) ^
+                    ((static_cast<u64>(i) << 20U) | frameAt(m_properties[i].animation, seconds));
+        }
+    }
+    return phase;
 }
 
 const TileProperties& Tileset::properties(TileId tile) const noexcept {

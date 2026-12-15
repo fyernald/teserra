@@ -13,12 +13,15 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
+#include <format>
 #include <map>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace teserra;
@@ -427,6 +430,31 @@ TEST_CASE("Tiled: broken base64 layer data names the layer", "[assets][tiled][en
         "layer 'ground': tile (3, 2) has id 11, which is in no tileset");
 }
 
+TEST_CASE("Tiled: a layer larger than its data fails before the layer is allocated",
+          "[assets][tiled][encoding]") {
+    // 2147483647 x 2147483647 tiles would need 16 EiB: the data is checked against the size first.
+    const auto huge = [](std::string_view data) {
+        std::string text = groundData(data);
+        for (const auto& [from, to] :
+             {std::pair<std::string_view, std::string_view>{"\"height\":3,\n         \"id\":1",
+                                                            "\"height\":2147483647,\n         \"id\":1"},
+              {"\"width\":4,\n         \"x\":0", "\"width\":2147483647,\n         \"x\":0"}}) {
+            const usize at = text.find(from);
+            REQUIRE(at != std::string::npos);
+            text.replace(at, from.size(), to);
+        }
+        return text;
+    };
+    const std::array<std::string_view, 3> data{
+        R"("data":[1, 1, 2, 2, 1, 3, 3, 2, 4, 4, 4, 4])", R"("encoding":"base64", "data":"AQAAAA==")",
+        R"("encoding":"base64", "compression":"zlib", "data":"eNpjZGBgYARiJigGsZmhGMRnQcMAAqgAIA==")"};
+    for (const std::string_view layerData : data) {
+        const Error error = parseError(huge(layerData));
+        CHECK(error.code == ErrorCode::InvalidData);
+        CHECK_THAT(error.message, ContainsSubstring("2147483647x2147483647"));
+    }
+}
+
 TEST_CASE("Tiled: flipped and turned tiles keep their flags in the gids", "[assets][tiled][flip]") {
     // 10 flipped horizontally, 9 turned over the diagonal and flipped vertically (a quarter turn the other
     // way).
@@ -445,6 +473,39 @@ TEST_CASE("Tiled: flipped and turned tiles keep their flags in the gids", "[asse
     const Result<TiledMap> other = parse(turned, files);
     REQUIRE(other.has_value());
     CHECK(other->findTileLayer("decor")->gid(1, 2) == (9U | kTiledGidFlipDiagonal | kTiledGidFlipY));
+}
+
+TEST_CASE("Tiled: animated tiles keep their frames, in seconds", "[assets][tiled][animation]") {
+    const auto withAnimation = [](std::string_view frames) {
+        std::string tileset(kTerrain);
+        const usize at = tileset.find(R"("id":3,)");
+        REQUIRE(at != std::string::npos);
+        tileset.insert(at, std::format(R"("animation":[{}], )", frames));
+        return tileset;
+    };
+    Files files;
+    files.byPath["assets://tiles/terrain.tsj"] =
+        withAnimation(R"({"duration":100,"tileid":3},{"duration":250,"tileid":5})");
+    const Result<TiledMap> map = parse(kLevel, files);
+    REQUIRE(map.has_value());
+    const TiledTileset& terrain = map->tilesets[0];
+    const auto tile = std::ranges::find(terrain.tiles, 3U, &TiledTile::id);
+    REQUIRE(tile != terrain.tiles.end());
+    REQUIRE(tile->animation.size() == 2);
+    CHECK(tile->animation[0].tileId == 3);
+    CHECK(tile->animation[0].seconds == Catch::Approx(0.1F));
+    CHECK(tile->animation[1].tileId == 5);
+    CHECK(tile->animation[1].seconds == Catch::Approx(0.25F));
+    CHECK(tile->properties.getBool("solid") == true); // the other properties are still there
+
+    // A frame of a tile the tileset does not have, or of no time, fails and names the tile.
+    files.byPath["assets://tiles/terrain.tsj"] = withAnimation(R"({"duration":100,"tileid":8})");
+    const Result<TiledMap> outside = parse(kLevel, files);
+    REQUIRE_FALSE(outside.has_value());
+    CHECK_THAT(outside.error().message, ContainsSubstring("tile 3"));
+    CHECK_THAT(outside.error().message, ContainsSubstring("an animation frame shows tile 8"));
+    files.byPath["assets://tiles/terrain.tsj"] = withAnimation(R"({"duration":0,"tileid":1})");
+    CHECK_FALSE(parse(kLevel, files).has_value());
 }
 
 TEST_CASE("Tiled: broken data fails with the layer and tile", "[assets][tiled]") {
