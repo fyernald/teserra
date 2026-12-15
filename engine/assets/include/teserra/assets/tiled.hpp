@@ -9,7 +9,7 @@
 //   Asset<TiledMap> level = registry.load<TiledMap>("assets://maps/level1.tmj");
 //
 // Unsupported features fail the load with an Error that names them: infinite maps, other orientations,
-// compressed or base64 layer data, group and image layers, text objects and objects from templates.
+// zstd layer data, group and image layers, text objects and objects from templates.
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/assets/mount_table.hpp>

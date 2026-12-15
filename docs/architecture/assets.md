@@ -154,7 +154,7 @@ v1 imports maps saved by [Tiled](https://www.mapeditor.org/) in its JSON format 
 - **What loads:**
   - orthogonal, finite maps with their size, tile size and custom properties;
   - tilesets, embedded or external `.tsj` files read through the mount points, with their image as a virtual path resolved against the file that names it (`resolveRelativePath()`), grid (tile size, margin, spacing, columns, count) and per-tile properties;
-  - tile layers with CSV data (gids, top row first), visibility, opacity, offset and properties;
+  - tile layers with their data (gids, top row first) as CSV or as base64, plain or compressed with zlib or gzip (#588; stb_image's zlib decoder, which PNG uses, reads both, and gzip's checksum is checked), visibility, opacity, offset and properties;
   - object layers with each object's id, name, class, position, size, rotation and properties, and its `TiledObjectShape` (#588): a rectangle, an ellipse (its rectangle), a point, a polygon or a polyline (`points`, relative to the position) or a tile (`gid` with its flip flags; Tiled places it by its bottom-left corner).
 - **Properties** keep Tiled's types:
   - `bool`;
@@ -165,7 +165,7 @@ v1 imports maps saved by [Tiled](https://www.mapeditor.org/) in its JSON format 
 
   `TiledProperties::getBool/getInt/getNumber/getString(name)` read them.
 - **Errors name what they are about**, with Tiled's tile coordinates (column, row from the top): `layer 'ground': tile (3, 2) has id 11, which is in no tileset`.
-  - `Unsupported`: infinite maps, other orientations, base64 or compressed layer data, the rotation of hexagonal maps, group and image layers, text objects, objects from templates (detach them in Tiled), TSX tilesets, image-collection tilesets, animated tiles and `class` properties.
+  - `Unsupported`: infinite maps, other orientations, zstd layer data, the rotation of hexagonal maps, group and image layers, text objects, objects from templates (detach them in Tiled), TSX tilesets, image-collection tilesets, animated tiles and `class` properties.
   - `InvalidData`: broken JSON, missing or mistyped fields, wrong data sizes, gids of no tileset, and paths that leave their mount point.
 - **Into a scene** (`<teserra/scene/tiled.hpp>`, with the renderer):
   - `tilemapFromTiled(map, tilesetIndex, pixelsPerUnit)` makes a `scene::Tilemap`. Rows are flipped so the bottom-left tile is (0, 0) and +Y is up (ADR-0024); pixels are divided by `pixelsPerUnit`. A tilemap uses one tileset in v1, and a tile of another tileset is `Unsupported`.
