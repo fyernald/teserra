@@ -35,6 +35,7 @@ struct TileFrame {
     /// Seconds it shows.
     f32 seconds = 0.1F;
 
+    /// Whether two frames show the same tile for the same time.
     friend bool operator==(const TileFrame&, const TileFrame&) = default;
 };
 

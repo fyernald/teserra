@@ -53,7 +53,6 @@ struct TiledProperties {
     [[nodiscard]] std::optional<std::string_view> getString(std::string_view name) const noexcept;
 };
 
-/// A tile of a tileset with custom properties (Tiled lists only those).
 /// A frame of an animated tile (#757): another tile of the same tileset and how long it shows.
 struct TiledFrame {
     /// The tile's index in its tileset, from 0.
@@ -62,6 +61,7 @@ struct TiledFrame {
     f32 seconds = 0.0F;
 };
 
+/// A tile of a tileset with custom properties (Tiled lists only those).
 struct TiledTile {
     /// The tile's index in its tileset, from 0.
     u32 id = 0;
