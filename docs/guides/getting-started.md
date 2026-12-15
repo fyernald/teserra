@@ -263,7 +263,7 @@ Keys are physical positions named after the US layout, so `Key::W` is the key ab
 
 A release build: `cmake --workflow --preset release` builds `build/release/minimal_game.exe`. Ship the executable together with:
 
-- the DLLs next to it in `build/release` (GLFW, spdlog, fmt, yyjson);
+- the DLLs next to it in `build/release` (GLFW, spdlog, fmt, yyjson, LZ4);
 - the `assets` folder next to it;
 - the Visual C++ runtime: either the `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll` from Visual Studio's redistributable folder (`%VCToolsRedistDir%\x64\Microsoft.VC*.CRT`, set in the developer prompt) next to the executable, or ask players to install the Visual C++ Redistributable;
 - the licenses: Teserra is MIT-licensed, which asks you to include its copyright and license notice ([LICENSE](../../LICENSE)), and the libraries it uses have notices of their own ([THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)). Putting both files next to the executable covers it.

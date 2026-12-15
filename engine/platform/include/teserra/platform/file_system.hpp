@@ -7,6 +7,7 @@
 #include <teserra/core/types.hpp>
 
 #include <cstddef>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -24,6 +25,30 @@ struct FileStamp {
     friend bool operator==(const FileStamp&, const FileStamp&) = default;
 };
 
+/// A file opened for reading at any offset, from FileSystem::openRead(): reads part of a file without reading
+/// the whole of it, as a pack file reads one of its entries (ADR-0035). The file stays open until the object
+/// is destroyed. Not thread-safe: one thread reads it at a time.
+class FileReader {
+public:
+    virtual ~FileReader() = default;
+
+    /// The size of the file in bytes when it was opened.
+    [[nodiscard]] virtual u64 size() const noexcept = 0;
+
+    /// Fills `bytes` with the bytes of the file from `offset` on.
+    ///
+    /// Errors: InvalidArgument (the range ends after size()), IoFailure (reading failed, for example because
+    /// the file became shorter).
+    [[nodiscard]] virtual Result<void> read(u64 offset, std::span<std::byte> bytes) = 0;
+
+protected:
+    FileReader() = default;
+    FileReader(const FileReader&) = default;
+    FileReader& operator=(const FileReader&) = default;
+    FileReader(FileReader&&) = default;
+    FileReader& operator=(FileReader&&) = default;
+};
+
 /// Reads and writes whole files and finds the directories a game uses.
 ///
 /// Paths are UTF-8. Components are separated by `/` (on Windows `\` works too); a relative path is
@@ -38,6 +63,12 @@ public:
     /// Errors: NotFound (the file does not exist), AccessDenied, InvalidArgument (`path` is empty, not
     /// valid UTF-8 or a directory), IoFailure (reading failed).
     [[nodiscard]] virtual Result<std::vector<std::byte>> readFile(std::string_view path) = 0;
+
+    /// Opens the file at `path` for reads at any offset. The reader keeps the file open, and its error
+    /// messages name the path.
+    ///
+    /// Errors: as readFile().
+    [[nodiscard]] virtual Result<std::unique_ptr<FileReader>> openRead(std::string_view path) = 0;
 
     /// Replaces the content of the file at `path` with `bytes`, creating the file if needed. The parent
     /// directory must exist. The bytes are written to `<path>.tmp` first, which then replaces the file, so
@@ -81,6 +112,7 @@ protected:
 class NativeFileSystem final : public FileSystem {
 public:
     [[nodiscard]] Result<std::vector<std::byte>> readFile(std::string_view path) override;
+    [[nodiscard]] Result<std::unique_ptr<FileReader>> openRead(std::string_view path) override;
     [[nodiscard]] Result<void> writeFile(std::string_view path, std::span<const std::byte> bytes) override;
     [[nodiscard]] bool exists(std::string_view path) override;
     [[nodiscard]] Result<FileStamp> stamp(std::string_view path) override;
