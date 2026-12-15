@@ -1,5 +1,5 @@
 // Tiled maps in a scene: tile layers become a Tilemap with rows flipped to +Y up, the tileset becomes a
-// Tileset with "solid" tiles, and object rectangles land in the map's local space.
+// Tileset with "solid" tiles and their shapes, and object rectangles land in the map's local space.
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/assets/mount_table.hpp>
@@ -134,4 +134,38 @@ TEST_CASE("Tiled in a scene: the flip flags of a gid become the flags of the til
     CHECK(ground.tile({2, 1}) == kNoTile);
     CHECK(ground.tile({0, 0}) == 3);
     CHECK(tileIndex(ground.tile({1, 1})) == 4);
+}
+
+TEST_CASE("Tiled in a scene: the shape and one_way properties of a tile", "[scene][tiled][collision]") {
+    test::MemoryFileSystem files;
+    assets::MountTable mounts{files};
+    const std::unique_ptr<rhi::null::NullDevice> device = rhi::null::createHeadlessDevice({});
+    assets::AssetRegistry registry{{.mounts = &mounts}};
+    REQUIRE(renderer::registerAssetLoaders(registry, *device));
+
+    assets::TiledTileset source = twoRowMap().tilesets[0];
+    source.tiles = {
+        {.id = 0,
+         .properties = {{{.name = "solid", .value = true},
+                         {.name = "shape", .value = std::string("slope")}}}},
+        {.id = 3,
+         .properties = {{{.name = "solid", .value = true},
+                         {.name = "shape", .value = std::string("half-bottom")},
+                         {.name = "one_way", .value = true}}}},
+    };
+    const Result<Tileset> tileset = tilesetFromTiled(source, registry);
+    REQUIRE(tileset.has_value());
+    CHECK(tileset->collision(1) == TileCollision{.solid = true, .shape = TileShape::Slope});
+    CHECK(tileset->collision(4) ==
+          TileCollision{.solid = true, .shape = TileShape::HalfBottom, .oneWay = true});
+    CHECK(tileset->collision(2) == TileCollision{});
+    // The shape stays as drawn; the sweep turns it by the tile's flip flags.
+    CHECK(tileset->collision(1 | kTileFlipX).shape == TileShape::Slope);
+
+    source.tiles[0].properties.items[1].value = std::string("ramp");
+    const Result<Tileset> unknown = tilesetFromTiled(source, registry);
+    REQUIRE_FALSE(unknown.has_value());
+    CHECK(unknown.error().code == ErrorCode::InvalidData);
+    CHECK_THAT(unknown.error().message,
+               ContainsSubstring("Tileset 'terrain', tile 0: no tile shape is called 'ramp'"));
 }

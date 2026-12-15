@@ -169,7 +169,7 @@ v1 imports maps saved by [Tiled](https://www.mapeditor.org/) in its JSON format 
   - `InvalidData`: broken JSON, missing or mistyped fields, wrong data sizes, gids of no tileset, and paths that leave their mount point.
 - **Into a scene** (`<teserra/scene/tiled.hpp>`, with the renderer):
   - `tilemapFromTiled(map, tilesetIndex, pixelsPerUnit)` makes a `scene::Tilemap`. Rows are flipped so the bottom-left tile is (0, 0) and +Y is up (ADR-0024); pixels are divided by `pixelsPerUnit`. A tilemap uses one tileset in v1, and a tile of another tileset is `Unsupported`.
-  - `tilesetFromTiled(tileset, registry)` makes a `scene::Tileset` from the tileset's image and grid; a tile's bool property `solid` becomes `TileProperties::solid`.
+  - `tilesetFromTiled(tileset, registry)` makes a `scene::Tileset` from the tileset's image and grid; a tile's bool property `solid` becomes `TileProperties::solid`, its string property `shape` (`full`, `half-bottom`, `half-top`, `half-left`, `half-right`, `slope`, `slope-low`, `slope-high`) becomes `TileProperties::shape`, and its bool property `one_way` becomes `TileProperties::oneWay` (#587). A shape with another name fails with `InvalidData` naming the tileset and the tile.
   - `tiledObjectBounds(map, object)` places an object's rectangle in the map's local space.
 
 ## Image decoding

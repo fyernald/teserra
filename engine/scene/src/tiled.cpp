@@ -2,6 +2,8 @@
 
 #include <teserra/renderer/assets.hpp>
 
+#include <optional>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -47,18 +49,45 @@ Result<Tilemap> tilemapFromTiled(const assets::TiledMap& map, usize tilesetIndex
     return tilemap;
 }
 
+namespace {
+
+// The properties Tiled gives `tile`; nothing when it sets none of them.
+Result<std::optional<TileProperties>> tilePropertiesOf(const assets::TiledTileset& tileset,
+                                                       const assets::TiledTile& tile) {
+    const std::optional<bool> solid = tile.properties.getBool("solid");
+    const std::optional<std::string_view> shapeName = tile.properties.getString("shape");
+    const std::optional<bool> oneWay = tile.properties.getBool("one_way");
+    if (!solid && !shapeName && !oneWay) {
+        return std::optional<TileProperties>{};
+    }
+    TileProperties properties{.solid = solid.value_or(false), .oneWay = oneWay.value_or(false)};
+    if (shapeName) {
+        const std::optional<TileShape> shape = tileShapeNamed(*shapeName);
+        if (!shape) {
+            return fail(ErrorCode::InvalidData, Module::Scene,
+                        "Tileset '{}', tile {}: no tile shape is called '{}' (full, half-bottom, half-top, "
+                        "half-left, half-right, slope, slope-low, slope-high)",
+                        tileset.name, tile.id, *shapeName);
+        }
+        properties.shape = *shape;
+    }
+    return std::optional<TileProperties>{properties};
+}
+
+} // namespace
+
 Result<Tileset> tilesetFromTiled(const assets::TiledTileset& tileset, assets::AssetRegistry& registry,
                                  f32 pixelsPerUnit) {
     std::vector<TileProperties> properties;
     for (const assets::TiledTile& tile : tileset.tiles) {
-        const std::optional<bool> solid = tile.properties.getBool("solid");
-        if (!solid) {
+        TESERRA_TRY_ASSIGN(const std::optional<TileProperties> read, tilePropertiesOf(tileset, tile));
+        if (!read) {
             continue;
         }
         if (properties.size() <= tile.id) {
             properties.resize(static_cast<usize>(tile.id) + 1);
         }
-        properties[tile.id].solid = *solid;
+        properties[tile.id] = *read;
     }
     return Tileset::grid(registry.load<renderer::Texture>(tileset.image),
                          {.cellSize = tileset.tileSize,

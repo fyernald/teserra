@@ -33,8 +33,11 @@ namespace teserra::scene {
                                                f32 pixelsPerUnit = renderer::kDefaultPixelsPerUnit);
 
 /// `tileset` as a Tileset: its image loaded from `registry` as a texture, cut into the tileset's grid (tile
-/// size, margin, spacing, tile count). A tile's bool property "solid" becomes TileProperties::solid. A
-/// missing image gives the texture's fallback, like any texture. Errors: those of Tileset::grid().
+/// size, margin, spacing, tile count). A tile's properties become its TileProperties (ADR-0036): the bool
+/// "solid", the string "shape" (a name of tileShapeName(): "full", "slope", "half-bottom" and the others) and
+/// the bool "one_way". Tiled's collision objects of a tile are not read. A missing image gives the texture's
+/// fallback, like any texture. Errors: InvalidData for a shape of another name, naming the tileset and the
+/// tile; those of Tileset::grid().
 [[nodiscard]] Result<Tileset> tilesetFromTiled(const assets::TiledTileset& tileset,
                                                assets::AssetRegistry& registry,
                                                f32 pixelsPerUnit = renderer::kDefaultPixelsPerUnit);
