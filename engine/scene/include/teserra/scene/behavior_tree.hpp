@@ -37,6 +37,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <variant>
 #include <vector>
@@ -87,11 +88,17 @@ public:
     void clear() noexcept { m_count = 0; }
     [[nodiscard]] usize size() const noexcept { return m_count; }
 
-private:
+    /// One key and its value.
     struct Entry {
+        /// The key, as the game numbered it.
         u32 key = 0;
+        /// What the key holds.
         Value value;
     };
+    /// What is set, in the order the keys were first set (for a debug view).
+    [[nodiscard]] std::span<const Entry> entries() const noexcept { return {m_entries.data(), m_count}; }
+
+private:
     [[nodiscard]] const Value* find(u32 key) const noexcept;
     bool setValue(u32 key, Value value) noexcept;
 
@@ -163,10 +170,16 @@ public:
     [[nodiscard]] const std::vector<BtScore>& scores() const noexcept { return m_scores; }
     /// The node to tick first.
     [[nodiscard]] u32 root() const noexcept { return m_root; }
+    /// The name of a node (#686): the name a leaf was given when it was built or read from a file, for a
+    /// debug view; empty for a node without one and for an index that is not a node.
+    [[nodiscard]] std::string_view name(u32 node) const noexcept {
+        return node < m_names.size() ? std::string_view(m_names[node]) : std::string_view{};
+    }
 
 private:
     friend class BehaviorTreeBuilder;
     std::vector<BtNode> m_nodes;
+    std::vector<std::string> m_names;
     std::vector<u32> m_children;
     std::vector<BtScore> m_scores;
     u32 m_root = 0;
@@ -198,16 +211,20 @@ public:
     /// `count` times, or for ever for 0.
     u32 repeater(u32 child, u32 count = 0);
     u32 cooldown(u32 child, f32 seconds);
-    u32 condition(BtCondition test);
-    u32 action(BtAction task);
+    /// The optional `name` of a leaf is only for debug views (BehaviorTreeDef::name()); a tree file gives its
+    /// leaves their names.
+    u32 condition(BtCondition test, std::string name = {});
+    u32 action(BtAction task, std::string name = {});
 
     /// The tree with `root` as its root. The builder can go on to make another.
     [[nodiscard]] BehaviorTreeDef build(u32 root) const;
 
 private:
     u32 decorator(BtNodeType type, u32 child, f32 value);
+    u32 add(const BtNode& node, std::string name = {});
 
     std::vector<BtNode> m_nodes;
+    std::vector<std::string> m_names;
     std::vector<u32> m_children;
     std::vector<BtScore> m_scores;
 };

@@ -98,7 +98,7 @@ Result<u32> Parser::node(const JsonValue& json, const std::string& where, int de
             return fail(ErrorCode::NotFound, Module::Scene, "{}: there is no action '{}'", where,
                         name.value_or(""));
         }
-        return builder.action(function);
+        return builder.action(function, std::string(*name));
     }
     if (*type == "condition") {
         const BtCondition function = name ? registry.condition(*name) : nullptr;
@@ -106,7 +106,7 @@ Result<u32> Parser::node(const JsonValue& json, const std::string& where, int de
             return fail(ErrorCode::NotFound, Module::Scene, "{}: there is no condition '{}'", where,
                         name.value_or(""));
         }
-        return builder.condition(function);
+        return builder.condition(function, std::string(*name));
     }
     if (*type == "wait") {
         const std::optional<f64> seconds = json["seconds"].asNumber();
