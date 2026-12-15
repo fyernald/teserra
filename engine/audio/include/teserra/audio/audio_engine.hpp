@@ -175,6 +175,18 @@ public:
     void setBusMuted(Bus bus, bool muted);
     /// Whether a bus is silenced (setBusMuted()).
     [[nodiscard]] bool isBusMuted(Bus bus) const noexcept;
+    /// A low-pass filter on a bus (#773, part of #593): only sound below `cutoffHz` passes, which muffles it,
+    /// as under water or behind a wall. 0 turns it off and takes it out of the signal path. The cutoff is
+    /// kept from 20 Hz to 45 % of the sample rate and can change while the bus plays. Music and Effects only:
+    /// Master has no filter (asserted), so a mix that is all muffled sets both.
+    void setBusLowPass(Bus bus, f32 cutoffHz);
+    /// A bus's low-pass cutoff in Hz, as last set (and kept in range); 0 for off.
+    [[nodiscard]] f32 busLowPass(Bus bus) const noexcept;
+    /// A high-pass filter on a bus: only sound above `cutoffHz` passes, which thins it, as through a radio.
+    /// Otherwise like setBusLowPass().
+    void setBusHighPass(Bus bus, f32 cutoffHz);
+    /// A bus's high-pass cutoff in Hz, as last set (and kept in range); 0 for off.
+    [[nodiscard]] f32 busHighPass(Bus bus) const noexcept;
 
     /// Reclaims the voices that ended, which makes their handles stale. Call it once per frame.
     void update();
