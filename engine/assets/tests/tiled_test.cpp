@@ -757,6 +757,11 @@ TEST_CASE("Tiled: the layers of groups take their groups' names, offsets, opacit
     CHECK(spawns->tint.g == Approx(0.1328683F));
     CHECK(spawns->tint.b == Approx(0.0030353F));
     CHECK(spawns->tint.a == 1.0F);
+
+    // The sky is under the hills, and both are under the spawns.
+    CHECK(sky.order == 0);
+    CHECK(tiles.order == 1);
+    CHECK(spawns->order == 2);
 }
 
 TEST_CASE("Tiled: an image layer without an image loads with an empty path", "[assets][tiled][layers]") {

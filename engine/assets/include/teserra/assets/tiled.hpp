@@ -156,6 +156,9 @@ struct TiledTileLayer {
     Vec2 parallax{1.0F};
     /// The color its tiles are multiplied by, from Tiled's sRGB "#AARRGGBB", as a linear Color.
     Color tint{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    /// The layer's place among all the map's tile, object and image layers, bottom first from 0: how layers
+    /// of different kinds stack.
+    u32 order = 0;
     TiledProperties properties{};
 
     /// The gid at column `x`, row `y` (row 0 at the top).
@@ -209,6 +212,8 @@ struct TiledObjectLayer {
     Vec2 parallax{1.0F};
     /// The color its tile objects are multiplied by, as TiledTileLayer::tint.
     Color tint{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    /// As TiledTileLayer::order.
+    u32 order = 0;
     TiledProperties properties{};
 };
 
@@ -232,6 +237,8 @@ struct TiledImageLayer {
     Vec2 parallax{1.0F};
     /// As TiledTileLayer::tint.
     Color tint{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    /// As TiledTileLayer::order.
+    u32 order = 0;
     /// The layer's custom properties.
     TiledProperties properties{};
 };
@@ -243,7 +250,8 @@ struct TiledMap {
     /// Width and height of a tile in pixels.
     UVec2 tileSize{0U};
     std::vector<TiledTileset> tilesets{};
-    /// Each kind in the file's order, bottom layer first, with the layers of groups in their place.
+    /// Each kind in the file's order, bottom layer first, with the layers of groups in their place; `order`
+    /// stacks the kinds.
     std::vector<TiledTileLayer> tileLayers{};
     std::vector<TiledObjectLayer> objectLayers{};
     /// The image layers, as the tile layers.

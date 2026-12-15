@@ -650,18 +650,24 @@ Result<void> readLayers(JsonValue parent, std::string_view context, TiledMap& ma
                         const LayerFields* group, usize depth) {
     return forEachIn(parent, "layers", context, [&](JsonValue layer) -> Result<void> {
         TESERRA_TRY_ASSIGN(const std::string type, readString(layer, "type", "a layer"));
+        // Groups are flattened, so the layers read so far are the ones below this one.
+        const auto order =
+            static_cast<u32>(map.tileLayers.size() + map.objectLayers.size() + map.imageLayers.size());
         if (type == "tilelayer") {
             TESERRA_TRY_ASSIGN(TiledTileLayer tiles, readTileLayer(layer, map, mapPath, group));
+            tiles.order = order;
             map.tileLayers.push_back(std::move(tiles));
             return {};
         }
         if (type == "objectgroup") {
             TESERRA_TRY_ASSIGN(TiledObjectLayer objects, readObjectLayer(layer, map, mapPath, group));
+            objects.order = order;
             map.objectLayers.push_back(std::move(objects));
             return {};
         }
         if (type == "imagelayer") {
             TESERRA_TRY_ASSIGN(TiledImageLayer image, readImageLayer(layer, mapPath, group));
+            image.order = order;
             map.imageLayers.push_back(std::move(image));
             return {};
         }

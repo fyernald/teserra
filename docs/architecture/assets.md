@@ -157,7 +157,7 @@ v1 imports maps saved by [Tiled](https://www.mapeditor.org/) in its JSON format 
   - tile layers with their data (gids, top row first) as CSV or as base64, plain or compressed with zlib or gzip (#588; stb_image's zlib decoder, which PNG uses, reads both, and gzip's checksum is checked), visibility, opacity, offset and properties;
   - object layers with each object's id, name, class, position, size, rotation and properties, and its `TiledObjectShape` (#588): a rectangle, an ellipse (its rectangle), a point, a polygon or a polyline (`points`, relative to the position) or a tile (`gid` with its flip flags; Tiled places it by its bottom-left corner);
   - image layers (`TiledImageLayer`, #588) with their image as a resolved virtual path and whether it repeats along x and y;
-  - for every layer, its visibility, opacity, offset, parallax factor and tint (Tiled's sRGB `#AARRGGBB` as a linear `Color`, #588);
+  - for every layer, its visibility, opacity, offset, parallax factor and tint (Tiled's sRGB `#AARRGGBB` as a linear `Color`, #588), and its `order` among all the map's layers, bottom first, which stacks tile, object and image layers;
   - group layers (#588), flattened: a layer in a group is named by its groups and its own name (`background/hills`), is visible only if its groups are, adds their offsets to its own and multiplies its opacity, parallax factor and tint by theirs, as Tiled draws it. A group's own properties are not kept, and groups nested more than 64 deep are `InvalidData`.
 - **Properties** keep Tiled's types:
   - `bool`;
