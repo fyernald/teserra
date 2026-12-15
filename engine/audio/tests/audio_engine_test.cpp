@@ -423,3 +423,36 @@ TEST_CASE("AudioEngine: pitch and volume vary within their share, the same for t
     }
     CHECK(a[0] != a[2]);
 }
+
+TEST_CASE("AudioEngine: voices lists the playing voices, the oldest first, with their settings",
+          "[audio][engine]") {
+    const auto engine = offlineEngine();
+    CHECK(engine->voices().empty());
+    const AudioClip clip = constantClip(0.5F, 48'000); // one second
+    const VoiceHandle music =
+        engine->play(clip, {.volume = 0.5F, .pitch = 2.0F, .loop = true, .bus = Bus::Music, .priority = 200});
+    const VoiceHandle effect = engine->play(clip, {.spatial = true});
+    const AudioClip shortClip = constantClip(0.5F, 100);
+    engine->play(shortClip); // ends within the first render
+
+    render(*engine, 4800);
+    const std::vector<VoiceInfo> voices = engine->voices();
+    REQUIRE(voices.size() == 2); // the short one has ended
+    CHECK(voices[0].handle == music);
+    CHECK(voices[0].bus == Bus::Music);
+    CHECK(voices[0].volume == Approx(0.5F));
+    CHECK(voices[0].pitch == Approx(2.0F));
+    CHECK(voices[0].priority == 200);
+    CHECK(voices[0].loop);
+    CHECK_FALSE(voices[0].spatial);
+    CHECK(voices[0].seconds > 0.0F);
+    CHECK(voices[0].length == Approx(1.0F).margin(0.05));
+    CHECK(voices[1].handle == effect);
+    CHECK(voices[1].bus == Bus::Effects);
+    CHECK(voices[1].spatial);
+    CHECK_FALSE(voices[1].loop);
+
+    engine->stop(music);
+    REQUIRE(engine->voices().size() == 1);
+    CHECK(engine->voices()[0].handle == effect);
+}

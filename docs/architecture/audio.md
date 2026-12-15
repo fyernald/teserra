@@ -71,6 +71,8 @@ engine->setBusMuted(audio::Bus::Master, true);   // everything off
 - `setBusVolume()` (linear, default 1) multiplies with the voices' own volumes and with Master's: a voice at 0.8 on Music at 0.5 with Master at 0.5 plays at 0.2. `setBusMuted()` silences a bus and keeps its volume; its voices go on playing silently.
 - The buses are miniaudio sound groups (Master is the engine's own volume). User-defined buses are future work.
 
+**A debug view** (#775, part of #593). `voices()` lists the voices that are playing, the oldest first, as `VoiceInfo` (handle, bus, volume, pitch, priority, loop, spatial, seconds played and the clip's length); it allocates, so it is for a window. The debug UI's **Audio** window (`debugui::AudioWindow`, [public-api.md](public-api.md)) shows the output, a table of the buses with a volume slider, a mute box and the voices on each (editing them changes the engine, to try a mix), and a table of the voices with a progress bar each.
+
 ## The mixer
 
 `<teserra/audio/mixer.hpp>` (#706, part of #593). The engine's buses have a linear volume and a mute; an `AudioMixer` changes them smoothly, on top of the engine and without changing how it mixes. Call `update(engine, deltaSeconds)` once a frame: every fade moves by the frame and is written to the engine, along an S-shaped curve that starts and ends flat, so a level never steps (a step is a click).
