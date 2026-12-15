@@ -156,6 +156,7 @@ struct TiledObject {
     std::string name{};
     /// The object's class (Tiled 1.9+) or type.
     std::string type{};
+    /// What Tiled draws it as, which says which of `size`, `points` and `gid` it uses.
     TiledObjectShape shape = TiledObjectShape::Rectangle;
     /// The rectangle's top-left corner; the first point of a polygon or polyline is often here. For a tile,
     /// the bottom-left corner, as Tiled places tile objects.
