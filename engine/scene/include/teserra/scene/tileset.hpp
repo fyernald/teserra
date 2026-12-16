@@ -43,6 +43,10 @@ struct TileFrame {
 struct TileProperties {
     /// Blocks movement (tile queries and collision).
     bool solid = false;
+    /// The part of a solid tile that collides, as drawn (ADR-0036): the tile's flip flags turn it.
+    TileShape shape = TileShape::Full;
+    /// A solid tile blocks only boxes that come down onto it from above (TileCollision::oneWay).
+    bool oneWay = false;
     /// The frames the tile cycles through while the game runs (water, a torch), from the first again after
     /// the last; empty for a tile that stays as it is. The tile draws as the frame of the scene's game time;
     /// the tile in a layer, its solidity and its other properties stay those of the tile itself.
@@ -87,6 +91,13 @@ public:
 
     [[nodiscard]] bool isSolid(TileId tile) const noexcept { return properties(tile).solid; }
 
+    /// How `tile` meets moving boxes: the callback that moveAgainstTiles() and pushOutOfTiles() take. Its
+    /// shape is the drawn one; the sweep turns it by the flip flags of `tile`.
+    [[nodiscard]] TileCollision collision(TileId tile) const noexcept {
+        const TileProperties& tileProperties = properties(tile);
+        return {
+            .solid = tileProperties.solid, .shape = tileProperties.shape, .oneWay = tileProperties.oneWay};
+    }
     /// Whether any tile of the set is animated.
     [[nodiscard]] bool hasAnimations() const noexcept { return m_animated; }
     /// Whether `tile` is an animated tile of this set (its flip flags do not count).
@@ -110,18 +121,19 @@ private:
     return tileset.isSolid(query.tileAt(layer, worldPos));
 }
 
-/// Whether `worldBox` overlaps a solid tile of `layer` (see TilemapQuery::tileRange() for what overlaps).
+/// Whether `worldBox` overlaps a solid tile of `layer` (see TilemapQuery::tileRange() for what overlaps): by
+/// whole tiles, whatever their shapes.
 [[nodiscard]] inline bool overlapsSolid(const TilemapQuery& query, const TilemapLayer& layer,
                                         const Tileset& tileset, const Aabb& worldBox) {
     return query.anyOverlapping(layer, worldBox, [&](TileId tile) { return tileset.isSolid(tile); });
 }
 
 /// Moves `box` by `delta` against the solid tiles of `tileset` in the layer named `layerName` of the Tilemap
-/// on `map`, placed by the map's GlobalTransform: moveAgainstTiles() with the query and the layer looked up,
-/// in one call. If `map` is not alive or has no Tilemap or GlobalTransform (a level being torn down), the box
-/// moves freely: the whole delta, no hits. A map without a layer of that name asserts, since a misspelled
-/// name would otherwise let everything walk through walls. The system needs reads<Tilemap>() and
-/// reads<GlobalTransform>().
+/// on `map`, placed by the map's GlobalTransform: moveAgainstTiles() with the query, the layer and the tiles'
+/// shapes (Tileset::collision()), in one call. If `map` is not alive or has no Tilemap or GlobalTransform (a
+/// level being torn down), the box moves freely: the whole delta, no hits. A map without a layer of that name
+/// asserts, since a misspelled name would otherwise let everything walk through walls. The system needs
+/// reads<Tilemap>() and reads<GlobalTransform>().
 [[nodiscard]] MoveResult moveInTilemap(ecs::SystemContext& context, ecs::Entity map,
                                        std::string_view layerName, const Tileset& tileset, const Aabb& box,
                                        Vec2 delta);

@@ -48,7 +48,7 @@ public:
 };
 ```
 
-- Loaders are registered per type: `assets.registerLoader<Texture>(std::make_unique<TextureLoader>(device))`. The **renderer** registers `Texture`, `Shader` and `Material` loaders (it owns the `rhi::Device`). The asset module itself provides `ImageData` (stb_image) and `TiledMap` ([Tiled maps](#tiled-maps)); the scene layer turns a `TiledMap` into a `Tilemap` and a `Tileset`.
+- Loaders are registered per type: `assets.registerLoader<Texture>(std::make_unique<TextureLoader>(device))`. The **renderer** registers `Texture`, `Shader` and `Material` loaders (it owns the `rhi::Device`). The asset module itself provides `ImageData` (stb_image), `TiledMap` ([Tiled maps](#tiled-maps)) and `GltfModel` ([glTF models](#gltf-models)); the scene layer turns a `TiledMap` into a `Tilemap` and a `Tileset`.
 - `AssetLoadContext` provides file access through mount points, the ability to load dependencies (`ctx.load<Texture>(path)`), and the asset's import settings (sRGB, filtering, `pixelsPerUnit`) from an optional sidecar `<file>.asset.json` (v1: optional, defaults apply).
 - Loaders return `Result<T>`. A failure is logged once with the path, and the handle resolves to a **fallback asset** (magenta/black checkerboard texture, error shader, empty tileset), so a missing file never crashes a game in development.
 - **Today** (`<teserra/assets/asset_registry.hpp>`, #81): `AssetLoader<T>`, `AssetLoadContext` (`path()`, `load<T>()` for dependencies, `readFile()` for other files) and `AssetRegistry::registerLoader<T>()` / `load<T>(path)`.
@@ -152,10 +152,13 @@ JSON source formats are read through a read-only view in `<teserra/assets/json.h
 v1 imports maps saved by [Tiled](https://www.mapeditor.org/) in its JSON format (#90): `assets::TiledMap` (`<teserra/assets/tiled.hpp>`) from `.tmj` files, through `TiledMapLoader`, which the App registers.
 
 - **What loads:**
-  - orthogonal, finite maps with their size, tile size and custom properties;
+  - orthogonal, finite maps with their size, tile size, parallax origin and custom properties;
   - tilesets, embedded or external `.tsj` files read through the mount points, with their image as a virtual path resolved against the file that names it (`resolveRelativePath()`), grid (tile size, margin, spacing, columns, count) and per-tile properties;
-  - tile layers with CSV data (gids, top row first), visibility, opacity, offset and properties;
-  - object layers with each object's id, name, class, position, size, rotation and properties, and its `TiledObjectShape` (#588): a rectangle, an ellipse (its rectangle), a point, a polygon or a polyline (`points`, relative to the position) or a tile (`gid` with its flip flags; Tiled places it by its bottom-left corner).
+  - tile layers with their data (gids, top row first) as CSV or as base64, plain or compressed with zlib or gzip (#588; stb_image's zlib decoder, which PNG uses, reads both, and gzip's checksum is checked), visibility, opacity, offset and properties;
+  - object layers with each object's id, name, class, position, size, rotation and properties, and its `TiledObjectShape` (#588): a rectangle, an ellipse (its rectangle), a point, a polygon or a polyline (`points`, relative to the position) or a tile (`gid` with its flip flags; Tiled places it by its bottom-left corner);
+  - image layers (`TiledImageLayer`, #588) with their image as a resolved virtual path and whether it repeats along x and y;
+  - for every layer, its visibility, opacity, offset, parallax factor and tint (Tiled's sRGB `#AARRGGBB` as a linear `Color`, #588), and its `order` among all the map's layers, bottom first, which stacks tile, object and image layers;
+  - group layers (#588), flattened: a layer in a group is named by its groups and its own name (`background/hills`), is visible only if its groups are, adds their offsets to its own and multiplies its opacity, parallax factor and tint by theirs, as Tiled draws it. A group's own properties are not kept, and groups nested more than 64 deep are `InvalidData`.
 - **Properties** keep Tiled's types:
   - `bool`;
   - `int` and `object` as `i64`;
@@ -165,12 +168,27 @@ v1 imports maps saved by [Tiled](https://www.mapeditor.org/) in its JSON format 
 
   `TiledProperties::getBool/getInt/getNumber/getString(name)` read them.
 - **Errors name what they are about**, with Tiled's tile coordinates (column, row from the top): `layer 'ground': tile (3, 2) has id 11, which is in no tileset`.
-  - `Unsupported`: infinite maps, other orientations, base64 or compressed layer data, the rotation of hexagonal maps, group and image layers, text objects, objects from templates (detach them in Tiled), TSX tilesets, image-collection tilesets and `class` properties.
+  - `Unsupported`: infinite maps, other orientations, zstd layer data, the rotation of hexagonal maps, text objects, objects from templates (detach them in Tiled), TSX tilesets, image-collection tilesets and `class` properties.
   - `InvalidData`: broken JSON, missing or mistyped fields, wrong data sizes, gids of no tileset, and paths that leave their mount point.
 - **Into a scene** (`<teserra/scene/tiled.hpp>`, with the renderer):
   - `tilemapFromTiled(map, tilesetIndex, pixelsPerUnit)` makes a `scene::Tilemap`. Rows are flipped so the bottom-left tile is (0, 0) and +Y is up (ADR-0024); pixels are divided by `pixelsPerUnit`. A tilemap uses one tileset in v1, and a tile of another tileset is `Unsupported`.
-  - `tilesetFromTiled(tileset, registry)` makes a `scene::Tileset` from the tileset's image and grid; a tile's bool property `solid` becomes `TileProperties::solid`.
+  - `tilesetFromTiled(tileset, registry)` makes a `scene::Tileset` from the tileset's image and grid; a tile's bool property `solid` becomes `TileProperties::solid`, its string property `shape` (`full`, `half-bottom`, `half-top`, `half-left`, `half-right`, `slope`, `slope-low`, `slope-high`) becomes `TileProperties::shape`, and its bool property `one_way` becomes `TileProperties::oneWay` (#587). A shape with another name fails with `InvalidData` naming the tileset and the tile.
   - `tiledObjectBounds(map, object)` places the box around an object in the map's local space, whatever its shape, and `tiledPointInMap(map, pixels)` turns one of Tiled's positions (an object's position plus one of its points: a patrol path, the corners of a zone) into it.
+
+## glTF models
+
+2D skeletal characters are imported from glTF 2.0 ([ADR-0038](../adr/0038-skeletal-animation-gltf.md), #589): `assets::GltfModel` (`<teserra/assets/gltf.hpp>`) from `.glb` and `.gltf` files, through `GltfModelLoader`, which the App registers. It is read on the [JSON view](#json), with no glTF library, and holds the model as glTF describes it, in glTF's units (right-handed, +Y up, as the engine's world).
+
+- **What loads:**
+  - the buffers of a `.glb`'s binary chunk, of files next to a `.gltf` (read through the mount points, with `%20` and other escapes decoded) and of base64 `data:` URIs;
+  - the one skin's joints (`GltfJoint`), ordered so a parent comes before its children, each with its parent joint, the transforms of the nodes between it and that parent that are not joints (`parentOffset`, such as Blender's armature), its rest translation, rotation and scale and its inverse bind matrix;
+  - the parts (`GltfPart`): each triangle primitive of the scene's mesh nodes, in the scene's order, with positions, texture coordinates, four joints and weights per vertex (normalized to add up to 1), indices, and its material's base color factor and texture. A mesh under a joint with no skin of its own (a cutout part) is put into the bind pose and weighted to that joint, so every part is skinned the same way;
+  - images (`GltfImage`) as a resolved virtual path, or as bytes with their MIME type when they are in a data URI or a buffer view;
+  - animations (`GltfAnimation`) of the joints' translation, rotation (x, y, z, w, normalized) and scale with linear or step keys, their duration (the last key) and their events, from `extras.events` (`[{"t": 0.4, "name": "footstep"}]`), sorted by time.
+- **Ignored**, because a 2D character looks the same without them: cameras, lights, normals, tangents, other materials' values and texture samplers.
+- **Errors name what they are about**: `mesh 'body': vertex 4 names joint 9, but the skin has 6`.
+  - `Unsupported`: glTF 1.0, required extensions, a model with no skin or with more than one, primitives other than triangles, morph targets, more than four joints per vertex, sparse accessors, a mesh that is neither skinned nor under a joint, joints placed by a matrix, cubic spline keys, channels of nodes that are not joints, and URIs other than files next to the model and base64 data.
+  - `InvalidData`: broken JSON or `.glb` chunks, missing or mistyped fields, indices out of range, accessors that do not fit their buffers, vertices without weight, keys whose times do not increase, and paths that leave their mount point.
 
 ## Image decoding
 
@@ -245,13 +263,13 @@ An asset file edited while the game runs shows up in the game within half a seco
 | `Texture` | The new texels are written into the same GPU texture, and its mips are generated again, so every copy of its handle (`SpriteRenderer::texture`, materials, tilesets) shows the change. A new size, color space or mip setting cannot be made in place: it is refused with a message until the game restarts. |
 | `ImageData` | Decoded again into the same object. |
 | `SpriteSheet`, `AnimationClip` | Parsed again into the same object (#437): sprites animating them show the new regions, frames and timing on the next frame. Sprites that copied a sheet region by hand keep their UVs. |
-| `Shader`, `Material`, `MaterialInstance`, `TiledMap`, `AudioClip` | Not yet. Pipelines and bind groups built from shaders and materials would need rebuilding, and a sound may be playing while it changes. |
+| `Shader`, `Material`, `MaterialInstance`, `TiledMap`, `GltfModel`, `AudioClip` | Not yet. Pipelines and bind groups built from shaders and materials would need rebuilding, and a sound may be playing while it changes. |
 
 - **Why polling, not change notifications:** comparing stamps of the files that are loaded needs no OS API (ReadDirectoryChangesW, inotify), handles editors that save by replacing the file, and costs two `stat`s per asset every 250 ms. The editor will need notifications for new and renamed files in whole directories. They can feed the same `reload()` path later.
 
 ## Importing vs runtime formats
 
-v1 loads **source formats** directly to keep the pipeline small: PNG via stb_image, shaders as `.tshader` produced at build time ([ADR-0017](../adr/0017-shader-pipeline.md)), Tiled maps as JSON. This is fine for 2D and for v0.1 load times. The future cooker converts sources into runtime formats in a build step without changing the runtime API, because loaders are selected by asset type and extension.
+v1 loads **source formats** directly to keep the pipeline small: PNG via stb_image, shaders as `.tshader` produced at build time ([ADR-0017](../adr/0017-shader-pipeline.md)), Tiled maps as JSON, characters as glTF. This is fine for 2D and for v0.1 load times. The future cooker converts sources into runtime formats in a build step without changing the runtime API, because loaders are selected by asset type and extension.
 
 ## Lifetime diagram
 

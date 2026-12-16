@@ -64,6 +64,7 @@ struct Voice {
     // What a new voice compares to take this one's place: the priority, then the order of starting.
     u8 priority = 0;
     u64 order = 0;
+    Bus bus = Bus::Effects;
 };
 
 struct AudioEngine::Impl {
@@ -467,6 +468,31 @@ u32 AudioEngine::voiceCount() const noexcept {
     return m_impl->voiceCapacity - static_cast<u32>(m_impl->freeVoices.size());
 }
 
+std::vector<VoiceInfo> AudioEngine::voices() const {
+    std::vector<VoiceInfo> infos;
+    infos.reserve(voiceCount());
+    for (u32 index = 0; index < m_impl->voiceCapacity; ++index) {
+        const Voice& voice = m_impl->voices[index];
+        if (voice.handle.isNull() || ma_sound_at_end(&voice.sound) == MA_TRUE) {
+            continue;
+        }
+        VoiceInfo info{.handle = voice.handle,
+                       .bus = voice.bus,
+                       .volume = ma_sound_get_volume(&voice.sound),
+                       .pitch = ma_sound_get_pitch(&voice.sound),
+                       .priority = voice.priority,
+                       .loop = ma_sound_is_looping(&voice.sound) == MA_TRUE,
+                       .spatial = ma_sound_is_spatialization_enabled(&voice.sound) == MA_TRUE};
+        f32 seconds = 0.0F;
+        f32 length = 0.0F;
+        info.seconds = ma_sound_get_cursor_in_seconds(&voice.sound, &seconds) == MA_SUCCESS ? seconds : 0.0F;
+        info.length = ma_sound_get_length_in_seconds(&voice.sound, &length) == MA_SUCCESS ? length : 0.0F;
+        infos.push_back(info);
+    }
+    std::ranges::sort(infos, {}, [&](const VoiceInfo& info) { return m_impl->find(info.handle)->order; });
+    return infos;
+}
+
 VoiceHandle AudioEngine::play(const AudioClip& clip, const PlayParams& params) {
     TESERRA_ASSERT(std::this_thread::get_id() == m_owner,
                    "AudioEngine::play() only on the thread that created the engine, not from a job");
@@ -516,6 +542,7 @@ VoiceHandle AudioEngine::play(const AudioClip& clip, const PlayParams& params) {
     voice.data = data;
     voice.handle = impl.handles.create(index);
     voice.priority = params.priority;
+    voice.bus = params.bus;
     voice.order = ++impl.started;
     impl.lastStart.insert_or_assign(data.get(), now);
     ma_sound_set_volume(&voice.sound, std::max(impl.varied(params.volume, params.volumeVariation), 0.0F));

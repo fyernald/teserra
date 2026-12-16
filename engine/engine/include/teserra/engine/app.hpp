@@ -38,6 +38,8 @@
 #include <teserra/scene/scene_manager.hpp>
 #if TESERRA_WITH_DEBUG_UI
 #include <teserra/debug_ui/asset_list.hpp>
+#include <teserra/debug_ui/audio_window.hpp>
+#include <teserra/debug_ui/behavior_tree_window.hpp>
 #include <teserra/debug_ui/console_window.hpp>
 #include <teserra/debug_ui/debug_ui.hpp>
 #include <teserra/debug_ui/entity_inspector.hpp>
@@ -46,6 +48,7 @@
 #include <teserra/debug_ui/log_console.hpp>
 #include <teserra/debug_ui/profiler_window.hpp>
 #include <teserra/debug_ui/state_machine_window.hpp>
+#include <teserra/debug_ui/ui_contrast_window.hpp>
 #endif
 
 #include <array>
@@ -114,9 +117,15 @@ struct AssetMount {
     std::string directory;
 };
 
+/// The shortest scene transition, in seconds (ADR-0037): a fade out and back in is one flash over the whole
+/// picture, so no transition is shorter than a third of a second and transitions stay within three flashes a
+/// second. It is not a setting: App::transitionTo() lengthens a shorter one.
+inline constexpr f32 kMinTransitionSeconds = 1.0F / 3.0F;
+
 /// How a scene change fades (App::transitionTo()).
 struct SceneTransition {
-    /// All of it: the first half fades to `color`, the second half fades back.
+    /// All of it: the first half fades to `color`, the second half fades back. Less than
+    /// kMinTransitionSeconds is lengthened to it.
     f32 seconds = 0.5F;
     /// The color the screen fades to, linear.
     Color color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
@@ -305,8 +314,10 @@ public:
 
     /// Changes to `scene` with a fade (#752): the picture fades to the color, `scene` becomes the active one
     /// in the middle (at a frame boundary, as scenes().switchTo()), and the picture fades back in. It counts
-    /// real time, so a paused game still fades. Returns false, doing nothing, while another transition runs
-    /// or when `scene` is not one of scenes() (asserted). Only while run() runs.
+    /// real time, so a paused game still fades. A transition shorter than kMinTransitionSeconds lasts that
+    /// long, so the engine's fades never flash faster than three times a second (ADR-0037). Returns false,
+    /// doing nothing, while another transition runs or when `scene` is not one of scenes() (asserted). Only
+    /// while run() runs.
     bool transitionTo(scene::Scene& scene, const SceneTransition& transition = {});
     /// Whether a transition runs.
     [[nodiscard]] bool isTransitioning() const noexcept { return m_transition.target != nullptr; }
@@ -570,6 +581,7 @@ private:
         bool switched = false;
     };
     TransitionState m_transition;
+    bool m_loggedShortTransition = false; // a transition lengthened to kMinTransitionSeconds, logged once
     f32 m_consoleTimeScale = 1.0F; // the `time.scale` variable, applied to the active scene when it changes
     f32 m_appliedTimeScale = 1.0F;
     bool m_consoleVsync = true;        // the `render.vsync` variable, applied when it changes
@@ -613,6 +625,9 @@ private:
     debugui::ConsoleWindow m_consoleWindow;
     debugui::ProfilerWindow m_profilerWindow;
     debugui::StateMachineWindow m_stateMachineWindow;
+    debugui::AudioWindow m_audioWindow;
+    debugui::BehaviorTreeWindow m_behaviorTreeWindow;
+    debugui::UiContrastWindow m_uiContrastWindow;
     // The passes of m_renderer, for the Renderer window; owned by m_renderer.
     const renderer::SpritePass* m_spritePass = nullptr;
     const renderer::DebugPass* m_debugPass = nullptr;

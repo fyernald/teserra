@@ -6,6 +6,7 @@ teserra_add_test(assets
         asset_info_test.cpp
         asset_loader_test.cpp
         asset_registry_test.cpp
+        gltf_test.cpp
         image_test.cpp
         import_settings_test.cpp
         json_test.cpp
