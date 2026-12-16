@@ -322,6 +322,21 @@ teserra_add_fonts(my_game EMBED SOURCES fonts/Hud.ttf RANGES "32-126")  # -> fon
 
 Without `EMBED` the `.tfont` files go to `assets/fonts` in the target's output directory (or `OUTPUT_DIRECTORY`); with `EMBED` they are compiled into the target, and a generated header declares one `std::span<const std::byte>` per font, named after the file, for `renderer::FontData::read()`. A font is recompiled when it or the tool changes. The engine embeds its default font, Atkinson Hyperlegible (SIL OFL 1.1, `engine/engine/fonts/OFL.txt`), this way: `engine::defaultFontBytes()`.
 
+## Pack tool
+
+`teserra_pack` (`tools/pack/`, #585, [ADR-0035](../adr/0035-pack-files-and-mods.md)) packs the files of a directory into a `.tpak` pack for an exported game, and looks into packs. It links `teserra_assets` for the format ([assets.md](../architecture/assets.md#pack-files)); games do not link it.
+
+```
+teserra_pack create <directory> <output.tpak>
+teserra_pack list <pack.tpak>
+teserra_pack extract <pack.tpak> <directory>
+teserra_pack verify <pack.tpak>
+```
+
+- **`create`** packs every file below the directory under its relative path. Files that are compressed already (PNG, JPEG, OGG, MP3, FLAC, TrueType and OpenType fonts, WOFF, ZIP) and files whose sidecar `<file>.asset.json` has `"stream": true` are stored as they are; the others are compressed with LZ4 when that saves an eighth. Sidecars are packed too, since the loaders read them. The output depends only on the files: no timestamps, a fixed order and fixed settings.
+- **`list`** prints one line per entry (size, stored size, codec, content hash, path) and the totals; **`extract`** writes the entries back below a directory; **`verify`** reads every entry and checks its content hash.
+- **Exit codes:** 0 success, 1 a pack that could not be written or is damaged (the reason on stderr), 2 bad arguments or a file that could not be written. A failed `create` removes its output, so the build never sees a stale pack.
+
 ## Layer and leak checks
 
 Run locally with `cmake --build --preset <preset> --target check` (or one of `layer-check`, `leak-check`, `format-check`), or run the scripts directly with Python 3; CI runs the scripts in the `checks` job. CMake looks for Python when it configures; if the interpreter in its cache was removed (a deleted virtual environment), it warns and finds another one, so the check targets and the `tools.scripts` test do not silently disappear. They print `path:line:col: error: message [rule]`, which CI turns into annotations on the pull request.
