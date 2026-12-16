@@ -11,6 +11,7 @@ Where a setting is in `AccessibilitySettings` (`app.accessibility()`), it is als
 | Larger UI and text | `AccessibilitySettings::uiScale` (0.5 to 3), `access.uiscale` | Every anchor, container and text follows; `UiSettings::integerScale` still rounds down to whole pixels. Lay the UI out in UI units and leave room for 2x. |
 | Less camera shake | `AccessibilitySettings::shake` (0 to 1), `access.shake` | Scales `CameraShake` when the frame is extracted; the game's trauma values stay as they were. |
 | Fewer flashes | `AccessibilitySettings::flash` (0 to 1), `access.flash` | Scales `SpriteRenderer::flash`. |
+| No fast full-screen flashes | Always on: `kMinTransitionSeconds` | A scene fade (`App::transitionTo()`) lasts at least a third of a second, so the engine's own full-screen effects stay within three flashes a second whatever the game asks for (ADR-0037). It is not a setting. |
 | No lens effects | `AccessibilitySettings::lensEffects`, `access.lens` | Switches chromatic aberration and distortion (shockwaves, heat haze) off. |
 | Fewer particles | `AccessibilitySettings::particles` (0 to 1), `access.particles` | The share of the rate and of the bursts of every `ParticleEmitter` that is emitted; particles that are alive stay. |
 | All of the above | `AccessibilitySettings::reducedMotion()` | A preset for players who want less motion: no shake, flashes and particles at a quarter, no lens effects. |
@@ -24,7 +25,7 @@ Where a setting is in `AccessibilitySettings` (`app.accessibility()`), it is als
 
 ## What stays the game's job
 
-The engine limits what it draws itself: shake, the flash of a sprite and the lens effects. It cannot know what a game means by a color or a flash. Check these in the game:
+The engine limits what it draws itself: shake, the flash of a sprite, the lens effects and the rate of its scene fades. It cannot know what a game means by a color or a flash. Check these in the game:
 
 - **Color carries no meaning alone.** A health bar, a team or a pickup that differs only by red against green needs a shape, a label or a pattern as well. Look at the game with `PostProcess::colorVision` set to each of the three kinds, with `correct` off.
 - **Your own flashes.** A light that blinks, a full-screen white frame or fast alternating colors from your own effects, shaders or particles are not limited by `flash` (it only scales `SpriteRenderer::flash`). Keep them under three a second, and scale them with `accessibility.flash` yourself.

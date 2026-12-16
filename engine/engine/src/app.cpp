@@ -854,6 +854,18 @@ bool App::transitionTo(scene::Scene& scene, const SceneTransition& transition) {
         return false;
     }
     m_transition = {.target = &scene, .elapsed = 0.0F, .options = transition, .switched = false};
+    // The flash-rate limit of ADR-0037; a shorter fade or a NaN gets the minimum.
+    if (!(transition.seconds >= kMinTransitionSeconds)) {
+        m_transition.options.seconds = kMinTransitionSeconds;
+        if (!m_loggedShortTransition) {
+            m_loggedShortTransition = true;
+            TESERRA_LOG_DEBUG(
+                LogCategory::App,
+                "A scene transition of {} s lasts {:.3f} s, the shortest one that keeps full-screen "
+                "flashes under three a second (ADR-0037)",
+                transition.seconds, kMinTransitionSeconds);
+        }
+    }
     return true;
 }
 
