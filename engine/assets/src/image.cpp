@@ -2,6 +2,8 @@
 
 #include <teserra/core/assert.hpp>
 
+#include "inflate.hpp"
+
 #include <algorithm>
 #include <array>
 #include <climits>
@@ -149,3 +151,89 @@ Result<void> ImageLoader::reload(AssetLoadContext& /*context*/, std::span<const 
 }
 
 } // namespace teserra::assets
+
+namespace teserra::assets::detail {
+
+namespace {
+
+constexpr u32 kGzipHeaderSize = 10;
+constexpr u32 kGzipTrailerSize = 8;
+// The flags of a gzip header (RFC 1952, 2.3.1) that add fields before the stream.
+constexpr u8 kGzipHeaderCrc = 0x02;
+constexpr u8 kGzipExtra = 0x04;
+constexpr u8 kGzipName = 0x08;
+constexpr u8 kGzipComment = 0x10;
+
+u32 readLittleEndian32(std::span<const std::byte> bytes) noexcept {
+    return std::to_integer<u32>(bytes[0]) | (std::to_integer<u32>(bytes[1]) << 8U) |
+           (std::to_integer<u32>(bytes[2]) << 16U) | (std::to_integer<u32>(bytes[3]) << 24U);
+}
+
+// The CRC-32 of gzip (RFC 1952, 8), bit by bit: layer data is small and decoded once.
+u32 crc32(std::span<const std::byte> bytes) noexcept {
+    u32 crc = 0xFFFFFFFFU;
+    for (const std::byte byte : bytes) {
+        crc ^= std::to_integer<u32>(byte);
+        for (u32 bit = 0; bit < 8; ++bit) {
+            crc = (crc >> 1U) ^ (0xEDB88320U & (0U - (crc & 1U)));
+        }
+    }
+    return ~crc;
+}
+
+// Where the deflate stream of a gzip member starts; 0 for a header that is broken or runs past the data.
+usize gzipStreamStart(std::span<const std::byte> bytes) noexcept {
+    if (bytes.size() < kGzipHeaderSize + kGzipTrailerSize || bytes[0] != std::byte{0x1F} ||
+        bytes[1] != std::byte{0x8B} || bytes[2] != std::byte{8}) { // 8: deflate, the only method
+        return 0;
+    }
+    const auto flags = std::to_integer<u8>(bytes[3]);
+    usize at = kGzipHeaderSize;
+    const usize end = bytes.size() - kGzipTrailerSize;
+    if ((flags & kGzipExtra) != 0) {
+        if (at + 2 > end) {
+            return 0;
+        }
+        at += 2 + (std::to_integer<usize>(bytes[at]) | (std::to_integer<usize>(bytes[at + 1]) << 8U));
+    }
+    for (const u8 field : {kGzipName, kGzipComment}) { // zero-terminated
+        if ((flags & field) != 0) {
+            while (at < end && bytes[at] != std::byte{0}) {
+                ++at;
+            }
+            ++at;
+        }
+    }
+    if ((flags & kGzipHeaderCrc) != 0) {
+        at += 2;
+    }
+    return at < end ? at : 0;
+}
+
+} // namespace
+
+bool inflateExactly(std::span<const std::byte> bytes, DeflateFrame frame, std::span<std::byte> out) {
+    // stb takes the lengths as ints.
+    if (bytes.size() > static_cast<usize>(INT_MAX) || out.size() > static_cast<usize>(INT_MAX)) {
+        return false;
+    }
+    auto* const output = reinterpret_cast<char*>(out.data());
+    const int outputSize = static_cast<int>(out.size());
+    if (frame == DeflateFrame::Zlib) {
+        const int written = stbi_zlib_decode_buffer(
+            output, outputSize, reinterpret_cast<const char*>(bytes.data()), static_cast<int>(bytes.size()));
+        return written == outputSize;
+    }
+    const usize start = gzipStreamStart(bytes);
+    if (start == 0) {
+        return false;
+    }
+    const std::span<const std::byte> stream = bytes.subspan(start, bytes.size() - kGzipTrailerSize - start);
+    const int written = stbi_zlib_decode_noheader_buffer(
+        output, outputSize, reinterpret_cast<const char*>(stream.data()), static_cast<int>(stream.size()));
+    const std::span<const std::byte> trailer = bytes.last(kGzipTrailerSize);
+    return written == outputSize && readLittleEndian32(trailer) == crc32(out) &&
+           readLittleEndian32(trailer.subspan(4)) == static_cast<u32>(out.size());
+}
+
+} // namespace teserra::assets::detail

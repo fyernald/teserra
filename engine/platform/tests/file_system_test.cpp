@@ -1,5 +1,6 @@
-// NativeFileSystem: reading and writing whole files with UTF-8 paths, errors, and the executable and
-// user-data directories. Files are written in a fresh directory under the system's temporary directory.
+// NativeFileSystem: reading and writing whole files with UTF-8 paths, reading ranges of an open file, errors,
+// and the executable and user-data directories. Files are written in a fresh directory under the system's
+// temporary directory.
 
 #include <teserra/platform/file_system.hpp>
 
@@ -10,6 +11,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <format>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -122,6 +124,41 @@ TEST_CASE("NativeFileSystem: writeFile and readFile round-trip the bytes of a fi
     }
     SECTION("exists is also true for a directory") {
         CHECK(fileSystem.exists(pathUtf8(directory.path())));
+    }
+}
+
+TEST_CASE("NativeFileSystem: openRead reads ranges of a file that stays open", "[platform][file_system]") {
+    const TemporaryDirectory directory;
+    NativeFileSystem fileSystem;
+    const std::string path = directory.file(u8"data.bin");
+    const std::vector<std::byte> bytes = everyByteValue();
+    REQUIRE(fileSystem.writeFile(path, bytes));
+
+    auto opened = fileSystem.openRead(path);
+    REQUIRE(opened.has_value());
+    platform::FileReader& reader = **opened;
+    CHECK(reader.size() == bytes.size());
+
+    std::vector<std::byte> part(16);
+    REQUIRE(reader.read(200, part));
+    CHECK(part == std::vector<std::byte>(bytes.begin() + 200, bytes.begin() + 216));
+    // Ranges read in any order, also after reading up to the end of the file.
+    REQUIRE(reader.read(240, part));
+    CHECK(part.back() == std::byte{255});
+    REQUIRE(reader.read(0, part));
+    CHECK(part.front() == std::byte{0});
+    CHECK(reader.read(256, std::span<std::byte>{}));
+
+    SECTION("a range past the end is InvalidArgument and names the path") {
+        requireError(reader.read(250, part), ErrorCode::InvalidArgument, path);
+        requireError(reader.read(257, std::span<std::byte>{}), ErrorCode::InvalidArgument, path);
+    }
+    SECTION("opening fails as readFile does") {
+        requireError(fileSystem.openRead(directory.file(u8"missing.bin")), ErrorCode::NotFound,
+                     "missing.bin");
+        requireError(fileSystem.openRead(pathUtf8(directory.path())), ErrorCode::InvalidArgument,
+                     "directory");
+        requireError(fileSystem.openRead(""), ErrorCode::InvalidArgument, "empty");
     }
 }
 

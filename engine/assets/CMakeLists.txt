@@ -8,6 +8,7 @@ teserra_add_module(assets LAYER 2
         include/teserra/assets/json.hpp
         include/teserra/assets/json_writer.hpp
         include/teserra/assets/mount_table.hpp
+        include/teserra/assets/pack_file.hpp
         include/teserra/assets/save_data.hpp
         include/teserra/assets/tiled.hpp
     SOURCES
@@ -16,6 +17,7 @@ teserra_add_module(assets LAYER 2
         src/json.cpp
         src/json_writer.cpp
         src/mount_table.cpp
+        src/pack_file.cpp
         src/save_data.cpp
         src/tiled.cpp
 )
@@ -36,6 +38,11 @@ teserra_link_third_party(assets PRIVATE $<BUILD_INTERFACE:teserra_stb_image>)
 # the rest of the engine reads JSON through <teserra/assets/json.hpp>.
 find_package(yyjson CONFIG REQUIRED)
 teserra_link_third_party(assets PRIVATE yyjson::yyjson)
+
+# LZ4 compresses the entries of pack files (ADR-0035). It is PRIVATE: src/pack_file.cpp is the one translation unit
+# that includes it.
+find_package(lz4 CONFIG REQUIRED)
+teserra_link_third_party(assets PRIVATE lz4::lz4)
 
 if(TESERRA_BUILD_TESTS)
     add_subdirectory(tests)
