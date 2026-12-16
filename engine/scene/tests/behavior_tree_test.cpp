@@ -14,6 +14,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 using namespace teserra;
@@ -120,6 +121,35 @@ TEST_CASE("Blackboard: typed values by key, replaced, erased and bounded", "[sce
     CHECK(board.set(Point, Vec2{0.0F})); // an existing key still works
     board.clear();
     CHECK(board.size() == 0);
+}
+
+TEST_CASE("Blackboard: entries lists what is set, in the order the keys were first set",
+          "[scene][behavior_tree]") {
+    Blackboard board;
+    CHECK(board.entries().empty());
+    board.set(Health, 0.5F);
+    board.set(Near, true);
+    board.set(Health, 3); // replaced: still first
+    REQUIRE(board.entries().size() == 2);
+    CHECK(board.entries()[0].key == Health);
+    CHECK(std::get<i32>(board.entries()[0].value) == 3);
+    CHECK(board.entries()[1].key == Near);
+    CHECK(std::get<bool>(board.entries()[1].value));
+}
+
+TEST_CASE("BehaviorTreeBuilder: an action and a condition keep the name they were given, for a debug view",
+          "[scene][behavior_tree]") {
+    BehaviorTreeBuilder b;
+    const u32 near = b.condition(playerNear, "playerNear");
+    const u32 go = b.action(chase, "chase");
+    const u32 unnamed = b.action(patrol);
+    const u32 root = b.selector({b.sequence({near, go}), unnamed});
+    const BehaviorTreeDef def = b.build(root);
+    CHECK(def.name(near) == "playerNear");
+    CHECK(def.name(go) == "chase");
+    CHECK(def.name(unnamed).empty());
+    CHECK(def.name(root).empty());
+    CHECK(def.name(9999).empty()); // not a node
 }
 
 TEST_CASE("BehaviorTree: a selector takes the first child that does not fail, a sequence stops at a failure",

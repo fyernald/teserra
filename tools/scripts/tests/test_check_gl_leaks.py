@@ -161,6 +161,17 @@ class CheckGlLeaksTest(TreeTestCase):
             """)
         self.assertEqual(self.rules(), ["yyjson-leak"] * 2)
 
+    def test_lz4_only_in_the_pack_files(self) -> None:
+        self.write("engine/assets/src/pack_file.cpp", """
+            #include <lz4.h>
+            const int written = LZ4_compress_default(source, target, size, capacity);
+            """)
+        self.write("engine/audio/src/stream.cpp", """
+            #include <lz4.h>
+            const int read = LZ4_decompress_safe(source, target, size, capacity);
+            """)
+        self.assertEqual(self.rules(), ["lz4-leak"] * 2)
+
     def test_flat_bindings_only_in_the_shader_blob_header_the_gl_backend_and_shaderc(self) -> None:
         for allowed in ("engine/rhi/include/teserra/rhi/shader_blob.hpp",
                         "engine/rhi/backends/opengl/src/gl_device.cpp",
