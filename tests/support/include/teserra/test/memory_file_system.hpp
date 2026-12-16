@@ -11,8 +11,10 @@
 #include <teserra/core/types.hpp>
 #include <teserra/platform/file_system.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <map>
+#include <memory>
 #include <set>
 #include <span>
 #include <string>
@@ -69,6 +71,15 @@ public:
         return found->second;
     }
 
+    /// A reader over a copy of the file's bytes: later writes to the file do not change what it reads.
+    [[nodiscard]] Result<std::unique_ptr<platform::FileReader>> openRead(std::string_view path) override {
+        const auto found = m_files.find(path);
+        if (found == m_files.end()) {
+            return fail(ErrorCode::NotFound, Module::Platform, "File '{}' not found", path);
+        }
+        return std::make_unique<Reader>(found->second, std::string(path));
+    }
+
     [[nodiscard]] Result<void> writeFile(std::string_view path, std::span<const std::byte> bytes) override {
         addFile(std::string(path), {bytes.begin(), bytes.end()});
         return {};
@@ -96,6 +107,29 @@ public:
     }
 
 private:
+    class Reader final : public platform::FileReader {
+    public:
+        Reader(std::vector<std::byte> bytes, std::string path)
+            : m_bytes(std::move(bytes)), m_path(std::move(path)) {}
+
+        [[nodiscard]] u64 size() const noexcept override { return m_bytes.size(); }
+
+        [[nodiscard]] Result<void> read(u64 offset, std::span<std::byte> bytes) override {
+            if (offset > m_bytes.size() || bytes.size() > m_bytes.size() - offset) {
+                return fail(ErrorCode::InvalidArgument, Module::Platform,
+                            "Cannot read {} bytes at offset {} of '{}': it has {} bytes", bytes.size(),
+                            offset, m_path, m_bytes.size());
+            }
+            const auto first = m_bytes.begin() + static_cast<std::ptrdiff_t>(offset);
+            std::copy(first, first + static_cast<std::ptrdiff_t>(bytes.size()), bytes.begin());
+            return {};
+        }
+
+    private:
+        std::vector<std::byte> m_bytes;
+        std::string m_path;
+    };
+
     void addParents(const std::string& path) {
         for (std::size_t slash = path.find('/', 1); slash != std::string::npos;
              slash = path.find('/', slash + 1)) {
