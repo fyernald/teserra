@@ -27,6 +27,19 @@ Error unsupported(std::string_view context, std::string_view message) {
                  .message = std::format("{}: {}", context, message)};
 }
 
+// Checks a gid of a tile layer or a tile object: no hexagonal rotation, and a tile of one of the map's
+// tilesets unless it is 0 (no tile). `what` names it in errors: "tile (3, 2)".
+Result<void> checkGid(const TiledMap& map, u32 gid, std::string_view context, std::string_view what) {
+    if ((gid & kGidHexRotationBit) != 0) {
+        return Unexpected(
+            unsupported(context, std::format("{} has a hexagonal rotation, which is not supported", what)));
+    }
+    if ((gid & kTiledGidIndexMask) != 0 && map.tilesetOf(gid) == nullptr) {
+        return Unexpected(invalid(context, std::format("{} has id {}, which is in no tileset", what, gid)));
+    }
+    return {};
+}
+
 // An integer member in [min, max]; `fallback` when it is missing and optional.
 Result<i64> readInt(JsonValue object, std::string_view key, std::string_view context, i64 min, i64 max,
                     std::optional<i64> fallback = std::nullopt) {
@@ -183,12 +196,28 @@ Result<void> readTilesetFields(JsonValue object, std::string_view filePath, std:
             return Unexpected(
                 invalid(tileContext, std::format("the tileset has {} tiles", tileset.tileCount)));
         }
-        if (item["animation"].exists()) {
-            return Unexpected(unsupported(tileContext, "animated tiles are not supported"));
+        std::vector<TiledFrame> animation;
+        Result<void> framesRead =
+            forEachIn(item, "animation", tileContext, [&](JsonValue frame) -> Result<void> {
+                TESERRA_TRY_ASSIGN(const u32 frameTile, readCount(frame, "tileid", tileContext, 0));
+                TESERRA_TRY_ASSIGN(const u32 milliseconds, readCount(frame, "duration", tileContext, 1));
+                if (frameTile >= tileset.tileCount) {
+                    return Unexpected(
+                        invalid(tileContext,
+                                std::format("an animation frame shows tile {}, and the tileset has {} tiles",
+                                            frameTile, tileset.tileCount)));
+                }
+                animation.push_back(
+                    {.tileId = frameTile, .seconds = static_cast<f32>(milliseconds) / 1000.0F});
+                return {};
+            });
+        if (!framesRead) {
+            return framesRead;
         }
         TESERRA_TRY_ASSIGN(TiledProperties properties, readProperties(item, tileContext, filePath));
-        if (!properties.items.empty()) {
-            tileset.tiles.push_back({.id = id, .properties = std::move(properties)});
+        if (!properties.items.empty() || !animation.empty()) {
+            tileset.tiles.push_back(
+                {.id = id, .properties = std::move(properties), .animation = std::move(animation)});
         }
         return {};
     });
@@ -315,15 +344,8 @@ Result<TiledTileLayer> readTileLayer(JsonValue object, const TiledMap& map, std:
             return false;
         }
         const auto value = static_cast<u32>(*gid);
-        if ((value & kGidHexRotationBit) != 0) {
-            result = Unexpected(unsupported(
-                context,
-                std::format("tile ({}, {}) has a hexagonal rotation, which is not supported", column, row)));
-            return false;
-        }
-        if ((value & kTiledGidIndexMask) != 0 && map.tilesetOf(value) == nullptr) {
-            result = Unexpected(invalid(
-                context, std::format("tile ({}, {}) has id {}, which is in no tileset", column, row, value)));
+        result = checkGid(map, value, context, std::format("tile ({}, {})", column, row));
+        if (!result) {
             return false;
         }
         layer.gids.push_back(value);
@@ -333,7 +355,60 @@ Result<TiledTileLayer> readTileLayer(JsonValue object, const TiledMap& map, std:
     return layer;
 }
 
-Result<TiledObjectLayer> readObjectLayer(JsonValue object, std::string_view mapPath) {
+// The points of a polygon or polyline object, relative to its position; at least `minimum` of them.
+Result<std::vector<Vec2>> readPoints(JsonValue object, std::string_view key, std::string_view where,
+                                     usize minimum) {
+    std::vector<Vec2> points;
+    const Result<void> visited = forEachIn(object, key, where, [&](JsonValue item) -> Result<void> {
+        Vec2 point{0.0F};
+        TESERRA_TRY_ASSIGN(point.x, readNumber(item, "x", where, 0.0F));
+        TESERRA_TRY_ASSIGN(point.y, readNumber(item, "y", where, 0.0F));
+        points.push_back(point);
+        return {};
+    });
+    TESERRA_TRY(visited);
+    if (points.size() < minimum) {
+        return Unexpected(invalid(
+            where, std::format("a {} needs at least {} points, not {}", key, minimum, points.size())));
+    }
+    return points;
+}
+
+// The shape of an object and what only that shape has: its points or its tile.
+Result<void> readShape(JsonValue item, const TiledMap& map, std::string_view where, TiledObject& result) {
+    if (item["template"].exists()) {
+        return Unexpected(unsupported(
+            where,
+            "objects from templates are not supported; detach the template in Tiled (Detach Template)"));
+    }
+    if (item["text"].exists()) {
+        return Unexpected(unsupported(where, "text objects are not supported"));
+    }
+    TESERRA_TRY_ASSIGN(const bool ellipse, readBool(item, "ellipse", where, false));
+    TESERRA_TRY_ASSIGN(const bool point, readBool(item, "point", where, false));
+    if (ellipse) {
+        result.shape = TiledObjectShape::Ellipse;
+    } else if (point) {
+        result.shape = TiledObjectShape::Point;
+    } else if (item["polygon"].exists()) {
+        result.shape = TiledObjectShape::Polygon;
+        TESERRA_TRY_ASSIGN(result.points, readPoints(item, "polygon", where, 3));
+    } else if (item["polyline"].exists()) {
+        result.shape = TiledObjectShape::Polyline;
+        TESERRA_TRY_ASSIGN(result.points, readPoints(item, "polyline", where, 2));
+    } else if (item["gid"].exists()) {
+        result.shape = TiledObjectShape::Tile;
+        TESERRA_TRY_ASSIGN(const i64 gid, readInt(item, "gid", where, 1, std::numeric_limits<u32>::max()));
+        result.gid = static_cast<u32>(gid);
+        TESERRA_TRY(checkGid(map, result.gid, where, "its tile"));
+        if ((result.gid & kTiledGidIndexMask) == 0) {
+            return Unexpected(invalid(where, "a tile object needs a tile"));
+        }
+    }
+    return {};
+}
+
+Result<TiledObjectLayer> readObjectLayer(JsonValue object, const TiledMap& map, std::string_view mapPath) {
     TiledObjectLayer layer;
     TESERRA_TRY_ASSIGN(layer.name, readString(object, "name", "an object layer", ""));
     const std::string context = std::format("layer '{}'", layer.name);
@@ -344,13 +419,7 @@ Result<TiledObjectLayer> readObjectLayer(JsonValue object, std::string_view mapP
         TESERRA_TRY_ASSIGN(result.id, readCount(item, "id", context, 0, 0));
         TESERRA_TRY_ASSIGN(result.name, readString(item, "name", context, ""));
         const std::string where = std::format("{}: object {} '{}'", context, result.id, result.name);
-        for (const std::string_view shape : {"ellipse", "point", "polygon", "polyline", "text", "gid"}) {
-            if (item[shape].exists() && item[shape].asBool() != false) {
-                return Unexpected(
-                    unsupported(where, std::format("{} objects are not supported, only rectangles",
-                                                   shape == "gid" ? "tile" : shape)));
-            }
-        }
+        TESERRA_TRY(readShape(item, map, where, result));
         // Tiled 1.9 renamed "type" to "class".
         TESERRA_TRY_ASSIGN(result.type,
                            readString(item, item["class"].exists() ? "class" : "type", where, ""));
@@ -407,7 +476,7 @@ Result<TiledMap> readMap(JsonValue root, std::string_view mapPath, const TiledFi
             return {};
         }
         if (type == "objectgroup") {
-            TESERRA_TRY_ASSIGN(TiledObjectLayer objects, readObjectLayer(layer, mapPath));
+            TESERRA_TRY_ASSIGN(TiledObjectLayer objects, readObjectLayer(layer, map, mapPath));
             map.objectLayers.push_back(std::move(objects));
             return {};
         }

@@ -44,6 +44,9 @@ struct ChunkMesh {
     Mat4 world{1.0F};
     /// What the builder made the vertices from (tileset, tint, tile size), so it can tell when to rebuild.
     u64 tag = 0;
+    /// Whether the chunk has animated tiles (#757), so its tag follows the animation's phase and the builder
+    /// rebuilds it when that changes.
+    bool animated = false;
 };
 
 /// Owns the vertex buffers of tilemap chunk meshes. A mesh no build() or find() used for `evictAfterFrames`
@@ -67,8 +70,9 @@ public:
 
     /// Builds the mesh of `key` from `vertices` (four per quad) placed with `world`, writing its vertex
     /// buffer; the buffer is reused while it is large enough. Fails if a buffer cannot be created.
-    [[nodiscard]] Result<const ChunkMesh*>
-    build(const ChunkMeshKey& key, std::span<const SpriteVertex> vertices, const Mat4& world, u64 tag);
+    [[nodiscard]] Result<const ChunkMesh*> build(const ChunkMeshKey& key,
+                                                 std::span<const SpriteVertex> vertices, const Mat4& world,
+                                                 u64 tag, bool animated = false);
 
     /// Meshes alive.
     [[nodiscard]] usize size() const noexcept { return m_meshes.size(); }

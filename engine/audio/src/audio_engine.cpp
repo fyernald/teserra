@@ -65,6 +65,20 @@ struct Voice {
 };
 
 struct AudioEngine::Impl {
+    struct BusState {
+        ma_sound_group group{};
+        bool groupReady = false;
+        f32 volume = 1.0F;
+        bool muted = false;
+        // The filters (#773): their cutoffs in Hz, 0 for off, and their nodes, made when first asked for.
+        f32 lowPass = 0.0F;
+        f32 highPass = 0.0F;
+        ma_lpf_node lowPassNode{};
+        ma_hpf_node highPassNode{};
+        bool lowPassReady = false;
+        bool highPassReady = false;
+    };
+
     explicit Impl(u32 maxVoices)
         // NOLINTNEXTLINE(modernize-avoid-c-arrays): see `voices`
         : voices(std::make_unique<Voice[]>(maxVoices)), voiceCapacity(maxVoices) {
@@ -80,7 +94,15 @@ struct AudioEngine::Impl {
     Impl& operator=(Impl&&) = delete;
 
     ~Impl() {
+        const ma_allocation_callbacks callbacks = detail::allocationCallbacks();
+        // The filters and the groups of the buses.
         for (BusState& bus : buses) {
+            if (bus.lowPassReady) {
+                ma_lpf_node_uninit(&bus.lowPassNode, &callbacks);
+            }
+            if (bus.highPassReady) {
+                ma_hpf_node_uninit(&bus.highPassNode, &callbacks);
+            }
             if (bus.groupReady) {
                 ma_sound_group_uninit(&bus.group);
             }
@@ -204,12 +226,86 @@ struct AudioEngine::Impl {
         return bus == Bus::Master ? nullptr : &buses[static_cast<usize>(bus)].group;
     }
 
-    struct BusState {
-        ma_sound_group group{};
-        bool groupReady = false;
-        f32 volume = 1.0F;
-        bool muted = false;
-    };
+    // Connects a bus's group to its destination through the filters that are on, the high-pass first. A
+    // filter that is off is left out of the path, so a bus without filters costs nothing.
+    void route(Bus bus) {
+        BusState& state = buses[static_cast<usize>(bus)];
+        ma_node* head = ma_engine_get_endpoint(&engine);
+        if (state.lowPassReady) {
+            if (state.lowPass > 0.0F) {
+                attach(&state.lowPassNode, head);
+                head = &state.lowPassNode;
+            } else {
+                ma_node_detach_output_bus(&state.lowPassNode, 0);
+            }
+        }
+        if (state.highPassReady) {
+            if (state.highPass > 0.0F) {
+                attach(&state.highPassNode, head);
+                head = &state.highPassNode;
+            } else {
+                ma_node_detach_output_bus(&state.highPassNode, 0);
+            }
+        }
+        attach(&state.group, head);
+    }
+
+    static void attach(ma_node* from, ma_node* to) {
+        const ma_result result = ma_node_attach_output_bus(from, 0, to, 0);
+        TESERRA_ASSERT(result == MA_SUCCESS, "could not connect audio nodes: {}",
+                       ma_result_description(result));
+    }
+
+    // Sets the cutoff of a bus's low-pass (`low`) or high-pass filter; 0 or less takes it out of the path.
+    void setFilter(Bus bus, bool low, f32 cutoffHz) {
+        TESERRA_ASSERT(bus != Bus::Master, "Master has no filter: filter Music and Effects");
+        BusState& state = buses[static_cast<usize>(bus)];
+        const f32 limit = static_cast<f32>(ma_engine_get_sample_rate(&engine)) * 0.45F;
+        const f32 hz = cutoffHz > 0.0F ? std::clamp(cutoffHz, kMinCutoffHz, limit) : 0.0F;
+        (low ? state.lowPass : state.highPass) = hz;
+        if (hz > 0.0F) {
+            ensureFilter(state, low, hz);
+        }
+        route(bus);
+    }
+
+    static constexpr f32 kMinCutoffHz = 20.0F;
+    static constexpr ma_uint32 kFilterOrder = 4;
+
+    // Makes the node of a filter the first time it is asked for, and changes its cutoff after that (miniaudio
+    // allows it while the node is processing).
+    void ensureFilter(BusState& state, bool low, f32 hz) {
+        const ma_uint32 channels = ma_engine_get_channels(&engine);
+        const ma_uint32 rate = ma_engine_get_sample_rate(&engine);
+        const ma_allocation_callbacks callbacks = detail::allocationCallbacks();
+        ma_result result = MA_SUCCESS;
+        if (low) {
+            if (state.lowPassReady) {
+                const ma_lpf_config config =
+                    ma_lpf_config_init(ma_format_f32, channels, rate, static_cast<double>(hz), kFilterOrder);
+                result = ma_lpf_node_reinit(&config, &state.lowPassNode);
+            } else {
+                const ma_lpf_node_config config =
+                    ma_lpf_node_config_init(channels, rate, static_cast<double>(hz), kFilterOrder);
+                result = ma_lpf_node_init(&engine.nodeGraph, &config, &callbacks, &state.lowPassNode);
+                state.lowPassReady = result == MA_SUCCESS;
+            }
+        } else if (state.highPassReady) {
+            const ma_hpf_config config =
+                ma_hpf_config_init(ma_format_f32, channels, rate, static_cast<double>(hz), kFilterOrder);
+            result = ma_hpf_node_reinit(&config, &state.highPassNode);
+        } else {
+            const ma_hpf_node_config config =
+                ma_hpf_node_config_init(channels, rate, static_cast<double>(hz), kFilterOrder);
+            result = ma_hpf_node_init(&engine.nodeGraph, &config, &callbacks, &state.highPassNode);
+            state.highPassReady = result == MA_SUCCESS;
+        }
+        if (result != MA_SUCCESS) {
+            TESERRA_LOG_ERROR(LogCategory::Audio, "Could not set a {}-pass filter: {}", low ? "low" : "high",
+                              ma_result_description(result));
+            (low ? state.lowPass : state.highPass) = 0.0F;
+        }
+    }
 
     ma_log log{};
     bool logReady = false;
@@ -474,6 +570,22 @@ void AudioEngine::setBusMuted(Bus bus, bool muted) {
 
 bool AudioEngine::isBusMuted(Bus bus) const noexcept {
     return m_impl->buses[static_cast<usize>(bus)].muted;
+}
+
+void AudioEngine::setBusLowPass(Bus bus, f32 cutoffHz) {
+    m_impl->setFilter(bus, true, cutoffHz);
+}
+
+f32 AudioEngine::busLowPass(Bus bus) const noexcept {
+    return m_impl->buses[static_cast<usize>(bus)].lowPass;
+}
+
+void AudioEngine::setBusHighPass(Bus bus, f32 cutoffHz) {
+    m_impl->setFilter(bus, false, cutoffHz);
+}
+
+f32 AudioEngine::busHighPass(Bus bus) const noexcept {
+    return m_impl->buses[static_cast<usize>(bus)].highPass;
 }
 
 std::string_view busName(Bus bus) noexcept {
