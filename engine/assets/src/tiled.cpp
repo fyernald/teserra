@@ -2,7 +2,11 @@
 
 #include <teserra/assets/json.hpp>
 
+#include "inflate.hpp"
+
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <format>
 #include <limits>
 #include <string>
@@ -304,6 +308,142 @@ Result<TiledTileset> readTileset(JsonValue entry, std::string_view mapPath, usiz
     return tileset;
 }
 
+// The most that a deflate stream can grow when decoded: a match of 258 bytes takes at least two bits.
+constexpr usize kMaxDeflateRatio = 1032;
+
+// The value of a base64 digit (RFC 4648, the standard alphabet); -1 for any other character.
+constexpr std::array<i8, 256> kBase64Digits = [] {
+    std::array<i8, 256> digits{};
+    digits.fill(-1);
+    constexpr std::string_view kAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    for (usize i = 0; i < kAlphabet.size(); ++i) {
+        digits[static_cast<u8>(kAlphabet[i])] = static_cast<i8>(i);
+    }
+    return digits;
+}();
+
+// The bytes of base64 `text`, padded with '=' to a multiple of four characters as Tiled writes it;
+// std::nullopt for any other text.
+std::optional<std::vector<std::byte>> decodeBase64(std::string_view text) {
+    if (text.size() % 4 != 0) {
+        return std::nullopt;
+    }
+    const usize padding = text.ends_with("==") ? 2 : (text.ends_with('=') ? 1 : 0);
+    std::vector<std::byte> bytes;
+    bytes.reserve((text.size() / 4 * 3) - padding);
+    for (usize at = 0; at < text.size(); at += 4) {
+        const bool last = at + 4 == text.size();
+        u32 group = 0;
+        for (usize i = 0; i < 4; ++i) {
+            const char character = text[at + i];
+            const bool padded = last && i >= 4 - padding;
+            const i8 digit = kBase64Digits[static_cast<u8>(character)];
+            if (!padded && digit < 0) {
+                return std::nullopt;
+            }
+            group = (group << 6U) | (padded ? 0U : static_cast<u32>(digit));
+        }
+        const usize groupBytes = last ? 3 - padding : 3;
+        for (usize i = 0; i < groupBytes; ++i) {
+            bytes.push_back(static_cast<std::byte>((group >> (16U - (8U * i))) & 0xFFU));
+        }
+    }
+    return bytes;
+}
+
+// The gids of a tile layer's data, `size.x` by `size.y`: a CSV array of numbers, or base64 text of
+// little-endian 32-bit gids, compressed with zlib or gzip or not at all.
+Result<std::vector<u32>> readLayerData(JsonValue object, UVec2 size, std::string_view context) {
+    const usize count = static_cast<usize>(size.x) * size.y;
+    TESERRA_TRY_ASSIGN(const std::string encoding, readString(object, "encoding", context, "csv"));
+    TESERRA_TRY_ASSIGN(const std::string compression, readString(object, "compression", context, ""));
+    const JsonValue data = object["data"];
+    std::vector<u32> gids;
+    if (encoding == "csv") {
+        if (!compression.empty()) {
+            return Unexpected(
+                invalid(context, std::format("CSV layer data cannot have '{}' compression", compression)));
+        }
+        if (!data.isArray()) {
+            return Unexpected(
+                invalid(context, std::format("'data' must be an array, not {}", data.typeName())));
+        }
+        if (data.size() != count) {
+            return Unexpected(invalid(context, std::format("'data' has {} tiles, not {} ({}x{})", data.size(),
+                                                           count, size.x, size.y)));
+        }
+        gids.reserve(count);
+        Result<void> result;
+        data.forEach([&](JsonValue element) {
+            const std::optional<i64> gid = element.asInt();
+            if (!gid || *gid < 0 || *gid > std::numeric_limits<u32>::max()) {
+                result =
+                    Unexpected(invalid(context, std::format("tile ({}, {}) is not a tile id",
+                                                            gids.size() % size.x, gids.size() / size.x)));
+                return false;
+            }
+            gids.push_back(static_cast<u32>(*gid));
+            return true;
+        });
+        TESERRA_TRY(result);
+        return gids;
+    }
+    if (encoding != "base64") {
+        return Unexpected(unsupported(context, std::format("'{}' layer data is not supported", encoding)));
+    }
+    if (compression == "zstd") {
+        return Unexpected(unsupported(
+            context,
+            "zstd layer data is not supported; save tile layers as CSV or with zlib or gzip compression"));
+    }
+    if (!compression.empty() && compression != "zlib" && compression != "gzip") {
+        return Unexpected(
+            invalid(context, std::format("no layer data compression is called '{}'", compression)));
+    }
+    const std::optional<std::string_view> text = data.asString();
+    if (!text) {
+        return Unexpected(
+            invalid(context, std::format("base64 'data' must be a string, not {}", data.typeName())));
+    }
+    std::optional<std::vector<std::byte>> encoded = decodeBase64(*text);
+    if (!encoded) {
+        return Unexpected(invalid(context, "'data' is not base64 text"));
+    }
+    // The sizes are checked before anything of the layer's size is allocated: width and height come from the
+    // file, and their product can be far more than the data holds.
+    std::vector<std::byte> bytes;
+    if (compression.empty()) {
+        if (encoded->size() % sizeof(u32) != 0 || encoded->size() / sizeof(u32) != count) {
+            return Unexpected(
+                invalid(context, std::format("'data' has {} bytes, not {} for {}x{} tiles", encoded->size(),
+                                             count * sizeof(u32), size.x, size.y)));
+        }
+        bytes = std::move(*encoded);
+    } else {
+        const auto notCompressed = [&] {
+            return Unexpected(invalid(
+                context, std::format("'data' is not {} data of {}x{} tiles", compression, size.x, size.y)));
+        };
+        // No deflate stream decodes to more than kMaxDeflateRatio times its size.
+        if (count > encoded->size() * kMaxDeflateRatio / sizeof(u32)) {
+            return notCompressed();
+        }
+        bytes.resize(count * sizeof(u32));
+        if (!detail::inflateExactly(
+                *encoded, compression == "zlib" ? detail::DeflateFrame::Zlib : detail::DeflateFrame::Gzip,
+                bytes)) {
+            return notCompressed();
+        }
+    }
+    gids.reserve(count);
+    for (usize at = 0; at < bytes.size(); at += sizeof(u32)) {
+        gids.push_back(std::to_integer<u32>(bytes[at]) | (std::to_integer<u32>(bytes[at + 1]) << 8U) |
+                       (std::to_integer<u32>(bytes[at + 2]) << 16U) |
+                       (std::to_integer<u32>(bytes[at + 3]) << 24U));
+    }
+    return gids;
+}
+
 Result<TiledTileLayer> readTileLayer(JsonValue object, const TiledMap& map, std::string_view mapPath) {
     TiledTileLayer layer;
     TESERRA_TRY_ASSIGN(layer.name, readString(object, "name", "a tile layer", ""));
@@ -316,42 +456,12 @@ Result<TiledTileLayer> readTileLayer(JsonValue object, const TiledMap& map, std:
     TESERRA_TRY_ASSIGN(layer.offset.y, readNumber(object, "offsety", context, 0.0F));
     TESERRA_TRY_ASSIGN(layer.properties, readProperties(object, context, mapPath));
 
-    TESERRA_TRY_ASSIGN(const std::string encoding, readString(object, "encoding", context, "csv"));
-    TESERRA_TRY_ASSIGN(const std::string compression, readString(object, "compression", context, ""));
-    if (encoding != "csv" || !compression.empty()) {
-        return Unexpected(
-            unsupported(context, std::format("'{}' layer data{} is not supported; save tile layers "
-                                             "in the CSV format",
-                                             encoding, compression.empty() ? "" : " with compression")));
+    TESERRA_TRY_ASSIGN(layer.gids, readLayerData(object, layer.size, context));
+    for (usize i = 0; i < layer.gids.size(); ++i) {
+        const auto column = static_cast<u32>(i % layer.size.x);
+        const auto row = static_cast<u32>(i / layer.size.x);
+        TESERRA_TRY(checkGid(map, layer.gids[i], context, std::format("tile ({}, {})", column, row)));
     }
-    const JsonValue data = object["data"];
-    if (!data.isArray()) {
-        return Unexpected(invalid(context, std::format("'data' must be an array, not {}", data.typeName())));
-    }
-    const usize expected = static_cast<usize>(layer.size.x) * layer.size.y;
-    if (data.size() != expected) {
-        return Unexpected(invalid(context, std::format("'data' has {} tiles, not {} ({}x{})", data.size(),
-                                                       expected, layer.size.x, layer.size.y)));
-    }
-    layer.gids.reserve(expected);
-    Result<void> result;
-    data.forEach([&](JsonValue element) {
-        const u32 column = static_cast<u32>(layer.gids.size() % layer.size.x);
-        const u32 row = static_cast<u32>(layer.gids.size() / layer.size.x);
-        const std::optional<i64> gid = element.asInt();
-        if (!gid || *gid < 0 || *gid > std::numeric_limits<u32>::max()) {
-            result = Unexpected(invalid(context, std::format("tile ({}, {}) is not a tile id", column, row)));
-            return false;
-        }
-        const auto value = static_cast<u32>(*gid);
-        result = checkGid(map, value, context, std::format("tile ({}, {})", column, row));
-        if (!result) {
-            return false;
-        }
-        layer.gids.push_back(value);
-        return true;
-    });
-    TESERRA_TRY(result);
     return layer;
 }
 

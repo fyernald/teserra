@@ -10,6 +10,7 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
@@ -20,6 +21,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace teserra;
@@ -206,6 +208,12 @@ std::string edited(std::string_view from, std::string_view to) {
     return text;
 }
 
+// kLevel with the data of the layer 'ground' replaced by `data`: its members "data", "encoding" and
+// "compression".
+std::string groundData(std::string_view data) {
+    return edited("\"data\":[1, 1, 2, 2,\n            1, 3, 3, 2,\n            4, 4, 4, 4]", data);
+}
+
 Error parseError(std::string_view text) {
     Files files;
     const Result<TiledMap> map = parse(text, files);
@@ -303,9 +311,8 @@ TEST_CASE("Tiled: unsupported features fail with errors that name them", "[asset
     unsupported(edited(R"("infinite":false)", R"("infinite":true)"), "map: infinite maps are not supported");
     unsupported(edited(R"("orientation":"orthogonal")", R"("orientation":"isometric")"),
                 "isometric maps are not supported");
-    unsupported(
-        edited(R"("data":[1, 1, 2, 2,)", R"("encoding":"base64", "compression":"zlib", "data":[1, 1, 2, 2,)"),
-        "layer 'ground': 'base64' layer data with compression is not supported");
+    unsupported(groundData(R"("encoding":"base64", "compression":"zstd", "data":"KLUv/SAA")"),
+                "layer 'ground': zstd layer data is not supported");
     unsupported(edited("0, 10, 0, 0]", "0, 268435466, 0, 0]"), // 10 | the rotation of hexagonal maps
                 "layer 'decor': tile (1, 2) has a hexagonal rotation");
     unsupported(edited(R"("type":"objectgroup")", R"("type":"group")"),
@@ -372,6 +379,79 @@ TEST_CASE("Tiled: ellipses, points, polygons, polylines and tile objects keep th
     CHECK(chest.rotation == 90.0F);
 
     CHECK(spawns->objects[5].shape == TiledObjectShape::Rectangle); // the player
+}
+
+// ---- Layer data in base64 (#588) --------------------------------------------------------------------------
+
+TEST_CASE("Tiled: base64 layer data, plain or compressed with zlib or gzip", "[assets][tiled][encoding]") {
+    // The ground layer's gids (1, 1, 2, 2, 1, 3, 3, 2, 4, 4, 4, 4) as 32-bit little-endian numbers, written
+    // as Tiled writes them; the gzip stream carries a file name in its header.
+    const std::vector<u32> expected{1, 1, 2, 2, 1, 3, 3, 2, 4, 4, 4, 4};
+    const std::string data = GENERATE(
+        std::string(
+            R"("encoding":"base64", "data":"AQAAAAEAAAACAAAAAgAAAAEAAAADAAAAAwAAAAIAAAAEAAAABAAAAAQAAAAEAAAA")"),
+        std::string(
+            R"("encoding":"base64", "compression":"", "data":"AQAAAAEAAAACAAAAAgAAAAEAAAADAAAAAwAAAAIAAAAEAAAABAAAAAQAAAAEAAAA")"),
+        std::string(
+            R"("encoding":"base64", "compression":"zlib", "data":"eNpjZGBgYARiJigGsZmhGMRnQcMAAqgAIA==")"),
+        std::string(
+            R"("encoding":"base64", "compression":"gzip", "data":"H4sICAAAAAAC/2dyb3VuZABjZGBgYARiJigGsZmhGMRnQcMA89myLDAAAAA=")"));
+    Files files;
+    const Result<TiledMap> map = parse(groundData(data), files);
+    REQUIRE(map.has_value());
+    CHECK(map->tileLayers[0].gids == expected);
+}
+
+TEST_CASE("Tiled: broken base64 layer data names the layer", "[assets][tiled][encoding]") {
+    const auto invalid = [](std::string_view data, std::string_view expected) {
+        const Error error = parseError(groundData(data));
+        CHECK(error.code == ErrorCode::InvalidData);
+        CHECK_THAT(error.message, ContainsSubstring(std::string(expected)));
+    };
+    invalid(R"("encoding":"base64", "data":"AQAA*AAA")", "layer 'ground': 'data' is not base64 text");
+    invalid(R"("encoding":"base64", "data":"AQAAAA==")",
+            "layer 'ground': 'data' has 4 bytes, not 48 for 4x3 tiles");
+    // 11 gids where 12 belong.
+    invalid(R"("encoding":"base64", "compression":"zlib", "data":"eNpjZGBgYARiJigGsZmhGMRnQcIAAigAHA==")",
+            "layer 'ground': 'data' is not zlib data of 4x3 tiles");
+    // The gzip stream above with one bit of its checksum changed.
+    invalid(
+        R"("encoding":"base64", "compression":"gzip", "data":"H4sICAAAAAAC/2dyb3VuZABjZGBgYARiJigGsZmhGMRnQcMA8tmyLDAAAAA=")",
+        "'data' is not gzip data of 4x3 tiles");
+    invalid(R"("encoding":"base64", "compression":"lz4", "data":"")",
+            "no layer data compression is called 'lz4'");
+    invalid(R"("encoding":"base64", "data":[1, 2])", "base64 'data' must be a string, not array");
+    invalid(R"("compression":"zlib", "data":[1, 1, 2, 2, 1, 3, 3, 2, 4, 4, 4, 4])",
+            "layer 'ground': CSV layer data cannot have 'zlib' compression");
+    // A gid read from base64 is checked like one from CSV: 11 is in no tileset.
+    invalid(
+        R"("encoding":"base64", "data":"AQAAAAEAAAACAAAAAgAAAAEAAAADAAAAAwAAAAIAAAAEAAAABAAAAAQAAAALAAAA")",
+        "layer 'ground': tile (3, 2) has id 11, which is in no tileset");
+}
+
+TEST_CASE("Tiled: a layer larger than its data fails before the layer is allocated",
+          "[assets][tiled][encoding]") {
+    // 2147483647 x 2147483647 tiles would need 16 EiB: the data is checked against the size first.
+    const auto huge = [](std::string_view data) {
+        std::string text = groundData(data);
+        for (const auto& [from, to] :
+             {std::pair<std::string_view, std::string_view>{"\"height\":3,\n         \"id\":1",
+                                                            "\"height\":2147483647,\n         \"id\":1"},
+              {"\"width\":4,\n         \"x\":0", "\"width\":2147483647,\n         \"x\":0"}}) {
+            const usize at = text.find(from);
+            REQUIRE(at != std::string::npos);
+            text.replace(at, from.size(), to);
+        }
+        return text;
+    };
+    const std::array<std::string_view, 3> data{
+        R"("data":[1, 1, 2, 2, 1, 3, 3, 2, 4, 4, 4, 4])", R"("encoding":"base64", "data":"AQAAAA==")",
+        R"("encoding":"base64", "compression":"zlib", "data":"eNpjZGBgYARiJigGsZmhGMRnQcMAAqgAIA==")"};
+    for (const std::string_view layerData : data) {
+        const Error error = parseError(huge(layerData));
+        CHECK(error.code == ErrorCode::InvalidData);
+        CHECK_THAT(error.message, ContainsSubstring("2147483647x2147483647"));
+    }
 }
 
 TEST_CASE("Tiled: flipped and turned tiles keep their flags in the gids", "[assets][tiled][flip]") {
