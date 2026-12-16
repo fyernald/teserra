@@ -59,3 +59,4 @@ Small, reversible decisions belong in the issue's design note instead. A larger 
 | [0035](0035-pack-files-and-mods.md) | Assets shipped in own pack files, with mods as an opt-in folder | Proposed |
 | [0036](0036-tile-terrains-and-shapes.md) | Terrains from Tiled Wang sets, and tile shapes in the tile sweep | Proposed |
 | [0037](0037-flash-rate-limit.md) | A fixed flash-rate limit for the engine's full-screen effects | Proposed |
+| [0038](0038-skeletal-animation-gltf.md) | 2D skeletal animation imported from glTF 2.0, skinned on the CPU | Proposed |
