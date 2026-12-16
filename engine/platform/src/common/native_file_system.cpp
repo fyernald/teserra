@@ -1,5 +1,6 @@
 // The portable part of NativeFileSystem: reading, writing and checking files with std::filesystem and
-// file streams. executableDirectory() and userDataDirectory() are in src/<os>/file_system_<os>.cpp.
+// file streams, and the FileReader of openRead(). executableDirectory() and userDataDirectory() are in
+// src/<os>/file_system_<os>.cpp.
 
 #include <teserra/platform/file_system.hpp>
 
@@ -10,6 +11,7 @@
 #include <cstdint>
 #include <fstream>
 #include <ios>
+#include <utility>
 
 namespace teserra::platform {
 
@@ -119,7 +121,16 @@ Unexpected fileError(std::error_code error, std::string_view action, std::string
                 error.default_error_condition().message());
 }
 
-Result<std::vector<std::byte>> NativeFileSystem::readFile(std::string_view path) {
+namespace {
+
+// An open stream on a file and the file's size.
+struct OpenedFile {
+    std::ifstream stream;
+    u64 size = 0;
+};
+
+// Opens the file at `path` for reading, with the errors of FileSystem::readFile().
+Result<OpenedFile> openForReading(std::string_view path) {
     TESERRA_TRY_ASSIGN(const std::filesystem::path file, toPath(path));
 
     std::error_code error;
@@ -136,21 +147,69 @@ Result<std::vector<std::byte>> NativeFileSystem::readFile(std::string_view path)
     }
 
     errno = 0;
-    std::ifstream stream(file, std::ios::binary);
-    if (!stream) {
+    OpenedFile opened{.stream = std::ifstream(file, std::ios::binary)};
+    if (!opened.stream) {
         return fileError(openError(errno), "read", path);
     }
     const std::uintmax_t size = std::filesystem::file_size(file, error);
     if (error) {
         return fileError(error, "read", path);
     }
-    std::vector<std::byte> bytes(static_cast<usize>(size));
-    stream.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-    if (static_cast<std::uintmax_t>(stream.gcount()) != size) {
+    opened.size = static_cast<u64>(size);
+    return opened;
+}
+
+// Reads ranges of a file through a stream that stays open.
+class NativeFileReader final : public FileReader {
+public:
+    NativeFileReader(OpenedFile opened, std::string path) noexcept
+        : m_stream(std::move(opened.stream)), m_size(opened.size), m_path(std::move(path)) {}
+
+    [[nodiscard]] u64 size() const noexcept override { return m_size; }
+
+    [[nodiscard]] Result<void> read(u64 offset, std::span<std::byte> bytes) override {
+        if (offset > m_size || bytes.size() > m_size - offset) {
+            return fail(ErrorCode::InvalidArgument, Module::Platform,
+                        "Cannot read {} bytes at offset {} of '{}': it has {} bytes", bytes.size(), offset,
+                        m_path, m_size);
+        }
+        if (bytes.empty()) {
+            return {};
+        }
+        // A short read before sets the end-of-file bit, which would make every later read fail.
+        m_stream.clear();
+        m_stream.seekg(static_cast<std::streamoff>(offset));
+        m_stream.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        if (!m_stream || static_cast<usize>(m_stream.gcount()) != bytes.size()) {
+            return fail(ErrorCode::IoFailure, Module::Platform,
+                        "Cannot read '{}': read {} of {} bytes at offset {}", m_path, m_stream.gcount(),
+                        bytes.size(), offset);
+        }
+        return {};
+    }
+
+private:
+    std::ifstream m_stream;
+    u64 m_size;
+    std::string m_path;
+};
+
+} // namespace
+
+Result<std::vector<std::byte>> NativeFileSystem::readFile(std::string_view path) {
+    TESERRA_TRY_ASSIGN(OpenedFile opened, openForReading(path));
+    std::vector<std::byte> bytes(static_cast<usize>(opened.size));
+    opened.stream.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    if (static_cast<u64>(opened.stream.gcount()) != opened.size) {
         return fail(ErrorCode::IoFailure, Module::Platform, "Cannot read '{}': read {} of {} bytes", path,
-                    stream.gcount(), size);
+                    opened.stream.gcount(), opened.size);
     }
     return bytes;
+}
+
+Result<std::unique_ptr<FileReader>> NativeFileSystem::openRead(std::string_view path) {
+    TESERRA_TRY_ASSIGN(OpenedFile opened, openForReading(path));
+    return std::make_unique<NativeFileReader>(std::move(opened), std::string(path));
 }
 
 Result<void> NativeFileSystem::writeFile(std::string_view path, std::span<const std::byte> bytes) {
