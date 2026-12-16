@@ -116,6 +116,12 @@ struct AssetMount {
     std::string directory;
 };
 
+/// Whether players can change a game's files (AppConfig::mods, ADR-0035).
+enum class ModPolicy : u8 {
+    Disabled, ///< The game reads `assets://` only from what it ships; loose files next to it are never read.
+    Enabled,  ///< `<executable dir>/mods` is mounted over `assets://`, if it exists.
+};
+
 /// How a scene change fades (App::transitionTo()).
 struct SceneTransition {
     /// All of it: the first half fades to `color`, the second half fades back.
@@ -205,6 +211,11 @@ struct AppConfig {
     /// replaces it (tests and tools point it at a temporary directory). If the folder cannot be created, a
     /// warning is logged and the game runs without "user://": loading finds no save and saving fails.
     std::string userDataName{};
+    /// Whether players can replace and add files of `assets://` by copying them into `<executable dir>/mods`
+    /// (docs/architecture/assets.md#mods). A file there replaces the file of the same path and a new path
+    /// adds one; no code is loaded. `engine://` is never modded. A folder that does not exist changes
+    /// nothing.
+    ModPolicy mods = ModPolicy::Disabled;
     /// Writes a report into "user://crashes" when the process crashes, a minidump on Windows and a backtrace
     /// on Linux (platform::installCrashHandler, docs/architecture/platform-abstraction.md#crash-capture).
     /// Needs a "user" mount (userDataName); without one nothing is installed and no folder is created. The
@@ -465,7 +476,8 @@ private:
     ConsoleResult execConsoleFile(std::string_view path);
     void saveConsoleConfig() const;
     Result<void> initialize(Result<std::unique_ptr<platform::Platform>> platform);
-    // Mounts AppConfig::mounts and the defaults (packs or directories) on the platform's file system.
+    // Mounts AppConfig::mounts and the defaults (packs or directories) on the platform's file system, and the
+    // mods folder over assets:// when AppConfig::mods allows it.
     Result<void> mountAssets();
     // Creates m_renderer with its sprite and debug passes on the device.
     Result<void> createRenderer();
