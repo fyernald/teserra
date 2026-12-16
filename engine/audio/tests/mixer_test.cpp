@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <numbers>
 #include <vector>
 
 using namespace teserra;
@@ -164,4 +165,106 @@ TEST_CASE("AudioMixer: a voice fades to a volume, a fade out stops it, and a gon
     mixer.fadeVoice(*engine, VoiceHandle{}, 0.0F, 1.0F);
     mixer.crossfade(*engine, VoiceHandle{}, VoiceHandle{}, 1.0F);
     CHECK_FALSE(mixer.fading());
+}
+
+namespace {
+
+// A mono sine of `frequency` Hz, four seconds long.
+AudioClip sineClip(f32 frequency) {
+    std::vector<f32> samples(static_cast<usize>(kRate) * 4U);
+    for (usize index = 0; index < samples.size(); ++index) {
+        const f32 phase = 2.0F * std::numbers::pi_v<f32> * frequency * static_cast<f32>(index);
+        samples[index] = std::sin(phase / static_cast<f32>(kRate));
+    }
+    return *AudioClip::create(kRate, 1, samples);
+}
+
+// The largest sample of the next `blocks` blocks of the left channel: for a sine, its level.
+f32 peakOf(AudioEngine& engine, usize blocks = 2) {
+    std::vector<f32> mix(kBlock * 2 * blocks);
+    engine.render(mix);
+    f32 peak = 0.0F;
+    for (usize frame = 0; frame < kBlock * blocks; ++frame) {
+        peak = std::max(peak, std::abs(mix[frame * 2]));
+    }
+    return peak;
+}
+
+} // namespace
+
+TEST_CASE("AudioMixer: a low-pass sweep closes evenly in pitch and ends muffled", "[audio][mixer][filter]") {
+    const auto engine = offlineEngine();
+    const AudioClip tone = sineClip(8000.0F);
+    engine->play(tone, {.bus = Bus::Effects});
+    AudioMixer mixer;
+    CHECK(mixer.lowPass(Bus::Effects) == AudioMixer::kOpenCutoffHz);
+    CHECK(peakOf(*engine) > 0.8F); // no filter yet
+
+    mixer.fadeBusLowPass(Bus::Effects, 500.0F, 1.0F);
+    CHECK(mixer.fading());
+    f32 previous = AudioMixer::kOpenCutoffHz;
+    for (int block = 0; block < 101; ++block) { // one second in 10 ms steps, and a step more for rounding
+        mixer.update(*engine, 0.01F);
+        peakOf(*engine, 1);
+        const f32 cutoff = mixer.lowPass(Bus::Effects);
+        CHECK(cutoff <= previous + 0.01F); // it only closes
+        previous = cutoff;
+        if (block == 49) {
+            // Half way along the curve is half way in pitch: the geometric middle of 20 kHz and 500 Hz.
+            CHECK(cutoff == Approx(std::sqrt(AudioMixer::kOpenCutoffHz * 500.0F)).epsilon(0.05));
+        }
+    }
+    CHECK_FALSE(mixer.fading());
+    CHECK(mixer.lowPass(Bus::Effects) == Approx(500.0F));
+    CHECK(engine->busLowPass(Bus::Effects) == Approx(500.0F));
+    peakOf(*engine); // let the filter settle
+    CHECK(peakOf(*engine) < 0.02F);
+
+    // Opened again: the filter ends up off and the tone is back.
+    mixer.fadeBusLowPass(Bus::Effects, 0.0F, 0.5F);
+    for (int block = 0; block < 60; ++block) {
+        mixer.update(*engine, 0.01F);
+        peakOf(*engine, 1);
+    }
+    CHECK_FALSE(mixer.fading());
+    CHECK(engine->busLowPass(Bus::Effects) == 0.0F);
+    CHECK(peakOf(*engine) > 0.8F);
+}
+
+TEST_CASE("AudioMixer: a snapshot carries a low-pass, and a snapshot without one opens it again",
+          "[audio][mixer][filter]") {
+    const auto engine = offlineEngine();
+    const AudioClip tone = sineClip(8000.0F);
+    engine->play(tone, {.bus = Bus::Music});
+    AudioMixer mixer;
+    mixer.defineSnapshot("underwater", {.gains = {1.0F, 0.5F, 0.5F}, .lowPass = {0.0F, 400.0F, 400.0F}});
+    mixer.defineSnapshot("normal", {});
+
+    REQUIRE(mixer.transitionTo("underwater", 0.0F));
+    mixer.update(*engine, 0.01F);
+    CHECK(engine->busLowPass(Bus::Music) == Approx(400.0F));
+    CHECK(engine->busLowPass(Bus::Effects) == Approx(400.0F));
+    CHECK(engine->busLowPass(Bus::Master) == 0.0F);
+    peakOf(*engine);
+    CHECK(peakOf(*engine) < 0.02F);
+
+    REQUIRE(mixer.transitionTo("normal", 0.2F));
+    for (int block = 0; block < 30; ++block) {
+        mixer.update(*engine, 0.01F);
+        peakOf(*engine, 1);
+    }
+    CHECK(engine->busLowPass(Bus::Music) == 0.0F);
+    CHECK(engine->busLowPass(Bus::Effects) == 0.0F);
+    CHECK(peakOf(*engine) > 0.8F);
+
+    // A transition between snapshots with no filter never makes one.
+    const auto quiet = offlineEngine();
+    AudioMixer other;
+    other.defineSnapshot("a", {});
+    other.defineSnapshot("b", {.gains = {0.5F, 1.0F, 1.0F}});
+    other.transitionTo("b", 0.1F);
+    for (int block = 0; block < 15; ++block) {
+        other.update(*quiet, 0.01F);
+    }
+    CHECK(quiet->busLowPass(Bus::Music) == 0.0F);
 }

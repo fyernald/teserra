@@ -3,6 +3,8 @@
 #include <teserra/renderer/assets.hpp>
 
 #include <algorithm>
+#include <optional>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -48,22 +50,49 @@ Result<Tilemap> tilemapFromTiled(const assets::TiledMap& map, usize tilesetIndex
     return tilemap;
 }
 
+namespace {
+
+// The properties Tiled gives `tile`; nothing when it sets none of them and has no animation.
+Result<std::optional<TileProperties>> tilePropertiesOf(const assets::TiledTileset& tileset,
+                                                       const assets::TiledTile& tile) {
+    const std::optional<bool> solid = tile.properties.getBool("solid");
+    const std::optional<std::string_view> shapeName = tile.properties.getString("shape");
+    const std::optional<bool> oneWay = tile.properties.getBool("one_way");
+    if (!solid && !shapeName && !oneWay && tile.animation.empty()) {
+        return std::optional<TileProperties>{};
+    }
+    TileProperties properties{.solid = solid.value_or(false), .oneWay = oneWay.value_or(false)};
+    for (const assets::TiledFrame& frame : tile.animation) {
+        // A frame names a tile by its index in the set, from 0; a TileId counts from 1.
+        properties.animation.push_back({.tile = frame.tileId + 1, .seconds = frame.seconds});
+    }
+    if (shapeName) {
+        const std::optional<TileShape> shape = tileShapeNamed(*shapeName);
+        if (!shape) {
+            return fail(ErrorCode::InvalidData, Module::Scene,
+                        "Tileset '{}', tile {}: no tile shape is called '{}' (full, half-bottom, half-top, "
+                        "half-left, half-right, slope, slope-low, slope-high)",
+                        tileset.name, tile.id, *shapeName);
+        }
+        properties.shape = *shape;
+    }
+    return std::optional<TileProperties>{properties};
+}
+
+} // namespace
+
 Result<Tileset> tilesetFromTiled(const assets::TiledTileset& tileset, assets::AssetRegistry& registry,
                                  f32 pixelsPerUnit) {
     std::vector<TileProperties> properties;
     for (const assets::TiledTile& tile : tileset.tiles) {
-        const std::optional<bool> solid = tile.properties.getBool("solid");
-        if (!solid && tile.animation.empty()) {
+        TESERRA_TRY_ASSIGN(const std::optional<TileProperties> read, tilePropertiesOf(tileset, tile));
+        if (!read) {
             continue;
         }
         if (properties.size() <= tile.id) {
             properties.resize(static_cast<usize>(tile.id) + 1);
         }
-        properties[tile.id].solid = solid.value_or(false);
-        for (const assets::TiledFrame& frame : tile.animation) {
-            // A frame names a tile by its index in the set, from 0; a TileId counts from 1.
-            properties[tile.id].animation.push_back({.tile = frame.tileId + 1, .seconds = frame.seconds});
-        }
+        properties[tile.id] = *read;
     }
     return Tileset::grid(registry.load<renderer::Texture>(tileset.image),
                          {.cellSize = tileset.tileSize,

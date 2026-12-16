@@ -1,5 +1,9 @@
 #include <teserra/assets/mount_table.hpp>
 
+#include <teserra/core/assert.hpp>
+
+#include "relative_path.hpp"
+
 #include <algorithm>
 #include <utility>
 #include <vector>
@@ -30,43 +34,33 @@ constexpr std::string_view kSchemeSeparator = "://";
     });
 }
 
-[[nodiscard]] constexpr bool isSeparator(char character) noexcept {
-    return character == '/' || character == '\\';
-}
-
 // InvalidArgument unless every component of `relative` (split at '/' and '\') is a name: not empty, not
 // "." or "..", without ':'.
 [[nodiscard]] Result<void> checkRelativePath(std::string_view virtualPath, std::string_view relative) {
-    if (relative.empty()) {
-        return fail(ErrorCode::InvalidArgument, Module::Assets, "Virtual path '{}' names no file",
-                    virtualPath);
-    }
-    if (relative.find(':') != std::string_view::npos) {
-        return fail(ErrorCode::InvalidArgument, Module::Assets,
-                    "Virtual path '{}' contains ':' after its scheme; drive letters and absolute paths are "
-                    "not allowed",
-                    virtualPath);
-    }
-    usize start = 0;
-    while (start <= relative.size()) {
-        const auto end =
-            std::find_if(relative.begin() + static_cast<std::ptrdiff_t>(start), relative.end(), isSeparator);
-        const auto stop = static_cast<usize>(end - relative.begin());
-        const std::string_view component = relative.substr(start, stop - start);
-        if (component.empty()) {
+    const detail::RelativePathCheck check = detail::checkRelativePath(relative);
+    switch (check.problem) {
+        case detail::RelativePathProblem::None:
+            return {};
+        case detail::RelativePathProblem::Empty:
+            return fail(ErrorCode::InvalidArgument, Module::Assets, "Virtual path '{}' names no file",
+                        virtualPath);
+        case detail::RelativePathProblem::Colon:
+            return fail(
+                ErrorCode::InvalidArgument, Module::Assets,
+                "Virtual path '{}' contains ':' after its scheme; drive letters and absolute paths are "
+                "not allowed",
+                virtualPath);
+        case detail::RelativePathProblem::EmptyComponent:
             return fail(ErrorCode::InvalidArgument, Module::Assets,
                         "Virtual path '{}' has an empty component (a leading, trailing or doubled '/')",
                         virtualPath);
-        }
-        if (component == "." || component == "..") {
+        case detail::RelativePathProblem::DotComponent:
             return fail(ErrorCode::InvalidArgument, Module::Assets,
                         "Virtual path '{}' has a '{}' component; virtual paths cannot leave their mount and "
                         "have one spelling per file",
-                        virtualPath, component);
-        }
-        start = stop + 1;
+                        virtualPath, check.component);
     }
-    return {};
+    TESERRA_UNREACHABLE();
 }
 
 [[nodiscard]] bool equalsIgnoringCase(std::string_view lowercase, std::string_view text) noexcept {

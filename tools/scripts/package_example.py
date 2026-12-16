@@ -11,7 +11,7 @@
 --example writes <out>/teserra-<version>-<platform>-<example>.zip (.tar.gz on Linux), whose single top-level
 folder of the same name holds:
 
-- the example's executable and, on Windows, the DLLs next to it in the build (GLFW, spdlog, fmt, yyjson);
+- the example's executable and, on Windows, the DLLs next to it in the build (GLFW, spdlog, fmt, yyjson, LZ4);
 - the example's assets/ folder, if it has one (textured_quad reads its image from there);
 - on Windows, the Visual C++ runtime DLLs it needs, copied app-locally so that testers need no installer. They
   come from --vc-runtime, or else from the Microsoft.VC*.CRT folder under %VCToolsRedistDir%\\x64 (set by the
@@ -71,6 +71,7 @@ NOTICED_DLLS = {
     "spdlog.dll": "spdlog",
     "fmt.dll": "{fmt}",
     "yyjson.dll": "yyjson",
+    "lz4.dll": "LZ4",
 }
 PACKAGED_BUILD_TYPES = frozenset({"Release", "RelWithDebInfo"})
 DEFAULT_FEEDBACK_URL = "https://github.com/fyernald/teserra/issues/new/choose"
@@ -86,6 +87,7 @@ PACKAGED_EXAMPLES = (
     "text",
     "input_actions",
     "transitions",
+    "accessibility",
     "localization",
     "dialogue",
     "particles",
@@ -145,6 +147,13 @@ DESCRIPTIONS = {
         "moves on; at the question, 1, 2 or 3 picks an answer. When the talk is over, R starts it again; the\n"
         "elder remembers a traveler who comes back. The grave accent key opens the debug UI, whose Dialogue window shows the\n"
         "running node and the variables. Escape quits."
+    ),
+    "accessibility": (
+        "What you should see: a dark stage with an orange square that flashes white, a view that shakes now and\n"
+        "then, a fountain and red, green and blue squares, with a panel of options at the top right: sliders for\n"
+        "camera shake, flashes, particles, UI size and the color vision correction, toggles for lens effects and\n"
+        "captions, a button for the color vision mode and two presets, Reduced motion and Defaults. Drag, click or\n"
+        "use the arrow keys; the stage follows at once, and your choices are there again at the next start. Escape quits."
     ),
     "transitions": (
         "What you should see: a blue scene named Day. Space fades the picture to black, switches to a dark scene\n"
