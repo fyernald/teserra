@@ -179,6 +179,7 @@ enum class TiledTextVerticalAlign : u8 {
 /// What a text object says and how Tiled draws it. Every field has Tiled's default when the file leaves it
 /// out.
 struct TiledText {
+    /// The words, with `\n` between lines.
     std::string text{};
     /// The font's name as the author chose it in Tiled; the engine's fonts are not looked up by it.
     std::string fontFamily = "sans-serif";
@@ -188,12 +189,19 @@ struct TiledText {
     bool wrap = false;
     /// The components in [0, 1] as Tiled writes them (sRGB); black by default.
     Color color{0.0F, 0.0F, 0.0F, 1.0F};
+    /// Whether the text is bold.
     bool bold = false;
+    /// Whether the text is italic.
     bool italic = false;
+    /// Whether the text has a line under it.
     bool underline = false;
+    /// Whether the text has a line through it.
     bool strikeout = false;
+    /// Whether pairs of letters may sit closer together, as the font says.
     bool kerning = true;
+    /// How the lines sit in the object's width (`halign`).
     TiledTextAlign horizontalAlign = TiledTextAlign::Left;
+    /// Where the text sits in the object's height (`valign`).
     TiledTextVerticalAlign verticalAlign = TiledTextVerticalAlign::Top;
 };
 
