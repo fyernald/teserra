@@ -120,6 +120,14 @@ RULES = (
         re.compile(r"^yyjson\.h$"),
     ),
     Rule(
+        "lz4-leak",
+        "LZ4",
+        "engine/assets/src/pack_file.cpp (use <teserra/assets/pack_file.hpp>, ADR-0035)",
+        lambda path: path.as_posix() == "engine/assets/src/pack_file.cpp",
+        re.compile(r"\bLZ4_\w+"),
+        re.compile(r"^lz4(?:hc)?\.h$"),
+    ),
+    Rule(
         "miniaudio-leak",
         "miniaudio",
         "engine/audio/src/ (use <teserra/audio/...>, ADR-0027)",

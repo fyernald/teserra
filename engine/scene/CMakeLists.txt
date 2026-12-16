@@ -18,10 +18,11 @@ if(TARGET teserra_renderer)
         include/teserra/scene/tiled.hpp
         include/teserra/scene/tileset.hpp
         include/teserra/scene/typed_text.hpp
+        include/teserra/scene/ui_contrast.hpp
         include/teserra/scene/ui_widgets.hpp
         include/teserra/scene/view_queries.hpp
     )
-    set(scene_render_sources src/collision_debug.cpp src/crowd_debug.cpp src/flow_field_debug.cpp src/parallax.cpp src/path_debug.cpp src/particles.cpp src/render_components.cpp src/render_extraction.cpp src/scene_file_render.cpp src/sprite_animation.cpp src/tiled.cpp src/tileset.cpp src/typed_text.cpp src/ui_widgets.cpp src/view_queries.cpp)
+    set(scene_render_sources src/collision_debug.cpp src/crowd_debug.cpp src/flow_field_debug.cpp src/parallax.cpp src/path_debug.cpp src/particles.cpp src/render_components.cpp src/render_extraction.cpp src/scene_file_render.cpp src/sprite_animation.cpp src/tiled.cpp src/tileset.cpp src/typed_text.cpp src/ui_contrast.cpp src/ui_widgets.cpp src/view_queries.cpp)
 endif()
 
 # Scene files read and write JSON and load assets by path, which needs the assets module that the portable build

@@ -154,8 +154,8 @@ v1 imports maps saved by [Tiled](https://www.mapeditor.org/) in its JSON format 
 - **What loads:**
   - orthogonal, finite maps with their size, tile size and custom properties;
   - tilesets, embedded or external `.tsj` files read through the mount points, with their image as a virtual path resolved against the file that names it (`resolveRelativePath()`), grid (tile size, margin, spacing, columns, count) and per-tile properties;
-  - tile layers with CSV data (gids, top row first), visibility, opacity, offset and properties;
-  - object layers of rectangles with id, name, class, position, size, rotation and properties.
+  - tile layers with their data (gids, top row first) as CSV or as base64, plain or compressed with zlib or gzip (#588; stb_image's zlib decoder, which PNG uses, reads both, and gzip's checksum is checked), visibility, opacity, offset and properties;
+  - object layers with each object's id, name, class, position, size, rotation and properties, and its `TiledObjectShape` (#588): a rectangle, an ellipse (its rectangle), a point, a polygon or a polyline (`points`, relative to the position) or a tile (`gid` with its flip flags; Tiled places it by its bottom-left corner).
 - **Properties** keep Tiled's types:
   - `bool`;
   - `int` and `object` as `i64`;
@@ -165,12 +165,12 @@ v1 imports maps saved by [Tiled](https://www.mapeditor.org/) in its JSON format 
 
   `TiledProperties::getBool/getInt/getNumber/getString(name)` read them.
 - **Errors name what they are about**, with Tiled's tile coordinates (column, row from the top): `layer 'ground': tile (3, 2) has id 11, which is in no tileset`.
-  - `Unsupported`: infinite maps, other orientations, base64 or compressed layer data, the rotation of hexagonal maps, group and image layers, objects that are not rectangles, TSX tilesets, image-collection tilesets and `class` properties.
+  - `Unsupported`: infinite maps, other orientations, zstd layer data, the rotation of hexagonal maps, group and image layers, text objects, objects from templates (detach them in Tiled), TSX tilesets, image-collection tilesets and `class` properties.
   - `InvalidData`: broken JSON, missing or mistyped fields, wrong data sizes, gids of no tileset, and paths that leave their mount point.
 - **Into a scene** (`<teserra/scene/tiled.hpp>`, with the renderer):
   - `tilemapFromTiled(map, tilesetIndex, pixelsPerUnit)` makes a `scene::Tilemap`. Rows are flipped so the bottom-left tile is (0, 0) and +Y is up (ADR-0024); pixels are divided by `pixelsPerUnit`. A tilemap uses one tileset in v1, and a tile of another tileset is `Unsupported`.
   - `tilesetFromTiled(tileset, registry)` makes a `scene::Tileset` from the tileset's image and grid; a tile's bool property `solid` becomes `TileProperties::solid`, its string property `shape` (`full`, `half-bottom`, `half-top`, `half-left`, `half-right`, `slope`, `slope-low`, `slope-high`) becomes `TileProperties::shape`, and its bool property `one_way` becomes `TileProperties::oneWay` (#587). A shape with another name fails with `InvalidData` naming the tileset and the tile.
-  - `tiledObjectBounds(map, object)` places an object's rectangle in the map's local space.
+  - `tiledObjectBounds(map, object)` places the box around an object in the map's local space, whatever its shape, and `tiledPointInMap(map, pixels)` turns one of Tiled's positions (an object's position plus one of its points: a patrol path, the corners of a zone) into it.
 
 ## Image decoding
 
@@ -196,6 +196,17 @@ mounts.resolve("assets://../save.dat");         // InvalidArgument
 ```
 
 - **Today** (`<teserra/assets/mount_table.hpp>`, #82): `MountTable` with `mount()`, `unmount()`, `directory()`, `resolve()`, `readFile()` and `writeFile()`, whose errors name the virtual path; a scheme without a mount is `NotFound`. `engine::App` owns one on the platform's file system (`app.mounts()`): `AppConfig::mounts` (`{scheme, directory}`) adds schemes or replaces the defaults, a relative directory is relative to the executable's directory, and initialization fails if a listed directory does not exist or a scheme is invalid or listed twice. The default directories may be missing, so a game without files still starts. Built-in engine assets (the sprite shaders) are still embedded in the renderer, so `engine://` has nothing to read yet.
+
+## Pack files
+
+An exported game ships each mount point's files in one pack file ([ADR-0035](../adr/0035-pack-files-and-mods.md), #585): `assets.tpak` for `assets://` and `engine.tpak` for `engine://`.
+
+- **The format** (`<teserra/assets/pack_file.hpp>`), little-endian and versioned (`kPackFormatVersion`): a 32-byte header (magic `TPAK`, the version, the entry count, the offset and size of the table of contents), the entries' bytes, each on a multiple of 16 bytes (`kPackAlignment`), and the table of contents at the end. The table lists every entry with its path relative to the mount (`/` separators, every component a name, as in a virtual path), its offset, size, stored size, codec and a 64-bit FNV-1a content hash (`packContentHash()`), sorted by the bytes of the path, so finding a file is a binary search over a table read once.
+- **Codecs:** an entry is stored as it is (`PackCodec::Stored`) or as one LZ4 block (`PackCodec::Lz4`). LZ4 is private to `teserra_assets` and compiled into `src/pack_file.cpp` only.
+- **Writing:** `writePack(files)` takes `PackInput`s (`{path, bytes, compress}`) and returns the pack's bytes. A file is compressed only when that makes it at least an eighth smaller; `compress = false` stores it as it is, for formats that are compressed already (PNG, OGG, fonts) and for files read in ranges. The output depends only on the files: entries are sorted and the settings are fixed, so the same files give the same bytes. An invalid path, a path longer than 65535 bytes or a path given twice (`\` counts as `/`) is `InvalidArgument`.
+- **Reading:** `PackFile::open(fileSystem, path)` opens the file with `FileSystem::openRead()`, keeps it open and reads the table of contents. `find(path)` returns an entry or `nullptr`, `read(entry)` and `readFile(path)` its content, `entries()` all of them. A file that is not a pack, a pack of another version and a table that is truncated, unsorted, lists a path twice or an unknown codec, or points outside the file are `InvalidData` with the pack's name; so is an LZ4 block that does not decompress to its size. Debug builds check an entry's hash on every read; `verify()` checks every entry in any build, for the pack tool.
+- **Not protection:** a pack is neither encrypted nor signed.
+- **Not yet** (the rest of #585): mounting packs (several sources per scheme, the App mounting `assets.tpak` by itself), `AppConfig::mods`, the `teserra_pack` tool, `teserra_pack_assets()` and the export target.
 
 ## Save data
 

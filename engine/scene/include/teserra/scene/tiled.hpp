@@ -42,9 +42,19 @@ namespace teserra::scene {
                                                assets::AssetRegistry& registry,
                                                f32 pixelsPerUnit = renderer::kDefaultPixelsPerUnit);
 
-/// The rectangle of `object` in the map's local space (the space of tilemapFromTiled()'s tiles), at z = 0.
-/// Rotation is ignored.
+/// The box around `object` in the map's local space (the space of tilemapFromTiled()'s tiles), at z = 0: its
+/// rectangle, the rectangle of a tile object above its bottom-left corner, the box around the points of a
+/// polygon or polyline, or an empty box at a point. Rotation is ignored.
 [[nodiscard]] Aabb tiledObjectBounds(const assets::TiledMap& map, const assets::TiledObject& object,
                                      f32 pixelsPerUnit = renderer::kDefaultPixelsPerUnit) noexcept;
+
+/// A position of `map` in Tiled's pixels with y down (an object's position, or its position plus one of its
+/// points) in the map's local space, with y up.
+///
+///   for (const Vec2 point : patrol.points) {
+///       path.push_back(tiledPointInMap(map, patrol.position + point));
+///   }
+[[nodiscard]] Vec2 tiledPointInMap(const assets::TiledMap& map, Vec2 pixels,
+                                   f32 pixelsPerUnit = renderer::kDefaultPixelsPerUnit) noexcept;
 
 } // namespace teserra::scene
