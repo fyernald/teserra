@@ -6,10 +6,13 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
+#include <cmath>
 #include <cstddef>
 #include <format>
 #include <limits>
 #include <string>
+#include <system_error>
 #include <utility>
 
 namespace teserra::assets {
@@ -18,6 +21,9 @@ namespace {
 
 // Bit 28 of a gid is the rotation of hexagonal maps, which is not supported (the other flags are).
 constexpr u32 kGidHexRotationBit = 0x10000000U;
+
+// Groups in groups deeper than this are taken for broken data, so the layers are not read without end.
+constexpr usize kMaxGroupDepth = 64;
 
 Error invalid(std::string_view context, std::string_view message) {
     return Error{.code = ErrorCode::InvalidData,
@@ -444,16 +450,93 @@ Result<std::vector<u32>> readLayerData(JsonValue object, UVec2 size, std::string
     return gids;
 }
 
-Result<TiledTileLayer> readTileLayer(JsonValue object, const TiledMap& map, std::string_view mapPath) {
+// The sRGB value of a channel, 0 to 255, as a linear one (IEC 61966-2-1).
+f32 linearFromSrgb(u32 channel) {
+    const f32 value = static_cast<f32>(channel) / 255.0F;
+    return value <= 0.04045F ? value / 12.92F : std::pow((value + 0.055F) / 1.055F, 2.4F);
+}
+
+// A layer's "tintcolor", "#RRGGBB" or "#AARRGGBB" in sRGB, as a linear Color; white if it has none.
+Result<Color> readTint(JsonValue object, std::string_view context) {
+    constexpr std::string_view kKey = "tintcolor";
+    if (!object[kKey].exists()) {
+        return Color{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    }
+    TESERRA_TRY_ASSIGN(const std::string text, readString(object, kKey, context));
+    const std::string_view digits = std::string_view(text).substr(text.starts_with('#') ? 1 : 0);
+    u32 value = 0;
+    const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), value, 16);
+    if ((digits.size() != 6 && digits.size() != 8) || error != std::errc{} ||
+        end != digits.data() + digits.size()) {
+        return Unexpected(
+            invalid(context, std::format("'{}' is '{}', not a color like #RRGGBB or #AARRGGBB", kKey, text)));
+    }
+    const u32 alpha = digits.size() == 8 ? value >> 24U : 0xFFU;
+    return Color{.r = linearFromSrgb((value >> 16U) & 0xFFU),
+                 .g = linearFromSrgb((value >> 8U) & 0xFFU),
+                 .b = linearFromSrgb(value & 0xFFU),
+                 .a = static_cast<f32>(alpha) / 255.0F};
+}
+
+// What every kind of layer has. A layer in a group has them combined with the group's, as Tiled draws it.
+struct LayerFields {
+    std::string name{};
+    bool visible = true;
+    f32 opacity = 1.0F;
+    Vec2 offset{0.0F};
+    Vec2 parallax{1.0F};
+    Color tint{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+};
+
+// The fields of the layer `object` combined with those of its `group` (nullptr at the top of the map); `kind`
+// names the layer in errors about its name.
+Result<LayerFields> readLayerFields(JsonValue object, std::string_view kind, const LayerFields* group) {
+    LayerFields own;
+    TESERRA_TRY_ASSIGN(own.name, readString(object, "name", kind, ""));
+    if (group != nullptr) {
+        own.name = std::format("{}/{}", group->name, own.name);
+    }
+    const std::string context = std::format("layer '{}'", own.name);
+    TESERRA_TRY_ASSIGN(own.visible, readBool(object, "visible", context, true));
+    TESERRA_TRY_ASSIGN(own.opacity, readNumber(object, "opacity", context, 1.0F));
+    TESERRA_TRY_ASSIGN(own.offset.x, readNumber(object, "offsetx", context, 0.0F));
+    TESERRA_TRY_ASSIGN(own.offset.y, readNumber(object, "offsety", context, 0.0F));
+    TESERRA_TRY_ASSIGN(own.parallax.x, readNumber(object, "parallaxx", context, 1.0F));
+    TESERRA_TRY_ASSIGN(own.parallax.y, readNumber(object, "parallaxy", context, 1.0F));
+    TESERRA_TRY_ASSIGN(own.tint, readTint(object, context));
+    if (group == nullptr) {
+        return own;
+    }
+    own.visible = group->visible && own.visible;
+    own.opacity *= group->opacity;
+    own.offset += group->offset;
+    own.parallax *= group->parallax;
+    own.tint = Color{.r = group->tint.r * own.tint.r,
+                     .g = group->tint.g * own.tint.g,
+                     .b = group->tint.b * own.tint.b,
+                     .a = group->tint.a * own.tint.a};
+    return own;
+}
+
+// Gives a layer of any kind its `fields`; returns the context of its errors ("layer 'background/hills'").
+template <typename Layer>
+std::string takeFields(LayerFields fields, Layer& layer) {
+    layer.name = std::move(fields.name);
+    layer.visible = fields.visible;
+    layer.opacity = fields.opacity;
+    layer.offset = fields.offset;
+    layer.parallax = fields.parallax;
+    layer.tint = fields.tint;
+    return std::format("layer '{}'", layer.name);
+}
+
+Result<TiledTileLayer> readTileLayer(JsonValue object, const TiledMap& map, std::string_view mapPath,
+                                     const LayerFields* group) {
     TiledTileLayer layer;
-    TESERRA_TRY_ASSIGN(layer.name, readString(object, "name", "a tile layer", ""));
-    const std::string context = std::format("layer '{}'", layer.name);
+    TESERRA_TRY_ASSIGN(LayerFields fields, readLayerFields(object, "a tile layer", group));
+    const std::string context = takeFields(std::move(fields), layer);
     TESERRA_TRY_ASSIGN(layer.size.x, readCount(object, "width", context, 1));
     TESERRA_TRY_ASSIGN(layer.size.y, readCount(object, "height", context, 1));
-    TESERRA_TRY_ASSIGN(layer.visible, readBool(object, "visible", context, true));
-    TESERRA_TRY_ASSIGN(layer.opacity, readNumber(object, "opacity", context, 1.0F));
-    TESERRA_TRY_ASSIGN(layer.offset.x, readNumber(object, "offsetx", context, 0.0F));
-    TESERRA_TRY_ASSIGN(layer.offset.y, readNumber(object, "offsety", context, 0.0F));
     TESERRA_TRY_ASSIGN(layer.properties, readProperties(object, context, mapPath));
 
     TESERRA_TRY_ASSIGN(layer.gids, readLayerData(object, layer.size, context));
@@ -518,11 +601,11 @@ Result<void> readShape(JsonValue item, const TiledMap& map, std::string_view whe
     return {};
 }
 
-Result<TiledObjectLayer> readObjectLayer(JsonValue object, const TiledMap& map, std::string_view mapPath) {
+Result<TiledObjectLayer> readObjectLayer(JsonValue object, const TiledMap& map, std::string_view mapPath,
+                                         const LayerFields* group) {
     TiledObjectLayer layer;
-    TESERRA_TRY_ASSIGN(layer.name, readString(object, "name", "an object layer", ""));
-    const std::string context = std::format("layer '{}'", layer.name);
-    TESERRA_TRY_ASSIGN(layer.visible, readBool(object, "visible", context, true));
+    TESERRA_TRY_ASSIGN(LayerFields fields, readLayerFields(object, "an object layer", group));
+    const std::string context = takeFields(std::move(fields), layer);
     TESERRA_TRY_ASSIGN(layer.properties, readProperties(object, context, mapPath));
     const Result<void> visited = forEachIn(object, "objects", context, [&](JsonValue item) -> Result<void> {
         TiledObject result;
@@ -547,6 +630,60 @@ Result<TiledObjectLayer> readObjectLayer(JsonValue object, const TiledMap& map, 
     return layer;
 }
 
+Result<TiledImageLayer> readImageLayer(JsonValue object, std::string_view mapPath, const LayerFields* group) {
+    TiledImageLayer layer;
+    TESERRA_TRY_ASSIGN(LayerFields fields, readLayerFields(object, "an image layer", group));
+    const std::string context = takeFields(std::move(fields), layer);
+    TESERRA_TRY_ASSIGN(const std::string image, readString(object, "image", context, ""));
+    if (!image.empty()) {
+        TESERRA_TRY_ASSIGN(layer.image, resolveRelativePath(mapPath, image));
+    }
+    TESERRA_TRY_ASSIGN(layer.repeatX, readBool(object, "repeatx", context, false));
+    TESERRA_TRY_ASSIGN(layer.repeatY, readBool(object, "repeaty", context, false));
+    TESERRA_TRY_ASSIGN(layer.properties, readProperties(object, context, mapPath));
+    return layer;
+}
+
+// Reads the "layers" of `parent`, the map or a group (`group`, nullptr for the map), into `map`; the layers
+// of groups in their place. `depth` counts the groups around them.
+Result<void> readLayers(JsonValue parent, std::string_view context, TiledMap& map, std::string_view mapPath,
+                        const LayerFields* group, usize depth) {
+    return forEachIn(parent, "layers", context, [&](JsonValue layer) -> Result<void> {
+        TESERRA_TRY_ASSIGN(const std::string type, readString(layer, "type", "a layer"));
+        // Groups are flattened, so the layers read so far are the ones below this one.
+        const auto order =
+            static_cast<u32>(map.tileLayers.size() + map.objectLayers.size() + map.imageLayers.size());
+        if (type == "tilelayer") {
+            TESERRA_TRY_ASSIGN(TiledTileLayer tiles, readTileLayer(layer, map, mapPath, group));
+            tiles.order = order;
+            map.tileLayers.push_back(std::move(tiles));
+            return {};
+        }
+        if (type == "objectgroup") {
+            TESERRA_TRY_ASSIGN(TiledObjectLayer objects, readObjectLayer(layer, map, mapPath, group));
+            objects.order = order;
+            map.objectLayers.push_back(std::move(objects));
+            return {};
+        }
+        if (type == "imagelayer") {
+            TESERRA_TRY_ASSIGN(TiledImageLayer image, readImageLayer(layer, mapPath, group));
+            image.order = order;
+            map.imageLayers.push_back(std::move(image));
+            return {};
+        }
+        TESERRA_TRY_ASSIGN(const LayerFields fields, readLayerFields(layer, "a layer", group));
+        const std::string where = std::format("layer '{}'", fields.name);
+        if (type != "group") {
+            return Unexpected(invalid(where, std::format("no layer type is called '{}'", type)));
+        }
+        if (depth == kMaxGroupDepth) {
+            return Unexpected(
+                invalid(where, std::format("groups are nested more than {} deep", kMaxGroupDepth)));
+        }
+        return readLayers(layer, where, map, mapPath, &fields, depth + 1);
+    });
+}
+
 Result<TiledMap> readMap(JsonValue root, std::string_view mapPath, const TiledFileReader& readFile) {
     constexpr std::string_view kMap = "map";
     if (!root.isObject()) {
@@ -568,6 +705,8 @@ Result<TiledMap> readMap(JsonValue root, std::string_view mapPath, const TiledFi
     TESERRA_TRY_ASSIGN(map.size.y, readCount(root, "height", kMap, 1));
     TESERRA_TRY_ASSIGN(map.tileSize.x, readCount(root, "tilewidth", kMap, 1));
     TESERRA_TRY_ASSIGN(map.tileSize.y, readCount(root, "tileheight", kMap, 1));
+    TESERRA_TRY_ASSIGN(map.parallaxOrigin.x, readNumber(root, "parallaxoriginx", kMap, 0.0F));
+    TESERRA_TRY_ASSIGN(map.parallaxOrigin.y, readNumber(root, "parallaxoriginy", kMap, 0.0F));
     TESERRA_TRY_ASSIGN(map.properties, readProperties(root, kMap, mapPath));
 
     const Result<void> visited = forEachIn(root, "tilesets", kMap, [&](JsonValue entry) -> Result<void> {
@@ -578,26 +717,7 @@ Result<TiledMap> readMap(JsonValue root, std::string_view mapPath, const TiledFi
     TESERRA_TRY(visited);
     std::ranges::sort(map.tilesets, {}, &TiledTileset::firstGid);
 
-    const Result<void> layersRead = forEachIn(root, "layers", kMap, [&](JsonValue layer) -> Result<void> {
-        TESERRA_TRY_ASSIGN(const std::string type, readString(layer, "type", "a layer"));
-        if (type == "tilelayer") {
-            TESERRA_TRY_ASSIGN(TiledTileLayer tiles, readTileLayer(layer, map, mapPath));
-            map.tileLayers.push_back(std::move(tiles));
-            return {};
-        }
-        if (type == "objectgroup") {
-            TESERRA_TRY_ASSIGN(TiledObjectLayer objects, readObjectLayer(layer, map, mapPath));
-            map.objectLayers.push_back(std::move(objects));
-            return {};
-        }
-        std::string_view kind = type;
-        if (type == "imagelayer") {
-            kind = "image";
-        }
-        return Unexpected(unsupported(std::format("layer '{}'", layer["name"].asString().value_or("")),
-                                      std::format("{} layers are not supported", kind)));
-    });
-    TESERRA_TRY(layersRead);
+    TESERRA_TRY(readLayers(root, kMap, map, mapPath, nullptr, 0));
     return map;
 }
 
@@ -654,6 +774,11 @@ const TiledTileset* TiledMap::tilesetOf(u32 gid) const noexcept {
 const TiledTileLayer* TiledMap::findTileLayer(std::string_view name) const noexcept {
     const auto it = std::ranges::find(tileLayers, name, &TiledTileLayer::name);
     return it != tileLayers.end() ? &*it : nullptr;
+}
+
+const TiledImageLayer* TiledMap::findImageLayer(std::string_view name) const noexcept {
+    const auto it = std::ranges::find(imageLayers, name, &TiledImageLayer::name);
+    return it != imageLayers.end() ? &*it : nullptr;
 }
 
 const TiledObjectLayer* TiledMap::findObjectLayer(std::string_view name) const noexcept {
