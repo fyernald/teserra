@@ -24,7 +24,7 @@ What the solution must do:
 - **glTF 2.0**, the open Khronos format, as `.glb` (one binary file) and as `.gltf` with its buffers and images in separate files. Blender exports both, and any other tool that writes glTF skins works the same way.
 - **No conversion of coordinates:** glTF is right-handed with +Y up and +Z toward the viewer, the engine's world convention ([ADR-0024](0024-coordinate-conventions.md)). A 2D character is modelled in the x-y plane; z is kept as it is.
 - **The engine reads glTF itself**, with the existing JSON view ([ADR-0025](0025-json-yyjson.md)) for the JSON part, as it reads Tiled maps. The subset a 2D character needs is small: nodes, one skin, triangle meshes with positions, texture coordinates, joints and weights, the base color texture of a material, and animations of the joints' translation, rotation and scale with step or linear interpolation. Everything else fails the load with an Error that names it (morph targets, cubic spline keys, sparse accessors, more than four joints per vertex, a second skin), or is ignored where it does not change the result (cameras, lights, normals).
-- **Buffers and images** come from the `.glb`'s binary chunk or from files next to the `.gltf`, read through the mount points, so a model loads from a pack like any asset. Buffers embedded as base64 `data:` URIs, which Blender writes only when asked, follow when the decoder of #588's Tiled loader moves to a shared place.
+- **Buffers and images** come from the `.glb`'s binary chunk or from files next to the `.gltf`, read through the mount points, so a model loads from a pack like any asset. Buffers and images embedded as base64 `data:` URIs, which Blender writes only when asked, are read too, with the base64 decoder that #588's Tiled loader uses, moved where both loaders share it.
 
 ### What a model is
 
@@ -68,7 +68,7 @@ What the solution must do:
 - CPU skinning costs time per vertex per frame; many large meshes would need the shader path sooner.
 
 **Follow-up work**
-- The break-down of #589's skeletal part: the glTF reader (`GltfModel`, `.glb` and `.gltf` with external buffers) with tests; the `Skeleton` component, skeletal clips and their sampling; the Animator's skeletal states and pose blending; the triangle path of the sprite pass and CPU skinning; `BoneAttachment`; base64 buffers; the character demo with idle, run and attack.
+- The break-down of #589's skeletal part: the glTF reader (`GltfModel`, `.glb` and `.gltf` with external or base64 buffers) with tests; the `Skeleton` component, skeletal clips and their sampling; the Animator's skeletal states and pose blending; the triangle path of the sprite pass and CPU skinning; `BoneAttachment`; the character demo with idle, run and attack.
 - ecs.md and renderer.md describe the result; assets.md lists the glTF subset.
 
 ## Revisit if
