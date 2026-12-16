@@ -60,7 +60,7 @@ const ChunkMesh* ChunkMeshCache::find(const ChunkMeshKey& key) noexcept {
 
 Result<const ChunkMesh*> ChunkMeshCache::build(const ChunkMeshKey& key,
                                                std::span<const SpriteVertex> vertices, const Mat4& world,
-                                               u64 tag) {
+                                               u64 tag, bool animated) {
     TESERRA_ASSERT(vertices.size() % 4 == 0, "A chunk mesh needs four vertices per quad, not {}",
                    vertices.size());
     Entry& entry = m_meshes[key];
@@ -85,6 +85,7 @@ Result<const ChunkMesh*> ChunkMeshCache::build(const ChunkMeshKey& key,
     entry.mesh.quadCount = vertexCount / 4;
     entry.mesh.world = world;
     entry.mesh.tag = tag;
+    entry.mesh.animated = animated;
     entry.lastUsedFrame = m_frame;
     ++m_buildCount;
     return &entry.mesh;

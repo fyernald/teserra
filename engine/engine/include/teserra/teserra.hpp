@@ -46,6 +46,7 @@
 #include <teserra/scene/camera_shake.hpp>
 #include <teserra/scene/camera_transition.hpp>
 #include <teserra/scene/camera_zoom.hpp>
+#include <teserra/scene/captions.hpp>
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/crowd.hpp>
 #include <teserra/scene/flow_field.hpp>

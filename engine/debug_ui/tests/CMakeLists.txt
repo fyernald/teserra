@@ -1,6 +1,7 @@
 teserra_add_test(debug_ui
     SOURCES
         asset_list_test.cpp
+        behavior_tree_window_test.cpp
         console_window_test.cpp
         debug_ui_input_test.cpp
         debug_ui_windows_test.cpp
@@ -12,6 +13,7 @@ teserra_add_test(debug_ui
         log_console_test.cpp
         profiler_window_test.cpp
         state_machine_window_test.cpp
+        ui_contrast_window_test.cpp
     # The null backend runs the pass without a GPU (docs/guides/testing-strategy.md#rhi-and-renderer-tests).
     DEPENDS debug_ui rhi_null
 )

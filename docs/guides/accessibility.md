@@ -32,9 +32,9 @@ The engine limits what it draws itself: shake, the flash of a sprite, the lens e
 - **Your own shake and motion.** Camera movement that is not `CameraShake` (a tween of the camera, a parallax scroll, a spin) needs its own switch; read `accessibility.shake` and `accessibility.lensEffects` for it.
 - **Text in images.** Words drawn into a texture are not translated, not scaled with `uiScale` and not read by a screen reader. Use `Text`.
 - **Timing.** A quick-time event, a short window to press a button or a hold that must be kept up needs a setting that lengthens or removes it; `setBehavior()` does the input half.
-- **Contrast and size.** Small text over a busy picture is hard to read for many players. Give text a dark panel or an outline (`Font::setOutline()`), and test the UI at `uiScale` 2.
+- **Contrast and size.** Small text over a busy picture is hard to read for many players. Give text a dark panel or an outline (`Font::setOutline()`), and test the UI at `uiScale` 2. The debug UI's **UI contrast** window lists the UI texts under 4.5 : 1 (3 : 1 for text of 24 units or more) against the sprite behind them (`collectContrastIssues()`, `contrastRatio()`).
 - **Sound.** Put every sound that carries information (a warning, a hit, an enemy behind the player) in `CaptionQueue`, and give the player a volume for each audio bus.
-- **An options screen.** Offer these settings in the game, in one place, early, and save them. The `input_actions` and `dialogue` examples show a saved rebind screen and saved flags.
+- **An options screen.** Offer these settings in the game, in one place, early, and save them. The `accessibility` example is such a screen for every setting of this page (sliders, toggles and two presets, saved through `consoleConfigFile`); `input_actions` and `dialogue` show a saved rebind screen and saved flags.
 
 ## Checking a game
 

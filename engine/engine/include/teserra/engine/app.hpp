@@ -38,6 +38,7 @@
 #include <teserra/scene/scene_manager.hpp>
 #if TESERRA_WITH_DEBUG_UI
 #include <teserra/debug_ui/asset_list.hpp>
+#include <teserra/debug_ui/behavior_tree_window.hpp>
 #include <teserra/debug_ui/console_window.hpp>
 #include <teserra/debug_ui/debug_ui.hpp>
 #include <teserra/debug_ui/entity_inspector.hpp>
@@ -46,6 +47,7 @@
 #include <teserra/debug_ui/log_console.hpp>
 #include <teserra/debug_ui/profiler_window.hpp>
 #include <teserra/debug_ui/state_machine_window.hpp>
+#include <teserra/debug_ui/ui_contrast_window.hpp>
 #endif
 
 #include <array>
@@ -622,6 +624,8 @@ private:
     debugui::ConsoleWindow m_consoleWindow;
     debugui::ProfilerWindow m_profilerWindow;
     debugui::StateMachineWindow m_stateMachineWindow;
+    debugui::BehaviorTreeWindow m_behaviorTreeWindow;
+    debugui::UiContrastWindow m_uiContrastWindow;
     // The passes of m_renderer, for the Renderer window; owned by m_renderer.
     const renderer::SpritePass* m_spritePass = nullptr;
     const renderer::DebugPass* m_debugPass = nullptr;

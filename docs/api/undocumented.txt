@@ -1129,7 +1129,6 @@ engine/scene/include/teserra/scene/audio_components.hpp: Member volume (variable
 engine/scene/include/teserra/scene/behavior_tree.hpp: Member BehaviorTree(std::shared_ptr< const BehaviorTreeDef > def) (function) of class teserra::scene::BehaviorTree is not documented.
 engine/scene/include/teserra/scene/behavior_tree.hpp: Member Value (typedef) of class teserra::scene::Blackboard is not documented.
 engine/scene/include/teserra/scene/behavior_tree.hpp: Member action (variable) of struct teserra::scene::BtNode is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member action(BtAction task) (function) of class teserra::scene::BehaviorTreeBuilder is not documented.
 engine/scene/include/teserra/scene/behavior_tree.hpp: Member blackboard (variable) of struct teserra::scene::BtContext is not documented.
 engine/scene/include/teserra/scene/behavior_tree.hpp: Member blackboard() const noexcept (function) of class teserra::scene::BehaviorTree is not documented.
 engine/scene/include/teserra/scene/behavior_tree.hpp: Member blackboard() noexcept (function) of class teserra::scene::BehaviorTree is not documented.
@@ -1137,7 +1136,6 @@ engine/scene/include/teserra/scene/behavior_tree.hpp: Member childCount (variabl
 engine/scene/include/teserra/scene/behavior_tree.hpp: Member children() const noexcept (function) of class teserra::scene::BehaviorTreeDef is not documented.
 engine/scene/include/teserra/scene/behavior_tree.hpp: Member clear() noexcept (function) of class teserra::scene::Blackboard is not documented.
 engine/scene/include/teserra/scene/behavior_tree.hpp: Member condition (variable) of struct teserra::scene::BtNode is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member condition(BtCondition test) (function) of class teserra::scene::BehaviorTreeBuilder is not documented.
 engine/scene/include/teserra/scene/behavior_tree.hpp: Member cooldown(u32 child, f32 seconds) (function) of class teserra::scene::BehaviorTreeBuilder is not documented.
 engine/scene/include/teserra/scene/behavior_tree.hpp: Member definition() const noexcept (function) of class teserra::scene::BehaviorTree is not documented.
 engine/scene/include/teserra/scene/behavior_tree.hpp: Member deltaSeconds (variable) of struct teserra::scene::BtContext is not documented.
