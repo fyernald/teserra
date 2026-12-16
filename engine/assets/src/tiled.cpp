@@ -3,9 +3,12 @@
 #include <teserra/assets/json.hpp>
 
 #include <algorithm>
+#include <array>
+#include <charconv>
 #include <format>
 #include <limits>
 #include <string>
+#include <system_error>
 #include <utility>
 
 namespace teserra::assets {
@@ -374,6 +377,82 @@ Result<std::vector<Vec2>> readPoints(JsonValue object, std::string_view key, std
     return points;
 }
 
+// A color as Tiled writes it: "#RRGGBB" or "#AARRGGBB".
+Result<Color> readColor(JsonValue object, std::string_view key, std::string_view where, Color fallback) {
+    if (!object[key].exists()) {
+        return fallback;
+    }
+    TESERRA_TRY_ASSIGN(const std::string text, readString(object, key, where));
+    const bool hasAlpha = text.size() == 9;
+    if ((text.size() != 7 && !hasAlpha) || text.front() != '#') {
+        return Unexpected(
+            invalid(where, std::format("'{}' must be '#RRGGBB' or '#AARRGGBB', not '{}'", key, text)));
+    }
+    u32 value = 0;
+    const char* const first = text.data() + 1;
+    const auto [end, error] = std::from_chars(first, text.data() + text.size(), value, 16);
+    if (error != std::errc{} || end != text.data() + text.size()) {
+        return Unexpected(
+            invalid(where, std::format("'{}' must be '#RRGGBB' or '#AARRGGBB', not '{}'", key, text)));
+    }
+    const auto channel = [&](u32 shift) { return static_cast<f32>((value >> shift) & 0xFFU) / 255.0F; };
+    return Color{.r = channel(16), .g = channel(8), .b = channel(0), .a = hasAlpha ? channel(24) : 1.0F};
+}
+
+// A choice among words, such as "center" among "left", "center" and "right"; `fallback` when the key is
+// absent.
+template <typename T, usize N>
+Result<T> readChoice(JsonValue object, std::string_view key, std::string_view where, T fallback,
+                     const std::array<std::pair<std::string_view, T>, N>& choices) {
+    TESERRA_TRY_ASSIGN(const std::string word, readString(object, key, where, ""));
+    if (word.empty()) {
+        return fallback;
+    }
+    for (const auto& [name, value] : choices) {
+        if (word == name) {
+            return value;
+        }
+    }
+    return Unexpected(invalid(where, std::format("'{}' is '{}', which is not a known choice", key, word)));
+}
+
+// The "text" of a text object: its words and how Tiled draws them.
+Result<TiledText> readText(JsonValue object, std::string_view where) {
+    if (!object.isObject()) {
+        return Unexpected(invalid(where, std::format("'text' must be an object, not {}", object.typeName())));
+    }
+    TiledText text;
+    TESERRA_TRY_ASSIGN(text.text, readString(object, "text", where, ""));
+    TESERRA_TRY_ASSIGN(text.fontFamily, readString(object, "fontfamily", where, text.fontFamily));
+    TESERRA_TRY_ASSIGN(text.pixelSize, readNumber(object, "pixelsize", where, text.pixelSize));
+    if (!(text.pixelSize > 0.0F)) {
+        return Unexpected(invalid(where, "'pixelsize' must be above 0"));
+    }
+    TESERRA_TRY_ASSIGN(text.wrap, readBool(object, "wrap", where, text.wrap));
+    TESERRA_TRY_ASSIGN(text.color, readColor(object, "color", where, text.color));
+    TESERRA_TRY_ASSIGN(text.bold, readBool(object, "bold", where, text.bold));
+    TESERRA_TRY_ASSIGN(text.italic, readBool(object, "italic", where, text.italic));
+    TESERRA_TRY_ASSIGN(text.underline, readBool(object, "underline", where, text.underline));
+    TESERRA_TRY_ASSIGN(text.strikeout, readBool(object, "strikeout", where, text.strikeout));
+    TESERRA_TRY_ASSIGN(text.kerning, readBool(object, "kerning", where, text.kerning));
+    TESERRA_TRY_ASSIGN(text.horizontalAlign,
+                       readChoice(object, "halign", where, TiledTextAlign::Left,
+                                  std::array<std::pair<std::string_view, TiledTextAlign>, 4>{{
+                                      {"left", TiledTextAlign::Left},
+                                      {"center", TiledTextAlign::Center},
+                                      {"right", TiledTextAlign::Right},
+                                      {"justify", TiledTextAlign::Justify},
+                                  }}));
+    TESERRA_TRY_ASSIGN(text.verticalAlign,
+                       readChoice(object, "valign", where, TiledTextVerticalAlign::Top,
+                                  std::array<std::pair<std::string_view, TiledTextVerticalAlign>, 3>{{
+                                      {"top", TiledTextVerticalAlign::Top},
+                                      {"center", TiledTextVerticalAlign::Center},
+                                      {"bottom", TiledTextVerticalAlign::Bottom},
+                                  }}));
+    return text;
+}
+
 // The shape of an object and what only that shape has: its points or its tile.
 Result<void> readShape(JsonValue item, const TiledMap& map, std::string_view where, TiledObject& result) {
     if (item["template"].exists()) {
@@ -382,7 +461,9 @@ Result<void> readShape(JsonValue item, const TiledMap& map, std::string_view whe
             "objects from templates are not supported; detach the template in Tiled (Detach Template)"));
     }
     if (item["text"].exists()) {
-        return Unexpected(unsupported(where, "text objects are not supported"));
+        result.shape = TiledObjectShape::Text;
+        TESERRA_TRY_ASSIGN(result.text, readText(item["text"], where));
+        return {};
     }
     TESERRA_TRY_ASSIGN(const bool ellipse, readBool(item, "ellipse", where, false));
     TESERRA_TRY_ASSIGN(const bool point, readBool(item, "point", where, false));

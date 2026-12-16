@@ -2,14 +2,14 @@
 
 // Tiled maps (docs/architecture/assets.md#tiled-maps): orthogonal maps saved by the Tiled editor in its JSON
 // format (.tmj), with embedded or external (.tsj) tilesets, tile layers, objects (rectangles, ellipses,
-// points, polygons, polylines and tiles) and custom properties. This is the map as Tiled describes it, in
-// pixels with y down; the scene layer turns it into a Tilemap and a Tileset (<teserra/scene/tiled.hpp>).
+// points, polygons, polylines, tiles and text) and custom properties. This is the map as Tiled describes it,
+// in pixels with y down; the scene layer turns it into a Tilemap and a Tileset (<teserra/scene/tiled.hpp>).
 //
 //   registry.registerLoader<TiledMap>(std::make_unique<TiledMapLoader>());
 //   Asset<TiledMap> level = registry.load<TiledMap>("assets://maps/level1.tmj");
 //
 // Unsupported features fail the load with an Error that names them: infinite maps, other orientations,
-// compressed or base64 layer data, group and image layers, text objects and objects from templates.
+// compressed or base64 layer data, group and image layers and objects from templates.
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/assets/mount_table.hpp>
@@ -158,6 +158,43 @@ enum class TiledObjectShape : u8 {
     Polygon,   ///< A closed shape through `points`, at least 3.
     Polyline,  ///< An open line through `points`, at least 2.
     Tile,      ///< The tile `gid`, drawn `size` large with its bottom-left corner at `position`.
+    Text,      ///< The `text` in the rectangle of a Rectangle.
+};
+
+/// How the lines of a text object sit in its width.
+enum class TiledTextAlign : u8 {
+    Left,
+    Center,
+    Right,
+    Justify,
+};
+
+/// Where the text of a text object sits in its height.
+enum class TiledTextVerticalAlign : u8 {
+    Top,
+    Center,
+    Bottom,
+};
+
+/// What a text object says and how Tiled draws it. Every field has Tiled's default when the file leaves it
+/// out.
+struct TiledText {
+    std::string text{};
+    /// The font's name as the author chose it in Tiled; the engine's fonts are not looked up by it.
+    std::string fontFamily = "sans-serif";
+    /// The font's size in pixels.
+    f32 pixelSize = 16.0F;
+    /// Whether the text breaks at the width of the object.
+    bool wrap = false;
+    /// The components in [0, 1] as Tiled writes them (sRGB); black by default.
+    Color color{0.0F, 0.0F, 0.0F, 1.0F};
+    bool bold = false;
+    bool italic = false;
+    bool underline = false;
+    bool strikeout = false;
+    bool kerning = true;
+    TiledTextAlign horizontalAlign = TiledTextAlign::Left;
+    TiledTextVerticalAlign verticalAlign = TiledTextVerticalAlign::Top;
 };
 
 /// An object of an object layer, in pixels with y down from the map's top-left corner.
@@ -177,6 +214,8 @@ struct TiledObject {
     /// The tile of a tile object, with Tiled's flip flags in its top bits (kTiledGidFlipX...); 0 for the
     /// other shapes.
     u32 gid = 0;
+    /// The words of a text object; empty for the other shapes.
+    TiledText text{};
     /// Degrees, clockwise, around `position`.
     f32 rotation = 0.0F;
     bool visible = true;

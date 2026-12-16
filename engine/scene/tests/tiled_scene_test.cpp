@@ -116,7 +116,8 @@ TEST_CASE("Tiled in a scene: object rectangles in the map's local space", "[scen
     CHECK(bounds.max == Vec3{1.5F, 1.75F, 0.0F});
 }
 
-TEST_CASE("Tiled in a scene: the boxes of points, polygons, polylines and tile objects", "[scene][tiled]") {
+TEST_CASE("Tiled in a scene: the boxes of points, polygons, polylines, tile and text objects",
+          "[scene][tiled]") {
     const assets::TiledMap map = twoRowMap(); // 32 pixels tall
     using assets::TiledObject;
     using assets::TiledObjectShape;
@@ -147,6 +148,15 @@ TEST_CASE("Tiled in a scene: the boxes of points, polygons, polylines and tile o
     const Aabb aroundChest = tiledObjectBounds(map, chest);
     CHECK(aroundChest.min == Vec3{1.0F, 0.0F, 0.0F});
     CHECK(aroundChest.max == Vec3{2.0F, 1.0F, 0.0F});
+
+    // A text object is its rectangle, like a rectangle.
+    const TiledObject sign{.shape = TiledObjectShape::Text,
+                           .position = {8.0F, 4.0F},
+                           .size = {16.0F, 8.0F},
+                           .text = {.text = "Keep out!"}};
+    const Aabb aroundSign = tiledObjectBounds(map, sign);
+    CHECK(aroundSign.min == Vec3{0.5F, 1.25F, 0.0F});
+    CHECK(aroundSign.max == Vec3{1.5F, 1.75F, 0.0F});
 
     CHECK(tiledPointInMap(map, triangle.position + triangle.points[2]) == Vec2{1.0F, 0.75F});
     CHECK(tiledPointInMap(map, {16.0F, 0.0F}, 32.0F) == Vec2{0.5F, 1.0F});

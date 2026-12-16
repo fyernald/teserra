@@ -312,8 +312,6 @@ TEST_CASE("Tiled: unsupported features fail with errors that name them", "[asset
                 "layer 'spawns': group layers are not supported");
     unsupported(edited(R"("type":"objectgroup")", R"("type":"imagelayer")"),
                 "image layers are not supported");
-    unsupported(edited(R"("rotation":0,)", R"("rotation":0, "text":{"text":"Hello"},)"),
-                "layer 'spawns': object 1 'player': text objects are not supported");
     unsupported(edited(R"("rotation":0,)", R"("rotation":0, "template":"..\/templates\/spawn.tx",)"),
                 "layer 'spawns': object 1 'player': objects from templates are not supported");
     unsupported(edited(R"("source":"..\/tiles\/terrain.tsj")", R"("source":"..\/tiles\/terrain.tsx")"),
@@ -372,6 +370,83 @@ TEST_CASE("Tiled: ellipses, points, polygons, polylines and tile objects keep th
     CHECK(chest.rotation == 90.0F);
 
     CHECK(spawns->objects[5].shape == TiledObjectShape::Rectangle); // the player
+}
+
+TEST_CASE("Tiled: text objects keep their words and how Tiled draws them", "[assets][tiled][objects]") {
+    const std::string text = edited(R"("objects":[)", R"("objects":[
+        {"height":24, "id":2, "name":"sign", "rotation":0, "visible":true, "width":80, "x":8, "y":12,
+         "text":{"text":"Keep out!", "fontfamily":"Courier", "pixelsize":12, "wrap":true, "color":"#80ff8000",
+                 "bold":true, "italic":true, "underline":true, "strikeout":true, "kerning":false,
+                 "halign":"center", "valign":"bottom"}},
+        {"height":10, "id":3, "name":"plain", "rotation":0, "visible":true, "width":30, "x":0, "y":0,
+         "text":{"text":"Hi", "color":"#336699"}},
+        {"height":10, "id":4, "name":"bare", "rotation":0, "visible":true, "width":30, "x":0, "y":0,
+         "text":{}},)");
+    Files files;
+    const Result<TiledMap> map = parse(text, files);
+    REQUIRE(map.has_value());
+    const TiledObjectLayer* spawns = map->findObjectLayer("spawns");
+    REQUIRE(spawns != nullptr);
+    REQUIRE(spawns->objects.size() == 4);
+
+    const TiledObject& sign = spawns->objects[0];
+    CHECK(sign.shape == TiledObjectShape::Text);
+    CHECK(sign.position == Vec2{8.0F, 12.0F});
+    CHECK(sign.size == Vec2{80.0F, 24.0F});
+    CHECK(sign.text.text == "Keep out!");
+    CHECK(sign.text.fontFamily == "Courier");
+    CHECK(sign.text.pixelSize == 12.0F);
+    CHECK(sign.text.wrap);
+    CHECK(sign.text.bold);
+    CHECK(sign.text.italic);
+    CHECK(sign.text.underline);
+    CHECK(sign.text.strikeout);
+    CHECK_FALSE(sign.text.kerning);
+    CHECK(sign.text.horizontalAlign == TiledTextAlign::Center);
+    CHECK(sign.text.verticalAlign == TiledTextVerticalAlign::Bottom);
+    // "#AARRGGBB": half transparent orange.
+    CHECK(sign.text.color.a == Catch::Approx(128.0F / 255.0F));
+    CHECK(sign.text.color.r == 1.0F);
+    CHECK(sign.text.color.g == Catch::Approx(128.0F / 255.0F));
+    CHECK(sign.text.color.b == 0.0F);
+
+    // "#RRGGBB" is opaque, and what the file leaves out has Tiled's defaults.
+    const TiledObject& plain = spawns->objects[1];
+    CHECK(plain.text.color.a == 1.0F);
+    CHECK(plain.text.color.b == Catch::Approx(153.0F / 255.0F));
+    CHECK(plain.text.fontFamily == "sans-serif");
+    CHECK(plain.text.pixelSize == 16.0F);
+    CHECK_FALSE(plain.text.wrap);
+    CHECK(plain.text.kerning);
+    CHECK(plain.text.horizontalAlign == TiledTextAlign::Left);
+    CHECK(plain.text.verticalAlign == TiledTextVerticalAlign::Top);
+
+    const TiledObject& bare = spawns->objects[2];
+    CHECK(bare.shape == TiledObjectShape::Text);
+    CHECK(bare.text.text.empty());
+    CHECK(bare.text.color == Color{0.0F, 0.0F, 0.0F, 1.0F});
+
+    // The other shapes have no words.
+    CHECK(spawns->objects[3].shape == TiledObjectShape::Rectangle);
+    CHECK(spawns->objects[3].text.text.empty());
+}
+
+TEST_CASE("Tiled: a text object that is not valid fails with an error that names it",
+          "[assets][tiled][objects]") {
+    const auto textError = [](std::string_view textField, std::string_view expected) {
+        const Error error = parseError(edited(R"("rotation":0,)", std::string(R"("rotation":0, "text":)") +
+                                                                      std::string(textField) + ","));
+        CHECK(error.code == ErrorCode::InvalidData);
+        CHECK_THAT(error.message, ContainsSubstring("layer 'spawns': object 1 'player'"));
+        CHECK_THAT(error.message, ContainsSubstring(std::string(expected)));
+    };
+    textError(R"("Hello")", "'text' must be an object");
+    textError(R"({"text":5})", "'text' must be a string");
+    textError(R"({"pixelsize":0})", "'pixelsize' must be above 0");
+    textError(R"({"color":"red"})", "'color' must be '#RRGGBB' or '#AARRGGBB'");
+    textError(R"({"color":"#12345g"})", "'color' must be '#RRGGBB' or '#AARRGGBB'");
+    textError(R"({"halign":"middle"})", "'halign' is 'middle'");
+    textError(R"({"valign":"low"})", "'valign' is 'low'");
 }
 
 TEST_CASE("Tiled: flipped and turned tiles keep their flags in the gids", "[assets][tiled][flip]") {

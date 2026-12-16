@@ -98,6 +98,7 @@ Aabb tiledObjectBounds(const assets::TiledMap& map, const assets::TiledObject& o
             break;
         case assets::TiledObjectShape::Rectangle:
         case assets::TiledObjectShape::Ellipse:
+        case assets::TiledObjectShape::Text:
             break;
     }
     const Vec2 min = tiledPointInMap(map, {low.x, high.y}, pixelsPerUnit);
