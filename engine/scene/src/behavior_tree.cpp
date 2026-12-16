@@ -60,8 +60,7 @@ u32 BehaviorTreeBuilder::composite(BtNodeType type, std::span<const u32> childre
         TESERRA_ASSERT(child < m_nodes.size(), "a child is a node that was made before its parent");
         m_children.push_back(child);
     }
-    m_nodes.push_back(node);
-    return static_cast<u32>(m_nodes.size() - 1);
+    return add(node);
 }
 
 u32 BehaviorTreeBuilder::decorator(BtNodeType type, u32 child, f32 value) {
@@ -69,8 +68,7 @@ u32 BehaviorTreeBuilder::decorator(BtNodeType type, u32 child, f32 value) {
     const BtNode node{
         .type = type, .firstChild = static_cast<u32>(m_children.size()), .childCount = 1, .value = value};
     m_children.push_back(child);
-    m_nodes.push_back(node);
-    return static_cast<u32>(m_nodes.size() - 1);
+    return add(node);
 }
 
 u32 BehaviorTreeBuilder::sequence(std::initializer_list<u32> children) {
@@ -109,8 +107,7 @@ u32 BehaviorTreeBuilder::utility(std::span<const Scored> choices) {
         m_children.push_back(choice.node);
         m_scores.push_back(choice.score);
     }
-    m_nodes.push_back(node);
-    return static_cast<u32>(m_nodes.size() - 1);
+    return add(node);
 }
 
 u32 BehaviorTreeBuilder::inverter(u32 child) {
@@ -126,19 +123,22 @@ u32 BehaviorTreeBuilder::cooldown(u32 child, f32 seconds) {
 }
 
 u32 BehaviorTreeBuilder::wait(f32 seconds) {
-    m_nodes.push_back({.type = BtNodeType::Wait, .value = seconds});
-    return static_cast<u32>(m_nodes.size() - 1);
+    return add({.type = BtNodeType::Wait, .value = seconds});
 }
 
-u32 BehaviorTreeBuilder::condition(BtCondition test) {
+u32 BehaviorTreeBuilder::condition(BtCondition test, std::string name) {
     TESERRA_ASSERT(test != nullptr, "a condition node needs a function");
-    m_nodes.push_back({.type = BtNodeType::Condition, .condition = test});
-    return static_cast<u32>(m_nodes.size() - 1);
+    return add({.type = BtNodeType::Condition, .condition = test}, std::move(name));
 }
 
-u32 BehaviorTreeBuilder::action(BtAction task) {
+u32 BehaviorTreeBuilder::action(BtAction task, std::string name) {
     TESERRA_ASSERT(task != nullptr, "an action node needs a function");
-    m_nodes.push_back({.type = BtNodeType::Action, .action = task});
+    return add({.type = BtNodeType::Action, .action = task}, std::move(name));
+}
+
+u32 BehaviorTreeBuilder::add(const BtNode& node, std::string name) {
+    m_nodes.push_back(node);
+    m_names.push_back(std::move(name));
     return static_cast<u32>(m_nodes.size() - 1);
 }
 
@@ -146,6 +146,7 @@ BehaviorTreeDef BehaviorTreeBuilder::build(u32 root) const {
     TESERRA_ASSERT(root < m_nodes.size(), "the root of a tree is a node of the builder");
     BehaviorTreeDef def;
     def.m_nodes = m_nodes;
+    def.m_names = m_names;
     def.m_children = m_children;
     def.m_scores = m_scores;
     def.m_root = root;
