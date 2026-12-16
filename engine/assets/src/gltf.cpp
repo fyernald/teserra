@@ -14,6 +14,7 @@
 #include <format>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <utility>
@@ -373,8 +374,8 @@ public:
 
     // The accessor at `index` (an index member of `object` named `key`), checked against `rule`; `what` names
     // it in errors ("mesh 'body': POSITION").
-    Result<AccessorView> accessor(JsonValue object, std::string_view key, std::string_view what,
-                                  const AccessorRule& rule) const {
+    [[nodiscard]] Result<AccessorView> accessor(JsonValue object, std::string_view key, std::string_view what,
+                                                const AccessorRule& rule) const {
         const std::string context = where(what);
         const JsonValue accessors = m_root["accessors"];
         TESERRA_TRY_ASSIGN(const u32 index, readIndex(object, key, accessors, "accessors", context));
@@ -429,7 +430,7 @@ public:
     }
 
     // The bytes of the buffer view at `index`.
-    Result<std::span<const std::byte>> bufferView(u32 index) const {
+    [[nodiscard]] Result<std::span<const std::byte>> bufferView(u32 index) const {
         const std::string self = where(std::format("buffer view {}", index));
         const JsonValue view = element(m_root["bufferViews"], index);
         TESERRA_TRY_ASSIGN(const u32 buffer, readIndex(view, "buffer", m_root["buffers"], "buffers", self));
@@ -693,8 +694,8 @@ Result<std::vector<u32>> readSkin(const GltfFile& file, std::vector<Node>& nodes
             between.push_back(at);
         }
         result.parent = at == kNone ? kNoGltfJoint : nodes[at].joint;
-        for (auto it = between.rbegin(); it != between.rend(); ++it) {
-            result.parentOffset = result.parentOffset * nodes[*it].local;
+        for (const u32 offsetNode : std::views::reverse(between)) {
+            result.parentOffset = result.parentOffset * nodes[offsetNode].local;
         }
     }
 
@@ -785,8 +786,37 @@ struct Binding {
     Mat4 toBind{1.0F};
 };
 
+// The joints (entries of the skin, as skin joints) and normalized weights of the vertices of a skinned part.
+Result<void> readWeights(const AccessorView& joints, const AccessorView& weights,
+                         const std::vector<u32>& jointOfEntry, std::string_view self,
+                         std::vector<GltfVertex>& vertices) {
+    for (usize v = 0; v < vertices.size(); ++v) {
+        GltfVertex& vertex = vertices[v];
+        f32 total = 0.0F;
+        for (u32 c = 0; c < 4; ++c) {
+            const u32 entry = joints.integer(v, c);
+            if (entry >= jointOfEntry.size()) {
+                return Unexpected(invalid(self, std::format("vertex {} names joint {}, but the skin has {}",
+                                                            v, entry, jointOfEntry.size())));
+            }
+            vertex.joints[c] = static_cast<u16>(jointOfEntry[entry]);
+            const f32 weight = weights.real(v, c);
+            if (!(weight >= 0.0F)) {
+                return Unexpected(invalid(self, std::format("vertex {} has a negative weight", v)));
+            }
+            vertex.weights[static_cast<i32>(c)] = weight;
+            total += weight;
+        }
+        if (!(total > 0.0F)) {
+            return Unexpected(invalid(self, std::format("vertex {} has no weight", v)));
+        }
+        vertex.weights /= total;
+    }
+    return {};
+}
+
 Result<GltfPart> readPrimitive(const GltfFile& file, JsonValue primitive, std::string partName,
-                               const Binding& binding, usize jointCount) {
+                               const Binding& binding) {
     const std::string what = std::format("mesh '{}'", partName);
     const std::string self = file.where(what);
     TESERRA_TRY_ASSIGN(const i64 mode, detail::readInt(primitive, "mode", self, 0, 6, kTriangles));
@@ -840,27 +870,10 @@ Result<GltfPart> readPrimitive(const GltfFile& file, JsonValue primitive, std::s
             vertex.position = Vec3{binding.toBind * Vec4{vertex.position, 1.0F}};
             vertex.joints = {static_cast<u16>(binding.joint), 0, 0, 0};
             vertex.weights = Vec4{1.0F, 0.0F, 0.0F, 0.0F};
-            continue;
         }
-        f32 total = 0.0F;
-        for (u32 c = 0; c < 4; ++c) {
-            const u32 entry = joints->integer(v, c);
-            if (entry >= jointCount) {
-                return Unexpected(invalid(self, std::format("vertex {} names joint {}, but the skin has {}",
-                                                            v, entry, jointCount)));
-            }
-            vertex.joints[c] = static_cast<u16>((*binding.jointOfEntry)[entry]);
-            const f32 weight = weights->real(v, c);
-            if (!(weight >= 0.0F)) {
-                return Unexpected(invalid(self, std::format("vertex {} has a negative weight", v)));
-            }
-            vertex.weights[static_cast<i32>(c)] = weight;
-            total += weight;
-        }
-        if (!(total > 0.0F)) {
-            return Unexpected(invalid(self, std::format("vertex {} has no weight", v)));
-        }
-        vertex.weights /= total;
+    }
+    if (joints && weights) {
+        TESERRA_TRY(readWeights(*joints, *weights, *binding.jointOfEntry, self, part.vertices));
     }
 
     if (primitive["indices"].exists()) {
@@ -930,8 +943,7 @@ Result<void> readParts(const GltfFile& file, const std::vector<Node>& nodes,
             std::string partName =
                 primitives.size() == 1 ? meshName : std::format("{}/{}", meshName, primitiveIndex);
             ++primitiveIndex;
-            Result<GltfPart> part =
-                readPrimitive(file, primitive, std::move(partName), binding, jointOfEntry.size());
+            Result<GltfPart> part = readPrimitive(file, primitive, std::move(partName), binding);
             if (!part) {
                 read = Unexpected(std::move(part.error()));
                 return false;

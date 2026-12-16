@@ -116,11 +116,22 @@ Mat4 scaling(const Vec3& factors) {
 
 // The rest pose of the test model: an armature scaled by 2 holds 'root' at (0, 1); 'arm' is 1 to the right
 // of 'root', turned a quarter about +Z, and holds the cutout 'hat' 0.5 above it; 'body' is skinned.
-const Mat4 kArmature = scaling(Vec3{2.0F});
-const Mat4 kRootLocal = translation(Vec3{0.0F, 1.0F, 0.0F});
-const Quat kQuarterTurn = math::angleAxis(math::radians(90.0F), Vec3{0.0F, 0.0F, 1.0F});
-const Mat4 kArmLocal = translation(Vec3{1.0F, 0.0F, 0.0F}) * math::toMat4(kQuarterTurn);
-const Mat4 kHatLocal = translation(Vec3{0.0F, 0.5F, 0.0F});
+Mat4 armature() {
+    return scaling(Vec3{2.0F});
+}
+
+Mat4 rootLocal() {
+    return translation(Vec3{0.0F, 1.0F, 0.0F});
+}
+
+Mat4 armLocal() {
+    return translation(Vec3{1.0F, 0.0F, 0.0F}) *
+           math::toMat4(math::angleAxis(math::radians(90.0F), Vec3{0.0F, 0.0F, 1.0F}));
+}
+
+Mat4 hatLocal() {
+    return translation(Vec3{0.0F, 0.5F, 0.0F});
+}
 
 // What the test model's data holds; a test changes it to break the model.
 struct ModelData {
@@ -150,7 +161,7 @@ Model makeModel(const ModelData& data = {}) {
     // The inverse bind matrices of the skin's entries, 'arm' then 'root'.
     const u32 inverseBinds = static_cast<u32>(buffer.accessors.size());
     buffer.addMatrices(
-        {math::inverse(kArmature * kRootLocal * kArmLocal), math::inverse(kArmature * kRootLocal)});
+        {math::inverse(armature() * rootLocal() * armLocal()), math::inverse(armature() * rootLocal())});
     const u32 rotationTimes = buffer.add(std::vector<f32>{0.0F, 1.0F}, 2, "SCALAR", kFloat);
     const u32 rotations =
         buffer.add(std::vector<f32>{0.0F, 0.0F, 0.0F, 2.0F, 0.0F, 0.0F, 1.0F, 1.0F}, 2, "VEC4", kFloat);
@@ -281,7 +292,7 @@ void checkModel(const GltfModel& model) {
     const GltfJoint& arm = model.joints[1];
     CHECK(root.name == "root");
     CHECK(root.parent == kNoGltfJoint);
-    CHECK(root.parentOffset == kArmature); // the armature is not a joint
+    CHECK(root.parentOffset == armature()); // the armature is not a joint
     checkVec3(root.translation, Vec3{0.0F, 1.0F, 0.0F});
     CHECK(arm.name == "arm");
     CHECK(arm.parent == 0);
@@ -315,7 +326,7 @@ void checkModel(const GltfModel& model) {
     // The cutout part follows 'arm' and, at rest, sits where its node puts it.
     CHECK(hat.vertices[0].joints[0] == 1);
     CHECK(hat.vertices[0].weights == Vec4{1.0F, 0.0F, 0.0F, 0.0F});
-    const Mat4 hatModel = kArmature * kRootLocal * kArmLocal * kHatLocal;
+    const Mat4 hatModel = armature() * rootLocal() * armLocal() * hatLocal();
     checkVec3(skinned(model, hat.vertices[2]), Vec3{hatModel * Vec4{0.0F, 0.5F, 0.0F, 1.0F}});
 
     REQUIRE(model.images.size() == 1);
