@@ -57,3 +57,4 @@ Small, reversible decisions belong in the issue's design note instead. A larger 
 | [0033](0033-2d-physics-library.md) | 2D physics on Box2D v3, behind engine-owned components | Proposed |
 | [0034](0034-scene-file-format.md) | Scenes and prefabs as versioned JSON with stable entity ids | Proposed |
 | [0035](0035-pack-files-and-mods.md) | Assets shipped in own pack files, with mods as an opt-in folder | Proposed |
+| [0036](0036-tile-terrains-and-shapes.md) | Terrains from Tiled Wang sets, and tile shapes in the tile sweep | Proposed |
