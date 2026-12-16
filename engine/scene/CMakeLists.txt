@@ -113,6 +113,7 @@ teserra_add_module(scene LAYER 5
         src/scene.cpp
         src/state_machine.cpp
         src/terrain.cpp
+        src/tile_collision.cpp
         src/tile_queries.cpp
         src/tilemap.cpp
         src/transform.cpp
