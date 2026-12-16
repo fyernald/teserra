@@ -4,6 +4,7 @@ teserra_add_module(debug_ui LAYER 6
     DEPENDS core platform rhi assets renderer ecs scene
     PUBLIC_HEADERS
         include/teserra/debug_ui/asset_list.hpp
+        include/teserra/debug_ui/behavior_tree_window.hpp
         include/teserra/debug_ui/console_window.hpp
         include/teserra/debug_ui/debug_ui.hpp
         include/teserra/debug_ui/dialogue_window.hpp
@@ -17,6 +18,7 @@ teserra_add_module(debug_ui LAYER 6
         include/teserra/debug_ui/ui_contrast_window.hpp
     SOURCES
         src/asset_list.cpp
+        src/behavior_tree_window.cpp
         src/console_window.cpp
         src/debug_ui.cpp
         src/dialogue_window.cpp

@@ -385,6 +385,9 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
             "State machines", [this] { m_stateMachineWindow.draw(m_scenes, &m_entityInspector); },
             /*open=*/false);
         m_debugUi->addWindow(
+            "Behavior trees", [this] { m_behaviorTreeWindow.draw(m_scenes, &m_entityInspector); },
+            /*open=*/false);
+        m_debugUi->addWindow(
             "UI contrast", [this] { m_uiContrastWindow.draw(m_scenes, &m_entityInspector); },
             /*open=*/false);
         m_debugUi->addWindow("Input", [this] { m_inputWindow.draw(m_actions); }, /*open=*/false);
