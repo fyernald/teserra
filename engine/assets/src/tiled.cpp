@@ -2,10 +2,11 @@
 
 #include <teserra/assets/json.hpp>
 
+#include "base64.hpp"
 #include "inflate.hpp"
+#include "json_read.hpp"
 
 #include <algorithm>
-#include <array>
 #include <charconv>
 #include <cmath>
 #include <cstddef>
@@ -19,23 +20,21 @@ namespace teserra::assets {
 
 namespace {
 
+using detail::decodeBase64;
+using detail::forEachIn;
+using detail::invalid;
+using detail::readBool;
+using detail::readCount;
+using detail::readInt;
+using detail::readNumber;
+using detail::readString;
+using detail::unsupported;
+
 // Bit 28 of a gid is the rotation of hexagonal maps, which is not supported (the other flags are).
 constexpr u32 kGidHexRotationBit = 0x10000000U;
 
 // Groups in groups deeper than this are taken for broken data, so the layers are not read without end.
 constexpr usize kMaxGroupDepth = 64;
-
-Error invalid(std::string_view context, std::string_view message) {
-    return Error{.code = ErrorCode::InvalidData,
-                 .module = Module::Assets,
-                 .message = std::format("{}: {}", context, message)};
-}
-
-Error unsupported(std::string_view context, std::string_view message) {
-    return Error{.code = ErrorCode::Unsupported,
-                 .module = Module::Assets,
-                 .message = std::format("{}: {}", context, message)};
-}
 
 // Checks a gid of a tile layer or a tile object: no hexagonal rotation, and a tile of one of the map's
 // tilesets unless it is 0 (no tile). `what` names it in errors: "tile (3, 2)".
@@ -48,91 +47,6 @@ Result<void> checkGid(const TiledMap& map, u32 gid, std::string_view context, st
         return Unexpected(invalid(context, std::format("{} has id {}, which is in no tileset", what, gid)));
     }
     return {};
-}
-
-// An integer member in [min, max]; `fallback` when it is missing and optional.
-Result<i64> readInt(JsonValue object, std::string_view key, std::string_view context, i64 min, i64 max,
-                    std::optional<i64> fallback = std::nullopt) {
-    const JsonValue value = object[key];
-    if (!value.exists() && fallback) {
-        return *fallback;
-    }
-    const std::optional<i64> number = value.asInt();
-    if (!number) {
-        return Unexpected(
-            invalid(context, std::format("'{}' must be an integer, not {}", key, value.typeName())));
-    }
-    if (*number < min || *number > max) {
-        return Unexpected(
-            invalid(context, std::format("'{}' is {}, outside [{}, {}]", key, *number, min, max)));
-    }
-    return *number;
-}
-
-Result<u32> readCount(JsonValue object, std::string_view key, std::string_view context, i64 min,
-                      std::optional<i64> fallback = std::nullopt) {
-    TESERRA_TRY_ASSIGN(const i64 value,
-                       readInt(object, key, context, min, std::numeric_limits<i32>::max(), fallback));
-    return static_cast<u32>(value);
-}
-
-Result<f32> readNumber(JsonValue object, std::string_view key, std::string_view context, f32 fallback) {
-    const JsonValue value = object[key];
-    if (!value.exists()) {
-        return fallback;
-    }
-    const std::optional<f64> number = value.asNumber();
-    if (!number) {
-        return Unexpected(
-            invalid(context, std::format("'{}' must be a number, not {}", key, value.typeName())));
-    }
-    return static_cast<f32>(*number);
-}
-
-Result<std::string> readString(JsonValue object, std::string_view key, std::string_view context,
-                               std::optional<std::string_view> fallback = std::nullopt) {
-    const JsonValue value = object[key];
-    if (!value.exists() && fallback) {
-        return std::string(*fallback);
-    }
-    const std::optional<std::string_view> text = value.asString();
-    if (!text) {
-        return Unexpected(
-            invalid(context, std::format("'{}' must be a string, not {}", key, value.typeName())));
-    }
-    return std::string(*text);
-}
-
-Result<bool> readBool(JsonValue object, std::string_view key, std::string_view context, bool fallback) {
-    const JsonValue value = object[key];
-    if (!value.exists()) {
-        return fallback;
-    }
-    const std::optional<bool> flag = value.asBool();
-    if (!flag) {
-        return Unexpected(
-            invalid(context, std::format("'{}' must be a boolean, not {}", key, value.typeName())));
-    }
-    return *flag;
-}
-
-// Visits the elements of an optional array member, stopping at the first error.
-template <typename F>
-Result<void> forEachIn(JsonValue object, std::string_view key, std::string_view context, F&& visit) {
-    const JsonValue array = object[key];
-    if (!array.exists()) {
-        return {};
-    }
-    if (!array.isArray()) {
-        return Unexpected(
-            invalid(context, std::format("'{}' must be an array, not {}", key, array.typeName())));
-    }
-    Result<void> result;
-    array.forEach([&](JsonValue element) {
-        result = visit(element);
-        return result.has_value();
-    });
-    return result;
 }
 
 // `filePath` is the file the properties are in, for "file" properties.
@@ -316,46 +230,6 @@ Result<TiledTileset> readTileset(JsonValue entry, std::string_view mapPath, usiz
 
 // The most that a deflate stream can grow when decoded: a match of 258 bytes takes at least two bits.
 constexpr usize kMaxDeflateRatio = 1032;
-
-// The value of a base64 digit (RFC 4648, the standard alphabet); -1 for any other character.
-constexpr std::array<i8, 256> kBase64Digits = [] {
-    std::array<i8, 256> digits{};
-    digits.fill(-1);
-    constexpr std::string_view kAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    for (usize i = 0; i < kAlphabet.size(); ++i) {
-        digits[static_cast<u8>(kAlphabet[i])] = static_cast<i8>(i);
-    }
-    return digits;
-}();
-
-// The bytes of base64 `text`, padded with '=' to a multiple of four characters as Tiled writes it;
-// std::nullopt for any other text.
-std::optional<std::vector<std::byte>> decodeBase64(std::string_view text) {
-    if (text.size() % 4 != 0) {
-        return std::nullopt;
-    }
-    const usize padding = text.ends_with("==") ? 2 : (text.ends_with('=') ? 1 : 0);
-    std::vector<std::byte> bytes;
-    bytes.reserve((text.size() / 4 * 3) - padding);
-    for (usize at = 0; at < text.size(); at += 4) {
-        const bool last = at + 4 == text.size();
-        u32 group = 0;
-        for (usize i = 0; i < 4; ++i) {
-            const char character = text[at + i];
-            const bool padded = last && i >= 4 - padding;
-            const i8 digit = kBase64Digits[static_cast<u8>(character)];
-            if (!padded && digit < 0) {
-                return std::nullopt;
-            }
-            group = (group << 6U) | (padded ? 0U : static_cast<u32>(digit));
-        }
-        const usize groupBytes = last ? 3 - padding : 3;
-        for (usize i = 0; i < groupBytes; ++i) {
-            bytes.push_back(static_cast<std::byte>((group >> (16U - (8U * i))) & 0xFFU));
-        }
-    }
-    return bytes;
-}
 
 // The gids of a tile layer's data, `size.x` by `size.y`: a CSV array of numbers, or base64 text of
 // little-endian 32-bit gids, compressed with zlib or gzip or not at all.

@@ -12,6 +12,7 @@ teserra_add_module(assets LAYER 2
         include/teserra/assets/tiled.hpp
     SOURCES
         src/asset_registry.cpp
+        src/base64.cpp
         src/image.cpp
         src/json.cpp
         src/json_writer.cpp
