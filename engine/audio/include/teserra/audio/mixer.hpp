@@ -36,6 +36,8 @@ struct MixSnapshot {
     std::array<f32, kBusCount> gains{1.0F, 1.0F, 1.0F};
     /// Whether each bus is silenced.
     std::array<bool, kBusCount> muted{};
+    /// Each bus's low-pass cutoff in Hz, 0 for no filter (#777); Master has none, so its entry is not used.
+    std::array<f32, kBusCount> lowPass{};
 };
 
 /// Ramps an AudioEngine's bus and voice volumes over time: fades of a bus, transitions between named
@@ -58,6 +60,15 @@ public:
     void fadeBusDecibels(Bus bus, f32 decibels, f32 seconds) {
         fadeBus(bus, decibelsToGain(decibels), seconds);
     }
+    /// Sweeps a bus's low-pass cutoff to `hz` over `seconds` (#777), from where it is now, evenly in pitch
+    /// (a logarithmic curve) so the muffling closes at one pace. 0 opens the filter up to `kOpenCutoffHz` and
+    /// then turns it off. Not for Master, which has no filter (asserted).
+    void fadeBusLowPass(Bus bus, f32 hz, f32 seconds);
+    /// The cutoff of a bus's low-pass as this mixer last set it: `kOpenCutoffHz` while there is no filter.
+    [[nodiscard]] f32 lowPass(Bus bus) const noexcept { return m_filters[static_cast<usize>(bus)].current; }
+    /// The cutoff a filter sweeps from when a bus has none: above what people hear, so opening a filter ends
+    /// where it started.
+    static constexpr f32 kOpenCutoffHz = 20'000.0F;
 
     /// Fades `outgoing` to silence and stops it, and fades `incoming` up from silence to the volume it has
     /// now. Equal-power curves, so the two together keep about the same loudness. A stale or null handle is
@@ -98,7 +109,19 @@ private:
         bool equalPower = false;
     };
 
+    // A low-pass sweep of a bus (#777): the cutoff in Hz, kOpenCutoffHz for none.
+    struct FilterFade {
+        f32 current = kOpenCutoffHz;
+        f32 from = kOpenCutoffHz;
+        f32 to = kOpenCutoffHz;
+        f32 seconds = 0.0F;
+        f32 elapsed = 0.0F;
+        bool active = false;
+        bool offAtEnd = false;
+    };
+
     std::array<BusFade, kBusCount> m_buses{};
+    std::array<FilterFade, kBusCount> m_filters{};
     std::map<std::string, MixSnapshot, std::less<>> m_snapshots;
     std::vector<VoiceFade> m_voices;
 };
