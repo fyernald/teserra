@@ -56,3 +56,4 @@ Small, reversible decisions belong in the issue's design note instead. A larger 
 | [0032](0032-game-ui.md) | Game UI as entities, anchored rects in a UI view after the scene | Accepted |
 | [0033](0033-2d-physics-library.md) | 2D physics on Box2D v3, behind engine-owned components | Proposed |
 | [0034](0034-scene-file-format.md) | Scenes and prefabs as versioned JSON with stable entity ids | Proposed |
+| [0038](0038-skeletal-animation-gltf.md) | 2D skeletal animation imported from glTF 2.0, skinned on the CPU | Proposed |
