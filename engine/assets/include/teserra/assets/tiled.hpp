@@ -1,16 +1,15 @@
 #pragma once
 
 // Tiled maps (docs/architecture/assets.md#tiled-maps): orthogonal maps saved by the Tiled editor in its JSON
-// format (.tmj), with embedded or external (.tsj) tilesets, tile layers, rectangle objects and custom
-// properties. This is the map as Tiled describes it, in pixels with y down; the scene layer turns it into a
-// Tilemap and a Tileset (<teserra/scene/tiled.hpp>).
+// format (.tmj), with embedded or external (.tsj) tilesets, tile layers, objects (rectangles, ellipses,
+// points, polygons, polylines and tiles) and custom properties. This is the map as Tiled describes it, in
+// pixels with y down; the scene layer turns it into a Tilemap and a Tileset (<teserra/scene/tiled.hpp>).
 //
 //   registry.registerLoader<TiledMap>(std::make_unique<TiledMapLoader>());
 //   Asset<TiledMap> level = registry.load<TiledMap>("assets://maps/level1.tmj");
 //
 // Unsupported features fail the load with an Error that names them: infinite maps, other orientations,
-// compressed or base64 layer data, flipped tiles, group and image layers, and objects that are not
-// rectangles.
+// compressed or base64 layer data, group and image layers, text objects and objects from templates.
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/assets/mount_table.hpp>
@@ -151,16 +150,34 @@ struct TiledTileLayer {
     [[nodiscard]] u32 gid(u32 x, u32 y) const noexcept { return gids[(static_cast<usize>(y) * size.x) + x]; }
 };
 
-/// A rectangle object, in pixels with y down from the map's top-left corner.
+/// What an object of an object layer is: the shape Tiled draws it as.
+enum class TiledObjectShape : u8 {
+    Rectangle, ///< `size` from the top-left corner at `position`.
+    Ellipse,   ///< The ellipse inside the rectangle of a Rectangle.
+    Point,     ///< `position` alone; `size` is 0.
+    Polygon,   ///< A closed shape through `points`, at least 3.
+    Polyline,  ///< An open line through `points`, at least 2.
+    Tile,      ///< The tile `gid`, drawn `size` large with its bottom-left corner at `position`.
+};
+
+/// An object of an object layer, in pixels with y down from the map's top-left corner.
 struct TiledObject {
     u32 id = 0;
     std::string name{};
     /// The object's class (Tiled 1.9+) or type.
     std::string type{};
-    /// The rectangle's top-left corner.
+    /// What Tiled draws it as, which says which of `size`, `points` and `gid` it uses.
+    TiledObjectShape shape = TiledObjectShape::Rectangle;
+    /// The rectangle's top-left corner; the first point of a polygon or polyline is often here. For a tile,
+    /// the bottom-left corner, as Tiled places tile objects.
     Vec2 position{0.0F};
     Vec2 size{0.0F};
-    /// Degrees, clockwise.
+    /// The points of a polygon or polyline, relative to `position`; empty for the other shapes.
+    std::vector<Vec2> points{};
+    /// The tile of a tile object, with Tiled's flip flags in its top bits (kTiledGidFlipX...); 0 for the
+    /// other shapes.
+    u32 gid = 0;
+    /// Degrees, clockwise, around `position`.
     f32 rotation = 0.0F;
     bool visible = true;
     TiledProperties properties{};

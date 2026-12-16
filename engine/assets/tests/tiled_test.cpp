@@ -1,6 +1,6 @@
 // Tiled maps: a map saved by Tiled 1.10 (JSON, CSV layer data) with an external and an embedded tileset,
-// custom properties and a rectangle object loads with the right tiles and properties; unsupported features
-// and broken data fail with errors that name the layer and the tile or object.
+// custom properties and objects of every shape loads with the right tiles and properties; unsupported
+// features and broken data fail with errors that name the layer and the tile or object.
 
 #include <teserra/assets/tiled.hpp>
 
@@ -312,12 +312,66 @@ TEST_CASE("Tiled: unsupported features fail with errors that name them", "[asset
                 "layer 'spawns': group layers are not supported");
     unsupported(edited(R"("type":"objectgroup")", R"("type":"imagelayer")"),
                 "image layers are not supported");
-    unsupported(edited(R"("rotation":0,)", R"("rotation":0, "ellipse":true,)"),
-                "layer 'spawns': object 1 'player': ellipse objects are not supported, only rectangles");
+    unsupported(edited(R"("rotation":0,)", R"("rotation":0, "text":{"text":"Hello"},)"),
+                "layer 'spawns': object 1 'player': text objects are not supported");
+    unsupported(edited(R"("rotation":0,)", R"("rotation":0, "template":"..\/templates\/spawn.tx",)"),
+                "layer 'spawns': object 1 'player': objects from templates are not supported");
     unsupported(edited(R"("source":"..\/tiles\/terrain.tsj")", R"("source":"..\/tiles\/terrain.tsx")"),
                 "only JSON tilesets (.tsj) are supported");
     unsupported(edited(R"("type":"bool")", R"("type":"class")"),
                 "map: property 'night': properties of type 'class'");
+}
+
+TEST_CASE("Tiled: ellipses, points, polygons, polylines and tile objects keep their shapes",
+          "[assets][tiled][objects]") {
+    // Five more objects before the player, as Tiled saves them.
+    const std::string text = edited(R"("objects":[)", R"("objects":[
+        {"ellipse":true, "height":10, "id":2, "name":"pond", "rotation":0, "visible":true, "width":20,
+         "x":4, "y":6},
+        {"height":0, "id":3, "name":"exit", "point":true, "rotation":0, "visible":true, "width":0,
+         "x":60, "y":40},
+        {"height":0, "id":4, "name":"roof",
+         "polygon":[{"x":0, "y":0}, {"x":16, "y":-8}, {"x":32, "y":0}],
+         "rotation":0, "visible":true, "width":0, "x":8, "y":24},
+        {"height":0, "id":5, "name":"patrol", "polyline":[{"x":0, "y":0}, {"x":40, "y":0}],
+         "rotation":0, "visible":true, "width":0, "x":4, "y":44},
+        {"gid":2147483658, "height":16, "id":6, "name":"chest", "rotation":90, "visible":true, "width":16,
+         "x":32, "y":48},)");
+    Files files;
+    const Result<TiledMap> map = parse(text, files);
+    REQUIRE(map.has_value());
+    const TiledObjectLayer* spawns = map->findObjectLayer("spawns");
+    REQUIRE(spawns != nullptr);
+    REQUIRE(spawns->objects.size() == 6);
+
+    const TiledObject& pond = spawns->objects[0];
+    CHECK(pond.shape == TiledObjectShape::Ellipse);
+    CHECK(pond.position == Vec2{4.0F, 6.0F});
+    CHECK(pond.size == Vec2{20.0F, 10.0F});
+    CHECK(pond.points.empty());
+    CHECK(pond.gid == 0);
+
+    const TiledObject& exit = spawns->objects[1];
+    CHECK(exit.shape == TiledObjectShape::Point);
+    CHECK(exit.position == Vec2{60.0F, 40.0F});
+    CHECK(exit.size == Vec2{0.0F});
+
+    const TiledObject& roof = spawns->objects[2];
+    CHECK(roof.shape == TiledObjectShape::Polygon);
+    CHECK(roof.points == std::vector<Vec2>{{0.0F, 0.0F}, {16.0F, -8.0F}, {32.0F, 0.0F}});
+
+    const TiledObject& patrol = spawns->objects[3];
+    CHECK(patrol.shape == TiledObjectShape::Polyline);
+    CHECK(patrol.points == std::vector<Vec2>{{0.0F, 0.0F}, {40.0F, 0.0F}});
+
+    const TiledObject& chest = spawns->objects[4];
+    CHECK(chest.shape == TiledObjectShape::Tile);
+    CHECK(chest.gid == (10U | kTiledGidFlipX)); // the props tileset's second tile, mirrored
+    CHECK(map->tilesetOf(chest.gid) == &map->tilesets[1]);
+    CHECK(chest.size == Vec2{16.0F, 16.0F});
+    CHECK(chest.rotation == 90.0F);
+
+    CHECK(spawns->objects[5].shape == TiledObjectShape::Rectangle); // the player
 }
 
 TEST_CASE("Tiled: flipped and turned tiles keep their flags in the gids", "[assets][tiled][flip]") {
@@ -387,6 +441,14 @@ TEST_CASE("Tiled: broken data fails with the layer and tile", "[assets][tiled]")
             "map: 'height' must be an integer, not string");
     invalid(edited(R"("tilecount":2,)", R"("tilecount":0,)"), "tileset 1 'props': 'tilecount' is 0, outside");
     invalid(std::string(kLevel).substr(0, 200), "line ");
+    invalid(edited(R"("rotation":0,)", R"("rotation":0, "polygon":[{"x":0, "y":0}, {"x":8, "y":0}],)"),
+            "layer 'spawns': object 1 'player': a polygon needs at least 3 points, not 2");
+    invalid(edited(R"("rotation":0,)", R"("rotation":0, "polyline":[{"x":0, "y":"down"}],)"),
+            "object 1 'player': 'y' must be a number, not string");
+    invalid(edited(R"("rotation":0,)", R"("rotation":0, "gid":11,)"),
+            "layer 'spawns': object 1 'player': its tile has id 11, which is in no tileset");
+    invalid(edited(R"("rotation":0,)", R"("rotation":0, "gid":2147483648,)"), // the flip flag alone
+            "object 1 'player': a tile object needs a tile");
     invalid(edited(R"("source":"..\/tiles\/terrain.tsj")", R"("source":"..\/..\/..\/terrain.tsj")"),
             "leaves the root of the mount point");
 

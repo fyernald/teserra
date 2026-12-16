@@ -11,7 +11,7 @@
 --example writes <out>/teserra-<version>-<platform>-<example>.zip (.tar.gz on Linux), whose single top-level
 folder of the same name holds:
 
-- the example's executable and, on Windows, the DLLs next to it in the build (GLFW, spdlog, fmt, yyjson);
+- the example's executable and, on Windows, the DLLs next to it in the build (GLFW, spdlog, fmt, yyjson, LZ4);
 - the example's assets/ folder, if it has one (textured_quad reads its image from there);
 - on Windows, the Visual C++ runtime DLLs it needs, copied app-locally so that testers need no installer. They
   come from --vc-runtime, or else from the Microsoft.VC*.CRT folder under %VCToolsRedistDir%\\x64 (set by the
@@ -71,6 +71,7 @@ NOTICED_DLLS = {
     "spdlog.dll": "spdlog",
     "fmt.dll": "{fmt}",
     "yyjson.dll": "yyjson",
+    "lz4.dll": "LZ4",
 }
 PACKAGED_BUILD_TYPES = frozenset({"Release", "RelWithDebInfo"})
 DEFAULT_FEEDBACK_URL = "https://github.com/fyernald/teserra/issues/new/choose"

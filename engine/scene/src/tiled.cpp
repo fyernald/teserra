@@ -2,6 +2,7 @@
 
 #include <teserra/renderer/assets.hpp>
 
+#include <algorithm>
 #include <utility>
 #include <vector>
 
@@ -74,10 +75,39 @@ Result<Tileset> tilesetFromTiled(const assets::TiledTileset& tileset, assets::As
 
 Aabb tiledObjectBounds(const assets::TiledMap& map, const assets::TiledObject& object,
                        f32 pixelsPerUnit) noexcept {
+    // The box in Tiled's pixels, y down, then turned y up.
+    Vec2 low = object.position;
+    Vec2 high = object.position + object.size;
+    switch (object.shape) {
+        case assets::TiledObjectShape::Tile:
+            low.y -= object.size.y; // placed by its bottom-left corner
+            high.y -= object.size.y;
+            break;
+        case assets::TiledObjectShape::Polygon:
+        case assets::TiledObjectShape::Polyline:
+            // The box around the points; at the position for a shape without points.
+            high = low;
+            for (usize i = 0; i < object.points.size(); ++i) {
+                const Vec2 at = object.position + object.points[i];
+                low = i == 0 ? at : Vec2{std::min(low.x, at.x), std::min(low.y, at.y)};
+                high = i == 0 ? at : Vec2{std::max(high.x, at.x), std::max(high.y, at.y)};
+            }
+            break;
+        case assets::TiledObjectShape::Point:
+            high = low;
+            break;
+        case assets::TiledObjectShape::Rectangle:
+        case assets::TiledObjectShape::Ellipse:
+            break;
+    }
+    const Vec2 min = tiledPointInMap(map, {low.x, high.y}, pixelsPerUnit);
+    const Vec2 max = tiledPointInMap(map, {high.x, low.y}, pixelsPerUnit);
+    return {.min = Vec3{min, 0.0F}, .max = Vec3{max, 0.0F}};
+}
+
+Vec2 tiledPointInMap(const assets::TiledMap& map, Vec2 pixels, f32 pixelsPerUnit) noexcept {
     const f32 mapHeight = static_cast<f32>(map.size.y) * static_cast<f32>(map.tileSize.y);
-    const Vec2 min{object.position.x, mapHeight - object.position.y - object.size.y};
-    const Vec2 max = min + object.size;
-    return {.min = Vec3{min / pixelsPerUnit, 0.0F}, .max = Vec3{max / pixelsPerUnit, 0.0F}};
+    return Vec2{pixels.x, mapHeight - pixels.y} / pixelsPerUnit;
 }
 
 } // namespace teserra::scene
