@@ -116,6 +116,42 @@ TEST_CASE("Tiled in a scene: object rectangles in the map's local space", "[scen
     CHECK(bounds.max == Vec3{1.5F, 1.75F, 0.0F});
 }
 
+TEST_CASE("Tiled in a scene: the boxes of points, polygons, polylines and tile objects", "[scene][tiled]") {
+    const assets::TiledMap map = twoRowMap(); // 32 pixels tall
+    using assets::TiledObject;
+    using assets::TiledObjectShape;
+
+    const TiledObject point{.shape = TiledObjectShape::Point, .position = {8.0F, 4.0F}};
+    const Aabb atPoint = tiledObjectBounds(map, point);
+    CHECK(atPoint.min == Vec3{0.5F, 1.75F, 0.0F}); // y: (32 - 4) / 16
+    CHECK(atPoint.max == atPoint.min);
+
+    // Points around the position, not through it: the box is the points' alone.
+    const TiledObject triangle{.shape = TiledObjectShape::Polygon,
+                               .position = {16.0F, 8.0F},
+                               .points = {{-8.0F, 4.0F}, {8.0F, 4.0F}, {0.0F, 12.0F}}};
+    const Aabb aroundTriangle = tiledObjectBounds(map, triangle);
+    CHECK(aroundTriangle.min == Vec3{0.5F, 0.75F, 0.0F}); // pixels (8, 20) at the bottom left
+    CHECK(aroundTriangle.max == Vec3{1.5F, 1.25F, 0.0F}); // pixels (24, 12) at the top right
+
+    const TiledObject line{.shape = TiledObjectShape::Polyline,
+                           .position = {0.0F, 16.0F},
+                           .points = {{0.0F, 0.0F}, {32.0F, 0.0F}}};
+    const Aabb alongLine = tiledObjectBounds(map, line);
+    CHECK(alongLine.min == Vec3{0.0F, 1.0F, 0.0F});
+    CHECK(alongLine.max == Vec3{2.0F, 1.0F, 0.0F});
+
+    // Tiled places a tile object by its bottom-left corner.
+    const TiledObject chest{
+        .shape = TiledObjectShape::Tile, .position = {16.0F, 32.0F}, .size = {16.0F, 16.0F}, .gid = 3};
+    const Aabb aroundChest = tiledObjectBounds(map, chest);
+    CHECK(aroundChest.min == Vec3{1.0F, 0.0F, 0.0F});
+    CHECK(aroundChest.max == Vec3{2.0F, 1.0F, 0.0F});
+
+    CHECK(tiledPointInMap(map, triangle.position + triangle.points[2]) == Vec2{1.0F, 0.75F});
+    CHECK(tiledPointInMap(map, {16.0F, 0.0F}, 32.0F) == Vec2{0.5F, 1.0F});
+}
+
 TEST_CASE("Tiled in a scene: the flip flags of a gid become the flags of the tile", "[scene][tiled][flip]") {
     assets::TiledMap map = twoRowMap();
     // The tile 2 mirrored left to right, the tile 4 turned a quarter turn (diagonal and horizontal), and a
@@ -134,4 +170,39 @@ TEST_CASE("Tiled in a scene: the flip flags of a gid become the flags of the til
     CHECK(ground.tile({2, 1}) == kNoTile);
     CHECK(ground.tile({0, 0}) == 3);
     CHECK(tileIndex(ground.tile({1, 1})) == 4);
+}
+
+TEST_CASE("Tiled in a scene: the frames of an animated tile become its tileset's animation",
+          "[scene][tiled][animation]") {
+    assets::TiledTileset tileset{.firstGid = 1, .name = "water", .tileCount = 4};
+    // Tile 0 shows tiles 0, 1 and 2 (indices from 0) for a tenth of a second each, and is solid; tile 2 only
+    // has a frame of its own.
+    tileset.tiles.push_back({.id = 0,
+                             .properties = {{{.name = "solid", .value = true}}},
+                             .animation = {{.tileId = 0, .seconds = 0.1F},
+                                           {.tileId = 1, .seconds = 0.1F},
+                                           {.tileId = 2, .seconds = 0.1F}}});
+    tileset.tiles.push_back({.id = 2, .animation = {{.tileId = 3, .seconds = 0.5F}}});
+    test::MemoryFileSystem files;
+    const std::vector<u8> texels(usize{64} * 16 * 4, 200);
+    files.addFile("/game/assets/water.png", test::writePng(64, 16, test::PngColor::Rgba, texels));
+    assets::MountTable mounts{files};
+    REQUIRE(mounts.mount("assets", "/game/assets"));
+    const std::unique_ptr<rhi::null::NullDevice> device = rhi::null::createHeadlessDevice({});
+    assets::AssetRegistry registry{{.mounts = &mounts}};
+    REQUIRE(renderer::registerAssetLoaders(registry, *device));
+    tileset.image = "assets://water.png";
+    tileset.tileSize = {16, 16};
+    tileset.imageSize = {64, 16};
+    tileset.columns = 4;
+    const Result<Tileset> converted = tilesetFromTiled(tileset, registry, 16.0F);
+    REQUIRE(converted.has_value());
+    CHECK(converted->hasAnimations());
+    CHECK(converted->isSolid(1));
+    CHECK(converted->properties(1).animation == std::vector<TileFrame>{{.tile = 1, .seconds = 0.1F},
+                                                                       {.tile = 2, .seconds = 0.1F},
+                                                                       {.tile = 3, .seconds = 0.1F}});
+    CHECK(converted->shown(1, 0.25) == 3);
+    CHECK_FALSE(converted->isSolid(3));
+    CHECK(converted->shown(3, 0.0) == 4);
 }

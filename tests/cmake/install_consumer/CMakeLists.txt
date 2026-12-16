@@ -19,7 +19,7 @@ endif()
 
 add_executable(install_consumer main.cpp)
 target_link_libraries(install_consumer PRIVATE Teserra::Engine)
-# On Windows, vcpkg builds GLFW, spdlog, fmt and yyjson as DLLs: copy them next to the executable, as a game does.
+# On Windows, vcpkg builds GLFW, spdlog, fmt, yyjson and LZ4 as DLLs: copy them next to the executable, as a game does.
 if(WIN32)
     add_custom_command(TARGET install_consumer POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different $<TARGET_RUNTIME_DLLS:install_consumer>
