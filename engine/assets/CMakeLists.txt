@@ -4,6 +4,7 @@ teserra_add_module(assets LAYER 2
     PUBLIC_HEADERS
         include/teserra/assets/asset_id.hpp
         include/teserra/assets/asset_registry.hpp
+        include/teserra/assets/gltf.hpp
         include/teserra/assets/image.hpp
         include/teserra/assets/json.hpp
         include/teserra/assets/json_writer.hpp
@@ -13,6 +14,7 @@ teserra_add_module(assets LAYER 2
     SOURCES
         src/asset_registry.cpp
         src/base64.cpp
+        src/gltf.cpp
         src/image.cpp
         src/json.cpp
         src/json_writer.cpp

@@ -1,5 +1,6 @@
 #include <teserra/engine/app.hpp>
 
+#include <teserra/assets/gltf.hpp>
 #include <teserra/assets/image.hpp>
 #include <teserra/assets/tiled.hpp>
 #include <teserra/core/assert.hpp>
@@ -348,6 +349,7 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
     assets::AssetRegistry& registry = *m_assets; // checked right after emplace(), unlike after a TESERRA_TRY
     registry.registerLoader<assets::ImageData>(std::make_unique<assets::ImageLoader>());
     registry.registerLoader<assets::TiledMap>(std::make_unique<assets::TiledMapLoader>());
+    registry.registerLoader<assets::GltfModel>(std::make_unique<assets::GltfModelLoader>());
     scene::registerSceneAssetLoaders(registry);
     if (m_device) {
         TESERRA_TRY(renderer::registerAssetLoaders(registry, *m_device));

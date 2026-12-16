@@ -48,7 +48,7 @@ public:
 };
 ```
 
-- Loaders are registered per type: `assets.registerLoader<Texture>(std::make_unique<TextureLoader>(device))`. The **renderer** registers `Texture`, `Shader` and `Material` loaders (it owns the `rhi::Device`). The asset module itself provides `ImageData` (stb_image) and `TiledMap` ([Tiled maps](#tiled-maps)); the scene layer turns a `TiledMap` into a `Tilemap` and a `Tileset`.
+- Loaders are registered per type: `assets.registerLoader<Texture>(std::make_unique<TextureLoader>(device))`. The **renderer** registers `Texture`, `Shader` and `Material` loaders (it owns the `rhi::Device`). The asset module itself provides `ImageData` (stb_image), `TiledMap` ([Tiled maps](#tiled-maps)) and `GltfModel` ([glTF models](#gltf-models)); the scene layer turns a `TiledMap` into a `Tilemap` and a `Tileset`.
 - `AssetLoadContext` provides file access through mount points, the ability to load dependencies (`ctx.load<Texture>(path)`), and the asset's import settings (sRGB, filtering, `pixelsPerUnit`) from an optional sidecar `<file>.asset.json` (v1: optional, defaults apply).
 - Loaders return `Result<T>`. A failure is logged once with the path, and the handle resolves to a **fallback asset** (magenta/black checkerboard texture, error shader, empty tileset), so a missing file never crashes a game in development.
 - **Today** (`<teserra/assets/asset_registry.hpp>`, #81): `AssetLoader<T>`, `AssetLoadContext` (`path()`, `load<T>()` for dependencies, `readFile()` for other files) and `AssetRegistry::registerLoader<T>()` / `load<T>(path)`.
@@ -175,6 +175,21 @@ v1 imports maps saved by [Tiled](https://www.mapeditor.org/) in its JSON format 
   - `tilesetFromTiled(tileset, registry)` makes a `scene::Tileset` from the tileset's image and grid; a tile's bool property `solid` becomes `TileProperties::solid`.
   - `tiledObjectBounds(map, object)` places the box around an object in the map's local space, whatever its shape, and `tiledPointInMap(map, pixels)` turns one of Tiled's positions (an object's position plus one of its points: a patrol path, the corners of a zone) into it.
 
+## glTF models
+
+2D skeletal characters are imported from glTF 2.0 ([ADR-0038](../adr/0038-skeletal-animation-gltf.md), #589): `assets::GltfModel` (`<teserra/assets/gltf.hpp>`) from `.glb` and `.gltf` files, through `GltfModelLoader`, which the App registers. It is read on the [JSON view](#json), with no glTF library, and holds the model as glTF describes it, in glTF's units (right-handed, +Y up, as the engine's world).
+
+- **What loads:**
+  - the buffers of a `.glb`'s binary chunk, of files next to a `.gltf` (read through the mount points, with `%20` and other escapes decoded) and of base64 `data:` URIs;
+  - the one skin's joints (`GltfJoint`), ordered so a parent comes before its children, each with its parent joint, the transforms of the nodes between it and that parent that are not joints (`parentOffset`, such as Blender's armature), its rest translation, rotation and scale and its inverse bind matrix;
+  - the parts (`GltfPart`): each triangle primitive of the scene's mesh nodes, in the scene's order, with positions, texture coordinates, four joints and weights per vertex (normalized to add up to 1), indices, and its material's base color factor and texture. A mesh under a joint with no skin of its own (a cutout part) is put into the bind pose and weighted to that joint, so every part is skinned the same way;
+  - images (`GltfImage`) as a resolved virtual path, or as bytes with their MIME type when they are in a data URI or a buffer view;
+  - animations (`GltfAnimation`) of the joints' translation, rotation (x, y, z, w, normalized) and scale with linear or step keys, their duration (the last key) and their events, from `extras.events` (`[{"t": 0.4, "name": "footstep"}]`), sorted by time.
+- **Ignored**, because a 2D character looks the same without them: cameras, lights, normals, tangents, other materials' values and texture samplers.
+- **Errors name what they are about**: `mesh 'body': vertex 4 names joint 9, but the skin has 6`.
+  - `Unsupported`: glTF 1.0, required extensions, a model with no skin or with more than one, primitives other than triangles, morph targets, more than four joints per vertex, sparse accessors, a mesh that is neither skinned nor under a joint, joints placed by a matrix, cubic spline keys, channels of nodes that are not joints, and URIs other than files next to the model and base64 data.
+  - `InvalidData`: broken JSON or `.glb` chunks, missing or mistyped fields, indices out of range, accessors that do not fit their buffers, vertices without weight, keys whose times do not increase, and paths that leave their mount point.
+
 ## Image decoding
 
 `decodeImage(bytes, config)` (`<teserra/assets/image.hpp>`) turns a PNG file in memory into an `ImageData`: width, height, `ImageFormat::Rgba8` and tightly packed pixels, with row 0 as the top row of the file ([ADR-0024](../adr/0024-coordinate-conventions.md)). The texture loader builds on it.
@@ -237,13 +252,13 @@ An asset file edited while the game runs shows up in the game within half a seco
 | `Texture` | The new texels are written into the same GPU texture, and its mips are generated again, so every copy of its handle (`SpriteRenderer::texture`, materials, tilesets) shows the change. A new size, color space or mip setting cannot be made in place: it is refused with a message until the game restarts. |
 | `ImageData` | Decoded again into the same object. |
 | `SpriteSheet`, `AnimationClip` | Parsed again into the same object (#437): sprites animating them show the new regions, frames and timing on the next frame. Sprites that copied a sheet region by hand keep their UVs. |
-| `Shader`, `Material`, `MaterialInstance`, `TiledMap`, `AudioClip` | Not yet. Pipelines and bind groups built from shaders and materials would need rebuilding, and a sound may be playing while it changes. |
+| `Shader`, `Material`, `MaterialInstance`, `TiledMap`, `GltfModel`, `AudioClip` | Not yet. Pipelines and bind groups built from shaders and materials would need rebuilding, and a sound may be playing while it changes. |
 
 - **Why polling, not change notifications:** comparing stamps of the files that are loaded needs no OS API (ReadDirectoryChangesW, inotify), handles editors that save by replacing the file, and costs two `stat`s per asset every 250 ms. The editor will need notifications for new and renamed files in whole directories. They can feed the same `reload()` path later.
 
 ## Importing vs runtime formats
 
-v1 loads **source formats** directly to keep the pipeline small: PNG via stb_image, shaders as `.tshader` produced at build time ([ADR-0017](../adr/0017-shader-pipeline.md)), Tiled maps as JSON. This is fine for 2D and for v0.1 load times. The future cooker converts sources into runtime formats in a build step without changing the runtime API, because loaders are selected by asset type and extension.
+v1 loads **source formats** directly to keep the pipeline small: PNG via stb_image, shaders as `.tshader` produced at build time ([ADR-0017](../adr/0017-shader-pipeline.md)), Tiled maps as JSON, characters as glTF. This is fine for 2D and for v0.1 load times. The future cooker converts sources into runtime formats in a build step without changing the runtime API, because loaders are selected by asset type and extension.
 
 ## Lifetime diagram
 
