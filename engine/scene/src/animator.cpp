@@ -7,6 +7,7 @@
 #include <teserra/scene/skeleton.hpp>
 
 #include <algorithm>
+#include <cstddef>
 #include <utility>
 
 namespace teserra::scene {
@@ -19,10 +20,13 @@ u32 AnimatorDef::addState(std::string name, std::shared_ptr<const SkeletalClip> 
     return addState(std::move(name), nullptr, std::move(skeletalClip), speed);
 }
 
+u32 AnimatorDef::addState(std::string name, std::nullptr_t /*noClip*/, f32 speed) {
+    return addState(std::move(name), nullptr, nullptr, speed);
+}
+
 u32 AnimatorDef::addState(std::string name, std::shared_ptr<const PropertyClip> clip,
                           std::shared_ptr<const SkeletalClip> skeletalClip, f32 speed) {
     TESERRA_ASSERT(find(name) == kAnyAnimatorState, "an animator has two states called the same");
-    TESERRA_ASSERT(clip != nullptr || skeletalClip != nullptr, "an animator state plays a clip");
     AnimatorState state;
     state.name = std::move(name);
     state.clip = std::move(clip);

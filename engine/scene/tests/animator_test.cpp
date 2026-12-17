@@ -91,6 +91,13 @@ TEST_CASE("AnimatorDef: states are numbered in order and found by name", "[scene
     CHECK(hero.def->transitions().size() == 4);
 }
 
+TEST_CASE("AnimatorDef: a state can play no clip", "[scene][animator]") {
+    AnimatorDef def;
+    const u32 waiting = def.addState("waiting", nullptr);
+    CHECK(def.states()[waiting].clip == nullptr);
+    CHECK(def.states()[waiting].skeletalClip == nullptr);
+}
+
 TEST_CASE("Animator: the first state plays, and a parameter moves it to another with a blend",
           "[scene][animator]") {
     Hero hero;
