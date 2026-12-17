@@ -46,6 +46,7 @@ The rest of the tilemap stack (layers, chunks, chunk meshes, the scene file, que
 
 - **Box queries and the tile sweep.** `TilemapQuery::tileRange()` (and so `tilesOverlapping()`, `anyOverlapping()`, `overlapsSolid()`, `moveAgainstTiles()`, `pushOutOfTiles()`, `moveInTilemap()` and the tile shapes of ADR-0036) assert that the map is orthogonal. A diamond or hexagon is not an axis-aligned box, and no v1.0 game needs to slide a box along an isometric wall. Games on those grids move in their own space and ask point queries.
 - The terrain tables of ADR-0036 (edges, blob) are square neighborhoods and stay orthogonal.
+- `navGridFromTiles()` asserts an orthogonal map: a `NavGrid`'s cells are squares, so flow fields and path finding on a diamond or hexagonal map wait for a navigation mesh (#586).
 
 ### Scene files
 
