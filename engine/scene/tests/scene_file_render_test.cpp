@@ -306,15 +306,15 @@ TEST_CASE("A tilemap file with a bad chunk loads the good ones and counts the ba
 TEST_CASE("The components of sprites, particles and the interface are in the built-in schema",
           "[scene][scene_file][render]") {
     const SceneSchema schema = SceneSchema::builtIn();
-    for (const char* name :
-         {"SpriteAnimation", "ParticleEmitter", "UiRect", "UiContainer", "UiLayoutItem", "UiButton",
-          "UiSlider", "UiProgressBar", "UiNineSlice", "UiDropdown", "UiDropdownList", "UiDropdownOption"}) {
+    for (const char* name : {"SpriteAnimation", "ParticleEmitter", "UiRect", "UiContainer", "UiLayoutItem",
+                             "UiButton", "UiSlider", "UiProgressBar", "UiNineSlice", "UiDropdown",
+                             "UiDropdownList", "UiDropdownOption", "UiTooltip"}) {
         CHECK(schema.find(name) != nullptr);
     }
     // What a scene does not save, and why (docs/architecture/ecs.md#scene-files): derived or running state.
     for (const char* name :
          {"GlobalTransform", "Children", "UiResolved", "UiWidgetState", "UiFocus", "Tween", "Timers",
-          "UiClicked", "UiValueChanged", "UiDropdownChanged", "AnimationFinished"}) {
+          "UiClicked", "UiValueChanged", "UiDropdownChanged", "UiTooltipState", "AnimationFinished"}) {
         CHECK(schema.find(name) == nullptr);
     }
 }
@@ -502,6 +502,35 @@ TEST_CASE("A dropdown round trips with its list and options pointing at it, save
         }
     });
     CHECK(references == 2);
+    CHECK(write(loaded) == saved);
+}
+
+TEST_CASE("A tooltip round trips pointing at its tip", "[scene][scene_file][render]") {
+    ecs::World world;
+    const ecs::Entity tip = world.create();
+    world.add<UiRect>(tip, UiRect{.size = Vec2{120.0F, 24.0F}});
+    const ecs::Entity button = world.create();
+    world.add<UiTooltip>(button, UiTooltip{.tip = tip, .delay = 0.25F, .gap = 8.0F});
+    const std::string saved = write(world);
+
+    ecs::World loaded;
+    CHECK(read(loaded, saved).skippedMembers == 0);
+    ecs::Entity tipBack;
+    ecs::Entity buttonBack;
+    loaded.forEachEntity([&](ecs::Entity entity) {
+        if (loaded.has<UiRect>(entity)) {
+            tipBack = entity;
+        }
+        if (loaded.has<UiTooltip>(entity)) {
+            buttonBack = entity;
+        }
+    });
+    REQUIRE_FALSE(tipBack.isNull());
+    REQUIRE_FALSE(buttonBack.isNull());
+    const UiTooltip& back = loaded.get<UiTooltip>(buttonBack);
+    CHECK(back.tip == tipBack);
+    CHECK(back.delay == 0.25F);
+    CHECK(back.gap == 8.0F);
     CHECK(write(loaded) == saved);
 }
 

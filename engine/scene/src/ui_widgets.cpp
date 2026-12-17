@@ -116,6 +116,68 @@ bool isOn(ecs::SystemContext& context, ecs::Entity entity, Vec2 point) {
     return math::contains(resolved->rect, Vec2{math::inverse(resolved->visual) * Vec4{point, 0.0F, 1.0F}});
 }
 
+// The topmost visible rect with a UiTooltip under the UI point `point`: the highest layer, then the deepest,
+// as for buttons. A null entity if there is none.
+ecs::Entity tooltipUnder(ecs::SystemContext& context, Vec2 point) {
+    ecs::Entity found{};
+    i16 foundLayer = 0;
+    u16 foundDepth = 0;
+    for (const auto& [entity, tooltip, resolved] : context.view<const UiTooltip, const UiResolved>()) {
+        const bool above = found.isNull() || resolved.layer > foundLayer ||
+                           (resolved.layer == foundLayer && resolved.depth >= foundDepth);
+        if (above && isOn(context, entity, point)) {
+            found = entity;
+            foundLayer = resolved.layer;
+            foundDepth = resolved.depth;
+        }
+    }
+    return found;
+}
+
+// Where a laid-out rect is on the screen: the bounds of its corners after its visual transform.
+Rect screenBounds(const UiResolved& resolved) noexcept {
+    const Vec2 low = resolved.rect.position;
+    const Vec2 high = low + resolved.rect.size;
+    Vec2 lowest{std::numeric_limits<f32>::max()};
+    Vec2 highest{std::numeric_limits<f32>::lowest()};
+    for (const Vec2 corner : {low, Vec2{high.x, low.y}, high, Vec2{low.x, high.y}}) {
+        const Vec2 moved = Vec2{resolved.visual * Vec4{corner, 0.0F, 1.0F}};
+        lowest = Vec2{std::min(lowest.x, moved.x), std::min(lowest.y, moved.y)};
+        highest = Vec2{std::max(highest.x, moved.x), std::max(highest.y, moved.y)};
+    }
+    return {.position = lowest, .size = highest - lowest};
+}
+
+// The rect of `entity`'s nearest ancestor with a UiRect as it was laid out, or the screen when it has none:
+// what its position is measured from.
+Rect parentArea(ecs::SystemContext& context, ecs::Entity entity, Vec2 screenSize) {
+    for (const Parent* parent = context.tryGet<const Parent>(entity); parent != nullptr;
+         parent = context.tryGet<const Parent>(parent->entity)) {
+        if (const UiResolved* resolved = context.tryGet<const UiResolved>(parent->entity)) {
+            return resolved->rect;
+        }
+    }
+    return {.position = Vec2{0.0F}, .size = screenSize};
+}
+
+// Puts the tip under `target` (screen bounds), centered, or over it when there is no room under, and keeps
+// it inside the screen.
+void placeTip(ecs::SystemContext& context, ecs::Entity tip, const Rect& target, f32 gap, Vec2 screenSize) {
+    UiRect* rect = context.tryGet<UiRect>(tip);
+    if (rect == nullptr) {
+        return;
+    }
+    const Vec2 size = rect->size;
+    Vec2 corner{target.position.x + ((target.size.x - size.x) * 0.5F), target.position.y - gap - size.y};
+    if (corner.y < 0.0F) {
+        corner.y = target.position.y + target.size.y + gap;
+    }
+    corner.x = std::clamp(corner.x, 0.0F, std::max(screenSize.x - size.x, 0.0F));
+    corner.y = std::clamp(corner.y, 0.0F, std::max(screenSize.y - size.y, 0.0F));
+    rect->anchorMin = rect->anchorMax = rect->pivot = Vec2{0.0F};
+    rect->position = corner - parentArea(context, tip, screenSize).position;
+}
+
 // Opens `entity`'s list and puts the focus on its selected option; any other open dropdown closes.
 void openList(ecs::SystemContext& context, ecs::Entity entity, UiDropdown& dropdown, UiFocus& focus) {
     for (auto [other, otherDropdown] : context.view<UiDropdown>()) {
@@ -512,6 +574,55 @@ void uiDropdownSystem(ecs::SystemContext& context) {
                 }
                 break;
             }
+        }
+    }
+}
+
+void uiTooltipSystem(ecs::SystemContext& context) {
+    TESERRA_PROFILE_FUNCTION();
+    const UiScreen& screen = context.resource<const UiScreen>();
+    UiTooltipState& state = context.resource<UiTooltipState>();
+
+    // Whichever moved last picks the rect: the mouse the one under it, the keyboard or gamepad the focus.
+    if (screen.mousePosition != state.lastMouse || screen.mousePressed) {
+        state.keyboard = false;
+    }
+    if (screen.navUp || screen.navDown || screen.navLeft || screen.navRight) {
+        state.keyboard = true;
+    }
+    state.lastMouse = screen.mousePosition;
+    ecs::Entity target{};
+    if (state.keyboard) {
+        const ecs::Entity focused = context.resource<const UiFocus>().focused;
+        if (!focused.isNull() && context.has<UiTooltip>(focused)) {
+            target = focused;
+        }
+    } else {
+        target = tooltipUnder(context, context.resource<const UiPointer>().position);
+    }
+    if (target != state.target) {
+        state.target = target;
+        state.rested = 0.0F;
+        state.dismissed = false;
+    } else {
+        state.rested += context.resource<const Time>().unscaledDeltaSeconds();
+    }
+    // A press or confirm uses the rect: its tip goes away until another rect is picked.
+    if (!target.isNull() && (screen.mousePressed || screen.confirm)) {
+        state.dismissed = true;
+    }
+
+    ecs::Entity shown{};
+    const UiTooltip* tooltip = target.isNull() ? nullptr : context.tryGet<const UiTooltip>(target);
+    const UiResolved* resolved = target.isNull() ? nullptr : context.tryGet<const UiResolved>(target);
+    if (tooltip != nullptr && resolved != nullptr && !state.dismissed && state.rested >= tooltip->delay) {
+        shown = tooltip->tip;
+        placeTip(context, shown, screenBounds(*resolved), tooltip->gap,
+                 uiScreenSize(context.resource<const UiSettings>(), screen.outputSize));
+    }
+    for (const auto& [entity, each] : context.view<const UiTooltip>()) {
+        if (UiRect* rect = context.tryGet<UiRect>(each.tip)) {
+            rect->visible = !shown.isNull() && each.tip == shown;
         }
     }
 }
