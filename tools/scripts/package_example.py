@@ -93,6 +93,7 @@ PACKAGED_EXAMPLES = (
     "particles",
     "pixel_perfect",
     "tilemap",
+    "navigation",
     "platformer",
     "scene_sprites",
     "sprite_stress",
@@ -174,6 +175,12 @@ DESCRIPTIONS = {
         "What you should see: a large tile map that scrolls and zooms on its own, with outlines around the\n"
         "chunks near the center. WASD or the arrows take over, Q and E zoom, Space plants flowers, F1 hides the\n"
         "outlines. The title shows how many chunks were drawn."
+    ),
+    "navigation": (
+        "What you should see: a city of gray blocks seen from above, with hundreds of colored dots walking\n"
+        "its streets to places of their own while striped gates slide along the streets. The dots go round\n"
+        "the gates and each other. G stops and starts the gates, P shows the ways of a few dots. The title\n"
+        "shows the agents, what the navigation took and the frames a second."
     ),
     "platformer": (
         "What you should see: a side-scrolling level with a round orange hero, under mountains, hills and\n"
