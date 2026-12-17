@@ -16,9 +16,13 @@
 
 namespace teserra::renderer {
 
-/// The 64-bit key that orders sprites: the layer (16 bits), sortDepth quantized to 24 bits, then a batch
-/// id of the texture, material instance and blend (24 bits), so sprites that may share a batch end up next
-/// to each other. An ascending key is the draw order.
+/// Where something of `layer` and `sortDepth` goes in the draw order of sprites and meshes: the layer (16
+/// bits), then sortDepth quantized to 24 bits, in the low 40 bits. Lower keys draw first.
+[[nodiscard]] u64 drawOrderKey(i16 layer, f32 sortDepth) noexcept;
+
+/// The 64-bit key that orders sprites: drawOrderKey() of the sprite's layer and sortDepth, then a batch id
+/// of the texture, material instance and blend (24 bits), so sprites that may share a batch end up next to
+/// each other. An ascending key is the draw order.
 [[nodiscard]] u64 spriteSortKey(const SpriteDrawItem& sprite) noexcept;
 
 /// Sprites per batch with 16-bit indices: 4 vertices each, below 65 536.

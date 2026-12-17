@@ -1,7 +1,8 @@
 #pragma once
 
 // The sprite pass (docs/architecture/renderer.md#sprite-batcher): draws FramePacket::sprites with the
-// built-in sprite_unlit material, one draw call per batch of SpriteBatcher.
+// built-in sprite_unlit material, one draw call per batch of SpriteBatcher, and the tilemap chunks and meshes
+// between them.
 
 #include <teserra/core/result.hpp>
 #include <teserra/core/types.hpp>
@@ -39,7 +40,9 @@ struct SpritePassStats {
     u32 batches = 0;
     /// Tilemap chunks of the packet with quads.
     u32 tilemapChunks = 0;
-    /// Sprite batches and tilemap chunks drawn, over all views, and the UI's batches.
+    /// Meshes of the packet with triangles.
+    u32 meshes = 0;
+    /// Sprite batches, tilemap chunks and meshes drawn, over all views, and the UI's batches.
     u32 drawCalls = 0;
     /// UI sprites of the packet (drawOverlay()).
     u32 uiSprites = 0;
@@ -47,13 +50,14 @@ struct SpritePassStats {
     u32 lights = 0;
 };
 
-/// Draws the frame's sprites for every view, in SpriteBatcher order, and its tilemap chunks: each before the
-/// first sprite of its layer or a higher one. Consecutive views with the same target share a render pass; the
-/// first pass into a target clears its color to the view's clear color and its depth to 1. The scene target
-/// is cleared even when no view renders into it. Sprites and chunks whose texture is the target being drawn
-/// (a minimap seen by its own camera) are left out of that target. Pipelines (one per target layout and blend
-/// mode) and the bind group of each texture are created when first needed and kept, so a steady-state frame
-/// creates no GPU objects and allocates nothing.
+/// Draws the frame's sprites for every view, in SpriteBatcher order, its tilemap chunks, each before the
+/// first sprite or mesh of its layer or a higher one, and its meshes, each before the first sprite whose
+/// drawOrderKey() is not lower than the mesh's. Consecutive views with the same target share a render pass;
+/// the first pass into a target clears its color to the view's clear color and its depth to 1. The scene
+/// target is cleared even when no view renders into it. Sprites, chunks and meshes whose texture is the
+/// target being drawn (a minimap seen by its own camera) are left out of that target. Pipelines (one per
+/// target layout and blend mode) and the bind group of each texture are created when first needed and kept,
+/// so a steady-state frame creates no GPU objects and allocates nothing.
 ///
 /// Sprites with a material (SpriteDrawItem::material) draw with its shaders and state, from a pipeline cache:
 /// the frame's camera at set 0, the instance's group at set 2, and the sprite's texture at set 3 binding 0
@@ -121,6 +125,35 @@ private:
         rhi::BindGroupHandle group;
         rhi::BindGroupHandle drawGroup;
         rhi::BufferHandle vertices;
+        u64 vertexOffset = 0;
+        rhi::BufferHandle indices;
+        u64 indexOffset = 0;
+
+        // Binds `buffer` from `offset` as vertex buffer 0, unless it is bound.
+        void bindVertices(rhi::CommandList& commands, rhi::BufferHandle buffer, u64 offset);
+        // Binds `buffer` from `offset` as the index buffer, unless it is bound; one buffer and offset always
+        // hold one index type.
+        void bindIndices(rhi::CommandList& commands, rhi::BufferHandle buffer, rhi::IndexType type,
+                         u64 offset);
+    };
+    // A mesh of the packet in draw order.
+    struct OrderedMesh {
+        u64 key = 0; // drawOrderKey() of its layer and depth
+        u32 mesh = 0;
+    };
+    // What execute() prepared for the views of a frame.
+    struct FrameDraws {
+        std::span<const SpriteDrawItem> sprites{};
+        std::span<const TilemapChunkDrawItem> chunks{};
+        std::span<const MeshDrawItem> meshes{};
+        // Empty without sprite vertices (no sprites, or allocate() asserted).
+        std::span<const SpriteBatch> batches{};
+        std::span<const u32> order{};
+        // The vertices of the batches, when there are batches.
+        UploadRing::Allocation spriteVertices{};
+        // The vertices and indices of m_meshOrder's meshes, when there are any.
+        UploadRing::Allocation meshVertices{};
+        UploadRing::Allocation meshIndices{};
     };
 
     explicit SpritePass(rhi::Device& device);
@@ -139,11 +172,12 @@ private:
     [[nodiscard]] bool bindDraw(rhi::CommandList& commands, Bound& bound, const FrameTarget& target,
                                 SpriteBlend blend, rhi::TextureHandle texture, bool tilemap,
                                 rhi::BufferHandle vertices, u64 vertexOffset);
-    // Draws the batches and chunks of view `view` into `target`, inside the render pass of its target.
+    // Uploads the packet's meshes with triangles and orders them into m_meshOrder.
+    void prepareMeshes(PassContext& context, FrameDraws& draws);
+    // Draws the batches, chunks and meshes of view `view` into `target`, inside the render pass of its
+    // target.
     void drawView(PassContext& context, rhi::CommandList& commands, usize view, const FrameTarget& target,
-                  std::span<const SpriteBatch> batches, std::span<const u32> order,
-                  const UploadRing::Allocation* spriteVertices, std::span<const SpriteDrawItem> sprites,
-                  std::span<const TilemapChunkDrawItem> chunks, bool lit);
+                  const FrameDraws& draws, bool lit);
 
     rhi::Device& m_device;
     SpriteBatcher m_batcher;
@@ -164,6 +198,8 @@ private:
     std::vector<TextureGroup> m_textureGroups;
     // The packet's tilemap chunks with quads, ordered by layer; reused every frame.
     std::vector<u32> m_chunkOrder;
+    // The packet's meshes with triangles, in draw order; reused every frame.
+    std::vector<OrderedMesh> m_meshOrder;
     // The targets cleared this frame; reused every frame.
     std::vector<rhi::TextureHandle> m_clearedTargets;
     SpritePassStats m_stats;
