@@ -29,8 +29,8 @@ struct Game {
         config.backend = std::nullopt;
         config.maxFrames = 2;
         config.crashReports = false;
-        config.mounts = {{.scheme = "user", .directory = "/user/game"},
-                         {.scheme = "assets", .directory = "/game/assets"}};
+        config.mounts = {{.scheme = "user", .path = "/user/game"},
+                         {.scheme = "assets", .path = "/game/assets"}};
         app = std::make_unique<App>(config, std::move(platform));
         REQUIRE(app->isInitialized());
     }

@@ -159,7 +159,7 @@ TEST_CASE("App: the display settings file is applied before the window is create
                      .windowSize = {1280, 720},
                      .backend = std::nullopt,
                      .maxFrames = 2,
-                     .mounts = {{.scheme = "user", .directory = "/user/game"}},
+                     .mounts = {{.scheme = "user", .path = "/user/game"}},
                      .crashReports = false,
                      .displaySettingsFile = "user://display.json"};
     SECTION("the file replaces the config") {
@@ -199,7 +199,7 @@ TEST_CASE("App: the display settings are saved when the run ends", "[engine][app
                      .vsync = false,
                      .backend = std::nullopt,
                      .maxFrames = 2,
-                     .mounts = {{.scheme = "user", .directory = "/user/game"}},
+                     .mounts = {{.scheme = "user", .path = "/user/game"}},
                      .crashReports = false,
                      .displaySettingsFile = "user://display.json"};
 

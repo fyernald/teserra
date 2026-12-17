@@ -1,7 +1,8 @@
-// The App's asset services: mount points from AppConfig::mounts and their defaults, and the asset registry
-// with its loaders, unloading at the end of each frame.
+// The App's asset services: mount points from AppConfig::mounts and their defaults, an export's packs and
+// mods over them, and the asset registry with its loaders, unloading at the end of each frame.
 
 #include <teserra/assets/image.hpp>
+#include <teserra/assets/pack_file.hpp>
 #include <teserra/engine/app.hpp>
 #include <teserra/renderer/assets.hpp>
 #include <teserra/rhi_null/null_device.hpp>
@@ -24,6 +25,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -66,6 +68,24 @@ std::vector<std::byte> redPng() {
     return test::writePng(1, 1, test::PngColor::Rgba, kRed);
 }
 
+// The bytes of `text`.
+std::vector<std::byte> bytesOf(std::string_view text) {
+    std::vector<std::byte> bytes(text.size());
+    std::ranges::transform(text, bytes.begin(),
+                           [](char character) { return static_cast<std::byte>(character); });
+    return bytes;
+}
+
+// Writes a pack at `packPath` of one file, `path`, with `text` as its content.
+void addPack(test::MemoryFileSystem& files, const std::string& packPath, std::string_view path,
+             std::string_view text) {
+    const std::vector<std::byte> content = bytesOf(text);
+    const std::array inputs{assets::PackInput{.path = std::string(path), .bytes = content}};
+    Result<std::vector<std::byte>> pack = assets::writePack(inputs);
+    REQUIRE(pack.has_value());
+    files.addFile(packPath, std::move(*pack));
+}
+
 } // namespace
 
 TEST_CASE("App: mounts assets:// and engine:// next to the executable by default", "[engine][app][assets]") {
@@ -92,9 +112,9 @@ TEST_CASE("App: reads files through its mounts", "[engine][app][assets]") {
 }
 
 TEST_CASE("App: AppConfig::mounts adds schemes and replaces defaults", "[engine][app][assets]") {
-    AssetsApp fixture{{{.scheme = "assets", .directory = "data"},
-                       {.scheme = "mods", .directory = "/home/player/mods"},
-                       {.scheme = "dlc", .directory = R"(C:\Games\Dlc)"}},
+    AssetsApp fixture{{{.scheme = "assets", .path = "data"},
+                       {.scheme = "mods", .path = "/home/player/mods"},
+                       {.scheme = "dlc", .path = R"(C:\Games\Dlc)"}},
                       [](test::MemoryFileSystem& files) {
                           files.addDirectory("/game/data");
                           files.addDirectory("/home/player/mods");
@@ -109,6 +129,81 @@ TEST_CASE("App: AppConfig::mounts adds schemes and replaces defaults", "[engine]
     CHECK(mounts.directory("mods") == "/home/player/mods");
     CHECK(mounts.directory("dlc") == "C:/Games/Dlc");
     CHECK(mounts.directory("engine") == "/game/engine");
+}
+
+TEST_CASE("App: an export's packs are mounted instead of the directories", "[engine][app][assets][pack]") {
+    AssetsApp fixture{{}, [](test::MemoryFileSystem& files) {
+                          addPack(files, "/game/assets.tpak", "hero.txt", "packed");
+                          // Loose files next to an export are not read.
+                          files.addTextFile("/game/assets/hero.txt", "loose");
+                          files.addTextFile("/game/engine/font.txt", "engine");
+                      }};
+
+    REQUIRE(fixture.app.isInitialized());
+    assets::MountTable& mounts = fixture.app.mounts();
+    CHECK(mounts.readFile("assets://hero.txt") == bytesOf("packed"));
+    CHECK_FALSE(mounts.directory("assets").has_value());
+    // Without engine.tpak, engine:// is the directory, as in development.
+    CHECK(mounts.directory("engine") == "/game/engine");
+    CHECK(mounts.readFile("engine://font.txt") == bytesOf("engine"));
+}
+
+TEST_CASE("App: AppConfig::mounts can name a pack", "[engine][app][assets][pack]") {
+    SECTION("relative to the executable's directory") {
+        AssetsApp fixture{{{.scheme = "dlc", .path = "packs/dlc.tpak"}}, [](test::MemoryFileSystem& files) {
+                              addPack(files, "/game/packs/dlc.tpak", "level.tmj", "dlc level");
+                          }};
+        REQUIRE(fixture.app.isInitialized());
+        CHECK(fixture.app.mounts().readFile("dlc://level.tmj") == bytesOf("dlc level"));
+        CHECK(fixture.app.mounts().size() == 3);
+    }
+    SECTION("a missing pack fails initialization") {
+        AssetsApp fixture{{{.scheme = "dlc", .path = "packs/dlc.tpak"}}};
+        REQUIRE_FALSE(fixture.app.isInitialized());
+        CHECK(fixture.app.initError()->code == ErrorCode::NotFound);
+        CHECK_THAT(fixture.app.initError()->message, ContainsSubstring("/game/packs/dlc.tpak"));
+    }
+    SECTION("so does a file that is not a pack") {
+        AssetsApp fixture{
+            {}, [](test::MemoryFileSystem& files) { files.addTextFile("/game/assets.tpak", "not a pack"); }};
+        REQUIRE_FALSE(fixture.app.isInitialized());
+        CHECK(fixture.app.initError()->code == ErrorCode::InvalidData);
+    }
+}
+
+TEST_CASE("App: AppConfig::mods mounts the mods folder over assets://", "[engine][app][assets][pack]") {
+    auto platform = std::make_unique<test::HeadlessPlatform>();
+    test::MemoryFileSystem& files =
+        platform->useFileSystem(std::make_unique<test::MemoryFileSystem>("/game"));
+    addPack(files, "/game/assets.tpak", "hero.txt", "packed hero");
+    files.addTextFile("/game/engine/font.txt", "engine font");
+
+    SECTION("disabled, the default: the mods folder is not read") {
+        files.addTextFile("/game/mods/hero.txt", "modded hero");
+        App app{{.title = "Mods test", .backend = std::nullopt}, std::move(platform)};
+        REQUIRE(app.isInitialized());
+        CHECK(app.mounts().readFile("assets://hero.txt") == bytesOf("packed hero"));
+    }
+    SECTION("enabled: a mod's file replaces the game's, and a new path adds one") {
+        files.addTextFile("/game/mods/hero.txt", "modded hero");
+        files.addTextFile("/game/mods/maps/extra.tmj", "extra map");
+        files.addTextFile("/game/mods/font.txt", "modded font");
+        App app{{.title = "Mods test", .backend = std::nullopt, .mods = ModPolicy::Enabled},
+                std::move(platform)};
+        REQUIRE(app.isInitialized());
+        CHECK(app.mounts().readFile("assets://hero.txt") == bytesOf("modded hero"));
+        CHECK(app.mounts().readFile("assets://maps/extra.tmj") == bytesOf("extra map"));
+        // engine:// is never modded.
+        CHECK(app.mounts().readFile("engine://font.txt") == bytesOf("engine font"));
+        CHECK(app.mounts().directory("assets") == "/game/mods");
+    }
+    SECTION("enabled without a mods folder: the game's files as they are") {
+        App app{{.title = "Mods test", .backend = std::nullopt, .mods = ModPolicy::Enabled},
+                std::move(platform)};
+        REQUIRE(app.isInitialized());
+        CHECK(app.mounts().readFile("assets://hero.txt") == bytesOf("packed hero"));
+        CHECK(app.mounts().size() == 2);
+    }
 }
 
 TEST_CASE("App: userDataName mounts user:// in the user's data directory", "[engine][app][assets]") {
@@ -137,7 +232,7 @@ TEST_CASE("App: userDataName mounts user:// in the user's data directory", "[eng
         files.addDirectory("/tmp/test");
         App app{{.title = "User test",
                  .backend = std::nullopt,
-                 .mounts = {{.scheme = "user", .directory = "/tmp/test"}},
+                 .mounts = {{.scheme = "user", .path = "/tmp/test"}},
                  .userDataName = "lantern",
                  .crashReports = false},
                 std::move(platform)};
@@ -153,7 +248,7 @@ TEST_CASE("App: crash reports go to the crashes folder of user://", "[engine][ap
         std::filesystem::temp_directory_path() / "teserra_app_crash_reports_test";
     std::filesystem::remove_all(root);
     const auto user = root / "user";
-    const auto userMount = std::vector<AssetMount>{{.scheme = "user", .directory = user.generic_string()}};
+    const auto userMount = std::vector<AssetMount>{{.scheme = "user", .path = user.generic_string()}};
     std::filesystem::create_directories(user);
 
     SECTION("with a user mount the folder is made") {
@@ -201,7 +296,7 @@ TEST_CASE("App: the crash session says what ran, and is gone after a normal exit
     {
         App app{{.title = "Crash session test",
                  .backend = rhi::Backend::Null,
-                 .mounts = {{.scheme = "user", .directory = user.generic_string()}}},
+                 .mounts = {{.scheme = "user", .path = user.generic_string()}}},
                 std::make_unique<test::HeadlessPlatform>()};
         REQUIRE(app.isInitialized());
 
@@ -232,7 +327,7 @@ TEST_CASE("App: a crash of an earlier run is bundled and logged at start", "[eng
     {
         App app{{.title = "Crash bundle test",
                  .backend = std::nullopt,
-                 .mounts = {{.scheme = "user", .directory = user.generic_string()}}},
+                 .mounts = {{.scheme = "user", .path = user.generic_string()}}},
                 std::make_unique<test::HeadlessPlatform>()};
         REQUIRE(app.isInitialized());
     }
@@ -251,7 +346,7 @@ TEST_CASE("App: a crash of an earlier run is bundled and logged at start", "[eng
 }
 
 TEST_CASE("App: a listed directory that does not exist fails initialization", "[engine][app][assets]") {
-    AssetsApp fixture{{{.scheme = "assets", .directory = "data"}}};
+    AssetsApp fixture{{{.scheme = "assets", .path = "data"}}};
 
     REQUIRE_FALSE(fixture.app.isInitialized());
     CHECK(fixture.app.initError()->code == ErrorCode::NotFound);
@@ -264,18 +359,18 @@ TEST_CASE("App: an invalid or repeated mount fails initialization", "[engine][ap
     const auto addData = [](test::MemoryFileSystem& files) { files.addDirectory("/game/data"); };
 
     SECTION("an invalid scheme") {
-        AssetsApp fixture{{{.scheme = "my assets", .directory = "data"}}, addData};
+        AssetsApp fixture{{{.scheme = "my assets", .path = "data"}}, addData};
         REQUIRE_FALSE(fixture.app.isInitialized());
         CHECK(fixture.app.initError()->code == ErrorCode::InvalidArgument);
     }
     SECTION("an empty directory") {
-        AssetsApp fixture{{{.scheme = "assets", .directory = ""}}, addData};
+        AssetsApp fixture{{{.scheme = "assets", .path = ""}}, addData};
         REQUIRE_FALSE(fixture.app.isInitialized());
         CHECK(fixture.app.initError()->code == ErrorCode::InvalidArgument);
     }
     SECTION("a scheme listed twice") {
-        AssetsApp fixture{
-            {{.scheme = "assets", .directory = "data"}, {.scheme = "Assets", .directory = "data"}}, addData};
+        AssetsApp fixture{{{.scheme = "assets", .path = "data"}, {.scheme = "Assets", .path = "data"}},
+                          addData};
         REQUIRE_FALSE(fixture.app.isInitialized());
         CHECK(fixture.app.initError()->code == ErrorCode::AlreadyExists);
     }

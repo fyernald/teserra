@@ -34,6 +34,9 @@ namespace teserra::assets {
 /// The version of the pack format that writePack() writes and PackFile reads.
 inline constexpr u32 kPackFormatVersion = 1;
 
+/// The extension of a pack file: an export has "assets.tpak" and "engine.tpak" next to the executable.
+inline constexpr std::string_view kPackExtension = ".tpak";
+
 /// Every entry's bytes start on a multiple of this offset, so a stored entry can be mapped into memory as it
 /// is.
 inline constexpr u64 kPackAlignment = 16;

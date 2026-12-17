@@ -2,6 +2,7 @@
 
 #include <teserra/assets/gltf.hpp>
 #include <teserra/assets/image.hpp>
+#include <teserra/assets/pack_file.hpp>
 #include <teserra/assets/tiled.hpp>
 #include <teserra/core/assert.hpp>
 #include <teserra/core/log.hpp>
@@ -142,8 +143,13 @@ std::vector<rhi::BackendFactory> compiledBackends() {
     return backends;
 }
 
-// The schemes mounted unless AppConfig::mounts lists them, each to `<executable dir>/<scheme>`.
+// The schemes mounted unless AppConfig::mounts lists them, each to the pack `<executable dir>/<scheme>.tpak`
+// when it exists and to the directory `<executable dir>/<scheme>` otherwise.
 constexpr std::array<std::string_view, 2> kDefaultMounts{"assets", "engine"};
+
+// The folder next to the executable that ModPolicy::Enabled mounts over the scheme of the game's assets.
+constexpr std::string_view kModsDirectory = "mods";
+constexpr std::string_view kModdedMount = "assets";
 
 // The scheme of the user's data directory, mounted when AppConfig::userDataName is set.
 constexpr std::string_view kUserMount = "user";
@@ -1346,22 +1352,42 @@ Result<void> App::mountAssets() {
     TESERRA_TRY_ASSIGN(const std::string executableDirectory, fileSystem.executableDirectory());
 
     for (const AssetMount& mount : m_config.mounts) {
-        // An empty directory stays empty, so that mount() reports it.
-        const std::string directory = mount.directory.empty() || isAbsoluteDirectory(mount.directory)
-                                          ? mount.directory
-                                          : executableDirectory + '/' + mount.directory;
-        TESERRA_TRY(mounts.mount(mount.scheme, directory));
-        if (!fileSystem.exists(directory)) {
+        // An empty path stays empty, so that mount() reports it.
+        const std::string path = mount.path.empty() || isAbsoluteDirectory(mount.path)
+                                     ? mount.path
+                                     : executableDirectory + '/' + mount.path;
+        if (path.ends_with(assets::kPackExtension)) {
+            // Opening the pack fails if it does not exist.
+            TESERRA_TRY(mounts.mountPack(mount.scheme, path));
+            continue;
+        }
+        TESERRA_TRY(mounts.mount(mount.scheme, path));
+        if (!fileSystem.exists(path)) {
             return fail(ErrorCode::NotFound, Module::App,
-                        "The directory '{}' mounted as '{}://' does not exist", directory, mount.scheme);
+                        "The directory '{}' mounted as '{}://' does not exist", path, mount.scheme);
         }
     }
     for (const std::string_view scheme : kDefaultMounts) {
-        if (!mounts.directory(scheme).has_value()) {
-            TESERRA_TRY(mounts.mount(scheme, executableDirectory + '/' + std::string(scheme)));
+        if (mounts.isMounted(scheme)) {
+            continue;
+        }
+        const std::string directory = executableDirectory + '/' + std::string(scheme);
+        if (const std::string pack = directory + std::string(assets::kPackExtension);
+            fileSystem.exists(pack)) {
+            TESERRA_TRY(mounts.mountPack(scheme, pack));
+        } else {
+            TESERRA_TRY(mounts.mount(scheme, directory));
         }
     }
-    if (!m_config.userDataName.empty() && !mounts.directory(kUserMount).has_value()) {
+    if (m_config.mods == ModPolicy::Enabled) {
+        const std::string mods = executableDirectory + '/' + std::string(kModsDirectory);
+        if (fileSystem.exists(mods)) {
+            TESERRA_TRY(mounts.mountOver(kModdedMount, mods));
+            TESERRA_LOG_INFO(LogCategory::App, "Mods: the files in '{}' replace those of {}://", mods,
+                             kModdedMount);
+        }
+    }
+    if (!m_config.userDataName.empty() && !mounts.isMounted(kUserMount)) {
         // A game that cannot save still runs.
         if (Result<std::string> directory = fileSystem.userDataDirectory(m_config.userDataName); directory) {
             TESERRA_TRY(mounts.mount(kUserMount, *directory));

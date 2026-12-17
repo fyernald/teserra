@@ -1,17 +1,21 @@
-// MountTable: schemes, resolving virtual paths, rejecting paths that would leave their mount, and reading
-// files through mounts.
+// MountTable: schemes, resolving virtual paths, rejecting paths that would leave their mount, reading files
+// through mounts, and mounts of several sources: packs and directories over them.
 
 #include <teserra/assets/mount_table.hpp>
 
+#include <teserra/assets/pack_file.hpp>
 #include <teserra/core/result.hpp>
 #include <teserra/test/memory_file_system.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <array>
 #include <cstddef>
+#include <initializer_list>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace teserra;
@@ -26,6 +30,29 @@ ErrorCode errorCode(const Result<T>& result) {
     REQUIRE_FALSE(result.has_value());
     CHECK(result.error().module == Module::Assets);
     return result.error().code;
+}
+
+// The bytes of `text`.
+std::vector<std::byte> bytesOf(std::string_view text) {
+    std::vector<std::byte> bytes(text.size());
+    for (std::size_t index = 0; index < text.size(); ++index) {
+        bytes[index] = static_cast<std::byte>(text[index]);
+    }
+    return bytes;
+}
+
+// Writes a pack of the given `{path, text}` files to `packPath`.
+void addPack(test::MemoryFileSystem& files, const std::string& packPath,
+             std::initializer_list<std::array<std::string_view, 2>> entries) {
+    std::vector<std::vector<std::byte>> contents;
+    contents.reserve(entries.size());
+    std::vector<PackInput> inputs;
+    for (const auto& [path, text] : entries) {
+        inputs.push_back(PackInput{.path = std::string(path), .bytes = contents.emplace_back(bytesOf(text))});
+    }
+    Result<std::vector<std::byte>> pack = writePack(inputs);
+    REQUIRE(pack.has_value());
+    files.addFile(packPath, std::move(*pack));
 }
 
 } // namespace
@@ -207,5 +234,141 @@ TEST_CASE("Mount table: writes files through mounts", "[assets][mount]") {
     }
     SECTION("a scheme without a mount is NotFound") {
         CHECK(errorCode(mounts.writeFile("save://progress.json", bytes)) == ErrorCode::NotFound);
+    }
+}
+
+TEST_CASE("MountTable: a mounted pack is read like a directory", "[assets][mount_table][pack]") {
+    test::MemoryFileSystem files;
+    addPack(files, "/game/assets.tpak", {{"sprites/hero.png", "PNG"}, {"maps/level.tmj", "{}"}});
+    MountTable mounts{files};
+    REQUIRE(mounts.mountPack("Assets", "/game/assets.tpak"));
+
+    CHECK(mounts.isMounted("assets"));
+    CHECK(mounts.readFile("assets://sprites/hero.png") == bytesOf("PNG"));
+    CHECK(mounts.readFile("ASSETS://maps\\level.tmj") == bytesOf("{}"));
+    // The pack was read when it was opened; reading its entries asks the file system for nothing more.
+    CHECK(files.reads().empty());
+
+    SECTION("an entry's stamp is the pack's time with the entry's size") {
+        const Result<platform::FileStamp> pack = files.stamp("/game/assets.tpak");
+        REQUIRE(pack.has_value());
+        CHECK(mounts.stamp("assets://sprites/hero.png") ==
+              platform::FileStamp{.modified = pack->modified, .size = 3});
+        // A rewritten pack has a later time, so hot reload sees its entries as changed.
+        addPack(files, "/game/assets.tpak", {{"sprites/hero.png", "PNG"}});
+        const Result<platform::FileStamp> after = mounts.stamp("assets://sprites/hero.png");
+        REQUIRE(after.has_value());
+        CHECK(after->modified > pack->modified);
+    }
+    SECTION("a missing entry is NotFound and names the virtual path") {
+        const Result<std::vector<std::byte>> missing = mounts.readFile("assets://sprites/coin.png");
+        CHECK(errorCode(missing) == ErrorCode::NotFound);
+        CHECK_THAT(missing.error().message, ContainsSubstring("assets://sprites/coin.png"));
+        CHECK(errorCode(mounts.stamp("assets://sprites/coin.png")) == ErrorCode::NotFound);
+    }
+    SECTION("a pack has no file system paths and is never written") {
+        CHECK_FALSE(mounts.directory("assets").has_value());
+        CHECK(errorCode(mounts.resolve("assets://sprites/hero.png")) == ErrorCode::Unsupported);
+        const Result<void> written = mounts.writeFile("assets://save.json", bytesOf("{}"));
+        CHECK(errorCode(written) == ErrorCode::Unsupported);
+        CHECK_THAT(written.error().message, ContainsSubstring("assets://save.json"));
+        CHECK_FALSE(files.exists("/game/save.json"));
+    }
+    SECTION("an invalid path is rejected before any source is asked") {
+        CHECK(errorCode(mounts.readFile("assets://../hero.png")) == ErrorCode::InvalidArgument);
+        CHECK(errorCode(mounts.stamp("assets://sprites//hero.png")) == ErrorCode::InvalidArgument);
+    }
+}
+
+TEST_CASE("MountTable: mounting a pack that cannot be read mounts nothing", "[assets][mount_table][pack]") {
+    test::MemoryFileSystem files;
+    files.addTextFile("/game/notes.txt", "not a pack");
+    MountTable mounts{files};
+
+    const Result<void> missing = mounts.mountPack("assets", "/game/missing.tpak");
+    REQUIRE_FALSE(missing.has_value());
+    CHECK(missing.error().code == ErrorCode::NotFound);
+    CHECK(errorCode(mounts.mountPack("assets", "/game/notes.txt")) == ErrorCode::InvalidData);
+    CHECK(errorCode(mounts.mountPack("as sets", "/game/notes.txt")) == ErrorCode::InvalidArgument);
+    CHECK_FALSE(mounts.isMounted("assets"));
+    CHECK(mounts.size() == 0);
+
+    SECTION("a mounted scheme is not mounted to a pack again") {
+        addPack(files, "/game/assets.tpak", {{"hero.png", "PNG"}});
+        REQUIRE(mounts.mount("assets", "/game/assets"));
+        const Result<void> again = mounts.mountPack("assets", "/game/assets.tpak");
+        CHECK(errorCode(again) == ErrorCode::AlreadyExists);
+        CHECK_THAT(again.error().message, ContainsSubstring("/game/assets"));
+    }
+}
+
+TEST_CASE("MountTable: sources mounted over others are read first", "[assets][mount_table][pack]") {
+    test::MemoryFileSystem files;
+    addPack(files, "/game/assets.tpak", {{"hero.png", "packed hero"}, {"coin.png", "packed coin"}});
+    files.addTextFile("/game/mods/hero.png", "modded hero");
+    files.addTextFile("/game/mods/maps/new.tmj", "new map");
+    MountTable mounts{files};
+    REQUIRE(mounts.mountPack("assets", "/game/assets.tpak"));
+    REQUIRE(mounts.mountOver("assets", "/game/mods/"));
+
+    // A file of the mods replaces the pack's, a new path adds one, and the rest comes from the pack.
+    CHECK(mounts.readFile("assets://hero.png") == bytesOf("modded hero"));
+    CHECK(mounts.readFile("assets://maps/new.tmj") == bytesOf("new map"));
+    CHECK(mounts.readFile("assets://coin.png") == bytesOf("packed coin"));
+    CHECK(mounts.stamp("assets://hero.png") == files.stamp("/game/mods/hero.png"));
+    CHECK(mounts.size() == 1);
+
+    SECTION("writes go to the last mounted directory") {
+        CHECK(mounts.directory("assets") == "/game/mods");
+        CHECK(mounts.resolve("assets://coin.png") == "/game/mods/coin.png");
+        REQUIRE(mounts.writeFile("assets://coin.png", bytesOf("saved coin")));
+        CHECK(mounts.readFile("assets://coin.png") == bytesOf("saved coin"));
+    }
+    SECTION("a file in no source is NotFound") {
+        const Result<std::vector<std::byte>> missing = mounts.readFile("assets://gem.png");
+        CHECK(errorCode(missing) == ErrorCode::NotFound);
+        CHECK_THAT(missing.error().message, ContainsSubstring("assets://gem.png"));
+    }
+    SECTION("a pack over them is read before both") {
+        addPack(files, "/game/patch.tpak", {{"hero.png", "patched hero"}});
+        REQUIRE(mounts.mountPackOver("assets", "/game/patch.tpak"));
+        CHECK(mounts.readFile("assets://hero.png") == bytesOf("patched hero"));
+        CHECK(mounts.readFile("assets://coin.png") == bytesOf("packed coin"));
+        // The mods are still where writes go.
+        CHECK(mounts.directory("assets") == "/game/mods");
+    }
+    SECTION("unmount() removes every source") {
+        CHECK(mounts.unmount("assets"));
+        CHECK_FALSE(mounts.isMounted("assets"));
+        CHECK(errorCode(mounts.readFile("assets://hero.png")) == ErrorCode::NotFound);
+    }
+}
+
+TEST_CASE("MountTable: mounting over a scheme that is not mounted mounts it", "[assets][mount_table][pack]") {
+    test::MemoryFileSystem files;
+    files.addTextFile("/game/assets/hero.png", "hero");
+    addPack(files, "/game/engine.tpak", {{"fonts/default.tfont", "font"}});
+    MountTable mounts{files};
+
+    REQUIRE(mounts.mountOver("assets", "/game/assets"));
+    REQUIRE(mounts.mountPackOver("engine", "/game/engine.tpak"));
+    CHECK(mounts.readFile("assets://hero.png") == bytesOf("hero"));
+    CHECK(mounts.readFile("engine://fonts/default.tfont") == bytesOf("font"));
+    CHECK(mounts.size() == 2);
+
+    SECTION("a directory over a directory") {
+        files.addTextFile("/game/overrides/hero.png", "override");
+        REQUIRE(mounts.mountOver("assets", "/game/overrides"));
+        CHECK(mounts.readFile("assets://hero.png") == bytesOf("override"));
+        // The first directory is read last, so a file in no directory keeps the file system's error.
+        const Result<std::vector<std::byte>> missing = mounts.readFile("assets://gem.png");
+        REQUIRE_FALSE(missing.has_value());
+        CHECK(missing.error().module == Module::Platform);
+        CHECK_THAT(missing.error().message, ContainsSubstring("/game/assets/gem.png"));
+    }
+    SECTION("invalid schemes and empty directories are rejected") {
+        CHECK(errorCode(mounts.mountOver("2d", "/game/assets")) == ErrorCode::InvalidArgument);
+        CHECK(errorCode(mounts.mountOver("assets", "")) == ErrorCode::InvalidArgument);
+        CHECK(errorCode(mounts.mountPackOver("", "/game/engine.tpak")) == ErrorCode::InvalidArgument);
     }
 }

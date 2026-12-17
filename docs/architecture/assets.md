@@ -202,7 +202,7 @@ v1 imports maps saved by [Tiled](https://www.mapeditor.org/) in its JSON format 
 
 ## Mount points and files
 
-- Virtual paths: `assets://` maps to the game's asset directory (default `<executable dir>/assets`), `engine://` to the engine's built-in assets (default `<executable dir>/engine`). Mounts are configured in `AppConfig::mounts`.
+- Virtual paths: `assets://` maps to the game's asset directory (default `<executable dir>/assets`, or the pack `<executable dir>/assets.tpak` in an export), `engine://` to the engine's built-in assets (default `<executable dir>/engine`, or `engine.tpak`). Mounts are configured in `AppConfig::mounts`.
 - All file access goes through `platform::FileSystem`; loaders receive bytes, not paths. This keeps archives and hot reload possible later without touching loaders.
 - A virtual path is `<scheme>://<relative path>`. The scheme is a letter followed by letters, digits, `-` or `_`, compared without case. The relative path uses `/` (`\` counts as `/`), and every component is a name: **empty components, `.` and `..` are rejected, not collapsed**, so a path cannot leave its mount and each file has one spelling, and therefore one `AssetId`. `:` is rejected after the scheme, so drive letters and Windows stream names never reach the file system. Names keep their case, because Linux file systems are case-sensitive.
 
@@ -213,7 +213,8 @@ mounts.readFile("assets://sprites/hero.png");  // Result<std::vector<std::byte>>
 mounts.resolve("assets://../save.dat");         // InvalidArgument
 ```
 
-- **Today** (`<teserra/assets/mount_table.hpp>`, #82): `MountTable` with `mount()`, `unmount()`, `directory()`, `resolve()`, `readFile()` and `writeFile()`, whose errors name the virtual path; a scheme without a mount is `NotFound`. `engine::App` owns one on the platform's file system (`app.mounts()`): `AppConfig::mounts` (`{scheme, directory}`) adds schemes or replaces the defaults, a relative directory is relative to the executable's directory, and initialization fails if a listed directory does not exist or a scheme is invalid or listed twice. The default directories may be missing, so a game without files still starts. Built-in engine assets (the sprite shaders) are still embedded in the renderer, so `engine://` has nothing to read yet.
+- **Today** (`<teserra/assets/mount_table.hpp>`, #82): `MountTable` with `mount()`, `unmount()`, `directory()`, `resolve()`, `readFile()` and `writeFile()`, whose errors name the virtual path; a scheme without a mount is `NotFound`. `engine::App` owns one on the platform's file system (`app.mounts()`): `AppConfig::mounts` (`{scheme, path}`) adds schemes or replaces the defaults, a path ending in `.tpak` is a pack and any other a directory, a relative path is relative to the executable's directory, and initialization fails if a listed directory or pack does not exist, a pack cannot be read, or a scheme is invalid or listed twice. The default directories may be missing, so a game without files still starts.
+- **Several sources per scheme** ([ADR-0035](../adr/0035-pack-files-and-mods.md), #585): `mountPack(scheme, pack)` mounts a pack file, which stays open while it is mounted, and `mountOver(scheme, directory)` and `mountPackOver(scheme, pack)` add a source that is read before the ones mounted so far, mounting the scheme if it is not. `readFile()` and `stamp()` take the file from the last mounted source that has it: a pack that lists it, or a directory where it exists. The first source, when it is a directory, is read without asking, so a scheme of one directory reports the file system's error as before; when no source has the file it is `NotFound`. An entry's stamp is the pack's time with the entry's size, so hot reload sees a rewritten pack. Writes go to the last mounted directory (`directory()`, which `resolve()` builds on): packs are never written, and a scheme of packs only has no file system path (`Unsupported`). `isMounted(scheme)` says whether anything is mounted. Built-in engine assets (the sprite shaders) are still embedded in the renderer, so `engine://` has nothing to read yet.
 
 ## Pack files
 
@@ -224,7 +225,16 @@ An exported game ships each mount point's files in one pack file ([ADR-0035](../
 - **Writing:** `writePack(files)` takes `PackInput`s (`{path, bytes, compress}`) and returns the pack's bytes. A file is compressed only when that makes it at least an eighth smaller; `compress = false` stores it as it is, for formats that are compressed already (PNG, OGG, fonts) and for files read in ranges. The output depends only on the files: entries are sorted and the settings are fixed, so the same files give the same bytes. An invalid path, a path longer than 65535 bytes or a path given twice (`\` counts as `/`) is `InvalidArgument`.
 - **Reading:** `PackFile::open(fileSystem, path)` opens the file with `FileSystem::openRead()`, keeps it open and reads the table of contents. `find(path)` returns an entry or `nullptr`, `read(entry)` and `readFile(path)` its content, `entries()` all of them. A file that is not a pack, a pack of another version and a table that is truncated, unsorted, lists a path twice or an unknown codec, or points outside the file are `InvalidData` with the pack's name; so is an LZ4 block that does not decompress to its size. Debug builds check an entry's hash on every read; `verify()` checks every entry in any build, for the pack tool.
 - **Not protection:** a pack is neither encrypted nor signed.
-- **Not yet** (the rest of #585): mounting packs (several sources per scheme, the App mounting `assets.tpak` by itself), `AppConfig::mods`, the `teserra_pack` tool, `teserra_pack_assets()` and the export target.
+- **Mounting:** the App mounts `<executable dir>/assets.tpak` as `assets://` when it exists and the `assets` directory otherwise, and `engine.tpak` or the `engine` directory as `engine://` the same way, unless `AppConfig::mounts` lists the scheme. So a development build reads folders, an export reads packs, and both run the same code. A pack that exists but cannot be read fails initialization. When the pack is there, loose files in an `assets` folder beside it are not read.
+- **Not yet** (the rest of #585): the `teserra_pack` tool, `teserra_pack_assets()` and the export target.
+
+### Mods
+
+Whether players may change a game's files is the game's choice, `AppConfig::mods` ([ADR-0035](../adr/0035-pack-files-and-mods.md)):
+
+- **`ModPolicy::Disabled`** (the default): only the game's own sources are read; in an export, its packs.
+- **`ModPolicy::Enabled`:** `<executable dir>/mods` is mounted over `assets://` when it exists (`mountOver()`), and the App logs that it did. A file there replaces the game's file of the same path, and a new path adds a file. Players copy files into the folder and need no tool. `engine://` is never modded, because the engine's shaders and fonts must match its binary.
+- A mod changes files only: no code is loaded ([ADR-0014](../adr/0014-scripting-deferred.md)). Mods as packs and patch packs are one `mountPackOver()` away, but the App mounts only the folder for now.
 
 ## Save data
 

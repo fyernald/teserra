@@ -5,6 +5,10 @@
 #include "relative_path.hpp"
 
 #include <algorithm>
+#include <format>
+#include <iterator>
+#include <memory>
+#include <ranges>
 #include <utility>
 #include <vector>
 
@@ -67,36 +71,116 @@ constexpr std::string_view kSchemeSeparator = "://";
     return std::ranges::equal(lowercase, text, [](char left, char right) { return left == toLower(right); });
 }
 
+// '\' as '/'.
+[[nodiscard]] constexpr char toSlash(char character) noexcept {
+    return character == '\\' ? '/' : character;
+}
+
+// `path` with '/' separators and without a trailing one; the root "/" becomes "", which gives "/<relative>"
+// when a relative path is appended.
+[[nodiscard]] std::string withSlashes(std::string_view path) {
+    std::string normalized;
+    normalized.reserve(path.size());
+    std::ranges::transform(path, std::back_inserter(normalized), toSlash);
+    while (!normalized.empty() && normalized.back() == '/') {
+        normalized.pop_back();
+    }
+    return normalized;
+}
+
+// A virtual path split at its "://".
+struct VirtualPath {
+    std::string_view scheme;
+    std::string_view relative;
+};
+
+// InvalidArgument unless `virtualPath` is "<scheme>://<relative path>" with a valid scheme and a relative
+// path whose every component is a name.
+[[nodiscard]] Result<VirtualPath> splitVirtualPath(std::string_view virtualPath) {
+    const usize separator = virtualPath.find(kSchemeSeparator);
+    if (separator == std::string_view::npos) {
+        return fail(ErrorCode::InvalidArgument, Module::Assets,
+                    "Virtual path '{}' has no scheme, such as 'assets://'", virtualPath);
+    }
+    const VirtualPath split{.scheme = virtualPath.substr(0, separator),
+                            .relative = virtualPath.substr(separator + kSchemeSeparator.size())};
+    if (!isValidScheme(split.scheme)) {
+        return fail(ErrorCode::InvalidArgument, Module::Assets,
+                    "Virtual path '{}' has an invalid scheme '{}': a scheme is a letter followed by letters, "
+                    "digits, '-' or '_'",
+                    virtualPath, split.scheme);
+    }
+    TESERRA_TRY(checkRelativePath(virtualPath, split.relative));
+    return split;
+}
+
+// `error` with its message prefixed by what failed for `virtualPath`.
+[[nodiscard]] Unexpected naming(Error error, std::string_view action, std::string_view virtualPath) {
+    error.message = std::format("Cannot {} '{}': {}", action, virtualPath, error.message);
+    return Unexpected(std::move(error));
+}
+
 } // namespace
 
 Result<void> MountTable::mount(std::string_view scheme, std::string_view directory) {
+    return addDirectory(scheme, directory, true);
+}
+
+Result<void> MountTable::mountPack(std::string_view scheme, std::string_view packPath) {
+    return addPack(scheme, packPath, true);
+}
+
+Result<void> MountTable::mountOver(std::string_view scheme, std::string_view directory) {
+    return addDirectory(scheme, directory, false);
+}
+
+Result<void> MountTable::mountPackOver(std::string_view scheme, std::string_view packPath) {
+    return addPack(scheme, packPath, false);
+}
+
+Result<MountTable::Mount*> MountTable::mountFor(std::string_view scheme, std::string_view source,
+                                                bool fresh) {
     if (!isValidScheme(scheme)) {
-        return fail(ErrorCode::InvalidArgument, Module::Assets,
-                    "Cannot mount scheme '{}': a scheme is a letter followed by letters, digits, '-' or '_'",
-                    scheme);
+        return fail(
+            ErrorCode::InvalidArgument, Module::Assets,
+            "Cannot mount '{}' as '{}://': a scheme is a letter followed by letters, digits, '-' or '_'",
+            source, scheme);
     }
+    Mount* mounted = find(scheme);
+    if (mounted != nullptr && fresh) {
+        // The first source names what the scheme is mounted to.
+        return fail(ErrorCode::AlreadyExists, Module::Assets,
+                    "Cannot mount '{}://' to '{}': it is mounted to '{}'", mounted->scheme, source,
+                    mounted->sources.front().path);
+    }
+    return mounted;
+}
+
+void MountTable::addSource(Mount* mounted, std::string_view scheme, Source source) {
+    if (mounted == nullptr) {
+        std::string lowercase;
+        lowercase.reserve(scheme.size());
+        std::ranges::transform(scheme, std::back_inserter(lowercase), toLower);
+        mounted = &m_mounts.emplace_back(Mount{.scheme = std::move(lowercase), .sources = {}});
+    }
+    mounted->sources.push_back(std::move(source));
+}
+
+Result<void> MountTable::addDirectory(std::string_view scheme, std::string_view directory, bool fresh) {
     if (directory.empty()) {
         return fail(ErrorCode::InvalidArgument, Module::Assets, "Cannot mount '{}://' to an empty directory",
                     scheme);
     }
-    if (const Mount* mounted = find(scheme); mounted != nullptr) {
-        return fail(ErrorCode::AlreadyExists, Module::Assets,
-                    "Cannot mount '{}://' to '{}': it is mounted to '{}'", mounted->scheme, directory,
-                    mounted->directory);
-    }
+    TESERRA_TRY_ASSIGN(Mount* const mounted, mountFor(scheme, directory, fresh));
+    addSource(mounted, scheme, Source{.path = withSlashes(directory), .pack = nullptr});
+    return {};
+}
 
-    Mount added;
-    added.scheme.reserve(scheme.size());
-    std::ranges::transform(scheme, std::back_inserter(added.scheme), toLower);
-    added.directory.reserve(directory.size());
-    std::ranges::transform(directory, std::back_inserter(added.directory),
-                           [](char character) { return character == '\\' ? '/' : character; });
-    // "<directory>/<relative>" needs no separator at the end; the root "/" becomes "", which gives
-    // "/<relative>".
-    while (!added.directory.empty() && added.directory.back() == '/') {
-        added.directory.pop_back();
-    }
-    m_mounts.push_back(std::move(added));
+Result<void> MountTable::addPack(std::string_view scheme, std::string_view packPath, bool fresh) {
+    TESERRA_TRY_ASSIGN(Mount* const mounted, mountFor(scheme, packPath, fresh));
+    TESERRA_TRY_ASSIGN(PackFile pack, PackFile::open(*m_fileSystem, packPath));
+    addSource(mounted, scheme,
+              Source{.path = std::string(packPath), .pack = std::make_unique<PackFile>(std::move(pack))});
     return {};
 }
 
@@ -110,71 +194,105 @@ bool MountTable::unmount(std::string_view scheme) noexcept {
     return true;
 }
 
+bool MountTable::isMounted(std::string_view scheme) const noexcept {
+    return find(scheme) != nullptr;
+}
+
 std::optional<std::string_view> MountTable::directory(std::string_view scheme) const noexcept {
     const Mount* mounted = find(scheme);
-    return mounted != nullptr ? std::optional<std::string_view>(mounted->directory) : std::nullopt;
+    if (mounted == nullptr) {
+        return std::nullopt;
+    }
+    for (const Source& source : std::views::reverse(mounted->sources)) {
+        if (!source.pack) {
+            return source.path;
+        }
+    }
+    return std::nullopt;
 }
 
 Result<std::string> MountTable::resolve(std::string_view virtualPath) const {
-    const usize separator = virtualPath.find(kSchemeSeparator);
-    if (separator == std::string_view::npos) {
-        return fail(ErrorCode::InvalidArgument, Module::Assets,
-                    "Virtual path '{}' has no scheme, such as 'assets://'", virtualPath);
+    TESERRA_TRY_ASSIGN(const VirtualPath split, splitVirtualPath(virtualPath));
+    TESERRA_TRY_ASSIGN(const Mount* const mounted, mountOf(virtualPath, split.scheme));
+    const std::optional<std::string_view> mountedDirectory = directory(split.scheme);
+    if (!mountedDirectory) {
+        return fail(ErrorCode::Unsupported, Module::Assets,
+                    "Virtual path '{}' has no file system path: '{}://' is mounted to packs only",
+                    virtualPath, mounted->scheme);
     }
-    const std::string_view scheme = virtualPath.substr(0, separator);
-    if (!isValidScheme(scheme)) {
-        return fail(ErrorCode::InvalidArgument, Module::Assets,
-                    "Virtual path '{}' has an invalid scheme '{}': a scheme is a letter followed by letters, "
-                    "digits, '-' or '_'",
-                    virtualPath, scheme);
-    }
-    const std::string_view relative = virtualPath.substr(separator + kSchemeSeparator.size());
-    TESERRA_TRY(checkRelativePath(virtualPath, relative));
 
+    std::string resolved;
+    resolved.reserve(mountedDirectory->size() + 1 + split.relative.size());
+    resolved.append(*mountedDirectory);
+    resolved.push_back('/');
+    std::ranges::transform(split.relative, std::back_inserter(resolved), toSlash);
+    return resolved;
+}
+
+Result<const MountTable::Mount*> MountTable::mountOf(std::string_view virtualPath,
+                                                     std::string_view scheme) const {
     const Mount* mounted = find(scheme);
     if (mounted == nullptr) {
         return fail(ErrorCode::NotFound, Module::Assets, "Virtual path '{}': nothing is mounted for '{}://'",
                     virtualPath, scheme);
     }
+    return mounted;
+}
 
-    std::string resolved;
-    resolved.reserve(mounted->directory.size() + 1 + relative.size());
-    resolved.append(mounted->directory);
-    resolved.push_back('/');
-    std::ranges::transform(relative, std::back_inserter(resolved),
-                           [](char character) { return character == '\\' ? '/' : character; });
-    return resolved;
+Result<MountTable::Located> MountTable::locate(std::string_view virtualPath) const {
+    TESERRA_TRY_ASSIGN(const VirtualPath split, splitVirtualPath(virtualPath));
+    TESERRA_TRY_ASSIGN(const Mount* const mounted, mountOf(virtualPath, split.scheme));
+    Located located{.source = nullptr, .relative = {}};
+    located.relative.reserve(split.relative.size());
+    std::ranges::transform(split.relative, std::back_inserter(located.relative), toSlash);
+
+    // The first mounted source is the last one tried: a directory there is read without asking whether the
+    // file exists, so a missing file gets the file system's error, as with a single directory.
+    const Source& first = mounted->sources.front();
+    for (const Source& source : std::views::reverse(mounted->sources)) {
+        const bool has =
+            source.pack ? source.pack->find(located.relative) != nullptr
+                        : &source == &first || m_fileSystem->exists(source.path + '/' + located.relative);
+        if (has) {
+            located.source = &source;
+            return located;
+        }
+    }
+    return fail(ErrorCode::NotFound, Module::Assets, "Cannot find '{}': no source of '{}://' has it",
+                virtualPath, mounted->scheme);
 }
 
 Result<std::vector<std::byte>> MountTable::readFile(std::string_view virtualPath) const {
-    TESERRA_TRY_ASSIGN(const std::string path, resolve(virtualPath));
-    Result<std::vector<std::byte>> bytes = m_fileSystem->readFile(path);
+    TESERRA_TRY_ASSIGN(const Located located, locate(virtualPath));
+    const Source& source = *located.source;
+    Result<std::vector<std::byte>> bytes = source.pack
+                                               ? source.pack->readFile(located.relative)
+                                               : m_fileSystem->readFile(source.path + '/' + located.relative);
     if (!bytes) {
-        Error error = std::move(bytes.error());
-        error.message = std::format("Cannot read '{}': {}", virtualPath, error.message);
-        return Unexpected(std::move(error));
+        return naming(std::move(bytes.error()), "read", virtualPath);
     }
     return bytes;
 }
 
 Result<void> MountTable::writeFile(std::string_view virtualPath, std::span<const std::byte> bytes) const {
     TESERRA_TRY_ASSIGN(const std::string path, resolve(virtualPath));
-    Result<void> written = m_fileSystem->writeFile(path, bytes);
-    if (!written) {
-        Error error = std::move(written.error());
-        error.message = std::format("Cannot write '{}': {}", virtualPath, error.message);
-        return Unexpected(std::move(error));
+    if (Result<void> written = m_fileSystem->writeFile(path, bytes); !written) {
+        return naming(std::move(written.error()), "write", virtualPath);
     }
     return {};
 }
 
 Result<platform::FileStamp> MountTable::stamp(std::string_view virtualPath) const {
-    TESERRA_TRY_ASSIGN(const std::string path, resolve(virtualPath));
-    Result<platform::FileStamp> stamp = m_fileSystem->stamp(path);
+    TESERRA_TRY_ASSIGN(const Located located, locate(virtualPath));
+    const Source& source = *located.source;
+    Result<platform::FileStamp> stamp =
+        m_fileSystem->stamp(source.pack ? source.path : source.path + '/' + located.relative);
     if (!stamp) {
-        Error error = std::move(stamp.error());
-        error.message = std::format("Cannot check '{}': {}", virtualPath, error.message);
-        return Unexpected(std::move(error));
+        return naming(std::move(stamp.error()), "check", virtualPath);
+    }
+    if (source.pack) {
+        // locate() found the entry. A changed pack has a later time, so its entries are seen as changed.
+        stamp->size = source.pack->find(located.relative)->size;
     }
     return stamp;
 }
@@ -183,6 +301,11 @@ const MountTable::Mount* MountTable::find(std::string_view scheme) const noexcep
     const auto found = std::ranges::find_if(
         m_mounts, [&](const Mount& mounted) { return equalsIgnoringCase(mounted.scheme, scheme); });
     return found != m_mounts.end() ? &*found : nullptr;
+}
+
+MountTable::Mount* MountTable::find(std::string_view scheme) noexcept {
+    // The const find() on this non-const table.
+    return const_cast<Mount*>(std::as_const(*this).find(scheme));
 }
 
 Result<std::string> resolveRelativePath(std::string_view base, std::string_view relative) {

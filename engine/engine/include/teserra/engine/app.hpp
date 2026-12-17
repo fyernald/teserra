@@ -110,11 +110,24 @@ struct HotReloadSettings {
     std::chrono::nanoseconds interval = std::chrono::milliseconds{250};
 };
 
-/// A mount point of App::mounts(): virtual paths "<scheme>://..." refer to files under `directory`.
+/// A mount point of App::mounts(): virtual paths "<scheme>://..." refer to the files under `path`.
 struct AssetMount {
     std::string scheme;
-    /// A relative directory is relative to the executable's directory, not to the working directory.
-    std::string directory;
+    /// A directory, or a pack file when it ends in assets::kPackExtension (".tpak", ADR-0035). A relative
+    /// path is relative to the executable's directory, not to the working directory.
+    std::string path;
+};
+
+/// Whether players may change a game's assets (ADR-0035, docs/architecture/assets.md#mods): a game's
+/// choice, so the engine reads loose files only when the game allows it.
+enum class ModPolicy : u8 {
+    /// Only the game's own sources are read: in an export, its packs.
+    Disabled,
+    /// `<executable dir>/mods`, when it exists, is mounted over "assets://": a file there replaces the
+    /// game's file of the same path and a new path adds one. Players copy files into it, with no tool. Mods
+    /// change files only, no code, and "engine://" is never modded, since the engine's own files must
+    /// match its binary.
+    Enabled,
 };
 
 /// The shortest scene transition, in seconds (ADR-0037): a fade out and back in is one flash over the whole
@@ -199,10 +212,13 @@ struct AppConfig {
     AudioSettings audio{};
     HotReloadSettings hotReload{};
     /// Mount points of App::mounts() (docs/architecture/assets.md#mount-points-and-files). Unless listed
-    /// here, "assets" is mounted to `<executable dir>/assets` and "engine" to `<executable dir>/engine`;
-    /// those defaults may be missing. Initialization fails if a listed directory does not exist, or a scheme
-    /// is invalid or listed twice.
+    /// here, "assets" is mounted to the pack `<executable dir>/assets.tpak` when it exists, as in an export,
+    /// and to the directory `<executable dir>/assets` otherwise, as in development; "engine" the same way.
+    /// Those defaults may be missing. Initialization fails if a listed directory or pack does not exist, a
+    /// pack cannot be read, or a scheme is invalid or listed twice.
     std::vector<AssetMount> mounts{};
+    /// Whether `<executable dir>/mods` is mounted over "assets://" for players' changes; off by default.
+    ModPolicy mods = ModPolicy::Disabled;
     /// The name of the game's folder in the user's data directory (`%APPDATA%\<name>` on Windows,
     /// `$XDG_DATA_HOME/<name>` or `~/.local/share/<name>` on Linux), mounted writable as "user://" for saves
     /// and settings (docs/architecture/assets.md#save-data). Empty mounts nothing, so a game that saves
