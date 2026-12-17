@@ -8,7 +8,7 @@
 
 [ADR-0027](0027-audio-miniaudio.md) made clips either decoded into memory or streamed, and streamed clips read from memory: "loaders receive bytes, not paths; streaming from disk waits for packed archives". A streamed Vorbis track therefore costs its whole file in memory, ~3 MB for three minutes, and a ten-minute WAV ambience costs all of its ~100 MB. #593 asks for music streamed from disk at a fixed small memory, and for a loop point, so a track's intro is heard once and the rest loops.
 
-Since then the platform layer has `FileSystem::openRead()`, which returns a `FileReader` that reads a file in parts; pack files are read through it ([ADR-0035](0035-pack-files-and-mods.md)), so a reader can stand for a file in a pack once packs are mounted (#585). What is missing is a way for a loader to get the file instead of its bytes, and a place where the reading happens.
+Since then the platform layer has `FileSystem::openRead()`, which returns a `FileReader` that reads a file in parts; pack files are read through it ([ADR-0035](0035-pack-files-and-mods.md)), so a reader can stand for a file in a pack, and packs are now mounted ([ADR-0035](0035-pack-files-and-mods.md), #585). What is missing is a way for a loader to get the file instead of its bytes, and a place where the reading happens.
 
 What the solution must do:
 
@@ -23,6 +23,7 @@ What the solution must do:
 ### Loaders that open their file
 
 - `detail::AssetLoaderBase::readsWholeFile(settings)`, true by default, tells the registry whether to read a file before calling the loader. A loader that returns false gets no bytes and opens the file itself with **`AssetLoadContext::openRead()`**, which opens it through the mount table (`MountTable::openRead()`). The registry therefore reads an asset's sidecar before its file, not after it.
+- `MountTable::openRead()` asks the mount's sources as `readFile()` does. A directory opens the file with `FileSystem::openRead()`. A pack opens its own reader of the pack file for a stored entry and reads the entry's range of it, so a streamed track costs no more memory in an exported game; a compressed entry is decompressed into memory when it is opened, so a streamed file should be stored as it is, which is how the pack tool stores a file whose sidecar says `"stream": true`.
 - The audio loader returns false when the sidecar says `{"stream": true}`. Every other loader is unchanged.
 
 ### A clip streamed from disk

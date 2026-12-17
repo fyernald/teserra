@@ -20,6 +20,11 @@ namespace {
     return dot == std::string_view::npos ? std::string_view{} : name.substr(dot + 1);
 }
 
+// The name sidecars had before docs/adr/0039, read when a file has no "<file>.tmeta".
+[[nodiscard]] std::string legacyImportSettingsPath(std::string_view virtualPath) {
+    return std::string(virtualPath) + ".asset.json";
+}
+
 [[nodiscard]] constexpr char toLower(char character) noexcept {
     return character >= 'A' && character <= 'Z' ? static_cast<char>(character - 'A' + 'a') : character;
 }
@@ -240,7 +245,7 @@ const void* AssetRegistry::findFallback(detail::AssetTypeId type,
 }
 
 std::string importSettingsPath(std::string_view virtualPath) {
-    return std::string(virtualPath) + ".asset.json";
+    return std::string(virtualPath) + ".tmeta";
 }
 
 Result<AssetImportSettings> parseImportSettings(std::span<const std::byte> bytes,
@@ -307,8 +312,12 @@ Result<AssetImportSettings> parseImportSettings(std::span<const std::byte> bytes
 }
 
 Result<AssetImportSettings> AssetRegistry::readImportSettings(std::string_view normalizedPath) const {
-    const std::string sidecar = importSettingsPath(normalizedPath);
+    std::string sidecar = importSettingsPath(normalizedPath);
     Result<std::vector<std::byte>> bytes = readFile(sidecar);
+    if (!bytes && bytes.error().code == ErrorCode::NotFound) {
+        sidecar = legacyImportSettingsPath(normalizedPath);
+        bytes = readFile(sidecar);
+    }
     if (!bytes) {
         if (bytes.error().code == ErrorCode::NotFound) {
             return AssetImportSettings{}; // no sidecar: the defaults
@@ -371,7 +380,12 @@ AssetRegistry::FileStamps AssetRegistry::readStamps(std::string_view normalizedP
     if (Result<platform::FileStamp> file = m_config.mounts->stamp(normalizedPath)) {
         stamps.file = *file;
     }
-    if (Result<platform::FileStamp> sidecar = m_config.mounts->stamp(importSettingsPath(normalizedPath))) {
+    // The sidecar that readImportSettings() reads: "<file>.tmeta", else the old "<file>.asset.json".
+    Result<platform::FileStamp> sidecar = m_config.mounts->stamp(importSettingsPath(normalizedPath));
+    if (!sidecar) {
+        sidecar = m_config.mounts->stamp(legacyImportSettingsPath(normalizedPath));
+    }
+    if (sidecar) {
         stamps.sidecar = *sidecar;
     }
     return stamps;

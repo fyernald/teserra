@@ -290,7 +290,7 @@ TEST_CASE("AudioClipLoader: a streamed clip is opened, not read whole, and loops
     registerAssetLoaders(registry);
 
     files.addFile("/game/assets/music.wav", monoWav(8'000, 8'000, saw));
-    files.addTextFile("/game/assets/music.wav.asset.json", R"({"stream": true, "loopStart": 4000})");
+    files.addTextFile("/game/assets/music.wav.tmeta", R"({"stream": true, "loopStart": 4000})");
 
     const assets::Asset<AudioClip> music = registry.load<AudioClip>("assets://music.wav");
     REQUIRE(music.isLoaded());
@@ -301,7 +301,7 @@ TEST_CASE("AudioClipLoader: a streamed clip is opened, not read whole, and loops
     // A loop start past the end fails the load, which falls back to silence.
     const test::LogCapture logs;
     files.addFile("/game/assets/short.wav", monoWav(8'000, 100, saw));
-    files.addTextFile("/game/assets/short.wav.asset.json", R"({"loopStart": 200})");
+    files.addTextFile("/game/assets/short.wav.tmeta", R"({"loopStart": 200})");
     const assets::Asset<AudioClip> tooFar = registry.load<AudioClip>("assets://short.wav");
     CHECK(tooFar.isFallback());
 }

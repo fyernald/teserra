@@ -131,16 +131,17 @@ TEST_CASE("Asset loaders: a new asset type needs only a loader", "[assets][loade
     CHECK(rock.get().vertexCount == 5);
     CHECK(rock.get().path == "assets://meshes/rock.mesh");
     CHECK(rock.id() == AssetId::fromPath("assets://meshes/rock.mesh"));
-    // The registry looked for the import-settings sidecar first, since it says how the file is read
-    // (ADR-0040), then read the file.
-    CHECK(fixture.files.reads() == std::vector<std::string>{"/game/assets/meshes/rock.mesh.asset.json",
+    // The registry read the import-settings sidecar first, by its name and its old name, since it says how
+    // the file is read (ADR-0040), then read the file.
+    CHECK(fixture.files.reads() == std::vector<std::string>{"/game/assets/meshes/rock.mesh.tmeta",
+                                                            "/game/assets/meshes/rock.mesh.asset.json",
                                                             "/game/assets/meshes/rock.mesh"});
 
     SECTION("loading the path again reads nothing") {
         const Asset<MeshStub> again = fixture.registry.load<MeshStub>("ASSETS://meshes\\rock.mesh");
         CHECK(again == rock);
         CHECK(loads == 1);
-        CHECK(fixture.files.reads().size() == 2);
+        CHECK(fixture.files.reads().size() == 3);
     }
 }
 
@@ -168,8 +169,9 @@ TEST_CASE("Asset loaders: the loader is chosen by type and extension, without ca
         CHECK_FALSE(rockWithoutExtension.isReady());
         CHECK(errorsMentioning(logs, "has no extension") == 1);
     }
-    // Neither failure read a file: the reads are the rock's and its (missing) import-settings sidecar's.
-    CHECK(fixture.files.reads().size() == 2);
+    // Neither failure read a file: the reads are the rock's and its (missing) import-settings sidecar's, by
+    // both names.
+    CHECK(fixture.files.reads().size() == 3);
 }
 
 TEST_CASE("Asset loaders: a failed load is logged once with the path and deduplicated", "[assets][loader]") {
@@ -188,8 +190,9 @@ TEST_CASE("Asset loaders: a failed load is logged once with the path and dedupli
         CHECK(errorsMentioning(logs, "Cannot load 'assets://missing.mesh'") == 1);
         CHECK(errorsMentioning(logs, "/game/assets/missing.mesh") == 1);
         // Its sidecar and the file, once: the second load reads nothing.
-        CHECK(fixture.files.reads() ==
-              std::vector<std::string>{"/game/assets/missing.mesh.asset.json", "/game/assets/missing.mesh"});
+        CHECK(fixture.files.reads() == std::vector<std::string>{"/game/assets/missing.mesh.tmeta",
+                                                                "/game/assets/missing.mesh.asset.json",
+                                                                "/game/assets/missing.mesh"});
     }
     SECTION("the loader's error") {
         const Asset<MeshStub> first = fixture.registry.load<MeshStub>("assets://empty.mesh");

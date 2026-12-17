@@ -1357,11 +1357,11 @@ Result<void> App::mountAssets() {
         }
     }
     for (const std::string_view scheme : kDefaultMounts) {
-        if (!mounts.directory(scheme).has_value()) {
+        if (!mounts.isMounted(scheme)) {
             TESERRA_TRY(mounts.mount(scheme, executableDirectory + '/' + std::string(scheme)));
         }
     }
-    if (!m_config.userDataName.empty() && !mounts.directory(kUserMount).has_value()) {
+    if (!m_config.userDataName.empty() && !mounts.isMounted(kUserMount)) {
         // A game that cannot save still runs.
         if (Result<std::string> directory = fileSystem.userDataDirectory(m_config.userDataName); directory) {
             TESERRA_TRY(mounts.mount(kUserMount, *directory));
