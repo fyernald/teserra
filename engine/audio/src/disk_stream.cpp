@@ -14,7 +14,7 @@ namespace {
 constexpr u32 kSourceFlags = MA_DATA_SOURCE_SELF_MANAGED_RANGE_AND_LOOP_POINT;
 
 // Frames a read without a destination skips at a time.
-constexpr u32 kSkipFrames = 256;
+constexpr usize kSkipFrames = 256;
 
 } // namespace
 
@@ -73,9 +73,13 @@ void DiskStream::fill() noexcept {
         }
         m_ended.store(false, std::memory_order_release);
     }
+    if (!m_ring.has_value()) {
+        return; // not opened
+    }
+    StreamRing& ring = *m_ring;
     bool restarted = false; // since the last frame decoded, so an empty loop cannot spin
     for (;;) {
-        const std::span<f32> free = m_ring->writable();
+        const std::span<f32> free = ring.writable();
         if (free.empty()) {
             return;
         }
@@ -83,7 +87,7 @@ void DiskStream::fill() noexcept {
         ma_uint64 read = 0;
         const ma_result result = ma_decoder_read_pcm_frames(&m_decoder.handle(), free.data(), wanted, &read);
         if (read > 0) {
-            m_ring->commit(static_cast<u32>(read));
+            ring.commit(static_cast<u32>(read));
             m_decodedPosition += read;
             restarted = false;
         }
@@ -154,7 +158,7 @@ ma_result DiskStream::onRead(ma_data_source* source, void* frames, ma_uint64 cou
     const bool ended = self.m_ended.load(std::memory_order_acquire);
     const u64 samples = count * self.m_channels;
     const std::span<f32> out{static_cast<f32*>(frames), static_cast<usize>(samples)};
-    const u32 got = self.m_ring->read(out);
+    const u32 got = self.m_ring.has_value() ? self.m_ring->read(out) : 0U;
     self.m_played.fetch_add(got, std::memory_order_relaxed);
     if (got == count) {
         *read = count;

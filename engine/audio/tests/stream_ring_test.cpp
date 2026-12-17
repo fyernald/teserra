@@ -25,8 +25,8 @@ u32 writeFrames(StreamRing& ring, u32 first, u32 frames) {
         }
         const u32 count = std::min(frames - done, static_cast<u32>(free.size() / 2));
         for (u32 index = 0; index < count; ++index) {
-            free[index * 2] = static_cast<f32>(first + done + index);
-            free[(index * 2) + 1] = -static_cast<f32>(first + done + index);
+            free[usize{index} * 2] = static_cast<f32>(first + done + index);
+            free[(usize{index} * 2) + 1] = -static_cast<f32>(first + done + index);
         }
         ring.commit(count);
         done += count;
@@ -56,8 +56,8 @@ TEST_CASE("StreamRing: frames come out in order, across the end of the storage",
     std::array<f32, 16> all{};
     CHECK(ring.read(all) == 8);
     for (u32 frame = 0; frame < 8; ++frame) {
-        CHECK(all[frame * 2] == static_cast<f32>(4 + frame));
-        CHECK(all[(frame * 2) + 1] == -static_cast<f32>(4 + frame));
+        CHECK(all[usize{frame} * 2] == static_cast<f32>(4 + frame));
+        CHECK(all[(usize{frame} * 2) + 1] == -static_cast<f32>(4 + frame));
     }
 }
 
@@ -81,14 +81,14 @@ TEST_CASE("StreamRing: two threads pass a long sequence without losing a frame",
             next += writeFrames(ring, next, std::min<u32>(97, kFrames - next));
         }
     });
-    std::vector<f32> out(2 * 61);
+    std::vector<f32> out(usize{2} * 61);
     u32 expected = 0;
     bool inOrder = true;
     while (expected < kFrames) {
         const u32 read = ring.read(out);
         for (u32 frame = 0; frame < read; ++frame) {
-            inOrder = inOrder && out[frame * 2] == static_cast<f32>(expected) &&
-                      out[(frame * 2) + 1] == -static_cast<f32>(expected);
+            inOrder = inOrder && out[usize{frame} * 2] == static_cast<f32>(expected) &&
+                      out[(usize{frame} * 2) + 1] == -static_cast<f32>(expected);
             ++expected;
         }
     }

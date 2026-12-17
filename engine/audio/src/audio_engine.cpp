@@ -756,7 +756,7 @@ void AudioEngine::render(std::span<f32> frames) {
     // Voices streamed from disk are read between steps of a quarter of their buffer, as often as the
     // streaming thread of a device reads them, so even a voice at pitch 2 never runs dry.
     const ma_uint64 step = std::max<ma_uint64>(1, (ma_uint64{m_sampleRate} * impl.streamBufferMilliseconds) /
-                                                      (kStreamFillsPerBuffer * 1'000));
+                                                      (ma_uint64{kStreamFillsPerBuffer} * 1'000));
     ma_uint64 framesRead = 0;
     while (framesRead < frameCount) {
         impl.fillStreams();
