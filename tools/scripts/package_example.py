@@ -93,6 +93,7 @@ PACKAGED_EXAMPLES = (
     "particles",
     "pixel_perfect",
     "tilemap",
+    "tilemap_orientations",
     "platformer",
     "scene_sprites",
     "sprite_stress",
@@ -174,6 +175,11 @@ DESCRIPTIONS = {
         "What you should see: a large tile map that scrolls and zooms on its own, with outlines around the\n"
         "chunks near the center. WASD or the arrows take over, Q and E zoom, Space plants flowers, F1 hides the\n"
         "outlines. The title shows how many chunks were drawn."
+    ),
+    "tilemap_orientations": (
+        "What you should see: four small maps side by side: isometric, staggered, and hexagonal in rows and\n"
+        "in columns. Trees and pillars stand taller than their cells and draw over the cells behind them.\n"
+        "Moving the mouse outlines the cell under it, and the title names the map and the cell."
     ),
     "platformer": (
         "What you should see: a side-scrolling level with a round orange hero, under mountains, hills and\n"
