@@ -141,6 +141,12 @@ TEST_CASE("Tiled in a scene: object rectangles in the map's local space", "[scen
     const Aabb bounds = tiledObjectBounds(map, spawn);
     CHECK(bounds.min == Vec3{0.5F, 1.25F, 0.0F}); // y: (32 - 4 - 8) / 16
     CHECK(bounds.max == Vec3{1.5F, 1.75F, 0.0F});
+
+    // A text is laid out in its rectangle, which is its box.
+    const assets::TiledObject sign{
+        .shape = assets::TiledObjectShape::Text, .position = {8.0F, 4.0F}, .size = {16.0F, 8.0F}};
+    CHECK(tiledObjectBounds(map, sign).min == bounds.min);
+    CHECK(tiledObjectBounds(map, sign).max == bounds.max);
 }
 
 TEST_CASE("Tiled in a scene: the boxes of points, polygons, polylines and tile objects", "[scene][tiled]") {
