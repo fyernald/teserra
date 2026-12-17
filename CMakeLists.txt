@@ -43,6 +43,7 @@ include(TeserraModule)
 include(TeserraShaders)
 include(TeserraFonts)
 include(TeserraAssets)
+include(TeserraLocalization)
 
 # Options (docs/guides/build-and-ci.md#options). Each option is added together with the feature it
 # controls. Tests and examples are only built by default when Teserra is the top-level project, not
@@ -104,6 +105,8 @@ if(NOT TESERRA_PORTABLE_ONLY)
     add_subdirectory(tools/shaderc)
     # The font compiler (ADR-0031); it links teserra_renderer for the .tfont format.
     add_subdirectory(tools/fontc)
+    # The language table check (#594); it links teserra_scene for the Localizer.
+    add_subdirectory(tools/langcheck)
 endif()
 
 # Engine modules, in layer order (docs/architecture/overview.md#layers). A module can only depend on
