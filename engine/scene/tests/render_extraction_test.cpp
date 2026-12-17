@@ -231,6 +231,39 @@ TEST_CASE("Render extraction: the accessibility settings scale shake and flashes
     CHECK(level.world().get<CameraShake>(camera).trauma == 1.0F);
 }
 
+TEST_CASE("Render extraction: without post effects the scene's effects are left out, fades and color vision "
+          "stay",
+          "[scene][render][post]") {
+    Scene level("post");
+    addCamera(level);
+    renderer::PostProcess post;
+    post.bloom.enabled = true;
+    post.colorGrade.enabled = true;
+    post.vignette.enabled = true;
+    post.aberration = {.enabled = true, .offset = 4.0F};
+    post.distortion.enabled = true;
+    post.colorVision.enabled = true;
+    post.fade.amount = 0.5F;
+    level.world().resource<renderer::PostProcess>() = post;
+
+    level.world().resource<RenderExtraction>().postEffects = false;
+    const RenderExtraction& plain = extract(level);
+    CHECK_FALSE(plain.packet.post.bloom.enabled);
+    CHECK_FALSE(plain.packet.post.colorGrade.enabled);
+    CHECK_FALSE(plain.packet.post.vignette.enabled);
+    CHECK_FALSE(plain.packet.post.aberration.enabled);
+    CHECK_FALSE(plain.packet.post.distortion.enabled);
+    CHECK(plain.packet.post.colorVision.enabled);
+    CHECK(plain.packet.post.fade.amount == 0.5F);
+    // The scene's own settings are as they were.
+    CHECK(level.world().resource<renderer::PostProcess>().bloom.enabled);
+
+    level.world().resource<RenderExtraction>().postEffects = true;
+    const RenderExtraction& full = extract(level);
+    CHECK(full.packet.post.bloom.enabled);
+    CHECK(full.packet.post.vignette.enabled);
+}
+
 TEST_CASE("Render extraction: cameras become views and visible sprites draw items", "[scene][render]") {
     Scene level("level");
     level.time().advance(0.25F, 0.01F);

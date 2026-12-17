@@ -6,6 +6,7 @@
 #include <teserra/platform/key.hpp>
 #include <teserra/rhi_null/null_device.hpp>
 #include <teserra/scene/lights.hpp>
+#include <teserra/scene/post_process.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/tilemap.hpp>
@@ -279,4 +280,31 @@ TEST_CASE("App: the console's render.lighting and --set switch the active scene'
 
     // Off from the first frame (the flag), then on again after the console command.
     CHECK(enabled == std::vector<bool>{false, false, true});
+}
+
+TEST_CASE("App: the console's render.post and --set leave the active scene's effects out of the frame",
+          "[engine][app][scene][render]") {
+    const std::array argv{"game", "--set", "render.post=off"};
+    AppConfig config = nullConfig(2);
+    config.args = {static_cast<int>(argv.size()), argv.data()};
+    App app(config, std::make_unique<test::HeadlessPlatform>());
+    REQUIRE(app.isInitialized());
+    scene::Scene& level = app.scenes().create("level");
+    buildScene(level, whiteTexture(app), 1);
+    level.world().resource<scene::PostProcess>().bloom.enabled = true;
+
+    bool bloomInFirstFrame = true;
+    CHECK(app.run(level, {.update = [&](App& running, f32) {
+                      if (running.frameCount() == 1) {
+                          bloomInFirstFrame =
+                              level.world().resource<scene::RenderExtraction>().packet.post.bloom.enabled;
+                          CHECK(running.console().execute("render.post on").ok);
+                      }
+                  }}) == 0);
+
+    // Off in the first frame (the flag), on again in the second after the console command; the scene's own
+    // setting never changed.
+    CHECK_FALSE(bloomInFirstFrame);
+    CHECK(level.world().resource<scene::RenderExtraction>().packet.post.bloom.enabled);
+    CHECK(level.world().resource<scene::PostProcess>().bloom.enabled);
 }
