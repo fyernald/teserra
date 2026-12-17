@@ -240,7 +240,7 @@ struct AppConfig {
     /// writes nothing.
     std::string consoleConfigFile{};
     /// Language tables the App loads at start (docs/architecture/ecs.md#localization, #689), such as
-    /// "assets://lang/en.json": each is a JSON file of one language, read through the mounts. A file that
+    /// "assets://lang/en.tlang": each is a JSON file of one language, read through the mounts. A file that
     /// cannot be read or is not a language table is logged and skipped.
     std::vector<std::string> languageFiles{};
     /// The language in use at the start, such as "en" or "fr"; empty takes `fallbackLanguage`. The console

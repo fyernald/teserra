@@ -6,7 +6,7 @@
 // owns the bind group of set 2. Neither knows what draws with it: sprites, tilemaps and later meshes use the
 // same types (3D readiness #7).
 //
-//   assets::Asset<Material> glow = registry.load<Material>("assets://glow.material.json");
+//   assets::Asset<Material> glow = registry.load<Material>("assets://glow.tmat");
 //   auto instance = *MaterialInstance::create(device, glow);
 //   instance.set("tint", Vec4{1.0F, 0.5F, 0.0F, 1.0F});
 //   sprite.material = &instance;
@@ -115,7 +115,7 @@ struct MaterialDesc {
 };
 
 /// A shader pair with its state and parameter layout. Created from Shader assets, which it keeps loaded,
-/// or loaded from a `.material.json` file (MaterialLoader).
+/// or loaded from a `.tmat` file (MaterialLoader).
 class Material {
 public:
     /// Builds the parameter layout from the shaders' reflection, and creates the bind group layout of set 2
@@ -192,7 +192,7 @@ private:
 
 /// A material with parameter values and textures: the uniform buffer of its parameter block and the bind
 /// group of set 2. Changing a parameter marks the block dirty; flush() writes it before a draw uses the
-/// instance. Created in code, where the game can change it, or loaded from a `.material-instance.json` file
+/// instance. Created in code, where the game can change it, or loaded from a `.tmatinst` file
 /// (MaterialInstanceLoader).
 class MaterialInstance {
 public:
@@ -249,7 +249,8 @@ private:
     detail::OwnedGpuObject<rhi::BindGroupHandle> m_group;
 };
 
-/// Loads Material assets from `.material.json` files:
+/// Loads Material assets from material files (`.tmat`; `.json` too, the name of files made before
+/// docs/adr/0039):
 ///
 ///     {
 ///       "vertex": "assets://shaders/glow.vert.tshader",      // required
@@ -271,7 +272,7 @@ public:
 
     [[nodiscard]] std::string_view typeName() const override { return "Material"; }
 
-    /// {"json"}: asset types are part of the key, so other JSON assets have their own loaders.
+    /// {"tmat", "json"}: asset types are part of the key, so other JSON assets have their own loaders.
     [[nodiscard]] std::span<const std::string_view> extensions() const override;
     [[nodiscard]] Result<Material> load(assets::AssetLoadContext& context,
                                         std::span<const std::byte> bytes) override;
@@ -280,9 +281,9 @@ private:
     rhi::Device* m_device;
 };
 
-/// Loads MaterialInstance assets from `.material-instance.json` files: {"material": "<path>", "parameters":
-/// {...}, "textures": {...}}, with parameters and textures as in MaterialLoader, over the material's
-/// defaults.
+/// Loads MaterialInstance assets from material instance files (`.tmatinst`; `.json` too, the name of files
+/// made before docs/adr/0039): {"material": "<path>", "parameters": {...}, "textures": {...}}, with
+/// parameters and textures as in MaterialLoader, over the material's defaults.
 class MaterialInstanceLoader final : public assets::AssetLoader<MaterialInstance> {
 public:
     explicit MaterialInstanceLoader(rhi::Device& device) noexcept

@@ -9,6 +9,12 @@
 //   mounts.readFile("assets://sprites/hero.png");   // its bytes
 //   mounts.resolve("assets://../save.dat");          // InvalidArgument: ".." cannot leave the mount
 //
+// A mount point has an ordered list of sources, each a directory or a pack file (ADR-0035). Reads look
+// through them from the last one added to the first, so a directory added over a pack replaces its files:
+//
+//   (void)mounts.mountPack("assets", "C:/Games/Hunt/assets.tpak");
+//   (void)mounts.overlay("assets", "C:/Games/Hunt/mods");    // mods/hero.png wins over the pack's hero.png
+//
 // A virtual path is "<scheme>://<relative path>". The relative path uses '/' ('\' counts as '/' too) and
 // every component is a name: empty components, "." and ".." are rejected rather than collapsed, so each
 // file has one spelling and one AssetId. ':' is rejected after the scheme, so no drive letter or Windows
@@ -19,6 +25,7 @@
 #include <teserra/platform/file_system.hpp>
 
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -27,13 +34,23 @@
 
 namespace teserra::assets {
 
-/// Maps the schemes of virtual paths ("assets", "engine") to directories and reads files through them.
-/// Not thread-safe: asset loading is single-threaded in v1.
+namespace detail {
+class MountSource;
+} // namespace detail
+
+/// Maps the schemes of virtual paths ("assets", "engine") to directories and pack files and reads files
+/// through them. Move-only. Not thread-safe: asset loading is single-threaded in v1.
 class MountTable {
 public:
     /// Reads through `fileSystem`, which must outlive the table.
-    explicit MountTable(platform::FileSystem& fileSystem) noexcept
-        : m_fileSystem(&fileSystem) {}
+    explicit MountTable(platform::FileSystem& fileSystem) noexcept;
+    ~MountTable();
+    /// Moves the mounts; the moved-from table has none.
+    MountTable(MountTable&&) noexcept;
+    /// Moves the mounts; the moved-from table has none.
+    MountTable& operator=(MountTable&&) noexcept;
+    MountTable(const MountTable&) = delete;
+    MountTable& operator=(const MountTable&) = delete;
 
     /// Makes virtual paths "<scheme>://..." refer to files under `directory`. The scheme is a letter followed
     /// by letters, digits, '-' or '_'; it is case-insensitive and stored lowercase. `directory` is a path of
@@ -44,32 +61,55 @@ public:
     /// is mounted already; unmount() it first).
     [[nodiscard]] Result<void> mount(std::string_view scheme, std::string_view directory);
 
-    /// Removes the mount of `scheme`; false if it was not mounted.
+    /// Makes virtual paths "<scheme>://..." refer to the files of the pack at `packPath` of the file system,
+    /// which is opened and kept open until the scheme is unmounted. The scheme is checked as in mount().
+    ///
+    /// Errors: InvalidArgument (the scheme is not valid), AlreadyExists (the scheme is mounted already), and
+    /// those of PackFile::open().
+    [[nodiscard]] Result<void> mountPack(std::string_view scheme, std::string_view packPath);
+
+    /// Adds `directory` as a source of `scheme` that is asked before the ones it has: a file there replaces
+    /// the file of the same path below, and a new path adds a file. `directory` is used as in mount().
+    ///
+    /// Errors: InvalidArgument (`directory` is empty), NotFound (nothing is mounted for `scheme`).
+    [[nodiscard]] Result<void> overlay(std::string_view scheme, std::string_view directory);
+
+    /// Removes the mount of `scheme`, with all its sources; false if it was not mounted.
     bool unmount(std::string_view scheme) noexcept;
 
-    /// The directory that `scheme` is mounted to, or std::nullopt.
+    /// Whether anything is mounted for `scheme`.
+    [[nodiscard]] bool isMounted(std::string_view scheme) const noexcept;
+
+    /// The directory that writeFile() writes `scheme`'s files to: the one added last of its directory
+    /// sources, or std::nullopt when `scheme` is not mounted or has only packs.
     [[nodiscard]] std::optional<std::string_view> directory(std::string_view scheme) const noexcept;
 
-    /// The file system path of `virtualPath`: its mount's directory, '/', and the relative path.
+    /// The file system path of `virtualPath`: the directory of the directory source that has the file, or of
+    /// the one writeFile() writes to when none has, then '/' and the relative path. Packs have no paths, so
+    /// the file of a pack is not found here.
     ///
     /// Errors: InvalidArgument (`virtualPath` has no "<scheme>://", or its relative path is empty, has an
-    /// empty, "." or ".." component, or contains ':'), NotFound (nothing is mounted for the scheme).
+    /// empty, "." or ".." component, or contains ':'), NotFound (nothing is mounted for the scheme, or it
+    /// has no directory source).
     [[nodiscard]] Result<std::string> resolve(std::string_view virtualPath) const;
 
-    /// The whole content of the file at `virtualPath`: resolve(), then FileSystem::readFile(). Its errors
-    /// name the virtual path.
+    /// The whole content of the file at `virtualPath`, from the source asked first that has it. Its errors
+    /// name the virtual path; when no source has the file, the error is the one of the source added first.
     [[nodiscard]] Result<std::vector<std::byte>> readFile(std::string_view virtualPath) const;
 
-    /// Replaces the content of the file at `virtualPath` with `bytes`: resolve(), then
-    /// FileSystem::writeFile(), which writes `<file>.tmp` first and replaces the file with it. The mount's
-    /// directory must exist. Its errors name the virtual path. Writing is for mounts the game owns, such as
-    /// "user" (docs/architecture/ assets.md#save-data); nothing stops a write into "assets", but nothing in
-    /// the engine does it.
+    /// Replaces the content of the file at `virtualPath` with `bytes` in directory():
+    /// FileSystem::writeFile(), which writes `<file>.tmp` first and replaces the file with it. The directory
+    /// must exist. Its errors name the virtual path. Writing is for mounts the game owns, such as "user"
+    /// (docs/architecture/assets.md#save-data); nothing stops a write into "assets", but nothing in the
+    /// engine does it.
+    ///
+    /// Errors: those of resolve(), whose NotFound for a scheme without a directory means a pack cannot be
+    /// written to.
     [[nodiscard]] Result<void> writeFile(std::string_view virtualPath,
                                          std::span<const std::byte> bytes) const;
 
-    /// When the file at `virtualPath` was last written and its size: resolve(), then FileSystem::stamp(). Its
-    /// errors name the virtual path.
+    /// When the file at `virtualPath` was last written and its size, from the source asked first that has it.
+    /// The entry of a pack has the pack's time and the entry's size. Its errors name the virtual path.
     [[nodiscard]] Result<platform::FileStamp> stamp(std::string_view virtualPath) const;
 
     /// The file system the table reads through.
@@ -81,10 +121,19 @@ public:
 private:
     struct Mount {
         std::string scheme; // lowercase
-        std::string directory;
+        // The first is asked last.
+        std::vector<std::unique_ptr<detail::MountSource>> sources;
+    };
+
+    // The mount of a virtual path and the path below it, with '/' separators.
+    struct Location {
+        const Mount* mount;
+        std::string relative;
     };
 
     [[nodiscard]] const Mount* find(std::string_view scheme) const noexcept;
+    [[nodiscard]] Mount* find(std::string_view scheme) noexcept;
+    [[nodiscard]] Result<Location> locate(std::string_view virtualPath) const;
 
     platform::FileSystem* m_fileSystem;
     // A handful of mounts: a linear search beats a map.
