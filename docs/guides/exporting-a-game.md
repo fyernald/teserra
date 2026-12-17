@@ -20,7 +20,7 @@ The game reads `assets://sprites/hero.png` the same way in both. At start the Ap
 
 ## What goes in a pack
 
-`teserra_pack` stores images (PNG, JPEG), audio (OGG, MP3, FLAC) and fonts as they are, since they are compressed already, and compresses the rest (JSON, maps, text) with LZ4 when that saves an eighth. A file whose sidecar `<file>.asset.json` has `"stream": true` stays stored too, so a streamed clip can be read in ranges. Sidecars are in the pack, because the loaders read them.
+`teserra_pack` stores images (PNG, JPEG), audio (OGG, MP3, FLAC) and fonts as they are, since they are compressed already, and compresses the rest (JSON, maps, text) with LZ4 when that saves an eighth. A file whose sidecar (`<file>.tmeta`, or the older `<file>.asset.json`) has `"stream": true` stays stored too, so a streamed clip can be read in ranges. Sidecars are in the pack, because the loaders read them.
 
 Look into a pack with the tool, which is built with Teserra ([pack tool](build-and-ci.md#pack-tool)):
 

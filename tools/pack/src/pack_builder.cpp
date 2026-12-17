@@ -24,7 +24,9 @@ namespace fs = std::filesystem;
 constexpr std::array<std::string_view, 11> kCompressedExtensions{
     ".png", ".jpg", ".jpeg", ".ogg", ".mp3", ".flac", ".ttf", ".otf", ".woff", ".woff2", ".zip"};
 
-constexpr std::string_view kSidecarSuffix = ".asset.json";
+// The names of a file's sidecar, in the order AssetRegistry reads them: "<file>.tmeta", then the name it had
+// before ADR-0039 (docs/adr/0039-own-file-extensions.md).
+constexpr std::array<std::string_view, 2> kSidecarSuffixes{".tmeta", ".asset.json"};
 
 [[nodiscard]] bool endsWithIgnoringCase(std::string_view text, std::string_view suffix) noexcept {
     return text.size() >= suffix.size() &&
@@ -76,14 +78,17 @@ constexpr std::string_view kSidecarSuffix = ".asset.json";
 // Whether the sidecar of `name` marks the file as streamed: it is read in ranges, so it stays stored.
 [[nodiscard]] Result<bool> isStreamed(const std::map<std::string, std::vector<std::byte>>& files,
                                       const std::string& name) {
-    const std::string sidecar = name + std::string(kSidecarSuffix);
-    const auto found = files.find(sidecar);
-    if (found == files.end()) {
-        return false;
+    for (const std::string_view suffix : kSidecarSuffixes) {
+        const std::string sidecar = name + std::string(suffix);
+        const auto found = files.find(sidecar);
+        if (found == files.end()) {
+            continue;
+        }
+        TESERRA_TRY_ASSIGN(const assets::AssetImportSettings settings,
+                           assets::parseImportSettings(found->second, sidecar));
+        return settings.stream;
     }
-    TESERRA_TRY_ASSIGN(const assets::AssetImportSettings settings,
-                       assets::parseImportSettings(found->second, sidecar));
-    return settings.stream;
+    return false;
 }
 
 } // namespace
