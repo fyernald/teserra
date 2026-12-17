@@ -261,6 +261,7 @@ The field leads a point: an agent with a size moves with `moveAgainstTiles()` an
 - **Results** are those of `PathFinder::find()` on the copy: a test compares six hundred searches on random mazes with a `PathFinder`'s, waypoint for waypoint.
 - **Memory.** Slots, the lists, the waypoint vectors (which trade places between the slots and the batch) and the workers' finders keep their memory, so once the queue has held as many searches as a steady frame asks for, and their ways, asking and updating allocate nothing.
 - **Following through it.** `PathFollower::update(queue, grid, position, speed, deltaSeconds)` asks the queue instead of searching: the agent keeps its old way, or stands still before its first, until the result comes back, and `searching()` says that it waits. A result that expired unread is asked for again.
+- **The demo.** `examples/navigation` has 500 agents cross a city while gates slide through its streets: each step of a gate changes the grid, every agent asks for a new way, and the queue spreads the searches over a few frames while the agents keep their old ways. The frame's thread spends about 0.3 ms a frame on all of them ([benchmarks](../../benchmarks/README.md#navigation-scenenavigation_benchcpp)).
 
 ### Path following
 
