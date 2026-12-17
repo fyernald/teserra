@@ -32,12 +32,17 @@ TileOrientation orientationOf(assets::TiledOrientation orientation) noexcept {
 
 // The map's grid. Tiled moves its staggered rows right, as Teserra does, but counts them down from the top:
 // row r is tile row height - 1 - r, of the other parity when the height is even. It moves its staggered
-// columns down where Teserra moves them up, so the other columns are the moved ones.
+// columns down where Teserra moves them up, so the other columns are the moved ones. Square and diamond grids
+// keep the defaults, which they do not use, so grids that lay their cells out alike compare equal.
 TileGrid gridOf(const assets::TiledMap& map, f32 pixelsPerUnit) noexcept {
+    const TileOrientation orientation = orientationOf(map.orientation);
+    if (orientation != TileOrientation::Staggered && orientation != TileOrientation::Hexagonal) {
+        return {.orientation = orientation};
+    }
     const bool tiledOdd = map.staggerIndex == assets::TiledStaggerIndex::Odd;
     const bool sameParity = (map.size.y % 2U) == 1U;
     const bool odd = map.staggerAxis == assets::TiledStaggerAxis::Y ? tiledOdd == sameParity : !tiledOdd;
-    return {.orientation = orientationOf(map.orientation),
+    return {.orientation = orientation,
             .staggerAxis = map.staggerAxis == assets::TiledStaggerAxis::Y ? StaggerAxis::Y : StaggerAxis::X,
             .staggerIndex = odd ? StaggerIndex::Odd : StaggerIndex::Even,
             .hexSideLength = static_cast<f32>(map.hexSideLength) / pixelsPerUnit};
