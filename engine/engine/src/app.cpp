@@ -1113,6 +1113,7 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
             screen->mouseDown = m_input.isDown(platform::MouseButton::Left);
             screen->mousePressed = m_input.wasPressed(platform::MouseButton::Left);
             screen->mouseReleased = m_input.wasReleased(platform::MouseButton::Left);
+            screen->scroll = m_input.scrollDelta();
             fillUiNavigation(*screen);
             screen->edit.reset();
             const scene::UiFocus* focus = world.tryResource<scene::UiFocus>();
