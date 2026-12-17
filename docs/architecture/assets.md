@@ -152,9 +152,10 @@ JSON source formats are read through a read-only view in `<teserra/assets/json.h
 v1 imports maps saved by [Tiled](https://www.mapeditor.org/) in its JSON format (#90): `assets::TiledMap` (`<teserra/assets/tiled.hpp>`) from `.tmj` files, through `TiledMapLoader`, which the App registers.
 
 - **What loads:**
-  - orthogonal, finite maps with their size, tile size, parallax origin and custom properties;
+  - orthogonal maps with their size, tile size, parallax origin and custom properties, finite or infinite (#588);
   - tilesets, embedded or external `.tsj` files read through the mount points, with their image as a virtual path resolved against the file that names it (`resolveRelativePath()`), grid (tile size, margin, spacing, columns, count) and per-tile properties;
   - tile layers with their data (gids, top row first) as CSV or as base64, plain or compressed with zlib or gzip (#588; stb_image's zlib decoder, which PNG uses, reads both, and gzip's checksum is checked), visibility, opacity, offset and properties;
+  - the tile layers of an infinite map, whose chunks become one grid around all of them: `TiledTileLayer::start` is Tiled's tile coordinate of its first gid, which may be negative, and the tiles between chunks are 0. A layer without chunks has size 0. The grid is allocated whole, so one layer holds at most 2^24 tiles (a square of 4096 tiles on a side), and chunks spread further apart are `Unsupported`; chunks that overlap, or start more than 2^24 tiles from (0, 0), are `InvalidData`. `TiledMap::infinite` says which kind of map it is, and the map's own size stays the size Tiled keeps for it;
   - object layers with each object's id, name, class, position, size, rotation and properties, and its `TiledObjectShape` (#588): a rectangle, an ellipse (its rectangle), a point, a polygon or a polyline (`points`, relative to the position) or a tile (`gid` with its flip flags; Tiled places it by its bottom-left corner);
   - image layers (`TiledImageLayer`, #588) with their image as a resolved virtual path and whether it repeats along x and y;
   - for every layer, its visibility, opacity, offset, parallax factor and tint (Tiled's sRGB `#AARRGGBB` as a linear `Color`, #588), and its `order` among all the map's layers, bottom first, which stacks tile, object and image layers;
@@ -168,10 +169,10 @@ v1 imports maps saved by [Tiled](https://www.mapeditor.org/) in its JSON format 
 
   `TiledProperties::getBool/getInt/getNumber/getString(name)` read them.
 - **Errors name what they are about**, with Tiled's tile coordinates (column, row from the top): `layer 'ground': tile (3, 2) has id 11, which is in no tileset`.
-  - `Unsupported`: infinite maps, other orientations, zstd layer data, the rotation of hexagonal maps, text objects, objects from templates (detach them in Tiled), TSX tilesets, image-collection tilesets and `class` properties.
+  - `Unsupported`: other orientations, the chunks of an infinite map's layer spread over more than 2^24 tiles, zstd layer data, the rotation of hexagonal maps, text objects, objects from templates (detach them in Tiled), TSX tilesets, image-collection tilesets and `class` properties.
   - `InvalidData`: broken JSON, missing or mistyped fields, wrong data sizes, gids of no tileset, and paths that leave their mount point.
 - **Into a scene** (`<teserra/scene/tiled.hpp>`, with the renderer):
-  - `tilemapFromTiled(map, tilesetIndex, pixelsPerUnit)` makes a `scene::Tilemap`. Rows are flipped so the bottom-left tile is (0, 0) and +Y is up (ADR-0024); pixels are divided by `pixelsPerUnit`. A tilemap uses one tileset in v1, and a tile of another tileset is `Unsupported`.
+  - `tilemapFromTiled(map, tilesetIndex, pixelsPerUnit)` makes a `scene::Tilemap`. Rows are flipped so the bottom-left tile is (0, 0) and +Y is up (ADR-0024); pixels are divided by `pixelsPerUnit`. The flip uses the map's height in every map, so in an infinite map the tiles left of Tiled's column 0 get negative x, those above its row 0 get y of the height and more, and objects (`tiledPointInMap()`) stay where they were drawn over the tiles. A tilemap uses one tileset in v1, and a tile of another tileset is `Unsupported`.
   - `tilesetFromTiled(tileset, registry)` makes a `scene::Tileset` from the tileset's image and grid; a tile's bool property `solid` becomes `TileProperties::solid`, its string property `shape` (`full`, `half-bottom`, `half-top`, `half-left`, `half-right`, `slope`, `slope-low`, `slope-high`) becomes `TileProperties::shape`, and its bool property `one_way` becomes `TileProperties::oneWay` (#587). A shape with another name fails with `InvalidData` naming the tileset and the tile.
   - `tiledObjectBounds(map, object)` places the box around an object in the map's local space, whatever its shape, and `tiledPointInMap(map, pixels)` turns one of Tiled's positions (an object's position plus one of its points: a patrol path, the corners of a zone) into it.
 
