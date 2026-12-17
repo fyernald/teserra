@@ -22,18 +22,31 @@ Result<platform::FileStamp> DirectorySource::stamp(std::string_view relative) {
 }
 
 Result<std::vector<std::byte>> PackSource::read(std::string_view relative) {
+    TESERRA_TRY(refresh());
     return m_pack.readFile(relative);
 }
 
 Result<platform::FileStamp> PackSource::stamp(std::string_view relative) {
+    TESERRA_TRY(refresh());
     const PackEntry* entry = m_pack.find(relative);
     if (entry == nullptr) {
         return fail(ErrorCode::NotFound, Module::Assets, "The pack '{}' has no entry '{}'", m_pack.name(),
                     relative);
     }
     // An entry has no time of its own: it changes when the pack does.
-    TESERRA_TRY_ASSIGN(const platform::FileStamp packStamp, m_fileSystem->stamp(m_packPath));
-    return platform::FileStamp{.modified = packStamp.modified, .size = entry->size};
+    return platform::FileStamp{.modified = m_opened.modified, .size = entry->size};
+}
+
+Result<void> PackSource::refresh() {
+    TESERRA_TRY_ASSIGN(const platform::FileStamp current, m_fileSystem->stamp(m_packPath));
+    if (current == m_opened) {
+        return {};
+    }
+    // The stamp is taken before the file is opened: a write in between makes the next call open it again.
+    TESERRA_TRY_ASSIGN(PackFile reopened, PackFile::open(*m_fileSystem, m_packPath));
+    m_pack = std::move(reopened);
+    m_opened = current;
+    return {};
 }
 
 } // namespace teserra::assets::detail
