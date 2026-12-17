@@ -98,6 +98,9 @@ struct LightDrawItem {
 struct TilemapChunkDrawItem {
     /// Four vertices per quad, in the corner order of SpriteBatcher::writeVertices().
     rhi::BufferHandle vertexBuffer{};
+    /// The first of the item's quads in `vertexBuffer`: a chunk can draw in parts, each between parts of its
+    /// neighbors.
+    u32 firstQuad = 0;
     u32 quadCount = 0;
     /// The tileset's texture, sampled with the sprite pass's tilemap filter (nearest by default).
     rhi::TextureHandle texture{};

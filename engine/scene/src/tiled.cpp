@@ -14,6 +14,55 @@
 
 namespace teserra::scene {
 
+namespace {
+
+TileOrientation orientationOf(assets::TiledOrientation orientation) noexcept {
+    switch (orientation) {
+        case assets::TiledOrientation::Orthogonal:
+            return TileOrientation::Orthogonal;
+        case assets::TiledOrientation::Isometric:
+            return TileOrientation::Isometric;
+        case assets::TiledOrientation::Staggered:
+            return TileOrientation::Staggered;
+        case assets::TiledOrientation::Hexagonal:
+            return TileOrientation::Hexagonal;
+    }
+    return TileOrientation::Orthogonal;
+}
+
+// The map's grid. Tiled moves its staggered rows right, as Teserra does, but counts them down from the top:
+// row r is tile row height - 1 - r, of the other parity when the height is even. It moves its staggered
+// columns down where Teserra moves them up, so the other columns are the moved ones.
+TileGrid gridOf(const assets::TiledMap& map, f32 pixelsPerUnit) noexcept {
+    const bool tiledOdd = map.staggerIndex == assets::TiledStaggerIndex::Odd;
+    const bool sameParity = (map.size.y % 2U) == 1U;
+    const bool odd = map.staggerAxis == assets::TiledStaggerAxis::Y ? tiledOdd == sameParity : !tiledOdd;
+    return {.orientation = orientationOf(map.orientation),
+            .staggerAxis = map.staggerAxis == assets::TiledStaggerAxis::Y ? StaggerAxis::Y : StaggerAxis::X,
+            .staggerIndex = odd ? StaggerIndex::Odd : StaggerIndex::Even,
+            .hexSideLength = static_cast<f32>(map.hexSideLength) / pixelsPerUnit};
+}
+
+// The height of the map in Tiled's pixels, which y down counts from: the rows of a staggered or hexagonal
+// map overlap, and its staggered columns reach half a tile lower.
+f32 pixelHeight(const assets::TiledMap& map) noexcept {
+    const f32 rows = static_cast<f32>(map.size.y);
+    const f32 tileHeight = static_cast<f32>(map.tileSize.y);
+    if (map.orientation != assets::TiledOrientation::Staggered &&
+        map.orientation != assets::TiledOrientation::Hexagonal) {
+        return rows * tileHeight;
+    }
+    if (map.staggerAxis == assets::TiledStaggerAxis::X) {
+        return (rows * tileHeight) + (tileHeight / 2.0F);
+    }
+    const f32 side =
+        map.orientation == assets::TiledOrientation::Hexagonal ? static_cast<f32>(map.hexSideLength) : 0.0F;
+    const f32 rowHeight = (tileHeight + side) / 2.0F;
+    return (rows * rowHeight) + (tileHeight - rowHeight);
+}
+
+} // namespace
+
 Result<Tilemap> tilemapFromTiled(const assets::TiledMap& map, usize tilesetIndex, f32 pixelsPerUnit) {
     if (tilesetIndex >= map.tilesets.size()) {
         return fail(ErrorCode::InvalidArgument, Module::Scene, "The map has {} tilesets, not one at index {}",
@@ -25,7 +74,13 @@ Result<Tilemap> tilemapFromTiled(const assets::TiledMap& map, usize tilesetIndex
     }
     const assets::TiledTileset& tileset = map.tilesets[tilesetIndex];
 
-    Tilemap tilemap{.tileSize = Vec2{map.tileSize} / pixelsPerUnit};
+    Tilemap tilemap{
+        .tileSize = Vec2{map.tileSize} / pixelsPerUnit,
+        .grid = gridOf(map, pixelsPerUnit),
+        // Art of the map's tile size fills the box, which the default says exactly.
+        .artSize = tileset.tileSize == map.tileSize ? Vec2{0.0F} : Vec2{tileset.tileSize} / pixelsPerUnit,
+        .artOffset = Vec2{static_cast<f32>(tileset.tileOffset.x), -static_cast<f32>(tileset.tileOffset.y)} /
+                     pixelsPerUnit};
     tilemap.layers.reserve(map.tileLayers.size());
     for (const assets::TiledTileLayer& source : map.tileLayers) {
         TilemapLayer& layer = tilemap.layers.emplace_back(source.name);
@@ -46,6 +101,15 @@ Result<Tilemap> tilemapFromTiled(const assets::TiledMap& map, usize tilesetIndex
                                 "tileset ('{}')",
                                 source.name, tiledColumn, tiledRow, other != nullptr ? other->name : "?",
                                 tileset.name);
+                }
+                // A hexagonal map's diagonal flag turns the tile by 60 degrees, which a tilemap does not.
+                if (map.orientation == assets::TiledOrientation::Hexagonal &&
+                    (gid & assets::kTiledGidFlipDiagonal) != 0) {
+                    return fail(
+                        ErrorCode::Unsupported, Module::Scene,
+                        "Layer '{}': tile ({}, {}) is turned by 60 degrees, and a hexagonal tilemap's "
+                        "tiles are only mirrored",
+                        source.name, tiledColumn, tiledRow);
                 }
                 const i64 y = i64{map.size.y} - 1 - tiledRow;
                 if (y < std::numeric_limits<i32>::min() || y > std::numeric_limits<i32>::max()) {
@@ -186,40 +250,65 @@ Result<Tileset> tilesetFromTiled(const assets::TiledTileset& tileset, assets::As
 
 Aabb tiledObjectBounds(const assets::TiledMap& map, const assets::TiledObject& object,
                        f32 pixelsPerUnit) noexcept {
-    // The box in Tiled's pixels, y down, then turned y up.
-    Vec2 low = object.position;
-    Vec2 high = object.position + object.size;
+    if (object.shape == assets::TiledObjectShape::Tile &&
+        map.orientation == assets::TiledOrientation::Isometric) {
+        // An isometric map draws a tile object upright, with the middle of its bottom edge at its position.
+        const Vec2 at = tiledPointInMap(map, object.position, pixelsPerUnit);
+        const Vec2 size = object.size / pixelsPerUnit;
+        return {.min = Vec3{at.x - (size.x / 2.0F), at.y, 0.0F},
+                .max = Vec3{at.x + (size.x / 2.0F), at.y + size.y, 0.0F}};
+    }
+    // The outline's points in Tiled's pixels, each placed in the map: placing is affine, so the box around
+    // the placed points is the box around the placed shape.
+    Vec2 min{std::numeric_limits<f32>::max()};
+    Vec2 max{std::numeric_limits<f32>::lowest()};
+    const auto include = [&](Vec2 pixels) {
+        const Vec2 at = tiledPointInMap(map, pixels, pixelsPerUnit);
+        min = {std::min(min.x, at.x), std::min(min.y, at.y)};
+        max = {std::max(max.x, at.x), std::max(max.y, at.y)};
+    };
+    const Vec2 low = object.position;
     switch (object.shape) {
-        case assets::TiledObjectShape::Tile:
-            low.y -= object.size.y; // placed by its bottom-left corner
-            high.y -= object.size.y;
-            break;
         case assets::TiledObjectShape::Polygon:
         case assets::TiledObjectShape::Polyline:
-            // The box around the points; at the position for a shape without points.
-            high = low;
-            for (usize i = 0; i < object.points.size(); ++i) {
-                const Vec2 at = object.position + object.points[i];
-                low = i == 0 ? at : Vec2{std::min(low.x, at.x), std::min(low.y, at.y)};
-                high = i == 0 ? at : Vec2{std::max(high.x, at.x), std::max(high.y, at.y)};
+            // The points; the position for a shape without points.
+            if (object.points.empty()) {
+                include(low);
+            }
+            for (const Vec2 point : object.points) {
+                include(low + point);
             }
             break;
         case assets::TiledObjectShape::Point:
-            high = low;
+            include(low);
             break;
+        case assets::TiledObjectShape::Tile:
         case assets::TiledObjectShape::Rectangle:
         case assets::TiledObjectShape::Ellipse:
-        case assets::TiledObjectShape::Text:
+        case assets::TiledObjectShape::Text: {
+            // A tile object is placed by its bottom-left corner, the others by their top-left one.
+            const Vec2 corner =
+                object.shape == assets::TiledObjectShape::Tile ? low - Vec2{0.0F, object.size.y} : low;
+            include(corner);
+            include(corner + Vec2{object.size.x, 0.0F});
+            include(corner + Vec2{0.0F, object.size.y});
+            include(corner + object.size);
             break;
+        }
     }
-    const Vec2 min = tiledPointInMap(map, {low.x, high.y}, pixelsPerUnit);
-    const Vec2 max = tiledPointInMap(map, {high.x, low.y}, pixelsPerUnit);
     return {.min = Vec3{min, 0.0F}, .max = Vec3{max, 0.0F}};
 }
 
 Vec2 tiledPointInMap(const assets::TiledMap& map, Vec2 pixels, f32 pixelsPerUnit) noexcept {
-    const f32 mapHeight = static_cast<f32>(map.size.y) * static_cast<f32>(map.tileSize.y);
-    return Vec2{pixels.x, mapHeight - pixels.y} / pixelsPerUnit;
+    if (map.orientation == assets::TiledOrientation::Isometric) {
+        // Tiled measures an isometric map's object positions in tile heights along both of its axes: column
+        // and row, down from the top, which the grid's diamonds then place.
+        const Vec2 tileSize = Vec2{map.tileSize} / pixelsPerUnit;
+        const f32 column = pixels.x / static_cast<f32>(map.tileSize.y);
+        const f32 up = static_cast<f32>(map.size.y) - (pixels.y / static_cast<f32>(map.tileSize.y));
+        return Vec2{(column + up) * tileSize.x, (up - column + 1.0F) * tileSize.y} / 2.0F;
+    }
+    return Vec2{pixels.x, pixelHeight(map) - pixels.y} / pixelsPerUnit;
 }
 
 } // namespace teserra::scene

@@ -512,7 +512,7 @@ void SpritePass::drawView(PassContext& context, rhi::CommandList& commands, usiz
             const TilemapChunkDrawItem& chunk = chunks[m_chunkOrder[nextChunk]];
             if (chunk.texture != target.texture && bindDraw(commands, boundState, target, chunk.blend,
                                                             chunk.texture, true, chunk.vertexBuffer, 0)) {
-                commands.drawIndexed({.indexCount = chunk.quadCount * 6});
+                commands.drawIndexed({.indexCount = chunk.quadCount * 6, .firstIndex = chunk.firstQuad * 6});
                 ++m_stats.drawCalls;
             }
         }

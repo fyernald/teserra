@@ -1,9 +1,10 @@
 #pragma once
 
-// Tiled maps (docs/architecture/assets.md#tiled-maps): orthogonal maps saved by the Tiled editor in its JSON
-// format (.tmj), with embedded or external (.tsj) tilesets, tile, object, image and group layers, objects
-// (rectangles, ellipses, points, polygons, polylines, tiles and text) and custom properties. This is the map
-// as Tiled describes it, in pixels with y down; the scene layer turns it into a Tilemap and a Tileset
+// Tiled maps (docs/architecture/assets.md#tiled-maps): maps saved by the Tiled editor in its JSON format
+// (.tmj), orthogonal, isometric, staggered or hexagonal, with embedded or external (.tsj) tilesets, tile,
+// object, image and group layers, objects (rectangles, ellipses, points, polygons, polylines, tiles and text)
+// and custom properties. This is the map as Tiled describes it, in pixels with y down; the scene layer turns
+// it into a Tilemap and a Tileset
 // (<teserra/scene/tiled.hpp>).
 //
 //   registry.registerLoader<TiledMap>(std::make_unique<TiledMapLoader>());
@@ -14,8 +15,8 @@
 // Text objects keep their text and its style (TiledText), and objects placed from JSON templates (.tj) have
 // the template's fields under their own.
 //
-// Unsupported features fail the load with an Error that names them: other orientations, zstd layer data and
-// XML templates (.tx).
+// Unsupported features fail the load with an Error that names them: zstd layer data, the 120-degree turn of
+// hexagonal tiles and XML templates (.tx).
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/assets/mount_table.hpp>
@@ -210,6 +211,8 @@ struct TiledTileset {
     std::string image{};
     UVec2 imageSize{0U};
     UVec2 tileSize{0U};
+    /// Pixels by which every tile of the tileset is drawn away from its place, y down ("tileoffset").
+    IVec2 tileOffset{0};
     /// Pixels around the grid and between its tiles.
     u32 margin = 0;
     u32 spacing = 0;
@@ -310,7 +313,42 @@ struct TiledImageLayer {
 };
 
 /// An orthogonal Tiled map.
+/// How a map's cells are laid out.
+enum class TiledOrientation : u8 {
+    /// Rectangles in rows and columns.
+    Orthogonal,
+    /// Diamonds: columns run down to the right and rows down to the left.
+    Isometric,
+    /// Diamonds in rows (or columns), every other one moved by half a tile: a rectangular map of diamonds.
+    Staggered,
+    /// Hexagons in rows (or columns), every other one moved by half a tile.
+    Hexagonal,
+};
+
+/// Whether the rows (Y) or the columns (X) of a staggered or hexagonal map are moved.
+enum class TiledStaggerAxis : u8 {
+    X,
+    Y
+};
+
+/// Whether the odd or the even rows (columns) of a staggered or hexagonal map are the moved ones, counting
+/// from 0.
+enum class TiledStaggerIndex : u8 {
+    Odd,
+    Even
+};
+
+/// A Tiled map of any orientation.
 struct TiledMap {
+    /// How the cells are laid out.
+    TiledOrientation orientation = TiledOrientation::Orthogonal;
+    /// Staggered and hexagonal maps: whether the rows or the columns are moved (Tiled's "staggeraxis").
+    TiledStaggerAxis staggerAxis = TiledStaggerAxis::Y;
+    /// Staggered and hexagonal maps: which rows or columns are moved (Tiled's "staggerindex").
+    TiledStaggerIndex staggerIndex = TiledStaggerIndex::Odd;
+    /// Hexagonal maps: the length in pixels of a hexagon's side that runs along the stagger axis
+    /// ("hexsidelength"); 0 otherwise.
+    u32 hexSideLength = 0;
     /// Width and height in tiles. In an infinite map, the size Tiled keeps for it, which bounds none of its
     /// layers; it still places the map's origin, as in a finite one.
     UVec2 size{0U};

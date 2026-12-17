@@ -1,5 +1,7 @@
 #include <teserra/scene/tile_queries.hpp>
 
+#include <teserra/core/assert.hpp>
+
 #include <limits>
 
 namespace teserra::scene {
@@ -20,7 +22,7 @@ Vec3 transformPoint(const Mat4& matrix, Vec3 point) noexcept {
 } // namespace
 
 IVec2 localToTile(const Tilemap& map, Vec2 local) noexcept {
-    return {toCoord(std::floor(local.x / map.tileSize.x)), toCoord(std::floor(local.y / map.tileSize.y))};
+    return map.tileCoordAt(local);
 }
 
 TilemapQuery::TilemapQuery(const Tilemap& map, const Mat4& world) noexcept
@@ -33,13 +35,12 @@ IVec2 TilemapQuery::worldToTile(Vec3 worldPos) const noexcept {
 }
 
 Vec3 TilemapQuery::tileCenter(IVec2 coord) const noexcept {
-    const Vec2 center = (Vec2{coord} + Vec2{0.5F}) * m_map->tileSize;
+    const Vec2 center = m_map->tileCenter(coord);
     return transformPoint(m_world, {center.x, center.y, 0.0F});
 }
 
 Aabb TilemapQuery::tileBounds(IVec2 coord) const noexcept {
-    const Vec2 min = Vec2{coord} * m_map->tileSize;
-    const Vec2 max = min + m_map->tileSize;
+    const auto [min, max] = m_map->tileBox(coord);
     const Vec3 first = transformPoint(m_world, {min.x, min.y, 0.0F});
     Aabb bounds{.min = first, .max = first};
     for (const Vec2 corner : {Vec2{max.x, min.y}, Vec2{min.x, max.y}, max}) {
@@ -50,6 +51,9 @@ Aabb TilemapQuery::tileBounds(IVec2 coord) const noexcept {
 }
 
 std::array<IVec2, 2> TilemapQuery::tileRange(const Aabb& worldBox) const noexcept {
+    TESERRA_ASSERT(
+        m_map->grid.orientation == TileOrientation::Orthogonal,
+        "tile ranges, and the box queries and collision built on them, are for orthogonal tilemaps");
     // The box's local bounds in tile units, from its eight corners.
     Vec2 min{std::numeric_limits<f32>::max()};
     Vec2 max{std::numeric_limits<f32>::lowest()};

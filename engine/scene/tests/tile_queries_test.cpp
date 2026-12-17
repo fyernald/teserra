@@ -79,6 +79,24 @@ TEST_CASE("Tile queries: the map's transform places its tiles in the world", "[s
     }
 }
 
+TEST_CASE("Tile queries: isometric and hexagonal maps find their diamonds and hexagons", "[scene][tilemap]") {
+    Tilemap map{.tileSize = {2.0F, 1.0F}, .grid = {.orientation = TileOrientation::Isometric}, .layers = {}};
+    TilemapLayer& ground = map.addLayer("ground");
+    ground.setTile({1, 0}, 3);
+    const Transform placement{.position = {10.0F, 0.0F, 0.0F}};
+    const TilemapQuery query(map, placement.matrix());
+    CHECK(localToTile(map, {2.0F, 0.0F}) == IVec2{1, 0});
+    CHECK(query.worldToTile({12.0F, 0.0F, 0.0F}) == IVec2{1, 0});
+    CHECK(query.tileAt(ground, {12.0F, 0.0F, 0.0F}) == 3);
+    CHECK(query.tileAt(ground, {11.1F, 0.4F, 0.0F}) == kNoTile); // the box's corner, in cell (0, 0)
+    CHECK(query.tileCenter({1, 0}) == Vec3{12.0F, 0.0F, 0.0F});
+    CHECK(query.tileBounds({1, 0}) == Aabb{.min = {11.0F, -0.5F, 0.0F}, .max = {13.0F, 0.5F, 0.0F}});
+
+    map.grid = {.orientation = TileOrientation::Hexagonal, .hexSideLength = 0.5F};
+    CHECK(localToTile(map, {2.0F, 1.0F}) == IVec2{0, 1}); // the middle of row 1, moved right by half a tile
+    CHECK(TilemapQuery(map, identity()).tileCenter({0, 1}) == Vec3{2.0F, 1.25F, 0.0F});
+}
+
 TEST_CASE("Tile queries: tileRange() takes the tiles a box overlaps; edges only touch", "[scene][tilemap]") {
     const Tilemap map{.tileSize = {1.0F, 1.0F}, .layers = {}};
     const TilemapQuery query(map, identity());
