@@ -3,6 +3,7 @@
 #include <teserra/core/profile.hpp>
 #include <teserra/ecs/events.hpp>
 #include <teserra/ecs/system_context.hpp>
+#include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/time.hpp>
@@ -88,6 +89,47 @@ void flipToggle(ecs::SystemContext& context, ecs::Entity entity) {
     }
 }
 
+// Whether `entity` is an option of `dropdown`.
+bool isOptionOf(ecs::SystemContext& context, ecs::Entity entity, ecs::Entity dropdown) {
+    const UiDropdownOption* option = context.tryGet<const UiDropdownOption>(entity);
+    return option != nullptr && option->dropdown == dropdown;
+}
+
+// The dropdown whose list is open, or null: while one is, the keyboard and gamepad stay among its options.
+ecs::Entity openDropdown(ecs::SystemContext& context) {
+    for (const auto& [entity, dropdown] : context.view<const UiDropdown>()) {
+        if (dropdown.open) {
+            return entity;
+        }
+    }
+    return {};
+}
+
+// Whether the UI point `point` is on `entity` as it was laid out: inside its rect and the part its clip
+// shows.
+bool isOn(ecs::SystemContext& context, ecs::Entity entity, Vec2 point) {
+    const UiResolved* resolved = context.tryGet<const UiResolved>(entity);
+    if (resolved == nullptr || !resolved->visible ||
+        (resolved->clipped && !math::contains(resolved->clip, point))) {
+        return false;
+    }
+    return math::contains(resolved->rect, Vec2{math::inverse(resolved->visual) * Vec4{point, 0.0F, 1.0F}});
+}
+
+// Opens `entity`'s list and puts the focus on its selected option; any other open dropdown closes.
+void openList(ecs::SystemContext& context, ecs::Entity entity, UiDropdown& dropdown, UiFocus& focus) {
+    for (auto [other, otherDropdown] : context.view<UiDropdown>()) {
+        otherDropdown.open = other == entity;
+    }
+    focus.focused = {};
+    for (const auto& [option, choice] : context.view<const UiDropdownOption>()) {
+        if (choice.dropdown == entity && choice.index == dropdown.selected) {
+            focus.focused = option;
+            break;
+        }
+    }
+}
+
 } // namespace
 
 UiNineSlice uiNineSliceOf(const renderer::SpriteRegion& region, f32 unitsPerTexel) noexcept {
@@ -105,7 +147,9 @@ void uiWidgetSystem(ecs::SystemContext& context) {
     UiPointer& pointer = context.resource<UiPointer>();
     auto& clicks = context.resource<ecs::Events<UiClicked>>();
 
-    // The buttons that can be used, and the one under the mouse: buttons take the mouse by themselves.
+    // The buttons that can be used, and the one under the mouse: buttons take the mouse by themselves. Only
+    // the options of an open dropdown can take the focus from the keyboard and gamepad.
+    const ecs::Entity dropdown = openDropdown(context);
     state.candidates.clear();
     ecs::Entity hovered{};
     i16 hoveredLayer = 0;
@@ -114,9 +158,11 @@ void uiWidgetSystem(ecs::SystemContext& context) {
         if (!resolved.visible || button.disabled) {
             continue;
         }
-        const Vec2 center = resolved.rect.position + (resolved.rect.size * 0.5F);
-        state.candidates.push_back(
-            {.entity = entity, .center = Vec2{resolved.visual * Vec4{center, 0.0F, 1.0F}}});
+        if (dropdown.isNull() || isOptionOf(context, entity, dropdown)) {
+            const Vec2 center = resolved.rect.position + (resolved.rect.size * 0.5F);
+            state.candidates.push_back(
+                {.entity = entity, .center = Vec2{resolved.visual * Vec4{center, 0.0F, 1.0F}}});
+        }
         const Vec2 local = Vec2{math::inverse(resolved.visual) * Vec4{pointer.position, 0.0F, 1.0F}};
         const bool inside = local.x >= resolved.rect.position.x && local.y >= resolved.rect.position.y &&
                             local.x < resolved.rect.position.x + resolved.rect.size.x &&
@@ -398,6 +444,75 @@ void uiTabSystem(ecs::SystemContext& context) {
             }
         }
         rect.visible = shown;
+    }
+}
+
+void uiDropdownSystem(ecs::SystemContext& context) {
+    TESERRA_PROFILE_FUNCTION();
+    const UiScreen& screen = context.resource<const UiScreen>();
+    UiFocus& focus = context.resource<UiFocus>();
+
+    // A click on a field opens or closes its list; a click on an option of an open list picks it.
+    context.readEvents<UiClicked>([&](const UiClicked& click) {
+        if (UiDropdown* dropdown = context.tryGet<UiDropdown>(click.entity)) {
+            if (dropdown->open) {
+                dropdown->open = false;
+            } else {
+                openList(context, click.entity, *dropdown, focus);
+            }
+            return;
+        }
+        const UiDropdownOption* option = context.tryGet<const UiDropdownOption>(click.entity);
+        UiDropdown* owner = option != nullptr ? context.tryGet<UiDropdown>(option->dropdown) : nullptr;
+        if (owner == nullptr || !owner->open) {
+            return;
+        }
+        if (owner->selected != option->index) {
+            owner->selected = option->index;
+            context.sendEvent(UiDropdownChanged{.entity = option->dropdown, .selected = option->index});
+        }
+        owner->open = false;
+        focus.focused = option->dropdown;
+    });
+
+    // Cancel closes the list and gives the focus back to its field; a press outside the field and the list
+    // closes it and leaves the focus where the mouse put it.
+    if (screen.cancel || screen.mousePressed) {
+        const Vec2 point = context.resource<const UiPointer>().position;
+        for (auto [entity, dropdown] : context.view<UiDropdown>()) {
+            if (!dropdown.open) {
+                continue;
+            }
+            if (screen.cancel) {
+                dropdown.open = false;
+                focus.focused = entity;
+                continue;
+            }
+            bool inside = isOn(context, entity, point);
+            for (const auto& [list, of] : context.view<const UiDropdownList>()) {
+                inside = inside || (of.dropdown == entity && isOn(context, list, point));
+            }
+            dropdown.open = inside;
+        }
+    }
+
+    // What shows: each list while its dropdown is open, and on each field the label of its selected option.
+    for (auto [entity, list, rect] : context.view<const UiDropdownList, UiRect>()) {
+        const UiDropdown* dropdown = context.tryGet<const UiDropdown>(list.dropdown);
+        rect.visible = dropdown != nullptr && dropdown->open;
+    }
+    for (auto [entity, dropdown, label] : context.view<const UiDropdown, Text>()) {
+        for (const auto& [option, choice] : context.view<const UiDropdownOption>()) {
+            const Text* shown = choice.dropdown == entity && choice.index == dropdown.selected
+                                    ? context.tryGet<const Text>(option)
+                                    : nullptr;
+            if (shown != nullptr) {
+                if (label.text != shown->text) {
+                    label.text = shown->text;
+                }
+                break;
+            }
+        }
     }
 }
 

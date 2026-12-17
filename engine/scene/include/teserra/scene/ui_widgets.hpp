@@ -80,6 +80,43 @@ struct UiTabPanel {
     u32 index = 0;
 };
 
+/// A field that opens a list to pick one option from (docs/architecture/ecs.md#ui-containers, #592). Needs a
+/// UiButton on the same entity: a click or confirm opens its UiDropdownList and moves the focus to the
+/// selected option; a click or confirm on an option selects it, closes the list and gives the focus back.
+/// The cancel input (UiScreen::cancel), a click on the field or a press anywhere outside the field and the
+/// list also close it. While a list is open, the keyboard and gamepad move the focus only among its options.
+/// The field's Text shows the Text of the selected option.
+struct UiDropdown {
+    /// The UiDropdownOption::index chosen.
+    u32 selected = 0;
+    /// Whether the list shows. Set by the dropdown system; set it to open or close the list from the game.
+    bool open = false;
+};
+
+/// The list of a UiDropdown: its UiRect is visible only while the dropdown is open, with its children. Needs
+/// a UiRect. Give it a higher UiRect::layer than what it covers, so it draws and takes the mouse over it, and
+/// no gaps between its options, which the buttons under it would otherwise take.
+struct UiDropdownList {
+    /// The field whose list this is.
+    ecs::Entity dropdown{};
+};
+
+/// An option of a UiDropdown, on a UiButton in its list, usually with a Text: the label the field shows.
+struct UiDropdownOption {
+    /// The field it is an option of.
+    ecs::Entity dropdown{};
+    /// What UiDropdown::selected becomes when it is picked; the options' indices are the game's to choose.
+    u32 index = 0;
+};
+
+/// Sent when the player picks an option other than the selected one.
+struct UiDropdownChanged {
+    /// The field.
+    ecs::Entity entity{};
+    /// Its new UiDropdown::selected.
+    u32 selected = 0;
+};
+
 /// A line of text the player types (docs/architecture/ecs.md#ui-text-input, #714). Needs a UiButton on the
 /// same entity for focus and the mouse. While it has the focus it edits with what the keyboard did
 /// (UiScreen::edit): typed text replaces the selection, backspace and delete remove it or a code point, left
@@ -189,6 +226,8 @@ inline constexpr std::string_view kUiWidgetSystemName = "teserra.ui_widgets";
 inline constexpr std::string_view kUiProgressSystemName = "teserra.ui_progress";
 inline constexpr std::string_view kUiTextInputSystemName = "teserra.ui_text_input";
 inline constexpr std::string_view kUiTabSystemName = "teserra.ui_tabs";
+/// The name the dropdown system is registered under, to order a game's systems around it.
+inline constexpr std::string_view kUiDropdownSystemName = "teserra.ui_dropdowns";
 
 /// Button states, clicks, sliders and focus navigation. Registered by Scene in PreUpdate after the pointer.
 void uiWidgetSystem(ecs::SystemContext& context);
@@ -201,6 +240,11 @@ void uiTextInputSystem(ecs::SystemContext& context);
 /// Shows the UiTabPanel whose tab is on and hides the others. Registered by Scene in PreUpdate, after the
 /// widget system.
 void uiTabSystem(ecs::SystemContext& context);
+
+/// Opens and closes dropdowns, selects the option picked and sends UiDropdownChanged, shows each list while
+/// its dropdown is open and the selected option's Text on each field. Registered by Scene in PreUpdate,
+/// after the widget system.
+void uiDropdownSystem(ecs::SystemContext& context);
 
 /// The byte offset of the code point boundary before `index` in `text` (0 at the start) and the one after it
 /// (the size at the end): what the caret moves by. Bytes that are not UTF-8 count as one code point each.
@@ -218,6 +262,10 @@ TESERRA_COMPONENT(teserra::scene::UiToggleGroup, "UiToggleGroup");
 TESERRA_COMPONENT(teserra::scene::UiTabIndex, "UiTabIndex");
 TESERRA_COMPONENT(teserra::scene::UiTabPanel, "UiTabPanel");
 TESERRA_COMPONENT(teserra::scene::UiToggled, "UiToggled");
+TESERRA_COMPONENT(teserra::scene::UiDropdown, "UiDropdown");
+TESERRA_COMPONENT(teserra::scene::UiDropdownList, "UiDropdownList");
+TESERRA_COMPONENT(teserra::scene::UiDropdownOption, "UiDropdownOption");
+TESERRA_COMPONENT(teserra::scene::UiDropdownChanged, "UiDropdownChanged");
 TESERRA_COMPONENT(teserra::scene::UiTextInput, "UiTextInput");
 TESERRA_COMPONENT(teserra::scene::UiTextChanged, "UiTextChanged");
 TESERRA_COMPONENT(teserra::scene::UiTextSubmitted, "UiTextSubmitted");
@@ -238,5 +286,9 @@ TESERRA_FIELDS(teserra::scene::UiToggleGroup, group);
 TESERRA_FIELDS(teserra::scene::UiTextInput, text, maxChars, placeholder);
 TESERRA_FIELDS(teserra::scene::UiTabIndex, index);
 TESERRA_FIELDS(teserra::scene::UiTabPanel, group, index);
+// A dropdown is saved closed.
+TESERRA_FIELDS(teserra::scene::UiDropdown, selected);
+TESERRA_FIELDS(teserra::scene::UiDropdownList, dropdown);
+TESERRA_FIELDS(teserra::scene::UiDropdownOption, dropdown, index);
 TESERRA_FIELDS(teserra::scene::UiProgressBar, value, fill, trailColor, direction, trailDelay, trailSpeed);
 TESERRA_FIELDS(teserra::scene::UiNineSlice, border, unitsPerTexel);

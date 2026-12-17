@@ -1270,6 +1270,7 @@ void App::fillUiNavigation(scene::UiScreen& screen) {
     screen.navRight =
         pressed(platform::Key::Right, platform::GamepadButton::DpadRight) || (right && !m_uiStickWas.right);
     screen.confirm = pressed(platform::Key::Enter, platform::GamepadButton::South);
+    screen.cancel = pressed(platform::Key::Escape, platform::GamepadButton::East);
     m_uiStickWas = {.left = left, .up = up, .right = right, .down = down};
 }
 

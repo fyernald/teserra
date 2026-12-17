@@ -565,6 +565,9 @@ void registerRenderSceneComponents(SceneSchema& schema) {
     schema.add<UiTextInput>();
     schema.add<UiTabIndex>();
     schema.add<UiTabPanel>();
+    schema.add<UiDropdown>();
+    schema.add<UiDropdownList>();
+    schema.add<UiDropdownOption>();
 }
 
 } // namespace teserra::scene

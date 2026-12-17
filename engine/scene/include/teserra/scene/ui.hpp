@@ -174,6 +174,8 @@ struct UiScreen {
     bool navLeft = false;
     bool navRight = false;
     bool confirm = false;
+    /// Escape and the gamepad's East button: closes an open UiDropdown.
+    bool cancel = false;
     /// Text editing of this frame, for the focused UiTextInput.
     UiTextEdit edit{};
     /// What a copy or cut of a text field wants on the system clipboard this frame (the App writes it there);
