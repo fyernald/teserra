@@ -118,7 +118,7 @@ MoveResult moveInTilemap(ecs::SystemContext& context, ecs::Entity map, std::stri
         return {.moved = delta};
     }
     return moveAgainstTiles(
-        TilemapQuery(*tilemap, global->matrix), *layer, [&](TileId tile) { return tileset.isSolid(tile); },
+        TilemapQuery(*tilemap, global->matrix), *layer, [&](TileId tile) { return tileset.collision(tile); },
         box, delta);
 }
 

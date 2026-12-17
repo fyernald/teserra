@@ -8,6 +8,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
@@ -105,6 +106,19 @@ TEST_CASE("parseBehaviorTree: a guard from a file runs like one built in code",
     level.scene.world().get<BehaviorTree>(guard).blackboard().set(Near, false);
     level.tick(2.0F); // the cooldown is over
     CHECK(gLog == std::vector<std::string>{"shout"});
+}
+
+TEST_CASE("parseBehaviorTree: the leaves keep the names of the file", "[scene][behavior_tree][json]") {
+    const Result<BehaviorTreeDef> def = parseBehaviorTree(kGuard, registry());
+    REQUIRE(def.has_value());
+    std::vector<std::string> names;
+    for (u32 node = 0; node < def->nodeCount(); ++node) {
+        if (!def->name(node).empty()) {
+            names.emplace_back(def->name(node));
+        }
+    }
+    std::ranges::sort(names);
+    CHECK(names == std::vector<std::string>{"chase", "patrol", "playerNear", "shout"});
 }
 
 TEST_CASE("parseBehaviorTree: parallel, utility, inverter, repeater and wait",

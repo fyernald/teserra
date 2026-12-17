@@ -1,5 +1,6 @@
 #include <teserra/engine/app.hpp>
 
+#include <teserra/assets/gltf.hpp>
 #include <teserra/assets/image.hpp>
 #include <teserra/assets/tiled.hpp>
 #include <teserra/core/assert.hpp>
@@ -374,6 +375,7 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
     assets::AssetRegistry& registry = *m_assets; // checked right after emplace(), unlike after a TESERRA_TRY
     registry.registerLoader<assets::ImageData>(std::make_unique<assets::ImageLoader>());
     registry.registerLoader<assets::TiledMap>(std::make_unique<assets::TiledMapLoader>());
+    registry.registerLoader<assets::GltfModel>(std::make_unique<assets::GltfModelLoader>());
     scene::registerSceneAssetLoaders(registry);
     if (m_device) {
         TESERRA_TRY(renderer::registerAssetLoaders(registry, *m_device));
@@ -410,8 +412,15 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
         m_debugUi->addWindow(
             "State machines", [this] { m_stateMachineWindow.draw(m_scenes, &m_entityInspector); },
             /*open=*/false);
+        m_debugUi->addWindow(
+            "Behavior trees", [this] { m_behaviorTreeWindow.draw(m_scenes, &m_entityInspector); },
+            /*open=*/false);
+        m_debugUi->addWindow(
+            "UI contrast", [this] { m_uiContrastWindow.draw(m_scenes, &m_entityInspector); },
+            /*open=*/false);
         m_debugUi->addWindow("Input", [this] { m_inputWindow.draw(m_actions); }, /*open=*/false);
         m_debugUi->addWindow("Assets", [this] { m_assetList.draw(*m_assets); }, /*open=*/false);
+        m_debugUi->addWindow("Audio", [this] { m_audioWindow.draw(*m_audio); }, /*open=*/false);
         m_debugUi->addWindow("Renderer", [this] { drawRendererWindow(); }, /*open=*/false);
         m_debugUi->addWindow("Display", [this] { drawDisplayWindow(); }, /*open=*/false);
         m_debugUi->addWindow(
@@ -873,6 +882,18 @@ bool App::transitionTo(scene::Scene& scene, const SceneTransition& transition) {
         return false;
     }
     m_transition = {.target = &scene, .elapsed = 0.0F, .options = transition, .switched = false};
+    // The flash-rate limit of ADR-0037; a shorter fade or a NaN gets the minimum.
+    if (!(transition.seconds >= kMinTransitionSeconds)) {
+        m_transition.options.seconds = kMinTransitionSeconds;
+        if (!m_loggedShortTransition) {
+            m_loggedShortTransition = true;
+            TESERRA_LOG_DEBUG(
+                LogCategory::App,
+                "A scene transition of {} s lasts {:.3f} s, the shortest one that keeps full-screen "
+                "flashes under three a second (ADR-0037)",
+                transition.seconds, kMinTransitionSeconds);
+        }
+    }
     return true;
 }
 

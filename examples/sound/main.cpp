@@ -5,7 +5,7 @@
 //   Space            play the blip
 //   Left / Right     pan the blip
 //   Up / Down        raise or lower the blip's pitch
-//   T                start or stop the tune (streamed: assets/tune.ogg.asset.json says "stream": true)
+//   T                start or stop the tune (streamed: assets/tune.ogg.tmeta says "stream": true)
 //   1 / 2            turn the music down / up
 //   B                start or stop the circling buzz
 //   M                mute or unmute everything (the Master bus)
@@ -16,8 +16,8 @@
 //   teserra_sound --no-audio                       silent
 //
 // The sounds are assets/blip.wav and assets/tune.ogg next to the executable, made by
-// tools/scripts/make_audio_fixtures.py. The state goes to the log and to the debug UI's "Audio" window
-// (backtick).
+// tools/scripts/make_audio_fixtures.py. The state goes to the log and to the debug UI's "Sound demo" window
+// (backtick; the engine's own "Audio" window lists the buses and the voices).
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/audio/audio_clip.hpp>
@@ -80,7 +80,7 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
 
     State state;
 #if TESERRA_WITH_DEBUG_UI
-    app.debugUi().addWindow("Audio", [&] {
+    app.debugUi().addWindow("Sound demo", [&] {
         ImGui::Text("Output: %s",
                     engine.output() == audio::Output::Device ? "sound device" : "none (silent)");
         ImGui::Text("Voices: %u of %u", engine.voiceCount(), engine.maxVoices());
