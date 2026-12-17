@@ -3,8 +3,11 @@
 #include <teserra/renderer/assets.hpp>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <limits>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -65,16 +68,72 @@ Result<Tilemap> tilemapFromTiled(const assets::TiledMap& map, usize tilesetIndex
 
 namespace {
 
-// The properties Tiled gives `tile`; nothing when it sets none of them and has no animation.
+// The outline of a tile shape as Tiled's collision editor draws it: its corners in the tile's own units, from
+// 0 to 1 with y down.
+struct ShapeOutline {
+    TileShape shape = TileShape::Full;
+    usize count = 0;
+    std::array<Vec2, 4> corners{};
+};
+
+constexpr std::array<ShapeOutline, 8> kShapeOutlines{{
+    {TileShape::Full, 4, {{{0.0F, 0.0F}, {1.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 1.0F}}}},
+    {TileShape::HalfBottom, 4, {{{0.0F, 0.5F}, {1.0F, 0.5F}, {1.0F, 1.0F}, {0.0F, 1.0F}}}},
+    {TileShape::HalfTop, 4, {{{0.0F, 0.0F}, {1.0F, 0.0F}, {1.0F, 0.5F}, {0.0F, 0.5F}}}},
+    {TileShape::HalfLeft, 4, {{{0.0F, 0.0F}, {0.5F, 0.0F}, {0.5F, 1.0F}, {0.0F, 1.0F}}}},
+    {TileShape::HalfRight, 4, {{{0.5F, 0.0F}, {1.0F, 0.0F}, {1.0F, 1.0F}, {0.5F, 1.0F}}}},
+    {TileShape::Slope, 3, {{{0.0F, 1.0F}, {1.0F, 0.0F}, {1.0F, 1.0F}}}},
+    {TileShape::SlopeLow, 3, {{{0.0F, 1.0F}, {1.0F, 0.5F}, {1.0F, 1.0F}}}},
+    {TileShape::SlopeHigh, 4, {{{0.0F, 0.5F}, {1.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 1.0F}}}},
+}};
+
+// The tile shape whose outline `collision` draws: one unrotated rectangle or polygon whose corners are those
+// of the shape, to within half a pixel, in any order. Nothing for any other collision.
+std::optional<TileShape> shapeOfCollision(const std::vector<assets::TiledObject>& collision, UVec2 tileSize) {
+    if (collision.size() != 1 || collision[0].rotation != 0.0F) {
+        return std::nullopt;
+    }
+    const assets::TiledObject& object = collision[0];
+    std::vector<Vec2> corners;
+    if (object.shape == assets::TiledObjectShape::Rectangle) {
+        corners = {object.position, object.position + Vec2{object.size.x, 0.0F},
+                   object.position + object.size, object.position + Vec2{0.0F, object.size.y}};
+    } else if (object.shape == assets::TiledObjectShape::Polygon) {
+        for (const Vec2 point : object.points) {
+            corners.push_back(object.position + point);
+        }
+    } else {
+        return std::nullopt;
+    }
+    const Vec2 size{tileSize};
+    const Vec2 tolerance = Vec2{0.5F} / size;
+    const auto matches = [&](const ShapeOutline& outline) {
+        if (corners.size() != outline.count) {
+            return false;
+        }
+        return std::ranges::all_of(std::span(outline.corners).first(outline.count), [&](Vec2 corner) {
+            return std::ranges::any_of(corners, [&](Vec2 at) {
+                const Vec2 offset = at / size - corner;
+                return std::abs(offset.x) <= tolerance.x && std::abs(offset.y) <= tolerance.y;
+            });
+        });
+    };
+    const auto it = std::ranges::find_if(kShapeOutlines, matches);
+    return it != kShapeOutlines.end() ? std::optional<TileShape>(it->shape) : std::nullopt;
+}
+
+// The properties Tiled gives `tile`; nothing when it sets none of them and has no animation and no collision.
+// The properties "solid" and "shape" win over what its collision shapes say.
 Result<std::optional<TileProperties>> tilePropertiesOf(const assets::TiledTileset& tileset,
                                                        const assets::TiledTile& tile) {
     const std::optional<bool> solid = tile.properties.getBool("solid");
     const std::optional<std::string_view> shapeName = tile.properties.getString("shape");
     const std::optional<bool> oneWay = tile.properties.getBool("one_way");
-    if (!solid && !shapeName && !oneWay && tile.animation.empty()) {
+    if (!solid && !shapeName && !oneWay && tile.animation.empty() && tile.collision.empty()) {
         return std::optional<TileProperties>{};
     }
-    TileProperties properties{.solid = solid.value_or(false), .oneWay = oneWay.value_or(false)};
+    TileProperties properties{.solid = solid.value_or(!tile.collision.empty()),
+                              .oneWay = oneWay.value_or(false)};
     for (const assets::TiledFrame& frame : tile.animation) {
         // A frame names a tile by its index in the set, from 0; a TileId counts from 1.
         properties.animation.push_back({.tile = frame.tileId + 1, .seconds = frame.seconds});
@@ -86,6 +145,16 @@ Result<std::optional<TileProperties>> tilePropertiesOf(const assets::TiledTilese
                         "Tileset '{}', tile {}: no tile shape is called '{}' (full, half-bottom, half-top, "
                         "half-left, half-right, slope, slope-low, slope-high)",
                         tileset.name, tile.id, *shapeName);
+        }
+        properties.shape = *shape;
+    } else if (properties.solid && !tile.collision.empty()) {
+        const std::optional<TileShape> shape = shapeOfCollision(tile.collision, tileset.tileSize);
+        if (!shape) {
+            return fail(ErrorCode::Unsupported, Module::Scene,
+                        "Tileset '{}', tile {}: its collision is not the outline of a tile shape; draw one "
+                        "rectangle or polygon on the outline of a whole tile, a half tile or a slope, or set "
+                        "the tile's 'shape' property (or 'solid' to false)",
+                        tileset.name, tile.id);
         }
         properties.shape = *shape;
     }
