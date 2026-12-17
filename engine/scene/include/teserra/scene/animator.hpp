@@ -36,6 +36,7 @@
 #include <teserra/scene/property_animation.hpp>
 #include <teserra/scene/variables.hpp>
 
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -100,8 +101,10 @@ public:
     u32 addState(std::string name, std::shared_ptr<const PropertyClip> clip, f32 speed = 1.0F);
     /// Adds a state that plays a skeletal clip.
     u32 addState(std::string name, std::shared_ptr<const SkeletalClip> skeletalClip, f32 speed = 1.0F);
-    /// Adds a state that plays a property clip and a skeletal clip together, at the same speed. Asserts that
-    /// it has at least one of them.
+    /// Adds a state that plays no clip (a state the game drives itself): `addState("idle", nullptr)`.
+    u32 addState(std::string name, std::nullptr_t noClip, f32 speed = 1.0F);
+    /// Adds a state that plays a property clip and a skeletal clip together, at the same speed; either may
+    /// be null.
     u32 addState(std::string name, std::shared_ptr<const PropertyClip> clip,
                  std::shared_ptr<const SkeletalClip> skeletalClip, f32 speed = 1.0F);
     /// A transition from `from` (or kAnyAnimatorState) to `to`, in priority order: the transitions of the
