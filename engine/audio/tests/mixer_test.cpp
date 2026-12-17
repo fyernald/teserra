@@ -1,4 +1,4 @@
-// The AudioMixer (#706) on the offline output: bus fades, snapshots with mutes, a voice crossfade and a fade
+// The AudioMixer (#706) on the offline output: bus fades, snapshots with mutes, voice crossfades and a fade
 // out, checked on the samples that come out.
 
 #include <teserra/audio/mixer.hpp>
@@ -136,6 +136,53 @@ TEST_CASE("AudioMixer: crossfading two voices has no step and keeps the loudness
     CHECK_FALSE(engine->isPlaying(outgoing)); // the outgoing was stopped
     CHECK(engine->isPlaying(incoming));
     CHECK_FALSE(mixer.fading());
+}
+
+TEST_CASE("AudioMixer: crossfadeTo starts the new voice silent, so nothing of it plays before the fade",
+          "[audio][mixer]") {
+    const auto engine = offlineEngine();
+    const AudioClip clip = constantClip(0.5F);
+    const VoiceHandle outgoing = engine->play(clip, {.volume = 1.0F, .loop = true});
+    AudioMixer mixer;
+    const VoiceHandle incoming = mixer.crossfadeTo(
+        *engine, outgoing, clip, {.volume = 0.8F, .loop = true, .volumeVariation = 0.5F}, 1.0F);
+    REQUIRE(engine->isPlaying(incoming));
+    CHECK(engine->volume(incoming) == Approx(0.0F));
+    CHECK(renderBlock(*engine) == Approx(0.5F).margin(0.001)); // before any update: the outgoing alone
+    std::vector<f32> levels;
+    for (int block = 0; block < 102; ++block) { // a little over the second, in 10 ms blocks
+        mixer.update(*engine, 0.01F);
+        levels.push_back(renderBlock(*engine));
+    }
+    f32 biggestStep = 0.0F;
+    for (usize index = 1; index < levels.size(); ++index) {
+        biggestStep = std::max(biggestStep, std::abs(levels[index] - levels[index - 1]));
+    }
+    CHECK(biggestStep < 0.02F);
+    CHECK(engine->volume(incoming) == Approx(0.8F)); // params.volume, without the variation
+    CHECK(levels.back() == Approx(0.4F).margin(0.01));
+    engine->update();
+    CHECK_FALSE(engine->isPlaying(outgoing));
+    CHECK_FALSE(mixer.fading());
+}
+
+TEST_CASE("AudioMixer: crossfadeTo from nothing fades in, and a clip that does not play leaves the old voice",
+          "[audio][mixer]") {
+    const auto engine = offlineEngine();
+    const AudioClip clip = constantClip(0.5F);
+    AudioMixer mixer;
+    const VoiceHandle first = mixer.crossfadeTo(*engine, VoiceHandle{}, clip, {.loop = true}, 0.5F);
+    REQUIRE(engine->isPlaying(first));
+    CHECK(engine->volume(first) == Approx(0.0F));
+    mixer.update(*engine, 0.6F);
+    CHECK(engine->volume(first) == Approx(1.0F));
+
+    const VoiceHandle none = mixer.crossfadeTo(*engine, first, AudioClip{}, {.loop = true}, 0.5F);
+    CHECK(none.isNull());
+    CHECK_FALSE(mixer.fading()); // the old voice is not faded out for a voice that never started
+    mixer.update(*engine, 0.6F);
+    CHECK(engine->isPlaying(first));
+    CHECK(engine->volume(first) == Approx(1.0F));
 }
 
 TEST_CASE("AudioMixer: a voice fades to a volume, a fade out stops it, and a gone voice is dropped",
