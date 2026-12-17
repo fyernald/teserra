@@ -12,11 +12,13 @@
 #include "headless_platform.hpp"
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <format>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -302,6 +304,40 @@ TEST_CASE("App: transitionTo fades out, switches in the middle and fades back in
     CHECK(amounts[6] == Catch::Approx(0.1F / 0.35F));
     CHECK(amounts[7] == 0.0F);
     CHECK(amounts[9] == 0.0F);
+}
+
+TEST_CASE("App: a transition lasts at least kMinTransitionSeconds", "[engine][app][scene][fade]") {
+    // ADR-0037: a fade out and back in is one flash over the whole picture, so none is shorter than a third
+    // of a second, whatever the game asks for.
+    const f32 asked = GENERATE(0.0F, 0.05F, -1.0F, std::numeric_limits<f32>::quiet_NaN());
+    auto platform = std::make_unique<test::HeadlessPlatform>();
+    test::HeadlessPlatform& headless = *platform;
+    headless.setFrameTimes({100ms});
+    App app(headlessConfig(6), std::move(platform));
+    scene::Scene& menu = app.scenes().create("menu");
+    scene::Scene& level = app.scenes().create("level");
+
+    std::vector<std::string> names;
+    std::vector<f32> amounts;
+    const int exitCode = app.run(menu, {.update = [&](App& running, f32) {
+                                     scene::Scene* const active = running.scenes().active();
+                                     names.emplace_back(active->name());
+                                     amounts.push_back(active->world().resource<scene::SceneFade>().amount);
+                                     if (running.frameCount() == 0) {
+                                         CHECK(running.transitionTo(level, {.seconds = asked}));
+                                     }
+                                 }});
+
+    CHECK(exitCode == 0);
+    // 0.1 s frames and a third of a second in all: the middle is at 0.167 s, so frame 2 (0.2 s) requests the
+    // switch, and the fade ends at frame 4 (0.4 s).
+    REQUIRE(names.size() == 6);
+    CHECK(names[2] == "menu");
+    CHECK(names[3] == "level");
+    CHECK(amounts[1] == Catch::Approx(0.1F / (kMinTransitionSeconds * 0.5F)));
+    CHECK(amounts[3] == Catch::Approx((kMinTransitionSeconds - 0.3F) / (kMinTransitionSeconds * 0.5F)));
+    CHECK(amounts[4] == 0.0F);
+    CHECK_FALSE(app.isTransitioning());
 }
 
 TEST_CASE("fadeAmount: up over the first half, down over the second, nothing outside", "[scene][fade]") {

@@ -11,7 +11,7 @@
 //
 // Sheets can also be files, loaded as assets (SpriteSheetLoader):
 //
-//   Asset<SpriteSheet> heroes = assets.load<SpriteSheet>("assets://sprites/characters.sheet.json");
+//   Asset<SpriteSheet> heroes = assets.load<SpriteSheet>("assets://sprites/characters.tsheet");
 //
 // An Aseprite JSON export loads as a sheet too, and brings its frame tags along as clips():
 //
@@ -116,7 +116,7 @@ public:
     /// The index of the first region named `name`, or std::nullopt.
     [[nodiscard]] std::optional<usize> find(std::string_view name) const noexcept;
 
-    /// The animations the sheet's file brought along; empty for sheets made in code or from .sheet.json.
+    /// The animations the sheet's file brought along; empty for sheets made in code or from .tsheet files.
     [[nodiscard]] std::span<const SheetClip> clips() const noexcept { return m_clips; }
     /// The first clip named `name`, or nullptr.
     [[nodiscard]] const SheetClip* findClip(std::string_view name) const noexcept;
@@ -138,8 +138,9 @@ private:
 /// regionsNamed(sheet, "walk") for "walk0", "walk1", ...
 [[nodiscard]] std::vector<u32> regionsNamed(const SpriteSheet& sheet, std::string_view prefix);
 
-/// Loads SpriteSheets from JSON files (by convention `<name>.sheet.json`): the texture, loaded as a
-/// dependency, and either a grid or a list of named regions, in texels from the top-left corner.
+/// Loads SpriteSheets from sheet files (`.tsheet`; `.json` too, for Aseprite exports and files made before
+/// docs/adr/0039): the texture, loaded as a dependency, and either a grid or a list of named regions, in
+/// texels from the top-left corner.
 ///
 ///     {"texture": "characters.png", "pixelsPerUnit": 16,
 ///      "grid": {"cellSize": [16, 16], "margin": [0, 0], "spacing": [0, 0], "count": 0, "namePrefix":
@@ -162,7 +163,7 @@ private:
 class SpriteSheetLoader final : public assets::AssetLoader<SpriteSheet> {
 public:
     [[nodiscard]] std::string_view typeName() const override { return "Sprite sheet"; }
-    /// {"json"}: asset types are part of the key, so other JSON assets have their own loaders.
+    /// {"tsheet", "json"}: asset types are part of the key, so other JSON assets have their own loaders.
     [[nodiscard]] std::span<const std::string_view> extensions() const override { return kExtensions; }
     [[nodiscard]] Result<SpriteSheet> load(assets::AssetLoadContext& context,
                                            std::span<const std::byte> bytes) override;
@@ -170,7 +171,7 @@ public:
                                       SpriteSheet& asset) override;
 
 private:
-    static constexpr std::array<std::string_view, 1> kExtensions{"json"};
+    static constexpr std::array<std::string_view, 2> kExtensions{"tsheet", "json"};
 };
 
 } // namespace teserra::renderer
