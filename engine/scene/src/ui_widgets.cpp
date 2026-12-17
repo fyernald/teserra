@@ -116,16 +116,61 @@ bool isOn(ecs::SystemContext& context, ecs::Entity entity, Vec2 point) {
     return math::contains(resolved->rect, Vec2{math::inverse(resolved->visual) * Vec4{point, 0.0F, 1.0F}});
 }
 
-// The topmost visible rect with a UiTooltip under the UI point `point`: the highest layer, then the deepest,
-// as for buttons. A null entity if there is none.
-ecs::Entity tooltipUnder(ecs::SystemContext& context, Vec2 point) {
+// Whether `entity` is `ancestor` or one of its descendants.
+bool isInside(ecs::SystemContext& context, ecs::Entity entity, ecs::Entity ancestor) {
+    ecs::Entity current = entity;
+    for (u32 level = 0; level <= kMaxHierarchyDepth; ++level) {
+        if (current == ancestor) {
+            return true;
+        }
+        const Parent* parent = context.tryGet<const Parent>(current);
+        if (parent == nullptr) {
+            return false;
+        }
+        current = parent->entity;
+    }
+    return false; // a cycle: the transform system asserts it
+}
+
+// Whether the UiModal on `entity` is open: its rect is set visible and was laid out visible.
+bool isOpen(ecs::SystemContext& context, ecs::Entity entity) {
+    const UiRect* rect = context.tryGet<const UiRect>(entity);
+    const UiResolved* resolved = context.tryGet<const UiResolved>(entity);
+    return rect != nullptr && rect->visible && resolved != nullptr && resolved->visible;
+}
+
+// The open UiModal in use: the highest layer, then the deepest. A null entity if none is open.
+ecs::Entity activeModal(ecs::SystemContext& context) {
+    ecs::Entity found{};
+    i16 foundLayer = 0;
+    u16 foundDepth = 0;
+    for (const auto& [entity, modal, resolved] : context.view<const UiModal, const UiResolved>()) {
+        const bool above = found.isNull() || resolved.layer > foundLayer ||
+                           (resolved.layer == foundLayer && resolved.depth >= foundDepth);
+        if (above && isOpen(context, entity)) {
+            found = entity;
+            foundLayer = resolved.layer;
+            foundDepth = resolved.depth;
+        }
+    }
+    return found;
+}
+
+// Whether the player can reach `entity` while `modal` is in use: always when none is.
+bool reachable(ecs::SystemContext& context, ecs::Entity entity, ecs::Entity modal) {
+    return modal.isNull() || isInside(context, entity, modal);
+}
+
+// The topmost visible rect with a UiTooltip under the UI point `point` that the player can reach while
+// `modal` is in use: the highest layer, then the deepest, as for buttons. A null entity if there is none.
+ecs::Entity tooltipUnder(ecs::SystemContext& context, Vec2 point, ecs::Entity modal) {
     ecs::Entity found{};
     i16 foundLayer = 0;
     u16 foundDepth = 0;
     for (const auto& [entity, tooltip, resolved] : context.view<const UiTooltip, const UiResolved>()) {
         const bool above = found.isNull() || resolved.layer > foundLayer ||
                            (resolved.layer == foundLayer && resolved.depth >= foundDepth);
-        if (above && isOn(context, entity, point)) {
+        if (above && reachable(context, entity, modal) && isOn(context, entity, point)) {
             found = entity;
             foundLayer = resolved.layer;
             foundDepth = resolved.depth;
@@ -210,17 +255,20 @@ void uiWidgetSystem(ecs::SystemContext& context) {
     auto& clicks = context.resource<ecs::Events<UiClicked>>();
 
     // The buttons that can be used, and the one under the mouse: buttons take the mouse by themselves. Only
-    // the options of an open dropdown can take the focus from the keyboard and gamepad.
+    // the options of an open dropdown can take the focus from the keyboard and gamepad, and only the buttons
+    // of an open modal are used at all, with the options of a dropdown open in it.
     const ecs::Entity dropdown = openDropdown(context);
+    const ecs::Entity modal = activeModal(context);
     state.candidates.clear();
     ecs::Entity hovered{};
     i16 hoveredLayer = 0;
     u16 hoveredDepth = 0;
     for (const auto& [entity, resolved, button] : context.view<const UiResolved, const UiButton>()) {
-        if (!resolved.visible || button.disabled) {
+        const bool option = !dropdown.isNull() && isOptionOf(context, entity, dropdown);
+        if (!resolved.visible || button.disabled || (!option && !reachable(context, entity, modal))) {
             continue;
         }
-        if (dropdown.isNull() || isOptionOf(context, entity, dropdown)) {
+        if (dropdown.isNull() || option) {
             const Vec2 center = resolved.rect.position + (resolved.rect.size * 0.5F);
             state.candidates.push_back(
                 {.entity = entity, .center = Vec2{resolved.visual * Vec4{center, 0.0F, 1.0F}}});
@@ -598,7 +646,7 @@ void uiTooltipSystem(ecs::SystemContext& context) {
             target = focused;
         }
     } else {
-        target = tooltipUnder(context, context.resource<const UiPointer>().position);
+        target = tooltipUnder(context, context.resource<const UiPointer>().position, activeModal(context));
     }
     if (target != state.target) {
         state.target = target;
@@ -624,6 +672,47 @@ void uiTooltipSystem(ecs::SystemContext& context) {
         if (UiRect* rect = context.tryGet<UiRect>(each.tip)) {
             rect->visible = !shown.isNull() && each.tip == shown;
         }
+    }
+}
+
+void uiModalSystem(ecs::SystemContext& context) {
+    TESERRA_PROFILE_FUNCTION();
+    const UiScreen& screen = context.resource<const UiScreen>();
+    UiFocus& focus = context.resource<UiFocus>();
+    UiPointer& pointer = context.resource<UiPointer>();
+
+    // A modal the player dismisses closes before the others are looked at, and gives back the focus below.
+    // While a dropdown is open, cancel and presses belong to it.
+    const ecs::Entity active = activeModal(context);
+    const UiModal* modal = active.isNull() ? nullptr : context.tryGet<const UiModal>(active);
+    UiRect* rect = active.isNull() ? nullptr : context.tryGet<UiRect>(active);
+    if (modal != nullptr && rect != nullptr && openDropdown(context).isNull()) {
+        const bool cancelled = screen.cancel && modal->closeOnCancel;
+        const bool pressedOutside =
+            screen.mousePressed && modal->closeOnOutsidePress && !isOn(context, active, pointer.position);
+        if (cancelled || pressedOutside) {
+            rect->visible = false;
+            context.sendEvent(UiModalDismissed{.entity = active});
+        }
+    }
+
+    // The focus moves into a modal that opened and back out of one that closed.
+    for (auto [entity, each] : context.view<UiModal>()) {
+        const bool open = isOpen(context, entity);
+        if (open && !each.shown) {
+            each.returnFocus = focus.focused;
+            focus.focused = each.firstFocus;
+        } else if (!open && each.shown) {
+            if (!each.returnFocus.isNull() && context.isAlive(each.returnFocus)) {
+                focus.focused = each.returnFocus;
+            }
+            each.returnFocus = {};
+        }
+        each.shown = open;
+    }
+
+    if (!activeModal(context).isNull()) {
+        pointer.overUi = true;
     }
 }
 

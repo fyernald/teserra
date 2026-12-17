@@ -1,6 +1,7 @@
 // UI widgets (#432): button states and exactly one UiClicked per click or confirm, focus navigation over a
 // grid and a list, sliders by key and drag, progress bar trails, and nine-slice corners that keep their size.
 // Dropdowns (part of #592) open, pick and close with the mouse, the keyboard and the cancel input.
+// Modals (part of #592) keep the player inside a dialog or popup, close as asked and give the focus back.
 
 #include <teserra/scene/ui_widgets.hpp>
 
@@ -829,4 +830,200 @@ TEST_CASE("UI tooltips: the keyboard focus shows the tip of its button, and a pr
     fixture.screen().mousePressed = true;
     fixture.frame();
     CHECK_FALSE(shows(fixture, tip));
+}
+
+namespace {
+
+// A hidden panel of `size` at `position` on `layer`, with a UiModal.
+ecs::Entity modalOf(Fixture& fixture, Vec2 position, Vec2 size, i16 layer, const UiModal& modal = {}) {
+    const ecs::Entity panel = fixture.level.spawn();
+    UiRect rect = UiRect::anchored({0.0F, 0.0F}, position, size);
+    rect.layer = layer;
+    rect.visible = false;
+    fixture.level.add<UiRect>(panel, rect);
+    fixture.level.add<UiModal>(panel, modal);
+    return panel;
+}
+
+// A button inside `panel`, `offset` from its bottom-left corner.
+ecs::Entity buttonIn(Fixture& fixture, ecs::Entity panel, Vec2 offset) {
+    const ecs::Entity entity = fixture.button(offset);
+    setParent(fixture.level.world(), entity, panel);
+    return entity;
+}
+
+// Shows or hides `panel`, and lays it out as the game's frame would.
+void setShown(Fixture& fixture, ecs::Entity panel, bool shown) {
+    fixture.level.world().get<UiRect>(panel).visible = shown;
+    fixture.layout();
+}
+
+std::vector<ecs::Entity> dismissed(Fixture& fixture, ecs::EventCursor& cursor) {
+    std::vector<ecs::Entity> entities;
+    fixture.level.world().resource<ecs::Events<UiModalDismissed>>().read(
+        cursor, [&](const UiModalDismissed& event) { entities.push_back(event.entity); });
+    return entities;
+}
+
+} // namespace
+
+TEST_CASE(
+    "UI modals: a dialog keeps the mouse, keyboard and gamepad inside, and gives the focus back when it "
+    "closes",
+    "[scene][ui][modals]") {
+    Fixture fixture;
+    ecs::World& world = fixture.level.world();
+    const ecs::Entity opener = fixture.button({100.0F, 100.0F});
+    const ecs::Entity behind = fixture.button({100.0F, 300.0F});
+    const ecs::Entity tip = tipOf(fixture, {60.0F, 20.0F});
+    fixture.level.add<UiTooltip>(behind, UiTooltip{.tip = tip, .delay = 0.0F});
+    // The dialog spans x 400 to 800 and y 200 to 500; its buttons sit at (420, 220) and (520, 220).
+    const ecs::Entity dialog = modalOf(fixture, {400.0F, 200.0F}, {400.0F, 300.0F}, 1);
+    const ecs::Entity ok = buttonIn(fixture, dialog, {20.0F, 20.0F});
+    const ecs::Entity cancel = buttonIn(fixture, dialog, {120.0F, 20.0F});
+    world.get<UiModal>(dialog).firstFocus = ok;
+    fixture.mouse({900.0F, 650.0F});
+    fixture.layout();
+    world.resource<UiFocus>().focused = opener;
+    fixture.frame();
+    CHECK_FALSE(world.resource<UiPointer>().overUi);
+
+    setShown(fixture, dialog, true);
+    fixture.frame();
+    CHECK(world.get<UiModal>(dialog).shown);
+    CHECK(fixture.focused() == ok);
+    CHECK(world.resource<UiPointer>().overUi); // the game ignores the mouse everywhere
+
+    // The keyboard and gamepad stay among the dialog's buttons.
+    fixture.screen().navRight = true;
+    fixture.frame();
+    CHECK(fixture.focused() == cancel);
+    fixture.screen().navDown = true;
+    fixture.frame();
+    CHECK(fixture.focused() == cancel); // not the opener below
+    fixture.screen().navLeft = true;
+    fixture.frame();
+    CHECK(fixture.focused() == ok);
+
+    // The mouse reaches nothing behind it: no hover, no click, no tip.
+    click(fixture, {120.0F, 310.0F});
+    CHECK(fixture.stateOf(behind) == UiButtonState::Normal);
+    CHECK(fixture.clicks.empty());
+    CHECK_FALSE(shows(fixture, tip));
+    CHECK(fixture.focused() == ok);
+
+    // A click inside works; the game hides the dialog and the focus goes back to the opener.
+    click(fixture, {440.0F, 230.0F});
+    CHECK(fixture.clicks == std::vector<ecs::Entity>{ok});
+    setShown(fixture, dialog, false);
+    fixture.frame();
+    CHECK_FALSE(world.get<UiModal>(dialog).shown);
+    CHECK(fixture.focused() == opener);
+    fixture.mouse({120.0F, 310.0F});
+    fixture.frame();
+    CHECK(fixture.stateOf(behind) == UiButtonState::Hovered);
+    CHECK(shows(fixture, tip));
+}
+
+TEST_CASE("UI modals: cancel or a press outside dismisses a popup, and a dropdown open in it closes first",
+          "[scene][ui][modals]") {
+    Fixture fixture;
+    ecs::World& world = fixture.level.world();
+    const ecs::Entity opener = fixture.button({100.0F, 100.0F});
+    const ecs::Entity popup =
+        modalOf(fixture, {400.0F, 200.0F}, {200.0F, 200.0F}, 1, UiModal{.closeOnOutsidePress = true});
+    const ecs::Entity item = buttonIn(fixture, popup, {20.0F, 20.0F});
+    ecs::EventCursor cursor;
+    fixture.mouse({900.0F, 650.0F});
+    fixture.layout();
+    world.resource<UiFocus>().focused = opener;
+    fixture.frame();
+
+    // No first focus: it stays empty until the keyboard moves it, then cancel closes the popup.
+    setShown(fixture, popup, true);
+    fixture.frame();
+    CHECK(fixture.focused().isNull());
+    fixture.screen().navDown = true;
+    fixture.frame();
+    CHECK(fixture.focused() == item);
+    fixture.screen().cancel = true;
+    fixture.frame();
+    fixture.screen().cancel = false;
+    CHECK_FALSE(world.get<UiRect>(popup).visible);
+    CHECK(fixture.focused() == opener);
+    CHECK(dismissed(fixture, cursor) == std::vector<ecs::Entity>{popup});
+
+    // A press inside keeps it; a press outside closes it.
+    setShown(fixture, popup, true);
+    fixture.frame();
+    fixture.mouse({420.0F, 300.0F});
+    fixture.screen().mousePressed = true;
+    fixture.frame();
+    CHECK(world.get<UiRect>(popup).visible);
+    fixture.mouse({900.0F, 650.0F});
+    fixture.screen().mousePressed = true;
+    fixture.frame();
+    CHECK_FALSE(world.get<UiRect>(popup).visible);
+    CHECK(dismissed(fixture, cursor) == std::vector<ecs::Entity>{popup});
+
+    // While a dropdown in it is open, cancel closes the dropdown and leaves the popup open.
+    const ecs::Entity field = buttonIn(fixture, popup, {20.0F, 100.0F});
+    fixture.level.add<UiDropdown>(field, UiDropdown{.open = true});
+    setShown(fixture, popup, true);
+    fixture.frame();
+    fixture.screen().cancel = true;
+    fixture.frame();
+    CHECK_FALSE(world.get<UiDropdown>(field).open);
+    CHECK(world.get<UiRect>(popup).visible);
+    fixture.frame();
+    fixture.screen().cancel = false;
+    CHECK_FALSE(world.get<UiRect>(popup).visible);
+    CHECK(dismissed(fixture, cursor) == std::vector<ecs::Entity>{popup});
+
+    // A dialog that asks for its own close button ignores cancel.
+    world.get<UiModal>(popup).closeOnCancel = false;
+    setShown(fixture, popup, true);
+    fixture.frame();
+    fixture.screen().cancel = true;
+    fixture.frame();
+    fixture.screen().cancel = false;
+    CHECK(world.get<UiRect>(popup).visible);
+    CHECK(dismissed(fixture, cursor).empty());
+}
+
+TEST_CASE("UI modals: of two open, the one on top is in use until it closes", "[scene][ui][modals]") {
+    Fixture fixture;
+    ecs::World& world = fixture.level.world();
+    const ecs::Entity dialog = modalOf(fixture, {400.0F, 200.0F}, {400.0F, 300.0F}, 1);
+    const ecs::Entity save = buttonIn(fixture, dialog, {20.0F, 20.0F});
+    world.get<UiModal>(dialog).firstFocus = save;
+    const ecs::Entity confirm = modalOf(fixture, {850.0F, 400.0F}, {200.0F, 100.0F}, 2);
+    const ecs::Entity yes = buttonIn(fixture, confirm, {10.0F, 10.0F});
+    world.get<UiModal>(confirm).firstFocus = yes;
+    ecs::EventCursor cursor;
+    fixture.mouse({900.0F, 650.0F});
+    fixture.layout();
+    setShown(fixture, dialog, true);
+    fixture.frame();
+    REQUIRE(fixture.focused() == save);
+
+    setShown(fixture, confirm, true);
+    fixture.frame();
+    CHECK(fixture.focused() == yes);
+    fixture.screen().navLeft = true;
+    fixture.frame();
+    CHECK(fixture.focused() == yes); // the dialog under it is out of reach
+    fixture.mouse({440.0F, 230.0F});
+    fixture.frame();
+    CHECK(fixture.stateOf(save) == UiButtonState::Normal);
+
+    fixture.screen().cancel = true;
+    fixture.frame();
+    fixture.screen().cancel = false;
+    CHECK(dismissed(fixture, cursor) == std::vector<ecs::Entity>{confirm});
+    CHECK(world.get<UiRect>(dialog).visible);
+    CHECK(fixture.focused() == save);
+    fixture.layout();
+    fixture.frame();
+    CHECK(fixture.stateOf(save) == UiButtonState::Hovered);
 }
