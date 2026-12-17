@@ -22,7 +22,7 @@ What the solution must do:
 
 ### Loaders that open their file
 
-- `detail::AssetLoaderBase::readsWholeFile(settings)`, true by default, tells the registry whether to read a file before calling the loader. A loader that returns false gets no bytes and opens the file itself with **`AssetLoadContext::openRead()`**, which opens it through the mount table (`MountTable::openRead()`).
+- `detail::AssetLoaderBase::readsWholeFile(settings)`, true by default, tells the registry whether to read a file before calling the loader. A loader that returns false gets no bytes and opens the file itself with **`AssetLoadContext::openRead()`**, which opens it through the mount table (`MountTable::openRead()`). The registry therefore reads an asset's sidecar before its file, not after it.
 - The audio loader returns false when the sidecar says `{"stream": true}`. Every other loader is unchanged.
 
 ### A clip streamed from disk

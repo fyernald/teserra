@@ -2,8 +2,9 @@
 // goes, with no allocation and no gap; loop points for every kind of clip; and the loader, which opens the
 // file instead of reading it whole.
 //
-// Files are WAVs of 16-bit samples, so a voice at the clip's own rate mixes their exact values (sample /
-// 32768).
+// Files are WAVs of 16-bit samples. A voice passes through the engine's resampler even at the clip's own
+// rate and pitch 1, which delays it by a few frames, so a streamed voice is held to what the engine mixes for
+// the same frames given whole (mixOf()), frame by frame.
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/assets/mount_table.hpp>
@@ -110,8 +111,30 @@ f32 left(std::span<const f32> mix, usize frame) {
 }
 
 // A saw of 512 frames that rises over the 16-bit range.
+constexpr u64 kSawPeriod = 512;
 i16 saw(u64 frame) {
-    return static_cast<i16>((static_cast<i32>(frame % 512) * 128) - 32'768);
+    return static_cast<i16>((static_cast<i32>(frame % kSawPeriod) * 128) - 32'768);
+}
+
+// The stereo mix of `mixFrames` frames that an engine at `sampleRate` makes for a mono clip whose frame i is
+// sampleAt(i), decoded whole: what a streamed voice of the same frames must mix.
+std::vector<f32> mixOf(u32 sampleRate, usize clipFrames, usize mixFrames,
+                       const std::function<i16(u64)>& sampleAt) {
+    std::vector<f32> samples(clipFrames);
+    for (usize frame = 0; frame < clipFrames; ++frame) {
+        samples[frame] = valueOf(sampleAt(frame));
+    }
+    const auto engine = offlineEngine(sampleRate);
+    REQUIRE_FALSE(engine->play(*AudioClip::create(sampleRate, 1, samples)).isNull());
+    std::vector<f32> mix(mixFrames * 2);
+    engine->render(mix);
+    return mix;
+}
+
+// What the engine mixes at `frame` of an endless saw, from `reference`, a mix of mixOf(saw) at least three
+// periods long: the saw repeats, so frame f mixes as the frame of the second period with f's phase.
+f32 sawMixAt(std::span<const f32> reference, u64 frame) {
+    return left(reference, static_cast<usize>(kSawPeriod + (frame % kSawPeriod)));
 }
 
 } // namespace
@@ -130,29 +153,30 @@ TEST_CASE("AudioClip::streamFromFile: ten minutes play from a small buffer, with
     CHECK(clip.samples().empty());
     CHECK(clip.frameCount() == kFrames);
 
+    const std::vector<f32> reference = mixOf(kRate, 3 * kSawPeriod, 3 * kSawPeriod, saw);
     const auto engine = offlineEngine(kRate);
     REQUIRE_FALSE(engine->play(clip).isNull());
     std::vector<f32> mix(kChunk * 2);
     engine->render(mix); // the voice's first chunk
-    CHECK(left(mix, 300) == Approx(valueOf(saw(300))));
+    CHECK(left(mix, 300) == Approx(left(reference, 300)).margin(1e-6));
 
     const test::AllocationCounter allocations;
     bool exact = true;
     for (u64 start = kChunk; start < kFrames; start += kChunk) {
         engine->render(mix);
-        // A sample a chunk, away from the saw's drop, where every resampler keeps the value.
+        // A sample a chunk, at a phase of the saw that moves from chunk to chunk.
         const u64 frame = start + ((start / kChunk) % 400) + 50;
-        exact = exact && left(mix, frame - start) == Approx(valueOf(saw(frame))).margin(1e-6);
+        exact = exact && left(mix, frame - start) == Approx(sawMixAt(reference, frame)).margin(1e-6);
     }
     CHECK(allocations.count() == 0);
     CHECK(exact);
-    CHECK(left(mix, kChunk - 10) == Approx(valueOf(saw(kFrames - 10))));
+    CHECK(left(mix, kChunk - 10) == Approx(sawMixAt(reference, kFrames - 10)).margin(1e-6));
     CHECK(engine->streamUnderrunFrames() == 0);
 
     // The file was read once, a part at a time: the header again for the voice, and no read near its size.
     CHECK(counts->bytes >= fileSize);
-    CHECK(counts->bytes < fileSize + (64 * 1'024));
-    CHECK(counts->largestRead <= 64 * 1'024);
+    CHECK(counts->bytes < fileSize + (u64{64} * 1'024));
+    CHECK(counts->largestRead <= u64{64} * 1'024);
 
     // It ends with the file.
     engine->render(mix);
@@ -184,17 +208,26 @@ TEST_CASE("AudioClip::withLoopStart: a looping voice plays the intro once, then 
     CHECK(looped.loopStart() == kLoopStart);
     CHECK(clip.loopStart() == 0);
 
+    constexpr usize kMixFrames = 400;
     const auto engine = offlineEngine(kRate);
     REQUIRE_FALSE(engine->play(looped, {.loop = true}).isNull());
-    std::vector<f32> mix(400 * 2);
+    std::vector<f32> mix(kMixFrames * 2);
     engine->render(mix);
-    // Frames 0 to 99, then 60 to 99 from frame 100, 140, 180 and so on.
-    CHECK(left(mix, 30) == Approx(valueOf(ramp(30))));
-    CHECK(left(mix, 90) == Approx(valueOf(ramp(90))));
-    CHECK(left(mix, 110) == Approx(valueOf(ramp(70))));
-    CHECK(left(mix, 175) == Approx(valueOf(ramp(95))));
-    CHECK(left(mix, 385) == Approx(valueOf(ramp(65))));
     CHECK(engine->streamUnderrunFrames() == 0);
+
+    // The same as a clip of frames 0 to 99, then 60 to 99 over and over, played once.
+    const std::vector<f32> reference = mixOf(kRate, kMixFrames, kMixFrames, [&](u64 frame) {
+        return ramp(frame < kFrames ? frame : kLoopStart + ((frame - kFrames) % (kFrames - kLoopStart)));
+    });
+    usize first = kMixFrames; // the first frame that differs
+    for (usize frame = 0; frame < kMixFrames && first == kMixFrames; ++frame) {
+        if (left(mix, frame) != Approx(left(reference, frame)).margin(1e-6)) {
+            first = frame;
+        }
+    }
+    CHECK(first == kMixFrames);
+    // It is not silence: frame 30 plays, and frame 110 plays frame 70 of the clip.
+    CHECK(left(mix, 110) > left(mix, 30));
 }
 
 TEST_CASE("AudioClip::withLoopStart: the loop start is a frame of the clip", "[audio][stream]") {
@@ -225,12 +258,13 @@ TEST_CASE("AudioClip::streamFromFile: a file that stops being readable ends the 
     // Readable for its header and about a second.
     const AudioClip clip = fromDisk(monoWav(kRate, u64{kRate} * 10, saw),
                                     std::make_shared<CountingReader::Counts>(), 44 + 16'000);
+    const std::vector<f32> reference = mixOf(kRate, 3 * kSawPeriod, 3 * kSawPeriod, saw);
     const auto engine = offlineEngine(kRate);
     REQUIRE_FALSE(engine->play(clip).isNull());
     std::vector<f32> mix(u64{kRate} * 3 * 2);
     const test::LogCapture logs;
     engine->render(mix);
-    CHECK(left(mix, 100) == Approx(valueOf(saw(100))));
+    CHECK(left(mix, 100) == Approx(left(reference, 100)).margin(1e-6));
     engine->update();
     CHECK(engine->voiceCount() == 0);
     const auto warnings = std::ranges::count_if(logs.records(), [](const test::CapturedLog& record) {
