@@ -20,8 +20,15 @@
 //   level.world().get<Animator>(hero).parameters.set("attack", true);     // a trigger: used up by its
 //   transition
 //
-// The AnimationPlayer's events (clip events such as the moment a blow lands) go off as in any clip. Needs the
-// assets module (the clips are property clips).
+// A state can play a skeletal clip instead of a property clip, or both at once (a run that bends the legs and
+// moves the shadow): the Animator starts the skeletal clip on the entity's SkeletalPlayer, with the same
+// crossfade, and a state that waits for the end waits for both of its clips.
+//
+//   const u32 walk = def->addState("walk", std::make_shared<SkeletalClip>(*walkClip));
+//   level.add<SkeletalPlayer>(hero);
+//
+// The players' events (clip events such as the moment a blow lands) go off as in any clip. Needs the assets
+// module (the clips are property clips and glTF animations).
 
 #include <teserra/core/types.hpp>
 #include <teserra/ecs/entity.hpp>
@@ -39,6 +46,8 @@ class SystemContext;
 }
 
 namespace teserra::scene {
+
+class SkeletalClip;
 
 /// The `from` of a transition that leaves every state.
 inline constexpr u32 kAnyAnimatorState = 0xFFFFFFFFU;
@@ -62,9 +71,15 @@ struct TransitionOptions {
     bool waitForEnd = false;
 };
 
+/// A state of an animator: the clips it plays, each on its own player of the entity. A state has at least
+/// one.
 struct AnimatorState {
+    /// What the state is called, as AnimatorDef::find() and Animator::stateName() give it.
     std::string name;
+    /// Played on the entity's AnimationPlayer; null for none.
     std::shared_ptr<const PropertyClip> clip;
+    /// Played on the entity's SkeletalPlayer; null for none.
+    std::shared_ptr<const SkeletalClip> skeletalClip;
     /// Multiplies the player's speed in this state.
     f32 speed = 1.0F;
 };
@@ -83,6 +98,12 @@ public:
     /// Adds a state that plays `clip` and returns its id, which is its index: the first is the one an
     /// animator starts in.
     u32 addState(std::string name, std::shared_ptr<const PropertyClip> clip, f32 speed = 1.0F);
+    /// Adds a state that plays a skeletal clip.
+    u32 addState(std::string name, std::shared_ptr<const SkeletalClip> skeletalClip, f32 speed = 1.0F);
+    /// Adds a state that plays a property clip and a skeletal clip together, at the same speed. Asserts that
+    /// it has at least one of them.
+    u32 addState(std::string name, std::shared_ptr<const PropertyClip> clip,
+                 std::shared_ptr<const SkeletalClip> skeletalClip, f32 speed = 1.0F);
     /// A transition from `from` (or kAnyAnimatorState) to `to`, in priority order: the transitions of the
     /// current state are tested in the order added, then the any-state ones (skipped when they lead to the
     /// state the animator is in). Asserts that the states exist.
@@ -125,9 +146,11 @@ struct AnimatorStateChanged {
 
 inline constexpr std::string_view kAnimatorSystemName = "teserra.animator";
 
-/// Enters the first state of every Animator, tests its transitions and starts the clip of the state it moves
-/// to on the entity's AnimationPlayer (crossfading when the transition asks). Registered by Scene in Update,
-/// before the property animation system.
+/// Enters the first state of every Animator, tests its transitions and starts the clips of the state it moves
+/// to on the entity's AnimationPlayer and SkeletalPlayer (crossfading when the transition asks). A player the
+/// entity lacks is skipped; a player whose new state has no clip of its kind stops, and what it showed last
+/// stays. An entity with neither player is left alone.
+/// Registered by Scene in Update, before the property and skeletal animation systems.
 void animatorSystem(ecs::SystemContext& context);
 
 } // namespace teserra::scene
