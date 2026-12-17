@@ -1,5 +1,5 @@
 // MountTable: schemes, resolving virtual paths, rejecting paths that would leave their mount, and reading
-// files through mounts.
+// files through mounts, whole or in parts.
 
 #include <teserra/assets/mount_table.hpp>
 
@@ -10,6 +10,7 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -180,6 +181,28 @@ TEST_CASE("MountTable: readFile() reads through the mount", "[assets][mount_tabl
         CHECK(errorCode(mounts.readFile("assets://../hero.png")) == ErrorCode::InvalidArgument);
         CHECK(files.reads().size() == 1);
     }
+}
+
+TEST_CASE("MountTable: openRead() opens a file through the mount for reads in parts",
+          "[assets][mount_table]") {
+    test::MemoryFileSystem files;
+    files.addTextFile("/game/assets/music/cave.ogg", "OggS....");
+    MountTable mounts{files};
+    REQUIRE(mounts.mount("assets", "/game/assets"));
+
+    Result<std::unique_ptr<platform::FileReader>> reader = mounts.openRead("assets://music/cave.ogg");
+    REQUIRE(reader.has_value());
+    CHECK((*reader)->size() == 8);
+    std::vector<std::byte> part(2);
+    REQUIRE((*reader)->read(1, part).has_value());
+    CHECK(part == std::vector<std::byte>{std::byte{'g'}, std::byte{'g'}});
+    CHECK(files.reads().empty()); // nothing was read whole
+
+    const Result<std::unique_ptr<platform::FileReader>> missing = mounts.openRead("assets://music/day.ogg");
+    REQUIRE_FALSE(missing.has_value());
+    CHECK(missing.error().code == ErrorCode::NotFound);
+    CHECK_THAT(missing.error().message, ContainsSubstring("Cannot open 'assets://music/day.ogg'"));
+    CHECK(errorCode(mounts.openRead("assets://../cave.ogg")) == ErrorCode::InvalidArgument);
 }
 
 TEST_CASE("Mount table: relative paths resolve against the file that names them", "[assets][mount]") {

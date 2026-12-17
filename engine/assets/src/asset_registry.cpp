@@ -188,6 +188,23 @@ Result<std::vector<std::byte>> AssetRegistry::readFile(std::string_view virtualP
     return m_config.mounts->readFile(virtualPath);
 }
 
+Result<std::unique_ptr<platform::FileReader>> AssetRegistry::openRead(std::string_view virtualPath) const {
+    if (m_config.mounts == nullptr) {
+        return fail(ErrorCode::Unsupported, Module::Assets,
+                    "The asset registry has no mount table to open '{}' with", virtualPath);
+    }
+    return m_config.mounts->openRead(virtualPath);
+}
+
+Result<std::vector<std::byte>> AssetRegistry::readForLoader(const detail::AssetLoaderBase& loader,
+                                                            std::string_view virtualPath,
+                                                            const AssetImportSettings& settings) const {
+    if (!loader.readsWholeFile(settings)) {
+        return std::vector<std::byte>{};
+    }
+    return readFile(virtualPath);
+}
+
 void AssetRegistry::addFallback(detail::AssetTypeId type, std::string_view pathSuffix,
                                 detail::ErasedObject fallback) {
     assertOwner("setFallback()");
@@ -242,6 +259,23 @@ Result<AssetImportSettings> parseImportSettings(std::span<const std::byte> bytes
     std::string unknown;
     Result<void> result;
     root.forEachMember([&](std::string_view key, JsonValue value) {
+        if (key == "loopStart") {
+            const std::optional<i64> frame = value.asInt();
+            if (!frame) {
+                result = fail(ErrorCode::InvalidData, Module::Assets,
+                              "Import settings '{}': 'loopStart' must be an integer, not {}", sidecarPath,
+                              value.typeName());
+                return false;
+            }
+            if (*frame < 0) {
+                result = fail(ErrorCode::InvalidData, Module::Assets,
+                              "Import settings '{}': 'loopStart' is a frame from the start, not {}",
+                              sidecarPath, *frame);
+                return false;
+            }
+            settings.loopStart = static_cast<u64>(*frame);
+            return true;
+        }
         bool* flag = nullptr;
         if (key == "srgb") {
             flag = &settings.srgb;
@@ -287,6 +321,10 @@ Result<AssetImportSettings> AssetRegistry::readImportSettings(std::string_view n
 
 Result<std::vector<std::byte>> AssetLoadContext::readFile(std::string_view virtualPath) const {
     return m_registry->readFile(virtualPath);
+}
+
+Result<std::unique_ptr<platform::FileReader>> AssetLoadContext::openRead(std::string_view virtualPath) const {
+    return m_registry->openRead(virtualPath);
 }
 
 void AssetRegistry::retain(AssetHandle handle) noexcept { // NOLINT(bugprone-exception-escape)

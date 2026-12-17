@@ -157,6 +157,17 @@ Result<std::vector<std::byte>> MountTable::readFile(std::string_view virtualPath
     return bytes;
 }
 
+Result<std::unique_ptr<platform::FileReader>> MountTable::openRead(std::string_view virtualPath) const {
+    TESERRA_TRY_ASSIGN(const std::string path, resolve(virtualPath));
+    Result<std::unique_ptr<platform::FileReader>> reader = m_fileSystem->openRead(path);
+    if (!reader) {
+        Error error = std::move(reader.error());
+        error.message = std::format("Cannot open '{}': {}", virtualPath, error.message);
+        return Unexpected(std::move(error));
+    }
+    return reader;
+}
+
 Result<void> MountTable::writeFile(std::string_view virtualPath, std::span<const std::byte> bytes) const {
     TESERRA_TRY_ASSIGN(const std::string path, resolve(virtualPath));
     Result<void> written = m_fileSystem->writeFile(path, bytes);

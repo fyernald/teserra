@@ -7,6 +7,7 @@
 //   (void)mounts.mount("assets", "C:/Games/Hunt/assets");
 //   mounts.resolve("assets://sprites/hero.png");    // "C:/Games/Hunt/assets/sprites/hero.png"
 //   mounts.readFile("assets://sprites/hero.png");   // its bytes
+//   mounts.openRead("assets://music/cave.ogg");     // a reader of parts of it (streamed music)
 //   mounts.resolve("assets://../save.dat");          // InvalidArgument: ".." cannot leave the mount
 //
 // A virtual path is "<scheme>://<relative path>". The relative path uses '/' ('\' counts as '/' too) and
@@ -19,6 +20,7 @@
 #include <teserra/platform/file_system.hpp>
 
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -59,6 +61,11 @@ public:
     /// The whole content of the file at `virtualPath`: resolve(), then FileSystem::readFile(). Its errors
     /// name the virtual path.
     [[nodiscard]] Result<std::vector<std::byte>> readFile(std::string_view virtualPath) const;
+
+    /// The file at `virtualPath` opened for reads at any offset: resolve(), then FileSystem::openRead(). For
+    /// files read in parts while they are used, such as music streamed from disk (ADR-0040). Its errors name
+    /// the virtual path; the reader's name the path in the file system.
+    [[nodiscard]] Result<std::unique_ptr<platform::FileReader>> openRead(std::string_view virtualPath) const;
 
     /// Replaces the content of the file at `virtualPath` with `bytes`: resolve(), then
     /// FileSystem::writeFile(), which writes `<file>.tmp` first and replaces the file with it. The mount's

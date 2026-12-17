@@ -61,6 +61,7 @@ using AssetHandle = Handle<struct AssetTag>;
 template <typename T>
 class Asset;
 class AssetRegistry;
+struct AssetImportSettings;
 
 namespace detail {
 
@@ -132,6 +133,15 @@ public:
     /// for every asset of that type; empty by default.
     [[nodiscard]] virtual std::string_view typeName() const { return {}; }
 
+    /// Whether the registry reads the whole file for load() and reload(). A loader that reads it in parts
+    /// while the asset is used (music streamed from disk) returns false for such settings: it then gets no
+    /// bytes, and opens the file itself (AssetLoadContext::openRead()), so a long file is never all in
+    /// memory. true by default.
+    [[nodiscard]] virtual bool readsWholeFile(const AssetImportSettings& settings) const {
+        static_cast<void>(settings);
+        return true;
+    }
+
 protected:
     AssetLoaderBase() = default;
     AssetLoaderBase(const AssetLoaderBase&) = default;
@@ -151,8 +161,12 @@ struct AssetImportSettings {
     bool srgb = true;
     /// Textures get a full mip chain, generated on the GPU.
     bool mipmaps = false;
-    /// Audio clips are streamed: decoded while they play instead of when they load (music).
+    /// Audio clips are streamed: read from disk and decoded while they play instead of when they load
+    /// (music, ADR-0040).
     bool stream = false;
+    /// Where a looping audio clip starts over, in frames (samples per channel) from its start: a track with
+    /// an intro loops its body only. 0 loops the whole clip.
+    u64 loopStart = 0;
 
     friend bool operator==(const AssetImportSettings&, const AssetImportSettings&) = default;
 };
@@ -193,6 +207,10 @@ public:
 
     /// The whole content of another file, read through the registry's mount points.
     [[nodiscard]] Result<std::vector<std::byte>> readFile(std::string_view virtualPath) const;
+
+    /// A file opened for reads at any offset through the registry's mount points (MountTable::openRead()):
+    /// the asset's own file for a loader that does not read it whole (AssetLoaderBase::readsWholeFile()).
+    [[nodiscard]] Result<std::unique_ptr<platform::FileReader>> openRead(std::string_view virtualPath) const;
 
 private:
     friend class AssetRegistry;
@@ -475,6 +493,12 @@ private:
                                                               std::string_view virtualPath) const;
     // Through the mount table, or Unsupported without one.
     [[nodiscard]] Result<std::vector<std::byte>> readFile(std::string_view virtualPath) const;
+    // Through the mount table, or Unsupported without one.
+    [[nodiscard]] Result<std::unique_ptr<platform::FileReader>> openRead(std::string_view virtualPath) const;
+    // The bytes a loader reads: the whole file, or none for a loader that reads it in parts.
+    [[nodiscard]] Result<std::vector<std::byte>> readForLoader(const detail::AssetLoaderBase& loader,
+                                                               std::string_view virtualPath,
+                                                               const AssetImportSettings& settings) const;
     // The settings of the sidecar of `normalizedPath`, or the defaults if it has none.
     [[nodiscard]] Result<AssetImportSettings> readImportSettings(std::string_view normalizedPath) const;
 
@@ -544,8 +568,8 @@ Asset<T> AssetRegistry::load(std::string_view virtualPath) {
         stamps = readStamps(normalized);
         TESERRA_TRY_ASSIGN(detail::AssetLoaderBase* const loader,
                            findLoader(detail::assetTypeId<T>(), virtualPath));
-        TESERRA_TRY_ASSIGN(const std::vector<std::byte> bytes, readFile(virtualPath));
         TESERRA_TRY_ASSIGN(const AssetImportSettings settings, readImportSettings(normalized));
+        TESERRA_TRY_ASSIGN(const std::vector<std::byte> bytes, readForLoader(*loader, virtualPath, settings));
         AssetLoadContext context(*this, normalized, settings);
         return static_cast<AssetLoader<T>*>(loader)->load(context, bytes);
     });
@@ -562,8 +586,8 @@ Result<void> AssetRegistry::reloadWithLoader(AssetRegistry& registry, AssetHandl
     TESERRA_TRY_ASSIGN(detail::AssetLoaderBase* const found,
                        registry.findLoader(detail::assetTypeId<T>(), path));
     auto* const loader = static_cast<AssetLoader<T>*>(found);
-    TESERRA_TRY_ASSIGN(const std::vector<std::byte> bytes, registry.readFile(path));
     TESERRA_TRY_ASSIGN(const AssetImportSettings settings, registry.readImportSettings(path));
+    TESERRA_TRY_ASSIGN(const std::vector<std::byte> bytes, registry.readForLoader(*loader, path, settings));
     AssetLoadContext context(registry, path, settings);
     // The object lives on the heap, so its address survives slots moving.
     if (auto* const asset = static_cast<T*>(registry.m_slots.get(handle).object.get())) {
