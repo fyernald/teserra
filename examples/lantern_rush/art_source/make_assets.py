@@ -47,7 +47,7 @@ def centered(frames, anchor):
 
 
 class Sheet:
-    """Regions packed in shelves into one texture, written as <name>.png and <name>.sheet.json."""
+    """Regions packed in shelves into one texture, written as <name>.png and <name>.tsheet."""
 
     def __init__(self, name, width=2048):
         self.name, self.width = name, width
@@ -75,14 +75,14 @@ class Sheet:
             texture.paste(image, place)
         texture.save(folder / f"{self.name}.png", optimize=True)
         document = {"texture": f"{self.name}.png", "pixelsPerUnit": CELL, "regions": regions}
-        (folder / f"{self.name}.sheet.json").write_text(json.dumps(document) + "\n", encoding="utf-8")
+        (folder / f"{self.name}.tsheet").write_text(json.dumps(document) + "\n", encoding="utf-8")
 
 
 def clip(folder, name, sheet, prefix, fps, mode="loop"):
-    document = {"sheet": f"{sheet}.sheet.json", "prefix": f"{prefix}_", "fps": fps}
+    document = {"sheet": f"{sheet}.tsheet", "prefix": f"{prefix}_", "fps": fps}
     if mode != "loop":
         document["mode"] = mode
-    (folder / f"{name}.anim.json").write_text(json.dumps(document) + "\n", encoding="utf-8")
+    (folder / f"{name}.tanim").write_text(json.dumps(document) + "\n", encoding="utf-8")
 
 
 def mirrored(frames):
