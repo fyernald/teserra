@@ -5,6 +5,10 @@
 namespace teserra::assets::detail {
 
 std::optional<std::string> DirectorySource::pathOf(std::string_view relative) const {
+    return fullPath(relative);
+}
+
+std::string DirectorySource::fullPath(std::string_view relative) const {
     std::string path;
     path.reserve(m_directory.size() + 1 + relative.size());
     path.append(m_directory);
@@ -14,11 +18,11 @@ std::optional<std::string> DirectorySource::pathOf(std::string_view relative) co
 }
 
 Result<std::vector<std::byte>> DirectorySource::read(std::string_view relative) {
-    return m_fileSystem->readFile(*pathOf(relative));
+    return m_fileSystem->readFile(fullPath(relative));
 }
 
 Result<platform::FileStamp> DirectorySource::stamp(std::string_view relative) {
-    return m_fileSystem->stamp(*pathOf(relative));
+    return m_fileSystem->stamp(fullPath(relative));
 }
 
 Result<std::vector<std::byte>> PackSource::read(std::string_view relative) {
