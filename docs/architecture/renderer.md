@@ -46,9 +46,9 @@ struct FramePacket {
     std::vector<RenderView> views;
     std::vector<SpriteDrawItem> sprites;
     std::vector<TilemapChunkDrawItem> tilemapChunks;
+    std::vector<MeshDrawItem> meshes;   // triangles of sprite vertices, in meshVertices and meshIndices
     DebugDrawList debug;
     std::vector<LightDrawItem> lights;  // 2D point lights, with ambient, lightScale, showLightBuffer
-    // future: meshes
 };
 ```
 
@@ -152,6 +152,14 @@ Terrains (`<teserra/scene/terrain.hpp>`, #712, part of #587): autotiling, so an 
 
 Wang sets (`<teserra/scene/terrain_wang.hpp>`, #729, part of #588): an artist's autotiling rule in Tiled becomes a `Terrain`. The Tiled loader reads the `wangsets` of a tileset (`TiledWangSet`: name, type edge, corner or mixed, the number of colors and the tiles with their `wangid`, the eight positions round a tile from the top, each 0 or a color; a bad set is refused naming the tileset, the set and the tile). `terrainFromWangSet(tileset, set, color)` builds the terrain of one color: an `edge` set becomes `Terrain::edges` and a `mixed` set `Terrain::blob`, each tile counting the positions that hold the color as the neighbors it wants, with global tile ids (`firstGid` plus the tile id); a tile that uses other colors as well is part of neither terrain, and the tile with no color is shared. A corner set is refused as not supported yet (its tiles are chosen by the corners of a cell, not by the cells round it), and a set with no tile for some combination errors naming it (`no tile with color 1 at: top, right, bottom`).
 
+## Meshes
+
+A mesh is a list of triangles drawn like a sprite (#589, [ADR-0038](../adr/0038-skeletal-animation-gltf.md#drawing)): the parts of a skinned character, which the scene layer moves on the CPU each frame. The frame packet holds the vertices of every mesh in `meshVertices` (`SpriteVertex`, in world space, as the batcher writes them) and their indices in `meshIndices` (`u32`, three per triangle, counted from the mesh's first vertex), and a `MeshDrawItem {firstVertex, vertexCount, firstIndex, indexCount, texture, blend, layer, sortDepth}` for each mesh.
+
+- **Order:** a mesh sorts with the sprites by `drawOrderKey(layer, sortDepth)`, the layer and depth half of the sprite sort key. It draws before the first sprite whose key is not lower than its own, so it goes under the sprites of its own layer and depth, splitting their batch where needed, and after the tilemap chunks of its layer. Meshes with equal keys keep the packet's order.
+- **Drawing:** the sprite pass uploads the vertices and indices that the meshes use once per frame, into the upload ring, and draws each mesh with one indexed draw, with `sprite_unlit`, the sprite sampler and the mesh's blend: no new shader, vertex layout or pipeline. Meshes are lit like sprites and are left out of a target they show, as sprites are. The pass binds the index buffer of the quads again only after a mesh, and a mesh's vertices only when the buffer or offset changes. A steady-state frame allocates nothing.
+- **Stats:** `SpritePassStats::meshes` counts the packet's meshes with triangles; their draws count in `drawCalls`.
+
 ## Materials, shaders and uniforms
 
 - A **Shader** asset (`renderer::Shader`, #81) is one compiled stage: the shader module of a `.tshader` blob and its stage; the blob carries the reflection. A material names its vertex and fragment shaders.
@@ -245,7 +253,7 @@ Text follows [ADR-0031](../adr/0031-text-msdf-fonts.md): fonts are MSDF glyph at
 - **Extraction** leaves out hidden lights, lights without intensity or radius, and lights whose square misses every view (`RenderExtraction::culledLights`). It folds intensity and flicker into the color and puts the rest in `FramePacket::lights` and `FramePacket::ambient`. Flicker is smooth value noise of the scene's game time, seeded by the entity, so it stops with the game and repeats between runs.
 - **When it runs:** when the packet has lights or an ambient other than white (`FramePacket::lit()`).
 - **The light buffer** is one `Rgba16Float` texture per view of the scene target, `bufferScale` (0.5) of the view's size, cleared to the ambient color. The sprite pass renders it before the scene's render pass, in a `Lights` debug group: every light is one instance (32 bytes) drawn as a square that adds `color × (1 − distance / radius)^falloff`.
-- **Applying it:** within a view the lit sprites and tilemap chunks draw first, then one full-view multiply by the buffer (`Light apply` debug group; the target's alpha is kept), then the **emissive** sprites. `emissive` is a field of `SpriteRenderer`, `Text`, `ParticleEmitter` and `SpriteDrawItem`. Emissive sprites therefore draw above every lit one, whatever their layers: bolts, embers, glows.
+- **Applying it:** within a view the lit sprites, tilemap chunks and meshes draw first, then one full-view multiply by the buffer (`Light apply` debug group; the target's alpha is kept), then the **emissive** sprites. `emissive` is a field of `SpriteRenderer`, `Text`, `ParticleEmitter` and `SpriteDrawItem`. Emissive sprites therefore draw above every lit one, whatever their layers: bolts, embers, glows.
 - **Pixel-art lights** (#460): `AmbientLight::pixelated` draws the light buffer with one texel per art pixel (the scene's `PixelSnap` gives the size) and samples it nearest, so light falls on pixel art in squares. The buffer covers a grid fixed in the world (`renderer::pixelLightGrid()`), drawn through a camera of its own and applied as that rectangle of the world, so nothing shimmers as the camera moves, and its size stays the same while the camera only moves. `bands` gives each light's falloff that many steps and `dither` mixes neighboring steps with a Bayer 4x4 pattern that is also fixed in the world. In the packet these are `lightPixelsPerUnit` (0 = off), `lightBands` and `lightDither`. Without a `PixelSnap`, and in views that are not orthographic and facing the z = 0 plane, lights are smooth; a view wider than 4,096 texels gets texels twice as large. The pipelines are separate, so with it off a frame is drawn as before.
 - **Not lit:** camera render targets (a minimap stays readable), the UI view and debug lines.
 - **Limits:** no shadows or normal maps. Unless the scene target is [HDR](#post-processing), it holds at most 1 a channel, so the buffer counts as at most 1 when applied: lights reveal colors, they do not overexpose them, and lights over a white ambient change nothing visible. If the lighting pipelines cannot be created, the error is logged and frames are drawn unlit.
