@@ -379,8 +379,8 @@ TEST_CASE("NavMeshPathFinder: a way around a wall turns only at its corner", "[s
     CHECK(way[0] == Vec2{5.0F, 8.0F});
     CHECK(way[1] == Vec2{6.0F, 8.0F});
     CHECK(way[2] == Vec2{10.0F, 1.0F});
-    CHECK(finder.corridor().front() == *mesh.polygonAt({1.0F, 1.0F}));
-    CHECK(finder.corridor().back() == *mesh.polygonAt({10.0F, 1.0F}));
+    CHECK(mesh.polygonAt({1.0F, 1.0F}) == finder.corridor().front());
+    CHECK(mesh.polygonAt({10.0F, 1.0F}) == finder.corridor().back());
 
     const NavMesh wide = NavMesh::fromGrid(grid, {.agentRadius = 0.5F});
     REQUIRE(finder.find(wide, {1.0F, 1.0F}, {10.0F, 1.0F}, way));
@@ -417,9 +417,10 @@ TEST_CASE("NavMeshPathFinder: points off the mesh walk from and to its nearest p
     REQUIRE(finder.find(mesh, {1.0F, 1.0F}, {3.5F, 3.5F}, way));
     // The middle of the blocked cell is half a cell from each side: the way ends on one of them.
     const std::optional<NavMeshPoint> end = mesh.nearest({3.5F, 3.5F});
-    REQUIRE(end);
-    CHECK(way.back() == end->position);
-    CHECK(math::length(end->position - Vec2{3.5F, 3.5F}) == Approx(0.5F));
+    REQUIRE(end.has_value());
+    const Vec2 nearest = end.value_or(NavMeshPoint{}).position;
+    CHECK(way.back() == nearest);
+    CHECK(math::length(nearest - Vec2{3.5F, 3.5F}) == Approx(0.5F));
 
     REQUIRE(finder.find(mesh, {-2.0F, 1.0F}, {1.0F, 1.0F}, way));
     CHECK(way == std::vector<Vec2>{{1.0F, 1.0F}});
@@ -454,6 +455,7 @@ TEST_CASE("NavMeshPathFinder: once warmed up, a search allocates nothing", "[sce
     NavMeshPathFinder finder;
     std::vector<Vec2> way;
     std::vector<std::pair<Vec2, Vec2>> trips;
+    trips.reserve(64);
     for (int i = 0; i < 64; ++i) {
         trips.emplace_back(randomFreePoint(random, grid), randomFreePoint(random, grid));
     }
