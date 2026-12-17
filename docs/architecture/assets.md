@@ -251,7 +251,19 @@ An exported game ships each mount point's files in one pack file ([ADR-0035](../
 - **Writing:** `writePack(files)` takes `PackInput`s (`{path, bytes, compress}`) and returns the pack's bytes. A file is compressed only when that makes it at least an eighth smaller; `compress = false` stores it as it is, for formats that are compressed already (PNG, OGG, fonts) and for files read in ranges. The output depends only on the files: entries are sorted and the settings are fixed, so the same files give the same bytes. An invalid path, a path longer than 65535 bytes or a path given twice (`\` counts as `/`) is `InvalidArgument`.
 - **Reading:** `PackFile::open(fileSystem, path)` opens the file with `FileSystem::openRead()`, keeps it open and reads the table of contents. `find(path)` returns an entry or `nullptr`, `read(entry)` and `readFile(path)` its content, `entries()` all of them. A file that is not a pack, a pack of another version and a table that is truncated, unsorted, lists a path twice or an unknown codec, or points outside the file are `InvalidData` with the pack's name; so is an LZ4 block that does not decompress to its size. Debug builds check an entry's hash on every read; `verify()` checks every entry in any build, for the pack tool.
 - **Not protection:** a pack is neither encrypted nor signed.
-- **Not yet** (the rest of #585): the App mounting `assets.tpak` by itself, `AppConfig::mods`, the `teserra_pack` tool, `teserra_pack_assets()` and the export target.
+- **Mounting:** the App mounts `<executable dir>/assets.tpak` as `assets://` if the file exists, and the `assets` directory otherwise; the same for `engine.tpak` and `engine://`. `AppConfig::mounts` may name a pack for any scheme with a path that ends in `.tpak` (a listed pack that is missing or damaged fails initialization), so a development build and an export run the same code.
+- **The tool:** `teserra_pack create|list|extract|verify` ([build and CI](../guides/build-and-ci.md#pack-tool)) writes and inspects packs, with the policy of what is stored as it is (compressed formats and files streamed by their sidecar).
+- **In CMake:** `teserra_pack_assets(target)` ([build and CI](../guides/build-and-ci.md#using-teserra-in-your-game)) makes `assets.tpak` next to the target's executable as a build step.
+- **Export:** the game template's `export` preset packs its assets, a CI step builds and runs it on Windows and Linux, and the [export guide](../guides/exporting-a-game.md) walks through it.
+
+## Mods
+
+`AppConfig::mods` ([ADR-0035](../adr/0035-pack-files-and-mods.md)) is the game's choice about players changing its files.
+
+- **`ModPolicy::Disabled`** (the default): `assets://` is read from what the game ships, its pack in an export. A loose `mods` or `assets` folder next to the executable that the game did not mount is never read.
+- **`ModPolicy::Enabled`:** if `<executable dir>/mods` exists, the App adds it over `assets://` (`MountTable::overlay()`), so a file there replaces the file of the same path and a new path adds one. Players copy files into the folder and need no tool. `MountTable::directory("assets")` is then the mods folder, which is also where `writeFile()` writes.
+- **Only files:** `engine://` is never modded, because the engine's shaders and fonts must match its binary, and no code is loaded; scripting is a separate decision ([ADR-0014](../adr/0014-scripting-deferred.md)).
+- **Not protection:** a policy of `Disabled` only stops the engine from reading loose files; it does not stop a player from rewriting the pack.
 
 ## Save data
 
