@@ -197,7 +197,7 @@ TEST_CASE("AudioClipLoader: clips load as assets, streamed when the sidecar says
     const std::vector<f32> samples(480, 0.5F);
     files.addFile("/game/assets/coin.wav", writeWav(WavFormat::Pcm16, 48'000, 1, samples));
     files.addFile("/game/assets/music.ogg", readFixture("tone.ogg"));
-    files.addTextFile("/game/assets/music.ogg.asset.json", R"({"stream": true})");
+    files.addTextFile("/game/assets/music.ogg.tmeta", R"({"stream": true})");
 
     const assets::Asset<AudioClip> coin = registry.load<AudioClip>("assets://coin.wav");
     REQUIRE(coin.isLoaded());
