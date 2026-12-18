@@ -32,7 +32,7 @@ public:
             addBinding(buffer, BindingType::UniformBuffer);
         }
         for (const spirv_cross::Resource& buffer : resources.storage_buffers) {
-            addBinding(buffer, BindingType::StorageBuffer);
+            addStorageBuffer(buffer);
         }
         for (const spirv_cross::Resource& texture : resources.sampled_images) {
             addBinding(texture, BindingType::SampledTexture);
@@ -104,6 +104,19 @@ private:
         reject(resources.atomic_counters, "an atomic counter, which v1 cannot bind");
         reject(resources.subpass_inputs, "a subpass input, which v1 cannot bind");
         reject(resources.acceleration_structures, "an acceleration structure, which v1 cannot bind");
+    }
+
+    // A `readonly` block is a StorageBuffer; one the shader may write is a ReadWriteStorageBuffer, which only
+    // compute shaders can have (ADR-0043).
+    void addStorageBuffer(const spirv_cross::Resource& buffer) {
+        const bool readOnly = m_compiler.get_buffer_block_flags(buffer.id).get(spv::DecorationNonWritable);
+        if (!readOnly && m_stage != ShaderStage::Compute) {
+            error("'" + buffer.name +
+                  "' is a storage buffer the shader may write; only compute shaders write storage buffers, "
+                  "so declare it readonly");
+            return;
+        }
+        addBinding(buffer, readOnly ? BindingType::StorageBuffer : BindingType::ReadWriteStorageBuffer);
     }
 
     void addBinding(const spirv_cross::Resource& resource, BindingType type) {

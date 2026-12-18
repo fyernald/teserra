@@ -247,6 +247,7 @@ Result<MaterialLayout> MaterialLayout::fromReflection(std::span<const rhi::Shade
                     layout.textures.push_back({.name = binding.name, .binding = binding.binding});
                     break;
                 case rhi::BindingType::StorageBuffer:
+                case rhi::BindingType::ReadWriteStorageBuffer:
                     return Unexpected(invalidData(std::format(
                         "Set 2 has a storage buffer ('{}'), which materials do not support", binding.name)));
             }
@@ -452,7 +453,7 @@ void MaterialInstance::flush() const {
 // Loaders
 
 std::span<const std::string_view> MaterialLoader::extensions() const {
-    static constexpr std::array<std::string_view, 1> kExtensions{"json"};
+    static constexpr std::array<std::string_view, 2> kExtensions{"tmat", "json"};
     return kExtensions;
 }
 
@@ -532,7 +533,7 @@ Result<Material> MaterialLoader::load(assets::AssetLoadContext& context, std::sp
 }
 
 std::span<const std::string_view> MaterialInstanceLoader::extensions() const {
-    static constexpr std::array<std::string_view, 1> kExtensions{"json"};
+    static constexpr std::array<std::string_view, 2> kExtensions{"tmatinst", "json"};
     return kExtensions;
 }
 

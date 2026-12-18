@@ -18,6 +18,7 @@
 #include <format>
 #include <iterator>
 #include <memory>
+#include <span>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -164,6 +165,18 @@ TEST_CASE("Sprite pass: steady-state frames create nothing and allocate nothing"
     for (u32 i = 0; i < 1000; ++i) {
         scene.packet.sprites.push_back({.texture = scene.textures[i % 16]});
     }
+    // Meshes between them, uploaded every frame.
+    for (u32 i = 0; i < 16; ++i) {
+        const auto first = static_cast<u32>(scene.packet.meshVertices.size());
+        scene.packet.meshVertices.resize(first + 4);
+        scene.packet.meshes.push_back({.firstVertex = first,
+                                       .vertexCount = 4,
+                                       .firstIndex = 0,
+                                       .indexCount = 6,
+                                       .texture = scene.textures[i],
+                                       .sortDepth = static_cast<f32>(i)});
+    }
+    scene.packet.meshIndices = {0, 1, 2, 0, 2, 3};
     const auto frame = [&] {
         scene.device->beginFrame();
         rhi::CommandList& commands = scene.device->acquireCommandList();
@@ -491,4 +504,111 @@ TEST_CASE("2D lighting: pixel-art lights draw their own way, and moving creates 
     scene.packet.lightPixelsPerUnit = 8.0F;
     frame(0.0F);
     CHECK(scene.device->liveObjectCount() >= objects);
+}
+
+namespace {
+
+// Adds a mesh of `indices` (counting from its first vertex) over `vertexCount` vertices to `packet`.
+void addMesh(FramePacket& packet, MeshDrawItem mesh, u32 vertexCount, std::span<const u32> indices) {
+    mesh.firstVertex = static_cast<u32>(packet.meshVertices.size());
+    mesh.vertexCount = vertexCount;
+    mesh.firstIndex = static_cast<u32>(packet.meshIndices.size());
+    mesh.indexCount = static_cast<u32>(indices.size());
+    packet.meshVertices.resize(packet.meshVertices.size() + vertexCount);
+    packet.meshIndices.insert(packet.meshIndices.end(), indices.begin(), indices.end());
+    packet.meshes.push_back(mesh);
+}
+
+constexpr std::array<u32, 6> kQuad{0, 1, 2, 0, 2, 3};
+constexpr std::array<u32, 3> kTriangle{0, 1, 2};
+
+} // namespace
+
+TEST_CASE("Sprite pass: meshes draw between the sprites by layer and depth", "[renderer][sprites][meshes]") {
+    Scene scene(3);
+    const rhi::TextureHandle hero = scene.textures[0];
+    const rhi::TextureHandle body = scene.textures[1];
+    const rhi::TextureHandle tiles = scene.textures[2];
+    const rhi::BufferHandle chunkVertices = *scene.device->createBuffer(
+        {.sizeInBytes = 4096, .usage = rhi::BufferUsage::Vertex | rhi::BufferUsage::CopyDst});
+    // Sprites of one texture: one batch that the meshes and the chunk split.
+    scene.packet.sprites = {{.texture = hero, .layer = 0, .sortDepth = 0.0F},
+                            {.texture = hero, .layer = 0, .sortDepth = 2.0F},
+                            {.texture = hero, .layer = 1, .sortDepth = 0.0F}};
+    scene.packet.tilemapChunks = {
+        {.vertexBuffer = chunkVertices, .quadCount = 2, .texture = tiles, .layer = 1}};
+    // Given out of order. The mesh at the second sprite's layer and depth draws before it; the one of layer
+    // 1 after that layer's chunk; the one without triangles not at all.
+    addMesh(scene.packet, {.texture = body, .layer = 1, .sortDepth = -5.0F}, 4, kQuad);
+    addMesh(scene.packet, {.texture = body, .layer = 0, .sortDepth = 2.0F}, 3, kTriangle);
+    addMesh(scene.packet, {.texture = body, .layer = 0, .sortDepth = 1.0F}, 4, kQuad);
+    addMesh(scene.packet, {.texture = body, .layer = 0, .sortDepth = 1.5F}, 3, {});
+
+    const std::vector<std::string> lines = scene.render();
+    CHECK(linesStartingWith(lines, "DrawIndexed") ==
+          std::vector<std::string>{
+              "DrawIndexed indexCount=6 instanceCount=1 firstIndex=0 vertexOffset=0 firstInstance=0",
+              "DrawIndexed indexCount=6 instanceCount=1 firstIndex=9 vertexOffset=7 firstInstance=0",
+              "DrawIndexed indexCount=3 instanceCount=1 firstIndex=6 vertexOffset=4 firstInstance=0",
+              "DrawIndexed indexCount=6 instanceCount=1 firstIndex=0 vertexOffset=4 firstInstance=0",
+              "DrawIndexed indexCount=12 instanceCount=1 firstIndex=0 vertexOffset=0 firstInstance=0",
+              "DrawIndexed indexCount=6 instanceCount=1 firstIndex=0 vertexOffset=0 firstInstance=0",
+              "DrawIndexed indexCount=6 instanceCount=1 firstIndex=0 vertexOffset=8 firstInstance=0",
+          });
+    // Meshes index 32-bit indices of their own; the quads 16-bit ones, bound again after a mesh.
+    const std::vector<std::string> indexBuffers = linesStartingWith(lines, "BindIndexBuffer");
+    REQUIRE(indexBuffers.size() == 5);
+    for (usize bound = 0; bound < indexBuffers.size(); ++bound) {
+        CHECK(indexBuffers[bound].find(bound % 2 == 0 ? "Uint16" : "Uint32") != std::string::npos);
+    }
+    CHECK(scene.sprites->stats().meshes == 3);
+    CHECK(scene.sprites->stats().drawCalls == 7);
+    scene.device->destroy(chunkVertices);
+}
+
+TEST_CASE("Sprite pass: meshes draw without sprites, from one upload of their vertices and indices",
+          "[renderer][sprites][meshes]") {
+    Scene scene(2);
+    addMesh(scene.packet, {.texture = scene.textures[0]}, 4, kQuad);
+    addMesh(scene.packet, {.texture = scene.textures[0], .sortDepth = 1.0F}, 3, kTriangle);
+    addMesh(scene.packet, {.texture = scene.textures[1], .blend = SpriteBlend::Additive, .sortDepth = 3.0F},
+            3, kTriangle);
+
+    const std::vector<std::string> lines = scene.render();
+    CHECK(countStartingWith(lines, "DrawIndexed") == 3);
+    CHECK(countStartingWith(lines, "BindVertexBuffer") == 1);
+    CHECK(countStartingWith(lines, "BindIndexBuffer") == 1);
+    CHECK(countStartingWith(lines, "BindGroup index=2") == 2);
+    CHECK(countStartingWith(lines, "BindPipeline") == 2); // alpha, then additive
+    CHECK(scene.sprites->stats().meshes == 3);
+    CHECK(scene.sprites->stats().drawCalls == 3);
+}
+
+TEST_CASE("Sprite pass: a mesh showing a target is not drawn into that target",
+          "[renderer][meshes][targets]") {
+    Scene scene(1);
+    const RenderTargetHandle minimap = *scene.renderer->createRenderTarget({.size = {32, 32}});
+    const rhi::TextureHandle minimapColor = scene.renderer->renderTarget(minimap)->texture;
+    addMesh(scene.packet, {.texture = scene.textures[0]}, 3, kTriangle);
+    addMesh(scene.packet, {.texture = minimapColor, .layer = 1}, 3, kTriangle);
+    scene.packet.views = {RenderView{.target = minimap}, RenderView{.order = 1}};
+
+    // The minimap's view draws only the other mesh; the scene's view draws both.
+    CHECK(countStartingWith(scene.render(), "DrawIndexed") == 3);
+    scene.sprites->forgetTexture(minimapColor);
+    scene.renderer->destroyRenderTarget(minimap);
+}
+
+TEST_CASE("2D lighting: meshes are lit, drawn before the lights are applied", "[renderer][lights][meshes]") {
+    Scene scene(2);
+    scene.packet.sprites = {{.texture = scene.textures[0], .layer = 5, .emissive = true}};
+    addMesh(scene.packet, {.texture = scene.textures[1], .layer = 9}, 4, kQuad);
+    scene.packet.lights = {{.radius = 2.0F}};
+
+    const std::vector<std::string> draws = linesStartingWith(scene.render(), "Draw");
+    REQUIRE(draws.size() == 4);
+    CHECK(draws[0].starts_with("Draw vertexCount=6"));                        // the light, into its buffer
+    CHECK(draws[1].find("firstIndex=0 vertexOffset=0") != std::string::npos); // the mesh, though higher
+    CHECK(draws[2].starts_with("Draw vertexCount=3"));                        // the buffer over the view
+    CHECK(draws[3].starts_with("DrawIndexed indexCount=6"));                  // the emissive sprite
 }

@@ -42,6 +42,10 @@ struct RenderExtraction {
     /// Where the render targets of cameras (Camera::target) come from, set by the App: their sizes give the
     /// views' aspect ratios. Cameras with a target are left out without it, or when their target is gone.
     const renderer::Renderer* renderer = nullptr;
+    /// Whether the scene's own effects (PostProcess: bloom, color grade, vignette, chromatic aberration and
+    /// distortion) are drawn, set by the App from its console variable `render.post` (#611). Fades and color
+    /// vision are drawn either way.
+    bool postEffects = true;
     /// The frame's views (one per Camera with a GlobalTransform) and visible sprites, refilled by every
     /// Extract. Views with the same Camera::order render in an unspecified order.
     renderer::FramePacket packet;
@@ -55,6 +59,8 @@ struct RenderExtraction {
     usize culledSprites = 0;
     /// Visible lights left out this frame because they reached no view.
     usize culledLights = 0;
+    /// Visible skinned models (SkinnedMeshRenderer) left out this frame because they were outside every view.
+    usize culledMeshes = 0;
 
     /// Where tilemap chunks are built, set by the App (its renderer's device); without one, tilemaps are not
     /// extracted.
@@ -74,6 +80,8 @@ struct RenderExtraction {
     std::vector<const renderer::Font*> fontChain;
     /// The data of `fontChain`, in the same order. Reused.
     std::vector<const renderer::FontData*> fontDataChain;
+    /// The joints' skin matrices of the model being skinned (skinningSystem()); reused.
+    std::vector<Mat4> skinMatrices;
 };
 
 /// `world` moved so that its translation's x and y are whole multiples of 1 / pixelsPerUnit.

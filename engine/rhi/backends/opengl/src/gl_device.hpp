@@ -94,6 +94,25 @@ struct GlPipeline {
     }
 };
 
+/// A compute pipeline: its own program, and the layout that binding it applies (ADR-0043).
+struct GlComputePipeline {
+    GLuint program = 0;
+    ShaderModuleHandle shader{};
+    /// Whether its layout has a read-write storage buffer, so dispatches with it need a memory barrier.
+    bool writesStorage = false;
+    // The layout the pipeline was created with: its groups for validation, its push-constant range for
+    // dispatches.
+    backend::StoredPipelineLayout layout;
+    PipelineLayoutHandle layoutHandle{};
+    std::string debugName;
+
+    /// The descriptor the pipeline was created with; its name is valid until the device creates or destroys
+    /// objects.
+    [[nodiscard]] ComputePipelineDesc desc() const noexcept {
+        return {.shader = shader, .layout = layoutHandle, .debugName = debugName};
+    }
+};
+
 /// A texture of the device.
 struct GlTexture {
     GLuint name = 0;
@@ -190,6 +209,9 @@ public:
     [[nodiscard]] Result<BindGroupHandle> createBindGroup(const BindGroupDesc& desc) override;
     [[nodiscard]] Result<GraphicsPipelineHandle>
     createGraphicsPipeline(const GraphicsPipelineDesc& desc) override;
+    /// Links a program of its own from the compute shader.
+    [[nodiscard]] Result<ComputePipelineHandle>
+    createComputePipeline(const ComputePipelineDesc& desc) override;
 
     void destroy(BufferHandle handle) override;
     void destroy(TextureHandle handle) override;
@@ -199,6 +221,7 @@ public:
     void destroy(PipelineLayoutHandle handle) override;
     void destroy(BindGroupHandle handle) override;
     void destroy(GraphicsPipelineHandle handle) override;
+    void destroy(ComputePipelineHandle handle) override;
 
     void writeBuffer(BufferHandle buffer, u64 offset, std::span<const std::byte> data) override;
     void writeTexture(TextureHandle texture, const TextureRegion& region, std::span<const std::byte> data,
@@ -254,6 +277,10 @@ public:
     [[nodiscard]] const GlPipeline* pipeline(GraphicsPipelineHandle handle) const noexcept {
         return m_pipelines.tryGet(handle);
     }
+    /// The compute pipeline behind `handle`, or nullptr if the handle is not live.
+    [[nodiscard]] const GlComputePipeline* computePipeline(ComputePipelineHandle handle) const noexcept {
+        return m_computePipelines.tryGet(handle);
+    }
     /// The buffer behind `handle`, or nullptr if the handle is not live.
     [[nodiscard]] const GlBuffer* buffer(BufferHandle handle) const noexcept {
         return m_buffers.tryGet(handle);
@@ -305,12 +332,16 @@ private:
     // The program of a shader pair, linked on first use; the caller becomes one of its users.
     [[nodiscard]] Result<GLuint> acquireProgram(const GraphicsPipelineDesc& desc,
                                                 const GlShaderModule& vertex, const GlShaderModule* fragment);
+    // Links `shaders` into a program labeled `label`; `pipeline` names the kind and the pipeline for errors,
+    // e.g. "Graphics pipeline 'Sprites'".
+    [[nodiscard]] Result<GLuint> linkProgram(std::span<const GlShaderModule* const> shaders,
+                                             std::string_view pipeline, std::string_view label);
     void releaseProgram(GLuint program);
     // Before a draw: gives the bound pipeline's program the draw's first instance where it emulates
     // gl_BaseInstanceARB with a uniform.
     void applyBaseInstance(u32 firstInstance);
-    // Before a draw: uploads the push constants to the next slot of the ring buffer and binds it at
-    // kPushConstantBinding, if they changed or the bound pipeline reads another size.
+    // Before a draw or dispatch: uploads the push constants to the next slot of the ring buffer and binds it
+    // at kPushConstantBinding, if they changed or the bound pipeline reads another size.
     void flushPushConstants();
     // Replays the commands of a list (docs/architecture/rhi.md#opengl-backend-mapping).
     void replay(const CommandList& commands);
@@ -326,6 +357,7 @@ private:
     // Attaches `attachment` of `key` to the framebuffer `name` at `point`; a layer of an array texture alone.
     void attach(GLuint name, GLenum point, const FramebufferKey::Attachment& attachment);
     void bindPipeline(GraphicsPipelineHandle handle);
+    void bindPipeline(ComputePipelineHandle handle);
     // Binds the group's buffers, and its textures with their samplers, at flatBinding(set, binding), with
     // the dynamic offsets applied.
     void applyBindGroup(u32 set, BindGroupHandle handle, std::span<const u32> dynamicOffsets);
@@ -336,6 +368,14 @@ private:
     [[nodiscard]] bool flushVertexInput();
     void draw(const DrawArgs& args);
     void drawIndexed(const DrawIndexedArgs& args);
+    // Indirect draws read their arguments from a buffer bound at GL_DRAW_INDIRECT_BUFFER.
+    void drawIndirect(const IndirectArgs& args, bool indexed);
+    // Before an indirect draw or dispatch: binds the argument buffer at `target`. False if it is not alive.
+    [[nodiscard]] bool bindIndirectBuffer(GLenum target, BufferHandle handle);
+    // A dispatch with the bound compute pipeline, then the barrier its storage writes need.
+    void dispatch(const DispatchArgs& args);
+    void dispatchIndirect(const IndirectArgs& args);
+    void afterDispatch();
     void beginRenderPass(const RenderPassDesc& pass);
     void endRenderPass();
 
@@ -373,6 +413,7 @@ private:
     HandlePool<backend::StoredPipelineLayout, PipelineLayoutTag> m_pipelineLayouts;
     HandlePool<backend::StoredBindGroup, BindGroupTag> m_bindGroups;
     HandlePool<GlPipeline, GraphicsPipelineTag> m_pipelines;
+    HandlePool<GlComputePipeline, ComputePipelineTag> m_computePipelines;
     std::vector<CachedProgram> m_programs;
     GlStateCache m_stateCache{m_gl};
     HandlePool<GlTexture, TextureTag> m_textures;
@@ -392,6 +433,9 @@ private:
         u64 offset = 0;
     };
     const GlPipeline* m_passPipeline = nullptr;
+    const GlComputePipeline* m_passComputePipeline = nullptr;
+    // The layout of the pipeline bound last, graphics or compute, for push constants.
+    const backend::StoredPipelineLayout* m_passLayout = nullptr;
     std::array<BoundBuffer, kMaxVertexBuffers> m_passVertexBuffers{};
     BoundBuffer m_passIndexBuffer{};
     IndexType m_passIndexType = IndexType::Uint16;

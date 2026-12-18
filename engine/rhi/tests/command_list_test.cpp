@@ -33,6 +33,8 @@ constexpr BufferHandle kStaging{6, 1};
 constexpr TextureHandle kAtlas{7, 1};
 constexpr BufferHandle kReadback{8, 1};
 constexpr TextureHandle kDepth{9, 1};
+constexpr ComputePipelineHandle kSimulate{10, 1};
+constexpr BufferHandle kArguments{11, 1};
 
 constexpr RenderPassDesc kClearPass{
     .colorAttachments = {{.texture = kBackbuffer,
@@ -347,6 +349,45 @@ TEST_CASE("describeCommands: one line per command, indented by nesting", "[rhi][
         "EndRenderPass\n");
 }
 
+TEST_CASE("CommandList: compute passes and indirect commands", "[rhi][command_list]") {
+    CommandList cmd;
+    cmd.beginComputePass();
+    cmd.bindPipeline(kSimulate);
+    cmd.bindGroup(0, kGroup);
+    cmd.pushConstants(u32{7});
+    cmd.dispatch({.x = 64, .y = 2});
+    cmd.dispatchIndirect({.buffer = kArguments, .offset = 32});
+    cmd.endComputePass();
+    cmd.beginRenderPass(kClearPass);
+    cmd.bindPipeline(kPipeline);
+    cmd.bindIndexBuffer(kIndices, IndexType::Uint32);
+    cmd.drawIndirect({.buffer = kArguments});
+    cmd.drawIndexedIndirect({.buffer = kArguments, .offset = 16});
+    cmd.endRenderPass();
+    cmd.finish();
+
+    const std::vector<Command> commands(cmd.commands().begin(), cmd.commands().end());
+    REQUIRE(commands.size() == 13);
+    CHECK(commands[1].as<BindComputePipelineCommand>().pipeline == kSimulate);
+    CHECK(commands[4].as<DispatchCommand>().args.y == 2);
+    CHECK(commands[5].as<DispatchIndirectCommand>().args.offset == 32);
+    CHECK(commands[11].as<DrawIndexedIndirectCommand>().args.buffer == kArguments);
+    CHECK(describeCommands(cmd) ==
+          "BeginComputePass\n"
+          "  BindComputePipeline pipeline=10:1\n"
+          "  BindGroup index=0 group=3:1\n"
+          "  PushConstants offset=0 size=4\n"
+          "  Dispatch x=64 y=2 z=1\n"
+          "  DispatchIndirect buffer=11:1+32\n"
+          "EndComputePass\n"
+          "BeginRenderPass color0=1:1 load=Clear store=Store clear=(0.1, 0.2, 0.3, 1)\n"
+          "  BindPipeline pipeline=2:1\n"
+          "  BindIndexBuffer buffer=5:1+0 indexType=Uint32\n"
+          "  DrawIndirect buffer=11:1+0\n"
+          "  DrawIndexedIndirect buffer=11:1+16\n"
+          "EndRenderPass\n");
+}
+
 TEST_CASE("commandTypeName: names every command type", "[rhi][command_list]") {
     for (usize i = 0; i < kCommandTypeCount; ++i) {
         CHECK(commandTypeName(static_cast<CommandType>(i)) != "Unknown");
@@ -396,13 +437,13 @@ TEST_CASE("CommandList validation: render passes", "[rhi][command_list][validati
 
     cmd.beginRenderPass(kClearPass);
     CHECK(failureOf([&] { cmd.beginRenderPass(kClearPass); }) ==
-          "beginRenderPass inside a render pass: render passes do not nest");
+          "beginRenderPass inside a render pass: passes do not nest");
 }
 
 TEST_CASE("CommandList validation: bindings belong in a render pass", "[rhi][command_list][validation]") {
     CommandList cmd;
     CHECK(failureOf([&] { cmd.bindPipeline(kPipeline); }) == "bindPipeline outside a render pass");
-    CHECK(failureOf([&] { cmd.bindGroup(0, kGroup); }) == "bindGroup outside a render pass");
+    CHECK(failureOf([&] { cmd.bindGroup(0, kGroup); }) == "bindGroup outside a render or compute pass");
     CHECK(failureOf([&] { cmd.bindVertexBuffer(0, kVertices); }) ==
           "bindVertexBuffers outside a render pass");
     CHECK(failureOf([&] { cmd.bindIndexBuffer(kIndices, IndexType::Uint32); }) ==
@@ -411,14 +452,15 @@ TEST_CASE("CommandList validation: bindings belong in a render pass", "[rhi][com
           "setViewport outside a render pass");
     CHECK(failureOf([&] { cmd.setScissor({.width = 1, .height = 1}); }) ==
           "setScissor outside a render pass");
-    CHECK(failureOf([&] { cmd.pushConstants(u32{1}); }) == "pushConstants outside a render pass");
+    CHECK(failureOf([&] { cmd.pushConstants(u32{1}); }) == "pushConstants outside a render or compute pass");
 }
 
 TEST_CASE("CommandList validation: binding arguments", "[rhi][command_list][validation]") {
     CommandList cmd;
     cmd.beginRenderPass(kClearPass);
 
-    CHECK(failureOf([&] { cmd.bindPipeline({}); }) == "bindPipeline with a null pipeline");
+    CHECK(failureOf([&] { cmd.bindPipeline(GraphicsPipelineHandle{}); }) ==
+          "bindPipeline with a null pipeline");
     CHECK(failureOf([&] { cmd.bindGroup(kMaxBindGroups, kGroup); }) ==
           "bindGroup at index 4; the limit is 4 bind groups");
     CHECK(failureOf([&] { cmd.bindGroup(1, {}); }) == "bindGroup with a null bind group at index 1");
@@ -456,7 +498,7 @@ TEST_CASE("CommandList validation: binding arguments", "[rhi][command_list][vali
     CHECK(cmd.commandCount() == 1);
 }
 
-TEST_CASE("CommandList validation: copies happen outside render passes", "[rhi][command_list][validation]") {
+TEST_CASE("CommandList validation: copies happen outside passes", "[rhi][command_list][validation]") {
     CommandList cmd;
     CHECK(failureOf([&] { cmd.copyBuffer({.source = kStaging, .destination = kVertices}); }) ==
           "copyBuffer of 0 bytes");
@@ -472,13 +514,65 @@ TEST_CASE("CommandList validation: copies happen outside render passes", "[rhi][
 
     cmd.beginRenderPass(kClearPass);
     CHECK(failureOf([&] { cmd.copyBuffer({.source = kStaging, .destination = kVertices, .size = 4}); }) ==
-          "copyBuffer inside a render pass: copies happen outside render passes");
+          "copyBuffer inside a render pass: copies happen outside passes");
     CHECK(failureOf([&] {
               cmd.copyBufferToTexture({.buffer = kStaging, .texture = kAtlas, .width = 4, .height = 4});
-          }) == "copyBufferToTexture inside a render pass: copies happen outside render passes");
+          }) == "copyBufferToTexture inside a render pass: copies happen outside passes");
     CHECK(failureOf([&] {
               cmd.copyTextureToBuffer({.buffer = kReadback, .texture = kAtlas, .width = 4, .height = 4});
-          }) == "copyTextureToBuffer inside a render pass: copies happen outside render passes");
+          }) == "copyTextureToBuffer inside a render pass: copies happen outside passes");
+}
+
+TEST_CASE("CommandList validation: compute passes", "[rhi][command_list][validation]") {
+    CommandList cmd;
+    CHECK(failureOf([&] { cmd.dispatch({}); }) == "dispatch outside a compute pass");
+    CHECK(failureOf([&] { cmd.endComputePass(); }) == "endComputePass outside a compute pass");
+    CHECK(failureOf([&] { cmd.bindPipeline(kSimulate); }) == "bindPipeline outside a compute pass");
+
+    cmd.beginRenderPass(kClearPass);
+    CHECK(failureOf([&] { cmd.beginComputePass(); }) ==
+          "beginComputePass inside a render pass: passes do not nest");
+    CHECK(failureOf([&] { cmd.dispatch({}); }) == "dispatch outside a compute pass");
+    CHECK(failureOf([&] { cmd.endComputePass(); }) == "endComputePass outside a compute pass");
+    cmd.endRenderPass();
+
+    cmd.beginComputePass();
+    CHECK(failureOf([&] { cmd.beginRenderPass(kClearPass); }) ==
+          "beginRenderPass inside a compute pass: passes do not nest");
+    CHECK(failureOf([&] { cmd.bindPipeline(kPipeline); }) == "bindPipeline outside a render pass");
+    CHECK(failureOf([&] { cmd.drawIndirect({.buffer = kArguments}); }) ==
+          "drawIndirect outside a render pass");
+    CHECK(failureOf([&] { cmd.copyBuffer({.source = kStaging, .destination = kVertices, .size = 4}); }) ==
+          "copyBuffer inside a compute pass: copies happen outside passes");
+    CHECK(failureOf([&] { cmd.dispatch({}); }) == "dispatch without a pipeline bound in this compute pass");
+    cmd.bindPipeline(kSimulate);
+    cmd.dispatch({});
+    CHECK(failureOf([&] { cmd.dispatchIndirect({}); }) == "dispatchIndirect with a null buffer");
+    CHECK(failureOf([&] { cmd.dispatchIndirect({.buffer = kArguments, .offset = 6}); }) ==
+          "dispatchIndirect at offset 6, which is not a multiple of 4");
+    cmd.pushDebugGroup("Simulate");
+    CHECK(failureOf([&] { cmd.endComputePass(); }) ==
+          "endComputePass with 1 debug group(s) of the pass still open");
+    cmd.popDebugGroup();
+    cmd.endComputePass();
+
+    // Pipelines do not carry over into the next compute pass.
+    cmd.beginComputePass();
+    CHECK(failureOf([&] { cmd.dispatch({}); }) == "dispatch without a pipeline bound in this compute pass");
+    CHECK(failureOf([&] { cmd.finish(); }) == "Finishing a command list with an open compute pass");
+}
+
+TEST_CASE("CommandList validation: indirect draws", "[rhi][command_list][validation]") {
+    CommandList cmd;
+    cmd.beginRenderPass(kClearPass);
+    CHECK(failureOf([&] { cmd.drawIndirect({.buffer = kArguments}); }) ==
+          "drawIndirect without a pipeline bound in this render pass");
+    cmd.bindPipeline(kPipeline);
+    CHECK(failureOf([&] { cmd.drawIndexedIndirect({.buffer = kArguments}); }) ==
+          "drawIndexedIndirect without an index buffer bound in this render pass");
+    CHECK(failureOf([&] { cmd.drawIndirect({}); }) == "drawIndirect with a null buffer");
+    CHECK(failureOf([&] { cmd.drawIndirect({.buffer = kArguments, .offset = 2}); }) ==
+          "drawIndirect at offset 2, which is not a multiple of 4");
 }
 
 TEST_CASE("CommandList validation: debug groups", "[rhi][command_list][validation]") {
@@ -496,7 +590,7 @@ TEST_CASE("CommandList validation: debug groups", "[rhi][command_list][validatio
           "popDebugGroup inside a render pass closes a debug group opened before the pass");
     cmd.pushDebugGroup("Inside");
     CHECK(failureOf([&] { cmd.endRenderPass(); }) ==
-          "endRenderPass with 1 debug group(s) of the render pass still open");
+          "endRenderPass with 1 debug group(s) of the pass still open");
     cmd.popDebugGroup();
     cmd.endRenderPass();
     cmd.popDebugGroup();
