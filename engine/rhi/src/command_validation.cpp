@@ -29,6 +29,8 @@ namespace {
             return "BufferUsage::CopySrc";
         case BufferUsage::CopyDst:
             return "BufferUsage::CopyDst";
+        case BufferUsage::Indirect:
+            return "BufferUsage::Indirect";
         default:
             return "the required usage";
     }
@@ -67,11 +69,18 @@ void validateCommands(const CommandList& commands, const ResourceLookup& objects
     // Formats of the open render pass's attachments, which a bound pipeline must declare.
     std::array<Format, kMaxColorAttachments> passColorFormats{};
     Format passDepthFormat = Format::Undefined;
-    // The pass's bound pipeline with its layout, its vertex buffer slots (bit per slot) and its bind groups
-    // by set, which draws need.
+    // The open pass, "render pass" or "compute pass", for the messages.
+    [[maybe_unused]] std::string_view passName = "render pass";
+    // The pass's bound pipeline: whether one is, its name and its layout, which draws and dispatches need;
+    // for a graphics pipeline also its descriptor, whose vertex buffer slots (bit per slot) draws need. Then
+    // the pass's bind groups by set.
+    bool pipelineBound = false;
+    std::string_view pipelineName;
     std::optional<GraphicsPipelineDesc> passPipeline;
     std::optional<PipelineLayoutInfo> passPipelineLayout;
     u32 boundVertexSlots = 0;
+    // Where the pass's index buffer is bound; indirect indexed draws need it bound at its start.
+    [[maybe_unused]] u64 indexBufferOffset = 0;
     std::array<std::optional<BindGroupInfo>, kMaxBindGroups> boundGroups{};
     // Push constants written since the pass began or the range changed, a bit per 4-byte word.
     static_assert(kMaxPushConstantSize / 4 <= 32);
@@ -80,6 +89,88 @@ void validateCommands(const CommandList& commands, const ResourceLookup& objects
         const u32 first = offset / 4;
         const u32 count = size / 4;
         return count >= 32 ? ~0U << first : ((1U << count) - 1U) << first;
+    };
+
+    const auto beginPass = [&](std::string_view name) {
+        passName = name;
+        pipelineBound = false;
+        pipelineName = {};
+        passPipeline.reset();
+        passPipelineLayout.reset();
+        boundVertexSlots = 0;
+        indexBufferOffset = 0;
+        boundGroups.fill(std::nullopt);
+        pushedWords = 0;
+    };
+    // A bound pipeline with `layout`; `alive` is false for a stale handle, which leaves no pipeline bound.
+    // Vulkan's rule: a pipeline whose layout has another push-constant range discards the values.
+    const auto bindPipeline = [&](bool alive, std::string_view name,
+                                  const std::optional<PipelineLayoutInfo>& layout) {
+        const PushConstantRange previous =
+            passPipelineLayout ? passPipelineLayout->pushConstants : PushConstantRange{};
+        if (!layout || layout->pushConstants != previous) {
+            pushedWords = 0;
+        }
+        pipelineBound = alive;
+        pipelineName = name;
+        passPipelineLayout = layout;
+    };
+    // What a draw or dispatch (`use`) needs of the bound pipeline's layout: a bind group with an equal layout
+    // at each of its sets, the push constants its shaders read, and uniform ranges as large as their blocks.
+    const auto checkResources = [&]([[maybe_unused]] std::string_view use) {
+        if (!pipelineBound || !passPipelineLayout) {
+            return;
+        }
+        // Groups whose layout has no bindings need nothing bound.
+        for (u32 set = 0; set < kMaxBindGroups; ++set) {
+            const std::span<const BindGroupLayoutEntry> needed = passPipelineLayout->groups[set];
+            if (needed.empty()) {
+                continue;
+            }
+            const std::optional<BindGroupInfo>& bound = boundGroups[set];
+            TESERRA_ASSERT(bound.has_value(),
+                           "{} needs a bind group at set {} for pipeline '{}', and none is bound", use, set,
+                           pipelineName);
+            TESERRA_ASSERT(
+                !bound || std::ranges::equal(bound->layoutEntries, needed),
+                "{} with bind group '{}' at set {}, whose layout differs from that set of pipeline "
+                "'{}' (layout '{}')",
+                use, bound->debugName, set, pipelineName, passPipelineLayout->debugName);
+        }
+        [[maybe_unused]] const u32 needed = wordsOf(0, passPipelineLayout->pushConstantsRead);
+        TESERRA_ASSERT(
+            (pushedWords & needed) == needed,
+            "{} with pipeline '{}', whose shaders read {} bytes of push constants, but bytes {} to {} "
+            "were not written by pushConstants since the {} began or a pipeline with another "
+            "push-constant range was bound",
+            use, pipelineName, passPipelineLayout->pushConstantsRead,
+            4 * std::countr_zero(needed & ~pushedWords), 4 * std::countr_zero(needed & ~pushedWords) + 3,
+            passName);
+        // A short range would read zeros on OpenGL and is an error on Vulkan (#191).
+        for (const ShaderBinding& block : passPipelineLayout->uniformBlocks) {
+            const std::optional<BindGroupInfo>& bound =
+                block.group < kMaxBindGroups ? boundGroups[block.group] : std::nullopt;
+            if (!bound) {
+                continue; // reported above
+            }
+            const auto entry = std::ranges::find(bound->entries, block.binding, &BindGroupEntry::binding);
+            if (entry == bound->entries.end()) {
+                continue;
+            }
+            const BufferBinding& range = entry->buffer;
+            const std::optional<BufferDesc> buffer = objects.buffer(range.buffer);
+            if (!buffer || range.offset > buffer->sizeInBytes) {
+                continue; // reported when the group was bound
+            }
+            [[maybe_unused]] const u64 seen =
+                range.size != 0 ? range.size : buffer->sizeInBytes - range.offset;
+            TESERRA_ASSERT(
+                seen >= block.size,
+                "{} with pipeline '{}' reads uniform block '{}' at (set {}, binding {}) as {} bytes, "
+                "but bind group '{}' binds {} bytes there",
+                use, pipelineName, block.name, block.group, block.binding, block.size, bound->debugName,
+                seen);
+        }
     };
 
     const auto liveBuffer = [&](BufferHandle handle, [[maybe_unused]] std::string_view use,
@@ -126,17 +217,23 @@ void validateCommands(const CommandList& commands, const ResourceLookup& objects
                        copy.bufferOffset, bufferDesc->debugName, bufferDesc->sizeInBytes);
     };
 
+    // The `size` bytes of indirect arguments that `use` reads.
+    const auto checkIndirect = [&](const IndirectArgs& args, [[maybe_unused]] std::string_view use,
+                                   usize size) {
+        if (const std::optional<BufferDesc> desc = liveBuffer(args.buffer, use, BufferUsage::Indirect)) {
+            TESERRA_ASSERT(args.offset <= desc->sizeInBytes && size <= desc->sizeInBytes - args.offset,
+                           "{} reads {} bytes of arguments from offset {} of buffer '{}', which has {}", use,
+                           size, args.offset, desc->debugName, desc->sizeInBytes);
+        }
+    };
+
     for (const Command command : commands.commands()) {
         switch (command.type()) {
             case CommandType::BeginRenderPass: {
                 const RenderPassDesc& pass = command.as<BeginRenderPassCommand>().pass;
+                beginPass("render pass");
                 passColorFormats.fill(Format::Undefined);
                 passDepthFormat = Format::Undefined;
-                passPipeline.reset();
-                passPipelineLayout.reset();
-                boundVertexSlots = 0;
-                boundGroups.fill(std::nullopt);
-                pushedWords = 0;
                 for (u32 i = 0; i < kMaxColorAttachments && !pass.colorAttachments[i].texture.isNull(); ++i) {
                     if (const std::optional<TextureDesc> desc =
                             liveTexture(pass.colorAttachments[i].texture, "A color attachment",
@@ -157,15 +254,9 @@ void validateCommands(const CommandList& commands, const ResourceLookup& objects
                 const GraphicsPipelineHandle handle = command.as<BindPipelineCommand>().pipeline;
                 const std::optional<GraphicsPipelineDesc> desc = objects.graphicsPipeline(handle);
                 TESERRA_ASSERT(desc.has_value(), "bindPipeline uses pipeline {}, which is not alive", handle);
-                const std::optional<PipelineLayoutInfo> layout = objects.graphicsPipelineLayout(handle);
-                // Vulkan's rule: a pipeline whose layout has another push-constant range discards the values.
-                const PushConstantRange previous =
-                    passPipelineLayout ? passPipelineLayout->pushConstants : PushConstantRange{};
-                if (!layout || layout->pushConstants != previous) {
-                    pushedWords = 0;
-                }
+                bindPipeline(desc.has_value(), desc ? desc->debugName : std::string_view{},
+                             objects.graphicsPipelineLayout(handle));
                 passPipeline = desc;
-                passPipelineLayout = layout;
                 if (!desc) {
                     break;
                 }
@@ -201,6 +292,8 @@ void validateCommands(const CommandList& commands, const ResourceLookup& objects
             }
             case CommandType::Draw:
             case CommandType::DrawIndexed:
+            case CommandType::DrawIndirect:
+            case CommandType::DrawIndexedIndirect:
                 if (passPipeline) {
                     for (u32 slot = 0; slot < passPipeline->vertexBuffers.size(); ++slot) {
                         TESERRA_ASSERT((boundVertexSlots & (1U << slot)) != 0,
@@ -208,60 +301,46 @@ void validateCommands(const CommandList& commands, const ResourceLookup& objects
                                        slot, passPipeline->debugName);
                     }
                 }
-                if (passPipeline && passPipelineLayout) {
-                    // Groups whose layout has no bindings need nothing bound.
-                    for (u32 set = 0; set < kMaxBindGroups; ++set) {
-                        const std::span<const BindGroupLayoutEntry> needed = passPipelineLayout->groups[set];
-                        if (needed.empty()) {
-                            continue;
-                        }
-                        const std::optional<BindGroupInfo>& bound = boundGroups[set];
-                        TESERRA_ASSERT(
-                            bound.has_value(),
-                            "draw needs a bind group at set {} for pipeline '{}', and none is bound", set,
-                            passPipeline->debugName);
-                        TESERRA_ASSERT(!bound || std::ranges::equal(bound->layoutEntries, needed),
-                                       "draw with bind group '{}' at set {}, whose layout differs from that "
-                                       "set of pipeline '{}' (layout '{}')",
-                                       bound->debugName, set, passPipeline->debugName,
-                                       passPipelineLayout->debugName);
-                    }
-                    [[maybe_unused]] const u32 needed = wordsOf(0, passPipelineLayout->pushConstantsRead);
-                    TESERRA_ASSERT(
-                        (pushedWords & needed) == needed,
-                        "draw with pipeline '{}', whose shaders read {} bytes of push constants, but "
-                        "bytes {} to {} were not written by pushConstants since the render pass began "
-                        "or a pipeline with another push-constant range was bound",
-                        passPipeline->debugName, passPipelineLayout->pushConstantsRead,
-                        4 * std::countr_zero(needed & ~pushedWords),
-                        4 * std::countr_zero(needed & ~pushedWords) + 3);
-                    // A short range would read zeros on OpenGL and is an error on Vulkan (#191).
-                    for (const ShaderBinding& block : passPipelineLayout->uniformBlocks) {
-                        const std::optional<BindGroupInfo>& bound =
-                            block.group < kMaxBindGroups ? boundGroups[block.group] : std::nullopt;
-                        if (!bound) {
-                            continue; // reported above
-                        }
-                        const auto entry =
-                            std::ranges::find(bound->entries, block.binding, &BindGroupEntry::binding);
-                        if (entry == bound->entries.end()) {
-                            continue;
-                        }
-                        const BufferBinding& range = entry->buffer;
-                        const std::optional<BufferDesc> buffer = objects.buffer(range.buffer);
-                        if (!buffer || range.offset > buffer->sizeInBytes) {
-                            continue; // reported when the group was bound
-                        }
-                        [[maybe_unused]] const u64 seen =
-                            range.size != 0 ? range.size : buffer->sizeInBytes - range.offset;
-                        TESERRA_ASSERT(
-                            seen >= block.size,
-                            "draw with pipeline '{}' reads uniform block '{}' at (set {}, binding {}) "
-                            "as {} bytes, but bind group '{}' binds {} bytes there",
-                            passPipeline->debugName, block.name, block.group, block.binding, block.size,
-                            bound->debugName, seen);
-                    }
+                checkResources("draw");
+                if (command.type() == CommandType::DrawIndirect) {
+                    checkIndirect(command.as<DrawIndirectCommand>().args, "drawIndirect", sizeof(DrawArgs));
+                } else if (command.type() == CommandType::DrawIndexedIndirect) {
+                    checkIndirect(command.as<DrawIndexedIndirectCommand>().args, "drawIndexedIndirect",
+                                  sizeof(DrawIndexedArgs));
+                    // OpenGL's indirect draws have no index buffer offset.
+                    TESERRA_ASSERT(indexBufferOffset == 0,
+                                   "drawIndexedIndirect with the index buffer bound at offset {}; indirect "
+                                   "draws read indices from the start of the buffer, so bind it at offset 0 "
+                                   "and count the offset in firstIndex",
+                                   indexBufferOffset);
                 }
+                break;
+            case CommandType::BeginComputePass:
+                beginPass("compute pass");
+                break;
+            case CommandType::BindComputePipeline: {
+                const ComputePipelineHandle handle = command.as<BindComputePipelineCommand>().pipeline;
+                const std::optional<ComputePipelineDesc> desc = objects.computePipeline(handle);
+                TESERRA_ASSERT(desc.has_value(), "bindPipeline uses compute pipeline {}, which is not alive",
+                               handle);
+                bindPipeline(desc.has_value(), desc ? desc->debugName : std::string_view{},
+                             objects.computePipelineLayout(handle));
+                break;
+            }
+            case CommandType::Dispatch: {
+                checkResources("dispatch");
+                [[maybe_unused]] const DispatchArgs& args = command.as<DispatchCommand>().args;
+                [[maybe_unused]] const u32 most = limits.maxComputeWorkgroupsPerDimension;
+                TESERRA_ASSERT(args.x <= most && args.y <= most && args.z <= most,
+                               "dispatch of {}x{}x{} workgroups with pipeline '{}'; the device's "
+                               "maxComputeWorkgroupsPerDimension is {}",
+                               args.x, args.y, args.z, pipelineName, most);
+                break;
+            }
+            case CommandType::DispatchIndirect:
+                checkResources("dispatch");
+                checkIndirect(command.as<DispatchIndirectCommand>().args, "dispatchIndirect",
+                              sizeof(DispatchArgs));
                 break;
             case CommandType::BindGroup: {
                 const auto& bind = command.as<BindGroupCommand>();
@@ -321,20 +400,20 @@ void validateCommands(const CommandList& commands, const ResourceLookup& objects
             }
             case CommandType::PushConstants: {
                 const auto& push = command.as<PushConstantsCommand>();
-                TESERRA_ASSERT(passPipeline.has_value(),
-                               "pushConstants without a pipeline bound in this render pass");
+                TESERRA_ASSERT(pipelineBound, "pushConstants without a pipeline bound in this {}", passName);
                 [[maybe_unused]] const u32 range =
                     passPipelineLayout ? passPipelineLayout->pushConstants.size : 0;
                 TESERRA_ASSERT(
-                    !passPipeline || push.offset + push.size <= range,
+                    !pipelineBound || push.offset + push.size <= range,
                     "pushConstants writes bytes {} to {}, but the layout of pipeline '{}' has {} bytes of "
                     "push constants",
-                    push.offset, push.offset + push.size, passPipeline->debugName, range);
+                    push.offset, push.offset + push.size, pipelineName, range);
                 pushedWords |= wordsOf(push.offset, push.size);
                 break;
             }
             case CommandType::BindIndexBuffer: {
                 const auto& bind = command.as<BindIndexBufferCommand>();
+                indexBufferOffset = bind.offset;
                 if (const std::optional<BufferDesc> desc =
                         liveBuffer(bind.buffer, "bindIndexBuffer", BufferUsage::Index)) {
                     TESERRA_ASSERT(bind.offset < desc->sizeInBytes,

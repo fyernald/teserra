@@ -15,7 +15,7 @@ using namespace teserra::rhi::backend;
 
 namespace {
 
-static_assert(static_cast<usize>(CommandType::PushConstants) + 1 == kCommandTypeCount,
+static_assert(static_cast<usize>(CommandType::DrawIndexedIndirect) + 1 == kCommandTypeCount,
               "kCommandTypeCount must count every CommandType");
 // The stream's storage comes from operator new, which aligns at least this much.
 static_assert(__STDCPP_DEFAULT_NEW_ALIGNMENT__ >= kCommandAlignment);
@@ -111,6 +111,10 @@ void describeTextureCopy(Output out, const BufferTextureCopy& copy) {
                    copy.arrayLayer, copy.layerCount, copy.x, copy.y, copy.width, copy.height);
 }
 
+void describeIndirect(Output out, const IndirectArgs& args) {
+    std::format_to(out, " buffer={}+{}", args.buffer, args.offset);
+}
+
 void describeCommand(Output out, const Command command) {
     std::format_to(out, "{}", commandTypeName(command.type()));
     switch (command.type()) {
@@ -119,9 +123,14 @@ void describeCommand(Output out, const Command command) {
             break;
         case CommandType::EndRenderPass:
         case CommandType::PopDebugGroup:
+        case CommandType::BeginComputePass:
+        case CommandType::EndComputePass:
             break;
         case CommandType::BindPipeline:
             std::format_to(out, " pipeline={}", command.as<BindPipelineCommand>().pipeline);
+            break;
+        case CommandType::BindComputePipeline:
+            std::format_to(out, " pipeline={}", command.as<BindComputePipelineCommand>().pipeline);
             break;
         case CommandType::BindGroup: {
             const auto& bind = command.as<BindGroupCommand>();
@@ -178,6 +187,20 @@ void describeCommand(Output out, const Command command) {
                 args.indexCount, args.instanceCount, args.firstIndex, args.vertexOffset, args.firstInstance);
             break;
         }
+        case CommandType::DrawIndirect:
+            describeIndirect(out, command.as<DrawIndirectCommand>().args);
+            break;
+        case CommandType::DrawIndexedIndirect:
+            describeIndirect(out, command.as<DrawIndexedIndirectCommand>().args);
+            break;
+        case CommandType::Dispatch: {
+            const DispatchArgs& args = command.as<DispatchCommand>().args;
+            std::format_to(out, " x={} y={} z={}", args.x, args.y, args.z);
+            break;
+        }
+        case CommandType::DispatchIndirect:
+            describeIndirect(out, command.as<DispatchIndirectCommand>().args);
+            break;
         case CommandType::CopyBuffer: {
             const BufferCopy& copy = command.as<CopyBufferCommand>().copy;
             std::format_to(out, " source={}+{} destination={}+{} size={}", copy.source, copy.sourceOffset,
@@ -236,6 +259,20 @@ std::string_view backend::commandTypeName(CommandType type) noexcept {
             return "PopDebugGroup";
         case CommandType::PushConstants:
             return "PushConstants";
+        case CommandType::BeginComputePass:
+            return "BeginComputePass";
+        case CommandType::EndComputePass:
+            return "EndComputePass";
+        case CommandType::BindComputePipeline:
+            return "BindComputePipeline";
+        case CommandType::Dispatch:
+            return "Dispatch";
+        case CommandType::DispatchIndirect:
+            return "DispatchIndirect";
+        case CommandType::DrawIndirect:
+            return "DrawIndirect";
+        case CommandType::DrawIndexedIndirect:
+            return "DrawIndexedIndirect";
     }
     return "Unknown";
 }
@@ -244,8 +281,7 @@ std::string_view backend::commandTypeName(CommandType type) noexcept {
 // Render passes
 
 void CommandList::beginRenderPass(const RenderPassDesc& desc) {
-    requireRecording();
-    TESERRA_ASSERT(!m_inRenderPass, "beginRenderPass inside a render pass: render passes do not nest");
+    requireOutsidePasses("beginRenderPass", "passes do not nest");
     const u32 colorCount = colorAttachmentCount(desc);
     for (u32 i = colorCount; i < kMaxColorAttachments; ++i) {
         TESERRA_ASSERT(desc.colorAttachments[i].texture.isNull(),
@@ -257,21 +293,41 @@ void CommandList::beginRenderPass(const RenderPassDesc& desc) {
                    "beginRenderPass without attachments");
 
     append(BeginRenderPassCommand{desc});
-    m_inRenderPass = true;
-    m_pipelineBound = false;
-    m_indexBufferBound = false;
-    m_renderPassDebugGroupDepth = m_debugGroupDepth;
+    beginPass(Pass::Render);
 }
 
 void CommandList::endRenderPass() {
-    requireRecording();
-    TESERRA_ASSERT(m_inRenderPass, "endRenderPass outside a render pass");
-    TESERRA_ASSERT(m_debugGroupDepth == m_renderPassDebugGroupDepth,
-                   "endRenderPass with {} debug group(s) of the render pass still open",
-                   m_debugGroupDepth - m_renderPassDebugGroupDepth);
-
+    endPass(Pass::Render, "endRenderPass");
     append(CommandType::EndRenderPass, nullptr, 0, 0);
-    m_inRenderPass = false;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Compute passes
+
+void CommandList::beginComputePass() {
+    requireOutsidePasses("beginComputePass", "passes do not nest");
+    append(CommandType::BeginComputePass, nullptr, 0, 0);
+    beginPass(Pass::Compute);
+}
+
+void CommandList::endComputePass() {
+    endPass(Pass::Compute, "endComputePass");
+    append(CommandType::EndComputePass, nullptr, 0, 0);
+}
+
+void CommandList::beginPass(Pass pass) {
+    m_pass = pass;
+    m_pipelineBound = false;
+    m_indexBufferBound = false;
+    m_passDebugGroupDepth = m_debugGroupDepth;
+}
+
+void CommandList::endPass(Pass pass, [[maybe_unused]] std::string_view command) {
+    requireInside(pass, command);
+    TESERRA_ASSERT(m_debugGroupDepth == m_passDebugGroupDepth,
+                   "{} with {} debug group(s) of the pass still open", command,
+                   m_debugGroupDepth - m_passDebugGroupDepth);
+    m_pass = Pass::None;
     m_pipelineBound = false;
     m_indexBufferBound = false;
 }
@@ -280,15 +336,23 @@ void CommandList::endRenderPass() {
 // Bindings
 
 void CommandList::bindPipeline(GraphicsPipelineHandle pipeline) {
-    requireInsideRenderPass("bindPipeline");
+    requireInside(Pass::Render, "bindPipeline");
     TESERRA_ASSERT(!pipeline.isNull(), "bindPipeline with a null pipeline");
 
     append(BindPipelineCommand{pipeline});
     m_pipelineBound = true;
 }
 
+void CommandList::bindPipeline(ComputePipelineHandle pipeline) {
+    requireInside(Pass::Compute, "bindPipeline");
+    TESERRA_ASSERT(!pipeline.isNull(), "bindPipeline with a null pipeline");
+
+    append(BindComputePipelineCommand{pipeline});
+    m_pipelineBound = true;
+}
+
 void CommandList::bindGroup(u32 index, BindGroupHandle group, std::span<const u32> dynamicOffsets) {
-    requireInsideRenderPass("bindGroup");
+    requireInsideAnyPass("bindGroup");
     TESERRA_ASSERT(index < kMaxBindGroups, "bindGroup at index {}; the limit is {} bind groups", index,
                    kMaxBindGroups);
     TESERRA_ASSERT(!group.isNull(), "bindGroup with a null bind group at index {}", index);
@@ -308,7 +372,7 @@ void CommandList::bindGroup(u32 index, BindGroupHandle group, std::span<const u3
 }
 
 void CommandList::bindVertexBuffers(u32 firstSlot, std::span<const VertexBufferBinding> bindings) {
-    requireInsideRenderPass("bindVertexBuffers");
+    requireInside(Pass::Render, "bindVertexBuffers");
     TESERRA_ASSERT(!bindings.empty(), "bindVertexBuffers without bindings");
     TESERRA_ASSERT(firstSlot <= kMaxVertexBuffers && bindings.size() <= kMaxVertexBuffers - firstSlot,
                    "bindVertexBuffers to slots {} to {}; the limit is {} vertex buffers", firstSlot,
@@ -330,7 +394,7 @@ void CommandList::bindVertexBuffer(u32 slot, BufferHandle buffer, u64 offset) {
 }
 
 void CommandList::bindIndexBuffer(BufferHandle buffer, IndexType indexType, u64 offset) {
-    requireInsideRenderPass("bindIndexBuffer");
+    requireInside(Pass::Render, "bindIndexBuffer");
     TESERRA_ASSERT(!buffer.isNull(), "bindIndexBuffer with a null buffer");
     TESERRA_ASSERT(offset % indexSize(indexType) == 0,
                    "bindIndexBuffer offset {} is not a multiple of the index size {}", offset,
@@ -341,7 +405,7 @@ void CommandList::bindIndexBuffer(BufferHandle buffer, IndexType indexType, u64 
 }
 
 void CommandList::pushConstants(u32 offset, std::span<const std::byte> data) {
-    requireInsideRenderPass("pushConstants");
+    requireInsideAnyPass("pushConstants");
     TESERRA_ASSERT(!data.empty() && offset % 4 == 0 && data.size() % 4 == 0,
                    "pushConstants of {} bytes at offset {}; both must be multiples of 4 and the size above 0",
                    data.size(), offset);
@@ -355,7 +419,7 @@ void CommandList::pushConstants(u32 offset, std::span<const std::byte> data) {
 }
 
 void CommandList::setViewport(const Viewport& viewport) {
-    requireInsideRenderPass("setViewport");
+    requireInside(Pass::Render, "setViewport");
     TESERRA_ASSERT(viewport.width > 0.0F && viewport.height > 0.0F,
                    "setViewport with an empty viewport ({}x{})", viewport.width, viewport.height);
     TESERRA_ASSERT(viewport.minDepth >= 0.0F && viewport.minDepth <= 1.0F && viewport.maxDepth >= 0.0F &&
@@ -367,7 +431,7 @@ void CommandList::setViewport(const Viewport& viewport) {
 }
 
 void CommandList::setScissor(const ScissorRect& scissor) {
-    requireInsideRenderPass("setScissor");
+    requireInside(Pass::Render, "setScissor");
     TESERRA_ASSERT(scissor.width > 0 && scissor.height > 0, "setScissor with an empty rectangle ({}x{})",
                    scissor.width, scissor.height);
 
@@ -378,25 +442,61 @@ void CommandList::setScissor(const ScissorRect& scissor) {
 // Draws
 
 void CommandList::draw(const DrawArgs& args) {
-    requireInsideRenderPass("draw");
+    requireInside(Pass::Render, "draw");
     TESERRA_ASSERT(m_pipelineBound, "draw without a pipeline bound in this render pass");
 
     append(DrawCommand{args});
 }
 
 void CommandList::drawIndexed(const DrawIndexedArgs& args) {
-    requireInsideRenderPass("drawIndexed");
+    requireInside(Pass::Render, "drawIndexed");
     TESERRA_ASSERT(m_pipelineBound, "drawIndexed without a pipeline bound in this render pass");
     TESERRA_ASSERT(m_indexBufferBound, "drawIndexed without an index buffer bound in this render pass");
 
     append(DrawIndexedCommand{args});
 }
 
+void CommandList::drawIndirect(const IndirectArgs& args) {
+    requireInside(Pass::Render, "drawIndirect");
+    TESERRA_ASSERT(m_pipelineBound, "drawIndirect without a pipeline bound in this render pass");
+    requireIndirect(args, "drawIndirect");
+
+    append(DrawIndirectCommand{args});
+}
+
+void CommandList::drawIndexedIndirect(const IndirectArgs& args) {
+    requireInside(Pass::Render, "drawIndexedIndirect");
+    TESERRA_ASSERT(m_pipelineBound, "drawIndexedIndirect without a pipeline bound in this render pass");
+    TESERRA_ASSERT(m_indexBufferBound,
+                   "drawIndexedIndirect without an index buffer bound in this render pass");
+    requireIndirect(args, "drawIndexedIndirect");
+
+    append(DrawIndexedIndirectCommand{args});
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Dispatches
+
+void CommandList::dispatch(const DispatchArgs& args) {
+    requireInside(Pass::Compute, "dispatch");
+    TESERRA_ASSERT(m_pipelineBound, "dispatch without a pipeline bound in this compute pass");
+
+    append(DispatchCommand{args});
+}
+
+void CommandList::dispatchIndirect(const IndirectArgs& args) {
+    requireInside(Pass::Compute, "dispatchIndirect");
+    TESERRA_ASSERT(m_pipelineBound, "dispatchIndirect without a pipeline bound in this compute pass");
+    requireIndirect(args, "dispatchIndirect");
+
+    append(DispatchIndirectCommand{args});
+}
+
 // ---------------------------------------------------------------------------------------------------------
 // Copies
 
 void CommandList::copyBuffer(const BufferCopy& copy) {
-    requireOutsideRenderPass("copyBuffer");
+    requireOutsidePasses("copyBuffer", "copies happen outside passes");
     TESERRA_ASSERT(!copy.source.isNull() && !copy.destination.isNull(), "copyBuffer with a null buffer");
     TESERRA_ASSERT(copy.size > 0, "copyBuffer of 0 bytes");
     TESERRA_ASSERT(copy.source != copy.destination ||
@@ -408,7 +508,7 @@ void CommandList::copyBuffer(const BufferCopy& copy) {
 }
 
 void CommandList::copyBufferToTexture(const BufferTextureCopy& copy) {
-    requireOutsideRenderPass("copyBufferToTexture");
+    requireOutsidePasses("copyBufferToTexture", "copies happen outside passes");
     TESERRA_ASSERT(!copy.buffer.isNull() && !copy.texture.isNull(),
                    "copyBufferToTexture with a null resource");
     TESERRA_ASSERT(copy.width > 0 && copy.height > 0 && copy.layerCount > 0,
@@ -419,7 +519,7 @@ void CommandList::copyBufferToTexture(const BufferTextureCopy& copy) {
 }
 
 void CommandList::copyTextureToBuffer(const BufferTextureCopy& copy) {
-    requireOutsideRenderPass("copyTextureToBuffer");
+    requireOutsidePasses("copyTextureToBuffer", "copies happen outside passes");
     TESERRA_ASSERT(!copy.buffer.isNull() && !copy.texture.isNull(),
                    "copyTextureToBuffer with a null resource");
     TESERRA_ASSERT(copy.width > 0 && copy.height > 0 && copy.layerCount > 0,
@@ -447,8 +547,9 @@ void CommandList::pushDebugGroup(std::string_view label) {
 void CommandList::popDebugGroup() {
     requireRecording();
     TESERRA_ASSERT(m_debugGroupDepth > 0, "popDebugGroup without a matching pushDebugGroup");
-    TESERRA_ASSERT(!m_inRenderPass || m_debugGroupDepth > m_renderPassDebugGroupDepth,
-                   "popDebugGroup inside a render pass closes a debug group opened before the pass");
+    TESERRA_ASSERT(m_pass == Pass::None || m_debugGroupDepth > m_passDebugGroupDepth,
+                   "popDebugGroup inside a {} pass closes a debug group opened before the pass",
+                   passName(m_pass));
 
     append(CommandType::PopDebugGroup, nullptr, 0, 0);
     --m_debugGroupDepth;
@@ -459,7 +560,7 @@ void CommandList::popDebugGroup() {
 
 void CommandList::finish() {
     requireRecording();
-    TESERRA_ASSERT(!m_inRenderPass, "Finishing a command list with an open render pass");
+    TESERRA_ASSERT(m_pass == Pass::None, "Finishing a command list with an open {} pass", passName(m_pass));
     TESERRA_ASSERT(m_debugGroupDepth == 0, "Finishing a command list with {} open debug group(s)",
                    m_debugGroupDepth);
     m_finished = true;
@@ -469,8 +570,8 @@ void CommandList::reset() noexcept {
     m_size = 0;
     m_commandCount = 0;
     m_debugGroupDepth = 0;
-    m_renderPassDebugGroupDepth = 0;
-    m_inRenderPass = false;
+    m_passDebugGroupDepth = 0;
+    m_pass = Pass::None;
     m_pipelineBound = false;
     m_indexBufferBound = false;
     m_finished = false;
@@ -502,14 +603,31 @@ void CommandList::requireRecording() const {
 }
 
 // `command` is only used by the checks, which Release builds compile out.
-void CommandList::requireInsideRenderPass([[maybe_unused]] std::string_view command) const {
+void CommandList::requireInside(Pass pass, [[maybe_unused]] std::string_view command) const {
     requireRecording();
-    TESERRA_ASSERT(m_inRenderPass, "{} outside a render pass", command);
+    TESERRA_ASSERT(m_pass == pass, "{} outside a {} pass", command, passName(pass));
 }
 
-void CommandList::requireOutsideRenderPass([[maybe_unused]] std::string_view command) const {
+void CommandList::requireInsideAnyPass([[maybe_unused]] std::string_view command) const {
     requireRecording();
-    TESERRA_ASSERT(!m_inRenderPass, "{} inside a render pass: copies happen outside render passes", command);
+    TESERRA_ASSERT(m_pass != Pass::None, "{} outside a render or compute pass", command);
+}
+
+void CommandList::requireOutsidePasses([[maybe_unused]] std::string_view command,
+                                       [[maybe_unused]] std::string_view rule) const {
+    requireRecording();
+    TESERRA_ASSERT(m_pass == Pass::None, "{} inside a {} pass: {}", command, passName(m_pass), rule);
+}
+
+std::string_view CommandList::passName(Pass pass) noexcept {
+    return pass == Pass::Compute ? "compute" : "render";
+}
+
+void CommandList::requireIndirect([[maybe_unused]] const IndirectArgs& args,
+                                  [[maybe_unused]] std::string_view command) const {
+    TESERRA_ASSERT(!args.buffer.isNull(), "{} with a null buffer", command);
+    TESERRA_ASSERT(args.offset % 4 == 0, "{} at offset {}, which is not a multiple of 4", command,
+                   args.offset);
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -520,14 +638,17 @@ std::string describeCommands(const CommandList& list) {
     auto out = std::back_inserter(text);
     usize depth = 0;
     for (const Command command : list.commands()) {
-        if ((command.type() == CommandType::EndRenderPass || command.type() == CommandType::PopDebugGroup) &&
+        const CommandType type = command.type();
+        if ((type == CommandType::EndRenderPass || type == CommandType::EndComputePass ||
+             type == CommandType::PopDebugGroup) &&
             depth > 0) {
             --depth;
         }
         std::format_to(out, "{:{}}", "", depth * 2);
         describeCommand(out, command);
         text += '\n';
-        if (command.type() == CommandType::BeginRenderPass || command.type() == CommandType::PushDebugGroup) {
+        if (type == CommandType::BeginRenderPass || type == CommandType::BeginComputePass ||
+            type == CommandType::PushDebugGroup) {
             ++depth;
         }
     }

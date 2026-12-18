@@ -110,6 +110,9 @@ public:
     /// Asserts that the shaders are alive.
     [[nodiscard]] Result<GraphicsPipelineHandle>
     createGraphicsPipeline(const GraphicsPipelineDesc& desc) override;
+    /// Dispatches are validated and recorded, but no shader runs.
+    [[nodiscard]] Result<ComputePipelineHandle>
+    createComputePipeline(const ComputePipelineDesc& desc) override;
 
     /// Makes the handle stale at once, but keeps the object until the frames that may use it have completed
     /// on the fake GPU (see beginFrame()), as a Vulkan backend must: pendingDestructionCount() counts them.
@@ -122,6 +125,8 @@ public:
     void destroy(PipelineLayoutHandle handle) override;
     void destroy(BindGroupHandle handle) override;
     void destroy(GraphicsPipelineHandle handle) override;
+    /// Destroys a compute pipeline, as the other overloads do.
+    void destroy(ComputePipelineHandle handle) override;
 
     /// Copies into the buffer's CPU memory (bufferData()).
     void writeBuffer(BufferHandle buffer, u64 offset, std::span<const std::byte> data) override;
@@ -185,6 +190,8 @@ public:
     [[nodiscard]] const PipelineLayoutDesc* pipelineLayout(PipelineLayoutHandle handle) const noexcept;
     [[nodiscard]] const BindGroupDesc* bindGroup(BindGroupHandle handle) const noexcept;
     [[nodiscard]] const GraphicsPipelineDesc* graphicsPipeline(GraphicsPipelineHandle handle) const noexcept;
+    /// The description of a live compute pipeline, as the lookups above; nullptr if the handle is not alive.
+    [[nodiscard]] const ComputePipelineDesc* computePipeline(ComputePipelineHandle handle) const noexcept;
     /// The reflection of a shader module's .tshader blob; nullptr if the handle is not alive.
     [[nodiscard]] const ShaderReflection* shaderReflection(ShaderModuleHandle handle) const noexcept;
     /// What validation keeps of a pipeline layout, a bind group, or the layout of a pipeline; nullptr if the
@@ -194,6 +201,9 @@ public:
     [[nodiscard]] const backend::StoredBindGroup* storedBindGroup(BindGroupHandle handle) const noexcept;
     [[nodiscard]] const backend::StoredPipelineLayout*
     storedGraphicsPipelineLayout(GraphicsPipelineHandle handle) const noexcept;
+    /// What validation keeps of the layout of a compute pipeline; nullptr if the handle is not alive.
+    [[nodiscard]] const backend::StoredPipelineLayout*
+    storedComputePipelineLayout(ComputePipelineHandle handle) const noexcept;
     /// The memory of a buffer, zero-initialized at creation and written by writeBuffer() and through map();
     /// empty if the handle is not alive.
     [[nodiscard]] std::span<const std::byte> bufferData(BufferHandle handle) const noexcept;
@@ -232,6 +242,9 @@ private:
     [[nodiscard]] static Object<Desc> store(const Desc& desc);
 
     [[nodiscard]] TextureHandle createSwapchainImage(Format format, UVec2 size);
+    // A pipeline's copy of its layout, with what validation needs of its shaders.
+    template <typename Desc>
+    [[nodiscard]] backend::StoredPipelineLayout pipelineLayoutOf(const Desc& desc) const;
     // Destroys `handle` in `pool` and keeps its object until the frames that may use it have completed.
     template <typename Desc, typename Tag>
     void retire(HandlePool<Object<Desc>, Tag>& pool, Handle<Tag> handle);
@@ -249,6 +262,7 @@ private:
     HandlePool<Object<PipelineLayoutDesc>, PipelineLayoutTag> m_pipelineLayouts;
     HandlePool<Object<BindGroupDesc>, BindGroupTag> m_bindGroups;
     HandlePool<Object<GraphicsPipelineDesc>, GraphicsPipelineTag> m_pipelines;
+    HandlePool<Object<ComputePipelineDesc>, ComputePipelineTag> m_computePipelines;
     std::unique_ptr<NullSwapchain> m_swapchain;
 
     u64 m_frame = 0;

@@ -60,7 +60,7 @@ void setWord(std::vector<std::byte>& blob, std::size_t offset, u32 value) {
     std::memcpy(blob.data() + offset, &value, sizeof(value));
 }
 
-// Offsets in a version 1 blob: the section table starts at 16, entries are {type, offset, size}.
+// Offsets in a version 2 blob: the section table starts at 16, entries are {type, offset, size}.
 constexpr std::size_t sectionEntry(std::size_t index) {
     return 16 + index * 12;
 }
@@ -119,6 +119,20 @@ TEST_CASE("Shader blobs: no GLSL, no reflection entries, compute stage", "[rhi][
     CHECK(contents->reflection == ShaderReflection{});
 }
 
+TEST_CASE("Shader blobs: a compute stage's read-only and read-write storage buffers", "[rhi][shader_blob]") {
+    const ShaderReflection reflection{
+        .bindings = {
+            {.group = 0, .binding = 0, .type = BindingType::StorageBuffer, .name = "Source"},
+            {.group = 0, .binding = 1, .type = BindingType::ReadWriteStorageBuffer, .name = "Target"}}};
+    const std::vector<std::byte> blob = writeShaderBlob({.stage = ShaderStage::Compute,
+                                                         .spirv = std::as_bytes(std::span(kSpirvWords)),
+                                                         .reflection = reflection});
+
+    const Result<ShaderBlobContents> contents = readShaderBlob(blob);
+    REQUIRE(contents.has_value());
+    CHECK(contents->reflection == reflection);
+}
+
 TEST_CASE("Shader blobs: sections of unknown types are skipped", "[rhi][shader_blob]") {
     std::vector<std::byte> blob = sampleBlob();
     setWord(blob, sectionEntry(1), 99); // the GLSL section becomes a section of a later format revision
@@ -173,9 +187,9 @@ TEST_CASE("Shader blobs: header and section table checks", "[rhi][shader_blob]")
     CHECK(failure(blob) == "The shader blob is not a .tshader blob");
 
     blob = sampleBlob();
-    setWord(blob, 4, 2);
+    setWord(blob, 4, 1);
     CHECK(failure(blob, ErrorCode::Unsupported) ==
-          "The shader blob has format version 2; this build reads version 1");
+          "The shader blob has format version 1; this build reads version 2");
 
     blob = sampleBlob();
     setWord(blob, 8, static_cast<u32>(ShaderStage::Vertex | ShaderStage::Fragment));
