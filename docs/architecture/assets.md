@@ -252,7 +252,8 @@ An exported game ships each mount point's files in one pack file ([ADR-0035](../
 - **Reading:** `PackFile::open(fileSystem, path)` opens the file with `FileSystem::openRead()`, keeps it open and reads the table of contents. `find(path)` returns an entry or `nullptr`, `read(entry)` and `readFile(path)` its content, `entries()` all of them. A file that is not a pack, a pack of another version and a table that is truncated, unsorted, lists a path twice or an unknown codec, or points outside the file are `InvalidData` with the pack's name; so is an LZ4 block that does not decompress to its size. Debug builds check an entry's hash on every read; `verify()` checks every entry in any build, for the pack tool.
 - **Not protection:** a pack is neither encrypted nor signed.
 - **Mounting:** the App mounts `<executable dir>/assets.tpak` as `assets://` if the file exists, and the `assets` directory otherwise; the same for `engine.tpak` and `engine://`. `AppConfig::mounts` may name a pack for any scheme with a path that ends in `.tpak` (a listed pack that is missing or damaged fails initialization), so a development build and an export run the same code.
-- **Not yet** (the rest of #585): the `teserra_pack` tool, `teserra_pack_assets()` and the export target.
+- **The tool:** `teserra_pack create|list|extract|verify` ([build and CI](../guides/build-and-ci.md#pack-tool)) writes and inspects packs, with the policy of what is stored as it is (compressed formats and files streamed by their sidecar).
+- **Not yet** (the rest of #585): `teserra_pack_assets()` and the export target.
 
 ## Mods
 

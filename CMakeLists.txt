@@ -104,6 +104,8 @@ if(NOT TESERRA_PORTABLE_ONLY)
     add_subdirectory(tools/shaderc)
     # The font compiler (ADR-0031); it links teserra_renderer for the .tfont format.
     add_subdirectory(tools/fontc)
+    # The pack tool (ADR-0035); it links teserra_assets for the .tpak format.
+    add_subdirectory(tools/pack)
 endif()
 
 # Engine modules, in layer order (docs/architecture/overview.md#layers). A module can only depend on
