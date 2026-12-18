@@ -307,7 +307,7 @@ TEST_CASE("The components of sprites, particles and the interface are in the bui
           "[scene][scene_file][render]") {
     const SceneSchema schema = SceneSchema::builtIn();
     for (const char* name : {"SpriteAnimation", "ParticleEmitter", "UiRect", "UiContainer", "UiLayoutItem",
-                             "UiButton", "UiSlider", "UiProgressBar", "UiNineSlice"}) {
+                             "UiScroll", "UiButton", "UiSlider", "UiProgressBar", "UiNineSlice"}) {
         CHECK(schema.find(name) != nullptr);
     }
     // What a scene does not save, and why (docs/architecture/ecs.md#scene-files): derived or running state.
@@ -528,7 +528,7 @@ TEST_CASE("The format of the render components is the golden file", "[scene][sce
     CHECK(write(loaded, countingIds(&registry.assets)) == golden);
 }
 
-TEST_CASE("A container and its items round trip, with the kind and the alignments by name",
+TEST_CASE("A container, its scroll and its items round trip, with the kind and the alignments by name",
           "[scene][scene_file][render]") {
     ecs::World world;
     const ecs::Entity grid = world.create();
@@ -539,6 +539,7 @@ TEST_CASE("A container and its items round trip, with the kind and the alignment
                                              .main = UiAlign::Center,
                                              .cross = UiAlign::End,
                                              .columns = 3});
+    world.add<UiScroll>(grid, UiScroll{.offset = {0.0F, 24.0F}, .horizontal = true, .wheelStep = 32.0F});
     const ecs::Entity cell = world.create();
     world.add<UiRect>(cell);
     world.add<UiLayoutItem>(cell,
@@ -560,6 +561,12 @@ TEST_CASE("A container and its items round trip, with the kind and the alignment
             CHECK(container->main == UiAlign::Center);
             CHECK(container->cross == UiAlign::End);
             CHECK(container->columns == 3);
+            const UiScroll* scroll = loaded.tryGet<UiScroll>(entity);
+            REQUIRE(scroll != nullptr);
+            CHECK(scroll->offset == Vec2{0.0F, 24.0F});
+            CHECK(scroll->horizontal);
+            CHECK(scroll->vertical);
+            CHECK(scroll->wheelStep == 32.0F);
         }
         if (const UiLayoutItem* item = loaded.tryGet<UiLayoutItem>(entity)) {
             sawItem = true;
