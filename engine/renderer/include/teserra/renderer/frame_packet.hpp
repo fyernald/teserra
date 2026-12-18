@@ -9,6 +9,7 @@
 #include <teserra/renderer/debug_draw.hpp>
 #include <teserra/renderer/post_process.hpp>
 #include <teserra/renderer/render_target.hpp>
+#include <teserra/renderer/sprite_vertex.hpp>
 #include <teserra/rhi/handles.hpp>
 
 #include <optional>
@@ -106,6 +107,29 @@ struct TilemapChunkDrawItem {
     i16 layer = 0;
 };
 
+/// A mesh of triangles to draw this frame (docs/architecture/renderer.md#meshes), such as a part of a skinned
+/// character: sprite vertices in world space and their indices, kept in FramePacket::meshVertices and
+/// FramePacket::meshIndices. It draws with the sprite material, between the sprites by layer and depth.
+struct MeshDrawItem {
+    /// The mesh's first vertex in FramePacket::meshVertices.
+    u32 firstVertex = 0;
+    /// Its vertices, from firstVertex on.
+    u32 vertexCount = 0;
+    /// The mesh's first index in FramePacket::meshIndices.
+    u32 firstIndex = 0;
+    /// Three per triangle, each less than vertexCount: they count from firstVertex.
+    u32 indexCount = 0;
+    /// Sampled with the sprite filter.
+    rhi::TextureHandle texture{};
+    /// How the mesh blends over what is drawn below it.
+    SpriteBlend blend = SpriteBlend::Alpha;
+    /// Like a sprite's: higher layers draw over lower ones, and higher depths draw later within a layer. A
+    /// mesh draws under the sprites of its own layer and depth, and over the tilemap chunks of its layer.
+    i16 layer = 0;
+    /// Orders the mesh within its layer, as SpriteDrawItem::sortDepth orders sprites.
+    f32 sortDepth = 0.0F;
+};
+
 /// The render data of one frame. Reuse one packet from frame to frame and clear() it: the vectors keep
 /// their capacity, so a steady-state frame allocates nothing.
 struct FramePacket {
@@ -115,6 +139,12 @@ struct FramePacket {
     std::vector<SpriteDrawItem> sprites;
     /// Drawn by layer; chunks of the same layer keep their order.
     std::vector<TilemapChunkDrawItem> tilemapChunks;
+    /// Drawn with the sprites by layer and depth; meshes of the same layer and depth keep their order.
+    std::vector<MeshDrawItem> meshes;
+    /// The vertices of `meshes`.
+    std::vector<SpriteVertex> meshVertices;
+    /// The indices of `meshes`.
+    std::vector<u32> meshIndices;
     /// Debug lines in world space, two vertices each (DebugDrawList), drawn over everything by the debug
     /// pass.
     std::vector<DebugVertex> debugLines;
@@ -154,6 +184,9 @@ struct FramePacket {
         views.clear();
         sprites.clear();
         tilemapChunks.clear();
+        meshes.clear();
+        meshVertices.clear();
+        meshIndices.clear();
         debugLines.clear();
         uiSprites.clear();
         uiView.reset();
