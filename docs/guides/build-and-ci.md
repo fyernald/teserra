@@ -66,6 +66,7 @@ cmake/TeserraModule.cmake      # teserra_add_module(), teserra_link_third_party(
 cmake/TeserraWarnings.cmake    # teserra_set_warnings(<target>) per compiler
 cmake/TeserraShaders.cmake     # teserra_add_shaders(<target> SOURCES ...)
 cmake/TeserraAssets.cmake      # teserra_copy_assets(<target>): assets/ next to the executable
+cmake/TeserraPack.cmake        # teserra_pack_assets(<target>): assets.tpak next to the executable
 cmake/TeserraTesting.cmake     # teserra_add_test(), _header_check(), _compile_fail_test(), _abort_test()
 cmake/TeserraChecks.cmake      # format, format-check and check targets (tools/scripts/*.py)
 cmake/TeserraToolchain.cmake   # toolchain used by the presets: checks VCPKG_ROOT, includes vcpkg
@@ -230,6 +231,12 @@ teserra_copy_assets(<target> [SOURCE_DIR <dir>] [DESTINATION <dir>])
 
 Copies the files under `SOURCE_DIR` (default `assets`) into `DESTINATION` (default `assets`) in the target's output directory, before every build of the target and only where they changed, so an edited asset needs no reconfigure. Files deleted from `SOURCE_DIR` stay in the output until it is cleaned. The examples with assets use it too.
 
+```cmake
+teserra_pack_assets(<target> [SOURCE_DIR <dir>] [OUTPUT <file>])
+```
+
+The export counterpart ([ADR-0035](../adr/0035-pack-files-and-mods.md)): packs the files under `SOURCE_DIR` (default `assets`) with [`teserra_pack`](#pack-tool) into `OUTPUT` (default `assets.tpak`, a relative path that ends in `.tpak`) in the target's output directory, where the App mounts `assets://` from it. A game calls it instead of `teserra_copy_assets()` for its export. The pack is made again when a file of the directory changes, is added or is removed, or when the tool changes; a build without such a change packs nothing. It needs the tool in the build, so it is not available with `TESERRA_PORTABLE_ONLY`.
+
 ## Installing Teserra
 
 A build installs the engine as a CMake package (#143), so a game can use it without building Teserra itself:
@@ -249,7 +256,7 @@ target_link_libraries(game PRIVATE Teserra::Engine)
 - **Dependencies.** The libraries are static, so the game links what they link: `TeserraConfig.cmake` finds the packages this build used (glm, tl-expected, spdlog, glfw3, yyjson, lz4, imgui with the debug UI, Tracy with profiling, Threads on Linux). They must be where the game looks for packages: the same vcpkg triplet and baseline Teserra was built with (the game's `vcpkg.json` lists them, as [the template](#using-teserra-in-your-game) does), or the system's. stb and miniaudio are compiled into the libraries.
 - **Same configuration.** Install the configuration the game builds: MSVC does not mix Debug and Release libraries. On Windows, vcpkg's GLFW, spdlog, fmt, yyjson and LZ4 are DLLs; copy them next to the game, for example with `$<TARGET_RUNTIME_DLLS:game>` in a post-build step.
 - `Teserra_WITH_DEBUG_UI` tells whether the installed engine has the debug UI; `TESERRA_WITH_DEBUG_UI` is a compile definition of `Teserra::Engine` as in the build tree.
-- **Not installed yet:** the shader compiler and the CMake helpers (`teserra_add_shaders()`, `teserra_copy_assets()`), for games with shaders of their own: until then, build Teserra with the game (above).
+- **Not installed yet:** the shader compiler, the pack tool and the CMake helpers (`teserra_add_shaders()`, `teserra_copy_assets()`, `teserra_pack_assets()`), for games with shaders of their own: until then, build Teserra with the game (above).
 - `cmake.install.find_package` installs the build into a scratch prefix, checks that no private header is installed, refuses another minor version, then builds and runs a program against the package (`tests/cmake/install_consumer`). It runs in every CI build with tests, on Windows and Linux.
 - `TESERRA_INSTALL` is off when Teserra is a subproject, so a game's own `cmake --install` does not install the engine.
 

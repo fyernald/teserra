@@ -43,6 +43,7 @@ include(TeserraModule)
 include(TeserraShaders)
 include(TeserraFonts)
 include(TeserraAssets)
+include(TeserraPack)
 
 # Options (docs/guides/build-and-ci.md#options). Each option is added together with the feature it
 # controls. Tests and examples are only built by default when Teserra is the top-level project, not
