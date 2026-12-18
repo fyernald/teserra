@@ -34,6 +34,7 @@ teserra_add_test(scene
         crowd_test.cpp
         determinism_test.cpp
         flow_field_test.cpp
+        nav_mesh_test.cpp
         path_finder_test.cpp
         path_follower_test.cpp
         path_queue_test.cpp

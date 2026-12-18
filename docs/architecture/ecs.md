@@ -250,7 +250,7 @@ The field leads a point: an agent with a size moves with `moveAgainstTiles()` an
 
 - **Smoothing** (`PathOptions::smooth`, on by default) keeps a waypoint only where the straight line to the next one is blocked, using `lineOfSight()`: a segment walk (Amanatides and Woo) that needs every cell the segment touches free, and, for a segment through the corner of four cells, the two cells beside it free, like a diagonal step. The search pays the same either way (`lastCost()`).
 - **Memory.** The open list and the per-cell arrays are kept in the `PathFinder`, with a stamp per search instead of clearing, so searches on a grid of the same size allocate nothing. One `PathFinder` per system or thread. `PathOptions::maxExpanded` stops a search that would take too long.
-- **Not yet** (next slice of #586): navigation meshes. Searches on the job system and following a way are the next sections.
+- **Meshes.** A level drawn as shapes, or a large open map, searches a navigation mesh instead ([below](#navigation-meshes)). Searches on the job system and following a way are the next sections.
 
 ### Path searches
 
@@ -273,6 +273,17 @@ The field leads a point: an agent with a size moves with `moveAgainstTiles()` an
 - **Memory.** The waypoints stay in the follower, so following allocates nothing after the first search on a grid, like `PathFinder` itself.
 - **Many agents** search through a `PathQueue` instead of a `PathFinder` (previous section), with the same rules for when to search.
 - **Debugging:** `drawPath()` (`scene/path_debug.hpp`) draws a follower's way ahead from the agent, a cross on each waypoint and a larger one on the end, or any list of waypoints.
+
+### Navigation meshes
+
+`<teserra/scene/nav_mesh.hpp>` (part of #586, [ADR-0042](../adr/0042-navigation-meshes.md)). A grid search visits every cell between two points; a `NavMesh` is the floor as a few convex polygons joined by portals, so a search crosses a few polygons and its way has a waypoint only at a corner the agent turns at.
+
+- **Building.** `NavMesh::fromGrid(grid)` covers a `NavGrid`'s free cells with rectangles (a row as far as it is free, then up while the rows above are free over the same span); rectangles that share part of an edge are joined, two that touch only at a corner are not, so no way cuts between two blocked cells, as on the grid. `NavMesh::fromPolygons(outline, holes)` takes a level drawn as shapes (either winding): the holes are bridged to the outline, the result is cut into triangles by ear clipping and they are merged where the result stays convex. It fails with `InvalidArgument` for a shape that crosses itself or a hole outside the outline. The cells' extra costs are not kept.
+- **The agent's radius** is part of the mesh: `NavMeshBuild::agentRadius` grows the walls when it is built, so the mesh holds where an agent's center can be and any way on it keeps that far from the walls. On a grid the walls grow as squares; on polygons each wall moves in by the radius, with mitred corners, or two corners past a wall's corner sharper than a right angle. A radius that closes a polygon shape fails the build. Agents of several sizes need a mesh each.
+- **Searching.** `NavMeshPathFinder::find(mesh, from, to, waypoints)` runs A\* over the polygons, through the points where a straight line toward the goal crosses each portal, then the funnel algorithm pulls the way through the corridor tight. A point off the mesh, in a wall or nearer to one than the radius, moves to the nearest point of the mesh first. On random grids the ways are at most about 1.2 times the shortest (a test compares them with an exact search), and `corridor()` gives the polygons crossed. `NavMeshPathOptions::maxExpanded` stops a long search.
+- **Memory and threads.** A mesh is only read after it is built, so any number of threads may search it; each keeps its own `NavMeshPathFinder`, which allocates nothing once it has searched a mesh of as many polygons. `polygonAt()` and `nearest()` find the polygon under a point through a grid of buckets.
+- **Cost.** On a 128 × 128 grid with scattered obstacles, building the mesh takes about 3.4 ms and a corner-to-corner search about 13 µs, against about 0.3 ms on the grid ([benchmarks](../../benchmarks/README.md#navigation-meshes-scenenav_mesh_benchcpp)).
+- **Not yet:** searches on a mesh through `PathQueue` and `PathFollower` (they search grids), rebuilding a part of a mesh when a wall changes, and drawing a mesh for debugging.
 
 ### Crowds
 
