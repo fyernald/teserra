@@ -608,6 +608,28 @@ private:
     bool m_consoleLighting =
         true; // the `render.lighting` variable, applied to the active scene when it changes
     bool m_appliedLighting = true;
+    bool m_consolePost = true; // the `render.post` variable, put into the active scene's RenderExtraction
+    // A console variable of a setting that also changes elsewhere, such as in a debug window: whichever side
+    // changed it last wins.
+    template <typename T>
+    struct SyncedVariable {
+        T value{};   // what the console reads and sets
+        T applied{}; // the setting at the last sync()
+        // The value to apply when the console changed it since the last sync(). Otherwise nothing, and the
+        // variable takes `current`, the setting as it is now.
+        [[nodiscard]] std::optional<T> sync(const T& current) {
+            if (value != applied) {
+                applied = value;
+                return value;
+            }
+            value = applied = current;
+            return std::nullopt;
+        }
+    };
+    SyncedVariable<i32> m_consoleWorkers; // `jobs.threads`, App::jobs()' worker threads
+#if TESERRA_WITH_PROFILER
+    SyncedVariable<bool> m_consoleProfiler; // `debug.profiler`, whether the engine profiler records
+#endif
     platform::InputActions m_actions;
     platform::EventQueue m_events;
     platform::FrameTimer m_frameTimer;

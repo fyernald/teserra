@@ -1,5 +1,5 @@
 // MountTable: schemes, resolving virtual paths, rejecting paths that would leave their mount, and reading
-// files through mounts.
+// files through mounts, whole or in parts.
 
 #include <teserra/assets/mount_table.hpp>
 
@@ -13,6 +13,7 @@
 #include <array>
 #include <cstddef>
 #include <initializer_list>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -208,6 +209,28 @@ TEST_CASE("MountTable: readFile() reads through the mount", "[assets][mount_tabl
     }
 }
 
+TEST_CASE("MountTable: openRead() opens a file through the mount for reads in parts",
+          "[assets][mount_table]") {
+    test::MemoryFileSystem files;
+    files.addTextFile("/game/assets/music/cave.ogg", "OggS....");
+    MountTable mounts{files};
+    REQUIRE(mounts.mount("assets", "/game/assets"));
+
+    Result<std::unique_ptr<platform::FileReader>> reader = mounts.openRead("assets://music/cave.ogg");
+    REQUIRE(reader.has_value());
+    CHECK((*reader)->size() == 8);
+    std::vector<std::byte> part(2);
+    REQUIRE((*reader)->read(1, part).has_value());
+    CHECK(part == std::vector<std::byte>{std::byte{'g'}, std::byte{'g'}});
+    CHECK(files.reads().empty()); // nothing was read whole
+
+    const Result<std::unique_ptr<platform::FileReader>> missing = mounts.openRead("assets://music/day.ogg");
+    REQUIRE_FALSE(missing.has_value());
+    CHECK(missing.error().code == ErrorCode::NotFound);
+    CHECK_THAT(missing.error().message, ContainsSubstring("Cannot open 'assets://music/day.ogg'"));
+    CHECK(errorCode(mounts.openRead("assets://../cave.ogg")) == ErrorCode::InvalidArgument);
+}
+
 TEST_CASE("Mount table: relative paths resolve against the file that names them", "[assets][mount]") {
     CHECK(resolveRelativePath("assets://maps/level.tmj", "../tiles/t.png") == "assets://tiles/t.png");
     CHECK(resolveRelativePath("assets://maps/level.tmj", "t.png") == "assets://maps/t.png");
@@ -320,6 +343,56 @@ TEST_CASE("MountTable: a directory over a pack replaces and adds files", "[asset
         REQUIRE(mounts.overlay("assets", "/other"));
         CHECK(mounts.readFile("assets://hero.png") == bytesOf("other"));
         CHECK(mounts.readFile("assets://hat.png") == bytesOf("mod"));
+    }
+}
+
+TEST_CASE("MountTable: openRead() opens the entries of a pack", "[assets][mount_table][pack]") {
+    test::MemoryFileSystem files;
+    const std::vector<std::byte> music = bytesOf("OggS....");
+    const std::vector<std::byte> text = bytesOf(std::string(256, 'a'));
+    const std::array inputs{PackInput{.path = "music/cave.ogg", .bytes = music, .compress = false},
+                            PackInput{.path = "text/long.txt", .bytes = text, .compress = true}};
+    const Result<std::vector<std::byte>> pack = writePack(inputs);
+    REQUIRE(pack.has_value());
+    files.addFile("/game/assets.tpak", *pack);
+    MountTable mounts{files};
+    REQUIRE(mounts.mountPack("assets", "/game/assets.tpak"));
+
+    SECTION("a stored entry is read in ranges of the pack file") {
+        Result<std::unique_ptr<platform::FileReader>> reader = mounts.openRead("assets://music/cave.ogg");
+        REQUIRE(reader.has_value());
+        CHECK((*reader)->size() == music.size());
+        std::vector<std::byte> part(2);
+        REQUIRE((*reader)->read(1, part).has_value());
+        CHECK(part == std::vector<std::byte>{std::byte{'g'}, std::byte{'g'}});
+        CHECK(files.reads().empty()); // nothing was read whole
+
+        const Result<void> past = (*reader)->read(7, part);
+        REQUIRE_FALSE(past.has_value());
+        CHECK(past.error().code == ErrorCode::InvalidArgument);
+        CHECK_THAT(past.error().message, ContainsSubstring("music/cave.ogg"));
+    }
+    SECTION("a compressed entry is read from memory") {
+        Result<std::unique_ptr<platform::FileReader>> reader = mounts.openRead("assets://text/long.txt");
+        REQUIRE(reader.has_value());
+        CHECK((*reader)->size() == text.size());
+        std::vector<std::byte> whole(text.size());
+        REQUIRE((*reader)->read(0, whole).has_value());
+        CHECK(whole == text);
+    }
+    SECTION("a directory over the pack is asked first") {
+        files.addTextFile("/game/mods/music/cave.ogg", "mod");
+        REQUIRE(mounts.overlay("assets", "/game/mods"));
+        Result<std::unique_ptr<platform::FileReader>> reader = mounts.openRead("assets://music/cave.ogg");
+        REQUIRE(reader.has_value());
+        CHECK((*reader)->size() == 3);
+    }
+    SECTION("an entry the pack does not have is NotFound") {
+        const Result<std::unique_ptr<platform::FileReader>> missing =
+            mounts.openRead("assets://music/day.ogg");
+        REQUIRE_FALSE(missing.has_value());
+        CHECK(missing.error().code == ErrorCode::NotFound);
+        CHECK_THAT(missing.error().message, ContainsSubstring("Cannot open 'assets://music/day.ogg'"));
     }
 }
 

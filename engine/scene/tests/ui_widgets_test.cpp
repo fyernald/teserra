@@ -1,5 +1,6 @@
 // UI widgets (#432): button states and exactly one UiClicked per click or confirm, focus navigation over a
 // grid and a list, sliders by key and drag, progress bar trails, and nine-slice corners that keep their size.
+// A scrolling list (part of #592) follows the focus and is hovered only where it shows its buttons.
 
 #include <teserra/scene/ui_widgets.hpp>
 
@@ -7,6 +8,7 @@
 #include <teserra/ecs/events.hpp>
 #include <teserra/renderer/assets.hpp>
 #include <teserra/rhi_null/null_device.hpp>
+#include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/scene.hpp>
@@ -171,6 +173,50 @@ TEST_CASE("UI widgets: navigation reaches every button of a 3x3 grid and a list"
         list.frame();
         CHECK(list.focused() == items[i]);
     }
+}
+
+TEST_CASE("UI widgets: a scrolling list follows the focus and its hidden buttons cannot be hovered",
+          "[scene][ui][scroll]") {
+    Fixture fixture;
+    // A list 120 tall at (100, 100) with six buttons of 40: three show at a time.
+    const ecs::Entity list = fixture.level.spawn();
+    fixture.level.add<UiRect>(list, UiRect::anchored({0.0F, 0.0F}, {100.0F, 100.0F}, {200.0F, 120.0F}));
+    fixture.level.add<UiContainer>(list, UiContainer{.kind = UiLayoutKind::Vertical});
+    fixture.level.add<UiScroll>(list);
+    std::array<ecs::Entity, 6> items{};
+    for (ecs::Entity& item : items) {
+        item = fixture.level.spawn();
+        fixture.level.add<UiRect>(item, UiRect{.size = {0.0F, 40.0F}});
+        fixture.level.add<UiButton>(item);
+        setParent(fixture.level.world(), item, list);
+    }
+    fixture.layout();
+    const UiScroll& scroll = fixture.level.world().get<UiScroll>(list);
+
+    fixture.screen().navDown = true;
+    fixture.frame();
+    CHECK(fixture.focused() == items[0]);
+    const std::array<f32, 6> offsets{0.0F, 0.0F, 0.0F, 40.0F, 80.0F, 120.0F};
+    for (usize i = 1; i < items.size(); ++i) {
+        fixture.screen().navDown = true;
+        fixture.frame();
+        fixture.layout();
+        CHECK(fixture.focused() == items[i]);
+        CHECK(scroll.offset.y == Approx(offsets[i])); // just enough to show it at the bottom
+    }
+    fixture.screen().navUp = true;
+    fixture.frame();
+    fixture.layout();
+    CHECK(fixture.focused() == items[4]);
+    CHECK(scroll.offset.y == Approx(120.0F)); // already shown
+
+    // Scrolled to the end, the first button sits above the list, where the mouse does not reach it.
+    fixture.mouse({150.0F, 330.0F});
+    fixture.frame();
+    CHECK(fixture.stateOf(items[0]) == UiButtonState::Normal);
+    fixture.mouse({150.0F, 110.0F});
+    fixture.frame();
+    CHECK(fixture.stateOf(items[5]) == UiButtonState::Hovered);
 }
 
 TEST_CASE("UI widgets: sliders move with left and right and with a drag", "[scene][ui]") {

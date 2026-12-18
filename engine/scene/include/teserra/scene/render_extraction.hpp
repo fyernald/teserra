@@ -30,6 +30,10 @@ struct RenderExtraction {
     /// Where the render targets of cameras (Camera::target) come from, set by the App: their sizes give the
     /// views' aspect ratios. Cameras with a target are left out without it, or when their target is gone.
     const renderer::Renderer* renderer = nullptr;
+    /// Whether the scene's own effects (PostProcess: bloom, color grade, vignette, chromatic aberration and
+    /// distortion) are drawn, set by the App from its console variable `render.post` (#611). Fades and color
+    /// vision are drawn either way.
+    bool postEffects = true;
     /// The frame's views (one per Camera with a GlobalTransform) and visible sprites, refilled by every
     /// Extract. Views with the same Camera::order render in an unspecified order.
     renderer::FramePacket packet;

@@ -7,11 +7,13 @@
 #include "json_read.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <format>
 #include <limits>
+#include <map>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -197,6 +199,22 @@ Result<void> readTilesetFields(JsonValue object, std::string_view filePath, std:
     });
 }
 
+// The JSON document of another file of the map, at virtual path `path`; errors name it as `fileContext`.
+Result<JsonDocument> readJsonFile(std::string_view path, std::string_view fileContext,
+                                  const TiledFileReader& readFile) {
+    Result<std::vector<std::byte>> bytes = readFile(path);
+    if (!bytes) {
+        return Unexpected(Error{.code = bytes.error().code,
+                                .module = Module::Assets,
+                                .message = std::format("{}: {}", fileContext, bytes.error().message)});
+    }
+    Result<JsonDocument> document = JsonDocument::parse(*bytes);
+    if (!document) {
+        return Unexpected(invalid(fileContext, document.error().message));
+    }
+    return document;
+}
+
 Result<TiledTileset> readTileset(JsonValue entry, std::string_view mapPath, usize index,
                                  const TiledFileReader& readFile) {
     const std::string context = std::format("tileset {}", index);
@@ -215,17 +233,9 @@ Result<TiledTileset> readTileset(JsonValue entry, std::string_view mapPath, usiz
     if (!readFile) {
         return Unexpected(unsupported(fileContext, "external tilesets need a file reader"));
     }
-    Result<std::vector<std::byte>> bytes = readFile(path);
-    if (!bytes) {
-        return Unexpected(Error{.code = bytes.error().code,
-                                .module = Module::Assets,
-                                .message = std::format("{}: {}", fileContext, bytes.error().message)});
-    }
-    Result<JsonDocument> document = JsonDocument::parse(*bytes);
-    if (!document) {
-        return Unexpected(invalid(fileContext, document.error().message));
-    }
-    TESERRA_TRY(readTilesetFields(document->root(), path, fileContext, tileset));
+    TESERRA_TRY_ASSIGN(const JsonDocument document, readJsonFile(path, fileContext, readFile));
+    TESERRA_TRY(readTilesetFields(document.root(), path, fileContext, tileset));
+    tileset.source = path;
     return tileset;
 }
 
@@ -332,20 +342,19 @@ f32 linearFromSrgb(u32 channel) {
     return value <= 0.04045F ? value / 12.92F : std::pow((value + 0.055F) / 1.055F, 2.4F);
 }
 
-// A layer's "tintcolor", "#RRGGBB" or "#AARRGGBB" in sRGB, as a linear Color; white if it has none.
-Result<Color> readTint(JsonValue object, std::string_view context) {
-    constexpr std::string_view kKey = "tintcolor";
-    if (!object[kKey].exists()) {
-        return Color{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+// A color member, "#RRGGBB" or "#AARRGGBB" in sRGB, as a linear Color; `fallback` when it is missing.
+Result<Color> readColor(JsonValue object, std::string_view key, std::string_view context, Color fallback) {
+    if (!object[key].exists()) {
+        return fallback;
     }
-    TESERRA_TRY_ASSIGN(const std::string text, readString(object, kKey, context));
+    TESERRA_TRY_ASSIGN(const std::string text, readString(object, key, context));
     const std::string_view digits = std::string_view(text).substr(text.starts_with('#') ? 1 : 0);
     u32 value = 0;
     const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), value, 16);
     if ((digits.size() != 6 && digits.size() != 8) || error != std::errc{} ||
         end != digits.data() + digits.size()) {
         return Unexpected(
-            invalid(context, std::format("'{}' is '{}', not a color like #RRGGBB or #AARRGGBB", kKey, text)));
+            invalid(context, std::format("'{}' is '{}', not a color like #RRGGBB or #AARRGGBB", key, text)));
     }
     const u32 alpha = digits.size() == 8 ? value >> 24U : 0xFFU;
     return Color{.r = linearFromSrgb((value >> 16U) & 0xFFU),
@@ -379,7 +388,7 @@ Result<LayerFields> readLayerFields(JsonValue object, std::string_view kind, con
     TESERRA_TRY_ASSIGN(own.offset.y, readNumber(object, "offsety", context, 0.0F));
     TESERRA_TRY_ASSIGN(own.parallax.x, readNumber(object, "parallaxx", context, 1.0F));
     TESERRA_TRY_ASSIGN(own.parallax.y, readNumber(object, "parallaxy", context, 1.0F));
-    TESERRA_TRY_ASSIGN(own.tint, readTint(object, context));
+    TESERRA_TRY_ASSIGN(own.tint, readColor(object, "tintcolor", context, own.tint));
     if (group == nullptr) {
         return own;
     }
@@ -537,16 +546,79 @@ Result<std::vector<Vec2>> readPoints(JsonValue object, std::string_view key, std
     return points;
 }
 
-// The shape of an object and what only that shape has: its points or its tile.
-Result<void> readShape(JsonValue item, const TiledMap& map, std::string_view where, TiledObject& result) {
-    if (item["template"].exists()) {
-        return Unexpected(unsupported(
-            where,
-            "objects from templates are not supported; detach the template in Tiled (Detach Template)"));
+// The map's file and what reads its other files: external tilesets and templates.
+struct MapFiles {
+    std::string_view mapPath;
+    const TiledFileReader* readFile = nullptr;
+    // The object of each template read so far, by virtual path, with its tile among the map's tilesets: a
+    // template is read once however many objects are placed from it.
+    std::map<std::string, TiledObject, std::less<>> templates{};
+};
+
+// A member that names one of `choices`, whose first is taken when it is missing.
+template <typename Enum, usize N>
+Result<Enum> readChoice(JsonValue object, std::string_view key, std::string_view context,
+                        const std::array<std::pair<std::string_view, Enum>, N>& choices) {
+    TESERRA_TRY_ASSIGN(const std::string name, readString(object, key, context, choices[0].first));
+    const auto it = std::ranges::find(choices, name, &std::pair<std::string_view, Enum>::first);
+    if (it == choices.end()) {
+        std::string names;
+        for (const auto& choice : choices) {
+            names += names.empty() ? "" : ", ";
+            names += choice.first;
+        }
+        return Unexpected(invalid(context, std::format("'{}' is '{}', not one of {}", key, name, names)));
     }
-    if (item["text"].exists()) {
-        return Unexpected(unsupported(where, "text objects are not supported"));
+    return it->second;
+}
+
+// The "text" of a text object.
+Result<TiledText> readText(JsonValue object, std::string_view where) {
+    if (!object.isObject()) {
+        return Unexpected(invalid(where, std::format("'text' must be an object, not {}", object.typeName())));
     }
+    TiledText text;
+    TESERRA_TRY_ASSIGN(text.text, readString(object, "text", where, ""));
+    TESERRA_TRY_ASSIGN(text.fontFamily, readString(object, "fontfamily", where, text.fontFamily));
+    TESERRA_TRY_ASSIGN(text.pixelSize, readCount(object, "pixelsize", where, 1, text.pixelSize));
+    TESERRA_TRY_ASSIGN(text.wrap, readBool(object, "wrap", where, text.wrap));
+    TESERRA_TRY_ASSIGN(text.color, readColor(object, "color", where, text.color));
+    TESERRA_TRY_ASSIGN(text.bold, readBool(object, "bold", where, text.bold));
+    TESERRA_TRY_ASSIGN(text.italic, readBool(object, "italic", where, text.italic));
+    TESERRA_TRY_ASSIGN(text.underline, readBool(object, "underline", where, text.underline));
+    TESERRA_TRY_ASSIGN(text.strikeout, readBool(object, "strikeout", where, text.strikeout));
+    TESERRA_TRY_ASSIGN(text.kerning, readBool(object, "kerning", where, text.kerning));
+    constexpr std::array<std::pair<std::string_view, TiledTextAlign>, 4> kAligns{{
+        {"left", TiledTextAlign::Left},
+        {"center", TiledTextAlign::Center},
+        {"right", TiledTextAlign::Right},
+        {"justify", TiledTextAlign::Justify},
+    }};
+    constexpr std::array<std::pair<std::string_view, TiledTextVerticalAlign>, 3> kVerticalAligns{{
+        {"top", TiledTextVerticalAlign::Top},
+        {"center", TiledTextVerticalAlign::Center},
+        {"bottom", TiledTextVerticalAlign::Bottom},
+    }};
+    TESERRA_TRY_ASSIGN(text.align, readChoice(object, "halign", where, kAligns));
+    TESERRA_TRY_ASSIGN(text.verticalAlign, readChoice(object, "valign", where, kVerticalAligns));
+    return text;
+}
+
+// The members that give an object its shape. An object with none of them keeps the shape it has: a
+// rectangle, or its template's shape.
+constexpr std::array<std::string_view, 6> kShapeKeys{"ellipse",  "point", "polygon",
+                                                     "polyline", "gid",   "text"};
+
+// The shape of an object and what only that shape has: its points, its tile or its text. A tile's gid is
+// checked against the map's tilesets once the object is whole (checkObjectTile()).
+Result<void> readShape(JsonValue item, std::string_view where, TiledObject& result) {
+    if (std::ranges::none_of(kShapeKeys, [&](std::string_view key) { return item[key].exists(); })) {
+        return {};
+    }
+    result.shape = TiledObjectShape::Rectangle;
+    result.points.clear();
+    result.gid = 0;
+    result.text = {};
     TESERRA_TRY_ASSIGN(const bool ellipse, readBool(item, "ellipse", where, false));
     TESERRA_TRY_ASSIGN(const bool point, readBool(item, "point", where, false));
     if (ellipse) {
@@ -563,36 +635,136 @@ Result<void> readShape(JsonValue item, const TiledMap& map, std::string_view whe
         result.shape = TiledObjectShape::Tile;
         TESERRA_TRY_ASSIGN(const i64 gid, readInt(item, "gid", where, 1, std::numeric_limits<u32>::max()));
         result.gid = static_cast<u32>(gid);
-        TESERRA_TRY(checkGid(map, result.gid, where, "its tile"));
-        if ((result.gid & kTiledGidIndexMask) == 0) {
-            return Unexpected(invalid(where, "a tile object needs a tile"));
+    } else if (item["text"].exists()) {
+        result.shape = TiledObjectShape::Text;
+        TESERRA_TRY_ASSIGN(result.text, readText(item["text"], where));
+    }
+    return {};
+}
+
+// The fields `item` sets over those `result` has: all of them for an object of its own, and those the map
+// changes for an object placed from a template. Properties are kept by name, the item's over the template's.
+// `filePath` is the file the item is in, for "file" properties.
+Result<void> readObjectFields(JsonValue item, std::string_view filePath, std::string_view where,
+                              TiledObject& result) {
+    TESERRA_TRY(readShape(item, where, result));
+    // Tiled 1.9 renamed "type" to "class".
+    TESERRA_TRY_ASSIGN(result.type,
+                       readString(item, item["class"].exists() ? "class" : "type", where, result.type));
+    TESERRA_TRY_ASSIGN(result.position.x, readNumber(item, "x", where, result.position.x));
+    TESERRA_TRY_ASSIGN(result.position.y, readNumber(item, "y", where, result.position.y));
+    TESERRA_TRY_ASSIGN(result.size.x, readNumber(item, "width", where, result.size.x));
+    TESERRA_TRY_ASSIGN(result.size.y, readNumber(item, "height", where, result.size.y));
+    TESERRA_TRY_ASSIGN(result.rotation, readNumber(item, "rotation", where, result.rotation));
+    TESERRA_TRY_ASSIGN(result.visible, readBool(item, "visible", where, result.visible));
+    TESERRA_TRY_ASSIGN(TiledProperties own, readProperties(item, where, filePath));
+    for (TiledProperty& property : own.items) {
+        const auto it = std::ranges::find(result.properties.items, property.name, &TiledProperty::name);
+        if (it != result.properties.items.end()) {
+            *it = std::move(property);
+        } else {
+            result.properties.items.push_back(std::move(property));
         }
     }
     return {};
 }
 
-Result<TiledObjectLayer> readObjectLayer(JsonValue object, const TiledMap& map, std::string_view mapPath,
+// A tile object's tile: one of a tileset of the map, not 0.
+Result<void> checkObjectTile(const TiledMap& map, std::string_view where, const TiledObject& object) {
+    if (object.shape != TiledObjectShape::Tile) {
+        return {};
+    }
+    TESERRA_TRY(checkGid(map, object.gid, where, "its tile"));
+    if ((object.gid & kTiledGidIndexMask) == 0) {
+        return Unexpected(invalid(where, "a tile object needs a tile"));
+    }
+    return {};
+}
+
+// A template's tile, whose gid counts from the template's own "tileset" entry, as a gid of the map's copy
+// of that tileset: Tiled adds a template's tileset to the map that uses it.
+Result<u32> templateGid(JsonValue root, std::string_view templatePath, std::string_view context, u32 gid,
+                        const TiledMap& map) {
+    const JsonValue entry = root["tileset"];
+    if (!entry.isObject()) {
+        return Unexpected(invalid(context, "a template of a tile object needs its 'tileset'"));
+    }
+    TESERRA_TRY_ASSIGN(const u32 firstGid, readCount(entry, "firstgid", context, 1));
+    if (!entry["source"].exists()) {
+        return Unexpected(unsupported(context, "the tileset of a template must be an external .tsj file"));
+    }
+    TESERRA_TRY_ASSIGN(const std::string source, readString(entry, "source", context));
+    TESERRA_TRY_ASSIGN(const std::string path, resolveRelativePath(templatePath, source));
+    const auto tileset = std::ranges::find(map.tilesets, path, &TiledTileset::source);
+    if (tileset == map.tilesets.end()) {
+        return Unexpected(invalid(
+            context,
+            std::format("its tileset '{}' is not one of the map's tilesets; add it to the map", path)));
+    }
+    const u32 index = gid & kTiledGidIndexMask;
+    if (index < firstGid || index - firstGid >= tileset->tileCount) {
+        return Unexpected(invalid(context, std::format("its tile has id {}, which is not one of the {} tiles "
+                                                       "of its tileset (ids {} to {})",
+                                                       index, tileset->tileCount, firstGid,
+                                                       u64{firstGid} + tileset->tileCount - 1)));
+    }
+    return (index - firstGid + tileset->firstGid) | (gid & ~kTiledGidIndexMask);
+}
+
+// The object of the template that `item` is placed from, with its tile among the map's tilesets; read once
+// per map. Errors name the template's file.
+Result<TiledObject> templateObject(JsonValue item, std::string_view where, const TiledMap& map,
+                                   MapFiles& files) {
+    TESERRA_TRY_ASSIGN(const std::string source, readString(item, "template", where));
+    TESERRA_TRY_ASSIGN(const std::string path, resolveRelativePath(files.mapPath, source));
+    if (const auto known = files.templates.find(path); known != files.templates.end()) {
+        return known->second;
+    }
+    const std::string fileContext = std::format("template '{}'", path);
+    if (!path.ends_with(".tj") && !path.ends_with(".json")) {
+        return Unexpected(unsupported(
+            fileContext,
+            "only JSON templates (.tj) are supported, not TX; save the template as JSON in Tiled"));
+    }
+    if (files.readFile == nullptr || !*files.readFile) {
+        return Unexpected(unsupported(fileContext, "templates need a file reader"));
+    }
+    TESERRA_TRY_ASSIGN(const JsonDocument document, readJsonFile(path, fileContext, *files.readFile));
+    const JsonValue root = document.root();
+    const JsonValue object = root["object"];
+    if (!object.isObject()) {
+        return Unexpected(
+            invalid(fileContext, std::format("'object' must be an object, not {}", object.typeName())));
+    }
+    TiledObject result;
+    result.templatePath = path;
+    TESERRA_TRY_ASSIGN(result.name, readString(object, "name", fileContext, ""));
+    TESERRA_TRY(readObjectFields(object, path, fileContext, result));
+    if (result.shape == TiledObjectShape::Tile) {
+        TESERRA_TRY_ASSIGN(result.gid, templateGid(root, path, fileContext, result.gid, map));
+    }
+    files.templates.emplace(path, result);
+    return result;
+}
+
+Result<TiledObjectLayer> readObjectLayer(JsonValue object, const TiledMap& map, MapFiles& files,
                                          const LayerFields* group) {
     TiledObjectLayer layer;
     TESERRA_TRY_ASSIGN(LayerFields fields, readLayerFields(object, "an object layer", group));
     const std::string context = takeFields(std::move(fields), layer);
-    TESERRA_TRY_ASSIGN(layer.properties, readProperties(object, context, mapPath));
+    TESERRA_TRY_ASSIGN(layer.properties, readProperties(object, context, files.mapPath));
     const Result<void> visited = forEachIn(object, "objects", context, [&](JsonValue item) -> Result<void> {
         TiledObject result;
-        TESERRA_TRY_ASSIGN(result.id, readCount(item, "id", context, 0, 0));
-        TESERRA_TRY_ASSIGN(result.name, readString(item, "name", context, ""));
+        TESERRA_TRY_ASSIGN(const u32 id, readCount(item, "id", context, 0, 0));
+        if (item["template"].exists()) {
+            TESERRA_TRY_ASSIGN(result,
+                               templateObject(item, std::format("{}: object {}", context, id), map, files));
+        }
+        result.id = id;
+        TESERRA_TRY_ASSIGN(result.name, readString(item, "name", context, result.name));
         const std::string where = std::format("{}: object {} '{}'", context, result.id, result.name);
-        TESERRA_TRY(readShape(item, map, where, result));
-        // Tiled 1.9 renamed "type" to "class".
-        TESERRA_TRY_ASSIGN(result.type,
-                           readString(item, item["class"].exists() ? "class" : "type", where, ""));
-        TESERRA_TRY_ASSIGN(result.position.x, readNumber(item, "x", where, 0.0F));
-        TESERRA_TRY_ASSIGN(result.position.y, readNumber(item, "y", where, 0.0F));
-        TESERRA_TRY_ASSIGN(result.size.x, readNumber(item, "width", where, 0.0F));
-        TESERRA_TRY_ASSIGN(result.size.y, readNumber(item, "height", where, 0.0F));
-        TESERRA_TRY_ASSIGN(result.rotation, readNumber(item, "rotation", where, 0.0F));
-        TESERRA_TRY_ASSIGN(result.visible, readBool(item, "visible", where, true));
-        TESERRA_TRY_ASSIGN(result.properties, readProperties(item, where, mapPath));
+        TESERRA_TRY(readObjectFields(item, files.mapPath, where, result));
+        TESERRA_TRY(checkObjectTile(map, where, result));
         layer.objects.push_back(std::move(result));
         return {};
     });
@@ -616,7 +788,7 @@ Result<TiledImageLayer> readImageLayer(JsonValue object, std::string_view mapPat
 
 // Reads the "layers" of `parent`, the map or a group (`group`, nullptr for the map), into `map`; the layers
 // of groups in their place. `depth` counts the groups around them.
-Result<void> readLayers(JsonValue parent, std::string_view context, TiledMap& map, std::string_view mapPath,
+Result<void> readLayers(JsonValue parent, std::string_view context, TiledMap& map, MapFiles& files,
                         const LayerFields* group, usize depth) {
     return forEachIn(parent, "layers", context, [&](JsonValue layer) -> Result<void> {
         TESERRA_TRY_ASSIGN(const std::string type, readString(layer, "type", "a layer"));
@@ -624,19 +796,19 @@ Result<void> readLayers(JsonValue parent, std::string_view context, TiledMap& ma
         const auto order =
             static_cast<u32>(map.tileLayers.size() + map.objectLayers.size() + map.imageLayers.size());
         if (type == "tilelayer") {
-            TESERRA_TRY_ASSIGN(TiledTileLayer tiles, readTileLayer(layer, map, mapPath, group));
+            TESERRA_TRY_ASSIGN(TiledTileLayer tiles, readTileLayer(layer, map, files.mapPath, group));
             tiles.order = order;
             map.tileLayers.push_back(std::move(tiles));
             return {};
         }
         if (type == "objectgroup") {
-            TESERRA_TRY_ASSIGN(TiledObjectLayer objects, readObjectLayer(layer, map, mapPath, group));
+            TESERRA_TRY_ASSIGN(TiledObjectLayer objects, readObjectLayer(layer, map, files, group));
             objects.order = order;
             map.objectLayers.push_back(std::move(objects));
             return {};
         }
         if (type == "imagelayer") {
-            TESERRA_TRY_ASSIGN(TiledImageLayer image, readImageLayer(layer, mapPath, group));
+            TESERRA_TRY_ASSIGN(TiledImageLayer image, readImageLayer(layer, files.mapPath, group));
             image.order = order;
             map.imageLayers.push_back(std::move(image));
             return {};
@@ -650,7 +822,7 @@ Result<void> readLayers(JsonValue parent, std::string_view context, TiledMap& ma
             return Unexpected(
                 invalid(where, std::format("groups are nested more than {} deep", kMaxGroupDepth)));
         }
-        return readLayers(layer, where, map, mapPath, &fields, depth + 1);
+        return readLayers(layer, where, map, files, &fields, depth + 1);
     });
 }
 
@@ -682,7 +854,8 @@ Result<TiledMap> readMap(JsonValue root, std::string_view mapPath, const TiledFi
     TESERRA_TRY(visited);
     std::ranges::sort(map.tilesets, {}, &TiledTileset::firstGid);
 
-    TESERRA_TRY(readLayers(root, kMap, map, mapPath, nullptr, 0));
+    MapFiles files{.mapPath = mapPath, .readFile = &readFile};
+    TESERRA_TRY(readLayers(root, kMap, map, files, nullptr, 0));
     return map;
 }
 

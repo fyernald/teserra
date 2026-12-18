@@ -75,7 +75,6 @@ engine/assets/include/teserra/assets/tiled.hpp: Member objects (variable) of str
 engine/assets/include/teserra/assets/tiled.hpp: Member opacity (variable) of struct teserra::assets::TiledTileLayer is not documented.
 engine/assets/include/teserra/assets/tiled.hpp: Member operator==(const TiledProperty &, const TiledProperty &)=default (friend) of struct teserra::assets::TiledProperty is not documented.
 engine/assets/include/teserra/assets/tiled.hpp: Member properties (variable) of struct teserra::assets::TiledMap is not documented.
-engine/assets/include/teserra/assets/tiled.hpp: Member properties (variable) of struct teserra::assets::TiledObject is not documented.
 engine/assets/include/teserra/assets/tiled.hpp: Member properties (variable) of struct teserra::assets::TiledObjectLayer is not documented.
 engine/assets/include/teserra/assets/tiled.hpp: Member properties (variable) of struct teserra::assets::TiledTile is not documented.
 engine/assets/include/teserra/assets/tiled.hpp: Member properties (variable) of struct teserra::assets::TiledTileLayer is not documented.
