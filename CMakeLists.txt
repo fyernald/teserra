@@ -43,6 +43,7 @@ include(TeserraModule)
 include(TeserraShaders)
 include(TeserraFonts)
 include(TeserraAssets)
+include(TeserraLocalization)
 include(TeserraPack)
 
 # Options (docs/guides/build-and-ci.md#options). Each option is added together with the feature it
@@ -105,6 +106,8 @@ if(NOT TESERRA_PORTABLE_ONLY)
     add_subdirectory(tools/shaderc)
     # The font compiler (ADR-0031); it links teserra_renderer for the .tfont format.
     add_subdirectory(tools/fontc)
+    # The language table check (#594); it links teserra_scene for the Localizer.
+    add_subdirectory(tools/langcheck)
     # The pack tool (ADR-0035); it links teserra_assets for the .tpak format.
     add_subdirectory(tools/pack)
 endif()

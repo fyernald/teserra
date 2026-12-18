@@ -66,12 +66,14 @@ cmake/TeserraModule.cmake      # teserra_add_module(), teserra_link_third_party(
 cmake/TeserraWarnings.cmake    # teserra_set_warnings(<target>) per compiler
 cmake/TeserraShaders.cmake     # teserra_add_shaders(<target> SOURCES ...)
 cmake/TeserraAssets.cmake      # teserra_copy_assets(<target>): assets/ next to the executable
+cmake/TeserraLocalization.cmake # teserra_check_localization(<target>): language tables checked when building
 cmake/TeserraPack.cmake        # teserra_pack_assets(<target>): assets.tpak next to the executable
 cmake/TeserraTesting.cmake     # teserra_add_test(), _header_check(), _compile_fail_test(), _abort_test()
 cmake/TeserraChecks.cmake      # format, format-check and check targets (tools/scripts/*.py)
 cmake/TeserraToolchain.cmake   # toolchain used by the presets: checks VCPKG_ROOT, includes vcpkg
 engine/<module>/CMakeLists.txt # one module = one target
 tools/shaderc/                 # teserra_shaderc, the build-time shader compiler (host tool)
+tools/langcheck/               # teserra_langcheck, the build-time language table check (host tool)
 ```
 
 ### Options
@@ -221,7 +223,7 @@ teserra_copy_assets(minimal_game)    # assets/ next to the executable, where ass
 
 - **Dependencies.** vcpkg reads only the top-level project's manifest, so the game's `vcpkg.json` lists the libraries Teserra builds with: those of Teserra's `vcpkg.json` and its default feature `engine`. The game's `vcpkg-configuration.json` uses Teserra's baseline. The test `cmake.template.manifest_matches` keeps the template's two files in step with Teserra's.
 - **Nothing leaks.** As a subproject, Teserra builds no tests, examples or benchmarks and leaves the parent's flags alone: its warnings are `PRIVATE` to its targets, and `TESERRA_WARNINGS_AS_ERRORS` and `TESERRA_ENABLE_SANITIZERS` change only Teserra's directory. `cmake.subproject.options_do_not_leak` configures a parent project with both on and fails if a parent variable or directory property changed, or if an engine target passes compile or link options on.
-- **Helpers.** The root `CMakeLists.txt` includes Teserra's CMake helpers, so the game can call `teserra_copy_assets()`, [`teserra_add_shaders()`](#shaders-in-cmake) and `teserra_set_warnings()`.
+- **Helpers.** The root `CMakeLists.txt` includes Teserra's CMake helpers, so the game can call `teserra_copy_assets()`, [`teserra_add_shaders()`](#shaders-in-cmake), [`teserra_check_localization()`](#language-table-check) and `teserra_set_warnings()`.
 - **No module scanning.** Teserra does not use C++20 modules. Without `CMAKE_CXX_SCAN_FOR_MODULES OFF`, CMake 3.28+ scans the game's C++20 sources for them with the compiler's scanner, which Clang ships separately (`clang-scan-deps`, not in Ubuntu's `clang` package): the build fails with `CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS-NOTFOUND`. Found by following the getting-started guide on a clean Ubuntu 24.04 (#318).
 - **A local clone.** `-DFETCHCONTENT_SOURCE_DIR_TESERRA=<clone>` builds against a clone instead of the tag; CI builds the template this way against the commit under test.
 
@@ -328,6 +330,23 @@ teserra_add_fonts(my_game EMBED SOURCES fonts/Hud.ttf RANGES "32-126")  # -> fon
 ```
 
 Without `EMBED` the `.tfont` files go to `assets/fonts` in the target's output directory (or `OUTPUT_DIRECTORY`); with `EMBED` they are compiled into the target, and a generated header declares one `std::span<const std::byte>` per font, named after the file, for `renderer::FontData::read()`. A font is recompiled when it or the tool changes. The engine embeds its default font, Atkinson Hyperlegible (SIL OFL 1.1, `engine/engine/fonts/OFL.txt`), this way: `engine::defaultFontBytes()`.
+
+## Language table check
+
+`teserra_langcheck` (`tools/langcheck/`, #594) reads a game's language tables with the engine's `Localizer` ([ecs.md](../architecture/ecs.md#localization)) and fails when one does not read, two are the same language, or a language lacks a key of the reference language, the one the game's text is written in first. It prints one line per problem, `table: error: message`, and nothing when the tables are complete.
+
+```
+teserra_langcheck --reference <language> [--allow-missing <language>:<key>]... <table.tlang>...
+```
+
+Exit codes: 0 complete, 1 a problem with the tables, 2 bad arguments, an unreadable file or no table of the reference language. A key a language lacks on purpose, which falls back at run time, is named with `--allow-missing`; one that no longer applies is a warning, so it gets removed.
+
+```cmake
+teserra_check_localization(my_game REFERENCE en)                       # every *.tlang in assets/lang
+teserra_check_localization(my_game REFERENCE en DIRECTORY text ALLOW_MISSING de:credits.thanks)
+```
+
+The check runs before the target builds and again when a table or the tool changes, so a missing translation fails the build rather than showing the reference text to players. `TABLES <file>...` names the tables instead of a directory, for tables still named `.json`. [`examples/localization`](../../examples/localization/CMakeLists.txt) checks its three tables this way.
 
 ## Pack tool
 
