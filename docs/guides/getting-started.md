@@ -250,6 +250,7 @@ Keys are physical positions named after the US layout, so `Key::W` is the key ab
 - Loading the same path again returns the same texture. It is unloaded when the last `Asset` handle to it goes away; a `SpriteRenderer` holds one, so sprites keep their texture loaded.
 - A file that is missing or broken gives the fallback texture and an error in the log, never a crash.
 - Many small images belong in one sprite sheet: `renderer::SpriteSheet::grid(texture, {.cellSize = {16, 16}, .count = 3})` cuts one texture into cells (it returns a `Result`, an error if the cells do not fit), and `scene::spriteFromSheet(sheet, 2)` makes a `SpriteRenderer` for one cell. `examples/scene_sprites` uses it.
+- The engine's own files have their own extensions: scenes are `.tscene`, prefabs `.tprefab`, sprite sheets `.tsheet`, materials `.tmat` and so on ([the list](../architecture/assets.md#file-extensions)). They are JSON inside, so tell your editor to highlight them as JSON: in VS Code, `"files.associations": {"*.tscene": "json", "*.tprefab": "json", "*.tclip": "json", "*.tsheet": "json", "*.tanim": "json", "*.tmat": "json", "*.tmatinst": "json", "*.tmeta": "json", "*.tanimator": "json", "*.tdialogue": "json", "*.tlang": "json"}` in the settings; in a JetBrains IDE, add the patterns to the JSON file type.
 - For crisp pixel art, set `.spritePass = {.filter = rhi::Filter::Nearest}` in the App's config, and render at a low resolution scaled by whole factors with `.sceneTarget = {.resolution = {320, 180}}`, and give the scene a `scene::PixelSnap` resource so that moving sprites and cameras are drawn on whole art pixels (`examples/pixel_perfect`).
 
 ## 7. Where to go next
@@ -264,6 +265,6 @@ Keys are physical positions named after the US layout, so `Key::W` is the key ab
 A release build: `cmake --workflow --preset release` builds `build/release/minimal_game.exe`. Ship the executable together with:
 
 - the DLLs next to it in `build/release` (GLFW, spdlog, fmt, yyjson, LZ4);
-- the `assets` folder next to it;
+- the `assets` folder next to it, or the single `assets.tpak` of an [export](exporting-a-game.md);
 - the Visual C++ runtime: either the `msvcp140.dll`, `vcruntime140.dll` and `vcruntime140_1.dll` from Visual Studio's redistributable folder (`%VCToolsRedistDir%\x64\Microsoft.VC*.CRT`, set in the developer prompt) next to the executable, or ask players to install the Visual C++ Redistributable;
 - the licenses: Teserra is MIT-licensed, which asks you to include its copyright and license notice ([LICENSE](../../LICENSE)), and the libraries it uses have notices of their own ([THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md)). Putting both files next to the executable covers it.

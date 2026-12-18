@@ -43,6 +43,7 @@
 #endif
 #if TESERRA_HAS_RENDERER && TESERRA_HAS_ASSETS
 #include <teserra/scene/localized_text.hpp>
+#include <teserra/scene/skinning.hpp>
 #endif
 
 #include <algorithm>
@@ -331,6 +332,16 @@ Scene::Scene(std::string name)
         .readsResource<DefaultFont>()
         .writesResource<RenderExtraction>()
         .writesResource<renderer::DebugDrawList>();
+#endif
+#if TESERRA_HAS_RENDERER && TESERRA_HAS_ASSETS
+    // After the render extraction, which clears the packet and adds the views the models are culled against.
+    m_schedule.add(ecs::Phase::Extract, std::string(kSkinningSystemName), skinningSystem)
+        .reads<Skeleton>()
+        .reads<SkinnedMeshRenderer>()
+        .reads<GlobalTransform>()
+        .readsResource<AccessibilitySettings>()
+        .writesResource<RenderExtraction>()
+        .after(kRenderExtractionSystemName);
 #endif
 }
 

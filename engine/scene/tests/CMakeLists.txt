@@ -16,9 +16,9 @@ if(TARGET teserra_audio)
     endif()
 endif()
 
-set(scene_localized_tests "")
+set(scene_render_assets_tests "")
 if(TARGET teserra_renderer AND TARGET teserra_assets)
-    set(scene_localized_tests localized_text_test.cpp)
+    set(scene_render_assets_tests localized_text_test.cpp skinning_test.cpp)
 endif()
 
 teserra_add_test(scene
@@ -51,7 +51,7 @@ teserra_add_test(scene
         ui_test.cpp
         ${scene_render_tests}
         ${scene_assets_tests}
-        ${scene_localized_tests}
+        ${scene_render_assets_tests}
         ${scene_audio_tests}
     # The null backend gives the sprite sheet tests a device for their texture assets.
     DEPENDS scene rhi_null
@@ -60,5 +60,5 @@ teserra_add_test(scene
 # Every public header compiles on its own.
 teserra_add_header_check(scene)
 
-# The golden files of the scene file format (docs/architecture/ecs.md#scene-files): tests/golden/*.scene.json.
+# The golden files of the scene file format (docs/architecture/ecs.md#scene-files): tests/golden/*.tscene.
 target_compile_definitions(teserra_scene_tests PRIVATE "TESERRA_SCENE_GOLDEN_DIR=\"${PROJECT_SOURCE_DIR}/tests/golden\"")
