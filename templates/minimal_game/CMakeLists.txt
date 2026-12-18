@@ -28,5 +28,17 @@ add_executable(minimal_game src/main.cpp)
 target_compile_features(minimal_game PRIVATE cxx_std_20)
 target_link_libraries(minimal_game PRIVATE Teserra::Engine)
 
-# assets/ is copied next to the executable on every build, where the App finds it as assets://.
-teserra_copy_assets(minimal_game)
+# An export packs assets/ into assets.tpak next to the executable instead of copying it (ADR-0035): few files, and
+# nothing loose for a player to break. The App reads assets:// from the pack when it is there. Configure with
+# the "export" preset, or -DMINIMAL_GAME_EXPORT=ON.
+option(MINIMAL_GAME_EXPORT "Pack assets/ into assets.tpak instead of copying it" OFF)
+if(MINIMAL_GAME_EXPORT)
+    if(NOT COMMAND teserra_pack_assets)
+        message(FATAL_ERROR "MINIMAL_GAME_EXPORT needs a Teserra with teserra_pack_assets(): a release after the "
+                            "GIT_TAG above, or a clone (-DFETCHCONTENT_SOURCE_DIR_TESERRA=<path to the clone>)")
+    endif()
+    teserra_pack_assets(minimal_game)
+else()
+    # assets/ is copied next to the executable on every build, where the App finds it as assets://.
+    teserra_copy_assets(minimal_game)
+endif()

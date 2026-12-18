@@ -9,8 +9,10 @@
 //   registry.registerLoader<TiledMap>(std::make_unique<TiledMapLoader>());
 //   Asset<TiledMap> level = registry.load<TiledMap>("assets://maps/level1.tmj");
 //
-// Unsupported features fail the load with an Error that names them: infinite maps, other orientations,
-// zstd layer data, text objects and objects from templates.
+// Infinite maps load too: each tile layer's chunks become one grid around them (TiledTileLayer::start).
+//
+// Unsupported features fail the load with an Error that names them: other orientations, zstd layer data,
+// text objects and objects from templates.
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/assets/mount_table.hpp>
@@ -142,9 +144,14 @@ struct TiledTileset {
 /// opacities, parallax factors and tints multiplied with its own, as Tiled draws it. A group's own properties
 /// are not kept.
 ///
-/// A layer of tiles: width x height gids, row by row from the top row (Tiled's order), 0 for no tile.
+/// A layer of tiles: width x height gids, row by row from the top row (Tiled's order), 0 for no tile. In an
+/// infinite map the layer is the smallest grid around its chunks, with no tile where no chunk is; a layer
+/// without chunks has size 0.
 struct TiledTileLayer {
     std::string name{};
+    /// Tiled's tile coordinate (column, row down from the top) of the first gid: (0, 0) in a finite map, and
+    /// the top-left corner of the chunks in an infinite one, which may be negative.
+    IVec2 start{0};
     UVec2 size{0U};
     std::vector<u32> gids{};
     bool visible = true;
@@ -161,7 +168,7 @@ struct TiledTileLayer {
     u32 order = 0;
     TiledProperties properties{};
 
-    /// The gid at column `x`, row `y` (row 0 at the top).
+    /// The gid at column `x`, row `y` of the layer (row 0 at the top): Tiled's tile start + (x, y).
     [[nodiscard]] u32 gid(u32 x, u32 y) const noexcept { return gids[(static_cast<usize>(y) * size.x) + x]; }
 };
 
@@ -243,10 +250,13 @@ struct TiledImageLayer {
     TiledProperties properties{};
 };
 
-/// An orthogonal, finite Tiled map.
+/// An orthogonal Tiled map.
 struct TiledMap {
-    /// Width and height in tiles.
+    /// Width and height in tiles. In an infinite map, the size Tiled keeps for it, which bounds none of its
+    /// layers; it still places the map's origin, as in a finite one.
     UVec2 size{0U};
+    /// Whether Tiled saved the map as infinite: its tile layers in chunks, anywhere around tile (0, 0).
+    bool infinite = false;
     /// Width and height of a tile in pixels.
     UVec2 tileSize{0U};
     std::vector<TiledTileset> tilesets{};
