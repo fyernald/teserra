@@ -30,6 +30,10 @@ struct Transform {
 
     /// The translation, rotation and scale as one matrix: translate * rotate * scale.
     [[nodiscard]] Mat4 matrix() const noexcept;
+    /// The Transform whose matrix() is `matrix`, for a matrix built from translations, rotations and scales
+    /// (shear, which a parent's scale that is not uniform puts on a rotated child, is lost). A mirrored
+    /// matrix gives a negative x scale; a matrix that flattens an axis keeps its scale and gets no rotation.
+    [[nodiscard]] static Transform fromMatrix(const Mat4& matrix) noexcept;
 
     [[nodiscard]] Vec2 position2D() const noexcept { return {position.x, position.y}; }
     /// Sets x and y; keeps z (draw order and the 3D depth of a 2D scene).

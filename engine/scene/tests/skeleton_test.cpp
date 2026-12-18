@@ -3,13 +3,16 @@
 
 #include <teserra/scene/skeleton.hpp>
 
+#include <teserra/ecs/events.hpp>
 #include <teserra/scene/scene.hpp>
+#include <teserra/scene/time.hpp>
 #include <teserra/test/allocation_counter.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <cmath>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -78,7 +81,17 @@ assets::GltfModel waving() {
     step.values = {Vec4(0.0F), Vec4(1.0F, 0.0F, 0.0F, 0.0F)};
     wave.channels = {rotation, step};
     wave.events = {{.time = 0.25F, .name = "footstep"}};
-    model.animations = {wave};
+    // "point" holds the arm at 90 degrees.
+    assets::GltfAnimation point;
+    point.name = "point";
+    point.duration = 1.0F;
+    assets::GltfChannel held;
+    held.joint = 1;
+    held.path = assets::GltfChannelPath::Rotation;
+    held.times = {0.0F};
+    held.values = {key(turn(90.0F))};
+    point.channels = {held};
+    model.animations = {wave, point};
     return model;
 }
 
@@ -247,4 +260,158 @@ TEST_CASE("Skeleton: the scene sizes the pose once the model is ready and poses 
     skeleton.model = models.load("game://giant", std::move(longer));
     scene.run(ecs::Phase::PostUpdate);
     checkNear(armTip(skeleton.joints), {6.0F, 1.0F, 0.0F});
+}
+
+TEST_CASE("blendPoses: translations and scales mix linearly, rotations spherically", "[scene][skeleton]") {
+    const std::vector<JointPose> from{
+        JointPose{.translation = {0.0F, 0.0F, 0.0F}, .rotation = turn(0.0F), .scale = Vec3(1.0F)}};
+    const std::vector<JointPose> to{
+        JointPose{.translation = {4.0F, 2.0F, 0.0F}, .rotation = turn(90.0F), .scale = Vec3(3.0F)}};
+    std::vector<JointPose> out(1);
+
+    blendPoses(from, to, 0.5F, out);
+    checkNear(out[0].translation, {2.0F, 1.0F, 0.0F});
+    checkNear(out[0].scale, Vec3(2.0F));
+    const f32 half = math::radians(45.0F);
+    checkNear(out[0].rotation * Vec3(1.0F, 0.0F, 0.0F), {std::cos(half), std::sin(half), 0.0F});
+
+    // The ends are the poses themselves, and the result may go into one of them.
+    blendPoses(from, to, 0.0F, out);
+    checkNear(out[0].translation, from[0].translation);
+    std::vector<JointPose> in = to;
+    blendPoses(from, in, 1.0F, in);
+    checkNear(in[0].translation, to[0].translation);
+    checkNear(in[0].scale, to[0].scale);
+}
+
+namespace {
+
+// A scene with a skeleton of the waving model and a SkeletalPlayer on it.
+struct Player {
+    Player() {
+        hero = models.load("game://hero", waving());
+        wave = std::make_shared<SkeletalClip>(*SkeletalClip::make(hero, "wave"));
+        point = std::make_shared<SkeletalClip>(*SkeletalClip::make(hero, "point"));
+        entity = scene.spawn();
+        scene.add<Skeleton>(entity, Skeleton{.model = hero});
+        scene.add<SkeletalPlayer>(entity, SkeletalPlayer{.clip = wave});
+    }
+
+    Skeleton& skeleton() { return scene.world().get<Skeleton>(entity); }
+    SkeletalPlayer& player() { return scene.world().get<SkeletalPlayer>(entity); }
+
+    // One frame of Update and PostUpdate; the names of the animation events and how many clips finished.
+    void step(f32 seconds, std::vector<std::string>* names = nullptr, usize* finishedCount = nullptr) {
+        auto& sent = scene.world().resource<ecs::Events<AnimationEvent>>();
+        auto& finished = scene.world().resource<ecs::Events<ClipFinished>>();
+        ecs::EventCursor firstEvent = sent.latest();
+        ecs::EventCursor firstFinish = finished.latest();
+        scene.time().advance(seconds, 0.02F);
+        scene.run(ecs::Phase::Update);
+        scene.run(ecs::Phase::PostUpdate);
+        if (names != nullptr) {
+            sent.read(firstEvent, [&](const AnimationEvent& event) { names->push_back(event.name); });
+        }
+        if (finishedCount != nullptr) {
+            finished.read(firstFinish, [&](const ClipFinished& /*done*/) { ++*finishedCount; });
+        }
+    }
+
+    // How far the arm is turned, in degrees.
+    f32 armDegrees() {
+        const Vec3 along = skeleton().pose[1].rotation * Vec3(1.0F, 0.0F, 0.0F);
+        return math::degrees(std::atan2(along.y, along.x));
+    }
+
+    Models models;
+    Scene scene{"skeletal player"};
+    assets::Asset<assets::GltfModel> hero;
+    std::shared_ptr<const SkeletalClip> wave;
+    std::shared_ptr<const SkeletalClip> point;
+    ecs::Entity entity;
+};
+
+} // namespace
+
+TEST_CASE("SkeletalPlayer: plays its clip into the skeleton from the first frame, with events and an end",
+          "[scene][skeleton]") {
+    Player hero;
+    std::vector<std::string> names;
+    hero.step(0.5F, &names);
+    // The skeleton is sized and posed in the frame the model is first seen: halfway, 45 degrees.
+    REQUIRE(hero.skeleton().pose.size() == 3);
+    CHECK_THAT(hero.armDegrees(), WithinAbs(45.0F, 1e-3F));
+    checkNear(transformed(hero.skeleton().joints[1], Vec3(0.0F)), {3.0F, 1.0F, 0.0F}); // stepped at 0.5 s
+    CHECK(names == std::vector<std::string>{"footstep"});
+
+    // The clip loops: the footstep goes off again on the next pass, and the time wraps.
+    names.clear();
+    hero.step(0.8F, &names);
+    CHECK(names == std::vector<std::string>{"footstep"});
+    CHECK_THAT(hero.player().time, WithinAbs(0.3F, 1e-5F));
+
+    // Paused, the pose holds; a seek shows the new time even paused.
+    hero.player().pause();
+    hero.step(0.2F);
+    CHECK_THAT(hero.armDegrees(), WithinAbs(27.0F, 1e-3F));
+    hero.player().seek(1.0F);
+    hero.step(0.2F);
+    CHECK_THAT(hero.armDegrees(), WithinAbs(0.0F, 1e-3F)); // a clip that loops is at its start at its end
+
+    // A clip that does not loop stops at its end with ClipFinished, holding the last keys.
+    hero.player().clip = std::make_shared<SkeletalClip>(*SkeletalClip::make(hero.hero, "wave", false));
+    hero.player().play();
+    usize finished = 0;
+    hero.step(0.6F, nullptr, &finished);
+    hero.step(0.6F, nullptr, &finished);
+    CHECK(finished == 1);
+    CHECK_FALSE(hero.player().playing);
+    CHECK_THAT(hero.armDegrees(), WithinAbs(90.0F, 1e-3F));
+}
+
+TEST_CASE("SkeletalPlayer: a crossfade blends the two clips' poses joint by joint", "[scene][skeleton]") {
+    Player hero;
+    hero.step(0.0F);
+    CHECK_THAT(hero.armDegrees(), WithinAbs(0.0F, 1e-3F)); // wave at its start
+
+    hero.player().crossfadeTo(hero.point, 0.4F);
+    hero.player().blendFromSpeed = 0.0F; // wave holds at 0 degrees while it fades out
+    hero.step(0.1F);
+    CHECK_THAT(hero.armDegrees(), WithinAbs(22.5F, 1e-3F)); // a quarter of the way to point's 90
+    hero.step(0.2F);
+    CHECK_THAT(hero.armDegrees(), WithinAbs(67.5F, 1e-3F));
+    hero.step(0.2F);
+    CHECK_THAT(hero.armDegrees(), WithinAbs(90.0F, 1e-3F)); // over: point alone
+    CHECK(hero.player().blendFrom == nullptr);
+}
+
+TEST_CASE("SkeletalPlayer: waits for the model, leaves another model's skeleton alone and allocates nothing "
+          "once playing",
+          "[scene][skeleton]") {
+    Player hero;
+    // A clip of another model does not pose this skeleton; its clock still runs.
+    const assets::Asset<assets::GltfModel> other = hero.models.load("game://other", waving());
+    hero.player().clip = std::make_shared<SkeletalClip>(*SkeletalClip::make(other, "point"));
+    hero.step(0.5F);
+    CHECK_THAT(hero.armDegrees(), WithinAbs(0.0F, 1e-3F)); // the rest pose
+    CHECK_THAT(hero.player().time, WithinAbs(0.5F, 1e-5F));
+
+    // A skeleton without a model is not posed and keeps no joints.
+    const ecs::Entity waiting = hero.scene.spawn();
+    hero.scene.add<Skeleton>(waiting, Skeleton{});
+    hero.scene.add<SkeletalPlayer>(waiting, SkeletalPlayer{.clip = hero.wave});
+    hero.step(0.1F);
+    CHECK(hero.scene.world().get<Skeleton>(waiting).pose.empty());
+    hero.scene.world().get<SkeletalPlayer>(waiting).pause(); // its footsteps would send events below
+
+    // Playing and crossfading, a steady frame allocates nothing.
+    hero.player().clip = hero.wave;
+    hero.player().crossfadeTo(hero.point, 10.0F);
+    hero.step(0.1F); // sizes the pose of the clip that fades out
+    {
+        const test::AllocationCounter allocations;
+        hero.step(0.1F);
+        hero.step(0.1F);
+        CHECK(allocations.count() == 0);
+    }
 }

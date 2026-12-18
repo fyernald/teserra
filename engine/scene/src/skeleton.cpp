@@ -2,7 +2,11 @@
 
 #include <teserra/core/assert.hpp>
 #include <teserra/core/profile.hpp>
+#include <teserra/ecs/events.hpp>
 #include <teserra/ecs/system_context.hpp>
+#include <teserra/scene/time.hpp>
+
+#include "clip_playback.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -24,6 +28,18 @@ void restPose(const GltfModel& model, std::span<JointPose> pose) noexcept {
         const GltfJoint& joint = model.joints[index];
         pose[index] =
             JointPose{.translation = joint.translation, .rotation = joint.rotation, .scale = joint.scale};
+    }
+}
+
+void blendPoses(std::span<const JointPose> from, std::span<const JointPose> to, f32 weight,
+                std::span<JointPose> out) noexcept {
+    TESERRA_ASSERT(from.size() == to.size() && out.size() == to.size(), "blended poses have the same joints");
+    for (usize index = 0; index < out.size(); ++index) {
+        const JointPose& a = from[index];
+        const JointPose& b = to[index];
+        out[index] = JointPose{.translation = math::lerp(a.translation, b.translation, weight),
+                               .rotation = math::slerp(a.rotation, b.rotation, weight),
+                               .scale = math::lerp(a.scale, b.scale, weight)};
     }
 }
 
@@ -154,21 +170,72 @@ void Skeleton::resetPose() {
     }
 }
 
+namespace {
+
+// Sizes the pose and joints of `skeleton` for its model once the model is ready, in its rest pose, unless
+// they already are (or the game resized the pose). Returns the model, or null while it is not ready.
+const GltfModel* bindSkeleton(Skeleton& skeleton) {
+    if (!skeleton.model.isReady()) {
+        return nullptr;
+    }
+    const GltfModel& model = skeleton.model.get();
+    if (skeleton.bound != &model || skeleton.pose.size() != model.joints.size()) {
+        // A new model (or a pose the game resized): start from its rest pose. The only allocation, once.
+        skeleton.pose.resize(model.joints.size());
+        skeleton.joints.resize(model.joints.size());
+        restPose(model, skeleton.pose);
+        skeleton.bound = &model;
+    }
+    return &model;
+}
+
+// Whether `clip` animates `model`, the model a skeleton is bound to.
+bool animates(const SkeletalClip* clip, const GltfModel* model) noexcept {
+    return clip != nullptr && model != nullptr && clip->model().isReady() && &clip->model().get() == model;
+}
+
+} // namespace
+
+void skeletalAnimationSystem(ecs::SystemContext& context) {
+    TESERRA_PROFILE_FUNCTION();
+    const f32 dt = context.resource<const Time>().deltaSeconds();
+    auto& finished = context.resource<ecs::Events<ClipFinished>>();
+    auto& events = context.resource<ecs::Events<AnimationEvent>>();
+    for (auto [entity, player, skeleton] : context.view<SkeletalPlayer, Skeleton>()) {
+        const SkeletalClip* clip = player.clip.get();
+        if (clip == nullptr) {
+            continue;
+        }
+        detail::advanceClip(player, *clip, dt, entity, events, finished);
+        const f32 weight = detail::advanceBlend(player, dt);
+        const GltfModel* model = bindSkeleton(skeleton);
+        if (!animates(clip, model)) {
+            continue; // the clock runs on; the pose waits for the model, or is not this clip's to write
+        }
+        if (weight < 1.0F && animates(player.blendFrom.get(), model)) {
+            // Both clips are sampled at their own time and mixed joint by joint.
+            if (player.fadingPose.size() != skeleton.pose.size()) {
+                player.fadingPose.resize(skeleton.pose.size()); // once per model
+            }
+            player.blendFrom->sample(player.blendFromTime, player.fadingPose);
+            clip->sample(player.time, skeleton.pose);
+            blendPoses(player.fadingPose, skeleton.pose, weight, skeleton.pose);
+            player.posed = model;
+            player.dirty = false;
+        } else if (player.dirty || weight < 1.0F || player.posed != model) {
+            clip->sample(player.time, skeleton.pose);
+            player.posed = model;
+            player.dirty = false;
+        }
+    }
+}
+
 void skeletonSystem(ecs::SystemContext& context) {
     TESERRA_PROFILE_FUNCTION();
     for (auto [entity, skeleton] : context.view<Skeleton>()) {
-        if (!skeleton.model.isReady()) {
-            continue;
+        if (const GltfModel* model = bindSkeleton(skeleton); model != nullptr) {
+            poseJoints(*model, skeleton.pose, skeleton.joints);
         }
-        const GltfModel& model = skeleton.model.get();
-        if (skeleton.bound != &model || skeleton.pose.size() != model.joints.size()) {
-            // A new model (or a pose the game resized): start from its rest pose. The only allocation, once.
-            skeleton.pose.resize(model.joints.size());
-            skeleton.joints.resize(model.joints.size());
-            restPose(model, skeleton.pose);
-            skeleton.bound = &model;
-        }
-        poseJoints(model, skeleton.pose, skeleton.joints);
     }
 }
 
