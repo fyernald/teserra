@@ -533,6 +533,124 @@ TEST_CASE("AudioEngine: the cutoff of a filter is kept in range and can change w
     CHECK(closed < 0.02F);
 }
 
+namespace {
+
+// A mono clip of one sample of 1 followed by `frames - 1` of silence.
+AudioClip impulseClip(usize frames) {
+    std::vector<f32> samples(frames, 0.0F);
+    samples[0] = 1.0F;
+    return *AudioClip::create(kRate, 1, samples);
+}
+
+// The left channel of the first `frames` frames of an impulse played on `bus` after `setup` has run.
+template <typename Setup>
+std::vector<f32> echoOf(Bus bus, usize frames, Setup&& setup) {
+    const auto engine = offlineEngine();
+    setup(*engine);
+    const AudioClip clip = impulseClip(16);
+    REQUIRE_FALSE(engine->play(clip, {.bus = bus}).isNull());
+    return render(*engine, frames);
+}
+
+} // namespace
+
+// The frame of the loudest left sample.
+usize peakFrame(const std::vector<f32>& mix) {
+    usize peak = 0;
+    for (usize frame = 0; frame < mix.size() / 2; ++frame) {
+        if (std::abs(left(mix, frame)) > std::abs(left(mix, peak))) {
+            peak = frame;
+        }
+    }
+    return peak;
+}
+
+TEST_CASE("AudioEngine: an echo on a bus repeats its sound, each time quieter, after the clip ended",
+          "[audio][engine][echo]") {
+    constexpr usize kDelay = 4800; // 0.1 s
+    const std::vector<f32> dry = echoOf(Bus::Effects, 16'000, [](AudioEngine&) {});
+    const std::vector<f32> mix =
+        echoOf(Bus::Effects, 16'000, [](AudioEngine& e) { e.setBusEcho(Bus::Effects, 0.1F, 0.5F, 1.0F); });
+
+    // Where the impulse sounds, and how loud.
+    const usize at = peakFrame(dry);
+    const f32 level = left(dry, at);
+    REQUIRE(level > 0.1F);
+    // The dry sound is as it was, and nothing else comes before the delay.
+    CHECK(left(mix, at) == Approx(level));
+    CHECK(left(mix, at + kDelay / 2) == 0.0F);
+    // The first repeat comes at the delay, long after the 16 frames of the clip, and the next ones at the
+    // decay of the one before.
+    const f32 first = left(mix, at + kDelay);
+    const f32 second = left(mix, at + (2 * kDelay));
+    CHECK(first > 0.3F * level);
+    CHECK(second == Approx(0.5F * first).margin(0.02F * first));
+    CHECK(left(mix, at + (3 * kDelay)) == Approx(0.25F * first).margin(0.02F * first));
+    // Without an echo the same frames are silent.
+    CHECK(left(dry, at + kDelay) == 0.0F);
+}
+
+TEST_CASE("AudioEngine: the wet share sets how loud the echo is, and the echo belongs to its bus",
+          "[audio][engine][echo]") {
+    constexpr usize kDelay = 2400; // 0.05 s
+    const std::vector<f32> loud =
+        echoOf(Bus::Music, 4000, [](AudioEngine& e) { e.setBusEcho(Bus::Music, 0.05F, 0.5F, 1.0F); });
+    const std::vector<f32> quiet =
+        echoOf(Bus::Music, 4000, [](AudioEngine& e) { e.setBusEcho(Bus::Music, 0.05F, 0.5F, 0.25F); });
+    const usize at = peakFrame(loud);
+    const f32 loudEcho = left(loud, at + kDelay);
+    REQUIRE(loudEcho > 0.1F);
+    CHECK(left(quiet, at + kDelay) == Approx(0.25F * loudEcho).margin(0.02F * loudEcho));
+    // The dry sound does not depend on the share.
+    CHECK(left(quiet, at) == Approx(left(loud, at)));
+    // An echo on Music is not heard on Effects.
+    const std::vector<f32> other =
+        echoOf(Bus::Effects, 4000, [](AudioEngine& e) { e.setBusEcho(Bus::Music, 0.05F, 0.5F, 1.0F); });
+    CHECK(left(other, at) == Approx(left(loud, at)));
+    CHECK(left(other, at + kDelay) == 0.0F);
+}
+
+TEST_CASE("AudioEngine: an echo set to 0 is out of the path again", "[audio][engine][echo]") {
+    const auto engine = offlineEngine();
+    const AudioClip constant = constantClip(0.5F, 48'000);
+    engine->setBusEcho(Bus::Effects, 0.1F, 0.5F, 0.5F);
+    engine->setBusEcho(Bus::Effects, 0.0F, 0.5F, 0.5F);
+    engine->play(constant);
+    const std::vector<f32> mix = render(*engine, 2048);
+    CHECK(left(mix, 1024) == Approx(0.5F)); // exact: no echo touches it
+    CHECK(engine->busEchoDelay(Bus::Effects) == 0.0F);
+
+    // A wet share of 0 is off too.
+    engine->setBusEcho(Bus::Effects, 0.1F, 0.5F, 0.0F);
+    CHECK(engine->busEchoDelay(Bus::Effects) == 0.0F);
+}
+
+TEST_CASE(
+    "AudioEngine: the echo's delay, decay and share are kept in range and can change while a voice plays",
+    "[audio][engine][echo]") {
+    const auto engine = offlineEngine();
+    CHECK(engine->busEchoDelay(Bus::Music) == 0.0F);
+    engine->setBusEcho(Bus::Music, 0.0001F, 5.0F, 3.0F);
+    CHECK(engine->busEchoDelay(Bus::Music) == Approx(0.001F));
+    CHECK(engine->busEchoDecay(Bus::Music) == Approx(0.95F));
+    CHECK(engine->busEchoWet(Bus::Music) == 1.0F);
+    engine->setBusEcho(Bus::Music, 100.0F, -1.0F, 0.5F);
+    CHECK(engine->busEchoDelay(Bus::Music) == 2.0F);
+    CHECK(engine->busEchoDecay(Bus::Music) == 0.0F);
+
+    const AudioClip clip = sineClip(440.0F, 48'000);
+    engine->play(clip, {.loop = true, .bus = Bus::Music});
+    engine->setBusEcho(Bus::Music, 0.2F, 0.6F, 0.5F);
+    render(*engine, 2048);
+    engine->setBusEcho(Bus::Music, 0.05F, 0.3F, 0.5F); // a new delay while it plays
+    engine->setBusEcho(Bus::Music, 0.05F, 0.4F, 0.7F); // the same delay, a new decay and share
+    const std::vector<f32> mix = render(*engine, 4096);
+    CHECK_FALSE(isSilent(mix));
+    for (const f32 sample : mix) {
+        CHECK(std::isfinite(sample));
+    }
+}
+
 TEST_CASE("AudioEngine: voices lists the playing voices, the oldest first, with their settings",
           "[audio][engine]") {
     const auto engine = offlineEngine();
