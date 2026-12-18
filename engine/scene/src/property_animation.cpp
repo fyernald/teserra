@@ -39,28 +39,14 @@ u32 PropertyTrack::width() const noexcept {
 }
 
 std::array<f32, 4> PropertyClip::sample(const PropertyTrack& track, f32 time) noexcept {
-    const std::vector<PropertyKey>& keys = track.keys;
-    if (keys.empty()) {
-        return {};
-    }
-    if (time <= keys.front().time) {
-        return keys.front().value;
-    }
-    if (time >= keys.back().time) {
-        return keys.back().value;
-    }
-    // The first key after `time`; the one before it starts the segment.
-    const auto after = std::upper_bound(keys.begin(), keys.end(), time,
-                                        [](f32 at, const PropertyKey& key) { return at < key.time; });
-    const PropertyKey& to = *after;
-    const PropertyKey& from = *(after - 1);
-    const f32 span = to.time - from.time;
-    const f32 t = span > 0.0F ? ease(from.ease, (time - from.time) / span) : 1.0F;
-    std::array<f32, 4> value{};
-    for (usize index = 0; index < value.size(); ++index) {
-        value[index] = from.value[index] + ((to.value[index] - from.value[index]) * t);
-    }
-    return value;
+    return sampleCurve<std::array<f32, 4>>(
+        track.keys, time, [](const std::array<f32, 4>& from, const std::array<f32, 4>& to, f32 t) {
+            std::array<f32, 4> value{};
+            for (usize index = 0; index < value.size(); ++index) {
+                value[index] = math::lerp(from[index], to[index], t);
+            }
+            return value;
+        });
 }
 
 u32 PropertyClip::apply(ecs::World& world, const SceneSchema& schema, ecs::Entity entity, f32 time,
@@ -93,15 +79,6 @@ u32 PropertyClip::apply(ecs::World& world, const SceneSchema& schema, ecs::Entit
 }
 
 namespace {
-
-std::optional<Ease> easeFromName(std::string_view name) {
-    for (const ecs::EnumValue& value : ecs::EnumValues<Ease>::kValues) {
-        if (value.name == name) {
-            return static_cast<Ease>(value.value);
-        }
-    }
-    return std::nullopt;
-}
 
 Result<void> readKeys(const JsonValue& list, PropertyTrack& track, const std::string& where) {
     if (!list.isArray() || list.size() == 0) {

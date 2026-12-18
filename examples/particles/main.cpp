@@ -1,7 +1,8 @@
 // Particles (#409): three ParticleEmitters from the public API. An additive fountain arcs under gravity, a
-// chimney puffs alpha-blended smoke that grows and fades, and a click bursts sparks where the mouse is. A
-// torch circles the middle with its flames in the world, so they trail behind; T switches them to the torch's
-// own space, so they ride along. The count of live particles is in the corner.
+// chimney puffs alpha-blended smoke that grows and fades, and a click bursts sparks where the mouse is,
+// shaped by curves over life (#595): they flare, shrink, cool from white to red and slow down. A torch
+// circles the middle with its flames in the world, so they trail behind; T switches them to the torch's own
+// space, so they ride along. The count of live particles is in the corner.
 //
 //   Click            a burst of sparks at the mouse
 //   Space            hold to pause the fountain
@@ -17,6 +18,7 @@
 #include <cmath>
 #include <cstddef>
 #include <format>
+#include <utility>
 #include <vector>
 
 using namespace teserra::prelude;
@@ -145,23 +147,31 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
                                    .endColor = {.r = 1.0F, .g = 0.15F, .b = 0.0F, .a = 0.0F},
                                    .layer = 1});
     level.add<Torch>(torch);
-    // Sparks wait at the origin with nothing to emit until a click moves them and asks for a burst.
-    const Entity sparks =
-        addEmitter(level, {0.0F, 0.0F, 0.0F},
-                   ParticleEmitter{.texture = dot,
-                                   .rate = 0.0F,
-                                   .maxParticles = 1024,
-                                   .lifetime = 0.9F,
-                                   .lifetimeJitter = 0.3F,
-                                   .speed = 5.0F,
-                                   .speedJitter = 2.5F,
-                                   .gravity = {0.0F, -6.0F},
-                                   .drag = 1.5F,
-                                   .startSize = 0.18F,
-                                   .endSize = 0.0F,
-                                   .startColor = {.r = 1.0F, .g = 0.95F, .b = 0.6F, .a = 1.0F},
-                                   .endColor = {.r = 1.0F, .g = 0.4F, .b = 0.1F, .a = 0.0F},
-                                   .layer = 2});
+    // Sparks wait at the origin with nothing to emit until a click moves them and asks for a burst. Their
+    // size, color and speed follow curves over life.
+    std::vector<CurveKey<f32>> sparkSize{{.time = 0.0F, .value = 0.1F, .ease = Ease::QuadOut},
+                                         {.time = 0.15F, .value = 0.3F},
+                                         {.time = 1.0F, .value = 0.0F}};
+    std::vector<CurveKey<Color>> sparkColor{
+        {.time = 0.0F, .value = {.r = 1.0F, .g = 1.0F, .b = 0.9F, .a = 1.0F}},
+        {.time = 0.4F, .value = {.r = 1.0F, .g = 0.6F, .b = 0.15F, .a = 1.0F}},
+        {.time = 1.0F, .value = {.r = 0.8F, .g = 0.1F, .b = 0.0F, .a = 0.0F}}};
+    std::vector<CurveKey<f32>> sparkSpeed{{.time = 0.0F, .value = 1.0F, .ease = Ease::QuadIn},
+                                          {.time = 1.0F, .value = 0.3F}};
+    const Entity sparks = addEmitter(level, {0.0F, 0.0F, 0.0F},
+                                     ParticleEmitter{.texture = dot,
+                                                     .rate = 0.0F,
+                                                     .maxParticles = 1024,
+                                                     .lifetime = 0.9F,
+                                                     .lifetimeJitter = 0.3F,
+                                                     .speed = 5.0F,
+                                                     .speedJitter = 2.5F,
+                                                     .gravity = {0.0F, -6.0F},
+                                                     .drag = 1.5F,
+                                                     .sizeOverLife = std::move(sparkSize),
+                                                     .colorOverLife = std::move(sparkColor),
+                                                     .speedOverLife = std::move(sparkSpeed),
+                                                     .layer = 2});
     // A sub-emitter (#595): where a spark dies, a wisp of smoke rises from it.
     const Entity smoke =
         addEmitter(level, {0.0F, 0.0F, 0.0F},

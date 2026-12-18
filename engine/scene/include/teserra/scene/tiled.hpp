@@ -45,8 +45,9 @@ namespace teserra::scene {
                                                f32 pixelsPerUnit = renderer::kDefaultPixelsPerUnit);
 
 /// The box around `object` in the map's local space (the space of tilemapFromTiled()'s tiles), at z = 0: its
-/// rectangle, the rectangle of a tile object above its bottom-left corner, the box around the points of a
-/// polygon or polyline, or an empty box at a point. Rotation is ignored.
+/// rectangle (also that of an ellipse or a text), the rectangle of a tile object above its bottom-left
+/// corner, the box around the points of a polygon or polyline, or an empty box at a point. Rotation is
+/// ignored.
 [[nodiscard]] Aabb tiledObjectBounds(const assets::TiledMap& map, const assets::TiledObject& object,
                                      f32 pixelsPerUnit = renderer::kDefaultPixelsPerUnit) noexcept;
 
