@@ -49,7 +49,7 @@ public:
 ```
 
 - Loaders are registered per type: `assets.registerLoader<Texture>(std::make_unique<TextureLoader>(device))`. The **renderer** registers `Texture`, `Shader` and `Material` loaders (it owns the `rhi::Device`). The asset module itself provides `ImageData` (stb_image), `TiledMap` ([Tiled maps](#tiled-maps)) and `GltfModel` ([glTF models](#gltf-models)); the scene layer turns a `TiledMap` into a `Tilemap` and a `Tileset`.
-- `AssetLoadContext` provides file access through mount points, the ability to load dependencies (`ctx.load<Texture>(path)`), and the asset's import settings (sRGB, filtering, `pixelsPerUnit`) from an optional sidecar `<file>.asset.json` (v1: optional, defaults apply).
+- `AssetLoadContext` provides file access through mount points, the ability to load dependencies (`ctx.load<Texture>(path)`), and the asset's import settings (sRGB, filtering, `pixelsPerUnit`) from an optional sidecar `<file>.tmeta` (v1: optional, defaults apply).
 - Loaders return `Result<T>`. A failure is logged once with the path, and the handle resolves to a **fallback asset** (magenta/black checkerboard texture, error shader, empty tileset), so a missing file never crashes a game in development.
 - **Today** (`<teserra/assets/asset_registry.hpp>`, #81): `AssetLoader<T>`, `AssetLoadContext` (`path()`, `load<T>()` for dependencies, `readFile()` for other files) and `AssetRegistry::registerLoader<T>()` / `load<T>(path)`.
 - A loader may name its type with `typeName()` ("Texture"; the engine's loaders do). `AssetRegistry::forEach()` (#301) reports every asset as an `AssetInfo`: its path, that type name, its `AssetState` (`Loaded`, `Fallback` or `Failed`; loads are synchronous, so nothing is half-loaded) and the handles that refer to it. The debug UI's Assets window lists them.
@@ -57,7 +57,7 @@ public:
   - `load<T>(path)` reads the file through the registry's `MountTable` (`AssetRegistryConfig::mounts`) and goes through `load<T>(path, create)`, so deduplication and the single error log with the path work the same for both. A type without a loader for the extension, and a registry without a mount table, fail with `Unsupported`.
   - `assets::ImageLoader` makes `ImageData` from `.png` files. The renderer's `<teserra/renderer/assets.hpp>` has `renderer::Texture` (an `Rgba8Srgb` texture with one mip level, named after its path; `Texture::create(device, size, texels)` makes one from texels drawn in code, #250) with `TextureLoader` (`.png`), and `renderer::Shader` (a shader module and its stage) with `ShaderLoader` (`.tshader`); `renderer::registerAssetLoaders(registry, device)` registers both. Both asset types own their GPU object and destroy it when they unload; the device keeps it until no frame in flight uses it.
   - `engine::App` owns the registry (`app.assets()`), reading through `app.mounts()`, with `ImageLoader` and, when it has a device, the renderer's loaders. It calls `endFrame()` after each frame, and it is destroyed after the scenes and before the device.
-  - Import settings come from the `<file>.asset.json` sidecar ([import settings](#import-settings), #228).
+  - Import settings come from the `<file>.tmeta` sidecar ([import settings](#import-settings), #228).
 
 ### Fallback assets
 
@@ -76,6 +76,31 @@ hero.isFallback();  // true; isLoaded() is false
 - The error is still logged once per failed load, with the path, so a game that keeps its handle logs one error for a missing file.
 - The renderer's `registerAssetLoaders()` creates its fallbacks: an 8×8 `Rgba8Srgb` texture of magenta and black 4×4 checks (magenta at the top left), an error vertex shader for `.vert.tshader` paths (no inputs, its triangles are empty) and an error fragment shader for `.frag.tshader` paths (opaque magenta, no inputs or bindings). `teserra_add_shaders()` names blobs after their sources, so the stage is in the path; other shader paths have no fallback.
 
+## File extensions
+
+Every file format the engine defines has its own extension, `t` and the kind ([ADR-0039](../adr/0039-own-file-extensions.md)), so a file's name says what it is to the editor, a file dialog or a search. The text formats are still JSON inside.
+
+| Format | Extension | Loaded as |
+|---|---|---|
+| Scene | `.tscene` | `scene::SceneFile` |
+| Prefab | `.tprefab` | `scene::Prefab` |
+| Property clip | `.tclip` | `scene::ClipFile` |
+| Sprite sheet | `.tsheet` | `renderer::SpriteSheet` |
+| Sprite clip | `.tanim` | `renderer::AnimationClip` |
+| Material | `.tmat` | `renderer::Material` |
+| Material instance | `.tmatinst` | `renderer::MaterialInstance` |
+| Import settings | `<file>.tmeta` | `AssetImportSettings` |
+| Animator | `.tanimator` | text for `scene::parseAnimatorDef()` |
+| Dialogue | `.tdialogue` | text for `scene::DialogueDef::parse()` |
+| Language table | `.tlang` | `AppConfig::languageFiles` |
+| Compiled shader | `.tshader` | `renderer::Shader` |
+| Font | `.tfont` | `renderer::Font` |
+| Pack | `.tpak` | a mount's files ([pack files](#pack-files)) |
+
+- **Old names still load.** Each JSON loader also reads `.json`, the extension of the `<name>.<kind>.json` files made before ADR-0039, and a sidecar is looked for as `<file>.tmeta`, then `<file>.asset.json`. A file moves to its new name when it, and the paths that name it in other files and in code, are renamed; the old names go no sooner than 2.0.
+- **Foreign formats keep their extensions:** `.png`, `.wav`, `.ogg`, Tiled's `.tmj` and `.tsj`, `.gltf` and `.glb`, BMFont's `.fnt` and Aseprite's JSON export (`.json`, read by the sheet loader).
+- **Files a game names itself**, such as saves and settings in `user://`, keep the name it gives them.
+
 ## Sprite sheets
 
 A sprite sheet names rectangular regions of one texture (`renderer::SpriteSheet`, `<teserra/renderer/sprite_sheet.hpp>`, #84). The renderer owns it because it holds an `Asset<Texture>`, which keeps the texture loaded while the sheet lives.
@@ -92,7 +117,7 @@ level.add<SpriteRenderer>(hero, scene::spriteFromSheet(sheet, *sheet.find("hero3
 - **World size:** `worldSize(region)` is the region's texels divided by the sheet's `pixelsPerUnit` (default 16, `kDefaultPixelsPerUnit`), so 16-pixel art fills one world unit.
 - **Missing textures:** when the texture is a fallback, every region shows the whole fallback (`uv()` is the full texture), and a grid makes the `count` cells asked for (at least one), so a game whose sheet file is missing still runs and logs one error.
 - **Sprites:** `scene::spriteFromSheet(sheet, region)` (or by name) makes a `SpriteRenderer` with the region's texture, UVs and world size. `SpriteRenderer` holds the texture as an `Asset<renderer::Texture>`, so sprites keep it loaded (#339). `Asset<T>::edit()` changes a loaded asset in place for every holder, e.g. a material instance's parameters.
-- **Sheet files** (#231): `renderer::SpriteSheetLoader`, registered with the renderer's loaders, loads `Asset<SpriteSheet>` from JSON files, by convention `<name>.sheet.json`:
+- **Sheet files** (#231): `renderer::SpriteSheetLoader`, registered with the renderer's loaders, loads `Asset<SpriteSheet>` from sheet files, JSON named `<name>.tsheet` ([file extensions](#file-extensions)):
   - the `texture`, a virtual path or a path relative to the sheet file, loaded as a dependency;
   - an optional `pixelsPerUnit`;
   - either a `grid` (`cellSize`, and optionally `margin`, `spacing`, `count`, `namePrefix`, as in `SpriteGrid`) or a list of `regions` (`name`, `position`, `size` in texels).
@@ -110,10 +135,10 @@ level.add<SpriteRenderer>(hero, scene::spriteFromSheet(sheet, *sheet.find("hero3
 
 An animation clip names which regions of a sheet play, in what order and how fast (`renderer::AnimationClip`, `<teserra/renderer/animation_clip.hpp>`, #437), so an artist retimes a walk cycle without a rebuild. `scene::SpriteAnimation::clip` plays one ([sprite animation](renderer.md#sprite-animation)).
 
-- **Clip files**, by convention `<name>.anim.json`, name their `sheet` (a `.sheet.json` or an Aseprite export, relative to the clip file or a virtual path) and at most one of `frames` (region indices), `prefix` (region names starting with it) or `tag` (a sheet clip, with its durations and mode); none of them plays every region. Optional: `fps` (default 10; with a tag it replaces the durations), `mode` (`"loop"`, `"once"`, `"pingpong"`) and `durations` in milliseconds, one per frame.
+- **Clip files**, JSON named `<name>.tanim`, name their `sheet` (a `.tsheet` or an Aseprite export, relative to the clip file or a virtual path) and at most one of `frames` (region indices), `prefix` (region names starting with it) or `tag` (a sheet clip, with its durations and mode); none of them plays every region. Optional: `fps` (default 10; with a tag it replaces the durations), `mode` (`"loop"`, `"once"`, `"pingpong"`) and `durations` in milliseconds, one per frame.
 
   ```json
-  {"sheet": "hero.sheet.json", "prefix": "walk", "fps": 8}
+  {"sheet": "hero.tsheet", "prefix": "walk", "fps": 8}
   {"sheet": "hero.aseprite.json", "tag": "hurt", "mode": "once"}
   ```
 
@@ -121,7 +146,7 @@ An animation clip names which regions of a sheet play, in what order and how fas
 
 ## Import settings
 
-An asset file may have a sidecar next to it, `<file>.asset.json`, with its import settings (#228). `AssetRegistry::load<T>(path)` reads it through the mount points before calling the loader, and the loader sees the settings as `AssetLoadContext::settings()`.
+An asset file may have a sidecar next to it, `<file>.tmeta`, with its import settings (#228; a sidecar named `<file>.asset.json`, the name before [ADR-0039](../adr/0039-own-file-extensions.md), is read when there is no `.tmeta`). `AssetRegistry::load<T>(path)` reads it through the mount points before calling the loader, and the loader sees the settings as `AssetLoadContext::settings()`.
 
 ```json
 {"srgb": false, "mipmaps": true}
@@ -217,6 +242,8 @@ mounts.resolve("assets://../save.dat");         // InvalidArgument
 
 - **Today** (`<teserra/assets/mount_table.hpp>`, #82): `MountTable` with `mount()`, `unmount()`, `directory()`, `resolve()`, `readFile()` and `writeFile()`, whose errors name the virtual path; a scheme without a mount is `NotFound`. `engine::App` owns one on the platform's file system (`app.mounts()`): `AppConfig::mounts` (`{scheme, directory}`) adds schemes or replaces the defaults, a relative directory is relative to the executable's directory, and initialization fails if a listed directory does not exist or a scheme is invalid or listed twice. The default directories may be missing, so a game without files still starts. Built-in engine assets (the sprite shaders) are still embedded in the renderer, so `engine://` has nothing to read yet.
 
+- **Sources** (ADR-0035, #585): a scheme has an ordered list of sources, each a directory (`mount()`, `overlay()`) or a pack (`mountPack()`). `readFile()` and `stamp()` look through them from the last one added to the first and take the first that has the path, so a directory added over a pack replaces the pack's files of the same path and adds new ones. `writeFile()` writes to the directory added last and fails with `NotFound` for a scheme that has only packs. An entry's stamp is its pack's time with the entry's size, so hot reload still sees a pack that was replaced. `resolve()` gives the file system path of the directory source that has the file (or of the one written to, when none has), and `NotFound` for a scheme with only packs; `directory()` is the directory written to and is empty for packs, so `isMounted()` is the question of whether a scheme exists.
+
 ## Pack files
 
 An exported game ships each mount point's files in one pack file ([ADR-0035](../adr/0035-pack-files-and-mods.md), #585): `assets.tpak` for `assets://` and `engine.tpak` for `engine://`.
@@ -226,7 +253,19 @@ An exported game ships each mount point's files in one pack file ([ADR-0035](../
 - **Writing:** `writePack(files)` takes `PackInput`s (`{path, bytes, compress}`) and returns the pack's bytes. A file is compressed only when that makes it at least an eighth smaller; `compress = false` stores it as it is, for formats that are compressed already (PNG, OGG, fonts) and for files read in ranges. The output depends only on the files: entries are sorted and the settings are fixed, so the same files give the same bytes. An invalid path, a path longer than 65535 bytes or a path given twice (`\` counts as `/`) is `InvalidArgument`.
 - **Reading:** `PackFile::open(fileSystem, path)` opens the file with `FileSystem::openRead()`, keeps it open and reads the table of contents. `find(path)` returns an entry or `nullptr`, `read(entry)` and `readFile(path)` its content, `entries()` all of them. A file that is not a pack, a pack of another version and a table that is truncated, unsorted, lists a path twice or an unknown codec, or points outside the file are `InvalidData` with the pack's name; so is an LZ4 block that does not decompress to its size. Debug builds check an entry's hash on every read; `verify()` checks every entry in any build, for the pack tool.
 - **Not protection:** a pack is neither encrypted nor signed.
-- **Not yet** (the rest of #585): mounting packs (several sources per scheme, the App mounting `assets.tpak` by itself), `AppConfig::mods`, the `teserra_pack` tool, `teserra_pack_assets()` and the export target.
+- **Mounting:** the App mounts `<executable dir>/assets.tpak` as `assets://` if the file exists, and the `assets` directory otherwise; the same for `engine.tpak` and `engine://`. `AppConfig::mounts` may name a pack for any scheme with a path that ends in `.tpak` (a listed pack that is missing or damaged fails initialization), so a development build and an export run the same code.
+- **The tool:** `teserra_pack create|list|extract|verify` ([build and CI](../guides/build-and-ci.md#pack-tool)) writes and inspects packs, with the policy of what is stored as it is (compressed formats and files streamed by their sidecar).
+- **In CMake:** `teserra_pack_assets(target)` ([build and CI](../guides/build-and-ci.md#using-teserra-in-your-game)) makes `assets.tpak` next to the target's executable as a build step.
+- **Export:** the game template's `export` preset packs its assets, a CI step builds and runs it on Windows and Linux, and the [export guide](../guides/exporting-a-game.md) walks through it.
+
+## Mods
+
+`AppConfig::mods` ([ADR-0035](../adr/0035-pack-files-and-mods.md)) is the game's choice about players changing its files.
+
+- **`ModPolicy::Disabled`** (the default): `assets://` is read from what the game ships, its pack in an export. A loose `mods` or `assets` folder next to the executable that the game did not mount is never read.
+- **`ModPolicy::Enabled`:** if `<executable dir>/mods` exists, the App adds it over `assets://` (`MountTable::overlay()`), so a file there replaces the file of the same path and a new path adds one. Players copy files into the folder and need no tool. `MountTable::directory("assets")` is then the mods folder, which is also where `writeFile()` writes.
+- **Only files:** `engine://` is never modded, because the engine's shaders and fonts must match its binary, and no code is loaded; scripting is a separate decision ([ADR-0014](../adr/0014-scripting-deferred.md)).
+- **Not protection:** a policy of `Disabled` only stops the engine from reading loose files; it does not stop a player from rewriting the pack.
 
 ## Save data
 
