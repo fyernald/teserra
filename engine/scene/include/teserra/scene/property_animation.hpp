@@ -24,6 +24,7 @@
 // the assets module (JSON and the scene schema).
 
 #include <teserra/assets/asset_registry.hpp>
+#include <teserra/core/curve.hpp>
 #include <teserra/core/easing.hpp>
 #include <teserra/core/result.hpp>
 #include <teserra/core/types.hpp>
@@ -47,13 +48,9 @@ namespace teserra::scene {
 
 inline constexpr i64 kPropertyClipVersion = 1;
 
-/// A key of a track: the value at `time`, and the curve to the next key.
-struct PropertyKey {
-    f32 time = 0.0F;
-    /// One to four floats, as many as the field has.
-    std::array<f32, 4> value{};
-    Ease ease = Ease::Linear;
-};
+/// A key of a track: the value at `time`, one to four floats as many as the field has, and the curve to the
+/// next key.
+using PropertyKey = CurveKey<std::array<f32, 4>>;
 
 /// The keys that animate one field.
 struct PropertyTrack {

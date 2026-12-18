@@ -119,6 +119,12 @@ struct AssetMount {
     std::string directory;
 };
 
+/// Whether players can change a game's files (AppConfig::mods, ADR-0035).
+enum class ModPolicy : u8 {
+    Disabled, ///< The game reads `assets://` only from what it ships; loose files next to it are never read.
+    Enabled,  ///< `<executable dir>/mods` is mounted over `assets://`, if it exists.
+};
+
 /// The shortest scene transition, in seconds (ADR-0037): a fade out and back in is one flash over the whole
 /// picture, so no transition is shorter than a third of a second and transitions stay within three flashes a
 /// second. It is not a setting: App::transitionTo() lengthens a shorter one.
@@ -214,6 +220,11 @@ struct AppConfig {
     /// replaces it (tests and tools point it at a temporary directory). If the folder cannot be created, a
     /// warning is logged and the game runs without "user://": loading finds no save and saving fails.
     std::string userDataName{};
+    /// Whether players can replace and add files of `assets://` by copying them into `<executable dir>/mods`
+    /// (docs/architecture/assets.md#mods). A file there replaces the file of the same path and a new path
+    /// adds one; no code is loaded. `engine://` is never modded. A folder that does not exist changes
+    /// nothing.
+    ModPolicy mods = ModPolicy::Disabled;
     /// Writes a report into "user://crashes" when the process crashes, a minidump on Windows and a backtrace
     /// on Linux (platform::installCrashHandler, docs/architecture/platform-abstraction.md#crash-capture).
     /// Needs a "user" mount (userDataName); without one nothing is installed and no folder is created. The
@@ -476,7 +487,8 @@ private:
     ConsoleResult execConsoleFile(std::string_view path);
     void saveConsoleConfig() const;
     Result<void> initialize(Result<std::unique_ptr<platform::Platform>> platform);
-    // Mounts AppConfig::mounts and the defaults (packs or directories) on the platform's file system.
+    // Mounts AppConfig::mounts and the defaults (packs or directories) on the platform's file system, and the
+    // mods folder over assets:// when AppConfig::mods allows it.
     Result<void> mountAssets();
     // Creates m_renderer with its sprite and debug passes on the device.
     Result<void> createRenderer();
@@ -596,6 +608,28 @@ private:
     bool m_consoleLighting =
         true; // the `render.lighting` variable, applied to the active scene when it changes
     bool m_appliedLighting = true;
+    bool m_consolePost = true; // the `render.post` variable, put into the active scene's RenderExtraction
+    // A console variable of a setting that also changes elsewhere, such as in a debug window: whichever side
+    // changed it last wins.
+    template <typename T>
+    struct SyncedVariable {
+        T value{};   // what the console reads and sets
+        T applied{}; // the setting at the last sync()
+        // The value to apply when the console changed it since the last sync(). Otherwise nothing, and the
+        // variable takes `current`, the setting as it is now.
+        [[nodiscard]] std::optional<T> sync(const T& current) {
+            if (value != applied) {
+                applied = value;
+                return value;
+            }
+            value = applied = current;
+            return std::nullopt;
+        }
+    };
+    SyncedVariable<i32> m_consoleWorkers; // `jobs.threads`, App::jobs()' worker threads
+#if TESERRA_WITH_PROFILER
+    SyncedVariable<bool> m_consoleProfiler; // `debug.profiler`, whether the engine profiler records
+#endif
     platform::InputActions m_actions;
     platform::EventQueue m_events;
     platform::FrameTimer m_frameTimer;

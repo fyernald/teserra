@@ -5,7 +5,7 @@ endif()
 
 set(scene_assets_tests "")
 if(TARGET teserra_assets)
-    set(scene_assets_tests animator_file_test.cpp animator_test.cpp behavior_tree_file_test.cpp dialogue_test.cpp localization_test.cpp prefab_test.cpp property_animation_test.cpp terrain_wang_test.cpp scene_file_test.cpp)
+    set(scene_assets_tests animator_file_test.cpp animator_test.cpp behavior_tree_file_test.cpp bone_attachment_test.cpp dialogue_test.cpp localization_test.cpp prefab_test.cpp property_animation_test.cpp skeleton_test.cpp terrain_wang_test.cpp scene_file_test.cpp)
 endif()
 
 set(scene_audio_tests "")
@@ -16,9 +16,9 @@ if(TARGET teserra_audio)
     endif()
 endif()
 
-set(scene_localized_tests "")
+set(scene_render_assets_tests "")
 if(TARGET teserra_renderer AND TARGET teserra_assets)
-    set(scene_localized_tests localized_text_test.cpp)
+    set(scene_render_assets_tests localized_text_test.cpp skinning_test.cpp)
 endif()
 
 teserra_add_test(scene
@@ -34,8 +34,10 @@ teserra_add_test(scene
         crowd_test.cpp
         determinism_test.cpp
         flow_field_test.cpp
+        nav_mesh_test.cpp
         path_finder_test.cpp
         path_follower_test.cpp
+        path_queue_test.cpp
         time_test.cpp
         timers_test.cpp
         hierarchy_test.cpp
@@ -51,7 +53,7 @@ teserra_add_test(scene
         ui_test.cpp
         ${scene_render_tests}
         ${scene_assets_tests}
-        ${scene_localized_tests}
+        ${scene_render_assets_tests}
         ${scene_audio_tests}
     # The null backend gives the sprite sheet tests a device for their texture assets.
     DEPENDS scene rhi_null
