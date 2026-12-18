@@ -593,10 +593,18 @@ void extractParticles(ecs::SystemContext& context, RenderExtraction& extraction)
     }
 }
 
-// The scene's post-processing, as it is.
+// The scene's post-processing, as it is, without its effects when RenderExtraction::postEffects is off.
 void extractPostProcess(ecs::SystemContext& context, RenderExtraction& extraction) {
     if (const PostProcess* const post = context.tryResource<const PostProcess>()) {
         extraction.packet.post = *post;
+    }
+    if (!extraction.postEffects) {
+        renderer::PostProcess& effects = extraction.packet.post;
+        effects.bloom.enabled = false;
+        effects.colorGrade.enabled = false;
+        effects.vignette.enabled = false;
+        effects.aberration.enabled = false;
+        effects.distortion.enabled = false;
     }
     // The fade of a scene change, unless the game's own covers more.
     if (const SceneFade* const fade = context.tryResource<const SceneFade>();
@@ -668,6 +676,7 @@ void renderExtractionSystem(ecs::SystemContext& context) {
     extraction.viewCameras.clear();
     extraction.culledSprites = 0;
     extraction.culledLights = 0;
+    extraction.culledMeshes = 0;
     extraction.culledChunks = 0;
     extraction.builtChunks = 0;
     if (extraction.chunkMeshes != nullptr) {

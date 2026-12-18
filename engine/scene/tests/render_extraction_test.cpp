@@ -19,6 +19,7 @@
 #include <teserra/scene/post_process.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/scene_fade.hpp>
+#include <teserra/scene/skinning.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/test/allocation_counter.hpp>
 
@@ -88,8 +89,9 @@ RenderExtraction& extract(Scene& scene, UVec2 targetSize = {200U, 100U}) {
 TEST_CASE("Render extraction: every scene has the resource and the system", "[scene][render]") {
     Scene level("level");
     CHECK(level.world().hasResource<RenderExtraction>());
+    // Skinning adds the posed models to what the render extraction found.
     CHECK(level.systems().order(ecs::Phase::Extract) ==
-          std::vector<std::string_view>{kRenderExtractionSystemName});
+          std::vector<std::string_view>{kRenderExtractionSystemName, kSkinningSystemName});
     CHECK(ecs::componentName<Camera>() == "Camera");
     CHECK(ecs::componentName<SpriteRenderer>() == "SpriteRenderer");
 }
@@ -229,6 +231,39 @@ TEST_CASE("Render extraction: the accessibility settings scale shake and flashes
     CHECK(still.packet.sprites[0].flash.a == Catch::Approx(0.2F));
     // The game's own components are as they were.
     CHECK(level.world().get<CameraShake>(camera).trauma == 1.0F);
+}
+
+TEST_CASE("Render extraction: without post effects the scene's effects are left out, fades and color vision "
+          "stay",
+          "[scene][render][post]") {
+    Scene level("post");
+    addCamera(level);
+    renderer::PostProcess post;
+    post.bloom.enabled = true;
+    post.colorGrade.enabled = true;
+    post.vignette.enabled = true;
+    post.aberration = {.enabled = true, .offset = 4.0F};
+    post.distortion.enabled = true;
+    post.colorVision.enabled = true;
+    post.fade.amount = 0.5F;
+    level.world().resource<renderer::PostProcess>() = post;
+
+    level.world().resource<RenderExtraction>().postEffects = false;
+    const RenderExtraction& plain = extract(level);
+    CHECK_FALSE(plain.packet.post.bloom.enabled);
+    CHECK_FALSE(plain.packet.post.colorGrade.enabled);
+    CHECK_FALSE(plain.packet.post.vignette.enabled);
+    CHECK_FALSE(plain.packet.post.aberration.enabled);
+    CHECK_FALSE(plain.packet.post.distortion.enabled);
+    CHECK(plain.packet.post.colorVision.enabled);
+    CHECK(plain.packet.post.fade.amount == 0.5F);
+    // The scene's own settings are as they were.
+    CHECK(level.world().resource<renderer::PostProcess>().bloom.enabled);
+
+    level.world().resource<RenderExtraction>().postEffects = true;
+    const RenderExtraction& full = extract(level);
+    CHECK(full.packet.post.bloom.enabled);
+    CHECK(full.packet.post.vignette.enabled);
 }
 
 TEST_CASE("Render extraction: cameras become views and visible sprites draw items", "[scene][render]") {

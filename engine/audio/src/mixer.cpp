@@ -94,14 +94,40 @@ void AudioMixer::crossfade(AudioEngine& engine, VoiceHandle outgoing, VoiceHandl
     if (engine.isPlaying(incoming)) {
         const f32 target = engine.volume(incoming);
         engine.setVolume(incoming, 0.0F);
-        fadeVoice(engine, incoming, target, seconds);
-        m_voices.back().from = 0.0F;
-        m_voices.back().equalPower = true;
+        fadeInEqualPower(engine, incoming, target, seconds);
     }
-    if (engine.isPlaying(outgoing)) {
-        fadeVoice(engine, outgoing, 0.0F, seconds, true);
-        m_voices.back().equalPower = true;
+    fadeOutEqualPower(engine, outgoing, seconds);
+}
+
+VoiceHandle AudioMixer::crossfadeTo(AudioEngine& engine, VoiceHandle outgoing, const AudioClip& clip,
+                                    PlayParams params, f32 seconds) {
+    const f32 target = params.volume;
+    params.volume = 0.0F;
+    params.volumeVariation = 0.0F;
+    const VoiceHandle incoming = engine.play(clip, params);
+    if (incoming.isNull()) {
+        return incoming; // the old voice goes on: better than silence
     }
+    fadeInEqualPower(engine, incoming, target, seconds);
+    fadeOutEqualPower(engine, outgoing, seconds);
+    return incoming;
+}
+
+void AudioMixer::fadeInEqualPower(AudioEngine& engine, VoiceHandle voice, f32 volume, f32 seconds) {
+    if (!engine.isPlaying(voice)) {
+        return;
+    }
+    fadeVoice(engine, voice, volume, seconds);
+    m_voices.back().from = 0.0F;
+    m_voices.back().equalPower = true;
+}
+
+void AudioMixer::fadeOutEqualPower(AudioEngine& engine, VoiceHandle voice, f32 seconds) {
+    if (!engine.isPlaying(voice)) {
+        return;
+    }
+    fadeVoice(engine, voice, 0.0F, seconds, true);
+    m_voices.back().equalPower = true;
 }
 
 bool AudioMixer::fading() const noexcept {

@@ -38,15 +38,6 @@ u32 sortableBits(f32 value) noexcept {
     return (bits & 0x8000'0000U) != 0 ? ~bits : bits | 0x8000'0000U;
 }
 
-// std::lround(clamp(value) * 255) without its library call (#559): the integer part, plus one when the
-// fraction, which subtracting the integer part gives exactly, is at least a half. Adding 0.5 instead would
-// round up the floats just below a half.
-u8 unorm8(f32 value) noexcept {
-    const f32 scaled = std::clamp(value, 0.0F, 1.0F) * 255.0F;
-    const auto whole = static_cast<u32>(scaled);
-    return static_cast<u8>(whole + (scaled - static_cast<f32>(whole) >= 0.5F ? 1U : 0U));
-}
-
 // Sorts by key, stably, with an LSD radix sort of 8-bit digits (#561): one pass counts every digit, then each
 // digit the keys do not all share scatters them into the other buffer. `keys` holds the result; `scratch` is
 // the other buffer, kept for the next frame.
@@ -101,15 +92,19 @@ void stablePartitionLast(std::vector<Keyed>& keys, std::vector<Keyed>& scratch) 
 
 } // namespace
 
+u64 drawOrderKey(i16 layer, f32 sortDepth) noexcept {
+    const u64 layerBits = static_cast<u16>(static_cast<i32>(layer) + 32768); // -32768 sorts first
+    const u64 depth = sortableBits(sortDepth) >> (32 - kDepthBits);
+    return (layerBits << kDepthBits) | depth;
+}
+
 u64 spriteSortKey(const SpriteDrawItem& sprite) noexcept {
-    const u64 layer = static_cast<u16>(static_cast<i32>(sprite.layer) + 32768); // -32768 sorts first
-    const u64 depth = sortableBits(sprite.sortDepth) >> (32 - kDepthBits);
     const u32 textureIndex = sprite.texture.index();
     TESERRA_ASSERT(textureIndex <= kMaxTextureIndex, "Sprite texture slot {} does not fit the sort key",
                    textureIndex);
     const u64 batch = (u64{textureIndex & kMaxTextureIndex} << (kMaterialBits + kBlendBits)) |
                       (materialBits(sprite.material) << kBlendBits) | static_cast<u64>(sprite.blend);
-    return (layer << (kDepthBits + kBatchBits)) | (depth << kBatchBits) | batch;
+    return (drawOrderKey(sprite.layer, sprite.sortDepth) << kBatchBits) | batch;
 }
 
 SpriteBatcher::SpriteBatcher(u32 maxSpritesPerBatch)
@@ -170,10 +165,8 @@ void SpriteBatcher::writeVertices(std::span<const SpriteDrawItem> sprites,
     std::byte* out = destination.data();
     for (const u32 index : m_order) {
         const SpriteDrawItem& sprite = sprites[index];
-        const std::array<u8, 4> color{unorm8(sprite.tint.r), unorm8(sprite.tint.g), unorm8(sprite.tint.b),
-                                      unorm8(sprite.tint.a)};
-        const std::array<u8, 4> flash{unorm8(sprite.flash.r), unorm8(sprite.flash.g), unorm8(sprite.flash.b),
-                                      unorm8(sprite.flash.a)};
+        const std::array<u8, 4> color = unorm8(sprite.tint);
+        const std::array<u8, 4> flash = unorm8(sprite.flash);
         // world * (x, y, 0, 1) for each corner, from the image's axes in world space: the quad lies in the
         // local z = 0 plane, so the third column never contributes (#559). Local space has +Y up while the
         // image's rows go down, so the image's down axis is the world's -Y column.

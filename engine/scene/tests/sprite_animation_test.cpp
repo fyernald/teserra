@@ -204,10 +204,10 @@ TEST_CASE("SpriteAnimation: plays a clip file, and a changed one without startin
     REQUIRE(mounts.mount("assets", "/game/assets"));
     const std::vector<u8> texels(usize{64} * 16 * 4, 255);
     files.addFile("/game/assets/strip.png", test::writePng(64, 16, test::PngColor::Rgba, texels));
-    files.addTextFile("/game/assets/strip.sheet.json",
+    files.addTextFile("/game/assets/strip.tsheet",
                       R"({"texture": "strip.png", "grid": {"cellSize": [16, 16]}})");
-    files.addTextFile("/game/assets/blink.anim.json",
-                      R"({"sheet": "strip.sheet.json", "frames": [3, 1], "durations": [500, 250]})");
+    files.addTextFile("/game/assets/blink.tanim",
+                      R"({"sheet": "strip.tsheet", "frames": [3, 1], "durations": [500, 250]})");
 
     const std::unique_ptr<rhi::null::NullDevice> device = rhi::null::createHeadlessDevice({});
     assets::AssetRegistry registry{{.mounts = &mounts}};
@@ -217,7 +217,7 @@ TEST_CASE("SpriteAnimation: plays a clip file, and a changed one without startin
     level.add<Transform>(entity);
     level.add<SpriteRenderer>(entity);
     level.add<SpriteAnimation>(
-        entity, SpriteAnimation{.clip = registry.load<renderer::AnimationClip>("assets://blink.anim.json")});
+        entity, SpriteAnimation{.clip = registry.load<renderer::AnimationClip>("assets://blink.tanim")});
     const auto step = [&](f32 dt) {
         level.time().advance(dt, dt);
         level.run(ecs::Phase::PostUpdate);
@@ -232,8 +232,7 @@ TEST_CASE("SpriteAnimation: plays a clip file, and a changed one without startin
     CHECK(sprite().uv.min.x == Approx(uvOfCell(1)));
 
     // Retimed on disk: 4 a second from the same moment. 0.875 s is then the fourth step, the second frame.
-    files.addTextFile("/game/assets/blink.anim.json",
-                      R"({"sheet": "strip.sheet.json", "frames": [0, 2], "fps": 4})");
+    files.addTextFile("/game/assets/blink.tanim", R"({"sheet": "strip.tsheet", "frames": [0, 2], "fps": 4})");
     static_cast<void>(registry.reloadChanged());
     REQUIRE(registry.reloadChanged() == 1);
     step(0.25F);
