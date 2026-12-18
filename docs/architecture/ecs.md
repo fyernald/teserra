@@ -250,7 +250,17 @@ The field leads a point: an agent with a size moves with `moveAgainstTiles()` an
 
 - **Smoothing** (`PathOptions::smooth`, on by default) keeps a waypoint only where the straight line to the next one is blocked, using `lineOfSight()`: a segment walk (Amanatides and Woo) that needs every cell the segment touches free, and, for a segment through the corner of four cells, the two cells beside it free, like a diagonal step. The search pays the same either way (`lastCost()`).
 - **Memory.** The open list and the per-cell arrays are kept in the `PathFinder`, with a stamp per search instead of clearing, so searches on a grid of the same size allocate nothing. One `PathFinder` per system or thread. `PathOptions::maxExpanded` stops a search that would take too long.
-- **Not yet** (next slices of #586): navigation meshes and searches on the job system. Following a way is the next section.
+- **Not yet** (next slice of #586): navigation meshes. Searches on the job system and following a way are the next sections.
+
+### Path searches
+
+`<teserra/scene/path_queue.hpp>` (part of #586). Hundreds of agents with targets of their own should not search on the frame's thread. A `PathQueue`, one per grid in a resource, takes their searches and runs them in batches on the job system:
+
+- **Asking.** `request(from, to, options)` returns a `PathTicket`; `result(ticket)` is `Pending` until an `update()` finishes the search, then `Found` (with the `waypoints`, the `cost` and the grid `revision` it searched) or `NotFound`, readable until the next `update()`, and `Expired` after that. A result nobody reads costs its slot only until then, so an agent that goes away needs no cleanup.
+- **Batches.** `update(grid, jobs)` once a frame expires the results of the update before, takes the batch under way when it is done, and starts the searches asked for since (`PathQueueConfig::maxBatch` at most, in the order asked) on a copy of the grid, so the game may change its grid at once. The batch runs as one job per thread that can run one, each with its own `PathFinder`, taking every n-th search so a few long ones spread out. While a batch runs, nothing expires and no batch starts; without workers the batch runs inside `update()`. `wait()` finishes it.
+- **Results** are those of `PathFinder::find()` on the copy: a test compares six hundred searches on random mazes with a `PathFinder`'s, waypoint for waypoint.
+- **Memory.** Slots, the lists, the waypoint vectors (which trade places between the slots and the batch) and the workers' finders keep their memory, so once the queue has held as many searches as a steady frame asks for, and their ways, asking and updating allocate nothing.
+- **Following through it.** `PathFollower::update(queue, grid, position, speed, deltaSeconds)` asks the queue instead of searching: the agent keeps its old way, or stands still before its first, until the result comes back, and `searching()` says that it waits. A result that expired unread is asked for again.
 
 ### Path following
 
@@ -260,6 +270,7 @@ The field leads a point: an agent with a size moves with `moveAgainstTiles()` an
 - **Following.** The agent heads for the next waypoint and moves on to the one after within `waypointRadius`. Within `slowRadius` of the end it slows in proportion, and its last step is never longer than what reaches the end, so it does not overshoot; within `arriveRadius` it is `Arrived` and stands still. Pushed away from the end, it walks back.
 - **States.** `status()` is `Idle`, `Following`, `Arrived` or `Unreachable`; an unreachable target waits for a change of the grid or a move of the target before the next search. `remaining()` is the way ahead.
 - **Memory.** The waypoints stay in the follower, so following allocates nothing after the first search on a grid, like `PathFinder` itself.
+- **Many agents** search through a `PathQueue` instead of a `PathFinder` (previous section), with the same rules for when to search.
 - **Debugging:** `drawPath()` (`scene/path_debug.hpp`) draws a follower's way ahead from the agent, a cross on each waypoint and a larger one on the end, or any list of waypoints.
 
 ### Crowds
