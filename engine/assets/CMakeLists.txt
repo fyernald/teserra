@@ -19,6 +19,7 @@ teserra_add_module(assets LAYER 2
         src/image.cpp
         src/json.cpp
         src/json_writer.cpp
+        src/mount_source.cpp
         src/mount_table.cpp
         src/pack_file.cpp
         src/save_data.cpp

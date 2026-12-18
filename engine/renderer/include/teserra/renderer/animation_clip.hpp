@@ -3,7 +3,7 @@
 // Animation clips (docs/architecture/assets.md#animation-clips): which frames of a sprite sheet play, in what
 // order and how fast, as an asset an artist can retime without a rebuild. scene::SpriteAnimation plays them.
 //
-//   Asset<AnimationClip> walk = assets.load<AnimationClip>("assets://sprites/hero_walk.anim.json");
+//   Asset<AnimationClip> walk = assets.load<AnimationClip>("assets://sprites/hero_walk.tanim");
 //   level.add<scene::SpriteAnimation>(entity, scene::SpriteAnimation{.clip = walk});
 
 #include <teserra/assets/asset_registry.hpp>
@@ -31,11 +31,12 @@ struct AnimationClip {
     AnimationMode mode = AnimationMode::Loop;
 };
 
-/// Loads AnimationClips from JSON files (by convention `<name>.anim.json`): the sheet (any file
-/// SpriteSheetLoader reads, relative to the clip file or a virtual path) and the frames it plays.
+/// Loads AnimationClips from clip files (`.tanim`; `.json` too, the name of files made before docs/adr/0039):
+/// the sheet (any file SpriteSheetLoader reads, relative to the clip file or a virtual path) and the frames
+/// it plays.
 ///
-///     {"sheet": "hero.sheet.json", "prefix": "walk", "fps": 8}
-///     {"sheet": "hero.sheet.json", "frames": [0, 1, 0], "durations": [150, 150, 300], "mode": "once"}
+///     {"sheet": "hero.tsheet", "prefix": "walk", "fps": 8}
+///     {"sheet": "hero.tsheet", "frames": [0, 1, 0], "durations": [150, 150, 300], "mode": "once"}
 ///     {"sheet": "hero.aseprite.json", "tag": "walk"}
 ///
 /// At most one of "frames" (region indices), "prefix" (region names that start with it) and "tag" (a clip the
@@ -46,7 +47,7 @@ struct AnimationClip {
 class AnimationClipLoader final : public assets::AssetLoader<AnimationClip> {
 public:
     [[nodiscard]] std::string_view typeName() const override { return "Animation clip"; }
-    /// {"json"}: asset types are part of the key, so other JSON assets have their own loaders.
+    /// {"tanim", "json"}: asset types are part of the key, so other JSON assets have their own loaders.
     [[nodiscard]] std::span<const std::string_view> extensions() const override { return kExtensions; }
     [[nodiscard]] Result<AnimationClip> load(assets::AssetLoadContext& context,
                                              std::span<const std::byte> bytes) override;
@@ -54,7 +55,7 @@ public:
                                       AnimationClip& asset) override;
 
 private:
-    static constexpr std::array<std::string_view, 1> kExtensions{"json"};
+    static constexpr std::array<std::string_view, 2> kExtensions{"tanim", "json"};
 };
 
 } // namespace teserra::renderer
