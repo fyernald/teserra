@@ -31,14 +31,14 @@ struct Game {
         auto platform = std::make_unique<test::HeadlessPlatform>();
         platform->setFrameTimes({std::chrono::milliseconds{100}});
         files = &platform->useFileSystem(std::make_unique<test::MemoryFileSystem>("/game"));
-        files->addTextFile("/game/assets/lang/en.json", kEnglish);
-        files->addTextFile("/game/assets/lang/fr.json", kFrench);
+        files->addTextFile("/game/assets/lang/en.tlang", kEnglish);
+        files->addTextFile("/game/assets/lang/fr.tlang", kFrench);
         config.title = "Localization test";
         config.backend = rhi::Backend::Null;
         config.maxFrames = 6;
         config.crashReports = false;
-        config.languageFiles = {"assets://lang/en.json", "assets://lang/fr.json",
-                                "assets://lang/missing.json"};
+        config.languageFiles = {"assets://lang/en.tlang", "assets://lang/fr.tlang",
+                                "assets://lang/missing.tlang"};
         app = std::make_unique<App>(config, std::move(platform));
         REQUIRE(app->isInitialized());
     }
