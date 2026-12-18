@@ -1,5 +1,5 @@
 // Localization (#594, docs/architecture/ecs.md#localization): the text of the game in three languages, from
-// JSON tables (assets/lang/en.json, fr.json and de.json), shown by Text entities that follow the language
+// JSON tables (assets/lang/en.tlang, fr.tlang and de.tlang), shown by Text entities that follow the language
 // while the game runs. A plural form follows the count, a name fills a placeholder, and German lacks one
 // line, which shows in English with one line in the log.
 //
@@ -40,7 +40,7 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
     }
     App app{{.title = "Teserra: localization",
              .windowSize = {1280, 720},
-             .languageFiles = {"assets://lang/en.json", "assets://lang/fr.json", "assets://lang/de.json"},
+             .languageFiles = {"assets://lang/en.tlang", "assets://lang/fr.tlang", "assets://lang/de.tlang"},
              .language = "en",
              .fallbackLanguage = "en",
              .args = {argc, argv}}};
