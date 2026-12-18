@@ -17,6 +17,7 @@
 #include <teserra/assets/save_data.hpp>
 #include <teserra/audio/audio_clip.hpp>
 #include <teserra/audio/audio_engine.hpp>
+#include <teserra/core/curve.hpp>
 #include <teserra/core/easing.hpp>
 #include <teserra/core/log.hpp>
 #include <teserra/core/math.hpp>
@@ -81,6 +82,7 @@ namespace teserra::prelude {
 // log::flush().
 using teserra::Aabb;
 using teserra::Color;
+using teserra::CurveKey;
 using teserra::Ease;
 using teserra::f32;
 using teserra::f64;

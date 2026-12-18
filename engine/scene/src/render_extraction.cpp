@@ -545,8 +545,7 @@ void extractParticles(ecs::SystemContext& context, RenderExtraction& extraction)
         // A turning square reaches as far as its diagonal.
         const bool turns = emitter.startAngle != 0.0F || emitter.startAngleJitter != 0.0F ||
                            emitter.angularVelocity != 0.0F || emitter.angularVelocityJitter != 0.0F;
-        const f32 reach =
-            std::max(emitter.startSize, emitter.endSize) * (turns ? std::numbers::sqrt2_v<f32> : 1.0F) * 0.5F;
+        const f32 reach = emitter.largestSize() * (turns ? std::numbers::sqrt2_v<f32> : 1.0F) * 0.5F;
         Aabb box = emptyBox();
         for (const Particle& particle : emitter.particles) {
             const Vec3 at = emitter.localSpace ? Vec3{global.matrix * Vec4{particle.position, 0.0F, 1.0F}}
@@ -564,8 +563,8 @@ void extractParticles(ecs::SystemContext& context, RenderExtraction& extraction)
         for (const Particle& particle : emitter.particles) {
             const f32 t = particle.age / particle.lifetime;
             extraction.packet.sprites.push_back({
-                .size = Vec2{math::lerp(emitter.startSize, emitter.endSize, t)},
-                .tint = math::lerp(emitter.startColor, emitter.endColor, t),
+                .size = Vec2{emitter.sizeAt(t)},
+                .tint = emitter.colorAt(t),
                 .texture = texture,
                 .blend = emitter.blend,
                 .layer = emitter.layer,
