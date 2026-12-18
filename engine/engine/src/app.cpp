@@ -1718,6 +1718,7 @@ void App::drawRendererWindow() {
         ImGui::SeparatorText("Sprite pass");
         ImGui::Text("Sprites: %u in %u batches", sprites.sprites, sprites.batches);
         ImGui::Text("Tilemap chunks: %u", sprites.tilemapChunks);
+        ImGui::Text("Meshes: %u", sprites.meshes);
         ImGui::Text("Draw calls: %u", sprites.drawCalls);
         ImGui::Text("Material pipelines: %llu",
                     static_cast<unsigned long long>(m_spritePass->materialPipelineCount()));
