@@ -318,6 +318,49 @@ TEST_CASE("App: a listed pack that is missing or damaged fails initialization",
     }
 }
 
+TEST_CASE("App: mods are read over assets:// only when the game enables them",
+          "[engine][app][assets][pack]") {
+    const AddFiles addFiles = [](test::MemoryFileSystem& files) {
+        addPack(files, "/game/assets.tpak", "hero.png", "packed");
+        addPack(files, "/game/engine.tpak", "font.tfont", "packed");
+        files.addTextFile("/game/mods/hero.png", "mod");
+        files.addTextFile("/game/mods/hat.png", "mod");
+        files.addTextFile("/game/mods/font.tfont", "mod");
+    };
+
+    SECTION("disabled by default: the mods folder is never read") {
+        AssetsApp fixture{{}, addFiles};
+
+        REQUIRE(fixture.app.isInitialized());
+        CHECK(fixture.app.mounts().readFile("assets://hero.png") == bytesOf("packed"));
+        CHECK(fixture.app.mounts().readFile("assets://hat.png").error().code == ErrorCode::NotFound);
+    }
+    SECTION("enabled: a mod replaces a file and adds one, and engine:// is left alone") {
+        auto platform = std::make_unique<test::HeadlessPlatform>();
+        test::MemoryFileSystem& files =
+            platform->useFileSystem(std::make_unique<test::MemoryFileSystem>("/game"));
+        addFiles(files);
+        App app{{.title = "Mods test", .backend = std::nullopt, .mods = ModPolicy::Enabled},
+                std::move(platform)};
+
+        REQUIRE(app.isInitialized());
+        CHECK(app.mounts().readFile("assets://hero.png") == bytesOf("mod"));
+        CHECK(app.mounts().readFile("assets://hat.png") == bytesOf("mod"));
+        CHECK(app.mounts().readFile("engine://font.tfont") == bytesOf("packed"));
+    }
+    SECTION("enabled without a mods folder: nothing changes") {
+        auto platform = std::make_unique<test::HeadlessPlatform>();
+        test::MemoryFileSystem& files =
+            platform->useFileSystem(std::make_unique<test::MemoryFileSystem>("/game"));
+        addPack(files, "/game/assets.tpak", "hero.png", "packed");
+        App app{{.title = "Mods test", .backend = std::nullopt, .mods = ModPolicy::Enabled},
+                std::move(platform)};
+
+        REQUIRE(app.isInitialized());
+        CHECK(app.mounts().readFile("assets://hero.png") == bytesOf("packed"));
+    }
+}
+
 TEST_CASE("App: a listed directory that does not exist fails initialization", "[engine][app][assets]") {
     AssetsApp fixture{{{.scheme = "assets", .directory = "data"}}};
 

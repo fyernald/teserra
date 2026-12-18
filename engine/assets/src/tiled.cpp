@@ -15,6 +15,7 @@
 #include <string>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 namespace teserra::assets {
 
@@ -231,13 +232,14 @@ Result<TiledTileset> readTileset(JsonValue entry, std::string_view mapPath, usiz
 // The most that a deflate stream can grow when decoded: a match of 258 bytes takes at least two bits.
 constexpr usize kMaxDeflateRatio = 1032;
 
-// The gids of a tile layer's data, `size.x` by `size.y`: a CSV array of numbers, or base64 text of
-// little-endian 32-bit gids, compressed with zlib or gzip or not at all.
-Result<std::vector<u32>> readLayerData(JsonValue object, UVec2 size, std::string_view context) {
+// The gids of `data`, `size.x` by `size.y`: a CSV array of numbers, or base64 text of little-endian 32-bit
+// gids, compressed with zlib or gzip or not at all, as the tile layer `layer` says. `data` is the layer's own
+// data, or that of one of its chunks in an infinite map.
+Result<std::vector<u32>> readLayerData(JsonValue layer, JsonValue data, UVec2 size,
+                                       std::string_view context) {
     const usize count = static_cast<usize>(size.x) * size.y;
-    TESERRA_TRY_ASSIGN(const std::string encoding, readString(object, "encoding", context, "csv"));
-    TESERRA_TRY_ASSIGN(const std::string compression, readString(object, "compression", context, ""));
-    const JsonValue data = object["data"];
+    TESERRA_TRY_ASSIGN(const std::string encoding, readString(layer, "encoding", context, "csv"));
+    TESERRA_TRY_ASSIGN(const std::string compression, readString(layer, "compression", context, ""));
     std::vector<u32> gids;
     if (encoding == "csv") {
         if (!compression.empty()) {
@@ -404,19 +406,113 @@ std::string takeFields(LayerFields fields, Layer& layer) {
     return std::format("layer '{}'", layer.name);
 }
 
+// A chunk of a tile layer of an infinite map, in Tiled's tile coordinates.
+struct TileChunk {
+    IVec2 start{0};
+    UVec2 size{0U};
+    std::vector<u32> gids{};
+};
+
+// Chunks further from tile (0, 0) than this, in tiles, are taken for broken data.
+constexpr i64 kMaxChunkCoordinate = i64{1} << 24U;
+
+// The most tiles the grid around the chunks of one layer holds. The grid is allocated whole, with the tiles
+// between chunks empty, so chunks far apart would take memory that no level needs: 2^24 tiles (64 MiB of
+// gids) is a square of 4096 tiles on a side.
+constexpr i64 kMaxInfiniteLayerTiles = i64{1} << 24U;
+
+// The chunks of a tile layer of an infinite map. Each chunk's data is read before any grid is allocated, so
+// the memory taken is bounded by the file.
+Result<std::vector<TileChunk>> readChunks(JsonValue object, std::string_view context) {
+    std::vector<TileChunk> chunks;
+    const Result<void> visited = forEachIn(object, "chunks", context, [&](JsonValue item) -> Result<void> {
+        TileChunk chunk;
+        const std::string numbered = std::format("{}: chunk {}", context, chunks.size());
+        TESERRA_TRY_ASSIGN(const i64 x,
+                           readInt(item, "x", numbered, -kMaxChunkCoordinate, kMaxChunkCoordinate));
+        TESERRA_TRY_ASSIGN(const i64 y,
+                           readInt(item, "y", numbered, -kMaxChunkCoordinate, kMaxChunkCoordinate));
+        chunk.start = IVec2{static_cast<i32>(x), static_cast<i32>(y)};
+        const std::string where = std::format("{}: chunk ({}, {})", context, x, y);
+        TESERRA_TRY_ASSIGN(chunk.size.x, readCount(item, "width", where, 1));
+        TESERRA_TRY_ASSIGN(chunk.size.y, readCount(item, "height", where, 1));
+        TESERRA_TRY_ASSIGN(chunk.gids, readLayerData(object, item["data"], chunk.size, where));
+        chunks.push_back(std::move(chunk));
+        return {};
+    });
+    TESERRA_TRY(visited);
+    return chunks;
+}
+
+// The chunks of an infinite map's tile layer as one grid around all of them, into `layer`: its start, size
+// and gids. A layer without chunks is empty: size 0 at tile (0, 0).
+Result<void> readChunkedTiles(JsonValue object, std::string_view context, TiledTileLayer& layer) {
+    TESERRA_TRY_ASSIGN(const std::vector<TileChunk> chunks, readChunks(object, context));
+    if (chunks.empty()) {
+        return {};
+    }
+    // In i64: a chunk may start near kMaxChunkCoordinate and be as wide as the largest i32.
+    i64 left = std::numeric_limits<i64>::max();
+    i64 top = std::numeric_limits<i64>::max();
+    i64 right = std::numeric_limits<i64>::min();
+    i64 bottom = std::numeric_limits<i64>::min();
+    for (const TileChunk& chunk : chunks) {
+        left = std::min<i64>(left, chunk.start.x);
+        top = std::min<i64>(top, chunk.start.y);
+        right = std::max(right, i64{chunk.start.x} + chunk.size.x);
+        bottom = std::max(bottom, i64{chunk.start.y} + chunk.size.y);
+    }
+    const i64 width = right - left;
+    const i64 height = bottom - top;
+    if (width > kMaxInfiniteLayerTiles / height) {
+        return Unexpected(unsupported(
+            context, std::format("its chunks span {}x{} tiles from tile ({}, {}), more than the {} tiles a "
+                                 "layer of an infinite map holds; keep its tiles closer together",
+                                 width, height, left, top, kMaxInfiniteLayerTiles)));
+    }
+    // Both are at most kMaxInfiniteLayerTiles now, and the corner within kMaxChunkCoordinate of (0, 0).
+    layer.start = IVec2{static_cast<i32>(left), static_cast<i32>(top)};
+    layer.size = UVec2{static_cast<u32>(width), static_cast<u32>(height)};
+    const usize count = static_cast<usize>(width) * static_cast<usize>(height);
+    layer.gids.assign(count, 0U);
+    std::vector<bool> covered(count, false);
+    for (const TileChunk& chunk : chunks) {
+        const auto column0 = static_cast<usize>(chunk.start.x - left);
+        const auto row0 = static_cast<usize>(chunk.start.y - top);
+        for (u32 row = 0; row < chunk.size.y; ++row) {
+            for (u32 column = 0; column < chunk.size.x; ++column) {
+                const usize at = ((row0 + row) * layer.size.x) + column0 + column;
+                if (covered[at]) {
+                    return Unexpected(
+                        invalid(context, std::format("chunk ({}, {}) overlaps another chunk at tile ({}, {})",
+                                                     chunk.start.x, chunk.start.y,
+                                                     i64{chunk.start.x} + column, i64{chunk.start.y} + row)));
+                }
+                covered[at] = true;
+                layer.gids[at] = chunk.gids[(static_cast<usize>(row) * chunk.size.x) + column];
+            }
+        }
+    }
+    return {};
+}
+
 Result<TiledTileLayer> readTileLayer(JsonValue object, const TiledMap& map, std::string_view mapPath,
                                      const LayerFields* group) {
     TiledTileLayer layer;
     TESERRA_TRY_ASSIGN(LayerFields fields, readLayerFields(object, "a tile layer", group));
     const std::string context = takeFields(std::move(fields), layer);
-    TESERRA_TRY_ASSIGN(layer.size.x, readCount(object, "width", context, 1));
-    TESERRA_TRY_ASSIGN(layer.size.y, readCount(object, "height", context, 1));
     TESERRA_TRY_ASSIGN(layer.properties, readProperties(object, context, mapPath));
 
-    TESERRA_TRY_ASSIGN(layer.gids, readLayerData(object, layer.size, context));
+    if (map.infinite) {
+        TESERRA_TRY(readChunkedTiles(object, context, layer));
+    } else {
+        TESERRA_TRY_ASSIGN(layer.size.x, readCount(object, "width", context, 1));
+        TESERRA_TRY_ASSIGN(layer.size.y, readCount(object, "height", context, 1));
+        TESERRA_TRY_ASSIGN(layer.gids, readLayerData(object, object["data"], layer.size, context));
+    }
     for (usize i = 0; i < layer.gids.size(); ++i) {
-        const auto column = static_cast<u32>(i % layer.size.x);
-        const auto row = static_cast<u32>(i / layer.size.x);
+        const i64 column = layer.start.x + static_cast<i64>(i % layer.size.x);
+        const i64 row = layer.start.y + static_cast<i64>(i / layer.size.x);
         TESERRA_TRY(checkGid(map, layer.gids[i], context, std::format("tile ({}, {})", column, row)));
     }
     return layer;
@@ -568,13 +664,8 @@ Result<TiledMap> readMap(JsonValue root, std::string_view mapPath, const TiledFi
         return Unexpected(
             unsupported(kMap, std::format("{} maps are not supported, only orthogonal ones", orientation)));
     }
-    TESERRA_TRY_ASSIGN(const bool infinite, readBool(root, "infinite", kMap, false));
-    if (infinite) {
-        return Unexpected(
-            unsupported(kMap, "infinite maps are not supported; turn off 'Infinite' in the map properties"));
-    }
-
     TiledMap map;
+    TESERRA_TRY_ASSIGN(map.infinite, readBool(root, "infinite", kMap, false));
     TESERRA_TRY_ASSIGN(map.size.x, readCount(root, "width", kMap, 1));
     TESERRA_TRY_ASSIGN(map.size.y, readCount(root, "height", kMap, 1));
     TESERRA_TRY_ASSIGN(map.tileSize.x, readCount(root, "tilewidth", kMap, 1));

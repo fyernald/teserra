@@ -21,3 +21,22 @@ set_tests_properties(examples.template_minimal_game PROPERTIES
     SKIP_REGULAR_EXPRESSION "${TESERRA_SMOKE_SKIP_REGEX}"
     LABELS "examples"
 )
+
+# The export of the template (ADR-0035): the same game with its assets packed into assets.tpak and no loose
+# assets directory, so a missing or unreadable pack fails the smoke run like a missing hero.png does. It is built
+# into a directory of its own, because the target above copies assets/ next to its executable.
+add_executable(teserra_template_minimal_game_export "${template}/src/main.cpp")
+target_link_libraries(teserra_template_minimal_game_export PRIVATE Teserra::Engine)
+teserra_set_warnings(teserra_template_minimal_game_export)
+set_target_properties(teserra_template_minimal_game_export PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/export")
+teserra_pack_assets(teserra_template_minimal_game_export SOURCE_DIR "${template}/assets")
+
+add_test(NAME examples.template_minimal_game_export
+         COMMAND teserra_template_minimal_game_export --frames 120 --hidden-window
+         WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/export)
+set_tests_properties(examples.template_minimal_game_export PROPERTIES
+    FAIL_REGULAR_EXPRESSION "[[](error|critical)]"
+    SKIP_REGULAR_EXPRESSION "${TESERRA_SMOKE_SKIP_REGEX}"
+    LABELS "examples"
+)

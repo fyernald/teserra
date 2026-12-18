@@ -490,16 +490,6 @@ private:
     std::vector<std::span<const std::byte>> m_buffers;
 };
 
-// translate * rotate * scale, as Transform::matrix() builds it.
-[[nodiscard]] Mat4 composeTrs(const Vec3& translation, const Quat& rotation, const Vec3& scale) noexcept {
-    Mat4 result = math::toMat4(rotation);
-    result[0] *= scale.x;
-    result[1] *= scale.y;
-    result[2] *= scale.z;
-    result[3] = Vec4{translation, 1.0F};
-    return result;
-}
-
 // A node of the file: where it sits in the scene and its transform.
 struct Node {
     JsonValue json{};
@@ -564,7 +554,7 @@ Result<std::vector<Node>> readNodes(const GltfFile& file) {
                 }
                 node.rotation = math::normalize(rotation);
                 node.scale = Vec3{s[0], s[1], s[2]};
-                node.local = composeTrs(node.translation, node.rotation, node.scale);
+                node.local = math::compose(node.translation, node.rotation, node.scale);
             }
             ++index;
             return {};
