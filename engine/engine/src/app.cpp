@@ -146,6 +146,10 @@ std::vector<rhi::BackendFactory> compiledBackends() {
 // The schemes mounted unless AppConfig::mounts lists them, each to `<executable dir>/<scheme>`.
 constexpr std::array<std::string_view, 2> kDefaultMounts{"assets", "engine"};
 
+// The scheme that mods replace files of, and the folder of the mods next to the executable.
+constexpr std::string_view kModdedMount = "assets";
+constexpr std::string_view kModsDirectory = "mods";
+
 // The scheme of the user's data directory, mounted when AppConfig::userDataName is set.
 constexpr std::string_view kUserMount = "user";
 
@@ -1389,6 +1393,12 @@ Result<void> App::mountAssets() {
             TESERRA_TRY(mounts.mountPack(scheme, pack));
         } else {
             TESERRA_TRY(mounts.mount(scheme, base));
+        }
+    }
+    if (m_config.mods == ModPolicy::Enabled) {
+        const std::string modsDirectory = executableDirectory + '/' + std::string(kModsDirectory);
+        if (fileSystem.exists(modsDirectory)) {
+            TESERRA_TRY(mounts.overlay(kModdedMount, modsDirectory));
         }
     }
     if (!m_config.userDataName.empty() && !mounts.isMounted(kUserMount)) {
