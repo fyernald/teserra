@@ -20,6 +20,7 @@ teserra_add_module(renderer LAYER 3
         include/teserra/renderer/renderer.hpp
         include/teserra/renderer/sprite_batcher.hpp
         include/teserra/renderer/sprite_pass.hpp
+        include/teserra/renderer/sprite_vertex.hpp
         include/teserra/renderer/animation_clip.hpp
         include/teserra/renderer/sprite_sheet.hpp
         include/teserra/renderer/text_layout.hpp
