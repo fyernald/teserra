@@ -439,7 +439,7 @@ bool loadArt(App& app, Art& art) {
 
     const auto clip = [&](std::string_view name) {
         return registry.load<renderer::AnimationClip>(
-            std::format("assets://tiny_swords/sprites/{}.anim.json", name));
+            std::format("assets://tiny_swords/sprites/{}.tanim", name));
     };
     constexpr std::array<std::string_view, kFacingCount> kFacings{"right", "left"};
     constexpr std::array<std::string_view, kShotCount> kShots{"up", "upside", "side", "downside", "down"};
@@ -475,9 +475,8 @@ bool loadArt(App& app, Art& art) {
         art.rocks[i] = clip(std::format("rock{}", i + 1));
     }
 
-    const auto effects =
-        registry.load<renderer::SpriteSheet>("assets://tiny_swords/sprites/effects.sheet.json");
-    art.world = registry.load<renderer::SpriteSheet>("assets://tiny_swords/sprites/world.sheet.json");
+    const auto effects = registry.load<renderer::SpriteSheet>("assets://tiny_swords/sprites/effects.tsheet");
+    art.world = registry.load<renderer::SpriteSheet>("assets://tiny_swords/sprites/world.tsheet");
     const auto still = [&](std::string_view name, Still& out) {
         if (!effects.isLoaded()) {
             return false;
@@ -570,8 +569,7 @@ bool loadArt(App& app, Art& art) {
     art.icons[static_cast<usize>(Upgrade::Swarm)] =
         effect("icon-swarm", kIconTexels, [](f32 x, f32 y) { return pixelArt(kSwarmIcon, x, y); });
     const auto material = [&](const std::string& name) {
-        const auto loaded =
-            registry.load<renderer::Material>("assets://materials/" + name + ".material.json");
+        const auto loaded = registry.load<renderer::Material>("assets://materials/" + name + ".tmat");
         return loaded.isLoaded() ? registry.load<renderer::MaterialInstance>(
                                        "lantern://" + name,
                                        [&] { return renderer::MaterialInstance::create(device, loaded); })
@@ -583,7 +581,7 @@ bool loadArt(App& app, Art& art) {
     art.clouds = material("clouds");
     art.crumble = material("crumble");
     art.shine = material("shine");
-    const auto sway = registry.load<renderer::Material>("assets://materials/sway.material.json");
+    const auto sway = registry.load<renderer::Material>("assets://materials/sway.tmat");
     for (usize i = 0; i < kPlants.size() && sway.isLoaded() && art.world.isLoaded(); ++i) {
         const std::optional<usize> region = art.world.get().find(std::format("{}_00", kPlants[i]));
         if (!region) {

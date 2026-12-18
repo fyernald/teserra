@@ -7,42 +7,23 @@
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
 #include <teserra/renderer/frame_packet.hpp>
-#include <teserra/rhi/format.hpp>
+#include <teserra/renderer/sprite_vertex.hpp>
 #include <teserra/rhi/handles.hpp>
-#include <teserra/rhi/pipeline.hpp>
 
-#include <array>
 #include <cstddef>
 #include <span>
 #include <vector>
 
 namespace teserra::renderer {
 
-/// The 64-bit key that orders sprites: the layer (16 bits), sortDepth quantized to 24 bits, then a batch
-/// id of the texture, material instance and blend (24 bits), so sprites that may share a batch end up next
-/// to each other. An ascending key is the draw order.
+/// Where something of `layer` and `sortDepth` goes in the draw order of sprites and meshes: the layer (16
+/// bits), then sortDepth quantized to 24 bits, in the low 40 bits. Lower keys draw first.
+[[nodiscard]] u64 drawOrderKey(i16 layer, f32 sortDepth) noexcept;
+
+/// The 64-bit key that orders sprites: drawOrderKey() of the sprite's layer and sortDepth, then a batch id
+/// of the texture, material instance and blend (24 bits), so sprites that may share a batch end up next to
+/// each other. An ascending key is the draw order.
 [[nodiscard]] u64 spriteSortKey(const SpriteDrawItem& sprite) noexcept;
-
-/// A vertex of a sprite quad, as the sprite shaders read it.
-struct SpriteVertex {
-    Vec3 position{0.0F};
-    Vec2 uv{0.0F};
-    /// The tint as RGBA bytes, linear, read as 0..1 floats (Unorm8x4).
-    std::array<u8, 4> color{};
-    /// SpriteDrawItem::flash, the same way: the color, and in alpha the amount (0 for none).
-    std::array<u8, 4> flash{};
-};
-static_assert(sizeof(SpriteVertex) == 28);
-
-/// The sprite vertex layout as RHI data: one buffer of SpriteVertex.
-inline constexpr rhi::VertexBufferLayout kSpriteVertexBuffer{.stride = sizeof(SpriteVertex)};
-/// Locations 0 to 3: position (Float3), uv (Float2), color (Unorm8x4), flash (Unorm8x4).
-inline constexpr std::array<rhi::VertexAttribute, 4> kSpriteVertexAttributes{{
-    {.location = 0, .format = rhi::VertexFormat::Float3, .offset = 0},
-    {.location = 1, .format = rhi::VertexFormat::Float2, .offset = 12},
-    {.location = 2, .format = rhi::VertexFormat::Unorm8x4, .offset = 20},
-    {.location = 3, .format = rhi::VertexFormat::Unorm8x4, .offset = 24},
-}};
 
 /// Sprites per batch with 16-bit indices: 4 vertices each, below 65 536.
 inline constexpr u32 kMaxSpritesPerBatch = 16383;

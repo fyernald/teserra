@@ -180,13 +180,15 @@ std::vector<std::byte> bytesOf(std::string_view text) {
     return {first, first + text.size()};
 }
 
-// Reads files from a map of virtual paths.
+// Reads files from a map of virtual paths, and counts the reads of each.
 struct Files {
     std::map<std::string, std::string, std::less<>> byPath{
         {"assets://tiles/terrain.tsj", std::string(kTerrain)}};
+    std::map<std::string, usize, std::less<>> reads{};
 
     TiledFileReader reader() {
         return [this](std::string_view path) -> Result<std::vector<std::byte>> {
+            ++reads[std::string(path)];
             const auto it = byPath.find(path);
             if (it == byPath.end()) {
                 return fail(ErrorCode::NotFound, Module::Platform, "File '{}' not found", path);
@@ -232,6 +234,7 @@ TEST_CASE("Tiled: a map saved by Tiled loads with its tiles, tilesets, objects a
     const TiledMap& map = loaded.value();
     CHECK(map.size == UVec2{4, 3});
     CHECK(map.tileSize == UVec2{16, 16});
+    CHECK_FALSE(map.infinite);
 
     REQUIRE(map.tilesets.size() == 2);
     const TiledTileset& terrain = map.tilesets[0];
@@ -313,17 +316,14 @@ TEST_CASE("Tiled: unsupported features fail with errors that name them", "[asset
         CHECK(error.code == ErrorCode::Unsupported);
         CHECK_THAT(error.message, ContainsSubstring(std::string(expected)));
     };
-    unsupported(edited(R"("infinite":false)", R"("infinite":true)"), "map: infinite maps are not supported");
     unsupported(edited(R"("orientation":"orthogonal")", R"("orientation":"isometric")"),
                 "isometric maps are not supported");
     unsupported(groundData(R"("encoding":"base64", "compression":"zstd", "data":"KLUv/SAA")"),
                 "layer 'ground': zstd layer data is not supported");
     unsupported(edited("0, 10, 0, 0]", "0, 268435466, 0, 0]"), // 10 | the rotation of hexagonal maps
                 "layer 'decor': tile (1, 2) has a hexagonal rotation");
-    unsupported(edited(R"("rotation":0,)", R"("rotation":0, "text":{"text":"Hello"},)"),
-                "layer 'spawns': object 1 'player': text objects are not supported");
     unsupported(edited(R"("rotation":0,)", R"("rotation":0, "template":"..\/templates\/spawn.tx",)"),
-                "layer 'spawns': object 1 'player': objects from templates are not supported");
+                "template 'assets://templates/spawn.tx': only JSON templates (.tj) are supported");
     unsupported(edited(R"("source":"..\/tiles\/terrain.tsj")", R"("source":"..\/tiles\/terrain.tsx")"),
                 "only JSON tilesets (.tsj) are supported");
     unsupported(edited(R"("type":"bool")", R"("type":"class")"),
@@ -539,6 +539,278 @@ TEST_CASE("Tiled: broken data fails with the layer and tile", "[assets][tiled]")
     REQUIRE_FALSE(missing.has_value());
     CHECK(missing.error().code == ErrorCode::NotFound);
     CHECK_THAT(missing.error().message, ContainsSubstring("tileset 'assets://tiles/terrain.tsj'"));
+}
+
+// ---- Infinite maps (#588) --------------------------------------------------------------------------------
+
+namespace {
+
+// The chunks of the layer 'ground' in kInfinite: tiles 1-4 at Tiled's tiles (-2, -2) to (-1, -1), and 5 and
+// 6 at (2, 0) and (3, 1).
+constexpr std::string_view kGroundChunks = R"([
+        {"data":[1, 2, 3, 4], "height":2, "width":2, "x":-2, "y":-2},
+        {"data":[5, 0, 0, 6], "height":2, "width":2, "x":2, "y":0}])";
+
+// As Tiled 1.10 saves an infinite map with chunks of 2x2 tiles (its output chunk size): 'ground' in CSV,
+// 'decor' in base64 compressed with zlib (the gids 7, 0, 0, 8) and 'empty' with no tiles.
+constexpr std::string_view kInfinite = R"({ "compressionlevel":-1,
+ "editorsettings":{"chunksize":{"height":2, "width":2}},
+ "height":20,
+ "infinite":true,
+ "layers":[
+        {"chunks":GROUND, "height":4, "id":1, "name":"ground", "opacity":1, "startx":-2, "starty":-2,
+         "type":"tilelayer", "visible":true, "width":6, "x":0, "y":0},
+        {"chunks":[{"data":"eJxjZ0AADiAGAACgABA=", "height":2, "width":2, "x":0, "y":0}],
+         "compression":"zlib", "encoding":"base64", "height":2, "id":2, "name":"decor", "opacity":1,
+         "startx":0, "starty":0, "type":"tilelayer", "visible":true, "width":2, "x":0, "y":0},
+        {"chunks":[], "height":0, "id":3, "name":"empty", "opacity":1, "startx":0, "starty":0,
+         "type":"tilelayer", "visible":true, "width":0, "x":0, "y":0}],
+ "nextlayerid":4,
+ "nextobjectid":1,
+ "orientation":"orthogonal",
+ "renderorder":"right-down",
+ "tiledversion":"1.10.2",
+ "tileheight":16,
+ "tilesets":[
+        {"columns":4, "firstgid":1, "image":"terrain.png", "imageheight":32, "imagewidth":64, "margin":0,
+         "name":"terrain", "spacing":0, "tilecount":8, "tileheight":16, "tilewidth":16}],
+ "tilewidth":16,
+ "type":"map",
+ "version":"1.10",
+ "width":30
+})";
+
+// kInfinite with the chunks of 'ground' replaced by `chunks`.
+std::string infiniteMap(std::string_view chunks) {
+    std::string text(kInfinite);
+    constexpr std::string_view kSlot = "GROUND";
+    text.replace(text.find(kSlot), kSlot.size(), chunks);
+    return text;
+}
+
+} // namespace
+
+TEST_CASE("Tiled: an infinite map's chunks become one grid per layer, from its top-left chunk",
+          "[assets][tiled][infinite]") {
+    Files files;
+    const Result<TiledMap> loaded = parse(infiniteMap(kGroundChunks), files);
+    REQUIRE(loaded.has_value());
+    const TiledMap& map = loaded.value();
+    CHECK(map.infinite);
+    CHECK(map.size == UVec2{30, 20}); // the size Tiled keeps for the map
+    REQUIRE(map.tileLayers.size() == 3);
+
+    // From (-2, -2) to (3, 1), with no tiles where no chunk is.
+    const TiledTileLayer& ground = map.tileLayers[0];
+    CHECK(ground.start == IVec2{-2, -2});
+    CHECK(ground.size == UVec2{6, 4});
+    CHECK(ground.gids == std::vector<u32>{1, 2, 0, 0, 0, 0, //
+                                          3, 4, 0, 0, 0, 0, //
+                                          0, 0, 0, 0, 5, 0, //
+                                          0, 0, 0, 0, 0, 6});
+    CHECK(ground.gid(4, 2) == 5); // Tiled's tile (2, 0)
+
+    // The layer's encoding and compression hold for its chunks.
+    const TiledTileLayer* decor = map.findTileLayer("decor");
+    REQUIRE(decor != nullptr);
+    CHECK(decor->start == IVec2{0, 0});
+    CHECK(decor->size == UVec2{2, 2});
+    CHECK(decor->gids == std::vector<u32>{7, 0, 0, 8});
+
+    const TiledTileLayer* empty = map.findTileLayer("empty");
+    REQUIRE(empty != nullptr);
+    CHECK(empty->size == UVec2{0, 0});
+    CHECK(empty->gids.empty());
+
+    // A finite map's layers start at (0, 0).
+    CHECK(parse(kLevel, files).value().tileLayers[0].start == IVec2{0, 0});
+}
+
+TEST_CASE("Tiled: broken chunks of an infinite map name the layer and the tile",
+          "[assets][tiled][infinite]") {
+    const auto fails = [](std::string_view chunks, ErrorCode code, std::string_view expected) {
+        const Error error = parseError(infiniteMap(chunks));
+        CHECK(error.code == code);
+        CHECK_THAT(error.message, ContainsSubstring(std::string(expected)));
+    };
+    // Errors of tiles use Tiled's tile coordinates, also left of and above (0, 0).
+    fails(R"([{"data":[99, 0, 0, 0], "height":2, "width":2, "x":-2, "y":-2}])", ErrorCode::InvalidData,
+          "layer 'ground': tile (-2, -2) has id 99, which is in no tileset");
+    fails(R"([{"data":[1, 2, 3], "height":2, "width":2, "x":-2, "y":-2}])", ErrorCode::InvalidData,
+          "layer 'ground': chunk (-2, -2): 'data' has 3 tiles, not 4 (2x2)");
+    fails(R"([{"data":[1, 2, 3, 4], "height":2, "width":2, "x":0, "y":0},
+              {"data":[1, 2, 3, 4], "height":2, "width":2, "x":1, "y":1}])",
+          ErrorCode::InvalidData, "layer 'ground': chunk (1, 1) overlaps another chunk at tile (1, 1)");
+    fails(R"([{"data":[1], "height":1, "width":1, "x":16777217, "y":0}])", ErrorCode::InvalidData,
+          "layer 'ground': chunk 0: 'x' is 16777217, outside");
+    // Two tiles 2^25 apart would need a grid of 2^25 tiles between them.
+    fails(R"([{"data":[1], "height":1, "width":1, "x":-16777216, "y":0},
+              {"data":[2], "height":1, "width":1, "x":16777215, "y":0}])",
+          ErrorCode::Unsupported,
+          "layer 'ground': its chunks span 33554432x1 tiles from tile (-16777216, 0)");
+}
+
+// ---- Text objects and templates (#588) -----------------------------------------------------------------
+
+TEST_CASE("Tiled: a text object keeps its text and its style", "[assets][tiled][objects]") {
+    const std::string text = edited(R"("objects":[)", R"("objects":[
+        {"height":20, "id":7, "name":"sign", "rotation":0, "visible":true, "width":64, "x":8, "y":4,
+         "text":{"bold":true, "color":"#ff0000", "fontfamily":"Serif", "halign":"center", "pixelsize":12,
+                 "text":"Welcome\nhome", "valign":"bottom", "wrap":true}},
+        {"height":16, "id":8, "name":"note", "rotation":0, "visible":true, "width":32, "x":0, "y":0,
+         "text":{"text":"Hi"}},)");
+    Files files;
+    const Result<TiledMap> map = parse(text, files);
+    REQUIRE(map.has_value());
+    const TiledObjectLayer* spawns = map->findObjectLayer("spawns");
+    REQUIRE(spawns != nullptr);
+
+    const TiledObject& sign = spawns->objects[0];
+    CHECK(sign.shape == TiledObjectShape::Text);
+    CHECK(sign.position == Vec2{8.0F, 4.0F});
+    CHECK(sign.size == Vec2{64.0F, 20.0F});
+    CHECK(sign.text.text == "Welcome\nhome");
+    CHECK(sign.text.fontFamily == "Serif");
+    CHECK(sign.text.pixelSize == 12);
+    CHECK(sign.text.wrap);
+    CHECK(sign.text.bold);
+    CHECK_FALSE(sign.text.italic);
+    CHECK(sign.text.color.r == Approx(1.0F));
+    CHECK(sign.text.color.g == Approx(0.0F));
+    CHECK(sign.text.color.a == Approx(1.0F));
+    CHECK(sign.text.align == TiledTextAlign::Center);
+    CHECK(sign.text.verticalAlign == TiledTextVerticalAlign::Bottom);
+
+    // Tiled leaves out what is as it is by default.
+    const TiledText& note = spawns->objects[1].text;
+    CHECK(note.text == "Hi");
+    CHECK(note.fontFamily == "sans-serif");
+    CHECK(note.pixelSize == 16);
+    CHECK(note.color.r == Approx(0.0F));
+    CHECK(note.kerning);
+    CHECK(note.align == TiledTextAlign::Left);
+    CHECK(note.verticalAlign == TiledTextVerticalAlign::Top);
+    CHECK(spawns->objects[2].text.text.empty()); // the player, a rectangle
+}
+
+TEST_CASE("Tiled: a broken text object names the object", "[assets][tiled][objects]") {
+    const auto invalid = [](std::string_view member, std::string_view expected) {
+        const Error error =
+            parseError(edited(R"("rotation":0,)", std::format(R"("rotation":0, {},)", member)));
+        CHECK(error.code == ErrorCode::InvalidData);
+        CHECK_THAT(error.message, ContainsSubstring(std::string(expected)));
+    };
+    invalid(R"("text":5)", "layer 'spawns': object 1 'player': 'text' must be an object, not");
+    invalid(R"("text":{"text":"Hi", "halign":"middle"})",
+            "object 1 'player': 'halign' is 'middle', not one of left, center, right, justify");
+    invalid(R"("text":{"text":"Hi", "color":"red"})", "'color' is 'red', not a color");
+}
+
+namespace {
+
+// A template, as Tiled 1.10 saves one in JSON, of a chest: a tile of the terrain tileset, which the template
+// counts from 5 and the map from 1, with properties, one of them a file relative to the template.
+constexpr std::string_view kChestTemplate = R"({ "object":
+    {
+     "gid":6,
+     "height":16,
+     "name":"chest",
+     "properties":[
+            {"name":"gold", "type":"int", "value":10},
+            {"name":"locked", "type":"bool", "value":true},
+            {"name":"sound", "type":"file", "value":"..\/audio\/open.wav"}],
+     "rotation":0,
+     "type":"loot",
+     "visible":true,
+     "width":16
+    },
+ "tileset":{"firstgid":5, "source":"..\/tiles\/terrain.tsj"},
+ "type":"template"
+})";
+
+// kLevel with two chests placed from kChestTemplate before the player: one as it is, and one bigger, named
+// and with more gold.
+std::string twoChests() {
+    return edited(R"("objects":[)", R"("objects":[
+        {"id":8, "template":"..\/templates\/chest.tj", "x":32, "y":48},
+        {"id":9, "name":"big chest", "properties":[{"name":"gold", "type":"int", "value":50}],
+         "template":"..\/templates\/chest.tj", "width":32, "x":64, "y":48},)");
+}
+
+// Parses `text` with kChestTemplate as `chest` at assets://templates/chest.tj.
+Result<TiledMap> parseWithTemplate(std::string_view text, std::string_view chest, Files& files) {
+    files.byPath.emplace("assets://templates/chest.tj", std::string(chest));
+    return parse(text, files);
+}
+
+} // namespace
+
+TEST_CASE("Tiled: objects placed from a template have its fields under their own",
+          "[assets][tiled][objects]") {
+    Files files;
+    const Result<TiledMap> map = parseWithTemplate(twoChests(), kChestTemplate, files);
+    REQUIRE(map.has_value());
+    const TiledObjectLayer* spawns = map->findObjectLayer("spawns");
+    REQUIRE(spawns != nullptr);
+    REQUIRE(spawns->objects.size() == 3);
+
+    const TiledObject& chest = spawns->objects[0];
+    CHECK(chest.id == 8);
+    CHECK(chest.name == "chest");
+    CHECK(chest.type == "loot");
+    CHECK(chest.templatePath == "assets://templates/chest.tj");
+    CHECK(chest.shape == TiledObjectShape::Tile);
+    CHECK(chest.gid == 2); // the template's 6, counted from the map's first gid of the tileset
+    CHECK(map->tilesetOf(chest.gid) == &map->tilesets[0]);
+    CHECK(chest.position == Vec2{32.0F, 48.0F});
+    CHECK(chest.size == Vec2{16.0F, 16.0F});
+    CHECK(chest.properties.getInt("gold") == 10);
+    CHECK(chest.properties.getBool("locked") == true);
+    CHECK(chest.properties.getString("sound") == "assets://audio/open.wav"); // relative to the template
+
+    // What the map sets wins; the rest is the template's, properties by name.
+    const TiledObject& big = spawns->objects[1];
+    CHECK(big.name == "big chest");
+    CHECK(big.size == Vec2{32.0F, 16.0F});
+    CHECK(big.gid == 2);
+    CHECK(big.properties.getInt("gold") == 50);
+    CHECK(big.properties.getBool("locked") == true);
+    CHECK(big.properties.items.size() == 3);
+
+    CHECK(spawns->objects[2].templatePath.empty());         // the player
+    CHECK(files.reads["assets://templates/chest.tj"] == 1); // read once for both chests
+    CHECK(map->tilesets[0].source == "assets://tiles/terrain.tsj");
+    CHECK(map->tilesets[1].source.empty()); // embedded
+}
+
+TEST_CASE("Tiled: a template that does not read names its file", "[assets][tiled][objects]") {
+    const auto fails = [](std::string_view chest, ErrorCode code, std::string_view expected) {
+        Files files;
+        const Result<TiledMap> map = parseWithTemplate(twoChests(), chest, files);
+        REQUIRE_FALSE(map.has_value());
+        CHECK(map.error().code == code);
+        CHECK_THAT(map.error().message, ContainsSubstring(std::string(expected)));
+    };
+    const auto chestWith = [](std::string_view from, std::string_view to) {
+        std::string text(kChestTemplate);
+        text.replace(text.find(from), from.size(), to);
+        return text;
+    };
+    fails(chestWith(R"("source":"..\/tiles\/terrain.tsj")", R"("source":"..\/tiles\/other.tsj")"),
+          ErrorCode::InvalidData,
+          "template 'assets://templates/chest.tj': its tileset 'assets://tiles/other.tsj' is not one of the "
+          "map's tilesets");
+    fails(
+        chestWith(R"("gid":6)", R"("gid":40)"), ErrorCode::InvalidData,
+        "template 'assets://templates/chest.tj': its tile has id 40, which is not one of the 8 tiles of its "
+        "tileset (ids 5 to 12)");
+    fails(chestWith(R"("object":)", R"("object":3, "was":)"), ErrorCode::InvalidData,
+          "template 'assets://templates/chest.tj': 'object' must be an object");
+    fails("{", ErrorCode::InvalidData, "template 'assets://templates/chest.tj': line 1");
+
+    const Error missing = parseError(twoChests()); // no template file
+    CHECK(missing.code == ErrorCode::NotFound);
+    CHECK_THAT(missing.message, ContainsSubstring("template 'assets://templates/chest.tj': File"));
 }
 
 // ---- Wang sets (#729) -------------------------------------------------------------------------------------

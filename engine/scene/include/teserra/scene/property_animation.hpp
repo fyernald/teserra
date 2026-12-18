@@ -105,15 +105,15 @@ private:
     std::vector<ClipEvent> m_events;
 };
 
-/// The text of a clip file as an asset (`*.clip.json`), so that the registry reloads it when the file changes
+/// The text of a clip file as an asset (`*.tclip`), so that the registry reloads it when the file changes
 /// and `version()` tells that it did. An AnimationPlayer with a `source` plays what the file says, read
 /// against the App's schema, and plays the new clip when the file changes, from where it was.
 struct ClipFile {
     std::string json;
 };
 
-/// Loads clip files as ClipFile assets (the extension is "json": a loader is chosen by the type that is asked
-/// for and the extension). Registered by registerSceneAssetLoaders().
+/// Loads clip files (`.tclip`; `.json` too, the name of files made before docs/adr/0039) as ClipFile assets.
+/// Registered by registerSceneAssetLoaders().
 class ClipFileLoader final : public assets::AssetLoader<ClipFile> {
 public:
     [[nodiscard]] std::string_view typeName() const override { return "ClipFile"; }
@@ -125,7 +125,7 @@ public:
                                       ClipFile& asset) override;
 
 private:
-    static constexpr std::array<std::string_view, 1> kExtensions{"json"};
+    static constexpr std::array<std::string_view, 2> kExtensions{"tclip", "json"};
 };
 
 /// Reads a clip file against `schema`. Errors name the track: not JSON or not version 1, no tracks, a target

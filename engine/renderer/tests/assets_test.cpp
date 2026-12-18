@@ -89,9 +89,9 @@ TEST_CASE("Renderer assets: import settings make a linear texture with mipmaps",
     Fixture fixture;
     const std::array<u8, 16> pixels{};
     fixture.files.addFile("/game/assets/normals.png", test::writePng(2, 2, test::PngColor::Rgba, pixels));
-    fixture.files.addTextFile("/game/assets/normals.png.asset.json", R"({"srgb": false, "mipmaps": true})");
+    fixture.files.addTextFile("/game/assets/normals.png.tmeta", R"({"srgb": false, "mipmaps": true})");
     fixture.files.addFile("/game/assets/mask.png", test::writePng(2, 2, test::PngColor::Rgba, pixels));
-    fixture.files.addTextFile("/game/assets/mask.png.asset.json", R"({"srgb": false})");
+    fixture.files.addTextFile("/game/assets/mask.png.tmeta", R"({"srgb": false})");
 
     const assets::Asset<Texture> normals = fixture.registry.load<Texture>("assets://normals.png");
     REQUIRE(normals.isLoaded());
@@ -137,7 +137,7 @@ TEST_CASE("Renderer assets: a changed PNG is written into the same texture", "[r
               }) == 1);
     }
     SECTION("new import settings are refused") {
-        fixture.files.addTextFile("/game/assets/hero.png.asset.json", R"({"srgb": false})");
+        fixture.files.addTextFile("/game/assets/hero.png.tmeta", R"({"srgb": false})");
         CHECK(fixture.registry.reloadChanged() == 0);
         CHECK(fixture.registry.reloadChanged() == 0);
         CHECK(hero.version() == 1);
@@ -150,7 +150,7 @@ TEST_CASE("Renderer assets: a texture with mipmaps reloads in place", "[renderer
     Fixture fixture;
     const std::array<u8, 16> black{};
     fixture.files.addFile("/game/assets/tiles.png", test::writePng(2, 2, test::PngColor::Rgba, black));
-    fixture.files.addTextFile("/game/assets/tiles.png.asset.json", R"({"mipmaps": true})");
+    fixture.files.addTextFile("/game/assets/tiles.png.tmeta", R"({"mipmaps": true})");
     const assets::Asset<Texture> tiles = fixture.registry.load<Texture>("assets://tiles.png");
     REQUIRE(tiles.isLoaded());
     CHECK(tiles.get().mipmapped());
