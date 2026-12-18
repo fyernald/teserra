@@ -101,15 +101,19 @@ void stablePartitionLast(std::vector<Keyed>& keys, std::vector<Keyed>& scratch) 
 
 } // namespace
 
+u64 drawOrderKey(i16 layer, f32 sortDepth) noexcept {
+    const u64 layerBits = static_cast<u16>(static_cast<i32>(layer) + 32768); // -32768 sorts first
+    const u64 depth = sortableBits(sortDepth) >> (32 - kDepthBits);
+    return (layerBits << kDepthBits) | depth;
+}
+
 u64 spriteSortKey(const SpriteDrawItem& sprite) noexcept {
-    const u64 layer = static_cast<u16>(static_cast<i32>(sprite.layer) + 32768); // -32768 sorts first
-    const u64 depth = sortableBits(sprite.sortDepth) >> (32 - kDepthBits);
     const u32 textureIndex = sprite.texture.index();
     TESERRA_ASSERT(textureIndex <= kMaxTextureIndex, "Sprite texture slot {} does not fit the sort key",
                    textureIndex);
     const u64 batch = (u64{textureIndex & kMaxTextureIndex} << (kMaterialBits + kBlendBits)) |
                       (materialBits(sprite.material) << kBlendBits) | static_cast<u64>(sprite.blend);
-    return (layer << (kDepthBits + kBatchBits)) | (depth << kBatchBits) | batch;
+    return (drawOrderKey(sprite.layer, sprite.sortDepth) << kBatchBits) | batch;
 }
 
 SpriteBatcher::SpriteBatcher(u32 maxSpritesPerBatch)
