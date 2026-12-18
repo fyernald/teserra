@@ -30,6 +30,10 @@ public:
     /// When the file at `relative` was last written and its size; the errors of read().
     [[nodiscard]] virtual Result<platform::FileStamp> stamp(std::string_view relative) = 0;
 
+    /// The file at `relative` opened for reads at any offset; the errors of read().
+    [[nodiscard]] virtual Result<std::unique_ptr<platform::FileReader>>
+    openRead(std::string_view relative) = 0;
+
     /// The directory of a directory source; std::nullopt for a pack.
     [[nodiscard]] virtual std::optional<std::string_view> directory() const noexcept = 0;
 
@@ -54,6 +58,7 @@ public:
 
     [[nodiscard]] Result<std::vector<std::byte>> read(std::string_view relative) override;
     [[nodiscard]] Result<platform::FileStamp> stamp(std::string_view relative) override;
+    [[nodiscard]] Result<std::unique_ptr<platform::FileReader>> openRead(std::string_view relative) override;
     [[nodiscard]] std::optional<std::string_view> directory() const noexcept override { return m_directory; }
     [[nodiscard]] std::optional<std::string> pathOf(std::string_view relative) const override;
 
@@ -75,10 +80,14 @@ public:
 
     [[nodiscard]] Result<std::vector<std::byte>> read(std::string_view relative) override;
     [[nodiscard]] Result<platform::FileStamp> stamp(std::string_view relative) override;
+    [[nodiscard]] Result<std::unique_ptr<platform::FileReader>> openRead(std::string_view relative) override;
     [[nodiscard]] std::optional<std::string_view> directory() const noexcept override { return std::nullopt; }
     [[nodiscard]] std::optional<std::string> pathOf(std::string_view) const override { return std::nullopt; }
 
 private:
+    // The entry of `relative`; NotFound when the pack has none.
+    [[nodiscard]] Result<const PackEntry*> entryOf(std::string_view relative) const;
+
     platform::FileSystem* m_fileSystem;
     std::string m_packPath;
     PackFile m_pack;
