@@ -48,7 +48,7 @@ public:
 };
 ```
 
-- Loaders are registered per type: `assets.registerLoader<Texture>(std::make_unique<TextureLoader>(device))`. The **renderer** registers `Texture`, `Shader` and `Material` loaders (it owns the `rhi::Device`). The asset module itself provides `ImageData` (stb_image), `TiledMap` ([Tiled maps](#tiled-maps)) and `GltfModel` ([glTF models](#gltf-models)); the scene layer turns a `TiledMap` into a `Tilemap` and a `Tileset`.
+- Loaders are registered per type: `assets.registerLoader<Texture>(std::make_unique<TextureLoader>(device))`. The **renderer** registers `Texture`, `Shader` and `Material` loaders (it owns the `rhi::Device`). The asset module itself provides `ImageData` (stb_image), `TiledMap` ([Tiled maps](#tiled-maps)) and `GltfModel` ([glTF models](#gltf-models)); the scene layer turns a `TiledMap` into a `Tilemap` and a `Tileset`, and a `GltfModel`'s images into textures.
 - `AssetLoadContext` provides file access through mount points, the ability to load dependencies (`ctx.load<Texture>(path)`), and the asset's import settings (sRGB, filtering, `pixelsPerUnit`) from an optional sidecar `<file>.tmeta` (v1: optional, defaults apply).
 - Loaders return `Result<T>`. A failure is logged once with the path, and the handle resolves to a **fallback asset** (magenta/black checkerboard texture, error shader, empty tileset), so a missing file never crashes a game in development.
 - **Today** (`<teserra/assets/asset_registry.hpp>`, #81): `AssetLoader<T>`, `AssetLoadContext` (`path()`, `load<T>()` for dependencies, `readFile()` for other files) and `AssetRegistry::registerLoader<T>()` / `load<T>(path)`.
@@ -204,7 +204,7 @@ v1 imports maps saved by [Tiled](https://www.mapeditor.org/) in its JSON format 
 
 ## glTF models
 
-2D skeletal characters are imported from glTF 2.0 ([ADR-0038](../adr/0038-skeletal-animation-gltf.md), #589): `assets::GltfModel` (`<teserra/assets/gltf.hpp>`) from `.glb` and `.gltf` files, through `GltfModelLoader`, which the App registers. It is read on the [JSON view](#json), with no glTF library, and holds the model as glTF describes it, in glTF's units (right-handed, +Y up, as the engine's world). A [`Skeleton`](ecs.md#skeletons) poses its joints and plays its animations.
+2D skeletal characters are imported from glTF 2.0 ([ADR-0038](../adr/0038-skeletal-animation-gltf.md), #589): `assets::GltfModel` (`<teserra/assets/gltf.hpp>`) from `.glb` and `.gltf` files, through `GltfModelLoader`, which the App registers. It is read on the [JSON view](#json), with no glTF library, and holds the model as glTF describes it, in glTF's units (right-handed, +Y up, as the engine's world). A [`Skeleton`](ecs.md#skeletons) poses its joints and plays its animations, and a [`SkinnedMeshRenderer`](ecs.md#skinning) draws its parts with textures from its images (`gltfPartTextures()`).
 
 - **What loads:**
   - the buffers of a `.glb`'s binary chunk, of files next to a `.gltf` (read through the mount points, with `%20` and other escapes decoded) and of base64 `data:` URIs;

@@ -19,6 +19,7 @@
 #include <teserra/scene/post_process.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/scene_fade.hpp>
+#include <teserra/scene/skinning.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/test/allocation_counter.hpp>
 
@@ -88,8 +89,9 @@ RenderExtraction& extract(Scene& scene, UVec2 targetSize = {200U, 100U}) {
 TEST_CASE("Render extraction: every scene has the resource and the system", "[scene][render]") {
     Scene level("level");
     CHECK(level.world().hasResource<RenderExtraction>());
+    // Skinning adds the posed models to what the render extraction found.
     CHECK(level.systems().order(ecs::Phase::Extract) ==
-          std::vector<std::string_view>{kRenderExtractionSystemName});
+          std::vector<std::string_view>{kRenderExtractionSystemName, kSkinningSystemName});
     CHECK(ecs::componentName<Camera>() == "Camera");
     CHECK(ecs::componentName<SpriteRenderer>() == "SpriteRenderer");
 }
