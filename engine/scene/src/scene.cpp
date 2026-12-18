@@ -81,13 +81,21 @@ Scene::Scene(std::string name)
     m_schedule.add(ecs::Phase::Update, std::string(kAnimatorSystemName), animatorSystem)
         .writes<Animator>()
         .writes<AnimationPlayer>()
+        .writes<SkeletalPlayer>()
         .sendsEvents<AnimatorStateChanged>()
-        .before(kPropertyAnimationSystemName);
+        .before(kPropertyAnimationSystemName)
+        .before(kSkeletalAnimationSystemName);
     m_schedule
         .add(ecs::Phase::Update, std::string(kPropertyAnimationSystemName),
              [this](ecs::SystemContext& context) { propertyAnimationSystem(context, m_world); })
         .writes<AnimationPlayer>()
         .readsResource<AnimationContext>()
+        .readsResource<Time>()
+        .sendsEvents<ClipFinished>()
+        .sendsEvents<AnimationEvent>();
+    m_schedule.add(ecs::Phase::Update, std::string(kSkeletalAnimationSystemName), skeletalAnimationSystem)
+        .writes<SkeletalPlayer>()
+        .writes<Skeleton>()
         .readsResource<Time>()
         .sendsEvents<ClipFinished>()
         .sendsEvents<AnimationEvent>();
