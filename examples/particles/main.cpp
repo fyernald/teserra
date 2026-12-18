@@ -1,7 +1,8 @@
 // Particles (#409): three ParticleEmitters from the public API. An additive fountain arcs under gravity, a
 // chimney puffs alpha-blended smoke that grows and fades, and a click bursts sparks where the mouse is. A
 // torch circles the middle with its flames in the world, so they trail behind; T switches them to the torch's
-// own space, so they ride along. The count of live particles is in the corner.
+// own space, so they ride along. Sparks leave smoke where they die, and sparks and drops bounce off the floor
+// (#595). The count of live particles is in the corner.
 //
 //   Click            a burst of sparks at the mouse
 //   Space            hold to pause the fountain
@@ -180,6 +181,15 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
                                    .layer = 2});
     level.world().get<ParticleEmitter>(sparks).subEmitters = {
         {.emitter = smoke, .trigger = SubEmitterTrigger::Death, .count = 1}};
+    // Collision (#595): the fountain's drops and the sparks bounce off a floor along the bottom of the view.
+    constexpr u32 kFloorLayer = 1U << 1U;
+    const Entity floor = level.spawn();
+    level.add<Transform>(floor, Transform{.position = {0.0F, -(kViewHeight / 2.0F) - 0.5F, 0.0F}});
+    level.add<Collider>(floor, Collider{.size = {40.0F, 1.0F}, .layer = kFloorLayer});
+    level.world().get<ParticleEmitter>(sparks).collision = {
+        .colliders = kFloorLayer, .bounce = 0.4F, .friction = 0.3F};
+    level.world().get<ParticleEmitter>(fountain).collision = {
+        .colliders = kFloorLayer, .bounce = 0.2F, .friction = 0.5F};
 
     const Entity counter = level.spawn();
     level.add<Transform>(counter, Transform{.position = {-8.6F, 4.6F, 0.0F}});

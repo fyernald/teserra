@@ -1,8 +1,14 @@
 #include <teserra/scene/particles.hpp>
 
+#include <teserra/core/assert.hpp>
 #include <teserra/core/profile.hpp>
 #include <teserra/ecs/system_context.hpp>
 #include <teserra/scene/accessibility.hpp>
+#include <teserra/scene/collision.hpp>
+#include <teserra/scene/render_components.hpp>
+#include <teserra/scene/tile_queries.hpp>
+#include <teserra/scene/tilemap.hpp>
+#include <teserra/scene/tileset.hpp>
 #include <teserra/scene/time.hpp>
 #include <teserra/scene/transform.hpp>
 
@@ -165,6 +171,88 @@ bool hasTrigger(const ParticleEmitter& emitter, SubEmitterTrigger trigger) noexc
                                [trigger](const SubEmitter& sub) { return sub.trigger == trigger; });
 }
 
+// How far off a surface a particle that hit it is left, so the next update starts it outside, not in it.
+constexpr f32 kSurfaceGap = 1.0e-3F;
+
+// Where a particle hits something: how far along its move, and the normal of the surface (out of it, of
+// length 1).
+struct ParticleHit {
+    f32 distance = 0.0F;
+    Vec2 normal{0.0F};
+};
+
+// What stops the particles of one emitter in this update (ParticleCollision): its tilemap layer, placed by
+// the map's transform, and the colliders of the last collision update.
+class Obstacles {
+public:
+    Obstacles(ecs::SystemContext& context, const ParticleEmitter& emitter) {
+        const ParticleCollision& collision = emitter.collision;
+        if (emitter.localSpace) {
+            return;
+        }
+        if (collision.colliders != 0) {
+            m_colliders = context.tryResource<const CollisionState>();
+            m_mask = collision.colliders;
+        }
+        if (collision.tilemap.isNull() || !context.isAlive(collision.tilemap)) {
+            return;
+        }
+        const Tilemap* const tilemap = context.tryGet<const Tilemap>(collision.tilemap);
+        const GlobalTransform* const global = context.tryGet<const GlobalTransform>(collision.tilemap);
+        const TilemapRenderer* const renderer = context.tryGet<const TilemapRenderer>(collision.tilemap);
+        if (tilemap == nullptr || global == nullptr || renderer == nullptr || !renderer->tileset.isReady()) {
+            return; // a map still loading, or being torn down: nothing to hit yet
+        }
+        m_layer = tilemap->findLayer(collision.layer);
+        TESERRA_ASSERT(m_layer != nullptr, "ParticleCollision: the tilemap of entity {} has no layer '{}'",
+                       collision.tilemap, collision.layer);
+        if (m_layer != nullptr) {
+            m_tileset = &renderer->tileset.get();
+            m_tiles.emplace(*tilemap, global->matrix);
+        }
+    }
+
+    [[nodiscard]] bool any() const noexcept { return m_tiles.has_value() || m_colliders != nullptr; }
+
+    // The nearer of the first tile and the first collider that a particle moving from `from` by `delta` hits.
+    [[nodiscard]] std::optional<ParticleHit> first(Vec2 from, Vec2 delta) const {
+        std::optional<ParticleHit> nearest;
+        if (m_tiles) {
+            const Aabb point{.min = {from, 0.0F}, .max = {from, 0.0F}};
+            const auto collides = [this](TileId tile) { return m_tileset->collision(tile); };
+            if (const std::optional<TileHit> hit = sweepTiles(*m_tiles, *m_layer, collides, point, delta)) {
+                nearest = ParticleHit{.distance = hit->distance, .normal = hit->normal};
+            }
+        }
+        if (m_colliders != nullptr) {
+            const std::optional<ColliderHit> hit = castColliders(*m_colliders, from, delta, m_mask);
+            if (hit && (!nearest || hit->distance < nearest->distance)) {
+                nearest = ParticleHit{.distance = hit->distance, .normal = hit->normal};
+            }
+        }
+        return nearest;
+    }
+
+private:
+    std::optional<TilemapQuery> m_tiles;
+    const TilemapLayer* m_layer = nullptr;
+    const Tileset* m_tileset = nullptr;
+    const CollisionState* m_colliders = nullptr;
+    u32 m_mask = 0;
+};
+
+// Stops `particle`, which moved from `from`, where `hit` says, and bounces it off as `collision` says.
+void bounce(Particle& particle, Vec2 from, const ParticleHit& hit,
+            const ParticleCollision& collision) noexcept {
+    const Vec2 moved = particle.position - from;
+    particle.position = from + (moved * (hit.distance / math::length(moved))) + (hit.normal * kSurfaceGap);
+    const Vec2 into = hit.normal * math::dot(particle.velocity, hit.normal);
+    const Vec2 along = particle.velocity - into;
+    particle.velocity = (along * (1.0F - std::clamp(collision.friction, 0.0F, 1.0F))) -
+                        (into * std::max(0.0F, collision.bounce));
+    particle.age += particle.lifetime * std::max(0.0F, collision.lifeLost);
+}
+
 } // namespace
 
 void particleSystem(ecs::SystemContext& context) {
@@ -187,8 +275,11 @@ void particleSystem(ecs::SystemContext& context) {
         const EmitterSpace space{.matrix = global.matrix, .local = emitter.localSpace};
         const bool deathFires = hasTrigger(emitter, SubEmitterTrigger::Death);
         const bool birthFires = hasTrigger(emitter, SubEmitterTrigger::Birth);
+        const bool hitFires = hasTrigger(emitter, SubEmitterTrigger::Collision);
+        const Obstacles obstacles(context, emitter);
 
-        // Age and move the live particles; the dead are replaced by the last one (order does not matter).
+        // Age and move the live particles, stopping those that hit something; the dead are replaced by the
+        // last one (order does not matter).
         const f32 keep = std::clamp(1.0F - (emitter.drag * dt), 0.0F, 1.0F);
         const Vec2 drift = wind != nullptr && !emitter.localSpace
                                ? wind->velocity * (emitter.windInfluence * dt)
@@ -197,27 +288,44 @@ void particleSystem(ecs::SystemContext& context) {
         const std::span<const PlacedAttractor> pulling =
             emitter.attractorInfluence != 0.0F && !emitter.localSpace ? attractors.active()
                                                                       : std::span<const PlacedAttractor>{};
+        // Ends a particle: its death sub-emitters fire, and the last particle takes its place.
+        const auto end = [&](Particle& particle) {
+            if (deathFires) {
+                fire(emitter, SubEmitterTrigger::Death, particle.position, space);
+            }
+            particle = emitter.particles.back();
+            emitter.particles.pop_back();
+        };
         for (usize i = 0; i < emitter.particles.size();) {
             Particle& particle = emitter.particles[i];
             particle.age += dt;
             const std::optional<Vec2> pull =
                 pulling.empty() ? std::optional<Vec2>{Vec2{0.0F}} : attraction(pulling, particle.position);
             if (particle.age >= particle.lifetime || !pull) {
-                if (deathFires) {
-                    fire(emitter, SubEmitterTrigger::Death, particle.position, space);
-                }
-                particle = emitter.particles.back();
-                emitter.particles.pop_back();
+                end(particle);
                 continue;
             }
             const Vec2 acceleration = emitter.gravity + (*pull * emitter.attractorInfluence);
             particle.velocity = (particle.velocity + (acceleration * dt)) * keep;
+            const Vec2 from = particle.position;
             particle.position += (particle.velocity * dt) + drift;
             if (emitter.swayAmplitude != 0.0F) {
                 // The step of the swing's sine since last frame, so the position stays where the particle is.
                 particle.position.x +=
                     emitter.swayAmplitude * (std::sin((swing * particle.age) + particle.phase) -
                                              std::sin((swing * (particle.age - dt)) + particle.phase));
+            }
+            if (obstacles.any() && particle.position != from) {
+                if (const std::optional<ParticleHit> hit = obstacles.first(from, particle.position - from)) {
+                    bounce(particle, from, *hit, emitter.collision);
+                    if (hitFires) {
+                        fire(emitter, SubEmitterTrigger::Collision, particle.position, space);
+                    }
+                    if (particle.age >= particle.lifetime) { // the hit took the rest of its life
+                        end(particle);
+                        continue;
+                    }
+                }
             }
             particle.angle += particle.spin * dt;
             ++i;

@@ -464,6 +464,63 @@ TEST_CASE("Sub-emitters round trip by the ids of their emitters, and ones outsid
     CHECK(load.skippedMembers == 2);
 }
 
+TEST_CASE("Particle collision round trips with its tilemap by id, and without it when the map is not saved",
+          "[scene][scene_file][render]") {
+    ecs::World world;
+    const ecs::Entity map = world.create();
+    world.add<Tilemap>(map, Tilemap{.tileSize = {1.0F, 1.0F}, .layers = {}});
+    const ecs::Entity rain = world.create();
+    world.add<ParticleEmitter>(rain, ParticleEmitter{.collision = {.tilemap = map,
+                                                                   .layer = "roofs",
+                                                                   .colliders = 0b110U,
+                                                                   .bounce = 0.1F,
+                                                                   .friction = 0.6F,
+                                                                   .lifeLost = 1.0F}});
+    const ecs::Entity plain = world.create();
+    world.add<ParticleEmitter>(plain, ParticleEmitter{.rate = 3.0F});
+    const std::string saved = write(world);
+    CHECK(saved.find("\"collision\"") != std::string::npos);
+
+    ecs::World loaded;
+    CHECK(read(loaded, saved).skippedMembers == 0);
+    ecs::Entity backMap;
+    ecs::Entity backRain;
+    loaded.forEachEntity([&](ecs::Entity entity) {
+        if (loaded.has<Tilemap>(entity)) {
+            backMap = entity;
+        } else if (loaded.get<ParticleEmitter>(entity).collision.colliders != 0) {
+            backRain = entity;
+        }
+    });
+    const ParticleCollision& collision = loaded.get<ParticleEmitter>(backRain).collision;
+    CHECK(collision.tilemap == backMap);
+    CHECK(collision.layer == "roofs");
+    CHECK(collision.colliders == 0b110U);
+    CHECK(collision.bounce == 0.1F);
+    CHECK(collision.friction == 0.6F);
+    CHECK(collision.lifeLost == 1.0F);
+    CHECK(write(loaded) == saved);
+
+    // A map outside the file is left out, keeping the colliders; an emitter that collides with nothing
+    // writes no collision.
+    ecs::World partial;
+    const ecs::Entity outside = partial.create(); // nothing saved: not in the file
+    const ecs::Entity spray = partial.create();
+    partial.add<ParticleEmitter>(
+        spray, ParticleEmitter{.collision = {.tilemap = outside, .layer = "x", .colliders = 1U}});
+    const std::string kept = write(partial);
+    CHECK(kept.find("\"tilemap\"") == std::string::npos);
+    CHECK(kept.find("\"colliders\"") != std::string::npos);
+
+    // An unknown map, a map without a layer or a bounce that is not a number skips the collision.
+    ecs::World bad;
+    const SceneLoad load = read(bad, R"({"version": 1, "entities": [
+        {"id": "1", "components": {"ParticleEmitter": {"collision": {"tilemap": "9", "layer": "a"}}}},
+        {"id": "2", "components": {"ParticleEmitter": {"collision": {"tilemap": "1"}}}},
+        {"id": "3", "components": {"ParticleEmitter": {"collision": {"colliders": 1, "bounce": "high"}}}}]})");
+    CHECK(load.skippedMembers == 3);
+}
+
 TEST_CASE("The interface components round trip, and what they do while running is not saved",
           "[scene][scene_file][render]") {
     ecs::World world;

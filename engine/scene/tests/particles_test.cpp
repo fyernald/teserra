@@ -1,6 +1,7 @@
 // Particles (#408): emission by rate and burst, lifetimes, the cap, motion, world and local space, the same
 // sequence for the same seed, extraction into sprite items, and no allocation in steady state. Turning, sway,
-// wind and pixel snapping (#457). Sub-emitters and emitAt() (#595).
+// wind and pixel snapping (#457). Sub-emitters and emitAt(), and collision with tiles and colliders
+// (#595).
 
 #include <teserra/scene/particles.hpp>
 
@@ -8,11 +9,15 @@
 #include <teserra/renderer/assets.hpp>
 #include <teserra/rhi_null/null_device.hpp>
 #include <teserra/scene/accessibility.hpp>
+#include <teserra/scene/collision.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/scene.hpp>
+#include <teserra/scene/tilemap.hpp>
+#include <teserra/scene/tileset.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/test/allocation_counter.hpp>
+#include <teserra/test/assert.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -21,6 +26,8 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <format>
+#include <initializer_list>
 #include <memory>
 #include <vector>
 
@@ -55,6 +62,39 @@ struct Fixture {
     }
 
     ParticleEmitter& emitter(ecs::Entity entity) { return level.world().get<ParticleEmitter>(entity); }
+
+    // A tilemap at the origin whose "ground" layer has a solid full tile at each of `full` and a solid slope
+    // rising to the right at each of `slopes`; tile (x, y) covers [x, x + 1) x [y, y + 1).
+    ecs::Entity addGround(std::initializer_list<IVec2> full, std::initializer_list<IVec2> slopes = {}) {
+        const assets::Asset<Tileset> tileset = registry.load<Tileset>("test://tiles", [&] {
+            constexpr std::array<std::byte, 8> kTwoTexels{};
+            const assets::Asset<renderer::Texture> art = registry.load<renderer::Texture>(
+                "test://tiles.png", [&] { return renderer::Texture::create(*device, {2, 1}, kTwoTexels); });
+            return Tileset::grid(art, {.cellSize = {1, 1}},
+                                 {{.solid = true}, {.solid = true, .shape = TileShape::Slope}});
+        });
+        Tilemap tiles{.tileSize = {1.0F, 1.0F}, .layers = {}};
+        TilemapLayer& ground = tiles.addLayer("ground");
+        for (const IVec2 tile : full) {
+            ground.setTile(tile, 1);
+        }
+        for (const IVec2 tile : slopes) {
+            ground.setTile(tile, 2);
+        }
+        const ecs::Entity map = level.spawn();
+        level.add<Transform>(map);
+        level.add<Tilemap>(map, std::move(tiles));
+        level.add<TilemapRenderer>(map, TilemapRenderer{.tileset = tileset});
+        return map;
+    }
+
+    // A collider box centered at `center`, on collider layer `layer`.
+    ecs::Entity addBox(Vec2 center, Vec2 size, u32 layer) {
+        const ecs::Entity box = level.spawn();
+        level.add<Transform>(box, Transform{.position = {center, 0.0F}});
+        level.add<Collider>(box, Collider{.size = size, .layer = layer});
+        return box;
+    }
 
     // One frame of `dt` seconds: PostUpdate (transforms, then particles).
     void step(f32 dt = 0.1F) {
@@ -620,3 +660,146 @@ TEST_CASE(
     CHECK(fixture.emitter(source).fired.empty());
     CHECK(fixture.emitter(idle).pendingSpawns.size() == 4);
 }
+
+namespace {
+
+// One particle, shot from `position` with `velocity` and no spread, by an emitter that collides as
+// `collision` says.
+ParticleEmitter shooter(Vec2 velocity, ParticleCollision collision) {
+    return ParticleEmitter{.rate = 0.0F,
+                           .lifetime = 10.0F,
+                           .speed = math::length(velocity),
+                           .direction = std::atan2(velocity.y, velocity.x),
+                           .spread = 0.0F,
+                           .collision = std::move(collision)};
+}
+
+} // namespace
+
+TEST_CASE("Particles: a particle bounces off solid tiles, keeping the bounce of its speed",
+          "[scene][particles][particle_collision]") {
+    Fixture fixture;
+    const ecs::Entity map = fixture.addGround({{-1, -1}, {0, -1}, {1, -1}}); // the floor's top at y = 0
+    const ecs::Entity entity = fixture.addEmitter(
+        shooter({0.0F, -10.0F}, {.tilemap = map, .layer = "ground", .bounce = 0.5F, .friction = 0.0F}),
+        Vec3{0.5F, 0.5F, 0.0F});
+    fixture.emitter(entity).burst(1);
+    fixture.step(); // born
+    fixture.step(); // a whole step would end at y = -0.5: it stops on the floor and turns back up
+    REQUIRE(fixture.emitter(entity).live().size() == 1);
+    const Particle& particle = fixture.emitter(entity).live()[0];
+    CHECK(particle.position.y == Approx(0.0F).margin(0.01F));
+    CHECK(particle.position.y > 0.0F);
+    CHECK(particle.velocity.y == Approx(5.0F));
+    fixture.step(); // and moves up from there
+    CHECK(fixture.emitter(entity).live()[0].position.y == Approx(0.5F).margin(0.01F));
+}
+
+TEST_CASE("Particles: friction slows a particle along a surface, and each hit takes its share of life",
+          "[scene][particles][particle_collision]") {
+    Fixture fixture;
+    const ecs::Entity map = fixture.addGround({{0, -1}, {1, -1}});
+    const ecs::Entity entity = fixture.addEmitter(
+        shooter({3.0F, -10.0F},
+                {.tilemap = map, .layer = "ground", .bounce = 0.0F, .friction = 0.5F, .lifeLost = 0.25F}),
+        Vec3{0.5F, 0.5F, 0.0F});
+    fixture.emitter(entity).burst(1);
+    fixture.step();
+    fixture.step();
+    REQUIRE(fixture.emitter(entity).live().size() == 1);
+    const Particle& particle = fixture.emitter(entity).live()[0];
+    CHECK(particle.velocity.x == Approx(1.5F));
+    CHECK(particle.velocity.y == Approx(0.0F).margin(1e-4F));
+    CHECK(particle.age == Approx(0.1F + 2.5F)); // a quarter of its 10 seconds
+}
+
+TEST_CASE("Particles: a slope turns a bounce along its normal", "[scene][particles][particle_collision]") {
+    Fixture fixture;
+    const ecs::Entity map = fixture.addGround({}, {{0, -1}}); // ground rising from (0, -1) to (1, 0)
+    const ecs::Entity entity = fixture.addEmitter(
+        shooter({0.0F, -10.0F}, {.tilemap = map, .layer = "ground", .bounce = 1.0F, .friction = 0.0F}),
+        Vec3{0.5F, 0.0F, 0.0F});
+    fixture.emitter(entity).burst(1);
+    fixture.step();
+    fixture.step(); // meets the slope at y = -0.5 and leaves to the left
+    REQUIRE(fixture.emitter(entity).live().size() == 1);
+    const Particle& particle = fixture.emitter(entity).live()[0];
+    CHECK(particle.velocity.x == Approx(-10.0F));
+    CHECK(particle.velocity.y == Approx(0.0F).margin(1e-3F));
+    CHECK(particle.position.y == Approx(-0.5F).margin(0.01F));
+}
+
+TEST_CASE("Particles: a hit that takes all the life ends the particle, setting off its sub-emitters",
+          "[scene][particles][particle_collision][sub_emitter]") {
+    Fixture fixture;
+    const ecs::Entity map = fixture.addGround({{0, -1}});
+    const ecs::Entity puffs = fixture.addEmitter(
+        ParticleEmitter{.rate = 0.0F, .maxParticles = 100, .lifetime = 10.0F, .speed = 0.0F}, Vec3{0.0F});
+    ParticleEmitter drops = shooter({0.0F, -10.0F}, {.tilemap = map, .layer = "ground", .lifeLost = 1.0F});
+    drops.subEmitters = {{.emitter = puffs, .trigger = SubEmitterTrigger::Collision, .count = 2},
+                         {.emitter = puffs, .trigger = SubEmitterTrigger::Death, .count = 3}};
+    const ecs::Entity entity = fixture.addEmitter(std::move(drops), Vec3{0.5F, 0.5F, 0.0F});
+    fixture.emitter(entity).burst(1);
+    fixture.step();
+    fixture.step(); // hits the floor and ends there
+    CHECK(fixture.emitter(entity).live().empty());
+    fixture.step(); // the puffs emit 2 for the hit and 3 for the death, where it hit
+    REQUIRE(fixture.emitter(puffs).live().size() == 5);
+    for (const Particle& particle : fixture.emitter(puffs).live()) {
+        CHECK(particle.position.x == Approx(0.5F));
+        CHECK(particle.position.y == Approx(0.0F).margin(0.01F));
+    }
+}
+
+TEST_CASE("Particles: colliders on the collision layers stop particles, others let them through",
+          "[scene][particles][particle_collision]") {
+    Fixture fixture;
+    fixture.addBox({0.0F, -1.0F}, {4.0F, 2.0F}, 0b100U); // its top at y = 0
+    const ecs::Entity stopped = fixture.addEmitter(
+        shooter({0.0F, -10.0F}, {.colliders = 0b100U, .bounce = 0.0F}), Vec3{0.5F, 0.5F, 0.0F});
+    const ecs::Entity through =
+        fixture.addEmitter(shooter({0.0F, -10.0F}, {.colliders = 0b010U}), Vec3{-0.5F, 0.5F, 0.0F});
+    fixture.emitter(stopped).burst(1);
+    fixture.emitter(through).burst(1);
+    fixture.step();
+    fixture.step();
+    REQUIRE(fixture.emitter(stopped).live().size() == 1);
+    CHECK(fixture.emitter(stopped).live()[0].position.y == Approx(0.0F).margin(0.01F));
+    CHECK(fixture.emitter(stopped).live()[0].velocity.y == Approx(0.0F).margin(1e-4F));
+    REQUIRE(fixture.emitter(through).live().size() == 1);
+    CHECK(fixture.emitter(through).live()[0].position.y == Approx(-0.5F));
+}
+
+TEST_CASE("Particles: local-space particles and a missing map collide with nothing",
+          "[scene][particles][particle_collision]") {
+    Fixture fixture;
+    const ecs::Entity map = fixture.addGround({{0, -1}, {0, -2}});
+    ParticleEmitter local = shooter({0.0F, -10.0F}, {.tilemap = map, .layer = "ground"});
+    local.localSpace = true;
+    const ecs::Entity inLocal = fixture.addEmitter(std::move(local), Vec3{0.5F, 0.5F, 0.0F});
+    fixture.emitter(inLocal).burst(1);
+    fixture.step();
+    fixture.step();
+    CHECK(fixture.emitter(inLocal).live()[0].position.y == Approx(-1.0F)); // in its own space, through
+
+    fixture.level.world().destroy(map);
+    const ecs::Entity orphan = fixture.addEmitter(
+        shooter({0.0F, -10.0F}, {.tilemap = map, .layer = "ground"}), Vec3{0.5F, 0.5F, 0.0F});
+    fixture.emitter(orphan).burst(1);
+    fixture.step();
+    fixture.step();
+    CHECK(fixture.emitter(orphan).live()[0].position.y == Approx(-0.5F));
+}
+
+#if TESERRA_ENABLE_ASSERTS
+TEST_CASE("Particles: a collision layer the tilemap does not have asserts",
+          "[scene][particles][particle_collision][validation]") {
+    Fixture fixture;
+    const ecs::Entity map = fixture.addGround({{0, -1}});
+    const ecs::Entity entity =
+        fixture.addEmitter(shooter({0.0F, -10.0F}, {.tilemap = map, .layer = "grund"}));
+    CHECK(test::requireAssert([&] { fixture.step(); }).message() ==
+          std::format("ParticleCollision: the tilemap of entity {} has no layer 'grund'", map));
+    static_cast<void>(entity);
+}
+#endif

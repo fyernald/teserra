@@ -91,25 +91,22 @@ struct SceneCodec<renderer::Camera> {
         const std::optional<std::string_view> type = value["type"].asString();
         if (type == "Orthographic") {
             renderer::Orthographic ortho;
-            const bool ok = optional(value["height"], ortho.height) &&
-                            optional(value["near"], ortho.nearPlane) &&
-                            optional(value["far"], ortho.farPlane);
+            const bool ok = getOptional(value["height"], ortho.height) &&
+                            getOptional(value["near"], ortho.nearPlane) &&
+                            getOptional(value["far"], ortho.farPlane);
             target.projection = ortho;
             return result(ok);
         }
         if (type == "Perspective") {
             renderer::Perspective persp;
-            const bool ok = optional(value["fovY"], persp.fovYRadians) &&
-                            optional(value["near"], persp.nearPlane) &&
-                            optional(value["far"], persp.farPlane);
+            const bool ok = getOptional(value["fovY"], persp.fovYRadians) &&
+                            getOptional(value["near"], persp.nearPlane) &&
+                            getOptional(value["far"], persp.farPlane);
             target.projection = persp;
             return result(ok);
         }
         return SceneMember::Bad;
     }
-
-    // A member that may be missing (it keeps its default), but is a number when it is there.
-    static bool optional(const JsonValue& value, f32& out) { return !value.exists() || get(value, out); }
 
     static SceneMember read(std::string_view member, const JsonValue& value, renderer::Camera& target,
                             const SceneReadContext& /*context*/) {
@@ -485,8 +482,10 @@ struct SceneCodec<SpriteAnimation> {
 // ---- ParticleEmitter
 // ---------------------------------------------------------------------------------------------
 
-// The settings of an emitter, its texture by path, and its sub-emitters as {"emitter": id, "trigger": name,
-// "count": n} (one whose emitter is not in the file is left out). The particles that are alive, the burst
+// The settings of an emitter, its texture by path, its collision as {"tilemap": id, "layer": name,
+// "colliders": mask, "bounce": b, "friction": f, "lifeLost": l} (the tilemap and layer only when the tilemap
+// is in the file), and its sub-emitters as {"emitter": id, "trigger": name, "count": n} (one whose emitter is
+// not in the file is left out). The particles that are alive, the burst
 // waiting and the random state are not saved: a loaded scene starts the emitter again (seed keeps its look).
 template <>
 struct SceneCodec<ParticleEmitter> {
@@ -531,6 +530,7 @@ struct SceneCodec<ParticleEmitter> {
                  kStartColor, kEndColor, kEmissive, kLayer, kSortDepth, kLocalSpace, kSeed, kStartAngle,
                  kStartAngleJitter, kAngularVelocity, kAngularVelocityJitter, kSwayAmplitude, kSwayFrequency,
                  kWindInfluence, kAttractorInfluence, kSnap);
+        putCollision(json, value.collision, context);
         putSubEmitters(json, value.subEmitters, context);
     }
 
@@ -542,6 +542,9 @@ struct SceneCodec<ParticleEmitter> {
         if (member == "blend") {
             return result(getEnum(value, target.blend, kBlendNames));
         }
+        if (member == "collision") {
+            return result(getCollision(value, target.collision, context));
+        }
         if (member == "subEmitters") {
             return result(getSubEmitters(value, target.subEmitters, context));
         }
@@ -550,6 +553,51 @@ struct SceneCodec<ParticleEmitter> {
                         kStartColor, kEndColor, kEmissive, kLayer, kSortDepth, kLocalSpace, kSeed,
                         kStartAngle, kStartAngleJitter, kAngularVelocity, kAngularVelocityJitter,
                         kSwayAmplitude, kSwayFrequency, kWindInfluence, kAttractorInfluence, kSnap);
+    }
+
+    static void putCollision(JsonWriter& json, const ParticleCollision& collision,
+                             const SceneWriteContext& context) {
+        const u64 tilemap = context.idOf(collision.tilemap);
+        if (tilemap == 0 && collision.colliders == 0) {
+            return; // nothing stops the particles (a tilemap outside the file stops none once loaded)
+        }
+        json.key("collision").beginObject(JsonWriter::Layout::Inline);
+        if (tilemap != 0) {
+            json.key("tilemap").string(detail::idToText(tilemap));
+            json.key("layer").string(collision.layer);
+        }
+        const ParticleCollision defaults;
+        put(json, "colliders", collision.colliders, defaults.colliders);
+        put(json, "bounce", collision.bounce, defaults.bounce);
+        put(json, "friction", collision.friction, defaults.friction);
+        put(json, "lifeLost", collision.lifeLost, defaults.lifeLost);
+        json.endObject();
+    }
+
+    // Reads what putCollision() writes; `out` is left as it was when it is not valid.
+    static bool getCollision(const JsonValue& value, ParticleCollision& out,
+                             const SceneReadContext& context) {
+        if (!value.isObject()) {
+            return false;
+        }
+        ParticleCollision collision;
+        bool ok = true;
+        if (value["tilemap"].exists()) {
+            const std::optional<std::string_view> text = value["tilemap"].asString();
+            const std::optional<u64> id = text ? detail::idFromText(*text) : std::nullopt;
+            collision.tilemap = id ? context.entityOf(*id) : ecs::Entity{};
+            const std::optional<std::string_view> layer = value["layer"].asString();
+            ok = !collision.tilemap.isNull() && layer.has_value();
+            collision.layer = layer.value_or(std::string_view{});
+        }
+        ok = ok && getOptional(value["colliders"], collision.colliders) &&
+             getOptional(value["bounce"], collision.bounce) &&
+             getOptional(value["friction"], collision.friction) &&
+             getOptional(value["lifeLost"], collision.lifeLost);
+        if (ok) {
+            out = std::move(collision);
+        }
+        return ok;
     }
 
     static void putSubEmitters(JsonWriter& json, const std::vector<SubEmitter>& subs,

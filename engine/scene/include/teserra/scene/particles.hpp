@@ -6,8 +6,9 @@
 // sprites by layer. Steady state allocates nothing: an emitter's storage is reserved to its cap on its first
 // update. Particles can turn, swing from side to side and drift with the scene's Wind (#457): leaves, rain,
 // blown dust. ParticleAttractor entities pull them in or push them away (#595): a vortex, a magnet, a blast.
-// Sub-emitters (#595) make another emitter emit where a particle is born or dies: a rocket that bursts into
-// sparks, a spark that leaves a puff of smoke.
+// Sub-emitters (#595) make another emitter emit where a particle is born, dies or hits something: a rocket
+// that bursts into sparks, a spark that leaves a puff of smoke. ParticleCollision (#595) stops particles on
+// solid tiles and colliders, where they bounce, slide and lose life: sparks on a floor, rain on a roof.
 //
 //   const ecs::Entity torch = level.spawn();
 //   level.add<Transform>(torch, Transform{.position = {2.0F, 0.0F, 0.0F}});
@@ -22,6 +23,7 @@
 //   ctx.tryGet<ParticleEmitter>(enemy)->burst(30); // a one-off burst, on the next update
 //
 //   rocket.subEmitters = {{.emitter = sparks, .trigger = SubEmitterTrigger::Death, .count = 40}};
+//   sparks.collision = {.tilemap = level, .layer = "walls", .bounce = 0.5F};
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/core/math.hpp>
@@ -34,6 +36,7 @@
 
 #include <numbers>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -56,16 +59,40 @@ struct Particle {
     f32 phase = 0.0F;
 };
 
-/// When a sub-emitter emits: as a particle of its emitter is born, or as one dies (at the end of its life, or
-/// swallowed by an attractor).
+/// When a sub-emitter emits: as a particle of its emitter is born, as one dies (at the end of its life, or
+/// swallowed by an attractor), or as one hits a tile or a collider (ParticleCollision).
 enum class SubEmitterTrigger : u8 {
     Birth,
     Death,
+    Collision,
 };
 
-/// Another ParticleEmitter that emits `count` particles where a particle of this emitter is born or dies, on
-/// the next update: the burst of a firework rocket, the smoke of a dying spark. The other emitter keeps its
-/// own settings, cap and random sequence; its own rate and bursts go on as before.
+/// What stops the particles of an emitter (#595): the solid tiles of one tilemap layer, with their shapes
+/// (Tileset::collision()), and the colliders of the last collision update whose layer meets `colliders`. A
+/// particle that hits one stops on it, bounces off with `bounce` of its speed into the surface and keeps
+/// `1 - friction` of its speed along it, and loses `lifeLost` of its lifetime. A particle stops at its first
+/// hit in an update and moves on from there in the next. Particles in local space never collide.
+struct ParticleCollision {
+    /// The entity with the Tilemap (and the TilemapRenderer whose tileset gives the tiles' collision) whose
+    /// tiles stop particles; none for no tiles.
+    ecs::Entity tilemap{};
+    /// The layer of `tilemap` whose solid tiles stop particles. A tilemap without a layer of this name
+    /// asserts, since a misspelled name would let every particle through.
+    std::string layer{};
+    /// The collider layers (Collider::layer) that stop particles; 0 for none.
+    u32 colliders = 0;
+    /// The share of the speed into the surface that a particle keeps, going back out: 0 stops it on the
+    /// surface, 1 bounces it as fast as it came.
+    f32 bounce = 0.3F;
+    /// The share of the speed along the surface that a particle loses at each hit.
+    f32 friction = 0.2F;
+    /// The share of its lifetime that a particle loses at each hit: 1 ends it at its first hit.
+    f32 lifeLost = 0.0F;
+};
+
+/// Another ParticleEmitter that emits `count` particles where a particle of this emitter is born, dies or
+/// hits something, on the next update: the burst of a firework rocket, the smoke of a dying spark. The other
+/// emitter keeps its own settings, cap and random sequence; its own rate and bursts go on as before.
 struct SubEmitter {
     /// The entity with the ParticleEmitter that emits; one without one (or a null entity) does nothing.
     ecs::Entity emitter{};
@@ -170,7 +197,9 @@ struct ParticleEmitter {
     /// How much the scene's ParticleAttractors move world-space particles: 0 none, 1 at their full strength.
     /// A local-space emitter's particles are left alone, as by the wind.
     f32 attractorInfluence = 0.0F;
-    /// Other emitters that emit where particles of this one are born or die (see SubEmitter).
+    /// The tiles and colliders that stop the particles; none by default.
+    ParticleCollision collision{};
+    /// Other emitters that emit where particles of this one are born, die or hit something (see SubEmitter).
     std::vector<SubEmitter> subEmitters{};
     /// Draws particles on the PixelSnap grid, if the scene has one, so pixel art does not shimmer.
     bool snapToPixels = false;
@@ -198,9 +227,10 @@ struct ParticleEmitter {
 inline constexpr std::string_view kParticleSystemName = "teserra.particles";
 
 /// Ages, moves, turns and removes particles, then emits new ones (rate and bursts), for every ParticleEmitter
-/// with a GlobalTransform; ParticleAttractors with a GlobalTransform pull and swallow world-space ones. The
-/// sub-emitters that go off are handed to their emitters, which emit on the next update.
-/// Registered by Scene in PostUpdate, after the transforms.
+/// with a GlobalTransform; ParticleAttractors with a GlobalTransform pull and swallow world-space ones, and
+/// tiles and colliders stop them (ParticleCollision). The sub-emitters that go off are handed to their
+/// emitters, which emit on the next update. Registered by Scene in PostUpdate, after the transforms and the
+/// collisions.
 void particleSystem(ecs::SystemContext& context);
 
 } // namespace teserra::scene
