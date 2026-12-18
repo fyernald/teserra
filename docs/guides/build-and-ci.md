@@ -66,11 +66,14 @@ cmake/TeserraModule.cmake      # teserra_add_module(), teserra_link_third_party(
 cmake/TeserraWarnings.cmake    # teserra_set_warnings(<target>) per compiler
 cmake/TeserraShaders.cmake     # teserra_add_shaders(<target> SOURCES ...)
 cmake/TeserraAssets.cmake      # teserra_copy_assets(<target>): assets/ next to the executable
+cmake/TeserraLocalization.cmake # teserra_check_localization(<target>): language tables checked when building
+cmake/TeserraPack.cmake        # teserra_pack_assets(<target>): assets.tpak next to the executable
 cmake/TeserraTesting.cmake     # teserra_add_test(), _header_check(), _compile_fail_test(), _abort_test()
 cmake/TeserraChecks.cmake      # format, format-check and check targets (tools/scripts/*.py)
 cmake/TeserraToolchain.cmake   # toolchain used by the presets: checks VCPKG_ROOT, includes vcpkg
 engine/<module>/CMakeLists.txt # one module = one target
 tools/shaderc/                 # teserra_shaderc, the build-time shader compiler (host tool)
+tools/langcheck/               # teserra_langcheck, the build-time language table check (host tool)
 ```
 
 ### Options
@@ -220,7 +223,7 @@ teserra_copy_assets(minimal_game)    # assets/ next to the executable, where ass
 
 - **Dependencies.** vcpkg reads only the top-level project's manifest, so the game's `vcpkg.json` lists the libraries Teserra builds with: those of Teserra's `vcpkg.json` and its default feature `engine`. The game's `vcpkg-configuration.json` uses Teserra's baseline. The test `cmake.template.manifest_matches` keeps the template's two files in step with Teserra's.
 - **Nothing leaks.** As a subproject, Teserra builds no tests, examples or benchmarks and leaves the parent's flags alone: its warnings are `PRIVATE` to its targets, and `TESERRA_WARNINGS_AS_ERRORS` and `TESERRA_ENABLE_SANITIZERS` change only Teserra's directory. `cmake.subproject.options_do_not_leak` configures a parent project with both on and fails if a parent variable or directory property changed, or if an engine target passes compile or link options on.
-- **Helpers.** The root `CMakeLists.txt` includes Teserra's CMake helpers, so the game can call `teserra_copy_assets()`, [`teserra_add_shaders()`](#shaders-in-cmake) and `teserra_set_warnings()`.
+- **Helpers.** The root `CMakeLists.txt` includes Teserra's CMake helpers, so the game can call `teserra_copy_assets()`, [`teserra_add_shaders()`](#shaders-in-cmake), [`teserra_check_localization()`](#language-table-check) and `teserra_set_warnings()`.
 - **No module scanning.** Teserra does not use C++20 modules. Without `CMAKE_CXX_SCAN_FOR_MODULES OFF`, CMake 3.28+ scans the game's C++20 sources for them with the compiler's scanner, which Clang ships separately (`clang-scan-deps`, not in Ubuntu's `clang` package): the build fails with `CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS-NOTFOUND`. Found by following the getting-started guide on a clean Ubuntu 24.04 (#318).
 - **A local clone.** `-DFETCHCONTENT_SOURCE_DIR_TESERRA=<clone>` builds against a clone instead of the tag; CI builds the template this way against the commit under test.
 
@@ -229,6 +232,12 @@ teserra_copy_assets(<target> [SOURCE_DIR <dir>] [DESTINATION <dir>])
 ```
 
 Copies the files under `SOURCE_DIR` (default `assets`) into `DESTINATION` (default `assets`) in the target's output directory, before every build of the target and only where they changed, so an edited asset needs no reconfigure. Files deleted from `SOURCE_DIR` stay in the output until it is cleaned. The examples with assets use it too.
+
+```cmake
+teserra_pack_assets(<target> [SOURCE_DIR <dir>] [OUTPUT <file>])
+```
+
+The export counterpart ([ADR-0035](../adr/0035-pack-files-and-mods.md)): packs the files under `SOURCE_DIR` (default `assets`) with [`teserra_pack`](#pack-tool) into `OUTPUT` (default `assets.tpak`, a relative path that ends in `.tpak`) in the target's output directory, where the App mounts `assets://` from it. A game calls it instead of `teserra_copy_assets()` for its export. The pack is made again when a file of the directory changes, is added or is removed, or when the tool changes; a build without such a change packs nothing. It needs the tool in the build, so it is not available with `TESERRA_PORTABLE_ONLY`.
 
 ## Installing Teserra
 
@@ -249,7 +258,7 @@ target_link_libraries(game PRIVATE Teserra::Engine)
 - **Dependencies.** The libraries are static, so the game links what they link: `TeserraConfig.cmake` finds the packages this build used (glm, tl-expected, spdlog, glfw3, yyjson, lz4, imgui with the debug UI, Tracy with profiling, Threads on Linux). They must be where the game looks for packages: the same vcpkg triplet and baseline Teserra was built with (the game's `vcpkg.json` lists them, as [the template](#using-teserra-in-your-game) does), or the system's. stb and miniaudio are compiled into the libraries.
 - **Same configuration.** Install the configuration the game builds: MSVC does not mix Debug and Release libraries. On Windows, vcpkg's GLFW, spdlog, fmt, yyjson and LZ4 are DLLs; copy them next to the game, for example with `$<TARGET_RUNTIME_DLLS:game>` in a post-build step.
 - `Teserra_WITH_DEBUG_UI` tells whether the installed engine has the debug UI; `TESERRA_WITH_DEBUG_UI` is a compile definition of `Teserra::Engine` as in the build tree.
-- **Not installed yet:** the shader compiler and the CMake helpers (`teserra_add_shaders()`, `teserra_copy_assets()`), for games with shaders of their own: until then, build Teserra with the game (above).
+- **Not installed yet:** the shader compiler, the pack tool and the CMake helpers (`teserra_add_shaders()`, `teserra_copy_assets()`, `teserra_pack_assets()`), for games with shaders of their own: until then, build Teserra with the game (above).
 - `cmake.install.find_package` installs the build into a scratch prefix, checks that no private header is installed, refuses another minor version, then builds and runs a program against the package (`tests/cmake/install_consumer`). It runs in every CI build with tests, on Windows and Linux.
 - `TESERRA_INSTALL` is off when Teserra is a subproject, so a game's own `cmake --install` does not install the engine.
 
@@ -321,6 +330,38 @@ teserra_add_fonts(my_game EMBED SOURCES fonts/Hud.ttf RANGES "32-126")  # -> fon
 ```
 
 Without `EMBED` the `.tfont` files go to `assets/fonts` in the target's output directory (or `OUTPUT_DIRECTORY`); with `EMBED` they are compiled into the target, and a generated header declares one `std::span<const std::byte>` per font, named after the file, for `renderer::FontData::read()`. A font is recompiled when it or the tool changes. The engine embeds its default font, Atkinson Hyperlegible (SIL OFL 1.1, `engine/engine/fonts/OFL.txt`), this way: `engine::defaultFontBytes()`.
+
+## Language table check
+
+`teserra_langcheck` (`tools/langcheck/`, #594) reads a game's language tables with the engine's `Localizer` ([ecs.md](../architecture/ecs.md#localization)) and fails when one does not read, two are the same language, or a language lacks a key of the reference language, the one the game's text is written in first. It prints one line per problem, `table: error: message`, and nothing when the tables are complete.
+
+```
+teserra_langcheck --reference <language> [--allow-missing <language>:<key>]... <table.tlang>...
+```
+
+Exit codes: 0 complete, 1 a problem with the tables, 2 bad arguments, an unreadable file or no table of the reference language. A key a language lacks on purpose, which falls back at run time, is named with `--allow-missing`; one that no longer applies is a warning, so it gets removed.
+
+```cmake
+teserra_check_localization(my_game REFERENCE en)                       # every *.tlang in assets/lang
+teserra_check_localization(my_game REFERENCE en DIRECTORY text ALLOW_MISSING de:credits.thanks)
+```
+
+The check runs before the target builds and again when a table or the tool changes, so a missing translation fails the build rather than showing the reference text to players. `TABLES <file>...` names the tables instead of a directory, for tables still named `.json`. [`examples/localization`](../../examples/localization/CMakeLists.txt) checks its three tables this way.
+
+## Pack tool
+
+`teserra_pack` (`tools/pack/`, #585, [ADR-0035](../adr/0035-pack-files-and-mods.md)) packs the files of a directory into a `.tpak` pack for an exported game, and looks into packs. It links `teserra_assets` for the format ([assets.md](../architecture/assets.md#pack-files)); games do not link it.
+
+```
+teserra_pack create <directory> <output.tpak>
+teserra_pack list <pack.tpak>
+teserra_pack extract <pack.tpak> <directory>
+teserra_pack verify <pack.tpak>
+```
+
+- **`create`** packs every file below the directory under its relative path. Files that are compressed already (PNG, JPEG, OGG, MP3, FLAC, TrueType and OpenType fonts, WOFF, ZIP) and files whose sidecar `<file>.asset.json` has `"stream": true` are stored as they are; the others are compressed with LZ4 when that saves an eighth. Sidecars are packed too, since the loaders read them. The output depends only on the files: no timestamps, a fixed order and fixed settings.
+- **`list`** prints one line per entry (size, stored size, codec, content hash, path) and the totals; **`extract`** writes the entries back below a directory; **`verify`** reads every entry and checks its content hash.
+- **Exit codes:** 0 success, 1 a pack that could not be written or is damaged (the reason on stderr), 2 bad arguments or a file that could not be written. A failed `create` removes its output, so the build never sees a stale pack.
 
 ## Layer and leak checks
 

@@ -120,6 +120,20 @@ add_test(NAME cmake.shaders.incremental
 )
 set_tests_properties(cmake.shaders.incremental PROPERTIES LABELS "cmake;shaderc")
 
+# teserra_pack_assets(): packing, no-op and incremental builds, and configuration errors in a scratch copy of the
+# fixture in pack/project/.
+add_test(NAME cmake.pack.incremental
+    COMMAND "${CMAKE_COMMAND}"
+        "-DTESERRA_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+        "-DTESERRA_PACK=$<TARGET_FILE:teserra_pack>"
+        "-DTESERRA_WORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/pack"
+        "-DTESERRA_GENERATOR=${CMAKE_GENERATOR}"
+        "-DTESERRA_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+        "-DTESERRA_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/pack/TestPackAssets.cmake"
+)
+set_tests_properties(cmake.pack.incremental PROPERTIES LABELS "cmake;pack")
+
 # Generated shader paths that Windows cannot write fail configuration with a clear message (#192).
 if(CMAKE_HOST_WIN32)
     add_test(NAME cmake.shaders.path_length

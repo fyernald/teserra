@@ -1,8 +1,8 @@
 #pragma once
 
 // Everything a game usually needs, in one include (docs/architecture/public-api.md): the App, scenes, the
-// ECS, components for sprites, cameras, tilemaps and collision, input, assets, debug draw and math. Link
-// Teserra::Engine. Lower-level headers (<teserra/rhi/...>, <teserra/renderer/...>) stay available for
+// ECS, components for sprites, cameras, tilemaps and collision, input, sound, assets, debug draw and math.
+// Link Teserra::Engine. Lower-level headers (<teserra/rhi/...>, <teserra/renderer/...>) stay available for
 // advanced use. Names keep their namespaces: engine::App, scene::Transform, ecs::SystemContext.
 //
 // Small games can drop the namespaces of the names they use most with the prelude (ADR-0028), which only adds
@@ -17,6 +17,9 @@
 #include <teserra/assets/save_data.hpp>
 #include <teserra/audio/audio_clip.hpp>
 #include <teserra/audio/audio_engine.hpp>
+#include <teserra/audio/mixer.hpp>
+#include <teserra/audio/sound_container.hpp>
+#include <teserra/core/curve.hpp>
 #include <teserra/core/easing.hpp>
 #include <teserra/core/log.hpp>
 #include <teserra/core/math.hpp>
@@ -81,6 +84,7 @@ namespace teserra::prelude {
 // log::flush().
 using teserra::Aabb;
 using teserra::Color;
+using teserra::CurveKey;
 using teserra::Ease;
 using teserra::f32;
 using teserra::f64;
@@ -196,6 +200,12 @@ using platform::InputActions;
 using platform::InputDevice;
 using platform::Key;
 using platform::MouseButton;
+
+// Sound: the mix and what picks the clips (the AudioEngine is App::audio()).
+using audio::AudioMixer;
+using audio::MixSnapshot;
+using audio::Playlist;
+using audio::SoundContainer;
 
 // Assets.
 using assets::Asset;

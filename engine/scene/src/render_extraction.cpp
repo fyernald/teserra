@@ -545,8 +545,7 @@ void extractParticles(ecs::SystemContext& context, RenderExtraction& extraction)
         // A turning square reaches as far as its diagonal.
         const bool turns = emitter.startAngle != 0.0F || emitter.startAngleJitter != 0.0F ||
                            emitter.angularVelocity != 0.0F || emitter.angularVelocityJitter != 0.0F;
-        const f32 reach =
-            std::max(emitter.startSize, emitter.endSize) * (turns ? std::numbers::sqrt2_v<f32> : 1.0F) * 0.5F;
+        const f32 reach = emitter.largestSize() * (turns ? std::numbers::sqrt2_v<f32> : 1.0F) * 0.5F;
         Aabb box = emptyBox();
         for (const Particle& particle : emitter.particles) {
             const Vec3 at = emitter.localSpace ? Vec3{global.matrix * Vec4{particle.position, 0.0F, 1.0F}}
@@ -564,8 +563,8 @@ void extractParticles(ecs::SystemContext& context, RenderExtraction& extraction)
         for (const Particle& particle : emitter.particles) {
             const f32 t = particle.age / particle.lifetime;
             extraction.packet.sprites.push_back({
-                .size = Vec2{math::lerp(emitter.startSize, emitter.endSize, t)},
-                .tint = math::lerp(emitter.startColor, emitter.endColor, t),
+                .size = Vec2{emitter.sizeAt(t)},
+                .tint = emitter.colorAt(t),
                 .texture = texture,
                 .blend = emitter.blend,
                 .layer = emitter.layer,
@@ -593,10 +592,18 @@ void extractParticles(ecs::SystemContext& context, RenderExtraction& extraction)
     }
 }
 
-// The scene's post-processing, as it is.
+// The scene's post-processing, as it is, without its effects when RenderExtraction::postEffects is off.
 void extractPostProcess(ecs::SystemContext& context, RenderExtraction& extraction) {
     if (const PostProcess* const post = context.tryResource<const PostProcess>()) {
         extraction.packet.post = *post;
+    }
+    if (!extraction.postEffects) {
+        renderer::PostProcess& effects = extraction.packet.post;
+        effects.bloom.enabled = false;
+        effects.colorGrade.enabled = false;
+        effects.vignette.enabled = false;
+        effects.aberration.enabled = false;
+        effects.distortion.enabled = false;
     }
     // The fade of a scene change, unless the game's own covers more.
     if (const SceneFade* const fade = context.tryResource<const SceneFade>();
@@ -668,6 +675,7 @@ void renderExtractionSystem(ecs::SystemContext& context) {
     extraction.viewCameras.clear();
     extraction.culledSprites = 0;
     extraction.culledLights = 0;
+    extraction.culledMeshes = 0;
     extraction.culledChunks = 0;
     extraction.builtChunks = 0;
     if (extraction.chunkMeshes != nullptr) {
