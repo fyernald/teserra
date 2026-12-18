@@ -347,6 +347,7 @@ teserra_check_localization(my_game REFERENCE en DIRECTORY text ALLOW_MISSING de:
 ```
 
 The check runs before the target builds and again when a table or the tool changes, so a missing translation fails the build rather than showing the reference text to players. `TABLES <file>...` names the tables instead of a directory, for tables still named `.json`. [`examples/localization`](../../examples/localization/CMakeLists.txt) checks its three tables this way.
+
 ## Pack tool
 
 `teserra_pack` (`tools/pack/`, #585, [ADR-0035](../adr/0035-pack-files-and-mods.md)) packs the files of a directory into a `.tpak` pack for an exported game, and looks into packs. It links `teserra_assets` for the format ([assets.md](../architecture/assets.md#pack-files)); games do not link it.
