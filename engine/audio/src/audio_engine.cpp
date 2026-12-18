@@ -4,10 +4,12 @@
 #include <teserra/core/handle_pool.hpp>
 #include <teserra/core/log.hpp>
 
+#include "echo_node.hpp"
 #include "miniaudio_config.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <memory>
 #include <string_view>
 #include <unordered_map>
@@ -62,6 +64,7 @@ struct Voice {
     // What a new voice compares to take this one's place: the priority, then the order of starting.
     u8 priority = 0;
     u64 order = 0;
+    Bus bus = Bus::Effects;
 };
 
 struct AudioEngine::Impl {
@@ -77,6 +80,12 @@ struct AudioEngine::Impl {
         ma_hpf_node highPassNode{};
         bool lowPassReady = false;
         bool highPassReady = false;
+        // The echo: its delay in seconds (0 for off), decay and wet share, and its node, made when first
+        // asked for with the delay in frames it was made with.
+        f32 echoDelay = 0.0F;
+        f32 echoDecay = 0.0F;
+        f32 echoWet = 0.0F;
+        detail::EchoNode echoNode{};
     };
 
     explicit Impl(u32 maxVoices)
@@ -103,6 +112,7 @@ struct AudioEngine::Impl {
             if (bus.highPassReady) {
                 ma_hpf_node_uninit(&bus.highPassNode, &callbacks);
             }
+            bus.echoNode.uninit(callbacks);
             if (bus.groupReady) {
                 ma_sound_group_uninit(&bus.group);
             }
@@ -226,14 +236,15 @@ struct AudioEngine::Impl {
         return bus == Bus::Master ? nullptr : &buses[static_cast<usize>(bus)].group;
     }
 
-    // Connects a bus's group to its destination through the filters that are on, the high-pass first. A
-    // filter that is off is left out of the path, so a bus without filters costs nothing.
+    // Connects a bus's group to its destination through the effects that are on: the echo, then the
+    // high-pass, then the low-pass. An effect that is off is left out of the path, so a bus without effects
+    // costs nothing.
     void route(Bus bus) {
         BusState& state = buses[static_cast<usize>(bus)];
         ma_node* head = ma_engine_get_endpoint(&engine);
         if (state.lowPassReady) {
             if (state.lowPass > 0.0F) {
-                attach(&state.lowPassNode, head);
+                attach(&state.lowPassNode, 0, head);
                 head = &state.lowPassNode;
             } else {
                 ma_node_detach_output_bus(&state.lowPassNode, 0);
@@ -241,17 +252,26 @@ struct AudioEngine::Impl {
         }
         if (state.highPassReady) {
             if (state.highPass > 0.0F) {
-                attach(&state.highPassNode, head);
+                attach(&state.highPassNode, 0, head);
                 head = &state.highPassNode;
             } else {
                 ma_node_detach_output_bus(&state.highPassNode, 0);
             }
         }
-        attach(&state.group, head);
+        if (state.echoNode.ready) {
+            if (state.echoDelay > 0.0F) {
+                attach(&state.echoNode.base, 0, head);
+                head = &state.echoNode.base;
+            } else {
+                ma_node_detach_output_bus(&state.echoNode.base, 0);
+            }
+        }
+        attach(&state.group, 0, head);
     }
 
-    static void attach(ma_node* from, ma_node* to) {
-        const ma_result result = ma_node_attach_output_bus(from, 0, to, 0);
+    // Connects output bus `outputBus` of `from` to the input of `to`.
+    static void attach(ma_node* from, ma_uint32 outputBus, ma_node* to) {
+        const ma_result result = ma_node_attach_output_bus(from, outputBus, to, 0);
         TESERRA_ASSERT(result == MA_SUCCESS, "could not connect audio nodes: {}",
                        ma_result_description(result));
     }
@@ -267,6 +287,46 @@ struct AudioEngine::Impl {
             ensureFilter(state, low, hz);
         }
         route(bus);
+    }
+
+    static constexpr f32 kMinEchoSeconds = 0.001F;
+    static constexpr f32 kMaxEchoSeconds = 2.0F;
+    static constexpr f32 kMaxEchoDecay = 0.95F;
+
+    // Sets a bus's echo, kept in range; a delay of 0 or less, or no wet share, takes it out of the path.
+    void setEcho(Bus bus, f32 delaySeconds, f32 decay, f32 wet) {
+        TESERRA_ASSERT(bus != Bus::Master, "Master has no echo: echo Music and Effects");
+        BusState& state = buses[static_cast<usize>(bus)];
+        wet = std::clamp(wet, 0.0F, 1.0F);
+        decay = std::clamp(decay, 0.0F, kMaxEchoDecay);
+        const bool on = delaySeconds > 0.0F && wet > 0.0F;
+        state.echoDelay = on ? std::clamp(delaySeconds, kMinEchoSeconds, kMaxEchoSeconds) : 0.0F;
+        state.echoDecay = decay;
+        state.echoWet = wet;
+        if (on) {
+            ensureEcho(state);
+            state.echoNode.decay.store(state.echoDecay, std::memory_order_relaxed);
+            state.echoNode.wet.store(state.echoWet, std::memory_order_relaxed);
+        }
+        route(bus);
+    }
+
+    // Makes the echo node the first time it is asked for, and again when its delay changes: the delay is the
+    // size of the node's buffer.
+    void ensureEcho(BusState& state) {
+        const ma_uint32 rate = ma_engine_get_sample_rate(&engine);
+        const auto frames = static_cast<u32>(std::lround(static_cast<f64>(state.echoDelay) * rate));
+        if (state.echoNode.ready && state.echoNode.delayFrames == frames) {
+            return;
+        }
+        const ma_allocation_callbacks callbacks = detail::allocationCallbacks();
+        state.echoNode.uninit(callbacks);
+        const ma_result result =
+            state.echoNode.init(&engine.nodeGraph, ma_engine_get_channels(&engine), frames, callbacks);
+        if (result != MA_SUCCESS) {
+            TESERRA_LOG_ERROR(LogCategory::Audio, "Could not set an echo: {}", ma_result_description(result));
+            state.echoDelay = 0.0F;
+        }
     }
 
     static constexpr f32 kMinCutoffHz = 20.0F;
@@ -408,6 +468,31 @@ u32 AudioEngine::voiceCount() const noexcept {
     return m_impl->voiceCapacity - static_cast<u32>(m_impl->freeVoices.size());
 }
 
+std::vector<VoiceInfo> AudioEngine::voices() const {
+    std::vector<VoiceInfo> infos;
+    infos.reserve(voiceCount());
+    for (u32 index = 0; index < m_impl->voiceCapacity; ++index) {
+        const Voice& voice = m_impl->voices[index];
+        if (voice.handle.isNull() || ma_sound_at_end(&voice.sound) == MA_TRUE) {
+            continue;
+        }
+        VoiceInfo info{.handle = voice.handle,
+                       .bus = voice.bus,
+                       .volume = ma_sound_get_volume(&voice.sound),
+                       .pitch = ma_sound_get_pitch(&voice.sound),
+                       .priority = voice.priority,
+                       .loop = ma_sound_is_looping(&voice.sound) == MA_TRUE,
+                       .spatial = ma_sound_is_spatialization_enabled(&voice.sound) == MA_TRUE};
+        f32 seconds = 0.0F;
+        f32 length = 0.0F;
+        info.seconds = ma_sound_get_cursor_in_seconds(&voice.sound, &seconds) == MA_SUCCESS ? seconds : 0.0F;
+        info.length = ma_sound_get_length_in_seconds(&voice.sound, &length) == MA_SUCCESS ? length : 0.0F;
+        infos.push_back(info);
+    }
+    std::ranges::sort(infos, {}, [&](const VoiceInfo& info) { return m_impl->find(info.handle)->order; });
+    return infos;
+}
+
 VoiceHandle AudioEngine::play(const AudioClip& clip, const PlayParams& params) {
     TESERRA_ASSERT(std::this_thread::get_id() == m_owner,
                    "AudioEngine::play() only on the thread that created the engine, not from a job");
@@ -457,6 +542,7 @@ VoiceHandle AudioEngine::play(const AudioClip& clip, const PlayParams& params) {
     voice.data = data;
     voice.handle = impl.handles.create(index);
     voice.priority = params.priority;
+    voice.bus = params.bus;
     voice.order = ++impl.started;
     impl.lastStart.insert_or_assign(data.get(), now);
     ma_sound_set_volume(&voice.sound, std::max(impl.varied(params.volume, params.volumeVariation), 0.0F));
@@ -586,6 +672,22 @@ void AudioEngine::setBusHighPass(Bus bus, f32 cutoffHz) {
 
 f32 AudioEngine::busHighPass(Bus bus) const noexcept {
     return m_impl->buses[static_cast<usize>(bus)].highPass;
+}
+
+void AudioEngine::setBusEcho(Bus bus, f32 delaySeconds, f32 decay, f32 wet) {
+    m_impl->setEcho(bus, delaySeconds, decay, wet);
+}
+
+f32 AudioEngine::busEchoDelay(Bus bus) const noexcept {
+    return m_impl->buses[static_cast<usize>(bus)].echoDelay;
+}
+
+f32 AudioEngine::busEchoDecay(Bus bus) const noexcept {
+    return m_impl->buses[static_cast<usize>(bus)].echoDecay;
+}
+
+f32 AudioEngine::busEchoWet(Bus bus) const noexcept {
+    return m_impl->buses[static_cast<usize>(bus)].echoWet;
 }
 
 std::string_view busName(Bus bus) noexcept {

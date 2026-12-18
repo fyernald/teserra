@@ -1,5 +1,5 @@
 // Tiled maps in a scene: tile layers become a Tilemap with rows flipped to +Y up, the tileset becomes a
-// Tileset with "solid" tiles, and object rectangles land in the map's local space.
+// Tileset with "solid" tiles and their shapes, and object rectangles land in the map's local space.
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/assets/mount_table.hpp>
@@ -61,6 +61,33 @@ TEST_CASE("Tiled in a scene: tile layers become a Tilemap with the bottom row at
     CHECK(ground.tile({2, 1}) == kNoTile);
 
     CHECK(tilemapFromTiled(twoRowMap(), 0, 32.0F).value().tileSize == Vec2{0.5F, 0.5F});
+}
+
+TEST_CASE("Tiled in a scene: an infinite map's tiles left of and above its origin keep their places",
+          "[scene][tiled]") {
+    // Tiled's tiles (-1, -1) and (0, -1), the row above the map's top row, as an infinite map keeps them.
+    assets::TiledMap map = twoRowMap();
+    map.infinite = true;
+    map.tileLayers[0] = {.name = "ground", .start = {-1, -1}, .size = {2, 1}, .gids = {1, 2}};
+    const Tilemap tilemap = tilemapFromTiled(map).value();
+    // The map is 2 rows high, so Tiled's row -1 is y = 2 and column -1 is x = -1.
+    CHECK(tilemap.layers[0].tile({-1, 2}) == 1);
+    CHECK(tilemap.layers[0].tile({0, 2}) == 2);
+    // An object at the tile's top-left corner, in Tiled's pixels, is at that tile's top-left corner.
+    CHECK(tiledPointInMap(map, {-16.0F, -16.0F}) == Vec2{-1.0F, 3.0F});
+
+    // Errors name Tiled's tile.
+    map.tileLayers[0].gids[0] = 6;
+    CHECK_THAT(tilemapFromTiled(map).error().message,
+               ContainsSubstring("Layer 'ground': tile (-1, -1) is from tileset 'props'"));
+
+    // A row that would be beyond the reach of a tilemap's coordinates.
+    map.size.y = 2147483647U;
+    map.tileLayers[0] = {.name = "ground", .start = {0, -2}, .size = {1, 1}, .gids = {1}};
+    const Result<Tilemap> far = tilemapFromTiled(map);
+    REQUIRE_FALSE(far.has_value());
+    CHECK(far.error().code == ErrorCode::Unsupported);
+    CHECK_THAT(far.error().message, ContainsSubstring("Layer 'ground': tile (0, -2) is further"));
 }
 
 TEST_CASE("Tiled in a scene: tiles of another tileset and bad arguments fail", "[scene][tiled]") {
@@ -170,6 +197,40 @@ TEST_CASE("Tiled in a scene: the flip flags of a gid become the flags of the til
     CHECK(ground.tile({2, 1}) == kNoTile);
     CHECK(ground.tile({0, 0}) == 3);
     CHECK(tileIndex(ground.tile({1, 1})) == 4);
+}
+
+TEST_CASE("Tiled in a scene: the shape and one_way properties of a tile", "[scene][tiled][collision]") {
+    test::MemoryFileSystem files;
+    assets::MountTable mounts{files};
+    const std::unique_ptr<rhi::null::NullDevice> device = rhi::null::createHeadlessDevice({});
+    assets::AssetRegistry registry{{.mounts = &mounts}};
+    REQUIRE(renderer::registerAssetLoaders(registry, *device));
+
+    assets::TiledTileset source = twoRowMap().tilesets[0];
+    source.tiles = {
+        {.id = 0,
+         .properties = {{{.name = "solid", .value = true},
+                         {.name = "shape", .value = std::string("slope")}}}},
+        {.id = 3,
+         .properties = {{{.name = "solid", .value = true},
+                         {.name = "shape", .value = std::string("half-bottom")},
+                         {.name = "one_way", .value = true}}}},
+    };
+    const Result<Tileset> tileset = tilesetFromTiled(source, registry);
+    REQUIRE(tileset.has_value());
+    CHECK(tileset->collision(1) == TileCollision{.solid = true, .shape = TileShape::Slope});
+    CHECK(tileset->collision(4) ==
+          TileCollision{.solid = true, .shape = TileShape::HalfBottom, .oneWay = true});
+    CHECK(tileset->collision(2) == TileCollision{});
+    // The shape stays as drawn; the sweep turns it by the tile's flip flags.
+    CHECK(tileset->collision(1 | kTileFlipX).shape == TileShape::Slope);
+
+    source.tiles[0].properties.items[1].value = std::string("ramp");
+    const Result<Tileset> unknown = tilesetFromTiled(source, registry);
+    REQUIRE_FALSE(unknown.has_value());
+    CHECK(unknown.error().code == ErrorCode::InvalidData);
+    CHECK_THAT(unknown.error().message,
+               ContainsSubstring("Tileset 'terrain', tile 0: no tile shape is called 'ramp'"));
 }
 
 TEST_CASE("Tiled in a scene: the frames of an animated tile become its tileset's animation",

@@ -23,18 +23,23 @@
 namespace teserra::scene {
 
 /// The tile layers of `map` as a Tilemap, in the same order and with the same names. Tiled's column c of row
-/// r becomes tile (c, height - 1 - r). Every tile must come from the tileset at `tilesetIndex`: tile id n
-/// of the Tilemap is that tileset's tile n - 1. The tile size is the map's, in pixels, divided by
-/// `pixelsPerUnit`.
+/// r becomes tile (c, height - 1 - r), with the map's height. In an infinite map, Tiled's columns left of 0
+/// get negative x and its rows above 0 get y of the height and more, so tiles and objects stay together.
+/// Every tile must come from the tileset at `tilesetIndex`: tile id n of the Tilemap is that tileset's tile
+/// n - 1. The tile size is the map's, in pixels, divided by `pixelsPerUnit`.
 ///
 /// Errors: InvalidArgument (no tileset at `tilesetIndex`, `pixelsPerUnit` not positive), Unsupported (a
-/// tile of another tileset: one tileset per tilemap in v1), naming the layer and the Tiled tile.
+/// tile of another tileset: one tileset per tilemap in v1; a tile whose y would not fit in an i32), naming
+/// the layer and the Tiled tile.
 [[nodiscard]] Result<Tilemap> tilemapFromTiled(const assets::TiledMap& map, usize tilesetIndex = 0,
                                                f32 pixelsPerUnit = renderer::kDefaultPixelsPerUnit);
 
 /// `tileset` as a Tileset: its image loaded from `registry` as a texture, cut into the tileset's grid (tile
-/// size, margin, spacing, tile count). A tile's bool property "solid" becomes TileProperties::solid. A
-/// missing image gives the texture's fallback, like any texture. Errors: those of Tileset::grid().
+/// size, margin, spacing, tile count). A tile's properties become its TileProperties (ADR-0036): the bool
+/// "solid", the string "shape" (a name of tileShapeName(): "full", "slope", "half-bottom" and the others) and
+/// the bool "one_way". Tiled's collision objects of a tile are not read. A missing image gives the texture's
+/// fallback, like any texture. Errors: InvalidData for a shape of another name, naming the tileset and the
+/// tile; those of Tileset::grid().
 [[nodiscard]] Result<Tileset> tilesetFromTiled(const assets::TiledTileset& tileset,
                                                assets::AssetRegistry& registry,
                                                f32 pixelsPerUnit = renderer::kDefaultPixelsPerUnit);

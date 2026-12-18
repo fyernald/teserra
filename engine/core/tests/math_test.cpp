@@ -3,6 +3,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <cmath>
 #include <numbers>
 
 using namespace teserra;
@@ -71,6 +72,36 @@ TEST_CASE("math: inverse undoes a transform", "[core][math]") {
     const Vec3 point{1.5F, -2.0F, 0.25F};
 
     checkNear(Vec3(math::inverse(transform) * (transform * Vec4(point, 1.0F))), point);
+}
+
+TEST_CASE("math: compose builds translate * rotate * scale", "[core][math]") {
+    const Quat quarterTurn = math::angleAxis(math::radians(90.0F), {0.0F, 0.0F, 1.0F});
+    const Mat4 matrix = math::compose({5.0F, 6.0F, 7.0F}, quarterTurn, {2.0F, 3.0F, 4.0F});
+
+    // The point is scaled first, then turned a quarter counter-clockwise, then moved.
+    checkNear(Vec3(matrix * Vec4(1.0F, 1.0F, 1.0F, 1.0F)), {5.0F - 3.0F, 6.0F + 2.0F, 7.0F + 4.0F});
+    checkNear(Vec3(math::compose(Vec3(0.0F), Quat{1.0F, 0.0F, 0.0F, 0.0F}, Vec3(1.0F)) *
+                   Vec4(1.0F, 2.0F, 3.0F, 1.0F)),
+              {1.0F, 2.0F, 3.0F});
+}
+
+TEST_CASE("math: slerp turns at a constant speed the shorter way round", "[core][math]") {
+    const Vec3 z{0.0F, 0.0F, 1.0F};
+    const Quat from = math::angleAxis(0.0F, z);
+    const Quat to = math::angleAxis(math::radians(90.0F), z);
+    const auto turned = [](const Quat& rotation) {
+        return Vec3(math::toMat4(rotation) * Vec4(1.0F, 0.0F, 0.0F, 1.0F));
+    };
+
+    checkNear(turned(math::slerp(from, to, 0.0F)), turned(from));
+    checkNear(turned(math::slerp(from, to, 1.0F)), turned(to));
+    // A third of the way is a third of the angle, not a third of the chord.
+    const f32 third = math::radians(30.0F);
+    checkNear(turned(math::slerp(from, to, 1.0F / 3.0F)), {std::cos(third), std::sin(third), 0.0F});
+    // -q is the same rotation as q: halfway from 0 to -(a quarter turn) is still an eighth turn
+    // counter-clockwise, not three eighths the other way.
+    const f32 eighth = math::radians(45.0F);
+    checkNear(turned(math::slerp(from, -to, 0.5F)), {std::cos(eighth), std::sin(eighth), 0.0F});
 }
 
 TEST_CASE("math: vector functions follow the right-handed conventions", "[core][math]") {

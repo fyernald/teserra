@@ -12,6 +12,7 @@
 #include <span>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 namespace teserra::audio {
 
@@ -91,6 +92,28 @@ struct PlayParams {
     f32 volumeVariation = 0.0F;
 };
 
+/// What a playing voice is doing (AudioEngine::voices()), for a debug view.
+struct VoiceInfo {
+    /// The voice's handle.
+    VoiceHandle handle{};
+    /// The bus it plays into.
+    Bus bus = Bus::Effects;
+    /// Its volume, with what its start varied it by.
+    f32 volume = 1.0F;
+    /// Its pitch, with what its start varied it by.
+    f32 pitch = 1.0F;
+    /// Its priority (PlayParams::priority).
+    u8 priority = 0;
+    /// Whether it starts over at the end.
+    bool loop = false;
+    /// Whether it is positional.
+    bool spatial = false;
+    /// Seconds it has played.
+    f32 seconds = 0.0F;
+    /// The length of its clip in seconds; 0 when the length is not known.
+    f32 length = 0.0F;
+};
+
 /// Mixes voices into the sound device, or offline for render(). miniaudio does the mixing, resampling and
 /// panning on its own audio thread; every function here is for the thread that created the engine (the App's
 /// main thread) only, not for jobs (play() and update() assert it). Systems reach it through the audio::Audio
@@ -126,6 +149,9 @@ public:
     [[nodiscard]] u32 maxVoices() const noexcept;
     /// Voices that have not been reclaimed: playing, or ended since the last update().
     [[nodiscard]] u32 voiceCount() const noexcept;
+    /// The voices that are playing, the oldest first (#775): for a debug view. It allocates, so call it for
+    /// a window, not every frame of a game.
+    [[nodiscard]] std::vector<VoiceInfo> voices() const;
 
     /// Starts a voice of `clip` with `params`. The voice shares the clip's samples, so `clip` may be
     /// released while it plays. Returns a null handle when the clip is empty, when `params` holds it back
@@ -187,6 +213,20 @@ public:
     void setBusHighPass(Bus bus, f32 cutoffHz);
     /// A bus's high-pass cutoff in Hz, as last set (and kept in range); 0 for off.
     [[nodiscard]] f32 busHighPass(Bus bus) const noexcept;
+    /// An echo on a bus (part of #593): the bus's sound comes back after `delaySeconds`, `decay` as loud each
+    /// time (0.5: half, so a quarter after two repeats), `wet` is the share of the echo added to the dry
+    /// sound. A `delaySeconds` of 0 or less, or a `wet` of 0, turns it off and takes it out of the signal
+    /// path. The delay is kept from 1 ms to 2 s, `decay` from 0 to 0.95 (an echo that grows would never end)
+    /// and `wet` from 0 to 1. The echo goes on after the voices that made it ended. Changing the delay while
+    /// the bus plays restarts the echo (its tail is cut); `decay` and `wet` change smoothly. Music and
+    /// Effects only: Master has no echo (asserted).
+    void setBusEcho(Bus bus, f32 delaySeconds, f32 decay, f32 wet = 0.5F);
+    /// A bus's echo delay in seconds, as last set (and kept in range); 0 for off.
+    [[nodiscard]] f32 busEchoDelay(Bus bus) const noexcept;
+    /// A bus's echo decay, as last set (and kept in range).
+    [[nodiscard]] f32 busEchoDecay(Bus bus) const noexcept;
+    /// A bus's echo share, as last set (and kept in range).
+    [[nodiscard]] f32 busEchoWet(Bus bus) const noexcept;
 
     /// Reclaims the voices that ended, which makes their handles stale. Call it once per frame.
     void update();

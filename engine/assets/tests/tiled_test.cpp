@@ -10,6 +10,7 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
@@ -20,10 +21,12 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace teserra;
 using namespace teserra::assets;
+using Catch::Approx;
 using Catch::Matchers::ContainsSubstring;
 
 namespace {
@@ -206,6 +209,12 @@ std::string edited(std::string_view from, std::string_view to) {
     return text;
 }
 
+// kLevel with the data of the layer 'ground' replaced by `data`: its members "data", "encoding" and
+// "compression".
+std::string groundData(std::string_view data) {
+    return edited("\"data\":[1, 1, 2, 2,\n            1, 3, 3, 2,\n            4, 4, 4, 4]", data);
+}
+
 Error parseError(std::string_view text) {
     Files files;
     const Result<TiledMap> map = parse(text, files);
@@ -223,6 +232,7 @@ TEST_CASE("Tiled: a map saved by Tiled loads with its tiles, tilesets, objects a
     const TiledMap& map = loaded.value();
     CHECK(map.size == UVec2{4, 3});
     CHECK(map.tileSize == UVec2{16, 16});
+    CHECK_FALSE(map.infinite);
 
     REQUIRE(map.tilesets.size() == 2);
     const TiledTileset& terrain = map.tilesets[0];
@@ -256,7 +266,11 @@ TEST_CASE("Tiled: a map saved by Tiled loads with its tiles, tilesets, objects a
     REQUIRE(decor != nullptr);
     CHECK_FALSE(decor->visible);
     CHECK(decor->opacity == 0.5F);
-    CHECK(decor->properties.getNumber("parallax") == 0.25);
+    CHECK(decor->properties.getNumber("parallax") == 0.25); // a custom property, not the parallax factor
+    CHECK(decor->parallax == Vec2{1.0F});
+    CHECK(decor->tint == Color{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F});
+    CHECK(map.imageLayers.empty());
+    CHECK(map.parallaxOrigin == Vec2{0.0F});
     CHECK(decor->gid(2, 0) == 9);
 
     const TiledObjectLayer* spawns = map.findObjectLayer("spawns");
@@ -300,18 +314,12 @@ TEST_CASE("Tiled: unsupported features fail with errors that name them", "[asset
         CHECK(error.code == ErrorCode::Unsupported);
         CHECK_THAT(error.message, ContainsSubstring(std::string(expected)));
     };
-    unsupported(edited(R"("infinite":false)", R"("infinite":true)"), "map: infinite maps are not supported");
     unsupported(edited(R"("orientation":"orthogonal")", R"("orientation":"isometric")"),
                 "isometric maps are not supported");
-    unsupported(
-        edited(R"("data":[1, 1, 2, 2,)", R"("encoding":"base64", "compression":"zlib", "data":[1, 1, 2, 2,)"),
-        "layer 'ground': 'base64' layer data with compression is not supported");
+    unsupported(groundData(R"("encoding":"base64", "compression":"zstd", "data":"KLUv/SAA")"),
+                "layer 'ground': zstd layer data is not supported");
     unsupported(edited("0, 10, 0, 0]", "0, 268435466, 0, 0]"), // 10 | the rotation of hexagonal maps
                 "layer 'decor': tile (1, 2) has a hexagonal rotation");
-    unsupported(edited(R"("type":"objectgroup")", R"("type":"group")"),
-                "layer 'spawns': group layers are not supported");
-    unsupported(edited(R"("type":"objectgroup")", R"("type":"imagelayer")"),
-                "image layers are not supported");
     unsupported(edited(R"("rotation":0,)", R"("rotation":0, "text":{"text":"Hello"},)"),
                 "layer 'spawns': object 1 'player': text objects are not supported");
     unsupported(edited(R"("rotation":0,)", R"("rotation":0, "template":"..\/templates\/spawn.tx",)"),
@@ -372,6 +380,79 @@ TEST_CASE("Tiled: ellipses, points, polygons, polylines and tile objects keep th
     CHECK(chest.rotation == 90.0F);
 
     CHECK(spawns->objects[5].shape == TiledObjectShape::Rectangle); // the player
+}
+
+// ---- Layer data in base64 (#588) --------------------------------------------------------------------------
+
+TEST_CASE("Tiled: base64 layer data, plain or compressed with zlib or gzip", "[assets][tiled][encoding]") {
+    // The ground layer's gids (1, 1, 2, 2, 1, 3, 3, 2, 4, 4, 4, 4) as 32-bit little-endian numbers, written
+    // as Tiled writes them; the gzip stream carries a file name in its header.
+    const std::vector<u32> expected{1, 1, 2, 2, 1, 3, 3, 2, 4, 4, 4, 4};
+    const std::string data = GENERATE(
+        std::string(
+            R"("encoding":"base64", "data":"AQAAAAEAAAACAAAAAgAAAAEAAAADAAAAAwAAAAIAAAAEAAAABAAAAAQAAAAEAAAA")"),
+        std::string(
+            R"("encoding":"base64", "compression":"", "data":"AQAAAAEAAAACAAAAAgAAAAEAAAADAAAAAwAAAAIAAAAEAAAABAAAAAQAAAAEAAAA")"),
+        std::string(
+            R"("encoding":"base64", "compression":"zlib", "data":"eNpjZGBgYARiJigGsZmhGMRnQcMAAqgAIA==")"),
+        std::string(
+            R"("encoding":"base64", "compression":"gzip", "data":"H4sICAAAAAAC/2dyb3VuZABjZGBgYARiJigGsZmhGMRnQcMA89myLDAAAAA=")"));
+    Files files;
+    const Result<TiledMap> map = parse(groundData(data), files);
+    REQUIRE(map.has_value());
+    CHECK(map->tileLayers[0].gids == expected);
+}
+
+TEST_CASE("Tiled: broken base64 layer data names the layer", "[assets][tiled][encoding]") {
+    const auto invalid = [](std::string_view data, std::string_view expected) {
+        const Error error = parseError(groundData(data));
+        CHECK(error.code == ErrorCode::InvalidData);
+        CHECK_THAT(error.message, ContainsSubstring(std::string(expected)));
+    };
+    invalid(R"("encoding":"base64", "data":"AQAA*AAA")", "layer 'ground': 'data' is not base64 text");
+    invalid(R"("encoding":"base64", "data":"AQAAAA==")",
+            "layer 'ground': 'data' has 4 bytes, not 48 for 4x3 tiles");
+    // 11 gids where 12 belong.
+    invalid(R"("encoding":"base64", "compression":"zlib", "data":"eNpjZGBgYARiJigGsZmhGMRnQcIAAigAHA==")",
+            "layer 'ground': 'data' is not zlib data of 4x3 tiles");
+    // The gzip stream above with one bit of its checksum changed.
+    invalid(
+        R"("encoding":"base64", "compression":"gzip", "data":"H4sICAAAAAAC/2dyb3VuZABjZGBgYARiJigGsZmhGMRnQcMA8tmyLDAAAAA=")",
+        "'data' is not gzip data of 4x3 tiles");
+    invalid(R"("encoding":"base64", "compression":"lz4", "data":"")",
+            "no layer data compression is called 'lz4'");
+    invalid(R"("encoding":"base64", "data":[1, 2])", "base64 'data' must be a string, not array");
+    invalid(R"("compression":"zlib", "data":[1, 1, 2, 2, 1, 3, 3, 2, 4, 4, 4, 4])",
+            "layer 'ground': CSV layer data cannot have 'zlib' compression");
+    // A gid read from base64 is checked like one from CSV: 11 is in no tileset.
+    invalid(
+        R"("encoding":"base64", "data":"AQAAAAEAAAACAAAAAgAAAAEAAAADAAAAAwAAAAIAAAAEAAAABAAAAAQAAAALAAAA")",
+        "layer 'ground': tile (3, 2) has id 11, which is in no tileset");
+}
+
+TEST_CASE("Tiled: a layer larger than its data fails before the layer is allocated",
+          "[assets][tiled][encoding]") {
+    // 2147483647 x 2147483647 tiles would need 16 EiB: the data is checked against the size first.
+    const auto huge = [](std::string_view data) {
+        std::string text = groundData(data);
+        for (const auto& [from, to] :
+             {std::pair<std::string_view, std::string_view>{"\"height\":3,\n         \"id\":1",
+                                                            "\"height\":2147483647,\n         \"id\":1"},
+              {"\"width\":4,\n         \"x\":0", "\"width\":2147483647,\n         \"x\":0"}}) {
+            const usize at = text.find(from);
+            REQUIRE(at != std::string::npos);
+            text.replace(at, from.size(), to);
+        }
+        return text;
+    };
+    const std::array<std::string_view, 3> data{
+        R"("data":[1, 1, 2, 2, 1, 3, 3, 2, 4, 4, 4, 4])", R"("encoding":"base64", "data":"AQAAAA==")",
+        R"("encoding":"base64", "compression":"zlib", "data":"eNpjZGBgYARiJigGsZmhGMRnQcMAAqgAIA==")"};
+    for (const std::string_view layerData : data) {
+        const Error error = parseError(huge(layerData));
+        CHECK(error.code == ErrorCode::InvalidData);
+        CHECK_THAT(error.message, ContainsSubstring("2147483647x2147483647"));
+    }
 }
 
 TEST_CASE("Tiled: flipped and turned tiles keep their flags in the gids", "[assets][tiled][flip]") {
@@ -460,6 +541,115 @@ TEST_CASE("Tiled: broken data fails with the layer and tile", "[assets][tiled]")
     CHECK_THAT(missing.error().message, ContainsSubstring("tileset 'assets://tiles/terrain.tsj'"));
 }
 
+// ---- Infinite maps (#588) --------------------------------------------------------------------------------
+
+namespace {
+
+// The chunks of the layer 'ground' in kInfinite: tiles 1-4 at Tiled's tiles (-2, -2) to (-1, -1), and 5 and
+// 6 at (2, 0) and (3, 1).
+constexpr std::string_view kGroundChunks = R"([
+        {"data":[1, 2, 3, 4], "height":2, "width":2, "x":-2, "y":-2},
+        {"data":[5, 0, 0, 6], "height":2, "width":2, "x":2, "y":0}])";
+
+// As Tiled 1.10 saves an infinite map with chunks of 2x2 tiles (its output chunk size): 'ground' in CSV,
+// 'decor' in base64 compressed with zlib (the gids 7, 0, 0, 8) and 'empty' with no tiles.
+constexpr std::string_view kInfinite = R"({ "compressionlevel":-1,
+ "editorsettings":{"chunksize":{"height":2, "width":2}},
+ "height":20,
+ "infinite":true,
+ "layers":[
+        {"chunks":GROUND, "height":4, "id":1, "name":"ground", "opacity":1, "startx":-2, "starty":-2,
+         "type":"tilelayer", "visible":true, "width":6, "x":0, "y":0},
+        {"chunks":[{"data":"eJxjZ0AADiAGAACgABA=", "height":2, "width":2, "x":0, "y":0}],
+         "compression":"zlib", "encoding":"base64", "height":2, "id":2, "name":"decor", "opacity":1,
+         "startx":0, "starty":0, "type":"tilelayer", "visible":true, "width":2, "x":0, "y":0},
+        {"chunks":[], "height":0, "id":3, "name":"empty", "opacity":1, "startx":0, "starty":0,
+         "type":"tilelayer", "visible":true, "width":0, "x":0, "y":0}],
+ "nextlayerid":4,
+ "nextobjectid":1,
+ "orientation":"orthogonal",
+ "renderorder":"right-down",
+ "tiledversion":"1.10.2",
+ "tileheight":16,
+ "tilesets":[
+        {"columns":4, "firstgid":1, "image":"terrain.png", "imageheight":32, "imagewidth":64, "margin":0,
+         "name":"terrain", "spacing":0, "tilecount":8, "tileheight":16, "tilewidth":16}],
+ "tilewidth":16,
+ "type":"map",
+ "version":"1.10",
+ "width":30
+})";
+
+// kInfinite with the chunks of 'ground' replaced by `chunks`.
+std::string infiniteMap(std::string_view chunks) {
+    std::string text(kInfinite);
+    constexpr std::string_view kSlot = "GROUND";
+    text.replace(text.find(kSlot), kSlot.size(), chunks);
+    return text;
+}
+
+} // namespace
+
+TEST_CASE("Tiled: an infinite map's chunks become one grid per layer, from its top-left chunk",
+          "[assets][tiled][infinite]") {
+    Files files;
+    const Result<TiledMap> loaded = parse(infiniteMap(kGroundChunks), files);
+    REQUIRE(loaded.has_value());
+    const TiledMap& map = loaded.value();
+    CHECK(map.infinite);
+    CHECK(map.size == UVec2{30, 20}); // the size Tiled keeps for the map
+    REQUIRE(map.tileLayers.size() == 3);
+
+    // From (-2, -2) to (3, 1), with no tiles where no chunk is.
+    const TiledTileLayer& ground = map.tileLayers[0];
+    CHECK(ground.start == IVec2{-2, -2});
+    CHECK(ground.size == UVec2{6, 4});
+    CHECK(ground.gids == std::vector<u32>{1, 2, 0, 0, 0, 0, //
+                                          3, 4, 0, 0, 0, 0, //
+                                          0, 0, 0, 0, 5, 0, //
+                                          0, 0, 0, 0, 0, 6});
+    CHECK(ground.gid(4, 2) == 5); // Tiled's tile (2, 0)
+
+    // The layer's encoding and compression hold for its chunks.
+    const TiledTileLayer* decor = map.findTileLayer("decor");
+    REQUIRE(decor != nullptr);
+    CHECK(decor->start == IVec2{0, 0});
+    CHECK(decor->size == UVec2{2, 2});
+    CHECK(decor->gids == std::vector<u32>{7, 0, 0, 8});
+
+    const TiledTileLayer* empty = map.findTileLayer("empty");
+    REQUIRE(empty != nullptr);
+    CHECK(empty->size == UVec2{0, 0});
+    CHECK(empty->gids.empty());
+
+    // A finite map's layers start at (0, 0).
+    CHECK(parse(kLevel, files).value().tileLayers[0].start == IVec2{0, 0});
+}
+
+TEST_CASE("Tiled: broken chunks of an infinite map name the layer and the tile",
+          "[assets][tiled][infinite]") {
+    const auto fails = [](std::string_view chunks, ErrorCode code, std::string_view expected) {
+        const Error error = parseError(infiniteMap(chunks));
+        CHECK(error.code == code);
+        CHECK_THAT(error.message, ContainsSubstring(std::string(expected)));
+    };
+    // Errors of tiles use Tiled's tile coordinates, also left of and above (0, 0).
+    fails(R"([{"data":[99, 0, 0, 0], "height":2, "width":2, "x":-2, "y":-2}])", ErrorCode::InvalidData,
+          "layer 'ground': tile (-2, -2) has id 99, which is in no tileset");
+    fails(R"([{"data":[1, 2, 3], "height":2, "width":2, "x":-2, "y":-2}])", ErrorCode::InvalidData,
+          "layer 'ground': chunk (-2, -2): 'data' has 3 tiles, not 4 (2x2)");
+    fails(R"([{"data":[1, 2, 3, 4], "height":2, "width":2, "x":0, "y":0},
+              {"data":[1, 2, 3, 4], "height":2, "width":2, "x":1, "y":1}])",
+          ErrorCode::InvalidData, "layer 'ground': chunk (1, 1) overlaps another chunk at tile (1, 1)");
+    fails(R"([{"data":[1], "height":1, "width":1, "x":16777217, "y":0}])", ErrorCode::InvalidData,
+          "layer 'ground': chunk 0: 'x' is 16777217, outside");
+    // Two tiles 2^25 apart would need a grid of 2^25 tiles between them.
+    fails(R"([{"data":[1], "height":1, "width":1, "x":-16777216, "y":0},
+              {"data":[2], "height":1, "width":1, "x":16777215, "y":0}])",
+          ErrorCode::Unsupported,
+          "layer 'ground': its chunks span 33554432x1 tiles from tile (-16777216, 0)");
+}
+
 // ---- Wang sets (#729) -------------------------------------------------------------------------------------
 
 namespace {
@@ -514,4 +704,213 @@ TEST_CASE("Tiled: a Wang set that does not read names the tileset, the set and t
             R"([{"name":"g","type":"edge","colors":[{}],"wangtiles":[{"tileid":1,"wangid":[0,0,0,0,0,0,0,5]}]}])"),
         ContainsSubstring("0 to 1"));
     CHECK(message("[]").empty()); // no sets is fine
+}
+
+// ---- Groups, image layers, parallax and tint (#588) -------------------------------------------------------
+
+namespace {
+
+// As Tiled 1.10 saves a 2x1 map with a group "background" (a sky image and a group "hills" of tiles) under
+// an object layer.
+constexpr std::string_view kLayered = R"({ "height":1,
+ "infinite":false,
+ "layers":[
+        {
+         "id":4,
+         "layers":[
+                {
+                 "id":1,
+                 "image":"..\/images\/sky.png",
+                 "name":"sky",
+                 "offsetx":1,
+                 "offsety":0,
+                 "opacity":1,
+                 "parallaxx":0.5,
+                 "repeatx":true,
+                 "type":"imagelayer",
+                 "visible":true,
+                 "x":0,
+                 "y":0
+                },
+                {
+                 "id":5,
+                 "layers":[
+                        {
+                         "data":[1, 0],
+                         "height":1,
+                         "id":2,
+                         "name":"near",
+                         "offsetx":2,
+                         "offsety":3,
+                         "opacity":0.8,
+                         "parallaxy":0.75,
+                         "type":"tilelayer",
+                         "visible":true,
+                         "width":2,
+                         "x":0,
+                         "y":0
+                        }],
+                 "name":"hills",
+                 "opacity":1,
+                 "tintcolor":"#ffffff",
+                 "type":"group",
+                 "visible":false,
+                 "x":0,
+                 "y":0
+                }],
+         "name":"background",
+         "offsetx":4,
+         "offsety":2,
+         "opacity":0.5,
+         "parallaxx":0.5,
+         "tintcolor":"#80ff0000",
+         "type":"group",
+         "visible":true,
+         "x":0,
+         "y":0
+        },
+        {
+         "draworder":"topdown",
+         "id":3,
+         "name":"spawns",
+         "objects":[],
+         "offsetx":3,
+         "offsety":-1,
+         "opacity":1,
+         "tintcolor":"#33660a",
+         "type":"objectgroup",
+         "visible":true,
+         "x":0,
+         "y":0
+        }],
+ "orientation":"orthogonal",
+ "parallaxoriginx":8,
+ "parallaxoriginy":-4,
+ "tileheight":16,
+ "tilesets":[
+        {
+         "columns":1,
+         "firstgid":1,
+         "image":"grass.png",
+         "imageheight":16,
+         "imagewidth":16,
+         "margin":0,
+         "name":"grass",
+         "spacing":0,
+         "tilecount":1,
+         "tileheight":16,
+         "tilewidth":16
+        }],
+ "tilewidth":16,
+ "type":"map",
+ "version":"1.10",
+ "width":2
+})";
+
+// kLayered with `from` replaced by `to`, which must occur in it.
+std::string layeredEdited(std::string_view from, std::string_view to) {
+    std::string text(kLayered);
+    const usize at = text.find(from);
+    REQUIRE(at != std::string::npos);
+    text.replace(at, from.size(), to);
+    return text;
+}
+
+} // namespace
+
+TEST_CASE("Tiled: the layers of groups take their groups' names, offsets, opacity, parallax and tint",
+          "[assets][tiled][layers]") {
+    Files files;
+    const Result<TiledMap> loaded = parse(kLayered, files);
+    REQUIRE(loaded.has_value());
+    const TiledMap& map = loaded.value();
+    CHECK(map.parallaxOrigin == Vec2{8.0F, -4.0F});
+    // #80ff0000 is half transparent red: full and no channels are the same in sRGB and linear.
+    const auto halfRed = [](const Color& tint) {
+        CHECK(tint.r == Approx(1.0F));
+        CHECK(tint.g == 0.0F);
+        CHECK(tint.b == 0.0F);
+        CHECK(tint.a == Approx(128.0F / 255.0F));
+    };
+
+    REQUIRE(map.tileLayers.size() == 1);
+    const TiledTileLayer& tiles = map.tileLayers[0];
+    CHECK(tiles.name == "background/hills/near");
+    CHECK(map.findTileLayer("background/hills/near") == &tiles);
+    CHECK(map.findTileLayer("near") == nullptr);
+    CHECK_FALSE(tiles.visible); // its group "hills" is hidden
+    CHECK(tiles.opacity == Approx(0.5F * 0.8F));
+    CHECK(tiles.offset == Vec2{4.0F + 2.0F, 2.0F + 3.0F});
+    CHECK(tiles.parallax == Vec2{0.5F, 0.75F});
+    halfRed(tiles.tint); // "hills" is white
+    CHECK(tiles.gids == std::vector<u32>{1, 0});
+
+    REQUIRE(map.imageLayers.size() == 1);
+    const TiledImageLayer& sky = map.imageLayers[0];
+    CHECK(map.findImageLayer("background/sky") == &sky);
+    CHECK(sky.image == "assets://images/sky.png"); // relative to the map
+    CHECK(sky.repeatX);
+    CHECK_FALSE(sky.repeatY);
+    CHECK(sky.visible);
+    CHECK(sky.opacity == 0.5F);
+    CHECK(sky.offset == Vec2{5.0F, 2.0F});
+    CHECK(sky.parallax == Vec2{0.25F, 1.0F});
+    halfRed(sky.tint);
+
+    const TiledObjectLayer* spawns = map.findObjectLayer("spawns");
+    REQUIRE(spawns != nullptr);
+    CHECK(spawns->offset == Vec2{3.0F, -1.0F});
+    CHECK(spawns->parallax == Vec2{1.0F});
+    // #33660a in sRGB as linear values; 0x0a is on the curve's straight part.
+    CHECK(spawns->tint.r == Approx(0.0331048F));
+    CHECK(spawns->tint.g == Approx(0.1328683F));
+    CHECK(spawns->tint.b == Approx(0.0030353F));
+    CHECK(spawns->tint.a == 1.0F);
+
+    // The sky is under the hills, and both are under the spawns.
+    CHECK(sky.order == 0);
+    CHECK(tiles.order == 1);
+    CHECK(spawns->order == 2);
+}
+
+TEST_CASE("Tiled: an image layer without an image loads with an empty path", "[assets][tiled][layers]") {
+    Files files;
+    const Result<TiledMap> map =
+        parse(layeredEdited(R"("image":"..\/images\/sky.png",)", R"("image":"",)"), files);
+    REQUIRE(map.has_value());
+    REQUIRE(map->imageLayers.size() == 1);
+    CHECK(map->imageLayers[0].image.empty());
+}
+
+TEST_CASE("Tiled: broken layers name the layer with its groups", "[assets][tiled][layers]") {
+    const auto invalid = [](std::string_view text, std::string_view expected) {
+        const Error error = parseError(text);
+        CHECK(error.code == ErrorCode::InvalidData);
+        CHECK_THAT(error.message, ContainsSubstring(std::string(expected)));
+    };
+    invalid(layeredEdited(R"("tintcolor":"#80ff0000")", R"("tintcolor":"red")"),
+            "layer 'background': 'tintcolor' is 'red', not a color like #RRGGBB or #AARRGGBB");
+    invalid(layeredEdited(R"("tintcolor":"#80ff0000")", R"("tintcolor":"#80ff000")"), "not a color");
+    invalid(layeredEdited(R"("tintcolor":"#80ff0000")", R"("tintcolor":"#80ff00 0")"), "not a color");
+    invalid(layeredEdited(R"("tintcolor":"#ffffff")", R"("tintcolor":7)"),
+            "layer 'background/hills': 'tintcolor' must be a string, not integer");
+    invalid(layeredEdited(R"("parallaxy":0.75,)", R"("parallaxy":"far",)"),
+            "layer 'background/hills/near': 'parallaxy' must be a number, not string");
+    invalid(layeredEdited(R"("data":[1, 0],)", R"("data":[1, 2],)"),
+            "layer 'background/hills/near': tile (1, 0) has id 2, which is in no tileset");
+    invalid(layeredEdited(R"("type":"imagelayer")", R"("type":"lightlayer")"),
+            "layer 'background/sky': no layer type is called 'lightlayer'");
+    invalid(layeredEdited(R"("repeatx":true,)", R"("repeatx":1,)"),
+            "layer 'background/sky': 'repeatx' must be a boolean, not integer");
+
+    // Groups in groups, 65 deep.
+    std::string deep = R"({"height":1,"width":1,"tilewidth":16,"tileheight":16,"layers":[)";
+    for (int i = 0; i < 65; ++i) {
+        deep += R"({"name":"g","type":"group","layers":[)";
+    }
+    for (int i = 0; i < 65; ++i) {
+        deep += "]}";
+    }
+    deep += "]}";
+    invalid(deep, "groups are nested more than 64 deep");
 }

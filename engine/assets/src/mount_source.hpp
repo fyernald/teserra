@@ -58,6 +58,9 @@ public:
     [[nodiscard]] std::optional<std::string> pathOf(std::string_view relative) const override;
 
 private:
+    // The path of `relative` below the directory.
+    [[nodiscard]] std::string fullPath(std::string_view relative) const;
+
     platform::FileSystem* m_fileSystem;
     std::string m_directory;
 };

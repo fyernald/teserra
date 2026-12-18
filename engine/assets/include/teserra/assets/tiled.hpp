@@ -1,15 +1,18 @@
 #pragma once
 
 // Tiled maps (docs/architecture/assets.md#tiled-maps): orthogonal maps saved by the Tiled editor in its JSON
-// format (.tmj), with embedded or external (.tsj) tilesets, tile layers, objects (rectangles, ellipses,
-// points, polygons, polylines and tiles) and custom properties. This is the map as Tiled describes it, in
-// pixels with y down; the scene layer turns it into a Tilemap and a Tileset (<teserra/scene/tiled.hpp>).
+// format (.tmj), with embedded or external (.tsj) tilesets, tile, object, image and group layers, objects
+// (rectangles, ellipses, points, polygons, polylines and tiles) and custom properties. This is the map as
+// Tiled describes it, in pixels with y down; the scene layer turns it into a Tilemap and a Tileset
+// (<teserra/scene/tiled.hpp>).
 //
 //   registry.registerLoader<TiledMap>(std::make_unique<TiledMapLoader>());
 //   Asset<TiledMap> level = registry.load<TiledMap>("assets://maps/level1.tmj");
 //
-// Unsupported features fail the load with an Error that names them: infinite maps, other orientations,
-// compressed or base64 layer data, group and image layers, text objects and objects from templates.
+// Infinite maps load too: each tile layer's chunks become one grid around them (TiledTileLayer::start).
+//
+// Unsupported features fail the load with an Error that names them: other orientations, zstd layer data,
+// text objects and objects from templates.
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/assets/mount_table.hpp>
@@ -135,18 +138,37 @@ struct TiledTileset {
     [[nodiscard]] const TiledProperties* tileProperties(u32 id) const noexcept;
 };
 
-/// A layer of tiles: width x height gids, row by row from the top row (Tiled's order), 0 for no tile.
+/// Every kind of layer has a name, a visibility, an opacity, an offset, a parallax factor and a tint. Group
+/// layers are not kept as layers: a layer in a group has its group's name, a '/' and its own name
+/// ("background/hills"), is visible if it and its groups are, has their offsets added to its own and their
+/// opacities, parallax factors and tints multiplied with its own, as Tiled draws it. A group's own properties
+/// are not kept.
+///
+/// A layer of tiles: width x height gids, row by row from the top row (Tiled's order), 0 for no tile. In an
+/// infinite map the layer is the smallest grid around its chunks, with no tile where no chunk is; a layer
+/// without chunks has size 0.
 struct TiledTileLayer {
     std::string name{};
+    /// Tiled's tile coordinate (column, row down from the top) of the first gid: (0, 0) in a finite map, and
+    /// the top-left corner of the chunks in an infinite one, which may be negative.
+    IVec2 start{0};
     UVec2 size{0U};
     std::vector<u32> gids{};
     bool visible = true;
     f32 opacity = 1.0F;
     /// The layer's offset in pixels.
     Vec2 offset{0.0F};
+    /// How far the layer moves for each unit the camera moves, on each axis: 1 moves with the map, 0 stays
+    /// on the screen, measured from TiledMap::parallaxOrigin.
+    Vec2 parallax{1.0F};
+    /// The color its tiles are multiplied by, from Tiled's sRGB "#AARRGGBB", as a linear Color.
+    Color tint{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    /// The layer's place among all the map's tile, object and image layers, bottom first from 0: how layers
+    /// of different kinds stack.
+    u32 order = 0;
     TiledProperties properties{};
 
-    /// The gid at column `x`, row `y` (row 0 at the top).
+    /// The gid at column `x`, row `y` of the layer (row 0 at the top): Tiled's tile start + (x, y).
     [[nodiscard]] u32 gid(u32 x, u32 y) const noexcept { return gids[(static_cast<usize>(y) * size.x) + x]; }
 };
 
@@ -183,30 +205,78 @@ struct TiledObject {
     TiledProperties properties{};
 };
 
-/// An object layer of a Tiled map: named points and shapes, such as spawn points.
+/// An object layer of a Tiled map: named points and shapes, such as spawn points. Its offset is not added to
+/// the positions of its objects.
 struct TiledObjectLayer {
     std::string name{};
     std::vector<TiledObject> objects{};
     bool visible = true;
+    /// How opaque its tile objects are drawn, from 0 to 1.
+    f32 opacity = 1.0F;
+    /// The layer's offset in pixels.
+    Vec2 offset{0.0F};
+    /// As TiledTileLayer::parallax.
+    Vec2 parallax{1.0F};
+    /// The color its tile objects are multiplied by, as TiledTileLayer::tint.
+    Color tint{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    /// As TiledTileLayer::order.
+    u32 order = 0;
     TiledProperties properties{};
 };
 
-/// An orthogonal, finite Tiled map.
+/// An image layer of a Tiled map: one image, its top-left corner at `offset`, such as a sky behind the tiles.
+struct TiledImageLayer {
+    /// The layer's name, after its groups' (TiledTileLayer).
+    std::string name{};
+    /// The image's virtual path, resolved like a tileset's; empty for a layer without an image.
+    std::string image{};
+    /// Whether the image repeats along x, filling the view from side to side.
+    bool repeatX = false;
+    /// Whether the image repeats along y, filling the view from top to bottom.
+    bool repeatY = false;
+    /// Whether Tiled shows the layer.
+    bool visible = true;
+    /// How opaque the image is drawn, from 0 to 1.
+    f32 opacity = 1.0F;
+    /// The image's top-left corner in pixels.
+    Vec2 offset{0.0F};
+    /// As TiledTileLayer::parallax.
+    Vec2 parallax{1.0F};
+    /// As TiledTileLayer::tint.
+    Color tint{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    /// As TiledTileLayer::order.
+    u32 order = 0;
+    /// The layer's custom properties.
+    TiledProperties properties{};
+};
+
+/// An orthogonal Tiled map.
 struct TiledMap {
-    /// Width and height in tiles.
+    /// Width and height in tiles. In an infinite map, the size Tiled keeps for it, which bounds none of its
+    /// layers; it still places the map's origin, as in a finite one.
     UVec2 size{0U};
+    /// Whether Tiled saved the map as infinite: its tile layers in chunks, anywhere around tile (0, 0).
+    bool infinite = false;
     /// Width and height of a tile in pixels.
     UVec2 tileSize{0U};
     std::vector<TiledTileset> tilesets{};
-    /// In the file's order, bottom layer first.
+    /// Each kind in the file's order, bottom layer first, with the layers of groups in their place; `order`
+    /// stacks the kinds.
     std::vector<TiledTileLayer> tileLayers{};
     std::vector<TiledObjectLayer> objectLayers{};
+    /// The image layers, as the tile layers.
+    std::vector<TiledImageLayer> imageLayers{};
+    /// The point of the map, in pixels, where layers of every parallax factor line up: with the view centered
+    /// there, each layer is drawn at its offset.
+    Vec2 parallaxOrigin{0.0F};
     TiledProperties properties{};
 
     /// The tileset `gid` belongs to; nullptr for 0 and for gids of no tileset.
     [[nodiscard]] const TiledTileset* tilesetOf(u32 gid) const noexcept;
     [[nodiscard]] const TiledTileLayer* findTileLayer(std::string_view name) const noexcept;
     [[nodiscard]] const TiledObjectLayer* findObjectLayer(std::string_view name) const noexcept;
+    /// The first image layer named `name`, with its groups ("background/sky"); nullptr if there is none.
+    [[nodiscard]] const TiledImageLayer* findImageLayer(std::string_view name) const noexcept;
 };
 
 /// Reads the bytes of another file by virtual path: external tilesets.
