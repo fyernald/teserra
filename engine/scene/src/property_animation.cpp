@@ -9,6 +9,8 @@
 #include <teserra/scene/ease_names.hpp>
 #include <teserra/scene/time.hpp>
 
+#include "clip_playback.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -307,34 +309,6 @@ Result<void> ClipFileLoader::reload(assets::AssetLoadContext& context, std::span
     return {};
 }
 
-namespace {
-
-// How many times `time` is passed by a clock that goes from `from` to `to` in a clip of `duration` that
-// repeats (or does not): the number of k >= 0 with from < time + k * duration <= to (forward), or to <= time
-// + k * duration < from (backward).
-u32 passes(f32 time, f32 from, f32 to, f32 duration, bool loops) {
-    constexpr f64 kMaxPasses = 64.0;             // a clip stopped for a minute does not send thousands
-    const auto atOrBefore = [&](f32 at) -> f64 { // occurrences at or before `at`
-        if (at < time) {
-            return 0.0;
-        }
-        return loops && duration > 0.0F
-                   ? std::floor(static_cast<f64>(at - time) / static_cast<f64>(duration)) + 1.0
-                   : 1.0;
-    };
-    const auto before = [&](f32 at) -> f64 { // occurrences strictly before `at`
-        if (at <= time) {
-            return 0.0;
-        }
-        return loops && duration > 0.0F ? std::ceil(static_cast<f64>(at - time) / static_cast<f64>(duration))
-                                        : 1.0;
-    };
-    const f64 count = from <= to ? atOrBefore(to) - atOrBefore(from) : before(from) - before(to);
-    return static_cast<u32>(std::clamp(count, 0.0, kMaxPasses));
-}
-
-} // namespace
-
 void propertyAnimationSystem(ecs::SystemContext& context, ecs::World& world) {
     TESERRA_PROFILE_FUNCTION();
     const SceneSchema* schema = context.resource<const AnimationContext>().schema;
@@ -362,42 +336,12 @@ void propertyAnimationSystem(ecs::SystemContext& context, ecs::World& world) {
         if (clip == nullptr) {
             continue;
         }
-        if (player.playing && clip->duration() > 0.0F) {
-            const f32 before =
-                player.started ? player.time : (player.speed >= 0.0F ? -1.0e-6F : clip->duration() + 1.0e-6F);
-            player.started = true;
-            const f32 after = player.time + dt * player.speed; // not wrapped: the events count the loops
-            for (const ClipEvent& event : clip->events()) {
-                const u32 count = passes(event.time, before, after, clip->duration(), clip->loops());
-                for (u32 pass = 0; pass < count; ++pass) {
-                    events.send({.entity = entity, .name = event.name});
-                }
-            }
-            player.time = after;
-            if (clip->loops()) {
-                player.time = std::fmod(player.time, clip->duration());
-                if (player.time < 0.0F) {
-                    player.time += clip->duration();
-                }
-            } else if (player.speed >= 0.0F ? player.time >= clip->duration() : player.time <= 0.0F) {
-                player.time = player.speed >= 0.0F ? clip->duration() : 0.0F; // the end it ran into
-                player.playing = false;
-                finished.send({.entity = entity});
-            }
-            player.dirty = true;
-        }
-        if (player.blendFrom != nullptr) {
+        detail::advanceClip(player, *clip, dt, entity, events, finished);
+        if (const f32 weight = detail::advanceBlend(player, dt); weight < 1.0F) {
             // The clip that fades out goes on at its own pace, and the new one is mixed in over it.
-            player.blendElapsed += dt;
-            player.blendFromTime += dt * player.blendFromSpeed;
-            if (player.blendElapsed >= player.blendSeconds) {
-                player.blendFrom = nullptr;
-                player.dirty = true; // the last frames are the new clip alone
-            } else {
-                player.blendFrom->apply(world, *schema, entity, player.blendFromTime);
-                clip->apply(world, *schema, entity, player.time, player.blendElapsed / player.blendSeconds);
-                player.dirty = false;
-            }
+            player.blendFrom->apply(world, *schema, entity, player.blendFromTime);
+            clip->apply(world, *schema, entity, player.time, weight);
+            player.dirty = false;
         }
         if (player.dirty) {
             clip->apply(world, *schema, entity, player.time);

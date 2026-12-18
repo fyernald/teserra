@@ -21,6 +21,11 @@
 //   const Result<AnimatorDef> def = parseAnimatorDef(text, clips);
 //   level.add<Animator>(hero, Animator{std::make_shared<AnimatorDef>(std::move(*def))});
 //
+// A state plays a property clip (`"clip"`), a skeletal clip (`"skeletalClip"`, looked up in the SkeletalClips
+// the game fills from its glTF models) or both:
+//
+//   {"name": "walk", "skeletalClip": "walk"}
+//
 // The first state is the one an animator starts in. A transition from "*" leaves every state. A condition is
 // a comparison of a parameter, as in dialogue files; "consume" makes it a trigger. Needs the assets module
 // (JSON).
@@ -47,12 +52,17 @@ inline constexpr std::string_view kAnyAnimatorStateName = "*";
 /// The clips an animator file may name, by the name the file gives them.
 using AnimatorClips = std::map<std::string, std::shared_ptr<const PropertyClip>, std::less<>>;
 
+/// The skeletal clips an animator file may name in a state's `skeletalClip`, by the name the file gives them.
+using SkeletalClips = std::map<std::string, std::shared_ptr<const SkeletalClip>, std::less<>>;
+
 /// Reads an animator file. Errors name the state or the transition (`states[1]`, `transitions[2].when[0]`):
 /// not a JSON object of version 1, no states, a state without a name, two states with the same name or one
-/// called "*", a clip that is not in `clips`, a speed that is not a number, a transition whose `from` or `to`
-/// names no state, a condition that is not a comparison of a parameter (`var`, `op`, `value`), a consumed
-/// condition whose value is not a boolean, a `blendSeconds` that is not 0 or more, a `waitForEnd` that is not
-/// a boolean.
-[[nodiscard]] Result<AnimatorDef> parseAnimatorDef(std::string_view json, const AnimatorClips& clips);
+/// called "*", a state with neither a `clip` nor a `skeletalClip`, a clip that is not in `clips` or a
+/// skeletal clip that is not in `skeletalClips`, a speed that is not a number, a transition whose `from` or
+/// `to` names no state, a condition that is not a comparison of a parameter (`var`, `op`, `value`), a
+/// consumed condition whose value is not a boolean, a `blendSeconds` that is not 0 or more, a `waitForEnd`
+/// that is not a boolean.
+[[nodiscard]] Result<AnimatorDef> parseAnimatorDef(std::string_view json, const AnimatorClips& clips,
+                                                   const SkeletalClips& skeletalClips = {});
 
 } // namespace teserra::scene
