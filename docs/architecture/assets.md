@@ -177,9 +177,10 @@ JSON source formats are read through a read-only view in `<teserra/assets/json.h
 v1 imports maps saved by [Tiled](https://www.mapeditor.org/) in its JSON format (#90): `assets::TiledMap` (`<teserra/assets/tiled.hpp>`) from `.tmj` files, through `TiledMapLoader`, which the App registers.
 
 - **What loads:**
-  - orthogonal, finite maps with their size, tile size, parallax origin and custom properties;
+  - orthogonal maps with their size, tile size, parallax origin and custom properties, finite or infinite (#588);
   - tilesets, embedded or external `.tsj` files read through the mount points, with their image as a virtual path resolved against the file that names it (`resolveRelativePath()`), grid (tile size, margin, spacing, columns, count) and per-tile properties;
   - tile layers with their data (gids, top row first) as CSV or as base64, plain or compressed with zlib or gzip (#588; stb_image's zlib decoder, which PNG uses, reads both, and gzip's checksum is checked), visibility, opacity, offset and properties;
+  - the tile layers of an infinite map, whose chunks become one grid around all of them: `TiledTileLayer::start` is Tiled's tile coordinate of its first gid, which may be negative, and the tiles between chunks are 0. A layer without chunks has size 0. The grid is allocated whole, so one layer holds at most 2^24 tiles (a square of 4096 tiles on a side), and chunks spread further apart are `Unsupported`; chunks that overlap, or start more than 2^24 tiles from (0, 0), are `InvalidData`. `TiledMap::infinite` says which kind of map it is, and the map's own size stays the size Tiled keeps for it;
   - object layers with each object's id, name, class, position, size, rotation and properties, and its `TiledObjectShape` (#588): a rectangle, an ellipse (its rectangle), a point, a polygon or a polyline (`points`, relative to the position) or a tile (`gid` with its flip flags; Tiled places it by its bottom-left corner);
   - image layers (`TiledImageLayer`, #588) with their image as a resolved virtual path and whether it repeats along x and y;
   - for every layer, its visibility, opacity, offset, parallax factor and tint (Tiled's sRGB `#AARRGGBB` as a linear `Color`, #588), and its `order` among all the map's layers, bottom first, which stacks tile, object and image layers;
@@ -193,16 +194,16 @@ v1 imports maps saved by [Tiled](https://www.mapeditor.org/) in its JSON format 
 
   `TiledProperties::getBool/getInt/getNumber/getString(name)` read them.
 - **Errors name what they are about**, with Tiled's tile coordinates (column, row from the top): `layer 'ground': tile (3, 2) has id 11, which is in no tileset`.
-  - `Unsupported`: infinite maps, other orientations, zstd layer data, the rotation of hexagonal maps, text objects, objects from templates (detach them in Tiled), TSX tilesets, image-collection tilesets and `class` properties.
+  - `Unsupported`: other orientations, the chunks of an infinite map's layer spread over more than 2^24 tiles, zstd layer data, the rotation of hexagonal maps, text objects, objects from templates (detach them in Tiled), TSX tilesets, image-collection tilesets and `class` properties.
   - `InvalidData`: broken JSON, missing or mistyped fields, wrong data sizes, gids of no tileset, and paths that leave their mount point.
 - **Into a scene** (`<teserra/scene/tiled.hpp>`, with the renderer):
-  - `tilemapFromTiled(map, tilesetIndex, pixelsPerUnit)` makes a `scene::Tilemap`. Rows are flipped so the bottom-left tile is (0, 0) and +Y is up (ADR-0024); pixels are divided by `pixelsPerUnit`. A tilemap uses one tileset in v1, and a tile of another tileset is `Unsupported`.
+  - `tilemapFromTiled(map, tilesetIndex, pixelsPerUnit)` makes a `scene::Tilemap`. Rows are flipped so the bottom-left tile is (0, 0) and +Y is up (ADR-0024); pixels are divided by `pixelsPerUnit`. The flip uses the map's height in every map, so in an infinite map the tiles left of Tiled's column 0 get negative x, those above its row 0 get y of the height and more, and objects (`tiledPointInMap()`) stay where they were drawn over the tiles. A tilemap uses one tileset in v1, and a tile of another tileset is `Unsupported`.
   - `tilesetFromTiled(tileset, registry)` makes a `scene::Tileset` from the tileset's image and grid; a tile's bool property `solid` becomes `TileProperties::solid`, its string property `shape` (`full`, `half-bottom`, `half-top`, `half-left`, `half-right`, `slope`, `slope-low`, `slope-high`) becomes `TileProperties::shape`, and its bool property `one_way` becomes `TileProperties::oneWay` (#587). A shape with another name fails with `InvalidData` naming the tileset and the tile.
   - `tiledObjectBounds(map, object)` places the box around an object in the map's local space, whatever its shape, and `tiledPointInMap(map, pixels)` turns one of Tiled's positions (an object's position plus one of its points: a patrol path, the corners of a zone) into it.
 
 ## glTF models
 
-2D skeletal characters are imported from glTF 2.0 ([ADR-0038](../adr/0038-skeletal-animation-gltf.md), #589): `assets::GltfModel` (`<teserra/assets/gltf.hpp>`) from `.glb` and `.gltf` files, through `GltfModelLoader`, which the App registers. It is read on the [JSON view](#json), with no glTF library, and holds the model as glTF describes it, in glTF's units (right-handed, +Y up, as the engine's world).
+2D skeletal characters are imported from glTF 2.0 ([ADR-0038](../adr/0038-skeletal-animation-gltf.md), #589): `assets::GltfModel` (`<teserra/assets/gltf.hpp>`) from `.glb` and `.gltf` files, through `GltfModelLoader`, which the App registers. It is read on the [JSON view](#json), with no glTF library, and holds the model as glTF describes it, in glTF's units (right-handed, +Y up, as the engine's world). A [`Skeleton`](ecs.md#skeletons) poses its joints and plays its animations.
 
 - **What loads:**
   - the buffers of a `.glb`'s binary chunk, of files next to a `.gltf` (read through the mount points, with `%20` and other escapes decoded) and of base64 `data:` URIs;
@@ -251,7 +252,19 @@ An exported game ships each mount point's files in one pack file ([ADR-0035](../
 - **Writing:** `writePack(files)` takes `PackInput`s (`{path, bytes, compress}`) and returns the pack's bytes. A file is compressed only when that makes it at least an eighth smaller; `compress = false` stores it as it is, for formats that are compressed already (PNG, OGG, fonts) and for files read in ranges. The output depends only on the files: entries are sorted and the settings are fixed, so the same files give the same bytes. An invalid path, a path longer than 65535 bytes or a path given twice (`\` counts as `/`) is `InvalidArgument`.
 - **Reading:** `PackFile::open(fileSystem, path)` opens the file with `FileSystem::openRead()`, keeps it open and reads the table of contents. `find(path)` returns an entry or `nullptr`, `read(entry)` and `readFile(path)` its content, `entries()` all of them. A file that is not a pack, a pack of another version and a table that is truncated, unsorted, lists a path twice or an unknown codec, or points outside the file are `InvalidData` with the pack's name; so is an LZ4 block that does not decompress to its size. Debug builds check an entry's hash on every read; `verify()` checks every entry in any build, for the pack tool.
 - **Not protection:** a pack is neither encrypted nor signed.
-- **Not yet** (the rest of #585): the App mounting `assets.tpak` by itself, `AppConfig::mods`, the `teserra_pack` tool, `teserra_pack_assets()` and the export target.
+- **Mounting:** the App mounts `<executable dir>/assets.tpak` as `assets://` if the file exists, and the `assets` directory otherwise; the same for `engine.tpak` and `engine://`. `AppConfig::mounts` may name a pack for any scheme with a path that ends in `.tpak` (a listed pack that is missing or damaged fails initialization), so a development build and an export run the same code.
+- **The tool:** `teserra_pack create|list|extract|verify` ([build and CI](../guides/build-and-ci.md#pack-tool)) writes and inspects packs, with the policy of what is stored as it is (compressed formats and files streamed by their sidecar).
+- **In CMake:** `teserra_pack_assets(target)` ([build and CI](../guides/build-and-ci.md#using-teserra-in-your-game)) makes `assets.tpak` next to the target's executable as a build step.
+- **Export:** the game template's `export` preset packs its assets, a CI step builds and runs it on Windows and Linux, and the [export guide](../guides/exporting-a-game.md) walks through it.
+
+## Mods
+
+`AppConfig::mods` ([ADR-0035](../adr/0035-pack-files-and-mods.md)) is the game's choice about players changing its files.
+
+- **`ModPolicy::Disabled`** (the default): `assets://` is read from what the game ships, its pack in an export. A loose `mods` or `assets` folder next to the executable that the game did not mount is never read.
+- **`ModPolicy::Enabled`:** if `<executable dir>/mods` exists, the App adds it over `assets://` (`MountTable::overlay()`), so a file there replaces the file of the same path and a new path adds one. Players copy files into the folder and need no tool. `MountTable::directory("assets")` is then the mods folder, which is also where `writeFile()` writes.
+- **Only files:** `engine://` is never modded, because the engine's shaders and fonts must match its binary, and no code is loaded; scripting is a separate decision ([ADR-0014](../adr/0014-scripting-deferred.md)).
+- **Not protection:** a policy of `Disabled` only stops the engine from reading loose files; it does not stop a player from rewriting the pack.
 
 ## Save data
 
