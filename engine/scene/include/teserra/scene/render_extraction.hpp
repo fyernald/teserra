@@ -47,6 +47,8 @@ struct RenderExtraction {
     usize culledSprites = 0;
     /// Visible lights left out this frame because they reached no view.
     usize culledLights = 0;
+    /// Visible skinned models (SkinnedMeshRenderer) left out this frame because they were outside every view.
+    usize culledMeshes = 0;
 
     /// Where tilemap chunks are built, set by the App (its renderer's device); without one, tilemaps are not
     /// extracted.
@@ -64,6 +66,8 @@ struct RenderExtraction {
     std::vector<const renderer::Font*> fontChain;
     /// The data of `fontChain`, in the same order. Reused.
     std::vector<const renderer::FontData*> fontDataChain;
+    /// The joints' skin matrices of the model being skinned (skinningSystem()); reused.
+    std::vector<Mat4> skinMatrices;
 };
 
 /// `world` moved so that its translation's x and y are whole multiples of 1 / pixelsPerUnit.

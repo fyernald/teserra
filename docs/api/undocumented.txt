@@ -793,10 +793,8 @@ engine/renderer/include/teserra/renderer/render_target.hpp: Member size (variabl
 engine/renderer/include/teserra/renderer/renderer.hpp: Member sceneTarget() const noexcept (function) of class teserra::renderer::Renderer is not documented.
 engine/renderer/include/teserra/renderer/renderer.hpp: Member stats() const noexcept (function) of class teserra::renderer::Renderer is not documented.
 engine/renderer/include/teserra/renderer/sprite_batcher.hpp: Member blend (variable) of struct teserra::renderer::SpriteBatch is not documented.
-engine/renderer/include/teserra/renderer/sprite_batcher.hpp: Member position (variable) of struct teserra::renderer::SpriteVertex is not documented.
 engine/renderer/include/teserra/renderer/sprite_batcher.hpp: Member spriteCount (variable) of struct teserra::renderer::SpriteBatch is not documented.
 engine/renderer/include/teserra/renderer/sprite_batcher.hpp: Member texture (variable) of struct teserra::renderer::SpriteBatch is not documented.
-engine/renderer/include/teserra/renderer/sprite_batcher.hpp: Member uv (variable) of struct teserra::renderer::SpriteVertex is not documented.
 engine/renderer/include/teserra/renderer/sprite_pass.hpp: Member batches (variable) of struct teserra::renderer::SpritePassStats is not documented.
 engine/renderer/include/teserra/renderer/sprite_pass.hpp: Member sprites (variable) of struct teserra::renderer::SpritePassStats is not documented.
 engine/renderer/include/teserra/renderer/sprite_pass.hpp: Member stats() const noexcept (function) of class teserra::renderer::SpritePass is not documented.
@@ -1095,16 +1093,13 @@ engine/rhi/include/teserra/rhi/texture.hpp: Member width (variable) of struct te
 engine/rhi/include/teserra/rhi/texture.hpp: Member y (variable) of struct teserra::rhi::TextureRegion is not documented.
 engine/scene/include/teserra/scene/accessibility.hpp: Compound teserra::scene::AccessibilitySettings is not documented.
 engine/scene/include/teserra/scene/accessibility.hpp: Member operator==(const AccessibilitySettings &, const AccessibilitySettings &)=default (friend) of struct teserra::scene::AccessibilitySettings is not documented.
-engine/scene/include/teserra/scene/animator.hpp: Compound teserra::scene::AnimatorState is not documented.
 engine/scene/include/teserra/scene/animator.hpp: Compound teserra::scene::AnimatorTransition is not documented.
-engine/scene/include/teserra/scene/animator.hpp: Member clip (variable) of struct teserra::scene::AnimatorState is not documented.
 engine/scene/include/teserra/scene/animator.hpp: Member consume (variable) of struct teserra::scene::AnimatorCondition is not documented.
 engine/scene/include/teserra/scene/animator.hpp: Member def (variable) of struct teserra::scene::Animator is not documented.
 engine/scene/include/teserra/scene/animator.hpp: Member entity (variable) of struct teserra::scene::AnimatorStateChanged is not documented.
 engine/scene/include/teserra/scene/animator.hpp: Member from (variable) of struct teserra::scene::AnimatorStateChanged is not documented.
 engine/scene/include/teserra/scene/animator.hpp: Member from (variable) of struct teserra::scene::AnimatorTransition is not documented.
 engine/scene/include/teserra/scene/animator.hpp: Member kAnimatorSystemName (variable) of namespace teserra::scene is not documented.
-engine/scene/include/teserra/scene/animator.hpp: Member name (variable) of struct teserra::scene::AnimatorState is not documented.
 engine/scene/include/teserra/scene/animator.hpp: Member op (variable) of struct teserra::scene::AnimatorCondition is not documented.
 engine/scene/include/teserra/scene/animator.hpp: Member options (variable) of struct teserra::scene::AnimatorTransition is not documented.
 engine/scene/include/teserra/scene/animator.hpp: Member parameter (variable) of struct teserra::scene::AnimatorCondition is not documented.

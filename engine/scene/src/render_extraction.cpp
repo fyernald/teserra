@@ -676,6 +676,7 @@ void renderExtractionSystem(ecs::SystemContext& context) {
     extraction.viewCameras.clear();
     extraction.culledSprites = 0;
     extraction.culledLights = 0;
+    extraction.culledMeshes = 0;
     extraction.culledChunks = 0;
     extraction.builtChunks = 0;
     if (extraction.chunkMeshes != nullptr) {

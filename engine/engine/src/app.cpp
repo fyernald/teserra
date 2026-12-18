@@ -36,6 +36,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <charconv>
 #include <chrono>
 #include <filesystem>
@@ -146,6 +147,10 @@ std::vector<rhi::BackendFactory> compiledBackends() {
 // The schemes mounted unless AppConfig::mounts lists them, each to `<executable dir>/<scheme>`.
 constexpr std::array<std::string_view, 2> kDefaultMounts{"assets", "engine"};
 
+// The scheme that mods replace files of, and the folder of the mods next to the executable.
+constexpr std::string_view kModdedMount = "assets";
+constexpr std::string_view kModsDirectory = "mods";
+
 // The scheme of the user's data directory, mounted when AppConfig::userDataName is set.
 constexpr std::string_view kUserMount = "user";
 
@@ -161,6 +166,31 @@ constexpr std::string_view kUserMount = "user";
     const char drive = directory.front();
     return directory.size() >= 2 && directory[1] == ':' &&
            ((drive >= 'A' && drive <= 'Z') || (drive >= 'a' && drive <= 'z'));
+}
+
+// Whether `path` names a pack file (ADR-0035): it ends in ".tpak", in either case.
+[[nodiscard]] bool isPackPath(std::string_view path) noexcept {
+    constexpr std::string_view kExtension = ".tpak";
+    if (path.size() < kExtension.size()) {
+        return false;
+    }
+    return std::ranges::equal(
+        path.substr(path.size() - kExtension.size()), kExtension,
+        [](char left, char right) { return std::tolower(static_cast<unsigned char>(left)) == right; });
+}
+
+// Mounts `scheme` to the pack or directory that AppConfig::mounts lists, which must exist.
+Result<void> mountListed(assets::MountTable& mounts, std::string_view scheme, std::string_view path) {
+    if (isPackPath(path)) {
+        // Opening the pack reports a file that is missing.
+        return mounts.mountPack(scheme, path);
+    }
+    TESERRA_TRY(mounts.mount(scheme, path));
+    if (!mounts.fileSystem().exists(path)) {
+        return fail(ErrorCode::NotFound, Module::App, "The directory '{}' mounted as '{}://' does not exist",
+                    path, scheme);
+    }
+    return {};
 }
 
 // A path made from a UTF-8 std::string; read as is, it would be in the ANSI code page on Windows.
@@ -1376,21 +1406,31 @@ Result<void> App::mountAssets() {
 
     for (const AssetMount& mount : m_config.mounts) {
         // An empty directory stays empty, so that mount() reports it.
-        const std::string directory = mount.directory.empty() || isAbsoluteDirectory(mount.directory)
-                                          ? mount.directory
-                                          : executableDirectory + '/' + mount.directory;
-        TESERRA_TRY(mounts.mount(mount.scheme, directory));
-        if (!fileSystem.exists(directory)) {
-            return fail(ErrorCode::NotFound, Module::App,
-                        "The directory '{}' mounted as '{}://' does not exist", directory, mount.scheme);
-        }
+        const std::string path = mount.directory.empty() || isAbsoluteDirectory(mount.directory)
+                                     ? mount.directory
+                                     : executableDirectory + '/' + mount.directory;
+        TESERRA_TRY(mountListed(mounts, mount.scheme, path));
     }
     for (const std::string_view scheme : kDefaultMounts) {
-        if (!mounts.directory(scheme).has_value()) {
-            TESERRA_TRY(mounts.mount(scheme, executableDirectory + '/' + std::string(scheme)));
+        if (mounts.isMounted(scheme)) {
+            continue;
+        }
+        // An export has a pack next to the executable; a development build has the directory, which may be
+        // missing.
+        const std::string base = executableDirectory + '/' + std::string(scheme);
+        if (const std::string pack = base + ".tpak"; fileSystem.exists(pack)) {
+            TESERRA_TRY(mounts.mountPack(scheme, pack));
+        } else {
+            TESERRA_TRY(mounts.mount(scheme, base));
         }
     }
-    if (!m_config.userDataName.empty() && !mounts.directory(kUserMount).has_value()) {
+    if (m_config.mods == ModPolicy::Enabled) {
+        const std::string modsDirectory = executableDirectory + '/' + std::string(kModsDirectory);
+        if (fileSystem.exists(modsDirectory)) {
+            TESERRA_TRY(mounts.overlay(kModdedMount, modsDirectory));
+        }
+    }
+    if (!m_config.userDataName.empty() && !mounts.isMounted(kUserMount)) {
         // A game that cannot save still runs.
         if (Result<std::string> directory = fileSystem.userDataDirectory(m_config.userDataName); directory) {
             TESERRA_TRY(mounts.mount(kUserMount, *directory));
@@ -1698,6 +1738,7 @@ void App::drawRendererWindow() {
         ImGui::SeparatorText("Sprite pass");
         ImGui::Text("Sprites: %u in %u batches", sprites.sprites, sprites.batches);
         ImGui::Text("Tilemap chunks: %u", sprites.tilemapChunks);
+        ImGui::Text("Meshes: %u", sprites.meshes);
         ImGui::Text("Draw calls: %u", sprites.drawCalls);
         ImGui::Text("Material pipelines: %llu",
                     static_cast<unsigned long long>(m_spritePass->materialPipelineCount()));
