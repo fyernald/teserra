@@ -254,7 +254,7 @@ An exported game ships each mount point's files in one pack file ([ADR-0035](../
 - **Mounting:** the App mounts `<executable dir>/assets.tpak` as `assets://` if the file exists, and the `assets` directory otherwise; the same for `engine.tpak` and `engine://`. `AppConfig::mounts` may name a pack for any scheme with a path that ends in `.tpak` (a listed pack that is missing or damaged fails initialization), so a development build and an export run the same code.
 - **The tool:** `teserra_pack create|list|extract|verify` ([build and CI](../guides/build-and-ci.md#pack-tool)) writes and inspects packs, with the policy of what is stored as it is (compressed formats and files streamed by their sidecar).
 - **In CMake:** `teserra_pack_assets(target)` ([build and CI](../guides/build-and-ci.md#using-teserra-in-your-game)) makes `assets.tpak` next to the target's executable as a build step.
-- **Not yet** (the rest of #585): the export target of the game template and the export guide.
+- **Export:** the game template's `export` preset packs its assets, a CI step builds and runs it on Windows and Linux, and the [export guide](../guides/exporting-a-game.md) walks through it.
 
 ## Mods
 
