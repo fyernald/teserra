@@ -1,12 +1,12 @@
 #pragma once
 
 // Prefabs (docs/adr/0034-scene-file-format.md, docs/architecture/ecs.md#prefabs, #663): an entity tree stored
-// as a `*.prefab.json` asset, made again and again by a scene or by gameplay code, with the changes of an
+// as a `*.tprefab` asset, made again and again by a scene or by gameplay code, with the changes of an
 // instance kept as overrides on top of it.
 //
 //   scene::registerSceneAssetLoaders(app.assets());                  // the App does this
 //   const Result<ecs::Entity> goblin = scene::spawnPrefab(level.world(), schema,
-//                                                         "assets://prefabs/goblin.prefab.json", {.assets =
+//                                                         "assets://prefabs/goblin.tprefab", {.assets =
 //                                                         &registry});
 //   (void)scene::setPrefabOverride(level.world(), schema, *goblin, "2/SpriteRenderer/tint", "[1, 0, 0, 1]",
 //   {.assets = &registry});
@@ -15,7 +15,7 @@
 // `{"version": 1, "root": "1", "entities": [{"id": "1", "components": {...}}, {"id": "2", "components":
 // {"Parent":
 // {"entity": "1"}}}]}`. The ids are the prefab's own. An entity of a prefab or of a scene may instead be an
-// instance of another prefab, `{"id": "3", "prefab": "assets://prefabs/sword.prefab.json", "overrides":
+// instance of another prefab, `{"id": "3", "prefab": "assets://prefabs/sword.tprefab", "overrides":
 // [...]}`: the other prefab's entities are made under it, and its `components` (a Transform, a Parent) are
 // applied to its root.
 
@@ -41,8 +41,8 @@ struct Prefab {
     std::string json;
 };
 
-/// Loads `*.prefab.json` files as Prefab assets (the extension is "json": a loader is chosen by the type that
-/// is asked for and the extension).
+/// Loads prefab files (`.tprefab`; `.json` too, the name of files made before docs/adr/0039) as Prefab
+/// assets.
 class PrefabLoader final : public assets::AssetLoader<Prefab> {
 public:
     [[nodiscard]] std::string_view typeName() const override { return "Prefab"; }
@@ -55,7 +55,7 @@ public:
                                       Prefab& asset) override;
 
 private:
-    static constexpr std::array<std::string_view, 1> kExtensions{"json"};
+    static constexpr std::array<std::string_view, 2> kExtensions{"tprefab", "json"};
 };
 
 /// Registers the loaders of the scene module with `registry`: Prefab. The App does it for its own registry.

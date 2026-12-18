@@ -452,7 +452,7 @@ void MaterialInstance::flush() const {
 // Loaders
 
 std::span<const std::string_view> MaterialLoader::extensions() const {
-    static constexpr std::array<std::string_view, 1> kExtensions{"json"};
+    static constexpr std::array<std::string_view, 2> kExtensions{"tmat", "json"};
     return kExtensions;
 }
 
@@ -532,7 +532,7 @@ Result<Material> MaterialLoader::load(assets::AssetLoadContext& context, std::sp
 }
 
 std::span<const std::string_view> MaterialInstanceLoader::extensions() const {
-    static constexpr std::array<std::string_view, 1> kExtensions{"json"};
+    static constexpr std::array<std::string_view, 2> kExtensions{"tmatinst", "json"};
     return kExtensions;
 }
 

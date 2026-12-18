@@ -1,4 +1,4 @@
-// Sprite sheet files: a grid sheet and a named-region sheet load from .sheet.json through assets:// and give
+// Sprite sheet files: a grid sheet and a named-region sheet load from .tsheet through assets:// and give
 // the same regions as in code; a sheet whose texture is missing still loads, with the fallback; malformed
 // sheets fail once, with the path and the reason.
 
@@ -60,14 +60,14 @@ usize errorsMentioning(const test::LogCapture& logs, std::string_view text) {
 TEST_CASE("Sprite sheet files: a grid sheet gives the regions of the grid in code",
           "[renderer][sprite_sheet]") {
     Fixture fixture;
-    fixture.addSheet("heroes.sheet.json", R"({
+    fixture.addSheet("heroes.tsheet", R"({
         "texture": "characters.png",
         "pixelsPerUnit": 32,
         "grid": {"cellSize": [16, 16], "margin": [0, 0], "spacing": [0, 0], "count": 6, "namePrefix": "hero"}
     })");
 
     const assets::Asset<SpriteSheet> sheet =
-        fixture.registry.load<SpriteSheet>("assets://sprites/heroes.sheet.json");
+        fixture.registry.load<SpriteSheet>("assets://sprites/heroes.tsheet");
     REQUIRE(sheet.isLoaded());
     const assets::Asset<Texture> texture = fixture.registry.load<Texture>("assets://sprites/characters.png");
     const SpriteSheet inCode =
@@ -82,7 +82,7 @@ TEST_CASE("Sprite sheet files: a grid sheet gives the regions of the grid in cod
 
 TEST_CASE("Sprite sheet files: a named-region sheet gives the regions in code", "[renderer][sprite_sheet]") {
     Fixture fixture;
-    fixture.addSheet("named.sheet.json", R"({
+    fixture.addSheet("named.tsheet", R"({
         "texture": "assets://sprites/characters.png",
         "regions": [
             {"name": "idle", "position": [0, 0], "size": [16, 32]},
@@ -91,7 +91,7 @@ TEST_CASE("Sprite sheet files: a named-region sheet gives the regions in code", 
     })");
 
     const assets::Asset<SpriteSheet> sheet =
-        fixture.registry.load<SpriteSheet>("assets://sprites/named.sheet.json");
+        fixture.registry.load<SpriteSheet>("assets://sprites/named.tsheet");
     REQUIRE(sheet.isLoaded());
     const std::vector<SpriteRegion> expected{{.name = "idle", .position = {0, 0}, .size = {16, 32}},
                                              {.name = "coin", .position = {48, 16}, .size = {16, 16}}};
@@ -103,13 +103,13 @@ TEST_CASE("Sprite sheet files: a named-region sheet gives the regions in code", 
 TEST_CASE("Sprite sheet files: a missing texture loads the sheet with the fallback",
           "[renderer][sprite_sheet]") {
     Fixture fixture;
-    fixture.addSheet("lost.sheet.json", R"({
+    fixture.addSheet("lost.tsheet", R"({
         "texture": "missing.png",
         "grid": {"cellSize": [16, 16], "count": 3}
     })");
     const test::LogCapture logs;
     const assets::Asset<SpriteSheet> sheet =
-        fixture.registry.load<SpriteSheet>("assets://sprites/lost.sheet.json");
+        fixture.registry.load<SpriteSheet>("assets://sprites/lost.tsheet");
     REQUIRE(sheet.isLoaded());
     CHECK(sheet.get().texture().isFallback());
     CHECK(sheet.get().regions().size() == 3);
@@ -121,17 +121,17 @@ TEST_CASE("Sprite sheet files: malformed sheets fail once, with the path and the
           "[renderer][sprite_sheet]") {
     const auto failure = [](std::string_view json, std::string_view reason) {
         Fixture fixture;
-        fixture.addSheet("bad.sheet.json", json);
+        fixture.addSheet("bad.tsheet", json);
         const test::LogCapture logs;
         const assets::Asset<SpriteSheet> sheet =
-            fixture.registry.load<SpriteSheet>("assets://sprites/bad.sheet.json");
+            fixture.registry.load<SpriteSheet>("assets://sprites/bad.tsheet");
         CHECK_FALSE(sheet.isReady());
-        CHECK(errorsMentioning(logs, "assets://sprites/bad.sheet.json") == 1);
+        CHECK(errorsMentioning(logs, "assets://sprites/bad.tsheet") == 1);
         CHECK(errorsMentioning(logs, reason) == 1);
         // Loading it again does not log again.
         const assets::Asset<SpriteSheet> again =
-            fixture.registry.load<SpriteSheet>("assets://sprites/bad.sheet.json");
-        CHECK(errorsMentioning(logs, "assets://sprites/bad.sheet.json") == 1);
+            fixture.registry.load<SpriteSheet>("assets://sprites/bad.tsheet");
+        CHECK(errorsMentioning(logs, "assets://sprites/bad.tsheet") == 1);
     };
     failure(R"({"texture": "characters.png", "grid": {"cellSize": [16, 16]},)", "line 1, column ");
     failure(R"({"grid": {"cellSize": [16, 16]}})", "'texture' must be a string, not missing");
@@ -154,23 +154,23 @@ TEST_CASE("Sprite sheet files: malformed sheets fail once, with the path and the
 
 TEST_CASE("Sprite sheet files: nine-slice borders of regions and grids", "[renderer][sprite_sheet]") {
     Fixture fixture;
-    fixture.addSheet("panels.sheet.json", R"({"texture": "characters.png",
+    fixture.addSheet("panels.tsheet", R"({"texture": "characters.png",
         "regions": [{"name": "panel", "position": [0, 0], "size": [9, 9], "border": [3, 2, 3, 4]},
                     {"name": "plain", "position": [9, 0], "size": [9, 9]}]})");
     fixture.addSheet(
-        "grid.sheet.json",
+        "grid.tsheet",
         R"({"texture": "characters.png", "grid": {"cellSize": [16, 16], "border": [4, 4, 4, 4]}})");
-    const auto panels = fixture.registry.load<SpriteSheet>("assets://sprites/panels.sheet.json");
+    const auto panels = fixture.registry.load<SpriteSheet>("assets://sprites/panels.tsheet");
     REQUIRE(panels.isLoaded());
     CHECK(panels.get().regions()[0].border == std::array<u32, 4>{3, 2, 3, 4});
     CHECK(panels.get().regions()[1].border == std::array<u32, 4>{});
-    const auto grid = fixture.registry.load<SpriteSheet>("assets://sprites/grid.sheet.json");
+    const auto grid = fixture.registry.load<SpriteSheet>("assets://sprites/grid.tsheet");
     REQUIRE(grid.isLoaded());
     CHECK(grid.get().regions()[1].border == std::array<u32, 4>{4, 4, 4, 4});
 
     test::LogCapture logs;
-    fixture.addSheet("bad.sheet.json",
+    fixture.addSheet("bad.tsheet",
                      R"({"texture": "characters.png", "grid": {"cellSize": [16, 16], "border": [4, 4]}})");
-    CHECK_FALSE(fixture.registry.load<SpriteSheet>("assets://sprites/bad.sheet.json").isReady());
+    CHECK_FALSE(fixture.registry.load<SpriteSheet>("assets://sprites/bad.tsheet").isReady());
     CHECK(errorsMentioning(logs, "'border'") == 1);
 }

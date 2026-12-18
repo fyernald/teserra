@@ -581,10 +581,10 @@ TEST_CASE("The format of a scene file is the golden file", "[scene][scene_file][
     world.add<Gear>(bare, gear);
 
     const std::string text = write(world, schema(), countingIds());
-    checkGolden("scene_v1.scene.json", text);
+    checkGolden("scene_v1.tscene", text);
 
     // And the golden file loads and saves as itself, which is what keeps old files readable.
-    const std::optional<std::string> golden = goldenText("scene_v1.scene.json");
+    const std::optional<std::string> golden = goldenText("scene_v1.tscene");
     if (golden) {
         ecs::World loaded;
         const SceneSchema full = schema();
