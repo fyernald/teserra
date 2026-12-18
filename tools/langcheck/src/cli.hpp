@@ -1,0 +1,28 @@
+#pragma once
+
+// The command line of teserra_langcheck (#594), which checks the language tables of a game
+// (docs/architecture/ecs.md#localization) before it ships:
+//
+//   teserra_langcheck --reference <language> [--allow-missing <language>:<key>]... <table.tlang>...
+//
+// Every table must read as a Localizer table, no two tables may be the same language, and every language must
+// have each key of the reference language, the one the game writes its text in first. A key that a language
+// lacks on purpose (it falls back at run time) is named with --allow-missing. Each problem is one line on the
+// error stream, "<table>: error: ...", which IDEs and CI logs link to the file; nothing is printed when the
+// tables are complete. An --allow-missing that no longer applies is a warning, so it can be removed.
+
+#include <iosfwd>
+#include <span>
+#include <string_view>
+
+namespace teserra::langcheck {
+
+inline constexpr int kExitSuccess = 0;
+inline constexpr int kExitIncomplete = 1; ///< a table does not read, repeats a language or lacks keys
+inline constexpr int kExitUsageError = 2; ///< bad arguments, a file that cannot be read or no reference table
+
+/// Runs the tool with `args`, without the program name. Help goes to `out`, problems to `err`. Returns the
+/// process exit code.
+[[nodiscard]] int run(std::span<const std::string_view> args, std::ostream& out, std::ostream& err);
+
+} // namespace teserra::langcheck
