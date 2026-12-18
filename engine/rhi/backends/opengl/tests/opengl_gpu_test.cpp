@@ -972,6 +972,118 @@ TEST_CASE("OpenGL backend (GPU): a storage buffer at set 2 reaches the shader", 
     }
 }
 
+TEST_CASE("OpenGL backend (GPU): a dispatch reads the arguments and values that an earlier one wrote",
+          "[rhi_opengl][gpu][compute]") {
+    const GpuWindow gpu = createGpuWindowOrSkip();
+    auto created =
+        createDevice({.backend = Backend::OpenGL, .enableValidation = true, .enableBackendDebug = true},
+                     gpu.window.get(), std::array{opengl::backendFactory()});
+    REQUIRE(created.has_value());
+    Device& device = **created;
+    const test::LogCapture log;
+
+    // The first dispatch writes the arguments of the second, which scales half of the values: the other
+    // half staying zero shows that the second read the written arguments, not a full dispatch.
+    constexpr u32 kWorkgroups = 2;
+    constexpr u32 kFactor = 3;
+    constexpr u32 kCount = 4 * 64;
+    std::vector<u32> values(kCount);
+    for (u32 i = 0; i < kCount; ++i) {
+        values[i] = i + 1;
+    }
+    const auto argumentsShader = device.createShaderModule({.stage = ShaderStage::Compute,
+                                                            .blob = test::shaders::kComputeArgumentsComp,
+                                                            .debugName = "Arguments"});
+    const auto scaleShader = device.createShaderModule(
+        {.stage = ShaderStage::Compute, .blob = test::shaders::kComputeScaleComp, .debugName = "Scale"});
+    INFO((argumentsShader ? std::string{} : std::string{argumentsShader.error().message}));
+    INFO((scaleShader ? std::string{} : std::string{scaleShader.error().message}));
+    REQUIRE(argumentsShader.has_value());
+    REQUIRE(scaleShader.has_value());
+    constexpr std::array kEntries{
+        BindGroupLayoutEntry{
+            .binding = 0, .type = BindingType::StorageBuffer, .visibility = ShaderStage::Compute},
+        BindGroupLayoutEntry{
+            .binding = 1, .type = BindingType::ReadWriteStorageBuffer, .visibility = ShaderStage::Compute},
+    };
+    const BindGroupLayoutHandle groupLayout = *device.createBindGroupLayout({.entries = kEntries});
+    const PipelineLayoutHandle layout =
+        *device.createPipelineLayout({.groups = std::array{groupLayout},
+                                      .pushConstants = {.size = 8, .visibility = ShaderStage::Compute}});
+    const auto argumentsPipeline = device.createComputePipeline(
+        {.shader = *argumentsShader, .layout = layout, .debugName = "Arguments"});
+    const auto scalePipeline =
+        device.createComputePipeline({.shader = *scaleShader, .layout = layout, .debugName = "Scale"});
+    REQUIRE(argumentsPipeline.has_value());
+    REQUIRE(scalePipeline.has_value());
+
+    constexpr u64 kBytes = u64{kCount} * sizeof(u32);
+    const BufferHandle source = *device.createBuffer(
+        {.sizeInBytes = kBytes, .usage = BufferUsage::Storage | BufferUsage::CopyDst, .debugName = "Source"});
+    const BufferHandle target =
+        *device.createBuffer({.sizeInBytes = kBytes,
+                              .usage = BufferUsage::Storage | BufferUsage::CopySrc | BufferUsage::CopyDst,
+                              .debugName = "Target"});
+    const BufferHandle arguments = *device.createBuffer(
+        {.sizeInBytes = 16, .usage = BufferUsage::Storage | BufferUsage::Indirect, .debugName = "Arguments"});
+    const BufferHandle readback = *device.createBuffer({.sizeInBytes = kBytes,
+                                                        .usage = BufferUsage::CopyDst,
+                                                        .memory = MemoryLocation::Readback,
+                                                        .debugName = "Compute readback"});
+    device.writeBuffer(source, 0, std::as_bytes(std::span(values)));
+    const std::vector<u32> zeros(kCount);
+    device.writeBuffer(target, 0, std::as_bytes(std::span(zeros)));
+    const std::array argumentResources{BindGroupEntry{.binding = 0, .buffer = {.buffer = source}},
+                                       BindGroupEntry{.binding = 1, .buffer = {.buffer = arguments}}};
+    const std::array scaleResources{BindGroupEntry{.binding = 0, .buffer = {.buffer = source}},
+                                    BindGroupEntry{.binding = 1, .buffer = {.buffer = target}}};
+    const BindGroupHandle argumentGroup =
+        *device.createBindGroup({.layout = groupLayout, .entries = argumentResources});
+    const BindGroupHandle scaleGroup =
+        *device.createBindGroup({.layout = groupLayout, .entries = scaleResources});
+
+    device.beginFrame();
+    CommandList& cmd = device.acquireCommandList();
+    cmd.beginComputePass();
+    cmd.bindPipeline(*argumentsPipeline);
+    cmd.pushConstants(std::array{kWorkgroups, kFactor});
+    cmd.bindGroup(0, argumentGroup);
+    cmd.dispatch({});
+    cmd.bindPipeline(*scalePipeline);
+    cmd.bindGroup(0, scaleGroup);
+    cmd.dispatchIndirect({.buffer = arguments});
+    cmd.endComputePass();
+    cmd.copyBuffer({.source = target, .destination = readback, .size = kBytes});
+    device.submit(cmd);
+    device.endFrame();
+    device.waitIdle();
+
+    std::vector<u32> result(kCount);
+    std::memcpy(result.data(), device.map(readback).data(), kBytes);
+    u32 wrong = 0;
+    for (u32 i = 0; i < kCount; ++i) {
+        const u32 expected = i < kWorkgroups * 64 ? values[i] * kFactor : 0;
+        if (result[i] != expected && wrong++ < 5) {
+            FAIL_CHECK(std::format("value {}: {} instead of {}", i, result[i], expected));
+        }
+    }
+    CHECK(wrong == 0);
+
+    device.destroy(readback);
+    device.destroy(scaleGroup);
+    device.destroy(argumentGroup);
+    device.destroy(arguments);
+    device.destroy(target);
+    device.destroy(source);
+    device.destroy(*scalePipeline);
+    device.destroy(*argumentsPipeline);
+    device.destroy(layout);
+    device.destroy(groupLayout);
+    device.destroy(*scaleShader);
+    device.destroy(*argumentsShader);
+    checkNoWarnings(log);
+}
+
 TEST_CASE("OpenGL backend (GPU): textures are sampled through bind groups, nearest or linear",
           "[rhi_opengl][gpu]") {
     const GpuWindow gpu = createGpuWindowOrSkip();

@@ -33,12 +33,26 @@ namespace teserra::rhi {
 ///     cmd.endRenderPass();
 ///     cmd.popDebugGroup();
 ///
+/// Compute work goes in a compute pass (ADR-0043):
+///
+///     cmd.beginComputePass();
+///     cmd.bindPipeline(simulate);
+///     cmd.bindGroup(0, particles);
+///     cmd.dispatch({.x = (count + 63) / 64});
+///     cmd.endComputePass();
+///
+/// What a dispatch writes is visible to every later command, of this list and of later ones: dispatches,
+/// draws (vertex, index, uniform and storage reads, indirect arguments) and copies. Backends insert the
+/// barriers this needs.
+///
 /// Recording rules, checked with TESERRA_ASSERT while recording:
-/// - Render passes do not nest. Bindings, viewport, scissor and draws are recorded inside a render pass;
-///   each pass starts with nothing bound. Copies are recorded outside render passes.
-/// - A draw needs a bound pipeline; an indexed draw also needs a bound index buffer.
-/// - Debug groups nest. A group opened inside a render pass is closed inside it, and a render pass cannot
-///   close a group opened before it.
+/// - Passes, render or compute, do not nest. Vertex and index buffers, viewport, scissor and draws are
+///   recorded inside a render pass, dispatches inside a compute pass; pipelines, bind groups and push
+///   constants inside either. Each pass starts with nothing bound. Copies are recorded outside passes.
+/// - A draw or dispatch needs a bound pipeline of its pass's kind; an indexed draw also needs a bound index
+///   buffer. Indirect arguments start at a multiple of 4.
+/// - Debug groups nest. A group opened inside a pass is closed inside it, and a pass cannot close a group
+///   opened before it.
 /// - Handles are not null, and counts stay within the k* limits of <teserra/rhi/limits.hpp>.
 /// Checks that need the device, such as handle liveness and pipeline formats against the render pass,
 /// happen at submit.
@@ -58,10 +72,19 @@ public:
     void beginRenderPass(const RenderPassDesc& desc);
     void endRenderPass();
 
-    // Bindings, inside a render pass
+    // Compute passes
+
+    /// Starts a compute pass, in which dispatches are recorded.
+    void beginComputePass();
+    /// Ends the compute pass that beginComputePass() started.
+    void endComputePass();
+
+    // Bindings, inside a pass
 
     /// Makes `pipeline` the one later draws use; inside a render pass.
     void bindPipeline(GraphicsPipelineHandle pipeline);
+    /// Makes `pipeline` the one later dispatches use; inside a compute pass.
+    void bindPipeline(ComputePipelineHandle pipeline);
     /// Binds `group` at set `index` (< kMaxBindGroups), with one dynamic offset per dynamic uniform buffer
     /// in its layout (at most kMaxDynamicOffsets), in binding order. Each is a multiple of
     /// DeviceLimits::uniformBufferOffsetAlignment and is added to its binding's offset.
@@ -70,7 +93,7 @@ public:
     void bindVertexBuffers(u32 firstSlot, std::span<const VertexBufferBinding> bindings);
     void bindVertexBuffer(u32 slot, BufferHandle buffer, u64 offset = 0);
     void bindIndexBuffer(BufferHandle buffer, IndexType indexType, u64 offset = 0);
-    /// Writes `data` to the push constants from byte `offset` on, which later draws read
+    /// Writes `data` to the push constants from byte `offset` on, which later draws or dispatches read
     /// (docs/architecture/rhi.md#push-constants). The offset and the size are multiples of 4, the size is
     /// above 0 and the bytes end within kMaxPushConstantSize; the bound pipeline's layout must cover them,
     /// which submit checks. Values last until changed, until the pass ends, or until a pipeline whose layout
@@ -91,6 +114,18 @@ public:
     /// Draws with the bound pipeline and buffers; inside a render pass.
     void draw(const DrawArgs& args);
     void drawIndexed(const DrawIndexedArgs& args);
+    /// draw() with the DrawArgs that `args` points to, which the GPU may have written.
+    void drawIndirect(const IndirectArgs& args);
+    /// drawIndexed() with the DrawIndexedArgs that `args` points to.
+    void drawIndexedIndirect(const IndirectArgs& args);
+
+    // Dispatches, inside a compute pass
+
+    /// Runs `args.x * args.y * args.z` workgroups of the bound compute pipeline; each count is at most the
+    /// device's maxComputeWorkgroupsPerDimension, and a count of 0 runs nothing.
+    void dispatch(const DispatchArgs& args);
+    /// dispatch() with the DispatchArgs that `args` points to.
+    void dispatchIndirect(const IndirectArgs& args);
 
     // Copies, outside render passes
 
@@ -111,7 +146,7 @@ public:
 
     // For devices and backends
 
-    /// Ends recording; Device::submit() calls it. No render pass or debug group may be open. A finished
+    /// Ends recording; Device::submit() calls it. No pass or debug group may be open. A finished
     /// list cannot be recorded into until reset().
     void finish();
     /// Removes every command and starts recording again. The stream keeps its capacity.
@@ -140,9 +175,22 @@ private:
         return append(T::kType, &payload, sizeof(T), trailingSize);
     }
 
+    // The kind of the open pass, for the recording checks.
+    enum class Pass : u8 {
+        None,
+        Render,
+        Compute,
+    };
+
+    void beginPass(Pass pass);
+    void endPass(Pass pass, std::string_view command);
     void requireRecording() const;
-    void requireInsideRenderPass(std::string_view command) const;
-    void requireOutsideRenderPass(std::string_view command) const;
+    void requireInside(Pass pass, std::string_view command) const;
+    void requireInsideAnyPass(std::string_view command) const;
+    // `rule` says why, e.g. "copies happen outside passes".
+    void requireOutsidePasses(std::string_view command, std::string_view rule) const;
+    [[nodiscard]] static std::string_view passName(Pass pass) noexcept;
+    void requireIndirect(const IndirectArgs& args, std::string_view command) const;
 
     std::vector<std::byte> m_bytes; // the stream is the first m_size bytes; the rest is capacity
     usize m_size = 0;
@@ -150,14 +198,14 @@ private:
 
     // Recording state for the checks; not part of the stream.
     u32 m_debugGroupDepth = 0;
-    u32 m_renderPassDebugGroupDepth = 0; // m_debugGroupDepth when the open render pass began
-    bool m_inRenderPass = false;
+    u32 m_passDebugGroupDepth = 0; // m_debugGroupDepth when the open pass began
+    Pass m_pass = Pass::None;
     bool m_pipelineBound = false;
     bool m_indexBufferBound = false;
     bool m_finished = false;
 };
 
-/// The commands of `list`, one per line, indented inside render passes and debug groups, e.g.
+/// The commands of `list`, one per line, indented inside passes and debug groups, e.g.
 /// "Draw vertexCount=3 instanceCount=1 firstVertex=0 firstInstance=0". For debugging and tests.
 [[nodiscard]] std::string describeCommands(const CommandList& list);
 

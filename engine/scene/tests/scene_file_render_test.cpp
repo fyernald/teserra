@@ -398,6 +398,9 @@ TEST_CASE("A particle emitter round trips its settings and starts again", "[scen
     emitter.seed = 77;
     emitter.windInfluence = 0.25F;
     emitter.attractorInfluence = 0.5F;
+    emitter.sizeOverLife = {{.time = 0.0F, .value = 0.1F, .ease = Ease::QuadOut},
+                            {.time = 1.0F, .value = 0.0F}};
+    emitter.colorOverLife = {{.time = 0.25F, .value = {.r = 1.0F, .g = 0.5F, .b = 0.0F, .a = 1.0F}}};
     emitter.particles.push_back({}); // running state: not saved
     emitter.pendingBurst = 9;
     world.add<ParticleEmitter>(world.create(), emitter);
@@ -405,6 +408,8 @@ TEST_CASE("A particle emitter round trips its settings and starts again", "[scen
     CHECK(saved.find("\"texture\": \"game://hero\"") != std::string::npos);
     CHECK(saved.find("pendingBurst") == std::string::npos);
     CHECK(saved.find("\"emissive\"") == std::string::npos); // a default
+    CHECK(saved.find("\"ease\": \"QuadOut\"") != std::string::npos);
+    CHECK(saved.find("speedOverLife") == std::string::npos); // no keys
 
     ecs::World loaded;
     CHECK(read(loaded, saved, &registry.assets).skippedMembers == 0);
@@ -420,9 +425,26 @@ TEST_CASE("A particle emitter round trips its settings and starts again", "[scen
     CHECK(back.seed == 77);
     CHECK(back.windInfluence == 0.25F);
     CHECK(back.attractorInfluence == 0.5F);
+    REQUIRE(back.sizeOverLife.size() == 2);
+    CHECK(back.sizeOverLife[0].value == 0.1F);
+    CHECK(back.sizeOverLife[0].ease == Ease::QuadOut);
+    CHECK(back.sizeOverLife[1].ease == Ease::Linear);
+    REQUIRE(back.colorOverLife.size() == 1);
+    CHECK(back.colorOverLife[0].time == 0.25F);
+    CHECK(back.colorOverLife[0].value.g == 0.5F);
+    CHECK(back.speedOverLife.empty());
     CHECK(back.particles.empty());
     CHECK(back.pendingBurst == 0);
     CHECK(write(loaded, countingIds(&registry.assets)) == saved);
+
+    ecs::World bad;
+    const std::string text =
+        R"({"version": 1, "entities": [{"id": "1", "components": {"ParticleEmitter": {"sizeOverLife": [{"t": 0.5, "v": 1}, {"t": 0.2, "v": 2}], "colorOverLife": [{"t": 0, "v": [1, 1, 1, 1], "ease": "Wobbly"}], "speedOverLife": [{"t": 0, "v": 2}, {"t": 0, "v": 0}]}}}]})";
+    CHECK(read(bad, text).skippedMembers == 2); // keys that go back, an unknown curve; a step is read
+    const ParticleEmitter& partly = bad.get<ParticleEmitter>(only(bad));
+    CHECK(partly.sizeOverLife.empty());
+    CHECK(partly.colorOverLife.empty());
+    CHECK(partly.speedOverLife.size() == 2);
 }
 
 TEST_CASE("The interface components round trip, and what they do while running is not saved",
