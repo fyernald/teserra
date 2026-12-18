@@ -21,6 +21,8 @@ teserra_pack_assets(other SOURCE_DIR extra OUTPUT data/extra.tpak)
 
 if(TESERRA_FIXTURE_CASE STREQUAL "bad_output")
     teserra_pack_assets(game OUTPUT ../escape.tpak)
+elseif(TESERRA_FIXTURE_CASE STREQUAL "twice")
+    teserra_pack_assets(game OUTPUT second.tpak)
 elseif(TESERRA_FIXTURE_CASE STREQUAL "no_directory")
     add_executable(lonely main.cpp)
     teserra_pack_assets(lonely SOURCE_DIR missing)

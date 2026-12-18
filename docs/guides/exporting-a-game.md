@@ -16,11 +16,11 @@ In your own `CMakeLists.txt` call `teserra_pack_assets(<target>)` instead of `te
 
 ## Nothing changes in the game
 
-The game reads `assets://sprites/hero.png` the same way in both. At start the App mounts `<executable dir>/assets.tpak` as `assets://` when the file exists, and the `assets` folder otherwise ([mount points](../architecture/assets.md#mount-points-and-files)). So a folder you forgot to remove from an export never wins over the pack, and a development build needs no setting.
+The game reads `assets://sprites/hero.png` the same way in both. At start the App mounts `<executable dir>/assets.tpak` as `assets://` when the file exists, and the `assets` folder otherwise ([mount points](../architecture/assets.md#mount-points-and-files)). So a folder you forgot to remove from an export never wins over the pack, and a development build needs no setting. The other way round, a pack left next to a development build hides your edits of the folder: the log warns when both are there.
 
 ## What goes in a pack
 
-`teserra_pack` stores images (PNG, JPEG), audio (OGG, MP3, FLAC) and fonts as they are, since they are compressed already, and compresses the rest (JSON, maps, text) with LZ4 when that saves an eighth. A file whose sidecar `<file>.asset.json` has `"stream": true` stays stored too, so a streamed clip can be read in ranges. Sidecars are in the pack, because the loaders read them.
+`teserra_pack` stores images (PNG, JPEG), audio (OGG, MP3, FLAC) and fonts as they are, since they are compressed already, and compresses the rest (JSON, maps, text) with LZ4 when that saves an eighth. A file whose sidecar (`<file>.tmeta`, or the older `<file>.asset.json`) has `"stream": true` stays stored too, so a streamed clip can be read in ranges. Sidecars are in the pack, because the loaders read them.
 
 Look into a pack with the tool, which is built with Teserra ([pack tool](build-and-ci.md#pack-tool)):
 
