@@ -3,6 +3,7 @@
 #include <teserra/renderer/assets.hpp>
 
 #include <algorithm>
+#include <limits>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -31,14 +32,26 @@ Result<Tilemap> tilemapFromTiled(const assets::TiledMap& map, usize tilesetIndex
                 if ((gid & assets::kTiledGidIndexMask) == 0) {
                     continue;
                 }
+                // Tiled's tile coordinate, down from the top; in i64, as the start of an infinite map's layer
+                // can be negative and its size is the map's.
+                const i64 tiledColumn = i64{source.start.x} + column;
+                const i64 tiledRow = i64{source.start.y} + row;
                 if (!tileset.contains(gid)) {
                     const assets::TiledTileset* other = map.tilesetOf(gid);
                     return fail(ErrorCode::Unsupported, Module::Scene,
                                 "Layer '{}': tile ({}, {}) is from tileset '{}', but a tilemap uses one "
                                 "tileset ('{}')",
-                                source.name, column, row, other != nullptr ? other->name : "?", tileset.name);
+                                source.name, tiledColumn, tiledRow, other != nullptr ? other->name : "?",
+                                tileset.name);
                 }
-                const IVec2 coord{static_cast<i32>(column), static_cast<i32>(source.size.y - 1 - row)};
+                const i64 y = i64{map.size.y} - 1 - tiledRow;
+                if (y < std::numeric_limits<i32>::min() || y > std::numeric_limits<i32>::max()) {
+                    return fail(ErrorCode::Unsupported, Module::Scene,
+                                "Layer '{}': tile ({}, {}) is further from the map's bottom row than a "
+                                "tilemap reaches",
+                                source.name, tiledColumn, tiledRow);
+                }
+                const IVec2 coord{static_cast<i32>(tiledColumn), static_cast<i32>(y)};
                 // The flip flags are the same bits in a gid and in a TileId.
                 static_assert(assets::kTiledGidFlipX == kTileFlipX && assets::kTiledGidFlipY == kTileFlipY &&
                               assets::kTiledGidFlipDiagonal == kTileFlipDiagonal);

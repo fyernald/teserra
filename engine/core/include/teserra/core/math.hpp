@@ -15,6 +15,7 @@
 #include <glm/common.hpp>
 #include <glm/ext/matrix_clip_space.hpp>
 #include <glm/ext/matrix_transform.hpp>
+#include <glm/ext/quaternion_common.hpp>
 #include <glm/ext/quaternion_float.hpp>
 #include <glm/ext/quaternion_trigonometric.hpp>
 #include <glm/geometric.hpp>
@@ -182,6 +183,23 @@ template <typename T>
 /// The rotation matrix of the unit quaternion `q`.
 [[nodiscard]] inline Mat4 toMat4(const Quat& q) noexcept {
     return glm::mat4_cast(q);
+}
+
+/// The rotation between the unit quaternions `a` (t = 0) and `b` (t = 1) at `t`, at a constant angular speed
+/// and the shorter way round.
+[[nodiscard]] inline Quat slerp(const Quat& a, const Quat& b, f32 t) noexcept {
+    return glm::slerp(a, b, t);
+}
+
+/// A translation, rotation and scale as one matrix: translate * rotate * scale, as a Transform is built.
+[[nodiscard]] inline Mat4 compose(const Vec3& translation, const Quat& rotation, const Vec3& scale) noexcept {
+    // Scale the rotation's columns, then put the translation in the last one.
+    Mat4 result = toMat4(rotation);
+    result[0] *= scale.x;
+    result[1] *= scale.y;
+    result[2] *= scale.z;
+    result[3] = Vec4{translation, 1.0F};
+    return result;
 }
 
 // Boxes
