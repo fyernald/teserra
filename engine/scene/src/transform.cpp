@@ -16,6 +16,24 @@ Mat4 Transform::matrix() const noexcept {
     return math::compose(position, rotation, scale);
 }
 
+Transform Transform::fromMatrix(const Mat4& matrix) noexcept {
+    Transform result;
+    result.position = Vec3{matrix[3]};
+    const Vec3 x{matrix[0]};
+    const Vec3 y{matrix[1]};
+    const Vec3 z{matrix[2]};
+    result.scale = {math::length(x), math::length(y), math::length(z)};
+    if (math::dot(math::cross(x, y), z) < 0.0F) {
+        result.scale.x = -result.scale.x; // mirrored: one negative scale keeps the rotation proper
+    }
+    constexpr f32 kFlat = 1e-12F;
+    if (std::abs(result.scale.x) < kFlat || result.scale.y < kFlat || result.scale.z < kFlat) {
+        return result; // no rotation can be read from a flattened axis
+    }
+    result.rotation = math::toQuat(Mat3{x / result.scale.x, y / result.scale.y, z / result.scale.z});
+    return result;
+}
+
 f32 Transform::rotation2D() const noexcept {
     // The yaw around Z of a unit quaternion (w, x, y, z); 2 * atan2(z, w) for a rotation purely around Z.
     const f32 sine = 2.0F * ((rotation.w * rotation.z) + (rotation.x * rotation.y));

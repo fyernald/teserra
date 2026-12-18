@@ -18,6 +18,7 @@
 #include <teserra/scene/state_machine.hpp>
 #if TESERRA_HAS_ASSETS
 #include <teserra/scene/animator.hpp>
+#include <teserra/scene/bone_attachment.hpp>
 #include <teserra/scene/property_animation.hpp>
 #include <teserra/scene/skeleton.hpp>
 #endif
@@ -81,8 +82,10 @@ Scene::Scene(std::string name)
     m_schedule.add(ecs::Phase::Update, std::string(kAnimatorSystemName), animatorSystem)
         .writes<Animator>()
         .writes<AnimationPlayer>()
+        .writes<SkeletalPlayer>()
         .sendsEvents<AnimatorStateChanged>()
-        .before(kPropertyAnimationSystemName);
+        .before(kPropertyAnimationSystemName)
+        .before(kSkeletalAnimationSystemName);
     m_schedule
         .add(ecs::Phase::Update, std::string(kPropertyAnimationSystemName),
              [this](ecs::SystemContext& context) { propertyAnimationSystem(context, m_world); })
@@ -91,9 +94,23 @@ Scene::Scene(std::string name)
         .readsResource<Time>()
         .sendsEvents<ClipFinished>()
         .sendsEvents<AnimationEvent>();
+    m_schedule.add(ecs::Phase::Update, std::string(kSkeletalAnimationSystemName), skeletalAnimationSystem)
+        .writes<SkeletalPlayer>()
+        .writes<Skeleton>()
+        .readsResource<Time>()
+        .sendsEvents<ClipFinished>()
+        .sendsEvents<AnimationEvent>();
     // After the clips of Update have posed the skeletons, so skinning sees this frame's pose.
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kSkeletonSystemName), skeletonSystem)
         .writes<Skeleton>();
+    // Between this frame's joints and the transforms, so an attached entity and its children are on the bone.
+    m_schedule.add(ecs::Phase::PostUpdate, std::string(kBoneAttachmentSystemName), boneAttachmentSystem)
+        .writes<BoneAttachment>()
+        .reads<Parent>()
+        .reads<Skeleton>()
+        .writes<Transform>()
+        .after(kSkeletonSystemName)
+        .before(kTransformSystemName);
 #endif
     // First in Update, with the tweens, so the game's own Update systems see this frame's TimerFinished
     // events.
