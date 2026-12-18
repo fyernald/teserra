@@ -91,6 +91,7 @@ PACKAGED_EXAMPLES = (
     "accessibility",
     "localization",
     "dialogue",
+    "character",
     "particles",
     "pixel_perfect",
     "tilemap",
@@ -148,6 +149,12 @@ DESCRIPTIONS = {
         "moves on; at the question, 1, 2 or 3 picks an answer. When the talk is over, R starts it again; the\n"
         "elder remembers a traveler who comes back. The grave accent key opens the debug UI, whose Dialogue window shows the\n"
         "running node and the variables. Escape quits."
+    ),
+    "character": (
+        "What you should see: an armoured knight with a sword on a green field under a blue sky, breathing at\n"
+        "rest, with a training dummy to the right. A and D or the arrows run, and the arms and legs swing; J or\n"
+        "Space swings the sword over the head. A blow that reaches the dummy makes it flash white. The top left\n"
+        "shows the knight's state and counts the footsteps and the hits. Escape quits."
     ),
     "accessibility": (
         "What you should see: a dark stage with an orange square that flashes white, a view that shakes now and\n"

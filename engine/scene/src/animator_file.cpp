@@ -1,11 +1,15 @@
 #include <teserra/scene/animator_file.hpp>
 
 #include <teserra/assets/json.hpp>
+#include <teserra/scene/skeleton.hpp>
 
 #include "variable_json.hpp"
 
 #include <cmath>
 #include <format>
+#include <functional>
+#include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <utility>
@@ -19,6 +23,25 @@ namespace {
 
 Error bad(std::string_view where, std::string_view what) {
     return fail(ErrorCode::InvalidData, Module::Scene, "{}: {}", where, what).value();
+}
+
+// The clip that `key` of a state names in `clips`: null when the state has no such key, NotFound when it
+// names a clip that is not there.
+template <typename Clip>
+Result<std::shared_ptr<const Clip>>
+clipOf(const JsonValue& state, std::string_view key,
+       const std::map<std::string, std::shared_ptr<const Clip>, std::less<>>& clips, std::string_view where) {
+    const JsonValue value = state[key];
+    if (!value.exists()) {
+        return std::shared_ptr<const Clip>{};
+    }
+    const std::optional<std::string_view> name = value.asString();
+    const auto found = name ? clips.find(*name) : clips.end();
+    if (found == clips.end() || found->second == nullptr) {
+        return fail(ErrorCode::NotFound, Module::Scene, "{}: \"{}\" names no clip ('{}')", where, key,
+                    name.value_or(""));
+    }
+    return found->second;
 }
 
 // A state named by a transition: its id, kAnyAnimatorState for "*" where `any` allows it.
@@ -100,7 +123,8 @@ Result<TransitionOptions> optionsOf(const JsonValue& json, const std::string& wh
 
 } // namespace
 
-Result<AnimatorDef> parseAnimatorDef(std::string_view json, const AnimatorClips& clips) {
+Result<AnimatorDef> parseAnimatorDef(std::string_view json, const AnimatorClips& clips,
+                                     const SkeletalClips& skeletalClips) {
     Result<assets::JsonDocument> parsed = assets::JsonDocument::parse(std::as_bytes(std::span(json)));
     if (!parsed) {
         return fail(ErrorCode::InvalidData, Module::Scene, "An animator file is JSON: {}",
@@ -137,12 +161,15 @@ Result<AnimatorDef> parseAnimatorDef(std::string_view json, const AnimatorClips&
                           .value();
             return;
         }
-        const std::optional<std::string_view> clipName = state["clip"].asString();
-        const auto clip = clipName ? clips.find(*clipName) : clips.end();
-        if (clip == clips.end() || clip->second == nullptr) {
-            failure = fail(ErrorCode::NotFound, Module::Scene, "{}: \"clip\" names no clip ('{}')", where,
-                           clipName.value_or(""))
-                          .value();
+        Result<std::shared_ptr<const PropertyClip>> clip = clipOf(state, "clip", clips, where);
+        Result<std::shared_ptr<const SkeletalClip>> skeletal =
+            clipOf(state, "skeletalClip", skeletalClips, where);
+        if (!clip || !skeletal) {
+            failure = !clip ? clip.error() : skeletal.error();
+            return;
+        }
+        if (*clip == nullptr && *skeletal == nullptr) {
+            failure = bad(where, "a state names a \"clip\" or a \"skeletalClip\"");
             return;
         }
         f32 speed = 1.0F;
@@ -154,7 +181,7 @@ Result<AnimatorDef> parseAnimatorDef(std::string_view json, const AnimatorClips&
             }
             speed = static_cast<f32>(*number);
         }
-        static_cast<void>(def.addState(std::string(*name), clip->second, speed));
+        static_cast<void>(def.addState(std::string(*name), std::move(*clip), std::move(*skeletal), speed));
     });
     if (failure) {
         return Unexpected(*failure);
