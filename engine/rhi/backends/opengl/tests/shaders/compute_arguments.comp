@@ -1,0 +1,22 @@
+#version 450
+// Writes the DispatchArgs of the next dispatch into a storage buffer: as many 64-wide workgroups as the
+// push constants ask for, so the indirect dispatch that reads them depends on this one's write.
+
+layout(local_size_x = 1) in;
+
+layout(set = 0, binding = 1, std430) buffer Arguments {
+    uint x;
+    uint y;
+    uint z;
+} arguments;
+
+layout(push_constant) uniform Dispatch {
+    uint workgroups;
+    uint factor;
+} dispatch;
+
+void main() {
+    arguments.x = dispatch.workgroups;
+    arguments.y = 1;
+    arguments.z = 1;
+}

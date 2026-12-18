@@ -99,6 +99,9 @@ public:
     [[nodiscard]] virtual Result<BindGroupHandle> createBindGroup(const BindGroupDesc& desc) = 0;
     [[nodiscard]] virtual Result<GraphicsPipelineHandle>
     createGraphicsPipeline(const GraphicsPipelineDesc& desc) = 0;
+    /// Fails with ErrorCode::CompilationFailed if the backend cannot link the compute shader.
+    [[nodiscard]] virtual Result<ComputePipelineHandle>
+    createComputePipeline(const ComputePipelineDesc& desc) = 0;
 
     /// Destroys the object behind a handle; null handles are ignored. Using a destroyed handle is a bug
     /// that validation reports.
@@ -110,6 +113,8 @@ public:
     virtual void destroy(PipelineLayoutHandle handle) = 0;
     virtual void destroy(BindGroupHandle handle) = 0;
     virtual void destroy(GraphicsPipelineHandle handle) = 0;
+    /// Destroys a compute pipeline, as the other overloads do.
+    virtual void destroy(ComputePipelineHandle handle) = 0;
 
     /// Copies `data` into `buffer` from byte `offset` on. The bytes are copied before the call returns, so
     /// the caller may reuse its memory at once. On the GPU, the write comes after the command lists submitted
