@@ -162,6 +162,24 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
                                    .startColor = {.r = 1.0F, .g = 0.95F, .b = 0.6F, .a = 1.0F},
                                    .endColor = {.r = 1.0F, .g = 0.4F, .b = 0.1F, .a = 0.0F},
                                    .layer = 2});
+    // A sub-emitter (#595): where a spark dies, a wisp of smoke rises from it.
+    const Entity smoke =
+        addEmitter(level, {0.0F, 0.0F, 0.0F},
+                   ParticleEmitter{.texture = dot,
+                                   .rate = 0.0F,
+                                   .maxParticles = 1024,
+                                   .lifetime = 0.8F,
+                                   .speed = 0.4F,
+                                   .direction = math::radians(90.0F),
+                                   .spread = math::radians(40.0F),
+                                   .startSize = 0.12F,
+                                   .endSize = 0.4F,
+                                   .startColor = {.r = 0.5F, .g = 0.5F, .b = 0.55F, .a = 0.35F},
+                                   .endColor = {.r = 0.4F, .g = 0.4F, .b = 0.45F, .a = 0.0F},
+                                   .blend = teserra::scene::SpriteBlend::Alpha,
+                                   .layer = 2});
+    level.world().get<ParticleEmitter>(sparks).subEmitters = {
+        {.emitter = smoke, .trigger = SubEmitterTrigger::Death, .count = 1}};
 
     const Entity counter = level.spawn();
     level.add<Transform>(counter, Transform{.position = {-8.6F, 4.6F, 0.0F}});

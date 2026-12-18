@@ -160,6 +160,7 @@ inline bool getEnum(const JsonValue& value, E& out, const std::array<std::string
 }
 
 inline constexpr std::array<std::string_view, 3> kBlendNames{"Alpha", "Premultiplied", "Additive"};
+inline constexpr std::array<std::string_view, 2> kSubEmitterTriggerNames{"Birth", "Death"};
 inline constexpr std::array<std::string_view, 3> kAlignNames{"Left", "Center", "Right"};
 inline constexpr std::array<std::string_view, 3> kAnimationModeNames{"Loop", "Once", "PingPong"};
 
