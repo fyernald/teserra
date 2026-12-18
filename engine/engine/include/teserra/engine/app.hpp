@@ -110,10 +110,12 @@ struct HotReloadSettings {
     std::chrono::nanoseconds interval = std::chrono::milliseconds{250};
 };
 
-/// A mount point of App::mounts(): virtual paths "<scheme>://..." refer to files under `directory`.
+/// A mount point of App::mounts(): virtual paths "<scheme>://..." refer to files under `directory`, or to the
+/// entries of the pack file that `directory` names.
 struct AssetMount {
     std::string scheme;
-    /// A relative directory is relative to the executable's directory, not to the working directory.
+    /// A directory, or a pack file when it ends in ".tpak" (ADR-0035). A relative path is relative to the
+    /// executable's directory, not to the working directory.
     std::string directory;
 };
 
@@ -199,9 +201,11 @@ struct AppConfig {
     AudioSettings audio{};
     HotReloadSettings hotReload{};
     /// Mount points of App::mounts() (docs/architecture/assets.md#mount-points-and-files). Unless listed
-    /// here, "assets" is mounted to `<executable dir>/assets` and "engine" to `<executable dir>/engine`;
-    /// those defaults may be missing. Initialization fails if a listed directory does not exist, or a scheme
-    /// is invalid or listed twice.
+    /// here, "assets" is mounted to the pack `<executable dir>/assets.tpak` if there is one and to the
+    /// directory `<executable dir>/assets` otherwise, and "engine" the same way (`engine.tpak`, `engine`), so
+    /// an exported game reads its packs and a development build its folders; the default directories may be
+    /// missing. Initialization fails if a listed directory or pack does not exist (or the pack is damaged),
+    /// or a scheme is invalid or listed twice.
     std::vector<AssetMount> mounts{};
     /// The name of the game's folder in the user's data directory (`%APPDATA%\<name>` on Windows,
     /// `$XDG_DATA_HOME/<name>` or `~/.local/share/<name>` on Linux), mounted writable as "user://" for saves
@@ -240,7 +244,7 @@ struct AppConfig {
     /// writes nothing.
     std::string consoleConfigFile{};
     /// Language tables the App loads at start (docs/architecture/ecs.md#localization, #689), such as
-    /// "assets://lang/en.json": each is a JSON file of one language, read through the mounts. A file that
+    /// "assets://lang/en.tlang": each is a JSON file of one language, read through the mounts. A file that
     /// cannot be read or is not a language table is logged and skipped.
     std::vector<std::string> languageFiles{};
     /// The language in use at the start, such as "en" or "fr"; empty takes `fallbackLanguage`. The console
@@ -472,7 +476,7 @@ private:
     ConsoleResult execConsoleFile(std::string_view path);
     void saveConsoleConfig() const;
     Result<void> initialize(Result<std::unique_ptr<platform::Platform>> platform);
-    // Mounts AppConfig::mounts and the defaults on the platform's file system.
+    // Mounts AppConfig::mounts and the defaults (packs or directories) on the platform's file system.
     Result<void> mountAssets();
     // Creates m_renderer with its sprite and debug passes on the device.
     Result<void> createRenderer();
