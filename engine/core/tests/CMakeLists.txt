@@ -5,6 +5,7 @@ teserra_add_test(core
         assert_test.cpp
         config_test.cpp
         console_test.cpp
+        curve_test.cpp
         easing_test.cpp
         flags_test.cpp
         handle_test.cpp

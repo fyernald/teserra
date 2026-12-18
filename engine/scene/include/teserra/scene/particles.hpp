@@ -6,6 +6,8 @@
 // sprites by layer. Steady state allocates nothing: an emitter's storage is reserved to its cap on its first
 // update. Particles can turn, swing from side to side and drift with the scene's Wind (#457): leaves, rain,
 // blown dust. ParticleAttractor entities pull them in or push them away (#595): a vortex, a magnet, a blast.
+// Size, color and speed can follow keyed curves over a particle's life (#595): smoke that swells and then
+// thins, a spark that flares white, then orange, then out.
 //
 //   const ecs::Entity torch = level.spawn();
 //   level.add<Transform>(torch, Transform{.position = {2.0F, 0.0F, 0.0F}});
@@ -18,8 +20,13 @@
 //                                                     .endColor = {1.0F, 0.2F, 0.0F, 0.0F}});
 //   ...
 //   ctx.tryGet<ParticleEmitter>(enemy)->burst(30); // a one-off burst, on the next update
+//
+//   emitter.sizeOverLife = {{.time = 0.0F, .value = 0.1F, .ease = Ease::QuadOut}, // grows fast,
+//                           {.time = 0.4F, .value = 0.6F},                        // then shrinks away
+//                           {.time = 1.0F, .value = 0.0F}};
 
 #include <teserra/assets/asset_registry.hpp>
+#include <teserra/core/curve.hpp>
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
 #include <teserra/ecs/component_meta.hpp>
@@ -100,11 +107,21 @@ struct ParticleEmitter {
     /// Acceleration in units a second squared, and the share of velocity lost per second (0 to 1).
     Vec2 gravity{0.0F};
     f32 drag = 0.0F;
-    /// Size in world units and color over a particle's life, interpolated linearly from start to end.
+    /// Size in world units and color over a particle's life, interpolated linearly from start to end, unless
+    /// the curve of the same value below has keys.
     f32 startSize = 0.2F;
     f32 endSize = 0.0F;
     Color startColor{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
     Color endColor{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 0.0F};
+    /// The size of a particle over its life as a keyed curve, each key's time a share of the life (0 at
+    /// birth, 1 at death), sorted by time. With keys it replaces startSize and endSize.
+    std::vector<CurveKey<f32>> sizeOverLife{};
+    /// The color of a particle over its life, keyed as sizeOverLife. With keys it replaces startColor and
+    /// endColor.
+    std::vector<CurveKey<Color>> colorOverLife{};
+    /// How fast a particle moves along its velocity over its life, keyed as sizeOverLife: 1 is as it is, 0
+    /// stops it, and gravity and drag still act on the velocity. Without keys it is 1.
+    std::vector<CurveKey<f32>> speedOverLife{};
     renderer::SpriteBlend blend = renderer::SpriteBlend::Additive;
     /// Not darkened by 2D lighting, like SpriteRenderer::emissive: sparks and embers.
     bool emissive = false;
@@ -135,6 +152,16 @@ struct ParticleEmitter {
 
     /// Emits `count` particles at once on the next update, besides the rate.
     void burst(u32 count) noexcept { pendingBurst += count; }
+    /// The size of a particle at `life` (0 at birth, 1 at death): sizeOverLife, or startSize to endSize.
+    [[nodiscard]] f32 sizeAt(f32 life) const noexcept;
+    /// The color of a particle at `life`: colorOverLife, or startColor to endColor.
+    [[nodiscard]] Color colorAt(f32 life) const noexcept;
+    /// The factor of a particle's speed at `life`: speedOverLife, or 1.
+    [[nodiscard]] f32 speedAt(f32 life) const noexcept;
+    /// The largest size a particle has over its life, for the bounds of the drawn particles: the largest key
+    /// of sizeOverLife (an easing curve that overshoots, such as BackOut, can pass it by a little), or the
+    /// larger of startSize and endSize.
+    [[nodiscard]] f32 largestSize() const noexcept;
     /// The live particles.
     [[nodiscard]] std::span<const Particle> live() const noexcept { return particles; }
 
