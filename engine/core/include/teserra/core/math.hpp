@@ -185,6 +185,11 @@ template <typename T>
     return glm::mat4_cast(q);
 }
 
+/// The unit quaternion of the rotation matrix `m` (orthonormal columns, no scale).
+[[nodiscard]] inline Quat toQuat(const Mat3& m) noexcept {
+    return glm::normalize(glm::quat_cast(m));
+}
+
 /// The rotation between the unit quaternions `a` (t = 0) and `b` (t = 1) at `t`, at a constant angular speed
 /// and the shorter way round.
 [[nodiscard]] inline Quat slerp(const Quat& a, const Quat& b, f32 t) noexcept {

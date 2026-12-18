@@ -4,6 +4,7 @@
 #include <teserra/scene/animator_file.hpp>
 
 #include <teserra/scene/scene.hpp>
+#include <teserra/scene/skeleton.hpp>
 #include <teserra/scene/time.hpp>
 #include <teserra/scene/transform.hpp>
 
@@ -151,6 +152,10 @@ TEST_CASE("parseAnimatorDef: a bad file is refused with the part that is wrong",
         "states[1]: there are two states called 'idle'"));
     CHECK(says(R"({"version": 1, "states": [{"name": "idle", "clip": "swim"}]})",
                "states[0]: \"clip\" names no clip ('swim')"));
+    CHECK(says(R"({"version": 1, "states": [{"name": "idle"}]})",
+               "states[0]: a state names a \"clip\" or a \"skeletalClip\""));
+    CHECK(says(R"({"version": 1, "states": [{"name": "idle", "skeletalClip": "wave"}]})",
+               "states[0]: \"skeletalClip\" names no clip ('wave')"));
     CHECK(says(R"({"version": 1, "states": [{"name": "idle", "clip": "idle", "speed": "fast"}]})",
                "states[0]: \"speed\" is a number"));
     CHECK(says(R"({"version": 1, "states": [{"name": "idle", "clip": "idle"}], "transitions": {}})",
@@ -179,4 +184,31 @@ TEST_CASE("parseAnimatorDef: a bad file is refused with the part that is wrong",
     CHECK(says(withTransition(R"({"from": "idle", "to": "run", "waitForEnd": "yes"})"),
                "transitions[1]: \"waitForEnd\" is a boolean"));
     CHECK(errorOf(withTransition(R"({"from": "*", "to": "idle"})")).empty());
+}
+
+TEST_CASE("parseAnimatorDef: a state names a skeletal clip, alone or with a property clip",
+          "[scene][animator]") {
+    assets::GltfModel model;
+    model.joints.resize(1);
+    assets::GltfAnimation wave;
+    wave.name = "wave";
+    model.animations = {wave};
+    assets::AssetRegistry registry;
+    const assets::Asset<assets::GltfModel> arm =
+        registry.load<assets::GltfModel>("game://arm", [&] { return Result<assets::GltfModel>(model); });
+    const auto waving = std::make_shared<const SkeletalClip>(*SkeletalClip::make(arm, "wave"));
+    const Clips made;
+    const SkeletalClips skeletal{{"wave", waving}};
+
+    const Result<AnimatorDef> def = parseAnimatorDef(
+        R"({"version": 1, "states": [{"name": "wave", "skeletalClip": "wave"},
+            {"name": "both", "clip": "idle", "skeletalClip": "wave", "speed": 2}]})",
+        made.clips, skeletal);
+    REQUIRE(def.has_value());
+    REQUIRE(def->stateCount() == 2);
+    CHECK(def->states()[0].clip == nullptr);
+    CHECK(def->states()[0].skeletalClip == waving);
+    CHECK(def->states()[1].clip == made.clips.at("idle"));
+    CHECK(def->states()[1].skeletalClip == waving);
+    CHECK(def->states()[1].speed == 2.0F);
 }
