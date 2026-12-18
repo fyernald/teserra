@@ -63,3 +63,4 @@ Small, reversible decisions belong in the issue's design note instead. A larger 
 | [0039](0039-own-file-extensions.md) | Own file extensions for the engine's file formats, JSON inside | Proposed |
 | [0040](0040-streaming-music-from-disk.md) | Streaming music from disk, on a thread of the audio engine | Proposed |
 | [0042](0042-navigation-meshes.md) | Navigation meshes of convex polygons, with the agent's radius applied when the mesh is built | Proposed |
+| [0043](0043-gpu-particle-simulation.md) | GPU particles on RHI compute pipelines, the CPU path as the default and fallback | Proposed |
