@@ -4,17 +4,33 @@
 #include <teserra/core/profile.hpp>
 #include <teserra/ecs/events.hpp>
 #include <teserra/ecs/system_context.hpp>
+#include <teserra/scene/skeleton.hpp>
 
 #include <algorithm>
+#include <cstddef>
 #include <utility>
 
 namespace teserra::scene {
 
 u32 AnimatorDef::addState(std::string name, std::shared_ptr<const PropertyClip> clip, f32 speed) {
+    return addState(std::move(name), std::move(clip), nullptr, speed);
+}
+
+u32 AnimatorDef::addState(std::string name, std::shared_ptr<const SkeletalClip> skeletalClip, f32 speed) {
+    return addState(std::move(name), nullptr, std::move(skeletalClip), speed);
+}
+
+u32 AnimatorDef::addState(std::string name, std::nullptr_t /*noClip*/, f32 speed) {
+    return addState(std::move(name), nullptr, nullptr, speed);
+}
+
+u32 AnimatorDef::addState(std::string name, std::shared_ptr<const PropertyClip> clip,
+                          std::shared_ptr<const SkeletalClip> skeletalClip, f32 speed) {
     TESERRA_ASSERT(find(name) == kAnyAnimatorState, "an animator has two states called the same");
     AnimatorState state;
     state.name = std::move(name);
     state.clip = std::move(clip);
+    state.skeletalClip = std::move(skeletalClip);
     state.speed = speed;
     m_states.push_back(std::move(state));
     return static_cast<u32>(m_states.size() - 1);
@@ -72,22 +88,56 @@ const AnimatorTransition* pick(const AnimatorDef& def, u32 state, const Variable
 
 } // namespace
 
+namespace {
+
+// Starts `clip` on `player` (fading in over `blendSeconds`, or at once), or stops the player when the state
+// has no clip of its kind: what it showed last stays. Nothing for an entity without such a player.
+template <typename Player, typename Clip>
+void start(Player* player, const std::shared_ptr<const Clip>& clip, f32 speed, f32 blendSeconds) {
+    if (player == nullptr) {
+        return;
+    }
+    if (clip == nullptr) {
+        player->clip = nullptr;
+        player->blendFrom = nullptr;
+        return;
+    }
+    player->speed = speed;
+    player->crossfadeTo(clip, blendSeconds);
+}
+
+// Whether a player plays a clip, and whether that clip ended: a clip that does not loop has ended once the
+// player stopped; one that loops never ends.
+template <typename Player>
+bool plays(const Player* player) noexcept {
+    return player != nullptr && player->clip != nullptr;
+}
+template <typename Player>
+bool endedOrIdle(const Player* player) noexcept {
+    return !plays(player) || (!player->playing && !player->clip->loops());
+}
+
+} // namespace
+
 void animatorSystem(ecs::SystemContext& context) {
     TESERRA_PROFILE_FUNCTION();
-    for (auto [entity, animator, player] : context.view<Animator, AnimationPlayer>()) {
+    for (auto [entity, animator] : context.view<Animator>()) {
         const AnimatorDef* def = animator.def.get();
-        if (def == nullptr || def->stateCount() == 0) {
+        AnimationPlayer* properties = context.tryGet<AnimationPlayer>(entity);
+        SkeletalPlayer* skeletal = context.tryGet<SkeletalPlayer>(entity);
+        if (def == nullptr || def->stateCount() == 0 || (properties == nullptr && skeletal == nullptr)) {
             continue;
         }
         if (animator.state == kAnyAnimatorState) {
             animator.state = 0;
-            player.clip = def->states()[0].clip;
-            player.speed = def->states()[0].speed;
-            player.play();
+            const AnimatorState& first = def->states()[0];
+            start(properties, first.clip, first.speed, 0.0F);
+            start(skeletal, first.skeletalClip, first.speed, 0.0F);
             context.sendEvent(AnimatorStateChanged{.entity = entity, .from = kAnyAnimatorState, .to = 0});
         }
-        // A clip that does not loop has ended once the player stopped; one that loops never ends.
-        const bool ended = !player.playing && player.clip != nullptr && !player.clip->loops();
+        // A state has ended once each of its clips has; a state whose clips play on no player never ends.
+        const bool ended =
+            (plays(properties) || plays(skeletal)) && endedOrIdle(properties) && endedOrIdle(skeletal);
         const AnimatorTransition* transition = pick(*def, animator.state, animator.parameters, ended);
         if (transition == nullptr) {
             continue;
@@ -100,8 +150,8 @@ void animatorSystem(ecs::SystemContext& context) {
         const u32 from = animator.state;
         animator.state = transition->to;
         const AnimatorState& next = def->states()[transition->to];
-        player.speed = next.speed;
-        player.crossfadeTo(next.clip, transition->options.blendSeconds);
+        start(properties, next.clip, next.speed, transition->options.blendSeconds);
+        start(skeletal, next.skeletalClip, next.speed, transition->options.blendSeconds);
         context.sendEvent(AnimatorStateChanged{.entity = entity, .from = from, .to = transition->to});
     }
 }

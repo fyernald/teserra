@@ -84,12 +84,14 @@ PACKAGED_EXAMPLES = (
     "lantern_rush",
     "demo_game",
     "sound",
+    "mixer",
     "text",
     "input_actions",
     "transitions",
     "accessibility",
     "localization",
     "dialogue",
+    "character",
     "particles",
     "pixel_perfect",
     "tilemap",
@@ -148,6 +150,12 @@ DESCRIPTIONS = {
         "elder remembers a traveler who comes back. The grave accent key opens the debug UI, whose Dialogue window shows the\n"
         "running node and the variables. Escape quits."
     ),
+    "character": (
+        "What you should see: an armoured knight with a sword on a green field under a blue sky, breathing at\n"
+        "rest, with a training dummy to the right. A and D or the arrows run, and the arms and legs swing; J or\n"
+        "Space swings the sword over the head. A blow that reaches the dummy makes it flash white. The top left\n"
+        "shows the knight's state and counts the footsteps and the hits. Escape quits."
+    ),
     "accessibility": (
         "What you should see: a dark stage with an orange square that flashes white, a view that shakes now and\n"
         "then, a fountain and red, green and blue squares, with a panel of options at the top right: sliders for\n"
@@ -164,6 +172,12 @@ DESCRIPTIONS = {
         "between your ears, Up and Down raise or lower it. T stops or starts the tune, 1 and 2 turn the music\n"
         "down or up, B starts a buzz that circles around you, M mutes everything. The window stays black;\n"
         "the backtick key opens a window with the state."
+    ),
+    "mixer": (
+        "What you should hear: a bright day loop. C crossfades to a slow night loop over two seconds, and back,\n"
+        "with no click; U makes the whole mix quieter and muffled, as under water, and back; Space plays a blip\n"
+        "on the effects. The window names the track and the mix; the backtick key opens the Audio window, with\n"
+        "the buses and the two voices while they fade. Escape quits."
     ),
     "pixel_perfect": (
         "What you should see: a pixel-art field with a hero, scaled up in sharp square pixels with black bars\n"

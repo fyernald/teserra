@@ -291,14 +291,14 @@ struct SceneLoad {
                                             std::string_view json, const SceneLoad& previous,
                                             const SceneReadOptions& options = {});
 
-/// The text of a scene file as an asset (`*.scene.json`), so that the registry reloads it when the file
+/// The text of a scene file as an asset (`*.tscene`), so that the registry reloads it when the file
 /// changes and `version()` tells that it did.
 struct SceneFile {
     std::string json;
 };
 
-/// Loads scene files as SceneFile assets (the extension is "json": a loader is chosen by the type that is
-/// asked for and the extension). Registered by registerSceneAssetLoaders().
+/// Loads scene files (`.tscene`; `.json` too, the name of files made before docs/adr/0039) as SceneFile
+/// assets. Registered by registerSceneAssetLoaders().
 class SceneFileLoader final : public assets::AssetLoader<SceneFile> {
 public:
     [[nodiscard]] std::string_view typeName() const override { return "SceneFile"; }
@@ -310,7 +310,7 @@ public:
                                       SceneFile& asset) override;
 
 private:
-    static constexpr std::array<std::string_view, 1> kExtensions{"json"};
+    static constexpr std::array<std::string_view, 2> kExtensions{"tscene", "json"};
 };
 
 /// Adds the engine's components that need codecs to `schema` (Camera, SpriteRenderer, TilemapRenderer,

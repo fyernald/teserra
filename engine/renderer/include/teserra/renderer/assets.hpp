@@ -122,7 +122,7 @@ private:
 };
 
 /// Loads Texture assets from PNG files, named after the path: Rgba8Srgb with one mip level by default. The
-/// import settings of the `.asset.json` sidecar choose Rgba8Unorm ("srgb": false) and a full mip chain
+/// import settings of the `.tmeta` sidecar choose Rgba8Unorm ("srgb": false) and a full mip chain
 /// generated on the GPU ("mipmaps": true).
 ///
 /// Hot reload writes the changed image into the same GPU texture, so every copy of its handle (sprites,
