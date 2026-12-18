@@ -19,6 +19,7 @@
 #if TESERRA_HAS_ASSETS
 #include <teserra/scene/animator.hpp>
 #include <teserra/scene/property_animation.hpp>
+#include <teserra/scene/skeleton.hpp>
 #endif
 #include <teserra/scene/timers.hpp>
 #include <teserra/scene/transform.hpp>
@@ -42,6 +43,7 @@
 #endif
 #if TESERRA_HAS_RENDERER && TESERRA_HAS_ASSETS
 #include <teserra/scene/localized_text.hpp>
+#include <teserra/scene/skinning.hpp>
 #endif
 
 #include <algorithm>
@@ -89,6 +91,9 @@ Scene::Scene(std::string name)
         .readsResource<Time>()
         .sendsEvents<ClipFinished>()
         .sendsEvents<AnimationEvent>();
+    // After the clips of Update have posed the skeletons, so skinning sees this frame's pose.
+    m_schedule.add(ecs::Phase::PostUpdate, std::string(kSkeletonSystemName), skeletonSystem)
+        .writes<Skeleton>();
 #endif
     // First in Update, with the tweens, so the game's own Update systems see this frame's TimerFinished
     // events.
@@ -319,6 +324,16 @@ Scene::Scene(std::string name)
         .readsResource<DefaultFont>()
         .writesResource<RenderExtraction>()
         .writesResource<renderer::DebugDrawList>();
+#endif
+#if TESERRA_HAS_RENDERER && TESERRA_HAS_ASSETS
+    // After the render extraction, which clears the packet and adds the views the models are culled against.
+    m_schedule.add(ecs::Phase::Extract, std::string(kSkinningSystemName), skinningSystem)
+        .reads<Skeleton>()
+        .reads<SkinnedMeshRenderer>()
+        .reads<GlobalTransform>()
+        .readsResource<AccessibilitySettings>()
+        .writesResource<RenderExtraction>()
+        .after(kRenderExtractionSystemName);
 #endif
 }
 

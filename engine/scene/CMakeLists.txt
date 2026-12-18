@@ -30,16 +30,17 @@ endif()
 set(scene_assets_headers "")
 set(scene_assets_sources "")
 if(TARGET teserra_assets)
-    set(scene_assets_headers include/teserra/scene/animator.hpp include/teserra/scene/animator_file.hpp include/teserra/scene/behavior_tree_file.hpp include/teserra/scene/dialogue.hpp include/teserra/scene/localization.hpp include/teserra/scene/prefab.hpp include/teserra/scene/property_animation.hpp include/teserra/scene/scene_file.hpp include/teserra/scene/terrain_wang.hpp include/teserra/scene/variables_file.hpp)
-    set(scene_assets_sources src/animator.cpp src/animator_file.cpp src/behavior_tree_file.cpp src/dialogue.cpp src/localization.cpp src/prefab.cpp src/property_animation.cpp src/scene_file.cpp src/terrain_wang.cpp src/variable_json.cpp src/variables_file.cpp)
+    set(scene_assets_headers include/teserra/scene/animator.hpp include/teserra/scene/animator_file.hpp include/teserra/scene/behavior_tree_file.hpp include/teserra/scene/dialogue.hpp include/teserra/scene/localization.hpp include/teserra/scene/prefab.hpp include/teserra/scene/property_animation.hpp include/teserra/scene/scene_file.hpp include/teserra/scene/skeleton.hpp include/teserra/scene/terrain_wang.hpp include/teserra/scene/variables_file.hpp)
+    set(scene_assets_sources src/animator.cpp src/animator_file.cpp src/behavior_tree_file.cpp src/dialogue.cpp src/localization.cpp src/prefab.cpp src/property_animation.cpp src/scene_file.cpp src/skeleton.cpp src/terrain_wang.cpp src/variable_json.cpp src/variables_file.cpp)
 endif()
 
-# LocalizedText needs the renderer's Text and the Localizer of the assets module.
-set(scene_localized_headers "")
-set(scene_localized_sources "")
+# LocalizedText (the renderer's Text and the Localizer of the assets module) and skinning (the renderer's
+# meshes and glTF models) need both modules.
+set(scene_render_assets_headers "")
+set(scene_render_assets_sources "")
 if(TARGET teserra_renderer AND TARGET teserra_assets)
-    set(scene_localized_headers include/teserra/scene/localized_text.hpp)
-    set(scene_localized_sources src/localized_text.cpp)
+    set(scene_render_assets_headers include/teserra/scene/localized_text.hpp include/teserra/scene/skinning.hpp)
+    set(scene_render_assets_sources src/localized_text.cpp src/skinning.cpp)
 endif()
 
 # AudioSource and AudioListener need the audio module, which the portable build leaves out too.
@@ -92,7 +93,7 @@ teserra_add_module(scene LAYER 5
         include/teserra/scene/ui.hpp
         ${scene_render_headers}
         ${scene_assets_headers}
-        ${scene_localized_headers}
+        ${scene_render_assets_headers}
         ${scene_audio_headers}
     SOURCES
         src/behavior_tree.cpp
@@ -122,7 +123,7 @@ teserra_add_module(scene LAYER 5
         src/ui.cpp
         ${scene_render_sources}
         ${scene_assets_sources}
-        ${scene_localized_sources}
+        ${scene_render_assets_sources}
         ${scene_audio_sources}
 )
 
