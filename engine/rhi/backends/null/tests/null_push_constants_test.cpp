@@ -113,9 +113,11 @@ TEST_CASE("Null backend: push-constant ranges are validated", "[rhi_null][valida
     CHECK(create({.size = 6}) ==
           "Pipeline layout 'P' has 6 bytes of push constants; the size is a multiple of 4 up to 128");
     CHECK(create({.size = 16, .visibility = ShaderStage{}}) ==
-          "Pipeline layout 'P': its push constants must be visible to the vertex and/or fragment stage");
-    CHECK(create({.size = 16, .visibility = ShaderStage::Compute}) ==
-          "Pipeline layout 'P': its push constants must be visible to the vertex and/or fragment stage");
+          "Pipeline layout 'P': its push constants must be visible to the vertex, fragment and/or compute "
+          "stage");
+    CHECK(create({.size = 16, .visibility = static_cast<ShaderStage>(1U << 3U)}) ==
+          "Pipeline layout 'P': its push constants must be visible to the vertex, fragment and/or compute "
+          "stage");
 
     // The largest range, and an empty one with no stages, are fine.
     static_cast<void>(device->createPipelineLayout({.pushConstants = {.size = kMaxPushConstantSize}}));

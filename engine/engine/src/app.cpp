@@ -1171,6 +1171,7 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
             screen->mouseDown = m_input.isDown(platform::MouseButton::Left);
             screen->mousePressed = m_input.wasPressed(platform::MouseButton::Left);
             screen->mouseReleased = m_input.wasReleased(platform::MouseButton::Left);
+            screen->scroll = m_input.scrollDelta();
             fillUiNavigation(*screen);
             screen->edit.reset();
             const scene::UiFocus* focus = world.tryResource<scene::UiFocus>();
@@ -1420,6 +1421,15 @@ Result<void> App::mountAssets() {
         const std::string base = executableDirectory + '/' + std::string(scheme);
         if (const std::string pack = base + ".tpak"; fileSystem.exists(pack)) {
             TESERRA_TRY(mounts.mountPack(scheme, pack));
+            TESERRA_LOG_INFO(LogCategory::App, "Reading {}:// from the pack '{}'", scheme, pack);
+            // A pack left next to a development build would hide every edit of the folder.
+            if (fileSystem.exists(base)) {
+                TESERRA_LOG_WARN(
+                    LogCategory::App,
+                    "Both '{}' and '{}' exist: {}:// reads the pack, so the folder's files are not "
+                    "read; delete the pack to read the folder",
+                    pack, base, scheme);
+            }
         } else {
             TESERRA_TRY(mounts.mount(scheme, base));
         }

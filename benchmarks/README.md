@@ -169,6 +169,26 @@ The search itself runs on one thread; only the directions use the workers. `Asyn
 
 Reading the cells' extra costs made a flow field's build 5 to 10 % slower on one thread than before #459 (128 × 128: 1.17 ms to about 1.26 ms). `teserra_scene_bench "[crowd]"`.
 
+## Navigation (`scene/navigation_bench.cpp`)
+
+The city of `examples/navigation` (#586): 500 agents with targets of their own on a 64 × 36 grid of blocks, five gates that step a cell every 24 frames (which sends every agent searching again), searches through one `PathQueue` with batches of at most 128, and avoidance on the job system. A frame is what the frame's thread does: following, avoidance, moving against the walls and starting the searches; the searches themselves run on the workers.
+
+Not yet measured on the reference machine. On a 4-core cloud Linux machine (GCC, Release, built by hand) one frame took 0.28 ms on average (50 samples); over a minute of frames, with about 1,400 searches a second, the slowest took 2.0 ms. `teserra_scene_bench "[navigation]"`.
+
+## Navigation meshes (`scene/nav_mesh_bench.cpp`)
+
+A 128 × 128 grid with scattered 3 × 3 obstacles (the flow field benchmark's), its navigation mesh for agents of radius 0.3 (#586, [ADR-0042](../docs/adr/0042-navigation-meshes.md)), and 100 searches from near one corner to near the other, on the mesh and on the grid.
+
+Not yet measured on the reference machine. On a 4-core cloud Linux machine (GCC, Release, built by hand):
+
+| Case | Mean |
+| --- | --- |
+| Build the mesh from the grid | 3.41 ms |
+| 100 searches on the mesh | 1.32 ms |
+| 100 searches on the grid (`PathFinder`, smoothed) | 31.5 ms |
+
+`teserra_scene_bench "[navmesh]"`.
+
 ## Scene (`scene/extraction_bench.cpp`)
 
 Render extraction of 10,000 `SpriteRenderer`s, all in view, sharing one texture (#339): the Extract phase only. Not yet measured on the reference machine; on a laptop (Intel Core with UHD Graphics, Release) it took 290-550 µs depending on the CPU's clock, and holding textures as `Asset<Texture>` cost +1.6 % to +2.3 % against raw handles (medians of 10 alternating runs).

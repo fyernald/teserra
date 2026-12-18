@@ -107,6 +107,10 @@ _run("configure with an output outside the directory" FAILS
 _expect("${output}"
     "OUTPUT[ \t\r\n]+'\\.\\./escape\\.tpak'[ \t\r\n]+must[ \t\r\n]+be[ \t\r\n]+a[ \t\r\n]+relative[ \t\r\n]+path"
     "configure with an output outside the directory")
+_run("configure with a second pack for a target" FAILS
+    COMMAND ${configure} -B "${TESERRA_WORK_DIR}/twice" -DTESERRA_FIXTURE_CASE=twice OUTPUT output)
+_expect("${output}" "teserra_pack_assets\\(game\\):[ \t\r\n]+game[ \t\r\n]+has[ \t\r\n]+a[ \t\r\n]+pack[ \t\r\n]+already"
+    "configure with a second pack for a target")
 _run("configure with a missing directory" FAILS
     COMMAND ${configure} -B "${TESERRA_WORK_DIR}/no_directory" -DTESERRA_FIXTURE_CASE=no_directory OUTPUT output)
 _expect("${output}" "teserra_pack_assets\\(lonely\\):[ \t\r\n]+'[^']*missing'[ \t\r\n]+is[ \t\r\n]+not[ \t\r\n]+a[ \t\r\n]+directory"

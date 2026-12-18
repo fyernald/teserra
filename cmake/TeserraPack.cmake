@@ -6,7 +6,8 @@
 # teserra_pack into OUTPUT (default: assets.tpak) in <target>'s output directory, where engine::App mounts
 # assets:// when the file exists. It is the pack counterpart of teserra_copy_assets(): an export calls this
 # instead of it, a development build the other. The pack is made again when a file of SOURCE_DIR or the tool
-# changes, and files added or removed are noticed by the next build without a reconfigure.
+# changes, and files added or removed are noticed by the next build without a reconfigure. A target has one
+# pack: a second call for it fails.
 #
 # Included by the root CMakeLists.txt, so a game that adds Teserra with add_subdirectory() or FetchContent can
 # call it.
@@ -40,6 +41,10 @@ function(teserra_pack_assets target)
         message(FATAL_ERROR
             "teserra_pack_assets(${target}): OUTPUT '${arg_OUTPUT}' must be a relative path inside the target's "
             "output directory that ends in .tpak")
+    endif()
+
+    if(TARGET ${target}_pack)
+        message(FATAL_ERROR "teserra_pack_assets(${target}): ${target} has a pack already; a target has one")
     endif()
 
     # CONFIGURE_DEPENDS: a file added to or removed from the directory makes the next build look again.

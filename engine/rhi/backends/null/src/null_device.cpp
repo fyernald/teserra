@@ -75,6 +75,14 @@ public:
     graphicsPipelineLayout(GraphicsPipelineHandle handle) const override {
         return info(m_device.storedGraphicsPipelineLayout(handle));
     }
+    [[nodiscard]] std::optional<ComputePipelineDesc>
+    computePipeline(ComputePipelineHandle handle) const override {
+        return copy(m_device.computePipeline(handle));
+    }
+    [[nodiscard]] std::optional<PipelineLayoutInfo>
+    computePipelineLayout(ComputePipelineHandle handle) const override {
+        return info(m_device.storedComputePipelineLayout(handle));
+    }
 
 private:
     template <typename Desc>
@@ -265,14 +273,30 @@ Result<GraphicsPipelineHandle> NullDevice::createGraphicsPipeline(const Graphics
         validateGraphicsPipelineResources(desc, NullLookup(*this));
     }
     Object<GraphicsPipelineDesc> object = store(desc);
+    object->pipelineLayout = pipelineLayoutOf(desc);
+    return m_pipelines.create(std::move(object));
+}
+
+Result<ComputePipelineHandle> NullDevice::createComputePipeline(const ComputePipelineDesc& desc) {
+    if (m_validate) {
+        validateComputePipelineDesc(desc, NullLookup(*this));
+    }
+    Object<ComputePipelineDesc> object = store(desc);
+    object->pipelineLayout = pipelineLayoutOf(desc);
+    return m_computePipelines.create(std::move(object));
+}
+
+template <typename Desc>
+StoredPipelineLayout NullDevice::pipelineLayoutOf(const Desc& desc) const {
+    StoredPipelineLayout stored;
     if (const StoredPipelineLayout* layout = storedPipelineLayout(desc.layout)) {
-        object->pipelineLayout = *layout;
+        stored = *layout;
     }
     if (m_validate) {
-        object->pipelineLayout.uniformBlocks = uniformBlocksOf(desc, NullLookup(*this));
-        object->pipelineLayout.pushConstantsRead = pushConstantsReadBy(desc, NullLookup(*this));
+        stored.uniformBlocks = uniformBlocksOf(desc, NullLookup(*this));
+        stored.pushConstantsRead = pushConstantsReadBy(desc, NullLookup(*this));
     }
-    return m_pipelines.create(std::move(object));
+    return stored;
 }
 
 TextureHandle NullDevice::createSwapchainImage(Format format, UVec2 size) {
@@ -333,6 +357,10 @@ void NullDevice::destroy(BindGroupHandle handle) {
 
 void NullDevice::destroy(GraphicsPipelineHandle handle) {
     retire(m_pipelines, handle);
+}
+
+void NullDevice::destroy(ComputePipelineHandle handle) {
+    retire(m_computePipelines, handle);
 }
 
 void NullDevice::writeBuffer(BufferHandle buffer, u64 offset, std::span<const std::byte> data) {
@@ -489,6 +517,7 @@ usize NullDevice::liveObjectCount() const noexcept {
     m_pipelineLayouts.forEach(add);
     m_bindGroups.forEach(add);
     m_pipelines.forEach(add);
+    m_computePipelines.forEach(add);
     return count;
 }
 
@@ -524,6 +553,10 @@ const GraphicsPipelineDesc* NullDevice::graphicsPipeline(GraphicsPipelineHandle 
     return find(m_pipelines, handle);
 }
 
+const ComputePipelineDesc* NullDevice::computePipeline(ComputePipelineHandle handle) const noexcept {
+    return find(m_computePipelines, handle);
+}
+
 const ShaderReflection* NullDevice::shaderReflection(ShaderModuleHandle handle) const noexcept {
     const Object<ShaderModuleDesc>* object = m_shaderModules.tryGet(handle);
     return object != nullptr ? &(*object)->reflection : nullptr;
@@ -542,6 +575,12 @@ const StoredBindGroup* NullDevice::storedBindGroup(BindGroupHandle handle) const
 const StoredPipelineLayout*
 NullDevice::storedGraphicsPipelineLayout(GraphicsPipelineHandle handle) const noexcept {
     const Object<GraphicsPipelineDesc>* object = m_pipelines.tryGet(handle);
+    return object != nullptr ? &(*object)->pipelineLayout : nullptr;
+}
+
+const StoredPipelineLayout*
+NullDevice::storedComputePipelineLayout(ComputePipelineHandle handle) const noexcept {
+    const Object<ComputePipelineDesc>* object = m_computePipelines.tryGet(handle);
     return object != nullptr ? &(*object)->pipelineLayout : nullptr;
 }
 

@@ -117,6 +117,26 @@ std::optional<Vec2> attraction(std::span<const PlacedAttractor> attractors, Vec2
 
 } // namespace
 
+f32 ParticleEmitter::sizeAt(f32 life) const noexcept {
+    return sizeOverLife.empty() ? math::lerp(startSize, endSize, life) : sampleCurve<f32>(sizeOverLife, life);
+}
+
+Color ParticleEmitter::colorAt(f32 life) const noexcept {
+    return colorOverLife.empty() ? math::lerp(startColor, endColor, life)
+                                 : sampleCurve<Color>(colorOverLife, life);
+}
+
+f32 ParticleEmitter::speedAt(f32 life) const noexcept {
+    return speedOverLife.empty() ? 1.0F : sampleCurve<f32>(speedOverLife, life);
+}
+
+f32 ParticleEmitter::largestSize() const noexcept {
+    if (sizeOverLife.empty()) {
+        return std::max(startSize, endSize);
+    }
+    return std::ranges::max(sizeOverLife, {}, &CurveKey<f32>::value).value;
+}
+
 void particleSystem(ecs::SystemContext& context) {
     TESERRA_PROFILE_FUNCTION();
     const f32 dt = context.resource<const Time>().deltaSeconds();
@@ -155,7 +175,8 @@ void particleSystem(ecs::SystemContext& context) {
             }
             const Vec2 acceleration = emitter.gravity + (*pull * emitter.attractorInfluence);
             particle.velocity = (particle.velocity + (acceleration * dt)) * keep;
-            particle.position += (particle.velocity * dt) + drift;
+            particle.position +=
+                (particle.velocity * (emitter.speedAt(particle.age / particle.lifetime) * dt)) + drift;
             if (emitter.swayAmplitude != 0.0F) {
                 // The step of the swing's sine since last frame, so the position stays where the particle is.
                 particle.position.x +=
