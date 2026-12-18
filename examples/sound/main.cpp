@@ -5,7 +5,7 @@
 //   Space            play the blip
 //   Left / Right     pan the blip
 //   Up / Down        raise or lower the blip's pitch
-//   T                start or stop the tune (streamed: assets/tune.ogg.asset.json says "stream": true)
+//   T                start or stop the tune (streamed: assets/tune.ogg.tmeta says "stream": true)
 //   1 / 2            turn the music down / up
 //   B                start or stop the circling buzz
 //   M                mute or unmute everything (the Master bus)

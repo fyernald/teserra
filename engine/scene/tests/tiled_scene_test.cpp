@@ -63,6 +63,33 @@ TEST_CASE("Tiled in a scene: tile layers become a Tilemap with the bottom row at
     CHECK(tilemapFromTiled(twoRowMap(), 0, 32.0F).value().tileSize == Vec2{0.5F, 0.5F});
 }
 
+TEST_CASE("Tiled in a scene: an infinite map's tiles left of and above its origin keep their places",
+          "[scene][tiled]") {
+    // Tiled's tiles (-1, -1) and (0, -1), the row above the map's top row, as an infinite map keeps them.
+    assets::TiledMap map = twoRowMap();
+    map.infinite = true;
+    map.tileLayers[0] = {.name = "ground", .start = {-1, -1}, .size = {2, 1}, .gids = {1, 2}};
+    const Tilemap tilemap = tilemapFromTiled(map).value();
+    // The map is 2 rows high, so Tiled's row -1 is y = 2 and column -1 is x = -1.
+    CHECK(tilemap.layers[0].tile({-1, 2}) == 1);
+    CHECK(tilemap.layers[0].tile({0, 2}) == 2);
+    // An object at the tile's top-left corner, in Tiled's pixels, is at that tile's top-left corner.
+    CHECK(tiledPointInMap(map, {-16.0F, -16.0F}) == Vec2{-1.0F, 3.0F});
+
+    // Errors name Tiled's tile.
+    map.tileLayers[0].gids[0] = 6;
+    CHECK_THAT(tilemapFromTiled(map).error().message,
+               ContainsSubstring("Layer 'ground': tile (-1, -1) is from tileset 'props'"));
+
+    // A row that would be beyond the reach of a tilemap's coordinates.
+    map.size.y = 2147483647U;
+    map.tileLayers[0] = {.name = "ground", .start = {0, -2}, .size = {1, 1}, .gids = {1}};
+    const Result<Tilemap> far = tilemapFromTiled(map);
+    REQUIRE_FALSE(far.has_value());
+    CHECK(far.error().code == ErrorCode::Unsupported);
+    CHECK_THAT(far.error().message, ContainsSubstring("Layer 'ground': tile (0, -2) is further"));
+}
+
 TEST_CASE("Tiled in a scene: tiles of another tileset and bad arguments fail", "[scene][tiled]") {
     assets::TiledMap map = twoRowMap();
     map.tileLayers[0].gids[2] = 6; // a prop at Tiled tile (2, 0)

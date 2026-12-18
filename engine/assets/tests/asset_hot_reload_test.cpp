@@ -130,6 +130,13 @@ TEST_CASE("Hot reload: a changed file is reloaded in place once it has settled",
         CHECK(note.version() == 2);
     }
     SECTION("a changed sidecar reloads the asset with its new settings") {
+        fixture.files.addTextFile("/game/assets/hello.note.tmeta", R"({"srgb": false})");
+        CHECK(fixture.registry.reloadChanged() == 0);
+        CHECK(fixture.registry.reloadChanged() == 1);
+        CHECK_FALSE(note.get().srgb);
+        CHECK(note.version() == 2);
+    }
+    SECTION("an old .asset.json sidecar is watched too") {
         fixture.files.addTextFile("/game/assets/hello.note.asset.json", R"({"srgb": false})");
         CHECK(fixture.registry.reloadChanged() == 0);
         CHECK(fixture.registry.reloadChanged() == 1);
