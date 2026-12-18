@@ -8,7 +8,7 @@
 //   AudioMixer mixer;
 //   mixer.defineSnapshot("underwater", {.gains = {1.0F, 0.4F, 0.2F}});    // Master, Music, Effects
 //   mixer.transitionTo("underwater", 0.5F);                               // blend into it over half a second
-//   mixer.crossfade(engine, oldTrack, newTrack, 2.0F);                    // out and in at once
+//   track = mixer.crossfadeTo(engine, track, night, {.loop = true, .bus = Bus::Music}, 2.0F); // out and in
 //   ...
 //   mixer.update(engine, deltaSeconds);                                   // once a frame
 //
@@ -72,8 +72,16 @@ public:
 
     /// Fades `outgoing` to silence and stops it, and fades `incoming` up from silence to the volume it has
     /// now. Equal-power curves, so the two together keep about the same loudness. A stale or null handle is
-    /// skipped.
+    /// skipped. A voice started just before can play a moment at its full volume before this silences it;
+    /// crossfadeTo() starts the new voice silent instead.
     void crossfade(AudioEngine& engine, VoiceHandle outgoing, VoiceHandle incoming, f32 seconds);
+    /// Starts `clip` with `params` at volume 0 and crossfades `outgoing` into it: the new voice rises to
+    /// `params.volume` (without `volumeVariation`) while `outgoing` fades out and stops, with the curves of
+    /// crossfade(). Since it starts silent, no sample of it is heard before the fade. A null `outgoing` fades
+    /// the new voice in alone. Returns the new voice; when the engine does not play it (an empty clip, every
+    /// voice busy), a null handle, and `outgoing` keeps playing as it was.
+    VoiceHandle crossfadeTo(AudioEngine& engine, VoiceHandle outgoing, const AudioClip& clip,
+                            PlayParams params, f32 seconds);
     /// Fades one voice to a volume over `seconds`; `stopAtEnd` stops it when it is silent (a fade out).
     void fadeVoice(AudioEngine& engine, VoiceHandle voice, f32 volume, f32 seconds, bool stopAtEnd = false);
 
@@ -119,6 +127,11 @@ private:
         bool active = false;
         bool offAtEnd = false;
     };
+
+    // The halves of a crossfade: a voice up from its volume now (0 for one that comes in) and one out to
+    // silence and stopped, both on equal-power curves.
+    void fadeInEqualPower(AudioEngine& engine, VoiceHandle voice, f32 volume, f32 seconds);
+    void fadeOutEqualPower(AudioEngine& engine, VoiceHandle voice, f32 seconds);
 
     std::array<BusFade, kBusCount> m_buses{};
     std::array<FilterFade, kBusCount> m_filters{};
