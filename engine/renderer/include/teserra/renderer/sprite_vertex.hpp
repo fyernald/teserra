@@ -8,6 +8,7 @@
 #include <teserra/rhi/format.hpp>
 #include <teserra/rhi/pipeline.hpp>
 
+#include <algorithm>
 #include <array>
 
 namespace teserra::renderer {
@@ -24,6 +25,21 @@ struct SpriteVertex {
     std::array<u8, 4> flash{};
 };
 static_assert(sizeof(SpriteVertex) == 28);
+
+/// `value` clamped to 0..1 as a byte, rounded to the nearest: how SpriteVertex stores a channel. It is
+/// std::lround(clamp(value) * 255) without its library call (#559): the integer part, plus one when the
+/// fraction, which subtracting the integer part gives exactly, is at least a half. Adding 0.5 instead would
+/// round up the floats just below a half.
+[[nodiscard]] constexpr u8 unorm8(f32 value) noexcept {
+    const f32 scaled = std::clamp(value, 0.0F, 1.0F) * 255.0F;
+    const auto whole = static_cast<u32>(scaled);
+    return static_cast<u8>(whole + (scaled - static_cast<f32>(whole) >= 0.5F ? 1U : 0U));
+}
+
+/// `color` as the bytes of SpriteVertex::color or SpriteVertex::flash.
+[[nodiscard]] constexpr std::array<u8, 4> unorm8(const Color& color) noexcept {
+    return {unorm8(color.r), unorm8(color.g), unorm8(color.b), unorm8(color.a)};
+}
 
 /// The sprite vertex layout as RHI data: one buffer of SpriteVertex.
 inline constexpr rhi::VertexBufferLayout kSpriteVertexBuffer{.stride = sizeof(SpriteVertex)};
