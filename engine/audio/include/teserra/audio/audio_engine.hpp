@@ -219,6 +219,20 @@ public:
     void setBusHighPass(Bus bus, f32 cutoffHz);
     /// A bus's high-pass cutoff in Hz, as last set (and kept in range); 0 for off.
     [[nodiscard]] f32 busHighPass(Bus bus) const noexcept;
+    /// An echo on a bus (part of #593): the bus's sound comes back after `delaySeconds`, `decay` as loud each
+    /// time (0.5: half, so a quarter after two repeats), `wet` is the share of the echo added to the dry
+    /// sound. A `delaySeconds` of 0 or less, or a `wet` of 0, turns it off and takes it out of the signal
+    /// path. The delay is kept from 1 ms to 2 s, `decay` from 0 to 0.95 (an echo that grows would never end)
+    /// and `wet` from 0 to 1. The echo goes on after the voices that made it ended. Changing the delay while
+    /// the bus plays restarts the echo (its tail is cut); `decay` and `wet` change smoothly. Music and
+    /// Effects only: Master has no echo (asserted).
+    void setBusEcho(Bus bus, f32 delaySeconds, f32 decay, f32 wet = 0.5F);
+    /// A bus's echo delay in seconds, as last set (and kept in range); 0 for off.
+    [[nodiscard]] f32 busEchoDelay(Bus bus) const noexcept;
+    /// A bus's echo decay, as last set (and kept in range).
+    [[nodiscard]] f32 busEchoDecay(Bus bus) const noexcept;
+    /// A bus's echo share, as last set (and kept in range).
+    [[nodiscard]] f32 busEchoWet(Bus bus) const noexcept;
 
     /// Frames of silence mixed in place of voices streamed from disk because their buffer was empty: the disk
     /// was slower than the music. 0 on a healthy machine; for a debug view and tests.

@@ -232,6 +232,7 @@ TEST_CASE("Tiled: a map saved by Tiled loads with its tiles, tilesets, objects a
     const TiledMap& map = loaded.value();
     CHECK(map.size == UVec2{4, 3});
     CHECK(map.tileSize == UVec2{16, 16});
+    CHECK_FALSE(map.infinite);
 
     REQUIRE(map.tilesets.size() == 2);
     const TiledTileset& terrain = map.tilesets[0];
@@ -313,7 +314,6 @@ TEST_CASE("Tiled: unsupported features fail with errors that name them", "[asset
         CHECK(error.code == ErrorCode::Unsupported);
         CHECK_THAT(error.message, ContainsSubstring(std::string(expected)));
     };
-    unsupported(edited(R"("infinite":false)", R"("infinite":true)"), "map: infinite maps are not supported");
     unsupported(edited(R"("orientation":"orthogonal")", R"("orientation":"isometric")"),
                 "isometric maps are not supported");
     unsupported(groundData(R"("encoding":"base64", "compression":"zstd", "data":"KLUv/SAA")"),
@@ -539,6 +539,115 @@ TEST_CASE("Tiled: broken data fails with the layer and tile", "[assets][tiled]")
     REQUIRE_FALSE(missing.has_value());
     CHECK(missing.error().code == ErrorCode::NotFound);
     CHECK_THAT(missing.error().message, ContainsSubstring("tileset 'assets://tiles/terrain.tsj'"));
+}
+
+// ---- Infinite maps (#588) --------------------------------------------------------------------------------
+
+namespace {
+
+// The chunks of the layer 'ground' in kInfinite: tiles 1-4 at Tiled's tiles (-2, -2) to (-1, -1), and 5 and
+// 6 at (2, 0) and (3, 1).
+constexpr std::string_view kGroundChunks = R"([
+        {"data":[1, 2, 3, 4], "height":2, "width":2, "x":-2, "y":-2},
+        {"data":[5, 0, 0, 6], "height":2, "width":2, "x":2, "y":0}])";
+
+// As Tiled 1.10 saves an infinite map with chunks of 2x2 tiles (its output chunk size): 'ground' in CSV,
+// 'decor' in base64 compressed with zlib (the gids 7, 0, 0, 8) and 'empty' with no tiles.
+constexpr std::string_view kInfinite = R"({ "compressionlevel":-1,
+ "editorsettings":{"chunksize":{"height":2, "width":2}},
+ "height":20,
+ "infinite":true,
+ "layers":[
+        {"chunks":GROUND, "height":4, "id":1, "name":"ground", "opacity":1, "startx":-2, "starty":-2,
+         "type":"tilelayer", "visible":true, "width":6, "x":0, "y":0},
+        {"chunks":[{"data":"eJxjZ0AADiAGAACgABA=", "height":2, "width":2, "x":0, "y":0}],
+         "compression":"zlib", "encoding":"base64", "height":2, "id":2, "name":"decor", "opacity":1,
+         "startx":0, "starty":0, "type":"tilelayer", "visible":true, "width":2, "x":0, "y":0},
+        {"chunks":[], "height":0, "id":3, "name":"empty", "opacity":1, "startx":0, "starty":0,
+         "type":"tilelayer", "visible":true, "width":0, "x":0, "y":0}],
+ "nextlayerid":4,
+ "nextobjectid":1,
+ "orientation":"orthogonal",
+ "renderorder":"right-down",
+ "tiledversion":"1.10.2",
+ "tileheight":16,
+ "tilesets":[
+        {"columns":4, "firstgid":1, "image":"terrain.png", "imageheight":32, "imagewidth":64, "margin":0,
+         "name":"terrain", "spacing":0, "tilecount":8, "tileheight":16, "tilewidth":16}],
+ "tilewidth":16,
+ "type":"map",
+ "version":"1.10",
+ "width":30
+})";
+
+// kInfinite with the chunks of 'ground' replaced by `chunks`.
+std::string infiniteMap(std::string_view chunks) {
+    std::string text(kInfinite);
+    constexpr std::string_view kSlot = "GROUND";
+    text.replace(text.find(kSlot), kSlot.size(), chunks);
+    return text;
+}
+
+} // namespace
+
+TEST_CASE("Tiled: an infinite map's chunks become one grid per layer, from its top-left chunk",
+          "[assets][tiled][infinite]") {
+    Files files;
+    const Result<TiledMap> loaded = parse(infiniteMap(kGroundChunks), files);
+    REQUIRE(loaded.has_value());
+    const TiledMap& map = loaded.value();
+    CHECK(map.infinite);
+    CHECK(map.size == UVec2{30, 20}); // the size Tiled keeps for the map
+    REQUIRE(map.tileLayers.size() == 3);
+
+    // From (-2, -2) to (3, 1), with no tiles where no chunk is.
+    const TiledTileLayer& ground = map.tileLayers[0];
+    CHECK(ground.start == IVec2{-2, -2});
+    CHECK(ground.size == UVec2{6, 4});
+    CHECK(ground.gids == std::vector<u32>{1, 2, 0, 0, 0, 0, //
+                                          3, 4, 0, 0, 0, 0, //
+                                          0, 0, 0, 0, 5, 0, //
+                                          0, 0, 0, 0, 0, 6});
+    CHECK(ground.gid(4, 2) == 5); // Tiled's tile (2, 0)
+
+    // The layer's encoding and compression hold for its chunks.
+    const TiledTileLayer* decor = map.findTileLayer("decor");
+    REQUIRE(decor != nullptr);
+    CHECK(decor->start == IVec2{0, 0});
+    CHECK(decor->size == UVec2{2, 2});
+    CHECK(decor->gids == std::vector<u32>{7, 0, 0, 8});
+
+    const TiledTileLayer* empty = map.findTileLayer("empty");
+    REQUIRE(empty != nullptr);
+    CHECK(empty->size == UVec2{0, 0});
+    CHECK(empty->gids.empty());
+
+    // A finite map's layers start at (0, 0).
+    CHECK(parse(kLevel, files).value().tileLayers[0].start == IVec2{0, 0});
+}
+
+TEST_CASE("Tiled: broken chunks of an infinite map name the layer and the tile",
+          "[assets][tiled][infinite]") {
+    const auto fails = [](std::string_view chunks, ErrorCode code, std::string_view expected) {
+        const Error error = parseError(infiniteMap(chunks));
+        CHECK(error.code == code);
+        CHECK_THAT(error.message, ContainsSubstring(std::string(expected)));
+    };
+    // Errors of tiles use Tiled's tile coordinates, also left of and above (0, 0).
+    fails(R"([{"data":[99, 0, 0, 0], "height":2, "width":2, "x":-2, "y":-2}])", ErrorCode::InvalidData,
+          "layer 'ground': tile (-2, -2) has id 99, which is in no tileset");
+    fails(R"([{"data":[1, 2, 3], "height":2, "width":2, "x":-2, "y":-2}])", ErrorCode::InvalidData,
+          "layer 'ground': chunk (-2, -2): 'data' has 3 tiles, not 4 (2x2)");
+    fails(R"([{"data":[1, 2, 3, 4], "height":2, "width":2, "x":0, "y":0},
+              {"data":[1, 2, 3, 4], "height":2, "width":2, "x":1, "y":1}])",
+          ErrorCode::InvalidData, "layer 'ground': chunk (1, 1) overlaps another chunk at tile (1, 1)");
+    fails(R"([{"data":[1], "height":1, "width":1, "x":16777217, "y":0}])", ErrorCode::InvalidData,
+          "layer 'ground': chunk 0: 'x' is 16777217, outside");
+    // Two tiles 2^25 apart would need a grid of 2^25 tiles between them.
+    fails(R"([{"data":[1], "height":1, "width":1, "x":-16777216, "y":0},
+              {"data":[2], "height":1, "width":1, "x":16777215, "y":0}])",
+          ErrorCode::Unsupported,
+          "layer 'ground': its chunks span 33554432x1 tiles from tile (-16777216, 0)");
 }
 
 // ---- Wang sets (#729) -------------------------------------------------------------------------------------
