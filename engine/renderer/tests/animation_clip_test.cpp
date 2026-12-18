@@ -45,7 +45,7 @@ struct Fixture {
         const std::vector<u8> texels(usize{80} * 16 * 4, 255);
         files.addFile("/game/assets/hero.png", test::writePng(80, 16, test::PngColor::Rgba, texels));
         for (const std::string_view name :
-             {"hero.aseprite.json", "hero.sheet.json", "walk.anim.json", "walk_tag.anim.json"}) {
+             {"hero.aseprite.json", "hero.tsheet", "walk.tanim", "walk_tag.tanim"}) {
             add(name, sample(name));
         }
         REQUIRE(registerAssetLoaders(registry, *device));
@@ -75,7 +75,7 @@ usize errorsMentioning(const test::LogCapture& logs, std::string_view text) {
 
 TEST_CASE("Animation clips: a clip file picks frames of its sheet by prefix", "[renderer][animation_clip]") {
     Fixture fixture;
-    const assets::Asset<AnimationClip> walk = fixture.clip("walk.anim.json");
+    const assets::Asset<AnimationClip> walk = fixture.clip("walk.tanim");
     REQUIRE(walk.isLoaded());
     CHECK(walk.get().frames == std::vector<u32>{0, 1, 2, 3, 4});
     CHECK(walk.get().durations.empty());
@@ -83,6 +83,17 @@ TEST_CASE("Animation clips: a clip file picks frames of its sheet by prefix", "[
     CHECK(walk.get().mode == AnimationMode::Loop);
     REQUIRE(walk.get().sheet.isLoaded());
     CHECK(walk.get().sheet.get().regions().size() == 5);
+}
+
+TEST_CASE("Animation clips: sheet and clip files named before ADR-0039 still load",
+          "[renderer][animation_clip]") {
+    Fixture fixture;
+    fixture.add("old.sheet.json", sample("hero.tsheet"));
+    fixture.add("old.anim.json", R"({"sheet": "old.sheet.json", "frames": [1, 0], "fps": 4})");
+    const assets::Asset<AnimationClip> old = fixture.clip("old.anim.json");
+    REQUIRE(old.isLoaded());
+    CHECK(old.get().frames == std::vector<u32>{1, 0});
+    CHECK(old.get().sheet.isLoaded());
 }
 
 TEST_CASE("Animation clips: an Aseprite export is a sheet whose frame tags are clips",
@@ -119,38 +130,38 @@ TEST_CASE("Animation clips: an Aseprite export is a sheet whose frame tags are c
 TEST_CASE("Animation clips: a clip file takes a sheet's tag, and may retime it",
           "[renderer][animation_clip]") {
     Fixture fixture;
-    const assets::Asset<AnimationClip> walk = fixture.clip("walk_tag.anim.json");
+    const assets::Asset<AnimationClip> walk = fixture.clip("walk_tag.tanim");
     REQUIRE(walk.isLoaded());
     CHECK(walk.get().frames == std::vector<u32>{2, 3, 4});
     CHECK(walk.get().durations == std::vector<f32>{0.1F, 0.15F, 0.25F});
     CHECK(walk.get().mode == AnimationMode::PingPong);
 
-    fixture.add("fast.anim.json", R"({"sheet": "hero.aseprite.json", "tag": "walk", "fps": 20})");
-    const assets::Asset<AnimationClip> fast = fixture.clip("fast.anim.json");
+    fixture.add("fast.tanim", R"({"sheet": "hero.aseprite.json", "tag": "walk", "fps": 20})");
+    const assets::Asset<AnimationClip> fast = fixture.clip("fast.tanim");
     REQUIRE(fast.isLoaded());
     CHECK(fast.get().durations.empty());
     CHECK(fast.get().fps == Approx(20.0F));
 
-    fixture.add("listed.anim.json",
-                R"({"sheet": "hero.sheet.json", "frames": [1, 3, 1], "durations": [50, 100, 200],
+    fixture.add("listed.tanim",
+                R"({"sheet": "hero.tsheet", "frames": [1, 3, 1], "durations": [50, 100, 200],
                     "mode": "once"})");
-    const assets::Asset<AnimationClip> listed = fixture.clip("listed.anim.json");
+    const assets::Asset<AnimationClip> listed = fixture.clip("listed.tanim");
     REQUIRE(listed.isLoaded());
     CHECK(listed.get().frames == std::vector<u32>{1, 3, 1});
     CHECK(listed.get().durations == std::vector<f32>{0.05F, 0.1F, 0.2F});
     CHECK(listed.get().mode == AnimationMode::Once);
 
-    fixture.add("all.anim.json", R"({"sheet": "hero.sheet.json"})");
-    CHECK(fixture.clip("all.anim.json").get().frames.size() == 5);
+    fixture.add("all.tanim", R"({"sheet": "hero.tsheet"})");
+    CHECK(fixture.clip("all.tanim").get().frames.size() == 5);
 }
 
 TEST_CASE("Animation clips: a changed clip file reloads in place", "[renderer][animation_clip][hot_reload]") {
     Fixture fixture;
-    const assets::Asset<AnimationClip> walk = fixture.clip("walk.anim.json");
+    const assets::Asset<AnimationClip> walk = fixture.clip("walk.tanim");
     REQUIRE(walk.isLoaded());
     const AnimationClip* const address = &walk.get();
 
-    fixture.add("walk.anim.json", R"({"sheet": "hero.sheet.json", "frames": [0, 1], "fps": 24})");
+    fixture.add("walk.tanim", R"({"sheet": "hero.tsheet", "frames": [0, 1], "fps": 24})");
     static_cast<void>(fixture.registry.reloadChanged()); // changed: settles first
     CHECK(fixture.registry.reloadChanged() == 1);
     CHECK(&walk.get() == address);
@@ -159,7 +170,7 @@ TEST_CASE("Animation clips: a changed clip file reloads in place", "[renderer][a
     CHECK(walk.get().frames == std::vector<u32>{0, 1});
 
     // A broken edit keeps what the clip had.
-    fixture.add("walk.anim.json", R"({"sheet": "hero.sheet.json", "fps": -1})");
+    fixture.add("walk.tanim", R"({"sheet": "hero.tsheet", "fps": -1})");
     static_cast<void>(fixture.registry.reloadChanged());
     CHECK(fixture.registry.reloadChanged() == 0);
     CHECK(walk.get().fps == Approx(24.0F));
@@ -167,9 +178,9 @@ TEST_CASE("Animation clips: a changed clip file reloads in place", "[renderer][a
 
 TEST_CASE("Animation clips: sheet files reload in place too", "[renderer][animation_clip][hot_reload]") {
     Fixture fixture;
-    const assets::Asset<SpriteSheet> sheet = fixture.registry.load<SpriteSheet>("assets://hero.sheet.json");
+    const assets::Asset<SpriteSheet> sheet = fixture.registry.load<SpriteSheet>("assets://hero.tsheet");
     REQUIRE(sheet.isLoaded());
-    fixture.add("hero.sheet.json", R"({"texture": "hero.png", "grid": {"cellSize": [8, 8]}})");
+    fixture.add("hero.tsheet", R"({"texture": "hero.png", "grid": {"cellSize": [8, 8]}})");
     static_cast<void>(fixture.registry.reloadChanged());
     CHECK(fixture.registry.reloadChanged() == 1);
     CHECK(sheet.get().regions().size() == 20);
@@ -183,20 +194,20 @@ TEST_CASE("Animation clips: malformed files fail once, naming the reason", "[ren
     const std::vector<Case> cases{
         {R"([1])", "holds an object"},
         {R"({"fps": 4})", "'sheet' must be a string"},
-        {R"({"sheet": "missing.sheet.json"})", "could not be loaded"},
-        {R"({"sheet": "hero.sheet.json", "frames": [9]})", "region indices"},
-        {R"({"sheet": "hero.sheet.json", "frames": []})", "region indices"},
-        {R"({"sheet": "hero.sheet.json", "prefix": "swim"})", "starts with 'swim'"},
+        {R"({"sheet": "missing.tsheet"})", "could not be loaded"},
+        {R"({"sheet": "hero.tsheet", "frames": [9]})", "region indices"},
+        {R"({"sheet": "hero.tsheet", "frames": []})", "region indices"},
+        {R"({"sheet": "hero.tsheet", "prefix": "swim"})", "starts with 'swim'"},
         {R"({"sheet": "hero.aseprite.json", "tag": "swim"})", "no tag 'swim'"},
-        {R"({"sheet": "hero.sheet.json", "prefix": "step", "frames": [0]})", "at most one"},
-        {R"({"sheet": "hero.sheet.json", "mode": "twice"})", "'mode'"},
-        {R"({"sheet": "hero.sheet.json", "durations": [100]})", "'durations'"},
+        {R"({"sheet": "hero.tsheet", "prefix": "step", "frames": [0]})", "at most one"},
+        {R"({"sheet": "hero.tsheet", "mode": "twice"})", "'mode'"},
+        {R"({"sheet": "hero.tsheet", "durations": [100]})", "'durations'"},
     };
     for (const Case& broken : cases) {
         Fixture fixture;
         test::LogCapture logs;
-        fixture.add("broken.anim.json", broken.json);
-        const assets::Asset<AnimationClip> clip = fixture.clip("broken.anim.json");
+        fixture.add("broken.tanim", broken.json);
+        const assets::Asset<AnimationClip> clip = fixture.clip("broken.tanim");
         INFO(broken.json);
         CHECK_FALSE(clip.isReady());
         CHECK(errorsMentioning(logs, broken.reason) >= 1);

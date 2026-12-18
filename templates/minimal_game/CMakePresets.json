@@ -28,6 +28,15 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }
+    },
+    {
+      "name": "export",
+      "displayName": "Export",
+      "description": "Release, with the assets packed into assets.tpak",
+      "inherits": "release",
+      "cacheVariables": {
+        "MINIMAL_GAME_EXPORT": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -38,6 +47,10 @@
     {
       "name": "release",
       "configurePreset": "release"
+    },
+    {
+      "name": "export",
+      "configurePreset": "export"
     }
   ],
   "workflowPresets": [
@@ -64,6 +77,19 @@
         {
           "type": "build",
           "name": "release"
+        }
+      ]
+    },
+    {
+      "name": "export",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "export"
+        },
+        {
+          "type": "build",
+          "name": "export"
         }
       ]
     }

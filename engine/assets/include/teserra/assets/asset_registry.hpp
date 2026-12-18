@@ -142,10 +142,11 @@ protected:
 
 } // namespace detail
 
-/// How an asset file is imported, from the optional sidecar `<file>.asset.json` next to it
-/// (docs/architecture/assets.md#import-settings). Without a sidecar every field has its default.
+/// How an asset file is imported, from the optional sidecar `<file>.tmeta` next to it
+/// (docs/architecture/assets.md#import-settings). Without a sidecar every field has its default. A sidecar
+/// named `<file>.asset.json`, the name before docs/adr/0039, is read when there is no `.tmeta`.
 ///
-///     {"srgb": false, "mipmaps": true}        // assets://textures/normals.png.asset.json
+///     {"srgb": false, "mipmaps": true}        // assets://textures/normals.png.tmeta
 struct AssetImportSettings {
     /// Color textures are sRGB; data (normal maps, masks) is linear: "srgb": false.
     bool srgb = true;
@@ -157,7 +158,7 @@ struct AssetImportSettings {
     friend bool operator==(const AssetImportSettings&, const AssetImportSettings&) = default;
 };
 
-/// The virtual path of the import-settings sidecar of `virtualPath`: "<virtualPath>.asset.json".
+/// The virtual path of the import-settings sidecar of `virtualPath`: "<virtualPath>.tmeta".
 [[nodiscard]] std::string importSettingsPath(std::string_view virtualPath);
 
 /// Parses the content of a sidecar at `sidecarPath` (for messages). Errors: InvalidData for malformed JSON

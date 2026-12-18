@@ -553,7 +553,7 @@ TEST_CASE("The format of the render components is the golden file", "[scene][sce
 
     const std::string saved = write(world, countingIds(&registry.assets));
     const std::filesystem::path path =
-        std::filesystem::path(TESERRA_SCENE_GOLDEN_DIR) / "scene_v1_render.scene.json";
+        std::filesystem::path(TESERRA_SCENE_GOLDEN_DIR) / "scene_v1_render.tscene";
     if (updateRenderGoldens()) {
         std::ofstream(path, std::ios::binary) << saved;
         return;
