@@ -23,12 +23,12 @@ namespace {
 
 constexpr std::string_view kLevelV1 = R"({"version": 1, "entities": [
   {"id": "a", "components": {"Transform": {"position": [1, 0, 0]}}},
-  {"id": "c", "prefab": "assets://goblin.prefab.json", "components": {"Transform": {"position": [5, 0, 0]}}}]})";
+  {"id": "c", "prefab": "assets://goblin.tprefab", "components": {"Transform": {"position": [5, 0, 0]}}}]})";
 
 constexpr std::string_view kLevelV2 = R"({"version": 1, "entities": [
   {"id": "a", "components": {"Transform": {"position": [3, 0, 0]}}},
   {"id": "b", "components": {"Transform": {"position": [4, 0, 0]}}},
-  {"id": "c", "prefab": "assets://goblin.prefab.json", "components": {"Transform": {"position": [5, 0, 0]}}}]})";
+  {"id": "c", "prefab": "assets://goblin.tprefab", "components": {"Transform": {"position": [5, 0, 0]}}}]})";
 
 constexpr std::string_view kGoblinV1 = R"({"version": 1, "root": "1", "entities": [
   {"id": "1", "components": {"Transform": {}}},
@@ -58,19 +58,19 @@ TEST_CASE("App: an edited scene file and an edited prefab show while the game ru
     platform->setFrameTimes({std::chrono::milliseconds{100}});
     test::MemoryFileSystem& files =
         platform->useFileSystem(std::make_unique<test::MemoryFileSystem>("/game"));
-    files.addTextFile("/game/assets/level.scene.json", kLevelV1);
-    files.addTextFile("/game/assets/goblin.prefab.json", kGoblinV1);
+    files.addTextFile("/game/assets/level.tscene", kLevelV1);
+    files.addTextFile("/game/assets/goblin.tprefab", kGoblinV1);
     App app({.title = "Scene reload test", .backend = rhi::Backend::Null, .hotReload = {.enabled = true}},
             std::move(platform));
     REQUIRE(app.isInitialized());
 
     Scene& level = app.scenes().create("level");
-    const assets::Asset<SceneFile> file = app.assets().load<SceneFile>("assets://level.scene.json");
+    const assets::Asset<SceneFile> file = app.assets().load<SceneFile>("assets://level.tscene");
     REQUIRE(file.isLoaded());
     const SceneReadOptions options{.assets = &app.assets()};
     Result<SceneLoad> loaded = readScene(level.world(), app.sceneSchema(), file.get().json, options);
     REQUIRE(loaded.has_value());
-    app.watchSceneFile(level, "assets://level.scene.json", std::move(*loaded));
+    app.watchSceneFile(level, "assets://level.tscene", std::move(*loaded));
     const ecs::Entity a = withId(level.world(), 0xa);
     const ecs::Entity goblin = withId(level.world(), 0xc);
     REQUIRE_FALSE(a.isNull());
@@ -80,8 +80,8 @@ TEST_CASE("App: an edited scene file and an edited prefab show while the game ru
     bool prefabShown = false;
     const int exitCode = app.run({.update = [&](App& self, f32) {
         if (self.frameCount() == 1) {
-            files.addTextFile("/game/assets/level.scene.json", kLevelV2);
-            files.addTextFile("/game/assets/goblin.prefab.json", kGoblinV2);
+            files.addTextFile("/game/assets/level.tscene", kLevelV2);
+            files.addTextFile("/game/assets/goblin.tprefab", kGoblinV2);
         }
         ecs::World& world = level.world();
         const ecs::Entity a2 = withId(world, 0xa);

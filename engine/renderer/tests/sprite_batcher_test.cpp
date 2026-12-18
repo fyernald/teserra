@@ -59,6 +59,17 @@ TEST_CASE("Sprite sort keys order layers, then depth, then texture and blend", "
     CHECK(key(sprite(texture(1))) != key(additive));
 }
 
+TEST_CASE("Draw order keys order layers, then depth, and lead the sprite sort keys", "[renderer][sprites]") {
+    CHECK(drawOrderKey(-2, 5.0F) < drawOrderKey(-1, -5.0F));
+    CHECK(drawOrderKey(0, -3.5F) < drawOrderKey(0, -1.0F));
+    CHECK(drawOrderKey(0, 0.25F) < drawOrderKey(0, 8.0F));
+    CHECK(drawOrderKey(0, 1.0F) == drawOrderKey(0, 1.0F));
+    // The draw order key fills the low 40 bits; a sprite's sort key puts its batch id under it.
+    CHECK(drawOrderKey(32767, 1.0e30F) >> 40U == 0);
+    const SpriteDrawItem item = sprite(texture(7), 3, -2.0F);
+    CHECK(spriteSortKey(item) >> 24U == drawOrderKey(3, -2.0F));
+}
+
 TEST_CASE("Sorted sprites make one batch per texture in a layer", "[renderer][sprites]") {
     // 1000 sprites over 16 textures, interleaved, in one layer: 16 batches, one per texture.
     std::vector<SpriteDrawItem> sprites;

@@ -15,6 +15,12 @@
 //   const std::optional<u32> hand = skeleton.findJoint("hand.R");
 //   const Mat4 inModel = skeleton.joints[*hand];                         // after the skeleton system ran
 //
+// A SkeletalPlayer plays a clip on the entity's skeleton with the timing, speed, events and crossfades of an
+// AnimationPlayer, and an Animator state can name a skeletal clip, so a character's state machine does not
+// care which kind of clip it plays:
+//
+//   level.add<SkeletalPlayer>(entity, SkeletalPlayer{std::make_shared<SkeletalClip>(*run)});
+//
 // Needs the assets module (the model is a glTF asset).
 
 #include <teserra/assets/asset_registry.hpp>
@@ -25,9 +31,11 @@
 #include <teserra/ecs/type_key.hpp>
 #include <teserra/scene/property_animation.hpp>
 
+#include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace teserra::ecs {
@@ -109,11 +117,90 @@ struct Skeleton {
     const assets::GltfModel* bound = nullptr;
 };
 
+/// Mixes two poses of one model joint by joint into `out`: `weight` 0 is `from`, 1 is `to`. Translations and
+/// scales are interpolated linearly and rotations spherically, the shorter way round. The three must have the
+/// same size; `out` may be `from` or `to`.
+void blendPoses(std::span<const JointPose> from, std::span<const JointPose> to, f32 weight,
+                std::span<JointPose> out) noexcept;
+
 /// Works out each joint's transform in the model's space into `joints`: a joint's parent's transform (or, for
 /// a root, none), then the nodes between them (GltfJoint::parentOffset), then the joint's own pose. `pose`
 /// and `joints` must have a place for each of the model's joints.
 void poseJoints(const assets::GltfModel& model, std::span<const JointPose> pose,
                 std::span<Mat4> joints) noexcept;
+
+/// Plays a skeletal clip on the Skeleton of its entity, as an AnimationPlayer plays a property clip: the same
+/// clock, speed, events (AnimationEvent), end (ClipFinished) and crossfade. The clip's model must be the
+/// skeleton's; a clip of another model, or a skeleton whose model is not ready yet, is not posed (the clock
+/// still runs).
+struct SkeletalPlayer {
+    /// The clip that plays; null plays nothing and leaves the pose alone.
+    std::shared_ptr<const SkeletalClip> clip{};
+    /// Seconds into the clip.
+    f32 time = 0.0F;
+    /// Multiplies the scene's game time; negative plays backwards.
+    f32 speed = 1.0F;
+    /// Whether the clock runs: false once a clip that does not loop reached its end, or after pause().
+    bool playing = true;
+
+    /// Starts the clip over from its start (its end, playing backwards).
+    void play() noexcept {
+        time = speed < 0.0F && clip != nullptr ? clip->duration() : 0.0F;
+        playing = true;
+        started = false;
+    }
+    /// Stops the clock; the pose holds.
+    void pause() noexcept { playing = false; }
+    /// Runs the clock again from where it stopped.
+    void resume() noexcept { playing = true; }
+    /// Jumps to `seconds` (the next update shows it, even paused).
+    void seek(f32 seconds) noexcept {
+        time = seconds;
+        dirty = true;
+    }
+
+    /// A clip that is fading out while `clip` fades in: it plays on at its own pace for `blendSeconds`, and
+    /// the two poses are blended joint by joint (blendPoses). Set by the Animator, or by a game that blends
+    /// by hand.
+    std::shared_ptr<const SkeletalClip> blendFrom{};
+    /// Seconds into the clip that fades out.
+    f32 blendFromTime = 0.0F;
+    /// The speed of the clip that fades out.
+    f32 blendFromSpeed = 1.0F;
+    /// How long the fade lasts.
+    f32 blendSeconds = 0.0F;
+    /// How long it has lasted so far.
+    f32 blendElapsed = 0.0F;
+
+    /// Fades into `next` over `seconds` from the clip that plays now, starting `next` from its beginning.
+    void crossfadeTo(std::shared_ptr<const SkeletalClip> next, f32 seconds) {
+        blendFrom = seconds > 0.0F ? clip : nullptr;
+        blendFromTime = time;
+        blendFromSpeed = speed;
+        blendSeconds = seconds;
+        blendElapsed = 0.0F;
+        clip = std::move(next);
+        play();
+    }
+
+    /// For the system: a seek or a clip that was not shown yet.
+    bool dirty = true;
+    /// For the system: whether the clip began, so that its events at time 0 go off once.
+    bool started = false;
+    /// For the system: the model the skeleton's pose was last written for.
+    const assets::GltfModel* posed = nullptr;
+    /// For the system: the pose of the clip that fades out, sized once per model.
+    std::vector<JointPose> fadingPose{};
+};
+
+/// The skeletal animation system's name in the scene's schedule, for `before()` and `after()`.
+inline constexpr std::string_view kSkeletalAnimationSystemName = "teserra.skeletal_animation";
+
+/// Advances every SkeletalPlayer by the scene's game time and writes its clip's pose into the entity's
+/// Skeleton (blended during a crossfade), sizing a skeleton whose model became ready first so that the first
+/// frame is already posed. Registered by Scene in Update, after the Animator, so the skeleton system sees the
+/// pose in PostUpdate.
+void skeletalAnimationSystem(ecs::SystemContext& context);
 
 /// The skeleton system's name in the scene's schedule, for `before()` and `after()`.
 inline constexpr std::string_view kSkeletonSystemName = "teserra.skeleton";
@@ -125,3 +212,4 @@ void skeletonSystem(ecs::SystemContext& context);
 } // namespace teserra::scene
 
 TESERRA_COMPONENT(teserra::scene::Skeleton, "Skeleton");
+TESERRA_COMPONENT(teserra::scene::SkeletalPlayer, "SkeletalPlayer");

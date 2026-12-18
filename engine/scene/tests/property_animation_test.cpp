@@ -290,13 +290,13 @@ TEST_CASE("AnimationPlayer: a clip file is read when it is ready, and again when
           "[scene][animation][assets]") {
     const test::LogCapture logs;
     test::MemoryFileSystem files;
-    files.addTextFile("/game/door.clip.json", R"({"version": 1, "tracks": [{"target": "Transform.position",
+    files.addTextFile("/game/door.tclip", R"({"version": 1, "tracks": [{"target": "Transform.position",
         "keys": [{"t": 0, "v": [1, 0, 0]}]}]})");
     assets::MountTable mounts{files};
     REQUIRE(mounts.mount("assets", "/game"));
     assets::AssetRegistry registry{{.mounts = &mounts}};
     registry.registerLoader<ClipFile>(std::make_unique<ClipFileLoader>());
-    const assets::Asset<ClipFile> file = registry.load<ClipFile>("assets://door.clip.json");
+    const assets::Asset<ClipFile> file = registry.load<ClipFile>("assets://door.tclip");
     REQUIRE(file.isLoaded());
 
     Level level;
@@ -306,7 +306,7 @@ TEST_CASE("AnimationPlayer: a clip file is read when it is ready, and again when
     static_cast<void>(level.step(0.1F));
     CHECK(level.scene.world().get<Transform>(door).position.x == Approx(1.0F)); // read from the file
 
-    files.addTextFile("/game/door.clip.json", R"({"version": 1, "tracks": [{"target": "Transform.position",
+    files.addTextFile("/game/door.tclip", R"({"version": 1, "tracks": [{"target": "Transform.position",
         "keys": [{"t": 0, "v": [7, 0, 0]}]}]})");
     REQUIRE(registry.reload(file.id()).has_value());
     static_cast<void>(level.step(0.1F));
@@ -314,12 +314,12 @@ TEST_CASE("AnimationPlayer: a clip file is read when it is ready, and again when
           Approx(7.0F)); // the new clip, without a call
 
     // A file that is JSON but a bad clip leaves the clip that plays.
-    files.addTextFile("/game/door.clip.json",
+    files.addTextFile("/game/door.tclip",
                       R"({"version": 1, "tracks": [{"target": "Transform.nowhere", "keys": []}]})");
     REQUIRE(registry.reload(file.id()).has_value());
     static_cast<void>(level.step(0.1F));
     CHECK(level.scene.world().get<Transform>(door).position.x == Approx(7.0F));
     // A file that is not JSON is refused by the loader, and the asset keeps its text.
-    files.addTextFile("/game/door.clip.json", "{oops");
+    files.addTextFile("/game/door.tclip", "{oops");
     CHECK_FALSE(registry.reload(file.id()).has_value());
 }
