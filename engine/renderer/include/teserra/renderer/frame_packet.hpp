@@ -12,11 +12,13 @@
 #include <teserra/renderer/sprite_vertex.hpp>
 #include <teserra/rhi/handles.hpp>
 
+#include <numbers>
 #include <optional>
 #include <vector>
 
 namespace teserra::renderer {
 
+class GpuParticlePool;
 class MaterialInstance;
 
 /// A camera that renders this frame.
@@ -130,6 +132,69 @@ struct MeshDrawItem {
     f32 sortDepth = 0.0F;
 };
 
+/// What a GPU particle emitter does this frame (ADR-0043): how many particles it spawns and how, and how far
+/// its particles move. The values mean what the fields of the same names of scene::ParticleEmitter mean.
+struct GpuParticleEmission {
+    /// Particles spawned this frame; those past the pool's free slots are dropped.
+    u32 spawnCount = 0;
+    /// Seconds the particles age and move this frame; 0 holds them where they are.
+    f32 deltaTime = 0.0F;
+    /// Varies the frame's random values; give each frame and emitter a different one.
+    u32 seed = 1;
+    /// Where particles spawn, in the space they live in: the emitter's world position for particles in the
+    /// world, zero for particles in the emitter's own space.
+    Vec2 origin{0.0F};
+    /// The turn in radians of the direction and the spawn box: the emitter's rotation for particles in the
+    /// world, zero for particles in its own space.
+    f32 turn = 0.0F;
+    /// Seconds a particle lives, plus or minus up to lifetimeJitter.
+    f32 lifetime = 1.0F;
+    /// How far a particle's lifetime may be from `lifetime`, in seconds.
+    f32 lifetimeJitter = 0.0F;
+    /// Units a second at spawn, plus or minus up to speedJitter.
+    f32 speed = 1.0F;
+    /// How far a particle's speed may be from `speed`, in units a second.
+    f32 speedJitter = 0.0F;
+    /// The direction of emission in radians, 0 along +x.
+    f32 direction = 0.0F;
+    /// The width in radians of the cone around `direction`; 2 pi emits in every direction.
+    f32 spread = 2.0F * std::numbers::pi_v<f32>;
+    /// Half extents of the box around the origin that particles spawn in.
+    Vec2 spawnArea{0.0F};
+    /// Acceleration in units a second squared.
+    Vec2 gravity{0.0F};
+    /// The share of velocity lost per second, 0 to 1.
+    f32 drag = 0.0F;
+    /// A particle's turn at spawn in radians, plus or minus up to startAngleJitter.
+    f32 startAngle = 0.0F;
+    /// How far a particle's turn at spawn may be from `startAngle`, in radians.
+    f32 startAngleJitter = 0.0F;
+    /// How fast a particle turns, in radians a second, plus or minus up to angularVelocityJitter.
+    f32 angularVelocity = 0.0F;
+    /// How far a particle's turning speed may be from `angularVelocity`, in radians a second.
+    f32 angularVelocityJitter = 0.0F;
+};
+
+/// A GPU particle emitter to simulate and draw this frame (docs/architecture/renderer.md#gpu-particles): the
+/// sprite pass steps its pool on the GPU, then draws its live particles with one indirect draw, after the
+/// sprites and meshes of its layer and under higher layers. Its particles are not sorted among themselves.
+struct GpuParticleDrawItem {
+    /// The particles' storage on the GPU, which the caller keeps alive while items use it. A pool is stepped
+    /// once a frame: a second item with the same pool draws it again and spawns nothing.
+    GpuParticlePool* pool = nullptr;
+    /// What the pool spawns and how far its particles move this frame.
+    GpuParticleEmission emission{};
+    /// Places the particles' space in the world: the identity for particles in the world, the emitter's
+    /// transform for particles in its own space.
+    Mat4 world{1.0F};
+    /// The image of every particle, sampled with the sprite filter.
+    rhi::TextureHandle texture{};
+    /// How the particles blend over what is drawn under them.
+    SpriteBlend blend = SpriteBlend::Additive;
+    /// The particles draw over the sprites, chunks and meshes of this layer and lower ones.
+    i16 layer = 0;
+};
+
 /// The render data of one frame. Reuse one packet from frame to frame and clear() it: the vectors keep
 /// their capacity, so a steady-state frame allocates nothing.
 struct FramePacket {
@@ -145,6 +210,8 @@ struct FramePacket {
     std::vector<SpriteVertex> meshVertices;
     /// The indices of `meshes`.
     std::vector<u32> meshIndices;
+    /// Drawn by layer, after the sprites of their layer; items of the same layer keep their order.
+    std::vector<GpuParticleDrawItem> gpuParticles;
     /// Debug lines in world space, two vertices each (DebugDrawList), drawn over everything by the debug
     /// pass.
     std::vector<DebugVertex> debugLines;
@@ -187,6 +254,7 @@ struct FramePacket {
         meshes.clear();
         meshVertices.clear();
         meshIndices.clear();
+        gpuParticles.clear();
         debugLines.clear();
         uiSprites.clear();
         uiView.reset();
