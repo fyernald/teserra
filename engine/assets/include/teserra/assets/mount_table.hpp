@@ -7,6 +7,7 @@
 //   (void)mounts.mount("assets", "C:/Games/Hunt/assets");
 //   mounts.resolve("assets://sprites/hero.png");    // "C:/Games/Hunt/assets/sprites/hero.png"
 //   mounts.readFile("assets://sprites/hero.png");   // its bytes
+//   mounts.openRead("assets://music/cave.ogg");     // a reader of parts of it (streamed music)
 //   mounts.resolve("assets://../save.dat");          // InvalidArgument: ".." cannot leave the mount
 //
 // A mount point has an ordered list of sources, each a directory or a pack file (ADR-0035). Reads look
@@ -96,6 +97,13 @@ public:
     /// The whole content of the file at `virtualPath`, from the source asked first that has it. Its errors
     /// name the virtual path; when no source has the file, the error is the one of the source added first.
     [[nodiscard]] Result<std::vector<std::byte>> readFile(std::string_view virtualPath) const;
+
+    /// The file at `virtualPath` opened for reads at any offset, from the source asked first that has it.
+    /// For files read in parts while they are used, such as music streamed from disk (ADR-0040). A pack
+    /// entry is read from the pack's file when it is stored as it is, and from memory when it is compressed.
+    /// Its errors name the virtual path; when no source has the file, the error is the one of the source
+    /// added first.
+    [[nodiscard]] Result<std::unique_ptr<platform::FileReader>> openRead(std::string_view virtualPath) const;
 
     /// Replaces the content of the file at `virtualPath` with `bytes` in directory():
     /// FileSystem::writeFile(), which writes `<file>.tmp` first and replaces the file with it. The directory

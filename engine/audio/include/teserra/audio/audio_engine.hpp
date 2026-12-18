@@ -39,6 +39,10 @@ struct AudioEngineConfig {
     u32 maxVoices = 32;
     /// The seed of the pitch and volume variations (PlayParams), so a run can be repeated.
     u32 seed = 0x2545F491U;
+    /// How far ahead a voice of a clip streamed from disk decodes, in milliseconds (50 to 10000): the most
+    /// time the disk may stall without a gap, and the memory of each such voice (a second of 48 kHz stereo
+    /// is 384 KB). The streaming thread tops the buffers up four times per this time.
+    u32 streamBufferMilliseconds = 500;
 };
 
 /// A volume group that voices play into: Music and Effects feed Master, so players can turn the music down
@@ -124,8 +128,10 @@ struct VoiceInfo {
 ///     engine->update();                                             // once per frame
 ///     engine->stop(voice);
 ///
-/// Starting a voice allocates a little (miniaudio's node for it, and a decoder for a streamed clip); a
-/// playing voice does not.
+/// Starting a voice allocates a little (miniaudio's node for it, a decoder for a streamed clip, and the
+/// buffer of a clip streamed from disk); a playing voice does not. Clips streamed from disk are read and
+/// decoded on the engine's own streaming thread, a buffer ahead of the mix (ADR-0040); an offline mix reads
+/// them while it renders, on the thread that calls render().
 class AudioEngine {
 public:
     /// Opens the default sound device, or prepares an offline mix. DeviceFailure when there is no device
@@ -228,11 +234,16 @@ public:
     /// A bus's echo share, as last set (and kept in range).
     [[nodiscard]] f32 busEchoWet(Bus bus) const noexcept;
 
+    /// Frames of silence mixed in place of voices streamed from disk because their buffer was empty: the disk
+    /// was slower than the music. 0 on a healthy machine; for a debug view and tests.
+    [[nodiscard]] u64 streamUnderrunFrames() const noexcept;
+
     /// Reclaims the voices that ended, which makes their handles stale. Call it once per frame.
     void update();
 
     /// Mixes the next `frames.size() / channels()` frames into `frames`, interleaved. Offline output only
-    /// (asserted); `frames` holds whole frames (asserted).
+    /// (asserted); `frames` holds whole frames (asserted). Voices streamed from disk are read as it mixes, in
+    /// steps of a quarter of their buffer, so they keep up at a pitch up to 2.
     void render(std::span<f32> frames);
 
 private:
