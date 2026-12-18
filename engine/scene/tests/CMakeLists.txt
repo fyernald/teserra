@@ -5,7 +5,7 @@ endif()
 
 set(scene_assets_tests "")
 if(TARGET teserra_assets)
-    set(scene_assets_tests animator_file_test.cpp animator_test.cpp behavior_tree_file_test.cpp dialogue_test.cpp localization_test.cpp prefab_test.cpp property_animation_test.cpp terrain_wang_test.cpp scene_file_test.cpp)
+    set(scene_assets_tests animator_file_test.cpp animator_test.cpp behavior_tree_file_test.cpp dialogue_test.cpp localization_test.cpp prefab_test.cpp property_animation_test.cpp skeleton_test.cpp terrain_wang_test.cpp scene_file_test.cpp)
 endif()
 
 set(scene_audio_tests "")

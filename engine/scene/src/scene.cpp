@@ -19,6 +19,7 @@
 #if TESERRA_HAS_ASSETS
 #include <teserra/scene/animator.hpp>
 #include <teserra/scene/property_animation.hpp>
+#include <teserra/scene/skeleton.hpp>
 #endif
 #include <teserra/scene/timers.hpp>
 #include <teserra/scene/transform.hpp>
@@ -89,6 +90,9 @@ Scene::Scene(std::string name)
         .readsResource<Time>()
         .sendsEvents<ClipFinished>()
         .sendsEvents<AnimationEvent>();
+    // After the clips of Update have posed the skeletons, so skinning sees this frame's pose.
+    m_schedule.add(ecs::Phase::PostUpdate, std::string(kSkeletonSystemName), skeletonSystem)
+        .writes<Skeleton>();
 #endif
     // First in Update, with the tweens, so the game's own Update systems see this frame's TimerFinished
     // events.

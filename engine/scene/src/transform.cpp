@@ -13,13 +13,7 @@
 namespace teserra::scene {
 
 Mat4 Transform::matrix() const noexcept {
-    // translate * rotate * scale: scale the rotation's columns, then put the position in the last one.
-    Mat4 result = math::toMat4(rotation);
-    result[0] *= scale.x;
-    result[1] *= scale.y;
-    result[2] *= scale.z;
-    result[3] = Vec4{position, 1.0F};
-    return result;
+    return math::compose(position, rotation, scale);
 }
 
 f32 Transform::rotation2D() const noexcept {
