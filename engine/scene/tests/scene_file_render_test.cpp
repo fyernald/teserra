@@ -306,9 +306,9 @@ TEST_CASE("A tilemap file with a bad chunk loads the good ones and counts the ba
 TEST_CASE("The components of sprites, particles and the interface are in the built-in schema",
           "[scene][scene_file][render]") {
     const SceneSchema schema = SceneSchema::builtIn();
-    for (const char* name :
-         {"SpriteAnimation", "ParticleEmitter", "UiRect", "UiContainer", "UiLayoutItem", "UiScroll", "UiButton",
-          "UiSlider", "UiProgressBar", "UiNineSlice", "UiDropdown", "UiDropdownList", "UiDropdownOption"}) {
+    for (const char* name : {"SpriteAnimation", "ParticleEmitter", "UiRect", "UiContainer", "UiLayoutItem",
+                             "UiScroll", "UiButton", "UiSlider", "UiProgressBar", "UiNineSlice", "UiDropdown",
+                             "UiDropdownList", "UiDropdownOption"}) {
         CHECK(schema.find(name) != nullptr);
     }
     // What a scene does not save, and why (docs/architecture/ecs.md#scene-files): derived or running state.
