@@ -14,6 +14,7 @@ teserra_add_module(audio LAYER 3
         src/disk_stream.cpp
         src/echo_node.cpp
         src/mixer.cpp
+        src/reverb_node.cpp
         src/sound_container.cpp
         src/miniaudio.cpp
 )

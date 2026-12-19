@@ -683,3 +683,110 @@ TEST_CASE("AudioEngine: voices lists the playing voices, the oldest first, with 
     REQUIRE(engine->voices().size() == 1);
     CHECK(engine->voices()[0].handle == effect);
 }
+
+// ---- a reverb on a bus (#831) ---------------------------------------------------------------------------
+
+namespace {
+
+// The energy (sum of squares) of the left channel from frame `from` to frame `to`.
+f32 energyBetween(const std::vector<f32>& mix, usize from, usize to) {
+    f32 sum = 0.0F;
+    for (usize frame = from; frame < to; ++frame) {
+        sum += left(mix, frame) * left(mix, frame);
+    }
+    return sum;
+}
+
+// An impulse played on `bus` after `setBusReverb(bus, room, damping, wet)`, `frames` frames of it.
+std::vector<f32> reverbOf(Bus bus, usize frames, f32 room, f32 damping, f32 wet) {
+    return echoOf(bus, frames, [&](AudioEngine& e) { e.setBusReverb(bus, room, damping, wet); });
+}
+
+} // namespace
+
+TEST_CASE("AudioEngine: a reverb gives a bus a tail after the clip ended and leaves the dry sound alone",
+          "[audio][engine][reverb]") {
+    const std::vector<f32> dry = echoOf(Bus::Effects, 48'000, [](AudioEngine&) {});
+    const std::vector<f32> mix = reverbOf(Bus::Effects, 48'000, 0.7F, 0.3F, 1.0F);
+    const usize at = peakFrame(dry);
+    REQUIRE(left(dry, at) > 0.1F);
+    // The dry sound is as it was, and nothing else comes before the first comb filter returns (1116 frames
+    // at 44.1 kHz).
+    CHECK(left(mix, at) == Approx(left(dry, at)));
+    CHECK(left(mix, at + 800) == 0.0F);
+    // After that the clip is long over and the reverb is still sounding; the dry sound is silent.
+    CHECK(energyBetween(dry, at + 1000, 48'000) == 0.0F);
+    CHECK(energyBetween(mix, at + 1000, 48'000) > 0.001F);
+    // Both channels have it.
+    f32 right = 0.0F;
+    for (usize frame = at + 1000; frame < 48'000; ++frame) {
+        right += mix[(frame * 2) + 1] * mix[(frame * 2) + 1];
+    }
+    CHECK(right > 0.001F);
+}
+
+TEST_CASE("AudioEngine: a bigger room has a longer tail and more damping a duller and quieter one",
+          "[audio][engine][reverb]") {
+    // The energy of the second half of the first two seconds.
+    const auto tail = [](f32 room, f32 damping) {
+        return energyBetween(reverbOf(Bus::Music, 96'000, room, damping, 1.0F), 48'000, 96'000);
+    };
+    const f32 small = tail(0.0F, 0.0F);
+    const f32 hall = tail(1.0F, 0.0F);
+    CHECK(hall > 10.0F * small);
+    CHECK(tail(0.8F, 1.0F) < 0.8F * tail(0.8F, 0.0F));
+}
+
+TEST_CASE("AudioEngine: a reverb always dies away, even in the biggest room", "[audio][engine][reverb]") {
+    const std::vector<f32> mix = reverbOf(Bus::Effects, 288'000, 1.0F, 0.0F, 1.0F); // 6 s
+    const f32 early = energyBetween(mix, 24'000, 72'000);
+    const f32 late = energyBetween(mix, 240'000, 288'000);
+    REQUIRE(early > 0.0F);
+    CHECK(late < 0.5F * early);
+}
+
+TEST_CASE("AudioEngine: the wet share sets how loud the reverb is, and it belongs to its bus",
+          "[audio][engine][reverb]") {
+    const std::vector<f32> loud = reverbOf(Bus::Music, 24'000, 0.7F, 0.3F, 1.0F);
+    const std::vector<f32> half = reverbOf(Bus::Music, 24'000, 0.7F, 0.3F, 0.5F);
+    const f32 loudEnergy = energyBetween(loud, 2000, 24'000);
+    REQUIRE(loudEnergy > 0.0F);
+    CHECK(energyBetween(half, 2000, 24'000) == Approx(0.25F * loudEnergy).epsilon(0.02));
+    // A reverb on Music is not heard on Effects.
+    const std::vector<f32> other =
+        echoOf(Bus::Effects, 24'000, [](AudioEngine& e) { e.setBusReverb(Bus::Music, 0.7F, 0.3F, 1.0F); });
+    CHECK(energyBetween(other, 2000, 24'000) == 0.0F);
+}
+
+TEST_CASE("AudioEngine: a reverb set to off is out of the path again, and its values are kept in range",
+          "[audio][engine][reverb]") {
+    const auto engine = offlineEngine();
+    engine->setBusReverb(Bus::Effects, 0.5F, 0.5F, 0.5F);
+    engine->setBusReverb(Bus::Effects, 0.5F, 0.5F, 0.0F);
+    engine->play(constantClip(0.5F, 48'000));
+    const std::vector<f32> mix = render(*engine, 2048);
+    CHECK(left(mix, 1024) == Approx(0.5F)); // exact: no reverb touches it
+    CHECK(engine->busReverbWet(Bus::Effects) == 0.0F);
+
+    engine->setBusReverb(Bus::Music, 3.0F, -1.0F, 7.0F);
+    CHECK(engine->busReverbRoomSize(Bus::Music) == 1.0F);
+    CHECK(engine->busReverbDamping(Bus::Music) == 0.0F);
+    CHECK(engine->busReverbWet(Bus::Music) == 1.0F);
+    engine->setBusReverb(Bus::Music, -3.0F, 4.0F, -7.0F);
+    CHECK(engine->busReverbRoomSize(Bus::Music) == 0.0F);
+    CHECK(engine->busReverbDamping(Bus::Music) == 1.0F);
+    CHECK(engine->busReverbWet(Bus::Music) == 0.0F);
+}
+
+TEST_CASE("AudioEngine: a reverb can change while the bus plays", "[audio][engine][reverb]") {
+    const auto engine = offlineEngine();
+    engine->play(constantClip(0.5F, 48'000), {.bus = Bus::Effects});
+    engine->setBusReverb(Bus::Effects, 0.5F, 0.5F, 0.2F);
+    static_cast<void>(render(*engine, 4096));
+    engine->setBusReverb(Bus::Effects, 0.9F, 0.1F, 0.6F);
+    const std::vector<f32> mix = render(*engine, 4096);
+    for (usize frame = 0; frame < 4096; ++frame) {
+        REQUIRE(std::isfinite(left(mix, frame)));
+    }
+    CHECK(engine->busReverbRoomSize(Bus::Effects) == Approx(0.9F));
+}
