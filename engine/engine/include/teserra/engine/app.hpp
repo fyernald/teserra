@@ -14,6 +14,7 @@
 #include <teserra/core/types.hpp>
 #include <teserra/engine/display_settings.hpp>
 #include <teserra/platform/event.hpp>
+#include <teserra/platform/file_system.hpp>
 #include <teserra/platform/fixed_step_accumulator.hpp>
 #include <teserra/platform/frame_timer.hpp>
 #include <teserra/platform/input.hpp>
@@ -476,8 +477,10 @@ private:
     void playReplayFrame(std::chrono::nanoseconds& now);
     void saveReplay();
     void runConsoleFlags();
-    // AppConfig::languageFiles into m_localizer.
+    // AppConfig::languageFiles into m_localizer, remembering each file's stamp.
     void loadLanguages();
+    // Reads again the language files whose stamp changed (#847), for hot reload.
+    void reloadLanguages();
     // After the registry reloaded files: scene files that changed are read again, and prefab instances whose
     // prefab changed are made again.
     void refreshReloadedScenes();
@@ -635,6 +638,12 @@ private:
     platform::FrameTimer m_frameTimer;
     // When updateAndRender() last checked the asset files for hot reload.
     std::chrono::nanoseconds m_lastReloadCheck{};
+    // The language files that were read, in AppConfig::languageFiles' order, and the stamp each had then.
+    struct LanguageFile {
+        std::string path;
+        platform::FileStamp stamp{};
+    };
+    std::vector<LanguageFile> m_languageFiles;
     // Which ways the left stick pointed last frame, so the UI's focus moves once per push.
     struct StickDirections {
         bool left = false;
