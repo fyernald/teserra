@@ -322,6 +322,10 @@ void registerRenderSceneComponents(SceneSchema& schema);
 /// the audio sources, so only in a build with the audio module. SceneSchema::builtIn() calls it.
 void registerAudioSceneComponents(SceneSchema& schema);
 
+/// Adds the components that play animations (AnimationPlayer, Animator) to `schema`; in the assets build.
+/// SceneSchema::builtIn() calls it.
+void registerAnimationSceneComponents(SceneSchema& schema);
+
 } // namespace teserra::scene
 
 TESERRA_COMPONENT(teserra::scene::StableId, "StableId");
