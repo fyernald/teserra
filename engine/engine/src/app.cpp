@@ -646,6 +646,8 @@ void App::registerConsole() {
         m_accessibility.colorblind, scene::kColorblindOff, scene::kColorblindTritanopia, {.saved = true});
     m_console.addVariable("access.colorblindstrength", "how much of the correction is applied, 0 to 1",
                           m_accessibility.colorblindStrength, 0.0F, 1.0F, {.saved = true});
+    m_console.addVariable("access.contrast", "whether faint UI text is drawn black or white",
+                          m_accessibility.highContrast, {.saved = true});
     m_console.addVariable("access.captions", "whether captions of sounds and speech are shown",
                           m_accessibility.captions, {.saved = true});
     m_console.addVariable("render.lighting", "whether the active scene is drawn with its lights and darkness",
