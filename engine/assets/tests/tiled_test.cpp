@@ -813,6 +813,67 @@ TEST_CASE("Tiled: a template that does not read names its file", "[assets][tiled
     CHECK_THAT(missing.message, ContainsSubstring("template 'assets://templates/chest.tj': File"));
 }
 
+// ---- Tile collision objects (#588) ----------------------------------------------------------------------
+
+namespace {
+
+// kLevel with the props tileset's tiles given collision shapes by Tiled's collision editor: `objects` for
+// tile 0, and a triangle for tile 1.
+std::string propsCollision(std::string_view objects) {
+    return edited(R"("tilecount":2,)", std::format(R"("tilecount":2,
+         "tiles":[
+                {{"id":0, "objectgroup":{{"draworder":"index", "id":2, "name":"", "objects":{}, "opacity":1,
+                  "type":"objectgroup", "visible":true, "x":0, "y":0}}}},
+                {{"id":1, "objectgroup":{{"draworder":"index", "id":2, "name":"", "objects":[
+                    {{"height":0, "id":1, "name":"", "polygon":[{{"x":0, "y":0}}, {{"x":16, "y":-16}},
+                     {{"x":16, "y":0}}], "rotation":0, "type":"", "visible":true, "width":0, "x":0, "y":16}}],
+                  "opacity":1, "type":"objectgroup", "visible":true, "x":0, "y":0}}}}],)",
+                                                   objects));
+}
+
+} // namespace
+
+TEST_CASE("Tiled: a tile's collision shapes are read with the tile", "[assets][tiled][collision]") {
+    Files files;
+    const Result<TiledMap> map = parse(propsCollision(R"([
+        {"height":8, "id":1, "name":"top", "rotation":0, "type":"", "visible":true, "width":16, "x":0, "y":8},
+        {"ellipse":true, "height":4, "id":2, "name":"", "rotation":0, "type":"", "visible":true, "width":4,
+         "x":6, "y":2}])"),
+                                       files);
+    REQUIRE(map.has_value());
+    const TiledTileset& props = map->tilesets[1];
+    REQUIRE(props.tiles.size() == 2); // tiles with only collision shapes are kept
+    const std::vector<TiledObject>& first = props.tiles[0].collision;
+    REQUIRE(first.size() == 2);
+    CHECK(first[0].name == "top");
+    CHECK(first[0].shape == TiledObjectShape::Rectangle);
+    CHECK(first[0].position == Vec2{0.0F, 8.0F});
+    CHECK(first[0].size == Vec2{16.0F, 8.0F});
+    CHECK(first[1].shape == TiledObjectShape::Ellipse);
+
+    const std::vector<TiledObject>& second = props.tiles[1].collision;
+    REQUIRE(second.size() == 1);
+    CHECK(second[0].shape == TiledObjectShape::Polygon);
+    CHECK(second[0].points == std::vector<Vec2>{{0.0F, 0.0F}, {16.0F, -16.0F}, {16.0F, 0.0F}});
+
+    CHECK(map->tilesets[0].tiles[0].collision.empty()); // terrain's tile 3, with a property alone
+}
+
+TEST_CASE("Tiled: a broken collision shape names the tileset and the tile", "[assets][tiled][collision]") {
+    const auto fails = [](std::string_view objects, ErrorCode code, std::string_view expected) {
+        const Error error = parseError(propsCollision(objects));
+        CHECK(error.code == code);
+        CHECK_THAT(error.message, ContainsSubstring(std::string(expected)));
+    };
+    fails(R"([{"gid":9, "height":16, "id":1, "width":16, "x":0, "y":16}])", ErrorCode::InvalidData,
+          "tileset 1 'props': tile 0: collision object 1: a tile's collision is made of rectangles");
+    fails(R"([{"id":1, "template":"..\/templates\/box.tj", "x":0, "y":0}])", ErrorCode::Unsupported,
+          "tileset 1 'props': tile 0: collision object 1: a tile's collision objects cannot come from "
+          "templates");
+    fails(R"([{"id":1, "polygon":[{"x":0, "y":0}], "x":0, "y":0}])", ErrorCode::InvalidData,
+          "tile 0: collision object 1: a polygon needs at least 3 points, not 1");
+}
+
 // ---- Wang sets (#729) -------------------------------------------------------------------------------------
 
 namespace {

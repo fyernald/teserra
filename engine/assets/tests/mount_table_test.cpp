@@ -308,6 +308,41 @@ TEST_CASE("MountTable: a pack is a source of its scheme", "[assets][mount_table]
     }
 }
 
+TEST_CASE("MountTable: a pack that is replaced is read as it is now", "[assets][mount_table][pack]") {
+    test::MemoryFileSystem files;
+    addPack(files, "/game/assets.tpak", {{"hero.png", "old"}});
+    MountTable mounts{files};
+    REQUIRE(mounts.mountPack("assets", "/game/assets.tpak"));
+    REQUIRE(mounts.readFile("assets://hero.png") == bytesOf("old"));
+    const platform::FileStamp before = *mounts.stamp("assets://hero.png");
+
+    addPack(files, "/game/assets.tpak", {{"hero.png", "newer"}, {"coin.png", "coin"}});
+
+    const Result<platform::FileStamp> after = mounts.stamp("assets://hero.png");
+    REQUIRE(after.has_value());
+    CHECK(after->modified != before.modified);
+    CHECK(after->size == 5);
+    CHECK(mounts.readFile("assets://hero.png") == bytesOf("newer"));
+    CHECK(mounts.readFile("assets://coin.png") == bytesOf("coin"));
+
+    SECTION("openRead() opens the entry of the new pack") {
+        addPack(files, "/game/assets.tpak", {{"hero.png", "newest"}});
+        const Result<std::unique_ptr<platform::FileReader>> reader = mounts.openRead("assets://hero.png");
+        REQUIRE(reader.has_value());
+        CHECK((*reader)->size() == 6);
+    }
+    SECTION("a replacement that is not a pack fails until a pack is there again") {
+        files.addTextFile("/game/assets.tpak", "half written");
+        CHECK(errorCode(mounts.readFile("assets://hero.png")) == ErrorCode::InvalidData);
+        CHECK(errorCode(mounts.stamp("assets://hero.png")) == ErrorCode::InvalidData);
+        CHECK(errorCode(mounts.openRead("assets://hero.png")) == ErrorCode::InvalidData);
+
+        addPack(files, "/game/assets.tpak", {{"hero.png", "fixed"}});
+        CHECK(mounts.readFile("assets://hero.png") == bytesOf("fixed"));
+        CHECK(errorCode(mounts.readFile("assets://coin.png")) == ErrorCode::NotFound);
+    }
+}
+
 TEST_CASE("MountTable: a directory over a pack replaces and adds files", "[assets][mount_table][pack]") {
     test::MemoryFileSystem files;
     addPack(files, "/game/assets.tpak", {{"hero.png", "pack"}, {"coin.png", "pack"}});

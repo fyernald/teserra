@@ -169,11 +169,13 @@ Result<void> MountTable::mountPack(std::string_view scheme, std::string_view pac
         return fail(ErrorCode::AlreadyExists, Module::Assets,
                     "Cannot mount '{}://' to the pack '{}': it is mounted already", scheme, packPath);
     }
+    // The stamp first: a write before the pack is opened makes the source open it again.
+    TESERRA_TRY_ASSIGN(const platform::FileStamp opened, m_fileSystem->stamp(packPath));
     TESERRA_TRY_ASSIGN(PackFile pack, PackFile::open(*m_fileSystem, packPath));
 
     Mount& added = m_mounts.emplace_back(Mount{.scheme = lowercase(scheme), .sources = {}});
     added.sources.push_back(
-        std::make_unique<detail::PackSource>(*m_fileSystem, std::string(packPath), std::move(pack)));
+        std::make_unique<detail::PackSource>(*m_fileSystem, std::string(packPath), opened, std::move(pack)));
     return {};
 }
 

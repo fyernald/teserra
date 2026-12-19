@@ -97,6 +97,38 @@ Result<TiledProperties> readProperties(JsonValue object, std::string_view contex
 }
 
 // The tileset fields shared by embedded tilesets and .tsj files; `filePath` is the file they are in.
+Result<void> readObjectFields(JsonValue item, std::string_view filePath, std::string_view where,
+                              TiledObject& result);
+
+// The shapes Tiled's collision editor gives a tile: the objects of its "objectgroup", in pixels from the
+// tile's top-left corner.
+Result<std::vector<TiledObject>> readTileCollision(JsonValue item, std::string_view filePath,
+                                                   std::string_view context) {
+    std::vector<TiledObject> objects;
+    const JsonValue group = item["objectgroup"];
+    if (!group.exists()) {
+        return objects;
+    }
+    const Result<void> visited = forEachIn(group, "objects", context, [&](JsonValue entry) -> Result<void> {
+        TiledObject object;
+        TESERRA_TRY_ASSIGN(object.id, readCount(entry, "id", context, 0, 0));
+        TESERRA_TRY_ASSIGN(object.name, readString(entry, "name", context, ""));
+        const std::string where = std::format("{}: collision object {}", context, object.id);
+        if (entry["template"].exists()) {
+            return Unexpected(unsupported(where, "a tile's collision objects cannot come from templates"));
+        }
+        TESERRA_TRY(readObjectFields(entry, filePath, where, object));
+        if (object.shape == TiledObjectShape::Tile || object.shape == TiledObjectShape::Text) {
+            return Unexpected(invalid(
+                where, "a tile's collision is made of rectangles, ellipses, points, polygons and polylines"));
+        }
+        objects.push_back(std::move(object));
+        return {};
+    });
+    TESERRA_TRY(visited);
+    return objects;
+}
+
 Result<void> readTilesetFields(JsonValue object, std::string_view filePath, std::string_view context,
                                TiledTileset& tileset) {
     TESERRA_TRY_ASSIGN(tileset.name, readString(object, "name", context, ""));
@@ -142,9 +174,13 @@ Result<void> readTilesetFields(JsonValue object, std::string_view filePath, std:
             return framesRead;
         }
         TESERRA_TRY_ASSIGN(TiledProperties properties, readProperties(item, tileContext, filePath));
-        if (!properties.items.empty() || !animation.empty()) {
-            tileset.tiles.push_back(
-                {.id = id, .properties = std::move(properties), .animation = std::move(animation)});
+        TESERRA_TRY_ASSIGN(std::vector<TiledObject> collision,
+                           readTileCollision(item, filePath, tileContext));
+        if (!properties.items.empty() || !animation.empty() || !collision.empty()) {
+            tileset.tiles.push_back({.id = id,
+                                     .properties = std::move(properties),
+                                     .animation = std::move(animation),
+                                     .collision = std::move(collision)});
         }
         return {};
     });

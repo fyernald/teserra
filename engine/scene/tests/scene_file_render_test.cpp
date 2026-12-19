@@ -601,7 +601,8 @@ TEST_CASE("A container, its scroll and its items round trip, with the kind and t
                                              .padding = {1.0F, 2.0F, 3.0F, 4.0F},
                                              .main = UiAlign::Center,
                                              .cross = UiAlign::End,
-                                             .columns = 3});
+                                             .columns = 3,
+                                             .fitHeight = true});
     world.add<UiScroll>(grid, UiScroll{.offset = {0.0F, 24.0F}, .horizontal = true, .wheelStep = 32.0F});
     const ecs::Entity cell = world.create();
     world.add<UiRect>(cell);
@@ -624,6 +625,8 @@ TEST_CASE("A container, its scroll and its items round trip, with the kind and t
             CHECK(container->main == UiAlign::Center);
             CHECK(container->cross == UiAlign::End);
             CHECK(container->columns == 3);
+            CHECK_FALSE(container->fitWidth);
+            CHECK(container->fitHeight);
             const UiScroll* scroll = loaded.tryGet<UiScroll>(entity);
             REQUIRE(scroll != nullptr);
             CHECK(scroll->offset == Vec2{0.0F, 24.0F});
