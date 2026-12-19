@@ -1,0 +1,63 @@
+#version 450
+// GPU particles, step 1 of 3 (ADR-0043): each invocation spawns one particle of the frame. It pops a slot from
+// the free list, sets the particle up from the Emission block as the CPU path does, and appends it to the alive
+// list the update step reads. A pop past the bottom of the free list is undone: the spawn is dropped.
+
+#define TESERRA_PARTICLE_SET 0
+#define TESERRA_PARTICLE_CURVES 6
+#include <teserra/particles.glsl>
+
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 1, std430) buffer Motion {
+    vec4 values[]; // xy: position, zw: velocity
+} motion;
+
+layout(set = 0, binding = 2, std430) buffer Life {
+    vec4 values[]; // age, lifetime, angle, spin
+} life;
+
+layout(set = 0, binding = 3, std430) buffer Free {
+    uint slots[];
+} freeList;
+
+layout(set = 0, binding = 4, std430) buffer Alive {
+    uint slots[];
+} alive;
+
+layout(set = 0, binding = 5, std430) buffer State {
+    int freeCount;
+    uint aliveCount[2];
+    uint reserved;
+    uint drawArgs[4];
+} state;
+
+void main() {
+    const uint spawn = gl_GlobalInvocationID.x;
+    if (spawn >= emission.counts.x) {
+        return;
+    }
+    const int top = atomicAdd(state.freeCount, -1) - 1;
+    if (top < 0) {
+        atomicAdd(state.freeCount, 1); // the pool is full
+        return;
+    }
+    const uint slot = freeList.slots[top];
+
+    uint random = particleHash(emission.counts.w ^ particleHash(spawn));
+    const float turn = emission.originTurn.z;
+    const float angle = turn + emission.shape.x + (particleRandom(random) - 0.5) * emission.shape.y;
+    const float speed = max(0.0, particleJittered(random, emission.lifeSpeed.z, emission.lifeSpeed.w));
+    const vec2 area = vec2(particleJittered(random, 0.0, emission.areaGravity.x),
+                           particleJittered(random, 0.0, emission.areaGravity.y));
+    // The spawn box turns with the emitter, as the direction does.
+    const vec2 offset = vec2(area.x * cos(turn) - area.y * sin(turn), area.x * sin(turn) + area.y * cos(turn));
+    const float lifetime = max(1.0e-3, particleJittered(random, emission.lifeSpeed.x, emission.lifeSpeed.y));
+    const float startAngle = particleJittered(random, emission.rotation.x, emission.rotation.y);
+    const float spin = particleJittered(random, emission.rotation.z, emission.rotation.w);
+
+    motion.values[slot] = vec4(emission.originTurn.xy + offset, vec2(cos(angle), sin(angle)) * speed);
+    life.values[slot] = vec4(0.0, lifetime, startAngle + turn, spin);
+    const uint list = emission.counts.z;
+    alive.slots[list * emission.counts.y + atomicAdd(state.aliveCount[list], 1u)] = slot;
+}
