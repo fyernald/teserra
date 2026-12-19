@@ -113,6 +113,7 @@ TEST_CASE("App: the accessibility settings reach every scene and the console cha
                                   if (seen.size() == 1) {
                                       CHECK(running.console().execute("access.shake 0.5").ok);
                                       CHECK(running.console().execute("access.lens on").ok);
+                                      CHECK(running.console().execute("access.contrast on").ok);
                                   }
                               }}));
 
@@ -120,6 +121,7 @@ TEST_CASE("App: the accessibility settings reach every scene and the console cha
     CHECK(seen[0] == scene::AccessibilitySettings::reducedMotion());
     CHECK(seen[1].shake == 0.5F);
     CHECK(seen[1].lensEffects);
+    CHECK(seen[1].highContrast);
     CHECK(seen[1].flash == 0.25F);
 }
 

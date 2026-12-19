@@ -142,10 +142,11 @@ Vec2 Input::stick(u32 gamepad, GamepadStick side) const {
     const Vec2 raw{rawAxis(gamepad, left ? GamepadAxis::LeftX : GamepadAxis::RightX),
                    rawAxis(gamepad, left ? GamepadAxis::LeftY : GamepadAxis::RightY)};
     const f32 length = math::length(raw);
-    if (length <= m_deadzones.stick) {
+    const f32 deadzone = gamepadDeadzones(gamepad).stick;
+    if (length <= deadzone) {
         return Vec2{0.0F};
     }
-    return raw * (rescale(length, m_deadzones.stick) / length);
+    return raw * (rescale(length, deadzone) / length);
 }
 
 f32 Input::axis(u32 gamepad, GamepadAxis which) const {
@@ -160,7 +161,7 @@ f32 Input::axis(u32 gamepad, GamepadAxis which) const {
             return stick(gamepad, GamepadStick::Right).y;
         case GamepadAxis::LeftTrigger:
         case GamepadAxis::RightTrigger:
-            return rescale(rawAxis(gamepad, which), m_deadzones.trigger);
+            return rescale(rawAxis(gamepad, which), gamepadDeadzones(gamepad).trigger);
     }
     TESERRA_UNREACHABLE("Invalid GamepadAxis value {}", static_cast<usize>(which));
 }
@@ -169,12 +170,34 @@ f32 Input::rawAxis(u32 gamepad, GamepadAxis axis) const {
     return gamepadAt(gamepad).axes[indexOf(axis)];
 }
 
-void Input::setGamepadDeadzones(const GamepadDeadzones& deadzones) {
+namespace {
+
+void assertDeadzones(const GamepadDeadzones& deadzones) {
     TESERRA_ASSERT(deadzones.stick >= 0.0F && deadzones.stick < 1.0F, "A stick deadzone is in [0, 1), not {}",
                    deadzones.stick);
     TESERRA_ASSERT(deadzones.trigger >= 0.0F && deadzones.trigger < 1.0F,
                    "A trigger deadzone is in [0, 1), not {}", deadzones.trigger);
+}
+
+} // namespace
+
+void Input::setGamepadDeadzones(const GamepadDeadzones& deadzones) {
+    assertDeadzones(deadzones);
     m_deadzones = deadzones;
+}
+
+const GamepadDeadzones& Input::gamepadDeadzones(u32 gamepad) const {
+    const Gamepad& state = gamepadAt(gamepad);
+    return state.deadzones.has_value() ? *state.deadzones : m_deadzones;
+}
+
+void Input::setGamepadDeadzones(u32 gamepad, const GamepadDeadzones& deadzones) {
+    assertDeadzones(deadzones);
+    gamepadAt(gamepad).deadzones = deadzones;
+}
+
+void Input::clearGamepadDeadzones(u32 gamepad) {
+    gamepadAt(gamepad).deadzones.reset();
 }
 
 const Input::Gamepad& Input::gamepadAt(u32 gamepad) const {

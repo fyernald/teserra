@@ -307,6 +307,8 @@ void buildOptions(Scene& level, Demo& demo, App& app, const Asset<Texture>& whit
     addRow(build, demo, panel, {.kind = Kind::Cycle, .name = "Color vision", .choice = &settings.colorblind});
     addRow(build, demo, panel,
            {.kind = Kind::Slider, .name = "Correction", .number = &settings.colorblindStrength});
+    addRow(build, demo, panel,
+           {.kind = Kind::Toggle, .name = "High contrast", .flag = &settings.highContrast});
     demo.reducedButton = addButton(build, panel, {14.0F, 10.0F}, {180.0F, 26.0F}, "Reduced motion");
     demo.defaultsButton = addButton(build, panel, {206.0F, 10.0F}, {180.0F, 26.0F}, "Defaults");
     // Each widget starts at what the setting is now; the saved choices come in when run() starts, and the
@@ -407,12 +409,14 @@ void autoplay(Scene& level, Demo& demo, AccessibilitySettings& settings) {
             level.world().get<UiToggle>(demo.rows[3].control).on = false;
             level.world().get<UiToggle>(demo.rows[4].control).on = true;
             level.world().get<UiSlider>(demo.rows[5].control).value = 1.0F;
+            level.world().get<UiToggle>(demo.rows[8].control).on = true;
             break;
         case 40:
             check(std::abs(settings.shake - 0.25F) < 0.01F, "shake");
             check(!settings.lensEffects, "lens effects");
             check(settings.captions, "captions");
             check(std::abs(settings.uiScale - 2.0F) < 0.01F, "ui size");
+            check(settings.highContrast, "high contrast");
             // A setting changed elsewhere moves its widget.
             settings.particles = 0.6F;
             break;
@@ -428,6 +432,8 @@ void autoplay(Scene& level, Demo& demo, AccessibilitySettings& settings) {
             break;
         case 100:
             check(level.world().get<UiToggle>(demo.rows[3].control).on, "the lens toggle after defaults");
+            check(!level.world().get<UiToggle>(demo.rows[8].control).on,
+                  "the contrast toggle after defaults");
             check(std::abs(level.world().get<UiSlider>(demo.rows[5].control).value - (0.5F / 1.5F)) < 0.01F,
                   "the size slider after defaults");
             break;
