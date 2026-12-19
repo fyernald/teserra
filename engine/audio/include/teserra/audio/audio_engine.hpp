@@ -131,6 +131,7 @@ struct CompressorSettings {
     /// A gain added after the reduction, in dB.
     f32 makeupDb = 0.0F;
 
+    /// Whether every setting is the same.
     friend constexpr bool operator==(const CompressorSettings&, const CompressorSettings&) = default;
 };
 
