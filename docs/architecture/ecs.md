@@ -284,7 +284,8 @@ The field leads a point: an agent with a size moves with `moveAgainstTiles()` an
 - **Searching.** `NavMeshPathFinder::find(mesh, from, to, waypoints)` runs A\* over the polygons, through the points where a straight line toward the goal crosses each portal, then the funnel algorithm pulls the way through the corridor tight. A point off the mesh, in a wall or nearer to one than the radius, moves to the nearest point of the mesh first. On random grids the ways are at most about 1.2 times the shortest (a test compares them with an exact search), and `corridor()` gives the polygons crossed. `NavMeshPathOptions::maxExpanded` stops a long search.
 - **Memory and threads.** A mesh is only read after it is built, so any number of threads may search it; each keeps its own `NavMeshPathFinder`, which allocates nothing once it has searched a mesh of as many polygons. `polygonAt()` and `nearest()` find the polygon under a point through a grid of buckets.
 - **Cost.** On a 128 × 128 grid with scattered obstacles, building the mesh takes about 3.4 ms and a corner-to-corner search about 13 µs, against about 0.3 ms on the grid ([benchmarks](../../benchmarks/README.md#navigation-meshes-scenenav_mesh_benchcpp)).
-- **Not yet:** searches on a mesh through `PathQueue` and `PathFollower` (they search grids), rebuilding a part of a mesh when a wall changes, and drawing a mesh for debugging.
+- **Not yet:** searches on a mesh through `PathQueue` and `PathFollower` (they search grids), and rebuilding a part of a mesh when a wall changes.
+- **Debugging a mesh** (#842, part of #586): `drawNavMesh(draw, mesh, style)` (`scene/nav_mesh_debug.hpp`) draws the outline of every polygon, a line over each portal (once, not from both sides) and a cross on each polygon's center into a `renderer::DebugDrawList`; with a world rectangle, such as the camera's view, only the polygons that touch it draw.
 
 ### Crowds
 
