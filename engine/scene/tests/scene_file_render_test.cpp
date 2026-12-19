@@ -15,6 +15,7 @@
 #include <teserra/scene/tilemap.hpp>
 #include <teserra/scene/tileset.hpp>
 #include <teserra/scene/transform.hpp>
+#include <teserra/scene/typed_text.hpp>
 #include <teserra/scene/ui.hpp>
 #include <teserra/scene/ui_widgets.hpp>
 #include <teserra/test/log_capture.hpp>
@@ -344,8 +345,8 @@ TEST_CASE("The components of sprites, particles and the interface are in the bui
           "[scene][scene_file][render]") {
     const SceneSchema schema = SceneSchema::builtIn();
     for (const char* name :
-         {"SpriteAnimation", "ParticleEmitter", "UiRect", "UiContainer", "UiLayoutItem", "UiScroll",
-          "UiButton", "UiSlider", "UiProgressBar", "UiNineSlice", "UiDropdown", "UiDropdownList",
+         {"SpriteAnimation", "TypedText", "ParticleEmitter", "UiRect", "UiContainer", "UiLayoutItem",
+          "UiScroll", "UiButton", "UiSlider", "UiProgressBar", "UiNineSlice", "UiDropdown", "UiDropdownList",
           "UiDropdownOption", "UiTooltip", "UiModal", "UiDraggable", "UiDropTarget"}) {
         CHECK(schema.find(name) != nullptr);
     }
@@ -883,5 +884,31 @@ TEST_CASE("A container, its scroll and its items round trip, with the kind and t
     });
     CHECK(sawGrid);
     CHECK(sawItem);
+    CHECK(write(loaded) == saved);
+}
+
+TEST_CASE("A typed text round trips with its pace, not the text it is typing",
+          "[scene][scene_file][render]") {
+    ecs::World world;
+    const ecs::Entity box = world.create();
+    TypedText typed{.charsPerSecond = 12.0F, .punctuationPause = 0.5F, .unscaled = false};
+    typed.show("Hello there.");
+    world.add<TypedText>(box, std::move(typed));
+    const std::string saved = write(world);
+
+    ecs::World loaded;
+    CHECK(read(loaded, saved).skippedMembers == 0);
+    ecs::Entity back;
+    loaded.forEachEntity([&](ecs::Entity entity) {
+        if (loaded.has<TypedText>(entity)) {
+            back = entity;
+        }
+    });
+    REQUIRE_FALSE(back.isNull());
+    const TypedText& again = loaded.get<TypedText>(back);
+    CHECK(again.charsPerSecond == 12.0F);
+    CHECK(again.punctuationPause == 0.5F);
+    CHECK_FALSE(again.unscaled);
+    CHECK(again.text().empty()); // the text is the game's to show
     CHECK(write(loaded) == saved);
 }

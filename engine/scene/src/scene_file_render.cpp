@@ -10,6 +10,7 @@
 #include <teserra/scene/sprite_animation.hpp>
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/tilemap.hpp>
+#include <teserra/scene/typed_text.hpp>
 #include <teserra/scene/ui_widgets.hpp>
 
 #include "scene_file_detail.hpp"
@@ -694,6 +695,7 @@ void registerRenderSceneComponents(SceneSchema& schema) {
     schema.add<TilemapRenderer>();
     schema.add<Tilemap>();
     schema.add<Text>();
+    schema.add<TypedText>();
     schema.add<SpriteAnimation>();
     schema.add<ParticleEmitter>();
     schema.add<ParticleAttractor>();
