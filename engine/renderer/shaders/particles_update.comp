@@ -1,0 +1,62 @@
+#version 450
+// GPU particles, step 2 of 3 (ADR-0043): each invocation ages and moves one live particle of the alive list the
+// step reads, as the CPU path does. A particle past its lifetime goes back on the free list; a living one is
+// appended to the other alive list, which the arguments step counts and the draw reads. The dispatch covers
+// the whole pool, since only the GPU knows how many particles live; invocations past them stop at once.
+
+#define TESERRA_PARTICLE_SET 0
+#define TESERRA_PARTICLE_CURVES 6
+#include <teserra/particles.glsl>
+
+layout(local_size_x = 256) in;
+
+layout(set = 0, binding = 1, std430) buffer Motion {
+    vec4 values[]; // xy: position, zw: velocity
+} motion;
+
+layout(set = 0, binding = 2, std430) buffer Life {
+    vec4 values[]; // age, lifetime, angle, spin
+} life;
+
+layout(set = 0, binding = 3, std430) buffer Free {
+    uint slots[];
+} freeList;
+
+layout(set = 0, binding = 4, std430) buffer Alive {
+    uint slots[];
+} alive;
+
+layout(set = 0, binding = 5, std430) buffer State {
+    int freeCount;
+    uint aliveCount[2];
+    uint reserved;
+    uint drawArgs[4];
+} state;
+
+void main() {
+    const uint current = emission.counts.z;
+    const uint capacity = emission.counts.y;
+    const uint index = gl_GlobalInvocationID.x;
+    if (index >= state.aliveCount[current]) {
+        return;
+    }
+    const uint slot = alive.slots[current * capacity + index];
+    const float dt = emission.originTurn.w;
+    vec4 particle = motion.values[slot];
+    vec4 lived = life.values[slot];
+
+    lived.x += dt;
+    if (lived.x >= lived.y) {
+        freeList.slots[atomicAdd(state.freeCount, 1)] = slot;
+        return;
+    }
+    const float keep = clamp(1.0 - emission.shape.z * dt, 0.0, 1.0);
+    particle.zw = (particle.zw + emission.areaGravity.zw * dt) * keep;
+    particle.xy += particle.zw * (curvesAt(lived.x / lived.y).sizeSpeed.y * dt);
+    lived.z += lived.w * dt;
+
+    motion.values[slot] = particle;
+    life.values[slot] = lived;
+    const uint next = 1u - current;
+    alive.slots[next * capacity + atomicAdd(state.aliveCount[next], 1u)] = slot;
+}
