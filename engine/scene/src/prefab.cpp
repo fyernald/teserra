@@ -3,6 +3,7 @@
 #include <teserra/assets/json.hpp>
 #include <teserra/core/log.hpp>
 #include <teserra/scene/animator_file.hpp>
+#include <teserra/scene/dialogue.hpp>
 #include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/property_animation.hpp>
 #include <teserra/scene/transform.hpp>
@@ -54,6 +55,7 @@ void registerSceneAssetLoaders(assets::AssetRegistry& registry) {
     registry.registerLoader<SceneFile>(std::make_unique<SceneFileLoader>());
     registry.registerLoader<ClipFile>(std::make_unique<ClipFileLoader>());
     registry.registerLoader<AnimatorFile>(std::make_unique<AnimatorFileLoader>());
+    registry.registerLoader<DialogueFile>(std::make_unique<DialogueFileLoader>());
 }
 
 namespace detail {
