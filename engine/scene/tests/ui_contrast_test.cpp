@@ -183,3 +183,32 @@ TEST_CASE("collectContrastIssues: hidden, empty and transparent texts, and texts
     collectContrastIssues(level.world(), issues, kBlack);
     CHECK(issues.empty());
 }
+
+TEST_CASE("highContrastTextColor: keeps a color with enough contrast, else black or white",
+          "[scene][ui_contrast]") {
+    CHECK(highContrastTextColor(kBlack, kWhite) == kBlack);
+    // Light grey on white is faint: black stands out more.
+    CHECK(highContrastTextColor(grey(0.8F), kWhite) == kBlack);
+    // Dark grey on black: white.
+    CHECK(highContrastTextColor(grey(0.05F), kBlack) == kWhite);
+    // A middle grey background: the side with the larger ratio wins, and the alpha of the text stays.
+    CHECK(highContrastTextColor(grey(0.45F, 0.5F), grey(0.4F)) ==
+          Color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 0.5F});
+    // The limit can be asked for: black on a dark grey is 5 : 1, enough for 3 : 1 and not for 7 : 1.
+    CHECK(highContrastTextColor(grey(0.0F), grey(0.2F), 3.0F) == grey(0.0F));
+    CHECK(highContrastTextColor(grey(0.1F), grey(0.2F), 3.0F) == kBlack);
+    CHECK(highContrastTextColor(grey(0.1F), grey(0.8F), 3.0F) == grey(0.1F));
+}
+
+TEST_CASE("Backdrop: layers blend nearest on top, and an opaque sprite ends the walk",
+          "[scene][ui_contrast]") {
+    Backdrop backdrop(0.5F);
+    CHECK(backdrop.add(true, grey(1.0F, 0.5F))); // a half-covering white panel on the text's entity
+    CHECK(backdrop.add(false, kWhite));          // hidden: not a background
+    CHECK(backdrop.add(true, grey(1.0F, 0.2F))); // fainter than the limit: ignored
+    CHECK_FALSE(backdrop.add(true, grey(0.0F))); // opaque black: nothing farther shows
+    const Color result = backdrop.over(grey(0.5F));
+    // The black is blended over the base (black), then the half white over it: 0.5.
+    CHECK(result.r == Approx(0.5F));
+    CHECK(result.a == Approx(1.0F));
+}

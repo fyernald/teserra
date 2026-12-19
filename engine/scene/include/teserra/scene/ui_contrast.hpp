@@ -1,9 +1,10 @@
 #pragma once
 
-// Contrast of UI text (docs/guides/accessibility.md, #610, #771): the WCAG contrast ratio of a color pair,
-// and an audit of a scene's UI that lists the texts a player with low vision may not read: each Text with a
-// UiRect is compared with the plain color behind it. The audit is a check for developers (the debug UI's UI
-// contrast window shows it), not something that changes the picture.
+// Contrast of UI text (docs/guides/accessibility.md, #610, #771, #829): the WCAG contrast ratio of a color
+// pair, and an audit of a scene's UI that lists the texts a player with low vision may not read: each Text
+// with a UiRect is compared with the plain color behind it. The audit is a check for developers (the debug
+// UI's UI contrast window shows it), not something that changes the picture; AccessibilitySettings::
+// highContrast is the player's switch that does (highContrastTextColor()).
 //
 //   std::vector<ContrastIssue> issues;
 //   collectContrastIssues(level.world(), issues);       // texts under 4.5 : 1 (3 : 1 for large ones)
@@ -18,6 +19,7 @@
 #include <teserra/core/types.hpp>
 #include <teserra/ecs/entity.hpp>
 
+#include <array>
 #include <vector>
 
 namespace teserra::ecs {
@@ -42,6 +44,45 @@ inline constexpr f32 kContrastAAA = 7.0F;
 
 /// `top` drawn over `bottom` with the usual alpha blend; the result is opaque.
 [[nodiscard]] Color compositeOver(Color top, Color bottom) noexcept;
+
+/// The color behind a UI text: the tints of the sprites on its entity and its ancestors, nearest first, as
+/// collectContrastIssues() and the high-contrast setting see them. A walk up the hierarchy adds each sprite
+/// it meets and stops when add() says so; backdrop() blends the layers over a base color.
+class Backdrop {
+public:
+    /// How many sprites one text is measured against: more layers than that are not stacked.
+    static constexpr usize kMaxLayers = 8;
+
+    /// `minAlpha`: a sprite fainter than this is not a background.
+    explicit Backdrop(f32 minAlpha) noexcept
+        : m_minAlpha(minAlpha) {}
+
+    /// Adds the next sprite up the hierarchy, `tint` being its tint and `visible` whether it is drawn.
+    /// Returns false when nothing farther up shows (an opaque sprite, or too many layers), so the walk can
+    /// end.
+    bool add(bool visible, Color tint) noexcept {
+        if (visible && tint.a >= m_minAlpha) {
+            m_layers[m_count++] = tint;
+            if (tint.a >= 1.0F) {
+                return false;
+            }
+        }
+        return m_count < kMaxLayers;
+    }
+
+    /// The layers blended over `base`, the farthest first; opaque.
+    [[nodiscard]] Color over(Color base) const noexcept;
+
+private:
+    std::array<Color, kMaxLayers> m_layers{};
+    usize m_count = 0;
+    f32 m_minAlpha;
+};
+
+/// The color a high-contrast UI draws a text in: `text` itself when its color has `minRatio` against
+/// `background` (alpha is not used), and otherwise black or white, whichever stands out more. The alpha of
+/// `text` is kept, so a fade still fades.
+[[nodiscard]] Color highContrastTextColor(Color text, Color background, f32 minRatio = kContrastAAA) noexcept;
 
 /// What collectContrastIssues() counts as a problem.
 struct ContrastOptions {
