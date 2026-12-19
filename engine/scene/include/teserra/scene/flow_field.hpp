@@ -94,10 +94,11 @@ struct AnyTileBlocks {
 /// setOrigin() for a map that is not at the world's origin): a cell is blocked where isBlocked(TileId) holds
 /// for its tile, kNoTile included. For a tileset's solid tiles:
 /// `navGridFromTiles(map, layer, first, size, [&](TileId t) { return tileset.isSolid(t); })`. The map's tiles
-/// must be square.
+/// must be square, on an orthogonal grid (ADR-0041).
 template <typename Blocked = AnyTileBlocks>
 [[nodiscard]] NavGrid navGridFromTiles(const Tilemap& map, const TilemapLayer& layer, IVec2 first, IVec2 size,
                                        Blocked isBlocked = {}) {
+    TESERRA_ASSERT(map.grid.orientation == TileOrientation::Orthogonal, "a NavGrid needs an orthogonal map");
     TESERRA_ASSERT(map.tileSize.x == map.tileSize.y, "a NavGrid needs square tiles");
     const f32 cell = map.tileSize.x;
     NavGrid grid(static_cast<u32>(std::max(size.x, 0)), static_cast<u32>(std::max(size.y, 0)), cell,

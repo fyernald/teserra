@@ -1,5 +1,6 @@
 // Collision: boxes move against solid tiles without tunneling (scripted movement at up to and beyond one tile
-// per frame), and overlap events fire when colliders start and stop overlapping.
+// per frame), overlap events fire when colliders start and stop overlapping, and boxes and points swept in a
+// straight line find the first tile or collider they meet.
 
 #include <teserra/scene/collision.hpp>
 
@@ -15,6 +16,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <numbers>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -430,4 +432,111 @@ TEST_CASE("Collision: pushing a box out allocates nothing", "[scene][collision][
     const u64 allocations = counter.count();
     CHECK(by);
     CHECK(allocations == 0);
+}
+
+TEST_CASE("Collision: a box swept in a straight line stops at the first solid tile, with its normal",
+          "[scene][collision][sweep]") {
+    const Level level;
+    const TilemapQuery query(level.map, Mat4{1.0F});
+    // A point falling onto the floor, whose top is at y = 0.
+    const Aabb point{.min = {0.5F, 2.0F, 0.0F}, .max = {0.5F, 2.0F, 0.0F}};
+    const TileHit floor =
+        sweepTiles(query, level.walls(), solid, point, {0.0F, -5.0F}).value_or(TileHit{.distance = kNoWay});
+    CHECK(floor.distance == Approx(2.0F));
+    CHECK(floor.normal == Vec2{0.0F, 1.0F});
+    // A box moving right and down into the wall at x = 5 touches its side first, along the whole move.
+    const TileHit wall = sweepTiles(query, level.walls(), solid, unitBoxAt(3.0F, 2.0F), {4.0F, -0.5F})
+                             .value_or(TileHit{.distance = kNoWay});
+    CHECK(wall.normal == Vec2{-1.0F, 0.0F});
+    CHECK(wall.distance == Approx(1.6F * math::length(Vec2{4.0F, -0.5F}) / 4.0F));
+    // A move that stops short hits nothing.
+    CHECK_FALSE(sweepTiles(query, level.walls(), solid, point, {0.0F, -1.5F}));
+}
+
+TEST_CASE("Collision: a swept point meets a slope along the slope's normal", "[scene][collision][sweep]") {
+    Tilemap map{.tileSize = {1.0F, 1.0F}};
+    map.addLayer("ground").setTile({0, 0}, kWall);
+    const TilemapQuery query(map, Mat4{1.0F});
+    const auto slope = [](TileId tile) {
+        return TileCollision{.solid = tile == kWall, .shape = TileShape::Slope};
+    };
+    // Straight down at x = 0.5 onto ground rising to the right: the slope is at y = 0.5 there.
+    const Aabb point{.min = {0.5F, 3.0F, 0.0F}, .max = {0.5F, 3.0F, 0.0F}};
+    const TileHit hit =
+        sweepTiles(query, map.layers[0], slope, point, {0.0F, -5.0F}).value_or(TileHit{.distance = kNoWay});
+    CHECK(hit.distance == Approx(2.5F));
+    CHECK(hit.normal.x == Approx(-std::numbers::sqrt2_v<f32> / 2.0F));
+    CHECK(hit.normal.y == Approx(std::numbers::sqrt2_v<f32> / 2.0F));
+}
+
+namespace {
+
+// Colliders of 2 x 2 at (3, 0) on layer 1 and at (6, 0) on layer 2, after a collision update.
+struct ColliderRow {
+    ColliderRow() {
+        near = spawnBox({3.0F, 0.0F}, 1U);
+        far = spawnBox({6.0F, 0.0F}, 2U);
+        level.run(ecs::Phase::PostUpdate); // the GlobalTransforms, at its end
+        level.run(ecs::Phase::PostUpdate); // the collision update with them
+    }
+    ecs::Entity spawnBox(Vec2 at, u32 layer) {
+        const ecs::Entity entity = level.spawn();
+        level.add<Transform>(entity, Transform{.position = {at, 0.0F}});
+        level.add<Collider>(entity, Collider{.size = {2.0F, 2.0F}, .layer = layer});
+        return entity;
+    }
+    [[nodiscard]] const CollisionState& state() const { return level.world().resource<CollisionState>(); }
+
+    Scene level{"colliders"};
+    ecs::Entity near{};
+    ecs::Entity far{};
+};
+
+} // namespace
+
+TEST_CASE("Collision: a cast point enters the nearest collider through the face it meets",
+          "[scene][collision][grid]") {
+    const ColliderRow row;
+    const ColliderHit right = castColliders(row.state(), {0.0F, 0.0F}, {10.0F, 0.0F}, ~0U)
+                                  .value_or(ColliderHit{.distance = kNoWay});
+    CHECK(right.entity == row.near);
+    CHECK(right.distance == Approx(2.0F));
+    CHECK(right.normal == Vec2{-1.0F, 0.0F});
+    // From above, coming down at an angle: through the top.
+    const ColliderHit down = castColliders(row.state(), {2.5F, 3.0F}, {1.0F, -4.0F}, ~0U)
+                                 .value_or(ColliderHit{.distance = kNoWay});
+    CHECK(down.entity == row.near);
+    CHECK(down.normal == Vec2{0.0F, 1.0F});
+    CHECK(down.distance == Approx(math::length(Vec2{1.0F, -4.0F}) / 2.0F));
+    // The mask skips the near one.
+    const ColliderHit masked =
+        castColliders(row.state(), {0.0F, 0.0F}, {10.0F, 0.0F}, 2U).value_or(ColliderHit{.distance = kNoWay});
+    CHECK(masked.entity == row.far);
+    CHECK(masked.distance == Approx(5.0F));
+}
+
+TEST_CASE("Collision: a cast point leaves a collider it starts in, and does not enter by sliding or grazing",
+          "[scene][collision][grid]") {
+    const ColliderRow row;
+    // Starting inside the near one: the far one is the first it enters.
+    const ColliderHit out = castColliders(row.state(), {3.0F, 0.0F}, {10.0F, 0.0F}, ~0U)
+                                .value_or(ColliderHit{.distance = kNoWay});
+    CHECK(out.entity == row.far);
+    CHECK(out.distance == Approx(2.0F));
+    // Along the tops of both, at y = 1.
+    CHECK_FALSE(castColliders(row.state(), {0.0F, 1.0F}, {10.0F, 0.0F}, ~0U));
+    // Down and to the left past the top-left corner of the near one, (2, 1), touching only that corner.
+    CHECK_FALSE(castColliders(row.state(), {3.0F, 2.0F}, {-2.0F, -2.0F}, ~0U));
+    // Short of it, and not moving at all.
+    CHECK_FALSE(castColliders(row.state(), {0.0F, 0.0F}, {1.5F, 0.0F}, ~0U));
+    CHECK_FALSE(castColliders(row.state(), {0.0F, 0.0F}, {0.0F, 0.0F}, ~0U));
+}
+
+TEST_CASE("Collision: casting a point allocates nothing", "[scene][collision][grid][allocation]") {
+    const ColliderRow row;
+    const test::AllocationCounter counter;
+    const ColliderHit hit = castColliders(row.state(), {0.0F, 0.0F}, {10.0F, 0.0F}, ~0U)
+                                .value_or(ColliderHit{.distance = kNoWay});
+    CHECK(counter.count() == 0);
+    CHECK(hit.distance == Approx(2.0F));
 }

@@ -270,6 +270,27 @@ template <typename Sweep, typename Move>
 
 } // namespace detail
 
+namespace detail {
+
+// The first contact of `box` moving by `delta` in a straight line with the tiles of `layer` that `collides`
+// gives as solid.
+template <typename Collides>
+[[nodiscard]] TileContact sweepAgainstTiles(const TilemapQuery& query, const TilemapLayer& layer,
+                                            Collides& collides, const Aabb& box, Vec2 delta) {
+    TileSweep tiles(box, delta);
+    if (tiles.length() > 0.0F) {
+        query.tilesOverlapping(layer, tiles.bounds(), [&](IVec2 coord, TileId tile) {
+            const TileCollision collision = collisionOf(collides, tile);
+            if (collision.solid) {
+                tiles.add(query.tileBounds(coord), tile, collision);
+            }
+        });
+    }
+    return tiles.contact();
+}
+
+} // namespace detail
+
 /// Moves `box` by `delta` against the tiles of `layer`: first along x, then along y. `collides(TileId)` gives
 /// a tile's TileCollision (its shape is turned by the tile's flip flags), or a bool for a tile that is solid
 /// and full, as before shapes. Each part of the move sweeps its whole path, so no speed tunnels through a
@@ -286,16 +307,7 @@ template <typename Collides>
 [[nodiscard]] MoveResult moveAgainstTiles(const TilemapQuery& query, const TilemapLayer& layer,
                                           Collides&& collides, Aabb box, Vec2 delta) {
     const auto sweep = [&](const Aabb& from, Vec2 by) {
-        detail::TileSweep tiles(from, by);
-        if (tiles.length() > 0.0F) {
-            query.tilesOverlapping(layer, tiles.bounds(), [&](IVec2 coord, TileId tile) {
-                const TileCollision collision = detail::collisionOf(collides, tile);
-                if (collision.solid) {
-                    tiles.add(query.tileBounds(coord), tile, collision);
-                }
-            });
-        }
-        return tiles.contact();
+        return detail::sweepAgainstTiles(query, layer, collides, from, by);
     };
     MoveResult result;
     // Moves the box by `by` (all of it, or up to a contact), adding to result.moved; whether it hit.
@@ -415,6 +427,31 @@ template <typename Collides>
     return best;
 }
 
+/// Where a box that moves in a straight line first touches a tile.
+struct TileHit {
+    /// How far the box moves before it touches, in world units along the move.
+    f32 distance = 0.0F;
+    /// The normal of the face it touches: out of the tile, against the move, of length 1. Slopes give
+    /// slanted normals.
+    Vec2 normal{0.0F};
+};
+
+/// Where `box` moving by `delta` in a straight line first touches a tile of `layer` that `collides(TileId)`
+/// gives as solid (a TileCollision, or a bool as for moveAgainstTiles()); nothing if it moves the whole way.
+/// Tiles the box already overlaps do not count, and one-way tiles count only on their tops, as for
+/// moveAgainstTiles(). Unlike moveAgainstTiles() it neither splits the move into x and y nor walks on the
+/// ground: for things that fly and bounce, like bullets and particles. A box of no size is a point. The map
+/// must not be rotated. Does not allocate.
+template <typename Collides>
+[[nodiscard]] std::optional<TileHit> sweepTiles(const TilemapQuery& query, const TilemapLayer& layer,
+                                                Collides&& collides, const Aabb& box, Vec2 delta) {
+    const detail::TileContact contact = detail::sweepAgainstTiles(query, layer, collides, box, delta);
+    if (!contact.found) {
+        return std::nullopt;
+    }
+    return TileHit{.distance = contact.distance, .normal = contact.normal};
+}
+
 /// Sent when the colliders of two entities start to overlap; `a` is the entity with the lower id.
 struct CollisionStarted {
     ecs::Entity a{};
@@ -500,6 +537,23 @@ void queryBox(const CollisionState& state, const Aabb& box, u32 mask, std::vecto
 /// `radius`.
 void queryRadius(const CollisionState& state, Vec2 center, f32 radius, u32 mask,
                  std::vector<ecs::Entity>& out);
+
+/// Where a collider stops a point that moves.
+struct ColliderHit {
+    /// The entity whose collider the point enters.
+    ecs::Entity entity{};
+    /// How far the point moves before it enters, in world units along the move.
+    f32 distance = 0.0F;
+    /// The normal of the face it enters through: out of the box, of length 1.
+    Vec2 normal{0.0F};
+};
+
+/// The first collider of the last collision update, with a layer that meets `mask`, that a point moving
+/// from `from` by `delta` enters on the XY plane; nothing if it enters none. A collider the point starts
+/// inside does not count, so a point can leave one, and a point that only slides along a face or grazes a
+/// corner does not enter. Uses the update's grid. Does not allocate.
+[[nodiscard]] std::optional<ColliderHit> castColliders(const CollisionState& state, Vec2 from, Vec2 delta,
+                                                       u32 mask);
 
 } // namespace teserra::scene
 

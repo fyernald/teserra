@@ -20,6 +20,7 @@
 #include <bit>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -90,25 +91,22 @@ struct SceneCodec<renderer::Camera> {
         const std::optional<std::string_view> type = value["type"].asString();
         if (type == "Orthographic") {
             renderer::Orthographic ortho;
-            const bool ok = optional(value["height"], ortho.height) &&
-                            optional(value["near"], ortho.nearPlane) &&
-                            optional(value["far"], ortho.farPlane);
+            const bool ok = getOptional(value["height"], ortho.height) &&
+                            getOptional(value["near"], ortho.nearPlane) &&
+                            getOptional(value["far"], ortho.farPlane);
             target.projection = ortho;
             return result(ok);
         }
         if (type == "Perspective") {
             renderer::Perspective persp;
-            const bool ok = optional(value["fovY"], persp.fovYRadians) &&
-                            optional(value["near"], persp.nearPlane) &&
-                            optional(value["far"], persp.farPlane);
+            const bool ok = getOptional(value["fovY"], persp.fovYRadians) &&
+                            getOptional(value["near"], persp.nearPlane) &&
+                            getOptional(value["far"], persp.farPlane);
             target.projection = persp;
             return result(ok);
         }
         return SceneMember::Bad;
     }
-
-    // A member that may be missing (it keeps its default), but is a number when it is there.
-    static bool optional(const JsonValue& value, f32& out) { return !value.exists() || get(value, out); }
 
     static SceneMember read(std::string_view member, const JsonValue& value, renderer::Camera& target,
                             const SceneReadContext& /*context*/) {
@@ -306,14 +304,24 @@ struct SceneCodec<Text> {
 // ---- Tilemap
 // -----------------------------------------------------------------------------------------------------
 
-// A tilemap is its tile size and its layers; a layer is its name and its chunks of 32 x 32 tiles, written
-// only for the chunks that have a tile: `{"at": [chunkX, chunkY], "rows": [[...32 ids...], ...]}`, the bottom
-// row first, so a changed tile is one changed line.
+// A tilemap is its tile size, its grid, its art's size and offset, and its layers; a layer is its name and
+// its chunks of 32 x 32 tiles, written only for the chunks that have a tile: `{"at": [chunkX, chunkY],
+// "rows":
+// [[...32 ids...], ...]}`, the bottom row first, so a changed tile is one changed line. The grid's members
+// are written flat ("orientation", "staggerAxis", "staggerIndex", "hexSideLength"), each only when it is not
+// the default.
 template <>
 struct SceneCodec<Tilemap> {
     static void write(JsonWriter& json, const Tilemap& value, const Tilemap& defaults,
                       const SceneWriteContext& /*context*/) {
         put(json, "tileSize", value.tileSize, defaults.tileSize);
+        putEnum(json, "orientation", value.grid.orientation, defaults.grid.orientation, kOrientationNames);
+        putEnum(json, "staggerAxis", value.grid.staggerAxis, defaults.grid.staggerAxis, kStaggerAxisNames);
+        putEnum(json, "staggerIndex", value.grid.staggerIndex, defaults.grid.staggerIndex,
+                kStaggerIndexNames);
+        put(json, "hexSideLength", value.grid.hexSideLength, defaults.grid.hexSideLength);
+        put(json, "artSize", value.artSize, defaults.artSize);
+        put(json, "artOffset", value.artOffset, defaults.artOffset);
         if (value.layers.empty()) {
             return;
         }
@@ -405,6 +413,24 @@ struct SceneCodec<Tilemap> {
         if (member == "tileSize") {
             return result(get(value, target.tileSize));
         }
+        if (member == "orientation") {
+            return result(getEnum(value, target.grid.orientation, kOrientationNames));
+        }
+        if (member == "staggerAxis") {
+            return result(getEnum(value, target.grid.staggerAxis, kStaggerAxisNames));
+        }
+        if (member == "staggerIndex") {
+            return result(getEnum(value, target.grid.staggerIndex, kStaggerIndexNames));
+        }
+        if (member == "hexSideLength") {
+            return result(get(value, target.grid.hexSideLength));
+        }
+        if (member == "artSize") {
+            return result(get(value, target.artSize));
+        }
+        if (member == "artOffset") {
+            return result(get(value, target.artOffset));
+        }
         if (member != "layers") {
             return SceneMember::Unknown;
         }
@@ -484,9 +510,11 @@ struct SceneCodec<SpriteAnimation> {
 // ---- ParticleEmitter
 // ---------------------------------------------------------------------------------------------
 
-// The settings of an emitter, its texture by path and its curves over life as lists of keys. The particles
-// that are alive, the burst waiting and the random state are not saved: a loaded scene starts the emitter
-// again (seed keeps its look).
+// The settings of an emitter, its texture by path, its curves over life as lists of keys, its collision as
+// {"tilemap": id, "layer": name, "colliders": mask, "bounce": b, "friction": f, "lifeLost": l} (the tilemap
+// and layer only when the tilemap is in the file), and its sub-emitters as {"emitter": id, "trigger": name,
+// "count": n} (one whose emitter is not in the file is left out). The particles that are alive, the burst
+// waiting and the random state are not saved: a loaded scene starts the emitter again (seed keeps its look).
 template <>
 struct SceneCodec<ParticleEmitter> {
     using E = ParticleEmitter;
@@ -533,6 +561,8 @@ struct SceneCodec<ParticleEmitter> {
         putCurve(json, "sizeOverLife", value.sizeOverLife);
         putCurve(json, "colorOverLife", value.colorOverLife);
         putCurve(json, "speedOverLife", value.speedOverLife);
+        putCollision(json, value.collision, context);
+        putSubEmitters(json, value.subEmitters, context);
     }
 
     static SceneMember read(std::string_view member, const JsonValue& value, E& target,
@@ -552,11 +582,109 @@ struct SceneCodec<ParticleEmitter> {
         if (member == "speedOverLife") {
             return result(getCurve(value, target.speedOverLife));
         }
+        if (member == "collision") {
+            return result(getCollision(value, target.collision, context));
+        }
+        if (member == "subEmitters") {
+            return result(getSubEmitters(value, target.subEmitters, context));
+        }
         return getPlain(member, value, target, kRate, kEmitting, kMax, kLifetime, kLifetimeJitter, kSpeed,
                         kSpeedJitter, kDirection, kSpread, kSpawnArea, kGravity, kDrag, kStartSize, kEndSize,
                         kStartColor, kEndColor, kEmissive, kLayer, kSortDepth, kLocalSpace, kSeed,
                         kStartAngle, kStartAngleJitter, kAngularVelocity, kAngularVelocityJitter,
                         kSwayAmplitude, kSwayFrequency, kWindInfluence, kAttractorInfluence, kSnap);
+    }
+
+    static void putCollision(JsonWriter& json, const ParticleCollision& collision,
+                             const SceneWriteContext& context) {
+        const u64 tilemap = context.idOf(collision.tilemap);
+        if (tilemap == 0 && collision.colliders == 0) {
+            return; // nothing stops the particles (a tilemap outside the file stops none once loaded)
+        }
+        json.key("collision").beginObject(JsonWriter::Layout::Inline);
+        if (tilemap != 0) {
+            json.key("tilemap").string(detail::idToText(tilemap));
+            json.key("layer").string(collision.layer);
+        }
+        const ParticleCollision defaults;
+        put(json, "colliders", collision.colliders, defaults.colliders);
+        put(json, "bounce", collision.bounce, defaults.bounce);
+        put(json, "friction", collision.friction, defaults.friction);
+        put(json, "lifeLost", collision.lifeLost, defaults.lifeLost);
+        json.endObject();
+    }
+
+    // Reads what putCollision() writes; `out` is left as it was when it is not valid.
+    static bool getCollision(const JsonValue& value, ParticleCollision& out,
+                             const SceneReadContext& context) {
+        if (!value.isObject()) {
+            return false;
+        }
+        ParticleCollision collision;
+        bool ok = true;
+        if (value["tilemap"].exists()) {
+            const std::optional<std::string_view> text = value["tilemap"].asString();
+            const std::optional<u64> id = text ? detail::idFromText(*text) : std::nullopt;
+            collision.tilemap = id ? context.entityOf(*id) : ecs::Entity{};
+            const std::optional<std::string_view> layer = value["layer"].asString();
+            ok = !collision.tilemap.isNull() && layer.has_value();
+            collision.layer = layer.value_or(std::string_view{});
+        }
+        ok = ok && getOptional(value["colliders"], collision.colliders) &&
+             getOptional(value["bounce"], collision.bounce) &&
+             getOptional(value["friction"], collision.friction) &&
+             getOptional(value["lifeLost"], collision.lifeLost);
+        if (ok) {
+            out = std::move(collision);
+        }
+        return ok;
+    }
+
+    static void putSubEmitters(JsonWriter& json, const std::vector<SubEmitter>& subs,
+                               const SceneWriteContext& context) {
+        const auto saved = [&](const SubEmitter& sub) { return context.idOf(sub.emitter) != 0; };
+        if (std::ranges::none_of(subs, saved)) {
+            return;
+        }
+        json.key("subEmitters").beginArray(JsonWriter::Layout::Expanded);
+        for (const SubEmitter& sub : subs) {
+            if (!saved(sub)) {
+                continue;
+            }
+            json.beginObject(JsonWriter::Layout::Inline)
+                .key("emitter")
+                .string(detail::idToText(context.idOf(sub.emitter)));
+            json.key("trigger").string(kSubEmitterTriggerNames[static_cast<usize>(sub.trigger)]);
+            json.key("count");
+            emit(json, sub.count);
+            json.endObject();
+        }
+        json.endArray();
+    }
+
+    // Reads what putSubEmitters() writes; `out` is left as it was when the list is not valid.
+    static bool getSubEmitters(const JsonValue& value, std::vector<SubEmitter>& out,
+                               const SceneReadContext& context) {
+        if (!value.isArray()) {
+            return false;
+        }
+        std::vector<SubEmitter> subs;
+        subs.reserve(value.size());
+        bool ok = true;
+        value.forEach([&](const JsonValue& entry) {
+            SubEmitter sub;
+            const std::optional<std::string_view> text = entry["emitter"].asString();
+            const std::optional<u64> id = text ? detail::idFromText(*text) : std::nullopt;
+            sub.emitter = id ? context.entityOf(*id) : ecs::Entity{};
+            ok = ok && !sub.emitter.isNull() &&
+                 getEnum(entry["trigger"], sub.trigger, kSubEmitterTriggerNames) &&
+                 get(entry["count"], sub.count);
+            subs.push_back(sub);
+        });
+        if (ok) {
+            out = std::move(subs);
+        }
+        return ok;
     }
 };
 
@@ -578,6 +706,13 @@ void registerRenderSceneComponents(SceneSchema& schema) {
     schema.add<UiTextInput>();
     schema.add<UiTabIndex>();
     schema.add<UiTabPanel>();
+    schema.add<UiDropdown>();
+    schema.add<UiDropdownList>();
+    schema.add<UiDropdownOption>();
+    schema.add<UiTooltip>();
+    schema.add<UiModal>();
+    schema.add<UiDraggable>();
+    schema.add<UiDropTarget>();
 }
 
 } // namespace teserra::scene

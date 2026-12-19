@@ -23,6 +23,7 @@
 #include <functional>
 #include <limits>
 #include <numbers>
+#include <numeric>
 #include <span>
 #include <utility>
 #include <variant>
@@ -54,57 +55,162 @@ u64 hashCombine(u64 seed, u64 value) noexcept {
 }
 
 // What a tilemap's chunk meshes are made from besides their tiles and placement: a change rebuilds them.
-u64 meshTag(const TilemapRenderer& tilemap, rhi::TextureHandle texture, Vec2 tileSize) noexcept {
+u64 meshTag(const TilemapRenderer& tilemap, rhi::TextureHandle texture, const Tilemap& map) noexcept {
     u64 tag = std::hash<const void*>{}(&tilemap.tileset.get());
     tag = hashCombine(tag, std::hash<rhi::TextureHandle>{}(texture));
     for (const f32 value :
-         {tilemap.tint.r, tilemap.tint.g, tilemap.tint.b, tilemap.tint.a, tileSize.x, tileSize.y}) {
+         {tilemap.tint.r, tilemap.tint.g, tilemap.tint.b, tilemap.tint.a, map.tileSize.x, map.tileSize.y,
+          map.grid.hexSideLength, map.artSize.x, map.artSize.y, map.artOffset.x, map.artOffset.y}) {
         tag = hashCombine(tag, std::bit_cast<u32>(value));
+    }
+    for (const u8 value : {static_cast<u8>(map.grid.orientation), static_cast<u8>(map.grid.staggerAxis),
+                           static_cast<u8>(map.grid.staggerIndex)}) {
+        tag = hashCombine(tag, value);
     }
     return tag;
 }
 
-// Writes the quads of the tiles of `chunk` at `chunkCoord`, placed by `world`, in the corner order of
-// SpriteBatcher::writeVertices(). UVs are pulled in by a fraction of a texel, so a sample at a tile's edge
-// never reaches the neighboring tile of the sheet.
-// Returns whether the chunk has an animated tile, which `seconds` (game time) picks the frame of.
-bool writeChunkVertices(const TilemapChunk& chunk, IVec2 chunkCoord, Vec2 tileSize, const Mat4& world,
+constexpr usize kChunkTiles = static_cast<usize>(kTilemapChunkSize) * kTilemapChunkSize;
+
+// The tile of a chunk at `index` of TilemapChunk::tiles, relative to the chunk's first tile.
+IVec2 chunkTileAt(usize index) noexcept {
+    return {static_cast<i32>(index % kTilemapChunkSize), static_cast<i32>(index / kTilemapChunkSize)};
+}
+
+// The order in which the tiles of a chunk draw, as indices of TilemapChunk::tiles: back to front, so art
+// taller than its cell covers the cells behind it (Tiled's order, ADR-0041). The box highest up draws first,
+// then from left to right. The order is the same in every chunk: chunks start on even coordinates, which
+// keeps the stagger, and every box moves with its chunk.
+std::array<u16, kChunkTiles> tileDrawOrder(const Tilemap& map) {
+    static_assert(kTilemapChunkSize % 2 == 0 && kChunkTiles <= std::numeric_limits<u16>::max());
+    std::array<Vec2, kChunkTiles> corners{};
+    for (usize index = 0; index < kChunkTiles; ++index) {
+        corners[index] = map.tileBox(chunkTileAt(index)).min;
+    }
+    std::array<u16, kChunkTiles> order{};
+    std::iota(order.begin(), order.end(), u16{0});
+    std::ranges::sort(order, [&](u16 a, u16 b) {
+        return corners[a].y != corners[b].y ? corners[a].y > corners[b].y : corners[a].x < corners[b].x;
+    });
+    return order;
+}
+
+// Whether the chunk at `a` draws before the one at `b`, back to front like the tiles of a chunk
+// (tileDrawOrder()): the chunk further up first, then from left to right. Up runs along y, and in an
+// isometric grid along y - x. Art reaches up and not sideways, so in an orthogonal or isometric grid no tile
+// of a chunk drawn later is behind a tile of an earlier one that it overlaps. In a staggered or hexagonal
+// grid, the moved tiles at a chunk's side reach into the chunk beside it, whose rows emitChunks() then
+// interleaves with its own (ADR-0041).
+bool chunkDrawsBefore(const TileGrid& grid, IVec2 a, IVec2 b) noexcept {
+    const bool isometric = grid.orientation == TileOrientation::Isometric;
+    const i64 upA = isometric ? i64{a.y} - a.x : a.y;
+    const i64 upB = isometric ? i64{b.y} - b.x : b.y;
+    return upA != upB ? upA > upB : a.x < b.x;
+}
+
+// Appends `part` of a chunk's mesh to `items`, or grows the last item when it is the part of the same mesh
+// just before it.
+void pushChunkPart(std::vector<renderer::TilemapChunkDrawItem>& items,
+                   const renderer::TilemapChunkDrawItem& part) {
+    if (part.quadCount == 0) {
+        return;
+    }
+    if (!items.empty()) {
+        renderer::TilemapChunkDrawItem& last = items.back();
+        if (last.vertexBuffer == part.vertexBuffer && last.firstQuad + last.quadCount == part.firstQuad) {
+            last.quadCount += part.quadCount;
+            return;
+        }
+    }
+    items.push_back(part);
+}
+
+// The quads that row `row` of `chunk` adds to its mesh: its tiles of the tileset (writeChunkVertices()).
+u32 quadsInRow(const TilemapChunk& chunk, i32 row, const Tileset& tileset) noexcept {
+    const std::span<const TileId> tiles = std::span{chunk.tiles}.subspan(
+        static_cast<usize>(row) * kTilemapChunkSize, static_cast<usize>(kTilemapChunkSize));
+    return static_cast<u32>(
+        std::ranges::count_if(tiles, [&](TileId tile) { return tileset.contains(tile); }));
+}
+
+// Puts the seen chunks of `chunks` (in chunkDrawsBefore() order) in the packet as draw items like `item`. In
+// a staggered or hexagonal grid, the chunks of a chunk row draw a tile row at a time, top row first, each row
+// from left to right: the order of the whole row's tiles, as Tiled draws them. A mesh's quads are in rows
+// already (tileDrawOrder()), so each row is one part of it.
+void emitChunks(std::vector<ExtractedChunk>& chunks, const TileGrid& grid, const Tileset& tileset,
+                const renderer::TilemapChunkDrawItem& item,
+                std::vector<renderer::TilemapChunkDrawItem>& items) {
+    const auto part = [&](const ExtractedChunk& extracted, u32 firstQuad, u32 quadCount) {
+        renderer::TilemapChunkDrawItem drawn = item;
+        drawn.vertexBuffer = extracted.mesh->vertexBuffer;
+        drawn.firstQuad = firstQuad;
+        drawn.quadCount = quadCount;
+        return drawn;
+    };
+    if (grid.orientation != TileOrientation::Staggered && grid.orientation != TileOrientation::Hexagonal) {
+        for (const ExtractedChunk& extracted : chunks) {
+            if (extracted.mesh != nullptr) {
+                pushChunkPart(items, part(extracted, 0, extracted.mesh->quadCount));
+            }
+        }
+        return;
+    }
+    for (usize begin = 0; begin < chunks.size();) {
+        usize end = begin + 1;
+        while (end < chunks.size() && chunks[end].coord.y == chunks[begin].coord.y) {
+            ++end;
+        }
+        for (i32 row = kTilemapChunkSize - 1; row >= 0; --row) {
+            for (usize index = begin; index < end; ++index) {
+                ExtractedChunk& extracted = chunks[index];
+                if (extracted.mesh == nullptr) {
+                    continue;
+                }
+                const u32 quads = quadsInRow(*extracted.chunk, row, tileset);
+                pushChunkPart(items, part(extracted, extracted.quadsInPacket, quads));
+                extracted.quadsInPacket += quads;
+            }
+        }
+        begin = end;
+    }
+}
+
+// Writes the quads of the tiles of `chunk` at `chunkCoord` of `map`, placed by `world`, back to front
+// (tileDrawOrder()), in the corner order of SpriteBatcher::writeVertices(). UVs are pulled in by a fraction
+// of a texel, so a sample at a tile's edge never reaches the neighboring tile of the sheet. Returns whether
+// the chunk has an animated tile, which `seconds` (game time) picks the frame of.
+bool writeChunkVertices(const TilemapChunk& chunk, IVec2 chunkCoord, const Tilemap& map, const Mat4& world,
                         const Tileset& tileset, f64 seconds, Vec2 uvInset, std::array<u8, 4> color,
                         std::vector<renderer::SpriteVertex>& vertices) {
     vertices.clear();
     bool animated = false;
     const IVec2 origin = chunkCoord * kTilemapChunkSize;
-    for (i32 y = 0; y < kTilemapChunkSize; ++y) {
-        for (i32 x = 0; x < kTilemapChunkSize; ++x) {
-            const TileId tile =
-                chunk.tiles[(static_cast<usize>(y) * kTilemapChunkSize) + static_cast<usize>(x)];
-            if (!tileset.contains(tile)) {
-                continue; // no tile, or an id the tileset does not have
-            }
-            // Corners from integer tile coordinates, so neighboring tiles share their edges exactly.
-            const Vec2 min = Vec2{origin + IVec2{x, y}} * tileSize;
-            const Vec2 max = Vec2{origin + IVec2{x + 1, y + 1}} * tileSize;
-            // An animated tile draws as the frame of the moment, with its own flip flags.
-            const TileId drawn = tileset.shown(tile, seconds);
-            animated = animated || tileset.isAnimated(tile);
-            const renderer::UvRect uv = tileset.uv(drawn);
-            const Vec2 uvMin = uv.min + uvInset;
-            const Vec2 uvMax = uv.max - uvInset;
-            // The corner of the screen quad at (cx, cy) in the unit square (origin top-left) shows that point
-            // of the tile's art, turned by the tile's flip flags.
-            const auto corner = [&](f32 px, f32 py, f32 cx, f32 cy) {
-                const Vec2 art = tileArtCorner(tile, {cx, cy});
-                vertices.push_back(
-                    {.position = Vec3{world * Vec4{px, py, 0.0F, 1.0F}},
-                     .uv = {uvMin.x + (art.x * (uvMax.x - uvMin.x)), uvMin.y + (art.y * (uvMax.y - uvMin.y))},
-                     .color = color});
-            };
-            // Top-left, bottom-left, bottom-right, top-right; UVs have their origin at the top-left.
-            corner(min.x, max.y, 0.0F, 0.0F);
-            corner(min.x, min.y, 0.0F, 1.0F);
-            corner(max.x, min.y, 1.0F, 1.0F);
-            corner(max.x, max.y, 1.0F, 0.0F);
+    for (const u16 index : tileDrawOrder(map)) {
+        const TileId tile = chunk.tiles[index];
+        if (!tileset.contains(tile)) {
+            continue; // no tile, or an id the tileset does not have
         }
+        const auto [min, max] = map.tileArtBox(origin + chunkTileAt(index));
+        // An animated tile draws as the frame of the moment, with its own flip flags.
+        const TileId drawn = tileset.shown(tile, seconds);
+        animated = animated || tileset.isAnimated(tile);
+        const renderer::UvRect uv = tileset.uv(drawn);
+        const Vec2 uvMin = uv.min + uvInset;
+        const Vec2 uvMax = uv.max - uvInset;
+        // The corner of the screen quad at (cx, cy) in the unit square (origin top-left) shows that point
+        // of the tile's art, turned by the tile's flip flags.
+        const auto corner = [&](f32 px, f32 py, f32 cx, f32 cy) {
+            const Vec2 art = tileArtCorner(tile, {cx, cy});
+            vertices.push_back(
+                {.position = Vec3{world * Vec4{px, py, 0.0F, 1.0F}},
+                 .uv = {uvMin.x + (art.x * (uvMax.x - uvMin.x)), uvMin.y + (art.y * (uvMax.y - uvMin.y))},
+                 .color = color});
+        };
+        // Top-left, bottom-left, bottom-right, top-right; UVs have their origin at the top-left.
+        corner(min.x, max.y, 0.0F, 0.0F);
+        corner(min.x, min.y, 0.0F, 1.0F);
+        corner(max.x, min.y, 1.0F, 1.0F);
+        corner(max.x, max.y, 1.0F, 0.0F);
     }
     return animated;
 }
@@ -142,7 +248,7 @@ void extractTilemaps(ecs::SystemContext& context, RenderExtraction& extraction, 
                 : Vec2{1.0F / 64.0F} / Vec2{texture.get().size()};
         const std::array<u8, 4> color{unorm8(tilemap.tint.r), unorm8(tilemap.tint.g), unorm8(tilemap.tint.b),
                                       unorm8(tilemap.tint.a)};
-        const u64 tag = meshTag(tilemap, textureHandle, map.tileSize);
+        const u64 tag = meshTag(tilemap, textureHandle, map);
         // Chunks with animated tiles are made from the frame each tile shows, so they rebuild when it
         // changes.
         const f64 seconds = context.resource<const Time>().elapsedSeconds();
@@ -154,11 +260,21 @@ void extractTilemaps(ecs::SystemContext& context, RenderExtraction& extraction, 
             const auto drawLayer = static_cast<i16>(
                 std::clamp<i32>(tilemap.layer + (static_cast<i32>(layerIndex) * tilemap.layerSpacing),
                                 std::numeric_limits<i16>::min(), std::numeric_limits<i16>::max()));
+            // Back to front (chunkDrawsBefore()): the sprite pass keeps the order of a layer's chunks.
+            std::vector<ExtractedChunk>& order = extraction.chunkOrder;
+            order.clear();
             layer.forEachChunk([&](IVec2 chunkCoord, const TilemapChunk& chunk) {
-                if (!seenByAnyView(chunkBounds(chunkCoord, map.tileSize, global.matrix),
-                                   extraction.viewBounds)) {
+                order.push_back({.coord = chunkCoord, .chunk = &chunk});
+            });
+            std::ranges::sort(order, [&](const ExtractedChunk& a, const ExtractedChunk& b) {
+                return chunkDrawsBefore(map.grid, a.coord, b.coord);
+            });
+            for (ExtractedChunk& extracted : order) {
+                const IVec2 chunkCoord = extracted.coord;
+                const TilemapChunk& chunk = *extracted.chunk;
+                if (!seenByAnyView(chunkBounds(chunkCoord, map, global.matrix), extraction.viewBounds)) {
                     ++extraction.culledChunks;
-                    return; // built when it comes into view; a dirty chunk stays dirty until then
+                    continue; // built when it comes into view; a dirty chunk stays dirty until then
                 }
                 const renderer::ChunkMeshKey key{
                     .scope = &extraction, .owner = owner, .layer = layerIndex, .chunk = chunkCoord};
@@ -166,27 +282,24 @@ void extractTilemaps(ecs::SystemContext& context, RenderExtraction& extraction, 
                 if (mesh == nullptr || chunk.dirty || mesh->tag != (mesh->animated ? animatedTag : tag) ||
                     mesh->world != global.matrix) {
                     const bool animated =
-                        writeChunkVertices(chunk, chunkCoord, map.tileSize, global.matrix, tileset, seconds,
-                                           uvInset, color, extraction.chunkVertices);
+                        writeChunkVertices(chunk, chunkCoord, map, global.matrix, tileset, seconds, uvInset,
+                                           color, extraction.chunkVertices);
                     Result<const renderer::ChunkMesh*> built = cache.build(
                         key, extraction.chunkVertices, global.matrix, animated ? animatedTag : tag, animated);
                     if (!built) {
                         TESERRA_LOG_ERROR(LogCategory::Renderer, "Cannot build tilemap chunk ({}, {}): {}",
                                           chunkCoord.x, chunkCoord.y, built.error());
-                        return;
+                        continue;
                     }
                     mesh = *built;
                     ++extraction.builtChunks;
                     layer.clearDirty(chunkCoord);
                 }
-                if (mesh->quadCount > 0) {
-                    extraction.packet.tilemapChunks.push_back({.vertexBuffer = mesh->vertexBuffer,
-                                                               .quadCount = mesh->quadCount,
-                                                               .texture = textureHandle,
-                                                               .blend = tilemap.blend,
-                                                               .layer = drawLayer});
-                }
-            });
+                extracted.mesh = mesh;
+            }
+            emitChunks(order, map.grid, tileset,
+                       {.texture = textureHandle, .blend = tilemap.blend, .layer = drawLayer},
+                       extraction.packet.tilemapChunks);
         }
     }
 }
@@ -237,14 +350,28 @@ Mat4 snapSpriteToPixels(const SpriteRenderer& sprite, Mat4 world, f32 pixelsPerU
     return world;
 }
 
-Aabb chunkBounds(IVec2 chunkCoord, Vec2 tileSize, const Mat4& world) noexcept {
-    const Vec2 min = Vec2{chunkCoord * kTilemapChunkSize} * tileSize;
-    const Vec2 max = Vec2{(chunkCoord + IVec2{1}) * kTilemapChunkSize} * tileSize;
-    Aabb box = emptyBox();
-    for (const Vec2 corner : std::array{min, Vec2{min.x, max.y}, max, Vec2{max.x, min.y}}) {
-        grow(box, Vec3{world * Vec4{corner, 0.0F, 1.0F}});
+Aabb chunkBounds(IVec2 chunkCoord, const Tilemap& map, const Mat4& world) noexcept {
+    // Every box and art box moves with its tile's coordinates, but for the stagger of every other row or
+    // column: the outermost boxes are among the two first and two last rows and columns.
+    const IVec2 first = chunkCoord * kTilemapChunkSize;
+    const IVec2 last = first + IVec2{kTilemapChunkSize - 1};
+    const std::array<i32, 4> columns{first.x, first.x + 1, last.x - 1, last.x};
+    const std::array<i32, 4> rows{first.y, first.y + 1, last.y - 1, last.y};
+    Vec2 min{std::numeric_limits<f32>::max()};
+    Vec2 max{std::numeric_limits<f32>::lowest()};
+    for (const i32 y : rows) {
+        for (const i32 x : columns) {
+            for (const TileBox box : {map.tileBox({x, y}), map.tileArtBox({x, y})}) {
+                min = {std::min(min.x, box.min.x), std::min(min.y, box.min.y)};
+                max = {std::max(max.x, box.max.x), std::max(max.y, box.max.y)};
+            }
+        }
     }
-    return box;
+    Aabb bounds = emptyBox();
+    for (const Vec2 corner : std::array{min, Vec2{min.x, max.y}, max, Vec2{max.x, min.y}}) {
+        grow(bounds, Vec3{world * Vec4{corner, 0.0F, 1.0F}});
+    }
+    return bounds;
 }
 
 namespace {

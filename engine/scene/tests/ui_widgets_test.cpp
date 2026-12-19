@@ -1,6 +1,9 @@
 // UI widgets (#432): button states and exactly one UiClicked per click or confirm, focus navigation over a
 // grid and a list, sliders by key and drag, progress bar trails, and nine-slice corners that keep their size.
 // A scrolling list (part of #592) follows the focus and is hovered only where it shows its buttons.
+// Dropdowns (part of #592) open, pick and close with the mouse, the keyboard and the cancel input.
+// Modals (part of #592) keep the player inside a dialog or popup, close as asked and give the focus back.
+// Drag and drop (part of #592) with the mouse, the keyboard and the gamepad, a ghost, kinds and modals.
 
 #include <teserra/scene/ui_widgets.hpp>
 
@@ -23,6 +26,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace teserra;
@@ -217,6 +221,110 @@ TEST_CASE("UI widgets: a scrolling list follows the focus and its hidden buttons
     fixture.mouse({150.0F, 110.0F});
     fixture.frame();
     CHECK(fixture.stateOf(items[5]) == UiButtonState::Hovered);
+}
+
+TEST_CASE("UI dropdowns: a field opens its list, keeps the focus in it and shows the option picked",
+          "[scene][ui][dropdown]") {
+    Fixture fixture;
+    ecs::World& world = fixture.level.world();
+    // A field at (100, 500), its list of three options under it on a higher layer, and a button below.
+    const ecs::Entity field = fixture.button({100.0F, 500.0F}, {160.0F, 40.0F});
+    fixture.level.add<UiDropdown>(field, UiDropdown{.selected = 1});
+    fixture.level.add<Text>(field);
+    const ecs::Entity list = fixture.level.spawn();
+    UiRect listRect = UiRect::anchored({0.0F, 0.0F}, {100.0F, 380.0F}, {160.0F, 120.0F});
+    listRect.layer = 1;
+    fixture.level.add<UiRect>(list, listRect);
+    fixture.level.add<UiDropdownList>(list, UiDropdownList{.dropdown = field});
+    const std::array<const char*, 3> names{"Low", "Medium", "High"};
+    std::array<ecs::Entity, 3> options{};
+    for (u32 index = 0; index < options.size(); ++index) {
+        options[index] = fixture.level.spawn();
+        fixture.level.add<UiRect>(
+            options[index], UiRect::anchored({0.0F, 0.0F}, {0.0F, 80.0F - (40.0F * static_cast<f32>(index))},
+                                             {160.0F, 40.0F}));
+        fixture.level.add<UiButton>(options[index]);
+        fixture.level.add<UiDropdownOption>(options[index],
+                                            UiDropdownOption{.dropdown = field, .index = index});
+        fixture.level.add<Text>(options[index], Text{.text = names[index]});
+        setParent(world, options[index], list);
+    }
+    const ecs::Entity below = fixture.button({100.0F, 300.0F}, {160.0F, 40.0F});
+    ecs::EventCursor changedCursor;
+    std::vector<u32> changes;
+    const auto frame = [&] {
+        fixture.frame();
+        fixture.screen().cancel = false;
+        world.resource<ecs::Events<UiDropdownChanged>>().read(changedCursor,
+                                                              [&](const UiDropdownChanged& event) {
+                                                                  CHECK(event.entity == field);
+                                                                  changes.push_back(event.selected);
+                                                              });
+        fixture.layout();
+    };
+    const auto click = [&](Vec2 at) {
+        fixture.mouse(at);
+        fixture.screen().mousePressed = true;
+        fixture.screen().mouseDown = true;
+        frame();
+        fixture.screen().mouseDown = false;
+        fixture.screen().mouseReleased = true;
+        frame();
+    };
+    const UiDropdown& dropdown = world.get<UiDropdown>(field);
+    fixture.layout();
+    frame();
+    CHECK(world.get<Text>(field).text == "Medium");
+    CHECK_FALSE(world.get<UiRect>(list).visible);
+
+    // Confirm opens it on the selected option; the focus stays among the options.
+    world.resource<UiFocus>().focused = field;
+    fixture.screen().confirm = true;
+    frame();
+    CHECK(dropdown.open);
+    CHECK(world.get<UiRect>(list).visible);
+    CHECK(fixture.focused() == options[1]);
+    fixture.screen().navDown = true;
+    frame();
+    CHECK(fixture.focused() == options[2]);
+    fixture.screen().navDown = true;
+    frame();
+    CHECK(fixture.focused() == options[2]); // not the button below the list
+    fixture.screen().confirm = true;
+    frame();
+    CHECK_FALSE(dropdown.open);
+    CHECK(dropdown.selected == 2);
+    CHECK(fixture.focused() == field);
+    CHECK(changes == std::vector<u32>{2});
+    frame();
+    CHECK(world.get<Text>(field).text == "High");
+    CHECK_FALSE(world.get<UiRect>(list).visible);
+
+    // The mouse: a click on the field opens it, a press outside closes it, a click on an option picks it.
+    click({120.0F, 510.0F});
+    CHECK(dropdown.open);
+    click({600.0F, 600.0F});
+    CHECK_FALSE(dropdown.open);
+    CHECK(fixture.clicks.size() == 3); // the confirm on the field, the confirm on an option and the field
+    click({120.0F, 510.0F});
+    REQUIRE(dropdown.open);
+    click({120.0F, 470.0F}); // "Low"
+    CHECK_FALSE(dropdown.open);
+    CHECK(dropdown.selected == 0);
+    CHECK(changes == std::vector<u32>{2, 0});
+    CHECK(fixture.clicks.back() == options[0]);
+
+    // Cancel closes it and gives the focus back; picking the option already selected sends nothing.
+    click({120.0F, 510.0F});
+    REQUIRE(dropdown.open);
+    fixture.screen().cancel = true;
+    frame();
+    CHECK_FALSE(dropdown.open);
+    CHECK(fixture.focused() == field);
+    click({120.0F, 510.0F});
+    click({120.0F, 470.0F});
+    CHECK(changes.size() == 2);
+    CHECK(fixture.stateOf(below) == UiButtonState::Normal);
 }
 
 TEST_CASE("UI widgets: sliders move with left and right and with a drag", "[scene][ui]") {
@@ -629,4 +737,670 @@ TEST_CASE("UI tabs: the panel of the tab that is on shows, and the others hide, 
     fixture.level.add<UiTabPanel>(stranger, UiTabPanel{.group = 99, .index = 0});
     fixture.frame();
     CHECK_FALSE(fixture.level.world().get<UiRect>(stranger).visible);
+}
+
+// ---- tooltips (#592) --------------------------------------------------------------------------------------
+
+namespace {
+
+// A tip of `size` that the tooltip system shows and places.
+ecs::Entity tipOf(Fixture& fixture, Vec2 size) {
+    const ecs::Entity tip = fixture.level.spawn();
+    fixture.level.add<UiRect>(tip, UiRect::anchored({0.5F, 0.5F}, {0.0F, 0.0F}, size));
+    return tip;
+}
+
+bool shows(Fixture& fixture, ecs::Entity tip) {
+    return fixture.level.world().get<UiRect>(tip).visible;
+}
+
+} // namespace
+
+TEST_CASE(
+    "UI tooltips: the tip shows under its rect once the mouse has rested there, and hides when it leaves",
+    "[scene][ui][tooltips]") {
+    Fixture fixture;
+    const ecs::Entity button = fixture.button({100.0F, 100.0F});
+    const ecs::Entity tip = tipOf(fixture, {60.0F, 20.0F});
+    fixture.level.add<UiTooltip>(button, UiTooltip{.tip = tip, .delay = 0.5F});
+    fixture.level.time().advance(0.3F, 0.3F);
+    fixture.layout();
+
+    fixture.mouse({120.0F, 110.0F});
+    fixture.frame();
+    CHECK_FALSE(shows(fixture, tip));
+    fixture.frame();
+    CHECK_FALSE(shows(fixture, tip));
+    fixture.frame();
+    REQUIRE(shows(fixture, tip));
+    // Centered under the button, the gap below it, measured from the screen's bottom-left.
+    const UiRect& placed = fixture.level.world().get<UiRect>(tip);
+    CHECK(placed.anchorMin == Vec2{0.0F});
+    CHECK(placed.anchorMax == Vec2{0.0F});
+    CHECK(placed.pivot == Vec2{0.0F});
+    CHECK(placed.position.x == Approx(110.0F));
+    CHECK(placed.position.y == Approx(76.0F));
+    CHECK(placed.size == Vec2{60.0F, 20.0F});
+
+    // Moving on the same rect keeps it; leaving hides it, and coming back waits the delay again.
+    fixture.mouse({150.0F, 120.0F});
+    fixture.frame();
+    CHECK(shows(fixture, tip));
+    fixture.mouse({600.0F, 600.0F});
+    fixture.frame();
+    CHECK_FALSE(shows(fixture, tip));
+    fixture.mouse({120.0F, 110.0F});
+    fixture.frame();
+    CHECK_FALSE(shows(fixture, tip));
+}
+
+TEST_CASE(
+    "UI tooltips: a tip with no room under its rect goes over it, inside the screen and its parent rect",
+    "[scene][ui][tooltips]") {
+    Fixture fixture;
+    ecs::World& world = fixture.level.world();
+    // At the bottom-right corner: no room under, and centered it would stick out to the right.
+    const ecs::Entity corner = fixture.button({1250.0F, 5.0F}, {40.0F, 20.0F});
+    const ecs::Entity tip = tipOf(fixture, {100.0F, 30.0F});
+    fixture.level.add<UiTooltip>(corner, UiTooltip{.tip = tip, .delay = 0.0F});
+    // A tip inside a panel is placed from the panel's corner.
+    const ecs::Entity panel = fixture.level.spawn();
+    fixture.level.add<UiRect>(panel, UiRect::anchored({0.0F, 0.0F}, {200.0F, 300.0F}, {400.0F, 300.0F}));
+    const ecs::Entity inside = tipOf(fixture, {60.0F, 30.0F});
+    setParent(world, inside, panel);
+    const ecs::Entity middle = fixture.button({300.0F, 400.0F});
+    fixture.level.add<UiTooltip>(middle, UiTooltip{.tip = inside, .delay = 0.0F, .gap = 6.0F});
+    fixture.layout();
+
+    fixture.mouse({1260.0F, 10.0F});
+    fixture.frame();
+    REQUIRE(shows(fixture, tip));
+    CHECK(world.get<UiRect>(tip).position.x == Approx(1180.0F));
+    CHECK(world.get<UiRect>(tip).position.y == Approx(29.0F));
+    CHECK_FALSE(shows(fixture, inside));
+
+    fixture.mouse({320.0F, 420.0F});
+    fixture.frame();
+    CHECK_FALSE(shows(fixture, tip));
+    REQUIRE(shows(fixture, inside));
+    fixture.layout();
+    const Rect laidOut = world.get<UiResolved>(inside).rect;
+    CHECK(laidOut.position.x == Approx(310.0F));
+    CHECK(laidOut.position.y == Approx(364.0F));
+}
+
+TEST_CASE("UI tooltips: the keyboard focus shows the tip of its button, and a press or confirm hides it",
+          "[scene][ui][tooltips]") {
+    Fixture fixture;
+    const ecs::Entity left = fixture.button({100.0F, 400.0F});
+    const ecs::Entity right = fixture.button({300.0F, 400.0F});
+    // One tip shared by both buttons.
+    const ecs::Entity tip = tipOf(fixture, {60.0F, 20.0F});
+    fixture.level.add<UiTooltip>(left, UiTooltip{.tip = tip, .delay = 0.5F});
+    fixture.level.add<UiTooltip>(right, UiTooltip{.tip = tip, .delay = 0.5F});
+    fixture.level.time().advance(0.6F, 0.6F);
+    fixture.mouse({600.0F, 100.0F});
+    fixture.layout();
+    fixture.frame();
+
+    fixture.screen().navRight = true;
+    fixture.frame();
+    REQUIRE(fixture.focused() == left);
+    CHECK_FALSE(shows(fixture, tip));
+    fixture.frame();
+    REQUIRE(shows(fixture, tip));
+    CHECK(fixture.level.world().get<UiRect>(tip).position.x == Approx(110.0F));
+
+    // Confirm uses the button: the tip goes until the focus moves.
+    fixture.screen().confirm = true;
+    fixture.frame();
+    CHECK_FALSE(shows(fixture, tip));
+    fixture.frame();
+    CHECK_FALSE(shows(fixture, tip));
+    fixture.screen().navRight = true;
+    fixture.frame();
+    REQUIRE(fixture.focused() == right);
+    fixture.frame();
+    REQUIRE(shows(fixture, tip));
+    CHECK(fixture.level.world().get<UiRect>(tip).position.x == Approx(310.0F));
+
+    // The mouse moving hands the choice back to it: over nothing, no tip.
+    fixture.mouse({700.0F, 100.0F});
+    fixture.frame();
+    CHECK_FALSE(shows(fixture, tip));
+
+    // A press on the rect under the mouse hides its tip too.
+    fixture.mouse({120.0F, 410.0F});
+    fixture.frame();
+    fixture.frame();
+    REQUIRE(shows(fixture, tip));
+    fixture.screen().mousePressed = true;
+    fixture.frame();
+    CHECK_FALSE(shows(fixture, tip));
+}
+
+namespace {
+
+// A hidden panel of `size` at `position` on `layer`, with a UiModal.
+ecs::Entity modalOf(Fixture& fixture, Vec2 position, Vec2 size, i16 layer, const UiModal& modal = {}) {
+    const ecs::Entity panel = fixture.level.spawn();
+    UiRect rect = UiRect::anchored({0.0F, 0.0F}, position, size);
+    rect.layer = layer;
+    rect.visible = false;
+    fixture.level.add<UiRect>(panel, rect);
+    fixture.level.add<UiModal>(panel, modal);
+    return panel;
+}
+
+// A button inside `panel`, `offset` from its bottom-left corner.
+ecs::Entity buttonIn(Fixture& fixture, ecs::Entity panel, Vec2 offset) {
+    const ecs::Entity entity = fixture.button(offset);
+    setParent(fixture.level.world(), entity, panel);
+    return entity;
+}
+
+// Shows or hides `panel`, and lays it out as the game's frame would.
+void setShown(Fixture& fixture, ecs::Entity panel, bool shown) {
+    fixture.level.world().get<UiRect>(panel).visible = shown;
+    fixture.layout();
+}
+
+std::vector<ecs::Entity> dismissed(Fixture& fixture, ecs::EventCursor& cursor) {
+    std::vector<ecs::Entity> entities;
+    fixture.level.world().resource<ecs::Events<UiModalDismissed>>().read(
+        cursor, [&](const UiModalDismissed& event) { entities.push_back(event.entity); });
+    return entities;
+}
+
+} // namespace
+
+TEST_CASE(
+    "UI modals: a dialog keeps the mouse, keyboard and gamepad inside, and gives the focus back when it "
+    "closes",
+    "[scene][ui][modals]") {
+    Fixture fixture;
+    ecs::World& world = fixture.level.world();
+    const ecs::Entity opener = fixture.button({100.0F, 100.0F});
+    const ecs::Entity behind = fixture.button({100.0F, 300.0F});
+    const ecs::Entity tip = tipOf(fixture, {60.0F, 20.0F});
+    fixture.level.add<UiTooltip>(behind, UiTooltip{.tip = tip, .delay = 0.0F});
+    // The dialog spans x 400 to 800 and y 200 to 500; its buttons sit at (420, 220) and (520, 220).
+    const ecs::Entity dialog = modalOf(fixture, {400.0F, 200.0F}, {400.0F, 300.0F}, 1);
+    const ecs::Entity ok = buttonIn(fixture, dialog, {20.0F, 20.0F});
+    const ecs::Entity cancel = buttonIn(fixture, dialog, {120.0F, 20.0F});
+    world.get<UiModal>(dialog).firstFocus = ok;
+    fixture.mouse({900.0F, 650.0F});
+    fixture.layout();
+    world.resource<UiFocus>().focused = opener;
+    fixture.frame();
+    CHECK_FALSE(world.resource<UiPointer>().overUi);
+
+    setShown(fixture, dialog, true);
+    fixture.frame();
+    CHECK(world.get<UiModal>(dialog).shown);
+    CHECK(fixture.focused() == ok);
+    CHECK(world.resource<UiPointer>().overUi); // the game ignores the mouse everywhere
+
+    // The keyboard and gamepad stay among the dialog's buttons.
+    fixture.screen().navRight = true;
+    fixture.frame();
+    CHECK(fixture.focused() == cancel);
+    fixture.screen().navDown = true;
+    fixture.frame();
+    CHECK(fixture.focused() == cancel); // not the opener below
+    fixture.screen().navLeft = true;
+    fixture.frame();
+    CHECK(fixture.focused() == ok);
+
+    // The mouse reaches nothing behind it: no hover, no click, no tip.
+    click(fixture, {120.0F, 310.0F});
+    CHECK(fixture.stateOf(behind) == UiButtonState::Normal);
+    CHECK(fixture.clicks.empty());
+    CHECK_FALSE(shows(fixture, tip));
+    CHECK(fixture.focused() == ok);
+
+    // A click inside works; the game hides the dialog and the focus goes back to the opener.
+    click(fixture, {440.0F, 230.0F});
+    CHECK(fixture.clicks == std::vector<ecs::Entity>{ok});
+    setShown(fixture, dialog, false);
+    fixture.frame();
+    CHECK_FALSE(world.get<UiModal>(dialog).shown);
+    CHECK(fixture.focused() == opener);
+    fixture.mouse({120.0F, 310.0F});
+    fixture.frame();
+    CHECK(fixture.stateOf(behind) == UiButtonState::Hovered);
+    CHECK(shows(fixture, tip));
+}
+
+TEST_CASE("UI modals: cancel or a press outside dismisses a popup, and a dropdown open in it closes first",
+          "[scene][ui][modals]") {
+    Fixture fixture;
+    ecs::World& world = fixture.level.world();
+    const ecs::Entity opener = fixture.button({100.0F, 100.0F});
+    const ecs::Entity popup =
+        modalOf(fixture, {400.0F, 200.0F}, {200.0F, 200.0F}, 1, UiModal{.closeOnOutsidePress = true});
+    const ecs::Entity item = buttonIn(fixture, popup, {20.0F, 20.0F});
+    ecs::EventCursor cursor;
+    fixture.mouse({900.0F, 650.0F});
+    fixture.layout();
+    world.resource<UiFocus>().focused = opener;
+    fixture.frame();
+
+    // No first focus: it stays empty until the keyboard moves it, then cancel closes the popup.
+    setShown(fixture, popup, true);
+    fixture.frame();
+    CHECK(fixture.focused().isNull());
+    fixture.screen().navDown = true;
+    fixture.frame();
+    CHECK(fixture.focused() == item);
+    fixture.screen().cancel = true;
+    fixture.frame();
+    fixture.screen().cancel = false;
+    CHECK_FALSE(world.get<UiRect>(popup).visible);
+    CHECK(fixture.focused() == opener);
+    CHECK(dismissed(fixture, cursor) == std::vector<ecs::Entity>{popup});
+
+    // A press inside keeps it; a press outside closes it.
+    setShown(fixture, popup, true);
+    fixture.frame();
+    fixture.mouse({420.0F, 300.0F});
+    fixture.screen().mousePressed = true;
+    fixture.frame();
+    CHECK(world.get<UiRect>(popup).visible);
+    fixture.mouse({900.0F, 650.0F});
+    fixture.screen().mousePressed = true;
+    fixture.frame();
+    CHECK_FALSE(world.get<UiRect>(popup).visible);
+    CHECK(dismissed(fixture, cursor) == std::vector<ecs::Entity>{popup});
+
+    // While a dropdown in it is open, cancel closes the dropdown and leaves the popup open.
+    const ecs::Entity field = buttonIn(fixture, popup, {20.0F, 100.0F});
+    fixture.level.add<UiDropdown>(field, UiDropdown{.open = true});
+    setShown(fixture, popup, true);
+    fixture.frame();
+    fixture.screen().cancel = true;
+    fixture.frame();
+    CHECK_FALSE(world.get<UiDropdown>(field).open);
+    CHECK(world.get<UiRect>(popup).visible);
+    fixture.frame();
+    fixture.screen().cancel = false;
+    CHECK_FALSE(world.get<UiRect>(popup).visible);
+    CHECK(dismissed(fixture, cursor) == std::vector<ecs::Entity>{popup});
+
+    // A dialog that asks for its own close button ignores cancel.
+    world.get<UiModal>(popup).closeOnCancel = false;
+    setShown(fixture, popup, true);
+    fixture.frame();
+    fixture.screen().cancel = true;
+    fixture.frame();
+    fixture.screen().cancel = false;
+    CHECK(world.get<UiRect>(popup).visible);
+    CHECK(dismissed(fixture, cursor).empty());
+}
+
+TEST_CASE("UI modals: of two open, the one on top is in use until it closes", "[scene][ui][modals]") {
+    Fixture fixture;
+    ecs::World& world = fixture.level.world();
+    const ecs::Entity dialog = modalOf(fixture, {400.0F, 200.0F}, {400.0F, 300.0F}, 1);
+    const ecs::Entity save = buttonIn(fixture, dialog, {20.0F, 20.0F});
+    world.get<UiModal>(dialog).firstFocus = save;
+    const ecs::Entity confirm = modalOf(fixture, {850.0F, 400.0F}, {200.0F, 100.0F}, 2);
+    const ecs::Entity yes = buttonIn(fixture, confirm, {10.0F, 10.0F});
+    world.get<UiModal>(confirm).firstFocus = yes;
+    ecs::EventCursor cursor;
+    fixture.mouse({900.0F, 650.0F});
+    fixture.layout();
+    setShown(fixture, dialog, true);
+    fixture.frame();
+    REQUIRE(fixture.focused() == save);
+
+    setShown(fixture, confirm, true);
+    fixture.frame();
+    CHECK(fixture.focused() == yes);
+    fixture.screen().navLeft = true;
+    fixture.frame();
+    CHECK(fixture.focused() == yes); // the dialog under it is out of reach
+    fixture.mouse({440.0F, 230.0F});
+    fixture.frame();
+    CHECK(fixture.stateOf(save) == UiButtonState::Normal);
+
+    fixture.screen().cancel = true;
+    fixture.frame();
+    fixture.screen().cancel = false;
+    CHECK(dismissed(fixture, cursor) == std::vector<ecs::Entity>{confirm});
+    CHECK(world.get<UiRect>(dialog).visible);
+    CHECK(fixture.focused() == save);
+    fixture.layout();
+    fixture.frame();
+    CHECK(fixture.stateOf(save) == UiButtonState::Hovered);
+}
+
+namespace {
+
+// A UI rect at `position` that takes the draggables of `accepts`, and no button.
+ecs::Entity targetAt(Fixture& fixture, Vec2 position, u32 accepts = ~0U) {
+    const ecs::Entity entity = fixture.level.spawn();
+    fixture.level.add<UiRect>(entity, UiRect::anchored({0.0F, 0.0F}, position, {80.0F, 40.0F}));
+    fixture.level.add<UiDropTarget>(entity, UiDropTarget{.accepts = accepts});
+    return entity;
+}
+
+// The ghost of a drag: a rect with no parent, over the rest of the UI.
+ecs::Entity ghostOf(Fixture& fixture) {
+    const ecs::Entity entity = fixture.level.spawn();
+    UiRect rect = UiRect::anchored({0.5F, 0.5F}, {0.0F, 0.0F}, {50.0F, 50.0F});
+    rect.layer = 5;
+    fixture.level.add<UiRect>(entity, rect);
+    return entity;
+}
+
+template <typename Event>
+std::vector<Event> eventsOf(Fixture& fixture, ecs::EventCursor& cursor) {
+    std::vector<Event> events;
+    fixture.level.world().resource<ecs::Events<Event>>().read(
+        cursor, [&](const Event& event) { events.push_back(event); });
+    return events;
+}
+
+// The drag-and-drop events since the last call, gathered.
+struct DragEvents {
+    explicit DragEvents(Fixture& gathered)
+        : fixture(gathered) {}
+
+    std::vector<ecs::Entity> started() {
+        std::vector<ecs::Entity> entities;
+        for (const UiDragStarted& event : eventsOf<UiDragStarted>(fixture, startedCursor)) {
+            entities.push_back(event.entity);
+        }
+        return entities;
+    }
+    // Each drop as the draggable and the target.
+    std::vector<std::pair<ecs::Entity, ecs::Entity>> dropped() {
+        std::vector<std::pair<ecs::Entity, ecs::Entity>> drops;
+        for (const UiDropped& event : eventsOf<UiDropped>(fixture, droppedCursor)) {
+            drops.emplace_back(event.entity, event.target);
+        }
+        return drops;
+    }
+    std::vector<ecs::Entity> cancelled() {
+        std::vector<ecs::Entity> entities;
+        for (const UiDragCancelled& event : eventsOf<UiDragCancelled>(fixture, cancelledCursor)) {
+            entities.push_back(event.entity);
+        }
+        return entities;
+    }
+
+    Fixture& fixture;
+    ecs::EventCursor startedCursor;
+    ecs::EventCursor droppedCursor;
+    ecs::EventCursor cancelledCursor;
+};
+
+// Presses the mouse at `ui`, for a frame.
+void press(Fixture& fixture, Vec2 ui) {
+    fixture.mouse(ui);
+    fixture.screen().mousePressed = true;
+    fixture.screen().mouseDown = true;
+    fixture.frame();
+}
+
+// Moves the held mouse to `ui`, for a frame.
+void moveTo(Fixture& fixture, Vec2 ui) {
+    fixture.mouse(ui);
+    fixture.frame();
+}
+
+// Releases the mouse where it is, for a frame.
+void release(Fixture& fixture) {
+    fixture.screen().mouseDown = false;
+    fixture.screen().mouseReleased = true;
+    fixture.frame();
+}
+
+const UiDragState& dragOf(Fixture& fixture) {
+    return fixture.level.world().resource<UiDragState>();
+}
+
+} // namespace
+
+TEST_CASE("UI drag and drop: the mouse picks up past the threshold, drops on a target that takes it, and a "
+          "click stays a click",
+          "[scene][ui][drag]") {
+    Fixture fixture;
+    ecs::World& world = fixture.level.world();
+    const ecs::Entity item = fixture.button({100.0F, 100.0F});
+    fixture.level.add<UiDraggable>(item, UiDraggable{.kinds = 1U, .threshold = 4.0F});
+    const ecs::Entity icon = fixture.button({10.0F, 10.0F}, {20.0F, 20.0F});
+    setParent(world, icon, item);
+    const ecs::Entity bag = targetAt(fixture, {400.0F, 100.0F}, 1U);
+    targetAt(fixture, {600.0F, 100.0F}, 2U); // armor: another kind
+    DragEvents events{fixture};
+    fixture.mouse({900.0F, 650.0F});
+    fixture.layout();
+    fixture.frame();
+
+    // A press on the icon inside picks up the item once the mouse has moved four units with it held.
+    press(fixture, {120.0F, 120.0F});
+    moveTo(fixture, {122.0F, 120.0F});
+    CHECK(events.started().empty());
+    CHECK(dragOf(fixture).source.isNull());
+    moveTo(fixture, {130.0F, 120.0F});
+    CHECK(events.started() == std::vector<ecs::Entity>{item});
+    CHECK(dragOf(fixture).source == item);
+    CHECK_FALSE(dragOf(fixture).keyboard);
+    CHECK(world.get<UiRect>(item).position.x == Approx(110.0F)); // no ghost: it follows the mouse itself
+    CHECK(world.get<UiRect>(item).position.y == Approx(100.0F));
+    CHECK(world.resource<UiPointer>().overUi);
+
+    // Over a target of another kind nothing would take it; over the bag it would land there.
+    moveTo(fixture, {620.0F, 110.0F});
+    CHECK(dragOf(fixture).target.isNull());
+    moveTo(fixture, {420.0F, 110.0F});
+    CHECK(dragOf(fixture).target == bag);
+    CHECK(world.get<UiRect>(item).position.x == Approx(400.0F));
+
+    release(fixture);
+    CHECK(events.dropped() == std::vector<std::pair<ecs::Entity, ecs::Entity>>{{item, bag}});
+    CHECK(events.cancelled().empty());
+    CHECK(dragOf(fixture).source.isNull());
+    CHECK(world.get<UiRect>(item).position.x == Approx(100.0F)); // back in its place
+    CHECK(world.get<UiRect>(item).position.y == Approx(100.0F));
+    CHECK(fixture.clicks.empty());
+
+    // Let go where nothing takes it: cancelled, and back in its place.
+    press(fixture, {110.0F, 110.0F});
+    moveTo(fixture, {620.0F, 110.0F});
+    release(fixture);
+    CHECK(events.started() == std::vector<ecs::Entity>{item});
+    CHECK(events.cancelled() == std::vector<ecs::Entity>{item});
+    CHECK(events.dropped().empty());
+    CHECK(world.get<UiRect>(item).position.x == Approx(100.0F));
+
+    // A press and release without moving is a click, not a drag.
+    fixture.frame();
+    click(fixture, {150.0F, 110.0F});
+    CHECK(fixture.clicks == std::vector<ecs::Entity>{item});
+    CHECK(events.started().empty());
+}
+
+TEST_CASE("UI drag and drop: a ghost follows the mouse in place of the rect, one ghost serves several, and "
+          "cancel puts it back",
+          "[scene][ui][drag]") {
+    Fixture fixture;
+    ecs::World& world = fixture.level.world();
+    const ecs::Entity ghost = ghostOf(fixture);
+    const ecs::Entity first = fixture.button({100.0F, 100.0F});
+    const ecs::Entity second = fixture.button({100.0F, 300.0F});
+    fixture.level.add<UiDraggable>(first, UiDraggable{.ghost = ghost});
+    fixture.level.add<UiDraggable>(second, UiDraggable{.ghost = ghost});
+    DragEvents events{fixture};
+    fixture.mouse({900.0F, 650.0F});
+    fixture.layout();
+    fixture.frame();
+    CHECK_FALSE(shows(fixture, ghost)); // hidden while no drag is on
+
+    press(fixture, {110.0F, 110.0F});
+    moveTo(fixture, {190.0F, 150.0F});
+    REQUIRE(events.started() == std::vector<ecs::Entity>{first});
+    CHECK(shows(fixture, ghost));
+    // Where the item was, moved as the mouse did: its corner (100, 100) plus (80, 40).
+    const UiRect& placed = world.get<UiRect>(ghost);
+    CHECK(placed.anchorMin == Vec2{0.0F});
+    CHECK(placed.pivot == Vec2{0.0F});
+    CHECK(placed.position.x == Approx(180.0F));
+    CHECK(placed.position.y == Approx(140.0F));
+    CHECK(world.get<UiRect>(first).position.x == Approx(100.0F)); // the item stays
+    moveTo(fixture, {290.0F, 150.0F});
+    CHECK(world.get<UiRect>(ghost).position.x == Approx(280.0F));
+
+    // Cancel puts it back, and the mouse still held picks nothing up again.
+    fixture.screen().cancel = true;
+    fixture.frame();
+    fixture.screen().cancel = false;
+    CHECK(events.cancelled() == std::vector<ecs::Entity>{first});
+    CHECK_FALSE(shows(fixture, ghost));
+    moveTo(fixture, {390.0F, 150.0F});
+    CHECK(events.started().empty());
+    release(fixture);
+    CHECK(events.dropped().empty());
+    CHECK(events.cancelled().empty());
+
+    // The same ghost shows for the other item, from where that one is.
+    press(fixture, {110.0F, 310.0F});
+    moveTo(fixture, {120.0F, 310.0F});
+    REQUIRE(events.started() == std::vector<ecs::Entity>{second});
+    CHECK(shows(fixture, ghost));
+    CHECK(world.get<UiRect>(ghost).position.x == Approx(110.0F));
+    CHECK(world.get<UiRect>(ghost).position.y == Approx(300.0F));
+    release(fixture);
+    CHECK(events.cancelled() == std::vector<ecs::Entity>{second});
+    CHECK_FALSE(shows(fixture, ghost));
+}
+
+TEST_CASE(
+    "UI drag and drop: the keyboard and gamepad pick up with confirm, move with the focus and drop with "
+    "confirm",
+    "[scene][ui][drag]") {
+    Fixture fixture;
+    ecs::World& world = fixture.level.world();
+    const ecs::Entity ghost = ghostOf(fixture);
+    // Three slots in a row, x 100, 200 and 300; the last takes another kind.
+    std::array<ecs::Entity, 3> slots{};
+    for (std::size_t index = 0; index < slots.size(); ++index) {
+        slots[index] = fixture.button({100.0F + (100.0F * static_cast<f32>(index)), 100.0F});
+        fixture.level.add<UiDraggable>(slots[index], UiDraggable{.ghost = ghost});
+        fixture.level.add<UiDropTarget>(slots[index], UiDropTarget{.accepts = index == 2 ? 2U : 1U});
+    }
+    DragEvents events{fixture};
+    fixture.mouse({900.0F, 650.0F});
+    fixture.layout();
+    world.resource<UiFocus>().focused = slots[0];
+    fixture.frame();
+
+    // Confirm picks the slot up instead of clicking it; the ghost sits on it.
+    fixture.screen().confirm = true;
+    fixture.frame();
+    CHECK(events.started() == std::vector<ecs::Entity>{slots[0]});
+    CHECK(dragOf(fixture).keyboard);
+    CHECK(dragOf(fixture).target.isNull()); // not on itself
+    CHECK(shows(fixture, ghost));
+    CHECK(world.get<UiRect>(ghost).position.x == Approx(100.0F));
+
+    // The focus moves it; the ghost goes over the focused slot.
+    fixture.screen().navRight = true;
+    fixture.frame();
+    CHECK(fixture.focused() == slots[1]);
+    CHECK(dragOf(fixture).target == slots[1]);
+    CHECK(world.get<UiRect>(ghost).position.x == Approx(200.0F));
+    fixture.screen().navRight = true;
+    fixture.frame();
+    CHECK(fixture.focused() == slots[2]);
+    CHECK(dragOf(fixture).target.isNull()); // another kind
+
+    // Confirm where nothing takes it does nothing; confirm on a slot that takes it drops it there.
+    fixture.screen().confirm = true;
+    fixture.frame();
+    CHECK(dragOf(fixture).source == slots[0]);
+    fixture.screen().navLeft = true;
+    fixture.frame();
+    fixture.screen().confirm = true;
+    fixture.frame();
+    CHECK(events.dropped() == std::vector<std::pair<ecs::Entity, ecs::Entity>>{{slots[0], slots[1]}});
+    CHECK_FALSE(shows(fixture, ghost));
+    CHECK(fixture.clicks.empty());
+
+    // Confirm on the slot picked up puts it back, and so does cancel.
+    fixture.screen().confirm = true;
+    fixture.frame();
+    CHECK(events.started() == std::vector<ecs::Entity>{slots[1]});
+    fixture.screen().confirm = true;
+    fixture.frame();
+    CHECK(events.cancelled() == std::vector<ecs::Entity>{slots[1]});
+    fixture.screen().confirm = true;
+    fixture.frame();
+    fixture.screen().cancel = true;
+    fixture.frame();
+    fixture.screen().cancel = false;
+    CHECK(events.started() == std::vector<ecs::Entity>{slots[1]});
+    CHECK(events.cancelled() == std::vector<ecs::Entity>{slots[1]});
+    CHECK(dragOf(fixture).source.isNull());
+    CHECK(fixture.clicks.empty());
+}
+
+TEST_CASE("UI drag and drop: inside a modal only its targets take a drop, cancel puts the drag back first, "
+          "and a disabled button stays",
+          "[scene][ui][drag]") {
+    Fixture fixture;
+    ecs::World& world = fixture.level.world();
+    // The dialog spans x 400 to 800 and y 200 to 500, with an item at (420, 220) and a target at (600, 220).
+    const ecs::Entity dialog = modalOf(fixture, {400.0F, 200.0F}, {400.0F, 300.0F}, 1);
+    const ecs::Entity item = buttonIn(fixture, dialog, {20.0F, 20.0F});
+    fixture.level.add<UiDraggable>(item);
+    const ecs::Entity inside = targetAt(fixture, {200.0F, 20.0F});
+    setParent(world, inside, dialog);
+    targetAt(fixture, {100.0F, 100.0F}); // outside the dialog
+    const ecs::Entity locked = fixture.button({100.0F, 600.0F});
+    fixture.level.add<UiDraggable>(locked);
+    world.get<UiButton>(locked).disabled = true;
+    DragEvents events{fixture};
+    fixture.mouse({900.0F, 650.0F});
+    fixture.layout();
+    fixture.frame();
+
+    // A disabled button is not picked up.
+    press(fixture, {110.0F, 610.0F});
+    moveTo(fixture, {200.0F, 610.0F});
+    release(fixture);
+    CHECK(events.started().empty());
+
+    // A drag that is on when a modal opens over it is put back.
+    world.get<UiButton>(locked).disabled = false;
+    fixture.layout();
+    press(fixture, {110.0F, 610.0F});
+    moveTo(fixture, {200.0F, 610.0F});
+    REQUIRE(events.started() == std::vector<ecs::Entity>{locked});
+    setShown(fixture, dialog, true);
+    fixture.frame();
+    CHECK(events.cancelled() == std::vector<ecs::Entity>{locked});
+    release(fixture);
+    CHECK(world.get<UiRect>(locked).position.x == Approx(100.0F));
+
+    // Inside the dialog the target outside is out of reach and the one inside takes it.
+    press(fixture, {430.0F, 230.0F});
+    moveTo(fixture, {120.0F, 110.0F});
+    REQUIRE(events.started() == std::vector<ecs::Entity>{item});
+    CHECK(dragOf(fixture).target.isNull());
+    moveTo(fixture, {610.0F, 230.0F});
+    CHECK(dragOf(fixture).target == inside);
+
+    // Cancel puts the drag back and leaves the dialog open; the next one closes it.
+    fixture.screen().cancel = true;
+    fixture.frame();
+    CHECK(events.cancelled() == std::vector<ecs::Entity>{item});
+    CHECK(world.get<UiRect>(dialog).visible);
+    fixture.frame();
+    fixture.screen().cancel = false;
+    CHECK_FALSE(world.get<UiRect>(dialog).visible);
+    release(fixture);
+    CHECK(events.dropped().empty());
 }

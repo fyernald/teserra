@@ -1,0 +1,15 @@
+{
+ "name": "hexagon_columns",
+ "type": "tileset",
+ "tiledversion": "1.11.2",
+ "version": "1.10",
+ "image": "hexagon_columns.png",
+ "imagewidth": 160,
+ "imageheight": 48,
+ "tilewidth": 32,
+ "tileheight": 48,
+ "columns": 5,
+ "tilecount": 5,
+ "margin": 0,
+ "spacing": 0
+}

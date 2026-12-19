@@ -254,11 +254,26 @@ Scene::Scene(std::string name)
     m_world.insertResource<PostProcess>();
     m_world.insertResource<UiFocus>();
     m_world.insertResource<UiWidgetState>();
+    m_world.insertResource<UiTooltipState>();
+    m_world.insertResource<UiDragState>();
     ecs::addEvents<UiClicked>(m_world);
     ecs::addEvents<UiValueChanged>(m_world);
     ecs::addEvents<UiToggled>(m_world);
     ecs::addEvents<UiTextChanged>(m_world);
     ecs::addEvents<UiTextSubmitted>(m_world);
+    ecs::addEvents<UiModalDismissed>(m_world);
+    m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiModalSystemName), uiModalSystem)
+        .writes<UiModal>()
+        .writes<UiRect>()
+        .reads<UiResolved>()
+        .reads<UiDropdown>()
+        .reads<Parent>()
+        .readsResource<UiScreen>()
+        .writesResource<UiPointer>()
+        .writesResource<UiFocus>()
+        .sendsEvents<UiModalDismissed>()
+        .readsResource<UiDragState>()
+        .after(kUiPointerSystemName);
     m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiWidgetSystemName), uiWidgetSystem)
         .reads<UiResolved>()
         .reads<Parent>()
@@ -270,6 +285,8 @@ Scene::Scene(std::string name)
         .reads<UiToggleGroup>()
         .reads<UiTextInput>()
         .writes<SpriteRenderer>()
+        .reads<UiDropdown>()
+        .reads<UiDropdownOption>()
         .readsResource<UiScreen>()
         .writesResource<UiPointer>()
         .writesResource<UiFocus>()
@@ -277,7 +294,12 @@ Scene::Scene(std::string name)
         .sendsEvents<UiClicked>()
         .sendsEvents<UiValueChanged>()
         .sendsEvents<UiToggled>()
-        .after(kUiPointerSystemName);
+        .reads<UiModal>()
+        .reads<UiRect>()
+        .reads<Parent>()
+        .reads<UiDraggable>()
+        .readsResource<UiDragState>()
+        .after(kUiModalSystemName);
     m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiTextInputSystemName), uiTextInputSystem)
         .writes<UiTextInput>()
         .writes<Text>()
@@ -293,6 +315,55 @@ Scene::Scene(std::string name)
         .reads<UiTabIndex>()
         .writes<UiRect>()
         .after(kUiWidgetSystemName);
+    ecs::addEvents<UiDropdownChanged>(m_world);
+    m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiDropdownSystemName), uiDropdownSystem)
+        .writes<UiDropdown>()
+        .reads<UiDropdownOption>()
+        .reads<UiDropdownList>()
+        .reads<UiResolved>()
+        .writes<UiRect>()
+        .writes<Text>()
+        .readsResource<UiScreen>()
+        .readsResource<UiPointer>()
+        .writesResource<UiFocus>()
+        .readsEvents<UiClicked>()
+        .sendsEvents<UiDropdownChanged>()
+        .after(kUiWidgetSystemName);
+    ecs::addEvents<UiDragStarted>(m_world);
+    ecs::addEvents<UiDropped>(m_world);
+    ecs::addEvents<UiDragCancelled>(m_world);
+    m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiDragSystemName), uiDragSystem)
+        .reads<UiDraggable>()
+        .reads<UiDropTarget>()
+        .reads<UiResolved>()
+        .reads<UiButton>()
+        .reads<UiModal>()
+        .reads<Parent>()
+        .writes<UiRect>()
+        .readsResource<UiScreen>()
+        .readsResource<UiSettings>()
+        .readsResource<UiFocus>()
+        .writesResource<UiPointer>()
+        .writesResource<UiWidgetState>()
+        .writesResource<UiDragState>()
+        .sendsEvents<UiDragStarted>()
+        .sendsEvents<UiDropped>()
+        .sendsEvents<UiDragCancelled>()
+        .after(kUiDropdownSystemName);
+    m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiTooltipSystemName), uiTooltipSystem)
+        .reads<UiTooltip>()
+        .reads<UiModal>()
+        .reads<UiResolved>()
+        .reads<Parent>()
+        .writes<UiRect>()
+        .readsResource<UiScreen>()
+        .readsResource<UiSettings>()
+        .readsResource<UiPointer>()
+        .readsResource<UiFocus>()
+        .readsResource<Time>()
+        .writesResource<UiTooltipState>()
+        .readsResource<UiDragState>()
+        .after(kUiDragSystemName);
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kUiProgressSystemName), uiProgressSystem)
         .writes<UiProgressBar>()
         .readsResource<Time>();
@@ -307,10 +378,14 @@ Scene::Scene(std::string name)
         .writes<ParticleEmitter>()
         .reads<ParticleAttractor>()
         .reads<GlobalTransform>()
+        .reads<Tilemap>()
+        .reads<TilemapRenderer>()
         .readsResource<Time>()
         .readsResource<Wind>()
         .readsResource<AccessibilitySettings>()
-        .after(kTransformSystemName);
+        .readsResource<CollisionState>()
+        .after(kTransformSystemName)
+        .after(kCollisionSystemName);
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kParallaxSystemName), parallaxSystem)
         .reads<ParallaxLayer>()
         .writes<Transform>()
