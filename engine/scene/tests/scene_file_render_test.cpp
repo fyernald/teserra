@@ -347,7 +347,7 @@ TEST_CASE("The components of sprites, particles and the interface are in the bui
     for (const char* name :
          {"SpriteAnimation", "TypedText", "ParticleEmitter", "UiRect", "UiContainer", "UiLayoutItem",
           "UiScroll", "UiButton", "UiSlider", "UiProgressBar", "UiNineSlice", "UiDropdown", "UiDropdownList",
-          "UiDropdownOption", "UiTooltip", "UiModal", "UiDraggable", "UiDropTarget"}) {
+          "UiDropdownOption", "UiTooltip", "UiScrollBar", "UiModal", "UiDraggable", "UiDropTarget"}) {
         CHECK(schema.find(name) != nullptr);
     }
     // What a scene does not save, and why (docs/architecture/ecs.md#scene-files): derived or running state.
@@ -913,5 +913,43 @@ TEST_CASE("A typed text round trips with its pace, not the text it is typing",
     CHECK(again.punctuationPause == 0.5F);
     CHECK_FALSE(again.unscaled);
     CHECK(again.text().empty()); // the text is the game's to show
+    CHECK(write(loaded) == saved);
+}
+
+TEST_CASE("A scroll bar round trips pointing at its scroll and thumb, not its drag",
+          "[scene][scene_file][render]") {
+    ecs::World world;
+    const ecs::Entity list = world.create();
+    world.add<UiRect>(list, UiRect{.size = Vec2{100.0F, 100.0F}});
+    world.add<UiScroll>(list);
+    const ecs::Entity thumb = world.create();
+    world.add<UiRect>(thumb, UiRect{.size = Vec2{8.0F, 8.0F}});
+    const ecs::Entity track = world.create();
+    world.add<UiRect>(track, UiRect{.size = Vec2{8.0F, 100.0F}});
+    world.add<UiScrollBar>(track, UiScrollBar{.scroll = list,
+                                              .thumb = thumb,
+                                              .vertical = false,
+                                              .minThumb = 24.0F,
+                                              .hideWhenFits = true,
+                                              .dragging = true,
+                                              .grab = 5.0F});
+    const std::string saved = write(world);
+
+    ecs::World loaded;
+    CHECK(read(loaded, saved).skippedMembers == 0);
+    ecs::Entity trackBack;
+    loaded.forEachEntity([&](ecs::Entity entity) {
+        if (loaded.has<UiScrollBar>(entity)) {
+            trackBack = entity;
+        }
+    });
+    REQUIRE_FALSE(trackBack.isNull());
+    const UiScrollBar& back = loaded.get<UiScrollBar>(trackBack);
+    CHECK(loaded.has<UiScroll>(back.scroll));
+    CHECK(loaded.has<UiRect>(back.thumb));
+    CHECK_FALSE(back.vertical);
+    CHECK(back.minThumb == 24.0F);
+    CHECK(back.hideWhenFits);
+    CHECK_FALSE(back.dragging);
     CHECK(write(loaded) == saved);
 }
