@@ -1,12 +1,13 @@
 // Particles (#408): emission by rate and burst, lifetimes, the cap, motion, world and local space, the same
 // sequence for the same seed, extraction into sprite items, and no allocation in steady state. Turning, sway,
-// wind and pixel snapping (#457). Curves over life, sub-emitters and emitAt(), and collision with tiles and
-// colliders (#595).
+// wind and pixel snapping (#457). Curves over life, sub-emitters and emitAt(), collision with tiles and
+// colliders, and emitters on the GPU path (#595).
 
 #include <teserra/scene/particles.hpp>
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/renderer/assets.hpp>
+#include <teserra/renderer/gpu_particles.hpp>
 #include <teserra/rhi_null/null_device.hpp>
 #include <teserra/scene/accessibility.hpp>
 #include <teserra/scene/collision.hpp>
@@ -18,6 +19,7 @@
 #include <teserra/scene/transform.hpp>
 #include <teserra/test/allocation_counter.hpp>
 #include <teserra/test/assert.hpp>
+#include <teserra/test/log_capture.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -29,6 +31,7 @@
 #include <format>
 #include <initializer_list>
 #include <memory>
+#include <string>
 #include <vector>
 
 using namespace teserra;
@@ -863,4 +866,148 @@ TEST_CASE("Particles: the largest size of a curve keeps its particles on screen"
     const RenderExtraction& extraction = fixture.extract();
     CHECK(extraction.packet.sprites.size() == 1);
     CHECK(extraction.culledSprites == 0);
+}
+
+// ---- GPU particles (ADR-0043)
+
+namespace {
+
+// An emitter on the GPU path, at 20 particles a second that live long.
+ParticleEmitter gpuEmitter() {
+    ParticleEmitter emitter{.rate = 20.0F, .maxParticles = 500, .lifetime = 10.0F};
+    emitter.simulation = ParticleSimulation::Gpu;
+    return emitter;
+}
+
+} // namespace
+
+TEST_CASE("Particles: what keeps an emitter off the GPU", "[scene][particles][gpu]") {
+    CHECK(gpuParticleLimit(gpuEmitter()).empty());
+    ParticleEmitter emitter = gpuEmitter();
+    emitter.subEmitters.push_back({});
+    CHECK(gpuParticleLimit(emitter) == "sub-emitters");
+    emitter = gpuEmitter();
+    emitter.collision.colliders = 1;
+    CHECK(gpuParticleLimit(emitter) == "collision");
+    emitter.localSpace = true; // local-space particles never collide
+    CHECK(gpuParticleLimit(emitter).empty());
+    emitter = gpuEmitter();
+    emitter.windInfluence = 0.5F;
+    CHECK(gpuParticleLimit(emitter) == "wind");
+    emitter = gpuEmitter();
+    emitter.emissive = true;
+    CHECK(gpuParticleLimit(emitter) == "emissive");
+    emitter = gpuEmitter();
+    emitter.emitAt({1.0F, 2.0F}, 3);
+    CHECK(gpuParticleLimit(emitter) == "emitAt()");
+}
+
+TEST_CASE("Particles: a GPU emitter runs on the CPU, quietly, in a scene that is not rendered",
+          "[scene][particles][gpu]") {
+    Fixture fixture;
+    const test::LogCapture logs;
+    const ecs::Entity entity = fixture.addEmitter(gpuEmitter());
+    fixture.step(0.5F);
+    CHECK_FALSE(fixture.emitter(entity).onGpu);
+    CHECK(fixture.emitter(entity).live().size() == 10);
+    CHECK(std::ranges::none_of(logs.records(), [](const test::CapturedLog& record) {
+        return record.message.find("runs on the CPU") != std::string::npos;
+    }));
+    CHECK(fixture.extract().packet.gpuParticles.empty());
+}
+
+TEST_CASE("Particles: a GPU emitter hands its spawns and step to its pool, and draws without sprites",
+          "[scene][particles][gpu]") {
+    Fixture fixture;
+    renderer::GpuParticlePoolCache pools{*fixture.device};
+    fixture.level.world().resource<RenderExtraction>().gpuParticles = &pools;
+    ParticleEmitter settings = gpuEmitter();
+    settings.layer = 4;
+    settings.gravity = {0.0F, -2.0F};
+    const ecs::Entity entity = fixture.addEmitter(settings, {3.0F, 1.0F, 0.0F});
+
+    fixture.step(0.5F);
+    const ParticleEmitter& emitter = fixture.emitter(entity);
+    CHECK(emitter.onGpu);
+    CHECK(emitter.live().empty()); // the particles are on the GPU
+    CHECK(emitter.gpuSpawns == 10);
+    const RenderExtraction& extraction = fixture.extract();
+    CHECK(extraction.packet.sprites.empty());
+    REQUIRE(extraction.packet.gpuParticles.size() == 1);
+    const renderer::GpuParticleDrawItem& item = extraction.packet.gpuParticles[0];
+    REQUIRE(item.pool != nullptr);
+    CHECK(item.pool->capacity() == 500);
+    CHECK(item.emission.spawnCount == 10);
+    CHECK(item.emission.deltaTime == Approx(0.5F));
+    CHECK(item.emission.origin == Vec2{3.0F, 1.0F});
+    CHECK(item.emission.gravity == Vec2{0.0F, -2.0F});
+    CHECK(item.layer == 4);
+    CHECK(item.texture == fixture.white.get().handle());
+    CHECK(pools.size() == 1);
+
+    // A frame without a particle update draws the same pool, spawning and stepping nothing.
+    const renderer::GpuParticlePool* const pool = item.pool;
+    const RenderExtraction& again = fixture.extract();
+    REQUIRE(again.packet.gpuParticles.size() == 1);
+    CHECK(again.packet.gpuParticles[0].pool == pool);
+    CHECK(again.packet.gpuParticles[0].emission.spawnCount == 0);
+    CHECK(again.packet.gpuParticles[0].emission.deltaTime == 0.0F);
+}
+
+TEST_CASE("Particles: a GPU emitter's curves are baked again only when they change",
+          "[scene][particles][gpu]") {
+    Fixture fixture;
+    renderer::GpuParticlePoolCache pools{*fixture.device};
+    fixture.level.world().resource<RenderExtraction>().gpuParticles = &pools;
+    const ecs::Entity entity = fixture.addEmitter(gpuEmitter());
+    fixture.step();
+    const renderer::GpuParticlePool* const pool = fixture.extract().packet.gpuParticles.at(0).pool;
+    const u64 first = pool->curvesTag();
+    CHECK(first != 0);
+    fixture.step();
+    static_cast<void>(fixture.extract());
+    CHECK(pool->curvesTag() == first);
+    fixture.emitter(entity).sizeOverLife = {{.time = 0.0F, .value = 1.0F}, {.time = 1.0F, .value = 0.0F}};
+    fixture.step();
+    static_cast<void>(fixture.extract());
+    CHECK(pool->curvesTag() != first);
+}
+
+TEST_CASE("Particles: a GPU emitter that uses a feature the GPU lacks warns once and runs on the CPU",
+          "[scene][particles][gpu]") {
+    Fixture fixture;
+    renderer::GpuParticlePoolCache pools{*fixture.device};
+    fixture.level.world().resource<RenderExtraction>().gpuParticles = &pools;
+    const test::LogCapture logs;
+    ParticleEmitter settings = gpuEmitter();
+    settings.swayAmplitude = 0.5F;
+    const ecs::Entity entity = fixture.addEmitter(settings);
+    fixture.step(0.5F);
+    fixture.step(0.5F);
+    CHECK_FALSE(fixture.emitter(entity).onGpu);
+    CHECK(fixture.emitter(entity).live().size() == 20);
+    const auto warnings = std::ranges::count_if(logs.records(), [](const test::CapturedLog& record) {
+        return record.level == LogLevel::Warn && record.message.find("no sway") != std::string::npos;
+    });
+    CHECK(warnings == 1);
+    CHECK(fixture.extract().packet.gpuParticles.empty());
+}
+
+TEST_CASE("Particles: GPU emitters allocate nothing in steady state", "[scene][particles][gpu][allocation]") {
+    Fixture fixture;
+    renderer::GpuParticlePoolCache pools{*fixture.device};
+    fixture.level.world().resource<RenderExtraction>().gpuParticles = &pools;
+    fixture.addEmitter(gpuEmitter());
+    for (int i = 0; i < 5; ++i) {
+        fixture.step(0.05F);
+        static_cast<void>(fixture.extract());
+    }
+    u64 allocations = 0;
+    {
+        const test::AllocationCounter counter;
+        fixture.step(0.05F);
+        static_cast<void>(fixture.extract());
+        allocations = counter.count();
+    }
+    CHECK(allocations == 0);
 }

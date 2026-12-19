@@ -383,6 +383,7 @@ Scene::Scene(std::string name)
         .readsResource<Time>()
         .readsResource<Wind>()
         .readsResource<AccessibilitySettings>()
+        .readsResource<RenderExtraction>()
         .readsResource<CollisionState>()
         .after(kTransformSystemName)
         .after(kCollisionSystemName);

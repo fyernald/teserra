@@ -1,11 +1,13 @@
 #include <teserra/renderer/gpu_particles.hpp>
 
+#include <teserra/core/log.hpp>
 #include <teserra/rhi/buffer.hpp>
 
 #include "gpu_particle_renderer.hpp"
 
 #include <algorithm>
 #include <format>
+#include <functional>
 #include <numeric>
 #include <span>
 #include <string>
@@ -76,8 +78,44 @@ GpuParticlePool::~GpuParticlePool() {
     m_device.destroy(m_motion);
 }
 
-void GpuParticlePool::setCurves(const GpuParticleCurves& curves) {
+void GpuParticlePool::setCurves(const GpuParticleCurves& curves, u64 tag) {
     m_device.writeBuffer(m_curves, 0, std::as_bytes(std::span(curves)));
+    m_curvesTag = tag;
+}
+
+usize GpuParticlePoolCache::KeyHash::operator()(const GpuParticlePoolKey& key) const noexcept {
+    return std::hash<const void*>{}(key.scope) ^ (std::hash<u64>{}(key.owner) * 31U);
+}
+
+GpuParticlePoolCache::GpuParticlePoolCache(rhi::Device& device, u32 evictAfterFrames)
+    : m_device(device), m_evictAfterFrames(evictAfterFrames) {
+}
+
+GpuParticlePoolCache::~GpuParticlePoolCache() = default;
+
+void GpuParticlePoolCache::beginFrame() {
+    ++m_frame;
+    // The device keeps a destroyed buffer while a frame in flight uses it.
+    std::erase_if(m_pools,
+                  [&](const auto& item) { return m_frame - item.second.lastUsedFrame > m_evictAfterFrames; });
+}
+
+GpuParticlePool* GpuParticlePoolCache::acquire(const GpuParticlePoolKey& key, u32 capacity) {
+    const u32 wanted = std::clamp(capacity, 1U, GpuParticlePool::maxCapacity(m_device.limits()));
+    Entry& entry = m_pools[key];
+    entry.lastUsedFrame = m_frame;
+    if (entry.capacity == wanted) {
+        return entry.pool.get();
+    }
+    entry.capacity = wanted;
+    entry.pool.reset();
+    if (Result<std::unique_ptr<GpuParticlePool>> made = GpuParticlePool::create(m_device, wanted)) {
+        entry.pool = std::move(*made);
+    } else {
+        TESERRA_LOG_ERROR(LogCategory::Renderer, "Could not make a pool of {} GPU particles: {}", wanted,
+                          made.error());
+    }
+    return entry.pool.get();
 }
 
 } // namespace teserra::renderer

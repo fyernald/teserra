@@ -1240,6 +1240,11 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
                 m_chunkMeshes = std::make_unique<renderer::ChunkMeshCache>(*m_device);
             }
             extraction->chunkMeshes = m_chunkMeshes.get();
+            // GPU emitters run on the CPU in a scene the App does not render, or when GPU particles are off.
+            if (drawer != nullptr && m_drawsGpuParticles && !m_gpuParticlePools) {
+                m_gpuParticlePools = std::make_unique<renderer::GpuParticlePoolCache>(*m_device);
+            }
+            extraction->gpuParticles = drawer != nullptr ? m_gpuParticlePools.get() : nullptr;
         }
     }
     runPhase(ecs::Phase::Extract);
@@ -1379,6 +1384,7 @@ Result<void> App::createRenderer() {
     TESERRA_TRY_ASSIGN(
         std::unique_ptr<renderer::SpritePass> sprites,
         renderer::SpritePass::create(*m_device, created->frameGroupLayout(), m_config.spritePass));
+    m_drawsGpuParticles = sprites->drawsGpuParticles();
 #if TESERRA_WITH_DEBUG_UI
     m_spritePass = sprites.get();
 #endif
