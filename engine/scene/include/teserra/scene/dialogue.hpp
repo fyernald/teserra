@@ -112,6 +112,7 @@ private:
 /// when the file changes and `version()` tells that it did. Make a DialogueRunner from `definition`; a runner
 /// that already walks the old definition finishes it, and the next one walks the new.
 struct DialogueFile {
+    /// The conversation, shared with the runners that walk it.
     std::shared_ptr<const DialogueDef> definition;
 };
 
