@@ -307,7 +307,7 @@ TEST_CASE("The components of sprites, particles and the interface are in the bui
           "[scene][scene_file][render]") {
     const SceneSchema schema = SceneSchema::builtIn();
     for (const char* name : {"SpriteAnimation", "ParticleEmitter", "UiRect", "UiContainer", "UiLayoutItem",
-                             "UiButton", "UiSlider", "UiProgressBar", "UiNineSlice"}) {
+                             "UiScroll", "UiButton", "UiSlider", "UiProgressBar", "UiNineSlice"}) {
         CHECK(schema.find(name) != nullptr);
     }
     // What a scene does not save, and why (docs/architecture/ecs.md#scene-files): derived or running state.
@@ -396,6 +396,9 @@ TEST_CASE("A particle emitter round trips its settings and starts again", "[scen
     emitter.seed = 77;
     emitter.windInfluence = 0.25F;
     emitter.attractorInfluence = 0.5F;
+    emitter.sizeOverLife = {{.time = 0.0F, .value = 0.1F, .ease = Ease::QuadOut},
+                            {.time = 1.0F, .value = 0.0F}};
+    emitter.colorOverLife = {{.time = 0.25F, .value = {.r = 1.0F, .g = 0.5F, .b = 0.0F, .a = 1.0F}}};
     emitter.particles.push_back({}); // running state: not saved
     emitter.pendingBurst = 9;
     world.add<ParticleEmitter>(world.create(), emitter);
@@ -403,6 +406,8 @@ TEST_CASE("A particle emitter round trips its settings and starts again", "[scen
     CHECK(saved.find("\"texture\": \"game://hero\"") != std::string::npos);
     CHECK(saved.find("pendingBurst") == std::string::npos);
     CHECK(saved.find("\"emissive\"") == std::string::npos); // a default
+    CHECK(saved.find("\"ease\": \"QuadOut\"") != std::string::npos);
+    CHECK(saved.find("speedOverLife") == std::string::npos); // no keys
 
     ecs::World loaded;
     CHECK(read(loaded, saved, &registry.assets).skippedMembers == 0);
@@ -418,9 +423,67 @@ TEST_CASE("A particle emitter round trips its settings and starts again", "[scen
     CHECK(back.seed == 77);
     CHECK(back.windInfluence == 0.25F);
     CHECK(back.attractorInfluence == 0.5F);
+    REQUIRE(back.sizeOverLife.size() == 2);
+    CHECK(back.sizeOverLife[0].value == 0.1F);
+    CHECK(back.sizeOverLife[0].ease == Ease::QuadOut);
+    CHECK(back.sizeOverLife[1].ease == Ease::Linear);
+    REQUIRE(back.colorOverLife.size() == 1);
+    CHECK(back.colorOverLife[0].time == 0.25F);
+    CHECK(back.colorOverLife[0].value.g == 0.5F);
+    CHECK(back.speedOverLife.empty());
     CHECK(back.particles.empty());
     CHECK(back.pendingBurst == 0);
     CHECK(write(loaded, countingIds(&registry.assets)) == saved);
+
+    ecs::World bad;
+    const std::string text =
+        R"({"version": 1, "entities": [{"id": "1", "components": {"ParticleEmitter": {"sizeOverLife": [{"t": 0.5, "v": 1}, {"t": 0.2, "v": 2}], "colorOverLife": [{"t": 0, "v": [1, 1, 1, 1], "ease": "Wobbly"}], "speedOverLife": [{"t": 0, "v": 2}, {"t": 0, "v": 0}]}}}]})";
+    CHECK(read(bad, text).skippedMembers == 2); // keys that go back, an unknown curve; a step is read
+    const ParticleEmitter& partly = bad.get<ParticleEmitter>(only(bad));
+    CHECK(partly.sizeOverLife.empty());
+    CHECK(partly.colorOverLife.empty());
+    CHECK(partly.speedOverLife.size() == 2);
+}
+
+TEST_CASE("Sub-emitters round trip by the ids of their emitters, and ones outside the file are left out",
+          "[scene][scene_file][render]") {
+    ecs::World world;
+    const ecs::Entity sparks = world.create();
+    world.add<ParticleEmitter>(sparks, ParticleEmitter{.rate = 0.0F});
+    const ecs::Entity rocket = world.create();
+    const ecs::Entity outside = world.create(); // nothing saved: not in the file
+    world.add<ParticleEmitter>(
+        rocket, ParticleEmitter{
+                    .subEmitters = {{.emitter = sparks, .trigger = SubEmitterTrigger::Death, .count = 40},
+                                    {.emitter = outside, .trigger = SubEmitterTrigger::Birth},
+                                    {.emitter = rocket, .trigger = SubEmitterTrigger::Birth, .count = 2}}});
+    const std::string saved = write(world);
+    CHECK(saved.find("\"subEmitters\"") != std::string::npos);
+
+    ecs::World loaded;
+    CHECK(read(loaded, saved).skippedMembers == 0);
+    ecs::Entity backRocket;
+    ecs::Entity backSparks;
+    loaded.forEachEntity([&](ecs::Entity entity) {
+        (loaded.get<ParticleEmitter>(entity).subEmitters.empty() ? backSparks : backRocket) = entity;
+    });
+    const std::vector<SubEmitter>& subs = loaded.get<ParticleEmitter>(backRocket).subEmitters;
+    REQUIRE(subs.size() == 2);
+    CHECK(subs[0].emitter == backSparks);
+    CHECK(subs[0].trigger == SubEmitterTrigger::Death);
+    CHECK(subs[0].count == 40);
+    CHECK(subs[1].emitter == backRocket);
+    CHECK(subs[1].trigger == SubEmitterTrigger::Birth);
+    CHECK(subs[1].count == 2);
+    CHECK(write(loaded) == saved);
+
+    // An unknown id or trigger skips the list and leaves the emitter's own as it was.
+    ecs::World bad;
+    const SceneLoad load =
+        read(bad, R"({"version": 1, "entities": [{"id": "1", "components": {"ParticleEmitter":
+        {"subEmitters": [{"emitter": "9", "trigger": "Death", "count": 1}]}}},
+        {"id": "2", "components": {"ParticleEmitter": {"subEmitters": [{"emitter": "1", "trigger": "Hit", "count": 1}]}}}]})");
+    CHECK(load.skippedMembers == 2);
 }
 
 TEST_CASE("Sub-emitters round trip by the ids of their emitters, and ones outside the file are left out",
@@ -626,7 +689,7 @@ TEST_CASE("The format of the render components is the golden file", "[scene][sce
     CHECK(write(loaded, countingIds(&registry.assets)) == golden);
 }
 
-TEST_CASE("A container and its items round trip, with the kind and the alignments by name",
+TEST_CASE("A container, its scroll and its items round trip, with the kind and the alignments by name",
           "[scene][scene_file][render]") {
     ecs::World world;
     const ecs::Entity grid = world.create();
@@ -636,7 +699,9 @@ TEST_CASE("A container and its items round trip, with the kind and the alignment
                                              .padding = {1.0F, 2.0F, 3.0F, 4.0F},
                                              .main = UiAlign::Center,
                                              .cross = UiAlign::End,
-                                             .columns = 3});
+                                             .columns = 3,
+                                             .fitHeight = true});
+    world.add<UiScroll>(grid, UiScroll{.offset = {0.0F, 24.0F}, .horizontal = true, .wheelStep = 32.0F});
     const ecs::Entity cell = world.create();
     world.add<UiRect>(cell);
     world.add<UiLayoutItem>(cell,
@@ -658,6 +723,14 @@ TEST_CASE("A container and its items round trip, with the kind and the alignment
             CHECK(container->main == UiAlign::Center);
             CHECK(container->cross == UiAlign::End);
             CHECK(container->columns == 3);
+            CHECK_FALSE(container->fitWidth);
+            CHECK(container->fitHeight);
+            const UiScroll* scroll = loaded.tryGet<UiScroll>(entity);
+            REQUIRE(scroll != nullptr);
+            CHECK(scroll->offset == Vec2{0.0F, 24.0F});
+            CHECK(scroll->horizontal);
+            CHECK(scroll->vertical);
+            CHECK(scroll->wheelStep == 32.0F);
         }
         if (const UiLayoutItem* item = loaded.tryGet<UiLayoutItem>(entity)) {
             sawItem = true;

@@ -141,6 +141,12 @@ TEST_CASE("Tiled in a scene: object rectangles in the map's local space", "[scen
     const Aabb bounds = tiledObjectBounds(map, spawn);
     CHECK(bounds.min == Vec3{0.5F, 1.25F, 0.0F}); // y: (32 - 4 - 8) / 16
     CHECK(bounds.max == Vec3{1.5F, 1.75F, 0.0F});
+
+    // A text is laid out in its rectangle, which is its box.
+    const assets::TiledObject sign{
+        .shape = assets::TiledObjectShape::Text, .position = {8.0F, 4.0F}, .size = {16.0F, 8.0F}};
+    CHECK(tiledObjectBounds(map, sign).min == bounds.min);
+    CHECK(tiledObjectBounds(map, sign).max == bounds.max);
 }
 
 TEST_CASE("Tiled in a scene: the boxes of points, polygons, polylines and tile objects", "[scene][tiled]") {
@@ -231,6 +237,49 @@ TEST_CASE("Tiled in a scene: the shape and one_way properties of a tile", "[scen
     CHECK(unknown.error().code == ErrorCode::InvalidData);
     CHECK_THAT(unknown.error().message,
                ContainsSubstring("Tileset 'terrain', tile 0: no tile shape is called 'ramp'"));
+}
+
+TEST_CASE("Tiled in a scene: a tile's collision shapes make it solid with the shape they outline",
+          "[scene][tiled][collision]") {
+    test::MemoryFileSystem files;
+    assets::MountTable mounts{files};
+    const std::unique_ptr<rhi::null::NullDevice> device = rhi::null::createHeadlessDevice({});
+    assets::AssetRegistry registry{{.mounts = &mounts}};
+    REQUIRE(renderer::registerAssetLoaders(registry, *device));
+    using assets::TiledObject;
+    using assets::TiledObjectShape;
+
+    // As Tiled's collision editor draws them on 16-pixel tiles, a corner a fraction of a pixel off.
+    const TiledObject lowerHalf{.position = {0.0F, 8.0F}, .size = {16.0F, 8.0F}};
+    const TiledObject rising{.shape = TiledObjectShape::Polygon,
+                             .position = {0.0F, 16.0F},
+                             .points = {{0.0F, 0.0F}, {16.0F, -16.0F}, {16.2F, 0.0F}}};
+    const TiledObject whole{.position = {0.0F, 0.0F}, .size = {16.0F, 16.0F}};
+    const TiledObject coin{
+        .shape = TiledObjectShape::Ellipse, .position = {4.0F, 4.0F}, .size = {8.0F, 8.0F}};
+    assets::TiledTileset source = twoRowMap().tilesets[0];
+    source.tiles = {
+        {.id = 0, .collision = {lowerHalf}},
+        {.id = 1, .collision = {rising}},
+        // The properties win: a whole tile drawn, but not solid; a round coin, but a full tile.
+        {.id = 2, .properties = {{{.name = "solid", .value = false}}}, .collision = {whole}},
+        {.id = 3, .properties = {{{.name = "shape", .value = std::string("full")}}}, .collision = {coin}},
+    };
+    const Result<Tileset> tileset = tilesetFromTiled(source, registry);
+    REQUIRE(tileset.has_value());
+    CHECK(tileset->collision(1) == TileCollision{.solid = true, .shape = TileShape::HalfBottom});
+    CHECK(tileset->collision(2) == TileCollision{.solid = true, .shape = TileShape::Slope});
+    CHECK_FALSE(tileset->collision(3).solid);
+    CHECK(tileset->collision(4) == TileCollision{.solid = true, .shape = TileShape::Full});
+
+    // An outline of no tile shape on a solid tile is not guessed at.
+    source.tiles[3].properties = {};
+    const Result<Tileset> round = tilesetFromTiled(source, registry);
+    REQUIRE_FALSE(round.has_value());
+    CHECK(round.error().code == ErrorCode::Unsupported);
+    CHECK_THAT(
+        round.error().message,
+        ContainsSubstring("Tileset 'terrain', tile 3: its collision is not the outline of a tile shape"));
 }
 
 TEST_CASE("Tiled in a scene: the frames of an animated tile become its tileset's animation",

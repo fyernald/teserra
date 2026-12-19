@@ -61,6 +61,7 @@ static_assert(std::is_same_v<prelude::AsyncFlowField, scene::AsyncFlowField>);
 static_assert(std::is_same_v<prelude::Font, renderer::Font>);
 static_assert(std::is_same_v<prelude::Vec2, teserra::Vec2>);
 static_assert(std::is_same_v<prelude::Color, teserra::Color>);
+static_assert(std::is_same_v<prelude::CurveKey<f32>, teserra::CurveKey<f32>>);
 static_assert(std::is_same_v<prelude::f32, teserra::f32>);
 static_assert(std::is_same_v<prelude::LogCategory, teserra::LogCategory>);
 

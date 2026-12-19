@@ -180,13 +180,15 @@ std::vector<std::byte> bytesOf(std::string_view text) {
     return {first, first + text.size()};
 }
 
-// Reads files from a map of virtual paths.
+// Reads files from a map of virtual paths, and counts the reads of each.
 struct Files {
     std::map<std::string, std::string, std::less<>> byPath{
         {"assets://tiles/terrain.tsj", std::string(kTerrain)}};
+    std::map<std::string, usize, std::less<>> reads{};
 
     TiledFileReader reader() {
         return [this](std::string_view path) -> Result<std::vector<std::byte>> {
+            ++reads[std::string(path)];
             const auto it = byPath.find(path);
             if (it == byPath.end()) {
                 return fail(ErrorCode::NotFound, Module::Platform, "File '{}' not found", path);
@@ -320,10 +322,8 @@ TEST_CASE("Tiled: unsupported features fail with errors that name them", "[asset
                 "layer 'ground': zstd layer data is not supported");
     unsupported(edited("0, 10, 0, 0]", "0, 268435466, 0, 0]"), // 10 | the rotation of hexagonal maps
                 "layer 'decor': tile (1, 2) has a hexagonal rotation");
-    unsupported(edited(R"("rotation":0,)", R"("rotation":0, "text":{"text":"Hello"},)"),
-                "layer 'spawns': object 1 'player': text objects are not supported");
     unsupported(edited(R"("rotation":0,)", R"("rotation":0, "template":"..\/templates\/spawn.tx",)"),
-                "layer 'spawns': object 1 'player': objects from templates are not supported");
+                "template 'assets://templates/spawn.tx': only JSON templates (.tj) are supported");
     unsupported(edited(R"("source":"..\/tiles\/terrain.tsj")", R"("source":"..\/tiles\/terrain.tsx")"),
                 "only JSON tilesets (.tsj) are supported");
     unsupported(edited(R"("type":"bool")", R"("type":"class")"),
@@ -648,6 +648,230 @@ TEST_CASE("Tiled: broken chunks of an infinite map name the layer and the tile",
               {"data":[2], "height":1, "width":1, "x":16777215, "y":0}])",
           ErrorCode::Unsupported,
           "layer 'ground': its chunks span 33554432x1 tiles from tile (-16777216, 0)");
+}
+
+// ---- Text objects and templates (#588) -----------------------------------------------------------------
+
+TEST_CASE("Tiled: a text object keeps its text and its style", "[assets][tiled][objects]") {
+    const std::string text = edited(R"("objects":[)", R"("objects":[
+        {"height":20, "id":7, "name":"sign", "rotation":0, "visible":true, "width":64, "x":8, "y":4,
+         "text":{"bold":true, "color":"#ff0000", "fontfamily":"Serif", "halign":"center", "pixelsize":12,
+                 "text":"Welcome\nhome", "valign":"bottom", "wrap":true}},
+        {"height":16, "id":8, "name":"note", "rotation":0, "visible":true, "width":32, "x":0, "y":0,
+         "text":{"text":"Hi"}},)");
+    Files files;
+    const Result<TiledMap> map = parse(text, files);
+    REQUIRE(map.has_value());
+    const TiledObjectLayer* spawns = map->findObjectLayer("spawns");
+    REQUIRE(spawns != nullptr);
+
+    const TiledObject& sign = spawns->objects[0];
+    CHECK(sign.shape == TiledObjectShape::Text);
+    CHECK(sign.position == Vec2{8.0F, 4.0F});
+    CHECK(sign.size == Vec2{64.0F, 20.0F});
+    CHECK(sign.text.text == "Welcome\nhome");
+    CHECK(sign.text.fontFamily == "Serif");
+    CHECK(sign.text.pixelSize == 12);
+    CHECK(sign.text.wrap);
+    CHECK(sign.text.bold);
+    CHECK_FALSE(sign.text.italic);
+    CHECK(sign.text.color.r == Approx(1.0F));
+    CHECK(sign.text.color.g == Approx(0.0F));
+    CHECK(sign.text.color.a == Approx(1.0F));
+    CHECK(sign.text.align == TiledTextAlign::Center);
+    CHECK(sign.text.verticalAlign == TiledTextVerticalAlign::Bottom);
+
+    // Tiled leaves out what is as it is by default.
+    const TiledText& note = spawns->objects[1].text;
+    CHECK(note.text == "Hi");
+    CHECK(note.fontFamily == "sans-serif");
+    CHECK(note.pixelSize == 16);
+    CHECK(note.color.r == Approx(0.0F));
+    CHECK(note.kerning);
+    CHECK(note.align == TiledTextAlign::Left);
+    CHECK(note.verticalAlign == TiledTextVerticalAlign::Top);
+    CHECK(spawns->objects[2].text.text.empty()); // the player, a rectangle
+}
+
+TEST_CASE("Tiled: a broken text object names the object", "[assets][tiled][objects]") {
+    const auto invalid = [](std::string_view member, std::string_view expected) {
+        const Error error =
+            parseError(edited(R"("rotation":0,)", std::format(R"("rotation":0, {},)", member)));
+        CHECK(error.code == ErrorCode::InvalidData);
+        CHECK_THAT(error.message, ContainsSubstring(std::string(expected)));
+    };
+    invalid(R"("text":5)", "layer 'spawns': object 1 'player': 'text' must be an object, not");
+    invalid(R"("text":{"text":"Hi", "halign":"middle"})",
+            "object 1 'player': 'halign' is 'middle', not one of left, center, right, justify");
+    invalid(R"("text":{"text":"Hi", "color":"red"})", "'color' is 'red', not a color");
+}
+
+namespace {
+
+// A template, as Tiled 1.10 saves one in JSON, of a chest: a tile of the terrain tileset, which the template
+// counts from 5 and the map from 1, with properties, one of them a file relative to the template.
+constexpr std::string_view kChestTemplate = R"({ "object":
+    {
+     "gid":6,
+     "height":16,
+     "name":"chest",
+     "properties":[
+            {"name":"gold", "type":"int", "value":10},
+            {"name":"locked", "type":"bool", "value":true},
+            {"name":"sound", "type":"file", "value":"..\/audio\/open.wav"}],
+     "rotation":0,
+     "type":"loot",
+     "visible":true,
+     "width":16
+    },
+ "tileset":{"firstgid":5, "source":"..\/tiles\/terrain.tsj"},
+ "type":"template"
+})";
+
+// kLevel with two chests placed from kChestTemplate before the player: one as it is, and one bigger, named
+// and with more gold.
+std::string twoChests() {
+    return edited(R"("objects":[)", R"("objects":[
+        {"id":8, "template":"..\/templates\/chest.tj", "x":32, "y":48},
+        {"id":9, "name":"big chest", "properties":[{"name":"gold", "type":"int", "value":50}],
+         "template":"..\/templates\/chest.tj", "width":32, "x":64, "y":48},)");
+}
+
+// Parses `text` with kChestTemplate as `chest` at assets://templates/chest.tj.
+Result<TiledMap> parseWithTemplate(std::string_view text, std::string_view chest, Files& files) {
+    files.byPath.emplace("assets://templates/chest.tj", std::string(chest));
+    return parse(text, files);
+}
+
+} // namespace
+
+TEST_CASE("Tiled: objects placed from a template have its fields under their own",
+          "[assets][tiled][objects]") {
+    Files files;
+    const Result<TiledMap> map = parseWithTemplate(twoChests(), kChestTemplate, files);
+    REQUIRE(map.has_value());
+    const TiledObjectLayer* spawns = map->findObjectLayer("spawns");
+    REQUIRE(spawns != nullptr);
+    REQUIRE(spawns->objects.size() == 3);
+
+    const TiledObject& chest = spawns->objects[0];
+    CHECK(chest.id == 8);
+    CHECK(chest.name == "chest");
+    CHECK(chest.type == "loot");
+    CHECK(chest.templatePath == "assets://templates/chest.tj");
+    CHECK(chest.shape == TiledObjectShape::Tile);
+    CHECK(chest.gid == 2); // the template's 6, counted from the map's first gid of the tileset
+    CHECK(map->tilesetOf(chest.gid) == &map->tilesets[0]);
+    CHECK(chest.position == Vec2{32.0F, 48.0F});
+    CHECK(chest.size == Vec2{16.0F, 16.0F});
+    CHECK(chest.properties.getInt("gold") == 10);
+    CHECK(chest.properties.getBool("locked") == true);
+    CHECK(chest.properties.getString("sound") == "assets://audio/open.wav"); // relative to the template
+
+    // What the map sets wins; the rest is the template's, properties by name.
+    const TiledObject& big = spawns->objects[1];
+    CHECK(big.name == "big chest");
+    CHECK(big.size == Vec2{32.0F, 16.0F});
+    CHECK(big.gid == 2);
+    CHECK(big.properties.getInt("gold") == 50);
+    CHECK(big.properties.getBool("locked") == true);
+    CHECK(big.properties.items.size() == 3);
+
+    CHECK(spawns->objects[2].templatePath.empty());         // the player
+    CHECK(files.reads["assets://templates/chest.tj"] == 1); // read once for both chests
+    CHECK(map->tilesets[0].source == "assets://tiles/terrain.tsj");
+    CHECK(map->tilesets[1].source.empty()); // embedded
+}
+
+TEST_CASE("Tiled: a template that does not read names its file", "[assets][tiled][objects]") {
+    const auto fails = [](std::string_view chest, ErrorCode code, std::string_view expected) {
+        Files files;
+        const Result<TiledMap> map = parseWithTemplate(twoChests(), chest, files);
+        REQUIRE_FALSE(map.has_value());
+        CHECK(map.error().code == code);
+        CHECK_THAT(map.error().message, ContainsSubstring(std::string(expected)));
+    };
+    const auto chestWith = [](std::string_view from, std::string_view to) {
+        std::string text(kChestTemplate);
+        text.replace(text.find(from), from.size(), to);
+        return text;
+    };
+    fails(chestWith(R"("source":"..\/tiles\/terrain.tsj")", R"("source":"..\/tiles\/other.tsj")"),
+          ErrorCode::InvalidData,
+          "template 'assets://templates/chest.tj': its tileset 'assets://tiles/other.tsj' is not one of the "
+          "map's tilesets");
+    fails(
+        chestWith(R"("gid":6)", R"("gid":40)"), ErrorCode::InvalidData,
+        "template 'assets://templates/chest.tj': its tile has id 40, which is not one of the 8 tiles of its "
+        "tileset (ids 5 to 12)");
+    fails(chestWith(R"("object":)", R"("object":3, "was":)"), ErrorCode::InvalidData,
+          "template 'assets://templates/chest.tj': 'object' must be an object");
+    fails("{", ErrorCode::InvalidData, "template 'assets://templates/chest.tj': line 1");
+
+    const Error missing = parseError(twoChests()); // no template file
+    CHECK(missing.code == ErrorCode::NotFound);
+    CHECK_THAT(missing.message, ContainsSubstring("template 'assets://templates/chest.tj': File"));
+}
+
+// ---- Tile collision objects (#588) ----------------------------------------------------------------------
+
+namespace {
+
+// kLevel with the props tileset's tiles given collision shapes by Tiled's collision editor: `objects` for
+// tile 0, and a triangle for tile 1.
+std::string propsCollision(std::string_view objects) {
+    return edited(R"("tilecount":2,)", std::format(R"("tilecount":2,
+         "tiles":[
+                {{"id":0, "objectgroup":{{"draworder":"index", "id":2, "name":"", "objects":{}, "opacity":1,
+                  "type":"objectgroup", "visible":true, "x":0, "y":0}}}},
+                {{"id":1, "objectgroup":{{"draworder":"index", "id":2, "name":"", "objects":[
+                    {{"height":0, "id":1, "name":"", "polygon":[{{"x":0, "y":0}}, {{"x":16, "y":-16}},
+                     {{"x":16, "y":0}}], "rotation":0, "type":"", "visible":true, "width":0, "x":0, "y":16}}],
+                  "opacity":1, "type":"objectgroup", "visible":true, "x":0, "y":0}}}}],)",
+                                                   objects));
+}
+
+} // namespace
+
+TEST_CASE("Tiled: a tile's collision shapes are read with the tile", "[assets][tiled][collision]") {
+    Files files;
+    const Result<TiledMap> map = parse(propsCollision(R"([
+        {"height":8, "id":1, "name":"top", "rotation":0, "type":"", "visible":true, "width":16, "x":0, "y":8},
+        {"ellipse":true, "height":4, "id":2, "name":"", "rotation":0, "type":"", "visible":true, "width":4,
+         "x":6, "y":2}])"),
+                                       files);
+    REQUIRE(map.has_value());
+    const TiledTileset& props = map->tilesets[1];
+    REQUIRE(props.tiles.size() == 2); // tiles with only collision shapes are kept
+    const std::vector<TiledObject>& first = props.tiles[0].collision;
+    REQUIRE(first.size() == 2);
+    CHECK(first[0].name == "top");
+    CHECK(first[0].shape == TiledObjectShape::Rectangle);
+    CHECK(first[0].position == Vec2{0.0F, 8.0F});
+    CHECK(first[0].size == Vec2{16.0F, 8.0F});
+    CHECK(first[1].shape == TiledObjectShape::Ellipse);
+
+    const std::vector<TiledObject>& second = props.tiles[1].collision;
+    REQUIRE(second.size() == 1);
+    CHECK(second[0].shape == TiledObjectShape::Polygon);
+    CHECK(second[0].points == std::vector<Vec2>{{0.0F, 0.0F}, {16.0F, -16.0F}, {16.0F, 0.0F}});
+
+    CHECK(map->tilesets[0].tiles[0].collision.empty()); // terrain's tile 3, with a property alone
+}
+
+TEST_CASE("Tiled: a broken collision shape names the tileset and the tile", "[assets][tiled][collision]") {
+    const auto fails = [](std::string_view objects, ErrorCode code, std::string_view expected) {
+        const Error error = parseError(propsCollision(objects));
+        CHECK(error.code == code);
+        CHECK_THAT(error.message, ContainsSubstring(std::string(expected)));
+    };
+    fails(R"([{"gid":9, "height":16, "id":1, "width":16, "x":0, "y":16}])", ErrorCode::InvalidData,
+          "tileset 1 'props': tile 0: collision object 1: a tile's collision is made of rectangles");
+    fails(R"([{"id":1, "template":"..\/templates\/box.tj", "x":0, "y":0}])", ErrorCode::Unsupported,
+          "tileset 1 'props': tile 0: collision object 1: a tile's collision objects cannot come from "
+          "templates");
+    fails(R"([{"id":1, "polygon":[{"x":0, "y":0}], "x":0, "y":0}])", ErrorCode::InvalidData,
+          "tile 0: collision object 1: a polygon needs at least 3 points, not 1");
 }
 
 // ---- Wang sets (#729) -------------------------------------------------------------------------------------

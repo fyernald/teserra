@@ -482,10 +482,10 @@ struct SceneCodec<SpriteAnimation> {
 // ---- ParticleEmitter
 // ---------------------------------------------------------------------------------------------
 
-// The settings of an emitter, its texture by path, its collision as {"tilemap": id, "layer": name,
-// "colliders": mask, "bounce": b, "friction": f, "lifeLost": l} (the tilemap and layer only when the tilemap
-// is in the file), and its sub-emitters as {"emitter": id, "trigger": name, "count": n} (one whose emitter is
-// not in the file is left out). The particles that are alive, the burst
+// The settings of an emitter, its texture by path, its curves over life as lists of keys, its collision as
+// {"tilemap": id, "layer": name, "colliders": mask, "bounce": b, "friction": f, "lifeLost": l} (the tilemap
+// and layer only when the tilemap is in the file), and its sub-emitters as {"emitter": id, "trigger": name,
+// "count": n} (one whose emitter is not in the file is left out). The particles that are alive, the burst
 // waiting and the random state are not saved: a loaded scene starts the emitter again (seed keeps its look).
 template <>
 struct SceneCodec<ParticleEmitter> {
@@ -530,6 +530,9 @@ struct SceneCodec<ParticleEmitter> {
                  kStartColor, kEndColor, kEmissive, kLayer, kSortDepth, kLocalSpace, kSeed, kStartAngle,
                  kStartAngleJitter, kAngularVelocity, kAngularVelocityJitter, kSwayAmplitude, kSwayFrequency,
                  kWindInfluence, kAttractorInfluence, kSnap);
+        putCurve(json, "sizeOverLife", value.sizeOverLife);
+        putCurve(json, "colorOverLife", value.colorOverLife);
+        putCurve(json, "speedOverLife", value.speedOverLife);
         putCollision(json, value.collision, context);
         putSubEmitters(json, value.subEmitters, context);
     }
@@ -541,6 +544,15 @@ struct SceneCodec<ParticleEmitter> {
         }
         if (member == "blend") {
             return result(getEnum(value, target.blend, kBlendNames));
+        }
+        if (member == "sizeOverLife") {
+            return result(getCurve(value, target.sizeOverLife));
+        }
+        if (member == "colorOverLife") {
+            return result(getCurve(value, target.colorOverLife));
+        }
+        if (member == "speedOverLife") {
+            return result(getCurve(value, target.speedOverLife));
         }
         if (member == "collision") {
             return result(getCollision(value, target.collision, context));

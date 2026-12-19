@@ -163,10 +163,7 @@ void GlStateCache::reset() {
 }
 
 void GlStateCache::bind(GLuint program, GLuint vertexArray, const GlPipelineState& state) {
-    if (program != m_program) {
-        m_gl.UseProgram(program);
-        m_program = program;
-    }
+    useProgram(program);
     if (vertexArray != m_vertexArray) {
         m_gl.BindVertexArray(vertexArray);
         m_vertexArray = vertexArray;
@@ -208,6 +205,13 @@ void GlStateCache::bind(GLuint program, GLuint vertexArray, const GlPipelineStat
         applyBlend(i, state.blend[i], /*force=*/false);
     }
     m_state = state;
+}
+
+void GlStateCache::useProgram(GLuint program) {
+    if (program != m_program) {
+        m_gl.UseProgram(program);
+        m_program = program;
+    }
 }
 
 void GlStateCache::prepareColorClear(u32 count) {

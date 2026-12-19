@@ -17,6 +17,7 @@
 #include <teserra/ecs/entity.hpp>
 #include <teserra/ecs/type_key.hpp>
 
+#include <algorithm>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -93,6 +94,13 @@ struct UiContainer {
     UiAlign cross = UiAlign::Stretch;
     /// A grid's columns, at least 1.
     u32 columns = 2;
+    /// Takes its width from its children: the width they take side by side or in its columns, with the
+    /// spacing and padding, replaces the UiRect's `size.x` (point anchors give exactly that width). Kept
+    /// within the entity's own UiLayoutItem limits when it has one. A wrap fits one row.
+    bool fitWidth = false;
+    /// Takes its height from its children in the same way, replacing `size.y`. A wrap that does not fit its
+    /// width breaks its rows at the UiRect's own `size.x`, so give it a fixed width.
+    bool fitHeight = false;
 };
 
 /// What a child of a container asks for.
@@ -106,6 +114,36 @@ struct UiLayoutItem {
     /// The largest size the container gives it, per axis, when it grows or stretches: the room a growing
     /// child cannot take goes to the others. 0 for no limit; minSize wins over it.
     Vec2 maxSize{0.0F};
+};
+
+/// Scrolls the UI children of its UiContainer when they need more room than it has
+/// (docs/architecture/ecs.md#ui-containers, #592): the container lays them out as usual, then moves them
+/// together by `offset` and cuts them to its rect, as if `clipChildren` were set. The mouse wheel over it
+/// scrolls it, and the focus moved by the keyboard or a gamepad scrolls it to show the focused button.
+struct UiScroll {
+    /// How far the content is scrolled from its top-left, in UI units: x to the right, y down. The layout
+    /// keeps it between 0 and the content's size less the view's, and at 0 along an axis that does not
+    /// scroll.
+    Vec2 offset{0.0F};
+    /// Whether the content scrolls sideways. Along an axis that does not scroll, children that do not fit
+    /// stick out as in any container.
+    bool horizontal = false;
+    /// Whether the content scrolls up and down.
+    bool vertical = true;
+    /// UI units a notch of the mouse wheel scrolls.
+    f32 wheelStep = 40.0F;
+    /// Written by the layout: the size of the children together, at least the view's. Read it, do not
+    /// write it.
+    Vec2 contentSize{0.0F};
+    /// Written by the layout: the size of the view, the container's rect inside its padding. Read it, do
+    /// not write it.
+    Vec2 viewSize{0.0F};
+
+    /// The largest offset along each axis: how far the content reaches past the view.
+    [[nodiscard]] Vec2 maxOffset() const noexcept {
+        return {horizontal ? std::max(contentSize.x - viewSize.x, 0.0F) : 0.0F,
+                vertical ? std::max(contentSize.y - viewSize.y, 0.0F) : 0.0F};
+    }
 };
 
 /// Where a UiRect landed this frame, written by the layout system. Read it, do not write it.
@@ -174,6 +212,8 @@ struct UiScreen {
     bool navLeft = false;
     bool navRight = false;
     bool confirm = false;
+    /// The mouse wheel this frame, in notches: +y away from the player (up), +x to the right.
+    Vec2 scroll{0.0F};
     /// Text editing of this frame, for the focused UiTextInput.
     UiTextEdit edit{};
     /// What a copy or cut of a text field wants on the system clipboard this frame (the App writes it there);
@@ -254,22 +294,41 @@ struct UiLayoutScratch {
     std::vector<usize> rowStarts;
     /// A wrap container's rows: the width of each, its items and the gaps between them.
     std::vector<f32> rowWidths;
+    /// Per entity index: the size a container that fits its content takes this frame in place of its
+    /// UiRect's size, on the axes `fitAxes` names.
+    std::vector<Vec2> fitted;
+    /// Per entity index: which axes of `fitted` apply this frame, 1 for x and 2 for y; 0 for none.
+    std::vector<u8> fitAxes;
 };
 
 inline constexpr std::string_view kUiLayoutSystemName = "teserra.ui_layout";
 inline constexpr std::string_view kUiPointerSystemName = "teserra.ui_pointer";
+/// The name the wheel scrolling system is registered under, to order a game's systems around it.
+inline constexpr std::string_view kUiScrollSystemName = "teserra.ui_scroll";
 
 /// Resolves every UiRect into its UiResolved, parents first; new elements get one through commands.
 /// Registered by Scene in PostUpdate.
 void uiLayoutSystem(ecs::SystemContext& context);
 /// Updates UiPointer. Registered by Scene in PreUpdate.
 void uiPointerSystem(ecs::SystemContext& context);
+/// Scrolls the innermost UiScroll under the mouse that can still move the way the wheel turned
+/// (UiScreen::scroll), by its wheelStep a notch. A wheel turned up and down scrolls a list that only scrolls
+/// sideways. Registered by Scene in PreUpdate, after the pointer.
+void uiScrollSystem(ecs::SystemContext& context);
+
+/// Scrolls every UiScroll around `entity` just enough to show its rect, as of the last layout, inside the
+/// view: a list follows the focus. Nothing for an entity in no scrolling container. The rects move at the
+/// next layout.
+void uiScrollIntoView(ecs::World& world, ecs::Entity entity);
+/// The same from inside a system that writes UiScroll and reads Parent, UiContainer and UiResolved.
+void uiScrollIntoView(ecs::SystemContext& context, ecs::Entity entity);
 
 } // namespace teserra::scene
 
 TESERRA_COMPONENT(teserra::scene::UiRect, "UiRect");
 TESERRA_COMPONENT(teserra::scene::UiContainer, "UiContainer");
 TESERRA_COMPONENT(teserra::scene::UiLayoutItem, "UiLayoutItem");
+TESERRA_COMPONENT(teserra::scene::UiScroll, "UiScroll");
 TESERRA_COMPONENT(teserra::scene::UiResolved, "UiResolved");
 TESERRA_COMPONENT(teserra::scene::UiScreen, "UiScreen");
 TESERRA_COMPONENT(teserra::scene::UiSettings, "UiSettings");
@@ -278,8 +337,11 @@ TESERRA_COMPONENT(teserra::scene::UiLayoutScratch, "UiLayoutScratch");
 
 TESERRA_ENUM(teserra::scene::UiLayoutKind, Vertical, Horizontal, Grid, Wrap);
 TESERRA_ENUM(teserra::scene::UiAlign, Start, Center, End, Stretch);
-TESERRA_FIELDS(teserra::scene::UiContainer, kind, spacing, padding, main, cross, columns);
+TESERRA_FIELDS(teserra::scene::UiContainer, kind, spacing, padding, main, cross, columns, fitWidth,
+               fitHeight);
 TESERRA_FIELDS(teserra::scene::UiLayoutItem, grow, minSize, maxSize);
+// What a scene file saves of a UiScroll: not the sizes, which the layout writes.
+TESERRA_FIELDS(teserra::scene::UiScroll, offset, horizontal, vertical, wheelStep);
 
 // What a scene file saves of a UiRect: all of it (the resolved rectangle is the UiResolved component).
 TESERRA_FIELDS(teserra::scene::UiRect, anchorMin, anchorMax, pivot, position, size, layer, visible,

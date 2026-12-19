@@ -1,6 +1,6 @@
 #include <teserra/audio/audio_clip.hpp>
 
-#include "miniaudio_config.hpp"
+#include "decoder.hpp"
 
 #include <array>
 #include <utility>
@@ -9,115 +9,9 @@ namespace teserra::audio {
 
 namespace {
 
-constexpr u32 kMinSampleRate = 8'000;
-constexpr u32 kMaxSampleRate = 384'000;
-// Frames decoded per read.
-constexpr ma_uint64 kChunkFrames = 4'096;
-
-// A miniaudio decoder over a file in memory, at the file's own format but with f32 samples.
-class Decoder {
-public:
-    Decoder() = default;
-    Decoder(const Decoder&) = delete;
-    Decoder& operator=(const Decoder&) = delete;
-    Decoder(Decoder&&) = delete;
-    Decoder& operator=(Decoder&&) = delete;
-
-    ~Decoder() {
-        if (m_ready) {
-            ma_decoder_uninit(&m_decoder);
-        }
-    }
-
-    // Opens `file` and checks its format: mono or stereo, at a sample rate the engine plays.
-    Result<void> open(std::span<const std::byte> file) {
-        if (file.empty()) {
-            return fail(ErrorCode::InvalidData, Module::Audio, "the file is empty");
-        }
-        ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 0, 0);
-        config.allocationCallbacks = detail::allocationCallbacks();
-        const ma_result result = ma_decoder_init_memory(file.data(), file.size(), &config, &m_decoder);
-        if (result != MA_SUCCESS) {
-            return fail(ErrorCode::InvalidData, Module::Audio,
-                        "not a WAV or OGG Vorbis file, or a malformed one ({})",
-                        ma_result_description(result));
-        }
-        m_ready = true;
-        ma_format format = ma_format_unknown;
-        ma_decoder_get_data_format(&m_decoder, &format, &m_channels, &m_sampleRate, nullptr, 0);
-        if (m_channels == 0 || m_sampleRate == 0) {
-            return fail(ErrorCode::InvalidData, Module::Audio, "the file has {} channels at {} Hz",
-                        m_channels, m_sampleRate);
-        }
-        if (m_channels > AudioClip::kMaxChannels) {
-            return fail(ErrorCode::Unsupported, Module::Audio,
-                        "the file has {} channels; clips are mono or stereo", m_channels);
-        }
-        if (m_sampleRate < kMinSampleRate || m_sampleRate > kMaxSampleRate) {
-            return fail(ErrorCode::Unsupported, Module::Audio,
-                        "the file's sample rate is {} Hz, not {} Hz to {} Hz", m_sampleRate, kMinSampleRate,
-                        kMaxSampleRate);
-        }
-        // 0 when the decoder cannot tell before decoding.
-        if (ma_decoder_get_length_in_pcm_frames(&m_decoder, &m_length) != MA_SUCCESS) {
-            m_length = 0;
-        }
-        return {};
-    }
-
-    // Decodes every frame. A file that ends before the length its header gives is truncated.
-    Result<std::vector<f32>> decode(const AudioDecodeConfig& config) {
-        const usize frameBytes = usize{m_channels} * sizeof(f32);
-        const usize maxFrames = config.maxDecodedBytes / frameBytes;
-        if (m_length > maxFrames) {
-            return tooLong(config);
-        }
-        std::vector<f32> samples;
-        samples.reserve(static_cast<usize>(m_length) * m_channels);
-        std::vector<f32> chunk(static_cast<usize>(kChunkFrames) * m_channels);
-        for (;;) {
-            ma_uint64 read = 0;
-            const ma_result result =
-                ma_decoder_read_pcm_frames(&m_decoder, chunk.data(), kChunkFrames, &read);
-            samples.insert(samples.end(), chunk.begin(),
-                           chunk.begin() + static_cast<std::ptrdiff_t>(read * m_channels));
-            if (samples.size() / m_channels > maxFrames) {
-                return tooLong(config);
-            }
-            if (result == MA_AT_END || read == 0) {
-                break;
-            }
-            if (result != MA_SUCCESS) {
-                return fail(ErrorCode::InvalidData, Module::Audio, "decoding failed after {} frames ({})",
-                            samples.size() / m_channels, ma_result_description(result));
-            }
-        }
-        const u64 frames = samples.size() / m_channels;
-        if (m_length != 0 && frames < m_length) {
-            return fail(ErrorCode::InvalidData, Module::Audio, "the file is truncated: {} of its {} frames",
-                        frames, m_length);
-        }
-        return samples;
-    }
-
-    [[nodiscard]] u32 channels() const noexcept { return m_channels; }
-    [[nodiscard]] u32 sampleRate() const noexcept { return m_sampleRate; }
-    [[nodiscard]] u64 length() const noexcept { return m_length; }
-
-private:
-    [[nodiscard]] static Unexpected tooLong(const AudioDecodeConfig& config) {
-        return fail(
-            ErrorCode::Unsupported, Module::Audio,
-            "the decoded clip would need more than {} bytes; stream it (\"stream\": true in its sidecar)",
-            config.maxDecodedBytes);
-    }
-
-    ma_decoder m_decoder{};
-    bool m_ready = false;
-    u32 m_channels = 0;
-    u32 m_sampleRate = 0;
-    ma_uint64 m_length = 0;
-};
+using detail::Decoder;
+using detail::kMaxSampleRate;
+using detail::kMinSampleRate;
 
 constexpr std::array<std::string_view, 2> kExtensions{"wav", "ogg"};
 
@@ -144,7 +38,8 @@ Result<AudioClip> AudioClip::create(u32 sampleRate, u32 channels, std::span<cons
                                                                .channels = channels,
                                                                .frameCount = samples.size() / channels,
                                                                .samples = {samples.begin(), samples.end()},
-                                                               .encoded = {}})};
+                                                               .encoded = {},
+                                                               .file = {}})};
 }
 
 Result<AudioClip> AudioClip::stream(std::span<const std::byte> file) {
@@ -154,7 +49,44 @@ Result<AudioClip> AudioClip::stream(std::span<const std::byte> file) {
                                                                .channels = decoder.channels(),
                                                                .frameCount = decoder.length(),
                                                                .samples = {},
-                                                               .encoded = {file.begin(), file.end()}})};
+                                                               .encoded = {file.begin(), file.end()},
+                                                               .file = {}})};
+}
+
+Result<AudioClip> AudioClip::streamFromFile(std::unique_ptr<platform::FileReader> file) {
+    if (file == nullptr) {
+        return fail(ErrorCode::InvalidArgument, Module::Audio,
+                    "a clip streamed from disk needs an open file");
+    }
+    auto streamed = std::make_shared<StreamedFile>();
+    streamed->reader = std::move(file);
+    u32 sampleRate = 0;
+    u32 channels = 0;
+    u64 length = 0;
+    {
+        Decoder decoder;
+        TESERRA_TRY(decoder.open(streamed));
+        sampleRate = decoder.sampleRate();
+        channels = decoder.channels();
+        length = decoder.length();
+    }
+    return AudioClip{std::make_shared<const ClipData>(ClipData{.sampleRate = sampleRate,
+                                                               .channels = channels,
+                                                               .frameCount = length,
+                                                               .samples = {},
+                                                               .encoded = {},
+                                                               .file = std::move(streamed)})};
+}
+
+Result<AudioClip> AudioClip::withLoopStart(u64 frame) const {
+    if (frame != 0 && (isEmpty() || (frameCount() != 0 && frame >= frameCount()))) {
+        return fail(ErrorCode::InvalidArgument, Module::Audio,
+                    "a clip of {} frames cannot loop from frame {}: it is not before the end", frameCount(),
+                    frame);
+    }
+    AudioClip clip = *this;
+    clip.m_loopStart = frame;
+    return clip;
 }
 
 f64 AudioClip::durationSeconds() const noexcept {
@@ -179,8 +111,23 @@ std::span<const std::string_view> AudioClipLoader::extensions() const {
     return kExtensions;
 }
 
+bool AudioClipLoader::readsWholeFile(const assets::AssetImportSettings& settings) const {
+    return !settings.stream;
+}
+
 Result<AudioClip> AudioClipLoader::load(assets::AssetLoadContext& context, std::span<const std::byte> bytes) {
-    return context.settings().stream ? AudioClip::stream(bytes) : decodeAudio(bytes, m_config);
+    const assets::AssetImportSettings& settings = context.settings();
+    Result<AudioClip> clip = [&]() -> Result<AudioClip> {
+        if (!settings.stream) {
+            return decodeAudio(bytes, m_config);
+        }
+        TESERRA_TRY_ASSIGN(std::unique_ptr<platform::FileReader> file, context.openRead(context.path()));
+        return AudioClip::streamFromFile(std::move(file));
+    }();
+    if (!clip || settings.loopStart == 0) {
+        return clip;
+    }
+    return clip->withLoopStart(settings.loopStart);
 }
 
 void registerAssetLoaders(assets::AssetRegistry& registry) {

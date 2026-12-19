@@ -20,5 +20,7 @@ using PipelineLayoutHandle = Handle<struct PipelineLayoutTag>;
 /// Concrete resources matching a bind group layout (iteration 6).
 using BindGroupHandle = Handle<struct BindGroupTag>;
 using GraphicsPipelineHandle = Handle<struct GraphicsPipelineTag>;
+/// A compute shader and its layout (ADR-0043).
+using ComputePipelineHandle = Handle<struct ComputePipelineTag>;
 
 } // namespace teserra::rhi

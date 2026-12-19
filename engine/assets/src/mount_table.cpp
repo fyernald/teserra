@@ -9,7 +9,9 @@
 #include <format>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <ranges>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -108,6 +110,28 @@ constexpr std::string_view kSchemeSeparator = "://";
     return error;
 }
 
+// The answer of the source asked first that has the file, from the last source added to the first. An error
+// other than NotFound stops the search; when no source has the file, the error is the one of the source added
+// first, so a single source answers with its own error. Errors name `virtualPath` and `action`.
+template <typename T, typename Ask>
+[[nodiscard]] Result<T> askSources(std::span<const std::unique_ptr<detail::MountSource>> sources,
+                                   std::string_view action, std::string_view virtualPath, const Ask& ask) {
+    std::optional<Error> missing;
+    for (const auto& source : std::views::reverse(sources)) {
+        Result<T> answer = ask(*source);
+        if (answer) {
+            return answer;
+        }
+        if (answer.error().code != ErrorCode::NotFound) {
+            return Unexpected(withContext(std::move(answer.error()), action, virtualPath));
+        }
+        missing = std::move(answer.error());
+    }
+    TESERRA_ASSERT(missing.has_value(), "A mount point has at least one source");
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
+    return Unexpected(withContext(std::move(*missing), action, virtualPath));
+}
+
 } // namespace
 
 MountTable::MountTable(platform::FileSystem& fileSystem) noexcept
@@ -145,11 +169,13 @@ Result<void> MountTable::mountPack(std::string_view scheme, std::string_view pac
         return fail(ErrorCode::AlreadyExists, Module::Assets,
                     "Cannot mount '{}://' to the pack '{}': it is mounted already", scheme, packPath);
     }
+    // The stamp first: a write before the pack is opened makes the source open it again.
+    TESERRA_TRY_ASSIGN(const platform::FileStamp opened, m_fileSystem->stamp(packPath));
     TESERRA_TRY_ASSIGN(PackFile pack, PackFile::open(*m_fileSystem, packPath));
 
     Mount& added = m_mounts.emplace_back(Mount{.scheme = lowercase(scheme), .sources = {}});
     added.sources.push_back(
-        std::make_unique<detail::PackSource>(*m_fileSystem, std::string(packPath), std::move(pack)));
+        std::make_unique<detail::PackSource>(*m_fileSystem, std::string(packPath), opened, std::move(pack)));
     return {};
 }
 
@@ -251,22 +277,16 @@ Result<std::string> MountTable::resolve(std::string_view virtualPath) const {
 
 Result<std::vector<std::byte>> MountTable::readFile(std::string_view virtualPath) const {
     TESERRA_TRY_ASSIGN(const Location location, locate(virtualPath));
+    return askSources<std::vector<std::byte>>(
+        location.mount->sources, "read", virtualPath,
+        [&](detail::MountSource& source) { return source.read(location.relative); });
+}
 
-    // From the last source to the first, so the answer of a single source is its own error.
-    std::optional<Error> missing;
-    for (const auto& source : std::views::reverse(location.mount->sources)) {
-        Result<std::vector<std::byte>> bytes = source->read(location.relative);
-        if (bytes) {
-            return bytes;
-        }
-        if (bytes.error().code != ErrorCode::NotFound) {
-            return Unexpected(withContext(std::move(bytes.error()), "read", virtualPath));
-        }
-        missing = std::move(bytes.error());
-    }
-    TESERRA_ASSERT(missing.has_value(), "A mount point has at least one source");
-    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-    return Unexpected(withContext(std::move(*missing), "read", virtualPath));
+Result<std::unique_ptr<platform::FileReader>> MountTable::openRead(std::string_view virtualPath) const {
+    TESERRA_TRY_ASSIGN(const Location location, locate(virtualPath));
+    return askSources<std::unique_ptr<platform::FileReader>>(
+        location.mount->sources, "open", virtualPath,
+        [&](detail::MountSource& source) { return source.openRead(location.relative); });
 }
 
 Result<void> MountTable::writeFile(std::string_view virtualPath, std::span<const std::byte> bytes) const {
@@ -290,21 +310,9 @@ Result<void> MountTable::writeFile(std::string_view virtualPath, std::span<const
 
 Result<platform::FileStamp> MountTable::stamp(std::string_view virtualPath) const {
     TESERRA_TRY_ASSIGN(const Location location, locate(virtualPath));
-
-    std::optional<Error> missing;
-    for (const auto& source : std::views::reverse(location.mount->sources)) {
-        Result<platform::FileStamp> stamp = source->stamp(location.relative);
-        if (stamp) {
-            return stamp;
-        }
-        if (stamp.error().code != ErrorCode::NotFound) {
-            return Unexpected(withContext(std::move(stamp.error()), "check", virtualPath));
-        }
-        missing = std::move(stamp.error());
-    }
-    TESERRA_ASSERT(missing.has_value(), "A mount point has at least one source");
-    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
-    return Unexpected(withContext(std::move(*missing), "check", virtualPath));
+    return askSources<platform::FileStamp>(
+        location.mount->sources, "check", virtualPath,
+        [&](detail::MountSource& source) { return source.stamp(location.relative); });
 }
 
 const MountTable::Mount* MountTable::find(std::string_view scheme) const noexcept {

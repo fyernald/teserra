@@ -19,8 +19,9 @@
 
 namespace teserra::rhi {
 
-/// The blob format version this build writes and reads.
-inline constexpr u32 kShaderBlobVersion = 1;
+/// The blob format version this build writes and reads. Version 2 tells read-write storage buffers from
+/// read-only ones (ADR-0043).
+inline constexpr u32 kShaderBlobVersion = 2;
 
 /// The single binding index that backends without bind groups (OpenGL) use for (group, binding). The GLSL
 /// in a blob is emitted with these indices, and the OpenGL backend binds resources at them, so both always

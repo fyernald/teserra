@@ -30,6 +30,10 @@ public:
     /// When the file at `relative` was last written and its size; the errors of read().
     [[nodiscard]] virtual Result<platform::FileStamp> stamp(std::string_view relative) = 0;
 
+    /// The file at `relative` opened for reads at any offset; the errors of read().
+    [[nodiscard]] virtual Result<std::unique_ptr<platform::FileReader>>
+    openRead(std::string_view relative) = 0;
+
     /// The directory of a directory source; std::nullopt for a pack.
     [[nodiscard]] virtual std::optional<std::string_view> directory() const noexcept = 0;
 
@@ -54,6 +58,7 @@ public:
 
     [[nodiscard]] Result<std::vector<std::byte>> read(std::string_view relative) override;
     [[nodiscard]] Result<platform::FileStamp> stamp(std::string_view relative) override;
+    [[nodiscard]] Result<std::unique_ptr<platform::FileReader>> openRead(std::string_view relative) override;
     [[nodiscard]] std::optional<std::string_view> directory() const noexcept override { return m_directory; }
     [[nodiscard]] std::optional<std::string> pathOf(std::string_view relative) const override;
 
@@ -65,22 +70,35 @@ private:
     std::string m_directory;
 };
 
-/// The entries of an open pack file.
+/// The entries of an open pack file. The pack is opened again when its file changes, so a pack that is
+/// replaced while the game runs is read as it is now, not through the table of the one opened first.
 class PackSource final : public MountSource {
 public:
-    /// `packPath` is the path `pack` was opened from, whose stamp the entries share. `fileSystem` must
-    /// outlive the source.
-    PackSource(platform::FileSystem& fileSystem, std::string packPath, PackFile pack)
-        : m_fileSystem(&fileSystem), m_packPath(std::move(packPath)), m_pack(std::move(pack)) {}
+    /// `packPath` is the path `pack` was opened from, whose stamp the entries share, and `opened` its stamp
+    /// from before it was opened. `fileSystem` must outlive the source.
+    PackSource(platform::FileSystem& fileSystem, std::string packPath, platform::FileStamp opened,
+               PackFile pack)
+        : m_fileSystem(&fileSystem),
+          m_packPath(std::move(packPath)),
+          m_opened(opened),
+          m_pack(std::move(pack)) {}
 
     [[nodiscard]] Result<std::vector<std::byte>> read(std::string_view relative) override;
     [[nodiscard]] Result<platform::FileStamp> stamp(std::string_view relative) override;
+    [[nodiscard]] Result<std::unique_ptr<platform::FileReader>> openRead(std::string_view relative) override;
     [[nodiscard]] std::optional<std::string_view> directory() const noexcept override { return std::nullopt; }
     [[nodiscard]] std::optional<std::string> pathOf(std::string_view) const override { return std::nullopt; }
 
 private:
+    // Opens the pack again when the stamp of its file is not the one it was opened with. Errors: those of
+    // FileSystem::stamp() and PackFile::open(); the pack opened before stays, so a later call tries again.
+    [[nodiscard]] Result<void> refresh();
+    // The entry of `relative`; NotFound when the pack has none.
+    [[nodiscard]] Result<const PackEntry*> entryOf(std::string_view relative) const;
+
     platform::FileSystem* m_fileSystem;
     std::string m_packPath;
+    platform::FileStamp m_opened;
     PackFile m_pack;
 };
 

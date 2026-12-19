@@ -1,0 +1,22 @@
+#version 450
+// Multiplies each value of a read-only storage buffer by the push constants' factor into a writable one.
+
+layout(local_size_x = 64) in;
+
+layout(set = 0, binding = 0, std430) readonly buffer Source {
+    uint values[];
+} source;
+
+layout(set = 0, binding = 1, std430) buffer Target {
+    uint values[];
+} target;
+
+layout(push_constant) uniform Dispatch {
+    uint workgroups;
+    uint factor;
+} dispatch;
+
+void main() {
+    const uint i = gl_GlobalInvocationID.x;
+    target.values[i] = source.values[i] * dispatch.factor;
+}

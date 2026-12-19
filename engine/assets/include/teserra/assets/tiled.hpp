@@ -2,8 +2,8 @@
 
 // Tiled maps (docs/architecture/assets.md#tiled-maps): orthogonal maps saved by the Tiled editor in its JSON
 // format (.tmj), with embedded or external (.tsj) tilesets, tile, object, image and group layers, objects
-// (rectangles, ellipses, points, polygons, polylines and tiles) and custom properties. This is the map as
-// Tiled describes it, in pixels with y down; the scene layer turns it into a Tilemap and a Tileset
+// (rectangles, ellipses, points, polygons, polylines, tiles and text) and custom properties. This is the map
+// as Tiled describes it, in pixels with y down; the scene layer turns it into a Tilemap and a Tileset
 // (<teserra/scene/tiled.hpp>).
 //
 //   registry.registerLoader<TiledMap>(std::make_unique<TiledMapLoader>());
@@ -11,8 +11,11 @@
 //
 // Infinite maps load too: each tile layer's chunks become one grid around them (TiledTileLayer::start).
 //
-// Unsupported features fail the load with an Error that names them: other orientations, zstd layer data,
-// text objects and objects from templates.
+// Text objects keep their text and its style (TiledText), and objects placed from JSON templates (.tj) have
+// the template's fields under their own.
+//
+// Unsupported features fail the load with an Error that names them: other orientations, zstd layer data and
+// XML templates (.tx).
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/assets/mount_table.hpp>
@@ -55,6 +58,89 @@ struct TiledProperties {
     [[nodiscard]] std::optional<std::string_view> getString(std::string_view name) const noexcept;
 };
 
+/// What an object of an object layer is: the shape Tiled draws it as.
+enum class TiledObjectShape : u8 {
+    Rectangle, ///< `size` from the top-left corner at `position`.
+    Ellipse,   ///< The ellipse inside the rectangle of a Rectangle.
+    Point,     ///< `position` alone; `size` is 0.
+    Polygon,   ///< A closed shape through `points`, at least 3.
+    Polyline,  ///< An open line through `points`, at least 2.
+    Tile,      ///< The tile `gid`, drawn `size` large with its bottom-left corner at `position`.
+    Text,      ///< `text`, laid out in the rectangle of a Rectangle.
+};
+
+/// How the lines of a text object line up across its rectangle.
+enum class TiledTextAlign : u8 {
+    Left,
+    Center,
+    Right,
+    Justify
+};
+
+/// Where the lines of a text object sit in its rectangle, from top to bottom.
+enum class TiledTextVerticalAlign : u8 {
+    Top,
+    Center,
+    Bottom
+};
+
+/// The text of a text object (#588), as Tiled lays it out in the object's rectangle.
+struct TiledText {
+    /// The text, with '\n' between lines.
+    std::string text{};
+    /// The font's family name in Tiled: a hint for choosing a font, not a file.
+    std::string fontFamily{"sans-serif"};
+    /// The font's size in pixels.
+    u32 pixelSize = 16;
+    /// Whether lines longer than the rectangle is wide wrap.
+    bool wrap = false;
+    /// The text's color, from Tiled's sRGB "#AARRGGBB", as a linear Color.
+    Color color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
+    /// Whether the text is bold.
+    bool bold = false;
+    /// Whether the text is italic.
+    bool italic = false;
+    /// Whether the text is underlined.
+    bool underline = false;
+    /// Whether the text is struck through.
+    bool strikeout = false;
+    /// Whether the font's kerning is used.
+    bool kerning = true;
+    /// How the lines line up across the rectangle.
+    TiledTextAlign align = TiledTextAlign::Left;
+    /// Where the lines sit in the rectangle, from top to bottom.
+    TiledTextVerticalAlign verticalAlign = TiledTextVerticalAlign::Top;
+};
+
+/// An object of an object layer, in pixels with y down from the map's top-left corner.
+struct TiledObject {
+    u32 id = 0;
+    std::string name{};
+    /// The object's class (Tiled 1.9+) or type.
+    std::string type{};
+    /// What Tiled draws it as, which says which of `size`, `points`, `gid` and `text` it uses.
+    TiledObjectShape shape = TiledObjectShape::Rectangle;
+    /// The rectangle's top-left corner; the first point of a polygon or polyline is often here. For a tile,
+    /// the bottom-left corner, as Tiled places tile objects.
+    Vec2 position{0.0F};
+    Vec2 size{0.0F};
+    /// The points of a polygon or polyline, relative to `position`; empty for the other shapes.
+    std::vector<Vec2> points{};
+    /// The tile of a tile object, with Tiled's flip flags in its top bits (kTiledGidFlipX...); 0 for the
+    /// other shapes.
+    u32 gid = 0;
+    /// The text of a text object; empty for the other shapes.
+    TiledText text{};
+    /// Degrees, clockwise, around `position`.
+    f32 rotation = 0.0F;
+    bool visible = true;
+    /// The object's own properties, after those of its template that it does not set itself.
+    TiledProperties properties{};
+    /// The virtual path of the template (.tj) the object was placed from; empty for an object of its own.
+    /// The object has the template's fields, apart from those the map sets for it.
+    std::string templatePath{};
+};
+
 /// A frame of an animated tile (#757): another tile of the same tileset and how long it shows.
 struct TiledFrame {
     /// The tile's index in its tileset, from 0.
@@ -63,13 +149,16 @@ struct TiledFrame {
     f32 seconds = 0.0F;
 };
 
-/// A tile of a tileset with custom properties (Tiled lists only those).
+/// A tile of a tileset with custom properties, an animation or collision shapes (Tiled lists only those).
 struct TiledTile {
     /// The tile's index in its tileset, from 0.
     u32 id = 0;
     TiledProperties properties{};
     /// The frames of an animated tile, in order; empty for a tile that does not move.
     std::vector<TiledFrame> animation{};
+    /// The shapes Tiled's collision editor gives the tile (#588): rectangles, ellipses, points, polygons and
+    /// polylines, in pixels from the tile's top-left corner; empty for a tile without them.
+    std::vector<TiledObject> collision{};
 };
 
 /// A tile of a Wang set: which of its eight positions are the set's colors. `wangId` goes round the tile from
@@ -113,6 +202,9 @@ struct TiledTileset {
     /// The global tile id (gid) of the tileset's first tile; layer data uses gids.
     u32 firstGid = 1;
     std::string name{};
+    /// The virtual path of the external .tsj file the tileset was read from; empty for one embedded in the
+    /// map.
+    std::string source{};
     /// The image's virtual path, resolved against the file that names it (resolveRelativePath()):
     /// "assets://tiles/terrain.png".
     std::string image{};
@@ -170,39 +262,6 @@ struct TiledTileLayer {
 
     /// The gid at column `x`, row `y` of the layer (row 0 at the top): Tiled's tile start + (x, y).
     [[nodiscard]] u32 gid(u32 x, u32 y) const noexcept { return gids[(static_cast<usize>(y) * size.x) + x]; }
-};
-
-/// What an object of an object layer is: the shape Tiled draws it as.
-enum class TiledObjectShape : u8 {
-    Rectangle, ///< `size` from the top-left corner at `position`.
-    Ellipse,   ///< The ellipse inside the rectangle of a Rectangle.
-    Point,     ///< `position` alone; `size` is 0.
-    Polygon,   ///< A closed shape through `points`, at least 3.
-    Polyline,  ///< An open line through `points`, at least 2.
-    Tile,      ///< The tile `gid`, drawn `size` large with its bottom-left corner at `position`.
-};
-
-/// An object of an object layer, in pixels with y down from the map's top-left corner.
-struct TiledObject {
-    u32 id = 0;
-    std::string name{};
-    /// The object's class (Tiled 1.9+) or type.
-    std::string type{};
-    /// What Tiled draws it as, which says which of `size`, `points` and `gid` it uses.
-    TiledObjectShape shape = TiledObjectShape::Rectangle;
-    /// The rectangle's top-left corner; the first point of a polygon or polyline is often here. For a tile,
-    /// the bottom-left corner, as Tiled places tile objects.
-    Vec2 position{0.0F};
-    Vec2 size{0.0F};
-    /// The points of a polygon or polyline, relative to `position`; empty for the other shapes.
-    std::vector<Vec2> points{};
-    /// The tile of a tile object, with Tiled's flip flags in its top bits (kTiledGidFlipX...); 0 for the
-    /// other shapes.
-    u32 gid = 0;
-    /// Degrees, clockwise, around `position`.
-    f32 rotation = 0.0F;
-    bool visible = true;
-    TiledProperties properties{};
 };
 
 /// An object layer of a Tiled map: named points and shapes, such as spawn points. Its offset is not added to

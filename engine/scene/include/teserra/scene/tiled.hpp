@@ -37,16 +37,20 @@ namespace teserra::scene {
 /// `tileset` as a Tileset: its image loaded from `registry` as a texture, cut into the tileset's grid (tile
 /// size, margin, spacing, tile count). A tile's properties become its TileProperties (ADR-0036): the bool
 /// "solid", the string "shape" (a name of tileShapeName(): "full", "slope", "half-bottom" and the others) and
-/// the bool "one_way". Tiled's collision objects of a tile are not read. A missing image gives the texture's
-/// fallback, like any texture. Errors: InvalidData for a shape of another name, naming the tileset and the
+/// the bool "one_way". A tile with collision shapes from Tiled's collision editor is solid unless "solid"
+/// says otherwise, and when it has no "shape" its shape is the one its collision outlines: one unrotated
+/// rectangle or polygon on the outline of a whole tile, a half tile or a slope, to within half a pixel. A
+/// missing image gives the texture's fallback, like any texture. Errors: InvalidData for a shape of another
+/// name, Unsupported for a solid tile whose collision outlines no shape, both naming the tileset and the
 /// tile; those of Tileset::grid().
 [[nodiscard]] Result<Tileset> tilesetFromTiled(const assets::TiledTileset& tileset,
                                                assets::AssetRegistry& registry,
                                                f32 pixelsPerUnit = renderer::kDefaultPixelsPerUnit);
 
 /// The box around `object` in the map's local space (the space of tilemapFromTiled()'s tiles), at z = 0: its
-/// rectangle, the rectangle of a tile object above its bottom-left corner, the box around the points of a
-/// polygon or polyline, or an empty box at a point. Rotation is ignored.
+/// rectangle (also that of an ellipse or a text), the rectangle of a tile object above its bottom-left
+/// corner, the box around the points of a polygon or polyline, or an empty box at a point. Rotation is
+/// ignored.
 [[nodiscard]] Aabb tiledObjectBounds(const assets::TiledMap& map, const assets::TiledObject& object,
                                      f32 pixelsPerUnit = renderer::kDefaultPixelsPerUnit) noexcept;
 

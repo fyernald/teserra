@@ -170,4 +170,15 @@ struct GraphicsPipelineDesc {
     std::string_view debugName{};
 };
 
+/// Creation parameters of a compute pipeline (ADR-0043): one compute shader and the bind group layouts it
+/// uses. Dispatched inside a compute pass (CommandList::beginComputePass()).
+struct ComputePipelineDesc {
+    /// A shader module of ShaderStage::Compute.
+    ShaderModuleHandle shader{};
+    /// Bind group layouts and push constants the shader uses; null for a shader without resources.
+    PipelineLayoutHandle layout{};
+    /// Shown by graphics debuggers and in validation messages.
+    std::string_view debugName{};
+};
+
 } // namespace teserra::rhi
