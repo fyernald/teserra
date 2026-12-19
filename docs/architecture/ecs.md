@@ -380,7 +380,7 @@ Hits land with three small primitives (#429):
 - **Debug window.** `debugui::DialogueWindow::draw(&runner, variables)` (`<teserra/debug_ui/dialogue_window.hpp>`) shows the running node (its id, the speaker and the text, or the choices with the node each leads to) and a table of the variables with their kind and value; a game adds it with `app.debugUi().addWindow("Dialogue", ...)`, since the game owns its runner and variables.
 - **Example.** [`examples/dialogue`](../../examples/dialogue/main.cpp): the elder's conversation as a JSON file, typed out, a choice with the number keys, `metElder` and the visit count saved through `user://`, so the elder greets a traveler who is back.
 - **Dialogue files as assets** (#849). `DialogueFile {definition}` is a `.tdialogue` parsed as an asset (`DialogueFileLoader`, registered with the other scene loaders): `app.assets().load<DialogueFile>("assets://elder.tdialogue")` and `DialogueRunner{file.get().definition}`. A changed file is parsed again with hot reload and replaces the definition, which bumps the asset's `version()`; a runner that already walks the old definition finishes that conversation (it holds it), and the next one walks the new. A file that is not a good dialogue is refused with the error naming the node, and the asset keeps the old definition.
-- **Not yet:** a scene file codec for `TypedText` (it is not saved in scene files).
+- **In scene files** (#851). A `TypedText` is saved with its pace (`charsPerSecond`, `punctuationPause`, `unscaled`); the text it is typing and how far it got are running state and are not saved.
 
 ## Localization
 
