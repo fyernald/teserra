@@ -219,10 +219,15 @@ TEST_CASE("Null backend: bind group layouts are validated", "[rhi_null][validati
     CHECK(create(std::array{BindGroupLayoutEntry{.binding = 8}}) ==
           "Bind group layout 'L' has binding 8; bindings are 0 to 7");
     CHECK(create(std::array{BindGroupLayoutEntry{.visibility = ShaderStage::None}}) ==
-          "Bind group layout 'L': binding 0 must be visible to the vertex and/or fragment stage");
-    CHECK(
-        create(std::array{BindGroupLayoutEntry{.visibility = ShaderStage::Vertex | ShaderStage::Compute}}) ==
-        "Bind group layout 'L': binding 0 must be visible to the vertex and/or fragment stage");
+          "Bind group layout 'L': binding 0 must be visible to the vertex, fragment and/or compute stage");
+    CHECK(create(std::array{BindGroupLayoutEntry{.visibility = static_cast<ShaderStage>(1U << 3U)}}) ==
+          "Bind group layout 'L': binding 0 must be visible to the vertex, fragment and/or compute stage");
+    CHECK(create(
+              std::array{BindGroupLayoutEntry{.binding = 2,
+                                              .type = BindingType::ReadWriteStorageBuffer,
+                                              .visibility = ShaderStage::Fragment | ShaderStage::Compute}}) ==
+          "Bind group layout 'L': binding 2 is a read-write storage buffer, which only the compute stage can "
+          "see");
     CHECK(create(std::array{BindGroupLayoutEntry{
               .binding = 1, .type = BindingType::StorageBuffer, .hasDynamicOffset = true}}) ==
           "Bind group layout 'L': binding 1 is a storage buffer with a dynamic offset; only uniform buffers "

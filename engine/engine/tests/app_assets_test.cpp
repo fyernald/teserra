@@ -286,6 +286,26 @@ TEST_CASE("App: a pack next to the executable is the source of its scheme", "[en
     CHECK(mounts.directory("engine") == "/game/engine");
 }
 
+TEST_CASE("App: a pack next to its folder is read and the folder is warned about",
+          "[engine][app][assets][pack]") {
+    const test::LogCapture logs;
+    AssetsApp fixture{{}, [](test::MemoryFileSystem& files) {
+                          addPack(files, "/game/assets.tpak", "hero.png", "packed");
+                          addPack(files, "/game/engine.tpak", "font.tfont", "packed");
+                          files.addTextFile("/game/assets/hero.png", "loose");
+                      }};
+
+    REQUIRE(fixture.app.isInitialized());
+    CHECK(fixture.app.mounts().readFile("assets://hero.png") == bytesOf("packed"));
+    const auto warnings = std::ranges::count_if(logs.records(), [](const test::CapturedLog& record) {
+        return record.level == LogLevel::Warn && record.category == LogCategory::App &&
+               record.message.find("'/game/assets.tpak'") != std::string::npos &&
+               record.message.find("'/game/assets'") != std::string::npos;
+    });
+    // engine.tpak has no engine folder beside it, so only assets:// is warned about.
+    CHECK(warnings == 1);
+}
+
 TEST_CASE("App: AppConfig::mounts can name a pack", "[engine][app][assets][pack]") {
     AssetsApp fixture{{{.scheme = "assets", .directory = "data/level.TPAK"}},
                       [](test::MemoryFileSystem& files) {

@@ -144,7 +144,26 @@ TEST_CASE("shaderc translation: storage buffers in a compute shader", "[shaderc]
     // The size of a block that holds only a runtime-sized array is 0.
     CHECK(withoutMembers(result.translation.reflection.bindings) ==
           std::vector<ShaderBinding>{
-              {.group = 0, .binding = 0, .type = BindingType::StorageBuffer, .size = 0, .name = "Values"},
+              {.group = 0,
+               .binding = 0,
+               .type = BindingType::ReadWriteStorageBuffer,
+               .size = 0,
+               .name = "Values"},
+          });
+}
+
+TEST_CASE("shaderc translation: readonly storage buffers are read-only bindings", "[shaderc][translator]") {
+    const Translated result = translateFixture("scale.comp");
+
+    REQUIRE(result.translation.succeeded());
+    CHECK(withoutMembers(result.translation.reflection.bindings) ==
+          std::vector<ShaderBinding>{
+              {.group = 0, .binding = 0, .type = BindingType::StorageBuffer, .size = 0, .name = "Source"},
+              {.group = 0,
+               .binding = 1,
+               .type = BindingType::ReadWriteStorageBuffer,
+               .size = 0,
+               .name = "Target"},
           });
 }
 
@@ -211,6 +230,10 @@ TEST_CASE("shaderc translation: resources the RHI cannot bind are errors", "[sha
     CHECK(translationError("unsupported/push_constant_struct.frag") ==
           "push-constant member 'scale' of 'Scaled' is a struct of 4 bytes; OpenGL reads push constants with "
           "structs padded to 16 bytes, so pad it to a multiple of 16");
+    CHECK(
+        translationError("unsupported/writable_storage.frag") ==
+        "'Counters' is a storage buffer the shader may write; only compute shaders write storage buffers, so "
+        "declare it readonly");
     CHECK(translationError("unsupported/matrix_input.vert") ==
           "vertex input 'instanceTransform' is not a scalar or vector of 32-bit floats or integers, which v1 "
           "vertex layouts cannot feed");

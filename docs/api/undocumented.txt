@@ -1400,7 +1400,6 @@ engine/scene/include/teserra/scene/property_animation.hpp: Member blendFromTime 
 engine/scene/include/teserra/scene/property_animation.hpp: Member blendSeconds (variable) of struct teserra::scene::AnimationPlayer is not documented.
 engine/scene/include/teserra/scene/property_animation.hpp: Member clip (variable) of struct teserra::scene::AnimationPlayer is not documented.
 engine/scene/include/teserra/scene/property_animation.hpp: Member duration() const noexcept (function) of class teserra::scene::PropertyClip is not documented.
-engine/scene/include/teserra/scene/property_animation.hpp: Member ease (variable) of struct teserra::scene::PropertyKey is not documented.
 engine/scene/include/teserra/scene/property_animation.hpp: Member entity (variable) of struct teserra::scene::AnimationEvent is not documented.
 engine/scene/include/teserra/scene/property_animation.hpp: Member entity (variable) of struct teserra::scene::ClipFinished is not documented.
 engine/scene/include/teserra/scene/property_animation.hpp: Member json (variable) of struct teserra::scene::ClipFile is not documented.
@@ -1419,7 +1418,6 @@ engine/scene/include/teserra/scene/property_animation.hpp: Member sourceRead (va
 engine/scene/include/teserra/scene/property_animation.hpp: Member sourceVersion (variable) of struct teserra::scene::AnimationPlayer is not documented.
 engine/scene/include/teserra/scene/property_animation.hpp: Member started (variable) of struct teserra::scene::AnimationPlayer is not documented.
 engine/scene/include/teserra/scene/property_animation.hpp: Member time (variable) of struct teserra::scene::ClipEvent is not documented.
-engine/scene/include/teserra/scene/property_animation.hpp: Member time (variable) of struct teserra::scene::PropertyKey is not documented.
 engine/scene/include/teserra/scene/property_animation.hpp: Member tracks() const noexcept (function) of class teserra::scene::PropertyClip is not documented.
 engine/scene/include/teserra/scene/property_animation.hpp: Member type (variable) of struct teserra::scene::PropertyTrack is not documented.
 engine/scene/include/teserra/scene/property_animation.hpp: Member typeName() const override (function) of class teserra::scene::ClipFileLoader is not documented.

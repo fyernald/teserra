@@ -68,6 +68,9 @@ public:
     void reset();
     /// Makes `program`, `vertexArray` and `state` current.
     void bind(GLuint program, GLuint vertexArray, const GlPipelineState& state);
+    /// Makes `program` current and leaves the rest as it is: compute programs have no vertex input or
+    /// fixed-function state.
+    void useProgram(GLuint program);
     /// Lets clears of the first `count` color targets write every component: GL masks clears too.
     void prepareColorClear(u32 count);
     /// Lets depth clears write: GL masks them with the depth write mask.

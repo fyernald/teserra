@@ -57,7 +57,8 @@ void validateGenerateMipmaps(const TextureDesc& desc);
 struct PipelineLayoutInfo {
     std::array<std::span<const BindGroupLayoutEntry>, kMaxBindGroups> groups{};
     std::string_view debugName{};
-    /// For the layout of a pipeline (ResourceLookup::graphicsPipelineLayout()): the uniform buffers its
+    /// For the layout of a pipeline (ResourceLookup::graphicsPipelineLayout() and computePipelineLayout()):
+    /// the uniform buffers its
     /// shaders read, each with the smallest range that may be bound for it (ShaderBinding::size). Empty
     /// for a pipeline layout itself.
     std::span<const ShaderBinding> uniformBlocks{};
@@ -152,6 +153,12 @@ public:
     /// The groups of the layout a live pipeline was created with; no groups for a pipeline without one.
     [[nodiscard]] virtual std::optional<PipelineLayoutInfo>
     graphicsPipelineLayout(GraphicsPipelineHandle handle) const = 0;
+    /// The description of a live compute pipeline; nullopt if the handle is not alive.
+    [[nodiscard]] virtual std::optional<ComputePipelineDesc>
+    computePipeline(ComputePipelineHandle handle) const = 0;
+    /// Like graphicsPipelineLayout(), for a compute pipeline.
+    [[nodiscard]] virtual std::optional<PipelineLayoutInfo>
+    computePipelineLayout(ComputePipelineHandle handle) const = 0;
 
 protected:
     ResourceLookup() = default;
@@ -163,14 +170,16 @@ protected:
 };
 
 /// Checks a submitted command list against a device's objects and limits: handles are alive; attachments,
-/// vertex and index buffers and copies have the usage they need; a bound pipeline declares the formats of
-/// the open render pass; draws have every vertex buffer slot of the pipeline bound, and at every set of its
-/// layout a bind group with an equal layout, whose uniform buffer ranges are at least as large as the
-/// blocks the pipeline's shaders read there; bind groups get one dynamic offset per dynamic binding, each a
-/// multiple of the uniform buffer offset alignment that keeps the binding's window inside its buffer, and
-/// their resources are alive; push constants are written within the bound pipeline's range, and draws find
-/// every byte their shaders read written since the pass began or a pipeline with another range was bound;
-/// copies stay inside their buffers and textures.
+/// vertex and index buffers, indirect arguments and copies have the usage they need; a bound graphics
+/// pipeline declares the formats of the open render pass; draws have every vertex buffer slot of the
+/// pipeline bound; draws and dispatches have at every set of their pipeline's layout a bind group with an
+/// equal layout, whose uniform buffer ranges are at least as large as the blocks the pipeline's shaders read
+/// there; bind groups get one dynamic offset per dynamic binding, each a multiple of the uniform buffer
+/// offset alignment that keeps the binding's window inside its buffer, and their resources are alive; push
+/// constants are written within the bound pipeline's range, and draws and dispatches find every byte their
+/// shaders read written since the pass began or a pipeline with another range was bound; dispatches stay
+/// within maxComputeWorkgroupsPerDimension; indirect arguments and copies stay inside their buffers and
+/// textures.
 void validateCommands(const CommandList& commands, const ResourceLookup& objects, const DeviceLimits& limits);
 
 /// A defined format, a size from 1 to the device's limits, mip levels that fit the size, DepthStencil usage
@@ -180,22 +189,26 @@ void validateTextureDesc(const TextureDesc& desc, const DeviceLimits& limits);
 /// Anisotropy of at least 1.
 void validateSamplerDesc(const SamplerDesc& desc);
 
-/// A blob and an entry point.
+/// A blob, an entry point and exactly one stage.
 void validateShaderModuleDesc(const ShaderModuleDesc& desc);
 
 /// At most kMaxBindingsPerGroup entries with unique binding numbers below that limit, each visible to the
-/// vertex and/or fragment stage, and dynamic offsets only on uniform buffers.
+/// vertex and/or fragment stage or to the compute stage alone, read-write storage buffers only in the compute
+/// stage, and dynamic offsets only on uniform buffers.
 void validateBindGroupLayoutDesc(const BindGroupLayoutDesc& desc);
 
 /// At most kMaxBindGroups groups, each null or a live layout, and a push-constant range whose size is a
-/// multiple of 4 up to kMaxPushConstantSize, visible to the vertex and/or fragment stage if it is not empty.
+/// multiple of 4 up to kMaxPushConstantSize, visible to the vertex and/or fragment stage or to the compute
+/// stage alone if it is not empty.
 void validatePipelineLayoutDesc(const PipelineLayoutDesc& desc, const ResourceLookup& objects);
 
 /// A live layout and exactly one entry per binding of it, each with a live resource of the binding's type:
 /// a buffer with Uniform or Storage usage and a range inside it (with a size if the binding has a dynamic
 /// offset), or a sampled texture and a sampler. Uniform buffer ranges start at a multiple of the device's
-/// uniformBufferOffsetAlignment and see at most its maxUniformBufferRange bytes. A sampler that filters
-/// linearly (min or mag filter, or mipmaps of a texture with several levels) needs a Filterable format.
+/// uniformBufferOffsetAlignment and see at most its maxUniformBufferRange bytes; storage buffer ranges start
+/// at a multiple of storageBufferOffsetAlignment and see at most maxStorageBufferRange bytes. A sampler that
+/// filters linearly (min or mag filter, or mipmaps of a texture with several levels) needs a Filterable
+/// format.
 void validateBindGroupDesc(const BindGroupDesc& desc, const ResourceLookup& objects,
                            const DeviceLimits& limits);
 
@@ -222,5 +235,15 @@ void validateGraphicsPipelineDesc(const GraphicsPipelineDesc& desc);
 /// it can read: float or normalized formats for float inputs, integer formats for integer inputs, with at
 /// least the input's components. Shaders that are not alive are left to the device.
 void validateGraphicsPipelineResources(const GraphicsPipelineDesc& desc, const ResourceLookup& objects);
+
+/// A live compute shader module, a null or live layout, and the shader's resources and push constants in that
+/// layout as for validateGraphicsPipelineResources().
+void validateComputePipelineDesc(const ComputePipelineDesc& desc, const ResourceLookup& objects);
+
+/// uniformBlocksOf() for the shader of a compute pipeline.
+[[nodiscard]] std::vector<ShaderBinding> uniformBlocksOf(const ComputePipelineDesc& desc,
+                                                         const ResourceLookup& objects);
+/// pushConstantsReadBy() for the shader of a compute pipeline.
+[[nodiscard]] u32 pushConstantsReadBy(const ComputePipelineDesc& desc, const ResourceLookup& objects);
 
 } // namespace teserra::rhi::backend

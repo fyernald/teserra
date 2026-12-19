@@ -16,8 +16,9 @@ namespace teserra::pack {
 [[nodiscard]] bool isCompressedFormat(std::string_view path) noexcept;
 
 /// The pack of every file below `directory`, with paths relative to it. A file is stored as it is when its
-/// format is compressed already (isCompressedFormat()) or its sidecar `<file>.asset.json` marks it as
-/// streamed, so that a stored entry can be read in ranges. The bytes depend only on the files.
+/// format is compressed already (isCompressedFormat()) or its sidecar marks it as streamed, so that a stored
+/// entry can be read in ranges. The sidecar is `<file>.tmeta`, else the old `<file>.asset.json`, as the asset
+/// registry reads it. The bytes depend only on the files.
 ///
 /// Errors: NotFound (`directory` is not a directory), IoFailure (a file could not be read), InvalidData (a
 /// sidecar is not valid), and those of assets::writePack().

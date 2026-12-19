@@ -491,3 +491,64 @@ TEST_CASE("Particles: the accessibility share scales the rate and the bursts",
     // The preset keeps a quarter.
     CHECK(AccessibilitySettings::reducedMotion().particles == 0.25F);
 }
+
+TEST_CASE("Particles: curves over life set their size, color and speed", "[scene][particles][curve]") {
+    Fixture fixture;
+    ParticleEmitter settings{.rate = 0.0F, .lifetime = 1.0F, .speed = 4.0F, .spread = 0.0F};
+    // Grows to 2 at the middle of its life and shrinks back; white, then red with an eased fade.
+    settings.sizeOverLife = {
+        {.time = 0.0F, .value = 0.0F}, {.time = 0.5F, .value = 2.0F}, {.time = 1.0F, .value = 0.0F}};
+    settings.colorOverLife = {
+        {.time = 0.0F, .value = {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F}},
+        {.time = 0.5F, .value = {.r = 1.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F}, .ease = Ease::QuadIn},
+        {.time = 1.0F, .value = {.r = 1.0F, .g = 0.0F, .b = 0.0F, .a = 0.0F}}};
+    // Full speed for the first half of its life, then stopped.
+    settings.speedOverLife = {
+        {.time = 0.0F, .value = 1.0F}, {.time = 0.5F, .value = 1.0F}, {.time = 0.5F, .value = 0.0F}};
+    const ecs::Entity entity = fixture.addEmitter(std::move(settings));
+    fixture.emitter(entity).burst(1);
+    fixture.step(); // spawned at the origin, age 0
+
+    fixture.step(0.25F);
+    const RenderExtraction& quarter = fixture.extract();
+    REQUIRE(quarter.packet.sprites.size() == 1);
+    CHECK(quarter.packet.sprites[0].size.x == Approx(1.0F));
+    CHECK(quarter.packet.sprites[0].tint.g == Approx(0.5F));
+    CHECK(fixture.emitter(entity).live()[0].position.x == Approx(1.0F)); // 4 a second for a quarter
+
+    fixture.step(0.5F); // past the middle: stopped where the step began
+    const RenderExtraction& threeQuarters = fixture.extract();
+    REQUIRE(threeQuarters.packet.sprites.size() == 1);
+    CHECK(threeQuarters.packet.sprites[0].size.x == Approx(1.0F));
+    CHECK(threeQuarters.packet.sprites[0].tint.g == Approx(0.0F));
+    CHECK(threeQuarters.packet.sprites[0].tint.a == Approx(0.75F)); // QuadIn: a quarter of the fade at half
+    CHECK(fixture.emitter(entity).live()[0].position.x == Approx(1.0F));
+}
+
+TEST_CASE("Particles: an emitter without curves keeps its start and end values",
+          "[scene][particles][curve]") {
+    ParticleEmitter emitter{.startSize = 1.0F, .endSize = 3.0F};
+    CHECK(emitter.sizeAt(0.5F) == Approx(2.0F));
+    CHECK(emitter.colorAt(1.0F).a == Approx(0.0F));
+    CHECK(emitter.speedAt(0.5F) == 1.0F);
+    CHECK(emitter.largestSize() == 3.0F);
+
+    emitter.sizeOverLife = {{.time = 0.0F, .value = 0.5F}, {.time = 0.2F, .value = 5.0F}, {.time = 1.0F}};
+    CHECK(emitter.sizeAt(0.1F) == Approx(2.75F));
+    CHECK(emitter.largestSize() == 5.0F);
+}
+
+TEST_CASE("Particles: the largest size of a curve keeps its particles on screen",
+          "[scene][particles][curve]") {
+    Fixture fixture;
+    // Just past the right edge (x = 10) at its center, but 4 units wide at the middle of its life.
+    ParticleEmitter settings{
+        .rate = 0.0F, .lifetime = 10.0F, .speed = 0.0F, .startSize = 0.0F, .endSize = 0.0F};
+    settings.sizeOverLife = {{.time = 0.0F, .value = 4.0F}, {.time = 1.0F, .value = 4.0F}};
+    const ecs::Entity entity = fixture.addEmitter(std::move(settings), Vec3{11.0F, 0.0F, 0.0F});
+    fixture.emitter(entity).burst(1);
+    fixture.step();
+    const RenderExtraction& extraction = fixture.extract();
+    CHECK(extraction.packet.sprites.size() == 1);
+    CHECK(extraction.culledSprites == 0);
+}

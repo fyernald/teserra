@@ -247,6 +247,7 @@ Result<MaterialLayout> MaterialLayout::fromReflection(std::span<const rhi::Shade
                     layout.textures.push_back({.name = binding.name, .binding = binding.binding});
                     break;
                 case rhi::BindingType::StorageBuffer:
+                case rhi::BindingType::ReadWriteStorageBuffer:
                     return Unexpected(invalidData(std::format(
                         "Set 2 has a storage buffer ('{}'), which materials do not support", binding.name)));
             }

@@ -2,6 +2,7 @@
 
 #include "pack_builder.hpp"
 #include "pack_commands.hpp"
+#include "utf8_path.hpp"
 
 #include <algorithm>
 #include <array>
@@ -22,10 +23,6 @@ constexpr std::string_view kUsage = "usage: teserra_pack create <directory> <out
                                     "       teserra_pack list <pack.tpak>\n"
                                     "       teserra_pack extract <pack.tpak> <directory>\n"
                                     "       teserra_pack verify <pack.tpak>\n";
-
-[[nodiscard]] fs::path pathFromArgument(std::string_view argument) {
-    return {std::u8string(reinterpret_cast<const char8_t*>(argument.data()), argument.size())};
-}
 
 // What a command needs of the command line, and what it reports to.
 struct Invocation {
@@ -51,8 +48,8 @@ int reportPackError(const Result<void>& result, std::ostream& err) {
 }
 
 int create(const Invocation& call) {
-    const fs::path directory = pathFromArgument(call.arguments[0]);
-    const fs::path output = pathFromArgument(call.arguments[1]);
+    const fs::path directory = pathFromUtf8(call.arguments[0]);
+    const fs::path output = pathFromUtf8(call.arguments[1]);
     std::error_code ignored;
     fs::remove(output, ignored); // no stale output after a failure
 
@@ -77,17 +74,16 @@ int create(const Invocation& call) {
 }
 
 int list(const Invocation& call) {
-    return reportPackError(listPack(pathFromArgument(call.arguments[0]), call.out), call.err);
+    return reportPackError(listPack(pathFromUtf8(call.arguments[0]), call.out), call.err);
 }
 
 int extract(const Invocation& call) {
     return reportPackError(
-        extractPack(pathFromArgument(call.arguments[0]), pathFromArgument(call.arguments[1]), call.out),
-        call.err);
+        extractPack(pathFromUtf8(call.arguments[0]), pathFromUtf8(call.arguments[1]), call.out), call.err);
 }
 
 int verify(const Invocation& call) {
-    return reportPackError(verifyPack(pathFromArgument(call.arguments[0]), call.out), call.err);
+    return reportPackError(verifyPack(pathFromUtf8(call.arguments[0]), call.out), call.err);
 }
 
 // One entry per command: a new command is a new line here and a function above.

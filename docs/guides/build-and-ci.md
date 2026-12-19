@@ -237,7 +237,7 @@ Copies the files under `SOURCE_DIR` (default `assets`) into `DESTINATION` (defau
 teserra_pack_assets(<target> [SOURCE_DIR <dir>] [OUTPUT <file>])
 ```
 
-The export counterpart ([ADR-0035](../adr/0035-pack-files-and-mods.md)): packs the files under `SOURCE_DIR` (default `assets`) with [`teserra_pack`](#pack-tool) into `OUTPUT` (default `assets.tpak`, a relative path that ends in `.tpak`) in the target's output directory, where the App mounts `assets://` from it. A game calls it instead of `teserra_copy_assets()` for its export. The pack is made again when a file of the directory changes, is added or is removed, or when the tool changes; a build without such a change packs nothing. It needs the tool in the build, so it is not available with `TESERRA_PORTABLE_ONLY`.
+The export counterpart ([ADR-0035](../adr/0035-pack-files-and-mods.md)): packs the files under `SOURCE_DIR` (default `assets`) with [`teserra_pack`](#pack-tool) into `OUTPUT` (default `assets.tpak`, a relative path that ends in `.tpak`) in the target's output directory, where the App mounts `assets://` from it. A game calls it instead of `teserra_copy_assets()` for its export. A target has one pack: a second call for the same target fails configuration. The pack is made again when a file of the directory changes, is added or is removed, or when the tool changes; a build without such a change packs nothing. It needs the tool in the build, so it is not available with `TESERRA_PORTABLE_ONLY`.
 
 ## Installing Teserra
 

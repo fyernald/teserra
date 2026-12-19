@@ -3,6 +3,8 @@
 #include <teserra/assets/pack_file.hpp>
 #include <teserra/platform/file_system.hpp>
 
+#include "utf8_path.hpp"
+
 #include <cstddef>
 #include <fstream>
 #include <ostream>
@@ -14,15 +16,6 @@ namespace teserra::pack {
 namespace {
 
 namespace fs = std::filesystem;
-
-[[nodiscard]] std::string utf8String(const fs::path& path) {
-    const std::u8string text = path.generic_u8string();
-    return {reinterpret_cast<const char*>(text.data()), text.size()};
-}
-
-[[nodiscard]] fs::path pathFromUtf8(const std::string& text) {
-    return {std::u8string(reinterpret_cast<const char8_t*>(text.data()), text.size())};
-}
 
 [[nodiscard]] std::string_view codecName(assets::PackCodec codec) noexcept {
     switch (codec) {
@@ -36,7 +29,7 @@ namespace fs = std::filesystem;
 
 [[nodiscard]] Result<assets::PackFile> openPack(const fs::path& pack) {
     platform::NativeFileSystem fileSystem;
-    return assets::PackFile::open(fileSystem, utf8String(pack));
+    return assets::PackFile::open(fileSystem, utf8FromPath(pack));
 }
 
 } // namespace
@@ -64,12 +57,12 @@ Result<void> extractPack(const fs::path& pack, const fs::path& directory, std::o
         fs::create_directories(target.parent_path(), error);
         if (error) {
             return fail(ErrorCode::IoFailure, Module::Assets, "Cannot create '{}': {}",
-                        utf8String(target.parent_path()), error.message());
+                        utf8FromPath(target.parent_path()), error.message());
         }
         std::ofstream file(target, std::ios::binary | std::ios::trunc);
         file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
         if (!file) {
-            return fail(ErrorCode::IoFailure, Module::Assets, "Cannot write '{}'", utf8String(target));
+            return fail(ErrorCode::IoFailure, Module::Assets, "Cannot write '{}'", utf8FromPath(target));
         }
     }
     out << "extracted " << opened.entries().size() << " files\n";
