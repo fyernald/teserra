@@ -323,3 +323,134 @@ TEST_CASE("Tilemap extraction: animated tiles rebuild only the chunks that have 
     CHECK(again.builtChunks == 1);
     CHECK(onTheLeft(again) == 1);
 }
+
+// ---- Grids (ADR-0041)
+// --------------------------------------------------------------------------------------
+
+namespace {
+
+// The bottom-left corner of each quad of the item's mesh part, in draw order.
+std::vector<Vec3> quadCorners(const TilemapScene& scene, const renderer::TilemapChunkDrawItem& item) {
+    const std::span<const std::byte> bytes = scene.device->bufferData(item.vertexBuffer);
+    std::vector<Vec3> corners;
+    for (u32 quad = item.firstQuad; quad < item.firstQuad + item.quadCount; ++quad) {
+        renderer::SpriteVertex vertex{};
+        const usize at = ((usize{quad} * 4) + 1) * sizeof(vertex); // corner 1: bottom-left
+        REQUIRE(bytes.size() >= at + sizeof(vertex));
+        std::memcpy(&vertex, bytes.data() + at, sizeof(vertex));
+        corners.push_back(vertex.position);
+    }
+    return corners;
+}
+
+} // namespace
+
+TEST_CASE("Tilemap extraction: tiles draw back to front, the highest box first", "[scene][render][tilemap]") {
+    TilemapScene scene;
+    Tilemap tiles{.tileSize = {2.0F, 1.0F}, .grid = {.orientation = TileOrientation::Isometric}};
+    TilemapLayer& ground = tiles.addLayer("ground");
+    ground.setTile({1, 0}, 1); // box at (1, -0.5): in front
+    ground.setTile({0, 0}, 1); // box at (0, 0)
+    ground.setTile({0, 1}, 1); // box at (1, 0.5): furthest back
+    ground.setTile({1, 1}, 1); // box at (2, 0): beside (0, 0), to its right
+    static_cast<void>(scene.addMap(std::move(tiles)));
+
+    const RenderExtraction& extraction = scene.extract();
+    REQUIRE(extraction.packet.tilemapChunks.size() == 1);
+    CHECK(quadCorners(scene, extraction.packet.tilemapChunks[0]) ==
+          std::vector<Vec3>{{1.0F, 0.5F, 0.0F}, {0.0F, 0.0F, 0.0F}, {2.0F, 0.0F, 0.0F}, {1.0F, -0.5F, 0.0F}});
+}
+
+TEST_CASE("Tilemap extraction: a tile's art is drawn at the map's art size and offset",
+          "[scene][render][tilemap]") {
+    TilemapScene scene;
+    Tilemap tiles{.tileSize = {2.0F, 1.0F},
+                  .grid = {.orientation = TileOrientation::Isometric},
+                  .artSize = {2.0F, 3.0F},
+                  .artOffset = {0.5F, 0.25F}};
+    tiles.addLayer("ground").setTile({1, 0}, 1);
+    static_cast<void>(scene.addMap(std::move(tiles)));
+
+    const RenderExtraction& extraction = scene.extract();
+    REQUIRE(extraction.packet.tilemapChunks.size() == 1);
+    const std::span<const std::byte> bytes =
+        scene.device->bufferData(extraction.packet.tilemapChunks[0].vertexBuffer);
+    std::array<renderer::SpriteVertex, 4> vertices{};
+    REQUIRE(bytes.size() >= sizeof(vertices));
+    std::memcpy(vertices.data(), bytes.data(), sizeof(vertices));
+    CHECK(vertices[1].position == Vec3{1.5F, -0.25F, 0.0F}); // bottom-left: the box's, moved
+    CHECK(vertices[3].position == Vec3{3.5F, 2.75F, 0.0F});  // top-right: art size above it
+}
+
+TEST_CASE("Tilemap extraction: an isometric map's chunks draw from the top of the diamond",
+          "[scene][render][tilemap]") {
+    TilemapScene scene;
+    Tilemap tiles{.tileSize = {0.25F, 0.125F}, .grid = {.orientation = TileOrientation::Isometric}};
+    TilemapLayer& ground = tiles.addLayer("ground");
+    ground.setTile({0, 0}, 1);  // chunk (0, 0), in front
+    ground.setTile({0, 32}, 1); // chunk (0, 1), behind it: its box is at (4, 2)
+    static_cast<void>(scene.addMap(std::move(tiles)));
+
+    const RenderExtraction& extraction = scene.extract();
+    REQUIRE(extraction.packet.tilemapChunks.size() == 2);
+    CHECK(quadCorners(scene, extraction.packet.tilemapChunks[0]) == std::vector<Vec3>{{4.0F, 2.0F, 0.0F}});
+    CHECK(quadCorners(scene, extraction.packet.tilemapChunks[1]) == std::vector<Vec3>{{0.0F, 0.0F, 0.0F}});
+}
+
+TEST_CASE("Tilemap extraction: a hexagonal map's chunks side by side draw a row at a time",
+          "[scene][render][tilemap]") {
+    TilemapScene scene;
+    Tilemap tiles{.tileSize = {0.25F, 0.25F},
+                  .grid = {.orientation = TileOrientation::Hexagonal, .hexSideLength = 0.125F}};
+    TilemapLayer& ground = tiles.addLayer("ground");
+    // Row 1 is moved right by half a tile, so (31, 1) reaches over (32, 0) and under (32, 2).
+    for (const IVec2 coord : {IVec2{30, 0}, IVec2{31, 1}, IVec2{32, 0}, IVec2{32, 1}, IVec2{32, 2}}) {
+        ground.setTile(coord, 1);
+    }
+    static_cast<void>(scene.addMap(std::move(tiles)));
+
+    const RenderExtraction& extraction = scene.extract();
+    const std::vector<renderer::TilemapChunkDrawItem>& items = extraction.packet.tilemapChunks;
+    // Row 2 of chunk (1, 0); row 1 of each chunk; row 0 of each chunk.
+    REQUIRE(items.size() == 5);
+    const rhi::BufferHandle left = items[1].vertexBuffer;
+    const rhi::BufferHandle right = items[0].vertexBuffer;
+    CHECK(left != right);
+    CHECK(quadCorners(scene, items[0]) == std::vector<Vec3>{{8.0F, 0.375F, 0.0F}});    // (32, 2)
+    CHECK(quadCorners(scene, items[1]) == std::vector<Vec3>{{7.875F, 0.1875F, 0.0F}}); // (31, 1)
+    CHECK(quadCorners(scene, items[2]) == std::vector<Vec3>{{8.125F, 0.1875F, 0.0F}}); // (32, 1)
+    CHECK(quadCorners(scene, items[3]) == std::vector<Vec3>{{7.5F, 0.0F, 0.0F}});      // (30, 0)
+    CHECK(quadCorners(scene, items[4]) == std::vector<Vec3>{{8.0F, 0.0F, 0.0F}});      // (32, 0)
+    CHECK(items[2].vertexBuffer == right);
+    CHECK(items[3].vertexBuffer == left);
+    CHECK(items[4].vertexBuffer == right);
+}
+
+TEST_CASE("Tilemap extraction: one chunk of a hexagonal row draws whole", "[scene][render][tilemap]") {
+    TilemapScene scene;
+    Tilemap tiles{.tileSize = {0.25F, 0.25F}, .grid = {.orientation = TileOrientation::Staggered}};
+    TilemapLayer& ground = tiles.addLayer("ground");
+    ground.setTile({0, 0}, 1);
+    ground.setTile({0, 1}, 1);
+    ground.setTile({0, 2}, 1);
+    static_cast<void>(scene.addMap(std::move(tiles)));
+
+    const RenderExtraction& extraction = scene.extract();
+    REQUIRE(extraction.packet.tilemapChunks.size() == 1);
+    CHECK(extraction.packet.tilemapChunks[0].firstQuad == 0);
+    CHECK(extraction.packet.tilemapChunks[0].quadCount == 3);
+}
+
+TEST_CASE("Tilemap extraction: chunkBounds() holds every box and art box of the chunk",
+          "[scene][render][tilemap]") {
+    Tilemap map{.tileSize = {2.0F, 1.0F}, .grid = {.orientation = TileOrientation::Isometric}};
+    // Tiles (0..31, 0..31): x from tile (0, 0) to (31, 31), y from tile (31, 0) to (0, 31).
+    CHECK(chunkBounds({0, 0}, map, Mat4{1.0F}) ==
+          Aabb{.min = {0.0F, -15.5F, 0.0F}, .max = {64.0F, 16.5F, 0.0F}});
+    map.artSize = {2.0F, 3.0F};
+    CHECK(chunkBounds({0, 0}, map, Mat4{1.0F}).max.y == 18.5F);
+
+    map.grid = {.orientation = TileOrientation::Staggered};
+    // Odd rows are moved right by 1; rows step by 0.5.
+    CHECK(chunkBounds({0, 0}, map, Mat4{1.0F}).max == Vec3{65.0F, 18.5F, 0.0F});
+}

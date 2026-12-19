@@ -20,6 +20,18 @@
 
 namespace teserra::scene {
 
+/// A chunk of the tilemap layer being extracted (RenderExtraction::chunkOrder).
+struct ExtractedChunk {
+    /// Its chunk coordinate (chunkOf()).
+    IVec2 coord{0};
+    /// Its tiles, in the layer.
+    const TilemapChunk* chunk = nullptr;
+    /// Its mesh, once a view sees it; nullptr while it is culled.
+    const renderer::ChunkMesh* mesh = nullptr;
+    /// How many of the mesh's quads are in the packet so far.
+    u32 quadsInPacket = 0;
+};
+
 /// The render data of a scene's frame; a resource of every scene's World. The App sets targetSize before
 /// Extract and renders `packet` after it. The vectors keep their capacity, so a steady-state frame allocates
 /// nothing.
@@ -59,6 +71,8 @@ struct RenderExtraction {
     usize builtChunks = 0;
     /// The vertices of the chunk being built; reused.
     std::vector<renderer::SpriteVertex> chunkVertices;
+    /// The chunks of the layer being extracted, in draw order; reused.
+    std::vector<ExtractedChunk> chunkOrder;
     /// The layout of the text being extracted; reused.
     renderer::TextLayout textLayout;
     /// The fonts the text being extracted is laid out in (its font and the fallbacks): what `textLayout`'s
@@ -100,7 +114,8 @@ void renderExtractionSystem(ecs::SystemContext& context);
 /// The world-space box around the quad of `sprite` drawn at `world`.
 [[nodiscard]] Aabb spriteBounds(const SpriteRenderer& sprite, const Mat4& world) noexcept;
 
-/// The world-space box around chunk `chunkCoord` of a tilemap with tiles of `tileSize` placed at `world`.
-[[nodiscard]] Aabb chunkBounds(IVec2 chunkCoord, Vec2 tileSize, const Mat4& world) noexcept;
+/// The world-space box around chunk `chunkCoord` of `map` placed at `world`: around its tiles' boxes and
+/// their art (Tilemap::tileBox(), Tilemap::tileArtBox()).
+[[nodiscard]] Aabb chunkBounds(IVec2 chunkCoord, const Tilemap& map, const Mat4& world) noexcept;
 
 } // namespace teserra::scene

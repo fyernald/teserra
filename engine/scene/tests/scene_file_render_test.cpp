@@ -290,6 +290,43 @@ TEST_CASE("A tilemap round trips tile by tile, with negative coordinates and sev
     CHECK(write(loaded) == saved);
 }
 
+TEST_CASE("A tilemap round trips its grid, art size and art offset", "[scene][scene_file][render]") {
+    ecs::World world;
+    Tilemap plain;
+    plain.addLayer("ground").setTile({0, 0}, 1);
+    world.add<Tilemap>(world.create(), std::move(plain));
+    // An orthogonal map with art of its tile size writes none of them.
+    const std::string orthogonal = write(world);
+    for (const char* member : {"orientation", "stagger", "hexSideLength", "artSize", "artOffset"}) {
+        CHECK(orthogonal.find(member) == std::string::npos);
+    }
+
+    ecs::World hexagonal;
+    Tilemap map{.tileSize = {2.0F, 2.0F},
+                .grid = {.orientation = TileOrientation::Hexagonal,
+                         .staggerAxis = StaggerAxis::X,
+                         .staggerIndex = StaggerIndex::Even,
+                         .hexSideLength = 0.5F},
+                .artSize = {2.0F, 3.0F},
+                .artOffset = {0.0F, -0.25F}};
+    map.addLayer("ground").setTile({1, 1}, 2);
+    hexagonal.add<Tilemap>(hexagonal.create(), std::move(map));
+    const std::string saved = write(hexagonal);
+    CHECK(saved.find("\"orientation\": \"Hexagonal\"") != std::string::npos);
+
+    ecs::World loaded;
+    CHECK(read(loaded, saved).skippedMembers == 0);
+    const Tilemap& back = loaded.get<Tilemap>(only(loaded));
+    CHECK(back.grid == TileGrid{.orientation = TileOrientation::Hexagonal,
+                                .staggerAxis = StaggerAxis::X,
+                                .staggerIndex = StaggerIndex::Even,
+                                .hexSideLength = 0.5F});
+    CHECK(back.artSize == Vec2{2.0F, 3.0F});
+    CHECK(back.artOffset == Vec2{0.0F, -0.25F});
+    CHECK(back.layers[0].tile({1, 1}) == 2);
+    CHECK(write(loaded) == saved);
+}
+
 TEST_CASE("A tilemap file with a bad chunk loads the good ones and counts the bad",
           "[scene][scene_file][render]") {
     const test::LogCapture logs;

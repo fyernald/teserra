@@ -216,6 +216,10 @@ inline constexpr std::array<std::string_view, 3> kBlendNames{"Alpha", "Premultip
 inline constexpr std::array<std::string_view, 2> kSubEmitterTriggerNames{"Birth", "Death"};
 inline constexpr std::array<std::string_view, 3> kAlignNames{"Left", "Center", "Right"};
 inline constexpr std::array<std::string_view, 3> kAnimationModeNames{"Loop", "Once", "PingPong"};
+inline constexpr std::array<std::string_view, 4> kOrientationNames{"Orthogonal", "Isometric", "Staggered",
+                                                                   "Hexagonal"};
+inline constexpr std::array<std::string_view, 2> kStaggerAxisNames{"X", "Y"};
+inline constexpr std::array<std::string_view, 2> kStaggerIndexNames{"Odd", "Even"};
 
 // A member of a component that is saved as it is, by name: the plain members of the codecs that also have
 // assets.

@@ -143,6 +143,16 @@ Result<void> readTilesetFields(JsonValue object, std::string_view filePath, std:
     TESERRA_TRY_ASSIGN(tileset.imageSize.y, readCount(object, "imageheight", named, 1));
     TESERRA_TRY_ASSIGN(tileset.tileSize.x, readCount(object, "tilewidth", named, 1));
     TESERRA_TRY_ASSIGN(tileset.tileSize.y, readCount(object, "tileheight", named, 1));
+    if (const JsonValue offset = object["tileoffset"]; offset.exists()) {
+        if (!offset.isObject()) {
+            return Unexpected(
+                invalid(named, std::format("'tileoffset' must be an object, not {}", offset.typeName())));
+        }
+        constexpr i64 kMaxOffset = 1 << 20;
+        TESERRA_TRY_ASSIGN(const i64 x, readInt(offset, "x", named, -kMaxOffset, kMaxOffset, 0));
+        TESERRA_TRY_ASSIGN(const i64 y, readInt(offset, "y", named, -kMaxOffset, kMaxOffset, 0));
+        tileset.tileOffset = {static_cast<i32>(x), static_cast<i32>(y)};
+    }
     TESERRA_TRY_ASSIGN(tileset.margin, readCount(object, "margin", named, 0, 0));
     TESERRA_TRY_ASSIGN(tileset.spacing, readCount(object, "spacing", named, 0, 0));
     TESERRA_TRY_ASSIGN(tileset.columns, readCount(object, "columns", named, 1));
@@ -867,17 +877,41 @@ Result<TiledMap> readMap(JsonValue root, std::string_view mapPath, const TiledFi
     if (!root.isObject()) {
         return Unexpected(invalid(kMap, std::format("the file holds {}, not an object", root.typeName())));
     }
-    TESERRA_TRY_ASSIGN(const std::string orientation, readString(root, "orientation", kMap, "orthogonal"));
-    if (orientation != "orthogonal") {
-        return Unexpected(
-            unsupported(kMap, std::format("{} maps are not supported, only orthogonal ones", orientation)));
-    }
+    constexpr std::array<std::pair<std::string_view, TiledOrientation>, 4> kOrientations{{
+        {"orthogonal", TiledOrientation::Orthogonal},
+        {"isometric", TiledOrientation::Isometric},
+        {"staggered", TiledOrientation::Staggered},
+        {"hexagonal", TiledOrientation::Hexagonal},
+    }};
+    constexpr std::array<std::pair<std::string_view, TiledStaggerAxis>, 2> kStaggerAxes{{
+        {"y", TiledStaggerAxis::Y},
+        {"x", TiledStaggerAxis::X},
+    }};
+    constexpr std::array<std::pair<std::string_view, TiledStaggerIndex>, 2> kStaggerIndices{{
+        {"odd", TiledStaggerIndex::Odd},
+        {"even", TiledStaggerIndex::Even},
+    }};
     TiledMap map;
+    TESERRA_TRY_ASSIGN(map.orientation, readChoice(root, "orientation", kMap, kOrientations));
+    if (map.orientation == TiledOrientation::Staggered || map.orientation == TiledOrientation::Hexagonal) {
+        TESERRA_TRY_ASSIGN(map.staggerAxis, readChoice(root, "staggeraxis", kMap, kStaggerAxes));
+        TESERRA_TRY_ASSIGN(map.staggerIndex, readChoice(root, "staggerindex", kMap, kStaggerIndices));
+    }
     TESERRA_TRY_ASSIGN(map.infinite, readBool(root, "infinite", kMap, false));
     TESERRA_TRY_ASSIGN(map.size.x, readCount(root, "width", kMap, 1));
     TESERRA_TRY_ASSIGN(map.size.y, readCount(root, "height", kMap, 1));
     TESERRA_TRY_ASSIGN(map.tileSize.x, readCount(root, "tilewidth", kMap, 1));
     TESERRA_TRY_ASSIGN(map.tileSize.y, readCount(root, "tileheight", kMap, 1));
+    if (map.orientation == TiledOrientation::Hexagonal) {
+        // The side runs along the stagger axis, inside the tile.
+        const u32 across = map.staggerAxis == TiledStaggerAxis::Y ? map.tileSize.y : map.tileSize.x;
+        TESERRA_TRY_ASSIGN(map.hexSideLength, readCount(root, "hexsidelength", kMap, 0, 0));
+        if (map.hexSideLength >= across) {
+            return Unexpected(invalid(kMap, std::format("'hexsidelength' is {}, and a hexagon's side must be "
+                                                        "shorter than the tile, {} pixels",
+                                                        map.hexSideLength, across)));
+        }
+    }
     TESERRA_TRY_ASSIGN(map.parallaxOrigin.x, readNumber(root, "parallaxoriginx", kMap, 0.0F));
     TESERRA_TRY_ASSIGN(map.parallaxOrigin.y, readNumber(root, "parallaxoriginy", kMap, 0.0F));
     TESERRA_TRY_ASSIGN(map.properties, readProperties(root, kMap, mapPath));

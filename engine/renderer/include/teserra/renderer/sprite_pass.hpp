@@ -38,7 +38,7 @@ struct SpritePassConfig {
 struct SpritePassStats {
     u32 sprites = 0;
     u32 batches = 0;
-    /// Tilemap chunks of the packet with quads.
+    /// Tilemap chunk draw items of the packet with quads (a chunk can be several).
     u32 tilemapChunks = 0;
     /// Meshes of the packet with triangles.
     u32 meshes = 0;

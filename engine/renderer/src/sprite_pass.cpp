@@ -570,7 +570,7 @@ void SpritePass::drawView(PassContext& context, rhi::CommandList& commands, usiz
         if (chunk.texture != target.texture &&
             bindDraw(commands, boundState, target, chunk.blend, chunk.texture, true, chunk.vertexBuffer, 0)) {
             boundState.bindIndices(commands, m_indices, rhi::IndexType::Uint16, 0);
-            commands.drawIndexed({.indexCount = chunk.quadCount * 6});
+            commands.drawIndexed({.indexCount = chunk.quadCount * 6, .firstIndex = chunk.firstQuad * 6});
             ++m_stats.drawCalls;
         }
     };

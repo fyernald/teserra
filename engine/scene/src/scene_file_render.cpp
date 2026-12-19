@@ -307,14 +307,24 @@ struct SceneCodec<Text> {
 // ---- Tilemap
 // -----------------------------------------------------------------------------------------------------
 
-// A tilemap is its tile size and its layers; a layer is its name and its chunks of 32 x 32 tiles, written
-// only for the chunks that have a tile: `{"at": [chunkX, chunkY], "rows": [[...32 ids...], ...]}`, the bottom
-// row first, so a changed tile is one changed line.
+// A tilemap is its tile size, its grid, its art's size and offset, and its layers; a layer is its name and
+// its chunks of 32 x 32 tiles, written only for the chunks that have a tile: `{"at": [chunkX, chunkY],
+// "rows":
+// [[...32 ids...], ...]}`, the bottom row first, so a changed tile is one changed line. The grid's members
+// are written flat ("orientation", "staggerAxis", "staggerIndex", "hexSideLength"), each only when it is not
+// the default.
 template <>
 struct SceneCodec<Tilemap> {
     static void write(JsonWriter& json, const Tilemap& value, const Tilemap& defaults,
                       const SceneWriteContext& /*context*/) {
         put(json, "tileSize", value.tileSize, defaults.tileSize);
+        putEnum(json, "orientation", value.grid.orientation, defaults.grid.orientation, kOrientationNames);
+        putEnum(json, "staggerAxis", value.grid.staggerAxis, defaults.grid.staggerAxis, kStaggerAxisNames);
+        putEnum(json, "staggerIndex", value.grid.staggerIndex, defaults.grid.staggerIndex,
+                kStaggerIndexNames);
+        put(json, "hexSideLength", value.grid.hexSideLength, defaults.grid.hexSideLength);
+        put(json, "artSize", value.artSize, defaults.artSize);
+        put(json, "artOffset", value.artOffset, defaults.artOffset);
         if (value.layers.empty()) {
             return;
         }
@@ -405,6 +415,24 @@ struct SceneCodec<Tilemap> {
                             const SceneReadContext& /*context*/) {
         if (member == "tileSize") {
             return result(get(value, target.tileSize));
+        }
+        if (member == "orientation") {
+            return result(getEnum(value, target.grid.orientation, kOrientationNames));
+        }
+        if (member == "staggerAxis") {
+            return result(getEnum(value, target.grid.staggerAxis, kStaggerAxisNames));
+        }
+        if (member == "staggerIndex") {
+            return result(getEnum(value, target.grid.staggerIndex, kStaggerIndexNames));
+        }
+        if (member == "hexSideLength") {
+            return result(get(value, target.grid.hexSideLength));
+        }
+        if (member == "artSize") {
+            return result(get(value, target.artSize));
+        }
+        if (member == "artOffset") {
+            return result(get(value, target.artOffset));
         }
         if (member != "layers") {
             return SceneMember::Unknown;

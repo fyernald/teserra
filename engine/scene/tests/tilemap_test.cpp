@@ -206,3 +206,103 @@ TEST_CASE("tileArtCorner: the eight flips turn the art the way Tiled does", "[sc
     }
     CHECK(maps.size() == 8);
 }
+
+// ---- Grids (ADR-0041)
+// --------------------------------------------------------------------------------------
+
+namespace {
+
+// Every cell from (-4, -4) to (4, 4) is found again at its center and near each of its box's edges, where
+// it is the only cell: a quarter of the way in from the middle of each edge.
+void checkRoundTrips(const Tilemap& map) {
+    for (i32 y = -4; y <= 4; ++y) {
+        for (i32 x = -4; x <= 4; ++x) {
+            const IVec2 coord{x, y};
+            const Vec2 center = map.tileCenter(coord);
+            const Vec2 half = map.tileSize / 2.0F;
+            CHECK(map.tileCoordAt(center) == coord);
+            CHECK(map.tileCoordAt(center + Vec2{half.x / 2.0F, 0.0F}) == coord);
+            CHECK(map.tileCoordAt(center - Vec2{half.x / 2.0F, 0.0F}) == coord);
+            CHECK(map.tileCoordAt(center + Vec2{0.0F, half.y / 2.0F}) == coord);
+            CHECK(map.tileCoordAt(center - Vec2{0.0F, half.y / 2.0F}) == coord);
+        }
+    }
+}
+
+} // namespace
+
+TEST_CASE("Tilemap grids: orthogonal cells are the squares of their boxes", "[scene][tilemap][grid]") {
+    const Tilemap map{.tileSize = {2.0F, 1.0F}, .layers = {}};
+    CHECK(map.tileBox({0, 0}) == TileBox{.min = {0.0F, 0.0F}, .max = {2.0F, 1.0F}});
+    CHECK(map.tileBox({-1, 3}) == TileBox{.min = {-2.0F, 3.0F}, .max = {0.0F, 4.0F}});
+    CHECK(map.tileCenter({-1, 3}) == Vec2{-1.0F, 3.5F});
+    CHECK(map.tileCoordAt({1.99F, 0.99F}) == IVec2{0, 0});
+    CHECK(map.tileCoordAt({2.0F, -0.01F}) == IVec2{1, -1});
+    checkRoundTrips(map);
+}
+
+TEST_CASE("Tilemap grids: isometric cells are diamonds, x down and y up to the right",
+          "[scene][tilemap][grid]") {
+    const Tilemap map{
+        .tileSize = {2.0F, 1.0F}, .grid = {.orientation = TileOrientation::Isometric}, .layers = {}};
+    CHECK(map.tileBox({0, 0}) == TileBox{.min = {0.0F, 0.0F}, .max = {2.0F, 1.0F}});
+    CHECK(map.tileBox({1, 0}) == TileBox{.min = {1.0F, -0.5F}, .max = {3.0F, 0.5F}});
+    CHECK(map.tileBox({0, 1}) == TileBox{.min = {1.0F, 0.5F}, .max = {3.0F, 1.5F}});
+    CHECK(map.tileBox({1, 1}) == TileBox{.min = {2.0F, 0.0F}, .max = {4.0F, 1.0F}});
+    // The box's corners are outside the diamond: they belong to the neighbors.
+    CHECK(map.tileCoordAt({0.1F, 0.1F}) == IVec2{0, -1});
+    CHECK(map.tileCoordAt({0.1F, 0.9F}) == IVec2{-1, 0});
+    CHECK(map.tileCoordAt({1.9F, 0.1F}) == IVec2{1, 0});
+    CHECK(map.tileCoordAt({1.9F, 0.9F}) == IVec2{0, 1});
+    checkRoundTrips(map);
+}
+
+TEST_CASE("Tilemap grids: staggered rows overlap by half a tile, every other one moved right",
+          "[scene][tilemap][grid]") {
+    Tilemap map{.tileSize = {2.0F, 1.0F}, .grid = {.orientation = TileOrientation::Staggered}, .layers = {}};
+    CHECK(map.tileBox({0, 0}) == TileBox{.min = {0.0F, 0.0F}, .max = {2.0F, 1.0F}});
+    CHECK(map.tileBox({0, 1}) == TileBox{.min = {1.0F, 0.5F}, .max = {3.0F, 1.5F}});
+    CHECK(map.tileBox({0, 2}) == TileBox{.min = {0.0F, 1.0F}, .max = {2.0F, 2.0F}});
+    CHECK(map.tileBox({0, -1}) == TileBox{.min = {1.0F, -0.5F}, .max = {3.0F, 0.5F}});
+    // The top-left corner of cell (0, 0)'s box is in the diamond of cell (-1, 1).
+    CHECK(map.tileCoordAt({0.1F, 0.9F}) == IVec2{-1, 1});
+    checkRoundTrips(map);
+
+    map.grid.staggerIndex = StaggerIndex::Even;
+    CHECK(map.tileBox({0, 0}) == TileBox{.min = {1.0F, 0.0F}, .max = {3.0F, 1.0F}});
+    CHECK(map.tileBox({0, 1}) == TileBox{.min = {0.0F, 0.5F}, .max = {2.0F, 1.5F}});
+    checkRoundTrips(map);
+
+    map.grid = {.orientation = TileOrientation::Staggered, .staggerAxis = StaggerAxis::X};
+    CHECK(map.tileBox({1, 0}) == TileBox{.min = {1.0F, 0.5F}, .max = {3.0F, 1.5F}});
+    CHECK(map.tileBox({2, 0}) == TileBox{.min = {2.0F, 0.0F}, .max = {4.0F, 1.0F}});
+    checkRoundTrips(map);
+}
+
+TEST_CASE("Tilemap grids: hexagonal rows and columns step by half a tile and half a side",
+          "[scene][tilemap][grid]") {
+    Tilemap map{.tileSize = {2.0F, 2.0F},
+                .grid = {.orientation = TileOrientation::Hexagonal, .hexSideLength = 1.0F},
+                .layers = {}};
+    CHECK(map.tileBox({0, 1}) == TileBox{.min = {1.0F, 1.5F}, .max = {3.0F, 3.5F}});
+    CHECK(map.tileBox({1, 2}) == TileBox{.min = {2.0F, 3.0F}, .max = {4.0F, 5.0F}});
+    // Near the slanted edge between (0, 0) and the moved row above it, the nearer center wins.
+    CHECK(map.tileCoordAt({1.1F, 1.9F}) == IVec2{0, 0});
+    CHECK(map.tileCoordAt({1.9F, 2.1F}) == IVec2{0, 1});
+    checkRoundTrips(map);
+
+    map.grid.staggerAxis = StaggerAxis::X;
+    CHECK(map.tileBox({1, 0}) == TileBox{.min = {1.5F, 1.0F}, .max = {3.5F, 3.0F}});
+    CHECK(map.tileBox({2, 1}) == TileBox{.min = {3.0F, 2.0F}, .max = {5.0F, 4.0F}});
+    checkRoundTrips(map);
+}
+
+TEST_CASE("Tilemap grids: a tile's art sits on the bottom-left of its box, at its size and offset",
+          "[scene][tilemap][grid]") {
+    Tilemap map{.tileSize = {2.0F, 1.0F}, .grid = {.orientation = TileOrientation::Isometric}, .layers = {}};
+    CHECK(map.tileArtBox({1, 0}) == map.tileBox({1, 0}));
+
+    map.artSize = {2.0F, 3.0F};
+    map.artOffset = {0.5F, -0.25F};
+    CHECK(map.tileArtBox({1, 0}) == TileBox{.min = {1.5F, -0.75F}, .max = {3.5F, 2.25F}});
+}

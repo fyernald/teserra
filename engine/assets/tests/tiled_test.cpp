@@ -316,8 +316,6 @@ TEST_CASE("Tiled: unsupported features fail with errors that name them", "[asset
         CHECK(error.code == ErrorCode::Unsupported);
         CHECK_THAT(error.message, ContainsSubstring(std::string(expected)));
     };
-    unsupported(edited(R"("orientation":"orthogonal")", R"("orientation":"isometric")"),
-                "isometric maps are not supported");
     unsupported(groundData(R"("encoding":"base64", "compression":"zstd", "data":"KLUv/SAA")"),
                 "layer 'ground': zstd layer data is not supported");
     unsupported(edited("0, 10, 0, 0]", "0, 268435466, 0, 0]"), // 10 | the rotation of hexagonal maps
@@ -328,6 +326,75 @@ TEST_CASE("Tiled: unsupported features fail with errors that name them", "[asset
                 "only JSON tilesets (.tsj) are supported");
     unsupported(edited(R"("type":"bool")", R"("type":"class")"),
                 "map: property 'night': properties of type 'class'");
+}
+
+TEST_CASE("Tiled: isometric, staggered and hexagonal maps keep their layout",
+          "[assets][tiled][orientation]") {
+    Files files;
+    const Result<TiledMap> isometric =
+        parse(edited(R"("orientation":"orthogonal")", R"("orientation":"isometric")"), files);
+    REQUIRE(isometric.has_value());
+    CHECK(isometric->orientation == TiledOrientation::Isometric);
+    CHECK(isometric->hexSideLength == 0);
+
+    const Result<TiledMap> staggered =
+        parse(edited(R"("orientation":"orthogonal")", R"("orientation":"staggered", "staggeraxis":"x",
+               "staggerindex":"even")"),
+              files);
+    REQUIRE(staggered.has_value());
+    CHECK(staggered->orientation == TiledOrientation::Staggered);
+    CHECK(staggered->staggerAxis == TiledStaggerAxis::X);
+    CHECK(staggered->staggerIndex == TiledStaggerIndex::Even);
+
+    const Result<TiledMap> hexagonal =
+        parse(edited(R"("orientation":"orthogonal")", R"("orientation":"hexagonal", "hexsidelength":6,
+               "staggeraxis":"y", "staggerindex":"odd")"),
+              files);
+    REQUIRE(hexagonal.has_value());
+    CHECK(hexagonal->orientation == TiledOrientation::Hexagonal);
+    CHECK(hexagonal->staggerAxis == TiledStaggerAxis::Y);
+    CHECK(hexagonal->staggerIndex == TiledStaggerIndex::Odd);
+    CHECK(hexagonal->hexSideLength == 6);
+
+    // An orthogonal map has no stagger: Tiled writes none, and one that is there changes nothing.
+    const Result<TiledMap> orthogonal = parse(
+        edited(R"("orientation":"orthogonal")", R"("orientation":"orthogonal", "staggeraxis":"x")"), files);
+    REQUIRE(orthogonal.has_value());
+    CHECK(orthogonal->staggerAxis == TiledStaggerAxis::Y);
+}
+
+TEST_CASE("Tiled: a tileset's tile offset moves its art", "[assets][tiled][orientation]") {
+    Files files;
+    const Result<TiledMap> plain = parse(kLevel, files);
+    REQUIRE(plain.has_value());
+    CHECK(plain->tilesets[1].tileOffset == IVec2{0});
+
+    const Result<TiledMap> moved =
+        parse(edited(R"("name":"props",)", R"("name":"props", "tileoffset":{"x":-3, "y":5},)"), files);
+    REQUIRE(moved.has_value());
+    CHECK(moved->tilesets[1].tileOffset == IVec2{-3, 5});
+}
+
+TEST_CASE("Tiled: a broken orientation, stagger or tile offset names the member",
+          "[assets][tiled][orientation]") {
+    const auto invalid = [](std::string_view from, std::string_view to, std::string_view expected) {
+        const Error error = parseError(edited(from, to));
+        CHECK(error.code == ErrorCode::InvalidData);
+        CHECK_THAT(error.message, ContainsSubstring(std::string(expected)));
+    };
+    constexpr std::string_view kOrthogonal = R"("orientation":"orthogonal")";
+    invalid(kOrthogonal, R"("orientation":"oblique")",
+            "'orientation' is 'oblique', not one of orthogonal, isometric, staggered, hexagonal");
+    invalid(kOrthogonal, R"("orientation":"staggered", "staggeraxis":"z")",
+            "'staggeraxis' is 'z', not one of y, x");
+    invalid(kOrthogonal, R"("orientation":"hexagonal", "staggerindex":"third")",
+            "'staggerindex' is 'third', not one of odd, even");
+    invalid(kOrthogonal, R"("orientation":"hexagonal", "hexsidelength":16)",
+            "'hexsidelength' is 16, and a hexagon's side must be shorter than the tile, 16 pixels");
+    invalid(kOrthogonal, R"("orientation":"hexagonal", "hexsidelength":-1)", "'hexsidelength'");
+    invalid(R"("name":"props",)", R"("name":"props", "tileoffset":[1, 2],)",
+            "'tileoffset' must be an object, not array");
+    invalid(R"("name":"props",)", R"("name":"props", "tileoffset":{"x":0.5, "y":0},)", "'x'");
 }
 
 TEST_CASE("Tiled: ellipses, points, polygons, polylines and tile objects keep their shapes",
