@@ -343,15 +343,17 @@ TEST_CASE("A tilemap file with a bad chunk loads the good ones and counts the ba
 TEST_CASE("The components of sprites, particles and the interface are in the built-in schema",
           "[scene][scene_file][render]") {
     const SceneSchema schema = SceneSchema::builtIn();
-    for (const char* name : {"SpriteAnimation", "ParticleEmitter", "UiRect", "UiContainer", "UiLayoutItem",
-                             "UiScroll", "UiButton", "UiSlider", "UiProgressBar", "UiNineSlice", "UiDropdown",
-                             "UiDropdownList", "UiDropdownOption", "UiTooltip", "UiModal"}) {
+    for (const char* name :
+         {"SpriteAnimation", "ParticleEmitter", "UiRect", "UiContainer", "UiLayoutItem", "UiScroll",
+          "UiButton", "UiSlider", "UiProgressBar", "UiNineSlice", "UiDropdown", "UiDropdownList",
+          "UiDropdownOption", "UiTooltip", "UiModal", "UiDraggable", "UiDropTarget"}) {
         CHECK(schema.find(name) != nullptr);
     }
     // What a scene does not save, and why (docs/architecture/ecs.md#scene-files): derived or running state.
-    for (const char* name : {"GlobalTransform", "Children", "UiResolved", "UiWidgetState", "UiFocus", "Tween",
-                             "Timers", "UiClicked", "UiValueChanged", "UiDropdownChanged", "UiTooltipState",
-                             "UiModalDismissed", "AnimationFinished"}) {
+    for (const char* name :
+         {"GlobalTransform", "Children", "UiResolved", "UiWidgetState", "UiFocus", "Tween", "Timers",
+          "UiClicked", "UiValueChanged", "UiDropdownChanged", "UiTooltipState", "UiModalDismissed",
+          "UiDragState", "UiDragStarted", "UiDropped", "UiDragCancelled", "AnimationFinished"}) {
         CHECK(schema.find(name) == nullptr);
     }
 }
@@ -724,6 +726,44 @@ TEST_CASE("A modal round trips with its first focus and how it closes, not its o
     CHECK(back.closeOnOutsidePress);
     CHECK_FALSE(back.shown); // what the modal system writes starts over
     CHECK(back.returnFocus.isNull());
+    CHECK(write(loaded) == saved);
+}
+
+TEST_CASE("A draggable round trips with its kinds, threshold and ghost, and a drop target with what it takes",
+          "[scene][scene_file][render]") {
+    ecs::World world;
+    const ecs::Entity ghost = world.create();
+    world.add<UiRect>(ghost);
+    const ecs::Entity item = world.create();
+    world.add<UiDraggable>(item, UiDraggable{.kinds = 6U, .threshold = 10.0F, .ghost = ghost});
+    const ecs::Entity slot = world.create();
+    world.add<UiDropTarget>(slot, UiDropTarget{.accepts = 2U});
+    const std::string saved = write(world);
+
+    ecs::World loaded;
+    CHECK(read(loaded, saved).skippedMembers == 0);
+    ecs::Entity ghostBack;
+    ecs::Entity itemBack;
+    ecs::Entity slotBack;
+    loaded.forEachEntity([&](ecs::Entity entity) {
+        if (loaded.has<UiRect>(entity)) {
+            ghostBack = entity;
+        }
+        if (loaded.has<UiDraggable>(entity)) {
+            itemBack = entity;
+        }
+        if (loaded.has<UiDropTarget>(entity)) {
+            slotBack = entity;
+        }
+    });
+    REQUIRE_FALSE(ghostBack.isNull());
+    REQUIRE_FALSE(itemBack.isNull());
+    REQUIRE_FALSE(slotBack.isNull());
+    const UiDraggable& back = loaded.get<UiDraggable>(itemBack);
+    CHECK(back.kinds == 6U);
+    CHECK(back.threshold == 10.0F);
+    CHECK(back.ghost == ghostBack);
+    CHECK(loaded.get<UiDropTarget>(slotBack).accepts == 2U);
     CHECK(write(loaded) == saved);
 }
 

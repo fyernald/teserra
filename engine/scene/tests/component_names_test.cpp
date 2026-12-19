@@ -50,7 +50,8 @@ using Saved =
                     Tilemap, TilemapRenderer, Text, ParticleEmitter, ParticleAttractor, PointLight2D,
                     ecs::Disabled, UiRect, UiContainer, UiLayoutItem, UiScroll, UiButton, UiSlider,
                     UiProgressBar, UiNineSlice, UiToggle, UiToggleGroup, UiTextInput, UiTabIndex, UiTabPanel,
-                    UiDropdown, UiDropdownList, UiDropdownOption, UiTooltip, UiModal>;
+                    UiDropdown, UiDropdownList, UiDropdownOption, UiTooltip, UiModal, UiDraggable,
+                    UiDropTarget>;
 
 } // namespace
 

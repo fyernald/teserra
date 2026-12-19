@@ -167,22 +167,44 @@ bool reachable(ecs::SystemContext& context, ecs::Entity entity, ecs::Entity moda
     return modal.isNull() || isInside(context, entity, modal);
 }
 
-// The topmost visible rect with a UiTooltip under the UI point `point` that the player can reach while
-// `modal` is in use: the highest layer, then the deepest, as for buttons. A null entity if there is none.
-ecs::Entity tooltipUnder(ecs::SystemContext& context, Vec2 point, ecs::Entity modal) {
+// The topmost visible rect with a `Component` under the UI point `point` that the player can reach while
+// `modal` is in use and that `accept(entity, component)` takes: the highest layer, then the deepest, as for
+// buttons. A null entity if there is none.
+template <typename Component, typename Accept>
+ecs::Entity topmostUnder(ecs::SystemContext& context, Vec2 point, ecs::Entity modal, Accept accept) {
     ecs::Entity found{};
     i16 foundLayer = 0;
     u16 foundDepth = 0;
-    for (const auto& [entity, tooltip, resolved] : context.view<const UiTooltip, const UiResolved>()) {
+    for (const auto& [entity, component, resolved] : context.view<const Component, const UiResolved>()) {
         const bool above = found.isNull() || resolved.layer > foundLayer ||
                            (resolved.layer == foundLayer && resolved.depth >= foundDepth);
-        if (above && reachable(context, entity, modal) && isOn(context, entity, point)) {
+        if (above && accept(entity, component) && reachable(context, entity, modal) &&
+            isOn(context, entity, point)) {
             found = entity;
             foundLayer = resolved.layer;
             foundDepth = resolved.depth;
         }
     }
     return found;
+}
+
+// The topmost rect with a UiTooltip under the UI point `point` that the player can reach.
+ecs::Entity tooltipUnder(ecs::SystemContext& context, Vec2 point, ecs::Entity modal) {
+    return topmostUnder<UiTooltip>(context, point, modal, [](ecs::Entity, const UiTooltip&) { return true; });
+}
+
+// `entity` if it has a `Component`, else its nearest ancestor that has one; a null entity if none has.
+template <typename Component>
+ecs::Entity selfOrAncestorWith(ecs::SystemContext& context, ecs::Entity entity) {
+    ecs::Entity current = entity;
+    for (u32 level = 0; level <= kMaxHierarchyDepth && !current.isNull(); ++level) {
+        if (context.has<Component>(current)) {
+            return current;
+        }
+        const Parent* parent = context.tryGet<const Parent>(current);
+        current = parent != nullptr ? parent->entity : ecs::Entity{};
+    }
+    return {};
 }
 
 // Where a laid-out rect is on the screen: the bounds of its corners after its visual transform.
@@ -211,6 +233,13 @@ Rect parentArea(ecs::SystemContext& context, ecs::Entity entity, Vec2 screenSize
     return {.position = Vec2{0.0F}, .size = screenSize};
 }
 
+// Puts `entity`'s rect with its bottom-left corner at the screen point `corner`, whatever its parent rect.
+void placeCorner(ecs::SystemContext& context, ecs::Entity entity, UiRect& rect, Vec2 corner,
+                 Vec2 screenSize) {
+    rect.anchorMin = rect.anchorMax = rect.pivot = Vec2{0.0F};
+    rect.position = corner - parentArea(context, entity, screenSize).position;
+}
+
 // Puts the tip under `target` (screen bounds), centered, or over it when there is no room under, and keeps
 // it inside the screen.
 void placeTip(ecs::SystemContext& context, ecs::Entity tip, const Rect& target, f32 gap, Vec2 screenSize) {
@@ -225,8 +254,7 @@ void placeTip(ecs::SystemContext& context, ecs::Entity tip, const Rect& target, 
     }
     corner.x = std::clamp(corner.x, 0.0F, std::max(screenSize.x - size.x, 0.0F));
     corner.y = std::clamp(corner.y, 0.0F, std::max(screenSize.y - size.y, 0.0F));
-    rect->anchorMin = rect->anchorMax = rect->pivot = Vec2{0.0F};
-    rect->position = corner - parentArea(context, tip, screenSize).position;
+    placeCorner(context, tip, *rect, corner, screenSize);
 }
 
 // Opens `entity`'s list and puts the focus on its selected option; any other open dropdown closes.
@@ -241,6 +269,83 @@ void openList(ecs::SystemContext& context, ecs::Entity entity, UiDropdown& dropd
             break;
         }
     }
+}
+
+// Whether the player can pick up `entity` now: laid out visible, in reach, and not a disabled button.
+bool canPickUp(ecs::SystemContext& context, ecs::Entity entity, ecs::Entity modal) {
+    const UiResolved* resolved = context.tryGet<const UiResolved>(entity);
+    const UiButton* button = context.tryGet<const UiButton>(entity);
+    return resolved != nullptr && resolved->visible && (button == nullptr || !button->disabled) &&
+           reachable(context, entity, modal);
+}
+
+// Whether the UiDropTarget `drop` on `target` takes the UiDraggable `draggable` on `source`: their kinds
+// meet, and the target is neither the source nor inside it.
+bool takes(ecs::SystemContext& context, ecs::Entity target, const UiDropTarget& drop, ecs::Entity source,
+           const UiDraggable& draggable) {
+    return (drop.accepts & draggable.kinds) != 0U && !isInside(context, target, source);
+}
+
+// Where the keyboard and gamepad focus is on the screen: the center of `focused`, or `otherwise` when it is
+// not laid out.
+Vec2 focusPoint(ecs::SystemContext& context, ecs::Entity focused, Vec2 otherwise) {
+    const UiResolved* resolved = focused.isNull() ? nullptr : context.tryGet<const UiResolved>(focused);
+    if (resolved == nullptr) {
+        return otherwise;
+    }
+    const Rect bounds = screenBounds(*resolved);
+    return bounds.position + (bounds.size * 0.5F);
+}
+
+// Picks up `entity`, dragged from the UI point `start` by the mouse or the keyboard and gamepad.
+void pickUp(ecs::SystemContext& context, UiDragState& state, ecs::Entity entity, Vec2 start, bool keyboard) {
+    const UiResolved* resolved = context.tryGet<const UiResolved>(entity);
+    const UiRect* rect = context.tryGet<const UiRect>(entity);
+    const UiDraggable* draggable = context.tryGet<const UiDraggable>(entity);
+    state.pressed = {};
+    state.source = entity;
+    state.target = {};
+    state.keyboard = keyboard;
+    state.start = start;
+    state.from = resolved != nullptr ? screenBounds(*resolved).position : start;
+    state.origin = rect != nullptr ? rect->position : Vec2{0.0F};
+    state.ghost = draggable != nullptr ? draggable->ghost : ecs::Entity{};
+    // The release that drops it is not a click.
+    context.resource<UiWidgetState>().armed = {};
+    context.sendEvent(UiDragStarted{.entity = entity});
+}
+
+// Moves what shows the drag by how far `point` (UI units) is from the start: the ghost, or the source itself
+// under the mouse. Without a ghost a keyboard or gamepad drag leaves the source in place, since moving a
+// button would move what the navigation goes by; the focus shows where it would land.
+void follow(ecs::SystemContext& context, const UiDragState& state, Vec2 point, Vec2 screenSize) {
+    const Vec2 moved = point - state.start;
+    if (state.ghost.isNull()) {
+        if (UiRect* rect = state.keyboard ? nullptr : context.tryGet<UiRect>(state.source)) {
+            rect->position = state.origin + moved;
+        }
+    } else if (UiRect* rect = context.tryGet<UiRect>(state.ghost)) {
+        placeCorner(context, state.ghost, *rect, state.from + moved, screenSize);
+    }
+}
+
+// Ends the drag: the source goes back to its place, and UiDropped is sent when `target` is not null, else
+// UiDragCancelled.
+void endDrag(ecs::SystemContext& context, UiDragState& state, ecs::Entity target) {
+    if (state.ghost.isNull() && context.isAlive(state.source)) {
+        if (UiRect* rect = context.tryGet<UiRect>(state.source)) {
+            rect->position = state.origin;
+        }
+    }
+    if (target.isNull()) {
+        context.sendEvent(UiDragCancelled{.entity = state.source});
+    } else {
+        context.sendEvent(UiDropped{.entity = state.source, .target = target});
+    }
+    state.source = {};
+    state.target = {};
+    state.ghost = {};
+    state.keyboard = false;
 }
 
 } // namespace
@@ -351,7 +456,10 @@ void uiWidgetSystem(ecs::SystemContext& context) {
             }
         }
     }
-    if (clicked.isNull() && screen.confirm && !focus.focused.isNull()) {
+    // Confirm on a draggable picks it up, and while a drag is on it drops or puts it back: the drag system's,
+    // so it clicks nothing.
+    if (clicked.isNull() && screen.confirm && !focus.focused.isNull() &&
+        context.resource<const UiDragState>().source.isNull() && !context.has<UiDraggable>(focus.focused)) {
         clicked = focus.focused;
     }
     if (!clicked.isNull()) {
@@ -649,13 +757,15 @@ void uiTooltipSystem(ecs::SystemContext& context) {
         state.keyboard = true;
     }
     state.lastMouse = screen.mousePosition;
+    // Nothing shows a tip while a drag is on.
+    const bool dragging = !context.resource<const UiDragState>().source.isNull();
     ecs::Entity target{};
-    if (state.keyboard) {
+    if (!dragging && state.keyboard) {
         const ecs::Entity focused = context.resource<const UiFocus>().focused;
         if (!focused.isNull() && context.has<UiTooltip>(focused)) {
             target = focused;
         }
-    } else {
+    } else if (!dragging) {
         target = tooltipUnder(context, context.resource<const UiPointer>().position, activeModal(context));
     }
     if (target != state.target) {
@@ -692,11 +802,13 @@ void uiModalSystem(ecs::SystemContext& context) {
     UiPointer& pointer = context.resource<UiPointer>();
 
     // A modal the player dismisses closes before the others are looked at, and gives back the focus below.
-    // While a dropdown is open, cancel and presses belong to it.
+    // While a dropdown is open, cancel and presses belong to it, and while a drag is on, cancel puts back
+    // what is dragged.
     const ecs::Entity active = activeModal(context);
     const UiModal* modal = active.isNull() ? nullptr : context.tryGet<const UiModal>(active);
     UiRect* rect = active.isNull() ? nullptr : context.tryGet<UiRect>(active);
-    if (modal != nullptr && rect != nullptr && openDropdown(context).isNull()) {
+    if (modal != nullptr && rect != nullptr && openDropdown(context).isNull() &&
+        context.resource<const UiDragState>().source.isNull()) {
         const bool cancelled = screen.cancel && modal->closeOnCancel;
         const bool pressedOutside =
             screen.mousePressed && modal->closeOnOutsidePress && !isOn(context, active, pointer.position);
@@ -722,6 +834,88 @@ void uiModalSystem(ecs::SystemContext& context) {
     }
 
     if (!activeModal(context).isNull()) {
+        pointer.overUi = true;
+    }
+}
+
+void uiDragSystem(ecs::SystemContext& context) {
+    TESERRA_PROFILE_FUNCTION();
+    const UiScreen& screen = context.resource<const UiScreen>();
+    UiDragState& state = context.resource<UiDragState>();
+    UiPointer& pointer = context.resource<UiPointer>();
+    const ecs::Entity focused = context.resource<const UiFocus>().focused;
+    const ecs::Entity modal = activeModal(context);
+
+    // A drag starts when the mouse moves far enough with the button held after a press on a draggable (or on
+    // a rect inside one), or on confirm while a draggable has the focus.
+    bool pickedUpNow = false;
+    if (state.source.isNull()) {
+        if (screen.mousePressed) {
+            const ecs::Entity under = selfOrAncestorWith<UiDraggable>(context, pointer.hovered);
+            state.pressed = !under.isNull() && canPickUp(context, under, modal) ? under : ecs::Entity{};
+            state.start = pointer.position;
+        }
+        const UiDraggable* pressed =
+            state.pressed.isNull() ? nullptr : context.tryGet<const UiDraggable>(state.pressed);
+        if (!screen.mouseDown || pressed == nullptr) {
+            state.pressed = {};
+        } else if (math::length(pointer.position - state.start) >= pressed->threshold) {
+            pickUp(context, state, state.pressed, state.start, false);
+            pickedUpNow = true;
+        }
+        if (!pickedUpNow && screen.confirm && !focused.isNull() && context.has<UiDraggable>(focused) &&
+            canPickUp(context, focused, modal)) {
+            pickUp(context, state, focused, focusPoint(context, focused, Vec2{0.0F}), true);
+            pickedUpNow = true;
+        }
+    }
+
+    if (!state.source.isNull()) {
+        const UiDraggable* draggable =
+            context.isAlive(state.source) ? context.tryGet<const UiDraggable>(state.source) : nullptr;
+        if (draggable == nullptr || !reachable(context, state.source, modal)) {
+            endDrag(context, state, {});
+        } else {
+            // The mouse drags to the target under it; the keyboard and gamepad to the target they focus.
+            const ecs::Entity source = state.source;
+            Vec2 point = pointer.position;
+            ecs::Entity target{};
+            if (state.keyboard) {
+                point = focusPoint(context, focused, state.start);
+                const UiDropTarget* drop =
+                    focused.isNull() ? nullptr : context.tryGet<const UiDropTarget>(focused);
+                if (drop != nullptr && takes(context, focused, *drop, source, *draggable) &&
+                    reachable(context, focused, modal)) {
+                    target = focused;
+                }
+            } else {
+                target = topmostUnder<UiDropTarget>(
+                    context, pointer.position, modal, [&](ecs::Entity entity, const UiDropTarget& drop) {
+                        return takes(context, entity, drop, source, *draggable);
+                    });
+            }
+            state.target = target;
+            follow(context, state, point,
+                   uiScreenSize(context.resource<const UiSettings>(), screen.outputSize));
+            // The mouse lets go; the keyboard and gamepad confirm on a target that takes it, or on the source
+            // to put it back. The input that picked it up does not drop it.
+            const bool letGo = state.keyboard ? screen.confirm && (!target.isNull() || focused == source)
+                                              : !screen.mouseDown;
+            if (!pickedUpNow && screen.cancel) {
+                endDrag(context, state, {});
+            } else if (!pickedUpNow && letGo) {
+                endDrag(context, state, target);
+            }
+        }
+    }
+
+    // Only the ghost of the drag shows; several draggables can share it.
+    for (const auto& [entity, each] : context.view<const UiDraggable>()) {
+        if (UiRect* rect = context.tryGet<UiRect>(each.ghost)) {
+            rect->visible = !state.source.isNull() && each.ghost == state.ghost;
+        }
+    }
+    if (!state.source.isNull()) {
         pointer.overUi = true;
     }
 }

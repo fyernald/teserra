@@ -160,6 +160,58 @@ struct UiModalDismissed {
     ecs::Entity entity{};
 };
 
+/// A UI rect the player can pick up and drop on a UiDropTarget (docs/architecture/ecs.md#ui-containers,
+/// #592): an item of an inventory, a card, an entry of a list to reorder. With the mouse, a press on it (or
+/// on a rect inside it) and a move of `threshold` units with the button held pick it up, and the release
+/// drops it on the target under the mouse. With the keyboard or gamepad, confirm on it while it has the focus
+/// picks it up (instead of clicking it), the navigation moves the focus to a target, confirm there drops it,
+/// and cancel, or confirm on it again, puts it back. It has to take the mouse: give it a UiButton or
+/// UiRect::blocksInput, or put it inside a rect that does. While it is dragged its `ghost` follows the mouse
+/// or the focus, or the rect itself follows the mouse when there is none (a keyboard or gamepad drag without
+/// a ghost leaves it in place, and the focus shows where it would land); either way it is back in its place
+/// when the drag ends, and the game moves what it stands for on UiDropped.
+struct UiDraggable {
+    /// What it is, as bits: a target takes it when they share one with UiDropTarget::accepts.
+    u32 kinds = 1U;
+    /// UI units the mouse moves with the button held before the drag starts, so that a click stays a click.
+    f32 threshold = 4.0F;
+    /// A UI rect shown while this one is dragged and hidden the rest of the time, placed where this one was
+    /// and moved with the mouse or the focus (the drag system sets its anchors, pivot and position, and
+    /// leaves its size). Several draggables can share one; the game gives it the look of the dragged one on
+    /// UiDragStarted. Its parent rect, if it has one, should not move or clip it, and its layer should be
+    /// over the rest of the UI. Null moves this rect itself, which suits a rect that no parent clips.
+    ecs::Entity ghost{};
+};
+
+/// A UI rect that UiDraggables are dropped on (docs/architecture/ecs.md#ui-containers, #592). Needs a
+/// UiRect; give it a UiButton too so that the keyboard and gamepad can reach it.
+struct UiDropTarget {
+    /// The kinds it takes, as bits (UiDraggable::kinds): all of them by default.
+    u32 accepts = ~0U;
+};
+
+/// Sent when the player picked up a UiDraggable.
+struct UiDragStarted {
+    /// The draggable.
+    ecs::Entity entity{};
+};
+
+/// Sent when the player dropped a UiDraggable on a UiDropTarget that takes it.
+struct UiDropped {
+    /// The draggable.
+    ecs::Entity entity{};
+    /// Where it was dropped.
+    ecs::Entity target{};
+};
+
+/// Sent when a drag ended without a drop: the player let go where no target takes it, put it back with the
+/// cancel input or a confirm on it, or the draggable went out of reach (destroyed, no longer a UiDraggable,
+/// or behind a modal that opened).
+struct UiDragCancelled {
+    /// The draggable.
+    ecs::Entity entity{};
+};
+
 /// A line of text the player types (docs/architecture/ecs.md#ui-text-input, #714). Needs a UiButton on the
 /// same entity for focus and the mouse. While it has the focus it edits with what the keyboard did
 /// (UiScreen::edit): typed text replaces the selection, backspace and delete remove it or a code point, left
@@ -261,6 +313,27 @@ struct UiTooltipState {
     Vec2 lastMouse{0.0F};
 };
 
+/// What the drag-and-drop system remembers between frames, a resource of every Scene. Read `source` and
+/// `target` to show what is dragged and where a drop would land; the drag system writes it.
+struct UiDragState {
+    /// The UiDraggable pressed with the mouse and not yet moved far enough to drag, or null.
+    ecs::Entity pressed{};
+    /// The UiDraggable being dragged, or null when no drag is on.
+    ecs::Entity source{};
+    /// The UiDropTarget that would take `source` if it were dropped now, or null.
+    ecs::Entity target{};
+    /// The drag follows the keyboard and gamepad focus, not the mouse.
+    bool keyboard = false;
+    /// UI units: where the mouse was pressed, or the center of `source` when the keyboard picked it up.
+    Vec2 start{0.0F};
+    /// UI units: the bottom-left corner of `source` on the screen when it was picked up.
+    Vec2 from{0.0F};
+    /// The UiRect::position of `source` when it was picked up, given back when the drag ends.
+    Vec2 origin{0.0F};
+    /// The UiDraggable::ghost of `source` when it was picked up; null when `source` moves itself.
+    ecs::Entity ghost{};
+};
+
 /// The button the keyboard and gamepad act on, a resource of every Scene. Moved by navigation and by the
 /// mouse entering a button; set it to choose where a menu starts.
 struct UiFocus {
@@ -289,6 +362,8 @@ inline constexpr std::string_view kUiDropdownSystemName = "teserra.ui_dropdowns"
 inline constexpr std::string_view kUiTooltipSystemName = "teserra.ui_tooltips";
 /// The name the modal system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiModalSystemName = "teserra.ui_modals";
+/// The name the drag-and-drop system is registered under, to order a game's systems around it.
+inline constexpr std::string_view kUiDragSystemName = "teserra.ui_drag";
 
 /// Button states, clicks, sliders and focus navigation. Registered by Scene in PreUpdate after the pointer.
 void uiWidgetSystem(ecs::SystemContext& context);
@@ -316,6 +391,11 @@ void uiTooltipSystem(ecs::SystemContext& context);
 /// one is open. Registered by Scene in PreUpdate, after the pointer and before the widget system.
 void uiModalSystem(ecs::SystemContext& context);
 
+/// Picks up, moves and drops UiDraggables with the mouse, the keyboard and the gamepad, sending UiDragStarted
+/// and then UiDropped or UiDragCancelled, shows the ghost of the one dragged and hides every other ghost.
+/// Registered by Scene in PreUpdate, after the widget system.
+void uiDragSystem(ecs::SystemContext& context);
+
 /// The byte offset of the code point boundary before `index` in `text` (0 at the start) and the one after it
 /// (the size at the end): what the caret moves by. Bytes that are not UTF-8 count as one code point each.
 [[nodiscard]] usize previousCodePoint(std::string_view text, usize index) noexcept;
@@ -334,6 +414,11 @@ TESERRA_COMPONENT(teserra::scene::UiTabPanel, "UiTabPanel");
 TESERRA_COMPONENT(teserra::scene::UiTooltip, "UiTooltip");
 TESERRA_COMPONENT(teserra::scene::UiModal, "UiModal");
 TESERRA_COMPONENT(teserra::scene::UiModalDismissed, "UiModalDismissed");
+TESERRA_COMPONENT(teserra::scene::UiDraggable, "UiDraggable");
+TESERRA_COMPONENT(teserra::scene::UiDropTarget, "UiDropTarget");
+TESERRA_COMPONENT(teserra::scene::UiDragStarted, "UiDragStarted");
+TESERRA_COMPONENT(teserra::scene::UiDropped, "UiDropped");
+TESERRA_COMPONENT(teserra::scene::UiDragCancelled, "UiDragCancelled");
 TESERRA_COMPONENT(teserra::scene::UiToggled, "UiToggled");
 TESERRA_COMPONENT(teserra::scene::UiDropdown, "UiDropdown");
 TESERRA_COMPONENT(teserra::scene::UiDropdownList, "UiDropdownList");
@@ -349,6 +434,7 @@ TESERRA_COMPONENT(teserra::scene::UiNineSlice, "UiNineSlice");
 TESERRA_COMPONENT(teserra::scene::UiFocus, "UiFocus");
 TESERRA_COMPONENT(teserra::scene::UiWidgetState, "UiWidgetState");
 TESERRA_COMPONENT(teserra::scene::UiTooltipState, "UiTooltipState");
+TESERRA_COMPONENT(teserra::scene::UiDragState, "UiDragState");
 
 // What a scene file saves of the widgets: what a designer sets. The state they move through while the game
 // runs (UiButton::state, the trail and hold of a progress bar) is not saved.
@@ -363,6 +449,8 @@ TESERRA_FIELDS(teserra::scene::UiTabPanel, group, index);
 TESERRA_FIELDS(teserra::scene::UiTooltip, tip, delay, gap);
 // What a scene file saves of a UiModal: not what the modal system writes.
 TESERRA_FIELDS(teserra::scene::UiModal, firstFocus, closeOnCancel, closeOnOutsidePress);
+TESERRA_FIELDS(teserra::scene::UiDraggable, kinds, threshold, ghost);
+TESERRA_FIELDS(teserra::scene::UiDropTarget, accepts);
 // A dropdown is saved closed.
 TESERRA_FIELDS(teserra::scene::UiDropdown, selected);
 TESERRA_FIELDS(teserra::scene::UiDropdownList, dropdown);
