@@ -5,7 +5,6 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened, labeled] # labeled: needs-full-ci
   workflow_dispatch:
 
 # A newer push to the same branch or PR cancels the run in progress.
@@ -64,7 +63,7 @@ jobs:
 
   # A PR runs checks, windows-msvc and linux (clang, ubuntu-26.04). Nine jobs a push kept the account's 20
   # runners busy for hours (#870), so the -extra jobs and linux-portable run on push to main, by hand and on PRs
-  # labeled needs-full-ci. Each -extra job runs the steps of its system's PR job (YAML aliases).
+  # labeled needs-full-ci (from their next push: a label must not cancel a run in progress). Each -extra job runs the steps of its system's PR job (YAML aliases).
   #
   # Debug with warnings as errors (ci-windows).
   windows-msvc:
