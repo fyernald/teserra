@@ -119,8 +119,11 @@ struct DialogueFile {
 /// Loads dialogue files (`.tdialogue`) as DialogueFile assets. Registered by registerSceneAssetLoaders().
 class DialogueFileLoader final : public assets::AssetLoader<DialogueFile> {
 public:
+    /// The name of the asset type in logs.
     [[nodiscard]] std::string_view typeName() const override { return "DialogueFile"; }
+    /// The file extensions it loads: `tdialogue`.
     [[nodiscard]] std::span<const std::string_view> extensions() const override { return kExtensions; }
+    /// Parses a dialogue file; an error names the node that is wrong.
     [[nodiscard]] Result<DialogueFile> load(assets::AssetLoadContext& context,
                                             std::span<const std::byte> bytes) override;
     /// Hot reload: a changed file replaces the definition; a file that is not a good dialogue leaves the old.
