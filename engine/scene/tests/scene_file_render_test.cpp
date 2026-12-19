@@ -344,12 +344,14 @@ TEST_CASE("The components of sprites, particles and the interface are in the bui
           "[scene][scene_file][render]") {
     const SceneSchema schema = SceneSchema::builtIn();
     for (const char* name : {"SpriteAnimation", "ParticleEmitter", "UiRect", "UiContainer", "UiLayoutItem",
-                             "UiScroll", "UiButton", "UiSlider", "UiProgressBar", "UiNineSlice"}) {
+                             "UiScroll", "UiButton", "UiSlider", "UiProgressBar", "UiNineSlice", "UiDropdown",
+                             "UiDropdownList", "UiDropdownOption"}) {
         CHECK(schema.find(name) != nullptr);
     }
     // What a scene does not save, and why (docs/architecture/ecs.md#scene-files): derived or running state.
-    for (const char* name : {"GlobalTransform", "Children", "UiResolved", "UiWidgetState", "UiFocus", "Tween",
-                             "Timers", "UiClicked", "UiValueChanged", "AnimationFinished"}) {
+    for (const char* name :
+         {"GlobalTransform", "Children", "UiResolved", "UiWidgetState", "UiFocus", "Tween", "Timers",
+          "UiClicked", "UiValueChanged", "UiDropdownChanged", "AnimationFinished"}) {
         CHECK(schema.find(name) == nullptr);
     }
 }
@@ -618,6 +620,45 @@ TEST_CASE("The interface components round trip, and what they do while running i
     CHECK(loaded.get<UiButton>(buttonBack).state == UiButtonState::Normal);
     CHECK(loaded.get<UiSlider>(buttonBack).value == 0.75F);
     CHECK(loaded.get<UiNineSlice>(buttonBack).border == Vec4{4.0F, 4.0F, 8.0F, 8.0F});
+    CHECK(write(loaded) == saved);
+}
+
+TEST_CASE("A dropdown round trips with its list and options pointing at it, saved closed",
+          "[scene][scene_file][render]") {
+    ecs::World world;
+    const ecs::Entity field = world.create();
+    world.add<UiDropdown>(field, UiDropdown{.selected = 2, .open = true});
+    const ecs::Entity list = world.create();
+    world.add<UiDropdownList>(list, UiDropdownList{.dropdown = field});
+    const ecs::Entity option = world.create();
+    world.add<UiDropdownOption>(option, UiDropdownOption{.dropdown = field, .index = 2});
+    const std::string saved = write(world);
+    CHECK(saved.find("\"open\"") == std::string::npos);
+
+    ecs::World loaded;
+    CHECK(read(loaded, saved).skippedMembers == 0);
+    ecs::Entity fieldBack;
+    loaded.forEachEntity([&](ecs::Entity entity) {
+        if (loaded.has<UiDropdown>(entity)) {
+            fieldBack = entity;
+        }
+    });
+    REQUIRE_FALSE(fieldBack.isNull());
+    CHECK(loaded.get<UiDropdown>(fieldBack).selected == 2);
+    CHECK_FALSE(loaded.get<UiDropdown>(fieldBack).open);
+    usize references = 0;
+    loaded.forEachEntity([&](ecs::Entity entity) {
+        if (const UiDropdownList* back = loaded.tryGet<UiDropdownList>(entity)) {
+            CHECK(back->dropdown == fieldBack);
+            ++references;
+        }
+        if (const UiDropdownOption* back = loaded.tryGet<UiDropdownOption>(entity)) {
+            CHECK(back->dropdown == fieldBack);
+            CHECK(back->index == 2);
+            ++references;
+        }
+    });
+    CHECK(references == 2);
     CHECK(write(loaded) == saved);
 }
 

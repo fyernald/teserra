@@ -214,6 +214,8 @@ struct UiScreen {
     bool confirm = false;
     /// The mouse wheel this frame, in notches: +y away from the player (up), +x to the right.
     Vec2 scroll{0.0F};
+    /// Escape and the gamepad's East button: closes an open UiDropdown.
+    bool cancel = false;
     /// Text editing of this frame, for the focused UiTextInput.
     UiTextEdit edit{};
     /// What a copy or cut of a text field wants on the system clipboard this frame (the App writes it there);

@@ -49,7 +49,8 @@ using Saved =
                     CameraTransition, CameraBlend, ParallaxLayer, SpriteRenderer, SpriteAnimation, Collider,
                     Tilemap, TilemapRenderer, Text, ParticleEmitter, ParticleAttractor, PointLight2D,
                     ecs::Disabled, UiRect, UiContainer, UiLayoutItem, UiScroll, UiButton, UiSlider,
-                    UiProgressBar, UiNineSlice, UiToggle, UiToggleGroup, UiTextInput, UiTabIndex, UiTabPanel>;
+                    UiProgressBar, UiNineSlice, UiToggle, UiToggleGroup, UiTextInput, UiTabIndex, UiTabPanel,
+                    UiDropdown, UiDropdownList, UiDropdownOption>;
 
 } // namespace
 

@@ -1,6 +1,7 @@
 // UI widgets (#432): button states and exactly one UiClicked per click or confirm, focus navigation over a
 // grid and a list, sliders by key and drag, progress bar trails, and nine-slice corners that keep their size.
 // A scrolling list (part of #592) follows the focus and is hovered only where it shows its buttons.
+// Dropdowns (part of #592) open, pick and close with the mouse, the keyboard and the cancel input.
 
 #include <teserra/scene/ui_widgets.hpp>
 
@@ -217,6 +218,110 @@ TEST_CASE("UI widgets: a scrolling list follows the focus and its hidden buttons
     fixture.mouse({150.0F, 110.0F});
     fixture.frame();
     CHECK(fixture.stateOf(items[5]) == UiButtonState::Hovered);
+}
+
+TEST_CASE("UI dropdowns: a field opens its list, keeps the focus in it and shows the option picked",
+          "[scene][ui][dropdown]") {
+    Fixture fixture;
+    ecs::World& world = fixture.level.world();
+    // A field at (100, 500), its list of three options under it on a higher layer, and a button below.
+    const ecs::Entity field = fixture.button({100.0F, 500.0F}, {160.0F, 40.0F});
+    fixture.level.add<UiDropdown>(field, UiDropdown{.selected = 1});
+    fixture.level.add<Text>(field);
+    const ecs::Entity list = fixture.level.spawn();
+    UiRect listRect = UiRect::anchored({0.0F, 0.0F}, {100.0F, 380.0F}, {160.0F, 120.0F});
+    listRect.layer = 1;
+    fixture.level.add<UiRect>(list, listRect);
+    fixture.level.add<UiDropdownList>(list, UiDropdownList{.dropdown = field});
+    const std::array<const char*, 3> names{"Low", "Medium", "High"};
+    std::array<ecs::Entity, 3> options{};
+    for (u32 index = 0; index < options.size(); ++index) {
+        options[index] = fixture.level.spawn();
+        fixture.level.add<UiRect>(
+            options[index], UiRect::anchored({0.0F, 0.0F}, {0.0F, 80.0F - (40.0F * static_cast<f32>(index))},
+                                             {160.0F, 40.0F}));
+        fixture.level.add<UiButton>(options[index]);
+        fixture.level.add<UiDropdownOption>(options[index],
+                                            UiDropdownOption{.dropdown = field, .index = index});
+        fixture.level.add<Text>(options[index], Text{.text = names[index]});
+        setParent(world, options[index], list);
+    }
+    const ecs::Entity below = fixture.button({100.0F, 300.0F}, {160.0F, 40.0F});
+    ecs::EventCursor changedCursor;
+    std::vector<u32> changes;
+    const auto frame = [&] {
+        fixture.frame();
+        fixture.screen().cancel = false;
+        world.resource<ecs::Events<UiDropdownChanged>>().read(changedCursor,
+                                                              [&](const UiDropdownChanged& event) {
+                                                                  CHECK(event.entity == field);
+                                                                  changes.push_back(event.selected);
+                                                              });
+        fixture.layout();
+    };
+    const auto click = [&](Vec2 at) {
+        fixture.mouse(at);
+        fixture.screen().mousePressed = true;
+        fixture.screen().mouseDown = true;
+        frame();
+        fixture.screen().mouseDown = false;
+        fixture.screen().mouseReleased = true;
+        frame();
+    };
+    const UiDropdown& dropdown = world.get<UiDropdown>(field);
+    fixture.layout();
+    frame();
+    CHECK(world.get<Text>(field).text == "Medium");
+    CHECK_FALSE(world.get<UiRect>(list).visible);
+
+    // Confirm opens it on the selected option; the focus stays among the options.
+    world.resource<UiFocus>().focused = field;
+    fixture.screen().confirm = true;
+    frame();
+    CHECK(dropdown.open);
+    CHECK(world.get<UiRect>(list).visible);
+    CHECK(fixture.focused() == options[1]);
+    fixture.screen().navDown = true;
+    frame();
+    CHECK(fixture.focused() == options[2]);
+    fixture.screen().navDown = true;
+    frame();
+    CHECK(fixture.focused() == options[2]); // not the button below the list
+    fixture.screen().confirm = true;
+    frame();
+    CHECK_FALSE(dropdown.open);
+    CHECK(dropdown.selected == 2);
+    CHECK(fixture.focused() == field);
+    CHECK(changes == std::vector<u32>{2});
+    frame();
+    CHECK(world.get<Text>(field).text == "High");
+    CHECK_FALSE(world.get<UiRect>(list).visible);
+
+    // The mouse: a click on the field opens it, a press outside closes it, a click on an option picks it.
+    click({120.0F, 510.0F});
+    CHECK(dropdown.open);
+    click({600.0F, 600.0F});
+    CHECK_FALSE(dropdown.open);
+    CHECK(fixture.clicks.size() == 3); // the confirm on the field, the confirm on an option and the field
+    click({120.0F, 510.0F});
+    REQUIRE(dropdown.open);
+    click({120.0F, 470.0F}); // "Low"
+    CHECK_FALSE(dropdown.open);
+    CHECK(dropdown.selected == 0);
+    CHECK(changes == std::vector<u32>{2, 0});
+    CHECK(fixture.clicks.back() == options[0]);
+
+    // Cancel closes it and gives the focus back; picking the option already selected sends nothing.
+    click({120.0F, 510.0F});
+    REQUIRE(dropdown.open);
+    fixture.screen().cancel = true;
+    frame();
+    CHECK_FALSE(dropdown.open);
+    CHECK(fixture.focused() == field);
+    click({120.0F, 510.0F});
+    click({120.0F, 470.0F});
+    CHECK(changes.size() == 2);
+    CHECK(fixture.stateOf(below) == UiButtonState::Normal);
 }
 
 TEST_CASE("UI widgets: sliders move with left and right and with a drag", "[scene][ui]") {
