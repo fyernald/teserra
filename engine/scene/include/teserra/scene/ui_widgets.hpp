@@ -268,7 +268,9 @@ struct UiTextFit {
 /// The fonts of the text being measured, kept between frames so the text fit system allocates nothing in a
 /// steady state. A resource of every Scene.
 struct UiTextFitScratch {
+    /// The font of the text and its fallbacks.
     std::vector<const renderer::Font*> fonts;
+    /// Their data, in the same order.
     std::vector<const renderer::FontData*> data;
 };
 
