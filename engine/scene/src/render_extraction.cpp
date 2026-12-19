@@ -7,6 +7,7 @@
 #include <teserra/scene/camera_follow.hpp>
 #include <teserra/scene/camera_shake.hpp>
 #include <teserra/scene/camera_zoom.hpp>
+#include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/lights.hpp>
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/post_process.hpp>
@@ -14,6 +15,7 @@
 #include <teserra/scene/time.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/scene/ui.hpp>
+#include <teserra/scene/ui_contrast.hpp>
 #include <teserra/scene/ui_widgets.hpp>
 
 #include <algorithm>
@@ -558,6 +560,28 @@ Color flashAt(Color flash, f32 share) noexcept {
     return flash;
 }
 
+// Deeper than any hierarchy the transform system accepts, so a cycle that was not asserted away ends.
+constexpr int kMaxUiAncestors = 64;
+
+// The color a text of the UI is drawn in: its own, or black or white when the player asked for high contrast
+// and it has under 7 : 1 against what is behind it (#829).
+Color uiTextColor(ecs::SystemContext& context, ecs::Entity entity, const Text& text, bool highContrast,
+                  Color clear) {
+    if (!highContrast || text.color.a <= 0.0F) {
+        return text.color;
+    }
+    Backdrop backdrop(ContrastOptions{}.minBackgroundAlpha);
+    for (int step = 0; step < kMaxUiAncestors && !entity.isNull(); ++step) {
+        const SpriteRenderer* const sprite = context.tryGet<const SpriteRenderer>(entity);
+        if (sprite != nullptr && !backdrop.add(sprite->visible, sprite->tint)) {
+            break;
+        }
+        const Parent* const parent = context.tryGet<const Parent>(entity);
+        entity = parent != nullptr ? parent->entity : ecs::Entity{};
+    }
+    return highContrastTextColor(text.color, backdrop.over(compositeOver(clear, Color{})));
+}
+
 // The game UI (docs/adr/0032-game-ui.md): every visible UiRect's SpriteRenderer fills it, and its Text is
 // laid out inside it, in a list of their own drawn through the UI view.
 void extractUi(ecs::SystemContext& context, RenderExtraction& extraction) {
@@ -569,6 +593,17 @@ void extractUi(ecs::SystemContext& context, RenderExtraction& extraction) {
     }
     std::vector<renderer::SpriteDrawItem>& sprites = extraction.packet.uiSprites;
     const DefaultFont* const fallback = context.tryResource<const DefaultFont>();
+    const bool highContrast = accessibilityOf(context).highContrast;
+    Color clear{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
+    if (highContrast) {
+        bool first = true;
+        for (const auto& [cameraEntity, camera] : context.view<const Camera>()) {
+            if (first) {
+                clear = camera.clearColor; // the first camera's, as the contrast check takes it
+                first = false;
+            }
+        }
+    }
     for (const auto& [entity, resolved, rect] : context.view<const UiResolved, const UiRect>()) {
         if (!resolved.visible ||
             (resolved.clipped && (resolved.clip.size.x <= 0.0F || resolved.clip.size.y <= 0.0F))) {
@@ -640,11 +675,12 @@ void extractUi(ecs::SystemContext& context, RenderExtraction& extraction) {
                           resolved.rect.position.y + resolved.rect.size.y -
                               (text->pivot.y * resolved.rect.size.y)};
         const Vec2 offset{-text->pivot.x * layout.size.x, text->pivot.y * layout.size.y};
+        const Color color = uiTextColor(context, entity, *text, highContrast, clear);
         for (const renderer::PositionedGlyph& glyph : layout.glyphs) {
             const renderer::Font& drawn = *extraction.fontChain[glyph.font];
             pushUiQuad(sprites, resolved, anchor + offset + glyph.min, glyph.max - glyph.min,
                        {.uv = glyph.uv,
-                        .tint = text->color,
+                        .tint = color,
                         .texture = drawn.atlas().get().handle(),
                         .blend = renderer::SpriteBlend::Alpha,
                         .material = &drawn.material(),
