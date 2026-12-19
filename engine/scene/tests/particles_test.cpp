@@ -945,8 +945,10 @@ TEST_CASE("Particles: a GPU emitter hands its spawns and step to its pool, and d
     CHECK(item.texture == fixture.white.get().handle());
     CHECK(pools.size() == 1);
 
-    // A frame without a particle update draws the same pool, spawning and stepping nothing.
+    // A frame without a particle update (time moves on, PostUpdate does not run) draws the same pool,
+    // spawning and stepping nothing.
     const renderer::GpuParticlePool* const pool = item.pool;
+    fixture.level.time().advance(0.5F, 0.5F);
     const RenderExtraction& again = fixture.extract();
     REQUIRE(again.packet.gpuParticles.size() == 1);
     CHECK(again.packet.gpuParticles[0].pool == pool);
