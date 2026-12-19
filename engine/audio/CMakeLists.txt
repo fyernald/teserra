@@ -10,6 +10,7 @@ teserra_add_module(audio LAYER 3
     SOURCES
         src/audio_clip.cpp
         src/audio_engine.cpp
+        src/compressor_node.cpp
         src/decoder.cpp
         src/disk_stream.cpp
         src/echo_node.cpp

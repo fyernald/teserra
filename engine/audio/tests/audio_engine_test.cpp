@@ -790,3 +790,124 @@ TEST_CASE("AudioEngine: a reverb can change while the bus plays", "[audio][engin
     }
     CHECK(engine->busReverbRoomSize(Bus::Effects) == Approx(0.9F));
 }
+
+// ---- a compressor on a bus (#833) -----------------------------------------------------------------------
+
+namespace {
+
+// A mono clip of `loud` frames of `first` followed by `quiet` frames of `second`.
+AudioClip twoLevelClip(f32 first, usize loud, f32 second, usize quiet) {
+    std::vector<f32> samples(loud, first);
+    samples.insert(samples.end(), quiet, second);
+    return *AudioClip::create(kRate, 1, samples);
+}
+
+// The left channel of `frames` frames of `clip` on Music, after `settings` were set.
+std::vector<f32> compressedOf(const AudioClip& clip, usize frames, const CompressorSettings& settings) {
+    const auto engine = offlineEngine();
+    engine->setBusCompressor(Bus::Music, settings);
+    REQUIRE_FALSE(engine->play(clip, {.bus = Bus::Music}).isNull());
+    return render(*engine, frames);
+}
+
+} // namespace
+
+TEST_CASE("AudioEngine: a compressor turns down what is over the threshold by the ratio and leaves the rest",
+          "[audio][engine][compressor]") {
+    const AudioClip constant = constantClip(0.5F, 48'000);
+    // 0.5 is -6.02 dB, 14 dB over -20; at 4 : 1 that is cut by 10.48 dB.
+    const std::vector<f32> over =
+        compressedOf(constant, 24'000, {.thresholdDb = -20.0F, .ratio = 4.0F, .attackSeconds = 0.001F});
+    CHECK(left(over, 20'000) == Approx(0.5F * std::pow(10.0F, -10.4845F / 20.0F)).margin(0.003F));
+    // The same level under the threshold is not changed, and the makeup gain comes on top.
+    const std::vector<f32> under =
+        compressedOf(constant, 24'000, {.thresholdDb = -3.0F, .ratio = 4.0F, .attackSeconds = 0.001F});
+    CHECK(left(under, 20'000) == Approx(0.5F).margin(0.001F));
+    const std::vector<f32> makeup = compressedOf(
+        constant, 24'000, {.thresholdDb = -3.0F, .ratio = 4.0F, .attackSeconds = 0.001F, .makeupDb = 6.0F});
+    CHECK(left(makeup, 20'000) == Approx(0.5F * 1.9953F).margin(0.003F));
+    // A higher ratio cuts more.
+    const std::vector<f32> hard =
+        compressedOf(constant, 24'000, {.thresholdDb = -20.0F, .ratio = 20.0F, .attackSeconds = 0.001F});
+    CHECK(left(hard, 20'000) < left(over, 20'000));
+}
+
+TEST_CASE("AudioEngine: the attack and the release set how fast the reduction comes and goes",
+          "[audio][engine][compressor]") {
+    // Half a second at 0.5, then 0.05 (under the threshold).
+    const AudioClip clip = twoLevelClip(0.5F, 24'000, 0.05F, 48'000);
+    // The attack: 50 ms into the loud sound a fast compressor is already down, a slow one has hardly moved.
+    const std::vector<f32> fast =
+        compressedOf(clip, 40'000, {.thresholdDb = -20.0F, .ratio = 4.0F, .attackSeconds = 0.001F});
+    const std::vector<f32> slow =
+        compressedOf(clip, 40'000, {.thresholdDb = -20.0F, .ratio = 4.0F, .attackSeconds = 0.5F});
+    CHECK(left(fast, 2400) < 0.2F);
+    CHECK(left(slow, 2400) > 0.4F);
+    // The release: 100 ms after the sound dropped, a short release has let go, a long one has not.
+    const std::vector<f32> quick = compressedOf(
+        clip, 40'000,
+        {.thresholdDb = -20.0F, .ratio = 4.0F, .attackSeconds = 0.001F, .releaseSeconds = 0.01F});
+    const std::vector<f32> long5 =
+        compressedOf(clip, 40'000,
+                     {.thresholdDb = -20.0F, .ratio = 4.0F, .attackSeconds = 0.001F, .releaseSeconds = 2.0F});
+    CHECK(left(quick, 24'000 + 4800) == Approx(0.05F).margin(0.002F));
+    CHECK(left(long5, 24'000 + 4800) < 0.025F);
+}
+
+TEST_CASE("AudioEngine: a compressor belongs to its bus", "[audio][engine][compressor]") {
+    const AudioClip constant = constantClip(0.5F, 48'000);
+    const auto engine = offlineEngine();
+    engine->setBusCompressor(Bus::Music, {.thresholdDb = -30.0F, .ratio = 10.0F, .attackSeconds = 0.001F});
+    engine->play(constant, {.bus = Bus::Effects});
+    const std::vector<f32> mix = render(*engine, 8192);
+    CHECK(left(mix, 6000) == Approx(0.5F)); // exact: Effects has none
+}
+
+TEST_CASE("AudioEngine: a compressor set to off is out of the path again, and its values are kept in range",
+          "[audio][engine][compressor]") {
+    const auto engine = offlineEngine();
+    CHECK(engine->busCompressor(Bus::Effects) == CompressorSettings{});
+    engine->setBusCompressor(Bus::Effects, {.thresholdDb = -20.0F, .ratio = 4.0F});
+    engine->setBusCompressor(Bus::Effects, {.thresholdDb = -20.0F, .ratio = 1.0F});
+    engine->play(constantClip(0.5F, 48'000));
+    const std::vector<f32> mix = render(*engine, 2048);
+    CHECK(left(mix, 1024) == Approx(0.5F)); // exact: no compressor touches it
+    CHECK(engine->busCompressor(Bus::Effects).ratio == 1.0F);
+
+    engine->setBusCompressor(Bus::Music, {.thresholdDb = -100.0F,
+                                          .ratio = 99.0F,
+                                          .attackSeconds = -1.0F,
+                                          .releaseSeconds = 100.0F,
+                                          .makeupDb = 99.0F});
+    const CompressorSettings high = engine->busCompressor(Bus::Music);
+    CHECK(high.thresholdDb == -60.0F);
+    CHECK(high.ratio == 20.0F);
+    CHECK(high.attackSeconds == 0.0F);
+    CHECK(high.releaseSeconds == 5.0F);
+    CHECK(high.makeupDb == 24.0F);
+    engine->setBusCompressor(Bus::Music, {.thresholdDb = 9.0F,
+                                          .ratio = 0.1F,
+                                          .attackSeconds = 9.0F,
+                                          .releaseSeconds = 0.0F,
+                                          .makeupDb = -99.0F});
+    const CompressorSettings low = engine->busCompressor(Bus::Music);
+    CHECK(low.thresholdDb == 0.0F);
+    CHECK(low.ratio == 1.0F);
+    CHECK(low.attackSeconds == 1.0F);
+    CHECK(low.releaseSeconds == 0.001F);
+    CHECK(low.makeupDb == -24.0F);
+}
+
+TEST_CASE("AudioEngine: a compressor can change while the bus plays", "[audio][engine][compressor]") {
+    const auto engine = offlineEngine();
+    engine->play(constantClip(0.5F, 96'000), {.bus = Bus::Effects});
+    engine->setBusCompressor(Bus::Effects, {.thresholdDb = -20.0F, .ratio = 4.0F, .attackSeconds = 0.001F});
+    static_cast<void>(render(*engine, 8192));
+    engine->setBusCompressor(Bus::Effects, {.thresholdDb = -10.0F, .ratio = 2.0F, .attackSeconds = 0.001F});
+    const std::vector<f32> mix = render(*engine, 24'000);
+    for (usize frame = 0; frame < 24'000; ++frame) {
+        REQUIRE(std::isfinite(left(mix, frame)));
+    }
+    // 0.5 is 3.98 dB over -10 at 2 : 1: cut by 1.99 dB.
+    CHECK(left(mix, 23'000) == Approx(0.5F * std::pow(10.0F, -1.99F / 20.0F)).margin(0.004F));
+}
