@@ -42,6 +42,10 @@ struct AccessibilitySettings {
     i32 colorblind = 0;
     /// How much of the correction is applied, 0 to 1.
     f32 colorblindStrength = 1.0F;
+    /// A high-contrast UI (#829): every UI `Text` that has under 7 : 1 against the sprites behind it (see
+    /// ui_contrast.hpp) is drawn black or white, whichever stands out more. The text's own color stays as it
+    /// was; the sprites behind it are not changed.
+    bool highContrast = false;
 
     /// The settings for players who want less motion: no shake, flashes and particles at a quarter and no
     /// lens effects.
@@ -53,7 +57,8 @@ struct AccessibilitySettings {
                 .particles = 0.25F,
                 .uiScale = 1.0F,
                 .colorblind = kColorblindOff,
-                .colorblindStrength = 1.0F};
+                .colorblindStrength = 1.0F,
+                .highContrast = false};
     }
 
     friend constexpr bool operator==(const AccessibilitySettings&, const AccessibilitySettings&) = default;

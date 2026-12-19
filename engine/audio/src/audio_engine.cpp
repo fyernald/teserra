@@ -4,10 +4,12 @@
 #include <teserra/core/handle_pool.hpp>
 #include <teserra/core/log.hpp>
 
+#include "compressor_node.hpp"
 #include "decoder.hpp"
 #include "disk_stream.hpp"
 #include "echo_node.hpp"
 #include "miniaudio_config.hpp"
+#include "reverb_node.hpp"
 
 #include <algorithm>
 #include <array>
@@ -99,6 +101,15 @@ struct AudioEngine::Impl {
         f32 echoDecay = 0.0F;
         f32 echoWet = 0.0F;
         detail::EchoNode echoNode{};
+        // The reverb (#831): its room size, damping and wet share (a wet share of 0 is off), and its node,
+        // made when first asked for.
+        f32 reverbRoom = 0.0F;
+        f32 reverbDamping = 0.0F;
+        f32 reverbWet = 0.0F;
+        detail::ReverbNode reverbNode{};
+        // The compressor (#833): its settings (a ratio of 1 is off) and its node, made when first asked for.
+        CompressorSettings compressor{};
+        detail::CompressorNode compressorNode{};
     };
 
     Impl(u32 maxVoices, u32 bufferMilliseconds)
@@ -130,6 +141,8 @@ struct AudioEngine::Impl {
                 ma_hpf_node_uninit(&bus.highPassNode, &callbacks);
             }
             bus.echoNode.uninit(callbacks);
+            bus.reverbNode.uninit(callbacks);
+            bus.compressorNode.uninit(callbacks);
             if (bus.groupReady) {
                 ma_sound_group_uninit(&bus.group);
             }
@@ -321,9 +334,9 @@ struct AudioEngine::Impl {
         return bus == Bus::Master ? nullptr : &buses[static_cast<usize>(bus)].group;
     }
 
-    // Connects a bus's group to its destination through the effects that are on: the echo, then the
-    // high-pass, then the low-pass. An effect that is off is left out of the path, so a bus without effects
-    // costs nothing.
+    // Connects a bus's group to its destination through the effects that are on: the compressor, the echo,
+    // then the reverb, then the high-pass, then the low-pass. An effect that is off is left out of the path,
+    // so a bus without effects costs nothing.
     void route(Bus bus) {
         BusState& state = buses[static_cast<usize>(bus)];
         ma_node* head = ma_engine_get_endpoint(&engine);
@@ -343,12 +356,28 @@ struct AudioEngine::Impl {
                 ma_node_detach_output_bus(&state.highPassNode, 0);
             }
         }
+        if (state.reverbNode.ready) {
+            if (state.reverbWet > 0.0F) {
+                attach(&state.reverbNode.base, 0, head);
+                head = &state.reverbNode.base;
+            } else {
+                ma_node_detach_output_bus(&state.reverbNode.base, 0);
+            }
+        }
         if (state.echoNode.ready) {
             if (state.echoDelay > 0.0F) {
                 attach(&state.echoNode.base, 0, head);
                 head = &state.echoNode.base;
             } else {
                 ma_node_detach_output_bus(&state.echoNode.base, 0);
+            }
+        }
+        if (state.compressorNode.ready) {
+            if (state.compressor.ratio > 1.0F) {
+                attach(&state.compressorNode.base, 0, head);
+                head = &state.compressorNode.base;
+            } else {
+                ma_node_detach_output_bus(&state.compressorNode.base, 0);
             }
         }
         attach(&state.group, 0, head);
@@ -411,6 +440,83 @@ struct AudioEngine::Impl {
         if (result != MA_SUCCESS) {
             TESERRA_LOG_ERROR(LogCategory::Audio, "Could not set an echo: {}", ma_result_description(result));
             state.echoDelay = 0.0F;
+        }
+    }
+
+    // Sets a bus's reverb, kept in range; a wet share of 0 takes it out of the path.
+    void setReverb(Bus bus, f32 roomSize, f32 damping, f32 wet) {
+        TESERRA_ASSERT(bus != Bus::Master, "Master has no reverb: reverb Music and Effects");
+        BusState& state = buses[static_cast<usize>(bus)];
+        state.reverbRoom = std::clamp(roomSize, 0.0F, 1.0F);
+        state.reverbDamping = std::clamp(damping, 0.0F, 1.0F);
+        state.reverbWet = std::clamp(wet, 0.0F, 1.0F);
+        if (state.reverbWet > 0.0F) {
+            ensureReverb(state);
+        }
+        if (state.reverbNode.ready) {
+            state.reverbNode.feedback.store(detail::ReverbNode::feedbackOf(state.reverbRoom),
+                                            std::memory_order_relaxed);
+            state.reverbNode.damping.store(detail::ReverbNode::dampingOf(state.reverbDamping),
+                                           std::memory_order_relaxed);
+            state.reverbNode.wet.store(state.reverbWet, std::memory_order_relaxed);
+        }
+        route(bus);
+    }
+
+    // Sets a bus's compressor, kept in range; a ratio of 1 or less takes it out of the path.
+    void setCompressor(Bus bus, const CompressorSettings& settings) {
+        TESERRA_ASSERT(bus != Bus::Master, "Master has no compressor: compress Music and Effects");
+        BusState& state = buses[static_cast<usize>(bus)];
+        CompressorSettings kept{
+            .thresholdDb = std::clamp(settings.thresholdDb, -60.0F, 0.0F),
+            .ratio = std::clamp(settings.ratio, 1.0F, 20.0F),
+            .attackSeconds = std::clamp(settings.attackSeconds, 0.0F, 1.0F),
+            .releaseSeconds = std::clamp(settings.releaseSeconds, 0.001F, 5.0F),
+            .makeupDb = std::clamp(settings.makeupDb, -24.0F, 24.0F),
+        };
+        state.compressor = kept;
+        if (kept.ratio > 1.0F) {
+            ensureCompressor(state);
+        }
+        if (state.compressorNode.ready) {
+            detail::CompressorNode& node = state.compressorNode;
+            node.thresholdDb.store(kept.thresholdDb, std::memory_order_relaxed);
+            node.ratio.store(kept.ratio, std::memory_order_relaxed);
+            node.attackSeconds.store(kept.attackSeconds, std::memory_order_relaxed);
+            node.releaseSeconds.store(kept.releaseSeconds, std::memory_order_relaxed);
+            node.makeupDb.store(kept.makeupDb, std::memory_order_relaxed);
+        }
+        route(bus);
+    }
+
+    // Makes the compressor node the first time it is asked for.
+    void ensureCompressor(BusState& state) {
+        if (state.compressorNode.ready) {
+            return;
+        }
+        const ma_allocation_callbacks callbacks = detail::allocationCallbacks();
+        const ma_result result = state.compressorNode.init(&engine.nodeGraph, ma_engine_get_channels(&engine),
+                                                           ma_engine_get_sample_rate(&engine), callbacks);
+        if (result != MA_SUCCESS) {
+            TESERRA_LOG_ERROR(LogCategory::Audio, "Could not set a compressor: {}",
+                              ma_result_description(result));
+            state.compressor.ratio = 1.0F;
+        }
+    }
+
+    // Makes the reverb node the first time it is asked for. Its lines depend on the sample rate only, so it
+    // is made once.
+    void ensureReverb(BusState& state) {
+        if (state.reverbNode.ready) {
+            return;
+        }
+        const ma_allocation_callbacks callbacks = detail::allocationCallbacks();
+        const ma_result result = state.reverbNode.init(&engine.nodeGraph, ma_engine_get_channels(&engine),
+                                                       ma_engine_get_sample_rate(&engine), callbacks);
+        if (result != MA_SUCCESS) {
+            TESERRA_LOG_ERROR(LogCategory::Audio, "Could not set a reverb: {}",
+                              ma_result_description(result));
+            state.reverbWet = 0.0F;
         }
     }
 
@@ -793,6 +899,30 @@ f32 AudioEngine::busEchoDecay(Bus bus) const noexcept {
 
 f32 AudioEngine::busEchoWet(Bus bus) const noexcept {
     return m_impl->buses[static_cast<usize>(bus)].echoWet;
+}
+
+void AudioEngine::setBusReverb(Bus bus, f32 roomSize, f32 damping, f32 wet) {
+    m_impl->setReverb(bus, roomSize, damping, wet);
+}
+
+f32 AudioEngine::busReverbRoomSize(Bus bus) const noexcept {
+    return m_impl->buses[static_cast<usize>(bus)].reverbRoom;
+}
+
+f32 AudioEngine::busReverbDamping(Bus bus) const noexcept {
+    return m_impl->buses[static_cast<usize>(bus)].reverbDamping;
+}
+
+f32 AudioEngine::busReverbWet(Bus bus) const noexcept {
+    return m_impl->buses[static_cast<usize>(bus)].reverbWet;
+}
+
+void AudioEngine::setBusCompressor(Bus bus, const CompressorSettings& settings) {
+    m_impl->setCompressor(bus, settings);
+}
+
+CompressorSettings AudioEngine::busCompressor(Bus bus) const noexcept {
+    return m_impl->buses[static_cast<usize>(bus)].compressor;
 }
 
 std::string_view busName(Bus bus) noexcept {

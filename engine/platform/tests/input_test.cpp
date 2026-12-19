@@ -392,6 +392,38 @@ TEST_CASE("Input: triggers have their own deadzone", "[platform][input][gamepad]
     CHECK(input.gamepadDeadzones().trigger == 0.0F);
 }
 
+TEST_CASE("Input: one gamepad can have deadzones of its own, which clearing takes away",
+          "[platform][input][gamepad]") {
+    Input input;
+    frame(input, {connect(0), connect(1), gamepadAxis(0, GamepadAxis::LeftX, 0.3F),
+                  gamepadAxis(1, GamepadAxis::LeftX, 0.3F), gamepadAxis(0, GamepadAxis::LeftTrigger, 0.2F),
+                  gamepadAxis(1, GamepadAxis::LeftTrigger, 0.2F)});
+    // The general deadzones (0.2 and 0.1): both pads give the same.
+    CHECK(input.stick(0, GamepadStick::Left).x == Catch::Approx(0.125F));
+    CHECK(input.stick(1, GamepadStick::Left).x == Catch::Approx(0.125F));
+
+    // A drifting pad gets a larger stick deadzone and a smaller trigger one; the other is not touched.
+    input.setGamepadDeadzones(0, {.stick = 0.4F, .trigger = 0.0F});
+    CHECK(input.gamepadDeadzones(0).stick == 0.4F);
+    CHECK(input.gamepadDeadzones(1).stick == 0.2F);
+    CHECK(input.stick(0, GamepadStick::Left) == Vec2{0.0F});
+    CHECK(input.stick(1, GamepadStick::Left).x == Catch::Approx(0.125F));
+    CHECK(input.axis(0, GamepadAxis::LeftTrigger) == Catch::Approx(0.2F));
+    CHECK(input.axis(1, GamepadAxis::LeftTrigger) == Catch::Approx(0.1111111F));
+
+    // The general deadzones are still the ones of the pad without its own, and clearing gives them back.
+    input.setGamepadDeadzones({.stick = 0.1F, .trigger = 0.1F});
+    CHECK(input.gamepadDeadzones(0).stick == 0.4F);
+    CHECK(input.gamepadDeadzones(1).stick == 0.1F);
+    input.clearGamepadDeadzones(0);
+    CHECK(input.gamepadDeadzones(0).stick == 0.1F);
+
+    // They stay while the pad is disconnected.
+    input.setGamepadDeadzones(1, {.stick = 0.5F});
+    frame(input, {connect(1, false), connect(1)});
+    CHECK(input.gamepadDeadzones(1).stick == 0.5F);
+}
+
 TEST_CASE("Input: every gamepad button and axis has a unique name", "[platform][input][gamepad]") {
     std::set<std::string_view> buttons;
     for (usize index = 0; index < kGamepadButtonCount; ++index) {
@@ -421,5 +453,6 @@ TEST_CASE("Input: a gamepad index out of range asserts", "[platform][input][game
     CHECK(failure.message() == std::string("Gamepad index 16 is not below kMaxGamepads (16)"));
 
     REQUIRE_ASSERTS(input.setGamepadDeadzones({.stick = 1.0F}));
+    REQUIRE_ASSERTS(input.setGamepadDeadzones(0, {.trigger = 1.0F}));
 }
 #endif

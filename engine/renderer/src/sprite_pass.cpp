@@ -11,7 +11,9 @@
 #include <teserra/rhi/render_pass.hpp>
 #include <teserra/rhi/shader.hpp>
 
+#include "gpu_particle_renderer.hpp"
 #include "lighting2d.hpp"
+#include "sprite_blend.hpp"
 #include <teserra_renderer/shaders.hpp>
 
 #include <algorithm>
@@ -33,41 +35,6 @@ constexpr std::array<u16, 6> kQuadCorners{0, 1, 2, 0, 2, 3};
 
 // Vertex memory is bound as a vertex buffer; 16 bytes covers every vertex format's alignment.
 constexpr u64 kVertexAlignment = 16;
-
-std::string_view blendName(SpriteBlend blend) noexcept {
-    switch (blend) {
-        case SpriteBlend::Alpha:
-            return "alpha";
-        case SpriteBlend::Premultiplied:
-            return "premultiplied";
-        case SpriteBlend::Additive:
-            return "additive";
-    }
-    return "unknown";
-}
-
-rhi::BlendState blendState(SpriteBlend blend) noexcept {
-    using rhi::BlendFactor;
-    rhi::BlendState state{.enabled = true};
-    switch (blend) {
-        case SpriteBlend::Alpha:
-            state.srcColor = BlendFactor::SrcAlpha;
-            state.dstColor = BlendFactor::OneMinusSrcAlpha;
-            break;
-        case SpriteBlend::Premultiplied:
-            state.srcColor = BlendFactor::One;
-            state.dstColor = BlendFactor::OneMinusSrcAlpha;
-            break;
-        case SpriteBlend::Additive:
-            state.srcColor = BlendFactor::SrcAlpha;
-            state.dstColor = BlendFactor::One;
-            break;
-    }
-    // Alpha accumulates coverage the same way in every mode.
-    state.srcAlpha = BlendFactor::One;
-    state.dstAlpha = BlendFactor::OneMinusSrcAlpha;
-    return state;
-}
 
 // The view's area of a target in pixels; the viewport rectangle is normalized.
 rhi::Viewport viewportOf(const RenderView& view, UVec2 targetSize) noexcept {
@@ -129,6 +96,13 @@ Result<std::unique_ptr<SpritePass>> SpritePass::create(rhi::Device& device,
     } else {
         TESERRA_LOG_ERROR(LogCategory::Renderer, "2D lighting is off: {}", lighting.error());
     }
+    // So are GPU particles: without them their items are left out, and the rest still draws.
+    if (Result<std::unique_ptr<GpuParticleRenderer>> particles =
+            GpuParticleRenderer::create(device, frameLayout, pass->m_materialLayout)) {
+        pass->m_gpuParticles = std::move(*particles);
+    } else {
+        TESERRA_LOG_ERROR(LogCategory::Renderer, "GPU particles are off: {}", particles.error());
+    }
     const std::array groups{frameLayout, rhi::BindGroupLayoutHandle{}, pass->m_materialLayout};
     TESERRA_TRY_ASSIGN(pass->m_pipelineLayout,
                        device.createPipelineLayout({.groups = groups, .debugName = "Sprites"}));
@@ -163,7 +137,8 @@ SpritePass::SpritePass(rhi::Device& device)
 }
 
 SpritePass::~SpritePass() {
-    m_lighting.reset(); // before the layouts it uses
+    m_lighting.reset(); // before the layouts they use
+    m_gpuParticles.reset();
     for (const TextureGroup& group : m_textureGroups) {
         m_device.destroy(group.group);
     }
@@ -385,9 +360,24 @@ void SpritePass::prepareMeshes(PassContext& context, FrameDraws& draws) {
 void SpritePass::execute(PassContext& context, rhi::CommandList& commands) {
     FrameDraws draws{.sprites = context.packet().sprites,
                      .chunks = context.packet().tilemapChunks,
-                     .meshes = context.packet().meshes};
+                     .meshes = context.packet().meshes,
+                     .gpuParticles = context.packet().gpuParticles};
     const std::span<const RenderView> views = context.views();
     m_stats = {.sprites = static_cast<u32>(draws.sprites.size())};
+
+    // GPU particles step before the first render pass, since a compute pass cannot run inside one; then the
+    // items with a pool, by layer, keeping the order of the packet within a layer.
+    m_gpuParticleOrder.clear();
+    if (m_gpuParticles != nullptr && !draws.gpuParticles.empty()) {
+        m_stats.gpuParticlePools = m_gpuParticles->step(context, commands, draws.gpuParticles);
+        for (u32 item = 0; item < draws.gpuParticles.size(); ++item) {
+            if (draws.gpuParticles[item].pool != nullptr) {
+                m_gpuParticleOrder.push_back(item);
+            }
+        }
+        std::ranges::sort(m_gpuParticleOrder, {},
+                          [&](u32 item) { return std::pair{draws.gpuParticles[item].layer, item}; });
+    }
 
     const bool lit = m_lighting != nullptr && context.packet().lit();
     m_batcher.prepare(draws.sprites, lit);
@@ -416,7 +406,8 @@ void SpritePass::execute(PassContext& context, rhi::CommandList& commands) {
     m_stats.tilemapChunks = static_cast<u32>(m_chunkOrder.size());
     prepareMeshes(context, draws);
 
-    const bool anything = !draws.batches.empty() || !m_chunkOrder.empty() || !m_meshOrder.empty();
+    const bool anything = !draws.batches.empty() || !m_chunkOrder.empty() || !m_meshOrder.empty() ||
+                          !m_gpuParticleOrder.empty();
 
     // Begins a render pass into `target`; the frame's first pass into it clears it.
     m_clearedTargets.clear();
@@ -552,18 +543,24 @@ void SpritePass::drawView(PassContext& context, rhi::CommandList& commands, usiz
     context.bindView(commands, view);
     Bound boundState;
 
-    // Chunks and meshes go between the sprites: the next ones not drawn yet.
+    // Chunks, meshes and GPU particles go between the sprites: the next ones not drawn yet.
     usize nextChunk = 0;
     usize nextMesh = 0;
+    usize nextParticles = 0;
     const auto chunkPending = [&](i32 layer) {
         return nextChunk < m_chunkOrder.size() && draws.chunks[m_chunkOrder[nextChunk]].layer <= layer;
     };
     const auto meshPending = [&](u64 key) {
         return nextMesh < m_meshOrder.size() && m_meshOrder[nextMesh].key <= key;
     };
-    // Whether a chunk or a mesh goes before `sprite`.
+    // GPU particles draw after everything of their layer: before what is drawn of a higher one.
+    const auto particlesLayer = [&] { return draws.gpuParticles[m_gpuParticleOrder[nextParticles]].layer; };
+    const auto particlesPending = [&](i32 layer) {
+        return nextParticles < m_gpuParticleOrder.size() && particlesLayer() < layer;
+    };
+    // Whether a chunk, a mesh or GPU particles go before `sprite`.
     const auto pendingBefore = [&](const SpriteDrawItem& sprite) {
-        return chunkPending(sprite.layer) ||
+        return chunkPending(sprite.layer) || particlesPending(sprite.layer) ||
                (nextMesh < m_meshOrder.size() && meshPending(drawOrderKey(sprite.layer, sprite.sortDepth)));
     };
     const auto drawChunk = [&](const TilemapChunkDrawItem& chunk) {
@@ -586,14 +583,29 @@ void SpritePass::drawView(PassContext& context, rhi::CommandList& commands, usiz
             ++m_stats.drawCalls;
         }
     };
-    // Draws the chunks and meshes not drawn yet that go before a sprite of `layer` and draw order `key`, in
-    // their own order: a chunk goes before the meshes of its layer.
+    const auto drawParticles = [&](const GpuParticleDrawItem& item) {
+        if (item.texture == target.texture) {
+            return;
+        }
+        if (m_gpuParticles->draw(commands, target, item, textureGroup(item.texture, GroupKind::Sprite))) {
+            // Its pipeline layout has a set 1 of its own, so later draws bind everything again.
+            boundState = {};
+            ++m_stats.drawCalls;
+        }
+    };
+    // Draws the chunks, meshes and GPU particles not drawn yet that go before a sprite of `layer` and draw
+    // order `key`, in their own order: a chunk goes before the meshes of its layer, and GPU particles after
+    // both.
     const auto drawPendingUpTo = [&](i32 layer, u64 key) {
         while (true) {
             const bool chunk = chunkPending(layer);
             const bool mesh = meshPending(key);
-            if (chunk && (!mesh || draws.chunks[m_chunkOrder[nextChunk]].layer <=
-                                       draws.meshes[m_meshOrder[nextMesh].mesh].layer)) {
+            if (particlesPending(layer) &&
+                (!chunk || particlesLayer() < draws.chunks[m_chunkOrder[nextChunk]].layer) &&
+                (!mesh || particlesLayer() < draws.meshes[m_meshOrder[nextMesh].mesh].layer)) {
+                drawParticles(draws.gpuParticles[m_gpuParticleOrder[nextParticles++]]);
+            } else if (chunk && (!mesh || draws.chunks[m_chunkOrder[nextChunk]].layer <=
+                                              draws.meshes[m_meshOrder[nextMesh].mesh].layer)) {
                 drawChunk(draws.chunks[m_chunkOrder[nextChunk++]]);
             } else if (mesh) {
                 drawMesh(draws.meshes[m_meshOrder[nextMesh++].mesh]);
@@ -624,7 +636,8 @@ void SpritePass::drawView(PassContext& context, rhi::CommandList& commands, usiz
             const SpriteDrawItem& firstSprite = draws.sprites[draws.order[first]];
             drawPendingUpTo(firstSprite.layer, drawOrderKey(firstSprite.layer, firstSprite.sortDepth));
             // The sprites before the next chunk or mesh draw together; without any left, the whole rest.
-            const bool pending = nextChunk < m_chunkOrder.size() || nextMesh < m_meshOrder.size();
+            const bool pending = nextChunk < m_chunkOrder.size() || nextMesh < m_meshOrder.size() ||
+                                 nextParticles < m_gpuParticleOrder.size();
             u32 last = pending ? first + 1 : end;
             while (last < end && !pendingBefore(draws.sprites[draws.order[last]])) {
                 ++last;
