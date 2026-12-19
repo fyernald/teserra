@@ -72,7 +72,8 @@ jobs:
         run: cmake --preset "$PRESET"
 
       - name: Save vcpkg binary cache
-        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
+        # A PR's cache is out of reach of other runs and pushes main's out of the 10 GB, so PRs only restore.
+        if: github.event_name != 'pull_request' && steps.vcpkg-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: ${{ env.VCPKG_BINARY_CACHE }}
