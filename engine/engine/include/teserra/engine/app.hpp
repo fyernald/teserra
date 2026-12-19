@@ -14,6 +14,7 @@
 #include <teserra/core/types.hpp>
 #include <teserra/engine/display_settings.hpp>
 #include <teserra/platform/event.hpp>
+#include <teserra/platform/file_system.hpp>
 #include <teserra/platform/fixed_step_accumulator.hpp>
 #include <teserra/platform/frame_timer.hpp>
 #include <teserra/platform/input.hpp>
@@ -25,6 +26,7 @@
 #include <teserra/renderer/chunk_mesh_cache.hpp>
 #include <teserra/renderer/debug_pass.hpp>
 #include <teserra/renderer/font.hpp>
+#include <teserra/renderer/gpu_particles.hpp>
 #include <teserra/renderer/renderer.hpp>
 #include <teserra/renderer/sprite_pass.hpp>
 #include <teserra/rhi/command_list.hpp>
@@ -476,8 +478,10 @@ private:
     void playReplayFrame(std::chrono::nanoseconds& now);
     void saveReplay();
     void runConsoleFlags();
-    // AppConfig::languageFiles into m_localizer.
+    // AppConfig::languageFiles into m_localizer, remembering each file's stamp.
     void loadLanguages();
+    // Reads again the language files whose stamp changed (#847), for hot reload.
+    void reloadLanguages();
     // After the registry reloaded files: scene files that changed are read again, and prefab instances whose
     // prefab changed are made again.
     void refreshReloadedScenes();
@@ -565,6 +569,10 @@ private:
     std::unique_ptr<renderer::Renderer> m_renderer;
     // The meshes of tilemap chunks of the active scene, built during its Extract; after the device.
     std::unique_ptr<renderer::ChunkMeshCache> m_chunkMeshes;
+    // The pools of GPU particle emitters, made when the active scene is rendered and the sprite pass draws
+    // GPU particles (m_drawsGpuParticles); after the device.
+    std::unique_ptr<renderer::GpuParticlePoolCache> m_gpuParticlePools;
+    bool m_drawsGpuParticles = false;
     // After the device: scenes are destroyed first, so GPU resources they hold go before the device.
     scene::SceneManager m_scenes;
     rhi::TextureHandle m_backbuffer;
@@ -635,6 +643,12 @@ private:
     platform::FrameTimer m_frameTimer;
     // When updateAndRender() last checked the asset files for hot reload.
     std::chrono::nanoseconds m_lastReloadCheck{};
+    // The language files that were read, in AppConfig::languageFiles' order, and the stamp each had then.
+    struct LanguageFile {
+        std::string path;
+        platform::FileStamp stamp{};
+    };
+    std::vector<LanguageFile> m_languageFiles;
     // Which ways the left stick pointed last frame, so the UI's focus moves once per push.
     struct StickDirections {
         bool left = false;
