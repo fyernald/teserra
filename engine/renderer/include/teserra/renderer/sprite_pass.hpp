@@ -1,8 +1,8 @@
 #pragma once
 
 // The sprite pass (docs/architecture/renderer.md#sprite-batcher): draws FramePacket::sprites with the
-// built-in sprite_unlit material, one draw call per batch of SpriteBatcher, and the tilemap chunks and meshes
-// between them.
+// built-in sprite_unlit material, one draw call per batch of SpriteBatcher, and the tilemap chunks, meshes
+// and GPU particles between them.
 
 #include <teserra/core/result.hpp>
 #include <teserra/core/types.hpp>
@@ -23,6 +23,7 @@
 
 namespace teserra::renderer {
 
+class GpuParticleRenderer;
 class Lighting2D;
 
 /// Creation parameters of the sprite pass.
@@ -46,13 +47,17 @@ struct SpritePassStats {
     u32 drawCalls = 0;
     /// UI sprites of the packet (drawOverlay()).
     u32 uiSprites = 0;
+    /// GPU particle pools stepped on the GPU (FramePacket::gpuParticles).
+    u32 gpuParticlePools = 0;
     /// 2D lights of a lit frame.
     u32 lights = 0;
 };
 
 /// Draws the frame's sprites for every view, in SpriteBatcher order, its tilemap chunks, each before the
-/// first sprite or mesh of its layer or a higher one, and its meshes, each before the first sprite whose
-/// drawOrderKey() is not lower than the mesh's. Consecutive views with the same target share a render pass;
+/// first sprite or mesh of its layer or a higher one, its meshes, each before the first sprite whose
+/// drawOrderKey() is not lower than the mesh's, and its GPU particles, each after the sprites, chunks and
+/// meshes of its layer and before those of higher layers. The GPU particles' pools are stepped in a compute
+/// pass before the first render pass (ADR-0043). Consecutive views with the same target share a render pass;
 /// the first pass into a target clears its color to the view's clear color and its depth to 1. The scene
 /// target is cleared even when no view renders into it. Sprites, chunks and meshes whose texture is the
 /// target being drawn (a minimap seen by its own camera) are left out of that target. Pipelines (one per
@@ -146,6 +151,7 @@ private:
         std::span<const SpriteDrawItem> sprites{};
         std::span<const TilemapChunkDrawItem> chunks{};
         std::span<const MeshDrawItem> meshes{};
+        std::span<const GpuParticleDrawItem> gpuParticles{};
         // Empty without sprite vertices (no sprites, or allocate() asserted).
         std::span<const SpriteBatch> batches{};
         std::span<const u32> order{};
@@ -195,11 +201,14 @@ private:
     rhi::BufferHandle m_indices;
     std::vector<Pipeline> m_pipelines;
     std::unique_ptr<Lighting2D> m_lighting;
+    std::unique_ptr<GpuParticleRenderer> m_gpuParticles;
     std::vector<TextureGroup> m_textureGroups;
     // The packet's tilemap chunks with quads, ordered by layer; reused every frame.
     std::vector<u32> m_chunkOrder;
     // The packet's meshes with triangles, in draw order; reused every frame.
     std::vector<OrderedMesh> m_meshOrder;
+    // The packet's GPU particle items with a stepped pool, ordered by layer; reused every frame.
+    std::vector<u32> m_gpuParticleOrder;
     // The targets cleared this frame; reused every frame.
     std::vector<rhi::TextureHandle> m_clearedTargets;
     SpritePassStats m_stats;

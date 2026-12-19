@@ -1,11 +1,13 @@
 // The sprite pass on the null backend: 10 000 sprites over 16 textures take one draw per texture, with the
 // pipeline bound once and the material group bound per texture; blend changes switch pipelines; every view
-// sets its area and camera; views render into their camera's target with depth; and a steady-state frame
-// creates nothing and allocates nothing.
+// sets its area and camera; views render into their camera's target with depth; GPU particle pools are
+// stepped before the render pass and drawn by layer; and a steady-state frame creates nothing and allocates
+// nothing.
 
 #include <teserra/renderer/sprite_pass.hpp>
 
 #include <teserra/renderer/camera.hpp>
+#include <teserra/renderer/gpu_particles.hpp>
 #include <teserra/renderer/renderer.hpp>
 #include <teserra/rhi/buffer.hpp>
 #include <teserra/rhi_null/null_device.hpp>
@@ -16,6 +18,7 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <initializer_list>
 #include <iterator>
 #include <memory>
 #include <span>
@@ -611,4 +614,117 @@ TEST_CASE("2D lighting: meshes are lit, drawn before the lights are applied", "[
     CHECK(draws[1].find("firstIndex=0 vertexOffset=0") != std::string::npos); // the mesh, though higher
     CHECK(draws[2].starts_with("Draw vertexCount=3"));                        // the buffer over the view
     CHECK(draws[3].starts_with("DrawIndexed indexCount=6"));                  // the emissive sprite
+}
+
+namespace {
+
+// The lines that start with any of `prefixes`, in their order.
+std::vector<std::string> linesStartingWithAny(const std::vector<std::string>& lines,
+                                              std::initializer_list<std::string_view> prefixes) {
+    std::vector<std::string> kept;
+    std::ranges::copy_if(lines, std::back_inserter(kept), [&](const std::string& line) {
+        return std::ranges::any_of(prefixes,
+                                   [&](std::string_view prefix) { return line.starts_with(prefix); });
+    });
+    return kept;
+}
+
+} // namespace
+
+TEST_CASE("GPU particles: a pool is stepped by three dispatches before the render pass and drawn indirectly",
+          "[renderer][sprites][particles]") {
+    Scene scene(1);
+    std::unique_ptr<GpuParticlePool> pool = *GpuParticlePool::create(*scene.device, 1000);
+    scene.packet.gpuParticles.push_back({.pool = pool.get(),
+                                         .emission = {.spawnCount = 300, .deltaTime = 0.016F},
+                                         .texture = scene.textures[0]});
+
+    const std::vector<std::string> lines = scene.render();
+    const std::vector<std::string> steps =
+        linesStartingWithAny(lines, {"BeginComputePass", "Dispatch", "EndComputePass", "BeginRenderPass"});
+    REQUIRE(steps.size() >= 6);
+    CHECK(steps[0] == "BeginComputePass");
+    CHECK(steps[1] == "Dispatch x=2 y=1 z=1"); // emit: 300 spawns, 256 a workgroup
+    CHECK(steps[2] == "Dispatch x=4 y=1 z=1"); // update: the whole pool
+    CHECK(steps[3] == "Dispatch x=1 y=1 z=1"); // arguments
+    CHECK(steps[4] == "EndComputePass");
+    CHECK(steps[5].starts_with("BeginRenderPass"));
+    const std::vector<std::string> draws = linesStartingWith(lines, "DrawIndirect");
+    REQUIRE(draws.size() == 1);
+    CHECK(draws[0].ends_with("+16")); // the DrawArgs after the counts
+    CHECK(scene.sprites->stats().gpuParticlePools == 1);
+    CHECK(scene.sprites->stats().drawCalls == 1);
+}
+
+TEST_CASE("GPU particles: a pool is stepped once a frame, and spawns nothing without spawns",
+          "[renderer][sprites][particles]") {
+    Scene scene(1);
+    std::unique_ptr<GpuParticlePool> pool = *GpuParticlePool::create(*scene.device, 256);
+    // Two items of one pool (a second view of the same effect) and one without a pool.
+    scene.packet.gpuParticles = {{.pool = pool.get(), .texture = scene.textures[0]},
+                                 {.pool = pool.get(), .texture = scene.textures[0], .layer = 1},
+                                 {.texture = scene.textures[0]}};
+
+    const std::vector<std::string> lines = scene.render();
+    CHECK(linesStartingWith(lines, "Dispatch") ==
+          std::vector<std::string>{"Dispatch x=1 y=1 z=1", "Dispatch x=1 y=1 z=1"}); // update, arguments
+    CHECK(countStartingWith(lines, "DrawIndirect") == 2);
+    CHECK(scene.sprites->stats().gpuParticlePools == 1);
+}
+
+TEST_CASE("GPU particles: draw after the sprites, chunks and meshes of their layer",
+          "[renderer][sprites][particles]") {
+    Scene scene(2);
+    std::unique_ptr<GpuParticlePool> low = *GpuParticlePool::create(*scene.device, 64);
+    std::unique_ptr<GpuParticlePool> high = *GpuParticlePool::create(*scene.device, 64);
+    const rhi::BufferHandle chunk = *scene.device->createBuffer(
+        {.sizeInBytes = 4096, .usage = rhi::BufferUsage::Vertex | rhi::BufferUsage::CopyDst});
+    // Given out of layer order: the particles of layer 2 first.
+    scene.packet.gpuParticles = {{.pool = high.get(), .texture = scene.textures[1], .layer = 2},
+                                 {.pool = low.get(), .texture = scene.textures[1], .layer = 0}};
+    scene.packet.tilemapChunks = {
+        {.vertexBuffer = chunk, .quadCount = 2, .texture = scene.textures[0], .layer = 1}};
+    scene.packet.sprites = {{.texture = scene.textures[0], .layer = 0},
+                            {.texture = scene.textures[0], .layer = 3}};
+
+    const std::vector<std::string> draws =
+        linesStartingWithAny(scene.render(), {"DrawIndexed", "DrawIndirect"});
+    REQUIRE(draws.size() == 5);
+    CHECK(draws[0].starts_with("DrawIndexed indexCount=6 "));  // the sprite of layer 0
+    CHECK(draws[1].starts_with("DrawIndirect"));               // the particles of layer 0
+    CHECK(draws[2].starts_with("DrawIndexed indexCount=12 ")); // the chunk of layer 1
+    CHECK(draws[3].starts_with("DrawIndirect"));               // the particles of layer 2
+    CHECK(draws[4].starts_with("DrawIndexed indexCount=6 "));  // the sprite of layer 3
+    scene.device->destroy(chunk);
+}
+
+TEST_CASE("GPU particles: steady-state frames create nothing and allocate nothing",
+          "[renderer][sprites][particles][allocation]") {
+    Scene scene(1);
+    std::unique_ptr<GpuParticlePool> pool = *GpuParticlePool::create(*scene.device, 10'000);
+    scene.packet.sprites.push_back({.texture = scene.textures[0]});
+    scene.packet.gpuParticles.push_back({.pool = pool.get(),
+                                         .emission = {.spawnCount = 100, .deltaTime = 0.016F},
+                                         .texture = scene.textures[0]});
+    const auto frame = [&] {
+        scene.device->beginFrame();
+        rhi::CommandList& commands = scene.device->acquireCommandList();
+        scene.renderer->render(scene.packet, scene.target, commands);
+        scene.device->submit(commands);
+        scene.device->endFrame();
+    };
+    for (int warmUp = 0; warmUp < 3; ++warmUp) {
+        frame();
+    }
+    const usize objects = scene.device->liveObjectCount();
+
+    u64 allocations = 0;
+    {
+        const test::AllocationCounter counter;
+        frame();
+        frame();
+        allocations = counter.count();
+    }
+    CHECK(allocations == 0);
+    CHECK(scene.device->liveObjectCount() == objects);
 }
