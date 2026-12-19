@@ -27,6 +27,7 @@
 #include <memory>
 #include <string_view>
 #include <type_traits>
+#include <unordered_map>
 
 namespace teserra::renderer {
 
@@ -86,8 +87,11 @@ public:
 
     /// The most particles alive at once; spawns past it are dropped.
     [[nodiscard]] u32 capacity() const noexcept { return m_capacity; }
-    /// Replaces the curves that every particle of the pool follows, from the next draw on.
-    void setCurves(const GpuParticleCurves& curves);
+    /// Replaces the curves that every particle of the pool follows, from the next draw on. `tag` names what
+    /// they were made from, so a caller can tell when to make them again (curvesTag()).
+    void setCurves(const GpuParticleCurves& curves, u64 tag = 0);
+    /// The tag of the last setCurves(); 0 for a new pool.
+    [[nodiscard]] u64 curvesTag() const noexcept { return m_curvesTag; }
 
 private:
     friend class GpuParticleRenderer;
@@ -106,6 +110,7 @@ private:
     // The free count, the two alive counts and the DrawArgs of the live particles (kStateDrawOffset).
     rhi::BufferHandle m_state;
     rhi::BufferHandle m_curves;
+    u64 m_curvesTag = 0;
 
     // What GpuParticleRenderer keeps here: the pool's bind groups, the buffer they read the emission from,
     // the alive list the next step reads, and the step that last ran (and its emission's offset).
@@ -115,6 +120,59 @@ private:
     u32 m_current = 0;
     u64 m_steppedFrame = 0;
     u32 m_emissionOffset = 0;
+};
+
+/// Names the pool of one emitter: the emitter `owner` (an entity's bits) of `scope` (its world).
+struct GpuParticlePoolKey {
+    /// The world the emitter is in.
+    const void* scope = nullptr;
+    /// The emitter's entity, as its bits.
+    u64 owner = 0;
+
+    /// Keys are equal when they name the same emitter of the same world.
+    friend bool operator==(const GpuParticlePoolKey&, const GpuParticlePoolKey&) = default;
+};
+
+/// Owns the GPU particle pools of a game's emitters, made when an emitter first asks for one. A pool no
+/// acquire() used for `evictAfterFrames` frames is destroyed (its emitter went away or left the GPU), so its
+/// particles are gone. A steady-state frame, which makes no pool, allocates nothing.
+class GpuParticlePoolCache {
+public:
+    /// A cache that makes its pools on `device` and destroys a pool unused for `evictAfterFrames` frames.
+    explicit GpuParticlePoolCache(rhi::Device& device, u32 evictAfterFrames = 300);
+    ~GpuParticlePoolCache();
+
+    GpuParticlePoolCache(const GpuParticlePoolCache&) = delete;
+    GpuParticlePoolCache& operator=(const GpuParticlePoolCache&) = delete;
+    GpuParticlePoolCache(GpuParticlePoolCache&&) = delete;
+    GpuParticlePoolCache& operator=(GpuParticlePoolCache&&) = delete;
+
+    /// Starts a frame: pools unused for evictAfterFrames frames are destroyed.
+    void beginFrame();
+
+    /// The pool of `key`, marked as used this frame, with room for `capacity` particles (at most
+    /// GpuParticlePool::maxCapacity()): made on first use, and made again, empty, when the capacity changes.
+    /// nullptr if it cannot be made, which is logged once until the capacity changes.
+    [[nodiscard]] GpuParticlePool* acquire(const GpuParticlePoolKey& key, u32 capacity);
+
+    /// Pools alive.
+    [[nodiscard]] usize size() const noexcept { return m_pools.size(); }
+
+private:
+    struct KeyHash {
+        [[nodiscard]] usize operator()(const GpuParticlePoolKey& key) const noexcept;
+    };
+    struct Entry {
+        // Null when it could not be made for `capacity`.
+        std::unique_ptr<GpuParticlePool> pool;
+        u32 capacity = 0;
+        u64 lastUsedFrame = 0;
+    };
+
+    rhi::Device& m_device;
+    u32 m_evictAfterFrames;
+    u64 m_frame = 0;
+    std::unordered_map<GpuParticlePoolKey, Entry, KeyHash> m_pools;
 };
 
 } // namespace teserra::renderer

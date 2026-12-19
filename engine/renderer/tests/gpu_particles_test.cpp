@@ -1,5 +1,6 @@
 // GPU particle pools (ADR-0043) on the null backend: how many particles a device lets a pool hold, pools that
-// ask for none or too many, the buffers a pool makes, and curves baked from a function of life.
+// ask for none or too many, the buffers a pool makes, curves baked from a function of life, and the cache
+// that keeps a pool per emitter.
 
 #include <teserra/renderer/gpu_particles.hpp>
 
@@ -59,4 +60,33 @@ TEST_CASE("GPU particles: curves are baked from birth to death", "[renderer][par
     CHECK(curves.back().size == 2.0F);
     CHECK(curves.back().color.a == 0.0F);
     CHECK(curves[kGpuParticleCurveSamples / 2].size > 0.9F);
+}
+
+TEST_CASE("GPU particles: the cache keeps a pool per emitter, remakes it for a new capacity and evicts it",
+          "[renderer][particles]") {
+    const std::unique_ptr<rhi::null::NullDevice> device =
+        rhi::null::createHeadlessDevice({.enableValidation = true});
+    const usize objects = device->liveObjectCount();
+    {
+        GpuParticlePoolCache cache{*device, 2};
+        const int world = 0;
+        const GpuParticlePoolKey sparks{.scope = &world, .owner = 1};
+        cache.beginFrame();
+        GpuParticlePool* const first = cache.acquire(sparks, 100);
+        REQUIRE(first != nullptr);
+        CHECK(cache.acquire(sparks, 100) == first);
+        CHECK(cache.acquire({.scope = &world, .owner = 2}, 100) != first);
+        CHECK(cache.size() == 2);
+        GpuParticlePool* const bigger = cache.acquire(sparks, 200);
+        REQUIRE(bigger != nullptr);
+        CHECK(bigger->capacity() == 200);
+        CHECK(bigger->curvesTag() == 0); // a new pool
+
+        for (int frame = 0; frame < 3; ++frame) { // only sparks is used
+            cache.beginFrame();
+            static_cast<void>(cache.acquire(sparks, 200));
+        }
+        CHECK(cache.size() == 1);
+    }
+    CHECK(device->liveObjectCount() == objects);
 }

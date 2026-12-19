@@ -99,6 +99,9 @@ public:
     /// The layout of set 3 that sprite materials read the sprite's texture through.
     [[nodiscard]] rhi::BindGroupLayoutHandle drawGroupLayout() const noexcept { return m_drawLayout; }
     [[nodiscard]] const SpritePassStats& stats() const noexcept { return m_stats; }
+    /// Whether the pass steps and draws GPU particles (FramePacket::gpuParticles); false if their shaders or
+    /// pipelines could not be made, which was logged.
+    [[nodiscard]] bool drawsGpuParticles() const noexcept { return m_gpuParticles != nullptr; }
     /// The pipelines created so far for the materials of sprites, one per material and target layout.
     [[nodiscard]] usize materialPipelineCount() const noexcept { return m_materialPipelines.size(); }
 

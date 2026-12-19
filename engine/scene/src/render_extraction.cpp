@@ -3,6 +3,7 @@
 #include <teserra/core/log.hpp>
 #include <teserra/core/profile.hpp>
 #include <teserra/renderer/debug_draw.hpp>
+#include <teserra/renderer/gpu_particles.hpp>
 #include <teserra/scene/accessibility.hpp>
 #include <teserra/scene/camera_follow.hpp>
 #include <teserra/scene/camera_shake.hpp>
@@ -755,6 +756,108 @@ void extractParticles(ecs::SystemContext& context, RenderExtraction& extraction)
     }
 }
 
+// Feeds `value`'s bits into the hash `hash` (FNV-1a over 32-bit words).
+u64 hashed(u64 hash, f32 value) noexcept {
+    return (hash ^ std::bit_cast<u32>(value)) * 0x100000001B3ULL;
+}
+
+// What the GPU curves of `emitter` are made from: its size, color and speed over life. Never 0, which a new
+// pool has.
+u64 gpuCurvesTag(const ParticleEmitter& emitter) noexcept {
+    u64 hash = 0xCBF29CE484222325ULL;
+    for (const f32 value : {emitter.startSize, emitter.endSize, emitter.startColor.r, emitter.startColor.g,
+                            emitter.startColor.b, emitter.startColor.a, emitter.endColor.r,
+                            emitter.endColor.g, emitter.endColor.b, emitter.endColor.a}) {
+        hash = hashed(hash, value);
+    }
+    const auto keyed = [&](f32 time, Ease ease) {
+        hash = hashed(hashed(hash, time), static_cast<f32>(ease));
+    };
+    for (const CurveKey<f32>& key : emitter.sizeOverLife) {
+        keyed(key.time, key.ease);
+        hash = hashed(hash, key.value);
+    }
+    hash = hashed(hash, -1.0F); // so a key cannot move from one curve to the next unseen
+    for (const CurveKey<Color>& key : emitter.colorOverLife) {
+        keyed(key.time, key.ease);
+        for (const f32 channel : {key.value.r, key.value.g, key.value.b, key.value.a}) {
+            hash = hashed(hash, channel);
+        }
+    }
+    hash = hashed(hash, -1.0F);
+    for (const CurveKey<f32>& key : emitter.speedOverLife) {
+        keyed(key.time, key.ease);
+        hash = hashed(hash, key.value);
+    }
+    return hash | 1U;
+}
+
+// Every emitter on the GPU (ADR-0043) as one GpuParticleDrawItem, with its pool and what the last particle
+// update spawned and stepped; a frame without one only draws. They are not culled, since only the GPU knows
+// where their particles are; what is left of their particles on the CPU is drawn by extractParticles().
+void extractGpuParticles(ecs::SystemContext& context, RenderExtraction& extraction) {
+    renderer::GpuParticlePoolCache* const pools = extraction.gpuParticles;
+    if (pools == nullptr) {
+        return;
+    }
+    pools->beginFrame();
+    const u64 frame = context.resource<const Time>().frame();
+    for (const auto& [entity, emitter, global] :
+         context.view<const ParticleEmitter, const GlobalTransform>()) {
+        if (!emitter.onGpu || !emitter.texture.isReady()) {
+            continue;
+        }
+        renderer::GpuParticlePool* const pool = pools->acquire(
+            {.scope = &extraction, .owner = std::hash<ecs::Entity>{}(entity)}, emitter.maxParticles);
+        if (pool == nullptr) {
+            continue; // logged by the cache
+        }
+        if (const u64 tag = gpuCurvesTag(emitter); pool->curvesTag() != tag) {
+            pool->setCurves(renderer::bakeGpuParticleCurves([&](f32 life) {
+                                return renderer::GpuParticleCurveSample{.color = emitter.colorAt(life),
+                                                                        .size = emitter.sizeAt(life),
+                                                                        .speed = emitter.speedAt(life)};
+                            }),
+                            tag);
+        }
+        const bool stepped = emitter.gpuFrame == frame;
+        // World-space particles are placed by their own positions, at the emitter's depth; local-space ones
+        // by the emitter's matrix, as extractParticles() places them.
+        Mat4 world{1.0F};
+        if (emitter.localSpace) {
+            world = global.matrix;
+        } else {
+            world[3].z = global.matrix[3].z;
+        }
+        extraction.packet.gpuParticles.push_back({
+            .pool = pool,
+            .emission = {.spawnCount = stepped ? emitter.gpuSpawns : 0,
+                         .deltaTime = stepped ? emitter.gpuSeconds : 0.0F,
+                         .seed = emitter.gpuSeed,
+                         .origin = emitter.localSpace ? Vec2{0.0F} : Vec2{global.matrix[3]},
+                         .turn =
+                             emitter.localSpace ? 0.0F : std::atan2(global.matrix[0][1], global.matrix[0][0]),
+                         .lifetime = emitter.lifetime,
+                         .lifetimeJitter = emitter.lifetimeJitter,
+                         .speed = emitter.speed,
+                         .speedJitter = emitter.speedJitter,
+                         .direction = emitter.direction,
+                         .spread = emitter.spread,
+                         .spawnArea = emitter.spawnArea,
+                         .gravity = emitter.gravity,
+                         .drag = emitter.drag,
+                         .startAngle = emitter.startAngle,
+                         .startAngleJitter = emitter.startAngleJitter,
+                         .angularVelocity = emitter.angularVelocity,
+                         .angularVelocityJitter = emitter.angularVelocityJitter},
+            .world = world,
+            .texture = emitter.texture.get().handle(),
+            .blend = emitter.blend,
+            .layer = emitter.layer,
+        });
+    }
+}
+
 // The scene's post-processing, as it is, without its effects when RenderExtraction::postEffects is off.
 void extractPostProcess(ecs::SystemContext& context, RenderExtraction& extraction) {
     if (const PostProcess* const post = context.tryResource<const PostProcess>()) {
@@ -965,6 +1068,7 @@ void renderExtractionSystem(ecs::SystemContext& context) {
     extractLights(context, extraction);
     extractTexts(context, extraction);
     extractParticles(context, extraction);
+    extractGpuParticles(context, extraction);
     if (extraction.chunkMeshes != nullptr) {
         extractTilemaps(context, extraction, pixelsPerUnit);
     }

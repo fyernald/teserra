@@ -510,11 +510,12 @@ struct SceneCodec<SpriteAnimation> {
 // ---- ParticleEmitter
 // ---------------------------------------------------------------------------------------------
 
-// The settings of an emitter, its texture by path, its curves over life as lists of keys, its collision as
-// {"tilemap": id, "layer": name, "colliders": mask, "bounce": b, "friction": f, "lifeLost": l} (the tilemap
-// and layer only when the tilemap is in the file), and its sub-emitters as {"emitter": id, "trigger": name,
-// "count": n} (one whose emitter is not in the file is left out). The particles that are alive, the burst
-// waiting and the random state are not saved: a loaded scene starts the emitter again (seed keeps its look).
+// The settings of an emitter, its simulation ("Cpu" or "Gpu", Cpu when missing), its texture by path, its
+// curves over life as lists of keys, its collision as {"tilemap": id, "layer": name, "colliders": mask,
+// "bounce": b, "friction": f, "lifeLost": l} (the tilemap and layer only when the tilemap is in the file),
+// and its sub-emitters as {"emitter": id, "trigger": name, "count": n} (one whose emitter is not in the file
+// is left out). The particles that are alive, the burst waiting and the random state are not saved: a loaded
+// scene starts the emitter again (seed keeps its look).
 template <>
 struct SceneCodec<ParticleEmitter> {
     using E = ParticleEmitter;
@@ -553,6 +554,7 @@ struct SceneCodec<ParticleEmitter> {
     static void write(JsonWriter& json, const E& value, const E& defaults, const SceneWriteContext& context) {
         putAsset(json, "texture", value.texture, context);
         putEnum(json, "blend", value.blend, defaults.blend, kBlendNames);
+        putEnum(json, "simulation", value.simulation, defaults.simulation, kParticleSimulationNames);
         putPlain(json, value, defaults, kRate, kEmitting, kMax, kLifetime, kLifetimeJitter, kSpeed,
                  kSpeedJitter, kDirection, kSpread, kSpawnArea, kGravity, kDrag, kStartSize, kEndSize,
                  kStartColor, kEndColor, kEmissive, kLayer, kSortDepth, kLocalSpace, kSeed, kStartAngle,
@@ -572,6 +574,9 @@ struct SceneCodec<ParticleEmitter> {
         }
         if (member == "blend") {
             return result(getEnum(value, target.blend, kBlendNames));
+        }
+        if (member == "simulation") {
+            return result(getEnum(value, target.simulation, kParticleSimulationNames));
         }
         if (member == "sizeOverLife") {
             return result(getCurve(value, target.sizeOverLife));

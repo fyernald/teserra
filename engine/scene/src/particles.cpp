@@ -1,11 +1,13 @@
 #include <teserra/scene/particles.hpp>
 
 #include <teserra/core/assert.hpp>
+#include <teserra/core/log.hpp>
 #include <teserra/core/profile.hpp>
 #include <teserra/ecs/system_context.hpp>
 #include <teserra/scene/accessibility.hpp>
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/render_components.hpp>
+#include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/tile_queries.hpp>
 #include <teserra/scene/tilemap.hpp>
 #include <teserra/scene/tileset.hpp>
@@ -275,21 +277,65 @@ f32 ParticleEmitter::largestSize() const noexcept {
     return std::ranges::max(sizeOverLife, {}, &CurveKey<f32>::value).value;
 }
 
+std::string_view gpuParticleLimit(const ParticleEmitter& emitter) noexcept {
+    const ParticleCollision& collision = emitter.collision;
+    if (!emitter.subEmitters.empty()) {
+        return "sub-emitters";
+    }
+    if (!emitter.localSpace && (!collision.tilemap.isNull() || collision.colliders != 0)) {
+        return "collision";
+    }
+    if (!emitter.localSpace && emitter.attractorInfluence != 0.0F) {
+        return "attractors";
+    }
+    if (!emitter.localSpace && emitter.windInfluence != 0.0F) {
+        return "wind";
+    }
+    if (emitter.swayAmplitude != 0.0F) {
+        return "sway";
+    }
+    if (emitter.snapToPixels) {
+        return "pixel snapping";
+    }
+    if (emitter.emissive) {
+        return "emissive";
+    }
+    if (!emitter.pendingSpawns.empty()) {
+        return "emitAt()";
+    }
+    return {};
+}
+
 void particleSystem(ecs::SystemContext& context) {
     TESERRA_PROFILE_FUNCTION();
-    const f32 dt = context.resource<const Time>().deltaSeconds();
+    const Time& time = context.resource<const Time>();
+    const f32 dt = time.deltaSeconds();
+    // Particles go to the GPU only in a scene the App renders with GPU particles (ADR-0043).
+    const RenderExtraction* const extraction = context.tryResource<const RenderExtraction>();
+    const bool gpu = extraction != nullptr && extraction->gpuParticles != nullptr;
     const Wind* const wind = context.tryResource<const Wind>();
     const Attractors attractors = placeAttractors(context);
     const AccessibilitySettings* const access = context.tryResource<const AccessibilitySettings>();
     // The player's share of the particles (#754): of the rate and of the bursts.
     const f32 share = access != nullptr ? std::clamp(access->particles, 0.0F, 1.0F) : 1.0F;
     for (auto [entity, emitter, global] : context.view<ParticleEmitter, const GlobalTransform>()) {
-        if (emitter.particles.capacity() < emitter.maxParticles) {
-            emitter.particles.reserve(emitter.maxParticles);
-        }
         if (emitter.random == 0) {
             const u32 seed = emitter.seed != 0 ? emitter.seed : (entity.index() * 0x9E3779B9U) ^ 0x2545F491U;
             emitter.random = seed != 0 ? seed : 1U;
+        }
+
+        // An emitter that asks for the GPU but uses a feature it lacks says so once, and runs on the CPU.
+        const std::string_view limit = gpuParticleLimit(emitter);
+        if (emitter.simulation == ParticleSimulation::Gpu && !limit.empty() && !emitter.warnedCpu) {
+            TESERRA_LOG_WARN(LogCategory::Scene,
+                             "Particle emitter {} runs on the CPU: GPU particles have no {} (ADR-0043)",
+                             entity, limit);
+            emitter.warnedCpu = true;
+        }
+        emitter.onGpu = gpu && emitter.simulation == ParticleSimulation::Gpu && limit.empty();
+        // A GPU emitter keeps its particles on the GPU, so its CPU storage is reserved only if it runs here.
+        if (!emitter.onGpu && emitter.particles.capacity() < emitter.maxParticles) {
+            emitter.particles.reserve(emitter.maxParticles);
         }
 
         const EmitterSpace space{.matrix = global.matrix, .local = emitter.localSpace};
@@ -364,6 +410,15 @@ void particleSystem(ecs::SystemContext& context) {
         // start at the origin of its space, which the extraction places with its matrix.
         const Vec2 origin = emitter.localSpace ? Vec2{0.0F} : Vec2{global.matrix[3]};
         const f32 turn = emitter.localSpace ? 0.0F : std::atan2(global.matrix[0][1], global.matrix[0][0]);
+        if (emitter.onGpu) {
+            // The extraction hands them to the emitter's pool; the GPU spawns what fits.
+            emitter.gpuSpawns = std::min(wanted, emitter.maxParticles);
+            emitter.gpuSeconds = dt;
+            nextRandom(emitter.random);
+            emitter.gpuSeed = emitter.random;
+            emitter.gpuFrame = time.frame();
+            continue; // no emitAt() waits (gpuParticleLimit())
+        }
         emit(emitter, origin, turn, wanted, space, birthFires);
         // Then the particles asked for at a place: emitAt() and the sub-emitters of the last update.
         for (const ParticleSpawn& asked : emitter.pendingSpawns) {
