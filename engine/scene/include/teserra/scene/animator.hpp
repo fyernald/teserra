@@ -29,6 +29,12 @@
 //
 // The players' events (clip events such as the moment a blow lands) go off as in any clip. Needs the assets
 // module (the clips are property clips and glTF animations).
+//
+// An Animator can take its definition from an animator file (`.tanimator`, animator_file.hpp) that reloads
+// while the game runs:
+//
+//   const auto file = app.assets().load<AnimatorFile>("assets://hero.tanimator");
+//   level.add<Animator>(hero, Animator{.source = file});
 
 #include <teserra/core/types.hpp>
 #include <teserra/ecs/entity.hpp>
@@ -49,6 +55,14 @@ class SystemContext;
 namespace teserra::scene {
 
 class SkeletalClip;
+
+/// The text of an animator file as an asset (`*.tanimator`), so that the registry reloads it when the file
+/// changes and `version()` tells that it did. An Animator with a `source` takes the definition that
+/// parseAnimatorDef() reads from it (see AnimatorFileLoader).
+struct AnimatorFile {
+    /// The text of the file, JSON.
+    std::string json;
+};
 
 /// The `from` of a transition that leaves every state.
 inline constexpr u32 kAnyAnimatorState = 0xFFFFFFFFU;
@@ -129,10 +143,19 @@ private:
 /// The animator of an entity: its definition, its parameters and its state.
 struct Animator { // NOLINT(bugprone-exception-escape): the implicit move of the parameters may allocate
     std::shared_ptr<const AnimatorDef> def{};
+    /// An animator file to take `def` from: the system reads it with the AnimatorContext's clips when it is
+    /// ready, and again when the file changes (hot reload). The animator stays in the state it is in when
+    /// the new definition has a state of that name, and starts that state's clips again; otherwise it
+    /// enters the first state. A file that does not read is logged and leaves `def` as it was.
+    assets::Asset<AnimatorFile> source{};
     /// What the game tells it: booleans, triggers, numbers.
     Variables parameters{};
     /// The current state (kAnyAnimatorState before the first update).
     u32 state = kAnyAnimatorState;
+    /// For the system: the version of `source` that `def` was read from.
+    u32 sourceVersion = 0;
+    /// For the system: whether `def` was read from `source` yet.
+    bool sourceRead = false;
 
     [[nodiscard]] std::string_view stateName() const noexcept {
         return def != nullptr && state < def->stateCount() ? std::string_view(def->states()[state].name)
@@ -153,6 +176,7 @@ inline constexpr std::string_view kAnimatorSystemName = "teserra.animator";
 /// to on the entity's AnimationPlayer and SkeletalPlayer (crossfading when the transition asks). A player the
 /// entity lacks is skipped; a player whose new state has no clip of its kind stops, and what it showed last
 /// stays. An entity with neither player is left alone.
+/// An Animator with a `source` first takes its definition from the file when that is new (AnimatorContext).
 /// Registered by Scene in Update, before the property and skeletal animation systems.
 void animatorSystem(ecs::SystemContext& context);
 

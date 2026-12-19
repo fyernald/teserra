@@ -1,6 +1,7 @@
 #include <teserra/scene/skeleton.hpp>
 
 #include <teserra/core/assert.hpp>
+#include <teserra/core/log.hpp>
 #include <teserra/core/profile.hpp>
 #include <teserra/ecs/events.hpp>
 #include <teserra/ecs/system_context.hpp>
@@ -194,6 +195,30 @@ bool animates(const SkeletalClip* clip, const GltfModel* model) noexcept {
     return clip != nullptr && model != nullptr && clip->model().isReady() && &clip->model().get() == model;
 }
 
+// Makes the clip of the animation that `player` names, from the model of its skeleton, when the model is
+// ready and the name or the loop changed since the last time.
+void makeNamedClip(SkeletalPlayer& player, const Skeleton& skeleton) {
+    if (player.animation.empty() || !skeleton.model.isReady() ||
+        (player.animation == player.madeFrom && player.loop == player.madeLoops)) {
+        return;
+    }
+    const bool renamed = player.animation != player.madeFrom;
+    const bool first = player.madeFrom.empty();
+    player.madeFrom = player.animation;
+    player.madeLoops = player.loop;
+    Result<SkeletalClip> made = SkeletalClip::make(skeleton.model, player.animation, player.loop);
+    if (!made) {
+        TESERRA_LOG_WARN(LogCategory::Scene, "A skeletal player was not given its animation: {}",
+                         made.error().message);
+        return;
+    }
+    player.clip = std::make_shared<const SkeletalClip>(std::move(*made));
+    player.dirty = true;
+    if (renamed && !first) {
+        player.play(); // another animation starts from its beginning
+    }
+}
+
 } // namespace
 
 void skeletalAnimationSystem(ecs::SystemContext& context) {
@@ -202,6 +227,7 @@ void skeletalAnimationSystem(ecs::SystemContext& context) {
     auto& finished = context.resource<ecs::Events<ClipFinished>>();
     auto& events = context.resource<ecs::Events<AnimationEvent>>();
     for (auto [entity, player, skeleton] : context.view<SkeletalPlayer, Skeleton>()) {
+        makeNamedClip(player, skeleton);
         const SkeletalClip* clip = player.clip.get();
         if (clip == nullptr) {
             continue;

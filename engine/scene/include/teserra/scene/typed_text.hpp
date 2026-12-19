@@ -17,6 +17,7 @@
 // renderer (Text).
 
 #include <teserra/core/types.hpp>
+#include <teserra/ecs/component_meta.hpp>
 #include <teserra/ecs/entity.hpp>
 #include <teserra/ecs/type_key.hpp>
 
@@ -82,3 +83,6 @@ void typedTextSystem(ecs::SystemContext& context);
 } // namespace teserra::scene
 
 TESERRA_COMPONENT(teserra::scene::TypedText, "TypedText");
+
+// What a scene file saves of a TypedText: the pace, not the text being typed or how far it got.
+TESERRA_FIELDS(teserra::scene::TypedText, charsPerSecond, punctuationPause, unscaled);
