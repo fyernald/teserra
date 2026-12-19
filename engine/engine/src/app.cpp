@@ -773,6 +773,9 @@ void App::loadLanguages() {
                                  bytes.error());
                 continue;
             }
+            if (const Result<platform::FileStamp> stamp = m_mounts->stamp(file)) {
+                m_languageFiles.push_back({.path = file, .stamp = *stamp});
+            }
             const std::string text(reinterpret_cast<const char*>(bytes->data()), bytes->size());
             if (const Result<void> added = m_localizer.addLanguage(text); !added) {
                 TESERRA_LOG_WARN(LogCategory::App, "The language file '{}' was not used: {}", file,
@@ -783,6 +786,32 @@ void App::loadLanguages() {
     m_localizer.setFallback(m_config.fallbackLanguage);
     m_localizer.setLanguage(m_config.language.empty() ? m_config.fallbackLanguage : m_config.language);
     m_consoleLanguage = m_appliedLanguage = m_localizer.language();
+}
+
+void App::reloadLanguages() {
+    if (!m_mounts.has_value()) {
+        return;
+    }
+    for (LanguageFile& file : m_languageFiles) {
+        const Result<platform::FileStamp> stamp = m_mounts->stamp(file.path);
+        if (!stamp || *stamp == file.stamp) {
+            continue;
+        }
+        file.stamp = *stamp; // a file that fails is not read again until it changes again
+        const Result<std::vector<std::byte>> bytes = m_mounts->readFile(file.path);
+        if (!bytes) {
+            TESERRA_LOG_WARN(LogCategory::App, "The language file '{}' cannot be read again: {}", file.path,
+                             bytes.error());
+            continue;
+        }
+        const std::string text(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+        if (const Result<void> added = m_localizer.addLanguage(text); !added) {
+            TESERRA_LOG_WARN(LogCategory::App, "The language file '{}' was not used, the old one stays: {}",
+                             file.path, added.error());
+        } else {
+            TESERRA_LOG_INFO(LogCategory::App, "Reloaded the language file '{}'", file.path);
+        }
+    }
 }
 
 void App::runConsoleFlags() {
@@ -1073,14 +1102,15 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
     if (m_paused) {
         return;
     }
-    if (m_config.hotReload.enabled && m_assets.has_value()) {
+    if (m_config.hotReload.enabled && (m_assets.has_value() || !m_languageFiles.empty())) {
         const std::chrono::nanoseconds now = m_platform->clock().now();
         if (now - m_lastReloadCheck >= m_config.hotReload.interval) {
             TESERRA_PROFILE_SCOPE("Assets hot reload");
             m_lastReloadCheck = now;
-            if (m_assets->reloadChanged() > 0) {
+            if (m_assets.has_value() && m_assets->reloadChanged() > 0) {
                 refreshReloadedScenes();
             }
+            reloadLanguages();
         }
     }
 #if TESERRA_WITH_DEBUG_UI
