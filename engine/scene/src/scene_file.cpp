@@ -505,6 +505,7 @@ SceneSchema SceneSchema::builtIn() {
 #if TESERRA_HAS_AUDIO
     registerAudioSceneComponents(schema);
 #endif
+    registerSkeletonSceneComponents(schema);
     return schema;
 }
 
