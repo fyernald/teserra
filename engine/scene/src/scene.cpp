@@ -254,6 +254,7 @@ Scene::Scene(std::string name)
     m_world.insertResource<PostProcess>();
     m_world.insertResource<UiFocus>();
     m_world.insertResource<UiWidgetState>();
+    m_world.insertResource<UiTooltipState>();
     ecs::addEvents<UiClicked>(m_world);
     ecs::addEvents<UiValueChanged>(m_world);
     ecs::addEvents<UiToggled>(m_world);
@@ -309,6 +310,18 @@ Scene::Scene(std::string name)
         .readsEvents<UiClicked>()
         .sendsEvents<UiDropdownChanged>()
         .after(kUiWidgetSystemName);
+    m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiTooltipSystemName), uiTooltipSystem)
+        .reads<UiTooltip>()
+        .reads<UiResolved>()
+        .reads<Parent>()
+        .writes<UiRect>()
+        .readsResource<UiScreen>()
+        .readsResource<UiSettings>()
+        .readsResource<UiPointer>()
+        .readsResource<UiFocus>()
+        .readsResource<Time>()
+        .writesResource<UiTooltipState>()
+        .after(kUiDropdownSystemName);
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kUiProgressSystemName), uiProgressSystem)
         .writes<UiProgressBar>()
         .readsResource<Time>();

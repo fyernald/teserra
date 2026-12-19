@@ -735,3 +735,143 @@ TEST_CASE("UI tabs: the panel of the tab that is on shows, and the others hide, 
     fixture.frame();
     CHECK_FALSE(fixture.level.world().get<UiRect>(stranger).visible);
 }
+
+// ---- tooltips (#592) --------------------------------------------------------------------------------------
+
+namespace {
+
+// A tip of `size` that the tooltip system shows and places.
+ecs::Entity tipOf(Fixture& fixture, Vec2 size) {
+    const ecs::Entity tip = fixture.level.spawn();
+    fixture.level.add<UiRect>(tip, UiRect::anchored({0.5F, 0.5F}, {0.0F, 0.0F}, size));
+    return tip;
+}
+
+bool shows(Fixture& fixture, ecs::Entity tip) {
+    return fixture.level.world().get<UiRect>(tip).visible;
+}
+
+} // namespace
+
+TEST_CASE(
+    "UI tooltips: the tip shows under its rect once the mouse has rested there, and hides when it leaves",
+    "[scene][ui][tooltips]") {
+    Fixture fixture;
+    const ecs::Entity button = fixture.button({100.0F, 100.0F});
+    const ecs::Entity tip = tipOf(fixture, {60.0F, 20.0F});
+    fixture.level.add<UiTooltip>(button, UiTooltip{.tip = tip, .delay = 0.5F});
+    fixture.level.time().advance(0.3F, 0.3F);
+    fixture.layout();
+
+    fixture.mouse({120.0F, 110.0F});
+    fixture.frame();
+    CHECK_FALSE(shows(fixture, tip));
+    fixture.frame();
+    CHECK_FALSE(shows(fixture, tip));
+    fixture.frame();
+    REQUIRE(shows(fixture, tip));
+    // Centered under the button, the gap below it, measured from the screen's bottom-left.
+    const UiRect& placed = fixture.level.world().get<UiRect>(tip);
+    CHECK(placed.anchorMin == Vec2{0.0F});
+    CHECK(placed.anchorMax == Vec2{0.0F});
+    CHECK(placed.pivot == Vec2{0.0F});
+    CHECK(placed.position.x == Approx(110.0F));
+    CHECK(placed.position.y == Approx(76.0F));
+    CHECK(placed.size == Vec2{60.0F, 20.0F});
+
+    // Moving on the same rect keeps it; leaving hides it, and coming back waits the delay again.
+    fixture.mouse({150.0F, 120.0F});
+    fixture.frame();
+    CHECK(shows(fixture, tip));
+    fixture.mouse({600.0F, 600.0F});
+    fixture.frame();
+    CHECK_FALSE(shows(fixture, tip));
+    fixture.mouse({120.0F, 110.0F});
+    fixture.frame();
+    CHECK_FALSE(shows(fixture, tip));
+}
+
+TEST_CASE(
+    "UI tooltips: a tip with no room under its rect goes over it, inside the screen and its parent rect",
+    "[scene][ui][tooltips]") {
+    Fixture fixture;
+    ecs::World& world = fixture.level.world();
+    // At the bottom-right corner: no room under, and centered it would stick out to the right.
+    const ecs::Entity corner = fixture.button({1250.0F, 5.0F}, {40.0F, 20.0F});
+    const ecs::Entity tip = tipOf(fixture, {100.0F, 30.0F});
+    fixture.level.add<UiTooltip>(corner, UiTooltip{.tip = tip, .delay = 0.0F});
+    // A tip inside a panel is placed from the panel's corner.
+    const ecs::Entity panel = fixture.level.spawn();
+    fixture.level.add<UiRect>(panel, UiRect::anchored({0.0F, 0.0F}, {200.0F, 300.0F}, {400.0F, 300.0F}));
+    const ecs::Entity inside = tipOf(fixture, {60.0F, 30.0F});
+    setParent(world, inside, panel);
+    const ecs::Entity middle = fixture.button({300.0F, 400.0F});
+    fixture.level.add<UiTooltip>(middle, UiTooltip{.tip = inside, .delay = 0.0F, .gap = 6.0F});
+    fixture.layout();
+
+    fixture.mouse({1260.0F, 10.0F});
+    fixture.frame();
+    REQUIRE(shows(fixture, tip));
+    CHECK(world.get<UiRect>(tip).position.x == Approx(1180.0F));
+    CHECK(world.get<UiRect>(tip).position.y == Approx(29.0F));
+    CHECK_FALSE(shows(fixture, inside));
+
+    fixture.mouse({320.0F, 420.0F});
+    fixture.frame();
+    CHECK_FALSE(shows(fixture, tip));
+    REQUIRE(shows(fixture, inside));
+    fixture.layout();
+    const Rect laidOut = world.get<UiResolved>(inside).rect;
+    CHECK(laidOut.position.x == Approx(310.0F));
+    CHECK(laidOut.position.y == Approx(364.0F));
+}
+
+TEST_CASE("UI tooltips: the keyboard focus shows the tip of its button, and a press or confirm hides it",
+          "[scene][ui][tooltips]") {
+    Fixture fixture;
+    const ecs::Entity left = fixture.button({100.0F, 400.0F});
+    const ecs::Entity right = fixture.button({300.0F, 400.0F});
+    // One tip shared by both buttons.
+    const ecs::Entity tip = tipOf(fixture, {60.0F, 20.0F});
+    fixture.level.add<UiTooltip>(left, UiTooltip{.tip = tip, .delay = 0.5F});
+    fixture.level.add<UiTooltip>(right, UiTooltip{.tip = tip, .delay = 0.5F});
+    fixture.level.time().advance(0.6F, 0.6F);
+    fixture.mouse({600.0F, 100.0F});
+    fixture.layout();
+    fixture.frame();
+
+    fixture.screen().navRight = true;
+    fixture.frame();
+    REQUIRE(fixture.focused() == left);
+    CHECK_FALSE(shows(fixture, tip));
+    fixture.frame();
+    REQUIRE(shows(fixture, tip));
+    CHECK(fixture.level.world().get<UiRect>(tip).position.x == Approx(110.0F));
+
+    // Confirm uses the button: the tip goes until the focus moves.
+    fixture.screen().confirm = true;
+    fixture.frame();
+    CHECK_FALSE(shows(fixture, tip));
+    fixture.frame();
+    CHECK_FALSE(shows(fixture, tip));
+    fixture.screen().navRight = true;
+    fixture.frame();
+    REQUIRE(fixture.focused() == right);
+    fixture.frame();
+    REQUIRE(shows(fixture, tip));
+    CHECK(fixture.level.world().get<UiRect>(tip).position.x == Approx(310.0F));
+
+    // The mouse moving hands the choice back to it: over nothing, no tip.
+    fixture.mouse({700.0F, 100.0F});
+    fixture.frame();
+    CHECK_FALSE(shows(fixture, tip));
+
+    // A press on the rect under the mouse hides its tip too.
+    fixture.mouse({120.0F, 410.0F});
+    fixture.frame();
+    fixture.frame();
+    REQUIRE(shows(fixture, tip));
+    fixture.screen().mousePressed = true;
+    fixture.frame();
+    CHECK_FALSE(shows(fixture, tip));
+}

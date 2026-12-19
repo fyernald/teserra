@@ -117,6 +117,21 @@ struct UiDropdownChanged {
     u32 selected = 0;
 };
 
+/// Shows another UI rect, its tip, while the mouse rests on this rect or the keyboard or gamepad focus is on
+/// it (docs/architecture/ecs.md#ui-containers, #592). Needs a UiRect; a rect that is not a button shows its
+/// tip to the mouse only. The tooltip system keeps the tip hidden the rest of the time and, while it shows,
+/// places it under this rect, or over it when there is no room under, inside the screen: it sets the tip's
+/// anchors, pivot and position and leaves its size. Several rects can share one tip.
+struct UiTooltip {
+    /// The rect shown. Its parent rect, if it has one, should not move or clip it: give it none, or a full
+    /// screen one, and a layer over the rest of the UI.
+    ecs::Entity tip{};
+    /// Seconds the mouse rests on the rect, or the focus stays on it, before the tip shows.
+    f32 delay = 0.5F;
+    /// UI units between the rect and its tip.
+    f32 gap = 4.0F;
+};
+
 /// A line of text the player types (docs/architecture/ecs.md#ui-text-input, #714). Needs a UiButton on the
 /// same entity for focus and the mouse. While it has the focus it edits with what the keyboard did
 /// (UiScreen::edit): typed text replaces the selection, backspace and delete remove it or a code point, left
@@ -204,6 +219,20 @@ struct UiNineSlice {
 [[nodiscard]] UiNineSlice uiNineSliceOf(const renderer::SpriteRegion& region,
                                         f32 unitsPerTexel = 1.0F) noexcept;
 
+/// What the tooltip system remembers between frames, a resource of every Scene.
+struct UiTooltipState {
+    /// The rect with a UiTooltip that the mouse or the focus is on, or null.
+    ecs::Entity target{};
+    /// Seconds `target` has had the mouse or the focus.
+    f32 rested = 0.0F;
+    /// A press or confirm on `target` hid its tip until the mouse or the focus moves to another rect.
+    bool dismissed = false;
+    /// The keyboard or gamepad moved last, not the mouse: the focus picks the target.
+    bool keyboard = false;
+    /// The mouse position of last frame, in window coordinates, to see the mouse move.
+    Vec2 lastMouse{0.0F};
+};
+
 /// The button the keyboard and gamepad act on, a resource of every Scene. Moved by navigation and by the
 /// mouse entering a button; set it to choose where a menu starts.
 struct UiFocus {
@@ -228,6 +257,8 @@ inline constexpr std::string_view kUiTextInputSystemName = "teserra.ui_text_inpu
 inline constexpr std::string_view kUiTabSystemName = "teserra.ui_tabs";
 /// The name the dropdown system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiDropdownSystemName = "teserra.ui_dropdowns";
+/// The name the tooltip system is registered under, to order a game's systems around it.
+inline constexpr std::string_view kUiTooltipSystemName = "teserra.ui_tooltips";
 
 /// Button states, clicks, sliders and focus navigation. Registered by Scene in PreUpdate after the pointer.
 void uiWidgetSystem(ecs::SystemContext& context);
@@ -246,6 +277,10 @@ void uiTabSystem(ecs::SystemContext& context);
 /// after the widget system.
 void uiDropdownSystem(ecs::SystemContext& context);
 
+/// Shows the tip of the UiTooltip rect the mouse has rested on, or the focus has stayed on, for its delay,
+/// and hides every other tip. Registered by Scene in PreUpdate, after the widget system.
+void uiTooltipSystem(ecs::SystemContext& context);
+
 /// The byte offset of the code point boundary before `index` in `text` (0 at the start) and the one after it
 /// (the size at the end): what the caret moves by. Bytes that are not UTF-8 count as one code point each.
 [[nodiscard]] usize previousCodePoint(std::string_view text, usize index) noexcept;
@@ -261,6 +296,7 @@ TESERRA_COMPONENT(teserra::scene::UiToggle, "UiToggle");
 TESERRA_COMPONENT(teserra::scene::UiToggleGroup, "UiToggleGroup");
 TESERRA_COMPONENT(teserra::scene::UiTabIndex, "UiTabIndex");
 TESERRA_COMPONENT(teserra::scene::UiTabPanel, "UiTabPanel");
+TESERRA_COMPONENT(teserra::scene::UiTooltip, "UiTooltip");
 TESERRA_COMPONENT(teserra::scene::UiToggled, "UiToggled");
 TESERRA_COMPONENT(teserra::scene::UiDropdown, "UiDropdown");
 TESERRA_COMPONENT(teserra::scene::UiDropdownList, "UiDropdownList");
@@ -275,6 +311,7 @@ TESERRA_COMPONENT(teserra::scene::UiProgressBar, "UiProgressBar");
 TESERRA_COMPONENT(teserra::scene::UiNineSlice, "UiNineSlice");
 TESERRA_COMPONENT(teserra::scene::UiFocus, "UiFocus");
 TESERRA_COMPONENT(teserra::scene::UiWidgetState, "UiWidgetState");
+TESERRA_COMPONENT(teserra::scene::UiTooltipState, "UiTooltipState");
 
 // What a scene file saves of the widgets: what a designer sets. The state they move through while the game
 // runs (UiButton::state, the trail and hold of a progress bar) is not saved.
@@ -286,6 +323,7 @@ TESERRA_FIELDS(teserra::scene::UiToggleGroup, group);
 TESERRA_FIELDS(teserra::scene::UiTextInput, text, maxChars, placeholder);
 TESERRA_FIELDS(teserra::scene::UiTabIndex, index);
 TESERRA_FIELDS(teserra::scene::UiTabPanel, group, index);
+TESERRA_FIELDS(teserra::scene::UiTooltip, tip, delay, gap);
 // A dropdown is saved closed.
 TESERRA_FIELDS(teserra::scene::UiDropdown, selected);
 TESERRA_FIELDS(teserra::scene::UiDropdownList, dropdown);
