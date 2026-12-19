@@ -18,8 +18,9 @@ struct NavMeshDebugStyle {
     Color outline{.r = 0.25F, .g = 0.6F, .b = 1.0F, .a = 1.0F};
     /// The portals: the stretch of edge two polygons share, where a way crosses from one to the other.
     Color portal{.r = 1.0F, .g = 0.85F, .b = 0.2F, .a = 1.0F};
-    /// The cross on each polygon's center; a size of 0 draws none.
+    /// The cross on each polygon's center.
     Color center{.r = 0.6F, .g = 0.6F, .b = 0.65F, .a = 1.0F};
+    /// The size of that cross in world units; 0 draws none.
     f32 centerSize = 0.1F;
     /// The height the mesh is drawn at.
     f32 z = 0.0F;
