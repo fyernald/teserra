@@ -9,6 +9,7 @@
 #include <array>
 #include <chrono>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -25,8 +26,10 @@ namespace {
 class TempFolder {
 public:
     TempFolder() {
-        m_path = fs::temp_directory_path() / "teserra_crash_bundle_test";
-        fs::remove_all(m_path);
+        // A unique name: each test case is its own ctest process, and they run in parallel under ctest -j.
+        m_path = fs::temp_directory_path() /
+                 std::format("teserra_crash_bundle_test-{}",
+                             std::chrono::steady_clock::now().time_since_epoch().count());
         fs::create_directories(m_path);
     }
     TempFolder(const TempFolder&) = delete;

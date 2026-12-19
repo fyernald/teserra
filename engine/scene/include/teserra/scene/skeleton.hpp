@@ -34,6 +34,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -136,6 +137,13 @@ void poseJoints(const assets::GltfModel& model, std::span<const JointPose> pose,
 struct SkeletalPlayer {
     /// The clip that plays; null plays nothing and leaves the pose alone.
     std::shared_ptr<const SkeletalClip> clip{};
+    /// The name of a glTF animation of the skeleton's model to play, instead of a `clip` made in code (#868):
+    /// the skeletal animation system makes the clip once the model is ready, and again when the name (or
+    /// `loop`) changes, so a scene file can say what plays. A new name starts the animation over; a name the
+    /// model does not have is logged once and leaves the clip as it was. Empty leaves `clip` to the game.
+    std::string animation{};
+    /// Whether the clip made from `animation` loops.
+    bool loop = true;
     /// Seconds into the clip.
     f32 time = 0.0F;
     /// Multiplies the scene's game time; negative plays backwards.
@@ -183,6 +191,10 @@ struct SkeletalPlayer {
         play();
     }
 
+    /// For the system: the animation that `clip` was last made from, and whether it loops.
+    std::string madeFrom{};
+    /// For the system: whether the clip made from `animation` looped.
+    bool madeLoops = true;
     /// For the system: a seek or a clip that was not shown yet.
     bool dirty = true;
     /// For the system: whether the clip began, so that its events at time 0 go off once.

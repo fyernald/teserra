@@ -7,7 +7,6 @@
 #include <teserra/scene/ui.hpp>
 
 #include <algorithm>
-#include <array>
 
 namespace teserra::scene {
 
@@ -15,31 +14,20 @@ namespace {
 
 // Deeper than any hierarchy the transform system accepts, so a cycle that was not asserted away ends.
 constexpr int kMaxAncestors = 64;
-// How many sprites one text is measured against: more layers than that are not stacked.
-constexpr usize kMaxLayers = 8;
 
 // The color behind the text of `entity`: the sprites on it and above it that can serve as a background
-// (visible, and opaque enough), the nearest on top, blended over `base`. The walk ends at the first sprite
-// that is opaque, as nothing under it shows.
+// (visible, and opaque enough), the nearest on top, blended over `base`.
 Color backgroundOf(ecs::World& world, ecs::Entity entity, f32 minAlpha, Color base) {
-    std::array<Color, kMaxLayers> layers{};
-    usize count = 0;
-    for (int step = 0; step < kMaxAncestors && !entity.isNull() && count < kMaxLayers; ++step) {
+    Backdrop backdrop(minAlpha);
+    for (int step = 0; step < kMaxAncestors && !entity.isNull(); ++step) {
         const SpriteRenderer* sprite = world.tryGet<SpriteRenderer>(entity);
-        if (sprite != nullptr && sprite->visible && sprite->tint.a >= minAlpha) {
-            layers[count++] = sprite->tint;
-            if (sprite->tint.a >= 1.0F) {
-                break;
-            }
+        if (sprite != nullptr && !backdrop.add(sprite->visible, sprite->tint)) {
+            break;
         }
         const Parent* parent = world.tryGet<Parent>(entity);
         entity = parent != nullptr ? parent->entity : ecs::Entity{};
     }
-    Color result = base;
-    for (usize index = count; index > 0; --index) {
-        result = compositeOver(layers[index - 1], result);
-    }
-    return result;
+    return backdrop.over(base);
 }
 
 } // namespace
@@ -53,6 +41,23 @@ f32 contrastRatio(Color a, Color b) noexcept {
     const f32 first = relativeLuminance(a);
     const f32 second = relativeLuminance(b);
     return (std::max(first, second) + 0.05F) / (std::min(first, second) + 0.05F);
+}
+
+Color Backdrop::over(Color base) const noexcept {
+    Color result = base;
+    for (usize index = m_count; index > 0; --index) {
+        result = compositeOver(m_layers[index - 1], result);
+    }
+    return result;
+}
+
+Color highContrastTextColor(Color text, Color background, f32 minRatio) noexcept {
+    if (contrastRatio(text, background) >= minRatio) {
+        return text;
+    }
+    const Color black{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = text.a};
+    const Color white{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = text.a};
+    return contrastRatio(black, background) >= contrastRatio(white, background) ? black : white;
 }
 
 Color compositeOver(Color top, Color bottom) noexcept {

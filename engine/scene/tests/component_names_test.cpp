@@ -3,6 +3,7 @@
 
 #include <teserra/ecs/disabled.hpp>
 #include <teserra/scene/animator.hpp>
+#include <teserra/scene/bone_attachment.hpp>
 #include <teserra/scene/camera_blend.hpp>
 #include <teserra/scene/camera_follow.hpp>
 #include <teserra/scene/camera_shake.hpp>
@@ -16,6 +17,7 @@
 #include <teserra/scene/property_animation.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/scene_file.hpp>
+#include <teserra/scene/skeleton.hpp>
 #include <teserra/scene/sprite_animation.hpp>
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/tilemap.hpp>
@@ -47,13 +49,13 @@ struct SavedComponents {
 };
 
 using Saved =
-    SavedComponents<Transform, Parent, AnimationPlayer, Animator, renderer::Camera, CameraFollow,
-                    CameraLimits, CameraZoom, CameraShake, CameraTransition, CameraBlend, ParallaxLayer,
-                    SpriteRenderer, SpriteAnimation, Collider, Tilemap, TilemapRenderer, Text,
-                    ParticleEmitter, ParticleAttractor, PointLight2D, ecs::Disabled, UiRect, UiContainer,
-                    UiLayoutItem, UiScroll, UiButton, UiSlider, UiProgressBar, UiNineSlice, UiToggle,
-                    UiToggleGroup, UiTextInput, UiTabIndex, UiTabPanel, UiDropdown, UiDropdownList,
-                    UiDropdownOption, UiTooltip, UiModal, UiDraggable, UiDropTarget>;
+    SavedComponents<Transform, Parent, Skeleton, BoneAttachment, SkeletalPlayer, AnimationPlayer, Animator,
+                    renderer::Camera, CameraFollow, CameraLimits, CameraZoom, CameraShake, CameraTransition,
+                    CameraBlend, ParallaxLayer, SpriteRenderer, SpriteAnimation, Collider, Tilemap,
+                    TilemapRenderer, Text, ParticleEmitter, ParticleAttractor, PointLight2D, ecs::Disabled,
+                    UiRect, UiContainer, UiLayoutItem, UiScroll, UiButton, UiSlider, UiProgressBar,
+                    UiNineSlice, UiToggle, UiToggleGroup, UiTextInput, UiTabIndex, UiTabPanel, UiDropdown,
+                    UiDropdownList, UiDropdownOption, UiTooltip, UiModal, UiDraggable, UiDropTarget>;
 
 } // namespace
 

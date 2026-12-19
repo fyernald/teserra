@@ -9,6 +9,7 @@
 #include <teserra/renderer/camera_data.hpp>
 #include <teserra/renderer/chunk_mesh_cache.hpp>
 #include <teserra/renderer/frame_packet.hpp>
+#include <teserra/renderer/gpu_particles.hpp>
 #include <teserra/renderer/renderer.hpp>
 #include <teserra/renderer/text_layout.hpp>
 #include <teserra/scene/render_components.hpp>
@@ -61,6 +62,10 @@ struct RenderExtraction {
     usize culledLights = 0;
     /// Visible skinned models (SkinnedMeshRenderer) left out this frame because they were outside every view.
     usize culledMeshes = 0;
+
+    /// The GPU particle pools of the scene's emitters (ParticleSimulation::Gpu), set by the App when its
+    /// renderer draws GPU particles; without it, every emitter runs on the CPU.
+    renderer::GpuParticlePoolCache* gpuParticles = nullptr;
 
     /// Where tilemap chunks are built, set by the App (its renderer's device); without one, tilemaps are not
     /// extracted.
