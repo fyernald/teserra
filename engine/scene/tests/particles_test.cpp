@@ -1,6 +1,6 @@
 // Particles (#408): emission by rate and burst, lifetimes, the cap, motion, world and local space, the same
 // sequence for the same seed, extraction into sprite items, and no allocation in steady state. Turning, sway,
-// wind and pixel snapping (#457).
+// wind and pixel snapping (#457). Sub-emitters and emitAt() (#595).
 
 #include <teserra/scene/particles.hpp>
 
@@ -490,6 +490,135 @@ TEST_CASE("Particles: the accessibility share scales the rate and the bursts",
 
     // The preset keeps a quarter.
     CHECK(AccessibilitySettings::reducedMotion().particles == 0.25F);
+}
+
+TEST_CASE("Particles: a death sub-emitter emits where each particle dies, on the next update",
+          "[scene][particles][sub_emitter]") {
+    Fixture fixture;
+    const ecs::Entity sparks = fixture.addEmitter(
+        ParticleEmitter{.rate = 0.0F, .maxParticles = 100, .lifetime = 10.0F, .speed = 0.0F}, Vec3{0.0F});
+    const ecs::Entity rocket = fixture.addEmitter(
+        ParticleEmitter{
+            .rate = 0.0F,
+            .lifetime = 0.25F,
+            .speed = 0.0F,
+            .subEmitters = {{.emitter = sparks, .trigger = SubEmitterTrigger::Death, .count = 4}}},
+        Vec3{2.0F, 1.0F, 0.0F});
+    fixture.emitter(rocket).burst(3);
+    fixture.step(); // born
+    fixture.step(); // age 0.1
+    fixture.step(); // age 0.2
+    CHECK(fixture.emitter(sparks).live().empty());
+    fixture.step(); // age 0.3: they die, and the sparks are told
+    CHECK(fixture.emitter(rocket).live().empty());
+    CHECK(fixture.emitter(sparks).live().empty());
+    fixture.step(); // the sparks emit 4 for each
+    REQUIRE(fixture.emitter(sparks).live().size() == 12);
+    for (const Particle& particle : fixture.emitter(sparks).live()) {
+        CHECK(particle.position.x == Approx(2.0F));
+        CHECK(particle.position.y == Approx(1.0F));
+    }
+    fixture.step(); // nothing more
+    CHECK(fixture.emitter(sparks).live().size() == 12);
+}
+
+TEST_CASE("Particles: a birth sub-emitter emits where each particle is born",
+          "[scene][particles][sub_emitter]") {
+    Fixture fixture;
+    const ecs::Entity trail = fixture.addEmitter(
+        ParticleEmitter{.rate = 0.0F, .maxParticles = 100, .lifetime = 10.0F, .speed = 0.0F}, Vec3{0.0F});
+    const ecs::Entity source = fixture.addEmitter(
+        ParticleEmitter{.rate = 0.0F,
+                        .lifetime = 10.0F,
+                        .speed = 0.0F,
+                        .subEmitters = {{.emitter = trail, .trigger = SubEmitterTrigger::Birth, .count = 3}}},
+        Vec3{-4.0F, 0.0F, 0.0F});
+    fixture.emitter(source).burst(2);
+    fixture.step();
+    CHECK(fixture.emitter(source).live().size() == 2);
+    fixture.step();
+    REQUIRE(fixture.emitter(trail).live().size() == 6);
+    CHECK(fixture.emitter(trail).live().front().position.x == Approx(-4.0F));
+    fixture.step();
+    CHECK(fixture.emitter(trail).live().size() == 6); // births only: the two live ones fire no more
+}
+
+TEST_CASE("Particles: emitAt emits at a place in the world, by the accessibility share",
+          "[scene][particles][sub_emitter]") {
+    Fixture fixture;
+    const ecs::Entity puff = fixture.addEmitter(
+        ParticleEmitter{.rate = 0.0F, .maxParticles = 100, .lifetime = 10.0F, .speed = 0.0F}, Vec3{1.0F});
+    fixture.emitter(puff).emitAt({-3.0F, 2.0F}, 5);
+    fixture.step();
+    REQUIRE(fixture.emitter(puff).live().size() == 5);
+    CHECK(fixture.emitter(puff).live().back().position == Vec2{-3.0F, 2.0F});
+    CHECK(fixture.emitter(puff).pendingSpawns.empty());
+
+    fixture.level.world().resource<AccessibilitySettings>().particles = 0.5F;
+    fixture.emitter(puff).emitAt({0.0F, 0.0F}, 4);
+    fixture.step();
+    CHECK(fixture.emitter(puff).live().size() == 7);
+}
+
+TEST_CASE("Particles: a local-space emitter takes a sub-emitter's place into its own space",
+          "[scene][particles][sub_emitter]") {
+    Fixture fixture;
+    const ecs::Entity ring = fixture.addEmitter(
+        ParticleEmitter{.rate = 0.0F, .lifetime = 10.0F, .speed = 0.0F, .localSpace = true},
+        Vec3{5.0F, 0.0F, 0.0F});
+    fixture.emitter(ring).emitAt({2.0F, 1.0F}, 1);
+    fixture.step();
+    REQUIRE(fixture.emitter(ring).live().size() == 1);
+    CHECK(fixture.emitter(ring).live().front().position.x == Approx(-3.0F));
+    CHECK(fixture.emitter(ring).live().front().position.y == Approx(1.0F));
+}
+
+TEST_CASE("Particles: an emitter that names itself grows one step an update, up to its cap",
+          "[scene][particles][sub_emitter]") {
+    Fixture fixture;
+    const ecs::Entity chain = fixture.addEmitter(
+        ParticleEmitter{.rate = 0.0F, .maxParticles = 8, .lifetime = 0.05F, .speed = 0.0F});
+    fixture.emitter(chain).subEmitters = {
+        {.emitter = chain, .trigger = SubEmitterTrigger::Death, .count = 2}};
+    fixture.emitter(chain).burst(1);
+    fixture.step(); // 1 born
+    CHECK(fixture.emitter(chain).live().size() == 1);
+    fixture.step(); // it dies; 2 wait
+    CHECK(fixture.emitter(chain).live().empty());
+    fixture.step(); // 2 born
+    CHECK(fixture.emitter(chain).live().size() == 2);
+    fixture.step(); // they die; 4 wait
+    fixture.step();
+    CHECK(fixture.emitter(chain).live().size() == 4);
+    fixture.step();
+    fixture.step(); // 8 wanted, 8 fit
+    CHECK(fixture.emitter(chain).live().size() == 8);
+    fixture.step();
+    fixture.step(); // 16 wanted, the cap keeps 8
+    CHECK(fixture.emitter(chain).live().size() == 8);
+}
+
+TEST_CASE(
+    "Particles: a sub-emitter without an emitter does nothing, and one that cannot emit does not pile up",
+    "[scene][particles][sub_emitter]") {
+    Fixture fixture;
+    // An emitter without a transform is not simulated, so what reaches it waits; never more than its cap.
+    const ecs::Entity idle = fixture.level.spawn();
+    fixture.level.add<ParticleEmitter>(idle, ParticleEmitter{.maxParticles = 4});
+    const ecs::Entity nothing = fixture.level.spawn();
+    const ecs::Entity source = fixture.addEmitter(ParticleEmitter{
+        .rate = 100.0F,
+        .lifetime = 10.0F,
+        .speed = 0.0F,
+        .subEmitters = {{.emitter = idle, .trigger = SubEmitterTrigger::Birth, .count = 1},
+                        {.emitter = nothing, .trigger = SubEmitterTrigger::Birth, .count = 1},
+                        {.emitter = ecs::Entity{}, .trigger = SubEmitterTrigger::Birth, .count = 1}}});
+    for (int i = 0; i < 5; ++i) {
+        fixture.step();
+    }
+    CHECK(fixture.emitter(source).live().size() == 50);
+    CHECK(fixture.emitter(source).fired.empty());
+    CHECK(fixture.emitter(idle).pendingSpawns.size() == 4);
 }
 
 TEST_CASE("Particles: curves over life set their size, color and speed", "[scene][particles][curve]") {
