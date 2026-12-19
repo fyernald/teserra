@@ -6,6 +6,7 @@ teserra_add_test(renderer
         camera_test.cpp
         chunk_mesh_cache_test.cpp
         debug_draw_test.cpp
+        gpu_particles_test.cpp
         material_test.cpp
         post_process_test.cpp
         renderer_test.cpp

@@ -499,12 +499,14 @@ SceneSchema SceneSchema::builtIn() {
     schema.add<UiContainer>();
     schema.add<UiLayoutItem>();
     schema.add<UiScroll>();
+    registerAnimationSceneComponents(schema);
 #if TESERRA_HAS_RENDERER
     registerRenderSceneComponents(schema);
 #endif
 #if TESERRA_HAS_AUDIO
     registerAudioSceneComponents(schema);
 #endif
+    registerSkeletonSceneComponents(schema);
     return schema;
 }
 

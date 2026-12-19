@@ -60,11 +60,11 @@ This adds a pipeline kind, a pass kind and two buffer abilities to the RHI. It d
 
 ### 3. How the GPU path works
 
-- **Data.** Each GPU emitter owns a pool of `maxParticles` slots in GPU-only storage buffers:
-  - position and velocity, two `vec4`;
-  - age, lifetime, seed and size, one `vec4`.
+- **Data.** Each GPU emitter owns a pool of `maxParticles` slots in GPU-only storage buffers, one `vec4` a particle in each:
+  - position and velocity;
+  - age, lifetime, angle and spin.
 
-  That is 48 bytes a particle, or 48 MB for one million. A free list (an index stack with an atomic counter) and an alive list (double-buffered, with an atomic counter) sit beside the pool. The alive counter is laid out as `drawIndirect` arguments, so the CPU never learns how many particles live.
+  That is 32 bytes a particle, or 32 MB for one million. Each array is its own buffer, so one binding sees at most 16 MB for a million particles, within the guaranteed `maxStorageBufferRange` of 16 MiB; a pool holds at most 1,048,576 particles. Size and color come from the curves, not from the particle. (The first draft had a third `vec4` of seed and size, 48 bytes; the CPU path has no per-particle size or color, so nothing needs it.) A free list (an index stack with an atomic counter) and an alive list (double-buffered, with an atomic counter) sit beside the pool. The alive counter is laid out as `drawIndirect` arguments, so the CPU never learns how many particles live.
 - **CPU work per frame.** The particle system advances emission time as it does now, and writes one small uniform block per GPU emitter: spawn count, transform, ranges, forces, curve table offsets and a random seed. This is constant work per emitter, whatever its particle count.
 - **Compute work per frame.** One compute pass for all GPU emitters, recorded by the renderer before the sprite pass, in three dispatches:
   1. **Emit** pops free slots and initializes new particles.

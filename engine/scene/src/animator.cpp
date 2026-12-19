@@ -1,9 +1,11 @@
 #include <teserra/scene/animator.hpp>
 
 #include <teserra/core/assert.hpp>
+#include <teserra/core/log.hpp>
 #include <teserra/core/profile.hpp>
 #include <teserra/ecs/events.hpp>
 #include <teserra/ecs/system_context.hpp>
+#include <teserra/scene/animator_file.hpp>
 #include <teserra/scene/skeleton.hpp>
 
 #include <algorithm>
@@ -119,14 +121,51 @@ bool endedOrIdle(const Player* player) noexcept {
 
 } // namespace
 
+namespace {
+
+// Takes the definition from the animator's file if it loaded or changed since the last time, and keeps the
+// one that plays if the file does not read. True when the animator went on into a state of the new
+// definition (so that its clips start again).
+bool refreshFromSource(Animator& animator, const AnimatorContext& tables) {
+    if (!animator.source.isReady() ||
+        (animator.sourceRead && animator.source.version() == animator.sourceVersion)) {
+        return false;
+    }
+    static const AnimatorClips kNoClips;
+    static const SkeletalClips kNoSkeletalClips;
+    animator.sourceRead = true;
+    animator.sourceVersion = animator.source.version();
+    Result<AnimatorDef> read =
+        parseAnimatorDef(animator.source.get().json, tables.clips != nullptr ? *tables.clips : kNoClips,
+                         tables.skeletalClips != nullptr ? *tables.skeletalClips : kNoSkeletalClips);
+    if (!read) {
+        TESERRA_LOG_WARN(LogCategory::Scene, "An animator file was not used: {}", read.error().message);
+        return false;
+    }
+    const std::string current(animator.stateName());
+    animator.def = std::make_shared<const AnimatorDef>(std::move(*read));
+    animator.state = current.empty() ? kAnyAnimatorState : animator.def->find(current);
+    return animator.state != kAnyAnimatorState;
+}
+
+} // namespace
+
 void animatorSystem(ecs::SystemContext& context) {
     TESERRA_PROFILE_FUNCTION();
+    const AnimatorContext& tables = context.resource<const AnimatorContext>();
     for (auto [entity, animator] : context.view<Animator>()) {
+        const bool restart = refreshFromSource(animator, tables);
         const AnimatorDef* def = animator.def.get();
         AnimationPlayer* properties = context.tryGet<AnimationPlayer>(entity);
         SkeletalPlayer* skeletal = context.tryGet<SkeletalPlayer>(entity);
         if (def == nullptr || def->stateCount() == 0 || (properties == nullptr && skeletal == nullptr)) {
             continue;
+        }
+        if (restart) {
+            // The state is still there, in the new definition: its clips may have changed.
+            const AnimatorState& state = def->states()[animator.state];
+            start(properties, state.clip, state.speed, 0.0F);
+            start(skeletal, state.skeletalClip, state.speed, 0.0F);
         }
         if (animator.state == kAnyAnimatorState) {
             animator.state = 0;
