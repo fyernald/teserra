@@ -15,6 +15,7 @@
 #include <teserra/scene/tilemap.hpp>
 #include <teserra/scene/tileset.hpp>
 #include <teserra/scene/transform.hpp>
+#include <teserra/scene/typed_text.hpp>
 #include <teserra/scene/ui.hpp>
 #include <teserra/scene/ui_widgets.hpp>
 #include <teserra/test/log_capture.hpp>
@@ -343,10 +344,11 @@ TEST_CASE("A tilemap file with a bad chunk loads the good ones and counts the ba
 TEST_CASE("The components of sprites, particles and the interface are in the built-in schema",
           "[scene][scene_file][render]") {
     const SceneSchema schema = SceneSchema::builtIn();
-    for (const char* name : {"SpriteAnimation", "ParticleEmitter", "UiRect", "UiContainer", "UiLayoutItem",
-                             "UiScroll", "UiButton", "UiSlider", "UiProgressBar", "UiNineSlice", "UiDropdown",
-                             "UiDropdownList", "UiDropdownOption", "UiTooltip", "UiScrollBar", "UiTextFit",
-                             "UiModal", "UiDraggable", "UiDropTarget"}) {
+    for (const char* name :
+         {"SpriteAnimation", "TypedText",  "ParticleEmitter", "UiRect",           "UiContainer",
+          "UiLayoutItem",    "UiScroll",   "UiButton",        "UiSlider",         "UiProgressBar",
+          "UiNineSlice",     "UiDropdown", "UiDropdownList",  "UiDropdownOption", "UiTooltip",
+          "UiScrollBar",     "UiTextFit",  "UiModal",         "UiDraggable",      "UiDropTarget"}) {
         CHECK(schema.find(name) != nullptr);
     }
     // What a scene does not save, and why (docs/architecture/ecs.md#scene-files): derived or running state.
@@ -437,6 +439,7 @@ TEST_CASE("A particle emitter round trips its settings and starts again", "[scen
     emitter.seed = 77;
     emitter.windInfluence = 0.25F;
     emitter.attractorInfluence = 0.5F;
+    emitter.simulation = ParticleSimulation::Gpu;
     emitter.sizeOverLife = {{.time = 0.0F, .value = 0.1F, .ease = Ease::QuadOut},
                             {.time = 1.0F, .value = 0.0F}};
     emitter.colorOverLife = {{.time = 0.25F, .value = {.r = 1.0F, .g = 0.5F, .b = 0.0F, .a = 1.0F}}};
@@ -448,6 +451,7 @@ TEST_CASE("A particle emitter round trips its settings and starts again", "[scen
     CHECK(saved.find("pendingBurst") == std::string::npos);
     CHECK(saved.find("\"emissive\"") == std::string::npos); // a default
     CHECK(saved.find("\"ease\": \"QuadOut\"") != std::string::npos);
+    CHECK(saved.find("\"simulation\": \"Gpu\"") != std::string::npos);
     CHECK(saved.find("speedOverLife") == std::string::npos); // no keys
 
     ecs::World loaded;
@@ -464,6 +468,7 @@ TEST_CASE("A particle emitter round trips its settings and starts again", "[scen
     CHECK(back.seed == 77);
     CHECK(back.windInfluence == 0.25F);
     CHECK(back.attractorInfluence == 0.5F);
+    CHECK(back.simulation == ParticleSimulation::Gpu);
     REQUIRE(back.sizeOverLife.size() == 2);
     CHECK(back.sizeOverLife[0].value == 0.1F);
     CHECK(back.sizeOverLife[0].ease == Ease::QuadOut);
@@ -883,6 +888,32 @@ TEST_CASE("A container, its scroll and its items round trip, with the kind and t
     });
     CHECK(sawGrid);
     CHECK(sawItem);
+    CHECK(write(loaded) == saved);
+}
+
+TEST_CASE("A typed text round trips with its pace, not the text it is typing",
+          "[scene][scene_file][render]") {
+    ecs::World world;
+    const ecs::Entity box = world.create();
+    TypedText typed{.charsPerSecond = 12.0F, .punctuationPause = 0.5F, .unscaled = false};
+    typed.show("Hello there.");
+    world.add<TypedText>(box, std::move(typed));
+    const std::string saved = write(world);
+
+    ecs::World loaded;
+    CHECK(read(loaded, saved).skippedMembers == 0);
+    ecs::Entity back;
+    loaded.forEachEntity([&](ecs::Entity entity) {
+        if (loaded.has<TypedText>(entity)) {
+            back = entity;
+        }
+    });
+    REQUIRE_FALSE(back.isNull());
+    const TypedText& again = loaded.get<TypedText>(back);
+    CHECK(again.charsPerSecond == 12.0F);
+    CHECK(again.punctuationPause == 0.5F);
+    CHECK_FALSE(again.unscaled);
+    CHECK(again.text().empty()); // the text is the game's to show
     CHECK(write(loaded) == saved);
 }
 

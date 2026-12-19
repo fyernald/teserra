@@ -143,6 +143,12 @@ private:
     std::vector<u32> m_bucketPolygons;
 };
 
+/// Whether the straight line from `from` to `to` stays on `mesh`, so an agent can walk it: `from` is on the
+/// mesh, and the line passes from polygon to polygon through their portals up to `to`. False from a point
+/// off the mesh or to one off it, and for a line that crosses a wall. The mesh's own radius already keeps
+/// the line clear of the walls; this does not widen it. Looks at the polygons along the line only.
+[[nodiscard]] bool lineOfSight(const NavMesh& mesh, Vec2 from, Vec2 to);
+
 /// What NavMeshPathFinder::find() may do.
 struct NavMeshPathOptions {
     /// Gives up after expanding this many polygons; 0 is no limit.

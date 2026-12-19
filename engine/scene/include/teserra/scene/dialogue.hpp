@@ -24,12 +24,15 @@
 //
 // Needs the assets module (JSON).
 
+#include <teserra/assets/asset_registry.hpp>
 #include <teserra/core/result.hpp>
 #include <teserra/core/types.hpp>
 #include <teserra/scene/variables.hpp>
 
+#include <array>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -103,6 +106,32 @@ public:
 private:
     std::vector<DialogueNode> m_nodes;
     u32 m_start = kDialogueEnd;
+};
+
+/// A dialogue file as an asset (#849): the parsed conversation, so that the registry loads it, reloads it
+/// when the file changes and `version()` tells that it did. Make a DialogueRunner from `definition`; a runner
+/// that already walks the old definition finishes it, and the next one walks the new.
+struct DialogueFile {
+    /// The conversation, shared with the runners that walk it.
+    std::shared_ptr<const DialogueDef> definition;
+};
+
+/// Loads dialogue files (`.tdialogue`) as DialogueFile assets. Registered by registerSceneAssetLoaders().
+class DialogueFileLoader final : public assets::AssetLoader<DialogueFile> {
+public:
+    /// The name of the asset type in logs.
+    [[nodiscard]] std::string_view typeName() const override { return "DialogueFile"; }
+    /// The file extensions it loads: `tdialogue`.
+    [[nodiscard]] std::span<const std::string_view> extensions() const override { return kExtensions; }
+    /// Parses a dialogue file; an error names the node that is wrong.
+    [[nodiscard]] Result<DialogueFile> load(assets::AssetLoadContext& context,
+                                            std::span<const std::byte> bytes) override;
+    /// Hot reload: a changed file replaces the definition; a file that is not a good dialogue leaves the old.
+    [[nodiscard]] Result<void> reload(assets::AssetLoadContext& context, std::span<const std::byte> bytes,
+                                      DialogueFile& asset) override;
+
+private:
+    static constexpr std::array<std::string_view, 1> kExtensions{"tdialogue"};
 };
 
 /// What a UI shows now.

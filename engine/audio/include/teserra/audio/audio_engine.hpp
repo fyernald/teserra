@@ -118,6 +118,23 @@ struct VoiceInfo {
     f32 length = 0.0F;
 };
 
+/// The settings of a bus's compressor (#833, part of #593), for AudioEngine::setBusCompressor().
+struct CompressorSettings {
+    /// The level over which the sound is turned down, in dB (0 is full scale).
+    f32 thresholdDb = -18.0F;
+    /// How much of the part over the threshold is cut: 4 is 4 : 1. 1 or less is off.
+    f32 ratio = 1.0F;
+    /// How long the reduction takes to come in, in seconds.
+    f32 attackSeconds = 0.01F;
+    /// How long it takes to let go, in seconds.
+    f32 releaseSeconds = 0.1F;
+    /// A gain added after the reduction, in dB.
+    f32 makeupDb = 0.0F;
+
+    /// Whether every setting is the same.
+    friend constexpr bool operator==(const CompressorSettings&, const CompressorSettings&) = default;
+};
+
 /// Mixes voices into the sound device, or offline for render(). miniaudio does the mixing, resampling and
 /// panning on its own audio thread; every function here is for the thread that created the engine (the App's
 /// main thread) only, not for jobs (play() and update() assert it). Systems reach it through the audio::Audio
@@ -233,6 +250,32 @@ public:
     [[nodiscard]] f32 busEchoDecay(Bus bus) const noexcept;
     /// A bus's echo share, as last set (and kept in range).
     [[nodiscard]] f32 busEchoWet(Bus bus) const noexcept;
+    /// A reverb on a bus (#831, part of #593): the bus's sound gets the diffuse tail of a room. `roomSize`
+    /// (0 to 1) sets how long the tail lasts, from a small room to a hall, `damping` (0 to 1) how fast its
+    /// high frequencies die (a bare room at 0, one with carpets and curtains at 1) and `wet` (0 to 1) the
+    /// share of the reverb added to the dry sound, which is not changed. A `wet` of 0 turns it off and takes
+    /// it out of the signal path. Values out of range are kept in it, and all three can change while the bus
+    /// plays. The tail goes on after the voices that made it ended and always dies away. It comes after the
+    /// echo and before the filters. Music and Effects only: Master has no reverb (asserted).
+    void setBusReverb(Bus bus, f32 roomSize, f32 damping, f32 wet = 0.3F);
+    /// A bus's reverb room size, as last set (and kept in range).
+    [[nodiscard]] f32 busReverbRoomSize(Bus bus) const noexcept;
+    /// A bus's reverb damping, as last set (and kept in range).
+    [[nodiscard]] f32 busReverbDamping(Bus bus) const noexcept;
+    /// A bus's reverb share, as last set (and kept in range); 0 for off.
+    [[nodiscard]] f32 busReverbWet(Bus bus) const noexcept;
+    /// A compressor on a bus (#833, part of #593): sound over `thresholdDb` is turned down, so that a loud
+    /// explosion does not drown a voice. A `ratio` of 4 lets 4 dB over the threshold through as 1 dB; a
+    /// `ratio` of 1 or less is off and takes the compressor out of the signal path. The reduction follows
+    /// the loudest channel of each frame, the same on all channels, with an `attackSeconds` to come in and
+    /// a `releaseSeconds` to let go, and `makeupDb` is added afterwards to bring the quieter result back
+    /// up. Values out of range are kept in it (threshold -60 to 0 dB, ratio up to 20, attack 0 to 1 s,
+    /// release 1 ms to 5 s, makeup -24 to 24 dB), and all can change while the bus plays. It comes before
+    /// the echo, so the echo and the reverb are not compressed. Music and Effects only: Master has no
+    /// compressor (asserted).
+    void setBusCompressor(Bus bus, const CompressorSettings& settings);
+    /// A bus's compressor settings, as last set (and kept in range); a ratio of 1 for off.
+    [[nodiscard]] CompressorSettings busCompressor(Bus bus) const noexcept;
 
     /// Frames of silence mixed in place of voices streamed from disk because their buffer was empty: the disk
     /// was slower than the music. 0 on a healthy machine; for a debug view and tests.

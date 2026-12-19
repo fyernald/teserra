@@ -7,7 +7,9 @@
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/renderer/font.hpp>
 #include <teserra/rhi_null/null_device.hpp>
+#include <teserra/scene/accessibility.hpp>
 #include <teserra/scene/hierarchy.hpp>
+#include <teserra/scene/render_components.hpp>
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/transform.hpp>
@@ -238,6 +240,45 @@ TEST_CASE("Text: a fallback chain skips fonts that are not ready and does not lo
     CHECK(chain[1] == &cjk.get());
     cjk.edit().setFallbacks({});
     fixture.font.edit().setFallbacks({});
+}
+
+TEST_CASE("Text: high contrast draws faint UI text black or white and leaves readable text alone",
+          "[scene][text][ui][accessibility]") {
+    // The tint of the first glyph of a UI text of `color` on a panel of `panel`, in a scene with the setting
+    // `highContrast`.
+    const auto drawn = [](Color color, Color panel, bool highContrast) {
+        Fixture fixture;
+        fixture.level.world().resource<UiScreen>() = {.outputSize = {200, 100}, .windowSize = {200, 100}};
+        fixture.level.world().resource<AccessibilitySettings>().highContrast = highContrast;
+        const ecs::Entity back = fixture.level.spawn();
+        fixture.level.add<UiRect>(back, UiRect::anchored({0.0F, 0.0F}, {0.0F, 0.0F}, {100.0F, 50.0F}));
+        fixture.level.add<SpriteRenderer>(back, SpriteRenderer{.tint = panel});
+        const ecs::Entity label = fixture.level.spawn();
+        fixture.level.add<UiRect>(label, UiRect::anchored({0.0F, 0.0F}, {0.0F, 0.0F}, {50.0F, 20.0F}));
+        fixture.level.add<Text>(label,
+                                Text{.font = fixture.font, .text = "A", .size = 10.0F, .color = color});
+        setParent(fixture.level.world(), label, back);
+        fixture.level.run(ecs::Phase::PostUpdate);
+        fixture.level.run(ecs::Phase::PostUpdate);
+        const RenderExtraction& extraction = fixture.extract();
+        REQUIRE(extraction.packet.uiSprites.size() == 1);
+        return extraction.packet.uiSprites[0].tint;
+    };
+    const Color grey{.r = 0.45F, .g = 0.45F, .b = 0.45F, .a = 0.8F};
+    const Color midPanel{.r = 0.4F, .g = 0.4F, .b = 0.4F, .a = 1.0F};
+
+    // Off: the game's color, as it was.
+    CHECK(drawn(grey, midPanel, false) == grey);
+    // On: grey on grey is black (9 : 1 against the panel, white would be 2.3 : 1), and the alpha stays.
+    const Color black = drawn(grey, midPanel, true);
+    CHECK(black == Color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 0.8F});
+    // On a dark panel the same text is white.
+    const Color darkPanel{.r = 0.1F, .g = 0.1F, .b = 0.1F, .a = 1.0F};
+    CHECK(drawn({.r = 0.2F, .g = 0.2F, .b = 0.2F, .a = 1.0F}, darkPanel, true) ==
+          Color{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F});
+    // A text with 7 : 1 already keeps its color.
+    const Color light{.r = 0.9F, .g = 0.9F, .b = 0.9F, .a = 1.0F};
+    CHECK(drawn(light, {.r = 0.05F, .g = 0.05F, .b = 0.05F, .a = 1.0F}, true) == light);
 }
 
 TEST_CASE("UiTextFit: a UI rect takes the size of its text, follows changes and wraps at maxWidth",

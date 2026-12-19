@@ -3,10 +3,13 @@
 
 #include <teserra/scene/animator_file.hpp>
 
+#include <teserra/assets/mount_table.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/skeleton.hpp>
 #include <teserra/scene/time.hpp>
 #include <teserra/scene/transform.hpp>
+#include <teserra/test/log_capture.hpp>
+#include <teserra/test/memory_file_system.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -211,4 +214,84 @@ TEST_CASE("parseAnimatorDef: a state names a skeletal clip, alone or with a prop
     CHECK(def->states()[1].clip == made.clips.at("idle"));
     CHECK(def->states()[1].skeletalClip == waving);
     CHECK(def->states()[1].speed == 2.0F);
+}
+
+TEST_CASE("Animator: a file is read when it is ready and again when it changes, keeping the state",
+          "[scene][animator][assets]") {
+    const test::LogCapture logs;
+    test::MemoryFileSystem files;
+    files.addTextFile("/game/hero.tanimator", std::string(kHero));
+    assets::MountTable mounts{files};
+    REQUIRE(mounts.mount("assets", "/game"));
+    assets::AssetRegistry registry{{.mounts = &mounts}};
+    registry.registerLoader<AnimatorFile>(std::make_unique<AnimatorFileLoader>());
+    const assets::Asset<AnimatorFile> file = registry.load<AnimatorFile>("assets://hero.tanimator");
+    REQUIRE(file.isLoaded());
+
+    Clips made;
+    Scene scene("hero");
+    scene.world().resource<AnimationContext>().schema = &made.schema;
+    scene.world().resource<AnimatorContext>().clips = &made.clips;
+    const ecs::Entity hero = scene.spawn();
+    scene.add<Transform>(hero);
+    scene.add<AnimationPlayer>(hero);
+    scene.add<Animator>(hero, Animator{.source = file});
+    const auto step = [&](f32 seconds) {
+        scene.time().advance(seconds, 0.02F);
+        scene.run(ecs::Phase::Update);
+    };
+    const auto animator = [&]() -> Animator& { return scene.world().get<Animator>(hero); };
+    const auto x = [&] { return scene.world().get<Transform>(hero).position.x; };
+
+    // The definition comes from the file.
+    step(0.1F);
+    REQUIRE(animator().def != nullptr);
+    CHECK(animator().def->stateCount() == 3);
+    CHECK(animator().stateName() == "idle");
+    CHECK(x() == Approx(1.0F));
+    animator().parameters.set("speed", 3.0F);
+    step(0.3F);
+    CHECK(animator().stateName() == "run");
+    CHECK(x() == Approx(2.0F));
+    const std::shared_ptr<const AnimatorDef> first = animator().def;
+
+    // The file changes: `run` plays the idle clip now. The animator stays in `run` and plays the new clip.
+    const auto withRunClip = [](std::string_view name) {
+        std::string text(kHero);
+        constexpr std::string_view kOld = R"("clip": "run")";
+        text.replace(text.find(kOld), kOld.size(), std::format(R"("clip": "{}")", name));
+        return text;
+    };
+    const std::string changed = withRunClip("idle");
+    files.addTextFile("/game/hero.tanimator", changed);
+    REQUIRE(registry.reload(file.id()).has_value());
+    step(0.02F);
+    CHECK(animator().def != first);
+    CHECK(animator().stateName() == "run");
+    CHECK(x() == Approx(1.0F));
+
+    // Without a change of the file, nothing is read again.
+    const std::shared_ptr<const AnimatorDef> second = animator().def;
+    step(0.1F);
+    CHECK(animator().def == second);
+
+    // A file with a clip it does not know is logged and leaves the definition that plays.
+    files.addTextFile("/game/hero.tanimator", withRunClip("nope"));
+    REQUIRE(registry.reload(file.id()).has_value());
+    step(0.02F);
+    CHECK(animator().def == second);
+    CHECK(animator().stateName() == "run");
+
+    // A file that is not JSON is refused by the loader, and the asset keeps its text.
+    files.addTextFile("/game/hero.tanimator", "{oops");
+    CHECK_FALSE(registry.reload(file.id()).has_value());
+
+    // A file without the state the animator is in sends it to the first state.
+    files.addTextFile("/game/hero.tanimator",
+                      R"({"version": 1, "states": [{"name": "rest", "clip": "attack"}]})");
+    REQUIRE(registry.reload(file.id()).has_value());
+    step(0.02F);
+    CHECK(animator().def->stateCount() == 1);
+    CHECK(animator().stateName() == "rest");
+    CHECK(x() == Approx(10.0F));
 }

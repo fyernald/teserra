@@ -7,6 +7,7 @@
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/time.hpp>
 #include <teserra/test/allocation_counter.hpp>
+#include <teserra/test/log_capture.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -414,4 +415,46 @@ TEST_CASE("SkeletalPlayer: waits for the model, leaves another model's skeleton 
         hero.step(0.1F);
         CHECK(allocations.count() == 0);
     }
+}
+
+TEST_CASE("SkeletalPlayer: plays an animation by name once the model is ready, and another when the name "
+          "changes",
+          "[scene][skeleton]") {
+    Player hero;
+    hero.player() = SkeletalPlayer{.animation = "wave"};
+    CHECK(hero.player().clip == nullptr);
+    hero.step(0.5F);
+    REQUIRE(hero.player().clip != nullptr);
+    CHECK(hero.player().clip->name() == "wave");
+    CHECK(hero.player().clip->loops());
+    CHECK_THAT(hero.armDegrees(), WithinAbs(45.0F, 1e-3F)); // posed in the first frame, as with a clip
+
+    // Another name plays that animation from its start.
+    hero.player().animation = "point";
+    hero.step(0.1F);
+    CHECK(hero.player().clip->name() == "point");
+    CHECK_THAT(hero.player().time, WithinAbs(0.1F, 1e-5F));
+    CHECK_THAT(hero.armDegrees(), WithinAbs(90.0F, 1e-3F));
+
+    // A name the model does not have leaves the animation that plays, and is not tried again every frame.
+    const test::LogCapture logs;
+    hero.player().animation = "fly";
+    hero.step(0.1F);
+    hero.step(0.1F);
+    CHECK(hero.player().clip->name() == "point");
+    CHECK_THAT(hero.player().time, WithinAbs(0.3F, 1e-5F));
+
+    // A change of `loop` makes the clip again and keeps the time.
+    hero.player().animation = "point";
+    hero.player().loop = false;
+    hero.step(0.1F);
+    CHECK_FALSE(hero.player().clip->loops());
+    CHECK(hero.player().clip->name() == "point");
+
+    // A skeleton whose model is not ready has no animation to play yet.
+    const ecs::Entity waiting = hero.scene.spawn();
+    hero.scene.add<Skeleton>(waiting, Skeleton{});
+    hero.scene.add<SkeletalPlayer>(waiting, SkeletalPlayer{.animation = "wave"});
+    hero.step(0.1F);
+    CHECK(hero.scene.world().get<SkeletalPlayer>(waiting).clip == nullptr);
 }

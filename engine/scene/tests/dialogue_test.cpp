@@ -3,8 +3,10 @@
 
 #include <teserra/scene/dialogue.hpp>
 
+#include <teserra/assets/asset_registry.hpp>
 #include <teserra/assets/mount_table.hpp>
 #include <teserra/assets/save_data.hpp>
+#include <teserra/scene/prefab.hpp>
 #include <teserra/scene/variables.hpp>
 #include <teserra/scene/variables_file.hpp>
 #include <teserra/test/log_capture.hpp>
@@ -260,4 +262,40 @@ TEST_CASE("DialogueRunner: a choice with no option that can be taken ends the co
     Variables vars;
     DialogueRunner runner{std::make_shared<DialogueDef>(*def)};
     CHECK(runner.start(vars).kind == DialogueState::Kind::Ended);
+}
+
+TEST_CASE("DialogueFile: a dialogue file is an asset that reloads, and a broken edit keeps the old one",
+          "[scene][dialogue][assets]") {
+    const test::LogCapture logs;
+    test::MemoryFileSystem files;
+    files.addTextFile("/game/elder.tdialogue", R"({"version": 1, "start": "a", "nodes": {
+        "a": {"type": "line", "speaker": "Elder", "text": "Hello.", "next": "b"},
+        "b": {"type": "end"}}})");
+    assets::MountTable mounts{files};
+    REQUIRE(mounts.mount("assets", "/game"));
+    assets::AssetRegistry registry{{.mounts = &mounts}};
+    registerSceneAssetLoaders(registry);
+    const assets::Asset<DialogueFile> file = registry.load<DialogueFile>("assets://elder.tdialogue");
+    REQUIRE(file.isLoaded());
+    const u32 first = file.version();
+
+    Variables vars;
+    DialogueRunner walking{file.get().definition};
+    CHECK(walking.start(vars).text == "Hello.");
+
+    files.addTextFile("/game/elder.tdialogue", R"({"version": 1, "start": "a", "nodes": {
+        "a": {"type": "line", "speaker": "Elder", "text": "Welcome back.", "next": "b"},
+        "b": {"type": "end"}}})");
+    REQUIRE(registry.reload(file.id()).has_value());
+    CHECK(file.version() != first);
+    DialogueRunner fresh{file.get().definition};
+    CHECK(fresh.start(vars).text == "Welcome back.");
+    CHECK(walking.state().text == "Hello."); // the runner that was walking keeps its conversation
+
+    // A file that is not a good dialogue is refused, naming the node, and the asset keeps the old one.
+    files.addTextFile("/game/elder.tdialogue", R"({"version": 1, "start": "a", "nodes": {
+        "a": {"type": "line", "text": "x", "next": "nowhere"}}})");
+    CHECK_FALSE(registry.reload(file.id()).has_value());
+    DialogueRunner after{file.get().definition};
+    CHECK(after.start(vars).text == "Welcome back.");
 }

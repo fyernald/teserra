@@ -2,6 +2,8 @@
 // TESERRA_COMPONENT, so a scene means the same on every compiler, and no two of them share a name.
 
 #include <teserra/ecs/disabled.hpp>
+#include <teserra/scene/animator.hpp>
+#include <teserra/scene/bone_attachment.hpp>
 #include <teserra/scene/camera_blend.hpp>
 #include <teserra/scene/camera_follow.hpp>
 #include <teserra/scene/camera_shake.hpp>
@@ -12,14 +14,17 @@
 #include <teserra/scene/lights.hpp>
 #include <teserra/scene/parallax.hpp>
 #include <teserra/scene/particles.hpp>
+#include <teserra/scene/property_animation.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/scene_file.hpp>
+#include <teserra/scene/skeleton.hpp>
 #include <teserra/scene/sprite_animation.hpp>
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/tilemap.hpp>
 #include <teserra/scene/timers.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/scene/tween.hpp>
+#include <teserra/scene/typed_text.hpp>
 #include <teserra/scene/ui.hpp>
 #include <teserra/scene/ui_widgets.hpp>
 
@@ -45,9 +50,10 @@ struct SavedComponents {
 };
 
 using Saved =
-    SavedComponents<Transform, Parent, renderer::Camera, CameraFollow, CameraLimits, CameraZoom, CameraShake,
-                    CameraTransition, CameraBlend, ParallaxLayer, SpriteRenderer, SpriteAnimation, Collider,
-                    Tilemap, TilemapRenderer, Text, ParticleEmitter, ParticleAttractor, PointLight2D,
+    SavedComponents<Transform, Parent, Skeleton, BoneAttachment, SkeletalPlayer, AnimationPlayer, Animator,
+                    renderer::Camera, CameraFollow, CameraLimits, CameraZoom, CameraShake, CameraTransition,
+                    CameraBlend, ParallaxLayer, SpriteRenderer, SpriteAnimation, Collider, Tilemap,
+                    TilemapRenderer, Text, TypedText, ParticleEmitter, ParticleAttractor, PointLight2D,
                     ecs::Disabled, UiRect, UiContainer, UiLayoutItem, UiScroll, UiButton, UiSlider,
                     UiProgressBar, UiNineSlice, UiToggle, UiToggleGroup, UiTextInput, UiTabIndex, UiTabPanel,
                     UiDropdown, UiDropdownList, UiDropdownOption, UiTooltip, UiScrollBar, UiTextFit, UiModal,

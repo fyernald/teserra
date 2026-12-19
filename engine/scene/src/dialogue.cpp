@@ -2,6 +2,7 @@
 
 #include <teserra/assets/json.hpp>
 #include <teserra/core/log.hpp>
+#include <teserra/core/result.hpp>
 
 #include "variable_json.hpp"
 
@@ -336,6 +337,27 @@ void DialogueRunner::settle(u32 node) {
                 return;
         }
     }
+}
+
+Result<DialogueFile> DialogueFileLoader::load(assets::AssetLoadContext& /*context*/,
+                                              std::span<const std::byte> bytes) {
+    const std::string_view text(reinterpret_cast<const char*>(bytes.data()), // NOLINT
+                                bytes.size());
+    Result<DialogueDef> parsed = DialogueDef::parse(text);
+    if (!parsed) {
+        return Unexpected(parsed.error());
+    }
+    return DialogueFile{.definition = std::make_shared<const DialogueDef>(std::move(*parsed))};
+}
+
+Result<void> DialogueFileLoader::reload(assets::AssetLoadContext& context, std::span<const std::byte> bytes,
+                                        DialogueFile& asset) {
+    Result<DialogueFile> reloaded = load(context, bytes);
+    if (!reloaded) {
+        return Unexpected(reloaded.error()); // the asset keeps what it had
+    }
+    asset = std::move(*reloaded);
+    return {};
 }
 
 } // namespace teserra::scene
