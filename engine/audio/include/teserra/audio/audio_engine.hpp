@@ -233,6 +233,20 @@ public:
     [[nodiscard]] f32 busEchoDecay(Bus bus) const noexcept;
     /// A bus's echo share, as last set (and kept in range).
     [[nodiscard]] f32 busEchoWet(Bus bus) const noexcept;
+    /// A reverb on a bus (#831, part of #593): the bus's sound gets the diffuse tail of a room. `roomSize`
+    /// (0 to 1) sets how long the tail lasts, from a small room to a hall, `damping` (0 to 1) how fast its
+    /// high frequencies die (a bare room at 0, one with carpets and curtains at 1) and `wet` (0 to 1) the
+    /// share of the reverb added to the dry sound, which is not changed. A `wet` of 0 turns it off and takes
+    /// it out of the signal path. Values out of range are kept in it, and all three can change while the bus
+    /// plays. The tail goes on after the voices that made it ended and always dies away. It comes after the
+    /// echo and before the filters. Music and Effects only: Master has no reverb (asserted).
+    void setBusReverb(Bus bus, f32 roomSize, f32 damping, f32 wet = 0.3F);
+    /// A bus's reverb room size, as last set (and kept in range).
+    [[nodiscard]] f32 busReverbRoomSize(Bus bus) const noexcept;
+    /// A bus's reverb damping, as last set (and kept in range).
+    [[nodiscard]] f32 busReverbDamping(Bus bus) const noexcept;
+    /// A bus's reverb share, as last set (and kept in range); 0 for off.
+    [[nodiscard]] f32 busReverbWet(Bus bus) const noexcept;
 
     /// Frames of silence mixed in place of voices streamed from disk because their buffer was empty: the disk
     /// was slower than the music. 0 on a healthy machine; for a debug view and tests.
