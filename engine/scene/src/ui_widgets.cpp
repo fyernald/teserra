@@ -962,4 +962,86 @@ void uiProgressSystem(ecs::SystemContext& context) {
     }
 }
 
+// ---- scroll bars (#592) -----------------------------------------------------------------------------------
+
+namespace {
+
+// The length of a scroll bar's thumb for a track of `track` units, and how far along the track it sits.
+struct ThumbPlace {
+    f32 length = 0.0F;
+    f32 start = 0.0F;
+    f32 room = 0.0F; // the track less the thumb: how far the thumb can move
+};
+
+ThumbPlace thumbPlace(const UiScrollBar& bar, const UiScroll& scroll, f32 track) {
+    const f32 content = bar.vertical ? scroll.contentSize.y : scroll.contentSize.x;
+    const f32 view = bar.vertical ? scroll.viewSize.y : scroll.viewSize.x;
+    const f32 range = bar.vertical ? scroll.maxOffset().y : scroll.maxOffset().x;
+    const f32 offset = bar.vertical ? scroll.offset.y : scroll.offset.x;
+    ThumbPlace place;
+    place.length = content > view && content > 0.0F
+                       ? std::clamp(track * view / content, std::min(bar.minThumb, track), track)
+                       : track;
+    place.room = std::max(track - place.length, 0.0F);
+    place.start = range > 0.0F ? place.room * std::clamp(offset / range, 0.0F, 1.0F) : 0.0F;
+    return place;
+}
+
+} // namespace
+
+void uiScrollBarSystem(ecs::SystemContext& context) {
+    const UiScreen& screen = context.resource<const UiScreen>();
+    const UiPointer& pointer = context.resource<const UiPointer>();
+    const UiWidgetState& state = context.resource<const UiWidgetState>();
+    for (auto [entity, bar] : context.view<UiScrollBar>()) {
+        UiScroll* scroll = context.tryGet<UiScroll>(bar.scroll);
+        const UiResolved* track = context.tryGet<const UiResolved>(entity);
+        if (scroll == nullptr || track == nullptr) {
+            continue;
+        }
+        const Vec2 range = scroll->maxOffset();
+        if (bar.hideWhenFits) {
+            if (UiRect* rect = context.tryGet<UiRect>(entity)) {
+                rect->visible = (bar.vertical ? range.y : range.x) > 0.0F;
+            }
+        }
+        const f32 length = bar.vertical ? track->rect.size.y : track->rect.size.x;
+        if (length <= 0.0F) {
+            continue;
+        }
+
+        // Where the pointer is along the track, from its start (the top of a vertical one).
+        const Vec2 local = Vec2{math::inverse(track->visual) * Vec4{pointer.position, 0.0F, 1.0F}};
+        const f32 along = bar.vertical ? (track->rect.position.y + track->rect.size.y) - local.y
+                                       : local.x - track->rect.position.x;
+        ThumbPlace place = thumbPlace(bar, *scroll, length);
+        if (screen.mousePressed && state.armed == entity) {
+            bar.dragging = true;
+            const bool onThumb = along >= place.start && along <= place.start + place.length;
+            bar.grab = onThumb ? along - place.start : place.length * 0.5F;
+        }
+        if (!screen.mouseDown) {
+            bar.dragging = false;
+        }
+        if (bar.dragging && place.room > 0.0F) {
+            const f32 share = std::clamp((along - bar.grab) / place.room, 0.0F, 1.0F);
+            f32& offset = bar.vertical ? scroll->offset.y : scroll->offset.x;
+            offset = share * (bar.vertical ? range.y : range.x);
+            place = thumbPlace(bar, *scroll, length);
+        }
+
+        if (UiRect* thumb = context.tryGet<UiRect>(bar.thumb)) {
+            if (bar.vertical) {
+                thumb->anchorMin = thumb->anchorMax = thumb->pivot = {0.5F, 1.0F};
+                thumb->position = {0.0F, -place.start};
+                thumb->size.y = place.length;
+            } else {
+                thumb->anchorMin = thumb->anchorMax = thumb->pivot = {0.0F, 0.5F};
+                thumb->position = {place.start, 0.0F};
+                thumb->size.x = place.length;
+            }
+        }
+    }
+}
+
 } // namespace teserra::scene

@@ -229,6 +229,31 @@ struct UiTextInput {
     std::string placeholder{};
 };
 
+/// A scroll bar for a UiScroll (docs/architecture/ecs.md#ui-containers, #592): a UiButton, its track, with a
+/// child rect, the thumb, that shows where the view is on the content. The thumb is as long as the share of
+/// the content the view shows (at least `minThumb`) and sits where the offset is; pressing on it and moving
+/// the mouse scrolls, and a press on the track elsewhere puts the middle of the thumb there and goes on
+/// dragging. The scroll bar system sets the thumb's anchors, pivot and position and its size along the bar,
+/// and leaves its size across. The thumb must not be a button (a button would take the press). The wheel
+/// over the content still scrolls it.
+struct UiScrollBar {
+    /// The container with a UiScroll that this bar follows and moves.
+    ecs::Entity scroll{};
+    /// The thumb: a UiRect that is a child of the track.
+    ecs::Entity thumb{};
+    /// Whether the bar follows the vertical scroll (the track runs up and down) or the horizontal one.
+    bool vertical = true;
+    /// The shortest the thumb gets, in UI units, however much content there is.
+    f32 minThumb = 16.0F;
+    /// Hides the track (its UiRect::visible) while the content fits the view, and shows it when it does
+    /// not; the scroll bar system owns `visible` while this is set.
+    bool hideWhenFits = false;
+    /// Set by the system: the thumb is being dragged.
+    bool dragging = false;
+    /// Set by the system: where in the thumb the mouse took hold, in UI units from its start.
+    f32 grab = 0.0F;
+};
+
 /// Sent when the text of an input changed.
 struct UiTextChanged {
     ecs::Entity entity{};
@@ -364,6 +389,8 @@ inline constexpr std::string_view kUiTooltipSystemName = "teserra.ui_tooltips";
 inline constexpr std::string_view kUiModalSystemName = "teserra.ui_modals";
 /// The name the drag-and-drop system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiDragSystemName = "teserra.ui_drag";
+/// The name the scroll bar system is registered under, to order a game's systems around it.
+inline constexpr std::string_view kUiScrollBarSystemName = "teserra.ui_scroll_bars";
 
 /// Button states, clicks, sliders and focus navigation. Registered by Scene in PreUpdate after the pointer.
 void uiWidgetSystem(ecs::SystemContext& context);
@@ -381,6 +408,10 @@ void uiTabSystem(ecs::SystemContext& context);
 /// its dropdown is open and the selected option's Text on each field. Registered by Scene in PreUpdate,
 /// after the widget system.
 void uiDropdownSystem(ecs::SystemContext& context);
+
+/// Places the thumb of every UiScrollBar by the offset of its UiScroll, and scrolls it when the thumb or the
+/// track is pressed and dragged. Registered by Scene in PreUpdate, after the widget system.
+void uiScrollBarSystem(ecs::SystemContext& context);
 
 /// Shows the tip of the UiTooltip rect the mouse has rested on, or the focus has stayed on, for its delay,
 /// and hides every other tip. Registered by Scene in PreUpdate, after the widget system.
@@ -411,6 +442,7 @@ TESERRA_COMPONENT(teserra::scene::UiToggle, "UiToggle");
 TESERRA_COMPONENT(teserra::scene::UiToggleGroup, "UiToggleGroup");
 TESERRA_COMPONENT(teserra::scene::UiTabIndex, "UiTabIndex");
 TESERRA_COMPONENT(teserra::scene::UiTabPanel, "UiTabPanel");
+TESERRA_COMPONENT(teserra::scene::UiScrollBar, "UiScrollBar");
 TESERRA_COMPONENT(teserra::scene::UiTooltip, "UiTooltip");
 TESERRA_COMPONENT(teserra::scene::UiModal, "UiModal");
 TESERRA_COMPONENT(teserra::scene::UiModalDismissed, "UiModalDismissed");
@@ -447,6 +479,8 @@ TESERRA_FIELDS(teserra::scene::UiTextInput, text, maxChars, placeholder);
 TESERRA_FIELDS(teserra::scene::UiTabIndex, index);
 TESERRA_FIELDS(teserra::scene::UiTabPanel, group, index);
 TESERRA_FIELDS(teserra::scene::UiTooltip, tip, delay, gap);
+// What a scene file saves of a scroll bar: not the drag.
+TESERRA_FIELDS(teserra::scene::UiScrollBar, scroll, thumb, vertical, minThumb, hideWhenFits);
 // What a scene file saves of a UiModal: not what the modal system writes.
 TESERRA_FIELDS(teserra::scene::UiModal, firstFocus, closeOnCancel, closeOnOutsidePress);
 TESERRA_FIELDS(teserra::scene::UiDraggable, kinds, threshold, ghost);
