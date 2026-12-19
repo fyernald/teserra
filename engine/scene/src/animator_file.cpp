@@ -123,6 +123,31 @@ Result<TransitionOptions> optionsOf(const JsonValue& json, const std::string& wh
 
 } // namespace
 
+Result<AnimatorFile> AnimatorFileLoader::load(assets::AssetLoadContext& /*context*/,
+                                              std::span<const std::byte> bytes) {
+    const Result<assets::JsonDocument> parsed = assets::JsonDocument::parse(bytes);
+    if (!parsed) {
+        return fail(ErrorCode::InvalidData, Module::Scene, "An animator file is JSON: {}",
+                    parsed.error().message);
+    }
+    if (!parsed->root().isObject() || !parsed->root()["states"].isArray()) {
+        return fail(ErrorCode::InvalidData, Module::Scene,
+                    "An animator file is an object with a list of \"states\"");
+    }
+    return AnimatorFile{.json = std::string(reinterpret_cast<const char*>(bytes.data()), // NOLINT
+                                            bytes.size())};
+}
+
+Result<void> AnimatorFileLoader::reload(assets::AssetLoadContext& context, std::span<const std::byte> bytes,
+                                        AnimatorFile& asset) {
+    Result<AnimatorFile> reloaded = load(context, bytes);
+    if (!reloaded) {
+        return Unexpected(reloaded.error()); // the asset keeps what it had
+    }
+    asset = std::move(*reloaded);
+    return {};
+}
+
 Result<AnimatorDef> parseAnimatorDef(std::string_view json, const AnimatorClips& clips,
                                      const SkeletalClips& skeletalClips) {
     Result<assets::JsonDocument> parsed = assets::JsonDocument::parse(std::as_bytes(std::span(json)));
