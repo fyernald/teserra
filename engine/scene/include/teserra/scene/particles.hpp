@@ -10,7 +10,9 @@
 // thins, a spark that flares white, then orange, then out.
 // Sub-emitters (#595) make another emitter emit where a particle is born, dies or hits something: a rocket
 // that bursts into sparks, a spark that leaves a puff of smoke. ParticleCollision (#595) stops particles on
-// solid tiles and colliders, where they bounce, slide and lose life: sparks on a floor, rain on a roof.
+// solid tiles and colliders, where they bounce, slide and lose life: sparks on a floor, rain on a roof. An
+// emitter with `simulation = ParticleSimulation::Gpu` keeps its particles on the GPU instead (ADR-0043): a
+// million sparks for the CPU cost of one emitter, with the features the GPU path has.
 //
 //   const ecs::Entity torch = level.spawn();
 //   level.add<Transform>(torch, Transform{.position = {2.0F, 0.0F, 0.0F}});
@@ -63,6 +65,19 @@ struct Particle {
     f32 spin = 0.0F;
     /// Where in its sway the particle started, in radians.
     f32 phase = 0.0F;
+};
+
+/// Where an emitter's particles live and move (ADR-0043). Scene files write it by name, "Cpu" or "Gpu".
+enum class ParticleSimulation : u8 {
+    /// On the CPU, in the particle system, drawn as sprites: every feature, and the particles can be read.
+    Cpu,
+    /// On the GPU, stepped by compute shaders and drawn with one draw, whatever their number. It has the
+    /// emission (rate, bursts), lifetime, speed, cone, spawn box, gravity, drag, rotation, the curves over
+    /// life, the texture, the blend, the layer and local space. An emitter that uses another feature
+    /// (gpuParticleLimit()) runs on the CPU, with a warning; so does every emitter of a scene that the App
+    /// does not render (tests, headless servers). Its particles cannot be read (live() is empty), are not
+    /// sorted among themselves or with the sprites of their layer, and are drawn after them.
+    Gpu,
 };
 
 /// When a sub-emitter emits: as a particle of its emitter is born, as one dies (at the end of its life, or
@@ -219,6 +234,8 @@ struct ParticleEmitter {
     std::vector<SubEmitter> subEmitters{};
     /// Draws particles on the PixelSnap grid, if the scene has one, so pixel art does not shimmer.
     bool snapToPixels = false;
+    /// Where the particles live and move: on the CPU (the default) or the GPU.
+    ParticleSimulation simulation = ParticleSimulation::Cpu;
 
     /// Emits `count` particles at once on the next update, besides the rate.
     void burst(u32 count) noexcept { pendingBurst += count; }
@@ -248,7 +265,26 @@ struct ParticleEmitter {
     std::vector<SubEmission> fired{};
     f32 emitDebt = 0.0F;
     u32 random = 0;
+    /// Whether the last update spawned on the GPU (simulation is Gpu, gpuParticleLimit() is empty and the
+    /// scene is rendered); the particles of `particles` still age out on the CPU.
+    bool onGpu = false;
+    /// Whether the warning that the emitter runs on the CPU was logged.
+    bool warnedCpu = false;
+    /// The particles the last update spawns on the GPU.
+    u32 gpuSpawns = 0;
+    /// The seconds the last update steps the GPU particles.
+    f32 gpuSeconds = 0.0F;
+    /// The random seed of the last update's GPU spawns.
+    u32 gpuSeed = 0;
+    /// The frame (Time::frame()) of the last update on the GPU, so a frame without one spawns and steps
+    /// nothing.
+    u64 gpuFrame = 0;
 };
+
+/// What keeps `emitter`'s particles off the GPU path (ParticleSimulation::Gpu): the first feature it uses
+/// that the path lacks, in words for a warning ("sub-emitters", "collision", "attractors", "wind", "sway",
+/// "pixel snapping", "emissive", "emitAt()"), or empty when it has none.
+[[nodiscard]] std::string_view gpuParticleLimit(const ParticleEmitter& emitter) noexcept;
 
 inline constexpr std::string_view kParticleSystemName = "teserra.particles";
 

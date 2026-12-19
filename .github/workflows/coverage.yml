@@ -72,7 +72,7 @@ jobs:
         run: cmake --preset "$PRESET"
 
       - name: Save vcpkg binary cache
-        if: always() && steps.vcpkg-cache.outputs.cache-hit != 'true'
+        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: ${{ env.VCPKG_BINARY_CACHE }}

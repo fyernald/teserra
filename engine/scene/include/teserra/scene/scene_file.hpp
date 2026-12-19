@@ -321,6 +321,12 @@ void registerRenderSceneComponents(SceneSchema& schema);
 /// Adds AudioSource (a codec: its clip by path, its bus by name) and AudioListener to `schema`: defined with
 /// the audio sources, so only in a build with the audio module. SceneSchema::builtIn() calls it.
 void registerAudioSceneComponents(SceneSchema& schema);
+/// Adds the components of skeletal characters (Skeleton, BoneAttachment) to `schema`; in the assets build.
+void registerSkeletonSceneComponents(SceneSchema& schema);
+
+/// Adds the components that play animations (AnimationPlayer, Animator) to `schema`; in the assets build.
+/// SceneSchema::builtIn() calls it.
+void registerAnimationSceneComponents(SceneSchema& schema);
 
 } // namespace teserra::scene
 

@@ -911,4 +911,33 @@ void NavMeshPathFinder::pullTight(const NavMesh& mesh, Vec2 from, Vec2 to, std::
     }
 }
 
+bool lineOfSight(const NavMesh& mesh, Vec2 from, Vec2 to) {
+    std::optional<u32> at = mesh.polygonAt(from);
+    if (!at) {
+        return false;
+    }
+    const Vec2 extent = mesh.max() - mesh.min();
+    const f32 slack = std::max(extent.x, extent.y) * 1e-5F;
+    u32 before = kNone;
+    // A straight line crosses each polygon at most once, so it takes no more steps than there are polygons.
+    for (u32 step = 0; step < mesh.polygonCount(); ++step) {
+        if (insideConvex(mesh.vertices(*at), to, slack)) {
+            return true;
+        }
+        std::optional<u32> next;
+        for (const NavMeshPortal& portal : mesh.portals(*at)) {
+            if (portal.neighbor != before && segmentsMeet(from, to, portal.left, portal.right)) {
+                next = portal.neighbor;
+                break;
+            }
+        }
+        if (!next) {
+            return false; // the line leaves the polygon through a wall
+        }
+        before = *at;
+        at = next;
+    }
+    return false;
+}
+
 } // namespace teserra::scene

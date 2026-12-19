@@ -4,8 +4,13 @@
 
 #include <teserra/scene/path_follower.hpp>
 
+#include <teserra/scene/nav_mesh.hpp>
+#include <teserra/scene/nav_mesh_path_queue.hpp>
+
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+
+#include <memory>
 
 using namespace teserra;
 using namespace teserra::scene;
@@ -225,4 +230,112 @@ TEST_CASE("PathFollower: stop() forgets the way, and a new target is searched at
     stuck.setTarget({8.5F, 8.5F});
     CHECK(stuck.update(finder, walled, {1.5F, 1.5F}, 2.0F, kDelta) == Vec2{0.0F});
     CHECK(stuck.status() == PathStatus::Unreachable);
+}
+
+namespace {
+
+// The same wall as wallWithGap() as a mesh whose radius is as large as the follower's waypointRadius, so an
+// agent that cuts a corner within that radius still stays out of the wall.
+std::shared_ptr<const NavMesh> meshWithGap() {
+    return std::make_shared<const NavMesh>(NavMesh::fromGrid(wallWithGap(), {.agentRadius = 0.3F}));
+}
+
+} // namespace
+
+TEST_CASE("PathFollower: on a mesh it walks around a wall to its target and stops on it",
+          "[scene][path][navmesh]") {
+    const NavGrid grid = wallWithGap();
+    const std::shared_ptr<const NavMesh> mesh = meshWithGap();
+    NavMeshPathFinder finder;
+    PathFollower follower;
+    Vec2 position{2.5F, 2.5F};
+    CHECK(follower.update(finder, *mesh, position, 4.0F, kDelta) == Vec2{0.0F});
+
+    follower.setTarget({9.5F, 2.5F});
+    for (usize frame = 0; frame < 600 && follower.status() != PathStatus::Arrived; ++frame) {
+        position += follower.update(finder, *mesh, position, 4.0F, kDelta) * kDelta;
+        REQUIRE_FALSE(grid.blocked(grid.cellAt(position)));
+    }
+    CHECK(follower.status() == PathStatus::Arrived);
+    CHECK(math::length(position - Vec2{9.5F, 2.5F}) <= follower.params().arriveRadius);
+    CHECK(follower.searchCount() == 1);
+    CHECK(follower.waypoints().size() >= 2);
+    CHECK(follower.update(finder, *mesh, position, 4.0F, kDelta) == Vec2{0.0F});
+
+    // The same agent walks to a target it cannot reach: a closed wall.
+    NavGrid closed = wallWithGap();
+    closed.setBlocked({6, 9});
+    const NavMesh closedMesh = NavMesh::fromGrid(closed);
+    PathFollower stuck;
+    stuck.setTarget({9.5F, 2.5F});
+    CHECK(stuck.update(finder, closedMesh, {2.5F, 2.5F}, 4.0F, kDelta) == Vec2{0.0F});
+    CHECK(stuck.status() == PathStatus::Unreachable);
+}
+
+TEST_CASE("PathFollower: on a mesh a target that moves, a push out of sight and repath() search again",
+          "[scene][path][navmesh]") {
+    const std::shared_ptr<const NavMesh> mesh = meshWithGap();
+    NavMeshPathFinder finder;
+    PathFollower follower({.repathInterval = 0.1F});
+    follower.setTarget({9.5F, 2.5F});
+    (void)follower.update(finder, *mesh, {2.5F, 2.5F}, 4.0F, kDelta);
+    REQUIRE(follower.searchCount() == 1);
+
+    // Pushed to the other side of the wall: its next waypoint is out of sight, a search once the interval has
+    // passed.
+    const Vec2 pushed{9.5F, 5.5F};
+    for (int frame = 0; frame < 12; ++frame) {
+        (void)follower.update(finder, *mesh, pushed, 0.0F, kDelta);
+    }
+    CHECK(follower.searchCount() == 2);
+    CHECK(follower.waypoints().size() == 1);
+
+    // Pushed elsewhere on its own side, still in sight: no search.
+    PathFollower moved({.repathInterval = 0.1F});
+    moved.setTarget({9.5F, 2.5F});
+    (void)moved.update(finder, *mesh, {2.5F, 2.5F}, 4.0F, kDelta);
+    for (int frame = 0; frame < 20; ++frame) {
+        (void)moved.update(finder, *mesh, {2.5F, 10.5F}, 0.0F, kDelta);
+    }
+    CHECK(moved.searchCount() == 1);
+
+    // A target that moves far enough is searched again.
+    moved.setTarget({9.5F, 10.5F});
+    (void)moved.update(finder, *mesh, {2.5F, 2.5F}, 0.0F, kDelta);
+    CHECK(moved.searchCount() == 2);
+
+    // A mesh has no revision: repath() is how a game says it passed another one.
+    moved.repath();
+    (void)moved.update(finder, *mesh, {2.5F, 2.5F}, 0.0F, kDelta);
+    CHECK(moved.searchCount() == 3);
+    PathFollower idle;
+    idle.repath();
+    CHECK(idle.status() == PathStatus::Idle);
+    CHECK(idle.update(finder, *mesh, {2.5F, 2.5F}, 4.0F, kDelta) == Vec2{0.0F});
+    CHECK(idle.searchCount() == 0);
+}
+
+TEST_CASE("PathFollower: on a mesh with a queue it waits for the search and then walks the way",
+          "[scene][path][navmesh]") {
+    const NavGrid grid = wallWithGap();
+    const std::shared_ptr<const NavMesh> mesh = meshWithGap();
+    NavMeshPathQueue queue;
+    PathFollower follower;
+    Vec2 position{2.5F, 2.5F};
+    follower.setTarget({9.5F, 2.5F});
+
+    // The first frame asks and stands still: there is no way yet.
+    CHECK(follower.update(queue, *mesh, position, 4.0F, kDelta) == Vec2{0.0F});
+    CHECK(follower.searching());
+    queue.update(mesh, nullptr);
+
+    for (usize frame = 0; frame < 600 && follower.status() != PathStatus::Arrived; ++frame) {
+        position += follower.update(queue, *mesh, position, 4.0F, kDelta) * kDelta;
+        queue.update(mesh, nullptr);
+        REQUIRE_FALSE(grid.blocked(grid.cellAt(position)));
+    }
+    CHECK_FALSE(follower.searching());
+    CHECK(follower.status() == PathStatus::Arrived);
+    CHECK(math::length(position - Vec2{9.5F, 2.5F}) <= follower.params().arriveRadius);
+    CHECK(follower.searchCount() == 1);
 }
