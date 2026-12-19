@@ -17,8 +17,8 @@
 
 namespace teserra::scene {
 
-/// The tile that holds `local`, a point in the tilemap's local space: tile (x, y) holds
-/// [x, x + 1) x [y, y + 1) times the tile size.
+/// The tile that holds `local`, a point in the tilemap's local space: Tilemap::tileCoordAt(). In an
+/// orthogonal map, tile (x, y) holds [x, x + 1) x [y, y + 1) times the tile size.
 [[nodiscard]] IVec2 localToTile(const Tilemap& map, Vec2 local) noexcept;
 
 /// A tilemap placed in the world by its entity's world matrix (GlobalTransform::matrix). Holds a pointer to
@@ -34,8 +34,8 @@ public:
     /// The world position of the center of tile `coord`, at the map's local Z = 0.
     [[nodiscard]] Vec3 tileCenter(IVec2 coord) const noexcept;
 
-    /// The world bounds of tile `coord`: its local square at Z = 0, transformed (and enclosed in an Aabb when
-    /// the map is rotated).
+    /// The world bounds of tile `coord`: its local box (Tilemap::tileBox()) at Z = 0, transformed (and
+    /// enclosed in an Aabb when the map is rotated).
     [[nodiscard]] Aabb tileBounds(IVec2 coord) const noexcept;
 
     /// The tile of `layer` at `worldPos`; kNoTile where there is none.
@@ -46,7 +46,9 @@ public:
     /// The range of tile coordinates `worldBox` overlaps, as {min, max} (both inclusive). A tile counts when
     /// the box overlaps its inside; a box that only touches a tile's edge does not reach it. A box with no
     /// extent on an axis gets the tile its coordinate is in, like worldToTile(). A rotated map uses the
-    /// local bounds of the box, which may cover more tiles.
+    /// local bounds of the box, which may cover more tiles. For orthogonal maps only (asserts): the cells of
+    /// an isometric or hexagonal grid are not boxes, so the range, tilesOverlapping(), anyOverlapping() and
+    /// the tile collision built on them do not apply to them (ADR-0041).
     [[nodiscard]] std::array<IVec2, 2> tileRange(const Aabb& worldBox) const noexcept;
 
     /// Calls f(IVec2 coord, TileId tile) for every tile of `layer` that is not kNoTile in

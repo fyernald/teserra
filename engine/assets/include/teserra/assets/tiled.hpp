@@ -1,9 +1,10 @@
 #pragma once
 
-// Tiled maps (docs/architecture/assets.md#tiled-maps): orthogonal maps saved by the Tiled editor in its JSON
-// format (.tmj), with embedded or external (.tsj) tilesets, tile, object, image and group layers, objects
-// (rectangles, ellipses, points, polygons, polylines, tiles and text) and custom properties. This is the map
-// as Tiled describes it, in pixels with y down; the scene layer turns it into a Tilemap and a Tileset
+// Tiled maps (docs/architecture/assets.md#tiled-maps): maps saved by the Tiled editor in its JSON format
+// (.tmj), orthogonal, isometric, staggered or hexagonal, with embedded or external (.tsj) tilesets, tile,
+// object, image and group layers, objects (rectangles, ellipses, points, polygons, polylines, tiles and text)
+// and custom properties. This is the map as Tiled describes it, in pixels with y down; the scene layer turns
+// it into a Tilemap and a Tileset
 // (<teserra/scene/tiled.hpp>).
 //
 //   registry.registerLoader<TiledMap>(std::make_unique<TiledMapLoader>());
@@ -14,8 +15,8 @@
 // Text objects keep their text and its style (TiledText), and objects placed from JSON templates (.tj) have
 // the template's fields under their own.
 //
-// Unsupported features fail the load with an Error that names them: other orientations, zstd layer data and
-// XML templates (.tx).
+// Unsupported features fail the load with an Error that names them: zstd layer data, the 120-degree turn of
+// hexagonal tiles and XML templates (.tx).
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/assets/mount_table.hpp>
@@ -56,126 +57,6 @@ struct TiledProperties {
     /// Floats, and ints converted.
     [[nodiscard]] std::optional<f64> getNumber(std::string_view name) const noexcept;
     [[nodiscard]] std::optional<std::string_view> getString(std::string_view name) const noexcept;
-};
-
-/// A frame of an animated tile (#757): another tile of the same tileset and how long it shows.
-struct TiledFrame {
-    /// The tile's index in its tileset, from 0.
-    u32 tileId = 0;
-    /// Seconds the frame shows (Tiled saves milliseconds).
-    f32 seconds = 0.0F;
-};
-
-/// A tile of a tileset with custom properties (Tiled lists only those).
-struct TiledTile {
-    /// The tile's index in its tileset, from 0.
-    u32 id = 0;
-    TiledProperties properties{};
-    /// The frames of an animated tile, in order; empty for a tile that does not move.
-    std::vector<TiledFrame> animation{};
-};
-
-/// A tile of a Wang set: which of its eight positions are the set's colors. `wangId` goes round the tile from
-/// the top: top, top right, right, bottom right, bottom, bottom left, left, top left; 0 is no color, n the
-/// n-th color.
-struct TiledWangTile {
-    /// The tile's index in its tileset, from 0.
-    u32 tileId = 0;
-    /// The color at each of the eight positions (see above); 0 for none.
-    std::array<u8, 8> wangId{};
-};
-
-/// A Wang set of a tileset: Tiled's autotiling rule (docs/architecture/renderer.md#terrains). `type` is
-/// "edge", "corner" or "mixed".
-struct TiledWangSet {
-    /// The set's name in Tiled.
-    std::string name{};
-    /// "edge", "corner" or "mixed".
-    std::string type{};
-    /// How many colors the set has (the numbers a `wangId` may hold are 0 to this).
-    u32 colorCount = 0;
-    /// The tiles that have a `wangid` in this set.
-    std::vector<TiledWangTile> tiles{};
-};
-
-/// The gids of a layer carry Tiled's flags in their top bits: mirrored left to right, mirrored top to bottom,
-/// and turned over the diagonal (a quarter turn is the diagonal and one mirror). Bit 28, a hexagonal map's
-/// rotation, is not supported.
-inline constexpr u32 kTiledGidFlipX = 0x80000000U;
-/// A gid's flag: mirrored top to bottom.
-inline constexpr u32 kTiledGidFlipY = 0x40000000U;
-/// A gid's flag: turned over the diagonal from the top-left corner to the bottom-right one.
-inline constexpr u32 kTiledGidFlipDiagonal = 0x20000000U;
-/// The bits of a gid that are flags.
-inline constexpr u32 kTiledGidFlagMask = kTiledGidFlipX | kTiledGidFlipY | kTiledGidFlipDiagonal;
-/// The bits of a gid that name the tile.
-inline constexpr u32 kTiledGidIndexMask = ~kTiledGidFlagMask & ~0x10000000U;
-
-/// A tileset cut from one image in a grid.
-struct TiledTileset {
-    /// The global tile id (gid) of the tileset's first tile; layer data uses gids.
-    u32 firstGid = 1;
-    std::string name{};
-    /// The virtual path of the external .tsj file the tileset was read from; empty for one embedded in the
-    /// map.
-    std::string source{};
-    /// The image's virtual path, resolved against the file that names it (resolveRelativePath()):
-    /// "assets://tiles/terrain.png".
-    std::string image{};
-    UVec2 imageSize{0U};
-    UVec2 tileSize{0U};
-    /// Pixels around the grid and between its tiles.
-    u32 margin = 0;
-    u32 spacing = 0;
-    u32 columns = 0;
-    u32 tileCount = 0;
-    /// The tiles with properties, by id.
-    std::vector<TiledTile> tiles{};
-    TiledProperties properties{};
-    /// The Wang sets of the tileset.
-    std::vector<TiledWangSet> wangSets{};
-
-    /// Whether `gid` is one of this tileset's tiles; the flip flags in its top bits are not part of it.
-    [[nodiscard]] bool contains(u32 gid) const noexcept {
-        gid &= kTiledGidIndexMask;
-        return gid >= firstGid && gid - firstGid < tileCount;
-    }
-    /// The properties of tile `id` (from 0); nullptr if it has none.
-    [[nodiscard]] const TiledProperties* tileProperties(u32 id) const noexcept;
-};
-
-/// Every kind of layer has a name, a visibility, an opacity, an offset, a parallax factor and a tint. Group
-/// layers are not kept as layers: a layer in a group has its group's name, a '/' and its own name
-/// ("background/hills"), is visible if it and its groups are, has their offsets added to its own and their
-/// opacities, parallax factors and tints multiplied with its own, as Tiled draws it. A group's own properties
-/// are not kept.
-///
-/// A layer of tiles: width x height gids, row by row from the top row (Tiled's order), 0 for no tile. In an
-/// infinite map the layer is the smallest grid around its chunks, with no tile where no chunk is; a layer
-/// without chunks has size 0.
-struct TiledTileLayer {
-    std::string name{};
-    /// Tiled's tile coordinate (column, row down from the top) of the first gid: (0, 0) in a finite map, and
-    /// the top-left corner of the chunks in an infinite one, which may be negative.
-    IVec2 start{0};
-    UVec2 size{0U};
-    std::vector<u32> gids{};
-    bool visible = true;
-    f32 opacity = 1.0F;
-    /// The layer's offset in pixels.
-    Vec2 offset{0.0F};
-    /// How far the layer moves for each unit the camera moves, on each axis: 1 moves with the map, 0 stays
-    /// on the screen, measured from TiledMap::parallaxOrigin.
-    Vec2 parallax{1.0F};
-    /// The color its tiles are multiplied by, from Tiled's sRGB "#AARRGGBB", as a linear Color.
-    Color tint{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
-    /// The layer's place among all the map's tile, object and image layers, bottom first from 0: how layers
-    /// of different kinds stack.
-    u32 order = 0;
-    TiledProperties properties{};
-
-    /// The gid at column `x`, row `y` of the layer (row 0 at the top): Tiled's tile start + (x, y).
-    [[nodiscard]] u32 gid(u32 x, u32 y) const noexcept { return gids[(static_cast<usize>(y) * size.x) + x]; }
 };
 
 /// What an object of an object layer is: the shape Tiled draws it as.
@@ -261,6 +142,131 @@ struct TiledObject {
     std::string templatePath{};
 };
 
+/// A frame of an animated tile (#757): another tile of the same tileset and how long it shows.
+struct TiledFrame {
+    /// The tile's index in its tileset, from 0.
+    u32 tileId = 0;
+    /// Seconds the frame shows (Tiled saves milliseconds).
+    f32 seconds = 0.0F;
+};
+
+/// A tile of a tileset with custom properties, an animation or collision shapes (Tiled lists only those).
+struct TiledTile {
+    /// The tile's index in its tileset, from 0.
+    u32 id = 0;
+    TiledProperties properties{};
+    /// The frames of an animated tile, in order; empty for a tile that does not move.
+    std::vector<TiledFrame> animation{};
+    /// The shapes Tiled's collision editor gives the tile (#588): rectangles, ellipses, points, polygons and
+    /// polylines, in pixels from the tile's top-left corner; empty for a tile without them.
+    std::vector<TiledObject> collision{};
+};
+
+/// A tile of a Wang set: which of its eight positions are the set's colors. `wangId` goes round the tile from
+/// the top: top, top right, right, bottom right, bottom, bottom left, left, top left; 0 is no color, n the
+/// n-th color.
+struct TiledWangTile {
+    /// The tile's index in its tileset, from 0.
+    u32 tileId = 0;
+    /// The color at each of the eight positions (see above); 0 for none.
+    std::array<u8, 8> wangId{};
+};
+
+/// A Wang set of a tileset: Tiled's autotiling rule (docs/architecture/renderer.md#terrains). `type` is
+/// "edge", "corner" or "mixed".
+struct TiledWangSet {
+    /// The set's name in Tiled.
+    std::string name{};
+    /// "edge", "corner" or "mixed".
+    std::string type{};
+    /// How many colors the set has (the numbers a `wangId` may hold are 0 to this).
+    u32 colorCount = 0;
+    /// The tiles that have a `wangid` in this set.
+    std::vector<TiledWangTile> tiles{};
+};
+
+/// The gids of a layer carry Tiled's flags in their top bits: mirrored left to right, mirrored top to bottom,
+/// and turned over the diagonal (a quarter turn is the diagonal and one mirror). Bit 28, a hexagonal map's
+/// rotation, is not supported.
+inline constexpr u32 kTiledGidFlipX = 0x80000000U;
+/// A gid's flag: mirrored top to bottom.
+inline constexpr u32 kTiledGidFlipY = 0x40000000U;
+/// A gid's flag: turned over the diagonal from the top-left corner to the bottom-right one.
+inline constexpr u32 kTiledGidFlipDiagonal = 0x20000000U;
+/// The bits of a gid that are flags.
+inline constexpr u32 kTiledGidFlagMask = kTiledGidFlipX | kTiledGidFlipY | kTiledGidFlipDiagonal;
+/// The bits of a gid that name the tile.
+inline constexpr u32 kTiledGidIndexMask = ~kTiledGidFlagMask & ~0x10000000U;
+
+/// A tileset cut from one image in a grid.
+struct TiledTileset {
+    /// The global tile id (gid) of the tileset's first tile; layer data uses gids.
+    u32 firstGid = 1;
+    std::string name{};
+    /// The virtual path of the external .tsj file the tileset was read from; empty for one embedded in the
+    /// map.
+    std::string source{};
+    /// The image's virtual path, resolved against the file that names it (resolveRelativePath()):
+    /// "assets://tiles/terrain.png".
+    std::string image{};
+    UVec2 imageSize{0U};
+    UVec2 tileSize{0U};
+    /// Pixels by which every tile of the tileset is drawn away from its place, y down ("tileoffset").
+    IVec2 tileOffset{0};
+    /// Pixels around the grid and between its tiles.
+    u32 margin = 0;
+    u32 spacing = 0;
+    u32 columns = 0;
+    u32 tileCount = 0;
+    /// The tiles with properties, by id.
+    std::vector<TiledTile> tiles{};
+    TiledProperties properties{};
+    /// The Wang sets of the tileset.
+    std::vector<TiledWangSet> wangSets{};
+
+    /// Whether `gid` is one of this tileset's tiles; the flip flags in its top bits are not part of it.
+    [[nodiscard]] bool contains(u32 gid) const noexcept {
+        gid &= kTiledGidIndexMask;
+        return gid >= firstGid && gid - firstGid < tileCount;
+    }
+    /// The properties of tile `id` (from 0); nullptr if it has none.
+    [[nodiscard]] const TiledProperties* tileProperties(u32 id) const noexcept;
+};
+
+/// Every kind of layer has a name, a visibility, an opacity, an offset, a parallax factor and a tint. Group
+/// layers are not kept as layers: a layer in a group has its group's name, a '/' and its own name
+/// ("background/hills"), is visible if it and its groups are, has their offsets added to its own and their
+/// opacities, parallax factors and tints multiplied with its own, as Tiled draws it. A group's own properties
+/// are not kept.
+///
+/// A layer of tiles: width x height gids, row by row from the top row (Tiled's order), 0 for no tile. In an
+/// infinite map the layer is the smallest grid around its chunks, with no tile where no chunk is; a layer
+/// without chunks has size 0.
+struct TiledTileLayer {
+    std::string name{};
+    /// Tiled's tile coordinate (column, row down from the top) of the first gid: (0, 0) in a finite map, and
+    /// the top-left corner of the chunks in an infinite one, which may be negative.
+    IVec2 start{0};
+    UVec2 size{0U};
+    std::vector<u32> gids{};
+    bool visible = true;
+    f32 opacity = 1.0F;
+    /// The layer's offset in pixels.
+    Vec2 offset{0.0F};
+    /// How far the layer moves for each unit the camera moves, on each axis: 1 moves with the map, 0 stays
+    /// on the screen, measured from TiledMap::parallaxOrigin.
+    Vec2 parallax{1.0F};
+    /// The color its tiles are multiplied by, from Tiled's sRGB "#AARRGGBB", as a linear Color.
+    Color tint{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    /// The layer's place among all the map's tile, object and image layers, bottom first from 0: how layers
+    /// of different kinds stack.
+    u32 order = 0;
+    TiledProperties properties{};
+
+    /// The gid at column `x`, row `y` of the layer (row 0 at the top): Tiled's tile start + (x, y).
+    [[nodiscard]] u32 gid(u32 x, u32 y) const noexcept { return gids[(static_cast<usize>(y) * size.x) + x]; }
+};
+
 /// An object layer of a Tiled map: named points and shapes, such as spawn points. Its offset is not added to
 /// the positions of its objects.
 struct TiledObjectLayer {
@@ -307,7 +313,42 @@ struct TiledImageLayer {
 };
 
 /// An orthogonal Tiled map.
+/// How a map's cells are laid out.
+enum class TiledOrientation : u8 {
+    /// Rectangles in rows and columns.
+    Orthogonal,
+    /// Diamonds: columns run down to the right and rows down to the left.
+    Isometric,
+    /// Diamonds in rows (or columns), every other one moved by half a tile: a rectangular map of diamonds.
+    Staggered,
+    /// Hexagons in rows (or columns), every other one moved by half a tile.
+    Hexagonal,
+};
+
+/// Whether the rows (Y) or the columns (X) of a staggered or hexagonal map are moved.
+enum class TiledStaggerAxis : u8 {
+    X,
+    Y
+};
+
+/// Whether the odd or the even rows (columns) of a staggered or hexagonal map are the moved ones, counting
+/// from 0.
+enum class TiledStaggerIndex : u8 {
+    Odd,
+    Even
+};
+
+/// A Tiled map of any orientation.
 struct TiledMap {
+    /// How the cells are laid out.
+    TiledOrientation orientation = TiledOrientation::Orthogonal;
+    /// Staggered and hexagonal maps: whether the rows or the columns are moved (Tiled's "staggeraxis").
+    TiledStaggerAxis staggerAxis = TiledStaggerAxis::Y;
+    /// Staggered and hexagonal maps: which rows or columns are moved (Tiled's "staggerindex").
+    TiledStaggerIndex staggerIndex = TiledStaggerIndex::Odd;
+    /// Hexagonal maps: the length in pixels of a hexagon's side that runs along the stagger axis
+    /// ("hexsidelength"); 0 otherwise.
+    u32 hexSideLength = 0;
     /// Width and height in tiles. In an infinite map, the size Tiled keeps for it, which bounds none of its
     /// layers; it still places the map's origin, as in a finite one.
     UVec2 size{0U};

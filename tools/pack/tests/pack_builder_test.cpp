@@ -74,24 +74,28 @@ TEST_CASE("pack: packs every file below a directory", "[pack][builder]") {
     writeFile(directory / "audio" / "theme.ogg.asset.json", R"({"stream": true})");
     writeFile(directory / "audio" / "click.wav", repetitive());
     writeFile(directory / "audio" / "voice.wav", repetitive());
-    writeFile(directory / "audio" / "voice.wav.asset.json", R"({"stream": true})");
+    writeFile(directory / "audio" / "voice.wav.tmeta", R"({"stream": true})");
+    writeFile(directory / "audio" / "wind.wav", repetitive());
+    writeFile(directory / "audio" / "wind.wav.asset.json", R"({"stream": true})");
 
     const Result<std::vector<std::byte>> bytes = pack::packDirectory(directory);
     REQUIRE(bytes.has_value());
     assets::PackFile opened = open(*bytes);
 
-    REQUIRE(opened.entries().size() == 7);
+    REQUIRE(opened.entries().size() == 9);
     // Paths are relative with '/'.
     REQUIRE(opened.find("maps/level.tmj") != nullptr);
     CHECK(opened.find("maps/level.tmj")->codec == assets::PackCodec::Lz4);
     // Compressed formats stay as they are.
     CHECK(opened.find("sprites/hero.png")->codec == assets::PackCodec::Stored);
     CHECK(opened.find("audio/theme.ogg")->codec == assets::PackCodec::Stored);
-    // A sidecar marks a streamed file, which stays stored; another file of the folder is compressed.
+    // A sidecar, or one with its name from before ADR-0039, marks a streamed file, which stays stored;
+    // another file of the folder is compressed.
     CHECK(opened.find("audio/voice.wav")->codec == assets::PackCodec::Stored);
+    CHECK(opened.find("audio/wind.wav")->codec == assets::PackCodec::Stored);
     CHECK(opened.find("audio/click.wav")->codec == assets::PackCodec::Lz4);
     // The sidecars are files of the pack, since the loaders read them.
-    CHECK(opened.find("audio/voice.wav.asset.json") != nullptr);
+    CHECK(opened.find("audio/voice.wav.tmeta") != nullptr);
     CHECK(opened.verify());
 }
 
@@ -128,4 +132,16 @@ TEST_CASE("pack: errors name what is wrong", "[pack][builder]") {
         CHECK(bytes.error().code == ErrorCode::InvalidData);
         CHECK_THAT(bytes.error().message, ContainsSubstring("theme.ogg.asset.json"));
     }
+}
+
+TEST_CASE("pack: a .tmeta sidecar wins over an old .asset.json one", "[pack][builder]") {
+    const fs::path directory = freshDirectory("builder_both_sidecars");
+    writeFile(directory / "theme.wav", repetitive());
+    writeFile(directory / "theme.wav.tmeta", R"({"stream": false})");
+    writeFile(directory / "theme.wav.asset.json", R"({"stream": true})");
+
+    const Result<std::vector<std::byte>> bytes = pack::packDirectory(directory);
+    REQUIRE(bytes.has_value());
+    const assets::PackFile opened = open(*bytes);
+    CHECK(opened.find("theme.wav")->codec == assets::PackCodec::Lz4);
 }

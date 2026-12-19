@@ -94,6 +94,13 @@ struct UiContainer {
     UiAlign cross = UiAlign::Stretch;
     /// A grid's columns, at least 1.
     u32 columns = 2;
+    /// Takes its width from its children: the width they take side by side or in its columns, with the
+    /// spacing and padding, replaces the UiRect's `size.x` (point anchors give exactly that width). Kept
+    /// within the entity's own UiLayoutItem limits when it has one. A wrap fits one row.
+    bool fitWidth = false;
+    /// Takes its height from its children in the same way, replacing `size.y`. A wrap that does not fit its
+    /// width breaks its rows at the UiRect's own `size.x`, so give it a fixed width.
+    bool fitHeight = false;
 };
 
 /// What a child of a container asks for.
@@ -289,6 +296,11 @@ struct UiLayoutScratch {
     std::vector<usize> rowStarts;
     /// A wrap container's rows: the width of each, its items and the gaps between them.
     std::vector<f32> rowWidths;
+    /// Per entity index: the size a container that fits its content takes this frame in place of its
+    /// UiRect's size, on the axes `fitAxes` names.
+    std::vector<Vec2> fitted;
+    /// Per entity index: which axes of `fitted` apply this frame, 1 for x and 2 for y; 0 for none.
+    std::vector<u8> fitAxes;
 };
 
 inline constexpr std::string_view kUiLayoutSystemName = "teserra.ui_layout";
@@ -327,7 +339,8 @@ TESERRA_COMPONENT(teserra::scene::UiLayoutScratch, "UiLayoutScratch");
 
 TESERRA_ENUM(teserra::scene::UiLayoutKind, Vertical, Horizontal, Grid, Wrap);
 TESERRA_ENUM(teserra::scene::UiAlign, Start, Center, End, Stretch);
-TESERRA_FIELDS(teserra::scene::UiContainer, kind, spacing, padding, main, cross, columns);
+TESERRA_FIELDS(teserra::scene::UiContainer, kind, spacing, padding, main, cross, columns, fitWidth,
+               fitHeight);
 TESERRA_FIELDS(teserra::scene::UiLayoutItem, grow, minSize, maxSize);
 // What a scene file saves of a UiScroll: not the sizes, which the layout writes.
 TESERRA_FIELDS(teserra::scene::UiScroll, offset, horizontal, vertical, wheelStep);

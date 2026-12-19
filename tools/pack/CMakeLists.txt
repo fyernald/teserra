@@ -13,6 +13,7 @@ add_library(teserra_pack_tool STATIC
     src/pack_builder.hpp
     src/pack_commands.cpp
     src/pack_commands.hpp
+    src/utf8_path.hpp
 )
 target_compile_features(teserra_pack_tool PUBLIC cxx_std_20)
 teserra_set_warnings(teserra_pack_tool)
