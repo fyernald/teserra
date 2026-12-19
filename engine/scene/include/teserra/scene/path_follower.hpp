@@ -12,10 +12,16 @@
 //
 // With many agents, update() with a PathQueue instead of a PathFinder searches on the job system: the agent
 // keeps its old way (or waits) until the search comes back.
+//
+// Over a NavMesh the same calls take the mesh, with a NavMeshPathFinder or a NavMeshPathQueue:
+//
+//   const Vec2 velocity = follower.update(meshFinder, mesh, position, 3.0F, dt);
 
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
 #include <teserra/scene/flow_field.hpp>
+#include <teserra/scene/nav_mesh.hpp>
+#include <teserra/scene/nav_mesh_path_queue.hpp>
 #include <teserra/scene/path_finder.hpp>
 #include <teserra/scene/path_queue.hpp>
 
@@ -38,10 +44,14 @@ struct PathFollowParams {
     /// way, so a chase does not search every frame. A new target from setTarget() after stop() or a change
     /// of the grid searches at once.
     f32 repathInterval = 0.25F;
-    /// Searches again when the next waypoint is out of sight (lineOfSight()), as after a push by avoidance.
+    /// Searches again when the next waypoint is out of sight (lineOfSight() of the grid or the mesh), as
+    /// after a push by avoidance. On a mesh an agent within waypointRadius of its way, as when it cuts a
+    /// corner, keeps it: one further off searches unless it stands on the mesh with a line to the waypoint.
     bool keepInSight = true;
-    /// The options of each search.
+    /// The options of each search over a NavGrid.
     PathOptions path{};
+    /// The options of each search over a NavMesh.
+    NavMeshPathOptions meshPath{};
 };
 
 /// Where a PathFollower is.
@@ -83,6 +93,18 @@ public:
     /// expires unread; one that does is asked for again. One follower uses one queue.
     Vec2 update(PathQueue& queue, const NavGrid& grid, Vec2 position, f32 speed, f32 deltaSeconds);
 
+    /// Like update() over a NavGrid, over `mesh` with a NavMeshPathFinder: the way is searched with
+    /// PathFollowParams::meshPath and a mesh has no revision, so call repath() when the game passes another
+    /// mesh. An agent off the mesh is moved onto it by the search, as NavMeshPathFinder::find() does.
+    Vec2 update(NavMeshPathFinder& finder, const NavMesh& mesh, Vec2 position, f32 speed, f32 deltaSeconds);
+    /// Like update() over a mesh with a finder, but the search is asked of a NavMeshPathQueue, as with a
+    /// PathQueue over a grid. `mesh` is the one the game gives the queue's update(); it is used here to see
+    /// whether the agent is still in sight of its way.
+    Vec2 update(NavMeshPathQueue& queue, const NavMesh& mesh, Vec2 position, f32 speed, f32 deltaSeconds);
+    /// Searches again at the next update(), whatever the target did: for a map that changed in a way the
+    /// follower cannot see, as another NavMesh. Does nothing while Idle.
+    void repath() noexcept;
+
     /// Whether a search asked of a PathQueue has not come back yet.
     [[nodiscard]] bool searching() const noexcept { return m_ticket != PathTicket{}; }
     /// Where the follower is: Idle, Following, Arrived or Unreachable.
@@ -101,10 +123,20 @@ public:
     [[nodiscard]] const PathFollowParams& params() const noexcept { return m_params; }
 
 private:
+    // update() with a finder over a NavGrid or a NavMesh.
+    template <typename Finder, typename Map, typename Options>
+    Vec2 updateWith(Finder& finder, const Map& map, const Options& options, Vec2 position, f32 speed,
+                    f32 deltaSeconds);
+    // update() with a queue over a NavGrid or a NavMesh.
+    template <typename Queue, typename Map, typename Options>
+    Vec2 updateQueued(Queue& queue, const Map& map, const Options& options, Vec2 position, f32 speed,
+                      f32 deltaSeconds);
     // Whether update() at `position` must search before it steers.
-    [[nodiscard]] bool needsSearch(const NavGrid& grid, Vec2 position) const;
-    // Notes a search of the current target on `grid` as made.
-    void startSearch(const NavGrid& grid) noexcept;
+    template <typename Map>
+    [[nodiscard]] bool needsSearch(const Map& map, Vec2 position) const;
+    // Notes a search of the current target on `map` from `position` as made.
+    template <typename Map>
+    void startSearch(const Map& map, Vec2 position) noexcept;
     // Takes the way of a finished search, or its failure.
     void takeWay(bool found) noexcept;
     // The velocity toward the next waypoint (update()'s), once the way is known.
@@ -116,6 +148,8 @@ private:
     Vec2 m_target{0.0F};
     // The target and the grid revision of the last search, and the seconds since it.
     Vec2 m_searchedTarget{0.0F};
+    // Where the agent was when it asked for the way: where the first stretch of the way starts.
+    Vec2 m_wayStart{0.0F};
     u64 m_searchedRevision = 0;
     f32 m_sinceSearch = 0.0F;
     u32 m_searches = 0;
