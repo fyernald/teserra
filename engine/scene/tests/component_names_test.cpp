@@ -20,6 +20,7 @@
 #include <teserra/scene/timers.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/scene/tween.hpp>
+#include <teserra/scene/typed_text.hpp>
 #include <teserra/scene/ui.hpp>
 #include <teserra/scene/ui_widgets.hpp>
 
@@ -47,10 +48,10 @@ struct SavedComponents {
 using Saved =
     SavedComponents<Transform, Parent, renderer::Camera, CameraFollow, CameraLimits, CameraZoom, CameraShake,
                     CameraTransition, CameraBlend, ParallaxLayer, SpriteRenderer, SpriteAnimation, Collider,
-                    Tilemap, TilemapRenderer, Text, ParticleEmitter, ParticleAttractor, PointLight2D,
-                    ecs::Disabled, UiRect, UiContainer, UiLayoutItem, UiScroll, UiButton, UiSlider,
-                    UiProgressBar, UiNineSlice, UiToggle, UiToggleGroup, UiTextInput, UiTabIndex, UiTabPanel,
-                    UiDropdown, UiDropdownList, UiDropdownOption, UiTooltip, UiModal, UiDraggable,
+                    Tilemap, TilemapRenderer, Text, TypedText, ParticleEmitter, ParticleAttractor,
+                    PointLight2D, ecs::Disabled, UiRect, UiContainer, UiLayoutItem, UiScroll, UiButton,
+                    UiSlider, UiProgressBar, UiNineSlice, UiToggle, UiToggleGroup, UiTextInput, UiTabIndex,
+                    UiTabPanel, UiDropdown, UiDropdownList, UiDropdownOption, UiTooltip, UiModal, UiDraggable,
                     UiDropTarget>;
 
 } // namespace
