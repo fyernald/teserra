@@ -57,6 +57,17 @@ void AudioMixer::fadeBusLowPass(Bus bus, f32 hz, f32 seconds) {
     fade.active = !(fade.offAtEnd && fade.from >= kOpenCutoffHz);
 }
 
+void AudioMixer::fadeBusReverb(Bus bus, f32 wet, f32 seconds) {
+    TESERRA_ASSERT(bus != Bus::Master, "Master has no reverb: fade the reverb of Music and Effects");
+    ReverbFade& fade = m_reverbs[static_cast<usize>(bus)];
+    fade.from = fade.current;
+    fade.to = std::clamp(wet, 0.0F, 1.0F);
+    fade.seconds = std::max(seconds, 0.0F);
+    fade.elapsed = 0.0F;
+    // A bus with no reverb that is asked for none changes nothing: no node, no fade.
+    fade.active = fade.from > 0.0F || fade.to > 0.0F;
+}
+
 bool AudioMixer::transitionTo(std::string_view name, f32 seconds) {
     const auto found = m_snapshots.find(name);
     if (found == m_snapshots.end()) {
@@ -70,6 +81,7 @@ bool AudioMixer::transitionTo(std::string_view name, f32 seconds) {
         fade.unmuteAtStart = !snapshot.muted[index];
         if (static_cast<Bus>(index) != Bus::Master) {
             fadeBusLowPass(static_cast<Bus>(index), snapshot.lowPass[index], seconds);
+            fadeBusReverb(static_cast<Bus>(index), snapshot.reverb[index], seconds);
         }
     }
     return true;
@@ -133,7 +145,8 @@ void AudioMixer::fadeOutEqualPower(AudioEngine& engine, VoiceHandle voice, f32 s
 bool AudioMixer::fading() const noexcept {
     return !m_voices.empty() ||
            std::ranges::any_of(m_buses, [](const BusFade& fade) { return fade.active; }) ||
-           std::ranges::any_of(m_filters, [](const FilterFade& fade) { return fade.active; });
+           std::ranges::any_of(m_filters, [](const FilterFade& fade) { return fade.active; }) ||
+           std::ranges::any_of(m_reverbs, [](const ReverbFade& fade) { return fade.active; });
 }
 
 void AudioMixer::update(AudioEngine& engine, f32 deltaSeconds) {
@@ -179,6 +192,21 @@ void AudioMixer::update(AudioEngine& engine, f32 deltaSeconds) {
             fade.active = false;
         }
         engine.setBusLowPass(bus, fade.active || !fade.offAtEnd ? fade.current : 0.0F);
+    }
+    for (usize index = 1; index < kBusCount; ++index) { // Master has no reverb
+        ReverbFade& fade = m_reverbs[index];
+        if (!fade.active) {
+            continue;
+        }
+        const Bus bus = static_cast<Bus>(index);
+        fade.elapsed += dt;
+        const f32 t = fade.seconds > 0.0F ? fade.elapsed / fade.seconds : 1.0F;
+        fade.current = fade.from + ((fade.to - fade.from) * smooth(t));
+        if (t >= 1.0F) {
+            fade.current = fade.to;
+            fade.active = false;
+        }
+        engine.setBusReverb(bus, engine.busReverbRoomSize(bus), engine.busReverbDamping(bus), fade.current);
     }
     for (VoiceFade& fade : m_voices) {
         if (!engine.isPlaying(fade.voice)) {
