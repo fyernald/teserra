@@ -8,6 +8,8 @@
 // blown dust. ParticleAttractor entities pull them in or push them away (#595): a vortex, a magnet, a blast.
 // Size, color and speed can follow keyed curves over a particle's life (#595): smoke that swells and then
 // thins, a spark that flares white, then orange, then out.
+// Sub-emitters (#595) make another emitter emit where a particle is born or dies: a rocket that bursts into
+// sparks, a spark that leaves a puff of smoke.
 //
 //   const ecs::Entity torch = level.spawn();
 //   level.add<Transform>(torch, Transform{.position = {2.0F, 0.0F, 0.0F}});
@@ -24,12 +26,14 @@
 //   emitter.sizeOverLife = {{.time = 0.0F, .value = 0.1F, .ease = Ease::QuadOut}, // grows fast,
 //                           {.time = 0.4F, .value = 0.6F},                        // then shrinks away
 //                           {.time = 1.0F, .value = 0.0F}};
+//   rocket.subEmitters = {{.emitter = sparks, .trigger = SubEmitterTrigger::Death, .count = 40}};
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/core/curve.hpp>
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
 #include <teserra/ecs/component_meta.hpp>
+#include <teserra/ecs/entity.hpp>
 #include <teserra/ecs/type_key.hpp>
 #include <teserra/renderer/assets.hpp>
 #include <teserra/renderer/frame_packet.hpp>
@@ -56,6 +60,41 @@ struct Particle {
     f32 spin = 0.0F;
     /// Where in its sway the particle started, in radians.
     f32 phase = 0.0F;
+};
+
+/// When a sub-emitter emits: as a particle of its emitter is born, or as one dies (at the end of its life, or
+/// swallowed by an attractor).
+enum class SubEmitterTrigger : u8 {
+    Birth,
+    Death,
+};
+
+/// Another ParticleEmitter that emits `count` particles where a particle of this emitter is born or dies, on
+/// the next update: the burst of a firework rocket, the smoke of a dying spark. The other emitter keeps its
+/// own settings, cap and random sequence; its own rate and bursts go on as before.
+struct SubEmitter {
+    /// The entity with the ParticleEmitter that emits; one without one (or a null entity) does nothing.
+    ecs::Entity emitter{};
+    /// Whether it emits as a particle is born or as one dies.
+    SubEmitterTrigger trigger = SubEmitterTrigger::Death;
+    /// Particles emitted for each particle born or dying.
+    u32 count = 1;
+};
+
+/// Particles waiting to be emitted at a place in the world: emitAt() and sub-emitters.
+struct ParticleSpawn {
+    /// Where in the world, in world units.
+    Vec2 position{};
+    /// How many particles.
+    u32 count = 0;
+};
+
+/// A sub-emitter that went off this update, waiting to reach its emitter: state of the particle system.
+struct SubEmission {
+    /// The entity whose ParticleEmitter emits them.
+    ecs::Entity emitter{};
+    /// Where and how many.
+    ParticleSpawn spawn{};
 };
 
 /// The air of a scene, a resource of every Scene: carries the particles of emitters with a windInfluence.
@@ -147,6 +186,8 @@ struct ParticleEmitter {
     /// How much the scene's ParticleAttractors move world-space particles: 0 none, 1 at their full strength.
     /// A local-space emitter's particles are left alone, as by the wind.
     f32 attractorInfluence = 0.0F;
+    /// Other emitters that emit where particles of this one are born or die (see SubEmitter).
+    std::vector<SubEmitter> subEmitters{};
     /// Draws particles on the PixelSnap grid, if the scene has one, so pixel art does not shimmer.
     bool snapToPixels = false;
 
@@ -162,12 +203,20 @@ struct ParticleEmitter {
     /// of sizeOverLife (an easing curve that overshoots, such as BackOut, can pass it by a little), or the
     /// larger of startSize and endSize.
     [[nodiscard]] f32 largestSize() const noexcept;
+    /// Emits `count` particles at `position` in the world on the next update, besides the rate, as if the
+    /// emitter were there: what a sub-emitter does, for a game's own hits and pickups.
+    void emitAt(Vec2 position, u32 count) { pendingSpawns.push_back({.position = position, .count = count}); }
     /// The live particles.
     [[nodiscard]] std::span<const Particle> live() const noexcept { return particles; }
 
     // State of the particle system; games read it through live() and leave it alone.
     std::vector<Particle> particles{};
     u32 pendingBurst = 0;
+    /// Particles asked for at a place (emitAt() and sub-emitters), emitted on the next update; never more
+    /// places than maxParticles wait from sub-emitters.
+    std::vector<ParticleSpawn> pendingSpawns{};
+    /// The sub-emitters of this emitter that went off during the update, handed to their emitters at its end.
+    std::vector<SubEmission> fired{};
     f32 emitDebt = 0.0F;
     u32 random = 0;
 };
@@ -175,7 +224,8 @@ struct ParticleEmitter {
 inline constexpr std::string_view kParticleSystemName = "teserra.particles";
 
 /// Ages, moves, turns and removes particles, then emits new ones (rate and bursts), for every ParticleEmitter
-/// with a GlobalTransform; ParticleAttractors with a GlobalTransform pull and swallow world-space ones.
+/// with a GlobalTransform; ParticleAttractors with a GlobalTransform pull and swallow world-space ones. The
+/// sub-emitters that go off are handed to their emitters, which emit on the next update.
 /// Registered by Scene in PostUpdate, after the transforms.
 void particleSystem(ecs::SystemContext& context);
 

@@ -20,6 +20,7 @@
 #include <bit>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -512,9 +513,10 @@ struct SceneCodec<SpriteAnimation> {
 // ---- ParticleEmitter
 // ---------------------------------------------------------------------------------------------
 
-// The settings of an emitter, its texture by path and its curves over life as lists of keys. The particles
-// that are alive, the burst waiting and the random state are not saved: a loaded scene starts the emitter
-// again (seed keeps its look).
+// The settings of an emitter, its texture by path, its curves over life as lists of keys, and its
+// sub-emitters as {"emitter": id, "trigger": name, "count": n} (one whose emitter is not in the file is left
+// out). The particles that are alive, the burst waiting and the random state are not saved: a loaded scene
+// starts the emitter again (seed keeps its look).
 template <>
 struct SceneCodec<ParticleEmitter> {
     using E = ParticleEmitter;
@@ -561,6 +563,7 @@ struct SceneCodec<ParticleEmitter> {
         putCurve(json, "sizeOverLife", value.sizeOverLife);
         putCurve(json, "colorOverLife", value.colorOverLife);
         putCurve(json, "speedOverLife", value.speedOverLife);
+        putSubEmitters(json, value.subEmitters, context);
     }
 
     static SceneMember read(std::string_view member, const JsonValue& value, E& target,
@@ -580,11 +583,61 @@ struct SceneCodec<ParticleEmitter> {
         if (member == "speedOverLife") {
             return result(getCurve(value, target.speedOverLife));
         }
+        if (member == "subEmitters") {
+            return result(getSubEmitters(value, target.subEmitters, context));
+        }
         return getPlain(member, value, target, kRate, kEmitting, kMax, kLifetime, kLifetimeJitter, kSpeed,
                         kSpeedJitter, kDirection, kSpread, kSpawnArea, kGravity, kDrag, kStartSize, kEndSize,
                         kStartColor, kEndColor, kEmissive, kLayer, kSortDepth, kLocalSpace, kSeed,
                         kStartAngle, kStartAngleJitter, kAngularVelocity, kAngularVelocityJitter,
                         kSwayAmplitude, kSwayFrequency, kWindInfluence, kAttractorInfluence, kSnap);
+    }
+
+    static void putSubEmitters(JsonWriter& json, const std::vector<SubEmitter>& subs,
+                               const SceneWriteContext& context) {
+        const auto saved = [&](const SubEmitter& sub) { return context.idOf(sub.emitter) != 0; };
+        if (std::ranges::none_of(subs, saved)) {
+            return;
+        }
+        json.key("subEmitters").beginArray(JsonWriter::Layout::Expanded);
+        for (const SubEmitter& sub : subs) {
+            if (!saved(sub)) {
+                continue;
+            }
+            json.beginObject(JsonWriter::Layout::Inline)
+                .key("emitter")
+                .string(detail::idToText(context.idOf(sub.emitter)));
+            json.key("trigger").string(kSubEmitterTriggerNames[static_cast<usize>(sub.trigger)]);
+            json.key("count");
+            emit(json, sub.count);
+            json.endObject();
+        }
+        json.endArray();
+    }
+
+    // Reads what putSubEmitters() writes; `out` is left as it was when the list is not valid.
+    static bool getSubEmitters(const JsonValue& value, std::vector<SubEmitter>& out,
+                               const SceneReadContext& context) {
+        if (!value.isArray()) {
+            return false;
+        }
+        std::vector<SubEmitter> subs;
+        subs.reserve(value.size());
+        bool ok = true;
+        value.forEach([&](const JsonValue& entry) {
+            SubEmitter sub;
+            const std::optional<std::string_view> text = entry["emitter"].asString();
+            const std::optional<u64> id = text ? detail::idFromText(*text) : std::nullopt;
+            sub.emitter = id ? context.entityOf(*id) : ecs::Entity{};
+            ok = ok && !sub.emitter.isNull() &&
+                 getEnum(entry["trigger"], sub.trigger, kSubEmitterTriggerNames) &&
+                 get(entry["count"], sub.count);
+            subs.push_back(sub);
+        });
+        if (ok) {
+            out = std::move(subs);
+        }
+        return ok;
     }
 };
 

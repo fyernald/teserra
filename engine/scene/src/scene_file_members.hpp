@@ -213,6 +213,7 @@ inline bool getCurve(const JsonValue& value, std::vector<CurveKey<T>>& out) {
 }
 
 inline constexpr std::array<std::string_view, 3> kBlendNames{"Alpha", "Premultiplied", "Additive"};
+inline constexpr std::array<std::string_view, 2> kSubEmitterTriggerNames{"Birth", "Death"};
 inline constexpr std::array<std::string_view, 3> kAlignNames{"Left", "Center", "Right"};
 inline constexpr std::array<std::string_view, 3> kAnimationModeNames{"Loop", "Once", "PingPong"};
 inline constexpr std::array<std::string_view, 4> kOrientationNames{"Orthogonal", "Isometric", "Staggered",

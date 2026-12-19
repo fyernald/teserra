@@ -159,6 +159,8 @@ using scene::Scene;
 using scene::Shockwave;
 using scene::SpriteAnimation;
 using scene::SpriteRenderer;
+using scene::SubEmitter;
+using scene::SubEmitterTrigger;
 using scene::Text;
 using scene::TextAlign;
 using scene::Tilemap;

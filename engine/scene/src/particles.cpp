@@ -115,6 +115,56 @@ std::optional<Vec2> attraction(std::span<const PlacedAttractor> attractors, Vec2
     return pull;
 }
 
+// Where an emitter's particles are, and where its sub-emitters go off.
+struct EmitterSpace {
+    // The emitter's world matrix, and whether its particles live in its space rather than the world's.
+    const Mat4& matrix;
+    bool local = false;
+
+    [[nodiscard]] Vec2 toWorld(Vec2 position) const noexcept {
+        return local ? Vec2{matrix * Vec4{position, 0.0F, 1.0F}} : position;
+    }
+    [[nodiscard]] Vec2 fromWorld(Vec2 position) const noexcept {
+        return local ? Vec2{math::inverse(matrix) * Vec4{position, 0.0F, 1.0F}} : position;
+    }
+};
+
+// Records the sub-emitters of `emitter` that go off on `trigger` for a particle at `position` (the emitter's
+// space); they reach their emitters at the end of the update.
+void fire(ParticleEmitter& emitter, SubEmitterTrigger trigger, Vec2 position, const EmitterSpace& space) {
+    for (const SubEmitter& sub : emitter.subEmitters) {
+        if (sub.trigger == trigger && sub.count > 0) {
+            emitter.fired.push_back(
+                {.emitter = sub.emitter, .spawn = {.position = space.toWorld(position), .count = sub.count}});
+        }
+    }
+}
+
+// Emits up to `count` particles at `origin` (the emitter's space) within the cap, each setting off its birth
+// sub-emitters.
+void emit(ParticleEmitter& emitter, Vec2 origin, f32 turn, usize count, const EmitterSpace& space,
+          bool birthFires) {
+    const usize room =
+        emitter.maxParticles > emitter.particles.size() ? emitter.maxParticles - emitter.particles.size() : 0;
+    const usize emitted = std::min(count, room);
+    for (usize i = 0; i < emitted; ++i) {
+        spawn(emitter, origin, turn);
+        if (birthFires) {
+            fire(emitter, SubEmitterTrigger::Birth, emitter.particles.back().position, space);
+        }
+    }
+}
+
+// A count of particles to emit at once, as the player's share of the particles has it.
+u32 shareOf(u32 count, f32 share) noexcept {
+    return share < 1.0F ? static_cast<u32>(std::lround(static_cast<f32>(count) * share)) : count;
+}
+
+bool hasTrigger(const ParticleEmitter& emitter, SubEmitterTrigger trigger) noexcept {
+    return std::ranges::any_of(emitter.subEmitters,
+                               [trigger](const SubEmitter& sub) { return sub.trigger == trigger; });
+}
+
 } // namespace
 
 f32 ParticleEmitter::sizeAt(f32 life) const noexcept {
@@ -154,6 +204,10 @@ void particleSystem(ecs::SystemContext& context) {
             emitter.random = seed != 0 ? seed : 1U;
         }
 
+        const EmitterSpace space{.matrix = global.matrix, .local = emitter.localSpace};
+        const bool deathFires = hasTrigger(emitter, SubEmitterTrigger::Death);
+        const bool birthFires = hasTrigger(emitter, SubEmitterTrigger::Birth);
+
         // Age and move the live particles; the dead are replaced by the last one (order does not matter).
         const f32 keep = std::clamp(1.0F - (emitter.drag * dt), 0.0F, 1.0F);
         const Vec2 drift = wind != nullptr && !emitter.localSpace
@@ -169,6 +223,9 @@ void particleSystem(ecs::SystemContext& context) {
             const std::optional<Vec2> pull =
                 pulling.empty() ? std::optional<Vec2>{Vec2{0.0F}} : attraction(pulling, particle.position);
             if (particle.age >= particle.lifetime || !pull) {
+                if (deathFires) {
+                    fire(emitter, SubEmitterTrigger::Death, particle.position, space);
+                }
                 particle = emitter.particles.back();
                 emitter.particles.pop_back();
                 continue;
@@ -193,22 +250,33 @@ void particleSystem(ecs::SystemContext& context) {
         }
         const auto fromRate = static_cast<u32>(std::max(0.0F, std::floor(emitter.emitDebt)));
         emitter.emitDebt -= static_cast<f32>(fromRate);
-        const u32 wanted =
-            fromRate + (share < 1.0F
-                            ? static_cast<u32>(std::lround(static_cast<f32>(emitter.pendingBurst) * share))
-                            : emitter.pendingBurst);
+        const u32 wanted = fromRate + shareOf(emitter.pendingBurst, share);
         emitter.pendingBurst = 0;
         // World-space particles start at the emitter's position and turn with its rotation; local-space ones
         // start at the origin of its space, which the extraction places with its matrix.
         const Vec2 origin = emitter.localSpace ? Vec2{0.0F} : Vec2{global.matrix[3]};
         const f32 turn = emitter.localSpace ? 0.0F : std::atan2(global.matrix[0][1], global.matrix[0][0]);
-        const usize room = emitter.maxParticles > emitter.particles.size()
-                               ? emitter.maxParticles - emitter.particles.size()
-                               : 0;
-        const usize count = std::min<usize>(wanted, room);
-        for (usize i = 0; i < count; ++i) {
-            spawn(emitter, origin, turn);
+        emit(emitter, origin, turn, wanted, space, birthFires);
+        // Then the particles asked for at a place: emitAt() and the sub-emitters of the last update.
+        for (const ParticleSpawn& asked : emitter.pendingSpawns) {
+            emit(emitter, space.fromWorld(asked.position), turn, shareOf(asked.count, share), space,
+                 birthFires);
         }
+        emitter.pendingSpawns.clear();
+    }
+
+    // The sub-emitters that went off reach their emitters, which emit on the next update: an emitter earlier
+    // in the view gets them as late as one later, and a chain of sub-emitters (one may name itself) moves one
+    // step an update instead of looping. An emitter never waits for more places than its cap could fill, so
+    // one that is switched off or has no transform does not pile them up.
+    for (auto [entity, emitter] : context.view<ParticleEmitter>()) {
+        for (const SubEmission& fired : emitter.fired) {
+            ParticleEmitter* const target = context.tryGet<ParticleEmitter>(fired.emitter);
+            if (target != nullptr && target->pendingSpawns.size() < target->maxParticles) {
+                target->pendingSpawns.push_back(fired.spawn);
+            }
+        }
+        emitter.fired.clear();
     }
 }
 

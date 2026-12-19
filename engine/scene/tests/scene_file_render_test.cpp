@@ -482,6 +482,47 @@ TEST_CASE("A particle emitter round trips its settings and starts again", "[scen
     CHECK(partly.speedOverLife.size() == 2);
 }
 
+TEST_CASE("Sub-emitters round trip by the ids of their emitters, and ones outside the file are left out",
+          "[scene][scene_file][render]") {
+    ecs::World world;
+    const ecs::Entity sparks = world.create();
+    world.add<ParticleEmitter>(sparks, ParticleEmitter{.rate = 0.0F});
+    const ecs::Entity rocket = world.create();
+    const ecs::Entity outside = world.create(); // nothing saved: not in the file
+    world.add<ParticleEmitter>(
+        rocket, ParticleEmitter{
+                    .subEmitters = {{.emitter = sparks, .trigger = SubEmitterTrigger::Death, .count = 40},
+                                    {.emitter = outside, .trigger = SubEmitterTrigger::Birth},
+                                    {.emitter = rocket, .trigger = SubEmitterTrigger::Birth, .count = 2}}});
+    const std::string saved = write(world);
+    CHECK(saved.find("\"subEmitters\"") != std::string::npos);
+
+    ecs::World loaded;
+    CHECK(read(loaded, saved).skippedMembers == 0);
+    ecs::Entity backRocket;
+    ecs::Entity backSparks;
+    loaded.forEachEntity([&](ecs::Entity entity) {
+        (loaded.get<ParticleEmitter>(entity).subEmitters.empty() ? backSparks : backRocket) = entity;
+    });
+    const std::vector<SubEmitter>& subs = loaded.get<ParticleEmitter>(backRocket).subEmitters;
+    REQUIRE(subs.size() == 2);
+    CHECK(subs[0].emitter == backSparks);
+    CHECK(subs[0].trigger == SubEmitterTrigger::Death);
+    CHECK(subs[0].count == 40);
+    CHECK(subs[1].emitter == backRocket);
+    CHECK(subs[1].trigger == SubEmitterTrigger::Birth);
+    CHECK(subs[1].count == 2);
+    CHECK(write(loaded) == saved);
+
+    // An unknown id or trigger skips the list and leaves the emitter's own as it was.
+    ecs::World bad;
+    const SceneLoad load =
+        read(bad, R"({"version": 1, "entities": [{"id": "1", "components": {"ParticleEmitter":
+        {"subEmitters": [{"emitter": "9", "trigger": "Death", "count": 1}]}}},
+        {"id": "2", "components": {"ParticleEmitter": {"subEmitters": [{"emitter": "1", "trigger": "Hit", "count": 1}]}}}]})");
+    CHECK(load.skippedMembers == 2);
+}
+
 TEST_CASE("The interface components round trip, and what they do while running is not saved",
           "[scene][scene_file][render]") {
     ecs::World world;
@@ -597,7 +638,8 @@ TEST_CASE("A container, its scroll and its items round trip, with the kind and t
                                              .padding = {1.0F, 2.0F, 3.0F, 4.0F},
                                              .main = UiAlign::Center,
                                              .cross = UiAlign::End,
-                                             .columns = 3});
+                                             .columns = 3,
+                                             .fitHeight = true});
     world.add<UiScroll>(grid, UiScroll{.offset = {0.0F, 24.0F}, .horizontal = true, .wheelStep = 32.0F});
     const ecs::Entity cell = world.create();
     world.add<UiRect>(cell);
@@ -620,6 +662,8 @@ TEST_CASE("A container, its scroll and its items round trip, with the kind and t
             CHECK(container->main == UiAlign::Center);
             CHECK(container->cross == UiAlign::End);
             CHECK(container->columns == 3);
+            CHECK_FALSE(container->fitWidth);
+            CHECK(container->fitHeight);
             const UiScroll* scroll = loaded.tryGet<UiScroll>(entity);
             REQUIRE(scroll != nullptr);
             CHECK(scroll->offset == Vec2{0.0F, 24.0F});
