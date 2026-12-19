@@ -248,8 +248,9 @@ struct UiScrollBar {
     /// Hides the track (its UiRect::visible) while the content fits the view, and shows it when it does
     /// not; the scroll bar system owns `visible` while this is set.
     bool hideWhenFits = false;
-    /// Set by the system: the thumb is being dragged, and where in it the mouse took hold, in UI units.
+    /// Set by the system: the thumb is being dragged.
     bool dragging = false;
+    /// Set by the system: where in the thumb the mouse took hold, in UI units from its start.
     f32 grab = 0.0F;
 };
 
