@@ -79,6 +79,23 @@ rhi::Viewport viewportOf(const RenderView& view, UVec2 targetSize) noexcept {
 
 } // namespace
 
+void SpritePass::Bound::bindVertices(rhi::CommandList& commands, rhi::BufferHandle buffer, u64 offset) {
+    if (buffer != vertices || offset != vertexOffset) {
+        commands.bindVertexBuffer(0, buffer, offset);
+        vertices = buffer;
+        vertexOffset = offset;
+    }
+}
+
+void SpritePass::Bound::bindIndices(rhi::CommandList& commands, rhi::BufferHandle buffer, rhi::IndexType type,
+                                    u64 offset) {
+    if (buffer != indices || offset != indexOffset) {
+        commands.bindIndexBuffer(buffer, type, offset);
+        indices = buffer;
+        indexOffset = offset;
+    }
+}
+
 Result<std::unique_ptr<SpritePass>> SpritePass::create(rhi::Device& device,
                                                        rhi::BindGroupLayoutHandle frameLayout,
                                                        const SpritePassConfig& config) {
@@ -242,10 +259,7 @@ bool SpritePass::bindMaterialDraw(rhi::CommandList& commands, Bound& bound, cons
         commands.bindGroup(rhi::kDrawGroup, drawGroup);
         bound.drawGroup = drawGroup;
     }
-    if (vertices != bound.vertices) {
-        commands.bindVertexBuffer(0, vertices, vertexOffset);
-        bound.vertices = vertices;
-    }
+    bound.bindVertices(commands, vertices, vertexOffset);
     return true;
 }
 
@@ -322,48 +336,87 @@ bool SpritePass::bindDraw(rhi::CommandList& commands, Bound& bound, const FrameT
         commands.bindGroup(rhi::kMaterialGroup, group);
         bound.group = group;
     }
-    if (vertices != bound.vertices) {
-        commands.bindVertexBuffer(0, vertices, vertexOffset);
-        bound.vertices = vertices;
-    }
+    bound.bindVertices(commands, vertices, vertexOffset);
     return true;
 }
 
+void SpritePass::prepareMeshes(PassContext& context, FrameDraws& draws) {
+    const FramePacket& packet = context.packet();
+    // Meshes with triangles in draw order. The index breaks ties, so meshes of the same layer and depth keep
+    // the packet's order without std::stable_sort, which may allocate.
+    m_meshOrder.clear();
+    usize vertexCount = 0;
+    usize indexCount = 0;
+    for (u32 mesh = 0; mesh < draws.meshes.size(); ++mesh) {
+        const MeshDrawItem& item = draws.meshes[mesh];
+        const bool inPacket = u64{item.firstVertex} + item.vertexCount <= packet.meshVertices.size() &&
+                              u64{item.firstIndex} + item.indexCount <= packet.meshIndices.size();
+        TESERRA_ASSERT(inPacket, "Mesh {} reaches past the packet's mesh vertices or indices", mesh);
+        if (inPacket && item.indexCount >= 3 && item.vertexCount > 0) {
+            m_meshOrder.push_back({.key = drawOrderKey(item.layer, item.sortDepth), .mesh = mesh});
+            vertexCount = std::max(vertexCount, usize{item.firstVertex} + item.vertexCount);
+            indexCount = std::max(indexCount, usize{item.firstIndex} + item.indexCount);
+        }
+    }
+    std::ranges::sort(m_meshOrder, {},
+                      [](const OrderedMesh& mesh) { return std::pair{mesh.key, mesh.mesh}; });
+    if (m_meshOrder.empty()) {
+        return;
+    }
+    // The vertices and indices up to the last that a mesh uses go up as they are: meshes index them from
+    // their first vertex and first index.
+    const std::span<const SpriteVertex> vertices = std::span(packet.meshVertices).first(vertexCount);
+    const std::span<const u32> indices = std::span(packet.meshIndices).first(indexCount);
+    const std::optional<UploadRing::Allocation> vertexMemory =
+        context.uploads().allocate(vertices.size_bytes(), kVertexAlignment);
+    const std::optional<UploadRing::Allocation> indexMemory =
+        context.uploads().allocate(indices.size_bytes(), alignof(u32));
+    if (!vertexMemory || !indexMemory) {
+        m_meshOrder.clear(); // allocate() asserted
+        return;
+    }
+    draws.meshVertices = *vertexMemory;
+    draws.meshIndices = *indexMemory;
+    std::ranges::copy(std::as_bytes(vertices), draws.meshVertices.memory.begin());
+    std::ranges::copy(std::as_bytes(indices), draws.meshIndices.memory.begin());
+    m_stats.meshes = static_cast<u32>(m_meshOrder.size());
+}
+
 void SpritePass::execute(PassContext& context, rhi::CommandList& commands) {
-    const std::span<const SpriteDrawItem> sprites = context.packet().sprites;
-    const std::span<const TilemapChunkDrawItem> chunks = context.packet().tilemapChunks;
+    FrameDraws draws{.sprites = context.packet().sprites,
+                     .chunks = context.packet().tilemapChunks,
+                     .meshes = context.packet().meshes};
     const std::span<const RenderView> views = context.views();
-    m_stats = {.sprites = static_cast<u32>(sprites.size())};
+    m_stats = {.sprites = static_cast<u32>(draws.sprites.size())};
 
     const bool lit = m_lighting != nullptr && context.packet().lit();
-    m_batcher.prepare(sprites, lit);
-    std::optional<UploadRing::Allocation> vertices;
-    if (!sprites.empty()) {
-        vertices = context.uploads().allocate(m_batcher.vertexBytes(), kVertexAlignment);
-        if (vertices) {
-            m_batcher.writeVertices(sprites, vertices->memory);
+    m_batcher.prepare(draws.sprites, lit);
+    if (!draws.sprites.empty()) {
+        // Without sprite vertices (allocate() asserted) the batches are left out; the rest still draws.
+        if (const std::optional<UploadRing::Allocation> vertices =
+                context.uploads().allocate(m_batcher.vertexBytes(), kVertexAlignment)) {
+            m_batcher.writeVertices(draws.sprites, vertices->memory);
             m_stats.batches = static_cast<u32>(m_batcher.batches().size());
+            draws.batches = m_batcher.batches();
+            draws.order = m_batcher.order();
+            draws.spriteVertices = *vertices;
         }
     }
     // Chunks with quads by layer, keeping the order of the packet within a layer.
     m_chunkOrder.clear();
-    for (u32 chunk = 0; chunk < chunks.size(); ++chunk) {
-        if (chunks[chunk].quadCount > 0 && !chunks[chunk].vertexBuffer.isNull()) {
+    for (u32 chunk = 0; chunk < draws.chunks.size(); ++chunk) {
+        if (draws.chunks[chunk].quadCount > 0 && !draws.chunks[chunk].vertexBuffer.isNull()) {
             m_chunkOrder.push_back(chunk);
         }
     }
     // The index breaks ties, so the order within a layer stays the packet's without std::stable_sort, which
     // may allocate (libstdc++ does for any size), and a steady-state frame must not.
-    std::ranges::sort(m_chunkOrder, {}, [&](u32 chunk) { return std::pair{chunks[chunk].layer, chunk}; });
+    std::ranges::sort(m_chunkOrder, {},
+                      [&](u32 chunk) { return std::pair{draws.chunks[chunk].layer, chunk}; });
     m_stats.tilemapChunks = static_cast<u32>(m_chunkOrder.size());
+    prepareMeshes(context, draws);
 
-    // Without sprite vertices (no sprites, or allocate() asserted) the batches are left out; chunks still
-    // draw.
-    const UploadRing::Allocation* spriteVertices = vertices ? &*vertices : nullptr;
-    const std::span<const SpriteBatch> batches =
-        spriteVertices != nullptr ? m_batcher.batches() : std::span<const SpriteBatch>{};
-    const std::span<const u32> order = m_batcher.order();
-    const bool anything = !batches.empty() || !m_chunkOrder.empty();
+    const bool anything = !draws.batches.empty() || !m_chunkOrder.empty() || !m_meshOrder.empty();
 
     // Begins a render pass into `target`; the frame's first pass into it clears it.
     m_clearedTargets.clear();
@@ -422,8 +475,7 @@ void SpritePass::execute(PassContext& context, rhi::CommandList& commands) {
         for (; view < runEnd; ++view) {
             const bool viewLit = lit && target.texture == sceneColor.texture;
             if (anything || viewLit) {
-                drawView(context, commands, view, target, batches, order, spriteVertices, sprites, chunks,
-                         viewLit);
+                drawView(context, commands, view, target, draws, viewLit);
             }
         }
         commands.endRenderPass();
@@ -490,10 +542,7 @@ void UiPass::execute(PassContext& context, rhi::CommandList& commands) {
 }
 
 void SpritePass::drawView(PassContext& context, rhi::CommandList& commands, usize view,
-                          const FrameTarget& target, std::span<const SpriteBatch> batches,
-                          std::span<const u32> order, const UploadRing::Allocation* spriteVertices,
-                          std::span<const SpriteDrawItem> sprites,
-                          std::span<const TilemapChunkDrawItem> chunks, bool lit) {
+                          const FrameTarget& target, const FrameDraws& draws, bool lit) {
     const rhi::Viewport area = viewportOf(context.views()[view], target.size);
     commands.setViewport(area);
     commands.setScissor({.x = static_cast<u32>(std::max(area.x, 0.0F)),
@@ -501,59 +550,96 @@ void SpritePass::drawView(PassContext& context, rhi::CommandList& commands, usiz
                          .width = static_cast<u32>(area.width),
                          .height = static_cast<u32>(area.height)});
     context.bindView(commands, view);
-    commands.bindIndexBuffer(m_indices, rhi::IndexType::Uint16);
     Bound boundState;
 
+    // Chunks and meshes go between the sprites: the next ones not drawn yet.
     usize nextChunk = 0;
-    // Draws the chunks not drawn yet whose layer is at most `layer`.
-    const auto drawChunksUpTo = [&](i32 layer) {
-        for (; nextChunk < m_chunkOrder.size() && chunks[m_chunkOrder[nextChunk]].layer <= layer;
-             ++nextChunk) {
-            const TilemapChunkDrawItem& chunk = chunks[m_chunkOrder[nextChunk]];
-            if (chunk.texture != target.texture && bindDraw(commands, boundState, target, chunk.blend,
-                                                            chunk.texture, true, chunk.vertexBuffer, 0)) {
-                commands.drawIndexed({.indexCount = chunk.quadCount * 6});
-                ++m_stats.drawCalls;
+    usize nextMesh = 0;
+    const auto chunkPending = [&](i32 layer) {
+        return nextChunk < m_chunkOrder.size() && draws.chunks[m_chunkOrder[nextChunk]].layer <= layer;
+    };
+    const auto meshPending = [&](u64 key) {
+        return nextMesh < m_meshOrder.size() && m_meshOrder[nextMesh].key <= key;
+    };
+    // Whether a chunk or a mesh goes before `sprite`.
+    const auto pendingBefore = [&](const SpriteDrawItem& sprite) {
+        return chunkPending(sprite.layer) ||
+               (nextMesh < m_meshOrder.size() && meshPending(drawOrderKey(sprite.layer, sprite.sortDepth)));
+    };
+    const auto drawChunk = [&](const TilemapChunkDrawItem& chunk) {
+        if (chunk.texture != target.texture &&
+            bindDraw(commands, boundState, target, chunk.blend, chunk.texture, true, chunk.vertexBuffer, 0)) {
+            boundState.bindIndices(commands, m_indices, rhi::IndexType::Uint16, 0);
+            commands.drawIndexed({.indexCount = chunk.quadCount * 6, .firstIndex = chunk.firstQuad * 6});
+            ++m_stats.drawCalls;
+        }
+    };
+    const auto drawMesh = [&](const MeshDrawItem& mesh) {
+        if (mesh.texture != target.texture &&
+            bindDraw(commands, boundState, target, mesh.blend, mesh.texture, false, draws.meshVertices.buffer,
+                     draws.meshVertices.offset)) {
+            boundState.bindIndices(commands, draws.meshIndices.buffer, rhi::IndexType::Uint32,
+                                   draws.meshIndices.offset);
+            commands.drawIndexed({.indexCount = mesh.indexCount,
+                                  .firstIndex = mesh.firstIndex,
+                                  .vertexOffset = static_cast<i32>(mesh.firstVertex)});
+            ++m_stats.drawCalls;
+        }
+    };
+    // Draws the chunks and meshes not drawn yet that go before a sprite of `layer` and draw order `key`, in
+    // their own order: a chunk goes before the meshes of its layer.
+    const auto drawPendingUpTo = [&](i32 layer, u64 key) {
+        while (true) {
+            const bool chunk = chunkPending(layer);
+            const bool mesh = meshPending(key);
+            if (chunk && (!mesh || draws.chunks[m_chunkOrder[nextChunk]].layer <=
+                                       draws.meshes[m_meshOrder[nextMesh].mesh].layer)) {
+                drawChunk(draws.chunks[m_chunkOrder[nextChunk++]]);
+            } else if (mesh) {
+                drawMesh(draws.meshes[m_meshOrder[nextMesh++].mesh]);
+            } else {
+                return;
             }
         }
+    };
+    const auto drawAllPending = [&] {
+        drawPendingUpTo(std::numeric_limits<i32>::max(), std::numeric_limits<u64>::max());
     };
     // A lit view: what is lit, then the light buffer over it, then the emissive sprites.
     bool applied = false;
     const auto applyLights = [&] {
-        drawChunksUpTo(std::numeric_limits<i32>::max());
+        drawAllPending();
         m_lighting->apply(context, commands, view, target, context.packet().showLightBuffer);
         boundState = {};
         context.bindView(commands, view);
-        commands.bindIndexBuffer(m_indices, rhi::IndexType::Uint16);
         applied = true;
     };
-    for (const SpriteBatch& batch : batches) {
+    for (const SpriteBatch& batch : draws.batches) {
         if (lit && batch.emissive && !applied) {
             applyLights();
         }
         u32 first = batch.firstSprite;
         const u32 end = batch.firstSprite + batch.spriteCount;
         while (first < end) {
-            drawChunksUpTo(sprites[order[first]].layer);
-            // The sprites below the next chunk's layer draw together; without chunks left, the whole rest.
-            u32 last = end;
-            if (nextChunk < m_chunkOrder.size()) {
-                const i16 chunkLayer = chunks[m_chunkOrder[nextChunk]].layer;
-                last = first + 1;
-                while (last < end && sprites[order[last]].layer < chunkLayer) {
-                    ++last;
-                }
+            const SpriteDrawItem& firstSprite = draws.sprites[draws.order[first]];
+            drawPendingUpTo(firstSprite.layer, drawOrderKey(firstSprite.layer, firstSprite.sortDepth));
+            // The sprites before the next chunk or mesh draw together; without any left, the whole rest.
+            const bool pending = nextChunk < m_chunkOrder.size() || nextMesh < m_meshOrder.size();
+            u32 last = pending ? first + 1 : end;
+            while (last < end && !pendingBefore(draws.sprites[draws.order[last]])) {
+                ++last;
             }
             // A sprite showing the target being drawn (a minimap seen by its own camera) is left out of it:
             // a texture cannot be sampled while it is rendered into.
-            const bool bound =
-                batch.texture != target.texture &&
-                (batch.material != nullptr
-                     ? bindMaterialDraw(commands, boundState, target, *batch.material, batch.texture,
-                                        spriteVertices->buffer, spriteVertices->offset)
-                     : bindDraw(commands, boundState, target, batch.blend, batch.texture, false,
-                                spriteVertices->buffer, spriteVertices->offset));
+            const UploadRing::Allocation& vertices = draws.spriteVertices;
+            const bool bound = batch.texture != target.texture &&
+                               (batch.material != nullptr
+                                    ? bindMaterialDraw(commands, boundState, target, *batch.material,
+                                                       batch.texture, vertices.buffer, vertices.offset)
+                                    : bindDraw(commands, boundState, target, batch.blend, batch.texture,
+                                               false, vertices.buffer, vertices.offset));
             if (bound) {
+                boundState.bindIndices(commands, m_indices, rhi::IndexType::Uint16, 0);
                 commands.drawIndexed(
                     {.indexCount = (last - first) * 6, .vertexOffset = static_cast<i32>(first * 4)});
                 ++m_stats.drawCalls;
@@ -564,7 +650,7 @@ void SpritePass::drawView(PassContext& context, rhi::CommandList& commands, usiz
     if (lit && !applied) {
         applyLights();
     }
-    drawChunksUpTo(std::numeric_limits<i32>::max());
+    drawAllPending();
 }
 
 } // namespace teserra::renderer

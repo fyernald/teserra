@@ -1,7 +1,7 @@
 teserra_add_module(audio LAYER 3
-    # Sound output and mixing (ADR-0027). assets for the clip asset type and its loader; no platform code:
-    # miniaudio opens the sound device itself.
-    DEPENDS core assets
+    # Sound output and mixing (ADR-0027). assets for the clip asset type and its loader; platform for the file
+    # reader that streams music from disk (ADR-0040). miniaudio opens the sound device itself.
+    DEPENDS core platform assets
     PUBLIC_HEADERS
         include/teserra/audio/audio_clip.hpp
         include/teserra/audio/audio_engine.hpp
@@ -10,6 +10,9 @@ teserra_add_module(audio LAYER 3
     SOURCES
         src/audio_clip.cpp
         src/audio_engine.cpp
+        src/decoder.cpp
+        src/disk_stream.cpp
+        src/echo_node.cpp
         src/mixer.cpp
         src/sound_container.cpp
         src/miniaudio.cpp

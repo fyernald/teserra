@@ -54,11 +54,14 @@ static_assert(std::is_same_v<prelude::PointLight2D, scene::PointLight2D>);
 static_assert(std::is_same_v<prelude::AmbientLight, scene::AmbientLight>);
 static_assert(std::is_same_v<prelude::PostProcess, renderer::PostProcess>);
 static_assert(std::is_same_v<prelude::FlowField, scene::FlowField>);
+static_assert(std::is_same_v<prelude::SubEmitter, scene::SubEmitter>);
+static_assert(std::is_same_v<prelude::ParticleCollision, scene::ParticleCollision>);
 static_assert(std::is_same_v<prelude::NavGrid, scene::NavGrid>);
 static_assert(std::is_same_v<prelude::AsyncFlowField, scene::AsyncFlowField>);
 static_assert(std::is_same_v<prelude::Font, renderer::Font>);
 static_assert(std::is_same_v<prelude::Vec2, teserra::Vec2>);
 static_assert(std::is_same_v<prelude::Color, teserra::Color>);
+static_assert(std::is_same_v<prelude::CurveKey<f32>, teserra::CurveKey<f32>>);
 static_assert(std::is_same_v<prelude::f32, teserra::f32>);
 static_assert(std::is_same_v<prelude::LogCategory, teserra::LogCategory>);
 

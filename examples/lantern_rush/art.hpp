@@ -79,7 +79,7 @@ struct Art {
     Still arrow;
     /// What fallen goblins drop.
     Still gold;
-    /// The scenery's sheet (assets/tiny_swords/sprites/world.sheet.json).
+    /// The scenery's sheet (assets/tiny_swords/sprites/world.tsheet).
     Sheet world;
     /// The arena, made by art_source/make_assets.py and editable in Tiled, and its tiles.
     teserra::assets::Asset<teserra::assets::TiledMap> map;

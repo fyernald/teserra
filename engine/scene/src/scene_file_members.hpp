@@ -4,7 +4,9 @@
 // and read back, enums by name and assets by path. Private to the scene module: the codecs in
 // scene_file_render.cpp and scene_file_audio.cpp share them.
 
+#include <teserra/core/curve.hpp>
 #include <teserra/core/log.hpp>
+#include <teserra/scene/ease_names.hpp>
 #include <teserra/scene/scene_file.hpp>
 
 #include "scene_file_detail.hpp"
@@ -17,6 +19,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace teserra::scene::detail::members {
 
@@ -136,6 +140,12 @@ inline bool get(const JsonValue& value, Rect& out) {
     return ok;
 }
 
+// A member that may be missing (`out` keeps what it has), but must be valid when it is there.
+template <typename T>
+inline bool getOptional(const JsonValue& value, T& out) {
+    return !value.exists() || get(value, out);
+}
+
 // An enum by the name of its value.
 template <typename E, usize N>
 inline void putEnum(JsonWriter& json, std::string_view name, E value, E defaults,
@@ -159,9 +169,63 @@ inline bool getEnum(const JsonValue& value, E& out, const std::array<std::string
     return true;
 }
 
+// A keyed curve as a list of keys {"t": time, "v": value, "ease": "QuadOut"}, as a clip file writes its keys;
+// "ease" only when it is not Linear. Nothing is written for a curve without keys.
+template <typename T>
+inline void putCurve(JsonWriter& json, std::string_view name, const std::vector<CurveKey<T>>& keys) {
+    if (keys.empty()) {
+        return;
+    }
+    json.key(name).beginArray(JsonWriter::Layout::Expanded);
+    for (const CurveKey<T>& key : keys) {
+        json.beginObject(JsonWriter::Layout::Inline).key("t");
+        emit(json, key.time);
+        json.key("v");
+        emit(json, key.value);
+        if (key.ease != Ease::Linear) {
+            json.key("ease").string(easeName(key.ease));
+        }
+        json.endObject();
+    }
+    json.endArray();
+}
+
+// Reads the keys putCurve() writes; their times must not go back. `out` is left as it was when the list is
+// not valid.
+template <typename T>
+inline bool getCurve(const JsonValue& value, std::vector<CurveKey<T>>& out) {
+    if (!value.isArray()) {
+        return false;
+    }
+    std::vector<CurveKey<T>> keys;
+    keys.reserve(value.size());
+    bool ok = true;
+    value.forEach([&](const JsonValue& entry) {
+        CurveKey<T> key;
+        ok = ok && get(entry["t"], key.time) && get(entry["v"], key.value) &&
+             (keys.empty() || key.time >= keys.back().time);
+        if (ok && entry["ease"].exists()) {
+            const std::optional<std::string_view> name = entry["ease"].asString();
+            const std::optional<Ease> curve = name ? easeFromName(*name) : std::nullopt;
+            ok = curve.has_value();
+            key.ease = curve.value_or(Ease::Linear);
+        }
+        keys.push_back(key);
+    });
+    if (ok) {
+        out = std::move(keys);
+    }
+    return ok;
+}
+
 inline constexpr std::array<std::string_view, 3> kBlendNames{"Alpha", "Premultiplied", "Additive"};
+inline constexpr std::array<std::string_view, 3> kSubEmitterTriggerNames{"Birth", "Death", "Collision"};
 inline constexpr std::array<std::string_view, 3> kAlignNames{"Left", "Center", "Right"};
 inline constexpr std::array<std::string_view, 3> kAnimationModeNames{"Loop", "Once", "PingPong"};
+inline constexpr std::array<std::string_view, 4> kOrientationNames{"Orthogonal", "Isometric", "Staggered",
+                                                                   "Hexagonal"};
+inline constexpr std::array<std::string_view, 2> kStaggerAxisNames{"X", "Y"};
+inline constexpr std::array<std::string_view, 2> kStaggerIndexNames{"Odd", "Even"};
 
 // A member of a component that is saved as it is, by name: the plain members of the codecs that also have
 // assets.

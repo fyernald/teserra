@@ -1,6 +1,8 @@
 #include <teserra/engine/app.hpp>
 
+#include <teserra/core/job_system.hpp>
 #include <teserra/core/log.hpp>
+#include <teserra/core/profiler.hpp>
 #include <teserra/platform/file_system.hpp>
 #include <teserra/test/assert.hpp>
 #include <teserra/test/log_capture.hpp>
@@ -231,6 +233,56 @@ TEST_CASE("App: --set name=value runs on the console before the first frame", "[
                record.message.find("unknown command 'nothing'") != std::string::npos;
     }));
 }
+
+TEST_CASE("App: the console's jobs.threads sets the worker threads between frames",
+          "[engine][app][console]") {
+    const std::array argv{"game", "--set", "jobs.threads=1"};
+    AppConfig config = headlessConfig();
+    config.maxFrames = 3;
+    config.workerThreads = 2;
+    config.args = {static_cast<int>(argv.size()), argv.data()};
+    HeadlessApp fixture{config};
+    CHECK(fixture.app.console().execute("jobs.threads").output == "jobs.threads = 2");
+
+    std::vector<u32> workers;
+    static_cast<void>(fixture.app.run({.update = [&](App& app, f32) {
+        workers.push_back(app.jobs().workerCount());
+        if (workers.size() == 2) {
+            CHECK(app.console().execute("jobs.threads 0").ok);
+        }
+    }}));
+
+    // One from the first frame (the flag), none after the command; the variable reads what runs.
+    CHECK(workers == std::vector<u32>{1, 1, 0});
+    CHECK(fixture.app.console().execute("jobs.threads").output == "jobs.threads = 0");
+}
+
+#if TESERRA_WITH_PROFILER
+TEST_CASE("App: the console's debug.profiler switches the profiler's recording", "[engine][app][console]") {
+    Profiler& profiler = Profiler::instance();
+    const bool wasRecording = profiler.isRecording();
+    profiler.setRecording(true);
+    AppConfig config = headlessConfig();
+    config.maxFrames = 3;
+    HeadlessApp fixture{config};
+    CHECK(fixture.app.console().execute("debug.profiler").output == "debug.profiler = true");
+
+    std::vector<bool> recording;
+    static_cast<void>(fixture.app.run({.update = [&](App& app, f32) {
+        recording.push_back(profiler.isRecording());
+        if (recording.size() == 1) {
+            CHECK(app.console().execute("debug.profiler off").ok);
+        } else if (recording.size() == 2) {
+            profiler.setRecording(true); // as the Profiler window's Record box does
+        }
+    }}));
+
+    // Off after the command; back on from the window, which the variable then shows.
+    CHECK(recording == std::vector<bool>{true, false, true});
+    CHECK(fixture.app.console().execute("debug.profiler").output == "debug.profiler = true");
+    profiler.setRecording(wasRecording);
+}
+#endif
 
 TEST_CASE("App: cheats follow AppConfig::cheats", "[engine][app][console]") {
     AppConfig on = headlessConfig();

@@ -3,6 +3,7 @@ teserra_add_module(core LAYER 0
         include/teserra/core/assert.hpp
         include/teserra/core/config.hpp
         include/teserra/core/console.hpp
+        include/teserra/core/curve.hpp
         include/teserra/core/easing.hpp
         include/teserra/core/flags.hpp
         include/teserra/core/handle.hpp

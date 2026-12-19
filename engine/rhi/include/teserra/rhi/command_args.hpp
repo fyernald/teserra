@@ -33,7 +33,7 @@ struct ScissorRect {
     u32 height = 0;
 };
 
-/// A non-indexed draw.
+/// A non-indexed draw. Also the layout of the arguments that drawIndirect() reads from a buffer.
 struct DrawArgs {
     u32 vertexCount = 0;
     u32 instanceCount = 1;
@@ -41,7 +41,8 @@ struct DrawArgs {
     u32 firstInstance = 0;
 };
 
-/// An indexed draw, with indices from the bound index buffer.
+/// An indexed draw, with indices from the bound index buffer. Also the layout of the arguments that
+/// drawIndexedIndirect() reads from a buffer.
 struct DrawIndexedArgs {
     u32 indexCount = 0;
     u32 instanceCount = 1;
@@ -49,6 +50,30 @@ struct DrawIndexedArgs {
     /// Added to each index before it selects a vertex.
     i32 vertexOffset = 0;
     u32 firstInstance = 0;
+};
+
+/// The workgroups of a dispatch, per dimension (ADR-0043). Also the layout of the arguments that
+/// dispatchIndirect() reads from a buffer.
+struct DispatchArgs {
+    /// Workgroups along X.
+    u32 x = 1;
+    /// Workgroups along Y.
+    u32 y = 1;
+    /// Workgroups along Z.
+    u32 z = 1;
+};
+
+// The indirect argument layouts are those of OpenGL and Vulkan, so a shader writes them as tightly packed
+// u32s (the vertex offset an i32).
+static_assert(sizeof(DrawArgs) == 16 && sizeof(DrawIndexedArgs) == 20 && sizeof(DispatchArgs) == 12);
+
+/// Where an indirect draw or dispatch reads its arguments: a DrawArgs, DrawIndexedArgs or DispatchArgs at
+/// `offset` of `buffer`, which needs BufferUsage::Indirect. The offset is a multiple of 4.
+struct IndirectArgs {
+    /// The buffer that holds the arguments.
+    BufferHandle buffer{};
+    /// Where they start in it, in bytes.
+    u64 offset = 0;
 };
 
 /// A copy of `size` bytes between buffers.

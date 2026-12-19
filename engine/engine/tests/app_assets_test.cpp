@@ -2,6 +2,7 @@
 // with its loaders, unloading at the end of each frame.
 
 #include <teserra/assets/image.hpp>
+#include <teserra/assets/pack_file.hpp>
 #include <teserra/engine/app.hpp>
 #include <teserra/renderer/assets.hpp>
 #include <teserra/rhi_null/null_device.hpp>
@@ -23,7 +24,9 @@
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -64,6 +67,21 @@ private:
 std::vector<std::byte> redPng() {
     constexpr std::array<u8, 4> kRed{255, 0, 0, 255};
     return test::writePng(1, 1, test::PngColor::Rgba, kRed);
+}
+
+// A pack at `path` with one file, `name`, holding `text`.
+void addPack(test::MemoryFileSystem& files, const std::string& path, const std::string& name,
+             std::string_view text) {
+    const auto bytes = std::as_bytes(std::span(text));
+    const std::array inputs{assets::PackInput{.path = name, .bytes = bytes, .compress = false}};
+    const Result<std::vector<std::byte>> pack = assets::writePack(inputs);
+    REQUIRE(pack.has_value());
+    files.addFile(path, *pack);
+}
+
+std::vector<std::byte> bytesOf(std::string_view text) {
+    const auto bytes = std::as_bytes(std::span(text));
+    return {bytes.begin(), bytes.end()};
 }
 
 } // namespace
@@ -248,6 +266,119 @@ TEST_CASE("App: a crash of an earlier run is bundled and logged at start", "[eng
     });
     CHECK(warned);
     std::filesystem::remove_all(root);
+}
+
+TEST_CASE("App: a pack next to the executable is the source of its scheme", "[engine][app][assets][pack]") {
+    AssetsApp fixture{{}, [](test::MemoryFileSystem& files) {
+                          addPack(files, "/game/assets.tpak", "hero.png", "packed");
+                          files.addTextFile("/game/assets/hero.png", "loose");
+                          files.addTextFile("/game/assets/coin.png", "loose");
+                          files.addTextFile("/game/engine/font.tfont", "loose");
+                      }};
+
+    REQUIRE(fixture.app.isInitialized());
+    assets::MountTable& mounts = fixture.app.mounts();
+    // The pack, not the loose files; engine:// has no pack, so it reads its directory.
+    CHECK(mounts.readFile("assets://hero.png") == bytesOf("packed"));
+    CHECK(mounts.readFile("assets://coin.png").error().code == ErrorCode::NotFound);
+    CHECK_FALSE(mounts.directory("assets").has_value());
+    CHECK(mounts.readFile("engine://font.tfont") == bytesOf("loose"));
+    CHECK(mounts.directory("engine") == "/game/engine");
+}
+
+TEST_CASE("App: a pack next to its folder is read and the folder is warned about",
+          "[engine][app][assets][pack]") {
+    const test::LogCapture logs;
+    AssetsApp fixture{{}, [](test::MemoryFileSystem& files) {
+                          addPack(files, "/game/assets.tpak", "hero.png", "packed");
+                          addPack(files, "/game/engine.tpak", "font.tfont", "packed");
+                          files.addTextFile("/game/assets/hero.png", "loose");
+                      }};
+
+    REQUIRE(fixture.app.isInitialized());
+    CHECK(fixture.app.mounts().readFile("assets://hero.png") == bytesOf("packed"));
+    const auto warnings = std::ranges::count_if(logs.records(), [](const test::CapturedLog& record) {
+        return record.level == LogLevel::Warn && record.category == LogCategory::App &&
+               record.message.find("'/game/assets.tpak'") != std::string::npos &&
+               record.message.find("'/game/assets'") != std::string::npos;
+    });
+    // engine.tpak has no engine folder beside it, so only assets:// is warned about.
+    CHECK(warnings == 1);
+}
+
+TEST_CASE("App: AppConfig::mounts can name a pack", "[engine][app][assets][pack]") {
+    AssetsApp fixture{{{.scheme = "assets", .directory = "data/level.TPAK"}},
+                      [](test::MemoryFileSystem& files) {
+                          addPack(files, "/game/data/level.TPAK", "map.tmj", "map");
+                          // Not read: a listed mount replaces the default.
+                          addPack(files, "/game/assets.tpak", "other.tmj", "other");
+                      }};
+
+    REQUIRE(fixture.app.isInitialized());
+    CHECK(fixture.app.mounts().readFile("assets://map.tmj") == bytesOf("map"));
+    CHECK(fixture.app.mounts().readFile("assets://other.tmj").error().code == ErrorCode::NotFound);
+}
+
+TEST_CASE("App: a listed pack that is missing or damaged fails initialization",
+          "[engine][app][assets][pack]") {
+    SECTION("missing") {
+        AssetsApp fixture{{{.scheme = "assets", .directory = "data.tpak"}}};
+
+        REQUIRE_FALSE(fixture.app.isInitialized());
+        CHECK(fixture.app.initError()->code == ErrorCode::NotFound);
+        CHECK_THAT(fixture.app.initError()->message, ContainsSubstring("/game/data.tpak"));
+    }
+    SECTION("damaged") {
+        AssetsApp fixture{{{.scheme = "assets", .directory = "data.tpak"}},
+                          [](test::MemoryFileSystem& files) { files.addTextFile("/game/data.tpak", "no"); }};
+
+        REQUIRE_FALSE(fixture.app.isInitialized());
+        CHECK(fixture.app.initError()->code == ErrorCode::InvalidData);
+        CHECK_THAT(fixture.app.initError()->message, ContainsSubstring("/game/data.tpak"));
+    }
+}
+
+TEST_CASE("App: mods are read over assets:// only when the game enables them",
+          "[engine][app][assets][pack]") {
+    const AddFiles addFiles = [](test::MemoryFileSystem& files) {
+        addPack(files, "/game/assets.tpak", "hero.png", "packed");
+        addPack(files, "/game/engine.tpak", "font.tfont", "packed");
+        files.addTextFile("/game/mods/hero.png", "mod");
+        files.addTextFile("/game/mods/hat.png", "mod");
+        files.addTextFile("/game/mods/font.tfont", "mod");
+    };
+
+    SECTION("disabled by default: the mods folder is never read") {
+        AssetsApp fixture{{}, addFiles};
+
+        REQUIRE(fixture.app.isInitialized());
+        CHECK(fixture.app.mounts().readFile("assets://hero.png") == bytesOf("packed"));
+        CHECK(fixture.app.mounts().readFile("assets://hat.png").error().code == ErrorCode::NotFound);
+    }
+    SECTION("enabled: a mod replaces a file and adds one, and engine:// is left alone") {
+        auto platform = std::make_unique<test::HeadlessPlatform>();
+        test::MemoryFileSystem& files =
+            platform->useFileSystem(std::make_unique<test::MemoryFileSystem>("/game"));
+        addFiles(files);
+        App app{{.title = "Mods test", .backend = std::nullopt, .mods = ModPolicy::Enabled},
+                std::move(platform)};
+
+        REQUIRE(app.isInitialized());
+        CHECK(app.mounts().readFile("assets://hero.png") == bytesOf("mod"));
+        CHECK(app.mounts().readFile("assets://hat.png") == bytesOf("mod"));
+        CHECK(app.mounts().readFile("engine://font.tfont") == bytesOf("packed"));
+    }
+    SECTION("enabled without a mods folder: nothing changes") {
+        auto platform = std::make_unique<test::HeadlessPlatform>();
+        test::MemoryFileSystem& files =
+            platform->useFileSystem(std::make_unique<test::MemoryFileSystem>("/game"));
+        addPack(files, "/game/assets.tpak", "hero.png", "packed");
+        App app{{.title = "Mods test", .backend = std::nullopt, .mods = ModPolicy::Enabled},
+                std::move(platform)};
+
+        REQUIRE(app.isInitialized());
+        CHECK(app.mounts().readFile("assets://hero.png") == bytesOf("packed"));
+    }
 }
 
 TEST_CASE("App: a listed directory that does not exist fails initialization", "[engine][app][assets]") {

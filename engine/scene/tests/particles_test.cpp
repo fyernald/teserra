@@ -1,6 +1,7 @@
 // Particles (#408): emission by rate and burst, lifetimes, the cap, motion, world and local space, the same
 // sequence for the same seed, extraction into sprite items, and no allocation in steady state. Turning, sway,
-// wind and pixel snapping (#457).
+// wind and pixel snapping (#457). Curves over life, sub-emitters and emitAt(), and collision with tiles and
+// colliders (#595).
 
 #include <teserra/scene/particles.hpp>
 
@@ -8,11 +9,15 @@
 #include <teserra/renderer/assets.hpp>
 #include <teserra/rhi_null/null_device.hpp>
 #include <teserra/scene/accessibility.hpp>
+#include <teserra/scene/collision.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/scene.hpp>
+#include <teserra/scene/tilemap.hpp>
+#include <teserra/scene/tileset.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/test/allocation_counter.hpp>
+#include <teserra/test/assert.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -21,6 +26,8 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <format>
+#include <initializer_list>
 #include <memory>
 #include <vector>
 
@@ -55,6 +62,39 @@ struct Fixture {
     }
 
     ParticleEmitter& emitter(ecs::Entity entity) { return level.world().get<ParticleEmitter>(entity); }
+
+    // A tilemap at the origin whose "ground" layer has a solid full tile at each of `full` and a solid slope
+    // rising to the right at each of `slopes`; tile (x, y) covers [x, x + 1) x [y, y + 1).
+    ecs::Entity addGround(std::initializer_list<IVec2> full, std::initializer_list<IVec2> slopes = {}) {
+        const assets::Asset<Tileset> tileset = registry.load<Tileset>("test://tiles", [&] {
+            constexpr std::array<std::byte, 8> kTwoTexels{};
+            const assets::Asset<renderer::Texture> art = registry.load<renderer::Texture>(
+                "test://tiles.png", [&] { return renderer::Texture::create(*device, {2, 1}, kTwoTexels); });
+            return Tileset::grid(art, {.cellSize = {1, 1}},
+                                 {{.solid = true}, {.solid = true, .shape = TileShape::Slope}});
+        });
+        Tilemap tiles{.tileSize = {1.0F, 1.0F}, .layers = {}};
+        TilemapLayer& ground = tiles.addLayer("ground");
+        for (const IVec2 tile : full) {
+            ground.setTile(tile, 1);
+        }
+        for (const IVec2 tile : slopes) {
+            ground.setTile(tile, 2);
+        }
+        const ecs::Entity map = level.spawn();
+        level.add<Transform>(map);
+        level.add<Tilemap>(map, std::move(tiles));
+        level.add<TilemapRenderer>(map, TilemapRenderer{.tileset = tileset});
+        return map;
+    }
+
+    // A collider box centered at `center`, on collider layer `layer`.
+    ecs::Entity addBox(Vec2 center, Vec2 size, u32 layer) {
+        const ecs::Entity box = level.spawn();
+        level.add<Transform>(box, Transform{.position = {center, 0.0F}});
+        level.add<Collider>(box, Collider{.size = size, .layer = layer});
+        return box;
+    }
 
     // One frame of `dt` seconds: PostUpdate (transforms, then particles).
     void step(f32 dt = 0.1F) {
@@ -490,4 +530,337 @@ TEST_CASE("Particles: the accessibility share scales the rate and the bursts",
 
     // The preset keeps a quarter.
     CHECK(AccessibilitySettings::reducedMotion().particles == 0.25F);
+}
+
+TEST_CASE("Particles: a death sub-emitter emits where each particle dies, on the next update",
+          "[scene][particles][sub_emitter]") {
+    Fixture fixture;
+    const ecs::Entity sparks = fixture.addEmitter(
+        ParticleEmitter{.rate = 0.0F, .maxParticles = 100, .lifetime = 10.0F, .speed = 0.0F}, Vec3{0.0F});
+    const ecs::Entity rocket = fixture.addEmitter(
+        ParticleEmitter{
+            .rate = 0.0F,
+            .lifetime = 0.25F,
+            .speed = 0.0F,
+            .subEmitters = {{.emitter = sparks, .trigger = SubEmitterTrigger::Death, .count = 4}}},
+        Vec3{2.0F, 1.0F, 0.0F});
+    fixture.emitter(rocket).burst(3);
+    fixture.step(); // born
+    fixture.step(); // age 0.1
+    fixture.step(); // age 0.2
+    CHECK(fixture.emitter(sparks).live().empty());
+    fixture.step(); // age 0.3: they die, and the sparks are told
+    CHECK(fixture.emitter(rocket).live().empty());
+    CHECK(fixture.emitter(sparks).live().empty());
+    fixture.step(); // the sparks emit 4 for each
+    REQUIRE(fixture.emitter(sparks).live().size() == 12);
+    for (const Particle& particle : fixture.emitter(sparks).live()) {
+        CHECK(particle.position.x == Approx(2.0F));
+        CHECK(particle.position.y == Approx(1.0F));
+    }
+    fixture.step(); // nothing more
+    CHECK(fixture.emitter(sparks).live().size() == 12);
+}
+
+TEST_CASE("Particles: a birth sub-emitter emits where each particle is born",
+          "[scene][particles][sub_emitter]") {
+    Fixture fixture;
+    const ecs::Entity trail = fixture.addEmitter(
+        ParticleEmitter{.rate = 0.0F, .maxParticles = 100, .lifetime = 10.0F, .speed = 0.0F}, Vec3{0.0F});
+    const ecs::Entity source = fixture.addEmitter(
+        ParticleEmitter{.rate = 0.0F,
+                        .lifetime = 10.0F,
+                        .speed = 0.0F,
+                        .subEmitters = {{.emitter = trail, .trigger = SubEmitterTrigger::Birth, .count = 3}}},
+        Vec3{-4.0F, 0.0F, 0.0F});
+    fixture.emitter(source).burst(2);
+    fixture.step();
+    CHECK(fixture.emitter(source).live().size() == 2);
+    fixture.step();
+    REQUIRE(fixture.emitter(trail).live().size() == 6);
+    CHECK(fixture.emitter(trail).live().front().position.x == Approx(-4.0F));
+    fixture.step();
+    CHECK(fixture.emitter(trail).live().size() == 6); // births only: the two live ones fire no more
+}
+
+TEST_CASE("Particles: emitAt emits at a place in the world, by the accessibility share",
+          "[scene][particles][sub_emitter]") {
+    Fixture fixture;
+    const ecs::Entity puff = fixture.addEmitter(
+        ParticleEmitter{.rate = 0.0F, .maxParticles = 100, .lifetime = 10.0F, .speed = 0.0F}, Vec3{1.0F});
+    fixture.emitter(puff).emitAt({-3.0F, 2.0F}, 5);
+    fixture.step();
+    REQUIRE(fixture.emitter(puff).live().size() == 5);
+    CHECK(fixture.emitter(puff).live().back().position == Vec2{-3.0F, 2.0F});
+    CHECK(fixture.emitter(puff).pendingSpawns.empty());
+
+    fixture.level.world().resource<AccessibilitySettings>().particles = 0.5F;
+    fixture.emitter(puff).emitAt({0.0F, 0.0F}, 4);
+    fixture.step();
+    CHECK(fixture.emitter(puff).live().size() == 7);
+}
+
+TEST_CASE("Particles: a local-space emitter takes a sub-emitter's place into its own space",
+          "[scene][particles][sub_emitter]") {
+    Fixture fixture;
+    const ecs::Entity ring = fixture.addEmitter(
+        ParticleEmitter{.rate = 0.0F, .lifetime = 10.0F, .speed = 0.0F, .localSpace = true},
+        Vec3{5.0F, 0.0F, 0.0F});
+    fixture.emitter(ring).emitAt({2.0F, 1.0F}, 1);
+    fixture.step();
+    REQUIRE(fixture.emitter(ring).live().size() == 1);
+    CHECK(fixture.emitter(ring).live().front().position.x == Approx(-3.0F));
+    CHECK(fixture.emitter(ring).live().front().position.y == Approx(1.0F));
+}
+
+TEST_CASE("Particles: an emitter that names itself grows one step an update, up to its cap",
+          "[scene][particles][sub_emitter]") {
+    Fixture fixture;
+    const ecs::Entity chain = fixture.addEmitter(
+        ParticleEmitter{.rate = 0.0F, .maxParticles = 8, .lifetime = 0.05F, .speed = 0.0F});
+    fixture.emitter(chain).subEmitters = {
+        {.emitter = chain, .trigger = SubEmitterTrigger::Death, .count = 2}};
+    fixture.emitter(chain).burst(1);
+    fixture.step(); // 1 born
+    CHECK(fixture.emitter(chain).live().size() == 1);
+    fixture.step(); // it dies; 2 wait
+    CHECK(fixture.emitter(chain).live().empty());
+    fixture.step(); // 2 born
+    CHECK(fixture.emitter(chain).live().size() == 2);
+    fixture.step(); // they die; 4 wait
+    fixture.step();
+    CHECK(fixture.emitter(chain).live().size() == 4);
+    fixture.step();
+    fixture.step(); // 8 wanted, 8 fit
+    CHECK(fixture.emitter(chain).live().size() == 8);
+    fixture.step();
+    fixture.step(); // 16 wanted, the cap keeps 8
+    CHECK(fixture.emitter(chain).live().size() == 8);
+}
+
+TEST_CASE(
+    "Particles: a sub-emitter without an emitter does nothing, and one that cannot emit does not pile up",
+    "[scene][particles][sub_emitter]") {
+    Fixture fixture;
+    // An emitter without a transform is not simulated, so what reaches it waits; never more than its cap.
+    const ecs::Entity idle = fixture.level.spawn();
+    fixture.level.add<ParticleEmitter>(idle, ParticleEmitter{.maxParticles = 4});
+    const ecs::Entity nothing = fixture.level.spawn();
+    const ecs::Entity source = fixture.addEmitter(ParticleEmitter{
+        .rate = 100.0F,
+        .lifetime = 10.0F,
+        .speed = 0.0F,
+        .subEmitters = {{.emitter = idle, .trigger = SubEmitterTrigger::Birth, .count = 1},
+                        {.emitter = nothing, .trigger = SubEmitterTrigger::Birth, .count = 1},
+                        {.emitter = ecs::Entity{}, .trigger = SubEmitterTrigger::Birth, .count = 1}}});
+    for (int i = 0; i < 5; ++i) {
+        fixture.step();
+    }
+    CHECK(fixture.emitter(source).live().size() == 50);
+    CHECK(fixture.emitter(source).fired.empty());
+    CHECK(fixture.emitter(idle).pendingSpawns.size() == 4);
+}
+
+namespace {
+
+// One particle, shot from `position` with `velocity` and no spread, by an emitter that collides as
+// `collision` says.
+ParticleEmitter shooter(Vec2 velocity, ParticleCollision collision) {
+    return ParticleEmitter{.rate = 0.0F,
+                           .lifetime = 10.0F,
+                           .speed = math::length(velocity),
+                           .direction = std::atan2(velocity.y, velocity.x),
+                           .spread = 0.0F,
+                           .collision = std::move(collision)};
+}
+
+} // namespace
+
+TEST_CASE("Particles: a particle bounces off solid tiles, keeping the bounce of its speed",
+          "[scene][particles][particle_collision]") {
+    Fixture fixture;
+    const ecs::Entity map = fixture.addGround({{-1, -1}, {0, -1}, {1, -1}}); // the floor's top at y = 0
+    const ecs::Entity entity = fixture.addEmitter(
+        shooter({0.0F, -10.0F}, {.tilemap = map, .layer = "ground", .bounce = 0.5F, .friction = 0.0F}),
+        Vec3{0.5F, 0.5F, 0.0F});
+    fixture.emitter(entity).burst(1);
+    fixture.step(); // born
+    fixture.step(); // a whole step would end at y = -0.5: it stops on the floor and turns back up
+    REQUIRE(fixture.emitter(entity).live().size() == 1);
+    const Particle& particle = fixture.emitter(entity).live()[0];
+    CHECK(particle.position.y == Approx(0.0F).margin(0.01F));
+    CHECK(particle.position.y > 0.0F);
+    CHECK(particle.velocity.y == Approx(5.0F));
+    fixture.step(); // and moves up from there
+    CHECK(fixture.emitter(entity).live()[0].position.y == Approx(0.5F).margin(0.01F));
+}
+
+TEST_CASE("Particles: friction slows a particle along a surface, and each hit takes its share of life",
+          "[scene][particles][particle_collision]") {
+    Fixture fixture;
+    const ecs::Entity map = fixture.addGround({{0, -1}, {1, -1}});
+    const ecs::Entity entity = fixture.addEmitter(
+        shooter({3.0F, -10.0F},
+                {.tilemap = map, .layer = "ground", .bounce = 0.0F, .friction = 0.5F, .lifeLost = 0.25F}),
+        Vec3{0.5F, 0.5F, 0.0F});
+    fixture.emitter(entity).burst(1);
+    fixture.step();
+    fixture.step();
+    REQUIRE(fixture.emitter(entity).live().size() == 1);
+    const Particle& particle = fixture.emitter(entity).live()[0];
+    CHECK(particle.velocity.x == Approx(1.5F));
+    CHECK(particle.velocity.y == Approx(0.0F).margin(1e-4F));
+    CHECK(particle.age == Approx(0.1F + 2.5F)); // a quarter of its 10 seconds
+}
+
+TEST_CASE("Particles: a slope turns a bounce along its normal", "[scene][particles][particle_collision]") {
+    Fixture fixture;
+    const ecs::Entity map = fixture.addGround({}, {{0, -1}}); // ground rising from (0, -1) to (1, 0)
+    const ecs::Entity entity = fixture.addEmitter(
+        shooter({0.0F, -10.0F}, {.tilemap = map, .layer = "ground", .bounce = 1.0F, .friction = 0.0F}),
+        Vec3{0.5F, 0.0F, 0.0F});
+    fixture.emitter(entity).burst(1);
+    fixture.step();
+    fixture.step(); // meets the slope at y = -0.5 and leaves to the left
+    REQUIRE(fixture.emitter(entity).live().size() == 1);
+    const Particle& particle = fixture.emitter(entity).live()[0];
+    CHECK(particle.velocity.x == Approx(-10.0F));
+    CHECK(particle.velocity.y == Approx(0.0F).margin(1e-3F));
+    CHECK(particle.position.y == Approx(-0.5F).margin(0.01F));
+}
+
+TEST_CASE("Particles: a hit that takes all the life ends the particle, setting off its sub-emitters",
+          "[scene][particles][particle_collision][sub_emitter]") {
+    Fixture fixture;
+    const ecs::Entity map = fixture.addGround({{0, -1}});
+    const ecs::Entity puffs = fixture.addEmitter(
+        ParticleEmitter{.rate = 0.0F, .maxParticles = 100, .lifetime = 10.0F, .speed = 0.0F}, Vec3{0.0F});
+    ParticleEmitter drops = shooter({0.0F, -10.0F}, {.tilemap = map, .layer = "ground", .lifeLost = 1.0F});
+    drops.subEmitters = {{.emitter = puffs, .trigger = SubEmitterTrigger::Collision, .count = 2},
+                         {.emitter = puffs, .trigger = SubEmitterTrigger::Death, .count = 3}};
+    const ecs::Entity entity = fixture.addEmitter(std::move(drops), Vec3{0.5F, 0.5F, 0.0F});
+    fixture.emitter(entity).burst(1);
+    fixture.step();
+    fixture.step(); // hits the floor and ends there
+    CHECK(fixture.emitter(entity).live().empty());
+    fixture.step(); // the puffs emit 2 for the hit and 3 for the death, where it hit
+    REQUIRE(fixture.emitter(puffs).live().size() == 5);
+    for (const Particle& particle : fixture.emitter(puffs).live()) {
+        CHECK(particle.position.x == Approx(0.5F));
+        CHECK(particle.position.y == Approx(0.0F).margin(0.01F));
+    }
+}
+
+TEST_CASE("Particles: colliders on the collision layers stop particles, others let them through",
+          "[scene][particles][particle_collision]") {
+    Fixture fixture;
+    fixture.addBox({0.0F, -1.0F}, {4.0F, 2.0F}, 0b100U); // its top at y = 0
+    const ecs::Entity stopped = fixture.addEmitter(
+        shooter({0.0F, -10.0F}, {.colliders = 0b100U, .bounce = 0.0F}), Vec3{0.5F, 0.5F, 0.0F});
+    const ecs::Entity through =
+        fixture.addEmitter(shooter({0.0F, -10.0F}, {.colliders = 0b010U}), Vec3{-0.5F, 0.5F, 0.0F});
+    fixture.emitter(stopped).burst(1);
+    fixture.emitter(through).burst(1);
+    fixture.step();
+    fixture.step();
+    REQUIRE(fixture.emitter(stopped).live().size() == 1);
+    CHECK(fixture.emitter(stopped).live()[0].position.y == Approx(0.0F).margin(0.01F));
+    CHECK(fixture.emitter(stopped).live()[0].velocity.y == Approx(0.0F).margin(1e-4F));
+    REQUIRE(fixture.emitter(through).live().size() == 1);
+    CHECK(fixture.emitter(through).live()[0].position.y == Approx(-0.5F));
+}
+
+TEST_CASE("Particles: local-space particles and a missing map collide with nothing",
+          "[scene][particles][particle_collision]") {
+    Fixture fixture;
+    const ecs::Entity map = fixture.addGround({{0, -1}, {0, -2}});
+    ParticleEmitter local = shooter({0.0F, -10.0F}, {.tilemap = map, .layer = "ground"});
+    local.localSpace = true;
+    const ecs::Entity inLocal = fixture.addEmitter(std::move(local), Vec3{0.5F, 0.5F, 0.0F});
+    fixture.emitter(inLocal).burst(1);
+    fixture.step();
+    fixture.step();
+    CHECK(fixture.emitter(inLocal).live()[0].position.y == Approx(-1.0F)); // in its own space, through
+
+    fixture.level.world().destroy(map);
+    const ecs::Entity orphan = fixture.addEmitter(
+        shooter({0.0F, -10.0F}, {.tilemap = map, .layer = "ground"}), Vec3{0.5F, 0.5F, 0.0F});
+    fixture.emitter(orphan).burst(1);
+    fixture.step();
+    fixture.step();
+    CHECK(fixture.emitter(orphan).live()[0].position.y == Approx(-0.5F));
+}
+
+#if TESERRA_ENABLE_ASSERTS
+TEST_CASE("Particles: a collision layer the tilemap does not have asserts",
+          "[scene][particles][particle_collision][validation]") {
+    Fixture fixture;
+    const ecs::Entity map = fixture.addGround({{0, -1}});
+    const ecs::Entity entity =
+        fixture.addEmitter(shooter({0.0F, -10.0F}, {.tilemap = map, .layer = "grund"}));
+    CHECK(test::requireAssert([&] { fixture.step(); }).message() ==
+          std::format("ParticleCollision: the tilemap of entity {} has no layer 'grund'", map));
+    static_cast<void>(entity);
+}
+#endif
+
+TEST_CASE("Particles: curves over life set their size, color and speed", "[scene][particles][curve]") {
+    Fixture fixture;
+    ParticleEmitter settings{.rate = 0.0F, .lifetime = 1.0F, .speed = 4.0F, .spread = 0.0F};
+    // Grows to 2 at the middle of its life and shrinks back; white, then red with an eased fade.
+    settings.sizeOverLife = {
+        {.time = 0.0F, .value = 0.0F}, {.time = 0.5F, .value = 2.0F}, {.time = 1.0F, .value = 0.0F}};
+    settings.colorOverLife = {
+        {.time = 0.0F, .value = {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F}},
+        {.time = 0.5F, .value = {.r = 1.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F}, .ease = Ease::QuadIn},
+        {.time = 1.0F, .value = {.r = 1.0F, .g = 0.0F, .b = 0.0F, .a = 0.0F}}};
+    // Full speed for the first half of its life, then stopped.
+    settings.speedOverLife = {
+        {.time = 0.0F, .value = 1.0F}, {.time = 0.5F, .value = 1.0F}, {.time = 0.5F, .value = 0.0F}};
+    const ecs::Entity entity = fixture.addEmitter(std::move(settings));
+    fixture.emitter(entity).burst(1);
+    fixture.step(); // spawned at the origin, age 0
+
+    fixture.step(0.25F);
+    const RenderExtraction& quarter = fixture.extract();
+    REQUIRE(quarter.packet.sprites.size() == 1);
+    CHECK(quarter.packet.sprites[0].size.x == Approx(1.0F));
+    CHECK(quarter.packet.sprites[0].tint.g == Approx(0.5F));
+    CHECK(fixture.emitter(entity).live()[0].position.x == Approx(1.0F)); // 4 a second for a quarter
+
+    fixture.step(0.5F); // past the middle: stopped where the step began
+    const RenderExtraction& threeQuarters = fixture.extract();
+    REQUIRE(threeQuarters.packet.sprites.size() == 1);
+    CHECK(threeQuarters.packet.sprites[0].size.x == Approx(1.0F));
+    CHECK(threeQuarters.packet.sprites[0].tint.g == Approx(0.0F));
+    CHECK(threeQuarters.packet.sprites[0].tint.a == Approx(0.75F)); // QuadIn: a quarter of the fade at half
+    CHECK(fixture.emitter(entity).live()[0].position.x == Approx(1.0F));
+}
+
+TEST_CASE("Particles: an emitter without curves keeps its start and end values",
+          "[scene][particles][curve]") {
+    ParticleEmitter emitter{.startSize = 1.0F, .endSize = 3.0F};
+    CHECK(emitter.sizeAt(0.5F) == Approx(2.0F));
+    CHECK(emitter.colorAt(1.0F).a == Approx(0.0F));
+    CHECK(emitter.speedAt(0.5F) == 1.0F);
+    CHECK(emitter.largestSize() == 3.0F);
+
+    emitter.sizeOverLife = {{.time = 0.0F, .value = 0.5F}, {.time = 0.2F, .value = 5.0F}, {.time = 1.0F}};
+    CHECK(emitter.sizeAt(0.1F) == Approx(2.75F));
+    CHECK(emitter.largestSize() == 5.0F);
+}
+
+TEST_CASE("Particles: the largest size of a curve keeps its particles on screen",
+          "[scene][particles][curve]") {
+    Fixture fixture;
+    // Just past the right edge (x = 10) at its center, but 4 units wide at the middle of its life.
+    ParticleEmitter settings{
+        .rate = 0.0F, .lifetime = 10.0F, .speed = 0.0F, .startSize = 0.0F, .endSize = 0.0F};
+    settings.sizeOverLife = {{.time = 0.0F, .value = 4.0F}, {.time = 1.0F, .value = 4.0F}};
+    const ecs::Entity entity = fixture.addEmitter(std::move(settings), Vec3{11.0F, 0.0F, 0.0F});
+    fixture.emitter(entity).burst(1);
+    fixture.step();
+    const RenderExtraction& extraction = fixture.extract();
+    CHECK(extraction.packet.sprites.size() == 1);
+    CHECK(extraction.culledSprites == 0);
 }

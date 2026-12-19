@@ -71,6 +71,35 @@ TEST_CASE("Transform: 2D rotation angles round-trip, counter-clockwise around +Z
     CHECK(transform.rotation2D() == Catch::Approx(0.7F).margin(1e-5));
 }
 
+TEST_CASE("Transform::fromMatrix: the translation, rotation and scale that build a matrix",
+          "[scene][transform]") {
+    const Transform turned{.position = {1.0F, 2.0F, 3.0F},
+                           .rotation = math::angleAxis(kPi / 6.0F, Vec3{0.0F, 0.0F, 1.0F}),
+                           .scale = {2.0F, 3.0F, 1.0F}};
+    const Transform back = Transform::fromMatrix(turned.matrix());
+    checkNear(back.position, turned.position);
+    checkNear(back.scale, turned.scale);
+    CHECK(back.rotation2D() == Catch::Approx(kPi / 6.0F).margin(1e-5));
+
+    // A mirror becomes a negative x scale that builds the same matrix.
+    Transform mirror{.scale = {1.0F, -1.0F, 1.0F}};
+    mirror.setRotation2D(kPi / 4.0F);
+    const Transform unmirrored = Transform::fromMatrix(mirror.matrix());
+    CHECK(unmirrored.scale.x < 0.0F);
+    const Mat4 rebuilt = unmirrored.matrix();
+    for (const Vec3 point : {Vec3{1.0F, 0.0F, 0.0F}, Vec3{0.0F, 1.0F, 0.0F}, Vec3{0.0F, 0.0F, 1.0F}}) {
+        checkNear(apply(rebuilt, point), apply(mirror.matrix(), point));
+    }
+
+    // A flattened axis keeps the position and the scales, with no rotation.
+    Transform flattened{.position = {4.0F, 0.0F, 0.0F}, .scale = {1.0F, 0.0F, 1.0F}};
+    flattened.setRotation2D(kPi / 2.0F);
+    const Transform flat = Transform::fromMatrix(flattened.matrix());
+    checkNear(flat.position, flattened.position);
+    checkNear(flat.scale, flattened.scale);
+    CHECK(flat.rotation2D() == Catch::Approx(0.0F).margin(1e-6));
+}
+
 TEST_CASE("Transform: 2D position and scale helpers keep z", "[scene][transform]") {
     Transform transform{.position = {1.0F, 2.0F, 5.0F}, .scale = {1.0F, 1.0F, 3.0F}};
     transform.setPosition2D({7.0F, -4.0F});

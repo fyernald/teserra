@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <type_traits>
 
 namespace teserra::scene {
 
@@ -80,6 +81,22 @@ f32 limitedSize(f32 size, f32 min, f32 max) noexcept {
     return std::max(size, min);
 }
 
+// The bits of UiLayoutScratch::fitAxes: the container fits its width, its height.
+constexpr u8 kFitsWidth = 1U;
+constexpr u8 kFitsHeight = 2U;
+
+// The size `rect` of `entity` stands for this frame: its own, or on the axes its container fits, the size
+// of its content.
+Vec2 sizeOf(const UiLayoutScratch& scratch, ecs::Entity entity, const UiRect& rect) noexcept {
+    const usize index = entity.index();
+    if (index >= scratch.fitAxes.size() || scratch.fitAxes[index] == 0U) {
+        return rect.size;
+    }
+    const u8 axes = scratch.fitAxes[index];
+    return {(axes & kFitsWidth) != 0U ? scratch.fitted[index].x : rect.size.x,
+            (axes & kFitsHeight) != 0U ? scratch.fitted[index].y : rect.size.y};
+}
+
 // The visible UI children of a container in `scratch.items`, with the size each wants inside its limits.
 void gatherItems(ecs::SystemContext& context, const Children& children, UiLayoutScratch& scratch) {
     scratch.items.clear();
@@ -95,8 +112,9 @@ void gatherItems(ecs::SystemContext& context, const Children& children, UiLayout
             item.minSize = {std::max(layoutItem->minSize.x, 0.0F), std::max(layoutItem->minSize.y, 0.0F)};
             item.maxSize = {std::max(layoutItem->maxSize.x, 0.0F), std::max(layoutItem->maxSize.y, 0.0F)};
         }
-        item.want = {limitedSize(std::max(rect->size.x, 0.0F), item.minSize.x, item.maxSize.x),
-                     limitedSize(std::max(rect->size.y, 0.0F), item.minSize.y, item.maxSize.y)};
+        const Vec2 size = sizeOf(scratch, child, *rect);
+        item.want = {limitedSize(std::max(size.x, 0.0F), item.minSize.x, item.maxSize.x),
+                     limitedSize(std::max(size.y, 0.0F), item.minSize.y, item.maxSize.y)};
         scratch.items.push_back(item);
     }
 }
@@ -151,20 +169,17 @@ void layoutGrid(const UiContainer& container, const Rect& inner, UiLayoutScratch
     }
 }
 
-// Rows from the left that wrap: a child that does not fit what is left of its row starts the next one. Each
-// row is as tall as its tallest child; `main` places a row's children in its width, `cross` a child in its
-// row.
-void layoutWrap(const UiContainer& container, const Rect& inner, UiLayoutScratch& scratch) {
-    // A row is the items from its start to the next row's start: its width with the spacing, its height.
+// Breaks the items into the rows of a wrap `width` wide with `spacing` between children, in `scratch`: a row
+// is the items from its start to the next row's start, its width with the spacing, and its height.
+void breakRows(f32 spacing, f32 width, UiLayoutScratch& scratch) {
     scratch.rowStarts.clear();
     scratch.rowWidths.clear();
     scratch.rowHeights.clear();
     for (usize index = 0; index < scratch.items.size(); ++index) {
         const Vec2 want = scratch.items[index].want;
-        const bool fits = !scratch.rowStarts.empty() &&
-                          scratch.rowWidths.back() + container.spacing + want.x <= inner.size.x;
+        const bool fits = !scratch.rowStarts.empty() && scratch.rowWidths.back() + spacing + want.x <= width;
         if (fits) {
-            scratch.rowWidths.back() += container.spacing + want.x;
+            scratch.rowWidths.back() += spacing + want.x;
             scratch.rowHeights.back() = std::max(scratch.rowHeights.back(), want.y);
         } else {
             scratch.rowStarts.push_back(index); // a child wider than the row has one of its own
@@ -172,6 +187,13 @@ void layoutWrap(const UiContainer& container, const Rect& inner, UiLayoutScratch
             scratch.rowHeights.push_back(want.y);
         }
     }
+}
+
+// Rows from the left that wrap: a child that does not fit what is left of its row starts the next one. Each
+// row is as tall as its tallest child; `main` places a row's children in its width, `cross` a child in its
+// row.
+void layoutWrap(const UiContainer& container, const Rect& inner, UiLayoutScratch& scratch) {
+    breakRows(container.spacing, inner.size.x, scratch);
     f32 top = inner.position.y + inner.size.y;
     for (usize row = 0; row < scratch.rowStarts.size(); ++row) {
         const usize end =
@@ -263,36 +285,144 @@ void layoutLine(const UiContainer& container, const Rect& inner, UiLayoutScratch
     }
 }
 
-// The places a container gives its UI children, in `scratch.cells`, found through `scratch.cellOf` by entity
-// index. `inner` is the container's rect inside its padding, y up: the first child of a vertical container is
-// at the top.
-void layoutContainer(ecs::SystemContext& context, const UiContainer& container, const Children& children,
-                     const Rect& outer, UiLayoutScratch& scratch) {
-    const Vec4& pad = container.padding; // left, bottom, right, top
-    const Rect inner{
-        .position = {outer.position.x + pad.x, outer.position.y + pad.y},
-        .size = {std::max(outer.size.x - pad.x - pad.z, 0.0F), std::max(outer.size.y - pad.y - pad.w, 0.0F)}};
-    gatherItems(context, children, scratch);
-    if (scratch.items.empty()) {
-        return;
-    }
-    switch (container.kind) {
-        case UiLayoutKind::Grid:
-            layoutGrid(container, inner, scratch);
-            return;
-        case UiLayoutKind::Wrap:
-            layoutWrap(container, inner, scratch);
-            return;
-        case UiLayoutKind::Vertical:
-        case UiLayoutKind::Horizontal:
-            layoutLine(container, inner, scratch);
-            return;
-    }
-    TESERRA_UNREACHABLE();
+// `outer` inside `padding` (left, bottom, right, top), never smaller than nothing.
+Rect paddedRect(const Rect& outer, const Vec4& padding) noexcept {
+    return {.position = {outer.position.x + padding.x, outer.position.y + padding.y},
+            .size = {std::max(outer.size.x - padding.x - padding.z, 0.0F),
+                     std::max(outer.size.y - padding.y - padding.w, 0.0F)}};
 }
 
-UiResolved resolve(const UiRect& rect, const Transform* local, const UiResolved* parent,
-                   const UiRect* parentRect, Vec2 screen, const Rect* cell = nullptr) noexcept {
+// Records the size of a scrolling container's content (the cells from `first` on, and at least its view
+// `inner`), keeps its offset within it, and moves those cells by the offset: at 0 the content's top-left is
+// at the view's top-left.
+void scrollCells(UiScroll& scroll, const Rect& inner, UiLayoutScratch& scratch, usize first) {
+    Vec2 low = inner.position;
+    Vec2 high = inner.position + inner.size;
+    for (usize index = first; index < scratch.cells.size(); ++index) {
+        const Rect& cell = scratch.cells[index];
+        low = {std::min(low.x, cell.position.x), std::min(low.y, cell.position.y)};
+        high = {std::max(high.x, cell.position.x + cell.size.x),
+                std::max(high.y, cell.position.y + cell.size.y)};
+    }
+    scroll.viewSize = inner.size;
+    scroll.contentSize = high - low;
+    const Vec2 most = scroll.maxOffset();
+    scroll.offset = {std::clamp(scroll.offset.x, 0.0F, most.x), std::clamp(scroll.offset.y, 0.0F, most.y)};
+    const Vec2 shift{scroll.horizontal ? inner.position.x - low.x - scroll.offset.x : 0.0F,
+                     scroll.vertical ? inner.position.y + inner.size.y - high.y + scroll.offset.y : 0.0F};
+    for (usize index = first; index < scratch.cells.size(); ++index) {
+        scratch.cells[index].position += shift;
+    }
+}
+
+// The room the items of `container` in `scratch.items` take laid out with nothing to share, without the
+// padding: a wrap breaks its rows at `wrapWidth`.
+Vec2 contentSize(const UiContainer& container, f32 wrapWidth, UiLayoutScratch& scratch) {
+    const usize count = scratch.items.size();
+    if (count == 0) {
+        return Vec2{0.0F};
+    }
+    const f32 gaps = container.spacing * static_cast<f32>(count - 1U);
+    Vec2 sum{0.0F};
+    Vec2 widest{0.0F};
+    for (const UiLayoutScratch::Item& item : scratch.items) {
+        sum += item.want;
+        widest = {std::max(widest.x, item.want.x), std::max(widest.y, item.want.y)};
+    }
+    switch (container.kind) {
+        case UiLayoutKind::Vertical:
+            return {widest.x, sum.y + gaps};
+        case UiLayoutKind::Horizontal:
+            return {sum.x + gaps, widest.y};
+        case UiLayoutKind::Grid: {
+            const usize columns = std::min<usize>(std::max(container.columns, 1U), count);
+            const usize rows = (count + columns - 1U) / columns;
+            f32 height = container.spacing * static_cast<f32>(rows - 1U);
+            for (usize row = 0; row < rows; ++row) {
+                f32 tallest = 0.0F;
+                for (usize index = row * columns; index < std::min(count, (row + 1U) * columns); ++index) {
+                    tallest = std::max(tallest, scratch.items[index].want.y);
+                }
+                height += tallest;
+            }
+            return {(widest.x * static_cast<f32>(columns)) +
+                        (container.spacing * static_cast<f32>(columns - 1U)),
+                    height};
+        }
+        case UiLayoutKind::Wrap: {
+            breakRows(container.spacing, wrapWidth, scratch);
+            Vec2 size{0.0F, container.spacing * static_cast<f32>(scratch.rowStarts.size() - 1U)};
+            for (usize row = 0; row < scratch.rowStarts.size(); ++row) {
+                size.x = std::max(size.x, scratch.rowWidths[row]);
+                size.y += scratch.rowHeights[row];
+            }
+            return size;
+        }
+    }
+    return Vec2{0.0F};
+}
+
+// Records the size of every container that fits its content, deepest first so that a container that fits
+// sees the fitted size of its children, in `scratch.fitted` and `scratch.fitAxes`.
+void fitContainers(ecs::SystemContext& context, UiLayoutScratch& scratch) {
+    for (auto node = scratch.order.rbegin(); node != scratch.order.rend(); ++node) {
+        const UiContainer* container = context.tryGet<const UiContainer>(node->entity);
+        if (container == nullptr || (!container->fitWidth && !container->fitHeight)) {
+            continue;
+        }
+        const UiRect& rect = *context.tryGet<const UiRect>(node->entity);
+        const Vec4& padding = container->padding;
+        const Vec2 edges{padding.x + padding.z, padding.y + padding.w};
+        Vec2 size = edges;
+        if (const Children* children = context.tryGet<const Children>(node->entity)) {
+            gatherItems(context, *children, scratch);
+            const f32 wrapWidth =
+                container->fitWidth ? std::numeric_limits<f32>::max() : std::max(rect.size.x - edges.x, 0.0F);
+            size += contentSize(*container, wrapWidth, scratch);
+        }
+        if (const UiLayoutItem* limits = context.tryGet<const UiLayoutItem>(node->entity)) {
+            size = {
+                limitedSize(size.x, std::max(limits->minSize.x, 0.0F), std::max(limits->maxSize.x, 0.0F)),
+                limitedSize(size.y, std::max(limits->minSize.y, 0.0F), std::max(limits->maxSize.y, 0.0F))};
+        }
+        const usize index = node->entity.index();
+        scratch.fitted[index] = size;
+        scratch.fitAxes[index] = static_cast<u8>((container->fitWidth ? kFitsWidth : 0U) |
+                                                 (container->fitHeight ? kFitsHeight : 0U));
+    }
+}
+
+// The places a container gives its UI children, in `scratch.cells`, found through `scratch.cellOf` by entity
+// index. `inner` is the container's rect inside its padding, y up: the first child of a vertical container is
+// at the top. A `scroll` moves them by its offset afterwards.
+void layoutContainer(ecs::SystemContext& context, const UiContainer& container, const Children& children,
+                     const Rect& outer, UiScroll* scroll, UiLayoutScratch& scratch) {
+    const Rect inner = paddedRect(outer, container.padding);
+    const usize first = scratch.cells.size();
+    gatherItems(context, children, scratch);
+    if (!scratch.items.empty()) {
+        switch (container.kind) {
+            case UiLayoutKind::Grid:
+                layoutGrid(container, inner, scratch);
+                break;
+            case UiLayoutKind::Wrap:
+                layoutWrap(container, inner, scratch);
+                break;
+            case UiLayoutKind::Vertical:
+            case UiLayoutKind::Horizontal:
+                layoutLine(container, inner, scratch);
+                break;
+        }
+    }
+    if (scroll != nullptr) {
+        scrollCells(*scroll, inner, scratch, first);
+    }
+}
+
+// Where `rect` lands inside `parent` (the screen when null), in `cell` when a container gave it one;
+// `parentClips` cuts it to the parent's rect.
+UiResolved resolve(const UiRect& rect, const Transform* local, const UiResolved* parent, bool parentClips,
+                   Vec2 screen, const Rect* cell = nullptr) noexcept {
     const Rect area = parent != nullptr ? parent->rect : Rect{.position = Vec2{0.0F}, .size = screen};
     const Vec2 anchorMin = area.position + (area.size * rect.anchorMin);
     const Vec2 anchorMax = area.position + (area.size * rect.anchorMax);
@@ -321,7 +451,7 @@ UiResolved resolve(const UiRect& rect, const Transform* local, const UiResolved*
     if (parent != nullptr) {
         out.clip = parent->clip;
         out.clipped = parent->clipped;
-        if (parentRect != nullptr && parentRect->clipChildren) {
+        if (parentClips) {
             const Rect bounds = transformedBounds(parent->visual, parent->rect);
             out.clip = out.clipped ? intersection(out.clip, bounds) : bounds;
             out.clipped = true;
@@ -362,6 +492,72 @@ ecs::Entity topmost(View&& view, Vec2 point) {
     return best;
 }
 
+// The entity's T to read, through a World or a SystemContext (which wants the const type to read).
+template <typename T, typename Access>
+const T* readOf(Access& access, ecs::Entity entity) {
+    if constexpr (std::is_same_v<Access, ecs::World>) {
+        return access.template tryGet<T>(entity);
+    } else {
+        return access.template tryGet<const T>(entity);
+    }
+}
+
+// How far something from `start`, of `size`, must move toward the low end to be inside the view from
+// `viewStart` of `viewSize` along one axis: negative to move it toward the high end, 0 when it is inside.
+// When it is larger than the view, its start shows.
+f32 revealDistance(f32 start, f32 size, f32 viewStart, f32 viewSize) noexcept {
+    if (start < viewStart) {
+        return start - viewStart;
+    }
+    const f32 past = (start + size) - (viewStart + viewSize);
+    return past > 0.0F ? std::min(past, start - viewStart) : 0.0F;
+}
+
+template <typename Access>
+void scrollIntoViewOf(Access& access, ecs::Entity entity) {
+    const UiResolved* target = readOf<UiResolved>(access, entity);
+    if (target == nullptr) {
+        return;
+    }
+    // Where the entity will be once the scrolls below the one being moved have moved.
+    Rect shown = target->rect;
+    ecs::Entity current = entity;
+    for (u32 level = 0; level < kMaxHierarchyDepth; ++level) {
+        const Parent* parent = readOf<Parent>(access, current);
+        if (parent == nullptr || !access.isAlive(parent->entity)) {
+            return;
+        }
+        current = parent->entity;
+        UiScroll* scroll = access.template tryGet<UiScroll>(current);
+        const UiResolved* view = readOf<UiResolved>(access, current);
+        if (scroll == nullptr || view == nullptr) {
+            continue;
+        }
+        const UiContainer* container = readOf<UiContainer>(access, current);
+        const Rect inner = paddedRect(view->rect, container != nullptr ? container->padding : Vec4{0.0F});
+        // An offset in x moves the content left; in y it moves it up, so y is measured down from the top.
+        const Vec2 wanted{revealDistance(shown.position.x, shown.size.x, inner.position.x, inner.size.x),
+                          revealDistance(-(shown.position.y + shown.size.y), shown.size.y,
+                                         -(inner.position.y + inner.size.y), inner.size.y)};
+        const Vec2 before = scroll->offset;
+        const Vec2 most = scroll->maxOffset();
+        scroll->offset = {std::clamp(before.x + wanted.x, 0.0F, most.x),
+                          std::clamp(before.y + wanted.y, 0.0F, most.y)};
+        const Vec2 moved = scroll->offset - before;
+        shown.position += Vec2{-moved.x, moved.y};
+    }
+}
+
+// How a wheel turned by `notches` moves `scroll`'s offset: up scrolls toward the top, or toward the left in a
+// list that only scrolls sideways.
+Vec2 wheelMove(const UiScroll& scroll, Vec2 notches) noexcept {
+    Vec2 move{notches.x * scroll.wheelStep, -notches.y * scroll.wheelStep};
+    if (!scroll.vertical && scroll.horizontal) {
+        move = {move.x + move.y, 0.0F};
+    }
+    return move;
+}
+
 } // namespace
 
 f32 uiScale(const UiSettings& settings, UVec2 outputSize) noexcept {
@@ -400,6 +596,49 @@ void uiPointerSystem(ecs::SystemContext& context) {
     pointer.overUi = !pointer.hovered.isNull();
 }
 
+void uiScrollSystem(ecs::SystemContext& context) {
+    TESERRA_PROFILE_FUNCTION();
+    const Vec2 notches = context.resource<const UiScreen>().scroll;
+    if (notches == Vec2{0.0F}) {
+        return;
+    }
+    const Vec2 point = context.resource<const UiPointer>().position;
+    UiScroll* best = nullptr;
+    Vec2 bestOffset{0.0F};
+    i16 bestLayer = 0;
+    u16 bestDepth = 0;
+    for (const auto& [entity, resolved, scroll] : context.view<const UiResolved, UiScroll>()) {
+        if (!resolved.visible || (resolved.clipped && !contains(resolved.clip, point)) ||
+            !contains(resolved.rect, Vec2{math::inverse(resolved.visual) * Vec4{point, 0.0F, 1.0F}})) {
+            continue;
+        }
+        const Vec2 most = scroll.maxOffset();
+        const Vec2 wanted = scroll.offset + wheelMove(scroll, notches);
+        const Vec2 offset{std::clamp(wanted.x, 0.0F, most.x), std::clamp(wanted.y, 0.0F, most.y)};
+        if (offset == scroll.offset) {
+            continue; // at its end that way: the wheel goes to the one around it
+        }
+        if (best == nullptr || resolved.layer > bestLayer ||
+            (resolved.layer == bestLayer && resolved.depth > bestDepth)) {
+            best = &scroll;
+            bestOffset = offset;
+            bestLayer = resolved.layer;
+            bestDepth = resolved.depth;
+        }
+    }
+    if (best != nullptr) {
+        best->offset = bestOffset;
+    }
+}
+
+void uiScrollIntoView(ecs::World& world, ecs::Entity entity) {
+    scrollIntoViewOf(world, entity);
+}
+
+void uiScrollIntoView(ecs::SystemContext& context, ecs::Entity entity) {
+    scrollIntoViewOf(context, entity);
+}
+
 void uiLayoutSystem(ecs::SystemContext& context) {
     TESERRA_PROFILE_FUNCTION();
     const Vec2 screen =
@@ -425,18 +664,25 @@ void uiLayoutSystem(ecs::SystemContext& context) {
         return a.depth != b.depth ? a.depth < b.depth : a.entity.index() < b.entity.index();
     });
     scratch.slots.assign(std::max<usize>(scratch.slots.size(), usize{highest} + 1), 0U);
+    scratch.fitted.resize(scratch.slots.size(), Vec2{0.0F});
+    scratch.fitAxes.assign(scratch.slots.size(), u8{0});
+    fitContainers(context, scratch);
 
     for (const UiLayoutScratch::Node& node : scratch.order) {
         const UiResolved* parent = nullptr;
-        const UiRect* parentRect = nullptr;
+        bool parentClips = false;
         if (!node.parent.isNull()) {
             const u32 slot = scratch.slots[node.parent.index()];
             if (slot != 0) {
                 parent = &scratch.resolved[slot - 1];
-                parentRect = context.tryGet<const UiRect>(node.parent);
+                const UiRect* parentRect = context.tryGet<const UiRect>(node.parent);
+                parentClips =
+                    (parentRect != nullptr && parentRect->clipChildren) || context.has<UiScroll>(node.parent);
             }
         }
-        const UiRect& rect = *context.tryGet<const UiRect>(node.entity);
+        // A container that fits its content takes the size of it in place of its own.
+        UiRect rect = *context.tryGet<const UiRect>(node.entity);
+        rect.size = sizeOf(scratch, node.entity, rect);
         // A child of a container: the container lays out all its children when the first one comes up.
         const Rect* cell = nullptr;
         if (parent != nullptr) {
@@ -449,7 +695,8 @@ void uiLayoutSystem(ecs::SystemContext& context) {
                 }
                 if (scratch.laidOut[node.parent.index()] == 0U) {
                     scratch.laidOut[node.parent.index()] = 1U;
-                    layoutContainer(context, *container, *siblings, parent->rect, scratch);
+                    layoutContainer(context, *container, *siblings, parent->rect,
+                                    context.tryGet<UiScroll>(node.parent), scratch);
                 }
                 if (node.entity.index() < scratch.cellOf.size() &&
                     scratch.cellOf[node.entity.index()] != 0U) {
@@ -459,7 +706,7 @@ void uiLayoutSystem(ecs::SystemContext& context) {
         }
         // Computed before push_back, which may move the vector the parent points into.
         const UiResolved result =
-            resolve(rect, context.tryGet<const Transform>(node.entity), parent, parentRect, screen, cell);
+            resolve(rect, context.tryGet<const Transform>(node.entity), parent, parentClips, screen, cell);
         scratch.resolved.push_back(result);
         scratch.slots[node.entity.index()] = static_cast<u32>(scratch.resolved.size());
         if (UiResolved* out = context.tryGet<UiResolved>(node.entity)) {

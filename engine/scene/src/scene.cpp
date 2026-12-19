@@ -18,7 +18,9 @@
 #include <teserra/scene/state_machine.hpp>
 #if TESERRA_HAS_ASSETS
 #include <teserra/scene/animator.hpp>
+#include <teserra/scene/bone_attachment.hpp>
 #include <teserra/scene/property_animation.hpp>
+#include <teserra/scene/skeleton.hpp>
 #endif
 #include <teserra/scene/timers.hpp>
 #include <teserra/scene/transform.hpp>
@@ -42,6 +44,7 @@
 #endif
 #if TESERRA_HAS_RENDERER && TESERRA_HAS_ASSETS
 #include <teserra/scene/localized_text.hpp>
+#include <teserra/scene/skinning.hpp>
 #endif
 
 #include <algorithm>
@@ -79,8 +82,10 @@ Scene::Scene(std::string name)
     m_schedule.add(ecs::Phase::Update, std::string(kAnimatorSystemName), animatorSystem)
         .writes<Animator>()
         .writes<AnimationPlayer>()
+        .writes<SkeletalPlayer>()
         .sendsEvents<AnimatorStateChanged>()
-        .before(kPropertyAnimationSystemName);
+        .before(kPropertyAnimationSystemName)
+        .before(kSkeletalAnimationSystemName);
     m_schedule
         .add(ecs::Phase::Update, std::string(kPropertyAnimationSystemName),
              [this](ecs::SystemContext& context) { propertyAnimationSystem(context, m_world); })
@@ -89,6 +94,23 @@ Scene::Scene(std::string name)
         .readsResource<Time>()
         .sendsEvents<ClipFinished>()
         .sendsEvents<AnimationEvent>();
+    m_schedule.add(ecs::Phase::Update, std::string(kSkeletalAnimationSystemName), skeletalAnimationSystem)
+        .writes<SkeletalPlayer>()
+        .writes<Skeleton>()
+        .readsResource<Time>()
+        .sendsEvents<ClipFinished>()
+        .sendsEvents<AnimationEvent>();
+    // After the clips of Update have posed the skeletons, so skinning sees this frame's pose.
+    m_schedule.add(ecs::Phase::PostUpdate, std::string(kSkeletonSystemName), skeletonSystem)
+        .writes<Skeleton>();
+    // Between this frame's joints and the transforms, so an attached entity and its children are on the bone.
+    m_schedule.add(ecs::Phase::PostUpdate, std::string(kBoneAttachmentSystemName), boneAttachmentSystem)
+        .writes<BoneAttachment>()
+        .reads<Parent>()
+        .reads<Skeleton>()
+        .writes<Transform>()
+        .after(kSkeletonSystemName)
+        .before(kTransformSystemName);
 #endif
     // First in Update, with the tweens, so the game's own Update systems see this frame's TimerFinished
     // events.
@@ -177,9 +199,16 @@ Scene::Scene(std::string name)
         .readsResource<UiScreen>()
         .readsResource<UiSettings>()
         .writesResource<UiPointer>();
+    m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiScrollSystemName), uiScrollSystem)
+        .reads<UiResolved>()
+        .writes<UiScroll>()
+        .readsResource<UiScreen>()
+        .readsResource<UiPointer>()
+        .after(kUiPointerSystemName);
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kUiLayoutSystemName), uiLayoutSystem)
         .reads<UiRect>()
         .reads<UiContainer>()
+        .writes<UiScroll>()
         .reads<UiLayoutItem>()
         .reads<Children>()
         .reads<Transform>()
@@ -247,6 +276,9 @@ Scene::Scene(std::string name)
         .after(kUiPointerSystemName);
     m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiWidgetSystemName), uiWidgetSystem)
         .reads<UiResolved>()
+        .reads<Parent>()
+        .reads<UiContainer>()
+        .writes<UiScroll>()
         .writes<UiButton>()
         .writes<UiSlider>()
         .writes<UiToggle>()
@@ -346,10 +378,14 @@ Scene::Scene(std::string name)
         .writes<ParticleEmitter>()
         .reads<ParticleAttractor>()
         .reads<GlobalTransform>()
+        .reads<Tilemap>()
+        .reads<TilemapRenderer>()
         .readsResource<Time>()
         .readsResource<Wind>()
         .readsResource<AccessibilitySettings>()
-        .after(kTransformSystemName);
+        .readsResource<CollisionState>()
+        .after(kTransformSystemName)
+        .after(kCollisionSystemName);
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kParallaxSystemName), parallaxSystem)
         .reads<ParallaxLayer>()
         .writes<Transform>()
@@ -390,6 +426,16 @@ Scene::Scene(std::string name)
         .readsResource<DefaultFont>()
         .writesResource<RenderExtraction>()
         .writesResource<renderer::DebugDrawList>();
+#endif
+#if TESERRA_HAS_RENDERER && TESERRA_HAS_ASSETS
+    // After the render extraction, which clears the packet and adds the views the models are culled against.
+    m_schedule.add(ecs::Phase::Extract, std::string(kSkinningSystemName), skinningSystem)
+        .reads<Skeleton>()
+        .reads<SkinnedMeshRenderer>()
+        .reads<GlobalTransform>()
+        .readsResource<AccessibilitySettings>()
+        .writesResource<RenderExtraction>()
+        .after(kRenderExtractionSystemName);
 #endif
 }
 

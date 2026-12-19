@@ -17,6 +17,12 @@ namespace teserra::scene {
 
 namespace {
 
+// Whether `point` is inside `rect`, its low edges included.
+bool within(const Rect& rect, Vec2 point) noexcept {
+    return point.x >= rect.position.x && point.y >= rect.position.y &&
+           point.x < rect.position.x + rect.size.x && point.y < rect.position.y + rect.size.y;
+}
+
 // The candidate nearest to `from` in direction `direction`: straight ahead counts less than sideways.
 ecs::Entity neighbor(const std::vector<UiWidgetState::Candidate>& candidates, ecs::Entity from, Vec2 center,
                      Vec2 direction) noexcept {
@@ -379,9 +385,9 @@ void uiWidgetSystem(ecs::SystemContext& context) {
                 {.entity = entity, .center = Vec2{resolved.visual * Vec4{center, 0.0F, 1.0F}}});
         }
         const Vec2 local = Vec2{math::inverse(resolved.visual) * Vec4{pointer.position, 0.0F, 1.0F}};
-        const bool inside = local.x >= resolved.rect.position.x && local.y >= resolved.rect.position.y &&
-                            local.x < resolved.rect.position.x + resolved.rect.size.x &&
-                            local.y < resolved.rect.position.y + resolved.rect.size.y;
+        // A button scrolled or cut out of its container's view is not under the mouse.
+        const bool inClip = !resolved.clipped || within(resolved.clip, pointer.position);
+        const bool inside = inClip && within(resolved.rect, local);
         const bool above = hovered.isNull() || resolved.layer > hoveredLayer ||
                            (resolved.layer == hoveredLayer && resolved.depth >= hoveredDepth);
         if (inside && above) {
@@ -411,6 +417,9 @@ void uiWidgetSystem(ecs::SystemContext& context) {
         const bool typing = current != nullptr && context.has<UiTextInput>(focus.focused);
         if (current == nullptr) {
             focus.focused = first(state.candidates);
+            if (!focus.focused.isNull()) {
+                uiScrollIntoView(context, focus.focused);
+            }
         } else if (typing && sideways) {
             // the text input system takes them
         } else if (slider != nullptr && sideways) {
@@ -424,6 +433,7 @@ void uiWidgetSystem(ecs::SystemContext& context) {
             const ecs::Entity next = neighbor(state.candidates, focus.focused, current->center, direction);
             if (!next.isNull()) {
                 focus.focused = next;
+                uiScrollIntoView(context, next); // a list follows the focus
             }
         }
     }

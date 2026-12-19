@@ -1,4 +1,4 @@
-// Prefabs (#663): `*.prefab.json` assets, instances made by spawnPrefab() and by scene files, overrides that
+// Prefabs (#663): `*.tprefab` assets, instances made by spawnPrefab() and by scene files, overrides that
 // change a field of one instance, nested prefabs, and an instance that saves as itself and not as its
 // entities.
 
@@ -9,6 +9,7 @@
 #include <teserra/scene/camera_follow.hpp>
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/hierarchy.hpp>
+#include <teserra/scene/property_animation.hpp>
 #include <teserra/scene/scene_file.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/test/log_capture.hpp>
@@ -42,7 +43,7 @@ constexpr std::string_view kArmed = R"({
   "root": "a",
   "entities": [
     {"id": "a", "components": {"Transform": {}}},
-    {"id": "b", "prefab": "assets://sword.prefab.json",
+    {"id": "b", "prefab": "assets://sword.tprefab",
      "overrides": [{"path": "1/Collider/size", "value": [2, 2]}],
      "components": {"Parent": {"entity": "a"}, "Transform": {"position": [0, 1, 0]}}}
   ]
@@ -57,20 +58,20 @@ constexpr std::string_view kSword = R"({
 // A prefab that has itself inside, and one whose root is an instance.
 constexpr std::string_view kLoop = R"({"version": 1, "root": "1", "entities": [
   {"id": "1", "components": {"Transform": {}}},
-  {"id": "2", "prefab": "assets://loop.prefab.json", "components": {"Parent": {"entity": "1"}}}]})";
+  {"id": "2", "prefab": "assets://loop.tprefab", "components": {"Parent": {"entity": "1"}}}]})";
 
 constexpr std::string_view kRootInstance = R"({"version": 1, "root": "1", "entities": [
-  {"id": "1", "prefab": "assets://sword.prefab.json"}]})";
+  {"id": "1", "prefab": "assets://sword.tprefab"}]})";
 
 struct Files {
     Files() {
-        files.addTextFile("/game/goblin.prefab.json", kGoblin);
-        files.addTextFile("/game/armed.prefab.json", kArmed);
-        files.addTextFile("/game/sword.prefab.json", kSword);
-        files.addTextFile("/game/loop.prefab.json", kLoop);
-        files.addTextFile("/game/variant.prefab.json", kRootInstance);
-        files.addTextFile("/game/broken.prefab.json", R"({"version": 1, "entities": []})");
-        files.addTextFile("/game/rootless.prefab.json", R"({"version": 1, "root": "9", "entities": []})");
+        files.addTextFile("/game/goblin.tprefab", kGoblin);
+        files.addTextFile("/game/armed.tprefab", kArmed);
+        files.addTextFile("/game/sword.tprefab", kSword);
+        files.addTextFile("/game/loop.tprefab", kLoop);
+        files.addTextFile("/game/variant.tprefab", kRootInstance);
+        files.addTextFile("/game/broken.tprefab", R"({"version": 1, "entities": []})");
+        files.addTextFile("/game/rootless.tprefab", R"({"version": 1, "root": "9", "entities": []})");
         REQUIRE(mounts.mount("assets", "/game"));
         REQUIRE_NOTHROW(registerSceneAssetLoaders(registry));
     }
@@ -98,11 +99,21 @@ SceneWriteOptions counting() {
 TEST_CASE("PrefabLoader: a prefab has a root and a list of entities", "[scene][prefab]") {
     const test::LogCapture logs;
     Files game;
-    const assets::Asset<Prefab> goblin = game.registry.load<Prefab>("assets://goblin.prefab.json");
+    const assets::Asset<Prefab> goblin = game.registry.load<Prefab>("assets://goblin.tprefab");
     CHECK(goblin.isLoaded());
     CHECK(goblin.get().json.find("\"root\": \"1\"") != std::string::npos);
-    CHECK_FALSE(game.registry.load<Prefab>("assets://broken.prefab.json").isLoaded());
-    CHECK_FALSE(game.registry.load<Prefab>("assets://missing.prefab.json").isLoaded());
+    CHECK_FALSE(game.registry.load<Prefab>("assets://broken.tprefab").isLoaded());
+    CHECK_FALSE(game.registry.load<Prefab>("assets://missing.tprefab").isLoaded());
+}
+
+TEST_CASE("Scene asset loaders: files named before ADR-0039 still load", "[scene][prefab][scene_file]") {
+    Files game;
+    game.files.addTextFile("/game/old/goblin.prefab.json", kGoblin);
+    game.files.addTextFile("/game/old/level.scene.json", R"({"version": 1, "entities": []})");
+    game.files.addTextFile("/game/old/door.clip.json", R"({"version": 1, "tracks": []})");
+    CHECK(game.registry.load<Prefab>("assets://old/goblin.prefab.json").isLoaded());
+    CHECK(game.registry.load<SceneFile>("assets://old/level.scene.json").isLoaded());
+    CHECK(game.registry.load<ClipFile>("assets://old/door.clip.json").isLoaded());
 }
 
 TEST_CASE("spawnPrefab: the entities of a prefab are made under a root that is an instance",
@@ -110,11 +121,11 @@ TEST_CASE("spawnPrefab: the entities of a prefab are made under a root that is a
     Files game;
     ecs::World world;
     const Result<ecs::Entity> spawned =
-        spawnPrefab(world, game.schema, "assets://goblin.prefab.json", game.options);
+        spawnPrefab(world, game.schema, "assets://goblin.tprefab", game.options);
     REQUIRE(spawned.has_value());
     const ecs::Entity root = spawned.value_or(ecs::Entity{});
     CHECK(world.entityCount() == 2);
-    CHECK(world.get<PrefabInstance>(root).prefab == "assets://goblin.prefab.json");
+    CHECK(world.get<PrefabInstance>(root).prefab == "assets://goblin.tprefab");
     CHECK(world.get<PrefabInstance>(root).rootId == 1);
     CHECK_FALSE(world.has<PrefabPart>(root));
     const ecs::Entity child = childOf(world, root);
@@ -126,7 +137,7 @@ TEST_CASE("spawnPrefab: the entities of a prefab are made under a root that is a
 
     // Another instance is another set of entities.
     const Result<ecs::Entity> second =
-        spawnPrefab(world, game.schema, "assets://goblin.prefab.json", game.options);
+        spawnPrefab(world, game.schema, "assets://goblin.tprefab", game.options);
     REQUIRE(second.has_value());
     CHECK(world.entityCount() == 4);
     CHECK(second.value_or(ecs::Entity{}) != root);
@@ -139,23 +150,22 @@ TEST_CASE("spawnPrefab: a parent attaches the root, and a bad prefab makes nothi
     const ecs::Entity holder = world.create();
     world.add<Transform>(holder);
     const Result<ecs::Entity> spawned =
-        spawnPrefab(world, game.schema, "assets://goblin.prefab.json", game.options, holder);
+        spawnPrefab(world, game.schema, "assets://goblin.tprefab", game.options, holder);
     REQUIRE(spawned.has_value());
     CHECK(world.get<Parent>(spawned.value_or(ecs::Entity{})).entity == holder);
 
     const usize before = world.entityCount();
-    for (const char* path : {"assets://missing.prefab.json", "assets://broken.prefab.json",
-                             "assets://rootless.prefab.json", "assets://variant.prefab.json"}) {
+    for (const char* path : {"assets://missing.tprefab", "assets://broken.tprefab",
+                             "assets://rootless.tprefab", "assets://variant.tprefab"}) {
         CHECK_FALSE(spawnPrefab(world, game.schema, path, game.options).has_value());
         CHECK(world.entityCount() == before);
     }
-    CHECK_FALSE(
-        spawnPrefab(world, game.schema, "assets://goblin.prefab.json", {}).has_value()); // no registry
+    CHECK_FALSE(spawnPrefab(world, game.schema, "assets://goblin.tprefab", {}).has_value()); // no registry
 
     // A prefab with itself inside makes what it can and stops at the depth limit, with a warning for the
     // last.
     const usize beforeLoop = world.entityCount();
-    CHECK(spawnPrefab(world, game.schema, "assets://loop.prefab.json", game.options).has_value());
+    CHECK(spawnPrefab(world, game.schema, "assets://loop.tprefab", game.options).has_value());
     CHECK(world.entityCount() > beforeLoop + 10);
     CHECK(world.entityCount() < beforeLoop + 100);
 }
@@ -164,9 +174,9 @@ TEST_CASE("setPrefabOverride: one field of one instance changes, and is remember
     Files game;
     ecs::World world;
     const ecs::Entity first =
-        spawnPrefab(world, game.schema, "assets://goblin.prefab.json", game.options).value_or(ecs::Entity{});
+        spawnPrefab(world, game.schema, "assets://goblin.tprefab", game.options).value_or(ecs::Entity{});
     const ecs::Entity second =
-        spawnPrefab(world, game.schema, "assets://goblin.prefab.json", game.options).value_or(ecs::Entity{});
+        spawnPrefab(world, game.schema, "assets://goblin.tprefab", game.options).value_or(ecs::Entity{});
     REQUIRE(setPrefabOverride(world, game.schema, first, "2/Transform/position", "[5, 6, 7]", game.options)
                 .has_value());
     CHECK(world.get<Transform>(childOf(world, first)).position == Vec3{5.0F, 6.0F, 7.0F});
@@ -188,7 +198,7 @@ TEST_CASE("setPrefabOverride: a path or a value that does not fit changes nothin
     Files game;
     ecs::World world;
     const ecs::Entity goblin =
-        spawnPrefab(world, game.schema, "assets://goblin.prefab.json", game.options).value_or(ecs::Entity{});
+        spawnPrefab(world, game.schema, "assets://goblin.tprefab", game.options).value_or(ecs::Entity{});
     const ecs::Entity plain = world.create();
     const auto refuses = [&](ecs::Entity target, std::string_view path, std::string_view value) {
         CHECK_FALSE(setPrefabOverride(world, game.schema, target, path, value, game.options).has_value());
@@ -214,7 +224,7 @@ TEST_CASE("A prefab within a prefab is made, and its entities can be overridden 
     Files game;
     ecs::World world;
     const ecs::Entity armed =
-        spawnPrefab(world, game.schema, "assets://armed.prefab.json", game.options).value_or(ecs::Entity{});
+        spawnPrefab(world, game.schema, "assets://armed.tprefab", game.options).value_or(ecs::Entity{});
     REQUIRE_FALSE(armed.isNull());
     CHECK(world.entityCount() == 2); // the armed goblin's root and the sword, which is one entity
     const ecs::Entity sword = childOf(world, armed);
@@ -235,7 +245,7 @@ TEST_CASE("A scene saves an instance as itself, and loads it again with its over
     Files game;
     ecs::World world;
     const ecs::Entity goblin =
-        spawnPrefab(world, game.schema, "assets://goblin.prefab.json", game.options).value_or(ecs::Entity{});
+        spawnPrefab(world, game.schema, "assets://goblin.tprefab", game.options).value_or(ecs::Entity{});
     REQUIRE(
         setPrefabOverride(world, game.schema, goblin, "2/Collider/size", "[4, 4]", game.options).has_value());
     world.get<Transform>(goblin).position = {10.0F, 20.0F, 0.0F}; // where the scene puts it
@@ -248,7 +258,7 @@ TEST_CASE("A scene saves an instance as itself, and loads it again with its over
         REQUIRE(text.has_value());
         return text.value_or("");
     }();
-    CHECK(saved.find("\"prefab\": \"assets://goblin.prefab.json\"") != std::string::npos);
+    CHECK(saved.find("\"prefab\": \"assets://goblin.tprefab\"") != std::string::npos);
     CHECK(saved.find("\"path\": \"2/Collider/size\"") != std::string::npos);
     CHECK(saved.find("\"Collider\"") == std::string::npos); // the goblin's entities are not in the file
     CHECK(saved.find("\"position\": [10, 20, 0]") != std::string::npos); // but where it stands is
@@ -282,7 +292,7 @@ TEST_CASE("A scene with an instance whose prefab is gone loads, and keeps the in
     const test::LogCapture logs;
     Files game;
     const std::string text = R"({"version": 1, "entities": [
-        {"id": "7", "prefab": "assets://deleted.prefab.json", "overrides": [{"path": "1/Transform/position", "value": [1, 2, 3]}],
+        {"id": "7", "prefab": "assets://deleted.tprefab", "overrides": [{"path": "1/Transform/position", "value": [1, 2, 3]}],
          "components": {"Transform": {"position": [4, 5, 6]}}}]})";
     ecs::World world;
     const Result<SceneLoad> load = readScene(world, game.schema, text, game.options);
@@ -294,7 +304,7 @@ TEST_CASE("A scene with an instance whose prefab is gone loads, and keeps the in
     CHECK(world.has<PrefabInstance>(entity));
     const Result<std::string> saved = writeScene(world, game.schema, counting());
     REQUIRE(saved.has_value());
-    CHECK(saved.value_or("").find("deleted.prefab.json") != std::string::npos); // the instance is not lost
+    CHECK(saved.value_or("").find("deleted.tprefab") != std::string::npos); // the instance is not lost
     CHECK(saved.value_or("").find("\"path\": \"1/Transform/position\"") != std::string::npos);
 }
 
@@ -305,11 +315,11 @@ TEST_CASE("A scene that has instances and no asset registry loads them as empty 
     ecs::World world;
     const Result<SceneLoad> load =
         readScene(world, game.schema,
-                  R"({"version": 1, "entities": [{"id": "1", "prefab": "assets://goblin.prefab.json"}]})");
+                  R"({"version": 1, "entities": [{"id": "1", "prefab": "assets://goblin.tprefab"}]})");
     REQUIRE(load.has_value());
     CHECK(load->skippedMembers == 1);
     CHECK(world.entityCount() == 1);
-    CHECK(world.get<PrefabInstance>(load->entities[0]).prefab == "assets://goblin.prefab.json");
+    CHECK(world.get<PrefabInstance>(load->entities[0]).prefab == "assets://goblin.tprefab");
 }
 
 TEST_CASE("A file with a malformed instance is refused before anything is made", "[scene][prefab]") {
@@ -328,7 +338,7 @@ TEST_CASE("refreshPrefabInstances: nothing changed, nothing is made again", "[sc
     Files game;
     ecs::World world;
     const ecs::Entity goblin =
-        spawnPrefab(world, game.schema, "assets://goblin.prefab.json", game.options).value_or(ecs::Entity{});
+        spawnPrefab(world, game.schema, "assets://goblin.tprefab", game.options).value_or(ecs::Entity{});
     REQUIRE_FALSE(goblin.isNull());
     CHECK(refreshPrefabInstances(world, game.schema, game.options) == 0);
     CHECK(refreshPrefabInstances(world, game.schema, {}) == 0); // no registry
@@ -340,18 +350,18 @@ TEST_CASE(
     "[scene][prefab][reload]") {
     Files game;
     ecs::World world;
-    const assets::Asset<Prefab> asset = game.registry.load<Prefab>("assets://goblin.prefab.json");
+    const assets::Asset<Prefab> asset = game.registry.load<Prefab>("assets://goblin.tprefab");
     const ecs::Entity goblin =
-        spawnPrefab(world, game.schema, "assets://goblin.prefab.json", game.options).value_or(ecs::Entity{});
+        spawnPrefab(world, game.schema, "assets://goblin.tprefab", game.options).value_or(ecs::Entity{});
     const ecs::Entity other =
-        spawnPrefab(world, game.schema, "assets://sword.prefab.json", game.options).value_or(ecs::Entity{});
+        spawnPrefab(world, game.schema, "assets://sword.tprefab", game.options).value_or(ecs::Entity{});
     REQUIRE(
         setPrefabOverride(world, game.schema, goblin, "2/Collider/size", "[4, 4]", game.options).has_value());
     world.get<Transform>(goblin).position = {10.0F, 20.0F, 0.0F};
     const ecs::Entity oldChild = childOf(world, goblin);
 
     // The file changes: the child moves, there is one more child, and the root has a Collider now.
-    game.files.addTextFile("/game/goblin.prefab.json", R"({"version": 1, "root": "1", "entities": [
+    game.files.addTextFile("/game/goblin.tprefab", R"({"version": 1, "root": "1", "entities": [
         {"id": "1", "components": {"Transform": {"position": [0, 0, 0]}, "Collider": {"size": [0.1, 0.1]}}},
         {"id": "2", "components": {"Transform": {"position": [2, 0, 0]}, "Parent": {"entity": "1"},
                                    "Collider": {"size": [0.5, 0.5]}}},
@@ -384,10 +394,10 @@ TEST_CASE("refreshPrefabInstances: a prefab that stops being one leaves its inst
     const test::LogCapture logs;
     Files game;
     ecs::World world;
-    const assets::Asset<Prefab> asset = game.registry.load<Prefab>("assets://goblin.prefab.json");
+    const assets::Asset<Prefab> asset = game.registry.load<Prefab>("assets://goblin.tprefab");
     const ecs::Entity goblin =
-        spawnPrefab(world, game.schema, "assets://goblin.prefab.json", game.options).value_or(ecs::Entity{});
-    game.files.addTextFile("/game/goblin.prefab.json", "{not json");
+        spawnPrefab(world, game.schema, "assets://goblin.tprefab", game.options).value_or(ecs::Entity{});
+    game.files.addTextFile("/game/goblin.tprefab", "{not json");
     CHECK_FALSE(game.registry.reload(asset.id()).has_value()); // the asset keeps the old text
     CHECK(asset.version() == 0);
     CHECK(refreshPrefabInstances(world, game.schema, game.options) == 0);
@@ -399,12 +409,12 @@ TEST_CASE("refreshPrefabInstances: a prefab inside a prefab changing makes the o
           "[scene][prefab][reload]") {
     Files game;
     ecs::World world;
-    const assets::Asset<Prefab> sword = game.registry.load<Prefab>("assets://sword.prefab.json");
+    const assets::Asset<Prefab> sword = game.registry.load<Prefab>("assets://sword.tprefab");
     const ecs::Entity armed =
-        spawnPrefab(world, game.schema, "assets://armed.prefab.json", game.options).value_or(ecs::Entity{});
+        spawnPrefab(world, game.schema, "assets://armed.tprefab", game.options).value_or(ecs::Entity{});
     REQUIRE(setPrefabOverride(world, game.schema, armed, "b/1/Collider/size", "[3, 3]", game.options)
                 .has_value());
-    game.files.addTextFile("/game/sword.prefab.json", R"({"version": 1, "root": "1", "entities": [
+    game.files.addTextFile("/game/sword.tprefab", R"({"version": 1, "root": "1", "entities": [
         {"id": "1", "components": {"Collider": {"size": [1, 1]}, "Transform": {}}},
         {"id": "2", "components": {"Transform": {"position": [0, 1, 0]}, "Parent": {"entity": "1"}}}]})");
     REQUIRE(game.registry.reload(sword.id()).has_value());
@@ -420,7 +430,7 @@ namespace {
 constexpr std::string_view kLevel = R"({"version": 1, "entities": [
   {"id": "a", "components": {"Transform": {"position": [1, 0, 0]}, "Collider": {"size": [1, 1]}}},
   {"id": "b", "components": {"Transform": {"position": [2, 0, 0]}, "Parent": {"entity": "a"}}},
-  {"id": "c", "prefab": "assets://goblin.prefab.json", "components": {"Transform": {"position": [5, 0, 0]}}},
+  {"id": "c", "prefab": "assets://goblin.tprefab", "components": {"Transform": {"position": [5, 0, 0]}}},
   {"id": "d", "components": {"Transform": {"position": [9, 0, 0]}}}]})";
 
 // A component of a game that the scene schema does not know.
@@ -458,7 +468,7 @@ TEST_CASE("reloadScene: entities of the file keep their identity, and the file's
     const Result<SceneLoad> again = reloadScene(world, game.schema, R"({"version": 1, "entities": [
       {"id": "a", "components": {"Transform": {"position": [7, 0, 0]}}},
       {"id": "b", "components": {"Transform": {"position": [2, 0, 0]}}},
-      {"id": "c", "prefab": "assets://goblin.prefab.json", "components": {"Transform": {"position": [6, 0, 0]}}},
+      {"id": "c", "prefab": "assets://goblin.tprefab", "components": {"Transform": {"position": [6, 0, 0]}}},
       {"id": "e", "components": {"Transform": {"position": [8, 0, 0]}}}]})",
                                                 *first, game.options);
     REQUIRE(again.has_value());
@@ -481,7 +491,7 @@ TEST_CASE("reloadScene: entities of the file keep their identity, and the file's
     // The result is what the next reload takes as `previous`, and what a save writes.
     const Result<std::string> saved = writeScene(world, game.schema, counting());
     REQUIRE(saved.has_value());
-    CHECK(saved->find("\"prefab\": \"assets://goblin.prefab.json\"") != std::string::npos);
+    CHECK(saved->find("\"prefab\": \"assets://goblin.tprefab\"") != std::string::npos);
 }
 
 TEST_CASE("reloadScene: a file that cannot be read leaves the world as it is",
@@ -524,21 +534,21 @@ TEST_CASE("SceneFileLoader: a scene file is an asset that a changed file reloads
           "[scene][scene_file][reload]") {
     const test::LogCapture logs;
     Files game;
-    game.files.addTextFile("/game/level.scene.json", kLevel);
-    const assets::Asset<SceneFile> level = game.registry.load<SceneFile>("assets://level.scene.json");
+    game.files.addTextFile("/game/level.tscene", kLevel);
+    const assets::Asset<SceneFile> level = game.registry.load<SceneFile>("assets://level.tscene");
     REQUIRE(level.isLoaded());
     CHECK(level.version() == 0);
     CHECK(level.get().json.find("\"id\": \"c\"") != std::string::npos);
 
-    game.files.addTextFile("/game/level.scene.json", R"({"version": 1, "entities": []})");
+    game.files.addTextFile("/game/level.tscene", R"({"version": 1, "entities": []})");
     CHECK(game.registry.reload(level.id()).has_value());
     CHECK(level.version() == 1);
     CHECK(level.get().json.find("\"entities\": []") != std::string::npos);
 
-    game.files.addTextFile("/game/level.scene.json", "{oops");
+    game.files.addTextFile("/game/level.tscene", "{oops");
     CHECK_FALSE(game.registry.reload(level.id()).has_value());
     CHECK(level.version() == 1); // the asset keeps the text it had
-    game.files.addTextFile("/game/level.scene.json", R"({"version": 1})");
+    game.files.addTextFile("/game/level.tscene", R"({"version": 1})");
     CHECK_FALSE(game.registry.reload(level.id()).has_value()); // no list of entities
 }
 
