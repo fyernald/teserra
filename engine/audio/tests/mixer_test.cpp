@@ -315,3 +315,73 @@ TEST_CASE("AudioMixer: a snapshot carries a low-pass, and a snapshot without one
     }
     CHECK(quiet->busLowPass(Bus::Music) == 0.0F);
 }
+
+TEST_CASE("AudioMixer: a reverb fades in along the smooth curve, keeps the room and ends off when faded out",
+          "[audio][mixer][reverb]") {
+    const auto engine = offlineEngine();
+    engine->setBusReverb(Bus::Effects, 0.8F, 0.3F, 0.0F); // the room, with the reverb off
+    AudioMixer mixer;
+    CHECK(mixer.reverb(Bus::Effects) == 0.0F);
+
+    mixer.fadeBusReverb(Bus::Effects, 0.6F, 1.0F);
+    CHECK(mixer.fading());
+    f32 previous = 0.0F;
+    for (int block = 0; block < 101; ++block) {
+        mixer.update(*engine, 0.01F);
+        const f32 wet = mixer.reverb(Bus::Effects);
+        CHECK(wet >= previous - 0.0001F); // it only rises
+        previous = wet;
+        CHECK(engine->busReverbWet(Bus::Effects) == Approx(wet));
+        if (block == 49) {
+            CHECK(wet == Approx(0.3F).margin(0.02F)); // half way along the curve is half way
+        }
+    }
+    CHECK_FALSE(mixer.fading());
+    CHECK(engine->busReverbWet(Bus::Effects) == Approx(0.6F));
+    CHECK(engine->busReverbRoomSize(Bus::Effects) == Approx(0.8F));
+    CHECK(engine->busReverbDamping(Bus::Effects) == Approx(0.3F));
+
+    mixer.fadeBusReverb(Bus::Effects, 0.0F, 0.5F);
+    for (int block = 0; block < 60; ++block) {
+        mixer.update(*engine, 0.01F);
+    }
+    CHECK_FALSE(mixer.fading());
+    CHECK(engine->busReverbWet(Bus::Effects) == 0.0F);
+    CHECK(engine->busReverbRoomSize(Bus::Effects) == Approx(0.8F));
+}
+
+TEST_CASE("AudioMixer: a snapshot carries a reverb, and a snapshot without one takes it out again",
+          "[audio][mixer][reverb]") {
+    const auto engine = offlineEngine();
+    engine->setBusReverb(Bus::Music, 0.9F, 0.2F, 0.0F);
+    AudioMixer mixer;
+    mixer.defineSnapshot("cave", {.reverb = {0.0F, 0.5F, 0.25F}});
+    mixer.defineSnapshot("outside", {});
+
+    REQUIRE(mixer.transitionTo("cave", 0.0F));
+    mixer.update(*engine, 0.01F);
+    CHECK(engine->busReverbWet(Bus::Music) == Approx(0.5F));
+    CHECK(engine->busReverbWet(Bus::Effects) == Approx(0.25F));
+    CHECK(engine->busReverbWet(Bus::Master) == 0.0F);
+    CHECK(engine->busReverbRoomSize(Bus::Music) == Approx(0.9F));
+
+    REQUIRE(mixer.transitionTo("outside", 0.2F));
+    for (int block = 0; block < 30; ++block) {
+        mixer.update(*engine, 0.01F);
+    }
+    CHECK(engine->busReverbWet(Bus::Music) == 0.0F);
+    CHECK(engine->busReverbWet(Bus::Effects) == 0.0F);
+    CHECK_FALSE(mixer.fading());
+
+    // A transition between snapshots with no reverb never makes one.
+    const auto quiet = offlineEngine();
+    AudioMixer other;
+    other.defineSnapshot("a", {});
+    other.defineSnapshot("b", {.gains = {0.5F, 1.0F, 1.0F}});
+    other.transitionTo("b", 0.1F);
+    for (int block = 0; block < 15; ++block) {
+        other.update(*quiet, 0.01F);
+    }
+    CHECK(quiet->busReverbWet(Bus::Music) == 0.0F);
+    CHECK(other.reverb(Bus::Music) == 0.0F);
+}
