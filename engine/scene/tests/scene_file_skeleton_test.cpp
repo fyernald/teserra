@@ -1,6 +1,6 @@
 // Scene files with skeletal characters: a Skeleton saves its model by asset path, a BoneAttachment its bone
-// and its offset; the pose, the joints and the lookup of the joint are what the systems write and are not
-// saved.
+// and its offset, a SkeletalPlayer its animation by name and its clock; the pose, the joints, the lookup of
+// the joint and the clip are what the systems write and are not saved.
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/assets/gltf.hpp>
@@ -83,6 +83,48 @@ TEST_CASE("A skeleton and a bone attachment round trip, the pose and the joint l
     CHECK(skeletons == 1);
     CHECK(attachments == 2);
     const Result<std::string> again = writeScene(loaded, SceneSchema::builtIn(), countingIds(&registry));
+    REQUIRE(again.has_value());
+    CHECK(*again == *saved);
+}
+
+TEST_CASE("A skeletal player round trips with its animation by name and its clock, the clip does not",
+          "[scene][scene_file][skeleton]") {
+    ecs::World world;
+    const ecs::Entity hero = world.create();
+    SkeletalPlayer player{.animation = "wave", .loop = false, .time = 0.25F, .speed = 1.5F};
+    player.playing = false;
+    world.add<SkeletalPlayer>(hero, std::move(player));
+    world.add<SkeletalPlayer>(world.create()); // all at rest
+
+    const Result<std::string> saved = writeScene(world, SceneSchema::builtIn(), countingIds(nullptr));
+    REQUIRE(saved.has_value());
+    CHECK(saved->find("\"animation\": \"wave\"") != std::string::npos);
+    CHECK(saved->find("\"clip\"") == std::string::npos);
+
+    ecs::World loaded;
+    const Result<SceneLoad> load = readScene(loaded, SceneSchema::builtIn(), *saved);
+    REQUIRE(load.has_value());
+    CHECK(load->skippedMembers == 0);
+    int players = 0;
+    loaded.forEachEntity([&](ecs::Entity entity) {
+        if (const SkeletalPlayer* back = loaded.tryGet<SkeletalPlayer>(entity)) {
+            ++players;
+            CHECK(back->clip == nullptr);
+            if (back->animation.empty()) {
+                CHECK(back->loop);
+                CHECK(back->speed == 1.0F);
+                CHECK(back->playing);
+            } else {
+                CHECK(back->animation == "wave");
+                CHECK_FALSE(back->loop);
+                CHECK(back->time == 0.25F);
+                CHECK(back->speed == 1.5F);
+                CHECK_FALSE(back->playing);
+            }
+        }
+    });
+    CHECK(players == 2);
+    const Result<std::string> again = writeScene(loaded, SceneSchema::builtIn(), countingIds(nullptr));
     REQUIRE(again.has_value());
     CHECK(*again == *saved);
 }
