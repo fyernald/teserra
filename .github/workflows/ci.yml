@@ -85,7 +85,7 @@ jobs:
           - name: windows-msvc-2022
             preset: ci-windows
             runner: windows-2022
-    timeout-minutes: 60
+    timeout-minutes: 90 # a cold vcpkg cache adds over 20 minutes to Configure
     permissions:
       contents: read
       checks: write # test result annotations
