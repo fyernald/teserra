@@ -7,9 +7,12 @@
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/renderer/font.hpp>
 #include <teserra/rhi_null/null_device.hpp>
+#include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/transform.hpp>
+#include <teserra/scene/ui.hpp>
+#include <teserra/scene/ui_widgets.hpp>
 #include <teserra/test/allocation_counter.hpp>
 
 #include <catch2/catch_approx.hpp>
@@ -235,4 +238,70 @@ TEST_CASE("Text: a fallback chain skips fonts that are not ready and does not lo
     CHECK(chain[1] == &cjk.get());
     cjk.edit().setFallbacks({});
     fixture.font.edit().setFallbacks({});
+}
+
+TEST_CASE("UiTextFit: a UI rect takes the size of its text, follows changes and wraps at maxWidth",
+          "[scene][text][ui]") {
+    Fixture fixture;
+    fixture.level.world().resource<UiScreen>() = {.outputSize = {200, 100}, .windowSize = {200, 100}};
+    const ecs::Entity label = fixture.level.spawn();
+    fixture.level.add<UiRect>(label, UiRect::anchored({0.0F, 0.0F}, {0.0F, 0.0F}, {1.0F, 1.0F}));
+    fixture.level.add<Text>(label, Text{.font = fixture.font, .text = "AB", .size = 10.0F});
+    fixture.level.add<UiTextFit>(label);
+    const auto size = [&] {
+        fixture.level.run(ecs::Phase::PostUpdate);
+        fixture.level.run(ecs::Phase::PostUpdate);
+        return fixture.level.world().get<UiResolved>(label).rect.size;
+    };
+    // Two glyphs of 0.6 em, one line of 1.25 em.
+    CHECK(size().x == Approx(12.0F));
+    CHECK(size().y == Approx(12.5F));
+
+    // A longer text in the same frame it changes.
+    fixture.level.world().get<Text>(label).text = "ABCD";
+    CHECK(size().x == Approx(24.0F));
+    // A line break adds a line.
+    fixture.level.world().get<Text>(label).text = "AB\nCD";
+    CHECK(size().x == Approx(12.0F));
+    CHECK(size().y == Approx(25.0F));
+
+    // maxWidth wraps the words that do not fit: "AB CD" breaks at the space, the rect is as wide as a line.
+    fixture.level.world().get<Text>(label).text = "AB CD";
+    fixture.level.world().get<UiTextFit>(label).maxWidth = 20.0F;
+    const Vec2 wrapped = size();
+    CHECK(fixture.level.world().get<Text>(label).wrapWidth == 20.0F);
+    CHECK(wrapped.x <= 20.0F);
+    CHECK(wrapped.y == Approx(25.0F));
+}
+
+TEST_CASE(
+    "UiTextFit: a container that fits takes the size of the words inside it, and a text with no font keeps "
+    "its rect",
+    "[scene][text][ui]") {
+    Fixture fixture;
+    fixture.level.world().resource<UiScreen>() = {.outputSize = {200, 100}, .windowSize = {200, 100}};
+    const ecs::Entity tip = fixture.level.spawn();
+    fixture.level.add<UiRect>(tip, UiRect::anchored({0.0F, 0.0F}, {0.0F, 0.0F}, {1.0F, 1.0F}));
+    fixture.level.add<UiContainer>(
+        tip, UiContainer{
+                 .kind = UiLayoutKind::Vertical, .padding = Vec4{4.0F}, .fitWidth = true, .fitHeight = true});
+    const ecs::Entity label = fixture.level.spawn();
+    fixture.level.add<UiRect>(label, UiRect::anchored({0.0F, 0.0F}, {0.0F, 0.0F}, {1.0F, 1.0F}));
+    fixture.level.add<Text>(label, Text{.font = fixture.font, .text = "ABC", .size = 10.0F});
+    fixture.level.add<UiTextFit>(label);
+    setParent(fixture.level.world(), label, tip);
+    fixture.level.run(ecs::Phase::PostUpdate);
+    fixture.level.run(ecs::Phase::PostUpdate);
+    const Vec2 tipSize = fixture.level.world().get<UiResolved>(tip).rect.size;
+    CHECK(tipSize.x == Approx(18.0F + 8.0F));
+    CHECK(tipSize.y == Approx(12.5F + 8.0F));
+
+    // A font that is not ready: the rect stays as it is.
+    const ecs::Entity fontless = fixture.level.spawn();
+    fixture.level.add<UiRect>(fontless, UiRect::anchored({0.0F, 0.0F}, {0.0F, 0.0F}, {33.0F, 7.0F}));
+    fixture.level.add<Text>(fontless, Text{.text = "ABC", .size = 10.0F}); // no font, no DefaultFont
+    fixture.level.add<UiTextFit>(fontless);
+    fixture.level.run(ecs::Phase::PostUpdate);
+    fixture.level.run(ecs::Phase::PostUpdate);
+    CHECK(fixture.level.world().get<UiResolved>(fontless).rect.size == Vec2{33.0F, 7.0F});
 }

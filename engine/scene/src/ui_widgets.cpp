@@ -3,6 +3,7 @@
 #include <teserra/core/profile.hpp>
 #include <teserra/ecs/events.hpp>
 #include <teserra/ecs/system_context.hpp>
+#include <teserra/renderer/text_layout.hpp>
 #include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/text.hpp>
@@ -1041,6 +1042,34 @@ void uiScrollBarSystem(ecs::SystemContext& context) {
                 thumb->size.x = place.length;
             }
         }
+    }
+}
+
+// ---- text that sets its rect's size (#844) ---------------------------------------------------------------
+
+void uiTextFitSystem(ecs::SystemContext& context) {
+    const DefaultFont* const fallback = context.tryResource<const DefaultFont>();
+    UiTextFitScratch& scratch = context.resource<UiTextFitScratch>();
+    for (auto [entity, fit, text, rect] : context.view<const UiTextFit, Text, UiRect>()) {
+        const assets::Asset<renderer::Font>& asset =
+            !text.font.isNull() ? text.font : (fallback != nullptr ? fallback->font : text.font);
+        if (!asset.isReady()) {
+            continue;
+        }
+        if (fit.maxWidth > 0.0F) {
+            text.wrapWidth = fit.maxWidth;
+        }
+        asset.get().collectChain(scratch.fonts);
+        scratch.data.clear();
+        for (const renderer::Font* font : scratch.fonts) {
+            scratch.data.push_back(&font->data());
+        }
+        // The text fit and the extraction lay out the same string, so the rect is as large as what is drawn.
+        rect.size = renderer::measureText(scratch.data, text.text,
+                                          {.size = text.size,
+                                           .align = text.align,
+                                           .wrapWidth = text.wrapWidth,
+                                           .lineSpacing = text.lineSpacing});
     }
 }
 
