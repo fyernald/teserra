@@ -146,7 +146,7 @@ jobs:
         run: cmake --preset ${{ matrix.preset }}
 
       - name: Save vcpkg binary cache
-        if: always() && steps.vcpkg-cache.outputs.cache-hit != 'true'
+        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: ${{ env.VCPKG_BINARY_CACHE }}
@@ -305,6 +305,9 @@ jobs:
     name: linux (${{ matrix.compiler }}, ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    permissions:
+      contents: read
+      checks: write # test result annotations
     strategy:
       fail-fast: false
       matrix:
@@ -360,7 +363,7 @@ jobs:
         run: cmake --preset "$PRESET" -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
 
       - name: Save vcpkg binary cache
-        if: always() && steps.vcpkg-cache.outputs.cache-hit != 'true'
+        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: ${{ env.VCPKG_BINARY_CACHE }}
@@ -518,7 +521,7 @@ jobs:
         run: cmake --preset linux-gcc-portable
 
       - name: Save vcpkg binary cache
-        if: always() && steps.vcpkg-cache.outputs.cache-hit != 'true'
+        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: ${{ env.VCPKG_BINARY_CACHE }}
