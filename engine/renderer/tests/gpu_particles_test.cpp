@@ -1,6 +1,6 @@
 // GPU particle pools (ADR-0043) on the null backend: how many particles a device lets a pool hold, pools that
-// ask for none or too many, the buffers a pool makes, curves baked from a function of life, and the cache that
-// keeps a pool per emitter.
+// ask for none or too many, the buffers a pool makes, curves baked from a function of life, and the cache
+// that keeps a pool per emitter.
 
 #include <teserra/renderer/gpu_particles.hpp>
 
