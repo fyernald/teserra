@@ -15,6 +15,37 @@ constexpr std::array<audio::Bus, audio::kBusCount> kBuses = {audio::Bus::Master,
 
 } // namespace
 
+namespace {
+
+// A switch and its slider on a line; true when either changed. `on` is the switch, `value` the slider.
+bool switchedSlider(const char* label, bool& on, f32& value, f32 low, f32 high, const char* format,
+                    bool logarithmic = false) {
+    ImGui::PushID(label);
+    bool changed = ImGui::Checkbox("##on", &on);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(-130.0F);
+    changed |= ImGui::SliderFloat("##value", &value, low, high, format,
+                                  logarithmic ? ImGuiSliderFlags_Logarithmic : ImGuiSliderFlags_None);
+    ImGui::SameLine();
+    ImGui::TextUnformatted(label);
+    ImGui::PopID();
+    return changed;
+}
+
+// A slider with its label after it, as the rows above.
+bool labeledSlider(const char* label, f32& value, f32 low, f32 high, const char* format,
+                   bool logarithmic = false) {
+    ImGui::SetNextItemWidth(-130.0F);
+    const bool changed =
+        ImGui::SliderFloat((std::string("##") + label).c_str(), &value, low, high, format,
+                           logarithmic ? ImGuiSliderFlags_Logarithmic : ImGuiSliderFlags_None);
+    ImGui::SameLine();
+    ImGui::TextUnformatted(label);
+    return changed;
+}
+
+} // namespace
+
 u32 voicesOnBus(const std::vector<audio::VoiceInfo>& voices, audio::Bus bus) noexcept {
     return static_cast<u32>(
         std::ranges::count_if(voices, [bus](const audio::VoiceInfo& voice) { return voice.bus == bus; }));
@@ -60,6 +91,10 @@ void AudioWindow::draw(audio::AudioEngine& engine) {
         ImGui::EndTable();
     }
 
+    for (const audio::Bus bus : {audio::Bus::Music, audio::Bus::Effects}) {
+        drawEffects(engine, bus);
+    }
+
     if (m_voices.empty()) {
         ImGui::TextDisabled("No voice is playing.");
         return;
@@ -101,6 +136,69 @@ void AudioWindow::draw(audio::AudioEngine& engine) {
         }
     }
     ImGui::EndTable();
+}
+
+void AudioWindow::drawEffects(audio::AudioEngine& engine, audio::Bus bus) const {
+    const std::string_view name = audio::busName(bus);
+    const std::string title = std::format("Effects of {}", name);
+    ImGui::PushID(static_cast<int>(bus));
+    if (m_effectsOpen) {
+        ImGui::SetNextItemOpen(true, ImGuiCond_Once);
+    }
+    if (ImGui::TreeNode(title.c_str())) {
+        // Filters: a switch and a cutoff each.
+        f32 lowPass = engine.busLowPass(bus);
+        bool lowOn = lowPass > 0.0F;
+        f32 lowHz = lowOn ? lowPass : 20'000.0F;
+        if (switchedSlider("Low-pass Hz", lowOn, lowHz, 20.0F, 20'000.0F, "%.0f", true)) {
+            engine.setBusLowPass(bus, lowOn ? lowHz : 0.0F);
+        }
+        f32 highPass = engine.busHighPass(bus);
+        bool highOn = highPass > 0.0F;
+        f32 highHz = highOn ? highPass : 200.0F;
+        if (switchedSlider("High-pass Hz", highOn, highHz, 20.0F, 20'000.0F, "%.0f", true)) {
+            engine.setBusHighPass(bus, highOn ? highHz : 0.0F);
+        }
+
+        // Echo: on while the delay is over 0.
+        f32 delay = engine.busEchoDelay(bus);
+        f32 decay = engine.busEchoDecay(bus);
+        f32 echoWet = engine.busEchoWet(bus);
+        bool echoOn = delay > 0.0F;
+        f32 shownDelay = echoOn ? delay : 0.25F;
+        bool echoChanged = switchedSlider("Echo delay s", echoOn, shownDelay, 0.001F, 2.0F, "%.3f", true);
+        echoChanged |= labeledSlider("Echo decay", decay, 0.0F, 0.95F, "%.2f");
+        echoChanged |= labeledSlider("Echo wet", echoWet, 0.0F, 1.0F, "%.2f");
+        if (echoChanged) {
+            engine.setBusEcho(bus, echoOn ? shownDelay : 0.0F, decay,
+                              echoOn && echoWet <= 0.0F ? 0.5F : echoWet);
+        }
+
+        // Reverb: on while the wet share is over 0.
+        f32 room = engine.busReverbRoomSize(bus);
+        f32 damping = engine.busReverbDamping(bus);
+        f32 reverbWet = engine.busReverbWet(bus);
+        bool reverbChanged = labeledSlider("Reverb room", room, 0.0F, 1.0F, "%.2f");
+        reverbChanged |= labeledSlider("Reverb damping", damping, 0.0F, 1.0F, "%.2f");
+        reverbChanged |= labeledSlider("Reverb wet", reverbWet, 0.0F, 1.0F, "%.2f");
+        if (reverbChanged) {
+            engine.setBusReverb(bus, room, damping, reverbWet);
+        }
+
+        // Compressor: on while the ratio is over 1.
+        audio::CompressorSettings compressor = engine.busCompressor(bus);
+        bool compressorChanged = labeledSlider("Threshold dB", compressor.thresholdDb, -60.0F, 0.0F, "%.1f");
+        compressorChanged |= labeledSlider("Ratio (1 is off)", compressor.ratio, 1.0F, 20.0F, "%.1f");
+        compressorChanged |= labeledSlider("Attack s", compressor.attackSeconds, 0.0F, 1.0F, "%.3f");
+        compressorChanged |=
+            labeledSlider("Release s", compressor.releaseSeconds, 0.001F, 5.0F, "%.3f", true);
+        compressorChanged |= labeledSlider("Makeup dB", compressor.makeupDb, -24.0F, 24.0F, "%.1f");
+        if (compressorChanged) {
+            engine.setBusCompressor(bus, compressor);
+        }
+        ImGui::TreePop();
+    }
+    ImGui::PopID();
 }
 
 } // namespace teserra::debugui

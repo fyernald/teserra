@@ -3,10 +3,12 @@
 #include <teserra/core/log.hpp>
 #include <teserra/core/profile.hpp>
 #include <teserra/renderer/debug_draw.hpp>
+#include <teserra/renderer/gpu_particles.hpp>
 #include <teserra/scene/accessibility.hpp>
 #include <teserra/scene/camera_follow.hpp>
 #include <teserra/scene/camera_shake.hpp>
 #include <teserra/scene/camera_zoom.hpp>
+#include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/lights.hpp>
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/post_process.hpp>
@@ -14,6 +16,7 @@
 #include <teserra/scene/time.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/scene/ui.hpp>
+#include <teserra/scene/ui_contrast.hpp>
 #include <teserra/scene/ui_widgets.hpp>
 
 #include <algorithm>
@@ -558,6 +561,28 @@ Color flashAt(Color flash, f32 share) noexcept {
     return flash;
 }
 
+// Deeper than any hierarchy the transform system accepts, so a cycle that was not asserted away ends.
+constexpr int kMaxUiAncestors = 64;
+
+// The color a text of the UI is drawn in: its own, or black or white when the player asked for high contrast
+// and it has under 7 : 1 against what is behind it (#829).
+Color uiTextColor(ecs::SystemContext& context, ecs::Entity entity, const Text& text, bool highContrast,
+                  Color clear) {
+    if (!highContrast || text.color.a <= 0.0F) {
+        return text.color;
+    }
+    Backdrop backdrop(ContrastOptions{}.minBackgroundAlpha);
+    for (int step = 0; step < kMaxUiAncestors && !entity.isNull(); ++step) {
+        const SpriteRenderer* const sprite = context.tryGet<const SpriteRenderer>(entity);
+        if (sprite != nullptr && !backdrop.add(sprite->visible, sprite->tint)) {
+            break;
+        }
+        const Parent* const parent = context.tryGet<const Parent>(entity);
+        entity = parent != nullptr ? parent->entity : ecs::Entity{};
+    }
+    return highContrastTextColor(text.color, backdrop.over(compositeOver(clear, Color{})));
+}
+
 // The game UI (docs/adr/0032-game-ui.md): every visible UiRect's SpriteRenderer fills it, and its Text is
 // laid out inside it, in a list of their own drawn through the UI view.
 void extractUi(ecs::SystemContext& context, RenderExtraction& extraction) {
@@ -569,6 +594,17 @@ void extractUi(ecs::SystemContext& context, RenderExtraction& extraction) {
     }
     std::vector<renderer::SpriteDrawItem>& sprites = extraction.packet.uiSprites;
     const DefaultFont* const fallback = context.tryResource<const DefaultFont>();
+    const bool highContrast = accessibilityOf(context).highContrast;
+    Color clear{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
+    if (highContrast) {
+        bool first = true;
+        for (const auto& [cameraEntity, camera] : context.view<const Camera>()) {
+            if (first) {
+                clear = camera.clearColor; // the first camera's, as the contrast check takes it
+                first = false;
+            }
+        }
+    }
     for (const auto& [entity, resolved, rect] : context.view<const UiResolved, const UiRect>()) {
         if (!resolved.visible ||
             (resolved.clipped && (resolved.clip.size.x <= 0.0F || resolved.clip.size.y <= 0.0F))) {
@@ -640,11 +676,12 @@ void extractUi(ecs::SystemContext& context, RenderExtraction& extraction) {
                           resolved.rect.position.y + resolved.rect.size.y -
                               (text->pivot.y * resolved.rect.size.y)};
         const Vec2 offset{-text->pivot.x * layout.size.x, text->pivot.y * layout.size.y};
+        const Color color = uiTextColor(context, entity, *text, highContrast, clear);
         for (const renderer::PositionedGlyph& glyph : layout.glyphs) {
             const renderer::Font& drawn = *extraction.fontChain[glyph.font];
             pushUiQuad(sprites, resolved, anchor + offset + glyph.min, glyph.max - glyph.min,
                        {.uv = glyph.uv,
-                        .tint = text->color,
+                        .tint = color,
                         .texture = drawn.atlas().get().handle(),
                         .blend = renderer::SpriteBlend::Alpha,
                         .material = &drawn.material(),
@@ -716,6 +753,108 @@ void extractParticles(ecs::SystemContext& context, RenderExtraction& extraction)
                 world = snapToPixels(world, pixelsPerUnit);
             }
         }
+    }
+}
+
+// Feeds `value`'s bits into the hash `hash` (FNV-1a over 32-bit words).
+u64 hashed(u64 hash, f32 value) noexcept {
+    return (hash ^ std::bit_cast<u32>(value)) * 0x100000001B3ULL;
+}
+
+// What the GPU curves of `emitter` are made from: its size, color and speed over life. Never 0, which a new
+// pool has.
+u64 gpuCurvesTag(const ParticleEmitter& emitter) noexcept {
+    u64 hash = 0xCBF29CE484222325ULL;
+    for (const f32 value : {emitter.startSize, emitter.endSize, emitter.startColor.r, emitter.startColor.g,
+                            emitter.startColor.b, emitter.startColor.a, emitter.endColor.r,
+                            emitter.endColor.g, emitter.endColor.b, emitter.endColor.a}) {
+        hash = hashed(hash, value);
+    }
+    const auto keyed = [&](f32 time, Ease ease) {
+        hash = hashed(hashed(hash, time), static_cast<f32>(ease));
+    };
+    for (const CurveKey<f32>& key : emitter.sizeOverLife) {
+        keyed(key.time, key.ease);
+        hash = hashed(hash, key.value);
+    }
+    hash = hashed(hash, -1.0F); // so a key cannot move from one curve to the next unseen
+    for (const CurveKey<Color>& key : emitter.colorOverLife) {
+        keyed(key.time, key.ease);
+        for (const f32 channel : {key.value.r, key.value.g, key.value.b, key.value.a}) {
+            hash = hashed(hash, channel);
+        }
+    }
+    hash = hashed(hash, -1.0F);
+    for (const CurveKey<f32>& key : emitter.speedOverLife) {
+        keyed(key.time, key.ease);
+        hash = hashed(hash, key.value);
+    }
+    return hash | 1U;
+}
+
+// Every emitter on the GPU (ADR-0043) as one GpuParticleDrawItem, with its pool and what the last particle
+// update spawned and stepped; a frame without one only draws. They are not culled, since only the GPU knows
+// where their particles are; what is left of their particles on the CPU is drawn by extractParticles().
+void extractGpuParticles(ecs::SystemContext& context, RenderExtraction& extraction) {
+    renderer::GpuParticlePoolCache* const pools = extraction.gpuParticles;
+    if (pools == nullptr) {
+        return;
+    }
+    pools->beginFrame();
+    const u64 frame = context.resource<const Time>().frame();
+    for (const auto& [entity, emitter, global] :
+         context.view<const ParticleEmitter, const GlobalTransform>()) {
+        if (!emitter.onGpu || !emitter.texture.isReady()) {
+            continue;
+        }
+        renderer::GpuParticlePool* const pool = pools->acquire(
+            {.scope = &extraction, .owner = std::hash<ecs::Entity>{}(entity)}, emitter.maxParticles);
+        if (pool == nullptr) {
+            continue; // logged by the cache
+        }
+        if (const u64 tag = gpuCurvesTag(emitter); pool->curvesTag() != tag) {
+            pool->setCurves(renderer::bakeGpuParticleCurves([&](f32 life) {
+                                return renderer::GpuParticleCurveSample{.color = emitter.colorAt(life),
+                                                                        .size = emitter.sizeAt(life),
+                                                                        .speed = emitter.speedAt(life)};
+                            }),
+                            tag);
+        }
+        const bool stepped = emitter.gpuFrame == frame;
+        // World-space particles are placed by their own positions, at the emitter's depth; local-space ones
+        // by the emitter's matrix, as extractParticles() places them.
+        Mat4 world{1.0F};
+        if (emitter.localSpace) {
+            world = global.matrix;
+        } else {
+            world[3].z = global.matrix[3].z;
+        }
+        extraction.packet.gpuParticles.push_back({
+            .pool = pool,
+            .emission = {.spawnCount = stepped ? emitter.gpuSpawns : 0,
+                         .deltaTime = stepped ? emitter.gpuSeconds : 0.0F,
+                         .seed = emitter.gpuSeed,
+                         .origin = emitter.localSpace ? Vec2{0.0F} : Vec2{global.matrix[3]},
+                         .turn =
+                             emitter.localSpace ? 0.0F : std::atan2(global.matrix[0][1], global.matrix[0][0]),
+                         .lifetime = emitter.lifetime,
+                         .lifetimeJitter = emitter.lifetimeJitter,
+                         .speed = emitter.speed,
+                         .speedJitter = emitter.speedJitter,
+                         .direction = emitter.direction,
+                         .spread = emitter.spread,
+                         .spawnArea = emitter.spawnArea,
+                         .gravity = emitter.gravity,
+                         .drag = emitter.drag,
+                         .startAngle = emitter.startAngle,
+                         .startAngleJitter = emitter.startAngleJitter,
+                         .angularVelocity = emitter.angularVelocity,
+                         .angularVelocityJitter = emitter.angularVelocityJitter},
+            .world = world,
+            .texture = emitter.texture.get().handle(),
+            .blend = emitter.blend,
+            .layer = emitter.layer,
+        });
     }
 }
 
@@ -929,6 +1068,7 @@ void renderExtractionSystem(ecs::SystemContext& context) {
     extractLights(context, extraction);
     extractTexts(context, extraction);
     extractParticles(context, extraction);
+    extractGpuParticles(context, extraction);
     if (extraction.chunkMeshes != nullptr) {
         extractTilemaps(context, extraction, pixelsPerUnit);
     }

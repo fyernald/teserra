@@ -49,6 +49,12 @@ inline bool same(f32 a, f32 b) {
 inline bool same(const Vec2& a, const Vec2& b) {
     return same(a.x, b.x) && same(a.y, b.y);
 }
+inline bool same(const Vec3& a, const Vec3& b) {
+    return same(a.x, b.x) && same(a.y, b.y) && same(a.z, b.z);
+}
+inline bool same(const Quat& a, const Quat& b) {
+    return same(a.x, b.x) && same(a.y, b.y) && same(a.z, b.z) && same(a.w, b.w);
+}
 inline bool same(const Color& a, const Color& b) {
     return same(a.r, b.r) && same(a.g, b.g) && same(a.b, b.b) && same(a.a, b.a);
 }
@@ -73,6 +79,12 @@ inline void emit(JsonWriter& json, f32 value) {
 }
 inline void emit(JsonWriter& json, const Vec2& value) {
     writeNumbers(json, std::array{value.x, value.y});
+}
+inline void emit(JsonWriter& json, const Vec3& value) {
+    writeNumbers(json, std::array{value.x, value.y, value.z});
+}
+inline void emit(JsonWriter& json, const Quat& value) {
+    writeNumbers(json, std::array{value.x, value.y, value.z, value.w});
 }
 inline void emit(JsonWriter& json, const Color& value) {
     writeNumbers(json, std::array{value.r, value.g, value.b, value.a});
@@ -125,6 +137,23 @@ inline bool get(const JsonValue& value, Vec2& out) {
     std::array<f32, 2> numbers{};
     const bool ok = readNumbers(value, 2, numbers.data());
     out = ok ? Vec2{numbers[0], numbers[1]} : out;
+    return ok;
+}
+inline bool get(const JsonValue& value, Vec3& out) {
+    std::array<f32, 3> numbers{};
+    const bool ok = readNumbers(value, 3, numbers.data());
+    out = ok ? Vec3{numbers[0], numbers[1], numbers[2]} : out;
+    return ok;
+}
+inline bool get(const JsonValue& value, Quat& out) {
+    std::array<f32, 4> numbers{};
+    const bool ok = readNumbers(value, 4, numbers.data());
+    if (ok) {
+        out.x = numbers[0];
+        out.y = numbers[1];
+        out.z = numbers[2];
+        out.w = numbers[3];
+    }
     return ok;
 }
 inline bool get(const JsonValue& value, Color& out) {
@@ -220,6 +249,7 @@ inline bool getCurve(const JsonValue& value, std::vector<CurveKey<T>>& out) {
 
 inline constexpr std::array<std::string_view, 3> kBlendNames{"Alpha", "Premultiplied", "Additive"};
 inline constexpr std::array<std::string_view, 3> kSubEmitterTriggerNames{"Birth", "Death", "Collision"};
+inline constexpr std::array<std::string_view, 2> kParticleSimulationNames{"Cpu", "Gpu"};
 inline constexpr std::array<std::string_view, 3> kAlignNames{"Left", "Center", "Right"};
 inline constexpr std::array<std::string_view, 3> kAnimationModeNames{"Loop", "Once", "PingPong"};
 inline constexpr std::array<std::string_view, 4> kOrientationNames{"Orthogonal", "Isometric", "Staggered",

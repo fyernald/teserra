@@ -438,6 +438,7 @@ TEST_CASE("A particle emitter round trips its settings and starts again", "[scen
     emitter.seed = 77;
     emitter.windInfluence = 0.25F;
     emitter.attractorInfluence = 0.5F;
+    emitter.simulation = ParticleSimulation::Gpu;
     emitter.sizeOverLife = {{.time = 0.0F, .value = 0.1F, .ease = Ease::QuadOut},
                             {.time = 1.0F, .value = 0.0F}};
     emitter.colorOverLife = {{.time = 0.25F, .value = {.r = 1.0F, .g = 0.5F, .b = 0.0F, .a = 1.0F}}};
@@ -449,6 +450,7 @@ TEST_CASE("A particle emitter round trips its settings and starts again", "[scen
     CHECK(saved.find("pendingBurst") == std::string::npos);
     CHECK(saved.find("\"emissive\"") == std::string::npos); // a default
     CHECK(saved.find("\"ease\": \"QuadOut\"") != std::string::npos);
+    CHECK(saved.find("\"simulation\": \"Gpu\"") != std::string::npos);
     CHECK(saved.find("speedOverLife") == std::string::npos); // no keys
 
     ecs::World loaded;
@@ -465,6 +467,7 @@ TEST_CASE("A particle emitter round trips its settings and starts again", "[scen
     CHECK(back.seed == 77);
     CHECK(back.windInfluence == 0.25F);
     CHECK(back.attractorInfluence == 0.5F);
+    CHECK(back.simulation == ParticleSimulation::Gpu);
     REQUIRE(back.sizeOverLife.size() == 2);
     CHECK(back.sizeOverLife[0].value == 0.1F);
     CHECK(back.sizeOverLife[0].ease == Ease::QuadOut);

@@ -38,6 +38,9 @@ struct MixSnapshot {
     std::array<bool, kBusCount> muted{};
     /// Each bus's low-pass cutoff in Hz, 0 for no filter (#777); Master has none, so its entry is not used.
     std::array<f32, kBusCount> lowPass{};
+    /// Each bus's reverb share, 0 for none (#835); Master has none, so its entry is not used. The room size
+    /// and the damping are the engine's own (AudioEngine::setBusReverb()).
+    std::array<f32, kBusCount> reverb{};
 };
 
 /// Ramps an AudioEngine's bus and voice volumes over time: fades of a bus, transitions between named
@@ -66,6 +69,13 @@ public:
     void fadeBusLowPass(Bus bus, f32 hz, f32 seconds);
     /// The cutoff of a bus's low-pass as this mixer last set it: `kOpenCutoffHz` while there is no filter.
     [[nodiscard]] f32 lowPass(Bus bus) const noexcept { return m_filters[static_cast<usize>(bus)].current; }
+    /// Fades a bus's reverb share to `wet` over `seconds` (#835), from where this mixer last set it (0 before
+    /// the first fade), along the smooth curve; 0 turns the reverb off at the end. The room size and the
+    /// damping are the engine's: set them first with `engine.setBusReverb(bus, room, damping, 0.0F)`, which
+    /// keeps them while the reverb is off. Not for Master, which has no reverb (asserted).
+    void fadeBusReverb(Bus bus, f32 wet, f32 seconds);
+    /// The reverb share of a bus as this mixer last set it; 0 while there is none.
+    [[nodiscard]] f32 reverb(Bus bus) const noexcept { return m_reverbs[static_cast<usize>(bus)].current; }
     /// The cutoff a filter sweeps from when a bus has none: above what people hear, so opening a filter ends
     /// where it started.
     static constexpr f32 kOpenCutoffHz = 20'000.0F;
@@ -128,6 +138,16 @@ private:
         bool offAtEnd = false;
     };
 
+    // A fade of a bus's reverb share (#835).
+    struct ReverbFade {
+        f32 current = 0.0F;
+        f32 from = 0.0F;
+        f32 to = 0.0F;
+        f32 seconds = 0.0F;
+        f32 elapsed = 0.0F;
+        bool active = false;
+    };
+
     // The halves of a crossfade: a voice up from its volume now (0 for one that comes in) and one out to
     // silence and stopped, both on equal-power curves.
     void fadeInEqualPower(AudioEngine& engine, VoiceHandle voice, f32 volume, f32 seconds);
@@ -135,6 +155,7 @@ private:
 
     std::array<BusFade, kBusCount> m_buses{};
     std::array<FilterFade, kBusCount> m_filters{};
+    std::array<ReverbFade, kBusCount> m_reverbs{};
     std::map<std::string, MixSnapshot, std::less<>> m_snapshots;
     std::vector<VoiceFade> m_voices;
 };

@@ -98,6 +98,14 @@ public:
     [[nodiscard]] const GamepadDeadzones& gamepadDeadzones() const noexcept { return m_deadzones; }
     /// Sets the deadzones of every gamepad; each is at least 0 and below 1.
     void setGamepadDeadzones(const GamepadDeadzones& deadzones);
+    /// The deadzones that apply to one gamepad (#853): its own when it has them, the general ones otherwise.
+    [[nodiscard]] const GamepadDeadzones& gamepadDeadzones(u32 gamepad) const;
+    /// Gives one gamepad deadzones of its own, over the general ones, for a controller that drifts or a
+    /// player who needs more room. They stay while the gamepad is disconnected, so a game can set them again
+    /// when a player picks up another pad. Each is at least 0 and below 1.
+    void setGamepadDeadzones(u32 gamepad, const GamepadDeadzones& deadzones);
+    /// Gives one gamepad the general deadzones again.
+    void clearGamepadDeadzones(u32 gamepad);
 
 private:
     struct Gamepad {
@@ -106,6 +114,7 @@ private:
         std::bitset<kGamepadButtonCount> pressed;
         std::bitset<kGamepadButtonCount> released;
         std::array<f32, kGamepadAxisCount> axes{};
+        std::optional<GamepadDeadzones> deadzones; // its own, over the general ones
     };
 
     [[nodiscard]] const Gamepad& gamepadAt(u32 gamepad) const;

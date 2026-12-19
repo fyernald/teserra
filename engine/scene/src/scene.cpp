@@ -18,6 +18,7 @@
 #include <teserra/scene/state_machine.hpp>
 #if TESERRA_HAS_ASSETS
 #include <teserra/scene/animator.hpp>
+#include <teserra/scene/animator_file.hpp>
 #include <teserra/scene/bone_attachment.hpp>
 #include <teserra/scene/property_animation.hpp>
 #include <teserra/scene/skeleton.hpp>
@@ -76,6 +77,7 @@ Scene::Scene(std::string name)
 #if TESERRA_HAS_ASSETS
     // Clips that animate fields by name: the App points the context at its schema.
     m_world.insertResource<AnimationContext>();
+    m_world.insertResource<AnimatorContext>();
     ecs::addEvents<ClipFinished>(m_world);
     ecs::addEvents<AnimationEvent>(m_world);
     ecs::addEvents<AnimatorStateChanged>(m_world);
@@ -83,6 +85,7 @@ Scene::Scene(std::string name)
         .writes<Animator>()
         .writes<AnimationPlayer>()
         .writes<SkeletalPlayer>()
+        .readsResource<AnimatorContext>()
         .sendsEvents<AnimatorStateChanged>()
         .before(kPropertyAnimationSystemName)
         .before(kSkeletalAnimationSystemName);
@@ -383,6 +386,7 @@ Scene::Scene(std::string name)
         .readsResource<Time>()
         .readsResource<Wind>()
         .readsResource<AccessibilitySettings>()
+        .readsResource<RenderExtraction>()
         .readsResource<CollisionState>()
         .after(kTransformSystemName)
         .after(kCollisionSystemName);
@@ -413,6 +417,7 @@ Scene::Scene(std::string name)
         .readsResource<PostProcess>()
         .readsResource<AccessibilitySettings>()
         .readsResource<SceneFade>()
+        .reads<Parent>()
         .reads<UiRect>()
         .reads<UiResolved>()
         .reads<UiNineSlice>()
