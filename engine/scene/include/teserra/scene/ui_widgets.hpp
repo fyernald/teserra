@@ -132,6 +132,34 @@ struct UiTooltip {
     f32 gap = 4.0F;
 };
 
+/// A dialog or a popup (docs/architecture/ecs.md#ui-containers, #592): while its UiRect shows, the player
+/// uses only what is inside it. The mouse, the keyboard and the gamepad reach only its buttons (its
+/// descendants), and UiPointer::overUi stays set so the game ignores the mouse. Show it by making its UiRect
+/// visible and hide it the same way. When it opens, the focus goes to `firstFocus`; when it closes, back to
+/// the button that had it. Of several open, the one on the highest layer, then the deepest, is the one in
+/// use. Give it a layer over the rest of the UI.
+struct UiModal {
+    /// The button inside that has the focus when it opens. Null leaves the focus empty until the keyboard or
+    /// gamepad moves it, so that a confirm held over from the button that opened it does nothing.
+    ecs::Entity firstFocus{};
+    /// Whether the cancel input (UiScreen::cancel) closes it, as for a dialog with a close button.
+    bool closeOnCancel = true;
+    /// Whether a mouse press outside its rect closes it, as for a popup menu. The press then goes on to what
+    /// is under the mouse, as it does for an open dropdown.
+    bool closeOnOutsidePress = false;
+    /// Written by the modal system: whether it was open. Read it, do not write it.
+    bool shown = false;
+    /// Written by the modal system: what had the focus when it opened, given the focus back when it closes.
+    ecs::Entity returnFocus{};
+};
+
+/// Sent when the player closed a UiModal, with the cancel input or a press outside it; not when the game
+/// hides it.
+struct UiModalDismissed {
+    /// The modal.
+    ecs::Entity entity{};
+};
+
 /// A line of text the player types (docs/architecture/ecs.md#ui-text-input, #714). Needs a UiButton on the
 /// same entity for focus and the mouse. While it has the focus it edits with what the keyboard did
 /// (UiScreen::edit): typed text replaces the selection, backspace and delete remove it or a code point, left
@@ -259,6 +287,8 @@ inline constexpr std::string_view kUiTabSystemName = "teserra.ui_tabs";
 inline constexpr std::string_view kUiDropdownSystemName = "teserra.ui_dropdowns";
 /// The name the tooltip system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiTooltipSystemName = "teserra.ui_tooltips";
+/// The name the modal system is registered under, to order a game's systems around it.
+inline constexpr std::string_view kUiModalSystemName = "teserra.ui_modals";
 
 /// Button states, clicks, sliders and focus navigation. Registered by Scene in PreUpdate after the pointer.
 void uiWidgetSystem(ecs::SystemContext& context);
@@ -281,6 +311,11 @@ void uiDropdownSystem(ecs::SystemContext& context);
 /// and hides every other tip. Registered by Scene in PreUpdate, after the widget system.
 void uiTooltipSystem(ecs::SystemContext& context);
 
+/// Gives the focus to a UiModal that opened and back when it closes, closes the modal in use on the cancel
+/// input or a press outside it as it asks, sending UiModalDismissed, and keeps UiPointer::overUi set while
+/// one is open. Registered by Scene in PreUpdate, after the pointer and before the widget system.
+void uiModalSystem(ecs::SystemContext& context);
+
 /// The byte offset of the code point boundary before `index` in `text` (0 at the start) and the one after it
 /// (the size at the end): what the caret moves by. Bytes that are not UTF-8 count as one code point each.
 [[nodiscard]] usize previousCodePoint(std::string_view text, usize index) noexcept;
@@ -297,6 +332,8 @@ TESERRA_COMPONENT(teserra::scene::UiToggleGroup, "UiToggleGroup");
 TESERRA_COMPONENT(teserra::scene::UiTabIndex, "UiTabIndex");
 TESERRA_COMPONENT(teserra::scene::UiTabPanel, "UiTabPanel");
 TESERRA_COMPONENT(teserra::scene::UiTooltip, "UiTooltip");
+TESERRA_COMPONENT(teserra::scene::UiModal, "UiModal");
+TESERRA_COMPONENT(teserra::scene::UiModalDismissed, "UiModalDismissed");
 TESERRA_COMPONENT(teserra::scene::UiToggled, "UiToggled");
 TESERRA_COMPONENT(teserra::scene::UiDropdown, "UiDropdown");
 TESERRA_COMPONENT(teserra::scene::UiDropdownList, "UiDropdownList");
@@ -324,6 +361,8 @@ TESERRA_FIELDS(teserra::scene::UiTextInput, text, maxChars, placeholder);
 TESERRA_FIELDS(teserra::scene::UiTabIndex, index);
 TESERRA_FIELDS(teserra::scene::UiTabPanel, group, index);
 TESERRA_FIELDS(teserra::scene::UiTooltip, tip, delay, gap);
+// What a scene file saves of a UiModal: not what the modal system writes.
+TESERRA_FIELDS(teserra::scene::UiModal, firstFocus, closeOnCancel, closeOnOutsidePress);
 // A dropdown is saved closed.
 TESERRA_FIELDS(teserra::scene::UiDropdown, selected);
 TESERRA_FIELDS(teserra::scene::UiDropdownList, dropdown);

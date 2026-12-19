@@ -345,13 +345,13 @@ TEST_CASE("The components of sprites, particles and the interface are in the bui
     const SceneSchema schema = SceneSchema::builtIn();
     for (const char* name : {"SpriteAnimation", "ParticleEmitter", "UiRect", "UiContainer", "UiLayoutItem",
                              "UiScroll", "UiButton", "UiSlider", "UiProgressBar", "UiNineSlice", "UiDropdown",
-                             "UiDropdownList", "UiDropdownOption", "UiTooltip"}) {
+                             "UiDropdownList", "UiDropdownOption", "UiTooltip", "UiModal"}) {
         CHECK(schema.find(name) != nullptr);
     }
     // What a scene does not save, and why (docs/architecture/ecs.md#scene-files): derived or running state.
-    for (const char* name :
-         {"GlobalTransform", "Children", "UiResolved", "UiWidgetState", "UiFocus", "Tween", "Timers",
-          "UiClicked", "UiValueChanged", "UiDropdownChanged", "UiTooltipState", "AnimationFinished"}) {
+    for (const char* name : {"GlobalTransform", "Children", "UiResolved", "UiWidgetState", "UiFocus", "Tween",
+                             "Timers", "UiClicked", "UiValueChanged", "UiDropdownChanged", "UiTooltipState",
+                             "UiModalDismissed", "AnimationFinished"}) {
         CHECK(schema.find(name) == nullptr);
     }
 }
@@ -688,6 +688,42 @@ TEST_CASE("A tooltip round trips pointing at its tip", "[scene][scene_file][rend
     CHECK(back.tip == tipBack);
     CHECK(back.delay == 0.25F);
     CHECK(back.gap == 8.0F);
+    CHECK(write(loaded) == saved);
+}
+
+TEST_CASE("A modal round trips with its first focus and how it closes, not its open state",
+          "[scene][scene_file][render]") {
+    ecs::World world;
+    const ecs::Entity button = world.create();
+    world.add<UiButton>(button);
+    const ecs::Entity panel = world.create();
+    world.add<UiModal>(panel, UiModal{.firstFocus = button,
+                                      .closeOnCancel = false,
+                                      .closeOnOutsidePress = true,
+                                      .shown = true,
+                                      .returnFocus = button});
+    const std::string saved = write(world);
+
+    ecs::World loaded;
+    CHECK(read(loaded, saved).skippedMembers == 0);
+    ecs::Entity buttonBack;
+    ecs::Entity panelBack;
+    loaded.forEachEntity([&](ecs::Entity entity) {
+        if (loaded.has<UiButton>(entity)) {
+            buttonBack = entity;
+        }
+        if (loaded.has<UiModal>(entity)) {
+            panelBack = entity;
+        }
+    });
+    REQUIRE_FALSE(buttonBack.isNull());
+    REQUIRE_FALSE(panelBack.isNull());
+    const UiModal& back = loaded.get<UiModal>(panelBack);
+    CHECK(back.firstFocus == buttonBack);
+    CHECK_FALSE(back.closeOnCancel);
+    CHECK(back.closeOnOutsidePress);
+    CHECK_FALSE(back.shown); // what the modal system writes starts over
+    CHECK(back.returnFocus.isNull());
     CHECK(write(loaded) == saved);
 }
 

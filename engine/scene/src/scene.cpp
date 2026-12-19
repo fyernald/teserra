@@ -260,6 +260,18 @@ Scene::Scene(std::string name)
     ecs::addEvents<UiToggled>(m_world);
     ecs::addEvents<UiTextChanged>(m_world);
     ecs::addEvents<UiTextSubmitted>(m_world);
+    ecs::addEvents<UiModalDismissed>(m_world);
+    m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiModalSystemName), uiModalSystem)
+        .writes<UiModal>()
+        .writes<UiRect>()
+        .reads<UiResolved>()
+        .reads<UiDropdown>()
+        .reads<Parent>()
+        .readsResource<UiScreen>()
+        .writesResource<UiPointer>()
+        .writesResource<UiFocus>()
+        .sendsEvents<UiModalDismissed>()
+        .after(kUiPointerSystemName);
     m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiWidgetSystemName), uiWidgetSystem)
         .reads<UiResolved>()
         .reads<Parent>()
@@ -280,7 +292,10 @@ Scene::Scene(std::string name)
         .sendsEvents<UiClicked>()
         .sendsEvents<UiValueChanged>()
         .sendsEvents<UiToggled>()
-        .after(kUiPointerSystemName);
+        .reads<UiModal>()
+        .reads<UiRect>()
+        .reads<Parent>()
+        .after(kUiModalSystemName);
     m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiTextInputSystemName), uiTextInputSystem)
         .writes<UiTextInput>()
         .writes<Text>()
@@ -312,6 +327,7 @@ Scene::Scene(std::string name)
         .after(kUiWidgetSystemName);
     m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiTooltipSystemName), uiTooltipSystem)
         .reads<UiTooltip>()
+        .reads<UiModal>()
         .reads<UiResolved>()
         .reads<Parent>()
         .writes<UiRect>()
