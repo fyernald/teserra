@@ -409,8 +409,9 @@ inline constexpr std::string_view kUiTooltipSystemName = "teserra.ui_tooltips";
 inline constexpr std::string_view kUiModalSystemName = "teserra.ui_modals";
 /// The name the drag-and-drop system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiDragSystemName = "teserra.ui_drag";
-/// The name the scroll bar system is registered under, to order a game's systems around it.
+/// The name the text fit system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiTextFitSystemName = "teserra.ui_text_fit";
+/// The name the scroll bar system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiScrollBarSystemName = "teserra.ui_scroll_bars";
 
 /// Button states, clicks, sliders and focus navigation. Registered by Scene in PreUpdate after the pointer.
