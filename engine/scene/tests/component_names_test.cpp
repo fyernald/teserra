@@ -48,9 +48,9 @@ using Saved =
     SavedComponents<Transform, Parent, renderer::Camera, CameraFollow, CameraLimits, CameraZoom, CameraShake,
                     CameraTransition, CameraBlend, ParallaxLayer, SpriteRenderer, SpriteAnimation, Collider,
                     Tilemap, TilemapRenderer, Text, ParticleEmitter, ParticleAttractor, PointLight2D,
-                    ecs::Disabled, UiRect, UiContainer, UiLayoutItem, UiButton, UiSlider, UiProgressBar,
-                    UiNineSlice, UiToggle, UiToggleGroup, UiTextInput, UiTabIndex, UiTabPanel, UiDropdown,
-                    UiDropdownList, UiDropdownOption, UiTooltip, UiModal>;
+                    ecs::Disabled, UiRect, UiContainer, UiLayoutItem, UiScroll, UiButton, UiSlider,
+                    UiProgressBar, UiNineSlice, UiToggle, UiToggleGroup, UiTextInput, UiTabIndex, UiTabPanel,
+                    UiDropdown, UiDropdownList, UiDropdownOption, UiTooltip, UiModal>;
 
 } // namespace
 

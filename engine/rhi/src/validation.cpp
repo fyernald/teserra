@@ -25,13 +25,27 @@ namespace {
             return "storage buffer";
         case BindingType::SampledTexture:
             return "sampled texture";
+        case BindingType::ReadWriteStorageBuffer:
+            return "read-write storage buffer";
     }
     return "unknown binding";
 }
 
 [[maybe_unused]] std::string_view stageName(ShaderStage stage) noexcept {
-    return stage == ShaderStage::Vertex ? "vertex" : "fragment";
+    switch (stage) {
+        case ShaderStage::Vertex:
+            return "vertex";
+        case ShaderStage::Fragment:
+            return "fragment";
+        case ShaderStage::Compute:
+            return "compute";
+        default:
+            return "unknown";
+    }
 }
+
+// Every stage a binding or push-constant range can be visible to.
+constexpr ShaderStage kAllStages = ShaderStage::Vertex | ShaderStage::Fragment | ShaderStage::Compute;
 
 [[maybe_unused]] std::string_view textureUsageName(TextureUsage usage) noexcept {
     switch (usage) {
@@ -55,63 +69,61 @@ const BindGroupLayoutEntry* findEntry(std::span<const BindGroupLayoutEntry> entr
 }
 
 // Checks the resources a shader's reflection lists against the pipeline's layout.
-void checkReflection([[maybe_unused]] const GraphicsPipelineDesc& desc, const ShaderModuleInfo& shader,
-                     const PipelineLayoutInfo* layout) {
+// `kind` and `name` name the pipeline in the messages, e.g. "Graphics" and its debug name.
+void checkReflection([[maybe_unused]] std::string_view kind, [[maybe_unused]] std::string_view name,
+                     const ShaderModuleInfo& shader, const PipelineLayoutInfo* layout) {
     for (const ShaderBinding& used : shader.reflection->bindings) {
-        TESERRA_ASSERT(
-            layout != nullptr,
-            "Graphics pipeline '{}': {} shader '{}' uses {} '{}' at (group {}, binding {}), but the "
-            "pipeline has no layout",
-            desc.debugName, stageName(shader.stage), shader.debugName, bindingTypeName(used.type), used.name,
-            used.group, used.binding);
+        TESERRA_ASSERT(layout != nullptr,
+                       "{} pipeline '{}': {} shader '{}' uses {} '{}' at (group {}, binding {}), but the "
+                       "pipeline has no layout",
+                       kind, name, stageName(shader.stage), shader.debugName, bindingTypeName(used.type),
+                       used.name, used.group, used.binding);
         if (layout == nullptr) {
             return;
         }
         const BindGroupLayoutEntry* entry =
             used.group < kMaxBindGroups ? findEntry(layout->groups[used.group], used.binding) : nullptr;
         TESERRA_ASSERT(entry != nullptr,
-                       "Graphics pipeline '{}': {} shader '{}' uses {} '{}' at (group {}, binding {}), which "
+                       "{} pipeline '{}': {} shader '{}' uses {} '{}' at (group {}, binding {}), which "
                        "layout '{}' does not have",
-                       desc.debugName, stageName(shader.stage), shader.debugName, bindingTypeName(used.type),
+                       kind, name, stageName(shader.stage), shader.debugName, bindingTypeName(used.type),
                        used.name, used.group, used.binding, layout->debugName);
         if (entry == nullptr) {
             continue;
         }
-        TESERRA_ASSERT(
-            entry->type == used.type,
-            "Graphics pipeline '{}': {} shader '{}' uses '{}' at (group {}, binding {}) as a {}, but "
-            "layout '{}' has a {} there",
-            desc.debugName, stageName(shader.stage), shader.debugName, used.name, used.group, used.binding,
-            bindingTypeName(used.type), layout->debugName, bindingTypeName(entry->type));
-        TESERRA_ASSERT(
-            hasAll(entry->visibility, shader.stage),
-            "Graphics pipeline '{}': {} shader '{}' uses '{}' at (group {}, binding {}), which layout "
-            "'{}' does not make visible to the {} stage",
-            desc.debugName, stageName(shader.stage), shader.debugName, used.name, used.group, used.binding,
-            layout->debugName, stageName(shader.stage));
+        TESERRA_ASSERT(entry->type == used.type,
+                       "{} pipeline '{}': {} shader '{}' uses '{}' at (group {}, binding {}) as a {}, but "
+                       "layout '{}' has a {} there",
+                       kind, name, stageName(shader.stage), shader.debugName, used.name, used.group,
+                       used.binding, bindingTypeName(used.type), layout->debugName,
+                       bindingTypeName(entry->type));
+        TESERRA_ASSERT(hasAll(entry->visibility, shader.stage),
+                       "{} pipeline '{}': {} shader '{}' uses '{}' at (group {}, binding {}), which layout "
+                       "'{}' does not make visible to the {} stage",
+                       kind, name, stageName(shader.stage), shader.debugName, used.name, used.group,
+                       used.binding, layout->debugName, stageName(shader.stage));
     }
 
     [[maybe_unused]] const u32 pushed = shader.reflection->pushConstantSize;
     if (pushed == 0) {
         return;
     }
-    TESERRA_ASSERT(
-        layout != nullptr,
-        "Graphics pipeline '{}': {} shader '{}' reads {} bytes of push constants, but the pipeline "
-        "has no layout",
-        desc.debugName, stageName(shader.stage), shader.debugName, pushed);
+    TESERRA_ASSERT(layout != nullptr,
+                   "{} pipeline '{}': {} shader '{}' reads {} bytes of push constants, but the pipeline "
+                   "has no layout",
+                   kind, name, stageName(shader.stage), shader.debugName, pushed);
     if (layout == nullptr) {
         return;
     }
     TESERRA_ASSERT(pushed <= layout->pushConstants.size,
-                   "Graphics pipeline '{}': {} shader '{}' reads {} bytes of push constants, but layout '{}' "
+                   "{} pipeline '{}': {} shader '{}' reads {} bytes of push constants, but layout '{}' "
                    "has {}",
-                   desc.debugName, stageName(shader.stage), shader.debugName, pushed, layout->debugName,
+                   kind, name, stageName(shader.stage), shader.debugName, pushed, layout->debugName,
                    layout->pushConstants.size);
     TESERRA_ASSERT(hasAll(layout->pushConstants.visibility, shader.stage),
-                   "Graphics pipeline '{}': {} shader '{}' reads push constants, which layout '{}' does not "
+                   "{} pipeline '{}': {} shader '{}' reads push constants, which layout '{}' does not "
                    "make visible to the {} stage",
-                   desc.debugName, stageName(shader.stage), shader.debugName, layout->debugName,
+                   kind, name, stageName(shader.stage), shader.debugName, layout->debugName,
                    stageName(shader.stage));
 }
 
@@ -343,10 +355,8 @@ void validateSamplerDesc(const SamplerDesc& desc) {
 void validateShaderModuleDesc(const ShaderModuleDesc& desc) {
     TESERRA_ASSERT(!desc.blob.empty(), "Shader module '{}' has no code", desc.debugName);
     TESERRA_ASSERT(!desc.entryPoint.empty(), "Shader module '{}' has no entry point", desc.debugName);
-    TESERRA_ASSERT(desc.stage != ShaderStage::Compute,
-                   "Shader module '{}' is a compute shader; the RHI has no compute pipelines yet",
-                   desc.debugName);
-    TESERRA_ASSERT(desc.stage == ShaderStage::Vertex || desc.stage == ShaderStage::Fragment,
+    TESERRA_ASSERT(desc.stage == ShaderStage::Vertex || desc.stage == ShaderStage::Fragment ||
+                       desc.stage == ShaderStage::Compute,
                    "Shader module '{}' must have exactly one stage", desc.debugName);
 }
 
@@ -359,11 +369,15 @@ void validateBindGroupLayoutDesc(const BindGroupLayoutDesc& desc) {
         TESERRA_ASSERT(entry.binding < kMaxBindingsPerGroup,
                        "Bind group layout '{}' has binding {}; bindings are 0 to {}", desc.debugName,
                        entry.binding, kMaxBindingsPerGroup - 1);
-        TESERRA_ASSERT(
-            entry.visibility != ShaderStage::None &&
-                !hasAny(entry.visibility, ~(ShaderStage::Vertex | ShaderStage::Fragment)),
-            "Bind group layout '{}': binding {} must be visible to the vertex and/or fragment stage",
-            desc.debugName, entry.binding);
+        TESERRA_ASSERT(entry.visibility != ShaderStage::None && hasAll(kAllStages, entry.visibility),
+                       "Bind group layout '{}': binding {} must be visible to the vertex, fragment and/or "
+                       "compute stage",
+                       desc.debugName, entry.binding);
+        TESERRA_ASSERT(entry.type != BindingType::ReadWriteStorageBuffer ||
+                           entry.visibility == ShaderStage::Compute,
+                       "Bind group layout '{}': binding {} is a read-write storage buffer, which only the "
+                       "compute stage can see",
+                       desc.debugName, entry.binding);
         TESERRA_ASSERT(
             !entry.hasDynamicOffset || entry.type == BindingType::UniformBuffer,
             "Bind group layout '{}': binding {} is a {} with a dynamic offset; only uniform buffers "
@@ -391,10 +405,10 @@ void validatePipelineLayoutDesc(const PipelineLayoutDesc& desc, const ResourceLo
         push.size % 4 == 0 && push.size <= kMaxPushConstantSize,
         "Pipeline layout '{}' has {} bytes of push constants; the size is a multiple of 4 up to {}",
         desc.debugName, push.size, kMaxPushConstantSize);
-    TESERRA_ASSERT(push.size == 0 || (push.visibility != ShaderStage{} &&
-                                      hasAll(ShaderStage::Vertex | ShaderStage::Fragment, push.visibility)),
-                   "Pipeline layout '{}': its push constants must be visible to the vertex and/or fragment "
-                   "stage",
+    TESERRA_ASSERT(push.size == 0 ||
+                       (push.visibility != ShaderStage{} && hasAll(kAllStages, push.visibility)),
+                   "Pipeline layout '{}': its push constants must be visible to the vertex, fragment and/or "
+                   "compute stage",
                    desc.debugName);
 }
 
@@ -480,20 +494,25 @@ void validateBindGroupDesc(const BindGroupDesc& desc, const ResourceLookup& obje
                        "multiple of the device's {} ({})",
                        desc.debugName, entry.binding, range.offset, buffer->debugName,
                        uniform ? "uniformBufferOffsetAlignment" : "storageBufferOffsetAlignment", alignment);
-        if (!uniform) {
-            continue;
-        }
         [[maybe_unused]] const u64 seen = range.size != 0 ? range.size : buffer->sizeInBytes - range.offset;
-        TESERRA_ASSERT(seen <= limits.maxUniformBufferRange,
-                       "Bind group '{}': binding {} sees {} bytes of buffer '{}', more than the device's "
-                       "maxUniformBufferRange ({})",
-                       desc.debugName, entry.binding, seen, buffer->debugName, limits.maxUniformBufferRange);
+        [[maybe_unused]] const u32 largest =
+            uniform ? limits.maxUniformBufferRange : limits.maxStorageBufferRange;
+        TESERRA_ASSERT(
+            seen <= largest,
+            "Bind group '{}': binding {} sees {} bytes of buffer '{}', more than the device's {} ({})",
+            desc.debugName, entry.binding, seen, buffer->debugName,
+            uniform ? "maxUniformBufferRange" : "maxStorageBufferRange", largest);
     }
 }
 
-std::vector<ShaderBinding> uniformBlocksOf(const GraphicsPipelineDesc& desc, const ResourceLookup& objects) {
+namespace {
+
+// The uniform buffers and the push-constant bytes the live modules of `shaders` read, for the functions
+// below.
+std::vector<ShaderBinding> uniformBlocksOfShaders(std::span<const ShaderModuleHandle> shaders,
+                                                  const ResourceLookup& objects) {
     std::vector<ShaderBinding> blocks;
-    for (const ShaderModuleHandle handle : {desc.vertexShader, desc.fragmentShader}) {
+    for (const ShaderModuleHandle handle : shaders) {
         const std::optional<ShaderModuleInfo> shader =
             handle.isNull() ? std::nullopt : objects.shaderModule(handle);
         if (!shader) {
@@ -522,15 +541,33 @@ std::vector<ShaderBinding> uniformBlocksOf(const GraphicsPipelineDesc& desc, con
     return blocks;
 }
 
-u32 pushConstantsReadBy(const GraphicsPipelineDesc& desc, const ResourceLookup& objects) {
+u32 pushConstantsReadByShaders(std::span<const ShaderModuleHandle> shaders, const ResourceLookup& objects) {
     u32 read = 0;
-    for (const ShaderModuleHandle handle : {desc.vertexShader, desc.fragmentShader}) {
+    for (const ShaderModuleHandle handle : shaders) {
         if (const std::optional<ShaderModuleInfo> shader =
                 handle.isNull() ? std::nullopt : objects.shaderModule(handle)) {
             read = std::max(read, shader->reflection->pushConstantSize);
         }
     }
     return read;
+}
+
+} // namespace
+
+std::vector<ShaderBinding> uniformBlocksOf(const GraphicsPipelineDesc& desc, const ResourceLookup& objects) {
+    return uniformBlocksOfShaders(std::array{desc.vertexShader, desc.fragmentShader}, objects);
+}
+
+std::vector<ShaderBinding> uniformBlocksOf(const ComputePipelineDesc& desc, const ResourceLookup& objects) {
+    return uniformBlocksOfShaders(std::span(&desc.shader, 1), objects);
+}
+
+u32 pushConstantsReadBy(const GraphicsPipelineDesc& desc, const ResourceLookup& objects) {
+    return pushConstantsReadByShaders(std::array{desc.vertexShader, desc.fragmentShader}, objects);
+}
+
+u32 pushConstantsReadBy(const ComputePipelineDesc& desc, const ResourceLookup& objects) {
+    return pushConstantsReadByShaders(std::span(&desc.shader, 1), objects);
 }
 
 void validateGraphicsPipelineResources(const GraphicsPipelineDesc& desc, const ResourceLookup& objects) {
@@ -547,11 +584,33 @@ void validateGraphicsPipelineResources(const GraphicsPipelineDesc& desc, const R
         const std::optional<ShaderModuleInfo> shader =
             handle.isNull() ? std::nullopt : objects.shaderModule(handle);
         if (shader) {
-            checkReflection(desc, *shader, layout ? &*layout : nullptr);
+            checkReflection("Graphics", desc.debugName, *shader, layout ? &*layout : nullptr);
             if (shader->stage == ShaderStage::Vertex) {
                 checkVertexInputs(desc, *shader);
             }
         }
+    }
+}
+
+void validateComputePipelineDesc(const ComputePipelineDesc& desc, const ResourceLookup& objects) {
+    const std::optional<ShaderModuleInfo> shader =
+        desc.shader.isNull() ? std::nullopt : objects.shaderModule(desc.shader);
+    TESERRA_ASSERT(shader.has_value(), "Compute pipeline '{}': its shader {} is not alive", desc.debugName,
+                   desc.shader);
+    TESERRA_ASSERT(!shader || shader->stage == ShaderStage::Compute,
+                   "Compute pipeline '{}': shader '{}' is a {} shader", desc.debugName, shader->debugName,
+                   stageName(shader->stage));
+    std::optional<PipelineLayoutInfo> layout;
+    if (!desc.layout.isNull()) {
+        layout = objects.pipelineLayout(desc.layout);
+        TESERRA_ASSERT(layout.has_value(), "Compute pipeline '{}': its layout {} is not alive",
+                       desc.debugName, desc.layout);
+        if (!layout) {
+            return;
+        }
+    }
+    if (shader && shader->stage == ShaderStage::Compute) {
+        checkReflection("Compute", desc.debugName, *shader, layout ? &*layout : nullptr);
     }
 }
 

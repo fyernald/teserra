@@ -74,6 +74,10 @@ public:
     createGraphicsPipeline(const GraphicsPipelineDesc& /*desc*/) override {
         return GraphicsPipelineHandle{0, 1};
     }
+    [[nodiscard]] Result<ComputePipelineHandle>
+    createComputePipeline(const ComputePipelineDesc& /*desc*/) override {
+        return ComputePipelineHandle{0, 1};
+    }
     void destroy(BufferHandle /*handle*/) override {}
     void destroy(TextureHandle /*handle*/) override {}
     void destroy(SamplerHandle /*handle*/) override {}
@@ -82,6 +86,7 @@ public:
     void destroy(PipelineLayoutHandle /*handle*/) override {}
     void destroy(BindGroupHandle /*handle*/) override {}
     void destroy(GraphicsPipelineHandle /*handle*/) override {}
+    void destroy(ComputePipelineHandle /*handle*/) override {}
     void writeBuffer(BufferHandle /*buffer*/, u64 /*offset*/, std::span<const std::byte> /*data*/) override {}
     void writeTexture(TextureHandle /*texture*/, const TextureRegion& /*region*/,
                       std::span<const std::byte> /*data*/, u32 /*bytesPerRow*/) override {}

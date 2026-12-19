@@ -7,6 +7,8 @@
 
 #include <teserra/core/types.hpp>
 
+#include <array>
+
 namespace teserra::rhi {
 
 /// Color attachments of a render pass and color targets of a pipeline.
@@ -47,6 +49,14 @@ struct DeviceLimits {
     u32 maxBindGroups = kMaxBindGroups;
     /// Bindings of a bind group. Every v1 device reports kMaxBindingsPerGroup.
     u32 maxBindingsPerGroup = kMaxBindingsPerGroup;
+    /// Largest storage buffer range one binding can see, in bytes.
+    u32 maxStorageBufferRange = 1U << 24U;
+    /// Largest workgroup size of a compute shader per dimension (`local_size_x`, `_y`, `_z`).
+    std::array<u32, 3> maxComputeWorkgroupSize{1024, 1024, 64};
+    /// Most invocations of one workgroup: the product of its three sizes.
+    u32 maxComputeInvocationsPerWorkgroup = 1024;
+    /// Most workgroups of a dispatch per dimension.
+    u32 maxComputeWorkgroupsPerDimension = 65535;
 };
 
 } // namespace teserra::rhi

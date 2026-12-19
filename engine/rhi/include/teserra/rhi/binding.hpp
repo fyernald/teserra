@@ -28,19 +28,27 @@ inline constexpr u32 kMaterialGroup = 2;
 /// Per draw: per-object data, through a dynamic offset into a ring buffer.
 inline constexpr u32 kDrawGroup = 3;
 
-/// What a binding holds. These are the v1 types; textures are always combined with a sampler.
+/// What a binding holds. Textures are always combined with a sampler.
 enum class BindingType : u8 {
     UniformBuffer,
-    StorageBuffer, ///< read-only in v1
+    /// A storage buffer the shader only reads (`readonly buffer` in GLSL).
+    StorageBuffer,
     SampledTexture,
+    /// A storage buffer the shader reads and writes; compute stage only (ADR-0043).
+    ReadWriteStorageBuffer,
 };
+
+/// Whether a binding is a storage buffer, read-only or read-write.
+[[nodiscard]] constexpr bool isStorageBuffer(BindingType type) noexcept {
+    return type == BindingType::StorageBuffer || type == BindingType::ReadWriteStorageBuffer;
+}
 
 /// One binding of a bind group layout.
 struct BindGroupLayoutEntry {
     /// The shader's `binding = B`, below kMaxBindingsPerGroup.
     u32 binding = 0;
     BindingType type = BindingType::UniformBuffer;
-    /// The stages that see the binding: Vertex, Fragment or both.
+    /// The stages that see the binding: Vertex and/or Fragment, or Compute alone.
     ShaderStage visibility = ShaderStage::Vertex | ShaderStage::Fragment;
     /// Uniform buffers only: bindGroup() passes an offset for this binding, added to the bind group's.
     bool hasDynamicOffset = false;

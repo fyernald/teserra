@@ -58,6 +58,13 @@ struct FakeGlState {
         {GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT, 32},
         {GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS, 96},
         {GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS, 16},
+        {GL_MAX_SHADER_STORAGE_BLOCK_SIZE, 1 << 27},
+        {GL_MAX_COMPUTE_WORK_GROUP_INVOCATIONS, 1024},
+    };
+    /// What glGetIntegeri_v() returns for an indexed limit, by axis: the compute workgroup size and count.
+    std::map<GLenum, std::array<GLint, 3>> indexedIntegers{
+        {GL_MAX_COMPUTE_WORK_GROUP_SIZE, {1024, 1024, 64}},
+        {GL_MAX_COMPUTE_WORK_GROUP_COUNT, {65535, 65535, 65535}},
     };
     GLfloat maxAnisotropy = 16.0F;
     /// Functions that getProcAddress() does not find, e.g. "glGetString".
@@ -196,6 +203,8 @@ inline std::string name(GLenum value) {
         {GL_DONT_CARE, "GL_DONT_CARE"},
         {GL_UNIFORM_BUFFER, "GL_UNIFORM_BUFFER"},
         {GL_SHADER_STORAGE_BUFFER, "GL_SHADER_STORAGE_BUFFER"},
+        {GL_DRAW_INDIRECT_BUFFER, "GL_DRAW_INDIRECT_BUFFER"},
+        {GL_DISPATCH_INDIRECT_BUFFER, "GL_DISPATCH_INDIRECT_BUFFER"},
         {GL_SAMPLER, "GL_SAMPLER"},
         {GL_TEXTURE_MIN_FILTER, "GL_TEXTURE_MIN_FILTER"},
         {GL_TEXTURE_MAG_FILTER, "GL_TEXTURE_MAG_FILTER"},
@@ -294,6 +303,12 @@ inline void GLAD_API_PTR getIntegerv(GLenum which, GLint* value) {
     }
     const auto found = current->integers.find(which);
     *value = found != current->integers.end() ? found->second : 0;
+}
+
+inline void GLAD_API_PTR getIntegeriv(GLenum which, GLuint index, GLint* value) {
+    const auto found = current->indexedIntegers.find(which);
+    *value =
+        found != current->indexedIntegers.end() && index < found->second.size() ? found->second[index] : 0;
 }
 
 inline void GLAD_API_PTR getFloatv(GLenum which, GLfloat* value) {
@@ -728,6 +743,31 @@ inline void GLAD_API_PTR drawElementsInstancedBaseVertexBaseInstance(GLenum mode
                     baseInstance, baseVertex));
 }
 
+inline void GLAD_API_PTR drawArraysIndirect(GLenum mode, const void* indirect) {
+    log(std::format("DrawArraysIndirect({}, offset {})", name(mode),
+                    reinterpret_cast<std::uintptr_t>(indirect)));
+}
+
+inline void GLAD_API_PTR drawElementsIndirect(GLenum mode, GLenum type, const void* indirect) {
+    log(std::format("DrawElementsIndirect({}, {}, offset {})", name(mode), name(type),
+                    reinterpret_cast<std::uintptr_t>(indirect)));
+}
+
+// Compute
+
+inline void GLAD_API_PTR dispatchCompute(GLuint x, GLuint y, GLuint z) {
+    log(std::format("DispatchCompute({}, {}, {})", x, y, z));
+}
+
+inline void GLAD_API_PTR dispatchComputeIndirect(GLintptr offset) {
+    log(std::format("DispatchComputeIndirect(offset {})", offset));
+}
+
+inline void GLAD_API_PTR memoryBarrier(GLbitfield barriers) {
+    // The bits are logged as a number: the tests compare them with what the device must order.
+    log(std::format("MemoryBarrier(0x{:X})", barriers));
+}
+
 // Fixed-function state
 
 inline void GLAD_API_PTR cullFace(GLenum face) {
@@ -870,6 +910,7 @@ public:
             {"glGetString", reinterpret_cast<platform::GlProc>(&fake_gl::getString)},
             {"glGetStringi", reinterpret_cast<platform::GlProc>(&fake_gl::getStringi)},
             {"glGetIntegerv", reinterpret_cast<platform::GlProc>(&fake_gl::getIntegerv)},
+            {"glGetIntegeri_v", reinterpret_cast<platform::GlProc>(&fake_gl::getIntegeriv)},
             {"glGetFloatv", reinterpret_cast<platform::GlProc>(&fake_gl::getFloatv)},
             {"glEnable", reinterpret_cast<platform::GlProc>(&fake_gl::enable)},
             {"glDisable", reinterpret_cast<platform::GlProc>(&fake_gl::disable)},
@@ -947,6 +988,12 @@ public:
              reinterpret_cast<platform::GlProc>(&fake_gl::drawArraysInstancedBaseInstance)},
             {"glDrawElementsInstancedBaseVertexBaseInstance",
              reinterpret_cast<platform::GlProc>(&fake_gl::drawElementsInstancedBaseVertexBaseInstance)},
+            {"glDrawArraysIndirect", reinterpret_cast<platform::GlProc>(&fake_gl::drawArraysIndirect)},
+            {"glDrawElementsIndirect", reinterpret_cast<platform::GlProc>(&fake_gl::drawElementsIndirect)},
+            {"glDispatchCompute", reinterpret_cast<platform::GlProc>(&fake_gl::dispatchCompute)},
+            {"glDispatchComputeIndirect",
+             reinterpret_cast<platform::GlProc>(&fake_gl::dispatchComputeIndirect)},
+            {"glMemoryBarrier", reinterpret_cast<platform::GlProc>(&fake_gl::memoryBarrier)},
             {"glDeleteVertexArrays", reinterpret_cast<platform::GlProc>(&fake_gl::deleteVertexArrays)},
             {"glCullFace", reinterpret_cast<platform::GlProc>(&fake_gl::cullFace)},
             {"glFrontFace", reinterpret_cast<platform::GlProc>(&fake_gl::frontFace)},

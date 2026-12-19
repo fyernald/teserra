@@ -379,6 +379,348 @@ TEST_CASE("UiContainer: a container follows its own rect when the screen changes
     CHECK(counter.count() == 0);
 }
 
+// ---- scrolling (#592) -------------------------------------------------------------------------------------
+
+namespace {
+
+// A vertical list scrolling five rows of 60 in the 400 x 200 box at the bottom left: 300 of content.
+struct ScrollList {
+    explicit ScrollList(Fixture& fixture, const UiScroll& scroll = {}) {
+        list = box(fixture, {.kind = UiLayoutKind::Vertical});
+        fixture.level.add<UiScroll>(list, scroll);
+        rows.reserve(5);
+        for (int index = 0; index < 5; ++index) {
+            rows.push_back(child(fixture, list, {400.0F, 60.0F}));
+        }
+    }
+
+    ecs::Entity list{};
+    std::vector<ecs::Entity> rows;
+};
+
+UiScroll& scrollOf(Fixture& fixture, ecs::Entity entity) {
+    return fixture.level.world().get<UiScroll>(entity);
+}
+
+} // namespace
+
+TEST_CASE("UiScroll: a list measures its content, moves its rows by the offset and keeps the offset in range",
+          "[scene][ui][scroll]") {
+    Fixture fixture;
+    ScrollList list(fixture);
+    fixture.layout();
+    const UiScroll& scroll = scrollOf(fixture, list.list);
+    CHECK(scroll.contentSize.y == Approx(300.0F));
+    CHECK(scroll.viewSize.y == Approx(200.0F));
+    CHECK(scroll.maxOffset() == Vec2{0.0F, 100.0F});
+    checkRect(fixture.rectOf(list.rows[0]), {0.0F, 140.0F},
+              {400.0F, 60.0F}); // at the top, as without a scroll
+
+    scrollOf(fixture, list.list).offset = {25.0F, 50.0F}; // x does not scroll
+    fixture.layout();
+    CHECK(scroll.offset == Vec2{0.0F, 50.0F});
+    checkRect(fixture.rectOf(list.rows[0]), {0.0F, 190.0F}, {400.0F, 60.0F}); // 50 up
+    checkRect(fixture.rectOf(list.rows[4]), {0.0F, -50.0F}, {400.0F, 60.0F});
+
+    scrollOf(fixture, list.list).offset = {0.0F, 500.0F};
+    fixture.layout();
+    CHECK(scroll.offset.y == Approx(100.0F)); // the last row rests on the bottom
+    checkRect(fixture.rectOf(list.rows[4]), {0.0F, 0.0F}, {400.0F, 60.0F});
+
+    // The rows are cut to the list, which takes the mouse only where it shows them.
+    const UiResolved& row = fixture.level.world().get<UiResolved>(list.rows[0]);
+    CHECK(row.clipped);
+    checkRect(row.clip, {0.0F, 0.0F}, {400.0F, 200.0F});
+
+    // Content that fits does not scroll.
+    Fixture small;
+    ScrollList shortList(small);
+    small.level.world().get<UiRect>(shortList.list).size = {400.0F, 400.0F};
+    scrollOf(small, shortList.list).offset = {0.0F, 30.0F};
+    small.layout();
+    CHECK(scrollOf(small, shortList.list).offset == Vec2{0.0F});
+    CHECK(scrollOf(small, shortList.list).contentSize.y == Approx(400.0F));
+}
+
+TEST_CASE("UiScroll: a row scrolls sideways and a grid's rows scroll down, inside the padding",
+          "[scene][ui][scroll]") {
+    Fixture fixture;
+    const ecs::Entity row = box(
+        fixture, {.kind = UiLayoutKind::Horizontal, .spacing = 10.0F, .padding = {5.0F, 0.0F, 5.0F, 0.0F}});
+    fixture.level.add<UiScroll>(row,
+                                UiScroll{.offset = {30.0F, 0.0F}, .horizontal = true, .vertical = false});
+    std::vector<ecs::Entity> items;
+    items.reserve(3);
+    for (int index = 0; index < 3; ++index) {
+        items.push_back(child(fixture, row, {150.0F, 50.0F}));
+    }
+    fixture.layout();
+    const UiScroll& sideways = scrollOf(fixture, row);
+    CHECK(sideways.viewSize.x == Approx(390.0F));
+    CHECK(sideways.contentSize.x == Approx(470.0F)); // three of 150 and two gaps of 10
+    CHECK(fixture.rectOf(items[0]).position.x == Approx(5.0F - 30.0F));
+    CHECK(fixture.rectOf(items[2]).position.x == Approx(5.0F - 30.0F + 320.0F));
+
+    Fixture gridFixture;
+    const ecs::Entity grid = box(gridFixture, {.kind = UiLayoutKind::Grid, .columns = 2});
+    gridFixture.level.add<UiScroll>(grid, UiScroll{.offset = {0.0F, 70.0F}});
+    std::vector<ecs::Entity> cells;
+    cells.reserve(8);
+    for (int index = 0; index < 8; ++index) {
+        cells.push_back(child(gridFixture, grid, {100.0F, 80.0F}));
+    }
+    gridFixture.layout();
+    CHECK(scrollOf(gridFixture, grid).contentSize.y == Approx(320.0F)); // four rows of 80
+    CHECK(gridFixture.rectOf(cells[0]).position.y == Approx(120.0F + 70.0F));
+    CHECK(gridFixture.rectOf(cells[7]).position.y == Approx(-120.0F + 70.0F));
+}
+
+TEST_CASE("UiScroll: the wheel scrolls the innermost list under the mouse that can still move that way",
+          "[scene][ui][scroll]") {
+    Fixture fixture;
+    ScrollList outer(fixture, {.wheelStep = 30.0F});
+    // An inner list of 100 x 60 in the first row of the outer one, with rows of 40: 160 of content.
+    const ecs::Entity inner = fixture.add(UiRect::filled(), outer.rows[0]);
+    fixture.level.add<UiContainer>(inner, UiContainer{.kind = UiLayoutKind::Vertical});
+    fixture.level.add<UiScroll>(inner, UiScroll{.wheelStep = 50.0F});
+    for (int index = 0; index < 4; ++index) {
+        child(fixture, inner, {0.0F, 40.0F});
+    }
+    fixture.layout();
+    UiScreen& screen = fixture.level.world().resource<UiScreen>();
+    const auto wheel = [&](Vec2 ui, f32 notches) {
+        screen.mousePosition = {ui.x, 720.0F - ui.y};
+        screen.scroll = {0.0F, notches};
+        fixture.level.run(ecs::Phase::PreUpdate);
+        screen.scroll = Vec2{0.0F};
+        fixture.layout();
+    };
+
+    wheel({200.0F, 170.0F}, -1.0F); // down, over the inner list
+    CHECK(scrollOf(fixture, inner).offset.y == Approx(50.0F));
+    CHECK(scrollOf(fixture, outer.list).offset.y == Approx(0.0F));
+    wheel({200.0F, 170.0F}, -3.0F);
+    CHECK(scrollOf(fixture, inner).offset.y == Approx(100.0F)); // its end
+    wheel({200.0F, 170.0F}, -1.0F); // the inner list cannot go further: the outer one scrolls
+    CHECK(scrollOf(fixture, outer.list).offset.y == Approx(30.0F));
+    wheel({200.0F, 20.0F}, 2.0F); // up, over the outer list only
+    CHECK(scrollOf(fixture, outer.list).offset.y == Approx(0.0F));
+    wheel({600.0F, 100.0F}, -1.0F); // outside both
+    CHECK(scrollOf(fixture, outer.list).offset.y == Approx(0.0F));
+
+    // A list that only scrolls sideways takes the wheel turned up and down.
+    Fixture rowFixture;
+    const ecs::Entity row = box(rowFixture, {.kind = UiLayoutKind::Horizontal});
+    rowFixture.level.add<UiScroll>(row, UiScroll{.horizontal = true, .vertical = false});
+    for (int index = 0; index < 3; ++index) {
+        child(rowFixture, row, {200.0F, 50.0F});
+    }
+    rowFixture.layout();
+    UiScreen& rowScreen = rowFixture.level.world().resource<UiScreen>();
+    rowScreen.mousePosition = {100.0F, 620.0F};
+    rowScreen.scroll = {0.0F, -1.0F};
+    rowFixture.level.run(ecs::Phase::PreUpdate);
+    CHECK(scrollOf(rowFixture, row).offset.x == Approx(40.0F));
+}
+
+TEST_CASE(
+    "UiScroll: scrolling into view shows a row just enough, through nested lists, and allocates nothing",
+    "[scene][ui][scroll]") {
+    Fixture fixture;
+    ScrollList list(fixture);
+    fixture.layout();
+    ecs::World& world = fixture.level.world();
+
+    uiScrollIntoView(world, list.rows[3]); // from y -40 to 20: 40 below the view
+    fixture.layout();
+    CHECK(scrollOf(fixture, list.list).offset.y == Approx(40.0F));
+    CHECK(fixture.rectOf(list.rows[3]).position.y == Approx(0.0F));
+    uiScrollIntoView(world, list.rows[2]); // already shown: nothing moves
+    fixture.layout();
+    CHECK(scrollOf(fixture, list.list).offset.y == Approx(40.0F));
+    uiScrollIntoView(world, list.rows[0]);
+    fixture.layout();
+    CHECK(scrollOf(fixture, list.list).offset.y == Approx(0.0F));
+    uiScrollIntoView(world, list.list); // in no scrolling container
+    CHECK(scrollOf(fixture, list.list).offset.y == Approx(0.0F));
+
+    // Nested: the deepest row of an inner list at the bottom of the outer one.
+    const ecs::Entity inner = fixture.add(UiRect::filled(), list.rows[4]);
+    fixture.level.add<UiContainer>(inner, UiContainer{.kind = UiLayoutKind::Vertical});
+    fixture.level.add<UiScroll>(inner);
+    std::vector<ecs::Entity> innerRows;
+    innerRows.reserve(3);
+    for (int index = 0; index < 3; ++index) {
+        innerRows.push_back(child(fixture, inner, {0.0F, 40.0F}));
+    }
+    fixture.layout();
+    uiScrollIntoView(world, innerRows[2]);
+    fixture.layout();
+    CHECK(scrollOf(fixture, inner).offset.y == Approx(60.0F));
+    CHECK(scrollOf(fixture, list.list).offset.y == Approx(100.0F));
+    const Rect shown = fixture.rectOf(innerRows[2]);
+    CHECK(shown.position.y >= -1e-3F);
+    CHECK(shown.position.y + shown.size.y <= 200.0F + 1e-3F);
+
+    fixture.layout();
+    const test::AllocationCounter counter;
+    fixture.level.run(ecs::Phase::PostUpdate);
+    uiScrollIntoView(world, list.rows[0]);
+    CHECK(counter.count() == 0);
+}
+
+// ---- fitting the content (#592) --------------------------------------------------------------------------
+
+namespace {
+
+// A box at the bottom left whose container fits its content on the axes asked for.
+ecs::Entity fitting(Fixture& fixture, UiContainer container, bool width, bool height,
+                    Vec2 size = {400.0F, 200.0F}) {
+    container.fitWidth = width;
+    container.fitHeight = height;
+    return box(fixture, container, size);
+}
+
+} // namespace
+
+TEST_CASE("UiContainer: a column that fits takes the size of its children, with spacing and padding",
+          "[scene][ui][fit]") {
+    Fixture fixture;
+    const ecs::Entity column = fitting(
+        fixture, {.kind = UiLayoutKind::Vertical, .spacing = 10.0F, .padding = Vec4{5.0F}}, true, true);
+    const ecs::Entity first = child(fixture, column, {80.0F, 30.0F});
+    const ecs::Entity second = child(fixture, column, {120.0F, 40.0F});
+    const ecs::Entity hidden = fixture.add({.size = {500.0F, 500.0F}, .visible = false}, column);
+    fixture.layout();
+    // The widest child and the heights with one gap: 120 by 80, and 5 of padding on every side.
+    checkRect(fixture.rectOf(column), {0.0F, 0.0F}, {130.0F, 90.0F});
+    checkRect(fixture.rectOf(first), {5.0F, 55.0F}, {120.0F, 30.0F}); // stretched across, its top at 85
+    checkRect(fixture.rectOf(second), {5.0F, 5.0F}, {120.0F, 40.0F});
+    CHECK_FALSE(fixture.level.world().get<UiResolved>(hidden).visible);
+
+    // A child that grows makes the container grow with it the same frame.
+    fixture.level.world().get<UiRect>(second).size.y = 100.0F;
+    fixture.level.run(ecs::Phase::PostUpdate);
+    checkRect(fixture.rectOf(column), {0.0F, 0.0F}, {130.0F, 150.0F});
+}
+
+TEST_CASE("UiContainer: a row can fit only its height and keep its own width", "[scene][ui][fit]") {
+    Fixture fixture;
+    const ecs::Entity row = fitting(
+        fixture, {.kind = UiLayoutKind::Horizontal, .padding = {0.0F, 4.0F, 0.0F, 6.0F}}, false, true);
+    const ecs::Entity a = child(fixture, row, {50.0F, 20.0F});
+    const ecs::Entity b = child(fixture, row, {60.0F, 70.0F});
+    fixture.layout();
+    checkRect(fixture.rectOf(row), {0.0F, 0.0F}, {400.0F, 80.0F}); // the tallest child and the padding
+    checkRect(fixture.rectOf(a), {0.0F, 4.0F}, {50.0F, 70.0F});
+    checkRect(fixture.rectOf(b), {50.0F, 4.0F}, {60.0F, 70.0F});
+}
+
+TEST_CASE("UiContainer: a grid fits columns of its widest child, and a wrap fits its rows",
+          "[scene][ui][fit]") {
+    Fixture fixture;
+    const ecs::Entity grid =
+        fitting(fixture, {.kind = UiLayoutKind::Grid, .spacing = 10.0F, .columns = 3}, true, true);
+    std::vector<ecs::Entity> cells;
+    cells.reserve(5);
+    const std::array<Vec2, 5> sizes{Vec2{20.0F, 30.0F}, Vec2{40.0F, 50.0F}, Vec2{30.0F, 20.0F},
+                                    Vec2{10.0F, 40.0F}, Vec2{10.0F, 40.0F}};
+    for (const Vec2 size : sizes) {
+        cells.push_back(child(fixture, grid, size));
+    }
+    // Fewer children than columns: only the columns they fill.
+    const ecs::Entity pair =
+        fitting(fixture, {.kind = UiLayoutKind::Grid, .spacing = 10.0F, .columns = 3}, true, true);
+    child(fixture, pair, {25.0F, 10.0F});
+    child(fixture, pair, {15.0F, 10.0F});
+    fixture.layout();
+    // Three columns of 40 with two gaps; rows of 50 and 40 with one gap.
+    checkRect(fixture.rectOf(grid), {0.0F, 0.0F}, {140.0F, 100.0F});
+    checkRect(fixture.rectOf(cells[1]), {50.0F, 50.0F}, {40.0F, 50.0F});
+    checkRect(fixture.rectOf(cells[4]), {50.0F, 0.0F}, {40.0F, 40.0F});
+    checkRect(fixture.rectOf(pair), {0.0F, 0.0F}, {60.0F, 10.0F});
+
+    Fixture wraps;
+    // Fitting only its height, a wrap breaks its rows at its own width: 150 + 10 + 150 fit in 400, the
+    // third child starts a row.
+    const ecs::Entity tall = fitting(wraps, {.kind = UiLayoutKind::Wrap, .spacing = 10.0F}, false, true);
+    // Fitting its width too, it is one row.
+    const ecs::Entity wide = fitting(wraps, {.kind = UiLayoutKind::Wrap, .spacing = 10.0F}, true, true);
+    for (const ecs::Entity wrap : {tall, wide}) {
+        child(wraps, wrap, {150.0F, 30.0F});
+        child(wraps, wrap, {150.0F, 50.0F});
+        child(wraps, wrap, {150.0F, 20.0F});
+    }
+    wraps.layout();
+    checkRect(wraps.rectOf(tall), {0.0F, 0.0F}, {400.0F, 80.0F}); // rows of 50 and 20 with a gap
+    checkRect(wraps.rectOf(wide), {0.0F, 0.0F}, {470.0F, 50.0F});
+}
+
+TEST_CASE("UiContainer: containers that fit nest, and a centered one stays centered", "[scene][ui][fit]") {
+    Fixture fixture;
+    const ecs::Entity outer = fitting(fixture, {.kind = UiLayoutKind::Vertical}, true, true);
+    const ecs::Entity inner = fixture.add({.size = {0.0F, 0.0F}}, outer);
+    fixture.level.add<UiContainer>(
+        inner,
+        UiContainer{.kind = UiLayoutKind::Horizontal, .spacing = 5.0F, .fitWidth = true, .fitHeight = true});
+    child(fixture, inner, {30.0F, 20.0F});
+    child(fixture, inner, {40.0F, 25.0F});
+    child(fixture, outer, {60.0F, 10.0F});
+    fixture.layout();
+    // The row is 75 by 25; the column the widest of 75 and 60, and 25 + 10 tall.
+    checkRect(fixture.rectOf(outer), {0.0F, 0.0F}, {75.0F, 35.0F});
+    checkRect(fixture.rectOf(inner), {0.0F, 10.0F}, {75.0F, 25.0F});
+
+    Fixture centered;
+    const ecs::Entity panel = centered.add(UiRect::anchored(Vec2{0.5F}, Vec2{0.0F}, Vec2{1.0F}));
+    centered.level.add<UiContainer>(panel,
+                                    UiContainer{.padding = Vec4{10.0F}, .fitWidth = true, .fitHeight = true});
+    child(centered, panel, {200.0F, 100.0F});
+    centered.layout();
+    const Vec2 screen = uiScreenSize(UiSettings{}, {1280, 720});
+    checkRect(centered.rectOf(panel), (screen * 0.5F) - Vec2{110.0F, 60.0F}, {220.0F, 120.0F});
+}
+
+TEST_CASE("UiContainer: a fitting list stays within its limits and scrolls what does not fit",
+          "[scene][ui][fit]") {
+    Fixture fixture;
+    ScrollList list(fixture);
+    fixture.level.world().get<UiContainer>(list.list).fitHeight = true;
+    fixture.level.add<UiLayoutItem>(list.list,
+                                    UiLayoutItem{.minSize = {0.0F, 40.0F}, .maxSize = {0.0F, 100.0F}});
+    fixture.layout();
+    // Five rows of 60 want 300; the list stops at 100 and scrolls the rest.
+    checkRect(fixture.rectOf(list.list), {0.0F, 0.0F}, {400.0F, 100.0F});
+    CHECK(scrollOf(fixture, list.list).contentSize.y == Approx(300.0F));
+    CHECK(scrollOf(fixture, list.list).maxOffset() == Vec2{0.0F, 200.0F});
+    checkRect(fixture.rectOf(list.rows[0]), {0.0F, 40.0F}, {400.0F, 60.0F});
+
+    // With every row hidden it keeps its minimum.
+    for (const ecs::Entity row : list.rows) {
+        fixture.level.world().get<UiRect>(row).visible = false;
+    }
+    fixture.layout();
+    checkRect(fixture.rectOf(list.list), {0.0F, 0.0F}, {400.0F, 40.0F});
+}
+
+TEST_CASE("UiContainer: a steady frame with fitting containers allocates nothing", "[scene][ui][fit]") {
+    Fixture fixture;
+    const ecs::Entity column =
+        fitting(fixture, {.kind = UiLayoutKind::Vertical, .spacing = 2.0F}, true, true);
+    for (int index = 0; index < 20; ++index) {
+        const ecs::Entity row = fixture.add({.size = {0.0F, 0.0F}}, column);
+        fixture.level.add<UiContainer>(
+            row, UiContainer{.kind = UiLayoutKind::Horizontal, .fitWidth = true, .fitHeight = true});
+        child(fixture, row, {10.0F, 8.0F});
+        child(fixture, row, {12.0F, 6.0F});
+    }
+    fixture.layout();
+    checkRect(fixture.rectOf(column), {0.0F, 0.0F}, {22.0F, (20.0F * 8.0F) + (19.0F * 2.0F)});
+    const test::AllocationCounter counter;
+    fixture.level.run(ecs::Phase::PostUpdate);
+    CHECK(counter.count() == 0);
+}
+
 // ---- the player's scale (#724)
 // -----------------------------------------------------------------------------
 

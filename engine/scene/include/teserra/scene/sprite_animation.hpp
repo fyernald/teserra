@@ -4,7 +4,7 @@
 // sprite sheet at a frame rate, looping, once or back and forth. The animation system runs in PostUpdate and
 // writes the sprite's texture, UVs and (by default) size; a one-shot that ends sends AnimationFinished.
 //
-//   const Asset<SpriteSheet> hero = assets.load<SpriteSheet>("assets://hero.sheet.json");
+//   const Asset<SpriteSheet> hero = assets.load<SpriteSheet>("assets://hero.tsheet");
 //   level.add<SpriteRenderer>(entity);
 //   level.add<SpriteAnimation>(entity, SpriteAnimation{.sheet = hero,
 //                                                      .frames = framesNamed(hero.get(), "walk"),
@@ -16,7 +16,7 @@
 //
 //   level.add<SpriteAnimation>(entity,
 //                              SpriteAnimation{.clip =
-//                              assets.load<AnimationClip>("assets://walk.anim.json")});
+//                              assets.load<AnimationClip>("assets://walk.tanim")});
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/core/types.hpp>

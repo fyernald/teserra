@@ -11,7 +11,7 @@ namespace teserra::rhi {
 
 namespace {
 
-// Format version 1 (docs/architecture/rhi.md#tshader-blobs). All values are little-endian u32s and every
+// Format version 2 (docs/architecture/rhi.md#tshader-blobs). All values are little-endian u32s and every
 // part starts at a multiple of 4 bytes.
 static_assert(std::endian::native == std::endian::little, "the blob format is read and written in place");
 
@@ -209,7 +209,7 @@ Result<ShaderReflection> readReflection(std::span<const std::byte> section) {
                 "Binding {} of the shader blob is at group {}, binding {}; the limits are {} groups of {}", i,
                 group, binding, kMaxBindGroups, kMaxBindingsPerGroup);
         }
-        if (type > static_cast<u32>(BindingType::SampledTexture)) {
+        if (type > static_cast<u32>(BindingType::ReadWriteStorageBuffer)) {
             return fail(ErrorCode::InvalidData, Module::Rhi,
                         "Binding {} of the shader blob has an invalid type {}", i, type);
         }

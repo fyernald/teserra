@@ -498,6 +498,7 @@ SceneSchema SceneSchema::builtIn() {
     schema.add<UiRect>();
     schema.add<UiContainer>();
     schema.add<UiLayoutItem>();
+    schema.add<UiScroll>();
 #if TESERRA_HAS_RENDERER
     registerRenderSceneComponents(schema);
 #endif

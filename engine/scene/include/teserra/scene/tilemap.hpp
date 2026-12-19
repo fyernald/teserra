@@ -8,6 +8,11 @@
 //   TilemapLayer& ground = map.addLayer("ground");
 //   ground.setTile({-3, 0}, 5);          // tile 4 of the tileset (ids count from 1)
 //   const TileId id = ground.tile({-3, 0});
+//
+// The cells are squares by default; a TileGrid lays them out as diamonds or hexagons instead (ADR-0041):
+//
+//   Tilemap iso{.tileSize = {2.0F, 1.0F}, .grid = {.orientation = TileOrientation::Isometric}};
+//   const IVec2 picked = iso.tileCoordAt(cursorInMap);
 
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
@@ -58,6 +63,63 @@ inline constexpr TileId kTileFlagMask = kTileFlipX | kTileFlipY | kTileFlipDiago
     }
     return corner;
 }
+
+/// How the cells of a tilemap are laid out (ADR-0041). Every cell has a box of the map's tile size; the
+/// orientation places the boxes, and the cell is the rectangle, diamond or hexagon inside its box.
+enum class TileOrientation : u8 {
+    /// Squares: cell (x, y) is the box from (x, y) to (x + 1, y + 1) times the tile size.
+    Orthogonal,
+    /// Diamonds: x runs down to the right and y up to the right, so the map is a diamond. Cell (x, y) has its
+    /// box at ((x + y) / 2, (y - x) / 2) times the tile size.
+    Isometric,
+    /// Diamonds in rows (or columns) that overlap by half a tile, every other one moved by half a tile: a
+    /// rectangular map of diamonds. A hexagonal grid whose hexagons have no side along the stagger axis.
+    Staggered,
+    /// Hexagons in rows (or columns), every other one moved by half a tile, with sides of
+    /// TileGrid::hexSideLength along the stagger axis.
+    Hexagonal,
+};
+
+/// The axis of a staggered or hexagonal grid: whether its rows (Y, moved to the right) or its columns (X,
+/// moved up) are staggered.
+enum class StaggerAxis : u8 {
+    X,
+    Y
+};
+
+/// Which rows (or columns) of a staggered or hexagonal grid are the moved ones: the odd or the even ones,
+/// counting from 0 (row -1 is odd).
+enum class StaggerIndex : u8 {
+    Odd,
+    Even
+};
+
+/// The layout of a tilemap's cells (ADR-0041).
+struct TileGrid {
+    /// Squares, diamonds or hexagons, and how they are placed.
+    TileOrientation orientation = TileOrientation::Orthogonal;
+    /// Staggered and hexagonal grids: the rows or the columns are moved.
+    StaggerAxis staggerAxis = StaggerAxis::Y;
+    /// Staggered and hexagonal grids: which of them are moved.
+    StaggerIndex staggerIndex = StaggerIndex::Odd;
+    /// Hexagonal grids: the length of a hexagon's side along the stagger axis (vertical sides for
+    /// StaggerAxis::Y), in world units, from 0 to less than the tile size on that axis.
+    f32 hexSideLength = 0.0F;
+
+    /// Whether the two grids lay their cells out the same way.
+    friend bool operator==(const TileGrid&, const TileGrid&) = default;
+};
+
+/// A box in a tilemap's local space, from its min corner to its max corner.
+struct TileBox {
+    /// The bottom-left corner.
+    Vec2 min{0.0F};
+    /// The top-right corner.
+    Vec2 max{0.0F};
+
+    /// Whether the two boxes have the same corners.
+    friend bool operator==(const TileBox&, const TileBox&) = default;
+};
 
 /// Width and height of a chunk, in tiles.
 inline constexpr i32 kTilemapChunkSize = 32;
@@ -123,13 +185,34 @@ private:
     std::unordered_map<u64, Entry> m_chunks;
 };
 
-/// A grid of tiles on an entity. Tile (x, y) covers [x, x + 1) x [y, y + 1) times tileSize, in the entity's
-/// local space; the entity's transform places the map in the world.
+/// A grid of tiles on an entity. In the default orthogonal grid, tile (x, y) covers [x, x + 1) x [y, y + 1)
+/// times tileSize in the entity's local space; `grid` lays the cells out as diamonds or hexagons instead. The
+/// entity's transform places the map in the world.
 struct Tilemap {
-    /// Width and height of a tile, in world units.
+    /// Width and height of a cell's box, in world units.
     Vec2 tileSize{1.0F};
+    /// How the cells are laid out (ADR-0041).
+    TileGrid grid{};
+    /// Width and height of a tile's art, in world units, drawn with its bottom-left corner on the bottom-left
+    /// corner of its cell's box (Tiled's alignment), so taller art reaches over the cells behind it. A
+    /// component of 0 takes the box's: the art fills the box.
+    Vec2 artSize{0.0F};
+    /// Moves every tile's art, in world units (Tiled's tile offset).
+    Vec2 artOffset{0.0F};
     /// Drawn in order: later layers on top.
     std::vector<TilemapLayer> layers{};
+
+    /// The box of cell `coord`: the cell is the rectangle, diamond or hexagon that fills it.
+    [[nodiscard]] TileBox tileBox(IVec2 coord) const noexcept;
+    /// The center of cell `coord`, which is its box's.
+    [[nodiscard]] Vec2 tileCenter(IVec2 coord) const noexcept;
+    /// The box the art of cell `coord` is drawn in: artSize from the bottom-left corner of tileBox(), moved
+    /// by artOffset.
+    [[nodiscard]] TileBox tileArtBox(IVec2 coord) const noexcept;
+    /// The cell that holds `local`, a point in the map's local space: the box it is in for an orthogonal grid
+    /// ([x, x + 1) x [y, y + 1) times the tile size), the diamond for an isometric or staggered one, and the
+    /// nearest center for a hexagonal one (as Tiled picks). Coordinates far outside any map are clamped.
+    [[nodiscard]] IVec2 tileCoordAt(Vec2 local) const noexcept;
 
     /// Adds a layer on top of the others. The reference is valid until the next addLayer().
     TilemapLayer& addLayer(std::string name);
