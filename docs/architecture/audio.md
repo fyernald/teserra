@@ -92,6 +92,8 @@ engine->setBusMuted(audio::Bus::Master, true);   // everything off
 
 **Filters in the mixer** (#777, part of #593). `fadeBusLowPass(bus, hz, seconds)` sweeps a bus's cutoff from where it is to `hz` along the smooth curve, evenly in pitch (the logarithm of the cutoff moves, so half the time is half way between the two in octaves); 0 opens it to `AudioMixer::kOpenCutoffHz` (20 kHz) and then turns the filter off, and opening a bus that has no filter does nothing. `MixSnapshot::lowPass` has a cutoff per bus (0 for none), and `transitionTo()` sweeps it together with the volumes, so an "underwater" snapshot that sets Music and Effects to 400 Hz muffles the mix as it fades in and a snapshot without one opens it again. Master has no filter, so its entry is not used.
 
+**Reverb in the mixer** (#835, part of #593). `fadeBusReverb(bus, wet, seconds)` fades a bus's reverb share from where the mixer last set it (0 before the first fade) to `wet` along the smooth curve, and a fade to 0 turns the reverb off at the end; `reverb(bus)` is the share. The room size and the damping stay the engine's own: set them first with `engine.setBusReverb(bus, room, damping, 0)`, which keeps them while the reverb is off. `MixSnapshot::reverb` has a share per bus (0 for none), swept by `transitionTo()` with the volumes and the filters, so a "cave" snapshot brings the reverb in as the mix fades and one without it takes it out; a transition between snapshots with no reverb never makes the node. Master has no reverb, so its entry is not used.
+
 ## Containers and playlists
 
 `<teserra/audio/sound_container.hpp>` (part of #593). Both pick from their clips with their own `Random`, so the same seed picks the same clips in the same order, and neither changes how the engine mixes.
