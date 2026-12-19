@@ -596,9 +596,12 @@ void extractUi(ecs::SystemContext& context, RenderExtraction& extraction) {
     const bool highContrast = accessibilityOf(context).highContrast;
     Color clear{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
     if (highContrast) {
+        bool first = true;
         for (const auto& [cameraEntity, camera] : context.view<const Camera>()) {
-            clear = camera.clearColor;
-            break;
+            if (first) {
+                clear = camera.clearColor; // the first camera's, as the contrast check takes it
+                first = false;
+            }
         }
     }
     for (const auto& [entity, resolved, rect] : context.view<const UiResolved, const UiRect>()) {
