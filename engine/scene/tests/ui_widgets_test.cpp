@@ -1404,3 +1404,123 @@ TEST_CASE("UI drag and drop: inside a modal only its targets take a drop, cancel
     release(fixture);
     CHECK(events.dropped().empty());
 }
+
+// ---- scroll bars (#592) -----------------------------------------------------------------------------------
+
+namespace {
+
+// A vertical list of five rows of 60 units in a 400 x 200 view (300 of content, 100 to scroll) with a bar
+// 20 wide and 200 long at its right: the track is a button, the thumb a plain rect.
+struct BarFixture : Fixture {
+    explicit BarFixture(bool vertical = true) {
+        list = level.spawn();
+        level.add<UiRect>(list, UiRect::anchored({0.0F, 0.0F}, {0.0F, 0.0F}, {400.0F, 200.0F}));
+        level.add<UiContainer>(list, UiContainer{.kind = UiLayoutKind::Vertical});
+        level.add<UiScroll>(list, UiScroll{.horizontal = !vertical, .vertical = vertical});
+        for (int index = 0; index < 5; ++index) {
+            const ecs::Entity row = level.spawn();
+            level.add<UiRect>(row, UiRect::anchored({0.0F, 0.0F}, {0.0F, 0.0F}, {400.0F, 60.0F}));
+            setParent(level.world(), row, list);
+        }
+        track = level.spawn();
+        level.add<UiRect>(track, UiRect::anchored({0.0F, 0.0F}, {500.0F, 0.0F}, {20.0F, 200.0F}));
+        level.add<UiButton>(track);
+        thumb = level.spawn();
+        level.add<UiRect>(thumb, UiRect::anchored({0.0F, 0.0F}, {0.0F, 0.0F}, {20.0F, 10.0F}));
+        setParent(level.world(), thumb, track);
+        level.add<UiScrollBar>(track, UiScrollBar{.scroll = list, .thumb = thumb});
+        layout();
+        frame(); // the thumb takes its place
+        layout();
+    }
+
+    UiScroll& scroll() { return level.world().get<UiScroll>(list); }
+    Rect thumbRect() { return level.world().get<UiResolved>(thumb).rect; }
+    void press() {
+        screen().mousePressed = true;
+        screen().mouseDown = true;
+        frame();
+        screen().mouseDown = true;
+    }
+    void release() {
+        screen().mouseDown = false;
+        screen().mouseReleased = true;
+        frame();
+        layout();
+    }
+
+    ecs::Entity list{};
+    ecs::Entity track{};
+    ecs::Entity thumb{};
+};
+
+} // namespace
+
+TEST_CASE("UI scroll bars: the thumb shows how much of the content the view shows and where it is",
+          "[scene][ui][scroll]") {
+    BarFixture fixture;
+    // The view shows 200 of 300: a thumb of two thirds of the 200-unit track, at the top.
+    CHECK(fixture.thumbRect().size.y == Approx(200.0F * 200.0F / 300.0F));
+    CHECK(fixture.thumbRect().position.y + fixture.thumbRect().size.y ==
+          Approx(200.0F)); // top edge of the track
+    CHECK(fixture.thumbRect().size.x == Approx(20.0F));
+
+    fixture.scroll().offset.y = 100.0F; // the end
+    fixture.frame();
+    fixture.layout();
+    CHECK(fixture.thumbRect().position.y == Approx(0.0F));
+    fixture.scroll().offset.y = 50.0F; // half way: the thumb is half way along the room it has
+    fixture.frame();
+    fixture.layout();
+    const f32 room = 200.0F - fixture.thumbRect().size.y;
+    CHECK(fixture.thumbRect().position.y == Approx(room * 0.5F));
+}
+
+TEST_CASE(
+    "UI scroll bars: dragging the thumb scrolls, and a press elsewhere on the track takes hold of its middle",
+    "[scene][ui][scroll]") {
+    BarFixture fixture;
+    const f32 length = 200.0F * 200.0F / 300.0F; // about 133
+    const f32 room = 200.0F - length;
+    fixture.mouse({510.0F, 190.0F}); // on the thumb, 10 units from its top edge
+    fixture.frame();
+    fixture.press();
+    CHECK(fixture.scroll().offset.y == Approx(0.0F));
+    fixture.mouse({510.0F, 190.0F - (room * 0.5F)}); // half the room down
+    fixture.frame();
+    CHECK(fixture.scroll().offset.y == Approx(50.0F).margin(0.01F));
+    fixture.mouse({510.0F, -500.0F}); // far past the end, off the track: clamped
+    fixture.frame();
+    CHECK(fixture.scroll().offset.y == Approx(100.0F));
+    fixture.release();
+    fixture.mouse({510.0F, 190.0F});
+    fixture.frame(); // not dragging any more
+    CHECK(fixture.scroll().offset.y == Approx(100.0F));
+
+    // A press on the track away from the thumb takes hold of its middle: with the thumb at the end, a press
+    // near the top of the track brings it to the start, and one on the thumb keeps where it was held.
+    fixture.scroll().offset.y = 100.0F;
+    fixture.frame();
+    fixture.layout();
+    fixture.mouse({510.0F, 190.0F}); // 10 units from the top, above the thumb
+    fixture.frame();
+    fixture.press();
+    CHECK(fixture.scroll().offset.y == Approx(0.0F));
+    fixture.release();
+}
+
+TEST_CASE(
+    "UI scroll bars: a horizontal bar follows the horizontal scroll, and one can hide when nothing scrolls",
+    "[scene][ui][scroll]") {
+    BarFixture fixture(false);
+    // A horizontal scroll with content as wide as the view has nothing to scroll: the thumb fills the track.
+    fixture.level.world().get<UiScrollBar>(fixture.track).vertical = false;
+    fixture.frame();
+    fixture.layout();
+    CHECK(fixture.thumbRect().size.x == Approx(20.0F)); // the track is 20 wide
+    CHECK(fixture.thumbRect().position.x == Approx(500.0F));
+
+    fixture.level.world().get<UiScrollBar>(fixture.track).hideWhenFits = true;
+    fixture.frame();
+    CHECK_FALSE(fixture.level.world().get<UiRect>(fixture.track).visible);
+}
