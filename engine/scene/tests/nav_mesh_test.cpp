@@ -574,3 +574,56 @@ TEST_CASE("NavMesh: fromPolygons refuses shapes it cannot cut", "[scene][path][n
     CHECK(NavMesh::fromPolygons(square, nearHole, {.agentRadius = 0.4F}));
     CHECK_FALSE(NavMesh::fromPolygons(square, nearHole, {.agentRadius = 0.6F}));
 }
+
+TEST_CASE("lineOfSight: a line on a mesh passes portals and stops at walls and the mesh's edge",
+          "[scene][path][navmesh]") {
+    NavGrid grid(12, 12);
+    for (i32 y = 0; y < 12; ++y) {
+        if (y != 9) {
+            grid.setBlocked({6, y});
+        }
+    }
+    const NavMesh mesh = NavMesh::fromGrid(grid);
+    REQUIRE(mesh.polygonCount() > 1);
+
+    // In one polygon, across several, and through the gap.
+    CHECK(lineOfSight(mesh, {2.5F, 2.5F}, {3.5F, 3.5F}));
+    CHECK(lineOfSight(mesh, {2.5F, 1.5F}, {2.5F, 10.5F}));
+    CHECK(lineOfSight(mesh, {2.5F, 9.5F}, {9.5F, 9.5F}));
+    CHECK(lineOfSight(mesh, {9.5F, 9.5F}, {2.5F, 9.5F}));
+    CHECK(lineOfSight(mesh, {2.5F, 2.5F}, {2.5F, 2.5F}));
+
+    // Through the wall, in either direction, and diagonally across it.
+    CHECK_FALSE(lineOfSight(mesh, {2.5F, 2.5F}, {9.5F, 2.5F}));
+    CHECK_FALSE(lineOfSight(mesh, {9.5F, 2.5F}, {2.5F, 2.5F}));
+    CHECK_FALSE(lineOfSight(mesh, {2.5F, 5.5F}, {9.5F, 7.5F}));
+
+    // From or to a point off the mesh: in the wall, or outside the grid.
+    CHECK_FALSE(lineOfSight(mesh, {6.5F, 2.5F}, {2.5F, 2.5F}));
+    CHECK_FALSE(lineOfSight(mesh, {2.5F, 2.5F}, {6.5F, 2.5F}));
+    CHECK_FALSE(lineOfSight(mesh, {-3.0F, 2.5F}, {2.5F, 2.5F}));
+    CHECK_FALSE(lineOfSight(mesh, {2.5F, 2.5F}, {20.0F, 2.5F}));
+    CHECK_FALSE(lineOfSight(NavMesh{}, {1.0F, 1.0F}, {2.0F, 2.0F}));
+}
+
+TEST_CASE("lineOfSight: on random grids a clear line crosses no wall", "[scene][path][navmesh]") {
+    Random random(77);
+    int clear = 0;
+    for (int round = 0; round < 6; ++round) {
+        const NavGrid grid = randomGrid(random, 16, 12, 0.2F);
+        const NavMesh mesh = NavMesh::fromGrid(grid);
+        for (int pair = 0; pair < 200; ++pair) {
+            const Vec2 from{(random.nextFloat() * 16.0F), (random.nextFloat() * 12.0F)};
+            const Vec2 to{(random.nextFloat() * 16.0F), (random.nextFloat() * 12.0F)};
+            if (lineOfSight(mesh, from, to)) {
+                // A line the mesh calls clear crosses no blocked cell, and every point of it is on the mesh.
+                ++clear;
+                CHECK(lineOfSight(grid, from, to));
+                for (int step = 0; step <= 20; ++step) {
+                    CHECK(mesh.polygonAt(from + ((to - from) * (static_cast<f32>(step) / 20.0F))));
+                }
+            }
+        }
+    }
+    CHECK(clear > 100);
+}
