@@ -15,6 +15,7 @@
 #include <teserra/ecs/component_meta.hpp>
 #include <teserra/ecs/entity.hpp>
 #include <teserra/ecs/type_key.hpp>
+#include <teserra/renderer/font.hpp>
 #include <teserra/renderer/sprite_sheet.hpp>
 
 #include <string>
@@ -253,6 +254,23 @@ struct UiScrollBar {
     f32 grab = 0.0F;
 };
 
+/// Makes a UI element take the size of its Text (docs/architecture/ecs.md#ui-containers, #844, part of
+/// #592): before the layout, the UiRect's size becomes the size of the laid-out text, in its font and the
+/// fonts it falls back to, so a container that fits its content, or a row that centers it, sees the size of
+/// the words. A text whose font is not ready keeps the rect as it is.
+struct UiTextFit {
+    /// Wraps the text at this width in UI units, which the system writes to Text::wrapWidth; 0 leaves the
+    /// Text's own wrapWidth, and 0 there is one line per '\n'.
+    f32 maxWidth = 0.0F;
+};
+
+/// The fonts of the text being measured, kept between frames so the text fit system allocates nothing in a
+/// steady state. A resource of every Scene.
+struct UiTextFitScratch {
+    std::vector<const renderer::Font*> fonts;
+    std::vector<const renderer::FontData*> data;
+};
+
 /// Sent when the text of an input changed.
 struct UiTextChanged {
     ecs::Entity entity{};
@@ -389,6 +407,7 @@ inline constexpr std::string_view kUiModalSystemName = "teserra.ui_modals";
 /// The name the drag-and-drop system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiDragSystemName = "teserra.ui_drag";
 /// The name the scroll bar system is registered under, to order a game's systems around it.
+inline constexpr std::string_view kUiTextFitSystemName = "teserra.ui_text_fit";
 inline constexpr std::string_view kUiScrollBarSystemName = "teserra.ui_scroll_bars";
 
 /// Button states, clicks, sliders and focus navigation. Registered by Scene in PreUpdate after the pointer.
@@ -411,6 +430,10 @@ void uiDropdownSystem(ecs::SystemContext& context);
 /// Places the thumb of every UiScrollBar by the offset of its UiScroll, and scrolls it when the thumb or the
 /// track is pressed and dragged. Registered by Scene in PreUpdate, after the widget system.
 void uiScrollBarSystem(ecs::SystemContext& context);
+
+/// Sets the UiRect size of every UiTextFit to the size of its Text. Registered by Scene in PostUpdate,
+/// before the layout.
+void uiTextFitSystem(ecs::SystemContext& context);
 
 /// Shows the tip of the UiTooltip rect the mouse has rested on, or the focus has stayed on, for its delay,
 /// and hides every other tip. Registered by Scene in PreUpdate, after the widget system.
@@ -442,6 +465,7 @@ TESERRA_COMPONENT(teserra::scene::UiToggleGroup, "UiToggleGroup");
 TESERRA_COMPONENT(teserra::scene::UiTabIndex, "UiTabIndex");
 TESERRA_COMPONENT(teserra::scene::UiTabPanel, "UiTabPanel");
 TESERRA_COMPONENT(teserra::scene::UiScrollBar, "UiScrollBar");
+TESERRA_COMPONENT(teserra::scene::UiTextFit, "UiTextFit");
 TESERRA_COMPONENT(teserra::scene::UiTooltip, "UiTooltip");
 TESERRA_COMPONENT(teserra::scene::UiModal, "UiModal");
 TESERRA_COMPONENT(teserra::scene::UiModalDismissed, "UiModalDismissed");
@@ -477,6 +501,7 @@ TESERRA_FIELDS(teserra::scene::UiToggleGroup, group);
 TESERRA_FIELDS(teserra::scene::UiTextInput, text, maxChars, placeholder);
 TESERRA_FIELDS(teserra::scene::UiTabIndex, index);
 TESERRA_FIELDS(teserra::scene::UiTabPanel, group, index);
+TESERRA_FIELDS(teserra::scene::UiTextFit, maxWidth);
 TESERRA_FIELDS(teserra::scene::UiTooltip, tip, delay, gap);
 // What a scene file saves of a scroll bar: not the drag.
 TESERRA_FIELDS(teserra::scene::UiScrollBar, scroll, thumb, vertical, minThumb, hideWhenFits);
