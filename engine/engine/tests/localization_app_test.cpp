@@ -35,7 +35,7 @@ struct Game {
         files->addTextFile("/game/assets/lang/fr.tlang", kFrench);
         config.title = "Localization test";
         config.backend = rhi::Backend::Null;
-        config.maxFrames = 6;
+        config.maxFrames = config.maxFrames != 0 ? config.maxFrames : 6;
         config.crashReports = false;
         config.languageFiles = {"assets://lang/en.tlang", "assets://lang/fr.tlang",
                                 "assets://lang/missing.tlang"};
@@ -111,4 +111,40 @@ TEST_CASE("App: the language falls back, and localizer() changes show in the con
             CHECK(self.console().execute("game.language").output == "game.language = fr");
         }
     }}));
+}
+
+TEST_CASE("App: an edited language file shows in its texts while the game runs, a broken one keeps the old",
+          "[engine][app][localization][hot_reload]") {
+    const test::LogCapture logs; // the missing file and the broken edit are warnings
+    AppConfig config;
+    config.hotReload = {.enabled = true};
+    config.maxFrames = 40;
+    Game game{config};
+    Scene& level = game.app->scenes().create("level");
+    game.app->scenes().switchTo(level);
+    const ecs::Entity title = level.spawn();
+    level.add<Text>(title);
+    level.add<LocalizedText>(title, LocalizedText{.key = "menu.play"});
+
+    std::string before;
+    std::string edited;
+    std::string broken;
+    static_cast<void>(game.app->run({.update = [&](App& self, f32) {
+        const std::string& shown = level.world().get<Text>(title).text;
+        if (self.frameCount() == 2) {
+            before = shown;
+            game.files->addTextFile("/game/assets/lang/en.tlang",
+                                    R"({"version": 1, "language": "en", "strings": {"menu.play": "Start"}})");
+        }
+        if (self.frameCount() == 20) {
+            edited = shown;
+            game.files->addTextFile("/game/assets/lang/en.tlang", "{ this is not a table ");
+        }
+        if (self.frameCount() == 38) {
+            broken = shown;
+        }
+    }}));
+    CHECK(before == "Play");
+    CHECK(edited == "Start");
+    CHECK(broken == "Start"); // the broken file was refused: the last good table stays
 }

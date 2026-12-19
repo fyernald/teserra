@@ -1,0 +1,25 @@
+#version 450
+// GPU particles, step 3 of 3 (ADR-0043): writes the DrawArgs of the alive list the update step filled, six
+// vertices a particle, and empties the list it read, which the next frame's update step fills.
+
+#define TESERRA_PARTICLE_SET 0
+#define TESERRA_PARTICLE_CURVES 6
+#include <teserra/particles.glsl>
+
+layout(local_size_x = 1) in;
+
+layout(set = 0, binding = 5, std430) buffer State {
+    int freeCount;
+    uint aliveCount[2];
+    uint reserved;
+    uint drawArgs[4];
+} state;
+
+void main() {
+    const uint current = emission.counts.z;
+    state.drawArgs[0] = state.aliveCount[1u - current] * 6u; // vertexCount
+    state.drawArgs[1] = 1u;                                  // instanceCount
+    state.drawArgs[2] = 0u;                                  // firstVertex
+    state.drawArgs[3] = 0u;                                  // firstInstance
+    state.aliveCount[current] = 0u;
+}
