@@ -243,6 +243,14 @@ Scene::Scene(std::string name)
         .after(kTransformSystemName);
 #endif
 #if TESERRA_HAS_RENDERER
+    m_world.insertResource<UiTextFitScratch>();
+    m_schedule.add(ecs::Phase::PostUpdate, std::string(kUiTextFitSystemName), uiTextFitSystem)
+        .reads<UiTextFit>()
+        .writes<Text>()
+        .writes<UiRect>()
+        .readsResource<DefaultFont>()
+        .writesResource<UiTextFitScratch>()
+        .before(kUiLayoutSystemName);
     m_world.insertResource<RenderExtraction>();
     m_world.insertResource<renderer::DebugDrawList>();
     m_world.insertResource<CollisionDebug>();
