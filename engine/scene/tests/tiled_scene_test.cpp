@@ -63,6 +63,33 @@ TEST_CASE("Tiled in a scene: tile layers become a Tilemap with the bottom row at
     CHECK(tilemapFromTiled(twoRowMap(), 0, 32.0F).value().tileSize == Vec2{0.5F, 0.5F});
 }
 
+TEST_CASE("Tiled in a scene: an infinite map's tiles left of and above its origin keep their places",
+          "[scene][tiled]") {
+    // Tiled's tiles (-1, -1) and (0, -1), the row above the map's top row, as an infinite map keeps them.
+    assets::TiledMap map = twoRowMap();
+    map.infinite = true;
+    map.tileLayers[0] = {.name = "ground", .start = {-1, -1}, .size = {2, 1}, .gids = {1, 2}};
+    const Tilemap tilemap = tilemapFromTiled(map).value();
+    // The map is 2 rows high, so Tiled's row -1 is y = 2 and column -1 is x = -1.
+    CHECK(tilemap.layers[0].tile({-1, 2}) == 1);
+    CHECK(tilemap.layers[0].tile({0, 2}) == 2);
+    // An object at the tile's top-left corner, in Tiled's pixels, is at that tile's top-left corner.
+    CHECK(tiledPointInMap(map, {-16.0F, -16.0F}) == Vec2{-1.0F, 3.0F});
+
+    // Errors name Tiled's tile.
+    map.tileLayers[0].gids[0] = 6;
+    CHECK_THAT(tilemapFromTiled(map).error().message,
+               ContainsSubstring("Layer 'ground': tile (-1, -1) is from tileset 'props'"));
+
+    // A row that would be beyond the reach of a tilemap's coordinates.
+    map.size.y = 2147483647U;
+    map.tileLayers[0] = {.name = "ground", .start = {0, -2}, .size = {1, 1}, .gids = {1}};
+    const Result<Tilemap> far = tilemapFromTiled(map);
+    REQUIRE_FALSE(far.has_value());
+    CHECK(far.error().code == ErrorCode::Unsupported);
+    CHECK_THAT(far.error().message, ContainsSubstring("Layer 'ground': tile (0, -2) is further"));
+}
+
 TEST_CASE("Tiled in a scene: tiles of another tileset and bad arguments fail", "[scene][tiled]") {
     assets::TiledMap map = twoRowMap();
     map.tileLayers[0].gids[2] = 6; // a prop at Tiled tile (2, 0)
@@ -114,6 +141,12 @@ TEST_CASE("Tiled in a scene: object rectangles in the map's local space", "[scen
     const Aabb bounds = tiledObjectBounds(map, spawn);
     CHECK(bounds.min == Vec3{0.5F, 1.25F, 0.0F}); // y: (32 - 4 - 8) / 16
     CHECK(bounds.max == Vec3{1.5F, 1.75F, 0.0F});
+
+    // A text is laid out in its rectangle, which is its box.
+    const assets::TiledObject sign{
+        .shape = assets::TiledObjectShape::Text, .position = {8.0F, 4.0F}, .size = {16.0F, 8.0F}};
+    CHECK(tiledObjectBounds(map, sign).min == bounds.min);
+    CHECK(tiledObjectBounds(map, sign).max == bounds.max);
 }
 
 TEST_CASE("Tiled in a scene: the boxes of points, polygons, polylines and tile objects", "[scene][tiled]") {
@@ -150,6 +183,130 @@ TEST_CASE("Tiled in a scene: the boxes of points, polygons, polylines and tile o
 
     CHECK(tiledPointInMap(map, triangle.position + triangle.points[2]) == Vec2{1.0F, 0.75F});
     CHECK(tiledPointInMap(map, {16.0F, 0.0F}, 32.0F) == Vec2{0.5F, 1.0F});
+}
+
+// ---- Orientations (ADR-0041)
+// -------------------------------------------------------------------------------
+
+namespace {
+
+// Where Tiled draws the bottom-left corner of tile (column, row)'s box in a staggered or hexagonal map, in
+// its pixels: its hexagonal renderer's layout, written out here to check the conversion against.
+Vec2 tiledBoxBottomLeft(const assets::TiledMap& map, i32 column, i32 row) {
+    const Vec2 tile{map.tileSize};
+    const f32 side =
+        map.orientation == assets::TiledOrientation::Hexagonal ? static_cast<f32>(map.hexSideLength) : 0.0F;
+    const auto moved = [&](i32 index) {
+        return ((index & 1) != 0) == (map.staggerIndex == assets::TiledStaggerIndex::Odd);
+    };
+    Vec2 topLeft{0.0F};
+    if (map.staggerAxis == assets::TiledStaggerAxis::Y) {
+        topLeft = {(static_cast<f32>(column) * tile.x) + (moved(row) ? tile.x / 2.0F : 0.0F),
+                   static_cast<f32>(row) * (tile.y + side) / 2.0F};
+    } else {
+        topLeft = {static_cast<f32>(column) * (tile.x + side) / 2.0F,
+                   (static_cast<f32>(row) * tile.y) + (moved(column) ? tile.y / 2.0F : 0.0F)};
+    }
+    return topLeft + Vec2{0.0F, tile.y};
+}
+
+} // namespace
+
+TEST_CASE("Tiled in a scene: a map's orientation, stagger and tile offset become the tilemap's grid and art",
+          "[scene][tiled][orientation]") {
+    assets::TiledMap map = twoRowMap();
+    map.orientation = assets::TiledOrientation::Isometric;
+    const Tilemap isometric = tilemapFromTiled(map).value();
+    CHECK(isometric.grid == TileGrid{.orientation = TileOrientation::Isometric});
+    CHECK(isometric.artSize == Vec2{0.0F}); // the map's tile size: the art fills the box
+    CHECK(isometric.artOffset == Vec2{0.0F});
+
+    map.orientation = assets::TiledOrientation::Hexagonal;
+    map.hexSideLength = 8;
+    map.tilesets[0].tileSize = {16, 32};
+    map.tilesets[0].tileOffset = {4, -8};
+    const Tilemap hexagonal = tilemapFromTiled(map).value();
+    CHECK(hexagonal.grid.orientation == TileOrientation::Hexagonal);
+    CHECK(hexagonal.grid.hexSideLength == 0.5F);
+    CHECK(hexagonal.artSize == Vec2{1.0F, 2.0F});
+    CHECK(hexagonal.artOffset == Vec2{0.25F, 0.5F}); // Tiled's offset is y down
+}
+
+TEST_CASE("Tiled in a scene: staggered and hexagonal tiles land where Tiled draws them",
+          "[scene][tiled][orientation]") {
+    using assets::TiledOrientation;
+    using assets::TiledStaggerAxis;
+    using assets::TiledStaggerIndex;
+    for (const TiledOrientation orientation : {TiledOrientation::Staggered, TiledOrientation::Hexagonal}) {
+        for (const TiledStaggerAxis axis : {TiledStaggerAxis::Y, TiledStaggerAxis::X}) {
+            for (const TiledStaggerIndex index : {TiledStaggerIndex::Odd, TiledStaggerIndex::Even}) {
+                for (const u32 height : {4U, 5U}) {
+                    assets::TiledMap map = twoRowMap();
+                    map.orientation = orientation;
+                    map.staggerAxis = axis;
+                    map.staggerIndex = index;
+                    map.hexSideLength = orientation == TiledOrientation::Hexagonal ? 8 : 0;
+                    map.size = {6, height};
+                    const Tilemap tilemap = tilemapFromTiled(map).value();
+                    for (i32 row = 0; row < static_cast<i32>(height); ++row) {
+                        for (i32 column = 0; column < 6; ++column) {
+                            const IVec2 coord{column, static_cast<i32>(height) - 1 - row};
+                            CAPTURE(orientation, axis, index, height, column, row);
+                            CHECK(tilemap.tileBox(coord).min ==
+                                  tiledPointInMap(map, tiledBoxBottomLeft(map, column, row)));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("Tiled in a scene: isometric tiles and objects land where Tiled draws them",
+          "[scene][tiled][orientation]") {
+    assets::TiledMap map = twoRowMap();
+    map.orientation = assets::TiledOrientation::Isometric;
+    map.tileSize = {32, 16}; // in world units 2 x 1
+    const Tilemap tilemap = tilemapFromTiled(map).value();
+    // Tiled's isometric object positions count tile heights along its column and row: the left corner of
+    // tile (column, row) is at pixels (column, row + 1) times 16.
+    for (i32 row = 0; row < 2; ++row) {
+        for (i32 column = 0; column < 3; ++column) {
+            const Vec2 left = tiledPointInMap(map, Vec2{IVec2{column, row + 1} * 16});
+            CHECK(left == tilemap.tileBox({column, 1 - row}).min + Vec2{0.0F, 0.5F});
+        }
+    }
+
+    using assets::TiledObject;
+    using assets::TiledObjectShape;
+    // A rectangle over tile (0, 0) is its diamond, whose box is the tile's.
+    const TiledObject area{.position = {0.0F, 0.0F}, .size = {16.0F, 16.0F}};
+    const Aabb aroundArea = tiledObjectBounds(map, area);
+    CHECK(aroundArea.min == Vec3{tilemap.tileBox({0, 1}).min, 0.0F});
+    CHECK(aroundArea.max == Vec3{tilemap.tileBox({0, 1}).max, 0.0F});
+
+    // A tile object stands upright on the middle of its bottom edge.
+    const TiledObject tree{
+        .shape = TiledObjectShape::Tile, .position = {16.0F, 16.0F}, .size = {32.0F, 48.0F}, .gid = 3};
+    const Aabb aroundTree = tiledObjectBounds(map, tree);
+    CHECK(aroundTree.min == Vec3{1.0F, 0.5F, 0.0F}); // the point (2, 0.5), less half the width
+    CHECK(aroundTree.max == Vec3{3.0F, 3.5F, 0.0F});
+}
+
+TEST_CASE("Tiled in a scene: a hexagonal map's tile turned by 60 degrees fails",
+          "[scene][tiled][orientation]") {
+    assets::TiledMap map = twoRowMap();
+    map.orientation = assets::TiledOrientation::Hexagonal;
+    map.tileLayers[0].gids[1] |= assets::kTiledGidFlipDiagonal;
+    const Result<Tilemap> converted = tilemapFromTiled(map);
+    REQUIRE_FALSE(converted.has_value());
+    CHECK(converted.error().code == ErrorCode::Unsupported);
+    CHECK_THAT(converted.error().message,
+               ContainsSubstring("Layer 'ground': tile (1, 0) is turned by 60 degrees"));
+
+    // In other maps the flag is the diagonal flip of any tile.
+    map.orientation = assets::TiledOrientation::Staggered;
+    CHECK(tilemapFromTiled(map).has_value());
 }
 
 TEST_CASE("Tiled in a scene: the flip flags of a gid become the flags of the tile", "[scene][tiled][flip]") {
@@ -204,6 +361,49 @@ TEST_CASE("Tiled in a scene: the shape and one_way properties of a tile", "[scen
     CHECK(unknown.error().code == ErrorCode::InvalidData);
     CHECK_THAT(unknown.error().message,
                ContainsSubstring("Tileset 'terrain', tile 0: no tile shape is called 'ramp'"));
+}
+
+TEST_CASE("Tiled in a scene: a tile's collision shapes make it solid with the shape they outline",
+          "[scene][tiled][collision]") {
+    test::MemoryFileSystem files;
+    assets::MountTable mounts{files};
+    const std::unique_ptr<rhi::null::NullDevice> device = rhi::null::createHeadlessDevice({});
+    assets::AssetRegistry registry{{.mounts = &mounts}};
+    REQUIRE(renderer::registerAssetLoaders(registry, *device));
+    using assets::TiledObject;
+    using assets::TiledObjectShape;
+
+    // As Tiled's collision editor draws them on 16-pixel tiles, a corner a fraction of a pixel off.
+    const TiledObject lowerHalf{.position = {0.0F, 8.0F}, .size = {16.0F, 8.0F}};
+    const TiledObject rising{.shape = TiledObjectShape::Polygon,
+                             .position = {0.0F, 16.0F},
+                             .points = {{0.0F, 0.0F}, {16.0F, -16.0F}, {16.2F, 0.0F}}};
+    const TiledObject whole{.position = {0.0F, 0.0F}, .size = {16.0F, 16.0F}};
+    const TiledObject coin{
+        .shape = TiledObjectShape::Ellipse, .position = {4.0F, 4.0F}, .size = {8.0F, 8.0F}};
+    assets::TiledTileset source = twoRowMap().tilesets[0];
+    source.tiles = {
+        {.id = 0, .collision = {lowerHalf}},
+        {.id = 1, .collision = {rising}},
+        // The properties win: a whole tile drawn, but not solid; a round coin, but a full tile.
+        {.id = 2, .properties = {{{.name = "solid", .value = false}}}, .collision = {whole}},
+        {.id = 3, .properties = {{{.name = "shape", .value = std::string("full")}}}, .collision = {coin}},
+    };
+    const Result<Tileset> tileset = tilesetFromTiled(source, registry);
+    REQUIRE(tileset.has_value());
+    CHECK(tileset->collision(1) == TileCollision{.solid = true, .shape = TileShape::HalfBottom});
+    CHECK(tileset->collision(2) == TileCollision{.solid = true, .shape = TileShape::Slope});
+    CHECK_FALSE(tileset->collision(3).solid);
+    CHECK(tileset->collision(4) == TileCollision{.solid = true, .shape = TileShape::Full});
+
+    // An outline of no tile shape on a solid tile is not guessed at.
+    source.tiles[3].properties = {};
+    const Result<Tileset> round = tilesetFromTiled(source, registry);
+    REQUIRE_FALSE(round.has_value());
+    CHECK(round.error().code == ErrorCode::Unsupported);
+    CHECK_THAT(
+        round.error().message,
+        ContainsSubstring("Tileset 'terrain', tile 3: its collision is not the outline of a tile shape"));
 }
 
 TEST_CASE("Tiled in a scene: the frames of an animated tile become its tileset's animation",

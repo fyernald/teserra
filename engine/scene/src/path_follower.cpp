@@ -17,13 +17,52 @@ void PathFollower::stop() noexcept {
     m_waypoints.clear();
     m_next = 0;
     m_newTarget = false;
+    m_ticket = {}; // a search under way expires unread
 }
 
 Vec2 PathFollower::update(PathFinder& finder, const NavGrid& grid, Vec2 position, f32 speed,
                           f32 deltaSeconds) {
     m_sinceSearch += deltaSeconds;
     if (needsSearch(grid, position)) {
-        search(finder, grid, position);
+        startSearch(grid);
+        takeWay(finder.find(grid, position, m_target, m_waypoints, m_params.path));
+    }
+    return steer(position, speed, deltaSeconds);
+}
+
+Vec2 PathFollower::update(PathQueue& queue, const NavGrid& grid, Vec2 position, f32 speed, f32 deltaSeconds) {
+    m_sinceSearch += deltaSeconds;
+    if (searching()) {
+        const PathResult result = queue.result(m_ticket);
+        switch (result.status) {
+            case PathQueryStatus::Pending:
+                break;
+            case PathQueryStatus::Found:
+                m_waypoints.assign(result.waypoints.begin(), result.waypoints.end());
+                m_ticket = {};
+                takeWay(true);
+                break;
+            case PathQueryStatus::NotFound:
+                m_waypoints.clear();
+                m_ticket = {};
+                takeWay(false);
+                break;
+            case PathQueryStatus::Expired:
+                m_ticket = {};
+                m_newTarget = true; // ask again
+                break;
+        }
+    }
+    if (!searching() && needsSearch(grid, position)) {
+        startSearch(grid);
+        m_ticket = queue.request(position, m_target, m_params.path);
+    }
+    return steer(position, speed, deltaSeconds);
+}
+
+Vec2 PathFollower::steer(Vec2 position, f32 speed, f32 deltaSeconds) {
+    if (m_waypoints.empty()) {
+        return Vec2{0.0F}; // the first search has not come back
     }
     if (m_status == PathStatus::Arrived &&
         math::length(m_waypoints.back() - position) > m_params.arriveRadius + m_params.waypointRadius) {
@@ -71,19 +110,21 @@ bool PathFollower::needsSearch(const NavGrid& grid, Vec2 position) const {
     if (math::length(m_target - m_searchedTarget) > m_params.repathDistance) {
         return true;
     }
-    return m_status == PathStatus::Following && m_params.keepInSight &&
+    return m_status == PathStatus::Following && m_params.keepInSight && m_next < m_waypoints.size() &&
            !lineOfSight(grid, position, m_waypoints[m_next]);
 }
 
-void PathFollower::search(PathFinder& finder, const NavGrid& grid, Vec2 position) {
+void PathFollower::startSearch(const NavGrid& grid) noexcept {
     ++m_searches;
     m_sinceSearch = 0.0F;
     m_searchedTarget = m_target;
     m_searchedRevision = grid.revision();
     m_newTarget = false;
+}
+
+void PathFollower::takeWay(bool found) noexcept {
     m_next = 0;
-    m_status = finder.find(grid, position, m_target, m_waypoints, m_params.path) ? PathStatus::Following
-                                                                                 : PathStatus::Unreachable;
+    m_status = found ? PathStatus::Following : PathStatus::Unreachable;
 }
 
 } // namespace teserra::scene

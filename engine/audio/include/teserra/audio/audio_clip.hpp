@@ -1,18 +1,29 @@
 #pragma once
-// A sound to play: samples decoded into memory, or an encoded file streamed while it plays
-// (docs/architecture/audio.md#clips, ADR-0027).
+// A sound to play: samples decoded into memory, or an encoded file streamed while it plays, from memory or
+// from disk (docs/architecture/audio.md#clips, ADR-0027, ADR-0040).
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/core/result.hpp>
 #include <teserra/core/types.hpp>
+#include <teserra/platform/file_system.hpp>
 
 #include <cstddef>
 #include <memory>
+#include <mutex>
 #include <span>
 #include <string_view>
 #include <vector>
 
 namespace teserra::audio {
+
+/// The open file of a clip streamed from disk, shared by the voices playing it. Each voice reads it at its
+/// own position; `mutex` lets one read at a time, as FileReader asks.
+struct StreamedFile {
+    /// The file, open while the clip or a voice of it lives.
+    std::unique_ptr<platform::FileReader> reader;
+    /// Held for each read of `reader`.
+    std::mutex mutex;
+};
 
 /// The data of a clip, shared by the clip's copies and the voices playing it.
 struct ClipData {
@@ -24,8 +35,10 @@ struct ClipData {
     u64 frameCount = 0;
     /// A decoded clip's interleaved samples (left, right for stereo).
     std::vector<f32> samples;
-    /// A streamed clip's file, decoded by each voice while it plays.
+    /// A clip streamed from memory: its file, decoded by each voice while it plays.
     std::vector<std::byte> encoded;
+    /// A clip streamed from disk: its file, read and decoded by each voice while it plays.
+    std::shared_ptr<StreamedFile> file;
 };
 
 /// Limits of decodeAudio(), checked before the samples are allocated where the file tells its length.
@@ -58,6 +71,21 @@ public:
     /// decodes it while it plays. The file's header is checked now; errors as decodeAudio().
     [[nodiscard]] static Result<AudioClip> stream(std::span<const std::byte> file);
 
+    /// A clip streamed from disk (ADR-0040): it keeps `file` open, and each voice reads and decodes it while
+    /// it plays, a buffer ahead (AudioEngineConfig::streamBufferMilliseconds), so a long track takes the same
+    /// small memory as a short one. The file's header is read now; errors as decodeAudio(), the reader's, and
+    /// InvalidArgument for a null `file`.
+    ///
+    ///     auto file = fileSystem.openRead(path);                 // or AssetLoadContext::openRead()
+    ///     audio::AudioClip music = *audio::AudioClip::streamFromFile(std::move(*file));
+    [[nodiscard]] static Result<AudioClip> streamFromFile(std::unique_ptr<platform::FileReader> file);
+
+    /// This clip, looping from `frame` instead of its start: a looping voice plays the clip once, then
+    /// starts over at `frame`, so a track's intro is heard once. InvalidArgument when the clip is empty and
+    /// `frame` is not 0, or when its length is known and `frame` is not before its end. A streamed OGG
+    /// Vorbis clip whose length is not known loops from its start if `frame` turns out to be past its end.
+    [[nodiscard]] Result<AudioClip> withLoopStart(u64 frame) const;
+
     /// Frames per second of the clip's samples; 0 for an empty clip.
     [[nodiscard]] u32 sampleRate() const noexcept { return m_data ? m_data->sampleRate : 0; }
     /// Samples per frame: 1 (mono) or 2 (stereo); 0 for an empty clip.
@@ -68,8 +96,17 @@ public:
     [[nodiscard]] f64 durationSeconds() const noexcept;
     /// Whether the clip plays nothing: made empty, or the fallback of a clip that failed to load.
     [[nodiscard]] bool isEmpty() const noexcept { return m_data == nullptr; }
-    /// Whether the clip is a file decoded while it plays (stream()) rather than samples in memory.
-    [[nodiscard]] bool isStreamed() const noexcept { return m_data != nullptr && !m_data->encoded.empty(); }
+    /// Whether the clip is a file decoded while it plays (stream(), streamFromFile()) rather than samples in
+    /// memory.
+    [[nodiscard]] bool isStreamed() const noexcept {
+        return m_data != nullptr && (!m_data->encoded.empty() || m_data->file != nullptr);
+    }
+    /// Whether the clip is streamed from disk (streamFromFile()) rather than from memory.
+    [[nodiscard]] bool isStreamedFromFile() const noexcept {
+        return m_data != nullptr && m_data->file != nullptr;
+    }
+    /// The frame a looping voice starts over at (withLoopStart()); 0, the start, by default.
+    [[nodiscard]] u64 loopStart() const noexcept { return m_loopStart; }
     /// A decoded clip's interleaved samples; empty for empty and streamed clips.
     [[nodiscard]] std::span<const f32> samples() const noexcept;
 
@@ -81,6 +118,7 @@ private:
         : m_data(std::move(data)) {}
 
     std::shared_ptr<const ClipData> m_data;
+    u64 m_loopStart = 0;
 };
 
 /// Decodes a WAV (PCM 8, 16, 24 or 32-bit, or float) or OGG Vorbis file in memory into a clip of `f32`
@@ -91,8 +129,9 @@ private:
 [[nodiscard]] Result<AudioClip> decodeAudio(std::span<const std::byte> file,
                                             const AudioDecodeConfig& config = {});
 
-/// Loads Asset<AudioClip> from .wav and .ogg files: decoded by default, streamed when the file's sidecar says
-/// {"stream": true} (assets::AssetImportSettings::stream).
+/// Loads Asset<AudioClip> from .wav and .ogg files: decoded by default, streamed from disk when the file's
+/// sidecar says {"stream": true} (assets::AssetImportSettings::stream), and looping from the sidecar's
+/// "loopStart" frame (assets::AssetImportSettings::loopStart).
 class AudioClipLoader final : public assets::AssetLoader<AudioClip> {
 public:
     /// A loader that decodes with the limits of `config`.
@@ -103,6 +142,8 @@ public:
     [[nodiscard]] std::string_view typeName() const override { return "AudioClip"; }
     /// {"wav", "ogg"}
     [[nodiscard]] std::span<const std::string_view> extensions() const override;
+    /// false for a streamed clip: it opens its file instead of getting its bytes.
+    [[nodiscard]] bool readsWholeFile(const assets::AssetImportSettings& settings) const override;
     [[nodiscard]] Result<AudioClip> load(assets::AssetLoadContext& context,
                                          std::span<const std::byte> bytes) override;
 

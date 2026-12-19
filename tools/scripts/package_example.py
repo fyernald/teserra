@@ -84,15 +84,19 @@ PACKAGED_EXAMPLES = (
     "lantern_rush",
     "demo_game",
     "sound",
+    "mixer",
     "text",
     "input_actions",
     "transitions",
     "accessibility",
     "localization",
     "dialogue",
+    "character",
     "particles",
     "pixel_perfect",
     "tilemap",
+    "tilemap_orientations",
+    "navigation",
     "platformer",
     "scene_sprites",
     "sprite_stress",
@@ -148,6 +152,12 @@ DESCRIPTIONS = {
         "elder remembers a traveler who comes back. The grave accent key opens the debug UI, whose Dialogue window shows the\n"
         "running node and the variables. Escape quits."
     ),
+    "character": (
+        "What you should see: an armoured knight with a sword on a green field under a blue sky, breathing at\n"
+        "rest, with a training dummy to the right. A and D or the arrows run, and the arms and legs swing; J or\n"
+        "Space swings the sword over the head. A blow that reaches the dummy makes it flash white. The top left\n"
+        "shows the knight's state and counts the footsteps and the hits. Escape quits."
+    ),
     "accessibility": (
         "What you should see: a dark stage with an orange square that flashes white, a view that shakes now and\n"
         "then, a fountain and red, green and blue squares, with a panel of options at the top right: sliders for\n"
@@ -165,6 +175,12 @@ DESCRIPTIONS = {
         "down or up, B starts a buzz that circles around you, M mutes everything. The window stays black;\n"
         "the backtick key opens a window with the state."
     ),
+    "mixer": (
+        "What you should hear: a bright day loop. C crossfades to a slow night loop over two seconds, and back,\n"
+        "with no click; U makes the whole mix quieter and muffled, as under water, and back; Space plays a blip\n"
+        "on the effects. The window names the track and the mix; the backtick key opens the Audio window, with\n"
+        "the buses and the two voices while they fade. Escape quits."
+    ),
     "pixel_perfect": (
         "What you should see: a pixel-art field with a hero, scaled up in sharp square pixels with black bars\n"
         "when the window's shape differs. WASD or the arrows move the hero; a minimap stays in a corner. F1 shows\n"
@@ -174,6 +190,17 @@ DESCRIPTIONS = {
         "What you should see: a large tile map that scrolls and zooms on its own, with outlines around the\n"
         "chunks near the center. WASD or the arrows take over, Q and E zoom, Space plants flowers, F1 hides the\n"
         "outlines. The title shows how many chunks were drawn."
+    ),
+    "tilemap_orientations": (
+        "What you should see: four small maps side by side: isometric, staggered, and hexagonal in rows and\n"
+        "in columns. Trees and pillars stand taller than their cells and draw over the cells behind them.\n"
+        "Moving the mouse outlines the cell under it, and the title names the map and the cell."
+    ),
+    "navigation": (
+        "What you should see: a city of gray blocks seen from above, with hundreds of colored dots walking\n"
+        "its streets to places of their own while striped gates slide along the streets. The dots go round\n"
+        "the gates and each other. G stops and starts the gates, P shows the ways of a few dots. The title\n"
+        "shows the agents, what the navigation took and the frames a second."
     ),
     "platformer": (
         "What you should see: a side-scrolling level with a round orange hero, under mountains, hills and\n"

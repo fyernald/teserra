@@ -5,7 +5,8 @@
 // Games do not include this header; the arguments of CommandList are in <teserra/rhi/command_args.hpp>.
 //
 // Stream layout (spike #15): every record starts on an 8-byte boundary with a CommandHeader, followed by
-// its payload (one of the *Command structs below, none for EndRenderPass and PopDebugGroup) and, for some
+// its payload (one of the *Command structs below, none for EndRenderPass, PopDebugGroup, BeginComputePass and
+// EndComputePass) and, for some
 // commands, a trailing array at the next 8-byte boundary. CommandHeader::size covers all of it, padding
 // included, so a reader can skip a record without knowing its type. Payloads are trivially copyable and
 // written with memcpy; readers use them in place.
@@ -49,10 +50,17 @@ enum class CommandType : u16 {
     PushDebugGroup,
     PopDebugGroup,
     PushConstants,
+    BeginComputePass,
+    EndComputePass,
+    BindComputePipeline,
+    Dispatch,
+    DispatchIndirect,
+    DrawIndirect,
+    DrawIndexedIndirect,
 };
 
 /// Number of CommandType values.
-inline constexpr usize kCommandTypeCount = 16;
+inline constexpr usize kCommandTypeCount = 23;
 
 /// Name of a command type, e.g. "BeginRenderPass".
 [[nodiscard]] std::string_view commandTypeName(CommandType type) noexcept;
@@ -148,6 +156,46 @@ struct PushConstantsCommand {
     static constexpr CommandType kType = CommandType::PushConstants;
     u32 offset;
     u32 size;
+};
+
+/// Makes a compute pipeline the one later dispatches of the pass use.
+struct BindComputePipelineCommand {
+    /// The record's type.
+    static constexpr CommandType kType = CommandType::BindComputePipeline;
+    /// The pipeline to bind.
+    ComputePipelineHandle pipeline;
+};
+
+/// Runs the bound compute pipeline over a grid of workgroups.
+struct DispatchCommand {
+    /// The record's type.
+    static constexpr CommandType kType = CommandType::Dispatch;
+    /// The workgroup counts.
+    DispatchArgs args;
+};
+
+/// A dispatch whose DispatchArgs are read from a buffer.
+struct DispatchIndirectCommand {
+    /// The record's type.
+    static constexpr CommandType kType = CommandType::DispatchIndirect;
+    /// Where the DispatchArgs are.
+    IndirectArgs args;
+};
+
+/// A draw whose DrawArgs are read from a buffer.
+struct DrawIndirectCommand {
+    /// The record's type.
+    static constexpr CommandType kType = CommandType::DrawIndirect;
+    /// Where the DrawArgs are.
+    IndirectArgs args;
+};
+
+/// An indexed draw whose DrawIndexedArgs are read from a buffer.
+struct DrawIndexedIndirectCommand {
+    /// The record's type.
+    static constexpr CommandType kType = CommandType::DrawIndexedIndirect;
+    /// Where the DrawIndexedArgs are.
+    IndirectArgs args;
 };
 
 /// A record payload: trivially copyable, no stricter alignment than the records, and naming its type.

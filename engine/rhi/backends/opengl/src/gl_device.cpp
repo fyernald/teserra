@@ -21,6 +21,12 @@
 #include <string>
 #include <string_view>
 
+// <windows.h>, if a header above includes it, defines MemoryBarrier as a macro, which would rename the glad
+// member that replay calls.
+#ifdef MemoryBarrier
+#undef MemoryBarrier
+#endif
+
 namespace teserra::rhi::opengl {
 
 using namespace teserra::rhi::backend;
@@ -84,6 +90,16 @@ public:
         const GlPipeline* pipeline = m_device.pipeline(handle);
         return pipeline != nullptr ? std::optional(pipeline->layout.info()) : std::nullopt;
     }
+    [[nodiscard]] std::optional<ComputePipelineDesc>
+    computePipeline(ComputePipelineHandle handle) const override {
+        const GlComputePipeline* pipeline = m_device.computePipeline(handle);
+        return pipeline != nullptr ? std::optional(pipeline->desc()) : std::nullopt;
+    }
+    [[nodiscard]] std::optional<PipelineLayoutInfo>
+    computePipelineLayout(ComputePipelineHandle handle) const override {
+        const GlComputePipeline* pipeline = m_device.computePipeline(handle);
+        return pipeline != nullptr ? std::optional(pipeline->layout.info()) : std::nullopt;
+    }
 
 private:
     const GlDevice& m_device;
@@ -115,6 +131,25 @@ std::string_view stageName(ShaderStage stage) noexcept {
             return "multi-stage";
     }
 }
+
+// The GL shader type of a single stage.
+GLenum glShaderType(ShaderStage stage) noexcept {
+    switch (stage) {
+        case ShaderStage::Fragment:
+            return GL_FRAGMENT_SHADER;
+        case ShaderStage::Compute:
+            return GL_COMPUTE_SHADER;
+        default:
+            return GL_VERTEX_SHADER;
+    }
+}
+
+// Every kind of read that may follow a dispatch's storage writes: glMemoryBarrier orders the writes before
+// the reads that its bits name (docs/architecture/rhi.md#synchronization).
+constexpr GLbitfield kStorageWriteBarrier =
+    GL_SHADER_STORAGE_BARRIER_BIT | GL_COMMAND_BARRIER_BIT | GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT |
+    GL_ELEMENT_ARRAY_BARRIER_BIT | GL_UNIFORM_BARRIER_BIT | GL_BUFFER_UPDATE_BARRIER_BIT |
+    GL_PIXEL_BUFFER_BARRIER_BIT | GL_TEXTURE_UPDATE_BARRIER_BIT | GL_CLIENT_MAPPED_BUFFER_BARRIER_BIT;
 
 // GL_TEXTURE_MIN_FILTER, which holds the filtering between mip levels too.
 GLenum glMinFilter(Filter filter, MipmapMode mipmapMode) noexcept {
@@ -202,6 +237,9 @@ GlDevice::~GlDevice() {
     for (const CachedProgram& cached : m_programs) {
         m_gl.DeleteProgram(cached.program);
     }
+    m_computePipelines.forEach([&](ComputePipelineHandle /*handle*/, const GlComputePipeline& pipeline) {
+        m_gl.DeleteProgram(pipeline.program);
+    });
     m_shaderModules.forEach([&](ShaderModuleHandle /*handle*/, const GlShaderModule& shaderModule) {
         m_gl.DeleteShader(shaderModule.shader);
     });
@@ -271,6 +309,10 @@ Result<void> GlDevice::queryLimits() {
                 static_cast<i32>(guaranteed.maxTextureArrayLayers)},
         Minimum{GL_MAX_UNIFORM_BLOCK_SIZE, "GL_MAX_UNIFORM_BLOCK_SIZE",
                 static_cast<i32>(guaranteed.maxUniformBufferRange)},
+        Minimum{GL_MAX_SHADER_STORAGE_BLOCK_SIZE, "GL_MAX_SHADER_STORAGE_BLOCK_SIZE",
+                static_cast<i32>(guaranteed.maxStorageBufferRange)},
+        Minimum{GL_MAX_COMPUTE_WORK_GROUP_INVOCATIONS, "GL_MAX_COMPUTE_WORK_GROUP_INVOCATIONS",
+                static_cast<i32>(guaranteed.maxComputeInvocationsPerWorkgroup)},
     };
     for (const Minimum& minimum : minimums) {
         const i32 value = getInteger(minimum.name);
@@ -279,6 +321,25 @@ Result<void> GlDevice::queryLimits() {
                         "{} is {}, but the OpenGL backend needs at least {}", minimum.text, value,
                         minimum.minimum);
         }
+    }
+    // Per dimension (ADR-0043); a dispatch's workgroup count is checked against the smallest.
+    m_limits.maxComputeWorkgroupsPerDimension = ~0U;
+    for (u32 axis = 0; axis < 3; ++axis) {
+        GLint size = 0;
+        GLint count = 0;
+        m_gl.GetIntegeri_v(GL_MAX_COMPUTE_WORK_GROUP_SIZE, axis, &size);
+        m_gl.GetIntegeri_v(GL_MAX_COMPUTE_WORK_GROUP_COUNT, axis, &count);
+        if (size < static_cast<i32>(guaranteed.maxComputeWorkgroupSize[axis]) ||
+            count < static_cast<i32>(guaranteed.maxComputeWorkgroupsPerDimension)) {
+            return fail(ErrorCode::Unsupported, Module::Rhi,
+                        "GL_MAX_COMPUTE_WORK_GROUP_SIZE and _COUNT are {} and {} on axis {}, but the OpenGL "
+                        "backend needs at least {} and {}",
+                        size, count, axis, guaranteed.maxComputeWorkgroupSize[axis],
+                        guaranteed.maxComputeWorkgroupsPerDimension);
+        }
+        m_limits.maxComputeWorkgroupSize[axis] = static_cast<u32>(size);
+        m_limits.maxComputeWorkgroupsPerDimension =
+            std::min(m_limits.maxComputeWorkgroupsPerDimension, static_cast<u32>(count));
     }
     struct Maximum {
         GLenum name;
@@ -305,6 +366,9 @@ Result<void> GlDevice::queryLimits() {
     m_limits.maxTextureDimension2D = static_cast<u32>(getInteger(GL_MAX_TEXTURE_SIZE));
     m_limits.maxTextureArrayLayers = static_cast<u32>(getInteger(GL_MAX_ARRAY_TEXTURE_LAYERS));
     m_limits.maxUniformBufferRange = static_cast<u32>(getInteger(GL_MAX_UNIFORM_BLOCK_SIZE));
+    m_limits.maxStorageBufferRange = static_cast<u32>(getInteger(GL_MAX_SHADER_STORAGE_BLOCK_SIZE));
+    m_limits.maxComputeInvocationsPerWorkgroup =
+        static_cast<u32>(getInteger(GL_MAX_COMPUTE_WORK_GROUP_INVOCATIONS));
     m_storageBufferBindings =
         static_cast<u32>(std::max(getInteger(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS), 0));
     m_vertexStorageBlocks = static_cast<u32>(std::max(getInteger(GL_MAX_VERTEX_SHADER_STORAGE_BLOCKS), 0));
@@ -450,8 +514,7 @@ Result<ShaderModuleHandle> GlDevice::createShaderModule(const ShaderModuleDesc& 
                     desc.entryPoint);
     }
 
-    const GLuint shader =
-        m_gl.CreateShader(desc.stage == ShaderStage::Fragment ? GL_FRAGMENT_SHADER : GL_VERTEX_SHADER);
+    const GLuint shader = m_gl.CreateShader(glShaderType(desc.stage));
     const GLchar* text = source.data();
     const auto length = static_cast<GLint>(source.size());
     m_gl.ShaderSource(shader, 1, &text, &length);
@@ -503,7 +566,7 @@ Result<BindGroupLayoutHandle> GlDevice::createBindGroupLayout(const BindGroupLay
         validateBindGroupLayoutDesc(desc);
     }
     for (const BindGroupLayoutEntry& entry : desc.entries) {
-        if (entry.type == BindingType::StorageBuffer && hasAny(entry.visibility, ShaderStage::Vertex) &&
+        if (isStorageBuffer(entry.type) && hasAny(entry.visibility, ShaderStage::Vertex) &&
             m_vertexStorageBlocks == 0) {
             return fail(ErrorCode::Unsupported, Module::Rhi,
                         "Bind group layout '{}': binding {} is a storage buffer visible to the vertex stage, "
@@ -528,7 +591,7 @@ Result<PipelineLayoutHandle> GlDevice::createPipelineLayout(const PipelineLayout
         // A storage binding's GL index depends on its set, so only the pipeline layout can check it.
         for (const BindGroupLayoutEntry& entry : layouts[set]->entries) {
             const u32 index = flatBinding(static_cast<u32>(set), entry.binding);
-            if (entry.type == BindingType::StorageBuffer && index >= m_storageBufferBindings) {
+            if (isStorageBuffer(entry.type) && index >= m_storageBufferBindings) {
                 return fail(ErrorCode::Unsupported, Module::Rhi,
                             "Pipeline layout '{}': the storage buffer at set {}, binding {} needs GL binding "
                             "{}, but GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS is {}",
@@ -661,33 +724,13 @@ Result<GLuint> GlDevice::acquireProgram(const GraphicsPipelineDesc& desc, const 
         return cached->program;
     }
 
-    const GLuint program = m_gl.CreateProgram();
-    m_gl.AttachShader(program, vertex.shader);
-    if (fragment != nullptr) {
-        m_gl.AttachShader(program, fragment->shader);
-    }
-    m_gl.LinkProgram(program);
-    // A linked program keeps working without its shaders, which stay independent of pipelines.
-    m_gl.DetachShader(program, vertex.shader);
-    if (fragment != nullptr) {
-        m_gl.DetachShader(program, fragment->shader);
-    }
-    GLint linked = GL_FALSE;
-    m_gl.GetProgramiv(program, GL_LINK_STATUS, &linked);
-    if (linked == GL_FALSE) {
-        const std::string log = infoLog(program, m_gl.GetProgramiv, m_gl.GetProgramInfoLog);
-        m_gl.DeleteProgram(program);
-        Unexpected error = fail(ErrorCode::CompilationFailed, Module::Rhi,
-                                "Graphics pipeline '{}' failed to link:\n{}", desc.debugName, log);
-        TESERRA_LOG_ERROR(LogCategory::Rhi, "{}", error.value().message);
-        return error;
-    }
+    const std::array shaders{&vertex, fragment};
     const std::string label = fragment != nullptr
                                   ? std::format("{} + {}", vertex.debugName, fragment->debugName)
                                   : vertex.debugName;
-    if (!label.empty()) {
-        m_gl.ObjectLabel(GL_PROGRAM, program, static_cast<GLsizei>(label.size()), label.data());
-    }
+    TESERRA_TRY_ASSIGN(const GLuint program,
+                       linkProgram(std::span(shaders.data(), fragment != nullptr ? 2U : 1U),
+                                   std::format("Graphics pipeline '{}'", desc.debugName), label));
     // Active only where SPIRV-Cross's GLSL falls back to it: without GL_ARB_shader_draw_parameters, in a
     // vertex shader that reads gl_InstanceIndex.
     const GLint baseInstanceLocation = m_gl.GetUniformLocation(program, "SPIRV_Cross_BaseInstance");
@@ -696,6 +739,33 @@ Result<GLuint> GlDevice::acquireProgram(const GraphicsPipelineDesc& desc, const 
                           .program = program,
                           .users = 1,
                           .baseInstanceLocation = baseInstanceLocation});
+    return program;
+}
+
+Result<GLuint> GlDevice::linkProgram(std::span<const GlShaderModule* const> shaders,
+                                     std::string_view pipeline, std::string_view label) {
+    const GLuint program = m_gl.CreateProgram();
+    for (const GlShaderModule* shader : shaders) {
+        m_gl.AttachShader(program, shader->shader);
+    }
+    m_gl.LinkProgram(program);
+    // A linked program keeps working without its shaders, which stay independent of pipelines.
+    for (const GlShaderModule* shader : shaders) {
+        m_gl.DetachShader(program, shader->shader);
+    }
+    GLint linked = GL_FALSE;
+    m_gl.GetProgramiv(program, GL_LINK_STATUS, &linked);
+    if (linked == GL_FALSE) {
+        const std::string log = infoLog(program, m_gl.GetProgramiv, m_gl.GetProgramInfoLog);
+        m_gl.DeleteProgram(program);
+        Unexpected error =
+            fail(ErrorCode::CompilationFailed, Module::Rhi, "{} failed to link:\n{}", pipeline, log);
+        TESERRA_LOG_ERROR(LogCategory::Rhi, "{}", error.value().message);
+        return error;
+    }
+    if (!label.empty()) {
+        m_gl.ObjectLabel(GL_PROGRAM, program, static_cast<GLsizei>(label.size()), label.data());
+    }
     return program;
 }
 
@@ -736,6 +806,61 @@ void GlDevice::destroy(GraphicsPipelineHandle handle) {
     m_gl.DeleteVertexArrays(1, &pipeline->vertexArray);
     releaseProgram(pipeline->program);
     m_pipelines.destroy(handle);
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Compute pipelines (ADR-0043): a program of their own each; compute shaders are rarely shared.
+
+Result<ComputePipelineHandle> GlDevice::createComputePipeline(const ComputePipelineDesc& desc) {
+    requireContextThread();
+    if (m_validate) {
+        validateComputePipelineDesc(desc, GlLookup(*this));
+    }
+    const GlShaderModule* shader = m_shaderModules.tryGet(desc.shader);
+    const bool shaderValid = shader != nullptr && shader->stage == ShaderStage::Compute;
+    TESERRA_ASSERT(shaderValid, "Compute pipeline '{}': shader {} is not a live compute shader",
+                   desc.debugName, desc.shader);
+    if (!shaderValid) {
+        return fail(ErrorCode::InvalidArgument, Module::Rhi,
+                    "Compute pipeline '{}' needs a live compute shader", desc.debugName);
+    }
+    const std::array shaders{shader};
+    TESERRA_TRY_ASSIGN(const GLuint program,
+                       linkProgram(shaders, std::format("Compute pipeline '{}'", desc.debugName),
+                                   desc.debugName.empty() ? shader->debugName : desc.debugName));
+    GlComputePipeline pipeline{.program = program,
+                               .shader = desc.shader,
+                               .layout = {},
+                               .layoutHandle = desc.layout,
+                               .debugName = std::string(desc.debugName)};
+    if (const StoredPipelineLayout* layout = m_pipelineLayouts.tryGet(desc.layout)) {
+        pipeline.layout = *layout;
+        pipeline.writesStorage = std::ranges::any_of(layout->groups, [](const auto& group) {
+            return std::ranges::any_of(group, [](const BindGroupLayoutEntry& entry) {
+                return entry.type == BindingType::ReadWriteStorageBuffer;
+            });
+        });
+    }
+    if (m_validate) {
+        pipeline.layout.uniformBlocks = uniformBlocksOf(desc, GlLookup(*this));
+        pipeline.layout.pushConstantsRead = pushConstantsReadBy(desc, GlLookup(*this));
+    }
+    return m_computePipelines.create(std::move(pipeline));
+}
+
+void GlDevice::destroy(ComputePipelineHandle handle) {
+    if (handle.isNull()) {
+        return;
+    }
+    requireContextThread();
+    const GlComputePipeline* pipeline = m_computePipelines.tryGet(handle);
+    TESERRA_ASSERT(pipeline != nullptr, "Destroying compute pipeline {}, which is not alive", handle);
+    if (pipeline == nullptr) {
+        return;
+    }
+    m_stateCache.unbind(pipeline->program, 0);
+    m_gl.DeleteProgram(pipeline->program);
+    m_computePipelines.destroy(handle);
 }
 
 // ---------------------------------------------------------------------------------------------------------
@@ -1124,6 +1249,29 @@ void GlDevice::replay(const CommandList& commands) {
                 m_pushConstantsDirty = true;
                 break;
             }
+            case CommandType::BeginComputePass:
+                // Each pass starts with nothing bound
+                // (docs/architecture/rhi.md#command-recording-and-submission).
+                m_passComputePipeline = nullptr;
+                m_passLayout = nullptr;
+                break;
+            case CommandType::EndComputePass:
+                break;
+            case CommandType::BindComputePipeline:
+                bindPipeline(command.as<BindComputePipelineCommand>().pipeline);
+                break;
+            case CommandType::Dispatch:
+                dispatch(command.as<DispatchCommand>().args);
+                break;
+            case CommandType::DispatchIndirect:
+                dispatchIndirect(command.as<DispatchIndirectCommand>().args);
+                break;
+            case CommandType::DrawIndirect:
+                drawIndirect(command.as<DrawIndirectCommand>().args, /*indexed=*/false);
+                break;
+            case CommandType::DrawIndexedIndirect:
+                drawIndirect(command.as<DrawIndexedIndirectCommand>().args, /*indexed=*/true);
+                break;
             default:
                 TESERRA_ASSERT(false, "The OpenGL backend cannot replay {} commands",
                                commandTypeName(command.type()));
@@ -1140,6 +1288,18 @@ void GlDevice::bindPipeline(GraphicsPipelineHandle handle) {
     }
     m_stateCache.bind(pipeline->program, pipeline->vertexArray, pipeline->state);
     m_passPipeline = pipeline;
+    m_passLayout = &pipeline->layout;
+}
+
+void GlDevice::bindPipeline(ComputePipelineHandle handle) {
+    const GlComputePipeline* pipeline = m_computePipelines.tryGet(handle);
+    TESERRA_ASSERT(pipeline != nullptr, "bindPipeline uses compute pipeline {}, which is not alive", handle);
+    if (pipeline == nullptr) {
+        return;
+    }
+    m_stateCache.useProgram(pipeline->program);
+    m_passComputePipeline = pipeline;
+    m_passLayout = &pipeline->layout;
 }
 
 void GlDevice::applyBindGroup(u32 set, BindGroupHandle handle, std::span<const u32> dynamicOffsets) {
@@ -1186,8 +1346,7 @@ void GlDevice::applyBindGroup(u32 set, BindGroupHandle handle, std::span<const u
         }
         const u64 size = entry.buffer.size != 0 ? entry.buffer.size : buffer->size - entry.buffer.offset;
         // GL keeps uniform and storage binding points apart, so both use the flat index.
-        const GLenum target =
-            binding.type == BindingType::UniformBuffer ? GL_UNIFORM_BUFFER : GL_SHADER_STORAGE_BUFFER;
+        const GLenum target = isStorageBuffer(binding.type) ? GL_SHADER_STORAGE_BUFFER : GL_UNIFORM_BUFFER;
         m_gl.BindBufferRange(target, flatBinding(set, entry.binding), buffer->name,
                              static_cast<GLintptr>(offset), static_cast<GLsizeiptr>(size));
     }
@@ -1238,7 +1397,7 @@ bool GlDevice::flushVertexInput() {
 
 void GlDevice::flushPushConstants() {
     // std140 blocks are bound in whole 16-byte rows; the range is at most kMaxPushConstantSize, a multiple.
-    const u64 size = (u64{m_passPipeline->layout.pushConstants.size} + 15) / 16 * 16;
+    const u64 size = (u64{m_passLayout->pushConstants.size} + 15) / 16 * 16;
     if (size == 0 || (!m_pushConstantsDirty && size == m_pushConstantBoundSize)) {
         return;
     }
@@ -1292,6 +1451,64 @@ void GlDevice::drawIndexed(const DrawIndexedArgs& args) {
         wide ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT,
         reinterpret_cast<const void*>(offset), // NOLINT(performance-no-int-to-ptr): GL's offset convention
         static_cast<GLsizei>(args.instanceCount), args.vertexOffset, args.firstInstance);
+}
+
+bool GlDevice::bindIndirectBuffer(GLenum target, BufferHandle handle) {
+    const GlBuffer* buffer = m_buffers.tryGet(handle);
+    TESERRA_ASSERT(buffer != nullptr, "An indirect command reads buffer {}, which is not alive", handle);
+    if (buffer == nullptr) {
+        return false;
+    }
+    m_gl.BindBuffer(target, buffer->name);
+    return true;
+}
+
+void GlDevice::drawIndirect(const IndirectArgs& args, bool indexed) {
+    if (!flushVertexInput() || !bindIndirectBuffer(GL_DRAW_INDIRECT_BUFFER, args.buffer)) {
+        return;
+    }
+    flushPushConstants();
+    // The first instance is in the buffer, out of reach of the uniform that emulates gl_BaseInstanceARB:
+    // there, gl_InstanceIndex counts from 0 (docs/architecture/rhi.md#opengl-backend-mapping).
+    applyBaseInstance(0);
+    // GL takes the byte offset into the bound indirect buffer as a pointer.
+    const auto* offset =
+        reinterpret_cast<const void*>( // NOLINT(performance-no-int-to-ptr): GL's offset convention
+            static_cast<std::uintptr_t>(args.offset));
+    if (!indexed) {
+        m_gl.DrawArraysIndirect(m_passPipeline->primitiveMode, offset);
+        return;
+    }
+    // Indices come from the start of the element buffer: validation keeps the bound offset at 0.
+    m_gl.DrawElementsIndirect(m_passPipeline->primitiveMode,
+                              m_passIndexType == IndexType::Uint32 ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT,
+                              offset);
+}
+
+void GlDevice::dispatch(const DispatchArgs& args) {
+    if (m_passComputePipeline == nullptr) {
+        return; // recording asserts that dispatches have a pipeline
+    }
+    flushPushConstants();
+    m_gl.DispatchCompute(args.x, args.y, args.z);
+    afterDispatch();
+}
+
+void GlDevice::dispatchIndirect(const IndirectArgs& args) {
+    if (m_passComputePipeline == nullptr || !bindIndirectBuffer(GL_DISPATCH_INDIRECT_BUFFER, args.buffer)) {
+        return;
+    }
+    flushPushConstants();
+    m_gl.DispatchComputeIndirect(static_cast<GLintptr>(args.offset));
+    afterDispatch();
+}
+
+void GlDevice::afterDispatch() {
+    // GL orders storage writes before later reads only through barriers; the RHI promises that every later
+    // command sees them (ADR-0043), so a dispatch that may write orders them before every kind of read.
+    if (m_passComputePipeline->writesStorage) {
+        m_gl.MemoryBarrier(kStorageWriteBarrier);
+    }
 }
 
 void GlDevice::copyBuffer(const BufferCopy& copy) {
@@ -1411,6 +1628,7 @@ void GlDevice::beginRenderPass(const RenderPassDesc& pass) {
 
     // Each pass starts with nothing bound (docs/architecture/rhi.md#command-recording-and-submission).
     m_passPipeline = nullptr;
+    m_passLayout = nullptr;
     m_passVertexBuffers.fill({});
     m_passIndexBuffer = {};
     m_vertexInputDirty = true;

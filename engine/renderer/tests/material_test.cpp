@@ -50,7 +50,7 @@ struct Fixture {
         files.addFile("/game/assets/shaders/glow.vert.tshader", blob(test::shaders::kGlowVert));
         files.addFile("/game/assets/shaders/glow.frag.tshader", blob(test::shaders::kGlowFrag));
         files.addFile("/game/assets/noise.png", test::writePng(1, 1, test::PngColor::Rgba, kWhite));
-        files.addTextFile("/game/assets/glow.material.json", R"({
+        files.addTextFile("/game/assets/glow.tmat", R"({
             "vertex": "shaders/glow.vert.tshader",
             "fragment": "shaders/glow.frag.tshader",
             "blend": "additive",
@@ -58,8 +58,8 @@ struct Fixture {
             "parameters": {"tint": [1, 0.5, 0.25, 1], "strength": 2},
             "textures": {"noise": "noise.png"}
         })");
-        files.addTextFile("/game/assets/red.material-instance.json", R"({
-            "material": "glow.material.json",
+        files.addTextFile("/game/assets/red.tmatinst", R"({
+            "material": "glow.tmat",
             "parameters": {"tint": [1, 0, 0, 1], "offset": [3, 4]}
         })");
         REQUIRE(registerAssetLoaders(registry, *device));
@@ -171,9 +171,20 @@ TEST_CASE("Materials: parameters are written by type at their offsets", "[render
     CHECK_FALSE(writeParameter(tint, small, Vec4{1.0F})); // outside the block
 }
 
+TEST_CASE("Materials: files named before ADR-0039 still load", "[renderer][material][assets]") {
+    Fixture fixture;
+    fixture.files.addTextFile(
+        "/game/assets/old.material.json",
+        R"({"vertex": "shaders/glow.vert.tshader", "fragment": "shaders/glow.frag.tshader"})");
+    fixture.files.addTextFile("/game/assets/old.material-instance.json",
+                              R"({"material": "old.material.json"})");
+    CHECK(fixture.registry.load<Material>("assets://old.material.json").isLoaded());
+    CHECK(fixture.registry.load<MaterialInstance>("assets://old.material-instance.json").isLoaded());
+}
+
 TEST_CASE("Materials: materials and instances load from JSON files", "[renderer][material][assets]") {
     Fixture fixture;
-    const assets::Asset<Material> glow = fixture.registry.load<Material>("assets://glow.material.json");
+    const assets::Asset<Material> glow = fixture.registry.load<Material>("assets://glow.tmat");
     REQUIRE(glow.isReady());
     REQUIRE_FALSE(glow.isFallback());
     const Material& material = glow.get();
@@ -188,7 +199,7 @@ TEST_CASE("Materials: materials and instances load from JSON files", "[renderer]
     CHECK(fixture.device->sampler(material.sampler())->magFilter == rhi::Filter::Nearest);
 
     const assets::Asset<MaterialInstance> red =
-        fixture.registry.load<MaterialInstance>("assets://red.material-instance.json");
+        fixture.registry.load<MaterialInstance>("assets://red.tmatinst");
     REQUIRE(red.isReady());
     const MaterialInstance& instance = red.get();
     CHECK(&instance.material() == &material);     // the same material asset
@@ -206,10 +217,10 @@ TEST_CASE("Materials: JSON errors name the field", "[renderer][material][assets]
     Fixture fixture;
     // The logged failure of loading `json` as a material.
     const auto failure = [&](std::string_view json) {
-        fixture.files.addTextFile("/game/assets/bad.material.json", std::string(json));
+        fixture.files.addTextFile("/game/assets/bad.tmat", std::string(json));
         const test::LogCapture logs;
         {
-            const assets::Asset<Material> bad = fixture.registry.load<Material>("assets://bad.material.json");
+            const assets::Asset<Material> bad = fixture.registry.load<Material>("assets://bad.tmat");
             CHECK_FALSE(bad.isReady());
         }
         fixture.registry.endFrame(); // unloads the failed asset, so the next load reads the file again
@@ -237,7 +248,7 @@ TEST_CASE("Materials: JSON errors name the field", "[renderer][material][assets]
 
 TEST_CASE("Materials: instances made in code change parameters and textures", "[renderer][material]") {
     Fixture fixture;
-    const assets::Asset<Material> glow = fixture.registry.load<Material>("assets://glow.material.json");
+    const assets::Asset<Material> glow = fixture.registry.load<Material>("assets://glow.tmat");
     REQUIRE(glow.isReady());
     MaterialInstance instance = *MaterialInstance::create(*fixture.device, glow);
     CHECK(instance.set("strength", 0.5F));
@@ -257,9 +268,9 @@ TEST_CASE("Materials: instances made in code change parameters and textures", "[
 TEST_CASE("Materials: sprites draw with a material instance", "[renderer][material][sprites]") {
     Fixture fixture;
     const assets::Asset<MaterialInstance> red =
-        fixture.registry.load<MaterialInstance>("assets://red.material-instance.json");
+        fixture.registry.load<MaterialInstance>("assets://red.tmatinst");
     REQUIRE(red.isReady());
-    const assets::Asset<Material> glow = fixture.registry.load<Material>("assets://glow.material.json");
+    const assets::Asset<Material> glow = fixture.registry.load<Material>("assets://glow.tmat");
     MaterialInstance blue = *MaterialInstance::create(*fixture.device, glow);
     REQUIRE(blue.set("tint", Vec4{0.0F, 0.0F, 1.0F, 1.0F}));
 

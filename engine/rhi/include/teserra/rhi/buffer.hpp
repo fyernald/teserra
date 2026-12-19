@@ -13,12 +13,14 @@ enum class BufferUsage : u8 {
     Vertex = 1U << 0U,
     Index = 1U << 1U,
     Uniform = 1U << 2U,
-    /// Read-only storage buffer in shaders (v1).
+    /// Storage buffer in shaders, read-only or read-write (BindingType).
     Storage = 1U << 3U,
     /// Source of copy commands.
     CopySrc = 1U << 4U,
     /// Destination of copy commands and Device uploads.
     CopyDst = 1U << 5U,
+    /// Arguments of indirect draws and dispatches (DrawIndirectArgs, DispatchIndirectArgs).
+    Indirect = 1U << 6U,
 };
 TESERRA_FLAGS(BufferUsage)
 

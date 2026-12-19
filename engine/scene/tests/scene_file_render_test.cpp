@@ -290,6 +290,43 @@ TEST_CASE("A tilemap round trips tile by tile, with negative coordinates and sev
     CHECK(write(loaded) == saved);
 }
 
+TEST_CASE("A tilemap round trips its grid, art size and art offset", "[scene][scene_file][render]") {
+    ecs::World world;
+    Tilemap plain;
+    plain.addLayer("ground").setTile({0, 0}, 1);
+    world.add<Tilemap>(world.create(), std::move(plain));
+    // An orthogonal map with art of its tile size writes none of them.
+    const std::string orthogonal = write(world);
+    for (const char* member : {"orientation", "stagger", "hexSideLength", "artSize", "artOffset"}) {
+        CHECK(orthogonal.find(member) == std::string::npos);
+    }
+
+    ecs::World hexagonal;
+    Tilemap map{.tileSize = {2.0F, 2.0F},
+                .grid = {.orientation = TileOrientation::Hexagonal,
+                         .staggerAxis = StaggerAxis::X,
+                         .staggerIndex = StaggerIndex::Even,
+                         .hexSideLength = 0.5F},
+                .artSize = {2.0F, 3.0F},
+                .artOffset = {0.0F, -0.25F}};
+    map.addLayer("ground").setTile({1, 1}, 2);
+    hexagonal.add<Tilemap>(hexagonal.create(), std::move(map));
+    const std::string saved = write(hexagonal);
+    CHECK(saved.find("\"orientation\": \"Hexagonal\"") != std::string::npos);
+
+    ecs::World loaded;
+    CHECK(read(loaded, saved).skippedMembers == 0);
+    const Tilemap& back = loaded.get<Tilemap>(only(loaded));
+    CHECK(back.grid == TileGrid{.orientation = TileOrientation::Hexagonal,
+                                .staggerAxis = StaggerAxis::X,
+                                .staggerIndex = StaggerIndex::Even,
+                                .hexSideLength = 0.5F});
+    CHECK(back.artSize == Vec2{2.0F, 3.0F});
+    CHECK(back.artOffset == Vec2{0.0F, -0.25F});
+    CHECK(back.layers[0].tile({1, 1}) == 2);
+    CHECK(write(loaded) == saved);
+}
+
 TEST_CASE("A tilemap file with a bad chunk loads the good ones and counts the bad",
           "[scene][scene_file][render]") {
     const test::LogCapture logs;
@@ -307,7 +344,7 @@ TEST_CASE("The components of sprites, particles and the interface are in the bui
           "[scene][scene_file][render]") {
     const SceneSchema schema = SceneSchema::builtIn();
     for (const char* name : {"SpriteAnimation", "ParticleEmitter", "UiRect", "UiContainer", "UiLayoutItem",
-                             "UiButton", "UiSlider", "UiProgressBar", "UiNineSlice", "UiDropdown",
+                             "UiScroll", "UiButton", "UiSlider", "UiProgressBar", "UiNineSlice", "UiDropdown",
                              "UiDropdownList", "UiDropdownOption", "UiTooltip"}) {
         CHECK(schema.find(name) != nullptr);
     }
@@ -398,6 +435,9 @@ TEST_CASE("A particle emitter round trips its settings and starts again", "[scen
     emitter.seed = 77;
     emitter.windInfluence = 0.25F;
     emitter.attractorInfluence = 0.5F;
+    emitter.sizeOverLife = {{.time = 0.0F, .value = 0.1F, .ease = Ease::QuadOut},
+                            {.time = 1.0F, .value = 0.0F}};
+    emitter.colorOverLife = {{.time = 0.25F, .value = {.r = 1.0F, .g = 0.5F, .b = 0.0F, .a = 1.0F}}};
     emitter.particles.push_back({}); // running state: not saved
     emitter.pendingBurst = 9;
     world.add<ParticleEmitter>(world.create(), emitter);
@@ -405,6 +445,8 @@ TEST_CASE("A particle emitter round trips its settings and starts again", "[scen
     CHECK(saved.find("\"texture\": \"game://hero\"") != std::string::npos);
     CHECK(saved.find("pendingBurst") == std::string::npos);
     CHECK(saved.find("\"emissive\"") == std::string::npos); // a default
+    CHECK(saved.find("\"ease\": \"QuadOut\"") != std::string::npos);
+    CHECK(saved.find("speedOverLife") == std::string::npos); // no keys
 
     ecs::World loaded;
     CHECK(read(loaded, saved, &registry.assets).skippedMembers == 0);
@@ -420,9 +462,124 @@ TEST_CASE("A particle emitter round trips its settings and starts again", "[scen
     CHECK(back.seed == 77);
     CHECK(back.windInfluence == 0.25F);
     CHECK(back.attractorInfluence == 0.5F);
+    REQUIRE(back.sizeOverLife.size() == 2);
+    CHECK(back.sizeOverLife[0].value == 0.1F);
+    CHECK(back.sizeOverLife[0].ease == Ease::QuadOut);
+    CHECK(back.sizeOverLife[1].ease == Ease::Linear);
+    REQUIRE(back.colorOverLife.size() == 1);
+    CHECK(back.colorOverLife[0].time == 0.25F);
+    CHECK(back.colorOverLife[0].value.g == 0.5F);
+    CHECK(back.speedOverLife.empty());
     CHECK(back.particles.empty());
     CHECK(back.pendingBurst == 0);
     CHECK(write(loaded, countingIds(&registry.assets)) == saved);
+
+    ecs::World bad;
+    const std::string text =
+        R"({"version": 1, "entities": [{"id": "1", "components": {"ParticleEmitter": {"sizeOverLife": [{"t": 0.5, "v": 1}, {"t": 0.2, "v": 2}], "colorOverLife": [{"t": 0, "v": [1, 1, 1, 1], "ease": "Wobbly"}], "speedOverLife": [{"t": 0, "v": 2}, {"t": 0, "v": 0}]}}}]})";
+    CHECK(read(bad, text).skippedMembers == 2); // keys that go back, an unknown curve; a step is read
+    const ParticleEmitter& partly = bad.get<ParticleEmitter>(only(bad));
+    CHECK(partly.sizeOverLife.empty());
+    CHECK(partly.colorOverLife.empty());
+    CHECK(partly.speedOverLife.size() == 2);
+}
+
+TEST_CASE("Sub-emitters round trip by the ids of their emitters, and ones outside the file are left out",
+          "[scene][scene_file][render]") {
+    ecs::World world;
+    const ecs::Entity sparks = world.create();
+    world.add<ParticleEmitter>(sparks, ParticleEmitter{.rate = 0.0F});
+    const ecs::Entity rocket = world.create();
+    const ecs::Entity outside = world.create(); // nothing saved: not in the file
+    world.add<ParticleEmitter>(
+        rocket, ParticleEmitter{
+                    .subEmitters = {{.emitter = sparks, .trigger = SubEmitterTrigger::Death, .count = 40},
+                                    {.emitter = outside, .trigger = SubEmitterTrigger::Birth},
+                                    {.emitter = rocket, .trigger = SubEmitterTrigger::Birth, .count = 2}}});
+    const std::string saved = write(world);
+    CHECK(saved.find("\"subEmitters\"") != std::string::npos);
+
+    ecs::World loaded;
+    CHECK(read(loaded, saved).skippedMembers == 0);
+    ecs::Entity backRocket;
+    ecs::Entity backSparks;
+    loaded.forEachEntity([&](ecs::Entity entity) {
+        (loaded.get<ParticleEmitter>(entity).subEmitters.empty() ? backSparks : backRocket) = entity;
+    });
+    const std::vector<SubEmitter>& subs = loaded.get<ParticleEmitter>(backRocket).subEmitters;
+    REQUIRE(subs.size() == 2);
+    CHECK(subs[0].emitter == backSparks);
+    CHECK(subs[0].trigger == SubEmitterTrigger::Death);
+    CHECK(subs[0].count == 40);
+    CHECK(subs[1].emitter == backRocket);
+    CHECK(subs[1].trigger == SubEmitterTrigger::Birth);
+    CHECK(subs[1].count == 2);
+    CHECK(write(loaded) == saved);
+
+    // An unknown id or trigger skips the list and leaves the emitter's own as it was.
+    ecs::World bad;
+    const SceneLoad load =
+        read(bad, R"({"version": 1, "entities": [{"id": "1", "components": {"ParticleEmitter":
+        {"subEmitters": [{"emitter": "9", "trigger": "Death", "count": 1}]}}},
+        {"id": "2", "components": {"ParticleEmitter": {"subEmitters": [{"emitter": "1", "trigger": "Hit", "count": 1}]}}}]})");
+    CHECK(load.skippedMembers == 2);
+}
+
+TEST_CASE("Particle collision round trips with its tilemap by id, and without it when the map is not saved",
+          "[scene][scene_file][render]") {
+    ecs::World world;
+    const ecs::Entity map = world.create();
+    world.add<Tilemap>(map, Tilemap{.tileSize = {1.0F, 1.0F}, .layers = {}});
+    const ecs::Entity rain = world.create();
+    world.add<ParticleEmitter>(rain, ParticleEmitter{.collision = {.tilemap = map,
+                                                                   .layer = "roofs",
+                                                                   .colliders = 0b110U,
+                                                                   .bounce = 0.1F,
+                                                                   .friction = 0.6F,
+                                                                   .lifeLost = 1.0F}});
+    const ecs::Entity plain = world.create();
+    world.add<ParticleEmitter>(plain, ParticleEmitter{.rate = 3.0F});
+    const std::string saved = write(world);
+    CHECK(saved.find("\"collision\"") != std::string::npos);
+
+    ecs::World loaded;
+    CHECK(read(loaded, saved).skippedMembers == 0);
+    ecs::Entity backMap;
+    ecs::Entity backRain;
+    loaded.forEachEntity([&](ecs::Entity entity) {
+        if (loaded.has<Tilemap>(entity)) {
+            backMap = entity;
+        } else if (loaded.get<ParticleEmitter>(entity).collision.colliders != 0) {
+            backRain = entity;
+        }
+    });
+    const ParticleCollision& collision = loaded.get<ParticleEmitter>(backRain).collision;
+    CHECK(collision.tilemap == backMap);
+    CHECK(collision.layer == "roofs");
+    CHECK(collision.colliders == 0b110U);
+    CHECK(collision.bounce == 0.1F);
+    CHECK(collision.friction == 0.6F);
+    CHECK(collision.lifeLost == 1.0F);
+    CHECK(write(loaded) == saved);
+
+    // A map outside the file is left out, keeping the colliders; an emitter that collides with nothing
+    // writes no collision.
+    ecs::World partial;
+    const ecs::Entity outside = partial.create(); // nothing saved: not in the file
+    const ecs::Entity spray = partial.create();
+    partial.add<ParticleEmitter>(
+        spray, ParticleEmitter{.collision = {.tilemap = outside, .layer = "x", .colliders = 1U}});
+    const std::string kept = write(partial);
+    CHECK(kept.find("\"tilemap\"") == std::string::npos);
+    CHECK(kept.find("\"colliders\"") != std::string::npos);
+
+    // An unknown map, a map without a layer or a bounce that is not a number skips the collision.
+    ecs::World bad;
+    const SceneLoad load = read(bad, R"({"version": 1, "entities": [
+        {"id": "1", "components": {"ParticleEmitter": {"collision": {"tilemap": "9", "layer": "a"}}}},
+        {"id": "2", "components": {"ParticleEmitter": {"collision": {"tilemap": "1"}}}},
+        {"id": "3", "components": {"ParticleEmitter": {"collision": {"colliders": 1, "bounce": "high"}}}}]})");
+    CHECK(load.skippedMembers == 3);
 }
 
 TEST_CASE("The interface components round trip, and what they do while running is not saved",
@@ -582,7 +739,7 @@ TEST_CASE("The format of the render components is the golden file", "[scene][sce
 
     const std::string saved = write(world, countingIds(&registry.assets));
     const std::filesystem::path path =
-        std::filesystem::path(TESERRA_SCENE_GOLDEN_DIR) / "scene_v1_render.scene.json";
+        std::filesystem::path(TESERRA_SCENE_GOLDEN_DIR) / "scene_v1_render.tscene";
     if (updateRenderGoldens()) {
         std::ofstream(path, std::ios::binary) << saved;
         return;
@@ -598,7 +755,7 @@ TEST_CASE("The format of the render components is the golden file", "[scene][sce
     CHECK(write(loaded, countingIds(&registry.assets)) == golden);
 }
 
-TEST_CASE("A container and its items round trip, with the kind and the alignments by name",
+TEST_CASE("A container, its scroll and its items round trip, with the kind and the alignments by name",
           "[scene][scene_file][render]") {
     ecs::World world;
     const ecs::Entity grid = world.create();
@@ -608,7 +765,9 @@ TEST_CASE("A container and its items round trip, with the kind and the alignment
                                              .padding = {1.0F, 2.0F, 3.0F, 4.0F},
                                              .main = UiAlign::Center,
                                              .cross = UiAlign::End,
-                                             .columns = 3});
+                                             .columns = 3,
+                                             .fitHeight = true});
+    world.add<UiScroll>(grid, UiScroll{.offset = {0.0F, 24.0F}, .horizontal = true, .wheelStep = 32.0F});
     const ecs::Entity cell = world.create();
     world.add<UiRect>(cell);
     world.add<UiLayoutItem>(cell,
@@ -630,6 +789,14 @@ TEST_CASE("A container and its items round trip, with the kind and the alignment
             CHECK(container->main == UiAlign::Center);
             CHECK(container->cross == UiAlign::End);
             CHECK(container->columns == 3);
+            CHECK_FALSE(container->fitWidth);
+            CHECK(container->fitHeight);
+            const UiScroll* scroll = loaded.tryGet<UiScroll>(entity);
+            REQUIRE(scroll != nullptr);
+            CHECK(scroll->offset == Vec2{0.0F, 24.0F});
+            CHECK(scroll->horizontal);
+            CHECK(scroll->vertical);
+            CHECK(scroll->wheelStep == 32.0F);
         }
         if (const UiLayoutItem* item = loaded.tryGet<UiLayoutItem>(entity)) {
             sawItem = true;

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <optional>
 #include <span>
 
 namespace teserra::scene {
@@ -256,12 +257,13 @@ void findPairs(CollisionState& state) {
     }
 }
 
-template <typename Accept>
-void query(const CollisionState& state, const Aabb& area, u32 mask, std::vector<ecs::Entity>& out,
-           Accept&& accept) {
+// Calls found(box) once for each collider of the last update whose layer meets `mask` and whose box overlaps
+// `area`, in no particular order.
+template <typename Found>
+void visit(const CollisionState& state, const Aabb& area, u32 mask, Found&& found) {
     const f32 cellSize = state.cellSize;
     const auto test = [&](const CollisionState::Box& box) {
-        return (box.layer & mask) != 0 && overlaps(box.bounds, area) && accept(box.bounds);
+        return (box.layer & mask) != 0 && overlaps(box.bounds, area);
     };
     CellRange range = cellsOf(area, cellSize);
     if (dense(state)) {
@@ -280,7 +282,7 @@ void query(const CollisionState& state, const Aabb& area, u32 mask, std::vector<
                         // the area.
                         if (cellCoord(std::max(box.bounds.min.x, area.min.x), cellSize) == x &&
                             cellCoord(std::max(box.bounds.min.y, area.min.y), cellSize) == y && test(box)) {
-                            out.push_back(box.entity);
+                            found(box);
                         }
                     }
                 }
@@ -289,14 +291,14 @@ void query(const CollisionState& state, const Aabb& area, u32 mask, std::vector<
             // An area of many cells: scanning the colliders is cheaper than visiting the cells.
             for (u32 index = 0; index < state.boxes.size(); ++index) {
                 if (!isLarge(state, index) && test(state.boxes[index])) {
-                    out.push_back(state.boxes[index].entity);
+                    found(state.boxes[index]);
                 }
             }
         }
     }
     for (const u32 index : state.large) {
         if (test(state.boxes[index])) {
-            out.push_back(state.boxes[index].entity);
+            found(state.boxes[index]);
         }
     }
 }
@@ -351,19 +353,66 @@ void collisionSystem(ecs::SystemContext& context) {
 }
 
 void queryBox(const CollisionState& state, const Aabb& box, u32 mask, std::vector<ecs::Entity>& out) {
-    query(state, box, mask, out, [](const Aabb&) { return true; });
+    visit(state, box, mask, [&](const CollisionState::Box& found) { out.push_back(found.entity); });
 }
 
 void queryRadius(const CollisionState& state, Vec2 center, f32 radius, u32 mask,
                  std::vector<ecs::Entity>& out) {
     const Aabb area{.min = {center - Vec2{radius}, 0.0F}, .max = {center + Vec2{radius}, 0.0F}};
     const f32 radiusSquared = radius * radius;
-    query(state, area, mask, out, [&](const Aabb& bounds) {
+    visit(state, area, mask, [&](const CollisionState::Box& found) {
         // The closest point of the box to the center.
+        const Aabb& bounds = found.bounds;
         const f32 dx = std::max({bounds.min.x - center.x, 0.0F, center.x - bounds.max.x});
         const f32 dy = std::max({bounds.min.y - center.y, 0.0F, center.y - bounds.max.y});
-        return (dx * dx) + (dy * dy) < radiusSquared;
+        if ((dx * dx) + (dy * dy) < radiusSquared) {
+            out.push_back(found.entity);
+        }
     });
+}
+
+std::optional<ColliderHit> castColliders(const CollisionState& state, Vec2 from, Vec2 delta, u32 mask) {
+    const f32 length = math::length(delta);
+    if (length <= 0.0F) {
+        return std::nullopt;
+    }
+    const Vec2 to = from + delta;
+    const Aabb path{.min = {std::min(from.x, to.x), std::min(from.y, to.y), 0.0F},
+                    .max = {std::max(from.x, to.x), std::max(from.y, to.y), 0.0F}};
+    std::optional<ColliderHit> first;
+    visit(state, path, mask, [&](const CollisionState::Box& found) {
+        // Where the move enters and leaves the box along each axis (slabs), as shares of the move.
+        f32 enter = 0.0F;
+        f32 leave = 1.0F;
+        u32 enterAxis = 2; // none: the point starts inside along every axis
+        for (u32 axis = 0; axis < 2; ++axis) {
+            const f32 low = found.bounds.min[static_cast<i32>(axis)];
+            const f32 high = found.bounds.max[static_cast<i32>(axis)];
+            const f32 start = from[static_cast<i32>(axis)];
+            const f32 step = delta[static_cast<i32>(axis)];
+            if (step == 0.0F) {
+                if (start <= low || start >= high) {
+                    return; // moves beside the box, or along its face
+                }
+                continue;
+            }
+            const f32 near = ((step > 0.0F ? low : high) - start) / step;
+            const f32 far = ((step > 0.0F ? high : low) - start) / step;
+            if (near > enter) {
+                enter = near;
+                enterAxis = axis;
+            }
+            leave = std::min(leave, far);
+        }
+        // A point that starts inside, grazes a corner or stops short does not enter.
+        if (enterAxis == 2 || enter >= leave || (first && enter * length >= first->distance)) {
+            return;
+        }
+        Vec2 normal{0.0F};
+        normal[static_cast<i32>(enterAxis)] = delta[static_cast<i32>(enterAxis)] > 0.0F ? -1.0F : 1.0F;
+        first = ColliderHit{.entity = found.entity, .distance = enter * length, .normal = normal};
+    });
+    return first;
 }
 
 } // namespace teserra::scene

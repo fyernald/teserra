@@ -9,11 +9,15 @@
 //   follower.setTarget(playerPosition);                      // every frame for a target that moves
 //   const Vec2 velocity = follower.update(finder, grid, position, 3.0F, dt);
 //   position += velocity * dt;
+//
+// With many agents, update() with a PathQueue instead of a PathFinder searches on the job system: the agent
+// keeps its old way (or waits) until the search comes back.
 
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
 #include <teserra/scene/flow_field.hpp>
 #include <teserra/scene/path_finder.hpp>
+#include <teserra/scene/path_queue.hpp>
 
 #include <span>
 #include <vector>
@@ -73,7 +77,14 @@ public:
     /// reaches the end within `deltaSeconds`, so the agent does not overshoot it. Zero when Idle, Arrived or
     /// Unreachable.
     Vec2 update(PathFinder& finder, const NavGrid& grid, Vec2 position, f32 speed, f32 deltaSeconds);
+    /// Like update() with a PathFinder, but a search is asked of `queue` and the follower keeps its old way
+    /// meanwhile (or stands still, with none) until a later queue.update() finishes it; the way then starts
+    /// from where the agent was when it asked. Call it between the queue's updates, every frame, so no result
+    /// expires unread; one that does is asked for again. One follower uses one queue.
+    Vec2 update(PathQueue& queue, const NavGrid& grid, Vec2 position, f32 speed, f32 deltaSeconds);
 
+    /// Whether a search asked of a PathQueue has not come back yet.
+    [[nodiscard]] bool searching() const noexcept { return m_ticket != PathTicket{}; }
     /// Where the follower is: Idle, Following, Arrived or Unreachable.
     [[nodiscard]] PathStatus status() const noexcept { return m_status; }
     /// The target given to setTarget(); meaningless while Idle.
@@ -92,7 +103,12 @@ public:
 private:
     // Whether update() at `position` must search before it steers.
     [[nodiscard]] bool needsSearch(const NavGrid& grid, Vec2 position) const;
-    void search(PathFinder& finder, const NavGrid& grid, Vec2 position);
+    // Notes a search of the current target on `grid` as made.
+    void startSearch(const NavGrid& grid) noexcept;
+    // Takes the way of a finished search, or its failure.
+    void takeWay(bool found) noexcept;
+    // The velocity toward the next waypoint (update()'s), once the way is known.
+    [[nodiscard]] Vec2 steer(Vec2 position, f32 speed, f32 deltaSeconds);
 
     PathFollowParams m_params;
     std::vector<Vec2> m_waypoints;
@@ -104,6 +120,8 @@ private:
     f32 m_sinceSearch = 0.0F;
     u32 m_searches = 0;
     PathStatus m_status = PathStatus::Idle;
+    // The search asked of a PathQueue, until it comes back.
+    PathTicket m_ticket{};
     // A target from setTarget() that no search has seen yet.
     bool m_newTarget = false;
 };

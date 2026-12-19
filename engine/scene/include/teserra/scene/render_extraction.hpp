@@ -20,6 +20,18 @@
 
 namespace teserra::scene {
 
+/// A chunk of the tilemap layer being extracted (RenderExtraction::chunkOrder).
+struct ExtractedChunk {
+    /// Its chunk coordinate (chunkOf()).
+    IVec2 coord{0};
+    /// Its tiles, in the layer.
+    const TilemapChunk* chunk = nullptr;
+    /// Its mesh, once a view sees it; nullptr while it is culled.
+    const renderer::ChunkMesh* mesh = nullptr;
+    /// How many of the mesh's quads are in the packet so far.
+    u32 quadsInPacket = 0;
+};
+
 /// The render data of a scene's frame; a resource of every scene's World. The App sets targetSize before
 /// Extract and renders `packet` after it. The vectors keep their capacity, so a steady-state frame allocates
 /// nothing.
@@ -30,6 +42,10 @@ struct RenderExtraction {
     /// Where the render targets of cameras (Camera::target) come from, set by the App: their sizes give the
     /// views' aspect ratios. Cameras with a target are left out without it, or when their target is gone.
     const renderer::Renderer* renderer = nullptr;
+    /// Whether the scene's own effects (PostProcess: bloom, color grade, vignette, chromatic aberration and
+    /// distortion) are drawn, set by the App from its console variable `render.post` (#611). Fades and color
+    /// vision are drawn either way.
+    bool postEffects = true;
     /// The frame's views (one per Camera with a GlobalTransform) and visible sprites, refilled by every
     /// Extract. Views with the same Camera::order render in an unspecified order.
     renderer::FramePacket packet;
@@ -43,6 +59,8 @@ struct RenderExtraction {
     usize culledSprites = 0;
     /// Visible lights left out this frame because they reached no view.
     usize culledLights = 0;
+    /// Visible skinned models (SkinnedMeshRenderer) left out this frame because they were outside every view.
+    usize culledMeshes = 0;
 
     /// Where tilemap chunks are built, set by the App (its renderer's device); without one, tilemaps are not
     /// extracted.
@@ -53,6 +71,8 @@ struct RenderExtraction {
     usize builtChunks = 0;
     /// The vertices of the chunk being built; reused.
     std::vector<renderer::SpriteVertex> chunkVertices;
+    /// The chunks of the layer being extracted, in draw order; reused.
+    std::vector<ExtractedChunk> chunkOrder;
     /// The layout of the text being extracted; reused.
     renderer::TextLayout textLayout;
     /// The fonts the text being extracted is laid out in (its font and the fallbacks): what `textLayout`'s
@@ -60,6 +80,8 @@ struct RenderExtraction {
     std::vector<const renderer::Font*> fontChain;
     /// The data of `fontChain`, in the same order. Reused.
     std::vector<const renderer::FontData*> fontDataChain;
+    /// The joints' skin matrices of the model being skinned (skinningSystem()); reused.
+    std::vector<Mat4> skinMatrices;
 };
 
 /// `world` moved so that its translation's x and y are whole multiples of 1 / pixelsPerUnit.
@@ -92,7 +114,8 @@ void renderExtractionSystem(ecs::SystemContext& context);
 /// The world-space box around the quad of `sprite` drawn at `world`.
 [[nodiscard]] Aabb spriteBounds(const SpriteRenderer& sprite, const Mat4& world) noexcept;
 
-/// The world-space box around chunk `chunkCoord` of a tilemap with tiles of `tileSize` placed at `world`.
-[[nodiscard]] Aabb chunkBounds(IVec2 chunkCoord, Vec2 tileSize, const Mat4& world) noexcept;
+/// The world-space box around chunk `chunkCoord` of `map` placed at `world`: around its tiles' boxes and
+/// their art (Tilemap::tileBox(), Tilemap::tileArtBox()).
+[[nodiscard]] Aabb chunkBounds(IVec2 chunkCoord, const Tilemap& map, const Mat4& world) noexcept;
 
 } // namespace teserra::scene
