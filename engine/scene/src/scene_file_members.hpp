@@ -140,6 +140,12 @@ inline bool get(const JsonValue& value, Rect& out) {
     return ok;
 }
 
+// A member that may be missing (`out` keeps what it has), but must be valid when it is there.
+template <typename T>
+inline bool getOptional(const JsonValue& value, T& out) {
+    return !value.exists() || get(value, out);
+}
+
 // An enum by the name of its value.
 template <typename E, usize N>
 inline void putEnum(JsonWriter& json, std::string_view name, E value, E defaults,
@@ -213,7 +219,7 @@ inline bool getCurve(const JsonValue& value, std::vector<CurveKey<T>>& out) {
 }
 
 inline constexpr std::array<std::string_view, 3> kBlendNames{"Alpha", "Premultiplied", "Additive"};
-inline constexpr std::array<std::string_view, 2> kSubEmitterTriggerNames{"Birth", "Death"};
+inline constexpr std::array<std::string_view, 3> kSubEmitterTriggerNames{"Birth", "Death", "Collision"};
 inline constexpr std::array<std::string_view, 3> kAlignNames{"Left", "Center", "Right"};
 inline constexpr std::array<std::string_view, 3> kAnimationModeNames{"Loop", "Once", "PingPong"};
 inline constexpr std::array<std::string_view, 4> kOrientationNames{"Orthogonal", "Isometric", "Staggered",

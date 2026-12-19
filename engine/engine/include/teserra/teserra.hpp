@@ -151,6 +151,7 @@ using scene::kMaxShockwaves;
 using scene::NavGrid;
 using scene::Orthographic;
 using scene::Parent;
+using scene::ParticleCollision;
 using scene::ParticleEmitter;
 using scene::Perspective;
 using scene::PointLight2D;
