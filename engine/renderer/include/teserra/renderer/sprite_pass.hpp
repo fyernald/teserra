@@ -145,9 +145,10 @@ private:
                          u64 offset);
     };
     // A mesh of the packet in draw order.
-    struct OrderedMesh {
-        u64 key = 0; // drawOrderKey() of its layer and depth
-        u32 mesh = 0;
+    // A chunk or mesh of the packet and where it goes in the draw order.
+    struct OrderedDraw {
+        u64 key = 0;  // drawOrderKey() of its layer and depth
+        u32 item = 0; // its index in the packet's chunks or meshes
     };
     // What execute() prepared for the views of a frame.
     struct FrameDraws {
@@ -206,10 +207,10 @@ private:
     std::unique_ptr<Lighting2D> m_lighting;
     std::unique_ptr<GpuParticleRenderer> m_gpuParticles;
     std::vector<TextureGroup> m_textureGroups;
-    // The packet's tilemap chunks with quads, ordered by layer; reused every frame.
-    std::vector<u32> m_chunkOrder;
+    // The packet's tilemap chunks with quads, in draw order; reused every frame.
+    std::vector<OrderedDraw> m_chunkOrder;
     // The packet's meshes with triangles, in draw order; reused every frame.
-    std::vector<OrderedMesh> m_meshOrder;
+    std::vector<OrderedDraw> m_meshOrder;
     // The packet's GPU particle items with a stepped pool, ordered by layer; reused every frame.
     std::vector<u32> m_gpuParticleOrder;
     // The targets cleared this frame; reused every frame.

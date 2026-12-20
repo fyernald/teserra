@@ -206,6 +206,7 @@ struct SceneCodec<TilemapRenderer> {
         putEnum(json, "blend", value.blend, defaults.blend, kBlendNames);
         put(json, "layer", value.layer, defaults.layer);
         put(json, "layerSpacing", value.layerSpacing, defaults.layerSpacing);
+        put(json, "ySortLayers", value.ySortLayers, defaults.ySortLayers);
         put(json, "visible", value.visible, defaults.visible);
     }
 
@@ -226,8 +227,30 @@ struct SceneCodec<TilemapRenderer> {
         if (member == "layerSpacing") {
             return result(get(value, target.layerSpacing));
         }
+        if (member == "ySortLayers") {
+            return result(get(value, target.ySortLayers));
+        }
         if (member == "visible") {
             return result(get(value, target.visible));
+        }
+        return SceneMember::Unknown;
+    }
+};
+
+// ---- YSort
+// -----------------------------------------------------------------------------------------------------
+
+template <>
+struct SceneCodec<YSort> {
+    static void write(JsonWriter& json, const YSort& value, const YSort& defaults,
+                      const SceneWriteContext& /*context*/) {
+        put(json, "offset", value.offset, defaults.offset);
+    }
+
+    static SceneMember read(std::string_view member, const JsonValue& value, YSort& target,
+                            const SceneReadContext& /*context*/) {
+        if (member == "offset") {
+            return result(get(value, target.offset));
         }
         return SceneMember::Unknown;
     }
@@ -698,6 +721,7 @@ void registerRenderSceneComponents(SceneSchema& schema) {
     schema.add<renderer::Camera>();
     schema.add<SpriteRenderer>();
     schema.add<TilemapRenderer>();
+    schema.add<YSort>();
     schema.add<Tilemap>();
     schema.add<Text>();
     schema.add<TypedText>();

@@ -7,6 +7,7 @@
 #include <teserra/ecs/system_context.hpp>
 #include <teserra/renderer/sprite_vertex.hpp>
 #include <teserra/scene/accessibility.hpp>
+#include <teserra/scene/render_components.hpp>
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/skeleton.hpp>
 #include <teserra/scene/transform.hpp>
@@ -129,6 +130,9 @@ void skinningSystem(ecs::SystemContext& context) {
         Color flash = mesh.flash;
         flash.a *= flashShare;
         const std::array<u8, 4> flashBytes = renderer::unorm8(flash);
+        const YSort* const ySort = context.tryGet<const YSort>(entity);
+        const f32 sortDepth =
+            ySort != nullptr ? ySortDepth(global.matrix[3].y + ySort->offset) : mesh.sortDepth;
         const usize firstMesh = packet.meshes.size();
         const usize firstVertex = packet.meshVertices.size();
         const usize firstIndex = packet.meshIndices.size();
@@ -157,7 +161,7 @@ void skinningSystem(ecs::SystemContext& context) {
                 .texture = mesh.textures[index].get().handle(),
                 .blend = mesh.blend,
                 .layer = mesh.layer,
-                .sortDepth = mesh.sortDepth,
+                .sortDepth = sortDepth,
             });
         }
         if (packet.meshes.size() == firstMesh) {
