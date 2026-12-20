@@ -420,7 +420,6 @@ engine/engine/include/teserra/engine/app.hpp: Member windowVisible (variable) of
 engine/engine/include/teserra/engine/display_settings.hpp: Member mode (variable) of struct teserra::engine::DisplaySettings is not documented.
 engine/engine/include/teserra/engine/display_settings.hpp: Member operator==(const DisplaySettings &, const DisplaySettings &)=default (friend) of struct teserra::engine::DisplaySettings is not documented.
 engine/engine/include/teserra/engine/display_settings.hpp: Member settings (variable) of struct teserra::engine::DisplaySettingsRead is not documented.
-engine/engine/include/teserra/teserra.hpp: Member ActionKind (enumeration) of namespace teserra::prelude is not documented.
 engine/engine/include/teserra/teserra.hpp: Member IVec2 (typedef) of namespace teserra::prelude is not documented.
 engine/engine/include/teserra/teserra.hpp: Member Mat3 (typedef) of namespace teserra::prelude is not documented.
 engine/engine/include/teserra/teserra.hpp: Member Mat4 (typedef) of namespace teserra::prelude is not documented.
@@ -438,140 +437,7 @@ engine/engine/include/teserra/teserra.hpp: Member u16 (typedef) of namespace tes
 engine/engine/include/teserra/teserra.hpp: Member u32 (typedef) of namespace teserra::prelude is not documented.
 engine/engine/include/teserra/teserra.hpp: Member u64 (typedef) of namespace teserra::prelude is not documented.
 engine/engine/include/teserra/teserra.hpp: Member usize (typedef) of namespace teserra::prelude is not documented.
-engine/platform/include/teserra/platform/clock.hpp: Member Clock(Clock &&)=default (function) of class teserra::platform::Clock is not documented.
-engine/platform/include/teserra/platform/clock.hpp: Member Clock(const Clock &)=default (function) of class teserra::platform::Clock is not documented.
-engine/platform/include/teserra/platform/clock.hpp: Member ManualClock(std::chrono::nanoseconds start=std::chrono::nanoseconds{0}) noexcept (function) of class teserra::platform::ManualClock is not documented.
-engine/platform/include/teserra/platform/clock.hpp: Member operator=(Clock &&)=default (function) of class teserra::platform::Clock is not documented.
-engine/platform/include/teserra/platform/clock.hpp: Member operator=(const Clock &)=default (function) of class teserra::platform::Clock is not documented.
-engine/platform/include/teserra/platform/crash_bundle.hpp: Compound teserra::platform::CrashBundle is not documented.
-engine/platform/include/teserra/platform/crash_bundle.hpp: Compound teserra::platform::CrashBundleDesc is not documented.
-engine/platform/include/teserra/platform/crash_bundle.hpp: Member key (variable) of struct teserra::platform::CrashSessionField is not documented.
-engine/platform/include/teserra/platform/crash_bundle.hpp: Member logTailBytes (variable) of struct teserra::platform::CrashBundleDesc is not documented.
-engine/platform/include/teserra/platform/crash_bundle.hpp: Member value (variable) of struct teserra::platform::CrashSessionField is not documented.
-engine/platform/include/teserra/platform/dynamic_library.hpp: Member DynamicLibrary(DynamicLibrary &&other) noexcept (function) of class teserra::platform::DynamicLibrary is not documented.
-engine/platform/include/teserra/platform/dynamic_library.hpp: Member operator=(DynamicLibrary &&other) noexcept (function) of class teserra::platform::DynamicLibrary is not documented.
-engine/platform/include/teserra/platform/event.hpp: Member axis (variable) of struct teserra::platform::GamepadAxisMoved is not documented.
-engine/platform/include/teserra/platform/event.hpp: Member button (variable) of struct teserra::platform::GamepadButtonChanged is not documented.
-engine/platform/include/teserra/platform/event.hpp: Member button (variable) of struct teserra::platform::MouseButtonChanged is not documented.
-engine/platform/include/teserra/platform/event.hpp: Member connected (variable) of struct teserra::platform::GamepadConnectionChanged is not documented.
-engine/platform/include/teserra/platform/event.hpp: Member end() const noexcept (function) of class teserra::platform::EventQueue is not documented.
-engine/platform/include/teserra/platform/event.hpp: Member focused (variable) of struct teserra::platform::FocusChanged is not documented.
-engine/platform/include/teserra/platform/event.hpp: Member gamepad (variable) of struct teserra::platform::GamepadAxisMoved is not documented.
-engine/platform/include/teserra/platform/event.hpp: Member gamepad (variable) of struct teserra::platform::GamepadButtonChanged is not documented.
-engine/platform/include/teserra/platform/event.hpp: Member key (variable) of struct teserra::platform::KeyChanged is not documented.
-engine/platform/include/teserra/platform/event.hpp: Member operator==(const FocusChanged &, const FocusChanged &)=default (friend) of struct teserra::platform::FocusChanged is not documented.
-engine/platform/include/teserra/platform/event.hpp: Member operator==(const GamepadAxisMoved &, const GamepadAxisMoved &)=default (friend) of struct teserra::platform::GamepadAxisMoved is not documented.
-engine/platform/include/teserra/platform/event.hpp: Member operator==(const GamepadButtonChanged &, const GamepadButtonChanged &)=default (friend) of struct teserra::platform::GamepadButtonChanged is not documented.
-engine/platform/include/teserra/platform/event.hpp: Member operator==(const GamepadConnectionChanged &, const GamepadConnectionChanged &)=default (friend) of struct teserra::platform::GamepadConnectionChanged is not documented.
-engine/platform/include/teserra/platform/event.hpp: Member operator==(const KeyChanged &, const KeyChanged &)=default (friend) of struct teserra::platform::KeyChanged is not documented.
-engine/platform/include/teserra/platform/event.hpp: Member operator==(const MouseButtonChanged &, const MouseButtonChanged &)=default (friend) of struct teserra::platform::MouseButtonChanged is not documented.
-engine/platform/include/teserra/platform/event.hpp: Member operator==(const MouseMoved &, const MouseMoved &)=default (friend) of struct teserra::platform::MouseMoved is not documented.
-engine/platform/include/teserra/platform/event.hpp: Member operator==(const MouseScrolled &, const MouseScrolled &)=default (friend) of struct teserra::platform::MouseScrolled is not documented.
-engine/platform/include/teserra/platform/event.hpp: Member operator==(const TextEntered &, const TextEntered &)=default (friend) of struct teserra::platform::TextEntered is not documented.
-engine/platform/include/teserra/platform/event.hpp: Member operator==(const WindowCloseRequested &, const WindowCloseRequested &)=default (friend) of struct teserra::platform::WindowCloseRequested is not documented.
-engine/platform/include/teserra/platform/event.hpp: Member operator==(const WindowResized &, const WindowResized &)=default (friend) of struct teserra::platform::WindowResized is not documented.
-engine/platform/include/teserra/platform/event.hpp: Member size() const noexcept (function) of class teserra::platform::EventQueue is not documented.
-engine/platform/include/teserra/platform/file_system.hpp: Member FileSystem(FileSystem &&)=default (function) of class teserra::platform::FileSystem is not documented.
-engine/platform/include/teserra/platform/file_system.hpp: Member FileSystem(const FileSystem &)=default (function) of class teserra::platform::FileSystem is not documented.
-engine/platform/include/teserra/platform/file_system.hpp: Member modified (variable) of struct teserra::platform::FileStamp is not documented.
-engine/platform/include/teserra/platform/file_system.hpp: Member operator=(FileSystem &&)=default (function) of class teserra::platform::FileSystem is not documented.
-engine/platform/include/teserra/platform/file_system.hpp: Member operator=(const FileSystem &)=default (function) of class teserra::platform::FileSystem is not documented.
-engine/platform/include/teserra/platform/file_system.hpp: Member operator==(const FileStamp &, const FileStamp &)=default (friend) of struct teserra::platform::FileStamp is not documented.
-engine/platform/include/teserra/platform/file_system.hpp: Member size (variable) of struct teserra::platform::FileStamp is not documented.
-engine/platform/include/teserra/platform/fixed_step_accumulator.hpp: Member kDefaultMaxStepsPerFrame (variable) of class teserra::platform::FixedStepAccumulator is not documented.
-engine/platform/include/teserra/platform/fixed_step_accumulator.hpp: Member maxStepsPerFrame() const noexcept (function) of class teserra::platform::FixedStepAccumulator is not documented.
-engine/platform/include/teserra/platform/fixed_step_accumulator.hpp: Member step() const noexcept (function) of class teserra::platform::FixedStepAccumulator is not documented.
-engine/platform/include/teserra/platform/fixed_step_accumulator.hpp: Member stepSeconds() const noexcept (function) of class teserra::platform::FixedStepAccumulator is not documented.
-engine/platform/include/teserra/platform/frame_timer.hpp: Member deltaSeconds() const noexcept (function) of class teserra::platform::FrameTimer is not documented.
-engine/platform/include/teserra/platform/input.hpp: Member gamepadDeadzones() const noexcept (function) of class teserra::platform::Input is not documented.
-engine/platform/include/teserra/platform/input.hpp: Member gamepadDeadzones() const noexcept (function) of class teserra::prelude::Input is not documented.
-engine/platform/include/teserra/platform/input.hpp: Member isDown(MouseButton button) const (function) of class teserra::platform::Input is not documented.
-engine/platform/include/teserra/platform/input.hpp: Member isDown(MouseButton button) const (function) of class teserra::prelude::Input is not documented.
-engine/platform/include/teserra/platform/input.hpp: Member isDown(u32 gamepad, GamepadButton button) const (function) of class teserra::platform::Input is not documented.
-engine/platform/include/teserra/platform/input.hpp: Member isDown(u32 gamepad, GamepadButton button) const (function) of class teserra::prelude::Input is not documented.
 engine/platform/include/teserra/platform/input.hpp: Member operator==(const GamepadDeadzones &, const GamepadDeadzones &)=default (friend) of struct teserra::platform::GamepadDeadzones is not documented.
-engine/platform/include/teserra/platform/input.hpp: Member wasPressed(MouseButton button) const (function) of class teserra::platform::Input is not documented.
-engine/platform/include/teserra/platform/input.hpp: Member wasPressed(MouseButton button) const (function) of class teserra::prelude::Input is not documented.
-engine/platform/include/teserra/platform/input.hpp: Member wasReleased(MouseButton button) const (function) of class teserra::platform::Input is not documented.
-engine/platform/include/teserra/platform/input.hpp: Member wasReleased(MouseButton button) const (function) of class teserra::prelude::Input is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member ActionKind (enumeration) of namespace teserra::platform is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member addAxis(std::string name, std::vector< AxisSource > sources={}) (function) of class teserra::platform::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member addAxis(std::string name, std::vector< AxisSource > sources={}) (function) of class teserra::prelude::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member addAxis2D(std::string name, std::vector< Axis2DSource > sources={}) (function) of class teserra::platform::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member addAxis2D(std::string name, std::vector< Axis2DSource > sources={}) (function) of class teserra::prelude::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member axis (variable) of struct teserra::platform::AxisHalf is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member axis (variable) of struct teserra::prelude::AxisHalf is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member behavior(ActionId id) const (function) of class teserra::platform::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member behavior(ActionId id) const (function) of class teserra::prelude::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member bind(ActionId id, const Axis2DSource &source) (function) of class teserra::platform::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member bind(ActionId id, const Axis2DSource &source) (function) of class teserra::prelude::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member bind(ActionId id, const AxisSource &source) (function) of class teserra::platform::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member bind(ActionId id, const AxisSource &source) (function) of class teserra::prelude::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member definition(ActionId id) const (function) of class teserra::platform::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member definition(ActionId id) const (function) of class teserra::prelude::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member down (variable) of struct teserra::platform::Axis2DKeys is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member down (variable) of struct teserra::prelude::Axis2DKeys is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member gamepad() const noexcept (function) of class teserra::platform::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member gamepad() const noexcept (function) of class teserra::prelude::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member index (variable) of struct teserra::platform::ActionId is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member index (variable) of struct teserra::prelude::ActionId is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member isDown(ActionId id) const (function) of class teserra::platform::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member isDown(ActionId id) const (function) of class teserra::prelude::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member isDown(std::string_view name) const (function) of class teserra::platform::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member isDown(std::string_view name) const (function) of class teserra::prelude::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member isNull() const noexcept (function) of struct teserra::platform::ActionId is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member isNull() const noexcept (function) of struct teserra::prelude::ActionId is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member kind (variable) of struct teserra::platform::ActionDefinition is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member left (variable) of struct teserra::platform::Axis2DKeys is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member left (variable) of struct teserra::prelude::Axis2DKeys is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member name (variable) of struct teserra::platform::ActionDefinition is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member negative (variable) of struct teserra::platform::AxisSource is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member negative (variable) of struct teserra::prelude::AxisSource is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member operator==(const ActionId &, const ActionId &)=default (friend) of struct teserra::platform::ActionId is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member operator==(const ActionId &, const ActionId &)=default (friend) of struct teserra::prelude::ActionId is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member operator==(const Axis2DKeys &, const Axis2DKeys &)=default (friend) of struct teserra::platform::Axis2DKeys is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member operator==(const Axis2DKeys &, const Axis2DKeys &)=default (friend) of struct teserra::prelude::Axis2DKeys is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member operator==(const AxisHalf &, const AxisHalf &)=default (friend) of struct teserra::platform::AxisHalf is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member operator==(const AxisHalf &, const AxisHalf &)=default (friend) of struct teserra::prelude::AxisHalf is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member operator==(const AxisSource &, const AxisSource &)=default (friend) of struct teserra::platform::AxisSource is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member operator==(const AxisSource &, const AxisSource &)=default (friend) of struct teserra::prelude::AxisSource is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member operator==(const ButtonBehavior &, const ButtonBehavior &)=default (friend) of struct teserra::platform::ButtonBehavior is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member positive (variable) of struct teserra::platform::AxisHalf is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member positive (variable) of struct teserra::platform::AxisSource is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member positive (variable) of struct teserra::prelude::AxisHalf is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member positive (variable) of struct teserra::prelude::AxisSource is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member right (variable) of struct teserra::platform::Axis2DKeys is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member right (variable) of struct teserra::prelude::Axis2DKeys is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member size() const noexcept (function) of class teserra::platform::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member size() const noexcept (function) of class teserra::prelude::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member state(ActionId id) const (function) of class teserra::platform::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member state(ActionId id) const (function) of class teserra::prelude::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member unbind(ActionId id, const Axis2DSource &source) (function) of class teserra::platform::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member unbind(ActionId id, const Axis2DSource &source) (function) of class teserra::prelude::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member unbind(ActionId id, const AxisSource &source) (function) of class teserra::platform::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member unbind(ActionId id, const AxisSource &source) (function) of class teserra::prelude::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member up (variable) of struct teserra::platform::Axis2DKeys is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member up (variable) of struct teserra::prelude::Axis2DKeys is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member value(ActionId id) const (function) of class teserra::platform::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member value(ActionId id) const (function) of class teserra::prelude::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member value(std::string_view name) const (function) of class teserra::platform::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member value(std::string_view name) const (function) of class teserra::prelude::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member vector(ActionId id) const (function) of class teserra::platform::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member vector(ActionId id) const (function) of class teserra::prelude::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member vector(std::string_view name) const (function) of class teserra::platform::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member vector(std::string_view name) const (function) of class teserra::prelude::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member wasPressed(ActionId id) const (function) of class teserra::platform::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member wasPressed(ActionId id) const (function) of class teserra::prelude::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member wasPressed(std::string_view name) const (function) of class teserra::platform::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member wasPressed(std::string_view name) const (function) of class teserra::prelude::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member wasReleased(ActionId id) const (function) of class teserra::platform::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member wasReleased(ActionId id) const (function) of class teserra::prelude::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member wasReleased(std::string_view name) const (function) of class teserra::platform::InputActions is not documented.
-engine/platform/include/teserra/platform/input_actions.hpp: Member wasReleased(std::string_view name) const (function) of class teserra::prelude::InputActions is not documented.
-engine/platform/include/teserra/platform/opengl_context.hpp: Member OpenGlContext(OpenGlContext &&)=default (function) of class teserra::platform::OpenGlContext is not documented.
-engine/platform/include/teserra/platform/opengl_context.hpp: Member OpenGlContext(const OpenGlContext &)=default (function) of class teserra::platform::OpenGlContext is not documented.
-engine/platform/include/teserra/platform/opengl_context.hpp: Member operator=(OpenGlContext &&)=default (function) of class teserra::platform::OpenGlContext is not documented.
-engine/platform/include/teserra/platform/opengl_context.hpp: Member operator=(const OpenGlContext &)=default (function) of class teserra::platform::OpenGlContext is not documented.
 engine/platform/include/teserra/platform/replay.hpp: Compound teserra::platform::Replay is not documented.
 engine/platform/include/teserra/platform/replay.hpp: Member ReplayPlayer(Replay replay) (function) of class teserra::platform::ReplayPlayer is not documented.
 engine/platform/include/teserra/platform/replay.hpp: Member ReplayRecorder(ReplayHeader header) (function) of class teserra::platform::ReplayRecorder is not documented.
@@ -586,32 +452,6 @@ engine/platform/include/teserra/platform/replay.hpp: Member operator==(const Rep
 engine/platform/include/teserra/platform/replay.hpp: Member operator==(const ReplayFrame &, const ReplayFrame &)=default (friend) of struct teserra::platform::ReplayFrame is not documented.
 engine/platform/include/teserra/platform/replay.hpp: Member operator==(const ReplayHeader &, const ReplayHeader &)=default (friend) of struct teserra::platform::ReplayHeader is not documented.
 engine/platform/include/teserra/platform/replay.hpp: Member replay() const noexcept (function) of class teserra::platform::ReplayRecorder is not documented.
-engine/platform/include/teserra/platform/window.hpp: Member Kind (enumeration) of struct teserra::platform::NativeWindowHandle is not documented.
-engine/platform/include/teserra/platform/window.hpp: Member Window(Window &&)=default (function) of class teserra::platform::Window is not documented.
-engine/platform/include/teserra/platform/window.hpp: Member Window(const Window &)=default (function) of class teserra::platform::Window is not documented.
-engine/platform/include/teserra/platform/window.hpp: Member cursorMode() const (function) of class teserra::platform::Window is not documented.
-engine/platform/include/teserra/platform/window.hpp: Member display (variable) of struct teserra::platform::NativeWindowHandle is not documented.
-engine/platform/include/teserra/platform/window.hpp: Member graphicsApi (variable) of struct teserra::platform::WindowDesc is not documented.
-engine/platform/include/teserra/platform/window.hpp: Member isAlwaysOnTop() const (function) of class teserra::platform::Window is not documented.
-engine/platform/include/teserra/platform/window.hpp: Member isFocused() const =0 (function) of class teserra::platform::Window is not documented.
-engine/platform/include/teserra/platform/window.hpp: Member isMaximized() const (function) of class teserra::platform::Window is not documented.
-engine/platform/include/teserra/platform/window.hpp: Member isMinimized() const (function) of class teserra::platform::Window is not documented.
-engine/platform/include/teserra/platform/window.hpp: Member kind (variable) of struct teserra::platform::NativeWindowHandle is not documented.
-engine/platform/include/teserra/platform/window.hpp: Member maximize() (function) of class teserra::platform::Window is not documented.
-engine/platform/include/teserra/platform/window.hpp: Member minimize() (function) of class teserra::platform::Window is not documented.
-engine/platform/include/teserra/platform/window.hpp: Member modeOptions (variable) of struct teserra::platform::WindowDesc is not documented.
-engine/platform/include/teserra/platform/window.hpp: Member nativeHandle() const =0 (function) of class teserra::platform::Window is not documented.
-engine/platform/include/teserra/platform/window.hpp: Member operator=(Window &&)=default (function) of class teserra::platform::Window is not documented.
-engine/platform/include/teserra/platform/window.hpp: Member operator=(const Window &)=default (function) of class teserra::platform::Window is not documented.
-engine/platform/include/teserra/platform/window.hpp: Member operator==(const VideoMode &, const VideoMode &)=default (friend) of struct teserra::platform::VideoMode is not documented.
-engine/platform/include/teserra/platform/window.hpp: Member primary (variable) of struct teserra::platform::MonitorInfo is not documented.
-engine/platform/include/teserra/platform/window.hpp: Member resizable (variable) of struct teserra::platform::WindowDesc is not documented.
-engine/platform/include/teserra/platform/window.hpp: Member rgba (variable) of struct teserra::platform::WindowImage is not documented.
-engine/platform/include/teserra/platform/window.hpp: Member setPosition(IVec2 position) (function) of class teserra::platform::Window is not documented.
-engine/platform/include/teserra/platform/window.hpp: Member size (variable) of struct teserra::platform::VideoMode is not documented.
-engine/platform/include/teserra/platform/window.hpp: Member size (variable) of struct teserra::platform::WindowImage is not documented.
-engine/platform/include/teserra/platform/window.hpp: Member title (variable) of struct teserra::platform::WindowDesc is not documented.
-engine/platform/include/teserra/platform/window.hpp: Member window (variable) of struct teserra::platform::NativeWindowHandle is not documented.
 engine/renderer/include/teserra/renderer/animation_clip.hpp: Member fps (variable) of struct teserra::prelude::AnimationClip is not documented.
 engine/renderer/include/teserra/renderer/animation_clip.hpp: Member fps (variable) of struct teserra::renderer::AnimationClip is not documented.
 engine/renderer/include/teserra/renderer/animation_clip.hpp: Member mode (variable) of struct teserra::prelude::AnimationClip is not documented.
