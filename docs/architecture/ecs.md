@@ -525,7 +525,9 @@ A game that replays from a seed and recorded input needs every random choice to 
 
 - **On any number of threads:** a scene whose parallel systems keep their own random streams and add up the slices of a `parallelFor()` in slice order ends every frame in the same state without a job system and on any number of workers; the rules and the test are in [threading.md](threading.md#parallel-systems).
 
-Playtest bots and a per-frame state hash are the next slices of #605.
+- **State hashes** (`<teserra/scene/state_hash.hpp>`, #605). A replay that does not repeat needs to say where it went wrong, not only that the end differs. A `StateHasher` lists what makes a scene's simulation and how to hash it: `add<T>(name, fields)` for a component (each entity that has one, in index order, adds its index, its generation and the fields the function adds) and `addResource<T>(name, fields)` for a resource. `StateHasher::builtIn()` covers every `Transform` and the scene's `Random`; a game adds its own (health, score, an enemy's state) with a function that adds the fields that matter, leaving out caches and what only drawing reads. `StateHash` is FNV-1a over little-endian bytes, with floats by value (-0 as 0, every NaN as one), so a hash is the same on every platform. `App::stateHasher()` is the App's: with `--record` the hashes of the active scene at the end of each frame's PostUpdate go into the replay with their names (format version 3; older files play without), and with `--replay` they are compared frame by frame. The first frame whose hashes differ is logged as an error that names the frame and the first component or resource that differs (`firstDifference()`), and is kept in `App::replayDrift()`, for a test that plays a recorded run and asserts that it repeats. A replay that hashes other names than the game does is played without comparing, with a warning.
+
+Playtest bots are the next slice of #605.
 
 ## Roadmap: from simple and correct to benchmarked and optimized
 
