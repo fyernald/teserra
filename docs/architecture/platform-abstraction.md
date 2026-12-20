@@ -117,6 +117,7 @@ classDiagram
   - **Errors** name the path (and the symbol): `InvalidArgument` (an empty path or name, or a library that is not open), `NotFound` (the library or one it needs, or the symbol), `AccessDenied`, `InvalidData` (not a library this program can load; Windows only, Linux reports it as `IoFailure` with the loader's text), `IoFailure`.
   - **OS-specific** are only `openLibrary`, `findSymbol` and `closeLibrary` (`src/common/dynamic_library_os.hpp`), in `src/windows/dynamic_library_windows.cpp` and `src/posix/dynamic_library_posix.cpp`; arguments, ownership and moving are portable (`src/common/dynamic_library.cpp`). Functions to export from a library need C linkage (`extern "C"`) so that their names are not decorated.
   - **Not yet:** unloading and reloading a library while its code runs, which is the hot reload system's job.
+- **Platform services** (`<teserra/platform/services.hpp>`, #608): achievements, stats, rich presence and the overlay of a store or chat client behind one interface; see [Platform services](#platform-services).
 - **`systemInfo()`** (`<teserra/platform/system_info.hpp>`, #575) tells the machine: `osName`, `cpuName`, `logicalCores` and `memoryBytes`, read once and cached; see [System information](#system-information).
 - **Threading:** use `std::thread`/`std::jthread`, `std::mutex`, `std::atomic`, `std::condition_variable` directly. The platform layer adds only `setCurrentThreadName()`. All window and event functions must be called on the main thread (asserted in debug builds).
 
@@ -183,6 +184,17 @@ The bundle is plain files on purpose: the upload, a bug report attachment or a l
 | Memory | `GlobalMemoryStatusEx` | `MemTotal` of `/proc/meminfo` |
 
 The parsers of the Linux files are portable functions (`src/common/system_info.cpp`) with tests on sample text that run on every OS; only the OS calls are in `src/windows/system_info_windows.cpp` and `src/linux/system_info_linux.cpp`. The GPU and its driver come from the RHI device, not from here.
+
+## Platform services
+
+`<teserra/platform/services.hpp>` (#608, [ADR-0046](../adr/0046-platform-services.md)) is what a store or a chat client gives a game, behind one interface, so that a game is written once and runs with any of them or none.
+
+- **`Services`** is an interface of pure virtual functions in small parts: lifetime (`name()`, `status()` `Offline` or `Connected`, `update()` once a frame, `pollEvents()`), the player (`user()`, `deviceKind()`, `isOverlayActive()`), achievements (`unlockAchievement()`, `clearAchievement()`, `isAchievementUnlocked()`), stats (`setStat()` with an `i32` or `f32`, `stat()`, `storeStats()`) and presence (`setPresence(Presence)`, `clearPresence()`). Ids are the store's own strings. An implementation answers a part its service lacks with a no-op or an empty query, and no call fails, so a game never branches on the store. Events are `OverlayChanged` and `ServiceStatusChanged`. Main thread only.
+- **`Presence`** holds what stores and chat clients show: two lines (`state`, `details`), start and end times in Unix seconds, a large and a small image key with tooltips, and a party size and maximum. Each service sends what it supports.
+- **`NullServices`** is no service: offline, every call does nothing, every query is empty.
+- **`FakeServices`** keeps achievements, stats and the presence in memory and records every call as text (`"unlockAchievement ACH_WIN"`, `"setStat goblins 12"`), for tests and for running a game's achievement logic without a store. A test sets its user and device and raises the overlay and status events; while it is offline, calls do nothing.
+- **`ServiceSet`** holds several services and forwards every call to each, in the order they were added, so one `setPresence()` reaches every client that shows presence. A query answers with the first service that knows (`isAchievementUnlocked()` from the first service that has achievements), `status()` is `Connected` when any service is, and `isOverlayActive()` when any overlay is open. With none it behaves as `NullServices`.
+- **Not yet:** the Steam implementation, loaded at run time through Steam's flat C interface; the App's `services()`, an achievements file and the overlay pause; Discord presence (#609). ADR-0046 lists the order.
 
 ## Selection mechanism
 
