@@ -90,7 +90,6 @@ engine/assets/include/teserra/assets/tiled.hpp: Member value (variable) of struc
 engine/assets/include/teserra/assets/tiled.hpp: Member visible (variable) of struct teserra::assets::TiledObject is not documented.
 engine/assets/include/teserra/assets/tiled.hpp: Member visible (variable) of struct teserra::assets::TiledObjectLayer is not documented.
 engine/assets/include/teserra/assets/tiled.hpp: Member visible (variable) of struct teserra::assets::TiledTileLayer is not documented.
-engine/core/include/teserra/core/assert.hpp: Member TESERRA_DETAIL_ASSERT_CHECK(assertKind, condition, text,...) (macro definition) of file assert.hpp is not documented.
 engine/core/include/teserra/core/assert.hpp: Member kind (variable) of struct teserra::AssertInfo is not documented.
 engine/core/include/teserra/core/assert.hpp: Member location (variable) of struct teserra::AssertInfo is not documented.
 engine/core/include/teserra/core/config.hpp: Member TESERRA_CPLUSPLUS (macro definition) of file config.hpp is not documented.
@@ -113,20 +112,6 @@ engine/core/include/teserra/core/handle_pool.hpp: Member get(HandleType handle) 
 engine/core/include/teserra/core/handle_pool.hpp: Member tryGet(HandleType handle) const noexcept (function) of class teserra::HandlePool is not documented.
 engine/core/include/teserra/core/job_system.hpp: Compound teserra::JobSystemConfig is not documented.
 engine/core/include/teserra/core/log.hpp: Member CallbackSink(CallbackSink &&other) noexcept (function) of class teserra::log::CallbackSink is not documented.
-engine/core/include/teserra/core/log.hpp: Member TESERRA_DETAIL_LOG_AT(levelValue, logLevel, category,...) (macro definition) of file log.hpp is not documented.
-engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_CRITICAL(category,...) (macro definition) of file log.hpp is not documented.
-engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_DEBUG(category,...) (macro definition) of file log.hpp is not documented.
-engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_ERROR(category,...) (macro definition) of file log.hpp is not documented.
-engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_INFO(category,...) (macro definition) of file log.hpp is not documented.
-engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_LEVEL_CRITICAL (macro definition) of file log.hpp is not documented.
-engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_LEVEL_DEBUG (macro definition) of file log.hpp is not documented.
-engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_LEVEL_ERROR (macro definition) of file log.hpp is not documented.
-engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_LEVEL_INFO (macro definition) of file log.hpp is not documented.
-engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_LEVEL_MIN (macro definition) of file log.hpp is not documented.
-engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_LEVEL_OFF (macro definition) of file log.hpp is not documented.
-engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_LEVEL_TRACE (macro definition) of file log.hpp is not documented.
-engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_LEVEL_WARN (macro definition) of file log.hpp is not documented.
-engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_WARN(category,...) (macro definition) of file log.hpp is not documented.
 engine/core/include/teserra/core/log.hpp: Member category (variable) of struct teserra::log::LogRecord is not documented.
 engine/core/include/teserra/core/log.hpp: Member categoryName (variable) of struct teserra::log::LogRecord is not documented.
 engine/core/include/teserra/core/log.hpp: Member level (variable) of struct teserra::log::LogRecord is not documented.
@@ -170,24 +155,6 @@ engine/core/include/teserra/core/math.hpp: Member r (variable) of struct teserra
 engine/core/include/teserra/core/math.hpp: Member r (variable) of struct teserra::prelude::Color is not documented.
 engine/core/include/teserra/core/math.hpp: Member size (variable) of struct teserra::Rect is not documented.
 engine/core/include/teserra/core/math.hpp: Member size (variable) of struct teserra::prelude::Rect is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_DETAIL_ENGINE_SCOPE(name) (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_DETAIL_ENGINE_SCOPE_DYNAMIC(name) (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_DETAIL_ENGINE_THREAD_NAME(name) (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_DETAIL_TRACY_FUNCTION() (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_DETAIL_TRACY_SCOPE(name) (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_DETAIL_TRACY_SCOPE_DYNAMIC(name) (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_DETAIL_TRACY_THREAD_NAME(name) (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_DETAIL_VSYNC_WAIT_NAME (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_PROFILE_ALLOC(ptr, size) (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_PROFILE_CONCAT(a, b) (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_PROFILE_CONCAT_INNER(a, b) (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_PROFILE_FRAME_MARK() (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_PROFILE_FREE(ptr) (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_PROFILE_FUNCTION() (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_PROFILE_SCOPE(name) (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_PROFILE_SCOPE_DYNAMIC(name) (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_PROFILE_THREAD_NAME(name) (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_PROFILE_VSYNC_WAIT() (macro definition) of file profile.hpp is not documented.
 engine/core/include/teserra/core/profiler.hpp: Compound teserra::ProfilerConfig is not documented.
 engine/core/include/teserra/core/profiler.hpp: Member beginZone() noexcept (function) of class teserra::Profiler is not documented.
 engine/core/include/teserra/core/profiler.hpp: Member durationNs() const noexcept (function) of struct teserra::ProfileFrame is not documented.
@@ -209,9 +176,6 @@ engine/core/include/teserra/core/random.hpp: Member state() const noexcept (func
 engine/core/include/teserra/core/random.hpp: Member words (variable) of struct teserra::RandomState is not documented.
 engine/core/include/teserra/core/result.hpp: Compound std::formatter< teserra::ErrorCode > is not documented.
 engine/core/include/teserra/core/result.hpp: Compound std::formatter< teserra::Module > is not documented.
-engine/core/include/teserra/core/result.hpp: Member TESERRA_DETAIL_CONCAT(a, b) (macro definition) of file result.hpp is not documented.
-engine/core/include/teserra/core/result.hpp: Member TESERRA_DETAIL_CONCAT_IMPL(a, b) (macro definition) of file result.hpp is not documented.
-engine/core/include/teserra/core/result.hpp: Member TESERRA_DETAIL_TRY_RESULT (macro definition) of file result.hpp is not documented.
 engine/core/include/teserra/core/result.hpp: Member code (variable) of struct teserra::Error is not documented.
 engine/core/include/teserra/core/result.hpp: Member format(const teserra::Error &error, std::format_context &context) const (function) of struct std::formatter< teserra::Error > is not documented.
 engine/core/include/teserra/core/result.hpp: Member format(teserra::ErrorCode code, std::format_context &context) const (function) of struct std::formatter< teserra::ErrorCode > is not documented.
@@ -652,7 +616,6 @@ engine/renderer/include/teserra/renderer/chunk_mesh_cache.hpp: Member owner (var
 engine/renderer/include/teserra/renderer/chunk_mesh_cache.hpp: Member quadCount (variable) of struct teserra::renderer::ChunkMesh is not documented.
 engine/renderer/include/teserra/renderer/chunk_mesh_cache.hpp: Member scope (variable) of struct teserra::renderer::ChunkMeshKey is not documented.
 engine/renderer/include/teserra/renderer/chunk_mesh_cache.hpp: Member vertexBuffer (variable) of struct teserra::renderer::ChunkMesh is not documented.
-engine/renderer/include/teserra/renderer/debug_draw.hpp: Member TESERRA_WITH_DEBUG_DRAW (macro definition) of file debug_draw.hpp is not documented.
 engine/renderer/include/teserra/renderer/debug_draw.hpp: Member color (variable) of struct teserra::renderer::DebugVertex is not documented.
 engine/renderer/include/teserra/renderer/debug_draw.hpp: Member isEnabled() const noexcept (function) of class teserra::prelude::DebugDrawList is not documented.
 engine/renderer/include/teserra/renderer/debug_draw.hpp: Member isEnabled() const noexcept (function) of class teserra::renderer::DebugDrawList is not documented.
