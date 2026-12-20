@@ -27,9 +27,9 @@ struct Viewport {
     f32 width = 0.0F;
     /// The height in pixels.
     f32 height = 0.0F;
-    /// The depth that maps to 0.
+    /// The depth that the clip depth 0 maps to.
     f32 minDepth = 0.0F;
-    /// The depth that maps to 1.
+    /// The depth that the clip depth 1 maps to.
     f32 maxDepth = 1.0F;
 };
 
