@@ -1,6 +1,7 @@
 // Steam as a platform service (ADR-0046, #608), against fake_steam_api.cpp: a library with the Steam API's
-// flat functions, loaded like the real one. The engine starts Steam with the app id in the environment, waits
-// for the player's stats before it writes any, reads the overlay from manual dispatch and shuts Steam down.
+// flat functions, loaded like the real one. The engine starts Steam, waits for the player's stats before it
+// writes any, reads the overlay from manual dispatch and shuts Steam down. Setting the app id in the
+// environment is tested per OS (environment_*_test.cpp).
 
 #include <teserra/platform/steam_services.hpp>
 
@@ -103,15 +104,14 @@ TEST_CASE("Steam: the library's file name is the one the SDK ships for this OS",
     CHECK((name == "steam_api64.dll" || name == "libsteam_api.so"));
 }
 
-TEST_CASE("Steam: starts with the app id in the environment, and shuts down when destroyed",
-          "[platform][services][steam]") {
+TEST_CASE("Steam: starts with an app id, and shuts down when destroyed", "[platform][services][steam]") {
     const FakeSteam fake;
     {
         const std::unique_ptr<Services> steam = openOrFail(480);
         CHECK(steam->name() == "steam");
         CHECK(steam->status() == ServiceStatus::Connected);
         CHECK(fake.calls() ==
-              std::vector<std::string>{"InitFlat 480", "ManualDispatch_Init", "RequestCurrentStats"});
+              std::vector<std::string>{"InitFlat", "ManualDispatch_Init", "RequestCurrentStats"});
     }
     CHECK(fake.calls().back() == "Shutdown");
 }
@@ -199,8 +199,7 @@ TEST_CASE("Steam: a Steam that does not start is an error with its reason", "[pl
     REQUIRE_FALSE(steam.has_value());
     CHECK(steam.error().code == ErrorCode::DeviceFailure);
     CHECK_THAT(steam.error().message, ContainsSubstring("Steam is not running"));
-    REQUIRE(fake.calls().size() == 1);
-    CHECK_THAT(fake.calls().front(), ContainsSubstring("InitFlat"));
+    CHECK(fake.calls() == std::vector<std::string>{"InitFlat"});
 }
 
 TEST_CASE("Steam: no library, or a library without the Steam API, is an error",
