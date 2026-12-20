@@ -25,9 +25,12 @@ namespace teserra {
 
 /// Everything needed to continue a Random where it was: for saves and replays.
 struct RandomState {
+    /// The seed the sequence started from.
     u64 seed = 1;
+    /// The four words of the generator's state.
     std::array<u64, 4> words{};
 
+    /// Whether the seed and the words are equal.
     friend bool operator==(const RandomState&, const RandomState&) = default;
 };
 
@@ -40,18 +43,22 @@ public:
 
     /// Starts the sequence of `seed` again.
     void reseed(u64 seed) noexcept;
+    /// The seed the sequence started from.
     [[nodiscard]] u64 seed() const noexcept { return m_seed; }
 
     /// A generator for the stream `id` of this seed: it depends on the seed and the id only, not on how many
     /// numbers this one has produced, so adding a random call somewhere does not change another stream.
     [[nodiscard]] Random stream(u64 id) const noexcept;
 
+    /// The state to save, to continue the sequence from where it is now.
     [[nodiscard]] RandomState state() const noexcept { return {.seed = m_seed, .words = m_words}; }
+    /// Continues the sequence of a state that state() gave: the next numbers are the ones it would have given.
     void setState(const RandomState& state) noexcept {
         m_seed = state.seed;
         m_words = state.words;
     }
 
+    /// The next 64 random bits.
     [[nodiscard]] u64 nextU64() noexcept;
     /// The high 32 bits of nextU64(), which are the better ones.
     [[nodiscard]] u32 nextU32() noexcept { return static_cast<u32>(nextU64() >> 32U); }
