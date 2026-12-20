@@ -192,8 +192,10 @@ jobs:
           gh cache list --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key "$PREFIX" --limit 100 --json id,key \
             --jq ".[] | select(.key != \"$KEY\") | .id" | xargs -r -n1 gh cache delete --repo "$GITHUB_REPOSITORY"
 
-      # The matcher turns Catch2's "file(line): FAILED:" lines into annotations on the source line.
+      # The matcher turns Catch2's "file(line): FAILED:" lines into annotations on the source line. windows-msvc runs
+      # the suite once, in its GPU step on llvmpipe, as the Linux jobs do (#874); here the GPU tests would only skip.
       - name: Test
+        if: matrix.name != 'windows-msvc'
         run: |
           echo "::add-matcher::.github/problem-matchers/catch2.json"
           ctest --preset ${{ matrix.preset }}
