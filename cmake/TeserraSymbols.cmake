@@ -12,8 +12,12 @@ if(NOT TESERRA_RELEASE_SYMBOLS)
 endif()
 
 if(MSVC)
-    # /Zi for Release as well; CMake's default (CMP0141) only has it for Debug and RelWithDebInfo.
-    set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,RelWithDebInfo,Release>:ProgramDatabase>")
+    # /Zi for Release as well; CMake's default (CMP0141) only has it for Debug and RelWithDebInfo. A build that
+    # chose a format keeps it: a compiler cache such as sccache needs Embedded (/Z7), which the linker turns into
+    # the same PDBs.
+    if(NOT DEFINED CMAKE_MSVC_DEBUG_INFORMATION_FORMAT)
+        set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<$<CONFIG:Debug,RelWithDebInfo,Release>:ProgramDatabase>")
+    endif()
     # /DEBUG alone turns off /OPT:REF and /OPT:ICF, which would change the binary. /PDBALTPATH records the PDB's
     # file name only, not the build machine's path.
     add_link_options("$<$<CONFIG:Release>:/DEBUG;/OPT:REF;/OPT:ICF;/PDBALTPATH:%_PDB%>")

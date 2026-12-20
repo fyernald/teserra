@@ -76,15 +76,18 @@ jobs:
           - name: windows-msvc
             preset: ci-windows
             runner: windows-latest
+            sccache: true
     timeout-minutes: 90 # a cold vcpkg cache adds over 20 minutes to Configure
     permissions: &windows-permissions
       contents: read
       checks: write # test result annotations
+      actions: write # deletes main's older compiler caches
     env: &windows-env
       VCPKG_TRIPLET: x64-windows
       # Mesa for the GPU step (#110): pinned, and checked against the release asset's SHA-256.
       MESA_VERSION: 26.3.0
       MESA_SHA256: c505fcc77e8f63a09d7ddac086591d2f542c0698d37fc9e3094685a34d0d9991
+      SCCACHE_CACHE_SIZE: 3G
     steps: &windows-steps
       - uses: actions/checkout@v7
 
@@ -114,6 +117,7 @@ jobs:
           "VCPKG_BINARY_CACHE=$cache" >> $env:GITHUB_ENV
           "VCPKG_BINARY_SOURCES=clear;files,$cache,readwrite" >> $env:GITHUB_ENV
           "RUNNER_IMAGE=${env:ImageOS}-${env:ImageVersion}" >> $env:GITHUB_ENV
+          "SCCACHE_DIR=$(Join-Path $env:RUNNER_TEMP "sccache")" >> $env:GITHUB_ENV
 
       # Binary cache: compiled vcpkg packages, keyed by runner image (compiler version) and manifest.
       # Restore keys reuse an older cache, so a manifest change only rebuilds the packages that changed.
@@ -126,6 +130,21 @@ jobs:
           restore-keys: |
             vcpkg-${{ env.VCPKG_TRIPLET }}-
 
+      # Compiler cache (#874), in the pull request jobs only: sccache keeps the compiled objects in a directory that
+      # actions/cache restores from main's newest run, so a push compiles only the files its change reaches.
+      - name: Set up sccache
+        if: matrix.sccache
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+
+      - name: Restore compiler cache
+        if: matrix.sccache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.SCCACHE_DIR }}
+          key: sccache-${{ github.job }}-${{ env.RUNNER_IMAGE }}-${{ github.sha }}
+          restore-keys: |
+            sccache-${{ github.job }}-${{ env.RUNNER_IMAGE }}-
+
       # The setup script must recognize a machine that has everything (#210). The LLVM tools are not on the
       # runner (the checks job pins its own clang-format), so they are skipped.
       - name: Setup script check
@@ -133,8 +152,12 @@ jobs:
         shell: bash
         run: bash tools/setup/setup.sh --check --skip-llvm
 
+      # sccache cannot cache a compile that writes into a shared PDB (/Zi): with it, the debug information goes into
+      # the objects (/Z7), and the linker makes the same PDBs from them.
       - name: Configure
-        run: cmake --preset ${{ matrix.preset }}
+        run: >-
+          cmake --preset ${{ matrix.preset }}
+          ${{ matrix.sccache && '-DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded' || '' }}
 
       - name: Save vcpkg binary cache
         # A PR's cache is out of reach of other runs and pushes main's out of the 10 GB, so PRs only restore.
@@ -146,6 +169,28 @@ jobs:
 
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }}
+
+      - &save-compiler-cache
+        name: Save compiler cache
+        # Main only, after a build that passed; each save deletes main's older compiler caches of the job, so the
+        # Actions cache holds one per job next to the vcpkg caches.
+        if: matrix.sccache && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.SCCACHE_DIR }}
+          key: sccache-${{ github.job }}-${{ env.RUNNER_IMAGE }}-${{ github.sha }}
+
+      - &delete-compiler-caches
+        name: Delete older compiler caches
+        if: matrix.sccache && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREFIX: sccache-${{ github.job }}-
+          KEY: sccache-${{ github.job }}-${{ env.RUNNER_IMAGE }}-${{ github.sha }}
+        run: |
+          gh cache list --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key "$PREFIX" --limit 100 --json id,key \
+            --jq ".[] | select(.key != \"$KEY\") | .id" | xargs -r -n1 gh cache delete --repo "$GITHUB_REPOSITORY"
 
       # The matcher turns Catch2's "file(line): FAILED:" lines into annotations on the source line.
       - name: Test
@@ -328,14 +373,16 @@ jobs:
     permissions: &linux-permissions
       contents: read
       checks: write # test result annotations
+      actions: write # deletes main's older compiler caches
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-26.04, compiler: clang, cxx: clang++, tidy: true }
+          - { os: ubuntu-26.04, compiler: clang, cxx: clang++, tidy: true, sccache: true }
     env: &linux-env
       VCPKG_TRIPLET: x64-linux
       PRESET: ci-linux-${{ matrix.compiler }}
+      SCCACHE_CACHE_SIZE: 1G
     steps: &linux-steps
       # Depth 2: a PR's merge commit and its parents, so clang-tidy can compare with the base branch.
       - uses: actions/checkout@v7
@@ -364,6 +411,7 @@ jobs:
             echo "VCPKG_BINARY_SOURCES=clear;files,$cache,readwrite"
             echo "RUNNER_IMAGE=$ImageOS-$ImageVersion"
             echo "XDG_RUNTIME_DIR=$RUNNER_TEMP/xdg"
+            echo "SCCACHE_DIR=$RUNNER_TEMP/sccache"
           } >> "$GITHUB_ENV"
           mkdir -m 700 -p "$RUNNER_TEMP/xdg"
           echo "Compiler: $(${{ matrix.cxx }} --version | head -1)"
@@ -377,8 +425,24 @@ jobs:
           restore-keys: |
             vcpkg-${{ env.VCPKG_TRIPLET }}-${{ matrix.cxx }}-${{ env.RUNNER_IMAGE }}-
 
+      # The compiler cache of the Windows job.
+      - name: Set up sccache
+        if: matrix.sccache
+        uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+
+      - name: Restore compiler cache
+        if: matrix.sccache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.SCCACHE_DIR }}
+          key: sccache-${{ github.job }}-${{ env.RUNNER_IMAGE }}-${{ github.sha }}
+          restore-keys: |
+            sccache-${{ github.job }}-${{ env.RUNNER_IMAGE }}-
+
       - name: Configure
-        run: cmake --preset "$PRESET" -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
+        run: >-
+          cmake --preset "$PRESET" -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
+          ${{ matrix.sccache && '-DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache' || '' }}
 
       - name: Save vcpkg binary cache
         # A PR's cache is out of reach of other runs and pushes main's out of the 10 GB, so PRs only restore.
@@ -392,6 +456,9 @@ jobs:
       - name: Build
         id: build
         run: cmake --build --preset "$PRESET" -- -k 0
+
+      - *save-compiler-cache
+      - *delete-compiler-caches
 
       - name: Test on llvmpipe (X11)
         env:
