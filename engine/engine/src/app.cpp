@@ -11,6 +11,7 @@
 #include <teserra/engine/default_font.hpp>
 #include <teserra/platform/crash_bundle.hpp>
 #include <teserra/platform/crash_handler.hpp>
+#include <teserra/platform/steam_services.hpp>
 #include <teserra/platform/system_info.hpp>
 #include <teserra/renderer/assets.hpp>
 #include <teserra/renderer/debug_pass.hpp>
@@ -347,6 +348,7 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
     m_consoleWorkers.value = m_consoleWorkers.applied = static_cast<i32>(m_jobs->workerCount());
 
     loadDisplaySettingsFile();
+    startServices();
     m_windowedSize = m_config.windowSize;
     m_videoMode = m_config.windowModeOptions.videoMode;
 
@@ -494,6 +496,48 @@ void App::saveReplay() {
         TESERRA_LOG_ERROR(LogCategory::App, "Cannot write the replay '{}': {}", m_config.recordReplay,
                           written.error());
     }
+}
+
+void App::startServices() {
+    const ServicesSettings& settings = m_config.services;
+    if (!settings.steam) {
+        return;
+    }
+    // The library a game ships next to its executable; without it the game simply runs without Steam.
+    platform::FileSystem& files = m_platform->fileSystem();
+    const Result<std::string> directory = files.executableDirectory();
+    const std::string library =
+        directory ? *directory + "/" + std::string(platform::steamLibraryFileName()) : std::string{};
+    if (library.empty() || !files.exists(library)) {
+        if (settings.steamAppId != 0) {
+            TESERRA_LOG_INFO(LogCategory::App, "Running without Steam: no {} next to the executable",
+                             platform::steamLibraryFileName());
+        }
+        return;
+    }
+    Result<std::unique_ptr<platform::Services>> steam =
+        platform::openSteamServices({.libraryPath = library, .appId = settings.steamAppId});
+    if (!steam) {
+        TESERRA_LOG_WARN(LogCategory::App, "Running without Steam: {}", steam.error());
+        return;
+    }
+    m_services.add(std::move(*steam));
+}
+
+void App::updateServices() {
+    m_services.update();
+    m_serviceEvents.clear();
+    m_services.pollEvents(m_serviceEvents);
+    for (const platform::ServiceEvent& event : m_serviceEvents) {
+        if (const auto* overlay = std::get_if<platform::OverlayChanged>(&event); overlay && overlay->active) {
+            // The overlay takes the keyboard and the mouse: keys held under it would stay down.
+            m_input.processEvent(platform::FocusChanged{.focused = false});
+        } else if (const auto* status = std::get_if<platform::ServiceStatusChanged>(&event)) {
+            TESERRA_LOG_INFO(LogCategory::App, "{} is {}", status->service,
+                             status->status == platform::ServiceStatus::Connected ? "connected" : "offline");
+        }
+    }
+    m_overlayPaused = m_config.services.pauseOnOverlay && m_services.isOverlayActive();
 }
 
 void App::setVsync(bool enabled) {
@@ -1091,6 +1135,7 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
             }
         }
     }
+    updateServices();
     m_actions.update(m_input,
                      std::clamp(std::chrono::duration<f32>(frameTime - m_lastTick).count(), 0.0F, 0.25F));
 
@@ -1155,7 +1200,9 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
             active->time().setTimeScale(m_consoleTimeScale); // the console's `time.scale` changed
             m_appliedTimeScale = m_consoleTimeScale;
         }
-        active->time().advance(m_frameTimer.deltaSeconds(), m_fixedStep.stepSeconds());
+        // Under a service's overlay game time stands still; the frame is still drawn under it.
+        active->time().advance(m_overlayPaused ? 0.0F : m_frameTimer.deltaSeconds(),
+                               m_fixedStep.stepSeconds());
         ecs::World& world = active->world();
         if (m_consoleLighting != m_appliedLighting) {
             if (auto* ambient = world.tryResource<scene::AmbientLight>()) {
@@ -1188,6 +1235,11 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         }
         if (scene::LocalizationContext* localization = world.tryResource<scene::LocalizationContext>()) {
             localization->localizer = &m_localizer;
+        }
+        if (platform::GameServices* services = world.tryResource<platform::GameServices>()) {
+            services->services = &m_services;
+        } else {
+            world.insertResource<platform::GameServices>(platform::GameServices{.services = &m_services});
         }
         if (platform::InputActions* actions = world.tryResource<platform::InputActions>()) {
             *actions = m_actions;
@@ -1237,6 +1289,9 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
     if (active != nullptr && active->time().deltaSeconds() != active->time().unscaledDeltaSeconds()) {
         gameDelta = std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::duration<f32>(active->time().deltaSeconds()));
+    }
+    if (m_overlayPaused) {
+        gameDelta = std::chrono::nanoseconds{0};
     }
     const u32 steps = m_fixedStep.advance(gameDelta);
 #if TESERRA_WITH_DEBUG_UI

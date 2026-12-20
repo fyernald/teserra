@@ -272,4 +272,14 @@ private:
     std::vector<std::unique_ptr<Services>> m_services;
 };
 
+/// The App's services for scene systems: the App puts it in every scene's world as a resource.
+///
+///     schedule.add(Phase::Update, "first goblin", [](ecs::SystemContext& ctx) {
+///         ctx.resource<platform::GameServices>().services->unlockAchievement("ACH_FIRST_GOBLIN");
+///     }).writesResource<platform::GameServices>();
+struct GameServices {
+    /// The App's ServiceSet; null in a world without an App, such as a test's.
+    Services* services = nullptr;
+};
+
 } // namespace teserra::platform
