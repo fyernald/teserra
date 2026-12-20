@@ -24,8 +24,9 @@
 
 namespace teserra::platform {
 
-/// The version of the file format that serializeReplay() writes.
-inline constexpr u32 kReplayVersion = 1;
+/// The version of the file format that serializeReplay() writes. Version 2 adds the kind of a connected
+/// gamepad (#583); parseReplay() still reads version 1, whose gamepads come out as GamepadKind::Generic.
+inline constexpr u32 kReplayVersion = 2;
 
 /// What a replay says about the run it came from.
 struct ReplayHeader {

@@ -44,6 +44,23 @@ TEST_CASE("GamepadTracker: a new gamepad reports its connection, then what it ho
     CHECK(tracker.wasConnected(3));
 }
 
+TEST_CASE("GamepadTracker: a connection carries the kind of the gamepad, a disconnection none",
+          "[platform][gamepad]") {
+    GamepadTracker tracker;
+    GamepadSnapshot snapshot = connected();
+    snapshot.kind = GamepadKind::SteamDeck;
+
+    CHECK(update(tracker, 2, snapshot) ==
+          std::vector<Event>{
+              GamepadConnectionChanged{.gamepad = 2, .connected = true, .kind = GamepadKind::SteamDeck}});
+    // The backend reads the kind only where a gamepad connects; later snapshots without it change nothing.
+    snapshot.kind = GamepadKind::Generic;
+    CHECK(update(tracker, 2, snapshot).empty());
+    snapshot = GamepadSnapshot{.connected = false, .kind = GamepadKind::SteamDeck};
+    CHECK(update(tracker, 2, snapshot) ==
+          std::vector<Event>{GamepadConnectionChanged{.gamepad = 2, .connected = false}});
+}
+
 TEST_CASE("GamepadTracker: only changes are reported", "[platform][gamepad]") {
     GamepadTracker tracker;
     GamepadSnapshot snapshot = connected();

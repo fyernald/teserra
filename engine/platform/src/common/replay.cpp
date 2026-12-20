@@ -135,6 +135,7 @@ void writeEvent(Writer& out, const Event& event) {
                 out.u8v(static_cast<u8>(Tag::GamepadConnection));
                 out.u32v(value.gamepad);
                 out.boolean(value.connected);
+                out.u8v(static_cast<u8>(value.kind));
             } else if constexpr (std::is_same_v<T, GamepadButtonChanged>) {
                 out.u8v(static_cast<u8>(Tag::GamepadButton));
                 out.u32v(value.gamepad);
@@ -151,8 +152,11 @@ void writeEvent(Writer& out, const Event& event) {
         event);
 }
 
-// Reads one event; nothing if the tag or a field is not one this build knows.
-std::optional<Event> readEvent(Reader& in) {
+// The first version whose gamepad connections carry the gamepad's kind.
+constexpr u32 kGamepadKindVersion = 2;
+
+// Reads one event of a file of `version`; nothing if the tag or a field is not one this build knows.
+std::optional<Event> readEvent(Reader& in, u32 version) {
     const auto tag = static_cast<Tag>(in.u8v());
     switch (tag) {
         case Tag::Focus:
@@ -189,10 +193,12 @@ std::optional<Event> readEvent(Reader& in) {
         case Tag::GamepadConnection: {
             const u32 gamepad = in.u32v();
             const bool connected = in.boolean();
-            if (gamepad >= kMaxGamepads) {
+            const u8 kind = version >= kGamepadKindVersion ? in.u8v() : 0;
+            if (gamepad >= kMaxGamepads || kind >= kGamepadKindCount) {
                 return std::nullopt;
             }
-            return GamepadConnectionChanged{.gamepad = gamepad, .connected = connected};
+            return GamepadConnectionChanged{
+                .gamepad = gamepad, .connected = connected, .kind = static_cast<GamepadKind>(kind)};
         }
         case Tag::GamepadButton: {
             const u32 gamepad = in.u32v();
@@ -260,7 +266,7 @@ Result<Replay> parseReplay(std::span<const std::byte> bytes) {
                     "Not a replay: the file does not start with TRPL");
     }
     const u32 version = in.u32v();
-    if (in.ok() && version != kReplayVersion) {
+    if (in.ok() && (version == 0 || version > kReplayVersion)) {
         return fail(ErrorCode::InvalidData, Module::Platform,
                     "Replay version {} is not one this build reads ({})", version, kReplayVersion);
     }
@@ -285,7 +291,7 @@ Result<Replay> parseReplay(std::span<const std::byte> bytes) {
         frame.delta = std::chrono::nanoseconds{in.i64v()};
         const u16 eventCount = in.u16v();
         for (u16 event = 0; event < eventCount && in.ok(); ++event) {
-            std::optional<Event> read = readEvent(in);
+            std::optional<Event> read = readEvent(in, version);
             if (!read) {
                 return fail(ErrorCode::InvalidData, Module::Platform,
                             "Frame {} of the replay has an event this build does not know", index);

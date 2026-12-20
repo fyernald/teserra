@@ -87,6 +87,8 @@ struct TextEntered {
 struct GamepadConnectionChanged {
     u32 gamepad; ///< Index, below kMaxGamepads.
     bool connected;
+    /// The kind of the gamepad that was connected (#583), for its button names; Generic for a disconnection.
+    GamepadKind kind = GamepadKind::Generic;
 
     friend bool operator==(const GamepadConnectionChanged&, const GamepadConnectionChanged&) = default;
 };
