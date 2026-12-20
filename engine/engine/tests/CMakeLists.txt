@@ -11,6 +11,7 @@ teserra_add_test(engine
         app_test.cpp
         app_window_test.cpp
         app_replay_test.cpp
+        app_bot_test.cpp
         default_font_test.cpp
         console_files_test.cpp
         display_settings_test.cpp
