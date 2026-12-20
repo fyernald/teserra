@@ -5,6 +5,7 @@ set(platform_test_sources
     frame_timer_test.cpp
     gamepad_tracker_test.cpp
     input_actions_test.cpp
+    input_presets_test.cpp
     input_test.cpp
     key_test.cpp
     replay_test.cpp
