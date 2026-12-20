@@ -38,6 +38,7 @@ enum class SaveStatus : u8 {
 /// The result of SaveData::load(): it never fails, so a game starts with its defaults whatever the disk
 /// holds.
 struct SaveLoad {
+    /// Whether the file was there, was read or was corrupt.
     SaveStatus status = SaveStatus::Missing;
     /// The parsed file, for SaveStatus::Loaded only. Its root is an object.
     std::optional<JsonDocument> document{};
@@ -51,6 +52,7 @@ struct SaveLoad {
 /// outlive it.
 class SaveData {
 public:
+    /// A save file at the virtual `path`, on the mount points `mounts`, which must outlive this object.
     SaveData(const MountTable& mounts, std::string path)
         : m_mounts(&mounts), m_path(std::move(path)) {}
 
@@ -67,6 +69,7 @@ public:
     /// exist.
     [[nodiscard]] Result<void> save(i64 version, const std::function<void(JsonWriter&)>& write) const;
 
+    /// The virtual path of the save file.
     [[nodiscard]] const std::string& path() const noexcept { return m_path; }
 
 private:

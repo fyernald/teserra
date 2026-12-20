@@ -169,6 +169,7 @@ struct AssetImportSettings {
     /// an intro loops its body only. 0 loops the whole clip.
     u64 loopStart = 0;
 
+    /// Whether every setting is equal.
     friend bool operator==(const AssetImportSettings&, const AssetImportSettings&) = default;
 };
 
@@ -261,11 +262,15 @@ public:
     /// A null asset: refers to nothing, never ready.
     Asset() noexcept = default;
 
+    /// Another handle to the same asset.
     Asset(const Asset& other) noexcept;
+    /// Takes the handle of `other`, which refers to nothing afterwards.
     Asset(Asset&& other) noexcept
         : m_registry(std::exchange(other.m_registry, nullptr)),
           m_handle(std::exchange(other.m_handle, AssetHandle{})) {}
+    /// Refers to the asset of `other`, and lets go of the one it had.
     Asset& operator=(const Asset& other) noexcept;
+    /// Takes the handle of `other`, which refers to nothing afterwards, and lets go of the one it had.
     Asset& operator=(Asset&& other) noexcept;
     ~Asset();
 
@@ -328,17 +333,20 @@ enum class AssetState : u8 {
 
 /// What AssetRegistry::forEach() reports of an asset. The views are valid during the visit only.
 struct AssetInfo {
+    /// The asset's id.
     AssetId id;
     /// The normalized virtual path.
     std::string_view path;
     /// The name given by the loader of the asset's type (AssetLoader::typeName()); empty when its type has no
     /// loader or the loader gives none.
     std::string_view typeName;
+    /// Whether the asset is loading, loaded or failed.
     AssetState state = AssetState::Loaded;
     /// The Asset<T> handles that refer to it; 0 for one that the next endFrame() unloads.
     u32 references = 0;
 };
 
+/// The settings of an AssetRegistry.
 struct AssetRegistryConfig {
     /// Hashes a normalized path into an AssetId value. Null uses FNV-1a (AssetId::fromPath()); tests
     /// inject collisions with it.
@@ -351,6 +359,7 @@ struct AssetRegistryConfig {
 /// Owns the assets, deduplicated by path, and unloads them once nothing refers to them.
 class AssetRegistry {
 public:
+    /// An empty registry with the given settings.
     explicit AssetRegistry(AssetRegistryConfig config = {});
 
     /// Unloads what nothing refers to and asserts that no Asset<T> of this registry is left.
