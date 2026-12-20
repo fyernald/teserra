@@ -1,6 +1,7 @@
 // App replays (#605): a run records its input and the length of its frames, and playing the file back gives
 // the same game whatever the machine does meanwhile (other frame times, other keys, a stray close request
-// aside). Each frame's state hashes go with it, so a replay that drifts says where.
+// aside). Each frame's state hashes go with it, so a replay that drifts says where. A crash replay is written
+// as the run goes, so a crash leaves the run up to its frame.
 
 #include <teserra/core/random.hpp>
 #include <teserra/engine/app.hpp>
@@ -16,7 +17,11 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstddef>
+#include <filesystem>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <span>
 #include <string>
@@ -250,4 +255,74 @@ TEST_CASE("App: a replay that hashes other state is played without comparing", "
 
     CHECK_FALSE(app->replayDrift().has_value());
     CHECK(logged(log, "hashes other state"));
+}
+
+TEST_CASE(
+    "App: a crash replay holds the run up to the frame that runs, plays it back, and goes at a normal end",
+    "[engine][app][replay][crash]") {
+    // The crash folder is a real one: the crash handler and the replay write real files.
+    const std::filesystem::path root =
+        std::filesystem::temp_directory_path() / "teserra_app_crash_replay_test";
+    std::filesystem::remove_all(root);
+    const auto user = root / "user";
+    std::filesystem::create_directories(user);
+    const auto replayFile = [&]() -> std::filesystem::path {
+        std::error_code error;
+        for (const auto& entry : std::filesystem::directory_iterator(user / "crashes", error)) {
+            if (entry.path().filename().string().starts_with("replay-")) {
+                return entry.path();
+            }
+        }
+        return {};
+    };
+    const auto readBytes = [](const std::filesystem::path& file) {
+        std::ifstream stream(file, std::ios::binary);
+        const std::string text{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+        std::vector<std::byte> bytes(text.size());
+        std::ranges::transform(text, bytes.begin(), [](char c) { return static_cast<std::byte>(c); });
+        return bytes;
+    };
+
+    auto recordPlatform = std::make_unique<test::HeadlessPlatform>();
+    recordPlatform->setFrameTimes({16ms, 20ms, 7ms, 33ms, 16ms});
+    recordPlatform->queueEvent(2, key(platform::Key::Space, true));
+    recordPlatform->queueEvent(4, key(platform::Key::Space, false));
+    AppConfig config = replayConfig(5);
+    config.seed = 42;
+    config.mounts = {{.scheme = "user", .directory = user.generic_string()}};
+    config.crashReplay = true;
+    Seen recorded;
+    std::vector<usize> framesInFile;
+    std::vector<std::byte> lastFile;
+    {
+        App app(config, std::move(recordPlatform));
+        REQUIRE(app.isInitialized());
+        scene::Scene& level = app.scenes().create("level");
+        static_cast<void>(
+            app.run(level, {.update = [&](App& running, f32 dt) {
+                        recorded.deltas.push_back(dt);
+                        recorded.spaceDown.push_back(running.input().isDown(platform::Key::Space));
+                        recorded.spacePressed.push_back(running.input().wasPressed(platform::Key::Space));
+                        recorded.randoms.push_back(level.world().resource<Random>().nextU32());
+                        // What a crash in this frame would leave.
+                        lastFile = readBytes(replayFile());
+                        const Result<platform::Replay> replay = platform::parseReplay(lastFile);
+                        framesInFile.push_back(replay ? replay->frames.size() : 0);
+                    }}));
+    }
+    CHECK(framesInFile == std::vector<usize>{1, 2, 3, 4, 5});
+    CHECK(replayFile().empty()); // a normal end
+    std::filesystem::remove_all(root);
+
+    // The file as the last frame left it plays the same run.
+    auto playPlatform = std::make_unique<test::HeadlessPlatform>();
+    REQUIRE(playPlatform->useFileSystem(std::make_unique<test::MemoryFileSystem>())
+                .writeFile("crash.trpl", lastFile)
+                .has_value());
+    AppConfig playConfig = replayConfig(0);
+    playConfig.playReplay = "crash.trpl";
+    App app(playConfig, std::move(playPlatform));
+    REQUIRE(app.isInitialized());
+    CHECK(app.seed() == 42);
+    CHECK(runAndSee(app) == recorded);
 }

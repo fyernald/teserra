@@ -64,6 +64,10 @@ struct Replay {
     friend bool operator==(const Replay&, const Replay&) = default;
 };
 
+/// The frame count of a replay written while its run goes on (CrashReplayWriter, from version 3): the frames
+/// go to the end of the file, and a last frame that the end of the file cuts short is left out.
+inline constexpr u32 kOpenEndedReplay = 0xFFFFFFFFU;
+
 /// Whether a replay keeps `event`: keys, mouse buttons, movement and scrolling, text, focus, and gamepad
 /// connections, buttons and axes. Events of the window itself (a resize, a close request) belong to the
 /// machine, not to the game's input, and are left out.
@@ -72,8 +76,16 @@ struct Replay {
 /// The file's bytes: a magic number, the version, the header, and each frame as its length and its events in
 /// fixed-size little-endian fields, the same on every platform.
 [[nodiscard]] std::vector<std::byte> serializeReplay(const Replay& replay);
-/// The replay in `bytes`. Fails with InvalidData for bytes that are not a replay, a truncated one, or one
-/// with an event or version this build does not know (a replay of a newer engine).
+/// The start of a replay file: the magic number, the version, `header` and `frameCount`, which is the number
+/// of frames that follow or kOpenEndedReplay. serializeReplay() is it followed by each frame.
+[[nodiscard]] std::vector<std::byte> serializeReplayHeader(const ReplayHeader& header, u32 frameCount);
+/// Appends one frame to `bytes`, as serializeReplay() writes it: its length, the replay events of `events`
+/// and its state hashes.
+void serializeReplayFrame(std::chrono::nanoseconds delta, std::span<const Event> events,
+                          std::span<const u64> stateHashes, std::vector<std::byte>& bytes);
+/// The replay in `bytes`. Fails with InvalidData for bytes that are not a replay, a truncated one (but for
+/// the last frame of an open-ended one, kOpenEndedReplay), or one with an event or version this build does
+/// not know (a replay of a newer engine).
 [[nodiscard]] Result<Replay> parseReplay(std::span<const std::byte> bytes);
 
 /// Collects the frames of a run.

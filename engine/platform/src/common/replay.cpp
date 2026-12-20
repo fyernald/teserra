@@ -32,6 +32,9 @@ enum class Tag : u8 {
 // Every field is written in little-endian order, one byte at a time, so the file is the same everywhere.
 class Writer {
 public:
+    explicit Writer(std::vector<std::byte>& bytes)
+        : m_bytes(bytes) {}
+
     void u8v(u8 value) { m_bytes.push_back(static_cast<std::byte>(value)); }
     void u16v(u16 value) { integer(value, 2); }
     void u32v(u32 value) { integer(value, 4); }
@@ -44,7 +47,6 @@ public:
             u8v(static_cast<u8>(c));
         }
     }
-    [[nodiscard]] std::vector<std::byte> take() { return std::move(m_bytes); }
 
 private:
     void integer(u64 value, usize size) {
@@ -53,7 +55,7 @@ private:
         }
     }
 
-    std::vector<std::byte> m_bytes;
+    std::vector<std::byte>& m_bytes;
 };
 
 // Reads the same fields; every read fails once the bytes run out, and the failure stays.
@@ -157,6 +159,8 @@ constexpr u32 kGamepadKindVersion = 2;
 // The first version with state hashes: their names in the header, and a list of hashes after each frame's
 // events.
 constexpr u32 kStateHashVersion = 3;
+// The first version whose frame count may be kOpenEndedReplay.
+constexpr u32 kOpenEndedVersion = 3;
 
 // A count of at most 65535 things, as the file keeps it.
 u16 clampedCount(usize count) {
@@ -239,43 +243,54 @@ bool isReplayEvent(const Event& event) noexcept {
            !std::holds_alternative<WindowCloseRequested>(event);
 }
 
-std::vector<std::byte> serializeReplay(const Replay& replay) {
-    Writer out;
+std::vector<std::byte> serializeReplayHeader(const ReplayHeader& header, u32 frameCount) {
+    std::vector<std::byte> bytes;
+    Writer out{bytes};
     out.bytes(std::string_view(kMagic.data(), kMagic.size()));
     out.u32v(kReplayVersion);
-    out.u64v(replay.header.seed);
-    out.u16v(static_cast<u16>(std::min<usize>(replay.header.game.size(), std::numeric_limits<u16>::max())));
-    out.bytes(std::string_view(replay.header.game).substr(0, std::numeric_limits<u16>::max()));
-    out.u16v(static_cast<u16>(std::min<usize>(replay.header.engine.size(), std::numeric_limits<u16>::max())));
-    out.bytes(std::string_view(replay.header.engine).substr(0, std::numeric_limits<u16>::max()));
-    const u16 names = clampedCount(replay.header.stateNames.size());
+    out.u64v(header.seed);
+    out.u16v(clampedCount(header.game.size()));
+    out.bytes(std::string_view(header.game).substr(0, std::numeric_limits<u16>::max()));
+    out.u16v(clampedCount(header.engine.size()));
+    out.bytes(std::string_view(header.engine).substr(0, std::numeric_limits<u16>::max()));
+    const u16 names = clampedCount(header.stateNames.size());
     out.u16v(names);
     for (u16 index = 0; index < names; ++index) {
-        const std::string_view name = replay.header.stateNames[index];
+        const std::string_view name = header.stateNames[index];
         out.u16v(clampedCount(name.size()));
         out.bytes(name.substr(0, std::numeric_limits<u16>::max()));
     }
-    out.u32v(static_cast<u32>(replay.frames.size()));
-    for (const ReplayFrame& frame : replay.frames) {
-        out.i64v(frame.delta.count());
-        const auto kept = static_cast<u16>(
-            std::min<usize>(static_cast<usize>(std::ranges::count_if(frame.events, isReplayEvent)),
-                            std::numeric_limits<u16>::max()));
-        out.u16v(kept);
-        u16 written = 0;
-        for (const Event& event : frame.events) {
-            if (isReplayEvent(event) && written < kept) {
-                writeEvent(out, event);
-                ++written;
-            }
-        }
-        const u16 hashes = clampedCount(frame.stateHashes.size());
-        out.u16v(hashes);
-        for (u16 index = 0; index < hashes; ++index) {
-            out.u64v(frame.stateHashes[index]);
+    out.u32v(frameCount);
+    return bytes;
+}
+
+void serializeReplayFrame(std::chrono::nanoseconds delta, std::span<const Event> events,
+                          std::span<const u64> stateHashes, std::vector<std::byte>& bytes) {
+    Writer out{bytes};
+    out.i64v(delta.count());
+    const u16 kept = clampedCount(static_cast<usize>(std::ranges::count_if(events, isReplayEvent)));
+    out.u16v(kept);
+    u16 written = 0;
+    for (const Event& event : events) {
+        if (isReplayEvent(event) && written < kept) {
+            writeEvent(out, event);
+            ++written;
         }
     }
-    return out.take();
+    const u16 hashes = clampedCount(stateHashes.size());
+    out.u16v(hashes);
+    for (u16 index = 0; index < hashes; ++index) {
+        out.u64v(stateHashes[index]);
+    }
+}
+
+std::vector<std::byte> serializeReplay(const Replay& replay) {
+    std::vector<std::byte> bytes =
+        serializeReplayHeader(replay.header, static_cast<u32>(replay.frames.size()));
+    for (const ReplayFrame& frame : replay.frames) {
+        serializeReplayFrame(frame.delta, frame.events, frame.stateHashes, bytes);
+    }
+    return bytes;
 }
 
 Result<Replay> parseReplay(std::span<const std::byte> bytes) {
@@ -304,25 +319,28 @@ Result<Replay> parseReplay(std::span<const std::byte> bytes) {
     if (!in.ok()) {
         return fail(ErrorCode::InvalidData, Module::Platform, "The replay's header is cut short");
     }
+    const bool openEnded = frameCount == kOpenEndedReplay && version >= kOpenEndedVersion;
     // Each frame takes at least 10 bytes: a count that cannot fit is a damaged file, not a reason to
     // allocate.
     constexpr usize kMinimumFrameBytes = 10;
-    if (static_cast<usize>(frameCount) > bytes.size() / kMinimumFrameBytes) {
+    if (!openEnded && static_cast<usize>(frameCount) > bytes.size() / kMinimumFrameBytes) {
         return fail(ErrorCode::InvalidData, Module::Platform,
                     "The replay says it has {} frames, more than it can hold", frameCount);
     }
-    replay.frames.reserve(frameCount);
-    for (u32 index = 0; index < frameCount; ++index) {
+    replay.frames.reserve(openEnded ? 0 : frameCount);
+    for (u32 index = 0; openEnded ? !in.atEnd() : index < frameCount; ++index) {
         ReplayFrame frame;
         frame.delta = std::chrono::nanoseconds{in.i64v()};
         const u16 eventCount = in.u16v();
         for (u16 event = 0; event < eventCount && in.ok(); ++event) {
             std::optional<Event> read = readEvent(in, version);
-            if (!read) {
+            if (!read && in.ok()) {
                 return fail(ErrorCode::InvalidData, Module::Platform,
                             "Frame {} of the replay has an event this build does not know", index);
             }
-            frame.events.push_back(*read);
+            if (read) {
+                frame.events.push_back(*read);
+            }
         }
         if (version >= kStateHashVersion) {
             const u16 hashes = in.u16v();
@@ -331,12 +349,15 @@ Result<Replay> parseReplay(std::span<const std::byte> bytes) {
             }
         }
         if (!in.ok()) {
+            if (openEnded) {
+                break; // the frame a crash cut short
+            }
             return fail(ErrorCode::InvalidData, Module::Platform, "The replay is cut short in frame {}",
                         index);
         }
         replay.frames.push_back(std::move(frame));
     }
-    if (!in.atEnd()) {
+    if (!openEnded && !in.atEnd()) {
         return fail(ErrorCode::InvalidData, Module::Platform, "The replay has bytes after its last frame");
     }
     return replay;
