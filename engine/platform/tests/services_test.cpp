@@ -41,6 +41,7 @@ TEST_CASE("NullServices: offline, every call does nothing and every query is emp
     CHECK_FALSE(services.user().has_value());
     CHECK(services.deviceKind() == DeviceKind::Desktop);
     CHECK_FALSE(services.isOverlayActive());
+    CHECK_FALSE(services.showTextInput({.x = 0, .y = 0, .width = 100, .height = 20}));
     CHECK_FALSE(services.isAchievementUnlocked("ACH_WIN").has_value());
     CHECK_FALSE(services.stat("goblins").has_value());
     CHECK(eventsOf(services).empty());
@@ -205,4 +206,26 @@ TEST_CASE("ServiceSet: a query returns the first answer that is not empty", "[pl
                                ServiceStatusChanged{.service = "store", .status = ServiceStatus::Offline},
                                OverlayChanged{.active = true},
                            });
+}
+
+TEST_CASE("Services: an on-screen keyboard comes from the first service that shows one",
+          "[platform][services]") {
+    auto chat = std::make_unique<FakeServices>("chat");
+    auto store = std::make_unique<FakeServices>("store");
+    FakeServices& chatRef = *chat;
+    FakeServices& storeRef = *store;
+    ServiceSet set;
+    set.add(std::move(chat));
+    set.add(std::move(store));
+    const TextInputRequest field{.x = 40, .y = 300, .width = 400, .height = 32};
+
+    CHECK_FALSE(set.showTextInput(field));
+    storeRef.setShowsTextInput(true);
+    CHECK(set.showTextInput(field));
+    chatRef.setShowsTextInput(true);
+    storeRef.clearCalls();
+    CHECK(set.showTextInput({.x = 1, .y = 2, .width = 3, .height = 4, .multiline = true}));
+
+    CHECK(callsOf(chatRef).back() == "showTextInput 1 2 3 4 multiline");
+    CHECK(storeRef.calls().empty()); // the chat showed one first
 }

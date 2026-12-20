@@ -524,6 +524,9 @@ private:
     void updateServices();
     // Reads ServicesSettings::achievementsFile through the mounts.
     void loadAchievements();
+    // Asks the services for an on-screen keyboard next to the text field `field`, which just took the focus,
+    // when the player is on a controller or a Steam Deck.
+    void showOnScreenKeyboard(ecs::World& world, ecs::Entity field, const scene::UiScreen& screen);
     Result<void> loadReplay();
     void playReplayFrame(std::chrono::nanoseconds& now);
     void saveReplay();
@@ -607,6 +610,8 @@ private:
     std::vector<platform::ServiceEvent> m_serviceEvents;
     bool m_overlayPaused = false;
     assets::AchievementsFile m_achievements;
+    // The text field the on-screen keyboard was last asked for, so that it is asked once per focus.
+    ecs::Entity m_keyboardField{};
     std::unique_ptr<platform::Window> m_window;
     std::unique_ptr<rhi::Device> m_device;
     // After the device: assets hold GPU objects of it. Before the scenes, whose components hold assets.

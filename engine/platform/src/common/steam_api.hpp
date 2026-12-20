@@ -35,6 +35,10 @@ static_assert(sizeof(CallbackMessage) == 24);
 inline constexpr i32 kGameOverlayActivated = 331; ///< GameOverlayActivated_t: u8 m_bActive first.
 inline constexpr i32 kUserStatsReceived = 1101;   ///< UserStatsReceived_t: EResult at byte 8.
 
+/// EFloatingGamepadTextInputMode: one line, or several.
+inline constexpr i32 kTextInputSingleLine = 0;
+inline constexpr i32 kTextInputMultipleLines = 1;
+
 /// ESteamAPIInitResult: k_ESteamAPIInitResult_OK.
 inline constexpr i32 kInitOk = 0;
 /// EResult: k_EResultOK.
@@ -72,6 +76,8 @@ struct Api {
     void (*clearRichPresence)(void* friends) = nullptr;
     u64 (*steamId)(void* user) = nullptr;
     bool (*runningOnSteamDeck)(void* utils) = nullptr; ///< Optional: older libraries lack it.
+    /// Optional: ShowFloatingGamepadTextInput, with an EFloatingGamepadTextInputMode and the field's rect.
+    bool (*showFloatingTextInput)(void* utils, i32 mode, i32 x, i32 y, i32 width, i32 height) = nullptr;
 };
 
 /// The accessor names to try for each interface, newest first.
