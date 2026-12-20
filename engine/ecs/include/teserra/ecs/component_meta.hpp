@@ -204,73 +204,140 @@ template <typename T>
 
 // The same macro for any number of arguments up to 32, for the macros below. The extra EXPAND makes MSVC's
 // preprocessor treat __VA_ARGS__ as several arguments.
+/// Expands its arguments once more, so that MSVC's preprocessor reads __VA_ARGS__ as several arguments.
 #define TESERRA_DETAIL_EXPAND(...) __VA_ARGS__
+/// Calls `M(T, x)` for the one argument `x`, separated by commas: the case of 1 of TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_1(M, T, x) M(T, x)
+/// Calls `M(T, x)` for each of the 2 arguments `x`, separated by commas: the case of 2 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_2(M, T, x, ...)                                                              \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_1(M, T, __VA_ARGS__))
+/// Calls `M(T, x)` for each of the 3 arguments `x`, separated by commas: the case of 3 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_3(M, T, x, ...)                                                              \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_2(M, T, __VA_ARGS__))
+/// Calls `M(T, x)` for each of the 4 arguments `x`, separated by commas: the case of 4 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_4(M, T, x, ...)                                                              \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_3(M, T, __VA_ARGS__))
+/// Calls `M(T, x)` for each of the 5 arguments `x`, separated by commas: the case of 5 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_5(M, T, x, ...)                                                              \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_4(M, T, __VA_ARGS__))
+/// Calls `M(T, x)` for each of the 6 arguments `x`, separated by commas: the case of 6 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_6(M, T, x, ...)                                                              \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_5(M, T, __VA_ARGS__))
+/// Calls `M(T, x)` for each of the 7 arguments `x`, separated by commas: the case of 7 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_7(M, T, x, ...)                                                              \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_6(M, T, __VA_ARGS__))
+/// Calls `M(T, x)` for each of the 8 arguments `x`, separated by commas: the case of 8 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_8(M, T, x, ...)                                                              \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_7(M, T, __VA_ARGS__))
+/// Calls `M(T, x)` for each of the 9 arguments `x`, separated by commas: the case of 9 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_9(M, T, x, ...)                                                              \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_8(M, T, __VA_ARGS__))
+/// Calls `M(T, x)` for each of the 10 arguments `x`, separated by commas: the case of 10 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_10(M, T, x, ...)                                                             \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_9(M, T, __VA_ARGS__))
+/// Calls `M(T, x)` for each of the 11 arguments `x`, separated by commas: the case of 11 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_11(M, T, x, ...)                                                             \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_10(M, T, __VA_ARGS__))
+/// Calls `M(T, x)` for each of the 12 arguments `x`, separated by commas: the case of 12 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_12(M, T, x, ...)                                                             \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_11(M, T, __VA_ARGS__))
+/// Calls `M(T, x)` for each of the 13 arguments `x`, separated by commas: the case of 13 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_13(M, T, x, ...)                                                             \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_12(M, T, __VA_ARGS__))
+/// Calls `M(T, x)` for each of the 14 arguments `x`, separated by commas: the case of 14 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_14(M, T, x, ...)                                                             \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_13(M, T, __VA_ARGS__))
+/// Calls `M(T, x)` for each of the 15 arguments `x`, separated by commas: the case of 15 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_15(M, T, x, ...)                                                             \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_14(M, T, __VA_ARGS__))
+/// Calls `M(T, x)` for each of the 16 arguments `x`, separated by commas: the case of 16 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_16(M, T, x, ...)                                                             \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_15(M, T, __VA_ARGS__))
+/// Calls `M(T, x)` for each of the 17 arguments `x`, separated by commas: the case of 17 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_17(M, T, x, ...)                                                             \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_16(M, T, __VA_ARGS__))
+/// Calls `M(T, x)` for each of the 18 arguments `x`, separated by commas: the case of 18 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_18(M, T, x, ...)                                                             \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_17(M, T, __VA_ARGS__))
+/// Calls `M(T, x)` for each of the 19 arguments `x`, separated by commas: the case of 19 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_19(M, T, x, ...)                                                             \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_18(M, T, __VA_ARGS__))
+/// Calls `M(T, x)` for each of the 20 arguments `x`, separated by commas: the case of 20 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_20(M, T, x, ...)                                                             \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_19(M, T, __VA_ARGS__))
+/// Calls `M(T, x)` for each of the 21 arguments `x`, separated by commas: the case of 21 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_21(M, T, x, ...)                                                             \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_20(M, T, __VA_ARGS__))
+/// Calls `M(T, x)` for each of the 22 arguments `x`, separated by commas: the case of 22 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_22(M, T, x, ...)                                                             \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_21(M, T, __VA_ARGS__))
+/// Calls `M(T, x)` for each of the 23 arguments `x`, separated by commas: the case of 23 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_23(M, T, x, ...)                                                             \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_22(M, T, __VA_ARGS__))
+/// Calls `M(T, x)` for each of the 24 arguments `x`, separated by commas: the case of 24 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_24(M, T, x, ...)                                                             \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_23(M, T, __VA_ARGS__))
+/// Calls `M(T, x)` for each of the 25 arguments `x`, separated by commas: the case of 25 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_25(M, T, x, ...)                                                             \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_24(M, T, __VA_ARGS__))
+/// Calls `M(T, x)` for each of the 26 arguments `x`, separated by commas: the case of 26 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_26(M, T, x, ...)                                                             \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_25(M, T, __VA_ARGS__))
+/// Calls `M(T, x)` for each of the 27 arguments `x`, separated by commas: the case of 27 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_27(M, T, x, ...)                                                             \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_26(M, T, __VA_ARGS__))
+/// Calls `M(T, x)` for each of the 28 arguments `x`, separated by commas: the case of 28 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_28(M, T, x, ...)                                                             \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_27(M, T, __VA_ARGS__))
+/// Calls `M(T, x)` for each of the 29 arguments `x`, separated by commas: the case of 29 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_29(M, T, x, ...)                                                             \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_28(M, T, __VA_ARGS__))
+/// Calls `M(T, x)` for each of the 30 arguments `x`, separated by commas: the case of 30 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_30(M, T, x, ...)                                                             \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_29(M, T, __VA_ARGS__))
+/// Calls `M(T, x)` for each of the 31 arguments `x`, separated by commas: the case of 31 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_31(M, T, x, ...)                                                             \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_30(M, T, __VA_ARGS__))
+/// Calls `M(T, x)` for each of the 32 arguments `x`, separated by commas: the case of 32 of
+/// TESERRA_DETAIL_FOR_EACH.
 #define TESERRA_DETAIL_FOR_EACH_32(M, T, x, ...)                                                             \
     M(T, x), TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_FOR_EACH_31(M, T, __VA_ARGS__))
+/// Gives the argument that follows the 32 it skips: with the names of the FOR_EACH macros listed after the
+/// arguments, the one for their number.
 #define TESERRA_DETAIL_PICK(_1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14, _15, _16, _17, _18, \
                             _19, _20, _21, _22, _23, _24, _25, _26, _27, _28, _29, _30, _31, _32, NAME, ...) \
     NAME
+/// Calls `M(T, x)` for each argument `x` of up to 32, separated by commas.
 #define TESERRA_DETAIL_FOR_EACH(M, T, ...)                                                                   \
     TESERRA_DETAIL_EXPAND(TESERRA_DETAIL_PICK(                                                               \
         __VA_ARGS__, TESERRA_DETAIL_FOR_EACH_32, TESERRA_DETAIL_FOR_EACH_31, TESERRA_DETAIL_FOR_EACH_30,     \
@@ -285,8 +352,10 @@ template <typename T>
         TESERRA_DETAIL_FOR_EACH_5, TESERRA_DETAIL_FOR_EACH_4, TESERRA_DETAIL_FOR_EACH_3,                     \
         TESERRA_DETAIL_FOR_EACH_2, TESERRA_DETAIL_FOR_EACH_1)(M, T, __VA_ARGS__))
 
+/// The FieldDescriptor of `member` of `Type`: its name, its offset and its type.
 #define TESERRA_DETAIL_FIELD(Type, member)                                                                   \
     ::teserra::ecs::detail::describeField<decltype(Type::member)>(#member, offsetof(Type, member))
+/// The EnumValue of the enumerator `value` of `Type`: its name and its number.
 #define TESERRA_DETAIL_ENUM_VALUE(Type, value)                                                               \
     ::teserra::ecs::EnumValue {                                                                              \
         #value, static_cast<::teserra::i64>(Type::value)                                                     \
