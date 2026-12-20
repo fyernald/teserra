@@ -349,6 +349,7 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
 
     loadDisplaySettingsFile();
     startServices();
+    loadAchievements();
     m_windowedSize = m_config.windowSize;
     m_videoMode = m_config.windowModeOptions.videoMode;
 
@@ -427,6 +428,8 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
             "UI contrast", [this] { m_uiContrastWindow.draw(m_scenes, &m_entityInspector); },
             /*open=*/false);
         m_debugUi->addWindow("Input", [this] { m_inputWindow.draw(m_actions); }, /*open=*/false);
+        m_debugUi->addWindow(
+            "Services", [this] { m_servicesWindow.draw(m_services, m_achievements); }, /*open=*/false);
         m_debugUi->addWindow("Assets", [this] { m_assetList.draw(*m_assets); }, /*open=*/false);
         m_debugUi->addWindow("Audio", [this] { m_audioWindow.draw(*m_audio); }, /*open=*/false);
         m_debugUi->addWindow("Renderer", [this] { drawRendererWindow(); }, /*open=*/false);
@@ -522,6 +525,26 @@ void App::startServices() {
         return;
     }
     m_services.add(std::move(*steam));
+}
+
+void App::loadAchievements() {
+    const std::string& path = m_config.services.achievementsFile;
+    if (path.empty() || !m_mounts.has_value()) {
+        return;
+    }
+    const Result<std::vector<std::byte>> bytes = m_mounts->readFile(path);
+    if (!bytes) {
+        TESERRA_LOG_WARN(LogCategory::App, "The achievements file '{}' cannot be read: {}", path,
+                         bytes.error());
+        return;
+    }
+    const std::string text(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+    Result<assets::AchievementsFile> file = assets::AchievementsFile::parse(text);
+    if (!file) {
+        TESERRA_LOG_WARN(LogCategory::App, "The achievements file '{}' was not used: {}", path, file.error());
+        return;
+    }
+    m_achievements = std::move(*file);
 }
 
 void App::updateServices() {
@@ -1314,6 +1337,10 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         callbacks.update(*this, m_frameTimer.deltaSeconds());
     }
     runPhase(ecs::Phase::PostUpdate);
+    // After the updates, so a stat a system set this frame unlocks its achievement this frame.
+    if (m_achievements.hasRules()) {
+        m_achievements.unlockReached(m_services);
+    }
     if (active != nullptr) {
         if (auto* extraction = active->world().tryResource<scene::RenderExtraction>()) {
             const rhi::Swapchain* swapchain = m_device ? m_device->swapchain() : nullptr;
