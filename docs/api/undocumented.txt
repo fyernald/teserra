@@ -1214,7 +1214,6 @@ engine/scene/include/teserra/scene/captions.hpp: Member kCaptionSystemName (vari
 engine/scene/include/teserra/scene/captions.hpp: Member remaining (variable) of struct teserra::scene::Caption is not documented.
 engine/scene/include/teserra/scene/captions.hpp: Member setEnabled(bool enabled) noexcept (function) of class teserra::scene::CaptionQueue is not documented.
 engine/scene/include/teserra/scene/captions.hpp: Member text (variable) of struct teserra::scene::Caption is not documented.
-engine/scene/include/teserra/scene/collision.hpp: Compound teserra::ecs::ComponentFields< teserra::scene::Collider > is not documented.
 engine/scene/include/teserra/scene/collision.hpp: Compound teserra::scene::CollisionState::Box is not documented.
 engine/scene/include/teserra/scene/collision.hpp: Member a (variable) of struct teserra::scene::CollisionEnded is not documented.
 engine/scene/include/teserra/scene/collision.hpp: Member a (variable) of struct teserra::scene::CollisionStarted is not documented.
@@ -1231,7 +1230,6 @@ engine/scene/include/teserra/scene/collision.hpp: Member gridWidth (variable) of
 engine/scene/include/teserra/scene/collision.hpp: Member gridY (variable) of struct teserra::scene::CollisionState is not documented.
 engine/scene/include/teserra/scene/collision.hpp: Member hitX (variable) of struct teserra::scene::MoveResult is not documented.
 engine/scene/include/teserra/scene/collision.hpp: Member hitY (variable) of struct teserra::scene::MoveResult is not documented.
-engine/scene/include/teserra/scene/collision.hpp: Member kFields (variable) of struct teserra::ecs::ComponentFields< teserra::scene::Collider > is not documented.
 engine/scene/include/teserra/scene/collision.hpp: Member layer (variable) of struct teserra::scene::CollisionState::Box is not documented.
 engine/scene/include/teserra/scene/collision.hpp: Member mask (variable) of struct teserra::scene::CollisionState::Box is not documented.
 engine/scene/include/teserra/scene/collision.hpp: Member moved (variable) of struct teserra::scene::MoveResult is not documented.
@@ -1319,12 +1317,8 @@ engine/scene/include/teserra/scene/hierarchy.hpp: Member entities (variable) of 
 engine/scene/include/teserra/scene/hierarchy.hpp: Member entities (variable) of struct teserra::scene::Children is not documented.
 engine/scene/include/teserra/scene/hierarchy.hpp: Member entity (variable) of struct teserra::prelude::Parent is not documented.
 engine/scene/include/teserra/scene/hierarchy.hpp: Member entity (variable) of struct teserra::scene::Parent is not documented.
-engine/scene/include/teserra/scene/lights.hpp: Compound teserra::ecs::ComponentFields< teserra::scene::AmbientLight > is not documented.
-engine/scene/include/teserra/scene/lights.hpp: Compound teserra::ecs::ComponentFields< teserra::scene::PointLight2D > is not documented.
 engine/scene/include/teserra/scene/lights.hpp: Member dither (variable) of struct teserra::prelude::AmbientLight is not documented.
 engine/scene/include/teserra/scene/lights.hpp: Member dither (variable) of struct teserra::scene::AmbientLight is not documented.
-engine/scene/include/teserra/scene/lights.hpp: Member kFields (variable) of struct teserra::ecs::ComponentFields< teserra::scene::AmbientLight > is not documented.
-engine/scene/include/teserra/scene/lights.hpp: Member kFields (variable) of struct teserra::ecs::ComponentFields< teserra::scene::PointLight2D > is not documented.
 engine/scene/include/teserra/scene/localization.hpp: Compound teserra::scene::Localizer is not documented.
 engine/scene/include/teserra/scene/localization.hpp: Member fallback() const noexcept (function) of class teserra::scene::Localizer is not documented.
 engine/scene/include/teserra/scene/localization.hpp: Member formatDate(i32 year, u32 month, u32 day) const (function) of class teserra::scene::Localizer is not documented.
@@ -1522,13 +1516,11 @@ engine/scene/include/teserra/scene/timers.hpp: Member remaining (variable) of st
 engine/scene/include/teserra/scene/timers.hpp: Member repeat (variable) of struct teserra::scene::Timer is not documented.
 engine/scene/include/teserra/scene/timers.hpp: Member running(u32 id) const noexcept (function) of class teserra::scene::Timers is not documented.
 engine/scene/include/teserra/scene/timers.hpp: Member unscaled (variable) of struct teserra::scene::Timer is not documented.
-engine/scene/include/teserra/scene/transform.hpp: Compound teserra::ecs::ComponentFields< teserra::scene::Transform > is not documented.
 engine/scene/include/teserra/scene/transform.hpp: Compound teserra::scene::TransformHierarchyScratch::Entry is not documented.
 engine/scene/include/teserra/scene/transform.hpp: Compound teserra::scene::TransformHierarchyScratch::Link is not documented.
 engine/scene/include/teserra/scene/transform.hpp: Member child (variable) of struct teserra::scene::TransformHierarchyScratch::Link is not documented.
 engine/scene/include/teserra/scene/transform.hpp: Member depth (variable) of struct teserra::scene::TransformHierarchyScratch::Entry is not documented.
 engine/scene/include/teserra/scene/transform.hpp: Member entity (variable) of struct teserra::scene::TransformHierarchyScratch::Entry is not documented.
-engine/scene/include/teserra/scene/transform.hpp: Member kFields (variable) of struct teserra::ecs::ComponentFields< teserra::scene::Transform > is not documented.
 engine/scene/include/teserra/scene/transform.hpp: Member matrix (variable) of struct teserra::prelude::GlobalTransform is not documented.
 engine/scene/include/teserra/scene/transform.hpp: Member matrix (variable) of struct teserra::scene::GlobalTransform is not documented.
 engine/scene/include/teserra/scene/transform.hpp: Member missing (variable) of struct teserra::scene::TransformHierarchyScratch is not documented.
