@@ -24,7 +24,7 @@ What the solution must do:
 
 ### One interface in `platform`, several implementations
 
-**`platform::Services`** (`<teserra/platform/services.hpp>`) is an abstract interface, like `FileSystem` and `Clock`. It is made of small parts, each a group of virtual functions with a no-op default, so an implementation overrides only what its service has:
+**`platform::Services`** (`<teserra/platform/services.hpp>`) is an abstract interface, like `FileSystem` and `Clock`: pure virtual functions and no data, as the coding standards ask. Its functions fall into small parts; an implementation answers a part its service lacks with a no-op or an empty query, so a store does not need every part:
 
 | Part | Calls | Steam | Discord |
 |---|---|---|---|
@@ -87,7 +87,7 @@ The parts that need JSON, the ECS or the debug UI live in `engine` and `debug_ui
 |---|---|
 | **Link the Steamworks SDK at build time, behind a CMake option** | The usual way, and the C++ API is nicer to call. But the executable then fails to start where `steam_api64.dll` is missing, so "the same build without Steam runs" needs two builds; CI cannot test the Steam path without the SDK; and every developer who turns the option on needs the SDK set up before the project configures. |
 | **Steamworks.NET-style generated bindings of the whole flat API** | Complete, but thousands of functions the engine does not use, regenerated for every SDK version. The engine needs a few dozen, listed in one table. |
-| **One interface per service kind (`Achievements`, `Presence`, `CloudStorage`)** | Finer, but a game would hold several objects, and the App would have to know which service implements which; a set of parts with no-op defaults gives the same freedom with one object. |
+| **One interface per service kind (`Achievements`, `Presence`, `CloudStorage`)** | Finer, and closer to interface segregation, but a game would hold several objects and the App would have to know which service implements which part, and register each part with the set. One interface costs a store a few one-line no-ops for the parts it lacks (Discord about ten) and keeps one object to call. |
 | **A cloud storage API (`cloudWrite`, `cloudRead`)** | Steam's Remote Storage needs code in every game and its own conflict handling; Auto-Cloud syncs the save folder that `user://` already is. A store without folder sync can add the calls later as a new part. |
 | **The official Discord Game SDK** | Another closed library to ship, deprecated by Discord in favor of the Social SDK; rich presence alone is a few JSON messages over a local socket (#609). |
 | **Leave it to games** | What happens today: every game wires Steam in by hand, and none of them can be tested in CI. |
