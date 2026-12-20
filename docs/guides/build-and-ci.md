@@ -432,6 +432,22 @@ A pull request runs three CI jobs: `checks`, `windows-msvc` (Debug, GPU tests, g
 
 **Full CI** adds `windows-msvc-release`, `windows-msvc-profile`, `windows-msvc-2022`, `linux (gcc, ubuntu-26.04)`, `linux (clang, ubuntu-24.04)` and `linux-portable`. It runs on every push to `main`, by hand, and on pull requests labeled `needs-full-ci`. The label counts from the next push, since a run started by labeling would cancel the one in progress; `gh workflow run ci.yml --ref <branch>` runs full CI without a push. Add the label to a change that can differ between build types or compilers: build files and presets, `vcpkg.json`, templates and type traits, component registration, code only Release or profiling builds compile. A failure of one of these jobs on `main` is fixed there first.
 
+### Checking a batch of pull requests
+
+Pull requests are tested on their own branch, not on `main` plus the others waiting beside them, and the required checks are not "up to date" ([branch protection](#branch-protection-manual-repository-setting)). Two pull requests that pass alone can still break each other, so a batch of them is checked together once before it is merged:
+
+1. Make a branch from `main` that merges the pull requests' branches, and push it. A push to a branch other than `main` starts no workflow.
+
+   ```bash
+   git switch -c batch/<date> origin/main
+   git merge --no-ff origin/<first-branch> origin/<second-branch> ...
+   git push origin batch/<date>
+   ```
+
+2. Run full CI on it by hand: `gh workflow run ci.yml --ref batch/<date>` (or Actions → CI → Run workflow). It runs every job, the three of a pull request and the six of [full CI](#jobs-on-pull-requests), on the combined tree.
+3. A merge that conflicts, a build or a test that fails now is a problem between the pull requests: fix it in one of them, push, and run again.
+4. When the run is green, squash-merge the pull requests one after the other and delete the `batch/<date>` branch. Each push to `main` runs full CI again, and a failure of one of its jobs is fixed on `main` first.
+
 The `windows-msvc` job runs on `windows-latest`: it runs `vcvars64.bat` of the newest Visual Studio on the runner (found with `vswhere`) and exports the resulting environment, uses the runner's preinstalled vcpkg as `VCPKG_ROOT`, then configures, builds and tests with the `ci-windows` preset. `windows-msvc-extra` runs the same steps with `ci-windows-release` as `windows-msvc-release`: local work builds only `windows-msvc-debug`, so full CI is where Release builds and runs its tests. A failed Catch2 check is annotated on its source line through a problem matcher (`.github/problem-matchers/catch2.json`); CTest's JUnit report (`build/ci-windows/junit.xml`) becomes the `windows-msvc tests` check run with a summary and is uploaded as an artifact. A newer push to the same branch or PR cancels the run in progress. Third-party actions are pinned to a commit SHA.
 
 **Caching.** vcpkg's `files` binary-cache provider writes compiled packages to a directory that `actions/cache` restores before configuring and saves right after a successful configure, so a later build or test failure loses nothing, and a run that is cancelled or fails while vcpkg is still installing saves nothing: an exact key hit is never saved again, so a partial or stale cache under a key would stay there. The key is triplet + runner image version (which fixes the compiler) + hash of `vcpkg.json` and `vcpkg-configuration.json`; a key miss falls back to the newest cache of the same triplet, so a manifest change only rebuilds the packages that changed. Pull request runs restore and never save: only other runs of the same pull request could read their caches, which count against the repository's 10 GB and push out the ones of `main`. A pull request that changes the manifest therefore rebuilds the changed packages on every push. vcpkg's former GitHub Actions cache provider (`x-gha`) no longer exists, and a GitHub Packages NuGet feed would need package write permissions and NuGet setup for the same result.
@@ -444,7 +460,7 @@ To set it up (Settings → Branches → Add branch ruleset, or a classic branch 
 
 1. Target branch `main`; enforcement **Active**.
 2. **Require a pull request before merging** (required approvals: 0, so the maintainer can self-merge).
-3. **Require status checks to pass**, with "require branches to be up to date"; add `windows-msvc`, `checks` and `linux (clang, ubuntu-26.04)`, the jobs every pull request runs (they appear in the list after the workflow has run once).
+3. **Require status checks to pass**, without "require branches to be up to date": with it, every merge makes the other open pull requests out of date and each of them waits for CI again, which for a batch of pull requests is a queue as long as the batch (#872). Checks of the whole batch come from [one run before merging](#checking-a-batch-of-pull-requests) instead; add `windows-msvc`, `checks` and `linux (clang, ubuntu-26.04)`, the jobs every pull request runs (they appear in the list after the workflow has run once).
 4. **Require linear history**; under Settings → General → Pull Requests allow only **squash merging**.
 5. **Block force pushes** and **restrict deletions**.
 
