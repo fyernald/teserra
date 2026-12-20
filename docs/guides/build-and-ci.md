@@ -68,6 +68,7 @@ cmake/TeserraShaders.cmake     # teserra_add_shaders(<target> SOURCES ...)
 cmake/TeserraAssets.cmake      # teserra_copy_assets(<target>): assets/ next to the executable
 cmake/TeserraLocalization.cmake # teserra_check_localization(<target>): language tables checked when building
 cmake/TeserraPack.cmake        # teserra_pack_assets(<target>): assets.tpak next to the executable
+cmake/TeserraSteam.cmake       # teserra_steam_library(), teserra_steam_build_scripts(): shipping on Steam
 cmake/TeserraTesting.cmake     # teserra_add_test(), _header_check(), _compile_fail_test(), _abort_test()
 cmake/TeserraChecks.cmake      # format, format-check and check targets (tools/scripts/*.py)
 cmake/TeserraToolchain.cmake   # toolchain used by the presets: checks VCPKG_ROOT, includes vcpkg
