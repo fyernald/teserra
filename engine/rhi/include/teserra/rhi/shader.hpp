@@ -22,10 +22,12 @@ TESERRA_FLAGS(ShaderStage)
 
 /// Creation parameters of a shader module: one compiled stage.
 struct ShaderModuleDesc {
+    /// The stage the module runs in.
     ShaderStage stage = ShaderStage::Vertex;
     /// A .tshader blob produced by teserra_shaderc (ADR-0017), of this stage; every backend refuses other
     /// blobs. Only read during creation.
     std::span<const std::byte> blob{};
+    /// The name of the function the stage starts in.
     std::string_view entryPoint = "main";
     /// Shown by graphics debuggers, in validation messages and in compile errors.
     std::string_view debugName{};

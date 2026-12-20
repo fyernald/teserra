@@ -57,13 +57,16 @@ TESERRA_FLAGS(FormatCapabilities)
 
 /// Properties of a Format.
 struct FormatInfo {
+    /// The name of the format, for messages.
     std::string_view name;
     /// Bytes per texel; for depth-stencil formats the size of the packed texel as uploads and readbacks
     /// see it. 0 for Undefined.
     u32 bytesPerTexel = 0;
     /// Number of components (color channels, or depth and stencil).
     u32 componentCount = 0;
+    /// Whether the format has a depth component.
     bool hasDepth = false;
+    /// Whether the format has a stencil component.
     bool hasStencil = false;
     /// Color values are sRGB-encoded in memory.
     bool isSrgb = false;
@@ -103,8 +106,11 @@ inline constexpr usize kVertexFormatCount = static_cast<usize>(VertexFormat::Uin
 
 /// Properties of a VertexFormat.
 struct VertexFormatInfo {
+    /// The name of the format, for messages.
     std::string_view name;
+    /// Bytes the attribute takes.
     u32 sizeInBytes = 0;
+    /// How many components it has, from 1 to 4.
     u32 componentCount = 0;
 };
 

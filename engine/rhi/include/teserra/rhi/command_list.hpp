@@ -62,7 +62,9 @@ public:
 
     CommandList(const CommandList&) = delete;
     CommandList& operator=(const CommandList&) = delete;
+    /// Takes the commands of `other`, which is empty afterwards.
     CommandList(CommandList&&) noexcept = default;
+    /// Replaces the commands with those of `other`, which is empty afterwards.
     CommandList& operator=(CommandList&&) noexcept = default;
     ~CommandList() = default;
 
@@ -70,6 +72,7 @@ public:
 
     /// Starts a render pass into the attachments of `desc`, which needs at least one attachment.
     void beginRenderPass(const RenderPassDesc& desc);
+    /// Ends the render pass that beginRenderPass() started.
     void endRenderPass();
 
     // Compute passes
@@ -91,7 +94,9 @@ public:
     void bindGroup(u32 index, BindGroupHandle group, std::span<const u32> dynamicOffsets = {});
     /// Binds `bindings` to consecutive vertex buffer slots from `firstSlot` on.
     void bindVertexBuffers(u32 firstSlot, std::span<const VertexBufferBinding> bindings);
+    /// Binds one vertex buffer to `slot`, read from `offset` bytes on.
     void bindVertexBuffer(u32 slot, BufferHandle buffer, u64 offset = 0);
+    /// Binds the index buffer that indexed draws read, from `offset` bytes on, with 16 or 32 bit indices.
     void bindIndexBuffer(BufferHandle buffer, IndexType indexType, u64 offset = 0);
     /// Writes `data` to the push constants from byte `offset` on, which later draws or dispatches read
     /// (docs/architecture/rhi.md#push-constants). The offset and the size are multiples of 4, the size is
@@ -107,12 +112,14 @@ public:
     }
     /// Without a viewport or scissor, a render pass draws to its whole render area.
     void setViewport(const Viewport& viewport);
+    /// Limits the area that later draws write.
     void setScissor(const ScissorRect& scissor);
 
     // Draws, inside a render pass
 
     /// Draws with the bound pipeline and buffers; inside a render pass.
     void draw(const DrawArgs& args);
+    /// Draws with the indices of the bound index buffer; inside a render pass.
     void drawIndexed(const DrawIndexedArgs& args);
     /// draw() with the DrawArgs that `args` points to, which the GPU may have written.
     void drawIndirect(const IndirectArgs& args);
@@ -142,6 +149,7 @@ public:
 
     /// Opens a group labeled `label` (at most kMaxDebugLabelLength bytes) around the following commands.
     void pushDebugGroup(std::string_view label);
+    /// Closes the group that pushDebugGroup() opened last.
     void popDebugGroup();
 
     // For devices and backends
@@ -152,8 +160,11 @@ public:
     /// Removes every command and starts recording again. The stream keeps its capacity.
     void reset() noexcept;
 
+    /// Whether finish() ended the recording.
     [[nodiscard]] bool isFinished() const noexcept { return m_finished; }
+    /// Whether nothing was recorded.
     [[nodiscard]] bool empty() const noexcept { return m_size == 0; }
+    /// How many commands were recorded.
     [[nodiscard]] u32 commandCount() const noexcept { return m_commandCount; }
     /// Bytes of the recorded stream.
     [[nodiscard]] usize sizeInBytes() const noexcept { return m_size; }

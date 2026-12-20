@@ -55,13 +55,16 @@ void validateGenerateMipmaps(const TextureDesc& desc);
 /// The bind groups of a pipeline layout as a device keeps them: per set, the entries its bind group layout
 /// had when the pipeline layout was created, sorted by binding. A set without a layout has no entries.
 struct PipelineLayoutInfo {
+    /// The entries of each set's layout.
     std::array<std::span<const BindGroupLayoutEntry>, kMaxBindGroups> groups{};
+    /// The name the layout was given.
     std::string_view debugName{};
     /// For the layout of a pipeline (ResourceLookup::graphicsPipelineLayout() and computePipelineLayout()):
     /// the uniform buffers its
     /// shaders read, each with the smallest range that may be bound for it (ShaderBinding::size). Empty
     /// for a pipeline layout itself.
     std::span<const ShaderBinding> uniformBlocks{};
+    /// The push constant range of the layout.
     PushConstantRange pushConstants{};
     /// For the layout of a pipeline: the bytes of push constants its shaders read (pushConstantsReadBy());
     /// 0 for a pipeline layout itself.
@@ -74,14 +77,17 @@ struct BindGroupInfo {
     std::span<const BindGroupLayoutEntry> layoutEntries{};
     /// Its resources, sorted by binding like layoutEntries.
     std::span<const BindGroupEntry> entries{};
+    /// The name the group was given.
     std::string_view debugName{};
 };
 
 /// A shader module as validation needs it.
 struct ShaderModuleInfo {
+    /// The stage the module runs in.
     ShaderStage stage = ShaderStage::Vertex;
     /// The reflection of the module's .tshader blob; never null.
     const ShaderReflection* reflection = nullptr;
+    /// The name the module was given.
     std::string_view debugName{};
 };
 
@@ -90,10 +96,12 @@ struct ShaderModuleInfo {
 struct StoredBindGroupLayout {
     /// Sorted by binding.
     std::vector<BindGroupLayoutEntry> entries;
+    /// The name the layout was given.
     std::string debugName;
 
     /// A copy of `desc` that owns its entries; desc() views it again.
     [[nodiscard]] static StoredBindGroupLayout from(const BindGroupLayoutDesc& desc);
+    /// The entries and the name as a description, viewing this object.
     [[nodiscard]] BindGroupLayoutDesc desc() const noexcept {
         return {.entries = entries, .debugName = debugName};
     }
@@ -101,10 +109,13 @@ struct StoredBindGroupLayout {
 
 /// The copied group entries of a pipeline layout; also kept by every pipeline created with it.
 struct StoredPipelineLayout {
+    /// The entries of each set's layout.
     std::array<std::vector<BindGroupLayoutEntry>, kMaxBindGroups> groups;
+    /// The name the layout was given.
     std::string debugName;
     /// Kept by pipelines only: see PipelineLayoutInfo::uniformBlocks and uniformBlocksOf().
     std::vector<ShaderBinding> uniformBlocks{};
+    /// The push constant range of the layout.
     PushConstantRange pushConstants{};
     /// Kept by pipelines only: see PipelineLayoutInfo::pushConstantsRead.
     u32 pushConstantsRead = 0;
@@ -114,18 +125,22 @@ struct StoredPipelineLayout {
     [[nodiscard]] static StoredPipelineLayout
     from(const PipelineLayoutDesc& desc,
          const std::array<const StoredBindGroupLayout*, kMaxBindGroups>& layouts);
+    /// The layout as validation reads it, viewing this object.
     [[nodiscard]] PipelineLayoutInfo info() const noexcept;
 };
 
 /// The copied layout entries and the resources of a bind group.
 struct StoredBindGroup {
+    /// The entries the group's layout had when the group was created.
     std::vector<BindGroupLayoutEntry> layoutEntries;
     /// Sorted by binding.
     std::vector<BindGroupEntry> entries;
+    /// The name the group was given.
     std::string debugName;
 
     /// `layout` is the group's live layout, or null for a stale one (validation reports it before).
     [[nodiscard]] static StoredBindGroup from(const BindGroupDesc& desc, const StoredBindGroupLayout* layout);
+    /// The group as validation reads it, viewing this object.
     [[nodiscard]] BindGroupInfo info() const noexcept {
         return {.layoutEntries = layoutEntries, .entries = entries, .debugName = debugName};
     }
@@ -139,15 +154,21 @@ class ResourceLookup {
 public:
     /// What validation needs to know about each live object; nothing for a handle that is not alive.
     [[nodiscard]] virtual std::optional<BufferDesc> buffer(BufferHandle handle) const = 0;
+    /// The description of a live texture.
     [[nodiscard]] virtual std::optional<TextureDesc> texture(TextureHandle handle) const = 0;
+    /// The description of a live sampler.
     [[nodiscard]] virtual std::optional<SamplerDesc> sampler(SamplerHandle handle) const = 0;
+    /// A live shader module.
     [[nodiscard]] virtual std::optional<ShaderModuleInfo> shaderModule(ShaderModuleHandle handle) const = 0;
     /// The layout's entries sorted by binding.
     [[nodiscard]] virtual std::optional<BindGroupLayoutDesc>
     bindGroupLayout(BindGroupLayoutHandle handle) const = 0;
+    /// A live pipeline layout.
     [[nodiscard]] virtual std::optional<PipelineLayoutInfo>
     pipelineLayout(PipelineLayoutHandle handle) const = 0;
+    /// A live bind group.
     [[nodiscard]] virtual std::optional<BindGroupInfo> bindGroup(BindGroupHandle handle) const = 0;
+    /// The description of a live graphics pipeline.
     [[nodiscard]] virtual std::optional<GraphicsPipelineDesc>
     graphicsPipeline(GraphicsPipelineHandle handle) const = 0;
     /// The groups of the layout a live pipeline was created with; no groups for a pipeline without one.
@@ -163,9 +184,13 @@ public:
 protected:
     ResourceLookup() = default;
     ~ResourceLookup() = default; // never owned through this interface
+    /// Copies the base of an implementation; protected, as the destructor is.
     ResourceLookup(const ResourceLookup&) = default;
+    /// Copies the base of an implementation; protected, as the destructor is.
     ResourceLookup& operator=(const ResourceLookup&) = default;
+    /// Moves the base of an implementation; protected, as the destructor is.
     ResourceLookup(ResourceLookup&&) = default;
+    /// Moves the base of an implementation; protected, as the destructor is.
     ResourceLookup& operator=(ResourceLookup&&) = default;
 };
 
