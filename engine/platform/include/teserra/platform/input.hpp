@@ -25,6 +25,7 @@ struct GamepadDeadzones {
     f32 stick = 0.2F;   ///< Radial: on the length of the stick's direction, so diagonals are not cut.
     f32 trigger = 0.1F; ///< On the trigger's value.
 
+    /// Whether the stick and the trigger deadzones are equal.
     friend bool operator==(const GamepadDeadzones&, const GamepadDeadzones&) = default;
 };
 

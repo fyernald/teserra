@@ -437,7 +437,6 @@ engine/engine/include/teserra/teserra.hpp: Member u16 (typedef) of namespace tes
 engine/engine/include/teserra/teserra.hpp: Member u32 (typedef) of namespace teserra::prelude is not documented.
 engine/engine/include/teserra/teserra.hpp: Member u64 (typedef) of namespace teserra::prelude is not documented.
 engine/engine/include/teserra/teserra.hpp: Member usize (typedef) of namespace teserra::prelude is not documented.
-engine/platform/include/teserra/platform/input.hpp: Member operator==(const GamepadDeadzones &, const GamepadDeadzones &)=default (friend) of struct teserra::platform::GamepadDeadzones is not documented.
 engine/platform/include/teserra/platform/replay.hpp: Compound teserra::platform::Replay is not documented.
 engine/platform/include/teserra/platform/replay.hpp: Member ReplayPlayer(Replay replay) (function) of class teserra::platform::ReplayPlayer is not documented.
 engine/platform/include/teserra/platform/replay.hpp: Member ReplayRecorder(ReplayHeader header) (function) of class teserra::platform::ReplayRecorder is not documented.
