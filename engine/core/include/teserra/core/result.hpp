@@ -177,8 +177,11 @@ struct std::formatter<teserra::Error> {
 };
 
 // Shared implementation of the TRY macros: a uniquely named variable per line holds the result.
+/// Implementation detail of TESERRA_DETAIL_CONCAT.
 #define TESERRA_DETAIL_CONCAT_IMPL(a, b) a##b
+/// Joins `a` and `b` into one name, after expanding them.
 #define TESERRA_DETAIL_CONCAT(a, b) TESERRA_DETAIL_CONCAT_IMPL(a, b)
+/// The name of the variable that a TRY macro keeps its result in: one per line.
 #define TESERRA_DETAIL_TRY_RESULT TESERRA_DETAIL_CONCAT(teserraTryResult, __LINE__)
 
 /// TESERRA_TRY(expression): evaluates a Result and returns its error from the enclosing function, which

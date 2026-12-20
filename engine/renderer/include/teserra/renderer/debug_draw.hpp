@@ -20,6 +20,8 @@
 #include <vector>
 
 #ifndef TESERRA_WITH_DEBUG_DRAW
+/// Whether debug draw is compiled in: 1 by default; 0 (CMake option TESERRA_WITH_DEBUG_DRAW=OFF) turns every
+/// call into an empty inline function.
 #define TESERRA_WITH_DEBUG_DRAW 1
 #endif
 
