@@ -34,7 +34,9 @@ namespace teserra::platform {
 /// One line of a session file, "key: value". A key has no colon or line break; a value has no line break
 /// (they are replaced by spaces).
 struct CrashSessionField {
+    /// The name of the field, one word.
     std::string key;
+    /// The text of the field, on one line.
     std::string value;
 };
 
@@ -49,17 +51,20 @@ struct CrashSessionField {
 /// never throws, so a destructor may call it.
 void endCrashSession(const std::filesystem::path& directory) noexcept;
 
+/// What bundleCrashReports() reads and how it treats it.
 struct CrashBundleDesc {
     /// The directory of installCrashHandler and writeCrashSession.
     std::filesystem::path directory;
     /// The log file of the run, whose last `logTailBytes` go into each bundle; empty or missing for none.
     std::filesystem::path logFile{};
+    /// How many bytes from the end of the log file a bundle keeps.
     usize logTailBytes = usize{64} * 1024;
     /// A session file with no crash report is of a run that was killed or lost power; it is removed after
     /// this long, so that they do not pile up.
     std::chrono::hours staleSessionAge{24 * 7};
 };
 
+/// A crash report, its session file and the end of the log, in one folder that can be sent.
 struct CrashBundle {
     /// The folder "pending/NAME" of the directory, with "report.dmp" or "report.txt", "session.txt" (if the
     /// run wrote one) and "log.txt" (if there was a log).
