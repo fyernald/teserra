@@ -34,6 +34,7 @@ enum class CaptionDirection : u8 {
     Behind
 };
 
+/// A caption that shows: what is said or heard, who said it and how long it stays.
 struct Caption {
     /// What is shown.
     std::string text{};

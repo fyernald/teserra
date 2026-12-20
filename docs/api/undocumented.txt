@@ -1152,7 +1152,6 @@ engine/scene/include/teserra/scene/behavior_tree_file.hpp: Member addScore(std::
 engine/scene/include/teserra/scene/behavior_tree_file.hpp: Member condition(std::string_view name) const (function) of class teserra::scene::BehaviorRegistry is not documented.
 engine/scene/include/teserra/scene/behavior_tree_file.hpp: Member kBehaviorTreeFileVersion (variable) of namespace teserra::scene is not documented.
 engine/scene/include/teserra/scene/behavior_tree_file.hpp: Member score(std::string_view name) const (function) of class teserra::scene::BehaviorRegistry is not documented.
-engine/scene/include/teserra/scene/captions.hpp: Compound teserra::scene::Caption is not documented.
 engine/scene/include/teserra/scene/collision.hpp: Compound teserra::ecs::ComponentFields< teserra::scene::Collider > is not documented.
 engine/scene/include/teserra/scene/collision.hpp: Compound teserra::scene::CollisionState::Box is not documented.
 engine/scene/include/teserra/scene/collision.hpp: Member a (variable) of struct teserra::scene::CollisionEnded is not documented.
