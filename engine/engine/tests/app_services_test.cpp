@@ -222,3 +222,16 @@ TEST_CASE("App: an achievements file that cannot be used is logged and ignored",
         return record.level == LogLevel::Warn && record.message.find("game.tachieve") != std::string::npos;
     }));
 }
+
+TEST_CASE("App: a Discord application id adds Discord, offline while Discord does not run",
+          "[engine][app][services]") {
+    AppConfig config = headlessConfig(2);
+    config.services.discordApplicationId = "1234";
+    App app(config, std::make_unique<test::HeadlessPlatform>());
+    REQUIRE(app.isInitialized());
+    REQUIRE(app.services().find("discord") != nullptr);
+
+    app.services().setPresence({.state = "Menu"});
+    CHECK(app.run() == 0);
+    CHECK(app.services().find("discord")->status() == platform::ServiceStatus::Offline);
+}

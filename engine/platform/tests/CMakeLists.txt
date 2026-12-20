@@ -15,8 +15,8 @@ set(platform_test_sources
 )
 # The native file system, wherever the OS services are built (also in the portable build on Linux).
 if(TESERRA_PLATFORM_OS_SERVICES)
-    list(APPEND platform_test_sources crash_bundle_test.cpp dynamic_library_test.cpp file_system_test.cpp
-                                                       steam_services_test.cpp system_info_test.cpp)
+    list(APPEND platform_test_sources crash_bundle_test.cpp discord_services_test.cpp dynamic_library_test.cpp
+                                      file_system_test.cpp steam_services_test.cpp system_info_test.cpp)
 endif()
 # These need a Platform, which the portable build (#68) does not have.
 if(NOT TESERRA_PORTABLE_ONLY)
@@ -26,7 +26,8 @@ endif()
 if(WIN32)
     list(APPEND platform_test_sources windows/environment_windows_test.cpp windows/window_events_windows_test.cpp)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    list(APPEND platform_test_sources posix/environment_posix_test.cpp posix/file_system_posix_test.cpp)
+    list(APPEND platform_test_sources posix/discord_ipc_posix_test.cpp posix/environment_posix_test.cpp
+                                      posix/file_system_posix_test.cpp)
     if(NOT TESERRA_PORTABLE_ONLY)
         list(APPEND platform_test_sources linux/window_linux_test.cpp)
     endif()

@@ -196,7 +196,17 @@ The parsers of the Linux files are portable functions (`src/common/system_info.c
 - **`ServiceSet`** holds several services and forwards every call to each, in the order they were added, so one `setPresence()` reaches every client that shows presence. A query answers with the first service that knows (`isAchievementUnlocked()` from the first service that has achievements), `status()` is `Connected` when any service is, and `isOverlayActive()` when any overlay is open. With none it behaves as `NullServices`.
 - **In the App:** `App::services()` is the App's `ServiceSet`, updated once a frame after the events and before the input actions; each scene gets it as a `GameServices` resource (`ctx.resource<platform::GameServices>().services->unlockAchievement(...)`), and `App::serviceEvents()` holds what the services reported in the frame. `AppConfig::services` (`ServicesSettings`) starts Steam when its library is next to the executable (`steam`, on by default, and `steamAppId` for development builds); without the library the game runs without Steam, which is logged only when `steamAppId` is set. Steam starts before the window and the device, so its overlay can hook the device, and is shut down after them.
 - **The overlay pauses the game** (`pauseOnOverlay`, on by default, as Valve asks of games): while a service's overlay is open the active scene's `Time` advances by 0 and no fixed step runs, but frames are still drawn under it; the keys held when it opens are released, since the overlay takes the keyboard. `App::isOverlayPaused()` says so; `AppCallbacks` still get the real time.
-- **Not yet:** Discord presence (#609), Steam Deck text input and input glyphs, the export's depot scripts and the editor's settings (ADR-0046 lists the order).
+- **Not yet:** Steam Deck text input and input glyphs, the export's depot scripts and the editor's settings (ADR-0046 lists the order).
+
+### Discord
+
+`makeDiscordServices({.applicationId}, clock)` (`<teserra/platform/discord_services.hpp>`, #609) shows the presence in Discord over its local IPC, written in the engine, so a game ships no Discord library. `ServicesSettings::discordApplicationId` makes the App add it; the image keys are the ones uploaded for that application on Discord's developer portal.
+
+- **Transport:** frames of a little-endian opcode (handshake, frame, close, ping, pong), a length and a JSON body (`src/common/discord_ipc.hpp`), over the named pipe `\\.\pipe\discord-ipc-<n>` on Windows and the Unix socket `discord-ipc-<n>` on Linux, in `$XDG_RUNTIME_DIR` (or `TMPDIR`, `TMP`, `TEMP`, `/tmp`) or the folders of Discord's Flatpak and Snap packages; `<n>` is 0 to 9, the first that answers. Reads never wait, and writes are a few hundred bytes to a local pipe, so it runs in `update()` on the main thread.
+- **States:** offline while Discord does not run, looking for it again every `retryInterval` (5 s); after the handshake, connected once Discord answers READY, with a `ServiceStatusChanged` for each change. A ping gets its pong; a close, an error or a broken stream goes back to offline, and the presence is sent again on the next connection.
+- **Presence:** `SET_ACTIVITY` with the two lines, the start and end times in milliseconds, the image keys and tooltips, and the party size; empty fields are left out and `clearPresence()` clears the activity. Discord takes five updates every twenty seconds, so the newest presence is sent at most every 4 s (`kDiscordPresenceInterval`), and only when it changed.
+- **Only presence:** achievements, stats, the player and the overlay are no-ops; queries are empty.
+- **Tests:** the protocol and the service run against a fake connection on every OS, and the Linux socket against a socket of the test's own.
 
 ### Achievements
 

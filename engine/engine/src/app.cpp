@@ -11,6 +11,7 @@
 #include <teserra/engine/default_font.hpp>
 #include <teserra/platform/crash_bundle.hpp>
 #include <teserra/platform/crash_handler.hpp>
+#include <teserra/platform/discord_services.hpp>
 #include <teserra/platform/steam_services.hpp>
 #include <teserra/platform/system_info.hpp>
 #include <teserra/renderer/assets.hpp>
@@ -503,6 +504,10 @@ void App::saveReplay() {
 
 void App::startServices() {
     const ServicesSettings& settings = m_config.services;
+    if (!settings.discordApplicationId.empty()) {
+        m_services.add(platform::makeDiscordServices({.applicationId = settings.discordApplicationId},
+                                                     m_platform->clock()));
+    }
     if (!settings.steam) {
         return;
     }
