@@ -36,7 +36,8 @@ public:
     [[nodiscard]] constexpr bool isNull() const noexcept { return m_generation == 0; }
     /// The slot the object lives in. Meaningful to the owner only.
     [[nodiscard]] constexpr u32 index() const noexcept { return m_index; }
-    /// How many times the slot has been reused, so that a stale handle does not find the next object; 0 is null.
+    /// How many times the slot has been reused, so that a stale handle does not find the next object; 0 is
+    /// null.
     [[nodiscard]] constexpr u32 generation() const noexcept { return m_generation; }
 
     /// Whether both handles have the same index and generation.

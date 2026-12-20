@@ -52,7 +52,8 @@ public:
 
     /// The state to save, to continue the sequence from where it is now.
     [[nodiscard]] RandomState state() const noexcept { return {.seed = m_seed, .words = m_words}; }
-    /// Continues the sequence of a state that state() gave: the next numbers are the ones it would have given.
+    /// Continues the sequence of a state that state() gave: the next numbers are the ones it would have
+    /// given.
     void setState(const RandomState& state) noexcept {
         m_seed = state.seed;
         m_words = state.words;
