@@ -26,6 +26,7 @@ namespace teserra::scene {
 /// may move. The map's local Z is ignored: tiles extend through all of it.
 class TilemapQuery {
 public:
+    /// A query of `map` placed in the world by the matrix `world`, which is its entity's GlobalTransform.
     TilemapQuery(const Tilemap& map, const Mat4& world) noexcept;
 
     /// The tile coordinate at `worldPos`.

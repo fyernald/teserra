@@ -20,6 +20,8 @@ inline constexpr i32 kColorblindDeuteranopia = 2;
 /// AccessibilitySettings::colorblind: a correction for tritanopia.
 inline constexpr i32 kColorblindTritanopia = 3;
 
+/// What a player changes so that a game is easier to see, hear and read: a resource of every scene, which the
+/// App fills from App::accessibility().
 struct AccessibilitySettings {
     /// The share of the camera shake (CameraShake) that moves the view: 0 to 1.
     f32 shake = 1.0F;
@@ -61,6 +63,7 @@ struct AccessibilitySettings {
                 .highContrast = false};
     }
 
+    /// Whether every setting is equal.
     friend constexpr bool operator==(const AccessibilitySettings&, const AccessibilitySettings&) = default;
 };
 

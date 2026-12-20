@@ -41,7 +41,9 @@ namespace teserra::scene {
 /// but not with each other. The defaults (layer 1, every mask bit) make every collider overlap every other
 /// one.
 struct Collider {
+    /// The width and height of the box, in world units.
     Vec2 size{1.0F};
+    /// Where the center of the box is from the entity's position.
     Vec2 offset{0.0F};
     /// The layers the collider is in: one bit per layer, usually one bit.
     u32 layer = 1;
@@ -123,8 +125,11 @@ struct TileOutline {
 
 /// How far a box moved, whether a tile stopped it on an axis, and whether it ended on the ground.
 struct MoveResult {
+    /// How far the box moved.
     Vec2 moved{0.0F};
+    /// Whether a tile stopped the box along x.
     bool hitX = false;
+    /// Whether a tile stopped the box along y.
     bool hitY = false;
     /// The move down ended on a tile: a floor, the top of a one-way tile or a slope. A move with no part down
     /// is never grounded.
@@ -454,7 +459,9 @@ template <typename Collides>
 
 /// Sent when the colliders of two entities start to overlap; `a` is the entity with the lower id.
 struct CollisionStarted {
+    /// The entity with the lower id.
     ecs::Entity a{};
+    /// The other entity.
     ecs::Entity b{};
 
     /// The entity `self` collided with; nothing if `self` is neither of the two.
@@ -465,7 +472,9 @@ struct CollisionStarted {
 
 /// Sent when the colliders of two entities stop overlapping, or one of them lost its collider or died.
 struct CollisionEnded {
+    /// The entity with the lower id.
     ecs::Entity a{};
+    /// The other entity.
     ecs::Entity b{};
 
     /// The entity `self` stopped colliding with; nothing if `self` is neither of the two.
@@ -487,19 +496,29 @@ struct CollisionSettings {
 /// The overlapping pairs of the last collision update, the colliders and the grid they were found with, and
 /// reused memory: a resource of every scene. queryBox() and queryRadius() read it.
 struct CollisionState {
+    /// A collider as the broadphase keeps it.
     struct Box {
+        /// The collider's entity.
         ecs::Entity entity{};
+        /// The collider's box in the world.
         Aabb bounds{};
+        /// The layers the collider is in.
         u32 layer = 1;
+        /// The layers it collides with.
         u32 mask = ~0U;
     };
     /// A collider in a grid cell: the cell's key and the collider's index in `boxes`.
     struct CellEntry {
+        /// The cell's key or index.
         u64 cell = 0;
+        /// The collider's index in `boxes`.
         u32 box = 0;
     };
+    /// The pairs that overlap now, the entity with the lower id first.
     std::vector<std::pair<ecs::Entity, ecs::Entity>> overlapping;
+    /// The pairs that overlapped in the update before.
     std::vector<std::pair<ecs::Entity, ecs::Entity>> previous;
+    /// The colliders of the last update.
     std::vector<Box> boxes;
     /// Grouped by cell, by box within a cell. In a dense grid `cell` is the cell's index in the grid's
     /// rectangle and cellStart gives each cell's entries; otherwise it is a key of the cell's coordinates,
@@ -512,9 +531,13 @@ struct CollisionState {
     /// The dense grid: the rectangle of cells the colliders cover, and where each cell's entries start in
     /// `cells` (one more than the cells). Empty when the colliders are spread too thin for a dense grid.
     i32 gridX = 0;
+    /// The dense grid's first row, in cells.
     i32 gridY = 0;
+    /// How many columns the dense grid has.
     i32 gridWidth = 0;
+    /// How many rows the dense grid has.
     i32 gridHeight = 0;
+    /// Where each cell's entries start in `cells`, one more than the cells.
     std::vector<u32> cellStart;
     /// Scratch memory: each box's cell range and the dense grid's counts.
     std::vector<std::array<i32, 4>> boxCells;

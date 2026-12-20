@@ -34,6 +34,7 @@ namespace teserra::scene {
 ///     app.scenes().switchTo(level); // while the level runs: restarts it at the next frame boundary
 class Scene {
 public:
+    /// An empty scene called `name`, with the engine's systems registered.
     explicit Scene(std::string name);
     ~Scene() = default;
 
@@ -47,6 +48,7 @@ public:
 
     /// The scene's entities, components and resources.
     [[nodiscard]] ecs::World& world() noexcept { return m_world; }
+    /// The scene's entities, components and resources, for reading.
     [[nodiscard]] const ecs::World& world() const noexcept { return m_world; }
 
     /// A new entity: world().create().
@@ -89,9 +91,11 @@ public:
     /// entities and resources freely. Setting a hook replaces the previous one; an empty function removes
     /// it.
     void onEnter(std::function<void(Scene&)> hook) { m_onEnter = std::move(hook); }
+    /// Sets the hook that runs when the scene is left; see onEnter().
     void onExit(std::function<void(Scene&)> hook) { m_onExit = std::move(hook); }
     /// Runs the enter or exit hook, if any. Called by the SceneManager.
     void enter();
+    /// Runs the exit hook, if any.
     void exit();
 
     /// Whether Startup has run.
@@ -99,6 +103,7 @@ public:
 
     /// This scene's Time resource.
     [[nodiscard]] Time& time() { return m_world.resource<Time>(); }
+    /// This scene's Time resource, for reading.
     [[nodiscard]] const Time& time() const { return m_world.resource<Time>(); }
 
 private:
