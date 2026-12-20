@@ -340,7 +340,7 @@ struct AssetInfo {
     /// The name given by the loader of the asset's type (AssetLoader::typeName()); empty when its type has no
     /// loader or the loader gives none.
     std::string_view typeName;
-    /// Whether the asset is loading, loaded or failed.
+    /// Whether the asset loaded, resolves to the fallback of its type, or failed to load.
     AssetState state = AssetState::Loaded;
     /// The Asset<T> handles that refer to it; 0 for one that the next endFrame() unloads.
     u32 references = 0;

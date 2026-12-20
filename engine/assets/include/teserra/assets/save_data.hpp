@@ -38,7 +38,7 @@ enum class SaveStatus : u8 {
 /// The result of SaveData::load(): it never fails, so a game starts with its defaults whatever the disk
 /// holds.
 struct SaveLoad {
-    /// Whether the file was there, was read or was corrupt.
+    /// Whether the file was read, is missing or is corrupt.
     SaveStatus status = SaveStatus::Missing;
     /// The parsed file, for SaveStatus::Loaded only. Its root is an object.
     std::optional<JsonDocument> document{};
