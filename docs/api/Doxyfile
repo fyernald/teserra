@@ -38,11 +38,14 @@ STRIP_FROM_INC_PATH    = engine/assets/include \
                          engine/rhi/backends/opengl/include \
                          engine/scene/include
 
-# Everything public is listed, documented or not; `detail` namespaces are internals.
+# Everything public is listed, documented or not; `detail` namespaces are internals, and so are the
+# ComponentFields specializations that TESERRA_FIELDS writes (the primary template, which says how to describe a
+# component, stays).
 EXTRACT_ALL            = YES
 EXCLUDE_SYMBOLS        = detail \
                          *::detail \
-                         *::detail::*
+                         *::detail::* \
+                         teserra::ecs::ComponentFields<*
 JAVADOC_AUTOBRIEF      = YES
 QT_AUTOBRIEF           = YES
 BUILTIN_STL_SUPPORT    = YES
