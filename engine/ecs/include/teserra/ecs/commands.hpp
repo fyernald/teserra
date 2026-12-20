@@ -39,6 +39,7 @@ public:
     /// The largest component alignment that Commands supports.
     static constexpr usize kMaxAlignment = 64;
 
+    /// Records commands for `world`.
     explicit Commands(World& world) noexcept
         : m_world(&world) {}
 
@@ -107,8 +108,10 @@ public:
 
     /// The number of recorded commands.
     [[nodiscard]] usize size() const noexcept { return m_records.size() - m_next; }
+    /// Whether no command is recorded.
     [[nodiscard]] bool empty() const noexcept { return size() == 0; }
 
+    /// The world the commands are applied to.
     [[nodiscard]] World& world() const noexcept { return *m_world; }
 
 private:
