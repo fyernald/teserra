@@ -21,8 +21,8 @@
 
 namespace teserra::platform::discord {
 
-/// The kind of a frame.
-enum class Opcode : u32 {
+/// The kind of a frame; the frame's header keeps it as a little-endian u32.
+enum class Opcode : u8 {
     Handshake = 0, ///< The first frame the game sends: the protocol version and the application id.
     Frame = 1,     ///< A command or an event, JSON.
     Close = 2,     ///< Either side ends the connection; the body says why.
