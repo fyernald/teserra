@@ -341,8 +341,8 @@ TEST_CASE("TrailRenderer: points kept as the entity moves, fading and narrowing 
     frame(scene, 0.1F);
     CHECK(points().size() == 3);
 
-    for (f32 x = 2.0F; x < 8.0F; x += 1.0F) {
-        moveTo(x);
+    for (i32 step = 2; step < 8; ++step) {
+        moveTo(static_cast<f32>(step));
         frame(scene, 0.01F);
     }
     CHECK(points().size() == 4); // maxPoints
@@ -377,8 +377,8 @@ TEST_CASE("Shapes: a steady frame allocates nothing", "[scene][shapes]") {
             scene.world().get<Transform>(entity).position.y = y;
         }
     };
-    for (f32 y = 0.0F; y < 3.0F; y += 0.5F) {
-        move(y);
+    for (i32 step = 0; step < 6; ++step) {
+        move(0.5F * static_cast<f32>(step));
         static_cast<void>(frame(scene, 0.016F));
     }
     const usize meshes = scene.world().resource<RenderExtraction>().packet.meshes.size();

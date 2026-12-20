@@ -1,5 +1,6 @@
 #include <teserra/scene/shapes.hpp>
 
+#include <teserra/core/assert.hpp>
 #include <teserra/core/log.hpp>
 #include <teserra/core/profile.hpp>
 #include <teserra/ecs/system_context.hpp>
@@ -64,13 +65,17 @@ public:
     // missing one is an end of an open stroke, which gets its cap. With `inOnly`, only the vertices the
     // incoming segment ends on are made, for the end of a closed stroke on its first point.
     Corner corner(const StrokePoint& point, std::optional<Vec2> in, std::optional<Vec2> out, bool inOnly) {
-        if (!in) {
+        if (in && out) {
+            return join(point, *in, *out, inOnly);
+        }
+        if (out) {
             return startCap(point, *out);
         }
-        if (!out) {
+        if (in) {
             return endCap(point, *in);
         }
-        return join(point, *in, *out, inOnly);
+        TESERRA_ASSERT(false, "A point of a stroke needs a segment on one side");
+        return {};
     }
 
     // The quad of a segment from the edge it starts on to the edge it ends on.
@@ -363,8 +368,10 @@ void appendStroke(std::span<const StrokePoint> points, const StrokeStyle& style,
     };
 
     StrokeWriter writer(style, z, firstVertex, vertices, indices);
-    std::optional<Corner> previous;
-    std::optional<Corner> first;
+    // The loop runs at least twice (two points are kept), so the first corner is set before it is read.
+    Corner previous;
+    Corner first;
+    bool started = false;
     usize before = last;
     for (usize i = 0; i < end; i = next(i)) {
         const usize after = next(i);
@@ -374,21 +381,22 @@ void appendStroke(std::span<const StrokePoint> points, const StrokeStyle& style,
         const std::optional<Vec2> out =
             hasAfter ? std::optional{direction(i, after < end ? after : 0)} : std::nullopt;
         const Corner corner = writer.corner(points[i], in, out, false);
-        if (previous) {
-            writer.segment(previous->out, corner.in);
+        if (started) {
+            writer.segment(previous.out, corner.in);
         } else {
             first = corner;
+            started = true;
         }
         previous = corner;
         before = i;
     }
     if (style.closed) {
         // The last segment ends on the first point: on vertices of its own when a point closes the loop.
-        Edge loopEnd = first->in;
+        Edge loopEnd = first.in;
         if (closing) {
             loopEnd = writer.corner(points[*closing], direction(last, 0), direction(0, next(0)), true).in;
         }
-        writer.segment(previous->out, loopEnd);
+        writer.segment(previous.out, loopEnd);
     }
 }
 
