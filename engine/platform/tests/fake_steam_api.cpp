@@ -6,7 +6,6 @@
 
 #include <array>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <map>
@@ -92,8 +91,7 @@ void fakeSteamQueueCallback(std::int32_t id, const std::uint8_t* data, std::int3
 // Lifetime and manual dispatch.
 
 std::int32_t SteamAPI_InitFlat(char* errorMessage) {
-    const char* const appId = std::getenv("SteamAppId"); // NOLINT(concurrency-mt-unsafe): read on one thread
-    record(std::string("InitFlat ") + (appId != nullptr ? appId : "-"));
+    record("InitFlat");
     if (state().initResult != 0) {
         constexpr char kReason[] = "Steam is not running";
         std::memcpy(errorMessage, kReason, sizeof(kReason));
