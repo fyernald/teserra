@@ -18,7 +18,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 namespace teserra::scene {
@@ -70,8 +69,8 @@ public:
     /// Hashes every T of the world under `name`: each entity that has one, in index order, adds its index
     /// and generation and then what `fields` adds for its T.
     template <typename T>
-    void add(std::string name, void (*fields)(StateHash&, const T&)) {
-        m_entries.push_back({.name = std::move(name), .hash = [fields](ecs::World& world) {
+    void add(std::string_view name, void (*fields)(StateHash&, const T&)) {
+        m_entries.push_back({.name = std::string(name), .hash = [fields](ecs::World& world) {
                                  StateHash state;
                                  world.forEachEntity([&](ecs::Entity entity) {
                                      if (const T* component = world.tryGet<T>(entity)) {
@@ -86,8 +85,8 @@ public:
 
     /// Hashes the world's resource T under `name`; a world without it hashes as nothing was added.
     template <typename T>
-    void addResource(std::string name, void (*fields)(StateHash&, const T&)) {
-        m_entries.push_back({.name = std::move(name), .hash = [fields](ecs::World& world) {
+    void addResource(std::string_view name, void (*fields)(StateHash&, const T&)) {
+        m_entries.push_back({.name = std::string(name), .hash = [fields](ecs::World& world) {
                                  StateHash state;
                                  if (const T* resource = world.tryResource<T>()) {
                                      fields(state, *resource);
