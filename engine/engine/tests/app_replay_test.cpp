@@ -18,6 +18,7 @@
 #include <chrono>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -233,9 +234,10 @@ TEST_CASE("App: a replay that drifts names the first frame and the state that di
     const std::unique_ptr<App> app = replayApp(file);
     runWalker(*app, [](u32 frame) { return frame < 2 ? 2.0F : 3.0F; });
 
-    REQUIRE(app->replayDrift().has_value());
-    CHECK(app->replayDrift()->frame == 2);
-    CHECK(app->replayDrift()->state == "Transform");
+    const std::optional<ReplayDrift> drift = app->replayDrift();
+    REQUIRE(drift.has_value());
+    CHECK(drift.value_or(ReplayDrift{}).frame == 2);
+    CHECK(drift.value_or(ReplayDrift{}).state == "Transform");
     CHECK(logged(log, "drifts from its recording at frame 2: Transform differs"));
 }
 
