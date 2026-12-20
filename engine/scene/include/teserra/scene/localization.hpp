@@ -37,6 +37,7 @@
 
 namespace teserra::scene {
 
+/// The "version" a language file must have.
 inline constexpr i64 kLocalizationFileVersion = 1;
 
 /// The plural forms of a language, which a count selects among (the categories of the Unicode CLDR).
@@ -77,6 +78,8 @@ enum class PluralCategory : u8 {
 /// A time of day: 3:05 PM in English, 15:05 in most other languages. `hour` is 0 to 23.
 [[nodiscard]] std::string formatTime(std::string_view language, u32 hour, u32 minute);
 
+/// The texts of a game in each language it has, with the language in use and the one a missing key falls back
+/// to.
 class Localizer { // NOLINT(bugprone-exception-escape): the implicit move of the maps may allocate
 public:
     /// Reads a language table and adds it, replacing a table of the same language. Errors, naming the key:
@@ -88,7 +91,9 @@ public:
     void setLanguage(std::string_view code);
     /// The language a missing key is looked up in next.
     void setFallback(std::string_view code);
+    /// The language in use.
     [[nodiscard]] const std::string& language() const noexcept { return m_language; }
+    /// The language a missing key is looked up in next.
     [[nodiscard]] const std::string& fallback() const noexcept { return m_fallback; }
     /// The codes of the languages that have a table, sorted.
     [[nodiscard]] std::vector<std::string> languages() const;
@@ -112,15 +117,19 @@ public:
     [[nodiscard]] std::string formatInteger(i64 value) const {
         return scene::formatInteger(m_language, value);
     }
+    /// A number with `decimals` places, in the language in use.
     [[nodiscard]] std::string formatNumber(f64 value, int decimals) const {
         return scene::formatNumber(m_language, value, decimals);
     }
+    /// A list as a sentence, in the language in use.
     [[nodiscard]] std::string formatList(std::span<const std::string> items) const {
         return scene::formatList(m_language, items);
     }
+    /// A numeric date, in the language in use.
     [[nodiscard]] std::string formatDate(i32 year, u32 month, u32 day) const {
         return scene::formatDate(m_language, year, month, day);
     }
+    /// A time of day, in the language in use.
     [[nodiscard]] std::string formatTime(u32 hour, u32 minute) const {
         return scene::formatTime(m_language, hour, minute);
     }

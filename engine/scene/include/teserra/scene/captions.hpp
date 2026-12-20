@@ -35,12 +35,15 @@ enum class CaptionDirection : u8 {
 };
 
 struct Caption {
+    /// What is shown.
     std::string text{};
     /// Who speaks, for a line of speech; empty for a sound.
     std::string speaker{};
+    /// Where the sound came from, relative to the listener.
     CaptionDirection direction = CaptionDirection::None;
     /// Seconds it shows for in all, and how many are left.
     f32 duration = 2.0F;
+    /// Seconds left.
     f32 remaining = 2.0F;
 };
 
@@ -55,9 +58,12 @@ public:
     void show(std::string_view text, std::string_view speaker, CaptionDirection direction, f32 seconds);
     /// Counts the time of every caption and removes the ones whose time ran out.
     void update(f32 deltaSeconds);
+    /// Removes every caption.
     void clear() noexcept { m_active.clear(); }
 
+    /// Turns captions on or off; turning them off removes the ones that show.
     void setEnabled(bool enabled) noexcept;
+    /// Whether captions are on.
     [[nodiscard]] bool enabled() const noexcept { return m_enabled; }
     /// The captions that show, the oldest first.
     [[nodiscard]] const std::vector<Caption>& active() const noexcept { return m_active; }
@@ -78,6 +84,7 @@ private:
 /// `^` front, `v` behind).
 [[nodiscard]] std::string formatCaption(const Caption& caption);
 
+/// The name the caption system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kCaptionSystemName = "teserra.captions";
 
 /// Follows AccessibilitySettings::captions and counts the time of the captions on the scene's game time.

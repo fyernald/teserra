@@ -30,11 +30,13 @@ namespace teserra::scene {
 
 /// The Localizer that LocalizedText reads, as a resource of a scene's world. Null: nothing is translated.
 struct LocalizationContext {
+    /// The localizer, or null for none.
     const Localizer* localizer = nullptr;
 };
 
 /// A key and what it needs; the Text of the entity shows the translation.
 struct LocalizedText { // NOLINT(bugprone-exception-escape): the implicit move of the strings may allocate
+    /// The key of the text in the language tables.
     std::string key{};
     /// A count picks the plural form (and is `{count}`); empty for text without one.
     std::optional<i64> count{};
@@ -47,10 +49,12 @@ struct LocalizedText { // NOLINT(bugprone-exception-escape): the implicit move o
         arguments.set(name, value);
         shown = false;
     }
+    /// Sets the key and has the text shown again.
     void setKey(std::string_view newKey) {
         key = std::string(newKey);
         shown = false;
     }
+    /// Sets the count and has the text shown again.
     void setCount(i64 newCount) {
         count = newCount;
         shown = false;
@@ -58,9 +62,11 @@ struct LocalizedText { // NOLINT(bugprone-exception-escape): the implicit move o
 
     /// For the system: whether the text shows this key and these arguments as of `revision`.
     bool shown = false;
+    /// The localizer's revision at which the text was set.
     u32 revision = 0;
 };
 
+/// The name the localized text system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kLocalizedTextSystemName = "teserra.localized_text";
 
 /// Sets the Text of every entity with a LocalizedText whose translation changed. Registered by Scene in
