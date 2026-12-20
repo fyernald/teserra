@@ -100,18 +100,23 @@ TEST_CASE("App: an open overlay stops game time and fixed steps, and releases he
     std::vector<u64> fixedFrames;
     level.systems().add(ecs::Phase::FixedUpdate, "count",
                         [&](ecs::SystemContext&) { fixedFrames.push_back(app.frameCount()); });
-    level.systems().add(ecs::Phase::Update, "record", [&](ecs::SystemContext& ctx) {
-        frames.push_back({.delta = level.time().deltaSeconds(),
-                          .paused = app.isOverlayPaused(),
-                          .spaceDown = ctx.resource<platform::Input>().isDown(platform::Key::Space),
-                          .events = app.serviceEvents().size()});
-        // The overlay opens during frame 1 and closes during frame 3; the App sees each the frame after.
-        if (app.frameCount() == 1) {
-            fake.setOverlayActive(true);
-        } else if (app.frameCount() == 3) {
-            fake.setOverlayActive(false);
-        }
-    });
+    level.systems()
+        .add(ecs::Phase::Update, "record",
+             [&](ecs::SystemContext& ctx) {
+                 frames.push_back(
+                     {.delta = level.time().deltaSeconds(),
+                      .paused = app.isOverlayPaused(),
+                      .spaceDown = ctx.resource<const platform::Input>().isDown(platform::Key::Space),
+                      .events = app.serviceEvents().size()});
+                 // The overlay opens during frame 1 and closes during frame 3; the App sees each the frame
+                 // after.
+                 if (app.frameCount() == 1) {
+                     fake.setOverlayActive(true);
+                 } else if (app.frameCount() == 3) {
+                     fake.setOverlayActive(false);
+                 }
+             })
+        .readsResource<platform::Input>();
 
     CHECK(app.run(level) == 0);
 
