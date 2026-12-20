@@ -99,6 +99,7 @@ template <typename T>
 
 } // namespace teserra::ecs
 
+/// Hashes a TypeKey, so that keys can be keys of unordered containers.
 template <>
 struct std::hash<teserra::ecs::TypeKey> {
     /// The hash of the key: its value, which is a hash already.
