@@ -13,6 +13,7 @@
 
 namespace teserra::scene {
 
+/// The "version" a variables file must have.
 inline constexpr i64 kVariablesFileVersion = 1;
 
 /// Writes every variable into the file, replacing it.
