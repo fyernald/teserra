@@ -27,18 +27,25 @@ namespace teserra::renderer {
 /// Names one chunk mesh: a chunk of a layer of a tilemap owned by `owner` (an entity) in `scope` (its
 /// world).
 struct ChunkMeshKey {
+    /// The world the tilemap is in, as an address that is only compared.
     const void* scope = nullptr;
+    /// The tilemap's entity.
     u64 owner = 0;
+    /// The layer of the tilemap.
     u32 layer = 0;
+    /// The chunk's coordinate.
     IVec2 chunk{0};
 
+    /// Whether every member is equal.
     friend bool operator==(const ChunkMeshKey&, const ChunkMeshKey&) = default;
 };
 
 /// A built chunk: its quads as SpriteVertex quads (four vertices each, in the corner order of
 /// SpriteBatcher::writeVertices()), in world space.
 struct ChunkMesh {
+    /// The buffer that holds the quads' vertices.
     rhi::BufferHandle vertexBuffer{};
+    /// How many quads the mesh has.
     u32 quadCount = 0;
     /// The world matrix the vertices were placed with.
     Mat4 world{1.0F};
@@ -54,6 +61,7 @@ struct ChunkMesh {
 /// rebuild what is missing. A steady-state frame, which builds nothing new, allocates nothing.
 class ChunkMeshCache {
 public:
+    /// A cache that creates its buffers on `device`, which must outlive it.
     explicit ChunkMeshCache(rhi::Device& device, u32 evictAfterFrames = 300);
     ~ChunkMeshCache();
 
