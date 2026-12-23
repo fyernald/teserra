@@ -3,6 +3,7 @@
 // The application object: owns the engine services and runs the main loop (docs/architecture/
 // public-api.md#application-lifecycle, docs/architecture/overview.md#frame-flow-v1).
 
+#include <teserra/assets/achievements_file.hpp>
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/assets/mount_table.hpp>
 #include <teserra/audio/audio_engine.hpp>
@@ -50,6 +51,7 @@
 #include <teserra/debug_ui/jobs_window.hpp>
 #include <teserra/debug_ui/log_console.hpp>
 #include <teserra/debug_ui/profiler_window.hpp>
+#include <teserra/debug_ui/services_window.hpp>
 #include <teserra/debug_ui/state_machine_window.hpp>
 #include <teserra/debug_ui/ui_contrast_window.hpp>
 #endif
@@ -120,6 +122,11 @@ struct ServicesSettings {
     /// Time advances by 0 and no fixed step runs, while the frames are still drawn under the overlay. The
     /// keys held when it opens are released.
     bool pauseOnOverlay = true;
+    /// The game's achievements file, such as "assets://game.tachieve" (assets::AchievementsFile): read at
+    /// start, listed in the debug UI's Services window, and its unlock rules applied once a frame after the
+    /// updates, so an achievement unlocks when its stat reaches its value. A file that cannot be read or used
+    /// is logged and ignored. Empty reads nothing.
+    std::string achievementsFile{};
 };
 
 /// Asset hot reload (docs/architecture/assets.md#hot-reload): the App calls assets().reloadChanged() every
@@ -460,6 +467,8 @@ public:
     }
     /// Whether game time stands still because a service's overlay is open (ServicesSettings::pauseOnOverlay).
     [[nodiscard]] bool isOverlayPaused() const noexcept { return m_overlayPaused; }
+    /// The game's achievements and stats (ServicesSettings::achievementsFile); empty without a file.
+    [[nodiscard]] const assets::AchievementsFile& achievements() const noexcept { return m_achievements; }
 
     /// The scenes of this App and the active one. Available before initialization too, so that a game can
     /// build its scenes first.
@@ -509,6 +518,8 @@ private:
     void startServices();
     // Updates the services and handles what they report; called once a frame after the events.
     void updateServices();
+    // Reads ServicesSettings::achievementsFile through the mounts.
+    void loadAchievements();
     Result<void> loadReplay();
     void playReplayFrame(std::chrono::nanoseconds& now);
     void saveReplay();
@@ -591,6 +602,7 @@ private:
     platform::ServiceSet m_services;
     std::vector<platform::ServiceEvent> m_serviceEvents;
     bool m_overlayPaused = false;
+    assets::AchievementsFile m_achievements;
     std::unique_ptr<platform::Window> m_window;
     std::unique_ptr<rhi::Device> m_device;
     // After the device: assets hold GPU objects of it. Before the scenes, whose components hold assets.
@@ -712,6 +724,7 @@ private:
     debugui::EntityInspector m_entityInspector;
     debugui::AssetList m_assetList;
     debugui::InputWindow m_inputWindow;
+    debugui::ServicesWindow m_servicesWindow;
     debugui::JobsWindow m_jobsWindow;
     debugui::ConsoleWindow m_consoleWindow;
     debugui::ProfilerWindow m_profilerWindow;
