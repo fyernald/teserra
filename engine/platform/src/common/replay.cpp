@@ -154,6 +154,14 @@ void writeEvent(Writer& out, const Event& event) {
 
 // The first version whose gamepad connections carry the gamepad's kind.
 constexpr u32 kGamepadKindVersion = 2;
+// The first version with state hashes: their names in the header, and a list of hashes after each frame's
+// events.
+constexpr u32 kStateHashVersion = 3;
+
+// A count of at most 65535 things, as the file keeps it.
+u16 clampedCount(usize count) {
+    return static_cast<u16>(std::min<usize>(count, std::numeric_limits<u16>::max()));
+}
 
 // Reads one event of a file of `version`; nothing if the tag or a field is not one this build knows.
 std::optional<Event> readEvent(Reader& in, u32 version) {
@@ -240,6 +248,13 @@ std::vector<std::byte> serializeReplay(const Replay& replay) {
     out.bytes(std::string_view(replay.header.game).substr(0, std::numeric_limits<u16>::max()));
     out.u16v(static_cast<u16>(std::min<usize>(replay.header.engine.size(), std::numeric_limits<u16>::max())));
     out.bytes(std::string_view(replay.header.engine).substr(0, std::numeric_limits<u16>::max()));
+    const u16 names = clampedCount(replay.header.stateNames.size());
+    out.u16v(names);
+    for (u16 index = 0; index < names; ++index) {
+        const std::string_view name = replay.header.stateNames[index];
+        out.u16v(clampedCount(name.size()));
+        out.bytes(name.substr(0, std::numeric_limits<u16>::max()));
+    }
     out.u32v(static_cast<u32>(replay.frames.size()));
     for (const ReplayFrame& frame : replay.frames) {
         out.i64v(frame.delta.count());
@@ -253,6 +268,11 @@ std::vector<std::byte> serializeReplay(const Replay& replay) {
                 writeEvent(out, event);
                 ++written;
             }
+        }
+        const u16 hashes = clampedCount(frame.stateHashes.size());
+        out.u16v(hashes);
+        for (u16 index = 0; index < hashes; ++index) {
+            out.u64v(frame.stateHashes[index]);
         }
     }
     return out.take();
@@ -274,6 +294,12 @@ Result<Replay> parseReplay(std::span<const std::byte> bytes) {
     replay.header.seed = in.u64v();
     replay.header.game = in.text(in.u16v());
     replay.header.engine = in.text(in.u16v());
+    if (version >= kStateHashVersion) {
+        const u16 names = in.u16v();
+        for (u16 index = 0; index < names && in.ok(); ++index) {
+            replay.header.stateNames.push_back(in.text(in.u16v()));
+        }
+    }
     const u32 frameCount = in.u32v();
     if (!in.ok()) {
         return fail(ErrorCode::InvalidData, Module::Platform, "The replay's header is cut short");
@@ -298,6 +324,12 @@ Result<Replay> parseReplay(std::span<const std::byte> bytes) {
             }
             frame.events.push_back(*read);
         }
+        if (version >= kStateHashVersion) {
+            const u16 hashes = in.u16v();
+            for (u16 hash = 0; hash < hashes && in.ok(); ++hash) {
+                frame.stateHashes.push_back(in.u64v());
+            }
+        }
         if (!in.ok()) {
             return fail(ErrorCode::InvalidData, Module::Platform, "The replay is cut short in frame {}",
                         index);
@@ -318,6 +350,12 @@ void ReplayRecorder::recordFrame(std::chrono::nanoseconds delta, std::span<const
         }
     }
     m_replay.frames.push_back(std::move(frame));
+}
+
+void ReplayRecorder::setStateHashes(std::span<const u64> hashes) {
+    if (!m_replay.frames.empty()) {
+        m_replay.frames.back().stateHashes.assign(hashes.begin(), hashes.end());
+    }
 }
 
 } // namespace teserra::platform

@@ -40,6 +40,7 @@
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/scene_file.hpp>
 #include <teserra/scene/scene_manager.hpp>
+#include <teserra/scene/state_hash.hpp>
 #if TESERRA_WITH_DEBUG_UI
 #include <teserra/debug_ui/asset_list.hpp>
 #include <teserra/debug_ui/audio_window.hpp>
@@ -196,12 +197,13 @@ struct AppConfig {
     std::optional<u64> seed = std::nullopt;
     /// Whether the console runs cheat commands and variables (#624): on in debug builds, off in release ones.
     bool cheats = TESERRA_DEBUG_BUILD != 0;
-    /// Writes a replay of the run (platform::Replay: the seed, each frame's length and its input events) to
-    /// this file when run() ends (#605). Empty records nothing.
+    /// Writes a replay of the run (platform::Replay: the seed, each frame's length, its input events and the
+    /// state hashes of App::stateHasher()) to this file when run() ends (#605). Empty records nothing.
     std::string recordReplay = {};
     /// Plays the replay in this file: its seed replaces `seed`, each frame has the recorded length and the
-    /// recorded input instead of the real one, and the run ends after the last frame. Initialization fails if
-    /// the file is not a replay. Empty plays nothing.
+    /// recorded input instead of the real one, and the run ends after the last frame. Each frame's state is
+    /// compared with the recorded hashes; the first that differs is logged and kept in App::replayDrift().
+    /// Initialization fails if the file is not a replay. Empty plays nothing.
     std::string playReplay = {};
     /// How the window starts: windowed, or fullscreen on a monitor. App::window().setMode() changes it later.
     platform::WindowMode windowMode = platform::WindowMode::Windowed;
@@ -301,6 +303,14 @@ struct AppConfig {
 };
 
 class App;
+
+/// Where a played replay first left its recording (App::replayDrift(), #605).
+struct ReplayDrift {
+    /// The frame, counted from 0.
+    u64 frame = 0;
+    /// The first component or resource whose state hash differs, as StateHasher::names() calls it.
+    std::string state{};
+};
 
 /// What the game does each frame outside a scene's systems, e.g. in examples without scenes. Every callback
 /// is optional.
@@ -453,6 +463,15 @@ public:
     /// The seed of this run: AppConfig::seed, or the one taken from the clock. Games derive their own streams
     /// from it with `Random{app.seed()}.stream(id)`.
     [[nodiscard]] u64 seed() const noexcept { return m_seed; }
+    /// What the state hash of each frame covers (#605): StateHasher::builtIn() to start with. Add the game's
+    /// own simulation components and resources before run(). With AppConfig::recordReplay the hashes of the
+    /// active scene at the end of each frame's PostUpdate go into the replay; with AppConfig::playReplay they
+    /// are compared with the recorded ones.
+    [[nodiscard]] scene::StateHasher& stateHasher() noexcept { return m_stateHasher; }
+    /// Where a played replay first left its recording: the frame (from 0) and the name of the first
+    /// component or resource whose hash differs. Nothing while it repeats, or when the replay has no hashes
+    /// or hashes other state.
+    [[nodiscard]] const std::optional<ReplayDrift>& replayDrift() const noexcept { return m_replayDrift; }
     /// The game's input actions (#620): define and bind them before run(), and read them in the callbacks.
     /// The App updates them each frame after the events, and gives each scene a copy as a resource.
     [[nodiscard]] platform::InputActions& actions() noexcept { return m_actions; }
@@ -530,6 +549,9 @@ private:
     Result<void> loadReplay();
     void playReplayFrame(std::chrono::nanoseconds& now);
     void saveReplay();
+    // Hashes the active scene's state at the end of the frame's simulation, for the replay being recorded
+    // and against the one being played.
+    void hashFrameState(scene::Scene* active);
     void runConsoleFlags();
     // AppConfig::languageFiles into m_localizer, remembering each file's stamp.
     void loadLanguages();
@@ -643,6 +665,11 @@ private:
     std::chrono::nanoseconds m_replayClock{0};   // the time of the replayed frame
     std::chrono::nanoseconds m_lastTick{0};      // the time of the previous frame, for the length of the next
     std::vector<platform::Event> m_replayEvents; // reused: the events of a replayed frame
+    const platform::ReplayFrame* m_replayedFrame = nullptr; // the frame played this frame
+    scene::StateHasher m_stateHasher = scene::StateHasher::builtIn();
+    std::vector<u64> m_frameHashes;      // reused: the state hashes of this frame
+    std::optional<bool> m_compareHashes; // whether the played replay hashes what stateHasher() does
+    std::optional<ReplayDrift> m_replayDrift;
     Console m_console;
     scene::SceneSchema m_sceneSchema = scene::SceneSchema::builtIn();
     scene::Localizer m_localizer;

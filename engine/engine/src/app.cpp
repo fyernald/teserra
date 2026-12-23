@@ -474,6 +474,7 @@ void App::playReplayFrame(std::chrono::nanoseconds& now) {
         }
     }
     const platform::ReplayFrame* frame = m_player->next();
+    m_replayedFrame = frame;
     if (frame == nullptr) {
         quit(); // a replay without frames
     } else {
@@ -491,6 +492,7 @@ void App::saveReplay() {
     if (!m_recorder) {
         return;
     }
+    m_recorder->setStateNames(m_stateHasher.names());
     const std::vector<std::byte> bytes = platform::serializeReplay(m_recorder->replay());
     if (const Result<void> written = m_platform->fileSystem().writeFile(m_config.recordReplay, bytes);
         written) {
@@ -566,6 +568,36 @@ void App::updateServices() {
         }
     }
     m_overlayPaused = m_config.services.pauseOnOverlay && m_services.isOverlayActive();
+}
+
+void App::hashFrameState(scene::Scene* active) {
+    if (active == nullptr || (!m_recorder && !m_player)) {
+        return;
+    }
+    if (m_player && !m_compareHashes) {
+        // Once, at the first frame: the game has registered its own state by now.
+        m_compareHashes = m_player->header().stateNames == m_stateHasher.names();
+        if (!*m_compareHashes && !m_player->header().stateNames.empty()) {
+            TESERRA_LOG_WARN(
+                LogCategory::App,
+                "The replay hashes other state than this game does: its frames are not compared");
+        }
+    }
+    m_frameHashes.clear();
+    m_stateHasher.hash(active->world(), m_frameHashes);
+    if (m_recorder) {
+        m_recorder->setStateHashes(m_frameHashes);
+    }
+    if (m_player && *m_compareHashes && m_replayedFrame != nullptr && !m_replayDrift) {
+        if (const std::optional<usize> differs =
+                scene::firstDifference(m_replayedFrame->stateHashes, m_frameHashes)) {
+            m_replayDrift = ReplayDrift{.frame = m_player->position() - 1,
+                                        .state = m_player->header().stateNames[*differs]};
+            TESERRA_LOG_ERROR(LogCategory::App,
+                              "The replay drifts from its recording at frame {}: {} differs",
+                              m_replayDrift->frame, m_replayDrift->state);
+        }
+    }
 }
 
 void App::setVsync(bool enabled) {
@@ -1354,6 +1386,7 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
     if (m_achievements.hasRules()) {
         m_achievements.unlockReached(m_services);
     }
+    hashFrameState(active);
     if (active != nullptr) {
         if (auto* extraction = active->world().tryResource<scene::RenderExtraction>()) {
             const rhi::Swapchain* swapchain = m_device ? m_device->swapchain() : nullptr;
