@@ -116,6 +116,8 @@ struct RenderExtraction {
     std::vector<OccluderEdge> lightEdges;
     /// The memory of lightVisibility(); reused.
     LightVisibilityScratch visibility;
+    /// The points of the dash being drawn; reused.
+    std::vector<StrokePoint> dashPoints;
 };
 
 /// `world` moved so that its translation's x and y are whole multiples of 1 / pixelsPerUnit.

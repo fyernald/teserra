@@ -4,6 +4,7 @@
 #include <teserra/core/log.hpp>
 
 #include <algorithm>
+#include <format>
 #include <iterator>
 #include <utility>
 
@@ -31,6 +32,25 @@ namespace {
 
 [[nodiscard]] bool equalsIgnoringCase(std::string_view lowercase, std::string_view text) noexcept {
     return std::ranges::equal(lowercase, text, [](char left, char right) { return left == toLower(right); });
+}
+
+// Reads the sidecar's "filter" or "wrap" (`key`) into `sampling`.
+[[nodiscard]] Result<void> readSampling(std::string_view key, const JsonValue& value,
+                                        std::string_view sidecarPath, TextureSampling& sampling) {
+    const std::optional<std::string_view> name = value.asString();
+    if (key == "filter") {
+        if (const std::optional<TextureFilter> filter = name ? textureFilterFromName(*name) : std::nullopt) {
+            sampling.filter = *filter;
+            return {};
+        }
+    } else if (const std::optional<TextureWrap> wrap = name ? textureWrapFromName(*name) : std::nullopt) {
+        sampling.wrap = *wrap;
+        return {};
+    }
+    return fail(ErrorCode::InvalidData, Module::Assets, "Import settings '{}': '{}' must be {}, not {}",
+                sidecarPath, key,
+                key == "filter" ? R"("default", "nearest" or "linear")" : R"("clamp", "repeat" or "mirror")",
+                name ? std::format("\"{}\"", *name) : std::string(value.typeName()));
 }
 
 } // namespace
@@ -280,6 +300,10 @@ Result<AssetImportSettings> parseImportSettings(std::span<const std::byte> bytes
             }
             settings.loopStart = static_cast<u64>(*frame);
             return true;
+        }
+        if (key == "filter" || key == "wrap") {
+            result = readSampling(key, value, sidecarPath, settings.sampling);
+            return result.has_value();
         }
         bool* flag = nullptr;
         if (key == "srgb") {

@@ -32,6 +32,7 @@
 
 #include <teserra/assets/asset_id.hpp>
 #include <teserra/assets/mount_table.hpp>
+#include <teserra/assets/texture_sampling.hpp>
 #include <teserra/core/assert.hpp>
 #include <teserra/core/handle.hpp>
 #include <teserra/core/handle_pool.hpp>
@@ -157,6 +158,7 @@ protected:
 /// named `<file>.asset.json`, the name before docs/adr/0039, is read when there is no `.tmeta`.
 ///
 ///     {"srgb": false, "mipmaps": true}        // assets://textures/normals.png.tmeta
+///     {"filter": "nearest", "wrap": "repeat"} // assets://sprites/chain.png.tmeta
 struct AssetImportSettings {
     /// Color textures are sRGB; data (normal maps, masks) is linear: "srgb": false.
     bool srgb = true;
@@ -168,6 +170,9 @@ struct AssetImportSettings {
     /// Where a looping audio clip starts over, in frames (samples per channel) from its start: a track with
     /// an intro loops its body only. 0 loops the whole clip.
     u64 loopStart = 0;
+    /// How a texture is filtered and wrapped where it is drawn: "filter" ("default", "nearest" or "linear")
+    /// and "wrap" ("clamp", "repeat" or "mirror"). A tiled rope wants "wrap": "repeat".
+    TextureSampling sampling{};
 
     /// Whether every setting is equal.
     friend bool operator==(const AssetImportSettings&, const AssetImportSettings&) = default;
