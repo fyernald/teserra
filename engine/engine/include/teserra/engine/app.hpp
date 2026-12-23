@@ -40,6 +40,7 @@
 #include <teserra/scene/localization.hpp>
 #include <teserra/scene/prefab.hpp>
 #include <teserra/scene/scene.hpp>
+#include <teserra/scene/scene_fade.hpp>
 #include <teserra/scene/scene_file.hpp>
 #include <teserra/scene/scene_manager.hpp>
 #include <teserra/scene/state_hash.hpp>
@@ -186,6 +187,15 @@ struct SceneTransition {
     f32 seconds = 0.5F;
     /// The color the screen fades to, linear.
     Color color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
+    /// How the color covers the picture: a fade, a wipe, an iris or a dissolve.
+    scene::FadeShape shape = scene::FadeShape::Fade;
+    /// Where the edge of a wipe moves, x to the right and y up.
+    Vec2 direction{1.0F, 0.0F};
+    /// The point an iris closes on, such as the player: {0, 0} is the top-left corner of the picture and
+    /// {1, 1} its bottom-right one.
+    Vec2 center{0.5F};
+    /// How soft the edge of a wipe, an iris or a block is, 0 (sharp) to 1.
+    f32 softness = 0.1F;
     /// A scene to show while assets load in the background (assets::AssetRegistry::loadAsync()): the picture
     /// fades to it, it stays until nothing is loading, and the picture fades to the next scene, each fade as
     /// long as `seconds`. Skipped when nothing is loading once the picture is covered. One of scenes(), and

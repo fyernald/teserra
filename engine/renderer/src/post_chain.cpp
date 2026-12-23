@@ -364,8 +364,19 @@ FrameTarget PostChain::run(rhi::CommandList& commands, const FrameTarget& scene,
         const rhi::GraphicsPipelineHandle drawPipeline = pipeline(Step::Fade, current.format);
         if (!drawPipeline.isNull()) {
             commands.pushDebugGroup("Fade");
+            const f32 aspect = static_cast<f32>(current.size.x) / static_cast<f32>(current.size.y);
+            // A wipe crosses from corner to corner, whatever its angle: 1 along `step` is all of the way.
+            Vec2 step = fade.center;
+            if (fade.shape == ScreenFadeShape::Wipe) {
+                const f32 across = (std::abs(fade.direction.x) * aspect) + std::abs(fade.direction.y);
+                step = across > 0.0F ? Vec2{fade.direction.x * aspect, -fade.direction.y} / across
+                                     : Vec2{1.0F, 0.0F};
+            }
             const Constants cover{
-                .first = {fade.color.r, fade.color.g, fade.color.b, std::clamp(fade.amount, 0.0F, 1.0F)}};
+                .first = {fade.color.r, fade.color.g, fade.color.b, std::clamp(fade.amount, 0.0F, 1.0F)},
+                .second = {static_cast<f32>(fade.shape), std::clamp(fade.softness, 0.001F, 1.0F),
+                           fade.uncover ? 1.0F : 0.0F, aspect},
+                .third = {step, 0.0F, 0.0F}};
             draw(commands, current.texture, current.size, rhi::LoadOp::Load, drawPipeline, {},
                  bytesOf(cover));
             commands.popDebugGroup();

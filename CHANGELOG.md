@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- Wipe, iris and dissolve transitions (#995, part of #612, [ecs.md](docs/architecture/ecs.md#scene-fade)): `SceneTransition::shape`, with `direction`, `center` and `softness`, and the same in `PostProcess::fade`. The last frame of the old scene is now fully covered, also when frames are slow.
 - Scenes read with their assets in the background (#990, part of #612, [ecs.md](docs/architecture/ecs.md#loading-screens)): with `SceneReadOptions::background`, `readScene()` and `spawnPrefab()` make the entities at once and load what their components refer to with `loadAsync()`, so a level can be read behind a loading screen without a list of its assets.
 - Loading screens (#985, part of #612, [ecs.md](docs/architecture/ecs.md#loading-screens)): `SceneTransition::loadingScreen` is a scene that `App::transitionTo()` shows while assets load in the background, for at least `minLoadingSeconds`, and skips when nothing is loading. `examples/transitions` has one with a progress bar.
 - Loading assets in the background (#967, part of #612, [assets.md](docs/architecture/assets.md#background-loading)): `AssetRegistry::loadAsync<T>(path, priority)` returns at once with an asset that `isLoading()`; a loading thread reads the file and decodes images, sounds and glTF models, and each frame finishes what is read within `AppConfig::assetLoadBudget`. `loadProgress()` is for a loading bar, `waitForLoads()` finishes everything, and a loader of your own takes part with `prepare()`.

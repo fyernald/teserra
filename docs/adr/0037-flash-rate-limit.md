@@ -15,7 +15,7 @@ The engine draws one full-screen effect on a timer today: the scene fade of `App
 ## Decision (proposed)
 
 - **The engine limits its own full-screen effects to three flashes a second, always.** It is not a setting and a game cannot turn it off: an unsafe transition is a bug of the engine, not a choice.
-- **The scene fade:** a transition lasts at least a third of a second (`kMinTransitionSeconds`); a shorter `SceneTransition::seconds` is lengthened to it, and debug builds log it once. Since a second transition cannot start while one runs, transitions in a row stay within three a second. Every later full-screen transition of #612 goes through the same minimum.
+- **The scene fade:** a transition lasts at least a third of a second (`kMinTransitionSeconds`); a shorter `SceneTransition::seconds` is lengthened to it, and debug builds log it once. Since a second transition cannot start while one runs, transitions in a row stay within three a second. Every later full-screen transition of #612 goes through the same minimum (the wipe, iris and dissolve of #995 do).
 - **Sprite flashes are not limited by rate.** They cover a small area; they stay under `AccessibilitySettings::flash`, which a player can lower to 0.
 - **What a game draws itself is the game's job**, as the guide says: its own full-screen colors, shaders, lights and post-process values. The engine does not measure the picture.
 

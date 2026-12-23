@@ -307,7 +307,7 @@ TEST_CASE("App: transitionTo fades out, switches in the middle and fades back in
     CHECK(amounts[0] == 0.0F);
     CHECK(amounts[1] == Catch::Approx(0.1F / 0.35F));
     CHECK(amounts[3] == Catch::Approx(0.3F / 0.35F));
-    CHECK(amounts[4] == Catch::Approx(0.3F / 0.35F)); // past the middle: 0.4 s is 0.3 s from the end
+    CHECK(amounts[4] == 1.0F); // the last frame of the menu, past the middle: all covered
     CHECK(amounts[5] == Catch::Approx(0.2F / 0.35F)); // the new scene is still partly covered
     CHECK(amounts[6] == Catch::Approx(0.1F / 0.35F));
     CHECK(amounts[7] == 0.0F);
@@ -366,6 +366,40 @@ struct LoadingApp {
 };
 
 } // namespace
+
+TEST_CASE("App: a transition's shape reaches the scene, and uncovers it from the switch on",
+          "[engine][app][scene][fade]") {
+    auto platform = std::make_unique<test::HeadlessPlatform>();
+    platform->setFrameTimes({100ms});
+    App app(headlessConfig(8), std::move(platform));
+    scene::Scene& menu = app.scenes().create("menu");
+    scene::Scene& level = app.scenes().create("level");
+    std::vector<scene::SceneFade> fades;
+    static_cast<void>(app.run(menu, {.update = [&](App& running, f32) {
+                                  fades.push_back(
+                                      running.scenes().active()->world().resource<scene::SceneFade>());
+                                  if (running.frameCount() == 0) {
+                                      CHECK(running.transitionTo(level, {.seconds = 0.6F,
+                                                                         .shape = scene::FadeShape::Wipe,
+                                                                         .direction = {0.0F, 1.0F},
+                                                                         .center = {0.25F, 0.75F},
+                                                                         .softness = 0.3F}));
+                                  }
+                              }}));
+    REQUIRE(fades.size() == 8);
+    CHECK(fades[0].shape == scene::FadeShape::Fade); // before the transition
+    CHECK(fades[1].shape == scene::FadeShape::Wipe);
+    CHECK(fades[1].direction == Vec2{0.0F, 1.0F});
+    CHECK(fades[1].center == Vec2{0.25F, 0.75F});
+    CHECK(fades[1].softness == 0.3F);
+    CHECK_FALSE(fades[1].uncover);
+    CHECK(fades[1].amount > 0.0F);
+    CHECK(fades[5].uncover); // the level
+    CHECK(fades[5].amount > 0.0F);
+    CHECK(fades[5].amount < 1.0F);
+    CHECK(fades[7].amount == 0.0F);
+    CHECK(fades[7].shape == scene::FadeShape::Fade); // over
+}
 
 TEST_CASE("App: a loading screen stays until the assets are loaded", "[engine][app][scene][fade][async]") {
     LoadingApp fixture(200);
