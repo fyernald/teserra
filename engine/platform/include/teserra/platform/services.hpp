@@ -14,6 +14,7 @@
 
 #include <teserra/core/types.hpp>
 
+#include <concepts>
 #include <functional>
 #include <map>
 #include <memory>
@@ -311,6 +312,12 @@ public:
     void set(std::string_view name, std::string_view value);
     /// Sets `name` to a whole number, written in decimal.
     void set(std::string_view name, i64 value);
+    /// Sets `name` to a whole number of another type; without this overload a literal 0 could be a null
+    /// string as well and would not compile.
+    template <std::integral T>
+    void set(std::string_view name, T value) {
+        set(name, static_cast<i64>(value));
+    }
     /// Sets `name` to a string; without this overload a string literal would pick the integer one.
     void set(std::string_view name, const char* value) { set(name, std::string_view(value)); }
     /// Removes `name`, so the fields that name it show it empty.

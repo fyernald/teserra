@@ -243,10 +243,12 @@ TEST_CASE("Services: presence values change their revision only when a value doe
     CHECK(*values.find("zone") == "the Mines");
     values.set("level", -4);
     CHECK(*values.find("level") == "-4");
+    values.set("level", 0);
+    CHECK(*values.find("level") == "0");
     values.erase("zone");
     values.erase("zone");
     CHECK(values.find("zone") == nullptr);
-    CHECK(values.revision() == 4);
+    CHECK(values.revision() == 5);
 }
 
 TEST_CASE("Services: a presence text names values in braces", "[platform][services]") {
