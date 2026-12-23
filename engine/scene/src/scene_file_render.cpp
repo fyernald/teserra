@@ -718,6 +718,30 @@ struct SceneCodec<ParticleEmitter> {
     }
 };
 
+// ---- SpriteDeform ---------------------------------------------------------------------------------------
+
+// The grid and its corners' offsets, as a polygon's points are saved.
+template <>
+struct SceneCodec<SpriteDeform> {
+    using E = SpriteDeform;
+    static constexpr auto kColumns = Plain<E, u32>{"columns", &E::columns};
+    static constexpr auto kRows = Plain<E, u32>{"rows", &E::rows};
+
+    static void write(JsonWriter& json, const E& value, const E& defaults,
+                      const SceneWriteContext& /*context*/) {
+        putPlain(json, value, defaults, kColumns, kRows);
+        putPoints(json, "offsets", value.offsets);
+    }
+
+    static SceneMember read(std::string_view member, const JsonValue& value, E& target,
+                            const SceneReadContext& /*context*/) {
+        if (member == "offsets") {
+            return result(getPoints(value, target.offsets));
+        }
+        return getPlain(member, value, target, kColumns, kRows);
+    }
+};
+
 // ---- LineRenderer, PolygonRenderer, TrailRenderer
 // -------------------------------------------------------------------
 
@@ -853,6 +877,7 @@ void registerRenderSceneComponents(SceneSchema& schema) {
     schema.add<ParticleEmitter>();
     schema.add<ParticleAttractor>();
     schema.add<LineRenderer>();
+    schema.add<SpriteDeform>();
     schema.add<PolygonRenderer>();
     schema.add<TrailRenderer>();
     schema.add<UiButton>();

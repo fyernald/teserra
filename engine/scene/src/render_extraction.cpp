@@ -398,6 +398,71 @@ Aabb spriteBounds(const SpriteRenderer& sprite, const Mat4& world) noexcept {
     return box;
 }
 
+namespace {
+
+// Adds `sprite` bent by `deform` to the packet as a mesh of its grid (docs/architecture/renderer.md#deformed-
+// sprites), each corner at its UV and moved by its offset. False, adding nothing, when it is outside every
+// view.
+bool addDeformedSprite(RenderExtraction& extraction, const SpriteRenderer& sprite, const SpriteDeform& deform,
+                       const Mat4& world, rhi::TextureHandle texture, f32 sortDepth, const Color& flash) {
+    renderer::FramePacket& packet = extraction.packet;
+    const u32 columns = std::max(deform.columns, 1U);
+    const u32 rows = std::max(deform.rows, 1U);
+    const usize firstVertex = packet.meshVertices.size();
+    const usize firstIndex = packet.meshIndices.size();
+    const std::array<u8, 4> color = renderer::unorm8(sprite.tint);
+    const std::array<u8, 4> flashColor = renderer::unorm8(flash);
+    const Vec2 uvSize = sprite.uv.max - sprite.uv.min;
+    Aabb box = emptyBox();
+    for (u32 row = 0; row <= rows; ++row) {
+        for (u32 column = 0; column <= columns; ++column) {
+            // From the image's top-left corner, as the quad of an unbent sprite is placed: x right, y up.
+            const Vec2 along{static_cast<f32>(column) / static_cast<f32>(columns),
+                             static_cast<f32>(row) / static_cast<f32>(rows)};
+            Vec2 local{(along.x - sprite.pivot.x) * sprite.size.x,
+                       (sprite.pivot.y - along.y) * sprite.size.y};
+            const usize corner = (usize{row} * (usize{columns} + 1)) + column;
+            if (corner < deform.offsets.size()) {
+                local += deform.offsets[corner];
+            }
+            const Vec3 position{world * Vec4{local, 0.0F, 1.0F}};
+            grow(box, position);
+            packet.meshVertices.push_back({.position = position,
+                                           .uv = sprite.uv.min + (along * uvSize),
+                                           .color = color,
+                                           .flash = flashColor});
+        }
+    }
+    if (!seenByAnyView(box, extraction.viewBounds)) {
+        packet.meshVertices.resize(firstVertex);
+        return false;
+    }
+    // Each cell as a sprite's quad: top left, bottom left, bottom right, then top left, bottom right, top
+    // right.
+    const u32 stride = columns + 1;
+    for (u32 row = 0; row < rows; ++row) {
+        for (u32 column = 0; column < columns; ++column) {
+            const u32 topLeft = (row * stride) + column;
+            const u32 bottomLeft = topLeft + stride;
+            for (const u32 index :
+                 {topLeft, bottomLeft, bottomLeft + 1, topLeft, bottomLeft + 1, topLeft + 1}) {
+                packet.meshIndices.push_back(index);
+            }
+        }
+    }
+    packet.meshes.push_back({.firstVertex = static_cast<u32>(firstVertex),
+                             .vertexCount = static_cast<u32>(packet.meshVertices.size() - firstVertex),
+                             .firstIndex = static_cast<u32>(firstIndex),
+                             .indexCount = static_cast<u32>(packet.meshIndices.size() - firstIndex),
+                             .texture = texture,
+                             .blend = sprite.blend,
+                             .layer = sprite.layer,
+                             .sortDepth = sortDepth});
+    return true;
+}
+
+} // namespace
+
 Mat4 snapToPixels(Mat4 world, f32 pixelsPerUnit) noexcept {
     world[3].x = roundToPixel(world[3].x, pixelsPerUnit);
     world[3].y = roundToPixel(world[3].y, pixelsPerUnit);
@@ -1105,11 +1170,20 @@ void renderExtractionSystem(ecs::SystemContext& context) {
         }
         const Mat4 world =
             pixelsPerUnit > 0.0F ? snapSpriteToPixels(sprite, global.matrix, pixelsPerUnit) : global.matrix;
+        const YSort* const ySort = context.tryGet<const YSort>(entity);
+        const f32 sortDepth =
+            ySort != nullptr ? ySortDepth(global.matrix[3].y + ySort->offset) : sprite.sortDepth;
+        if (const SpriteDeform* const deform = context.tryGet<const SpriteDeform>(entity)) {
+            if (!addDeformedSprite(extraction, sprite, *deform, world, texture, sortDepth,
+                                   flashAt(sprite.flash, access.flash))) {
+                ++extraction.culledSprites;
+            }
+            continue;
+        }
         if (!seenByAnyView(spriteBounds(sprite, world), extraction.viewBounds)) {
             ++extraction.culledSprites;
             continue;
         }
-        const YSort* const ySort = context.tryGet<const YSort>(entity);
         extraction.packet.sprites.push_back({
             .world = world,
             .uv = sprite.uv,
@@ -1121,7 +1195,7 @@ void renderExtractionSystem(ecs::SystemContext& context) {
             .blend = sprite.blend,
             .material = sprite.material.isReady() ? &sprite.material.get() : nullptr,
             .layer = sprite.layer,
-            .sortDepth = ySort != nullptr ? ySortDepth(global.matrix[3].y + ySort->offset) : sprite.sortDepth,
+            .sortDepth = sortDepth,
             .emissive = sprite.emissive,
         });
     }

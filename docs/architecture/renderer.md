@@ -278,6 +278,13 @@ The renderer side of [ADR-0043](../adr/0043-gpu-particle-simulation.md): particl
 - **Debugging:** the debug UI's Renderer window shows the lights drawn and culled and can show the light buffer instead of applying it; the Profiler shows the GPU time of `Lights` and `Light apply` inside the sprite pass.
 - **Cost** at 1080p on the reference machine: 5,000 small lights take about 0.23 ms of GPU time to render and 125 µs of CPU time to extract; applying the buffer takes about 0.02 ms ([benchmarks](../../benchmarks/README.md)). GPU time grows with the lights' area, not only their number.
 
+## Deformed sprites
+
+A **`scene::SpriteDeform {columns, rows, offsets}`** beside a `SpriteRenderer` (part of #591) draws the sprite as a grid of `columns` x `rows` cells over its rectangle instead of one quad, and moves each of the grid's `(columns + 1) * (rows + 1)` corners by its offset: a flag in the wind, a jelly that squashes, a sign that wobbles when hit. Offsets are in the sprite's space (world units before the transform, x right and y up), row by row from the image's top-left corner; `offset(column, row)` gives one, making room for all of them first, and missing ones stay put. Both are saved in scene files.
+
+- **Extraction** turns such a sprite into a `MeshDrawItem` of its grid with the sprite's texture, UVs, tint, flash, blend, layer and depth (a `YSort` too), so it sorts among sprites as meshes do, and leaves it out of `FramePacket::sprites`. Culling uses the moved corners. A steady frame allocates nothing.
+- **Limits:** a deformed sprite draws with the built-in sprite material and is lit like other meshes; its `material`, `emissive` flag and normal map are not used.
+
 ## Post-processing
 
 Effects over the main scene target (#435), run between the scene's passes and the composite. All are off by default, and a frame without them records what it did before they existed: no extra pass, texture or pipeline.
