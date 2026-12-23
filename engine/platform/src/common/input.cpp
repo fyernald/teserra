@@ -74,7 +74,7 @@ void Input::processEvent(const Event& event) {
             releaseAll();
         }
     } else if (const auto* connection = std::get_if<GamepadConnectionChanged>(&event)) {
-        setGamepadConnected(connection->gamepad, connection->connected);
+        setGamepadConnected(connection->gamepad, connection->connected, connection->kind);
     } else if (const auto* gamepadButton = std::get_if<GamepadButtonChanged>(&event)) {
         setGamepadButton(gamepadButton->gamepad, gamepadButton->button, gamepadButton->down);
     } else if (const auto* axisMoved = std::get_if<GamepadAxisMoved>(&event)) {
@@ -123,6 +123,10 @@ std::optional<u32> Input::firstGamepad() const noexcept {
         }
     }
     return std::nullopt;
+}
+
+GamepadKind Input::gamepadKind(u32 gamepad) const {
+    return gamepadAt(gamepad).kind;
 }
 
 bool Input::isDown(u32 gamepad, GamepadButton button) const {
@@ -212,8 +216,9 @@ Input::Gamepad& Input::gamepadAt(u32 gamepad) {
     return m_gamepads[gamepad];
 }
 
-void Input::setGamepadConnected(u32 gamepad, bool connected) {
+void Input::setGamepadConnected(u32 gamepad, bool connected, GamepadKind kind) {
     Gamepad& state = gamepadAt(gamepad);
+    state.kind = connected ? kind : GamepadKind::Generic;
     if (state.connected == connected) {
         return;
     }

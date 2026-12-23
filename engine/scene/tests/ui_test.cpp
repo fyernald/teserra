@@ -762,3 +762,17 @@ TEST_CASE("UiSettings: anchored rects keep their corners and a container follows
     CHECK(fixture.rectOf(corner).position.y + fixture.rectOf(corner).size.y == Approx(360.0F - 10.0F));
     CHECK(fixture.rectOf(row).size.x == Approx(640.0F));
 }
+
+TEST_CASE("UI: uiToWindow undoes windowToUi, with a window smaller than its output", "[scene][ui]") {
+    const UiSettings settings{.referenceHeight = 360.0F};
+    // A 1280 x 720 output in a 640 x 360 window (a display scale of 2): two pixels per UI unit.
+    const UiScreen screen{.outputSize = {1280, 720}, .windowSize = {640, 360}};
+
+    CHECK(uiToWindow(settings, screen, Vec2{0.0F, 0.0F}) == Vec2{0.0F, 360.0F}); // bottom-left
+    CHECK(uiToWindow(settings, screen, Vec2{640.0F, 360.0F}) == Vec2{640.0F, 0.0F});
+    const Vec2 window{100.0F, 50.0F};
+    const Vec2 back = uiToWindow(settings, screen, windowToUi(settings, screen, window));
+    CHECK(back.x == Approx(window.x));
+    CHECK(back.y == Approx(window.y));
+    CHECK(uiToWindow(settings, UiScreen{}, Vec2{1.0F}) == Vec2{0.0F});
+}

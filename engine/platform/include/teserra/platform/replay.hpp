@@ -24,8 +24,10 @@
 
 namespace teserra::platform {
 
-/// The version of the file format that serializeReplay() writes.
-inline constexpr u32 kReplayVersion = 1;
+/// The version of the file format that serializeReplay() writes. Version 2 adds the kind of a connected
+/// gamepad (#583), version 3 the state hashes (#605); parseReplay() still reads versions 1 and 2, whose
+/// gamepads come out as GamepadKind::Generic and whose frames have no hashes.
+inline constexpr u32 kReplayVersion = 3;
 
 /// What a replay says about the run it came from.
 struct ReplayHeader {
@@ -35,6 +37,9 @@ struct ReplayHeader {
     /// the same build, and these say which one.
     std::string game;
     std::string engine;
+    /// What each of a frame's `stateHashes` covers, in their order: the names of the components and
+    /// resources hashed (scene::StateHasher::names()). Empty when the run kept no hashes.
+    std::vector<std::string> stateNames{};
 
     friend bool operator==(const ReplayHeader&, const ReplayHeader&) = default;
 };
@@ -45,6 +50,9 @@ struct ReplayFrame {
     std::chrono::nanoseconds delta{0};
     /// The input events of the frame (see isReplayEvent()), in order.
     std::vector<Event> events;
+    /// The hashes of the simulation's state at the end of the frame, one per ReplayHeader::stateNames, so a
+    /// replay that drifts can say where; empty for a frame without them.
+    std::vector<u64> stateHashes{};
 
     friend bool operator==(const ReplayFrame&, const ReplayFrame&) = default;
 };
@@ -56,6 +64,10 @@ struct Replay {
     friend bool operator==(const Replay&, const Replay&) = default;
 };
 
+/// The frame count of a replay written while its run goes on (CrashReplayWriter, from version 3): the frames
+/// go to the end of the file, and a last frame that the end of the file cuts short is left out.
+inline constexpr u32 kOpenEndedReplay = 0xFFFFFFFFU;
+
 /// Whether a replay keeps `event`: keys, mouse buttons, movement and scrolling, text, focus, and gamepad
 /// connections, buttons and axes. Events of the window itself (a resize, a close request) belong to the
 /// machine, not to the game's input, and are left out.
@@ -64,8 +76,16 @@ struct Replay {
 /// The file's bytes: a magic number, the version, the header, and each frame as its length and its events in
 /// fixed-size little-endian fields, the same on every platform.
 [[nodiscard]] std::vector<std::byte> serializeReplay(const Replay& replay);
-/// The replay in `bytes`. Fails with InvalidData for bytes that are not a replay, a truncated one, or one
-/// with an event or version this build does not know (a replay of a newer engine).
+/// The start of a replay file: the magic number, the version, `header` and `frameCount`, which is the number
+/// of frames that follow or kOpenEndedReplay. serializeReplay() is it followed by each frame.
+[[nodiscard]] std::vector<std::byte> serializeReplayHeader(const ReplayHeader& header, u32 frameCount);
+/// Appends one frame to `bytes`, as serializeReplay() writes it: its length, the replay events of `events`
+/// and its state hashes.
+void serializeReplayFrame(std::chrono::nanoseconds delta, std::span<const Event> events,
+                          std::span<const u64> stateHashes, std::vector<std::byte>& bytes);
+/// The replay in `bytes`. Fails with InvalidData for bytes that are not a replay, a truncated one (but for
+/// the last frame of an open-ended one, kOpenEndedReplay), or one with an event or version this build does
+/// not know (a replay of a newer engine).
 [[nodiscard]] Result<Replay> parseReplay(std::span<const std::byte> bytes);
 
 /// Collects the frames of a run.
@@ -75,6 +95,10 @@ public:
 
     /// Adds a frame of length `delta` with the replay events of `events` (the others are dropped).
     void recordFrame(std::chrono::nanoseconds delta, std::span<const Event> events);
+    /// Gives the last recorded frame its state hashes; does nothing before the first frame.
+    void setStateHashes(std::span<const u64> hashes);
+    /// Says what the frames' state hashes cover (ReplayHeader::stateNames).
+    void setStateNames(std::vector<std::string> names) { m_replay.header.stateNames = std::move(names); }
 
     [[nodiscard]] const Replay& replay() const noexcept { return m_replay; }
     [[nodiscard]] usize frameCount() const noexcept { return m_replay.frames.size(); }

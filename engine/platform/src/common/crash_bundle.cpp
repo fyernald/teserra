@@ -1,5 +1,6 @@
-// Crash bundles (#358): the session file written at start and the bundle made of a crash report, the session
-// file of the process that crashed and the end of its log. Only std::filesystem and streams; the process id
+// Crash bundles (#358): the session file written at start, the replay written as the run goes (#605), and the
+// bundle made of a crash report, the session file and replay of the process that crashed and the end of its
+// log. Only std::filesystem and streams; the process id
 // is the one OS-specific part (src/windows/crash_handler_windows.cpp, src/linux/crash_handler_linux.cpp).
 
 #include <teserra/platform/crash_bundle.hpp>
@@ -28,9 +29,15 @@ namespace fs = std::filesystem;
 constexpr std::string_view kPendingFolder = "pending";
 constexpr std::string_view kSessionPrefix = "session-";
 constexpr std::string_view kSessionExtension = ".txt";
+constexpr std::string_view kReplayPrefix = "replay-";
+constexpr std::string_view kReplayExtension = ".trpl";
 
 std::string sessionFileName(u32 processId) {
     return std::string(kSessionPrefix) + std::to_string(processId) + std::string(kSessionExtension);
+}
+
+std::string replayFileName(u32 processId) {
+    return std::string(kReplayPrefix) + std::to_string(processId) + std::string(kReplayExtension);
 }
 
 // A line of a session file has no line break; a key has no ':' either, which ends it.
@@ -123,9 +130,14 @@ bool bundleReport(const fs::path& directory, const fs::path& report, const Crash
         return false;
     }
     if (const std::optional<u32> processId = reportProcessId(stem)) {
+        // A report without them is still one.
         const fs::path session = directory / sessionFileName(*processId);
         if (fs::exists(session, error)) {
-            static_cast<void>(moveFile(session, bundle / "session.txt")); // a report without it is still one
+            static_cast<void>(moveFile(session, bundle / "session.txt"));
+        }
+        const fs::path replay = directory / replayFileName(*processId);
+        if (fs::exists(replay, error)) {
+            static_cast<void>(moveFile(replay, bundle / "replay.trpl"));
         }
     }
     if (!desc.logFile.empty()) {
@@ -136,14 +148,15 @@ bool bundleReport(const fs::path& directory, const fs::path& report, const Crash
     return true;
 }
 
-// Removes session files that no crash report claimed in `staleAge`: of a run that was killed.
+// Removes session files and replays that no crash report claimed in `staleAge`: of a run that was killed.
 void removeStaleSessions(const fs::path& directory, std::chrono::hours staleAge) {
     std::error_code error;
     const auto now = fs::file_time_type::clock::now();
     for (fs::directory_iterator it(directory, error); !error && it != fs::directory_iterator{};
          it.increment(error)) {
         const std::string name = toUtf8(it->path().filename());
-        if (name.starts_with(kSessionPrefix) && name.ends_with(kSessionExtension)) {
+        if ((name.starts_with(kSessionPrefix) && name.ends_with(kSessionExtension)) ||
+            (name.starts_with(kReplayPrefix) && name.ends_with(kReplayExtension))) {
             std::error_code timeError;
             const auto written = fs::last_write_time(it->path(), timeError);
             if (!timeError && now - written > staleAge) {
@@ -181,9 +194,52 @@ void endCrashSession(const fs::path& directory) noexcept {
     try {
         std::error_code error;
         fs::remove(directory / sessionFileName(detail::currentProcessId()), error);
+        fs::remove(directory / replayFileName(detail::currentProcessId()), error);
     } catch (...) { // NOLINT(bugprone-empty-catch): the path or the name could not be made; there is no file
                     // to remove
     }
+}
+
+Result<CrashReplayWriter> CrashReplayWriter::open(const fs::path& directory, const ReplayHeader& header) {
+    if (directory.empty()) {
+        return fail(ErrorCode::InvalidArgument, Module::Platform, "The crash replay directory is empty");
+    }
+    std::error_code error;
+    fs::create_directories(directory, error);
+    if (error) {
+        return fail(ErrorCode::IoFailure, Module::Platform, "Cannot create the crash directory '{}': {}",
+                    toUtf8(directory), error.message());
+    }
+    fs::path path = directory / replayFileName(detail::currentProcessId());
+    std::ofstream stream(path, std::ios::binary | std::ios::trunc);
+    const std::vector<std::byte> start = serializeReplayHeader(header, kOpenEndedReplay);
+    stream.write(reinterpret_cast<const char*>(start.data()), static_cast<std::streamsize>(start.size()));
+    stream.flush();
+    if (!stream) {
+        return fail(ErrorCode::IoFailure, Module::Platform, "Cannot write the crash replay '{}'",
+                    toUtf8(path));
+    }
+    return CrashReplayWriter(std::move(path), std::move(stream));
+}
+
+bool CrashReplayWriter::writeFrame(std::chrono::nanoseconds delta, std::span<const Event> events) {
+    if (!m_stream) {
+        return false;
+    }
+    m_bytes.clear();
+    serializeReplayFrame(delta, events, {}, m_bytes);
+    m_stream.write(reinterpret_cast<const char*>(m_bytes.data()),
+                   static_cast<std::streamsize>(m_bytes.size()));
+    // Out of the stream's buffer, so a crash in the frame keeps it.
+    m_stream.flush();
+    if (!m_stream) {
+        TESERRA_LOG_WARN(LogCategory::Platform,
+                         "The crash replay '{}' stopped at frame {}: it cannot be written", toUtf8(m_path),
+                         m_frames);
+        return false;
+    }
+    ++m_frames;
+    return true;
 }
 
 Result<std::vector<CrashBundle>> bundleCrashReports(const CrashBundleDesc& desc) {

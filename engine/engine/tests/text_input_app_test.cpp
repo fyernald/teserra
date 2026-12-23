@@ -2,6 +2,7 @@
 // feed, a held key repeats, and copy, cut and paste go through the window's clipboard.
 
 #include <teserra/engine/app.hpp>
+#include <teserra/platform/services.hpp>
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/ui.hpp>
 #include <teserra/scene/ui_widgets.hpp>
@@ -9,6 +10,7 @@
 #include "headless_platform.hpp"
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <memory>
 #include <string>
@@ -117,4 +119,42 @@ TEST_CASE("App: select all, cut and paste go through the window's clipboard", "[
     CHECK(afterCut.empty());                      // cut took the text out
     CHECK(clipboardAfterCut == "copy me");        // and put it on the clipboard
     CHECK(game.input().text == "copy mecopy me"); // two pastes
+}
+
+TEST_CASE("App: a text field that takes the focus on a Steam Deck asks once for the on-screen keyboard",
+          "[engine][app][ui]") {
+    Game game;
+    auto owned = std::make_unique<platform::FakeServices>();
+    platform::FakeServices& deck = *owned;
+    deck.setDeviceKind(platform::DeviceKind::SteamDeck);
+    deck.setShowsTextInput(true);
+    game.app->services().add(std::move(owned));
+    static_cast<void>(game.app->run({.update = [&](App& self, f32) {
+        if (self.frameCount() == 1) {
+            game.level->world().resource<UiFocus>().focused = game.field;
+        }
+    }}));
+    const auto asked = std::ranges::count_if(
+        deck.calls(), [](const std::string& call) { return call.starts_with("showTextInput "); });
+    CHECK(asked == 1);
+    const auto call = std::ranges::find_if(
+        deck.calls(), [](const std::string& entry) { return entry.starts_with("showTextInput "); });
+    REQUIRE(call != deck.calls().end());
+    CHECK(call->ends_with(" 200 30")); // the field's size: one pixel per UI unit at 720 lines
+}
+
+TEST_CASE("App: a text field on a desktop with a keyboard asks for no on-screen keyboard",
+          "[engine][app][ui]") {
+    Game game;
+    auto owned = std::make_unique<platform::FakeServices>();
+    platform::FakeServices& desktop = *owned;
+    desktop.setShowsTextInput(true);
+    game.app->services().add(std::move(owned));
+    static_cast<void>(game.app->run({.update = [&](App& self, f32) {
+        if (self.frameCount() == 1) {
+            game.level->world().resource<UiFocus>().focused = game.field;
+        }
+    }}));
+    CHECK(std::ranges::none_of(desktop.calls(),
+                               [](const std::string& call) { return call.starts_with("showTextInput"); }));
 }
