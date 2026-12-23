@@ -93,11 +93,13 @@ Result<std::unique_ptr<platform::FileReader>> DirectorySource::openRead(std::str
 }
 
 Result<std::vector<std::byte>> PackSource::read(std::string_view relative) {
+    const std::lock_guard lock(m_mutex);
     TESERRA_TRY(refresh());
     return m_pack.readFile(relative);
 }
 
 Result<platform::FileStamp> PackSource::stamp(std::string_view relative) {
+    const std::lock_guard lock(m_mutex);
     TESERRA_TRY(refresh());
     TESERRA_TRY_ASSIGN(const PackEntry* entry, entryOf(relative));
     // An entry has no time of its own: it changes when the pack does.
@@ -117,6 +119,7 @@ Result<void> PackSource::refresh() {
 }
 
 Result<std::unique_ptr<platform::FileReader>> PackSource::openRead(std::string_view relative) {
+    const std::lock_guard lock(m_mutex);
     TESERRA_TRY(refresh());
     TESERRA_TRY_ASSIGN(const PackEntry* entry, entryOf(relative));
     std::string name = std::format("{}/{}", m_pack.name(), entry->path);

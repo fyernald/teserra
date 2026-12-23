@@ -267,6 +267,11 @@ struct AppConfig {
     AudioSettings audio{};
     /// Asset hot reload.
     HotReloadSettings hotReload{};
+    /// How long a frame may spend on finishing assets loaded in the background
+    /// (assets::AssetRegistry::finishLoads()); one that is ready to finish is finished in any case. While a
+    /// replay is recorded or played, each frame waits for all of them instead, so both runs see an asset on
+    /// the same frame. With `workerThreads` 0 the main thread reads the files too.
+    std::chrono::nanoseconds assetLoadBudget = std::chrono::milliseconds{2};
     /// The stores and clients behind App::services(), and whether their overlay pauses the game.
     ServicesSettings services{};
     /// Mount points of App::mounts() (docs/architecture/assets.md#mount-points-and-files). Unless listed

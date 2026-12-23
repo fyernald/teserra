@@ -155,8 +155,17 @@ std::span<const std::string_view> ImageLoader::extensions() const {
     return kExtensions;
 }
 
-Result<ImageData> ImageLoader::load(AssetLoadContext& /*context*/, std::span<const std::byte> bytes) {
+Result<ImageData> ImageLoader::load(AssetLoadContext& context, std::span<const std::byte> bytes) {
+    if (auto* const image = context.prepared<ImageData>()) {
+        return std::move(*image);
+    }
     return decodeImage(bytes, m_config);
+}
+
+Result<PreparedAsset> ImageLoader::prepare(const AssetPrepareContext& /*context*/,
+                                           std::span<const std::byte> bytes) const {
+    TESERRA_TRY_ASSIGN(ImageData image, decodeImage(bytes, m_config));
+    return PreparedAsset::make(std::move(image));
 }
 
 Result<void> ImageLoader::reload(AssetLoadContext& /*context*/, std::span<const std::byte> bytes,

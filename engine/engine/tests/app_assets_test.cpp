@@ -12,6 +12,7 @@
 
 #include "headless_platform.hpp"
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
@@ -428,6 +429,32 @@ TEST_CASE("App: assets() loads images through the mounts", "[engine][app][assets
     const assets::Asset<renderer::Texture> coin =
         fixture.app.assets().load<renderer::Texture>("assets://coin.png");
     CHECK_FALSE(coin.isReady());
+}
+
+TEST_CASE("App: frames finish the assets loaded in the background, with and without workers",
+          "[engine][app][assets][async]") {
+    const std::optional<u32> workers = GENERATE(std::optional<u32>{}, std::optional<u32>{0U});
+    auto platform = std::make_unique<test::HeadlessPlatform>();
+    test::MemoryFileSystem& files =
+        platform->useFileSystem(std::make_unique<test::MemoryFileSystem>("/game"));
+    const std::array<u8, 4> pixel{10, 20, 30, 255};
+    files.addFile("/game/assets/hero.png", test::writePng(1, 1, test::PngColor::Rgba, pixel));
+    AppConfig config;
+    config.backend = std::nullopt;
+    config.workerThreads = workers;
+    App app(config, std::move(platform));
+    REQUIRE(app.isInitialized());
+
+    const assets::Asset<assets::ImageData> hero =
+        app.assets().loadAsync<assets::ImageData>("assets://hero.png");
+    const auto start = std::chrono::steady_clock::now();
+    static_cast<void>(app.run({.update = [&](App& running, f32 /*dt*/) {
+        if (hero.isReady() || std::chrono::steady_clock::now() - start > std::chrono::seconds{20}) {
+            running.quit();
+        }
+    }}));
+    REQUIRE(hero.isLoaded());
+    CHECK(hero.get().width == 1);
 }
 
 TEST_CASE("App: with a device, assets() loads textures", "[engine][app][assets]") {

@@ -9,7 +9,7 @@ Related: [ADR-0010 stb_image](../adr/0010-stb-image-decoding.md), [ADR-0020 hand
 | v1 (v0.1) | Future |
 |---|---|
 | `AssetId` from virtual paths, typed handles with reference counting | Stable GUIDs in sidecar `.meta` files (editor renames) |
-| Synchronous loading on the main thread | Async loading on a job system with load states |
+| Synchronous loading on the main thread; loading in the background with load states ([below](#background-loading)) | Dependencies in the background too |
 | Loader registry by asset type and file extension | Dependency graph (material → textures) with batched loading |
 | Virtual mount points (`assets://`, `engine://`) | Packed archives for shipping, mod mount points |
 | Fallback assets for missing/failed loads; hot reload of edited files (v0.3, [below](#hot-reload)) | Directory-wide change notifications for the editor (new and renamed files) |
@@ -31,7 +31,7 @@ const Texture& tex = hero.get();         // asserts if not ready
 ```
 
 - **`AssetId`** is the persistent identity (what scenes and maps store). In v1 it is the FNV-1a hash of the normalized virtual path (lowercase scheme, forward slashes, no `..`). The registry keeps the reverse map and **asserts on hash collisions** in debug builds.
-- **`Asset<T>`** is the runtime handle: a generational slot handle plus a reference count in the registry's slot (non-atomic in v1 because loading is single-threaded; atomic when async loading arrives).
+- **`Asset<T>`** is the runtime handle: a generational slot handle plus a reference count in the registry's slot (guarded by the registry's mutex, so handles are copied and dropped on any thread).
 - **Unloading** happens at the end of the frame for slots whose count reached zero, after the renderer's deferred destruction rules for GPU objects.
 - Loading the same path twice returns the same slot.
 - **Today** (`<teserra/assets/asset_id.hpp>`, `<teserra/assets/asset_registry.hpp>`, #80): `AssetId::fromPath()` and `normalizeAssetPath()`; `AssetRegistry::load<T>(path, create)`, where `create` returns `Result<T>` and runs only when the path is not loaded yet, and `endFrame()`; `Asset<T>` with `isReady()`, `get()` and `id()`. A failed `create` is logged once with the path and leaves a slot that is not ready, deduplicated like a loaded one, so a missing file logs one error. `create` may load other assets (dependencies); an asset that loads itself asserts. Unloading an asset releases the assets it holds, and the same `endFrame()` unloads those too. Slot types are checked in debug builds through the address of a per-type tag variable, which needs no RTTI and no `ecs::TypeKey`. The registry must outlive its `Asset<T>`s (asserted when it is destroyed). `load<T>(path)` with registered loaders (#81) will read the bytes through the mount points (`MountTable`, #82) and pass the loader to the same path.
@@ -52,7 +52,7 @@ public:
 - `AssetLoadContext` provides file access through mount points, the ability to load dependencies (`ctx.load<Texture>(path)`), and the asset's import settings (sRGB, filtering, `pixelsPerUnit`) from an optional sidecar `<file>.tmeta` (v1: optional, defaults apply).
 - Loaders return `Result<T>`. A failure is logged once with the path, and the handle resolves to a **fallback asset** (magenta/black checkerboard texture, error shader, empty tileset), so a missing file never crashes a game in development.
 - **Today** (`<teserra/assets/asset_registry.hpp>`, #81): `AssetLoader<T>`, `AssetLoadContext` (`path()`, `load<T>()` for dependencies, `readFile()` for other files, `openRead()` for a file read in parts) and `AssetRegistry::registerLoader<T>()` / `load<T>(path)`.
-- A loader may name its type with `typeName()` ("Texture"; the engine's loaders do). `AssetRegistry::forEach()` (#301) reports every asset as an `AssetInfo`: its path, that type name, its `AssetState` (`Loaded`, `Fallback` or `Failed`; loads are synchronous, so nothing is half-loaded) and the handles that refer to it. The debug UI's Assets window lists them.
+- A loader may name its type with `typeName()` ("Texture"; the engine's loaders do). `AssetRegistry::forEach()` (#301) reports every asset as an `AssetInfo`: its path, that type name, its `AssetState` (`Loaded`, `Fallback`, `Failed` or `Loading`; an asset is never seen half-loaded) and the handles that refer to it. The debug UI's Assets window lists them.
   - The loader is chosen by the asset type and the path's extension, compared without case; extensions are registered lowercase and without the dot, and two loaders of one type cannot claim the same one. `.png` can be an `ImageData` and a `Texture`, because the type is part of the key. Loaders are stored type-erased, so a new asset type (a mesh) needs only its loader.
   - `load<T>(path)` reads the file through the registry's `MountTable` (`AssetRegistryConfig::mounts`) and goes through `load<T>(path, create)`, so deduplication and the single error log with the path work the same for both. A type without a loader for the extension, and a registry without a mount table, fail with `Unsupported`.
   - `assets::ImageLoader` makes `ImageData` from `.png` files. The renderer's `<teserra/renderer/assets.hpp>` has `renderer::Texture` (an `Rgba8Srgb` texture with one mip level, named after its path; `Texture::create(device, size, texels)` makes one from texels drawn in code, #250) with `TextureLoader` (`.png`), and `renderer::Shader` (a shader module and its stage) with `ShaderLoader` (`.tshader`); `renderer::registerAssetLoaders(registry, device)` registers both. Both asset types own their GPU object and destroy it when they unload; the device keeps it until no frame in flight uses it.
@@ -75,6 +75,31 @@ hero.isFallback();  // true; isLoaded() is false
 - `isReady()` means "`get()` may be called": the asset loaded or a fallback is bound. `isLoaded()` and `isFallback()` tell them apart. A failed load of a type without a fallback is not ready, and `get()` asserts.
 - The error is still logged once per failed load, with the path, so a game that keeps its handle logs one error for a missing file.
 - The renderer's `registerAssetLoaders()` creates its fallbacks: an 8×8 `Rgba8Srgb` texture of magenta and black 4×4 checks (magenta at the top left), an error vertex shader for `.vert.tshader` paths (no inputs, its triangles are empty) and an error fragment shader for `.frag.tshader` paths (opaque magenta, no inputs or bindings). `teserra_add_shaders()` names blobs after their sources, so the stage is in the path; other shader paths have no fallback.
+
+## Background loading
+
+`loadAsync<T>(path)` (#967) loads an asset without stopping the frame:
+
+```cpp
+Asset<Texture> boss = assets.loadAsync<Texture>("assets://boss.png");         // returns at once
+Asset<Texture> icon = assets.loadAsync<Texture>("assets://icon.png", AssetPriority::High);
+
+if (boss.isLoading()) { /* not yet */ }
+if (boss.isReady())   { /* loaded, or failed with a fallback */ }
+bar.value = assets.loadProgress().fraction();
+```
+
+- **What runs where:** the registry has one loading thread, started by the first `loadAsync()`. It reads the file, its sidecar and its stamps, and calls the loader's `prepare()`, which does what needs neither the main thread nor another asset: `ImageLoader` and `TextureLoader` decode the image, `AudioClipLoader` decodes a clip that is not streamed, `GltfModelLoader` parses the model and its buffers. The main thread then calls `load()`, which takes that result from `AssetLoadContext::prepared<T>()`, and uploads. A loader without a `prepare()` works as well: only its file is read in the background.
+- **Why not a job:** `JobSystem::wait()` runs any queued job, so the main thread could pick up a long decode in the middle of a frame.
+- **Finishing:** `finishLoads(budget)` makes the assets that are read until the budget is used up, at least one if any is read. The App calls it at the start of each frame with `AppConfig::assetLoadBudget` (2 ms). One big upload can still take longer than that. `waitForLoads()` finishes all of them now.
+- **The same slot:** a path that is loading already is not loaded twice. `load()` of an asset that is loading finishes it before it returns, so both can be used for one path.
+- **Order:** `AssetPriority::High` before `Normal` before `Low`, and in the order asked within one.
+- **Failures** are logged once and bind the fallback, as with `load()`. While it loads, an asset has no fallback: `isReady()` is false and `get()` asserts.
+- **Dropping** every handle cancels the load at the end of the frame. A file that is being read then is read to its end and thrown away.
+- **Progress:** `loadProgress()` counts the assets that ended and all those asked for since the last time none was left. It starts again with the next `loadAsync()`.
+- **Dependencies** that `load()` asks for with `context.load()` are loaded on the main thread. Load a sheet's texture first and it is ready, or in the queue, when the sheet needs it.
+- **Replays:** while one is recorded or played, each frame waits for all loads, so an asset is ready on the same frame in both runs.
+- With `AppConfig::workerThreads` 0 there is no loading thread, and `finishLoads()` reads the files itself.
 
 ## File extensions
 
@@ -372,6 +397,6 @@ stateDiagram-v2
 ## Future
 
 - **Hot reload of more types:** shaders and materials rebuilding their pipelines when a dependency's version changes, Tiled maps; directory-wide change notifications for the editor.
-- **Async loading:** `load()` returns immediately with `isReady() == false`; loaders run on worker threads; GPU uploads are finalized on the main thread.
+- **Dependencies in the background:** a material's or a sheet's textures read by the loading thread as well.
 - **GUIDs and `.meta` files:** needed once the editor can rename/move assets.
 - **Cooker:** offline conversion, texture compression, baked atlases (calling `packAtlas()`), binary tilemaps, archive packing.

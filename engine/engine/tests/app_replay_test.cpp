@@ -3,6 +3,7 @@
 // aside). Each frame's state hashes go with it, so a replay that drifts says where. A crash replay is written
 // as the run goes, so a crash leaves the run up to its frame.
 
+#include <teserra/assets/image.hpp>
 #include <teserra/core/random.hpp>
 #include <teserra/engine/app.hpp>
 #include <teserra/platform/replay.hpp>
@@ -214,6 +215,38 @@ TEST_CASE("App: a replay repeats the overlay of its run and ignores its own (#93
 
     const std::unique_ptr<App> player = replayApp(file);
     CHECK(run(*player, 5, 6) == recorded);
+}
+
+TEST_CASE("App: a recorded run and its replay see a background load end on the same frame",
+          "[engine][app][replay][async]") {
+    // Asked for in the second frame, and over in the third however long the read takes. The file is missing:
+    // a load that fails ends like any other.
+    const std::vector<bool> expected{false, true, false, false};
+    const auto run = [](App& app) {
+        assets::Asset<assets::ImageData> image;
+        std::vector<bool> loading;
+        scene::Scene& level = app.scenes().create("level");
+        static_cast<void>(app.run(level, {.update = [&](App& running, f32 /*dt*/) {
+                                      if (loading.size() == 1) {
+                                          image = running.assets().loadAsync<assets::ImageData>(
+                                              "assets://none.png");
+                                      }
+                                      loading.push_back(image.isLoading());
+                                  }}));
+        return loading;
+    };
+    auto platform = std::make_unique<test::HeadlessPlatform>();
+    test::MemoryFileSystem& files = platform->useFileSystem(std::make_unique<test::MemoryFileSystem>());
+    AppConfig config = replayConfig(4);
+    config.recordReplay = "walk.trpl";
+    std::vector<std::byte> file;
+    {
+        App app(config, std::move(platform));
+        REQUIRE(app.isInitialized());
+        CHECK(run(app) == expected);
+        file = files.readFile("walk.trpl").value_or(std::vector<std::byte>{});
+    }
+    CHECK(run(*replayApp(file)) == expected);
 }
 
 TEST_CASE("App: a replay ends the run after its last frame", "[engine][app][replay]") {

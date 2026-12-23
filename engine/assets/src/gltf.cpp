@@ -1127,7 +1127,19 @@ Result<GltfModel> parseGltfModel(std::span<const std::byte> bytes, std::string_v
     return model;
 }
 
+Result<PreparedAsset> GltfModelLoader::prepare(const AssetPrepareContext& context,
+                                               std::span<const std::byte> bytes) const {
+    TESERRA_TRY_ASSIGN(GltfModel model,
+                       parseGltfModel(bytes, context.path(), [&](std::string_view virtualPath) {
+                           return context.readFile(virtualPath);
+                       }));
+    return PreparedAsset::make(std::move(model));
+}
+
 Result<GltfModel> GltfModelLoader::load(AssetLoadContext& context, std::span<const std::byte> bytes) {
+    if (auto* const model = context.prepared<GltfModel>()) {
+        return std::move(*model);
+    }
     return parseGltfModel(bytes, context.path(),
                           [&](std::string_view virtualPath) { return context.readFile(virtualPath); });
 }
