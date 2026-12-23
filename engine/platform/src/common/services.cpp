@@ -32,6 +32,15 @@ void FakeServices::pollEvents(std::vector<ServiceEvent>& events) {
     m_pending.clear();
 }
 
+bool FakeServices::showTextInput(const TextInputRequest& request) {
+    if (m_status != ServiceStatus::Connected) {
+        return false;
+    }
+    record(std::format("showTextInput {} {} {} {}{}", request.x, request.y, request.width, request.height,
+                       request.multiline ? " multiline" : ""));
+    return m_showsTextInput;
+}
+
 void FakeServices::unlockAchievement(std::string_view id) {
     if (m_status != ServiceStatus::Connected) {
         return;
@@ -182,6 +191,12 @@ DeviceKind ServiceSet::deviceKind() const {
 bool ServiceSet::isOverlayActive() const {
     return std::ranges::any_of(
         m_services, [](const std::unique_ptr<Services>& service) { return service->isOverlayActive(); });
+}
+
+bool ServiceSet::showTextInput(const TextInputRequest& request) {
+    return std::ranges::any_of(m_services, [&request](const std::unique_ptr<Services>& service) {
+        return service->showTextInput(request);
+    });
 }
 
 void ServiceSet::unlockAchievement(std::string_view id) {

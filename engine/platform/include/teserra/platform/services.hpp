@@ -66,6 +66,19 @@ struct Presence {
     friend bool operator==(const Presence&, const Presence&) = default;
 };
 
+/// Where a text field is, for an on-screen keyboard that a service shows next to it (Steam's on a Steam Deck
+/// or in Big Picture): a rect in window coordinates, origin at the top-left.
+struct TextInputRequest {
+    i32 x = 0;              ///< The field's left edge.
+    i32 y = 0;              ///< The field's top edge.
+    i32 width = 0;          ///< The field's width.
+    i32 height = 0;         ///< The field's height.
+    bool multiline = false; ///< A field of several lines.
+
+    /// Equal when every member is.
+    friend bool operator==(const TextInputRequest&, const TextInputRequest&) = default;
+};
+
 /// The value of a stat: a whole number or a float, as the store declares it.
 using StatValue = std::variant<i32, f32>;
 
@@ -113,6 +126,10 @@ public:
     [[nodiscard]] virtual DeviceKind deviceKind() const = 0;
     /// Whether the service's overlay is open over the game.
     [[nodiscard]] virtual bool isOverlayActive() const = 0;
+    /// Shows the service's on-screen keyboard next to a text field that took the focus, if it has one and
+    /// the player is on a controller: its keys arrive as ordinary key and text events. Returns whether it
+    /// was shown.
+    virtual bool showTextInput(const TextInputRequest& request) = 0;
 
     /// Unlocks an achievement; unlocking it again does nothing. Stores may show it only after storeStats().
     virtual void unlockAchievement(std::string_view id) = 0;
@@ -157,6 +174,7 @@ public:
     [[nodiscard]] std::optional<ServiceUser> user() const override { return std::nullopt; }
     [[nodiscard]] DeviceKind deviceKind() const override { return DeviceKind::Desktop; }
     [[nodiscard]] bool isOverlayActive() const override { return false; }
+    bool showTextInput(const TextInputRequest& /*request*/) override { return false; }
     void unlockAchievement(std::string_view /*id*/) override {}
     void clearAchievement(std::string_view /*id*/) override {}
     [[nodiscard]] std::optional<bool> isAchievementUnlocked(std::string_view /*id*/) const override {
@@ -186,6 +204,8 @@ public:
     [[nodiscard]] std::optional<ServiceUser> user() const override { return m_user; }
     [[nodiscard]] DeviceKind deviceKind() const override { return m_deviceKind; }
     [[nodiscard]] bool isOverlayActive() const override { return m_overlayActive; }
+    /// Records the call; shows a keyboard only after setShowsTextInput(true).
+    bool showTextInput(const TextInputRequest& request) override;
     void unlockAchievement(std::string_view id) override;
     void clearAchievement(std::string_view id) override;
     [[nodiscard]] std::optional<bool> isAchievementUnlocked(std::string_view id) const override;
@@ -219,6 +239,8 @@ public:
     void setUser(std::optional<ServiceUser> user) { m_user = std::move(user); }
     /// The machine that deviceKind() returns.
     void setDeviceKind(DeviceKind kind) noexcept { m_deviceKind = kind; }
+    /// Whether showTextInput() shows a keyboard, as Steam's does on a Steam Deck.
+    void setShowsTextInput(bool shows) noexcept { m_showsTextInput = shows; }
 
 private:
     void record(std::string call);
@@ -227,6 +249,7 @@ private:
     ServiceStatus m_status = ServiceStatus::Connected;
     DeviceKind m_deviceKind = DeviceKind::Desktop;
     bool m_overlayActive = false;
+    bool m_showsTextInput = false;
     std::optional<ServiceUser> m_user{};
     std::set<std::string, std::less<>> m_unlocked;
     std::map<std::string, StatValue, std::less<>> m_stats;
@@ -259,6 +282,8 @@ public:
     [[nodiscard]] DeviceKind deviceKind() const override;
     /// Whether any service's overlay is open.
     [[nodiscard]] bool isOverlayActive() const override;
+    /// Asks each service in order until one shows a keyboard.
+    bool showTextInput(const TextInputRequest& request) override;
     void unlockAchievement(std::string_view id) override;
     void clearAchievement(std::string_view id) override;
     [[nodiscard]] std::optional<bool> isAchievementUnlocked(std::string_view id) const override;

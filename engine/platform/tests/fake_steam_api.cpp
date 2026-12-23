@@ -252,6 +252,15 @@ bool SteamAPI_ISteamUtils_IsSteamRunningOnSteamDeck(void* self) {
     return self == kUtils && state().deck;
 }
 
+bool SteamAPI_ISteamUtils_ShowFloatingGamepadTextInput(void* self, std::int32_t mode, std::int32_t x,
+                                                       std::int32_t y, std::int32_t width,
+                                                       std::int32_t height) {
+    record(checked(self, kUtils, "ShowFloatingGamepadTextInput") + " " + std::to_string(mode) + " " +
+           std::to_string(x) + " " + std::to_string(y) + " " + std::to_string(width) + " " +
+           std::to_string(height));
+    return state().deck;
+}
+
 // NOLINTEND(readability-identifier-naming)
 
 } // extern "C"

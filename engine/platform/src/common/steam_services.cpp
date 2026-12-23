@@ -89,6 +89,7 @@ Result<Api> loadApi(const DynamicLibrary& library) {
     TESERRA_TRY(require(library, "SteamAPI_ISteamFriends_ClearRichPresence", api.clearRichPresence));
     TESERRA_TRY(require(library, "SteamAPI_ISteamUser_GetSteamID", api.steamId));
     optional(library, "SteamAPI_ISteamUtils_IsSteamRunningOnSteamDeck", api.runningOnSteamDeck);
+    optional(library, "SteamAPI_ISteamUtils_ShowFloatingGamepadTextInput", api.showFloatingTextInput);
     return api;
 }
 
@@ -165,6 +166,16 @@ public:
     }
 
     [[nodiscard]] bool isOverlayActive() const override { return m_overlayActive; }
+
+    bool showTextInput(const TextInputRequest& request) override {
+        // Steam shows it on a Steam Deck and in Big Picture, and says no elsewhere.
+        if (m_api.showFloatingTextInput == nullptr) {
+            return false;
+        }
+        const i32 mode = request.multiline ? steam::kTextInputMultipleLines : steam::kTextInputSingleLine;
+        return m_api.showFloatingTextInput(m_interfaces.utils, mode, request.x, request.y, request.width,
+                                           request.height);
+    }
 
     void unlockAchievement(std::string_view id) override {
         whenStatsReady(

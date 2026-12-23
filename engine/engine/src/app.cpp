@@ -1287,9 +1287,17 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
             fillUiNavigation(*screen);
             screen->edit.reset();
             const scene::UiFocus* focus = world.tryResource<scene::UiFocus>();
+            ecs::Entity textField{};
             if (focus != nullptr && !focus->focused.isNull() && world.isAlive(focus->focused) &&
                 world.has<scene::UiTextInput>(focus->focused)) {
                 fillUiTextEdit(*screen);
+                textField = focus->focused;
+            }
+            if (textField != m_keyboardField) {
+                m_keyboardField = textField;
+                if (!textField.isNull()) {
+                    showOnScreenKeyboard(world, textField, *screen);
+                }
             }
         }
         if (world.tryResource<audio::Audio>() == nullptr) {
@@ -1456,6 +1464,28 @@ void App::fillUiNavigation(scene::UiScreen& screen) {
     screen.confirm = pressed(platform::Key::Enter, platform::GamepadButton::South);
     screen.cancel = pressed(platform::Key::Escape, platform::GamepadButton::East);
     m_uiStickWas = {.left = left, .up = up, .right = right, .down = down};
+}
+
+void App::showOnScreenKeyboard(ecs::World& world, ecs::Entity field, const scene::UiScreen& screen) {
+    // A player on a controller, or on a Steam Deck, has no keyboard to type with.
+    if (m_actions.lastDevice() != platform::InputDevice::Gamepad &&
+        m_services.deviceKind() != platform::DeviceKind::SteamDeck) {
+        return;
+    }
+    const scene::UiResolved* resolved = world.tryGet<scene::UiResolved>(field);
+    const scene::UiSettings* settings = world.tryResource<scene::UiSettings>();
+    if (resolved == nullptr || settings == nullptr) {
+        return;
+    }
+    // The rect's top-left and bottom-right corners: UI units go up from the bottom, windows down from the
+    // top.
+    const Rect rect = resolved->rect;
+    const Vec2 topLeft = scene::uiToWindow(*settings, screen, rect.position + Vec2{0.0F, rect.size.y});
+    const Vec2 bottomRight = scene::uiToWindow(*settings, screen, rect.position + Vec2{rect.size.x, 0.0F});
+    m_services.showTextInput({.x = static_cast<i32>(topLeft.x),
+                              .y = static_cast<i32>(topLeft.y),
+                              .width = static_cast<i32>(bottomRight.x - topLeft.x),
+                              .height = static_cast<i32>(bottomRight.y - topLeft.y)});
 }
 
 void App::fillUiTextEdit(scene::UiScreen& screen) {
