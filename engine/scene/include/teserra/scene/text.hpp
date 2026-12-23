@@ -51,6 +51,9 @@ struct Text {
     bool emissive = false;
     /// Whether the text is drawn.
     bool visible = true;
+    /// Reads tags in square brackets, which color a part of the text: `[color=gold]Lantern[/color]`
+    /// (text_markup.hpp). Off, brackets are characters like any other.
+    bool markup = false;
 };
 
 /// The font of texts without one, a world resource the App inserts into every scene (its embedded default

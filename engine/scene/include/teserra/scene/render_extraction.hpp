@@ -15,8 +15,10 @@
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/shapes.hpp>
 #include <teserra/scene/text.hpp>
+#include <teserra/scene/text_markup.hpp>
 #include <teserra/scene/tilemap.hpp>
 
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -96,6 +98,10 @@ struct RenderExtraction {
     std::vector<const renderer::Font*> fontChain;
     /// The data of `fontChain`, in the same order. Reused.
     std::vector<const renderer::FontData*> fontDataChain;
+    /// The text being extracted without its tags, and its colors, when it has Text::markup. Reused.
+    MarkupResult textMarkup;
+    /// The tags that are not valid and were logged, so each is logged once.
+    std::vector<std::string> reportedMarkup;
     /// The joints' skin matrices of the model being skinned (skinningSystem()); reused.
     std::vector<Mat4> skinMatrices;
     /// The points of the line or trail being drawn (shapeExtractionSystem()); reused.

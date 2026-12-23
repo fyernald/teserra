@@ -60,6 +60,9 @@ struct PositionedGlyph {
     /// The font of the chain that has the glyph: its index in the list given to layoutText(), 0 for a single
     /// font.
     u32 font = 0;
+    /// The byte of the text its code point starts at, which leads from a glyph back to the text. The glyphs
+    /// are in the order of the text, so it only grows.
+    u32 source = 0;
 };
 
 /// A laid-out text: its quads and its size.

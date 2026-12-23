@@ -135,6 +135,7 @@ void layoutText(std::span<const FontData* const> fonts, std::string_view text,
 
     usize offset = 0;
     while (offset < text.size()) {
+        const auto source = static_cast<u32>(offset);
         const u32 codepoint = decodeUtf8(text, offset);
         if (codepoint == '\n') {
             finishLine(out.glyphs.size(), inkWidth);
@@ -194,7 +195,8 @@ void layoutText(std::span<const FontData* const> fonts, std::string_view text,
                 PositionedGlyph{.min = {x + (glyph->planeMin.x * size), glyph->planeMin.y * size},
                                 .max = {x + (glyph->planeMax.x * size), glyph->planeMax.y * size},
                                 .uv = glyph->uv,
-                                .font = glyphFont});
+                                .font = glyphFont,
+                                .source = source});
         }
         pen = x + advance;
         inkWidth = pen;
