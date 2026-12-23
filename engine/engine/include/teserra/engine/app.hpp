@@ -121,6 +121,10 @@ struct ServicesSettings {
     /// started outside Steam needs no steam_appid.txt. Harmless in a build the Steam client started, which
     /// has the same id; 0 leaves it to the client.
     u32 steamAppId = 0;
+    /// The game's application id on Discord's developer portal: when set, the App adds Discord's rich
+    /// presence (platform::makeDiscordServices()), which shows App::services().setPresence() in Discord while
+    /// Discord runs and does nothing while it does not. Empty adds nothing.
+    std::string discordApplicationId{};
     /// Whether game time stops while a service's overlay is open, as Valve asks of games: the active scene's
     /// Time advances by 0 and no fixed step runs, while the frames are still drawn under the overlay. The
     /// keys held when it opens are released.
