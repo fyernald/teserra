@@ -513,13 +513,14 @@ public:
     [[nodiscard]] bool isPaused() const noexcept { return m_paused; }
     /// The stores and clients the game talks to (ADR-0046): Steam when AppConfig::services starts it, and any
     /// the game adds with `services().add()`. With none, every call does nothing. Each scene gets it as a
-    /// platform::GameServices resource. The App updates it once a frame, before the input actions.
+    /// platform::GameServices resource. The App updates it once a frame, before the frame's events.
     [[nodiscard]] platform::ServiceSet& services() noexcept { return m_services; }
     /// What the services reported this frame (an overlay that opened, a service that went offline).
     [[nodiscard]] std::span<const platform::ServiceEvent> serviceEvents() const noexcept {
         return m_serviceEvents;
     }
     /// Whether game time stands still because a service's overlay is open (ServicesSettings::pauseOnOverlay).
+    /// While a replay plays, the overlay of the recorded run counts and the real one does not.
     [[nodiscard]] bool isOverlayPaused() const noexcept { return m_overlayPaused; }
     /// The game's achievements and stats (ServicesSettings::achievementsFile); empty without a file.
     [[nodiscard]] const assets::AchievementsFile& achievements() const noexcept { return m_achievements; }
@@ -571,8 +572,12 @@ private:
     // Starts Steam if AppConfig::services asks for it and its library is there; before the window and the
     // device, so that its overlay can hook the device.
     void startServices();
-    // Updates the services and handles what they report; called once a frame after the events.
+    // Updates the services and reads what they report, at the start of a frame, so that the frame's overlay
+    // is known when the crash replay writes the frame.
     void updateServices();
+    // The overlay of this frame, the recorded one while a replay plays (#934): an overlay that opens releases
+    // the held keys, and an open one pauses the game (ServicesSettings::pauseOnOverlay). After the events.
+    void applyOverlay(bool active);
     // Reads ServicesSettings::achievementsFile through the mounts.
     void loadAchievements();
     // Asks the services for an on-screen keyboard next to the text field `field`, which just took the focus,
@@ -662,6 +667,7 @@ private:
     // Started before the window and the device and shut down after them (Steam's overlay hooks the device).
     platform::ServiceSet m_services;
     std::vector<platform::ServiceEvent> m_serviceEvents;
+    bool m_overlayActive = false; // the overlay of the last frame, the recorded one in a replay
     bool m_overlayPaused = false;
     assets::AchievementsFile m_achievements;
     // The text field the on-screen keyboard was last asked for, so that it is asked once per focus.

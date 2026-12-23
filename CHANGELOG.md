@@ -195,6 +195,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 - UI text input (#714, [ecs.md](docs/architecture/ecs.md#ui-containers)): `UiTextInput` edits a line of UTF-8 text with typing, selection, caret movement by code point, copy, cut and paste through the window's clipboard, a character limit, a placeholder and `UiTextChanged` / `UiTextSubmitted` events; the App feeds the keyboard with key repeat.
 ### Fixed
+- A replay, crash replays included, now keeps a service's overlay (#934): each frame says whether one was open (replay format version 4; versions 1 to 3 still read), and playing back pauses the game and releases the held keys where the recorded run did, while a real overlay during the replay does not count. A run recorded with the Steam overlay opened no longer drifts from that frame.
 - UI tabs (#716, [ecs.md](docs/architecture/ecs.md#ui-containers)): `UiTabIndex` on a toggle in a group is a tab, `UiTabPanel` shows only while its tab is on.
 - Wrapping UI rows and size limits (#592, [ecs.md](docs/architecture/ecs.md#ui-containers)): `UiLayoutKind::Wrap` fills rows from the left and starts a new row for a child that does not fit (an inventory of slots, a row of tags), each row placed with `main` and each child in its row with `cross`; `UiLayoutItem::minSize` and `maxSize` keep a child's size in limits when it grows or stretches, and the room a growing child cannot take goes to the others.
 

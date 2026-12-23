@@ -249,7 +249,7 @@ TEST_CASE("CrashReplayWriter: the frames written so far read back as a replay", 
     const std::array<Event, 2> first{KeyChanged{.key = Key::Space, .down = true, .repeat = false},
                                      WindowResized{}};
     CHECK(writer->writeFrame(std::chrono::milliseconds{16}, first));
-    CHECK(writer->writeFrame(std::chrono::milliseconds{17}, {}));
+    CHECK(writer->writeFrame(std::chrono::milliseconds{17}, {}, true));
     CHECK(writer->frameCount() == 2);
 
     // Read while it is still open, as a crash leaves it.
@@ -262,6 +262,8 @@ TEST_CASE("CrashReplayWriter: the frames written so far read back as a replay", 
     CHECK(replay->frames[0].events.size() == 1); // the resize is the machine's, not the player's
     CHECK(replay->frames[1].events.empty());
     CHECK(replay->frames[1].stateHashes.empty());
+    CHECK_FALSE(replay->frames[0].overlayActive);
+    CHECK(replay->frames[1].overlayActive); // an overlay open in that frame
 }
 
 TEST_CASE("CrashReplayWriter: an empty directory is refused", "[platform][crash][replay]") {
