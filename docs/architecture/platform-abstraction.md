@@ -196,7 +196,25 @@ The parsers of the Linux files are portable functions (`src/common/system_info.c
 - **`ServiceSet`** holds several services and forwards every call to each, in the order they were added, so one `setPresence()` reaches every client that shows presence. A query answers with the first service that knows (`isAchievementUnlocked()` from the first service that has achievements), `status()` is `Connected` when any service is, and `isOverlayActive()` when any overlay is open. With none it behaves as `NullServices`.
 - **In the App:** `App::services()` is the App's `ServiceSet`, updated once a frame after the events and before the input actions; each scene gets it as a `GameServices` resource (`ctx.resource<platform::GameServices>().services->unlockAchievement(...)`), and `App::serviceEvents()` holds what the services reported in the frame. `AppConfig::services` (`ServicesSettings`) starts Steam when its library is next to the executable (`steam`, on by default, and `steamAppId` for development builds); without the library the game runs without Steam, which is logged only when `steamAppId` is set. Steam starts before the window and the device, so its overlay can hook the device, and is shut down after them.
 - **The overlay pauses the game** (`pauseOnOverlay`, on by default, as Valve asks of games): while a service's overlay is open the active scene's `Time` advances by 0 and no fixed step runs, but frames are still drawn under it; the keys held when it opens are released, since the overlay takes the keyboard. `App::isOverlayPaused()` says so; `AppCallbacks` still get the real time.
-- **Not yet:** an achievements file with unlock rules and a Services window in the debug UI; Discord presence (#609). ADR-0046 lists the order.
+- **Not yet:** Discord presence (#609), Steam Deck text input and input glyphs, the export's depot scripts and the editor's settings (ADR-0046 lists the order).
+
+### Achievements
+
+A game lists its achievements and stats in a `.tachieve` file (`<teserra/assets/achievements_file.hpp>`, JSON inside, [ADR-0039](../adr/0039-own-file-extensions.md)), named by `ServicesSettings::achievementsFile`:
+
+```json
+{
+  "version": 1,
+  "stats": [{"id": "goblins", "name": "Goblins defeated", "kind": "int"}],
+  "achievements": [{"id": "ACH_FIRST_GOBLIN", "name": "First blood", "description": "Defeat a goblin.",
+                    "unlock": {"stat": "goblins", "atLeast": 1}}]
+}
+```
+
+- **Ids are the store's** (the ones entered on the Steamworks partner site); `name` and `description` are for people and the debug UI, and `hidden` marks a secret achievement. A stat's `kind` is `"int"` (the default) or `"float"`.
+- **Unlock rules:** an achievement with `"unlock": {"stat", "atLeast"}` unlocks once its stat reaches the value. The App applies the rules once a frame after the updates (`AchievementsFile::unlockReached()`), through every service, and stores the stats when it unlocked one so the store shows it; an achievement no service knows yet (Steam before the player's stats have come) waits for a later frame. A game that counts goblins only calls `setStat("goblins", count)`.
+- **Reading:** `AchievementsFile::parse()` refuses, with a message that says why, a file of another version, an entry without an id, an id listed twice, an unknown stat kind and a rule whose stat is not in the file. The App logs such a file and runs without it.
+- **Debug UI:** the **Services** window lists the services (status, player, overlay), the achievements with how they unlock and their state as the services report it, with a button to unlock or lock one while testing, and the stats with their values (`debugui::ServicesWindow`).
 
 ### Steam
 

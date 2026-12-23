@@ -5,6 +5,7 @@
 #include <teserra/engine/app.hpp>
 #include <teserra/platform/services.hpp>
 #include <teserra/test/log_capture.hpp>
+#include <teserra/test/memory_file_system.hpp>
 
 #include "headless_platform.hpp"
 #include <catch2/catch_test_macros.hpp>
@@ -171,5 +172,58 @@ TEST_CASE("App: without the Steam library next to the executable, the game runs 
     }));
     CHECK(std::ranges::none_of(logs.records(), [](const test::CapturedLog& record) {
         return record.level == LogLevel::Warn && record.message.find("Steam") != std::string::npos;
+    }));
+}
+
+TEST_CASE("App: the achievements file is read and its rules unlock an achievement once its stat is reached",
+          "[engine][app][services]") {
+    auto headless = std::make_unique<test::HeadlessPlatform>();
+    test::MemoryFileSystem& files =
+        headless->useFileSystem(std::make_unique<test::MemoryFileSystem>("/game"));
+    files.addTextFile("/game/assets/game.tachieve", R"({"version": 1, "stats": [{"id": "goblins"}],
+      "achievements": [{"id": "ACH_FIVE", "name": "Five goblins", "unlock": {"stat": "goblins", "atLeast": 5}}]})");
+    AppConfig config = headlessConfig(4);
+    config.crashReports = false;
+    config.services.achievementsFile = "assets://game.tachieve";
+    App app(config, std::move(headless));
+    REQUIRE(app.isInitialized());
+    REQUIRE(app.achievements().findAchievement("ACH_FIVE") != nullptr);
+    auto owned = std::make_unique<platform::FakeServices>();
+    platform::FakeServices& fake = *owned;
+    app.services().add(std::move(owned));
+    scene::Scene& level = app.scenes().create("level");
+    std::vector<bool> unlocked;
+    level.systems()
+        .add(ecs::Phase::Update, "count",
+             [&](ecs::SystemContext& ctx) {
+                 platform::Services& services = *ctx.resource<platform::GameServices>().services;
+                 unlocked.push_back(services.isAchievementUnlocked("ACH_FIVE") == true);
+                 services.setStat("goblins", static_cast<i32>(app.frameCount()) * 3);
+             })
+        .writesResource<platform::GameServices>();
+
+    CHECK(app.run(level) == 0);
+
+    // 0, 3, then 6 goblins in frame 2: unlocked after that frame's updates.
+    CHECK(unlocked == std::vector<bool>{false, false, false, true});
+    CHECK(countOf(fake.calls(), "unlockAchievement ACH_FIVE") == 1);
+    CHECK(fake.storeCount() == 1);
+}
+
+TEST_CASE("App: an achievements file that cannot be used is logged and ignored", "[engine][app][services]") {
+    const test::LogCapture logs;
+    auto headless = std::make_unique<test::HeadlessPlatform>();
+    test::MemoryFileSystem& files =
+        headless->useFileSystem(std::make_unique<test::MemoryFileSystem>("/game"));
+    files.addTextFile("/game/assets/game.tachieve", R"({"version": 9})");
+    AppConfig config = headlessConfig(1);
+    config.crashReports = false;
+    config.services.achievementsFile = "assets://game.tachieve";
+    App app(config, std::move(headless));
+    REQUIRE(app.isInitialized());
+
+    CHECK(app.achievements().achievements().empty());
+    CHECK(std::ranges::any_of(logs.records(), [](const test::CapturedLog& record) {
+        return record.level == LogLevel::Warn && record.message.find("game.tachieve") != std::string::npos;
     }));
 }
