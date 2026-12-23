@@ -401,6 +401,7 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
     registry.registerLoader<assets::TiledMap>(std::make_unique<assets::TiledMapLoader>());
     registry.registerLoader<assets::GltfModel>(std::make_unique<assets::GltfModelLoader>());
     scene::registerSceneAssetLoaders(registry);
+    scene::registerUiThemeLoader(registry);
     if (m_device) {
         TESERRA_TRY(renderer::registerAssetLoaders(registry, *m_device));
         TESERRA_TRY(createRenderer());
@@ -1344,6 +1345,9 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
             ui->deviceScale = m_services.deviceKind() == platform::DeviceKind::SteamDeck
                                   ? m_config.services.handheldUiScale
                                   : 1.0F;
+        }
+        if (scene::UiThemeSettings* theme = world.tryResource<scene::UiThemeSettings>()) {
+            theme->theme = m_uiTheme;
         }
         if (scene::SceneFade* fade = world.tryResource<scene::SceneFade>()) {
             // The App owns it: the fade of a transition, or none (a scene that was left covered starts
