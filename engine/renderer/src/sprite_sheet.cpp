@@ -609,8 +609,10 @@ Result<SpriteSheet> AsepriteLoader::load(assets::AssetLoadContext& context,
     }
     // A slice is cut from its frame, where it lies on the canvas.
     for (const assets::AsepriteSlice& slice : file->slices) {
-        const IVec2 low = glm::clamp(slice.position, IVec2{0}, IVec2{file->size});
-        const IVec2 high = glm::clamp(slice.position + IVec2{slice.size}, IVec2{0}, IVec2{file->size});
+        const IVec2 canvas{file->size};
+        const IVec2 end = slice.position + IVec2{slice.size};
+        const IVec2 low{std::clamp(slice.position.x, 0, canvas.x), std::clamp(slice.position.y, 0, canvas.y)};
+        const IVec2 high{std::clamp(end.x, 0, canvas.x), std::clamp(end.y, 0, canvas.y)};
         if (slice.frame >= sources.images.size() || high.x <= low.x || high.y <= low.y ||
             std::ranges::find(sources.regions, slice.name, &SpriteRegion::name) != sources.regions.end()) {
             continue;
