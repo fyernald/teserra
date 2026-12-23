@@ -486,7 +486,7 @@ Hits land with three small primitives (#429):
 - **Choosing a theme.** `UiThemeSettings {theme}` is a resource of every scene; the App copies `App::uiTheme()` into it each frame, so `app.uiTheme() = assets.load<scene::UiTheme>("assets://ui/dark.tuitheme")` restyles every scene. A theme that is not loaded yet, or failed and stands as the fallback, styles nothing. A theme copies the one it extends when it is read, so a hot reload of the base shows once the theme that extends it is read again.
 - **Scene files.** `UiStyle` is saved as `"UiStyle": {"styleClass": "button.primary", "keep": 0}`.
 - **The engine's own theme.** `scene::kDefaultUiThemePath` (`engine://ui/default.tuitheme`) is a theme built into the engine (`defaultUiThemeText()`), with no file and no pictures: the widgets' own default colors as the states of `button`, `toggle` (with `on`), `slider` (with its fill) and `input`, the fill of `progress`, white text for `label` and `button.label` (dimmed when its button is disabled), and a dark glass tint for `panel`, `tooltip` and `modal`, with a high-contrast layer (white, a yellow focus, black panels). `loadDefaultUiTheme(registry)` makes it once at that path, so `load<UiTheme>()` of the path and a game theme with `"extends": "engine://ui/default.tuitheme"` find it. The App loads it at start and does not assign it: `app.uiTheme() = app.defaultUiTheme();` uses it as it is.
-- **Not yet:** and the theme window of the debug UI (ADR-0044's follow-up work).
+- **Not yet:** the theme window of the debug UI (ADR-0044's follow-up work).
 
 ## Accessibility
 
