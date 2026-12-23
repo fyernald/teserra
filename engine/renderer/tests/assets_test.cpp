@@ -106,6 +106,28 @@ TEST_CASE("Renderer assets: import settings make a linear texture with mipmaps",
     CHECK(fixture.device->texture(mask.get().handle())->mipLevels == 1);
 }
 
+TEST_CASE("Renderer assets: a texture is sampled as its sidecar says, and again when it changes",
+          "[renderer][assets][sampling]") {
+    Fixture fixture;
+    fixture.files.addTextFile("/game/assets/hero.png.tmeta", R"({"filter": "nearest", "wrap": "repeat"})");
+
+    const assets::Asset<Texture> hero = fixture.registry.load<Texture>("assets://hero.png");
+    REQUIRE(hero.isLoaded());
+    CHECK(hero.get().sampling() == assets::TextureSampling{.filter = assets::TextureFilter::Nearest,
+                                                           .wrap = assets::TextureWrap::Repeat});
+
+    // A new filter needs no new texture, so hot reload takes it.
+    fixture.files.addTextFile("/game/assets/hero.png.tmeta", R"({"wrap": "mirror"})");
+    CHECK(fixture.registry.reloadChanged() == 0);
+    CHECK(fixture.registry.reloadChanged() == 1);
+    CHECK(hero.get().sampling() == assets::TextureSampling{.wrap = assets::TextureWrap::Mirror});
+
+    constexpr std::array kWhite{std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}};
+    Result<Texture> made = Texture::create(*fixture.device, {1, 1}, kWhite);
+    REQUIRE(made.has_value());
+    CHECK(made->sampling() == assets::TextureSampling{}); // made in code: the pass's filter, clamped
+}
+
 TEST_CASE("Renderer assets: a changed PNG is written into the same texture", "[renderer][assets]") {
     Fixture fixture;
     const assets::Asset<Texture> hero = fixture.registry.load<Texture>("assets://hero.png");

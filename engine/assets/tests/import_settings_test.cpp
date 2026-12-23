@@ -167,6 +167,27 @@ TEST_CASE("Import settings: unknown keys are one warning", "[assets][import]") {
     CHECK(logs.records().size() == 1);
 }
 
+TEST_CASE("Import settings: a texture's filter and wrap", "[assets][import][sampling]") {
+    Fixture fixture;
+    fixture.files.addTextFile("/game/assets/a.probe.tmeta", R"({"filter": "nearest", "wrap": "repeat"})");
+    fixture.files.addTextFile("/game/assets/b.probe", "data");
+    fixture.files.addTextFile("/game/assets/b.probe.tmeta", R"({"filter": "linear", "wrap": "mirror"})");
+    const Asset<SettingsProbe> a = fixture.registry.load<SettingsProbe>("assets://a.probe");
+    const Asset<SettingsProbe> b = fixture.registry.load<SettingsProbe>("assets://b.probe");
+    REQUIRE(a.isLoaded());
+    REQUIRE(b.isLoaded());
+    CHECK(a.get().settings.sampling ==
+          TextureSampling{.filter = TextureFilter::Nearest, .wrap = TextureWrap::Repeat});
+    CHECK(b.get().settings.sampling ==
+          TextureSampling{.filter = TextureFilter::Linear, .wrap = TextureWrap::Mirror});
+    CHECK(AssetImportSettings{}.sampling ==
+          TextureSampling{.filter = TextureFilter::Default, .wrap = TextureWrap::Clamp});
+    CHECK(textureFilterFromName("default") == TextureFilter::Default);
+    CHECK(textureWrapFromName("clamp") == TextureWrap::Clamp);
+    CHECK_FALSE(textureFilterFromName("Nearest").has_value()); // the names are lowercase, like the JSON's
+    CHECK_FALSE(textureWrapFromName("tile").has_value());
+}
+
 TEST_CASE("Import settings: a malformed sidecar fails the load with its path", "[assets][import]") {
     const auto failure = [](std::string_view sidecar, std::string_view reason) {
         Fixture fixture;
@@ -182,4 +203,7 @@ TEST_CASE("Import settings: a malformed sidecar fails the load with its path", "
     failure(R"([true])", "hold array, not an object");
     failure(R"({"loopStart": 1.5})", "'loopStart' must be an integer, not number");
     failure(R"({"loopStart": -1})", "'loopStart' is a frame from the start, not -1");
+    failure(R"({"filter": "bilinear"})",
+            R"('filter' must be "default", "nearest" or "linear", not "bilinear")");
+    failure(R"({"wrap": true})", R"('wrap' must be "clamp", "repeat" or "mirror", not boolean)");
 }
