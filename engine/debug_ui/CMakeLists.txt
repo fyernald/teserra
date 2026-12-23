@@ -15,6 +15,7 @@ teserra_add_module(debug_ui LAYER 6
         include/teserra/debug_ui/jobs_window.hpp
         include/teserra/debug_ui/log_console.hpp
         include/teserra/debug_ui/profiler_window.hpp
+        include/teserra/debug_ui/services_window.hpp
         include/teserra/debug_ui/state_machine_window.hpp
         include/teserra/debug_ui/ui_contrast_window.hpp
     SOURCES
@@ -31,6 +32,7 @@ teserra_add_module(debug_ui LAYER 6
         src/jobs_window.cpp
         src/log_console.cpp
         src/profiler_window.cpp
+        src/services_window.cpp
         src/state_machine_window.cpp
         src/ui_contrast_window.cpp
 )
