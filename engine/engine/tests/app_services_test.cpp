@@ -1,16 +1,18 @@
 // The App's platform services (ADR-0046, #608): none by default, the ones a game adds updated each frame and
 // reached from scenes through the GameServices resource, and an open overlay that stops game time, fixed
-// steps and held keys while frames go on.
+// steps and held keys while frames go on; a prompt's glyph is the service's picture as a texture.
 
 #include <teserra/engine/app.hpp>
 #include <teserra/platform/services.hpp>
 #include <teserra/test/log_capture.hpp>
 #include <teserra/test/memory_file_system.hpp>
+#include <teserra/test/png.hpp>
 
 #include "headless_platform.hpp"
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <memory>
 #include <string>
@@ -239,4 +241,42 @@ TEST_CASE("App: a Discord application id adds Discord, offline while Discord doe
     app.services().setPresence({.state = "Menu"});
     CHECK(app.run() == 0);
     CHECK(app.services().find("discord")->status() == platform::ServiceStatus::Offline);
+}
+
+TEST_CASE("App: a prompt's glyph is the service's picture loaded as a texture, once",
+          "[engine][app][services]") {
+    auto headless = std::make_unique<test::HeadlessPlatform>();
+    test::MemoryFileSystem& files =
+        headless->useFileSystem(std::make_unique<test::MemoryFileSystem>("/game"));
+    constexpr std::array<u8, 16> kTexels{255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255};
+    files.addFile("/steam/glyphs/a.png", test::writePng(2, 2, test::PngColor::Rgba, kTexels));
+    AppConfig config{
+        .title = "Glyph test", .backend = rhi::Backend::Null, .maxFrames = 1, .crashReports = false};
+    const test::LogCapture logs; // the missing file's error
+    App app(config, std::move(headless));
+    REQUIRE(app.isInitialized());
+    auto owned = std::make_unique<platform::FakeServices>("steam");
+    owned->setGlyphPath(platform::GamepadButton::South, "/steam/glyphs/a.png");
+    owned->setGlyphPath(platform::GamepadButton::North, "/steam/glyphs/missing.png");
+    app.services().add(std::move(owned));
+
+    platform::Input input;
+    platform::InputActions actions;
+    const platform::ActionId jump =
+        actions.addButton("jump", {platform::Key::Space, platform::GamepadButton::South});
+    const platform::ActionId use = actions.addButton("use", {platform::GamepadButton::North});
+    CHECK(app.promptGlyph(actions, jump).isNull()); // on the keyboard and mouse
+
+    input.beginFrame();
+    input.processEvent(platform::GamepadConnectionChanged{.gamepad = 0, .connected = true});
+    input.processEvent(
+        platform::GamepadButtonChanged{.gamepad = 0, .button = platform::GamepadButton::East, .down = true});
+    actions.update(input);
+    REQUIRE(actions.lastDevice() == platform::InputDevice::Gamepad);
+
+    const assets::Asset<renderer::Texture> glyph = app.promptGlyph(actions, jump);
+    REQUIRE(glyph.isLoaded());
+    CHECK(glyph.get().size() == UVec2{2, 2});
+    CHECK(app.promptGlyph(actions, jump).handle() == glyph.handle()); // the same asset again
+    CHECK_FALSE(app.promptGlyph(actions, use).isLoaded());            // a file that does not load
 }

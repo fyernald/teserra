@@ -519,6 +519,13 @@ public:
     /// the game adds with `services().add()`. With none, every call does nothing. Each scene gets it as a
     /// platform::GameServices resource. The App updates it once a frame, before the frame's events.
     [[nodiscard]] platform::ServiceSet& services() noexcept { return m_services; }
+    /// The picture of button action `id` on the player's controller, for a prompt such as "Press [glyph] to
+    /// jump": the glyph a service draws (platform::promptGlyph(), Steam Input's PNG) loaded as a texture, the
+    /// same asset for the same picture. A null asset while the player is on the keyboard and mouse, for an
+    /// action without a gamepad source, without a service that draws glyphs or a device, and when the file
+    /// does not load; a prompt then shows platform::InputActions::prompt()'s text.
+    [[nodiscard]] assets::Asset<renderer::Texture> promptGlyph(const platform::InputActions& actions,
+                                                               platform::ActionId id);
     /// What the services reported this frame (an overlay that opened, a service that went offline).
     [[nodiscard]] std::span<const platform::ServiceEvent> serviceEvents() const noexcept {
         return m_serviceEvents;
