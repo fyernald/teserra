@@ -8,6 +8,8 @@
 //   font.edit().setOutline({0, 0, 0, 1}, 0.2F);                                     // every text of the font
 //   font.edit().setFallbacks({cjkFont});                                            // glyphs it lacks come
 //   from cjkFont
+//   font.edit().setVariants({.bold = boldFont});                                    // for [b] in a Text's
+//   markup
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/core/math.hpp>
@@ -25,6 +27,26 @@
 #include <vector>
 
 namespace teserra::renderer {
+
+/// A style of a part of a text.
+enum class FontStyle : u8 {
+    Regular = 0,
+    Bold = 1,
+    Italic = 2,
+    BoldItalic = 3, ///< Bold and Italic.
+};
+
+class Font;
+
+/// The fonts that draw a font's bold and italic text; leave out what a game does not have.
+struct FontVariants {
+    /// For bold text.
+    assets::Asset<Font> bold{};
+    /// For italic text.
+    assets::Asset<Font> italic{};
+    /// For text that is both.
+    assets::Asset<Font> boldItalic{};
+};
 
 /// A loaded font: its data (without the atlas texels, which live on the GPU), its atlas texture and its
 /// material instance.
@@ -66,6 +88,13 @@ public:
     /// The fonts set with setFallbacks().
     [[nodiscard]] std::span<const assets::Asset<Font>> fallbacks() const noexcept { return m_fallbacks; }
 
+    /// The fonts that draw this font's bold and italic text (#936), for the [b] and [i] of a Text's markup.
+    /// Set them on the regular font. Do not name this font itself: it would keep itself alive.
+    void setVariants(FontVariants variants);
+    /// The font for text of `style`, or null when this one draws it: for Regular, and without a variant that
+    /// is ready. Bold and italic text without a variant of its own takes the bold one, then the italic one.
+    [[nodiscard]] const Font* variant(FontStyle style) const;
+
     /// Fills `out` with the fonts to lay a text out with: this one first, then its fallbacks and theirs, each
     /// once, the ones that are not ready left out. At most `kMaxChain` fonts.
     void collectChain(std::vector<const Font*>& out) const;
@@ -87,6 +116,7 @@ private:
     assets::Asset<Texture> m_atlas;
     MaterialInstance m_material;
     std::vector<assets::Asset<Font>> m_fallbacks;
+    FontVariants m_variants;
     std::string m_name;
     std::shared_ptr<MissingGlyphs> m_missing;
 };

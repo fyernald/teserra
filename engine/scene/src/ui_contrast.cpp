@@ -4,9 +4,11 @@
 #include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/text.hpp>
+#include <teserra/scene/text_markup.hpp>
 #include <teserra/scene/ui.hpp>
 
 #include <algorithm>
+#include <string_view>
 
 namespace teserra::scene {
 
@@ -28,6 +30,39 @@ Color backgroundOf(ecs::World& world, ecs::Entity entity, f32 minAlpha, Color ba
         entity = parent != nullptr ? parent->entity : ecs::Entity{};
     }
     return backdrop.over(base);
+}
+
+// Whether any of `text` can be seen: anything but spaces and line breaks.
+bool hasInk(std::string_view text) noexcept {
+    return text.find_first_not_of(" \n") != std::string_view::npos;
+}
+
+// Calls `use` with each color the text shows and the size it shows it at: the text's own, and with markup its
+// own times each run's.
+template <typename Use>
+void forEachColor(const Text& text, MarkupResult& markup, const Use& use) {
+    if (!text.markup) {
+        use(text.color, text.size);
+        return;
+    }
+    parseMarkup(text.text, markup);
+    const std::string_view plain = markup.plain;
+    u32 at = 0;
+    bool own = false; // some of the text is in no run
+    for (const MarkupRun& run : markup.runs) {
+        own = own || hasInk(plain.substr(at, run.begin - at));
+        at = run.end;
+        if (hasInk(plain.substr(run.begin, run.end - run.begin))) {
+            use(Color{.r = text.color.r * run.color.r,
+                      .g = text.color.g * run.color.g,
+                      .b = text.color.b * run.color.b,
+                      .a = text.color.a * run.color.a},
+                text.size * run.size);
+        }
+    }
+    if (own || hasInk(plain.substr(at))) {
+        use(text.color, text.size);
+    }
 }
 
 } // namespace
@@ -85,21 +120,29 @@ void collectContrastIssues(ecs::World& world, std::vector<ContrastIssue>& issues
                            const ContrastOptions& options) {
     issues.clear();
     const Color base = compositeOver(fallbackBackground, Color{});
+    MarkupResult markup;
     for (const auto& [entity, text, rect] : world.view<const Text, const UiRect>()) {
         if (!text.visible || !rect.visible || text.text.empty() || text.color.a <= 0.0F) {
             continue;
         }
         const Color background = backgroundOf(world, entity, options.minBackgroundAlpha, base);
-        const Color foreground = compositeOver(text.color, background);
-        const f32 ratio = contrastRatio(foreground, background);
-        const f32 required = text.size >= options.largeTextSize ? options.large : options.normal;
-        if (ratio < required) {
-            issues.push_back({.entity = entity,
-                              .ratio = ratio,
-                              .required = required,
-                              .text = foreground,
-                              .background = background,
-                              .size = text.size});
+        // One issue for a text: its part that is furthest below what a part of its size needs.
+        ContrastIssue worst{.entity = entity, .background = background};
+        f32 worstShare = 1.0F; // of what it needs
+        forEachColor(text, markup, [&](Color color, f32 size) {
+            const f32 required = size >= options.largeTextSize ? options.large : options.normal;
+            const Color foreground = compositeOver(color, background);
+            const f32 ratio = contrastRatio(foreground, background);
+            if (color.a > 0.0F && ratio < required && ratio / required < worstShare) {
+                worstShare = ratio / required;
+                worst.ratio = ratio;
+                worst.required = required;
+                worst.text = foreground;
+                worst.size = size;
+            }
+        });
+        if (worstShare < 1.0F) {
+            issues.push_back(worst);
         }
     }
 }

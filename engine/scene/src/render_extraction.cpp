@@ -9,6 +9,7 @@
 #include <teserra/scene/camera_shake.hpp>
 #include <teserra/scene/camera_zoom.hpp>
 #include <teserra/scene/hierarchy.hpp>
+#include <teserra/scene/light_shadows.hpp>
 #include <teserra/scene/lights.hpp>
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/post_process.hpp>
@@ -19,6 +20,8 @@
 #include <teserra/scene/ui_contrast.hpp>
 #include <teserra/scene/ui_widgets.hpp>
 
+#include "markup_layout.hpp"
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -27,7 +30,9 @@
 #include <limits>
 #include <numbers>
 #include <numeric>
+#include <optional>
 #include <span>
+#include <string_view>
 #include <utility>
 #include <variant>
 
@@ -288,6 +293,7 @@ void extractTilemaps(ecs::SystemContext& context, RenderExtraction& extraction, 
                                                    ? snapToPixels(globalTransform.matrix, pixelsPerUnit)
                                                    : globalTransform.matrix};
         const Tileset& tileset = tilemap.tileset.get();
+        const u32 renderLayers = renderLayersOf(context.tryGet<const RenderLayers>(entity));
         const assets::Asset<renderer::Texture>& texture = tileset.sheet().texture();
         if (!texture.isReady()) {
             continue;
@@ -354,8 +360,10 @@ void extractTilemaps(ecs::SystemContext& context, RenderExtraction& extraction, 
                 }
                 extracted.mesh = mesh;
             }
-            const renderer::TilemapChunkDrawItem item{
-                .texture = textureHandle, .blend = tilemap.blend, .layer = drawLayer};
+            const renderer::TilemapChunkDrawItem item{.texture = textureHandle,
+                                                      .blend = tilemap.blend,
+                                                      .layer = drawLayer,
+                                                      .renderLayers = renderLayers};
             if (layerIndex < std::numeric_limits<u32>::digits &&
                 (tilemap.ySortLayers & (1U << layerIndex)) != 0) {
                 emitYSortedChunks(chunks, map, global.matrix, tileset, order, extraction.tileRows, item,
@@ -398,6 +406,73 @@ Aabb spriteBounds(const SpriteRenderer& sprite, const Mat4& world) noexcept {
     return box;
 }
 
+namespace {
+
+// Adds `sprite` bent by `deform` to the packet as a mesh of its grid (docs/architecture/renderer.md#deformed-
+// sprites), each corner at its UV and moved by its offset. False, adding nothing, when it is outside every
+// view.
+bool addDeformedSprite(RenderExtraction& extraction, const SpriteRenderer& sprite, const SpriteDeform& deform,
+                       const Mat4& world, rhi::TextureHandle texture, f32 sortDepth, u32 renderLayers,
+                       const Color& flash) {
+    renderer::FramePacket& packet = extraction.packet;
+    const u32 columns = std::max(deform.columns, 1U);
+    const u32 rows = std::max(deform.rows, 1U);
+    const usize firstVertex = packet.meshVertices.size();
+    const usize firstIndex = packet.meshIndices.size();
+    const std::array<u8, 4> color = renderer::unorm8(sprite.tint);
+    const std::array<u8, 4> flashColor = renderer::unorm8(flash);
+    const Vec2 uvSize = sprite.uv.max - sprite.uv.min;
+    Aabb box = emptyBox();
+    for (u32 row = 0; row <= rows; ++row) {
+        for (u32 column = 0; column <= columns; ++column) {
+            // From the image's top-left corner, as the quad of an unbent sprite is placed: x right, y up.
+            const Vec2 along{static_cast<f32>(column) / static_cast<f32>(columns),
+                             static_cast<f32>(row) / static_cast<f32>(rows)};
+            Vec2 local{(along.x - sprite.pivot.x) * sprite.size.x,
+                       (sprite.pivot.y - along.y) * sprite.size.y};
+            const usize corner = (usize{row} * (usize{columns} + 1)) + column;
+            if (corner < deform.offsets.size()) {
+                local += deform.offsets[corner];
+            }
+            const Vec3 position{world * Vec4{local, 0.0F, 1.0F}};
+            grow(box, position);
+            packet.meshVertices.push_back({.position = position,
+                                           .uv = sprite.uv.min + (along * uvSize),
+                                           .color = color,
+                                           .flash = flashColor});
+        }
+    }
+    if (!seenByAnyView(box, extraction.viewBounds)) {
+        packet.meshVertices.resize(firstVertex);
+        return false;
+    }
+    // Each cell as a sprite's quad: top left, bottom left, bottom right, then top left, bottom right, top
+    // right.
+    const u32 stride = columns + 1;
+    for (u32 row = 0; row < rows; ++row) {
+        for (u32 column = 0; column < columns; ++column) {
+            const u32 topLeft = (row * stride) + column;
+            const u32 bottomLeft = topLeft + stride;
+            for (const u32 index :
+                 {topLeft, bottomLeft, bottomLeft + 1, topLeft, bottomLeft + 1, topLeft + 1}) {
+                packet.meshIndices.push_back(index);
+            }
+        }
+    }
+    packet.meshes.push_back({.firstVertex = static_cast<u32>(firstVertex),
+                             .vertexCount = static_cast<u32>(packet.meshVertices.size() - firstVertex),
+                             .firstIndex = static_cast<u32>(firstIndex),
+                             .indexCount = static_cast<u32>(packet.meshIndices.size() - firstIndex),
+                             .texture = texture,
+                             .blend = sprite.blend,
+                             .layer = sprite.layer,
+                             .renderLayers = renderLayers,
+                             .sortDepth = sortDepth});
+    return true;
+}
+
+} // namespace
+
 Mat4 snapToPixels(Mat4 world, f32 pixelsPerUnit) noexcept {
     world[3].x = roundToPixel(world[3].x, pixelsPerUnit);
     world[3].y = roundToPixel(world[3].y, pixelsPerUnit);
@@ -439,24 +514,73 @@ Aabb chunkBounds(IVec2 chunkCoord, const Tilemap& map, const Mat4& world) noexce
 
 namespace {
 
-// Lays `text` out in `font` and its fallbacks into extraction.textLayout (#690); extraction.fontChain says
-// which font drew each glyph. The characters no font has are reported once.
-void layoutTextInChain(RenderExtraction& extraction, const renderer::Font& font, const Text& text) {
-    font.collectChain(extraction.fontChain);
-    extraction.fontDataChain.clear();
-    for (const renderer::Font* link : extraction.fontChain) {
-        extraction.fontDataChain.push_back(&link->data());
+// Logs the tags of `source` that are not valid, each once (ADR-0045). A game that makes such text every
+// frame must not fill the log or the memory, so it ends after a number of different ones.
+void reportMarkupErrors(RenderExtraction& extraction, std::string_view source) {
+    constexpr usize kMaxReported = 64;
+    for (const MarkupError& error : extraction.textMarkup.errors) {
+        const std::string_view tag = source.substr(error.begin, error.end - error.begin);
+        if (extraction.reportedMarkup.size() >= kMaxReported ||
+            std::ranges::find(extraction.reportedMarkup, tag) != extraction.reportedMarkup.end()) {
+            continue;
+        }
+        extraction.reportedMarkup.emplace_back(tag);
+        TESERRA_LOG_WARN(LogCategory::Scene, "Text markup: '{}' is not a tag, so it shows as written", tag);
     }
-    renderer::layoutText(extraction.fontDataChain, text.text,
+}
+
+// Lays `text` out in `font` and its fallbacks into extraction.textLayout (#690); extraction.fontChain says
+// which font drew each glyph. The characters no font has are reported once. A text with markup is laid out
+// without its tags, and extraction.textMarkup has its runs.
+void layoutTextInChain(RenderExtraction& extraction, const renderer::Font& font, const Text& text) {
+    if (text.markup) {
+        parseMarkup(text.text, extraction.textMarkup);
+        reportMarkupErrors(extraction, text.text);
+    }
+    prepareTextLayout(font, text.markup ? &extraction.textMarkup : nullptr, extraction.fontChain,
+                      extraction.fontDataChain, extraction.textRuns);
+    renderer::layoutText(extraction.fontDataChain, text.markup ? extraction.textMarkup.plain : text.text,
                          {.size = text.size,
                           .align = text.align,
                           .wrapWidth = text.wrapWidth,
                           .lineSpacing = text.lineSpacing},
-                         extraction.textLayout);
+                         extraction.textRuns, extraction.textLayout);
     for (const u32 codepoint : extraction.textLayout.missing) {
         font.reportMissingGlyph(codepoint);
     }
 }
+
+// The colors of a text's glyphs: the text's own, times the color of the markup run a glyph is in.
+class GlyphColors {
+public:
+    // `background`: what is behind the text when the player asked for high contrast, against which each color
+    // is made readable (#829).
+    GlyphColors(const RenderExtraction& extraction, const Text& text,
+                const std::optional<Color>& background = {}) noexcept
+        : m_text(text.color), m_background(background) {
+        if (text.markup) {
+            m_runs = extraction.textMarkup.runs;
+        }
+    }
+
+    // The color of the glyph of the text's byte `source`. Ask in the order of the text.
+    [[nodiscard]] Color at(u32 source) noexcept {
+        while (!m_runs.empty() && source >= m_runs.front().end) {
+            m_runs = m_runs.subspan(1);
+        }
+        Color color = m_text;
+        if (!m_runs.empty() && source >= m_runs.front().begin) {
+            const Color& run = m_runs.front().color;
+            color = {.r = color.r * run.r, .g = color.g * run.g, .b = color.b * run.b, .a = color.a * run.a};
+        }
+        return m_background ? highContrastTextColor(color, *m_background) : color;
+    }
+
+private:
+    Color m_text;
+    std::optional<Color> m_background;
+    std::span<const MarkupRun> m_runs;
+};
 
 // Every visible Text becomes one sprite per glyph, drawn with its font's material (#381).
 void extractTexts(ecs::SystemContext& context, RenderExtraction& extraction) {
@@ -465,6 +589,7 @@ void extractTexts(ecs::SystemContext& context, RenderExtraction& extraction) {
         if (!text.visible || text.text.empty() || context.has<UiRect>(entity)) {
             continue;
         }
+        const u32 renderLayers = renderLayersOf(context.tryGet<const RenderLayers>(entity));
         const assets::Asset<renderer::Font>& asset =
             !text.font.isNull() ? text.font : (fallback != nullptr ? fallback->font : text.font);
         if (!asset.isReady()) {
@@ -487,6 +612,7 @@ void extractTexts(ecs::SystemContext& context, RenderExtraction& extraction) {
         if (!seenByAnyView(block, extraction.viewBounds)) {
             continue;
         }
+        GlyphColors colors(extraction, text);
         for (const renderer::PositionedGlyph& glyph : layout.glyphs) {
             const renderer::Font& drawn = *extraction.fontChain[glyph.font];
             const Vec2 bottomLeft = glyph.min + offset;
@@ -497,11 +623,12 @@ void extractTexts(ecs::SystemContext& context, RenderExtraction& extraction) {
                 .uv = glyph.uv,
                 .size = glyph.max - glyph.min,
                 .pivot = {0.0F, 1.0F}, // the quad's bottom-left corner at the glyph's position
-                .tint = text.color,
+                .tint = colors.at(glyph.source),
                 .texture = drawn.atlas().get().handle(),
                 .blend = renderer::SpriteBlend::Alpha,
                 .material = &drawn.material(),
                 .layer = text.layer,
+                .renderLayers = renderLayers,
                 .sortDepth = text.sortDepth,
                 .emissive = text.emissive,
             });
@@ -624,13 +751,8 @@ Color flashAt(Color flash, f32 share) noexcept {
 // Deeper than any hierarchy the transform system accepts, so a cycle that was not asserted away ends.
 constexpr int kMaxUiAncestors = 64;
 
-// The color a text of the UI is drawn in: its own, or black or white when the player asked for high contrast
-// and it has under 7 : 1 against what is behind it (#829).
-Color uiTextColor(ecs::SystemContext& context, ecs::Entity entity, const Text& text, bool highContrast,
-                  Color clear) {
-    if (!highContrast || text.color.a <= 0.0F) {
-        return text.color;
-    }
+// What is behind a text of the UI: the sprites on its entity and above it, over the clear color (#829).
+Color uiTextBackground(ecs::SystemContext& context, ecs::Entity entity, Color clear) {
     Backdrop backdrop(ContrastOptions{}.minBackgroundAlpha);
     for (int step = 0; step < kMaxUiAncestors && !entity.isNull(); ++step) {
         const SpriteRenderer* const sprite = context.tryGet<const SpriteRenderer>(entity);
@@ -640,7 +762,7 @@ Color uiTextColor(ecs::SystemContext& context, ecs::Entity entity, const Text& t
         const Parent* const parent = context.tryGet<const Parent>(entity);
         entity = parent != nullptr ? parent->entity : ecs::Entity{};
     }
-    return highContrastTextColor(text.color, backdrop.over(compositeOver(clear, Color{})));
+    return backdrop.over(compositeOver(clear, Color{}));
 }
 
 // The game UI (docs/adr/0032-game-ui.md): every visible UiRect's SpriteRenderer fills it, and its Text is
@@ -736,12 +858,15 @@ void extractUi(ecs::SystemContext& context, RenderExtraction& extraction) {
                           resolved.rect.position.y + resolved.rect.size.y -
                               (text->pivot.y * resolved.rect.size.y)};
         const Vec2 offset{-text->pivot.x * layout.size.x, text->pivot.y * layout.size.y};
-        const Color color = uiTextColor(context, entity, *text, highContrast, clear);
+        // High contrast draws a color with under 7 : 1 against what is behind the text black or white.
+        GlyphColors colors(extraction, *text,
+                           highContrast ? std::optional(uiTextBackground(context, entity, clear))
+                                        : std::nullopt);
         for (const renderer::PositionedGlyph& glyph : layout.glyphs) {
             const renderer::Font& drawn = *extraction.fontChain[glyph.font];
             pushUiQuad(sprites, resolved, anchor + offset + glyph.min, glyph.max - glyph.min,
                        {.uv = glyph.uv,
-                        .tint = color,
+                        .tint = colors.at(glyph.source),
                         .texture = drawn.atlas().get().handle(),
                         .blend = renderer::SpriteBlend::Alpha,
                         .material = &drawn.material(),
@@ -765,6 +890,7 @@ void extractParticles(ecs::SystemContext& context, RenderExtraction& extraction)
         if (emitter.particles.empty() || !emitter.texture.isReady()) {
             continue;
         }
+        const u32 renderLayers = renderLayersOf(context.tryGet<const RenderLayers>(entity));
         const f32 z = global.matrix[3].z;
         // A turning square reaches as far as its diagonal.
         const bool turns = emitter.startAngle != 0.0F || emitter.startAngleJitter != 0.0F ||
@@ -792,6 +918,7 @@ void extractParticles(ecs::SystemContext& context, RenderExtraction& extraction)
                 .texture = texture,
                 .blend = emitter.blend,
                 .layer = emitter.layer,
+                .renderLayers = renderLayers,
                 .sortDepth = emitter.sortDepth,
                 .emissive = emitter.emissive,
             });
@@ -914,6 +1041,7 @@ void extractGpuParticles(ecs::SystemContext& context, RenderExtraction& extracti
             .texture = emitter.texture.get().handle(),
             .blend = emitter.blend,
             .layer = emitter.layer,
+            .renderLayers = renderLayersOf(context.tryGet<const RenderLayers>(entity)),
         });
     }
 }
@@ -952,9 +1080,68 @@ void extractPostProcess(ecs::SystemContext& context, RenderExtraction& extractio
     }
 }
 
-// The ambient light, and every visible PointLight2D that reaches a view, flickered and scaled. Nothing when
-// the ambient light is switched off.
+// The edges of every visible LightOccluder2D, in world units.
+void gatherOccluderEdges(ecs::SystemContext& context, std::vector<OccluderEdge>& edges) {
+    edges.clear();
+    for (const auto& [entity, occluder, global] :
+         context.view<const LightOccluder2D, const GlobalTransform>()) {
+        const usize count = occluder.points.size();
+        if (!occluder.visible || count < 2) {
+            continue;
+        }
+        const auto world = [&](usize index) {
+            return Vec2{global.matrix * Vec4{occluder.points[index], 0.0F, 1.0F}};
+        };
+        const usize last = occluder.closed && count > 2 ? count : count - 1;
+        for (usize each = 0; each < last; ++each) {
+            edges.push_back({.a = world(each), .b = world((each + 1) % count)});
+        }
+    }
+}
+
+// Adds `light` as the part of its square it reaches past the occluders (ADR-0047): once from its center for
+// a hard shadow, or from `samples` points of a source of `softness` with a share of the color each. False,
+// adding nothing, when no occluder edge reaches its square: it is then a whole square like any light.
+bool addShadowedLight(RenderExtraction& extraction, const renderer::LightDrawItem& light, f32 softness,
+                      u32 samples) {
+    const Vec2 center{light.position};
+    const Vec2 low = center - Vec2{light.radius};
+    const Vec2 high = center + Vec2{light.radius};
+    extraction.lightEdges.clear();
+    for (const OccluderEdge& edge : extraction.occluderEdges) {
+        if (std::max(edge.a.x, edge.b.x) >= low.x && std::min(edge.a.x, edge.b.x) <= high.x &&
+            std::max(edge.a.y, edge.b.y) >= low.y && std::min(edge.a.y, edge.b.y) <= high.y) {
+            extraction.lightEdges.push_back(edge);
+        }
+    }
+    if (extraction.lightEdges.empty()) {
+        return false;
+    }
+    // The source stays well inside the square, so every sample lights from inside it.
+    softness = std::clamp(softness, 0.0F, light.radius * 0.5F);
+    const u32 count = softness > 0.0F ? std::clamp(samples, 1U, kMaxShadowSamples) : 1U;
+    renderer::LightDrawItem share = light;
+    share.color /= static_cast<f32>(count);
+    renderer::FramePacket& packet = extraction.packet;
+    for (u32 each = 0; each < count; ++each) {
+        const usize first = packet.lightAreaVertices.size();
+        lightVisibility(shadowSamplePoint(center, softness, each, count),
+                        {.center = center, .radius = light.radius}, extraction.lightEdges,
+                        packet.lightAreaVertices, extraction.visibility);
+        const usize added = packet.lightAreaVertices.size() - first;
+        if (added > 0) {
+            packet.lightAreas.push_back({.light = share,
+                                         .firstVertex = static_cast<u32>(first),
+                                         .vertexCount = static_cast<u32>(added)});
+        }
+    }
+    return true;
+}
+
+// The ambient light, and every visible PointLight2D that reaches a view, flickered and scaled, a light with
+// shadows as the part of its square it reaches. Nothing when the ambient light is switched off.
 void extractLights(ecs::SystemContext& context, RenderExtraction& extraction) {
+    u32 shadowSamples = AmbientLight{}.shadowSamples;
     if (const AmbientLight* const ambient = context.tryResource<const AmbientLight>()) {
         if (!ambient->enabled) {
             return;
@@ -965,8 +1152,10 @@ void extractLights(ecs::SystemContext& context, RenderExtraction& extraction) {
         extraction.packet.lightPixelsPerUnit = ambient->pixelated ? snapPixelsPerUnit(context) : 0.0F;
         extraction.packet.lightBands = ambient->bands;
         extraction.packet.lightDither = ambient->dither;
+        shadowSamples = ambient->shadowSamples;
     }
     const f64 seconds = context.resource<const Time>().elapsedSeconds();
+    bool gathered = false; // the occluders, once a frame with a light that casts shadows
     for (const auto& [entity, light, global] : context.view<const PointLight2D, const GlobalTransform>()) {
         if (!light.visible) {
             continue;
@@ -984,11 +1173,22 @@ void extractLights(ecs::SystemContext& context, RenderExtraction& extraction) {
             ++extraction.culledLights;
             continue;
         }
-        extraction.packet.lights.push_back(
-            {.position = position,
-             .radius = radius,
-             .color = Vec3{light.color.r, light.color.g, light.color.b} * intensity,
-             .falloff = std::max(light.falloff, kMinLightFalloff)});
+        const renderer::LightDrawItem item{.position = position,
+                                           .radius = radius,
+                                           .color =
+                                               Vec3{light.color.r, light.color.g, light.color.b} * intensity,
+                                           .falloff = std::max(light.falloff, kMinLightFalloff),
+                                           .height = std::max(light.height, 0.0F) * radius};
+        if (light.shadows) {
+            if (!gathered) {
+                gatherOccluderEdges(context, extraction.occluderEdges);
+                gathered = true;
+            }
+            if (addShadowedLight(extraction, item, light.shadowSoftness * scale, shadowSamples)) {
+                continue;
+            }
+        }
+        extraction.packet.lights.push_back(item);
     }
 }
 
@@ -1105,11 +1305,21 @@ void renderExtractionSystem(ecs::SystemContext& context) {
         }
         const Mat4 world =
             pixelsPerUnit > 0.0F ? snapSpriteToPixels(sprite, global.matrix, pixelsPerUnit) : global.matrix;
+        const YSort* const ySort = context.tryGet<const YSort>(entity);
+        const f32 sortDepth =
+            ySort != nullptr ? ySortDepth(global.matrix[3].y + ySort->offset) : sprite.sortDepth;
+        const u32 renderLayers = renderLayersOf(context.tryGet<const RenderLayers>(entity));
+        if (const SpriteDeform* const deform = context.tryGet<const SpriteDeform>(entity)) {
+            if (!addDeformedSprite(extraction, sprite, *deform, world, texture, sortDepth, renderLayers,
+                                   flashAt(sprite.flash, access.flash))) {
+                ++extraction.culledSprites;
+            }
+            continue;
+        }
         if (!seenByAnyView(spriteBounds(sprite, world), extraction.viewBounds)) {
             ++extraction.culledSprites;
             continue;
         }
-        const YSort* const ySort = context.tryGet<const YSort>(entity);
         extraction.packet.sprites.push_back({
             .world = world,
             .uv = sprite.uv,
@@ -1118,10 +1328,12 @@ void renderExtractionSystem(ecs::SystemContext& context) {
             .tint = sprite.tint,
             .flash = flashAt(sprite.flash, access.flash),
             .texture = texture,
+            .normalMap = sprite.normalMap.isReady() ? sprite.normalMap.get().handle() : rhi::TextureHandle{},
             .blend = sprite.blend,
             .material = sprite.material.isReady() ? &sprite.material.get() : nullptr,
             .layer = sprite.layer,
-            .sortDepth = ySort != nullptr ? ySortDepth(global.matrix[3].y + ySort->offset) : sprite.sortDepth,
+            .renderLayers = renderLayers,
+            .sortDepth = sortDepth,
             .emissive = sprite.emissive,
         });
     }

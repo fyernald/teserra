@@ -27,6 +27,7 @@
 #include <teserra/scene/tween.hpp>
 #include <teserra/scene/typed_text.hpp>
 #include <teserra/scene/ui.hpp>
+#include <teserra/scene/ui_theme.hpp>
 #include <teserra/scene/ui_widgets.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -53,12 +54,13 @@ struct SavedComponents {
 using Saved =
     SavedComponents<Transform, Parent, Skeleton, BoneAttachment, SkeletalPlayer, AnimationPlayer, Animator,
                     renderer::Camera, CameraFollow, CameraLimits, CameraZoom, CameraShake, CameraTransition,
-                    CameraBlend, ParallaxLayer, SpriteRenderer, SpriteAnimation, Collider, Tilemap,
-                    TilemapRenderer, YSort, Text, TypedText, ParticleEmitter, ParticleAttractor, LineRenderer,
-                    PolygonRenderer, TrailRenderer, PointLight2D, ecs::Disabled, UiRect, UiContainer,
-                    UiLayoutItem, UiScroll, UiButton, UiSlider, UiProgressBar, UiNineSlice, UiToggle,
-                    UiToggleGroup, UiTextInput, UiTabIndex, UiTabPanel, UiDropdown, UiDropdownList,
-                    UiDropdownOption, UiTooltip, UiScrollBar, UiTextFit, UiModal, UiDraggable, UiDropTarget>;
+                    CameraBlend, ParallaxLayer, SpriteRenderer, SpriteDeform, SpriteAnimation, Collider,
+                    Tilemap, TilemapRenderer, YSort, RenderLayers, Text, TypedText, ParticleEmitter,
+                    ParticleAttractor, LineRenderer, PolygonRenderer, TrailRenderer, PointLight2D,
+                    LightOccluder2D, ecs::Disabled, UiRect, UiContainer, UiLayoutItem, UiScroll, UiButton,
+                    UiSlider, UiProgressBar, UiNineSlice, UiToggle, UiToggleGroup, UiTextInput, UiTabIndex,
+                    UiTabPanel, UiDropdown, UiDropdownList, UiDropdownOption, UiTooltip, UiScrollBar,
+                    UiTextFit, UiModal, UiDraggable, UiDropTarget, UiStyle>;
 
 } // namespace
 

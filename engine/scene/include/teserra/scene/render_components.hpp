@@ -17,6 +17,7 @@
 
 #include <optional>
 #include <string_view>
+#include <vector>
 
 namespace teserra::scene {
 
@@ -43,6 +44,11 @@ struct SpriteRenderer {
     /// The texture. Textures made in code are assets too: `assets.load<renderer::Texture>(path, create)`. A
     /// sprite whose texture is not ready (a null asset, or a failed load without a fallback) is not drawn.
     assets::Asset<renderer::Texture> texture{};
+    /// The directions the texture's surface faces, laid out like it (renderer::SpriteDrawItem::normalMap,
+    /// docs/architecture/renderer.md#normal-maps): a lit sprite with one is lit by the direction to each
+    /// light. Its colors are directions, so load it with `"srgb": false` in its import settings
+    /// (docs/architecture/assets.md). Not ready, or null: lit as a flat sprite.
+    assets::Asset<renderer::Texture> normalMap{};
     /// Shows the texture of this camera render target (renderer::Renderer::createRenderTarget()) instead of
     /// `texture`, e.g. a minimap. A destroyed target is not drawn.
     renderer::RenderTargetHandle renderTarget{};
@@ -73,6 +79,31 @@ struct SpriteRenderer {
     f32 sortDepth = 0.0F;
     /// Hidden sprites are not extracted.
     bool visible = true;
+};
+
+/// Bends the picture of the entity's SpriteRenderer (part of #591, docs/architecture/renderer.md#deformed-
+/// sprites): the sprite draws as a grid of `columns` x `rows` cells over its rectangle instead of one quad,
+/// and each corner of the grid moves by its offset. A flag in the wind, a jelly that squashes, a rope bridge,
+/// a wobble on a hit. The texture, UVs, tint, flash, blend, layer and depth are the sprite's; the grid's
+/// corners keep their UVs, so the picture stretches with them.
+///
+///     SpriteDeform& wave = level.add<SpriteDeform>(flag, SpriteDeform{.columns = 8, .rows = 1});
+///     wave.offset(8, 0).y = std::sin(time) * 0.2F; // the free top corner rises and falls
+struct SpriteDeform {
+    /// Cells across the sprite, at least 1.
+    u32 columns = 4;
+    /// Cells down the sprite, at least 1.
+    u32 rows = 4;
+    /// How far each corner of the grid moves, in the sprite's space (world units before the transform, x
+    /// right and y up), row by row from the image's top-left corner: (columns + 1) * (rows + 1) of them.
+    /// Missing ones stay where they are.
+    std::vector<Vec2> offsets{};
+
+    /// How many corners the grid has.
+    [[nodiscard]] usize cornerCount() const noexcept { return usize{columns + 1} * usize{rows + 1}; }
+    /// The offset of the corner at `column` (0 to columns, from the left) and `row` (0 to rows, from the
+    /// top), making room for every corner first.
+    [[nodiscard]] Vec2& offset(u32 column, u32 row);
 };
 
 /// A SpriteRenderer that shows region `region` of `sheet`: the sheet's texture, the region's UVs and its size
@@ -134,6 +165,29 @@ struct YSort {
     f32 offset = 0.0F;
 };
 
+/// The render layer `index` (0 to 31) as a mask of one bit, for RenderLayers::mask and Camera::layerMask.
+[[nodiscard]] constexpr u32 renderLayer(u32 index) noexcept {
+    return index < 32 ? (1U << index) : 0U;
+}
+
+/// The render layers an entity's sprite, text, tilemap, meshes and particles are on, one bit each
+/// (docs/architecture/renderer.md#render-layers). A camera draws only what shares a layer with its
+/// Camera::layerMask, so a minimap camera can leave the HUD out, or the camera of a group with its own
+/// effect draw only that group into its target. Without the component an entity is on layer 0.
+///
+///     level.add<RenderLayers>(ghost, RenderLayers{.mask = renderLayer(3)});
+///     level.add<Camera>(spectral, Camera{.target = glowTarget, .layerMask = renderLayer(3)});
+struct RenderLayers {
+    /// The layers, one bit each; 0 shows the entity in no view.
+    u32 mask = renderer::kDefaultRenderLayers;
+};
+
+/// The mask of `layers`, a RenderLayers of an entity or null for one without: renderer::kDefaultRenderLayers
+/// then.
+[[nodiscard]] constexpr u32 renderLayersOf(const RenderLayers* layers) noexcept {
+    return layers != nullptr ? layers->mask : renderer::kDefaultRenderLayers;
+}
+
 /// Draws a pixel-art scene on whole art pixels, so it does not shimmer as things move, while Transforms keep
 /// exact positions. A resource of the scene: with it, extraction moves each sprite so that its quad's
 /// bottom-left corner is on a whole art pixel, and rounds the positions of orthographic cameras and tilemaps
@@ -152,6 +206,8 @@ struct PixelSnap {
 
 TESERRA_COMPONENT(teserra::renderer::Camera, "Camera");
 TESERRA_COMPONENT(teserra::scene::SpriteRenderer, "SpriteRenderer");
+TESERRA_COMPONENT(teserra::scene::SpriteDeform, "SpriteDeform");
 TESERRA_COMPONENT(teserra::scene::TilemapRenderer, "TilemapRenderer");
 TESERRA_COMPONENT(teserra::scene::PixelSnap, "PixelSnap");
 TESERRA_COMPONENT(teserra::scene::YSort, "YSort");
+TESERRA_COMPONENT(teserra::scene::RenderLayers, "RenderLayers");

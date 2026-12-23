@@ -249,7 +249,7 @@ set(TESERRA_SMOKE_SKIP_REGEX "OpenGL 4[.]5 core context|Cannot initialize GLFW")
 # without a window system or an OpenGL 4.5 driver report them skipped (TESERRA_SMOKE_SKIP_REGEX). They run
 # with --no-audio, so a test run plays no sound on a developer's machine; the mix runs offline all the same.
 function(teserra_add_smoke_run name)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "TARGET;FRAMES" "ARGS")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "TARGET;FRAMES;SLOW_FRAME_MS" "ARGS")
     if(NOT arg_TARGET OR NOT arg_FRAMES)
         message(FATAL_ERROR "teserra_add_smoke_run(${name}): TARGET and FRAMES are required")
     endif()
@@ -257,6 +257,15 @@ function(teserra_add_smoke_run name)
              COMMAND ${arg_TARGET} --frames ${arg_FRAMES} --hidden-window --no-audio ${arg_ARGS}
              WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
     set(runs examples.${name})
+    # The same run with every frame SLOW_FRAME_MS long (--frame-time), as on a slow machine, so a bug that
+    # shows only with long frames fails every time and not when a runner happens to be busy (#939).
+    if(arg_SLOW_FRAME_MS)
+        add_test(NAME examples.${name}.slow_frames
+                 COMMAND ${arg_TARGET} --frames ${arg_FRAMES} --hidden-window --no-audio
+                         --frame-time ${arg_SLOW_FRAME_MS} ${arg_ARGS}
+                 WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+        list(APPEND runs examples.${name}.slow_frames)
+    endif()
     if(TESERRA_WITH_DEBUG_UI)
         add_test(NAME examples.${name}.debug_ui
                  COMMAND ${arg_TARGET} --frames ${arg_FRAMES} --hidden-window --no-audio --debug-ui ${arg_ARGS}

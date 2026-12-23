@@ -65,6 +65,9 @@ Small, reversible decisions belong in the issue's design note instead. A larger 
 | [0041](0041-tilemap-orientations.md) | Isometric, staggered and hexagonal tilemaps in one grid description | Proposed |
 | [0042](0042-navigation-meshes.md) | Navigation meshes of convex polygons, with the agent's radius applied when the mesh is built | Proposed |
 | [0043](0043-gpu-particle-simulation.md) | GPU particles on RHI compute pipelines, the CPU path as the default and fallback | Proposed |
-| [0044](0044-ui-themes.md) | UI themes, a style asset that widgets are given by class name | Proposed |
-| [0045](0045-rich-text.md) | Rich text, a bracket markup parsed into runs that the layout and the extraction share | Proposed |
+| [0044](0044-ui-themes.md) | UI themes, a style asset that widgets are given by class name | Accepted |
+| [0045](0045-rich-text.md) | Rich text, a bracket markup parsed into runs that the layout and the extraction share | Accepted |
 | [0046](0046-platform-services.md) | Platform services behind one interface, with Steam loaded at run time | Proposed |
+| [0049](0049-texture-atlases.md) | Texture atlases packed by the engine when an atlas file loads | Proposed |
+| [0047](0047-2d-light-shadows.md) | 2D light shadows as visibility polygons built on the CPU at extraction | Proposed |
+| [0048](0048-normal-mapped-sprites.md) | Normal-mapped sprites through a normal buffer that the lights read | Proposed |

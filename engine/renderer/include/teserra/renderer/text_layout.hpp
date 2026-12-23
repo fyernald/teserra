@@ -16,6 +16,13 @@
 //
 //   const FontData* chain[] = {&latin, &cjk};
 //   layoutText(chain, "Score 点数", {.size = 0.5F}, layout);    // glyph.font says which one drew a glyph
+//
+// Runs (#936, ADR-0045) give parts of one text a size and a font of their own; the parts wrap and align as
+// one block:
+//
+//   const FontData* fonts[] = {&regular, &bold};
+//   const TextRun runs[] = {{.begin = 0, .end = 4, .size = 1.5F, .font = 1}};
+//   layoutText(fonts, "Boss appears", {.size = 0.5F}, runs, layout);    // "Boss" is large and bold
 
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
@@ -47,6 +54,19 @@ struct TextLayoutOptions {
     f32 lineSpacing = 1.0F;
 };
 
+/// A part of a text with a size or a font of its own.
+struct TextRun {
+    /// Its first byte in the text.
+    u32 begin = 0;
+    /// The byte after its last one.
+    u32 end = 0;
+    /// How many times as large as TextLayoutOptions::size it is; more than 0.
+    f32 size = 1.0F;
+    /// The font tried first for its characters, before the others in their order: an index in the list given
+    /// to layoutText().
+    u32 font = 0;
+};
+
 /// One glyph quad of a laid-out text.
 struct PositionedGlyph {
     /// The quad, relative to the block's top-left corner, y up.
@@ -60,6 +80,9 @@ struct PositionedGlyph {
     /// The font of the chain that has the glyph: its index in the list given to layoutText(), 0 for a single
     /// font.
     u32 font = 0;
+    /// The byte of the text its code point starts at, which leads from a glyph back to the text. The glyphs
+    /// are in the order of the text, so it only grows.
+    u32 source = 0;
 };
 
 /// A laid-out text: its quads and its size.
@@ -75,6 +98,8 @@ struct TextLayout {
     std::vector<u32> missing;
     /// Scratch memory of layoutText(), reused.
     std::vector<f32> lineWidths;
+    /// Scratch memory of layoutText(), reused: the size of each line's largest run.
+    std::vector<f32> lineScales;
 };
 
 /// Lays out `text` (UTF-8; invalid bytes become U+FFFD) in `font` into `out`, reusing its memory. Code points
@@ -90,12 +115,23 @@ void layoutText(const FontData& font, std::string_view text, const TextLayoutOpt
 void layoutText(std::span<const FontData* const> fonts, std::string_view text,
                 const TextLayoutOptions& options, TextLayout& out);
 
+/// Lays out `text` in a chain of fonts with `runs`: parts with a size or a font of their own, in the order of
+/// the text and without overlaps; what is between them has size 1 and the chain's order. All glyphs of a line
+/// sit on one baseline, and a line is as tall as its largest run. Kerning applies between glyphs of the same
+/// font and size only. Without runs it is the layout above.
+void layoutText(std::span<const FontData* const> fonts, std::string_view text,
+                const TextLayoutOptions& options, std::span<const TextRun> runs, TextLayout& out);
+
 /// The size of `text`'s block, as layoutText() would give it.
 [[nodiscard]] Vec2 measureText(const FontData& font, std::string_view text, const TextLayoutOptions& options);
 
 /// The size of `text`'s block in a chain of fonts, as layoutText() would give it.
 [[nodiscard]] Vec2 measureText(std::span<const FontData* const> fonts, std::string_view text,
                                const TextLayoutOptions& options);
+
+/// The size of `text`'s block in a chain of fonts with runs, as layoutText() would give it.
+[[nodiscard]] Vec2 measureText(std::span<const FontData* const> fonts, std::string_view text,
+                               const TextLayoutOptions& options, std::span<const TextRun> runs);
 
 /// Decodes one code point at `text[offset]`, advancing `offset`; U+FFFD for an invalid or truncated sequence
 /// (consuming one byte).
