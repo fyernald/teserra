@@ -51,8 +51,9 @@ struct Text {
     bool emissive = false;
     /// Whether the text is drawn.
     bool visible = true;
-    /// Reads tags in square brackets, which color a part of the text: `[color=gold]Lantern[/color]`
-    /// (text_markup.hpp). Off, brackets are characters like any other.
+    /// Reads tags in square brackets, which give a part of the text a color, a size, or bold or
+    /// italic letters: `[color=gold]Lantern[/color]`, `[size=1.5]`, `[b]`, `[i]` (text_markup.hpp). Off,
+    /// brackets are characters like any other.
     bool markup = false;
 };
 

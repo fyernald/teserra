@@ -73,15 +73,81 @@ std::optional<Color> parseColor(std::string_view text) noexcept {
     return text.size() == 8 ? colorOf(value >> 8U, value & 0xFFU) : colorOf(value, 0xFF);
 }
 
-// Closes the run that is open, if it has any text.
-void endRun(MarkupResult& out, u32 begin, const Color& color) {
-    const auto end = static_cast<u32>(out.plain.size());
-    if (end > begin) {
-        out.runs.push_back({.begin = begin, .end = end, .color = color});
+// A size of kMinSize to kMaxSize.
+std::optional<f32> parseSize(std::string_view text) noexcept {
+    constexpr f32 kMinSize = 0.1F;
+    constexpr f32 kMaxSize = 10.0F;
+    f32 value = 0.0F;
+    const char* const begin = text.data();
+    const char* const end = begin + text.size();
+    const auto [stop, error] = std::from_chars(begin, end, value);
+    // A NaN is in no range.
+    if (error != std::errc{} || stop != end || !(value >= kMinSize && value <= kMaxSize)) {
+        return std::nullopt;
     }
+    return value;
+}
+
+// Ends the run of the innermost open tag, if it has any text since `begin`, and gives where the next begins.
+u32 endRun(MarkupResult& out, u32 begin) {
+    const auto end = static_cast<u32>(out.plain.size());
+    if (!out.open.empty() && end > begin) {
+        MarkupRun run = out.open.back();
+        run.begin = begin;
+        run.end = end;
+        out.runs.push_back(run);
+    }
+    return end;
+}
+
+// `style` with `more` added to it.
+renderer::FontStyle with(renderer::FontStyle style, renderer::FontStyle more) noexcept {
+    return static_cast<renderer::FontStyle>(static_cast<u8>(style) | static_cast<u8>(more));
 }
 
 } // namespace
+
+bool MarkupReader::readTag(std::string_view tag, MarkupPiece& piece) noexcept {
+    constexpr std::string_view kColor = "color=";
+    constexpr std::string_view kSize = "size=";
+    if (tag.starts_with('/')) {
+        constexpr std::array<std::string_view, 4> kClosing{"/color", "/size", "/b", "/i"}; // by MarkupTag
+        if (m_depth == 0 || tag != kClosing[static_cast<usize>(m_open[m_depth - 1])]) {
+            return false;
+        }
+        --m_depth;
+        piece.kind = MarkupPiece::Kind::Close;
+        piece.tag = m_open[m_depth];
+        return true;
+    }
+    if (m_depth == kMaxDepth) {
+        return false;
+    }
+    if (tag == "b") {
+        piece.tag = MarkupTag::Bold;
+    } else if (tag == "i") {
+        piece.tag = MarkupTag::Italic;
+    } else if (tag.starts_with(kColor)) {
+        const std::optional<Color> color = parseColor(tag.substr(kColor.size()));
+        if (!color) {
+            return false;
+        }
+        piece.tag = MarkupTag::Color;
+        piece.color = *color;
+    } else if (tag.starts_with(kSize)) {
+        const std::optional<f32> size = parseSize(tag.substr(kSize.size()));
+        if (!size) {
+            return false;
+        }
+        piece.tag = MarkupTag::Size;
+        piece.size = *size;
+    } else {
+        return false;
+    }
+    piece.kind = MarkupPiece::Kind::Open;
+    m_open[m_depth++] = piece.tag;
+    return true;
+}
 
 bool MarkupReader::next(MarkupPiece& piece) noexcept {
     piece = {};
@@ -104,23 +170,10 @@ bool MarkupReader::next(MarkupPiece& piece) noexcept {
     // A tag ends at its ']', on the same line and before another '['.
     const usize close = rest.find_first_of("[]\n");
     if (close != std::string_view::npos && rest[close] == ']') {
-        const std::string_view tag = rest.substr(0, close);
         const usize after = start + close + 2;
-        constexpr std::string_view kColor = "color=";
-        if (tag == "/color" && m_open > 0) {
-            --m_open;
+        if (readTag(rest.substr(0, close), piece)) {
             m_position = after;
-            piece.kind = MarkupPiece::Kind::ColorClose;
             return true;
-        }
-        if (tag.starts_with(kColor)) {
-            if (const std::optional<Color> color = parseColor(tag.substr(kColor.size()))) {
-                ++m_open;
-                m_position = after;
-                piece.kind = MarkupPiece::Kind::ColorOpen;
-                piece.color = *color;
-                return true;
-            }
         }
         piece.invalidTag = m_source.substr(start, after - start);
     }
@@ -137,7 +190,7 @@ void parseMarkup(std::string_view source, MarkupResult& out) {
     out.open.clear();
     MarkupReader reader(source);
     MarkupPiece piece;
-    u32 begin = 0; // of the run of out.open.back()
+    u32 begin = 0; // of the text since the last tag
     while (reader.next(piece)) {
         switch (piece.kind) {
             case MarkupPiece::Kind::Character:
@@ -148,23 +201,33 @@ void parseMarkup(std::string_view source, MarkupResult& out) {
                 }
                 out.plain.append(piece.shown);
                 break;
-            case MarkupPiece::Kind::ColorOpen:
-                if (!out.open.empty()) {
-                    endRun(out, begin, out.open.back());
+            case MarkupPiece::Kind::Open: {
+                begin = endRun(out, begin);
+                MarkupRun inside = out.open.empty() ? MarkupRun{} : out.open.back();
+                switch (piece.tag) {
+                    case MarkupTag::Color:
+                        inside.color = piece.color;
+                        break;
+                    case MarkupTag::Size:
+                        inside.size = piece.size;
+                        break;
+                    case MarkupTag::Bold:
+                        inside.style = with(inside.style, renderer::FontStyle::Bold);
+                        break;
+                    case MarkupTag::Italic:
+                        inside.style = with(inside.style, renderer::FontStyle::Italic);
+                        break;
                 }
-                begin = static_cast<u32>(out.plain.size());
-                out.open.push_back(piece.color);
+                out.open.push_back(inside);
                 break;
-            case MarkupPiece::Kind::ColorClose:
-                endRun(out, begin, out.open.back());
-                begin = static_cast<u32>(out.plain.size());
+            }
+            case MarkupPiece::Kind::Close:
+                begin = endRun(out, begin);
                 out.open.pop_back();
                 break;
         }
     }
-    if (!out.open.empty()) {
-        endRun(out, begin, out.open.back());
-    }
+    endRun(out, begin);
 }
 
 } // namespace teserra::scene

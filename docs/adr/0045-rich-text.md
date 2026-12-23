@@ -1,6 +1,6 @@
 # ADR-0045: Rich text, a bracket markup parsed into runs that the layout and the extraction share
 
-- **Status:** Accepted (slice 1 is in, #923)
+- **Status:** Accepted (slices 1 and 2 are in, #923 and #936)
 - **Date:** 2026-12-19
 - **Related:** #592 (game UI containers, text input and themes), [ADR-0031 text and MSDF fonts](0031-text-msdf-fonts.md), [ADR-0032 game UI](0032-game-ui.md), [ADR-0044 UI themes](0044-ui-themes.md), [renderer.md](../architecture/renderer.md#text), [ecs.md](../architecture/ecs.md#dialogue)
 
@@ -55,7 +55,7 @@ Tags are in square brackets, closed in the reverse order they were opened:
 
 **Slice 1, color and escaping, changes no metric.** The layout runs on the plain string exactly as it does today, so wrapping and alignment are untouched. `PositionedGlyph` gets **`u32 source`**, the byte offset of its code point in the plain string; extraction finds the run of a glyph by walking the runs in step with the glyphs (both are in text order), and multiplies `text.color` by the run's color. `measureText()` and every existing caller stay as they are.
 
-**Slice 2, size and weight, changes metrics.** A run with another size or font style changes a glyph's advance and a line's height, so the layout takes the runs: `layoutText(fonts, plain, options, runs, out)` scales the advance and quad of a glyph by its run's size, picks its font by the run's style (the first font of the chain's bold or italic variant: `Font::setVariants({.bold, .italic})`, falling back to the regular font when a variant is missing, not to a synthetic slant), and sets a line's height to its tallest run's. Kerning applies between glyphs of the same font and size only. The overload without runs is the same code with one run.
+**Slice 2, size and weight, changes metrics.** A run with another size or font style changes a glyph's advance and a line's height, so the layout takes the runs: `layoutText(fonts, plain, options, runs, out)` scales the advance and quad of a glyph by its run's size, picks its font by the run's style (the first font of the chain's bold or italic variant: `Font::setVariants({.bold, .italic})`, falling back to the regular font when a variant is missing, not to a synthetic slant), and sets a line's height to its tallest run's. Kerning applies between glyphs of the same font and size only. The overload without runs is the same code with none. A nested size is of the text, not of the tag around it, as with colors: the innermost one counts. A text that is bold and italic takes the bold variant, then the italic one, when there is no bold italic font.
 
 **Slice 3, effects**, are applied at extraction, from the run's `effect`, the glyph's index in its run and the scene's time: an offset or a color per glyph, never a change of layout, so they cost one extra pass over glyphs of runs that have an effect. `AccessibilitySettings::shake` scales their motion, and reduced motion removes it (they are the engine's own effects; ADR-0037's flash limit applies to color effects, which cycle slower than three times a second).
 

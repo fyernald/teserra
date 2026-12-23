@@ -111,6 +111,32 @@ void Font::setFallbacks(std::vector<assets::Asset<Font>> fonts) {
     m_fallbacks = std::move(fonts);
 }
 
+void Font::setVariants(FontVariants variants) {
+    m_variants = std::move(variants);
+}
+
+const Font* Font::variant(FontStyle style) const {
+    const auto ready = [](const assets::Asset<Font>& font) -> const Font* {
+        return !font.isNull() && font.isReady() && font.get().atlas().isReady() ? &font.get() : nullptr;
+    };
+    switch (style) {
+        case FontStyle::Regular:
+            return nullptr;
+        case FontStyle::Bold:
+            return ready(m_variants.bold);
+        case FontStyle::Italic:
+            return ready(m_variants.italic);
+        case FontStyle::BoldItalic:
+            break;
+    }
+    for (const assets::Asset<Font>* font : {&m_variants.boldItalic, &m_variants.bold, &m_variants.italic}) {
+        if (const Font* const found = ready(*font)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
 void Font::collectChain(std::vector<const Font*>& out) const {
     out.clear();
     out.push_back(this);
