@@ -7,6 +7,8 @@
 #include <teserra/scene/text_markup.hpp>
 #include <teserra/scene/ui.hpp>
 
+#include "text_effects.hpp"
+
 #include <algorithm>
 #include <string_view>
 
@@ -52,12 +54,24 @@ void forEachColor(const Text& text, MarkupResult& markup, const Use& use) {
     for (const MarkupRun& run : markup.runs) {
         own = own || hasInk(plain.substr(at, run.begin - at));
         at = run.end;
-        if (hasInk(plain.substr(run.begin, run.end - run.begin))) {
-            use(Color{.r = text.color.r * run.color.r,
-                      .g = text.color.g * run.color.g,
-                      .b = text.color.b * run.color.b,
-                      .a = text.color.a * run.color.a},
+        if (!hasInk(plain.substr(run.begin, run.end - run.begin))) {
+            continue;
+        }
+        const auto useTinted = [&](const Color& tint) {
+            use(Color{.r = text.color.r * tint.r,
+                      .g = text.color.g * tint.g,
+                      .b = text.color.b * tint.b,
+                      .a = text.color.a * tint.a},
                 text.size * run.size);
+        };
+        if (!run.effects.rainbow) {
+            useTinted(run.color);
+            continue;
+        }
+        // Its letters go through all of them.
+        constexpr u32 kHues = 12;
+        for (u32 hue = 0; hue < kHues; ++hue) {
+            useTinted(rainbowColor(static_cast<f32>(hue) / static_cast<f32>(kHues)));
         }
     }
     if (own || hasInk(plain.substr(at))) {
