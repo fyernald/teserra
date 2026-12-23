@@ -65,7 +65,7 @@ void endCrashSession(const std::filesystem::path& directory) noexcept;
 ///
 ///     auto replay = CrashReplayWriter::open(directory, {.seed = seed, .game = title, .engine = version});
 ///     replay->writeFrame(delta, events);   // each frame, before it runs
-class CrashReplayWriter {
+class CrashReplayWriter { // NOLINT(bugprone-exception-escape): moving MSVC's ofstream may throw bad_cast
 public:
     /// Starts this process's file with `header`, replacing one of an earlier call. Fails with
     /// InvalidArgument for an empty directory and with IoFailure if the directory or the file cannot be
