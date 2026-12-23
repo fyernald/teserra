@@ -1,6 +1,6 @@
 # ADR-0045: Rich text, a bracket markup parsed into runs that the layout and the extraction share
 
-- **Status:** Proposed
+- **Status:** Accepted (slice 1 is in, #923)
 - **Date:** 2026-12-19
 - **Related:** #592 (game UI containers, text input and themes), [ADR-0031 text and MSDF fonts](0031-text-msdf-fonts.md), [ADR-0032 game UI](0032-game-ui.md), [ADR-0044 UI themes](0044-ui-themes.md), [renderer.md](../architecture/renderer.md#text), [ecs.md](../architecture/ecs.md#dialogue)
 
@@ -63,7 +63,7 @@ Tags are in square brackets, closed in the reverse order they were opened:
 
 ### Interaction with the rest
 
-- **`TypedText`** reveals the **plain** text (`parseMarkup()` first, then the count of glyphs), and the runs apply to the part shown, so a tag is never visible while it types and a color does not start late.
+- **`TypedText`** reveals the **plain** text: it types over the source and steps over whole tags, which take no time, and the runs apply to the part shown, so a tag is never visible while it types and a color does not start late.
 - **Accessibility.** The contrast check and high contrast read a text's `color`; a run with its own color is measured and replaced the same way, run by run (slice 1 follow-up), so `[color=red]` on a red panel is found, and with high contrast on, runs lose their colors in favor of black or white.
 - **Fonts.** A chain still supplies the glyphs; weight and slant are the variants of the first font only, and the fallback fonts draw what the first lacks in their regular style.
 - **Localization.** `Localizer` strings carry the markup unchanged; `{name}` placeholders and tags do not clash since one uses braces and the other brackets.

@@ -1065,7 +1065,10 @@ void uiTextFitSystem(ecs::SystemContext& context) {
             scratch.data.push_back(&font->data());
         }
         // The text fit and the extraction lay out the same string, so the rect is as large as what is drawn.
-        rect.size = renderer::measureText(scratch.data, text.text,
+        if (text.markup) {
+            parseMarkup(text.text, scratch.markup);
+        }
+        rect.size = renderer::measureText(scratch.data, text.markup ? scratch.markup.plain : text.text,
                                           {.size = text.size,
                                            .align = text.align,
                                            .wrapWidth = text.wrapWidth,

@@ -27,7 +27,9 @@
 #include <limits>
 #include <numbers>
 #include <numeric>
+#include <optional>
 #include <span>
+#include <string_view>
 #include <utility>
 #include <variant>
 
@@ -439,15 +441,35 @@ Aabb chunkBounds(IVec2 chunkCoord, const Tilemap& map, const Mat4& world) noexce
 
 namespace {
 
+// Logs the tags of `source` that are not valid, each once (ADR-0045). A game that makes such text every
+// frame must not fill the log or the memory, so it ends after a number of different ones.
+void reportMarkupErrors(RenderExtraction& extraction, std::string_view source) {
+    constexpr usize kMaxReported = 64;
+    for (const MarkupError& error : extraction.textMarkup.errors) {
+        const std::string_view tag = source.substr(error.begin, error.end - error.begin);
+        if (extraction.reportedMarkup.size() >= kMaxReported ||
+            std::ranges::find(extraction.reportedMarkup, tag) != extraction.reportedMarkup.end()) {
+            continue;
+        }
+        extraction.reportedMarkup.emplace_back(tag);
+        TESERRA_LOG_WARN(LogCategory::Scene, "Text markup: '{}' is not a tag, so it shows as written", tag);
+    }
+}
+
 // Lays `text` out in `font` and its fallbacks into extraction.textLayout (#690); extraction.fontChain says
-// which font drew each glyph. The characters no font has are reported once.
+// which font drew each glyph. The characters no font has are reported once. A text with markup is laid out
+// without its tags, and extraction.textMarkup has its colors.
 void layoutTextInChain(RenderExtraction& extraction, const renderer::Font& font, const Text& text) {
+    if (text.markup) {
+        parseMarkup(text.text, extraction.textMarkup);
+        reportMarkupErrors(extraction, text.text);
+    }
     font.collectChain(extraction.fontChain);
     extraction.fontDataChain.clear();
     for (const renderer::Font* link : extraction.fontChain) {
         extraction.fontDataChain.push_back(&link->data());
     }
-    renderer::layoutText(extraction.fontDataChain, text.text,
+    renderer::layoutText(extraction.fontDataChain, text.markup ? extraction.textMarkup.plain : text.text,
                          {.size = text.size,
                           .align = text.align,
                           .wrapWidth = text.wrapWidth,
@@ -457,6 +479,38 @@ void layoutTextInChain(RenderExtraction& extraction, const renderer::Font& font,
         font.reportMissingGlyph(codepoint);
     }
 }
+
+// The colors of a text's glyphs: the text's own, times the color of the markup run a glyph is in.
+class GlyphColors {
+public:
+    // `background`: what is behind the text when the player asked for high contrast, against which each color
+    // is made readable (#829).
+    GlyphColors(const RenderExtraction& extraction, const Text& text,
+                const std::optional<Color>& background = {}) noexcept
+        : m_text(text.color), m_background(background) {
+        if (text.markup) {
+            m_runs = extraction.textMarkup.runs;
+        }
+    }
+
+    // The color of the glyph of the text's byte `source`. Ask in the order of the text.
+    [[nodiscard]] Color at(u32 source) noexcept {
+        while (!m_runs.empty() && source >= m_runs.front().end) {
+            m_runs = m_runs.subspan(1);
+        }
+        Color color = m_text;
+        if (!m_runs.empty() && source >= m_runs.front().begin) {
+            const Color& run = m_runs.front().color;
+            color = {.r = color.r * run.r, .g = color.g * run.g, .b = color.b * run.b, .a = color.a * run.a};
+        }
+        return m_background ? highContrastTextColor(color, *m_background) : color;
+    }
+
+private:
+    Color m_text;
+    std::optional<Color> m_background;
+    std::span<const MarkupRun> m_runs;
+};
 
 // Every visible Text becomes one sprite per glyph, drawn with its font's material (#381).
 void extractTexts(ecs::SystemContext& context, RenderExtraction& extraction) {
@@ -487,6 +541,7 @@ void extractTexts(ecs::SystemContext& context, RenderExtraction& extraction) {
         if (!seenByAnyView(block, extraction.viewBounds)) {
             continue;
         }
+        GlyphColors colors(extraction, text);
         for (const renderer::PositionedGlyph& glyph : layout.glyphs) {
             const renderer::Font& drawn = *extraction.fontChain[glyph.font];
             const Vec2 bottomLeft = glyph.min + offset;
@@ -497,7 +552,7 @@ void extractTexts(ecs::SystemContext& context, RenderExtraction& extraction) {
                 .uv = glyph.uv,
                 .size = glyph.max - glyph.min,
                 .pivot = {0.0F, 1.0F}, // the quad's bottom-left corner at the glyph's position
-                .tint = text.color,
+                .tint = colors.at(glyph.source),
                 .texture = drawn.atlas().get().handle(),
                 .blend = renderer::SpriteBlend::Alpha,
                 .material = &drawn.material(),
@@ -624,13 +679,8 @@ Color flashAt(Color flash, f32 share) noexcept {
 // Deeper than any hierarchy the transform system accepts, so a cycle that was not asserted away ends.
 constexpr int kMaxUiAncestors = 64;
 
-// The color a text of the UI is drawn in: its own, or black or white when the player asked for high contrast
-// and it has under 7 : 1 against what is behind it (#829).
-Color uiTextColor(ecs::SystemContext& context, ecs::Entity entity, const Text& text, bool highContrast,
-                  Color clear) {
-    if (!highContrast || text.color.a <= 0.0F) {
-        return text.color;
-    }
+// What is behind a text of the UI: the sprites on its entity and above it, over the clear color (#829).
+Color uiTextBackground(ecs::SystemContext& context, ecs::Entity entity, Color clear) {
     Backdrop backdrop(ContrastOptions{}.minBackgroundAlpha);
     for (int step = 0; step < kMaxUiAncestors && !entity.isNull(); ++step) {
         const SpriteRenderer* const sprite = context.tryGet<const SpriteRenderer>(entity);
@@ -640,7 +690,7 @@ Color uiTextColor(ecs::SystemContext& context, ecs::Entity entity, const Text& t
         const Parent* const parent = context.tryGet<const Parent>(entity);
         entity = parent != nullptr ? parent->entity : ecs::Entity{};
     }
-    return highContrastTextColor(text.color, backdrop.over(compositeOver(clear, Color{})));
+    return backdrop.over(compositeOver(clear, Color{}));
 }
 
 // The game UI (docs/adr/0032-game-ui.md): every visible UiRect's SpriteRenderer fills it, and its Text is
@@ -736,12 +786,15 @@ void extractUi(ecs::SystemContext& context, RenderExtraction& extraction) {
                           resolved.rect.position.y + resolved.rect.size.y -
                               (text->pivot.y * resolved.rect.size.y)};
         const Vec2 offset{-text->pivot.x * layout.size.x, text->pivot.y * layout.size.y};
-        const Color color = uiTextColor(context, entity, *text, highContrast, clear);
+        // High contrast draws a color with under 7 : 1 against what is behind the text black or white.
+        GlyphColors colors(extraction, *text,
+                           highContrast ? std::optional(uiTextBackground(context, entity, clear))
+                                        : std::nullopt);
         for (const renderer::PositionedGlyph& glyph : layout.glyphs) {
             const renderer::Font& drawn = *extraction.fontChain[glyph.font];
             pushUiQuad(sprites, resolved, anchor + offset + glyph.min, glyph.max - glyph.min,
                        {.uv = glyph.uv,
-                        .tint = color,
+                        .tint = colors.at(glyph.source),
                         .texture = drawn.atlas().get().handle(),
                         .blend = renderer::SpriteBlend::Alpha,
                         .material = &drawn.material(),

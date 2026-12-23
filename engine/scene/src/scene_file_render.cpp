@@ -279,6 +279,7 @@ struct SceneCodec<Text> {
         put(json, "sortDepth", value.sortDepth, defaults.sortDepth);
         put(json, "emissive", value.emissive, defaults.emissive);
         put(json, "visible", value.visible, defaults.visible);
+        put(json, "markup", value.markup, defaults.markup);
     }
 
     static SceneMember read(std::string_view member, const JsonValue& value, Text& target,
@@ -322,6 +323,9 @@ struct SceneCodec<Text> {
         }
         if (member == "visible") {
             return result(get(value, target.visible));
+        }
+        if (member == "markup") {
+            return result(get(value, target.markup));
         }
         return SceneMember::Unknown;
     }

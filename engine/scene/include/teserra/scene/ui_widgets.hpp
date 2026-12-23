@@ -17,6 +17,7 @@
 #include <teserra/ecs/type_key.hpp>
 #include <teserra/renderer/font.hpp>
 #include <teserra/renderer/sprite_sheet.hpp>
+#include <teserra/scene/text_markup.hpp>
 
 #include <string>
 #include <string_view>
@@ -281,6 +282,8 @@ struct UiTextFit {
 /// The fonts of the text being measured, kept between frames so the text fit system allocates nothing in a
 /// steady state. A resource of every Scene.
 struct UiTextFitScratch {
+    /// The text being measured without its tags, when it has Text::markup.
+    MarkupResult markup;
     /// The font of the text and its fallbacks.
     std::vector<const renderer::Font*> fonts;
     /// Their data, in the same order.
