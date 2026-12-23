@@ -14,6 +14,7 @@
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/post_process.hpp>
 #include <teserra/scene/scene_fade.hpp>
+#include <teserra/scene/text_images.hpp>
 #include <teserra/scene/time.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/scene/ui.hpp>
@@ -515,31 +516,55 @@ Aabb chunkBounds(IVec2 chunkCoord, const Tilemap& map, const Mat4& world) noexce
 
 namespace {
 
-// Logs the tags of `source` that are not valid, each once (ADR-0045). A game that makes such text every
-// frame must not fill the log or the memory, so it ends after a number of different ones.
-void reportMarkupErrors(RenderExtraction& extraction, std::string_view source) {
+// Whether `tag` is reported for the first time. A game that makes such text every frame must not fill the log
+// or the memory, so it ends after a number of different ones.
+bool isFirstReport(RenderExtraction& extraction, std::string_view tag) {
     constexpr usize kMaxReported = 64;
-    for (const MarkupError& error : extraction.textMarkup.errors) {
+    if (extraction.reportedMarkup.size() >= kMaxReported ||
+        std::ranges::find(extraction.reportedMarkup, tag) != extraction.reportedMarkup.end()) {
+        return false;
+    }
+    extraction.reportedMarkup.emplace_back(tag);
+    return true;
+}
+
+// Logs the tags of `source` that are not valid and the images that `images` does not have, each once
+// (ADR-0045).
+void reportMarkupErrors(RenderExtraction& extraction, std::string_view source, const TextImages* images) {
+    const MarkupResult& markup = extraction.textMarkup;
+    for (const MarkupError& error : markup.errors) {
         const std::string_view tag = source.substr(error.begin, error.end - error.begin);
-        if (extraction.reportedMarkup.size() >= kMaxReported ||
-            std::ranges::find(extraction.reportedMarkup, tag) != extraction.reportedMarkup.end()) {
+        if (isFirstReport(extraction, tag)) {
+            TESERRA_LOG_WARN(LogCategory::Scene, "Text markup: '{}' is not a tag, so it shows as written",
+                             tag);
+        }
+    }
+    if (markup.images.empty()) {
+        return;
+    }
+    for (const MarkupRun& run : markup.runs) {
+        if (run.image == 0 || textImageOf(run, markup, source, images) != nullptr) {
             continue;
         }
-        extraction.reportedMarkup.emplace_back(tag);
-        TESERRA_LOG_WARN(LogCategory::Scene, "Text markup: '{}' is not a tag, so it shows as written", tag);
+        const MarkupImage& named = markup.images[run.image - 1];
+        const std::string_view name = source.substr(named.begin, named.end - named.begin);
+        if (isFirstReport(extraction, name)) {
+            TESERRA_LOG_WARN(LogCategory::Scene, "Text markup: TextImages has no image named '{}'", name);
+        }
     }
 }
 
 // Lays `text` out in `font` and its fallbacks into extraction.textLayout (#690); extraction.fontChain says
 // which font drew each glyph. The characters no font has are reported once. A text with markup is laid out
 // without its tags, and extraction.textMarkup has its runs.
-void layoutTextInChain(RenderExtraction& extraction, const renderer::Font& font, const Text& text) {
+void layoutTextInChain(RenderExtraction& extraction, const renderer::Font& font, const Text& text,
+                       const TextImages* images) {
     if (text.markup) {
         parseMarkup(text.text, extraction.textMarkup);
-        reportMarkupErrors(extraction, text.text);
+        reportMarkupErrors(extraction, text.text, images);
     }
-    prepareTextLayout(font, text.markup ? &extraction.textMarkup : nullptr, extraction.fontChain,
-                      extraction.fontDataChain, extraction.textRuns);
+    prepareTextLayout(font, text.markup ? &extraction.textMarkup : nullptr, text.text, images,
+                      extraction.fontChain, extraction.fontDataChain, extraction.textRuns);
     renderer::layoutText(extraction.fontDataChain, text.markup ? extraction.textMarkup.plain : text.text,
                          {.size = text.size,
                           .align = text.align,
@@ -569,6 +594,8 @@ struct GlyphLook {
     Color tint{};
     // From its place in the layout, by the effects of its run.
     Vec2 offset{0.0F};
+    // The image to draw instead of a letter, or null.
+    const TextImage* image = nullptr;
 };
 
 // The looks of a text's glyphs: the text's own color, times the color of the markup run a glyph is in, and
@@ -578,9 +605,12 @@ public:
     // `seconds`: the scene's time. `motion`: how much of the effects the player wants, 0 to 1.
     // `background`: what is behind the text when the player asked for high contrast, against which each color
     // is made readable (#829).
-    GlyphLooks(const RenderExtraction& extraction, const Text& text, f64 seconds, f32 motion,
-               const std::optional<Color>& background = {}) noexcept
+    GlyphLooks(const RenderExtraction& extraction, const Text& text, const TextImages* images, f64 seconds,
+               f32 motion, const std::optional<Color>& background = {}) noexcept
         : m_text(text.color),
+          m_markup(&extraction.textMarkup),
+          m_source(text.text),
+          m_images(images),
           m_size(text.size),
           m_seconds(motion > 0.0F ? seconds : 0.0),
           m_motion(std::clamp(motion, 0.0F, 1.0F)),
@@ -620,6 +650,12 @@ public:
                 look.offset =
                     textEffectOffset(run.effects, index, m_seconds) * (m_size * run.size * m_motion);
             }
+            look.image = textImageOf(run, *m_markup, m_source, m_images);
+            if (look.image != nullptr) {
+                // Its own colors, and the alpha of the text.
+                look.tint = {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = m_text.a * run.color.a};
+                return look;
+            }
         }
         if (m_background) {
             look.tint = highContrastTextColor(look.tint, *m_background);
@@ -629,6 +665,9 @@ public:
 
 private:
     Color m_text;
+    const MarkupResult* m_markup;
+    std::string_view m_source;
+    const TextImages* m_images;
     f32 m_size;
     f64 m_seconds;
     f32 m_motion;
@@ -638,6 +677,27 @@ private:
     std::optional<Color> m_background;
     std::span<const MarkupRun> m_runs;
 };
+
+// The sprite of a glyph without its place: a part of its font's atlas, or an image. Without a texture there
+// is nothing to draw yet.
+renderer::SpriteDrawItem glyphSprite(const RenderExtraction& extraction,
+                                     const renderer::PositionedGlyph& glyph, const GlyphLook& look) {
+    renderer::SpriteDrawItem item{.uv = glyph.uv,
+                                  .size = glyph.max - glyph.min,
+                                  .tint = look.tint,
+                                  .blend = renderer::SpriteBlend::Alpha};
+    if (look.image != nullptr) {
+        item.uv = look.image->uv;
+        if (look.image->texture.isReady()) {
+            item.texture = look.image->texture.get().handle();
+        }
+        return item;
+    }
+    const renderer::Font& font = *extraction.fontChain[glyph.font];
+    item.texture = font.atlas().get().handle();
+    item.material = &font.material();
+    return item;
+}
 
 // The player's settings for the engine's effects (#637); the defaults when the scene has none.
 AccessibilitySettings accessibilityOf(ecs::SystemContext& context) {
@@ -664,7 +724,8 @@ void extractTexts(ecs::SystemContext& context, RenderExtraction& extraction) {
         if (!font.atlas().isReady()) {
             continue;
         }
-        layoutTextInChain(extraction, font, text);
+        const TextImages* const images = context.tryGet<const TextImages>(entity);
+        layoutTextInChain(extraction, font, text, images);
         const renderer::TextLayout& layout = extraction.textLayout;
         // The block's top-left corner is at -pivot * size from the origin (y up, so the block goes down).
         const Vec2 offset{-text.pivot.x * layout.size.x, text.pivot.y * layout.size.y};
@@ -678,27 +739,22 @@ void extractTexts(ecs::SystemContext& context, RenderExtraction& extraction) {
         if (!seenByAnyView(block, extraction.viewBounds)) {
             continue;
         }
-        GlyphLooks looks(extraction, text, seconds, motion);
+        GlyphLooks looks(extraction, text, images, seconds, motion);
         for (const renderer::PositionedGlyph& glyph : layout.glyphs) {
-            const renderer::Font& drawn = *extraction.fontChain[glyph.font];
             const GlyphLook look = looks.next(glyph.source);
-            const Vec2 bottomLeft = glyph.min + offset + look.offset;
+            renderer::SpriteDrawItem item = glyphSprite(extraction, glyph, look);
+            if (item.texture == rhi::TextureHandle{}) {
+                continue;
+            }
             Mat4 place{1.0F};
-            place[3] = Vec4{bottomLeft, 0.0F, 1.0F};
-            extraction.packet.sprites.push_back({
-                .world = global.matrix * place,
-                .uv = glyph.uv,
-                .size = glyph.max - glyph.min,
-                .pivot = {0.0F, 1.0F}, // the quad's bottom-left corner at the glyph's position
-                .tint = look.tint,
-                .texture = drawn.atlas().get().handle(),
-                .blend = renderer::SpriteBlend::Alpha,
-                .material = &drawn.material(),
-                .layer = text.layer,
-                .renderLayers = renderLayers,
-                .sortDepth = text.sortDepth,
-                .emissive = text.emissive,
-            });
+            place[3] = Vec4{glyph.min + offset + look.offset, 0.0F, 1.0F};
+            item.world = global.matrix * place;
+            item.pivot = {0.0F, 1.0F}; // the quad's bottom-left corner at the glyph's position
+            item.layer = text.layer;
+            item.renderLayers = renderLayers;
+            item.sortDepth = text.sortDepth;
+            item.emissive = text.emissive;
+            extraction.packet.sprites.push_back(item);
         }
     }
 }
@@ -912,27 +968,26 @@ void extractUi(ecs::SystemContext& context, RenderExtraction& extraction) {
             continue;
         }
         const renderer::Font& font = asset.get();
-        layoutTextInChain(extraction, font, *text);
+        const TextImages* const images = context.tryGet<const TextImages>(entity);
+        layoutTextInChain(extraction, font, *text, images);
         const renderer::TextLayout& layout = extraction.textLayout;
         const Vec2 origin = uiTextOrigin(resolved.rect, *text, layout.size);
         const f64 seconds = context.resource<const Time>().elapsedSeconds();
         // High contrast draws a color with under 7 : 1 against what is behind the text black or white.
-        GlyphLooks looks(extraction, *text, seconds, accessibilityOf(context).shake,
+        GlyphLooks looks(extraction, *text, images, seconds, accessibilityOf(context).shake,
                          highContrast ? std::optional(uiTextBackground(context, entity, clear))
                                       : std::nullopt);
         if (const UiLinks* const links = context.tryGet<const UiLinks>(entity)) {
             looks.hoverLink(links->hovered, links->hoverColor);
         }
         for (const renderer::PositionedGlyph& glyph : layout.glyphs) {
-            const renderer::Font& drawn = *extraction.fontChain[glyph.font];
             const GlyphLook look = looks.next(glyph.source);
-            pushUiQuad(sprites, resolved, origin + glyph.min + look.offset, glyph.max - glyph.min,
-                       {.uv = glyph.uv,
-                        .tint = look.tint,
-                        .texture = drawn.atlas().get().handle(),
-                        .blend = renderer::SpriteBlend::Alpha,
-                        .material = &drawn.material(),
-                        .sortDepth = depth + 1.0F});
+            renderer::SpriteDrawItem item = glyphSprite(extraction, glyph, look);
+            if (item.texture == rhi::TextureHandle{}) {
+                continue;
+            }
+            item.sortDepth = depth + 1.0F;
+            pushUiQuad(sprites, resolved, origin + glyph.min + look.offset, glyph.max - glyph.min, item);
         }
     }
     if (!sprites.empty()) {

@@ -7,6 +7,7 @@
 #include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/text.hpp>
+#include <teserra/scene/text_images.hpp>
 #include <teserra/scene/time.hpp>
 #include <teserra/scene/ui.hpp>
 
@@ -1060,12 +1061,13 @@ const renderer::Font* fontOf(const Text& text, const DefaultFont* fallback) {
 
 // Fills `scratch` with what the layout of `text` needs, and gives the string to lay out: the one the
 // extraction draws, so a rect is as large as the words and a link is where they are.
-std::string_view prepareText(const renderer::Font& font, const Text& text, UiTextFitScratch& scratch) {
+std::string_view prepareText(const renderer::Font& font, const Text& text, const TextImages* images,
+                             UiTextFitScratch& scratch) {
     if (text.markup) {
         parseMarkup(text.text, scratch.markup);
     }
-    prepareTextLayout(font, text.markup ? &scratch.markup : nullptr, scratch.fonts, scratch.data,
-                      scratch.runs);
+    prepareTextLayout(font, text.markup ? &scratch.markup : nullptr, text.text, images, scratch.fonts,
+                      scratch.data, scratch.runs);
     return text.markup ? std::string_view(scratch.markup.plain) : std::string_view(text.text);
 }
 
@@ -1087,9 +1089,9 @@ bool covers(ecs::SystemContext& context, ecs::Entity above, ecs::Entity entity, 
 }
 
 // The link of `text`, laid out in `state`, at the UI point `point`; 0 for none.
-u32 linkUnder(const renderer::Font& font, const Text& text, const UiResolved& resolved, Vec2 point,
-              UiLinkState& state) {
-    const std::string_view shown = prepareText(font, text, state.scratch);
+u32 linkUnder(const renderer::Font& font, const Text& text, const TextImages* images,
+              const UiResolved& resolved, Vec2 point, UiLinkState& state) {
+    const std::string_view shown = prepareText(font, text, images, state.scratch);
     if (state.scratch.markup.links.empty()) {
         return 0;
     }
@@ -1122,7 +1124,9 @@ void uiLinkSystem(ecs::SystemContext& context) {
             continue;
         }
         const renderer::Font* const font = fontOf(text, fallback);
-        const u32 link = font != nullptr ? linkUnder(*font, text, resolved, pointer.position, state) : 0;
+        const u32 link = font != nullptr ? linkUnder(*font, text, context.tryGet<const TextImages>(entity),
+                                                     resolved, pointer.position, state)
+                                         : 0;
         if (link != 0) {
             found = entity;
             foundLink = link;
@@ -1162,7 +1166,8 @@ void uiTextFitSystem(ecs::SystemContext& context) {
         if (fit.maxWidth > 0.0F) {
             text.wrapWidth = fit.maxWidth;
         }
-        const std::string_view shown = prepareText(*font, text, scratch);
+        const std::string_view shown =
+            prepareText(*font, text, context.tryGet<const TextImages>(entity), scratch);
         rect.size = renderer::measureText(scratch.data, shown, layoutOptions(text), scratch.runs);
     }
 }

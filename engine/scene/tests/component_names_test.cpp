@@ -21,6 +21,7 @@
 #include <teserra/scene/skeleton.hpp>
 #include <teserra/scene/sprite_animation.hpp>
 #include <teserra/scene/text.hpp>
+#include <teserra/scene/text_images.hpp>
 #include <teserra/scene/tilemap.hpp>
 #include <teserra/scene/timers.hpp>
 #include <teserra/scene/transform.hpp>
@@ -60,7 +61,7 @@ using Saved =
                     LightOccluder2D, ecs::Disabled, UiRect, UiContainer, UiLayoutItem, UiScroll, UiButton,
                     UiSlider, UiProgressBar, UiNineSlice, UiToggle, UiToggleGroup, UiTextInput, UiTabIndex,
                     UiTabPanel, UiDropdown, UiDropdownList, UiDropdownOption, UiTooltip, UiScrollBar,
-                    UiTextFit, UiLinks, UiModal, UiDraggable, UiDropTarget, UiStyle>;
+                    UiTextFit, UiLinks, TextImages, UiModal, UiDraggable, UiDropTarget, UiStyle>;
 
 } // namespace
 

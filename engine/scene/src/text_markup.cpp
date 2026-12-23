@@ -118,6 +118,14 @@ bool MarkupReader::readTag(std::string_view tag, MarkupPiece& piece) noexcept {
         piece.tag = m_open[m_depth];
         return true;
     }
+    // An image has nothing inside it to close.
+    constexpr std::string_view kImage = "img=";
+    if (tag.starts_with(kImage) && tag.size() > kImage.size()) {
+        piece.image = tag.substr(kImage.size());
+        piece.shown = kImageCharacter;
+        piece.codepoint = 0xFFFC;
+        return true;
+    }
     if (m_depth == kMaxDepth) {
         return false;
     }
@@ -199,6 +207,7 @@ void parseMarkup(std::string_view source, MarkupResult& out) {
     out.plain.clear();
     out.runs.clear();
     out.links.clear();
+    out.images.clear();
     out.errors.clear();
     out.open.clear();
     MarkupReader reader(source);
@@ -211,6 +220,17 @@ void parseMarkup(std::string_view source, MarkupResult& out) {
                     const auto at = static_cast<u32>(reader.position() - 1);
                     out.errors.push_back(
                         {.begin = at, .end = at + static_cast<u32>(piece.invalidTag.size())});
+                }
+                if (!piece.image.empty()) {
+                    endRun(out, begin);
+                    const auto at = static_cast<u32>(piece.image.data() - source.data());
+                    out.images.push_back({.begin = at, .end = at + static_cast<u32>(piece.image.size())});
+                    MarkupRun image = out.open.empty() ? MarkupRun{} : out.open.back();
+                    image.begin = static_cast<u32>(out.plain.size());
+                    image.end = image.begin + static_cast<u32>(piece.shown.size());
+                    image.image = static_cast<u32>(out.images.size());
+                    out.runs.push_back(image);
+                    begin = image.end;
                 }
                 out.plain.append(piece.shown);
                 break;
@@ -264,7 +284,7 @@ void markupTags(std::string_view source, std::vector<std::string_view>& tags) {
     MarkupPiece piece;
     usize begin = 0;
     while (reader.next(piece)) {
-        if (piece.kind != MarkupPiece::Kind::Character) {
+        if (piece.kind != MarkupPiece::Kind::Character || !piece.image.empty()) {
             tags.push_back(source.substr(begin + 1, reader.position() - begin - 2));
         }
         begin = reader.position();

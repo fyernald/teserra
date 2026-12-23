@@ -17,6 +17,7 @@
 //   [shake] ... [/shake]              the letters tremble
 //   [rainbow] ... [/rainbow]          the letters go through the colors, instead of a color tag's
 //   [url=shop] ... [/url]             a link: with UiLinks on the UI element, a click on it sends the id
+//   [img=coin]                        the image TextImages has under this name (text_images.hpp)
 //   [[                                the character [
 //
 // Tags nest, up to 32 deep, and close in the reverse order. The innermost color and the innermost size count.
@@ -68,6 +69,9 @@ struct MarkupRun {
     TextEffects effects{};
     /// The link it is part of: 1 for the first of MarkupResult::links, and so on; 0 for none.
     u32 link = 0;
+    /// The image it is, a run of the one character kImageCharacter: 1 for the first of MarkupResult::images,
+    /// and so on; 0 for letters.
+    u32 image = 0;
 };
 
 /// A part of a marked-up string that looks like a tag and is not one.
@@ -86,6 +90,17 @@ struct MarkupLink {
     u32 end = 0;
 };
 
+/// The name of an image, the `coin` of `[img=coin]`.
+struct MarkupImage {
+    /// Its first byte in the source.
+    u32 begin = 0;
+    /// The byte after its last one.
+    u32 end = 0;
+};
+
+/// What stands for an image in MarkupResult::plain: U+FFFC, the object replacement character.
+inline constexpr std::string_view kImageCharacter = "\xEF\xBF\xBC";
+
 /// What parseMarkup() makes of a string.
 struct MarkupResult {
     /// The text that shows: the source without its tags.
@@ -95,6 +110,8 @@ struct MarkupResult {
     std::vector<MarkupRun> runs;
     /// The ids of the links, in order; MarkupRun::link counts them from 1.
     std::vector<MarkupLink> links;
+    /// The names of the images, in order; MarkupRun::image counts them from 1.
+    std::vector<MarkupImage> images;
     /// The tags that are not known or not valid, which show as written.
     std::vector<MarkupError> errors;
     /// Scratch memory of parseMarkup(), reused: what a run looks like inside each open tag.
