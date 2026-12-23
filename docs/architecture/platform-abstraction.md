@@ -194,7 +194,18 @@ The parsers of the Linux files are portable functions (`src/common/system_info.c
 - **`NullServices`** is no service: offline, every call does nothing, every query is empty.
 - **`FakeServices`** keeps achievements, stats and the presence in memory and records every call as text (`"unlockAchievement ACH_WIN"`, `"setStat goblins 12"`), for tests and for running a game's achievement logic without a store. A test sets its user and device and raises the overlay and status events; while it is offline, calls do nothing.
 - **`ServiceSet`** holds several services and forwards every call to each, in the order they were added, so one `setPresence()` reaches every client that shows presence. A query answers with the first service that knows (`isAchievementUnlocked()` from the first service that has achievements), `status()` is `Connected` when any service is, and `isOverlayActive()` when any overlay is open. With none it behaves as `NullServices`.
-- **Not yet:** the Steam implementation, loaded at run time through Steam's flat C interface; the App's `services()`, an achievements file and the overlay pause; Discord presence (#609). ADR-0046 lists the order.
+- **Not yet:** the App's `services()`, an achievements file and the overlay pause; Discord presence (#609). ADR-0046 lists the order.
+
+### Steam
+
+`openSteamServices({.libraryPath, .appId})` (`<teserra/platform/steam_services.hpp>`) returns Steam as a `Services`. The engine never includes a Steamworks header and never links Steam: it loads the Steam API library with `DynamicLibrary` and calls its flat C functions, so no build needs the SDK and one executable runs with Steam and without it.
+
+- **The library** is the one the game ships next to its executable, copied from the Steamworks SDK under Valve's license and never stored in the repository: `steamLibraryFileName()` is `steam_api64.dll` on Windows and `libsteam_api.so` on Linux. The functions the engine calls are listed once, with their signatures, in `src/common/steam_api.hpp`; an interface's accessor carries a version in its name (`SteamAPI_SteamUserStats_v012`) and the newest listed is tried first. A library without one of the required functions is `Unsupported`, which names it.
+- **Starting:** `appId` (not 0) is set as the process's `SteamAppId` and `SteamGameId` before `SteamAPI_InitFlat`, for a development build started outside Steam, in place of a `steam_appid.txt`; an exported build passes 0 and Steam takes the id from the client that started the game. When Steam does not start (no client, the app not owned, versions that do not match) the error is `DeviceFailure` with Steam's reason, and the game goes on without it.
+- **Callbacks** are read by manual dispatch in `update()`: the overlay (`GameOverlayActivated_t`, an `OverlayChanged` event once per change) and the player's stats (`UserStatsReceived_t`). Achievement and stat writes made before the stats have come wait and are made in order when they come, because Steam refuses them before; queries are empty until then. A library that loads stats on its own (no `RequestCurrentStats`) is ready at once.
+- **Presence** is Steam's rich presence `status`: the two lines as `"state - details"`. Steam shows images, times and parties only through its own localization tokens, which are left out. `user()` is the persona name and the 64-bit Steam id; `deviceKind()` is `SteamDeck` on a Deck.
+- **Shutting down:** destroying the service calls `SteamAPI_Shutdown` and unloads the library, on the thread that opened it.
+- **Tests** run in CI without Steam against `tests/fake_steam_api.cpp`, a library that exports the same functions, checks the interface pointers it gets and records each call.
 
 ## Selection mechanism
 
