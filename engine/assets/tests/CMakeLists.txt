@@ -1,5 +1,6 @@
 teserra_add_test(assets
     SOURCES
+        achievements_file_test.cpp
         asset_fallback_test.cpp
         asset_hot_reload_test.cpp
         asset_id_test.cpp

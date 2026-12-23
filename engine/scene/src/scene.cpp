@@ -39,6 +39,7 @@
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/post_process.hpp>
 #include <teserra/scene/render_extraction.hpp>
+#include <teserra/scene/shapes.hpp>
 #include <teserra/scene/sprite_animation.hpp>
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/typed_text.hpp>
@@ -407,6 +408,12 @@ Scene::Scene(std::string name)
         .readsResource<CollisionState>()
         .after(kTransformSystemName)
         .after(kCollisionSystemName);
+    m_schedule.add(ecs::Phase::PostUpdate, std::string(kShapeSystemName), shapeSystem)
+        .writes<PolygonRenderer>()
+        .writes<TrailRenderer>()
+        .reads<GlobalTransform>()
+        .readsResource<Time>()
+        .after(kTransformSystemName);
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kParallaxSystemName), parallaxSystem)
         .reads<ParallaxLayer>()
         .writes<Transform>()
@@ -449,6 +456,14 @@ Scene::Scene(std::string name)
         .readsResource<DefaultFont>()
         .writesResource<RenderExtraction>()
         .writesResource<renderer::DebugDrawList>();
+    // After the render extraction, which clears the packet and adds the views the shapes are culled against.
+    m_schedule.add(ecs::Phase::Extract, std::string(kShapeExtractionSystemName), shapeExtractionSystem)
+        .reads<LineRenderer>()
+        .reads<PolygonRenderer>()
+        .reads<TrailRenderer>()
+        .reads<GlobalTransform>()
+        .writesResource<RenderExtraction>()
+        .after(kRenderExtractionSystemName);
 #endif
 #if TESERRA_HAS_RENDERER && TESERRA_HAS_ASSETS
     // After the render extraction, which clears the packet and adds the views the models are culled against.

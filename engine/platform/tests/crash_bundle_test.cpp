@@ -1,4 +1,5 @@
-// Session files and crash bundles (#358): the facts a crashed run left, kept with its report and log.
+// Session files, crash replays and crash bundles (#358, #605): the facts and the input a crashed run left,
+// kept with its report and log.
 
 #include <teserra/platform/crash_bundle.hpp>
 
@@ -6,13 +7,16 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <vector>
 
 using namespace teserra;
 using namespace teserra::platform;
@@ -218,4 +222,89 @@ TEST_CASE("bundleCrashReports: a missing directory has no reports and an empty o
     const auto empty = bundleCrashReports({});
     REQUIRE_FALSE(empty.has_value());
     CHECK(empty.error().code == ErrorCode::InvalidArgument);
+}
+
+namespace {
+
+std::vector<std::byte> readBytes(const fs::path& file) {
+    const std::string text = read(file);
+    std::vector<std::byte> bytes(text.size());
+    std::ranges::transform(text, bytes.begin(), [](char c) { return static_cast<std::byte>(c); });
+    return bytes;
+}
+
+fs::path ownReplay(const fs::path& directory) {
+    return directory / ("replay-" + std::to_string(detail::currentProcessId()) + ".trpl");
+}
+
+} // namespace
+
+TEST_CASE("CrashReplayWriter: the frames written so far read back as a replay", "[platform][crash][replay]") {
+    const TempFolder folder;
+    const fs::path directory = folder.path() / "crashes";
+    auto writer = CrashReplayWriter::open(directory, {.seed = 7, .game = "Test", .engine = "1.0"});
+    REQUIRE(writer.has_value());
+    CHECK(writer->path() == ownReplay(directory));
+
+    const std::array<Event, 2> first{KeyChanged{.key = Key::Space, .down = true, .repeat = false},
+                                     WindowResized{}};
+    CHECK(writer->writeFrame(std::chrono::milliseconds{16}, first));
+    CHECK(writer->writeFrame(std::chrono::milliseconds{17}, {}));
+    CHECK(writer->frameCount() == 2);
+
+    // Read while it is still open, as a crash leaves it.
+    const auto replay = parseReplay(readBytes(writer->path()));
+    REQUIRE(replay.has_value());
+    CHECK(replay->header.seed == 7);
+    CHECK(replay->header.game == "Test");
+    REQUIRE(replay->frames.size() == 2);
+    CHECK(replay->frames[0].delta == std::chrono::milliseconds{16});
+    CHECK(replay->frames[0].events.size() == 1); // the resize is the machine's, not the player's
+    CHECK(replay->frames[1].events.empty());
+    CHECK(replay->frames[1].stateHashes.empty());
+}
+
+TEST_CASE("CrashReplayWriter: an empty directory is refused", "[platform][crash][replay]") {
+    CHECK_FALSE(CrashReplayWriter::open({}, {}).has_value());
+}
+
+TEST_CASE("Crash replays: a normal end removes it, a crash puts it in the bundle",
+          "[platform][crash][replay]") {
+    const TempFolder folder;
+    const fs::path directory = folder.path() / "crashes";
+    {
+        auto writer = CrashReplayWriter::open(directory, {.seed = 1, .game = "Test", .engine = "1.0"});
+        REQUIRE(writer.has_value());
+        CHECK(writer->writeFrame(std::chrono::milliseconds{16}, {}));
+    }
+    REQUIRE(fs::exists(ownReplay(directory)));
+
+    SECTION("the run ended") {
+        endCrashSession(directory);
+        CHECK_FALSE(fs::exists(ownReplay(directory)));
+    }
+    SECTION("the run crashed") {
+        write(directory / ("crash-20261211-014500-" + std::to_string(detail::currentProcessId()) + ".txt"),
+              "SIGSEGV");
+        const auto bundles = bundleCrashReports({.directory = directory});
+        REQUIRE(bundles.has_value());
+        REQUIRE(bundles->size() == 1);
+        const auto replay = parseReplay(readBytes(bundles->front().directory / "replay.trpl"));
+        REQUIRE(replay.has_value());
+        CHECK(replay->frames.size() == 1);
+        CHECK_FALSE(fs::exists(ownReplay(directory)));
+    }
+}
+
+TEST_CASE("bundleCrashReports: a replay nobody claimed is removed once it is old",
+          "[platform][crash][replay]") {
+    const TempFolder folder;
+    write(folder.path() / "replay-100.trpl", "old run");
+    write(folder.path() / "replay-200.trpl", "recent run");
+    fs::last_write_time(folder.path() / "replay-100.trpl",
+                        fs::file_time_type::clock::now() - std::chrono::hours{24 * 30});
+
+    REQUIRE(bundleCrashReports({.directory = folder.path()}).has_value());
+    CHECK_FALSE(fs::exists(folder.path() / "replay-100.trpl"));
+    CHECK(fs::exists(folder.path() / "replay-200.trpl"));
 }

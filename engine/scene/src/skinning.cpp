@@ -27,17 +27,6 @@ using renderer::Texture;
 
 namespace {
 
-// The path of the white texture that parts without an image draw with.
-constexpr std::string_view kWhiteTexturePath = "engine://textures/white";
-
-assets::Asset<Texture> whiteTexture(assets::AssetRegistry& registry, rhi::Device& device) {
-    return registry.load<Texture>(kWhiteTexturePath, [&]() -> Result<Texture> {
-        constexpr std::array<std::byte, 4> kWhite{std::byte{0xFF}, std::byte{0xFF}, std::byte{0xFF},
-                                                  std::byte{0xFF}};
-        return Texture::create(device, UVec2{1U}, kWhite, rhi::Format::Rgba8Srgb, kWhiteTexturePath);
-    });
-}
-
 assets::Asset<Texture> imageTexture(const assets::GltfImage& image, usize index, std::string_view modelPath,
                                     assets::AssetRegistry& registry, rhi::Device& device) {
     if (!image.path.empty()) {
@@ -86,7 +75,7 @@ std::vector<assets::Asset<Texture>> gltfPartTextures(const GltfModel& model, std
     for (const GltfPart& part : model.parts) {
         if (!part.image) {
             if (white.isNull()) {
-                white = whiteTexture(registry, device);
+                white = renderer::whiteTexture(registry, device);
             }
             textures.push_back(white);
             continue;

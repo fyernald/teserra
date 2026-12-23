@@ -173,8 +173,8 @@ TEST_CASE("App debug UI: Stats and the game's windows are listed, and drawn whil
     }
     CHECK(names == std::vector<std::string>{"Stats", "Log", "Console", "Entities", "Inspector",
                                             "State machines", "Behavior trees", "UI contrast", "Input",
-                                            "Assets", "Audio", "Renderer", "Display", "Jobs", "Profiler",
-                                            "Game"});
+                                            "Services", "Assets", "Audio", "Renderer", "Display", "Jobs",
+                                            "Profiler", "Game"});
     CHECK_FALSE(fixture.app.debugUi().windows()[1].open); // the log opens from the View menu
 
     fixture.headless.queueEvent(3, key(platform::Key::GraveAccent, true));

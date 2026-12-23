@@ -13,6 +13,7 @@
 #include <teserra/renderer/renderer.hpp>
 #include <teserra/renderer/text_layout.hpp>
 #include <teserra/scene/render_components.hpp>
+#include <teserra/scene/shapes.hpp>
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/tilemap.hpp>
 
@@ -97,6 +98,8 @@ struct RenderExtraction {
     std::vector<const renderer::FontData*> fontDataChain;
     /// The joints' skin matrices of the model being skinned (skinningSystem()); reused.
     std::vector<Mat4> skinMatrices;
+    /// The points of the line or trail being drawn (shapeExtractionSystem()); reused.
+    std::vector<StrokePoint> strokePoints;
 };
 
 /// `world` moved so that its translation's x and y are whole multiples of 1 / pixelsPerUnit.

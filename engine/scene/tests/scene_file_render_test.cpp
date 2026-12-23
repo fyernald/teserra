@@ -10,6 +10,7 @@
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/scene_file.hpp>
+#include <teserra/scene/shapes.hpp>
 #include <teserra/scene/sprite_animation.hpp>
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/tilemap.hpp>
@@ -169,6 +170,72 @@ TEST_CASE("A sprite is written with its texture's path, and loaded again through
     CHECK(back.sortDepth == 1.5F);
     CHECK(back.emissive);
     CHECK_FALSE(back.visible);
+    CHECK(write(loaded, countingIds(&registry.assets)) == saved);
+}
+
+TEST_CASE("Lines, polygons and trails round trip; their triangles and points are made again",
+          "[scene][scene_file][render]") {
+    Registry registry;
+    ecs::World world;
+    const ecs::Entity laser = world.create();
+    world.add<LineRenderer>(laser, LineRenderer{.points = {{0.0F, 0.0F}, {2.0F, 1.5F}, {4.0F, 0.0F}},
+                                                .width = 0.25F,
+                                                .endWidth = 0.5F,
+                                                .endColor = {.r = 1.0F, .g = 0.0F, .b = 0.0F, .a = 0.5F},
+                                                .closed = true,
+                                                .join = LineJoin::Round,
+                                                .cap = LineCap::Square,
+                                                .texture = registry.texture,
+                                                .textureMode = LineTexture::Tile,
+                                                .layer = 2});
+    const ecs::Entity water = world.create();
+    world.add<PolygonRenderer>(water, PolygonRenderer{.points = {{0.0F, 0.0F}, {3.0F, 0.0F}, {0.0F, 2.0F}},
+                                                      .color = {.r = 0.0F, .g = 0.5F, .b = 1.0F, .a = 0.75F},
+                                                      .texture = registry.texture,
+                                                      .blend = renderer::SpriteBlend::Additive,
+                                                      .triangles = {0, 1, 2},
+                                                      .triangulated = {{0.0F, 0.0F}}});
+    const ecs::Entity comet = world.create();
+    world.add<TrailRenderer>(comet, TrailRenderer{.lifetime = 0.75F,
+                                                  .maxPoints = 16,
+                                                  .emitting = false,
+                                                  .join = LineJoin::Bevel,
+                                                  .texture = registry.texture,
+                                                  .sortDepth = 1.0F,
+                                                  .points = {{.position = {1.0F, 1.0F}, .age = 0.5F}}});
+
+    const std::string saved = write(world, countingIds(&registry.assets));
+    CHECK(saved.find("\"points\": [[0, 0], [2, 1.5], [4, 0]]") != std::string::npos);
+    CHECK(saved.find("\"join\": \"Round\"") != std::string::npos);
+    CHECK(saved.find("triangles") == std::string::npos);
+
+    ecs::World loaded;
+    const SceneLoad load = read(loaded, saved, &registry.assets);
+    CHECK(load.skippedMembers == 0);
+    REQUIRE(load.entities.size() == 3);
+    const LineRenderer& line = loaded.get<LineRenderer>(load.entities[0]);
+    CHECK(line.points == std::vector<Vec2>{{0.0F, 0.0F}, {2.0F, 1.5F}, {4.0F, 0.0F}});
+    CHECK(line.endWidth == 0.5F);
+    CHECK(line.endColor.a == 0.5F);
+    CHECK(line.closed);
+    CHECK(line.join == LineJoin::Round);
+    CHECK(line.cap == LineCap::Square);
+    CHECK(line.textureMode == LineTexture::Tile);
+    CHECK(line.texture == registry.texture);
+    CHECK(line.layer == 2);
+    const PolygonRenderer& polygon = loaded.get<PolygonRenderer>(load.entities[1]);
+    CHECK(polygon.points.size() == 3);
+    CHECK(polygon.color.b == 1.0F);
+    CHECK(polygon.blend == renderer::SpriteBlend::Additive);
+    CHECK(polygon.triangles.empty());
+    CHECK(polygon.triangulated.empty());
+    const TrailRenderer& trail = loaded.get<TrailRenderer>(load.entities[2]);
+    CHECK(trail.lifetime == 0.75F);
+    CHECK(trail.maxPoints == 16);
+    CHECK_FALSE(trail.emitting);
+    CHECK(trail.join == LineJoin::Bevel);
+    CHECK(trail.sortDepth == 1.0F);
+    CHECK(trail.points.empty());
     CHECK(write(loaded, countingIds(&registry.assets)) == saved);
 }
 
@@ -361,10 +428,11 @@ TEST_CASE("The components of sprites, particles and the interface are in the bui
           "[scene][scene_file][render]") {
     const SceneSchema schema = SceneSchema::builtIn();
     for (const char* name :
-         {"SpriteAnimation", "TypedText",  "ParticleEmitter", "UiRect",           "UiContainer",
-          "UiLayoutItem",    "UiScroll",   "UiButton",        "UiSlider",         "UiProgressBar",
-          "UiNineSlice",     "UiDropdown", "UiDropdownList",  "UiDropdownOption", "UiTooltip",
-          "UiScrollBar",     "UiTextFit",  "UiModal",         "UiDraggable",      "UiDropTarget"}) {
+         {"SpriteAnimation", "TypedText",        "ParticleEmitter", "LineRenderer", "PolygonRenderer",
+          "TrailRenderer",   "UiRect",           "UiContainer",     "UiLayoutItem", "UiScroll",
+          "UiButton",        "UiSlider",         "UiProgressBar",   "UiNineSlice",  "UiDropdown",
+          "UiDropdownList",  "UiDropdownOption", "UiTooltip",       "UiScrollBar",  "UiTextFit",
+          "UiModal",         "UiDraggable",      "UiDropTarget"}) {
         CHECK(schema.find(name) != nullptr);
     }
     // What a scene does not save, and why (docs/architecture/ecs.md#scene-files): derived or running state.

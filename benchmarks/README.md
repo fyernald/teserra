@@ -36,6 +36,7 @@ The micro-benchmarks above time one piece in a loop. The frame-time baseline (#5
 | `sprites` | N sprites in four layers, each spinning every frame |
 | `bodies` | N colliders with a sprite each, bouncing inside a box: the collision system finds the pairs every frame |
 | `particles` | A fountain that keeps N particles alive |
+| `gpu_particles` | The same fountain on the GPU path (ADR-0043), with smaller sparks, in a 1920 x 1080 window |
 | `tilemap` | A map of N x N tiles in two layers (a full ground, decor on about one tile in seven) under a camera that pans over it, so chunks come into view and leave it |
 | `ui` | N widgets in a grid over the screen: buttons with a label, progress bars that drain every frame, sliders and labels |
 | `lights` | N flickering point lights over a dark ground of sprites |
@@ -48,7 +49,7 @@ python tools/scripts/run_perf_baseline.py --only sprites --measure 300  # some o
 build/windows-msvc-bench/examples/perf_baseline/teserra_perf_baseline --scene sprites --count 10000
 ```
 
-The report has the machine table of `run_benchmarks.py` and one row per scene and count: what was drawn (sprites, or tiles in `tilemap`, UI quads in `ui` and lights in `lights`), the average, median, 99th percentile and worst frame time in milliseconds, and the FPS. Run it in a Release build on an idle machine, with the power plan on high performance, and compare numbers from the same machine only. Debug numbers are flagged in the report and mean nothing. The tables of the reference machine and of the desktops are pasted below when they exist; the budgets they are held to are the next step of #581.
+The report has the machine table of `run_benchmarks.py` and one row per scene and count: what was drawn (sprites, or tiles in `tilemap`, UI quads in `ui`, lights in `lights` and the GPU pools' particle slots in `gpu_particles`, since only the GPU knows how many are alive), the average, median, 99th percentile and worst frame time in milliseconds, and the FPS. Run it in a Release build on an idle machine, with the power plan on high performance, and compare numbers from the same machine only. Debug numbers are flagged in the report and mean nothing. The tables of the reference machine and of the desktops are pasted below when they exist; the budgets they are held to are the next step of #581.
 
 ## Reference machine
 
@@ -101,6 +102,19 @@ With clips (#437), reference machine, runs alternated with the build before it: 
 ## Particles (`scene/particles_bench.cpp`)
 
 10,000 live particles in 20 emitters of 500, kept steady by emission (#408). 50 samples, mean, Desktop A (i7-14700KF, Release): a frame's simulation (PostUpdate: transforms and particles) **19.9 µs**; their extraction into sprite items **98.0 µs**. `teserra_scene_bench "[particles]"`.
+
+## GPU particles (`renderer/gpu_particles_bench.cpp`, `scene/particles_bench.cpp`, `gpu_particles` scene)
+
+The 1,000,000-particle target of [ADR-0043](../docs/adr/0043-gpu-particle-simulation.md) and #595, and its budget:
+
+| What | Budget | How it is measured |
+|---|---|---|
+| GPU simulation, the three compute dispatches of a frame | ≤ 1.0 ms | `teserra_renderer_bench "[gpu_particles]"`: one pool of 1,000,000 live additive particles at 1920 × 1080, from the timer queries of the "GPU particles" debug group (the draw is in "Sprites"). Needs a GPU. |
+| CPU cost of a GPU emitter, whatever its particle count | ≤ 5 µs | `teserra_scene_bench "[particles][gpu]"`: 20 GPU emitters of 50,000 particles, their PostUpdate and Extract on the null device; divide by 20. |
+| The whole frame | ≥ 60 FPS | `teserra_perf_baseline --scene gpu_particles --count 1000000`, or `run_perf_baseline.py`, which runs it with 100,000 and 1,000,000. |
+| Heap allocations in a steady frame | 0 | The tests: `teserra_renderer_tests "[particles][allocation]"` and `teserra_scene_tests "[particles][gpu][allocation]"`. |
+
+Not measured yet: the numbers need the reference desktops (#357). Until they are in, the CPU path stays the default; it is right for up to about 100,000 particles (about 1.2 ms of simulation and extraction on Desktop A), and past that extraction and the vertex upload, not the simulation, limit it.
 
 ## 2D lights (`renderer/lights_bench.cpp`)
 
