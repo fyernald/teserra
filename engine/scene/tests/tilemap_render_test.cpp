@@ -20,6 +20,7 @@
 
 #include <array>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -439,6 +440,71 @@ TEST_CASE("Tilemap extraction: one chunk of a hexagonal row draws whole", "[scen
     REQUIRE(extraction.packet.tilemapChunks.size() == 1);
     CHECK(extraction.packet.tilemapChunks[0].firstQuad == 0);
     CHECK(extraction.packet.tilemapChunks[0].quadCount == 3);
+}
+
+TEST_CASE("Tilemap extraction: a y-sorted layer draws a part per row at the depth of its bottom edge",
+          "[scene][render][tilemap][ysort]") {
+    TilemapScene scene;
+    Tilemap tiles{.tileSize = {1.0F, 1.0F}};
+    tiles.addLayer("ground").setTile({0, 0}, 1);
+    TilemapLayer& trees = tiles.addLayer("trees");
+    trees.setTile({0, 0}, 2);
+    trees.setTile({1, 0}, 2);
+    trees.setTile({0, 2}, 2);
+    trees.setTile({-1, 0}, 2); // chunk (-1, 0)
+    static_cast<void>(scene.addMap(std::move(tiles), {.layer = 4, .layerSpacing = 0, .ySortLayers = 0b10},
+                                   Vec3{0.0F, 0.5F, 0.0F}));
+
+    const std::vector<renderer::TilemapChunkDrawItem> items = scene.extract().packet.tilemapChunks;
+    // The ground under every sprite of its layer; then chunk (-1, 0)'s row, and chunk (0, 0)'s rows from the
+    // top: (0, 2), then (0, 0) and (1, 0).
+    REQUIRE(items.size() == 4);
+    CHECK(items[0].sortDepth == -std::numeric_limits<f32>::infinity());
+    CHECK(items[0].quadCount == 1);
+    CHECK(items[1].sortDepth == -0.5F);
+    CHECK(items[1].quadCount == 1);
+    CHECK(items[2].sortDepth == -2.5F);
+    CHECK(items[2].firstQuad == 0);
+    CHECK(items[2].quadCount == 1);
+    CHECK(items[3].sortDepth == -0.5F);
+    CHECK(items[3].firstQuad == 1);
+    CHECK(items[3].quadCount == 2);
+    CHECK(items[2].vertexBuffer == items[3].vertexBuffer);
+    for (const renderer::TilemapChunkDrawItem& item : items) {
+        CHECK(item.layer == 4);
+    }
+    CHECK(quadCorners(scene, items[2]) == std::vector<Vec3>{{0.0F, 2.5F, 0.0F}});
+
+    u64 allocations = 0;
+    {
+        const test::AllocationCounter counter;
+        static_cast<void>(scene.extract());
+        allocations = counter.count();
+    }
+    CHECK(allocations == 0);
+}
+
+TEST_CASE("Tilemap extraction: a sprite with a YSort takes the depth of its height",
+          "[scene][render][tilemap][ysort]") {
+    TilemapScene scene;
+    const assets::Asset<renderer::Texture> texture = scene.tileset.get().sheet().texture();
+    const auto sprite = [&](Vec3 position, f32 sortDepth) {
+        const ecs::Entity entity = scene.level.spawn();
+        scene.level.add<Transform>(entity, Transform{.position = position});
+        scene.level.add<SpriteRenderer>(entity, SpriteRenderer{.texture = texture, .sortDepth = sortDepth});
+        return entity;
+    };
+    const ecs::Entity hero = sprite({1.0F, 2.0F, 0.0F}, 7.0F);
+    scene.level.add<YSort>(hero);
+    const ecs::Entity tree = sprite({-1.0F, -1.0F, 0.0F}, 7.0F);
+    scene.level.add<YSort>(tree, YSort{.offset = -0.25F});
+    static_cast<void>(sprite({0.0F, 3.0F, 0.0F}, 7.0F)); // keeps its depth
+
+    std::vector<f32> depths;
+    for (const renderer::SpriteDrawItem& drawn : scene.extract().packet.sprites) {
+        depths.push_back(drawn.sortDepth);
+    }
+    CHECK(depths == std::vector<f32>{-2.0F, 1.25F, 7.0F});
 }
 
 TEST_CASE("Tilemap extraction: chunkBounds() holds every box and art box of the chunk",
