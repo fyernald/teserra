@@ -280,3 +280,66 @@ TEST_CASE("App: a prompt's glyph is the service's picture loaded as a texture, o
     CHECK(app.promptGlyph(actions, jump).handle() == glyph.handle()); // the same asset again
     CHECK_FALSE(app.promptGlyph(actions, use).isLoaded());            // a file that does not load
 }
+
+TEST_CASE("App: the presence file is filled from the values the game sets and sent when one changes",
+          "[engine][app][services]") {
+    auto headless = std::make_unique<test::HeadlessPlatform>();
+    test::MemoryFileSystem& files =
+        headless->useFileSystem(std::make_unique<test::MemoryFileSystem>("/game"));
+    files.addTextFile("/game/assets/game.tpresence",
+                      R"({"version": 1, "state": "Level {level}", "details": "{goblins} goblins left",
+                          "elapsed": true})");
+    AppConfig config = headlessConfig(5);
+    config.crashReports = false;
+    config.services.presenceFile = "assets://game.tpresence";
+    App app(config, std::move(headless));
+    REQUIRE(app.isInitialized());
+    auto owned = std::make_unique<platform::FakeServices>();
+    platform::FakeServices& fake = *owned;
+    app.services().add(std::move(owned));
+    app.presence().set("level", 1);
+    scene::Scene& level = app.scenes().create("level");
+    std::vector<std::string> shown;
+    level.systems()
+        .add(ecs::Phase::Update, "goblins",
+             [&](ecs::SystemContext& ctx) {
+                 shown.push_back(fake.presence() ? fake.presence()->details : "none");
+                 // 12 goblins from frame 1 on, the same value again after that.
+                 ctx.resource<platform::GameServices>().presence->set("goblins",
+                                                                      app.frameCount() == 0 ? 0 : 12);
+             })
+        .writesResource<platform::GameServices>();
+
+    CHECK(app.run(level) == 0);
+
+    CHECK(shown == std::vector<std::string>{"none", "0 goblins left", "12 goblins left", "12 goblins left",
+                                            "12 goblins left"});
+    REQUIRE(fake.presence().has_value());
+    const platform::Presence sent = fake.presence().value_or(platform::Presence{});
+    CHECK(sent.state == "Level 1");
+    CHECK(sent.startSeconds.has_value());
+    CHECK(countOf(fake.calls(), "setPresence Level 1") == 2); // once at the start, once for the 12 goblins
+}
+
+TEST_CASE("App: a presence file that cannot be used is logged and ignored", "[engine][app][services]") {
+    const test::LogCapture logs;
+    auto headless = std::make_unique<test::HeadlessPlatform>();
+    test::MemoryFileSystem& files =
+        headless->useFileSystem(std::make_unique<test::MemoryFileSystem>("/game"));
+    files.addTextFile("/game/assets/game.tpresence", R"({"version": 1, "state": 3})");
+    AppConfig config = headlessConfig(2);
+    config.crashReports = false;
+    config.services.presenceFile = "assets://game.tpresence";
+    App app(config, std::move(headless));
+    REQUIRE(app.isInitialized());
+    auto owned = std::make_unique<platform::FakeServices>();
+    platform::FakeServices& fake = *owned;
+    app.services().add(std::move(owned));
+
+    CHECK(app.run(app.scenes().create("level")) == 0);
+
+    CHECK_FALSE(fake.presence().has_value());
+    CHECK(std::ranges::any_of(logs.records(), [](const test::CapturedLog& record) {
+        return record.level == LogLevel::Warn && record.message.find("game.tpresence") != std::string::npos;
+    }));
+}

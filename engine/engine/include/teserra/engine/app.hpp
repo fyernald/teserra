@@ -6,6 +6,7 @@
 #include <teserra/assets/achievements_file.hpp>
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/assets/mount_table.hpp>
+#include <teserra/assets/presence_file.hpp>
 #include <teserra/audio/audio_engine.hpp>
 #include <teserra/core/config.hpp>
 #include <teserra/core/console.hpp>
@@ -140,6 +141,11 @@ struct ServicesSettings {
     /// every scene's UiSettings::deviceScale while the game runs there, so text read on a monitor reads on a
     /// 7-inch screen held closer. The player's own UI size multiplies it. 1 turns it off.
     f32 handheldUiScale = 1.5F;
+    /// The game's rich presence as data, such as "assets://game.tpresence" (assets::PresenceFile): read at
+    /// start, filled from App::presence() and sent to the services once a frame after the updates, when a
+    /// value changed. "elapsed" counts from the start of the run. A file that cannot be read or used is
+    /// logged and ignored. Empty reads nothing; the game then calls services().setPresence() itself.
+    std::string presenceFile{};
 };
 
 /// Asset hot reload (docs/architecture/assets.md#hot-reload): the App calls assets().reloadChanged() every
@@ -533,6 +539,10 @@ public:
     /// Whether game time stands still because a service's overlay is open (ServicesSettings::pauseOnOverlay).
     /// While a replay plays, the overlay is the one of the recorded run.
     [[nodiscard]] bool isOverlayPaused() const noexcept { return m_overlayPaused; }
+    /// The values the presence file's fields name (ServicesSettings::presenceFile): `presence().set("level",
+    /// 3)` shows in every service with a presence once the frame's updates are done. Scenes reach it as
+    /// platform::GameServices::presence.
+    [[nodiscard]] platform::PresenceValues& presence() noexcept { return m_presenceValues; }
     /// The game's achievements and stats (ServicesSettings::achievementsFile); empty without a file.
     [[nodiscard]] const assets::AchievementsFile& achievements() const noexcept { return m_achievements; }
 
@@ -587,6 +597,10 @@ private:
     void updateServices();
     // Reads ServicesSettings::achievementsFile through the mounts.
     void loadAchievements();
+    // Reads ServicesSettings::presenceFile through the mounts.
+    void loadPresence();
+    // Sends the presence file filled with the presence values when one changed since the last time.
+    void updatePresence();
     // Asks the services for an on-screen keyboard next to the text field `field`, which just took the focus,
     // when the player is on a controller or a Steam Deck.
     void showOnScreenKeyboard(ecs::World& world, ecs::Entity field, const scene::UiScreen& screen);
@@ -678,6 +692,10 @@ private:
     bool m_overlayOpened = false; // it opened this frame
     bool m_overlayPaused = false;
     assets::AchievementsFile m_achievements;
+    std::optional<assets::PresenceFile> m_presenceFile;
+    platform::PresenceValues m_presenceValues;
+    std::optional<u64> m_presenceSent; // the revision of the values last sent
+    i64 m_presenceStart = 0;           // when the run started, in seconds since the Unix epoch
     // The text field the on-screen keyboard was last asked for, so that it is asked once per focus.
     ecs::Entity m_keyboardField{};
     std::unique_ptr<platform::Window> m_window;
