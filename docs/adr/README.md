@@ -68,3 +68,4 @@ Small, reversible decisions belong in the issue's design note instead. A larger 
 | [0044](0044-ui-themes.md) | UI themes, a style asset that widgets are given by class name | Proposed |
 | [0045](0045-rich-text.md) | Rich text, a bracket markup parsed into runs that the layout and the extraction share | Proposed |
 | [0046](0046-platform-services.md) | Platform services behind one interface, with Steam loaded at run time | Proposed |
+| [0049](0049-texture-atlases.md) | Texture atlases packed by the engine when an atlas file loads | Proposed |

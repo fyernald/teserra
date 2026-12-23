@@ -17,6 +17,10 @@
 //
 //   Asset<SpriteSheet> hero = assets.load<SpriteSheet>("assets://sprites/hero.aseprite.json");
 //   const SheetClip* walk = hero.get().findClip("walk");
+//
+// So does a texture atlas (AtlasLoader): many images packed into one texture when it loads.
+//
+//   Asset<SpriteSheet> icons = assets.load<SpriteSheet>("assets://ui/icons.tatlas");
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/core/math.hpp>
@@ -24,6 +28,7 @@
 #include <teserra/core/types.hpp>
 #include <teserra/renderer/assets.hpp>
 #include <teserra/renderer/frame_packet.hpp>
+#include <teserra/rhi/device.hpp>
 
 #include <array>
 #include <cstddef>
@@ -68,6 +73,12 @@ struct SpriteGrid {
     /// Cells are named "<namePrefix><index>", counting from 0: "hero0", "hero1", ...
     std::string_view namePrefix{};
 };
+
+/// The regions of the cells of `grid` in an image of `size` texels, row by row from the top left, named
+/// "<namePrefix><index>": what SpriteSheet::grid() cuts from a texture of that size.
+///
+/// Errors: InvalidArgument (a zero cell size, or more cells asked for than fit).
+[[nodiscard]] Result<std::vector<SpriteRegion>> gridRegions(UVec2 size, const SpriteGrid& grid);
 
 /// Default texels per world unit: 16-pixel art fills one unit.
 inline constexpr f32 kDefaultPixelsPerUnit = 16.0F;
@@ -180,6 +191,46 @@ public:
 
 private:
     static constexpr std::array<std::string_view, 2> kExtensions{"tsheet", "json"};
+};
+
+/// Loads SpriteSheets from texture atlas files (`.tatlas`, ADR-0049): images packed into one texture when the
+/// atlas loads, each a region named after its file (or its "name"), or cut by a "grid" into cells named
+/// "<namePrefix><index>" (the image's name by default), so sprites from many images draw in one batch.
+///
+///     {"images": ["coin.png", "gem.png",
+///                 {"path": "hero_walk.png", "grid": {"cellSize": [16, 16]}},
+///                 {"path": "panel.png", "name": "panel", "border": [4, 4, 4, 4]}],
+///      "padding": 1, "extrude": 0, "maxSize": 4096, "pixelsPerUnit": 16}
+///
+/// Image paths are virtual paths or relative to the atlas file. "padding" (default 1), "extrude" (default 0)
+/// and "maxSize" (default 4096) are assets::AtlasSettings. A grid has the fields of a sheet file's grid,
+/// and "border" the nine-slice borders of the image's regions. The atlas's import settings (`.tmeta`)
+/// make its texture linear or mipmapped, as a PNG's do.
+///
+/// Reloading the atlas file packs it again, with the images as they are then, and replaces the sheet in
+/// place; a sprite made from it before keeps the old texture and UVs until it is made again. Errors name the
+/// image or the field: InvalidData (malformed JSON, missing or mistyped fields, two regions of one name, an
+/// image that is not a PNG), NotFound (a missing image), Unsupported (images that do not fit in maxSize).
+class AtlasLoader final : public assets::AssetLoader<SpriteSheet> {
+public:
+    /// `device` must outlive the loader and the textures it makes.
+    explicit AtlasLoader(rhi::Device& device) noexcept
+        : m_device(&device) {}
+
+    /// The name of the asset type, "Texture atlas".
+    [[nodiscard]] std::string_view typeName() const override { return "Texture atlas"; }
+    /// {"tatlas"}
+    [[nodiscard]] std::span<const std::string_view> extensions() const override { return kExtensions; }
+    [[nodiscard]] Result<SpriteSheet> load(assets::AssetLoadContext& context,
+                                           std::span<const std::byte> bytes) override;
+    /// Packs the atlas again into `asset`; on failure `asset` keeps what it had.
+    [[nodiscard]] Result<void> reload(assets::AssetLoadContext& context, std::span<const std::byte> bytes,
+                                      SpriteSheet& asset) override;
+
+private:
+    static constexpr std::array<std::string_view, 1> kExtensions{"tatlas"};
+
+    rhi::Device* m_device;
 };
 
 } // namespace teserra::renderer

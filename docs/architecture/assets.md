@@ -86,6 +86,7 @@ Every file format the engine defines has its own extension, `t` and the kind ([A
 | Prefab | `.tprefab` | `scene::Prefab` |
 | Property clip | `.tclip` | `scene::ClipFile` |
 | Sprite sheet | `.tsheet` | `renderer::SpriteSheet` |
+| Texture atlas | `.tatlas` | `renderer::SpriteSheet` |
 | Sprite clip | `.tanim` | `renderer::AnimationClip` |
 | Material | `.tmat` | `renderer::Material` |
 | Material instance | `.tmatinst` | `renderer::MaterialInstance` |
@@ -131,6 +132,28 @@ level.add<SpriteRenderer>(hero, scene::spriteFromSheet(sheet, *sheet.find("hero3
   ```
 
 - **Aseprite exports** (#437): the same loader reads the JSON that `aseprite --format json-array --sheet hero.png --data hero.aseprite.json --list-tags` writes, recognized by its `meta` and `frames`. The image beside it is the texture, each frame a region named by its `filename`, and each frame tag a `SheetClip` (`clips()`, `findClip(name)`) with the frames' durations: forward and reverse loop, ping-pong tags ping-pong, and a tag that repeats once plays once. Rotated and trimmed frames are refused. `pixelsPerUnit` is the default 16.
+
+## Texture atlases
+
+A texture atlas packs many images into one texture, so sprites cut from them draw in one batch ([ADR-0049](../adr/0049-texture-atlases.md), #607). An atlas file, JSON named `<name>.tatlas`, lists the images; `renderer::AtlasLoader`, registered with the renderer's loaders, packs them when the file loads and gives an `Asset<SpriteSheet>`, used like any sheet:
+
+```json
+{"images": ["coin.png", "gem.png",
+            {"path": "hero_walk.png", "grid": {"cellSize": [16, 16]}},
+            {"path": "panel.png", "name": "panel", "border": [4, 4, 4, 4]}],
+ "padding": 1, "extrude": 0, "maxSize": 4096, "pixelsPerUnit": 16}
+```
+
+```cpp
+Asset<SpriteSheet> icons = app.assets().load<SpriteSheet>("assets://ui/icons.tatlas");
+level.add<SpriteRenderer>(coin, scene::spriteFromSheet(icons.get(), *icons.get().find("coin")));
+```
+
+- **Images** are virtual paths or paths relative to the atlas file, or objects with a `path`. Each is a region named after its file without the extension (`coin`), or its `name`, with an optional nine-slice `border`. A `grid` (the fields of a sheet's grid) cuts the image into cells named `<namePrefix><index>`, the image's name by default (`hero_walk0`, `hero_walk1`), so `regionsNamed()` and animation clips work as with sheets. Every region is packed on its own.
+- **Packing** (`assets::packAtlas()`, `<teserra/assets/atlas.hpp>`): the smallest power-of-two atlas up to `maxSize` (default 4096) that holds every region, largest first, without rotation; `padding` transparent texels between regions (default 1) and each region's edge repeated `extrude` texels outward (default 0; 1 or 2 for art drawn at fractions of a texel or with mips). The same file always packs the same way. The packer is plain CPU code on `ImageData`, for a build step or the editor too.
+- **Import settings:** the atlas's `.tmeta` makes its texture linear (`"srgb": false`) or mipmapped, as a PNG's.
+- **Hot reload:** a changed atlas file packs again and replaces the sheet in place. The texture is named after its texels, so sprites made before keep the old one until they are made again. A change to one of the images is seen when the atlas file reloads.
+- **Errors** name the image (`image 2: cannot read 'assets://ui/gone.png'`) or the field: malformed JSON, missing or mistyped fields, two regions of one name, an image that is not a PNG, and images that do not fit in `maxSize` (`Unsupported`).
 
 ## Animation clips
 
@@ -332,4 +355,4 @@ stateDiagram-v2
 - **Hot reload of more types:** shaders and materials rebuilding their pipelines when a dependency's version changes, Tiled maps; directory-wide change notifications for the editor.
 - **Async loading:** `load()` returns immediately with `isReady() == false`; loaders run on worker threads; GPU uploads are finalized on the main thread.
 - **GUIDs and `.meta` files:** needed once the editor can rename/move assets.
-- **Cooker:** offline conversion, texture compression, atlas packing, binary tilemaps, archive packing.
+- **Cooker:** offline conversion, texture compression, baked atlases (calling `packAtlas()`), binary tilemaps, archive packing.
