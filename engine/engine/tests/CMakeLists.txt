@@ -8,6 +8,7 @@ teserra_add_test(engine
         app_render_test.cpp
         app_scene_render_test.cpp
         app_scene_test.cpp
+        app_services_test.cpp
         app_test.cpp
         app_window_test.cpp
         app_replay_test.cpp

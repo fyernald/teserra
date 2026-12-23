@@ -118,6 +118,7 @@ classDiagram
   - **Errors** name the path (and the symbol): `InvalidArgument` (an empty path or name, or a library that is not open), `NotFound` (the library or one it needs, or the symbol), `AccessDenied`, `InvalidData` (not a library this program can load; Windows only, Linux reports it as `IoFailure` with the loader's text), `IoFailure`.
   - **OS-specific** are only `openLibrary`, `findSymbol` and `closeLibrary` (`src/common/dynamic_library_os.hpp`), in `src/windows/dynamic_library_windows.cpp` and `src/posix/dynamic_library_posix.cpp`; arguments, ownership and moving are portable (`src/common/dynamic_library.cpp`). Functions to export from a library need C linkage (`extern "C"`) so that their names are not decorated.
   - **Not yet:** unloading and reloading a library while its code runs, which is the hot reload system's job.
+- **Platform services** (`<teserra/platform/services.hpp>`, #608): achievements, stats, rich presence and the overlay of a store or chat client behind one interface; see [Platform services](#platform-services).
 - **`systemInfo()`** (`<teserra/platform/system_info.hpp>`, #575) tells the machine: `osName`, `cpuName`, `logicalCores` and `memoryBytes`, read once and cached; see [System information](#system-information).
 - **Threading:** use `std::thread`/`std::jthread`, `std::mutex`, `std::atomic`, `std::condition_variable` directly. The platform layer adds only `setCurrentThreadName()`. All window and event functions must be called on the main thread (asserted in debug builds).
 
@@ -184,6 +185,60 @@ The bundle is plain files on purpose: the upload, a bug report attachment or a l
 | Memory | `GlobalMemoryStatusEx` | `MemTotal` of `/proc/meminfo` |
 
 The parsers of the Linux files are portable functions (`src/common/system_info.cpp`) with tests on sample text that run on every OS; only the OS calls are in `src/windows/system_info_windows.cpp` and `src/linux/system_info_linux.cpp`. The GPU and its driver come from the RHI device, not from here.
+
+## Platform services
+
+`<teserra/platform/services.hpp>` (#608, [ADR-0046](../adr/0046-platform-services.md)) is what a store or a chat client gives a game, behind one interface, so that a game is written once and runs with any of them or none.
+
+- **`Services`** is an interface of pure virtual functions in small parts: lifetime (`name()`, `status()` `Offline` or `Connected`, `update()` once a frame, `pollEvents()`), the player (`user()`, `deviceKind()`, `isOverlayActive()`), achievements (`unlockAchievement()`, `clearAchievement()`, `isAchievementUnlocked()`), stats (`setStat()` with an `i32` or `f32`, `stat()`, `storeStats()`) and presence (`setPresence(Presence)`, `clearPresence()`). Ids are the store's own strings. An implementation answers a part its service lacks with a no-op or an empty query, and no call fails, so a game never branches on the store. Events are `OverlayChanged` and `ServiceStatusChanged`. Main thread only.
+- **`Presence`** holds what stores and chat clients show: two lines (`state`, `details`), start and end times in Unix seconds, a large and a small image key with tooltips, and a party size and maximum. Each service sends what it supports.
+- **`NullServices`** is no service: offline, every call does nothing, every query is empty.
+- **`FakeServices`** keeps achievements, stats and the presence in memory and records every call as text (`"unlockAchievement ACH_WIN"`, `"setStat goblins 12"`), for tests and for running a game's achievement logic without a store. A test sets its user and device and raises the overlay and status events; while it is offline, calls do nothing.
+- **`ServiceSet`** holds several services and forwards every call to each, in the order they were added, so one `setPresence()` reaches every client that shows presence. A query answers with the first service that knows (`isAchievementUnlocked()` from the first service that has achievements), `status()` is `Connected` when any service is, and `isOverlayActive()` when any overlay is open. With none it behaves as `NullServices`.
+- **In the App:** `App::services()` is the App's `ServiceSet`, updated once a frame after the events and before the input actions; each scene gets it as a `GameServices` resource (`ctx.resource<platform::GameServices>().services->unlockAchievement(...)`), and `App::serviceEvents()` holds what the services reported in the frame. `AppConfig::services` (`ServicesSettings`) starts Steam when its library is next to the executable (`steam`, on by default, and `steamAppId` for development builds); without the library the game runs without Steam, which is logged only when `steamAppId` is set. Steam starts before the window and the device, so its overlay can hook the device, and is shut down after them.
+- **The overlay pauses the game** (`pauseOnOverlay`, on by default, as Valve asks of games): while a service's overlay is open the active scene's `Time` advances by 0 and no fixed step runs, but frames are still drawn under it; the keys held when it opens are released, since the overlay takes the keyboard. `App::isOverlayPaused()` says so; `AppCallbacks` still get the real time.
+- **On-screen keyboard:** `showTextInput(TextInputRequest)` asks a service for its keyboard next to a text field (a rect in window coordinates); the keys it sends arrive as ordinary key and text events, so the field needs nothing else. `ServiceSet` asks each service until one shows one. The App asks once each time a `UiTextInput` takes the focus while the player is on a gamepad (`InputActions::lastDevice()`) or on a Steam Deck (`deviceKind()`), with the field's rect from the last layout (`scene::uiToWindow()`); Steam shows its floating keyboard there on a Deck and in Big Picture.
+- **Shipping:** `teserra_steam_library()` and `teserra_steam_build_scripts()` (`cmake/TeserraSteam.cmake`) copy the Steam library next to the game and write steamcmd's upload scripts; [exporting a game](../guides/exporting-a-game.md#shipping-on-steam) walks through it, Auto-Cloud included.
+- **Not yet:** Steam Input glyphs in the prompts of the input actions, UI scaling for the Deck and the editor's settings (ADR-0046 lists the order).
+
+### Discord
+
+`makeDiscordServices({.applicationId}, clock)` (`<teserra/platform/discord_services.hpp>`, #609) shows the presence in Discord over its local IPC, written in the engine, so a game ships no Discord library. `ServicesSettings::discordApplicationId` makes the App add it; the image keys are the ones uploaded for that application on Discord's developer portal.
+
+- **Transport:** frames of a little-endian opcode (handshake, frame, close, ping, pong), a length and a JSON body (`src/common/discord_ipc.hpp`), over the named pipe `\\.\pipe\discord-ipc-<n>` on Windows and the Unix socket `discord-ipc-<n>` on Linux, in `$XDG_RUNTIME_DIR` (or `TMPDIR`, `TMP`, `TEMP`, `/tmp`) or the folders of Discord's Flatpak and Snap packages; `<n>` is 0 to 9, the first that answers. Reads never wait, and writes are a few hundred bytes to a local pipe, so it runs in `update()` on the main thread.
+- **States:** offline while Discord does not run, looking for it again every `retryInterval` (5 s); after the handshake, connected once Discord answers READY, with a `ServiceStatusChanged` for each change. A ping gets its pong; a close, an error or a broken stream goes back to offline, and the presence is sent again on the next connection.
+- **Presence:** `SET_ACTIVITY` with the two lines, the start and end times in milliseconds, the image keys and tooltips, and the party size; empty fields are left out and `clearPresence()` clears the activity. Discord takes five updates every twenty seconds, so the newest presence is sent at most every 4 s (`kDiscordPresenceInterval`), and only when it changed.
+- **Only presence:** achievements, stats, the player and the overlay are no-ops; queries are empty.
+- **Tests:** the protocol and the service run against a fake connection on every OS, and the Linux socket against a socket of the test's own.
+
+### Achievements
+
+A game lists its achievements and stats in a `.tachieve` file (`<teserra/assets/achievements_file.hpp>`, JSON inside, [ADR-0039](../adr/0039-own-file-extensions.md)), named by `ServicesSettings::achievementsFile`:
+
+```json
+{
+  "version": 1,
+  "stats": [{"id": "goblins", "name": "Goblins defeated", "kind": "int"}],
+  "achievements": [{"id": "ACH_FIRST_GOBLIN", "name": "First blood", "description": "Defeat a goblin.",
+                    "unlock": {"stat": "goblins", "atLeast": 1}}]
+}
+```
+
+- **Ids are the store's** (the ones entered on the Steamworks partner site); `name` and `description` are for people and the debug UI, and `hidden` marks a secret achievement. A stat's `kind` is `"int"` (the default) or `"float"`.
+- **Unlock rules:** an achievement with `"unlock": {"stat", "atLeast"}` unlocks once its stat reaches the value. The App applies the rules once a frame after the updates (`AchievementsFile::unlockReached()`), through every service, and stores the stats when it unlocked one so the store shows it; an achievement no service knows yet (Steam before the player's stats have come) waits for a later frame. A game that counts goblins only calls `setStat("goblins", count)`.
+- **Reading:** `AchievementsFile::parse()` refuses, with a message that says why, a file of another version, an entry without an id, an id listed twice, an unknown stat kind and a rule whose stat is not in the file. The App logs such a file and runs without it.
+- **Debug UI:** the **Services** window lists the services (status, player, overlay), the achievements with how they unlock and their state as the services report it, with a button to unlock or lock one while testing, and the stats with their values (`debugui::ServicesWindow`).
+
+### Steam
+
+`openSteamServices({.libraryPath, .appId})` (`<teserra/platform/steam_services.hpp>`) returns Steam as a `Services`. The engine never includes a Steamworks header and never links Steam: it loads the Steam API library with `DynamicLibrary` and calls its flat C functions, so no build needs the SDK and one executable runs with Steam and without it.
+
+- **The library** is the one the game ships next to its executable, copied from the Steamworks SDK under Valve's license and never stored in the repository: `steamLibraryFileName()` is `steam_api64.dll` on Windows and `libsteam_api.so` on Linux. The functions the engine calls are listed once, with their signatures, in `src/common/steam_api.hpp`; an interface's accessor carries a version in its name (`SteamAPI_SteamUserStats_v012`) and the newest listed is tried first. A library without one of the required functions is `Unsupported`, which names it.
+- **Starting:** `appId` (not 0) is set as the process's `SteamAppId` and `SteamGameId` before `SteamAPI_InitFlat`, for a development build started outside Steam, in place of a `steam_appid.txt`; an exported build passes 0 and Steam takes the id from the client that started the game. When Steam does not start (no client, the app not owned, versions that do not match) the error is `DeviceFailure` with Steam's reason, and the game goes on without it.
+- **Callbacks** are read by manual dispatch in `update()`: the overlay (`GameOverlayActivated_t`, an `OverlayChanged` event once per change) and the player's stats (`UserStatsReceived_t`). Achievement and stat writes made before the stats have come wait and are made in order when they come, because Steam refuses them before; queries are empty until then. A library that loads stats on its own (no `RequestCurrentStats`) is ready at once.
+- **Presence** is Steam's rich presence `status`: the two lines as `"state - details"`. Steam shows images, times and parties only through its own localization tokens, which are left out. `user()` is the persona name and the 64-bit Steam id; `deviceKind()` is `SteamDeck` on a Deck.
+- **Shutting down:** destroying the service calls `SteamAPI_Shutdown` and unloads the library, on the thread that opened it.
+- **Tests** run in CI without Steam against `tests/fake_steam_api.cpp`, a library that exports the same functions, checks the interface pointers it gets and records each call.
 
 ## Selection mechanism
 
