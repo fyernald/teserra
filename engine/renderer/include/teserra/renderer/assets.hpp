@@ -9,6 +9,7 @@
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/assets/image.hpp>
+#include <teserra/assets/texture_sampling.hpp>
 #include <teserra/core/math.hpp>
 #include <teserra/core/result.hpp>
 #include <teserra/core/types.hpp>
@@ -86,7 +87,8 @@ public:
                                                 std::string_view debugName = {});
 
     /// A texture of `image` as a PNG file of it loads with `settings` (TextureLoader): Rgba8Srgb, or
-    /// Rgba8Unorm without "srgb", with a full mip chain generated on the GPU with "mipmaps". For images made
+    /// Rgba8Unorm without "srgb", with a full mip chain generated on the GPU with "mipmaps", sampled as
+    /// "filter" and "wrap" say. For images made
     /// or packed on the CPU (a texture atlas). Fails if the device cannot create the texture.
     [[nodiscard]] static Result<Texture> fromImage(rhi::Device& device, const assets::ImageData& image,
                                                    const assets::AssetImportSettings& settings,
@@ -100,12 +102,18 @@ public:
     [[nodiscard]] rhi::Format format() const noexcept { return m_format; }
     /// Whether the texture has a full mip chain.
     [[nodiscard]] bool mipmapped() const noexcept { return m_mipmapped; }
+    /// How the texture is filtered and wrapped where it is drawn: its sidecar's "filter" and "wrap". The
+    /// extraction copies it into the texture's draw items, and the sprite pass samples it so.
+    [[nodiscard]] const assets::TextureSampling& sampling() const noexcept { return m_sampling; }
+    /// Changes how the texture is sampled, for textures made in code and for a sidecar that changed.
+    void setSampling(const assets::TextureSampling& sampling) noexcept { m_sampling = sampling; }
 
 private:
     detail::OwnedGpuObject<rhi::TextureHandle> m_texture;
     UVec2 m_size;
     rhi::Format m_format;
     bool m_mipmapped;
+    assets::TextureSampling m_sampling{};
 };
 
 /// A shader asset: one compiled stage as a shader module, destroyed when the asset unloads, and the
@@ -132,7 +140,7 @@ private:
 
 /// Loads Texture assets from PNG files, named after the path: Rgba8Srgb with one mip level by default. The
 /// import settings of the `.tmeta` sidecar choose Rgba8Unorm ("srgb": false) and a full mip chain
-/// generated on the GPU ("mipmaps": true).
+/// generated on the GPU ("mipmaps": true); "filter" and "wrap" say how it is sampled where it is drawn.
 ///
 /// Hot reload writes the changed image into the same GPU texture, so every copy of its handle (sprites,
 /// materials) shows it at once. A change of size, color space or mipmaps cannot be made in place: it is

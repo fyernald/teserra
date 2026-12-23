@@ -15,6 +15,7 @@ teserra_add_module(assets LAYER 2
         include/teserra/assets/pack_file.hpp
         include/teserra/assets/presence_file.hpp
         include/teserra/assets/save_data.hpp
+        include/teserra/assets/texture_sampling.hpp
         include/teserra/assets/tiled.hpp
     SOURCES
         src/achievements_file.cpp
@@ -31,6 +32,7 @@ teserra_add_module(assets LAYER 2
         src/pack_file.cpp
         src/presence_file.cpp
         src/save_data.cpp
+        src/texture_sampling.cpp
         src/tiled.cpp
 )
 

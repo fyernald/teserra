@@ -320,6 +320,7 @@ void finishMesh(RenderExtraction& extraction, usize firstVertex, usize firstInde
         .firstIndex = static_cast<u32>(firstIndex),
         .indexCount = static_cast<u32>(packet.meshIndices.size() - firstIndex),
         .texture = texture.get().handle(),
+        .sampling = texture.get().sampling(),
         .blend = blend,
         .layer = layer,
         .renderLayers = renderLayers,

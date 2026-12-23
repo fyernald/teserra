@@ -45,7 +45,8 @@ enum class LineCap : u8 {
 /// How a line's texture runs along it.
 enum class LineTexture : u8 {
     Stretch, ///< Once over the whole length: U from 0 at the start to 1 at the end.
-    Tile,    ///< Repeated every `width` along the length, for a rope or a chain; needs a repeating sampler.
+    Tile,    ///< Repeated every `width` along the length, for a rope or a chain; its texture needs "wrap":
+             ///< "repeat" in its import settings.
 };
 
 /// The shape of a stroke: what appendStroke() makes of its points.
