@@ -44,6 +44,7 @@ teserra_add_test(scene
         hierarchy_test.cpp
         scene_systems_test.cpp
         scene_test.cpp
+        state_hash_test.cpp
         state_machine_test.cpp
         terrain_test.cpp
         tile_queries_test.cpp
