@@ -51,6 +51,7 @@ enum class Module : u8 {
     Ecs,
     Scene,
     Audio,
+    Physics,
     App,
     Game,
 };
@@ -103,6 +104,8 @@ enum class Module : u8 {
             return "Scene";
         case Module::Audio:
             return "Audio";
+        case Module::Physics:
+            return "Physics";
         case Module::App:
             return "App";
         case Module::Game:

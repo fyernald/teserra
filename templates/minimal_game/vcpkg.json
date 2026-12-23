@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "description": "A minimal game on Teserra",
   "dependencies": [
+    "box2d",
     {
       "name": "glfw3",
       "features": [{ "name": "wayland", "platform": "linux" }]
