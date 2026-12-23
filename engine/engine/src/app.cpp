@@ -1172,6 +1172,12 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
     std::chrono::nanoseconds frameTime = m_platform->clock().now();
     if (m_player) {
         playReplayFrame(frameTime);
+    } else if (callbacks.bot) {
+        m_botEvents.clear();
+        callbacks.bot(*this, m_botEvents);
+        for (const platform::Event& event : m_botEvents) {
+            m_events.push(event);
+        }
     }
     {
         TESERRA_PROFILE_SCOPE("Events");
