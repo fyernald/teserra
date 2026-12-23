@@ -91,4 +91,8 @@ struct MarkupResult {
 /// Splits `source` into the text that shows and its runs, into `out`, whose memory is reused.
 void parseMarkup(std::string_view source, MarkupResult& out);
 
+/// Fills `tags` with the valid tags of `source` as written between their brackets, in order: "color=gold",
+/// "/color". They point into `source`. For tools that compare the markup of two texts.
+void markupTags(std::string_view source, std::vector<std::string_view>& tags);
+
 } // namespace teserra::scene

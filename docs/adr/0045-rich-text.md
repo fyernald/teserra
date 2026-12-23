@@ -89,7 +89,7 @@ Tags are in square brackets, closed in the reverse order they were opened:
 **Negative / costs**
 - `PositionedGlyph` grows by a `u32`, and the layout API gains an overload (slice 2).
 - A second source of text color: `Text::color` and runs. The accessibility rules have to look at runs, or text in a run escapes the high-contrast rule (slice 1 follow-up).
-- The markup is a language: an unknown tag shows as written, which is visible but not an error a tool refuses until `teserra_langcheck` checks it.
+- The markup is a language: an unknown tag shows as written, which is visible but not an error the engine refuses. `teserra_langcheck` checks translations against the reference language (#956): by which tags they have, not how many, since word order differs.
 
 **Follow-up work**
 - Slice 1 (a sub-issue of #592): `Text::markup`, `parseMarkup()`, `PositionedGlyph::source`, the run tint in both extraction paths, tests and the `Text` docs; scene file field.

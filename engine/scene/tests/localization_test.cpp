@@ -279,3 +279,15 @@ TEST_CASE("Localizer: the formatting follows the language in use", "[scene][loca
     text.setLanguage("en");
     CHECK(text.formatNumber(2.5, 2) == "2.50");
 }
+
+TEST_CASE("Localizer: keys and texts give a table as it is", "[scene][localization]") {
+    Localizer text;
+    REQUIRE(text.addLanguage(R"({"version": 1, "language": "en", "strings": {"b": "Hi {name}",
+        "a": {"other": "{count} items", "one": "an item"}}})"));
+    CHECK(text.keys("en") == std::vector<std::string>{"a", "b"});
+    CHECK(text.keys("fr").empty());
+    CHECK(text.texts("en", "b") == std::vector<std::string_view>{"Hi {name}"});
+    CHECK(text.texts("en", "a") == std::vector<std::string_view>{"an item", "{count} items"});
+    CHECK(text.texts("en", "c").empty());
+    CHECK(text.texts("fr", "a").empty());
+}

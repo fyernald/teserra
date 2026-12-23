@@ -240,4 +240,17 @@ void parseMarkup(std::string_view source, MarkupResult& out) {
     endRun(out, begin);
 }
 
+void markupTags(std::string_view source, std::vector<std::string_view>& tags) {
+    tags.clear();
+    MarkupReader reader(source);
+    MarkupPiece piece;
+    usize begin = 0;
+    while (reader.next(piece)) {
+        if (piece.kind != MarkupPiece::Kind::Character) {
+            tags.push_back(source.substr(begin + 1, reader.position() - begin - 2));
+        }
+        begin = reader.position();
+    }
+}
+
 } // namespace teserra::scene
