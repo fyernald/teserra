@@ -45,8 +45,11 @@ inline constexpr u32 kAnyState = 0xFFFFFFFFU;
 
 /// What a callback of a state machine sees: the system's access to the world, the entity, and the machine.
 struct StateContext {
+    /// The system that runs the machines, for reading and writing the world.
     ecs::SystemContext& system;
+    /// The entity of the machine.
     ecs::Entity entity;
+    /// The machine, to ask for a change of state with request().
     StateMachine& machine;
     /// Game time of this frame, in seconds.
     f32 deltaSeconds = 0.0F;
@@ -58,9 +61,13 @@ using StateAction = void (*)(StateContext& context);
 /// Whether a transition applies. A transition is tested in the order it was added.
 using StateCondition = bool (*)(const StateContext& context);
 
+/// The callbacks of a state; see StateAction.
 struct StateActions {
+    /// Called once when the state is entered.
     StateAction onEnter = nullptr;
+    /// Called every frame the machine is in the state.
     StateAction onUpdate = nullptr;
+    /// Called once when the state is left.
     StateAction onExit = nullptr;
 };
 
@@ -76,22 +83,32 @@ public:
     /// from a state to itself is taken and starts the state over. Asserts that the states exist.
     void addTransition(u32 from, u32 to, StateCondition when);
 
+    /// How many states there are.
     [[nodiscard]] usize stateCount() const noexcept { return m_states.size(); }
     /// The id of the state called `name`, or kAnyState if there is none.
     [[nodiscard]] u32 find(std::string_view name) const noexcept;
     /// The name of a state, or empty for an id that is none.
     [[nodiscard]] std::string_view name(u32 state) const noexcept;
 
+    /// A state of the machine.
     struct State {
+        /// What the state is called, as StateMachineDef::find() gives it.
         std::string name;
+        /// What the state does.
         StateActions actions;
     };
+    /// A change of state, taken when its condition is true.
     struct Transition {
+        /// The state it leaves, or kAnyState for every state.
         u32 from = kAnyState;
+        /// The state it enters.
         u32 to = 0;
+        /// Whether it applies.
         StateCondition when = nullptr;
     };
+    /// The states, indexed by their ids.
     [[nodiscard]] const std::vector<State>& states() const noexcept { return m_states; }
+    /// The transitions, in the order they were added.
     [[nodiscard]] const std::vector<Transition>& transitions() const noexcept { return m_transitions; }
 
 private:
@@ -103,6 +120,7 @@ private:
 class StateMachine {
 public:
     StateMachine() = default;
+    /// A machine that runs `def` and starts in the state `initial`.
     explicit StateMachine(std::shared_ptr<const StateMachineDef> def, u32 initial = 0) noexcept
         : m_def(std::move(def)), m_next(initial) {}
 
@@ -135,11 +153,15 @@ private:
 /// Sent when a machine moves from one state to another (and, with `from` = kAnyState, when it is first
 /// entered).
 struct StateChanged {
+    /// The entity of the machine.
     ecs::Entity entity{};
+    /// The state it left, or kAnyState when it was first entered.
     u32 from = kAnyState;
+    /// The state it entered.
     u32 to = 0;
 };
 
+/// The name the state machine system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kStateMachineSystemName = "teserra.state_machines";
 
 /// Runs every StateMachine: enters a state that was requested or the first one, takes the first true

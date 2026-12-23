@@ -83,7 +83,9 @@ namespace teserra::engine {
 
 /// The program's arguments, as main() receives them: `.args = {argc, argv}`.
 struct CommandLine {
+    /// How many arguments there are, the program's name included.
     int argc = 0;
+    /// The arguments, as main() gets them.
     const char* const* argv = nullptr;
 };
 
@@ -106,6 +108,7 @@ struct AudioSettings {
     bool enabled = true;
     /// The mix's sample rate and channels (audio::AudioEngineConfig).
     u32 sampleRate = 48'000;
+    /// The channels of the mix.
     u32 channels = 2;
     /// Voices that can play at once.
     u32 maxVoices = 32;
@@ -141,12 +144,14 @@ struct ServicesSettings {
 struct HotReloadSettings {
     /// On in debug builds of the game; `--hot-reload` turns it on in any build.
     bool enabled = TESERRA_DEBUG_BUILD != 0;
+    /// How often the files of the loaded assets are checked.
     std::chrono::nanoseconds interval = std::chrono::milliseconds{250};
 };
 
 /// A mount point of App::mounts(): virtual paths "<scheme>://..." refer to files under `directory`, or to the
 /// entries of the pack file that `directory` names.
 struct AssetMount {
+    /// The scheme the mount point answers to, without "://".
     std::string scheme;
     /// A directory, or a pack file when it ends in ".tpak" (ADR-0035). A relative path is relative to the
     /// executable's directory, not to the working directory.
@@ -188,10 +193,13 @@ struct SceneTransition {
 ///   --workers N       workerThreads = N (0 runs every job on the main thread)
 /// Other arguments are left to the game.
 struct AppConfig {
+    /// The window title.
     std::string title = "Teserra";
     /// Window size in screen coordinates.
     UVec2 windowSize{1280, 720};
+    /// Whether the user can resize the window.
     bool resizable = true;
+    /// False creates a hidden window, for tests and tools.
     bool windowVisible = true;
     /// The seed of the run (docs/architecture/ecs.md#determinism): each scene's `Random` resource is seeded
     /// with it when the scene first runs. Without one the seed comes from the clock, and the App logs it, so
@@ -238,8 +246,11 @@ struct AppConfig {
     /// Worker threads of App::jobs() (docs/architecture/threading.md). std::nullopt: hardware threads - 1. 0
     /// runs every job on the main thread, as the engine did before the job system.
     std::optional<u32> workerThreads{};
+    /// The in-game debug UI.
     DebugUiSettings debugUi{};
+    /// The audio engine.
     AudioSettings audio{};
+    /// Asset hot reload.
     HotReloadSettings hotReload{};
     /// The stores and clients behind App::services(), and whether their overlay pauses the game.
     ServicesSettings services{};
@@ -306,6 +317,8 @@ struct AppConfig {
     std::string language{};
     /// The language a missing key falls back to.
     std::string fallbackLanguage = "en";
+    /// The program's arguments: the App reads its own options from them (see above) and leaves the rest to
+    /// the game.
     CommandLine args{};
 };
 
@@ -395,11 +408,13 @@ public:
     /// Ends run() after the current frame, which returns `exitCode`; the last call wins. A close
     /// request or reaching maxFrames calls quit(0) unless the game already quit.
     void quit(int exitCode = 0) noexcept;
+    /// Whether quit() was called or the window was asked to close.
     [[nodiscard]] bool isQuitting() const noexcept { return m_quitting; }
 
     /// Frames run() has completed so far.
     [[nodiscard]] u64 frameCount() const noexcept { return m_frameCount; }
 
+    /// Whether initialization succeeded.
     [[nodiscard]] bool isInitialized() const noexcept { return !m_initError.has_value(); }
     /// Why initialization failed, or nullptr.
     [[nodiscard]] const Error* initError() const noexcept { return m_initError ? &*m_initError : nullptr; }
@@ -410,6 +425,7 @@ public:
     // Services; initialization must have succeeded (asserted).
     /// The platform: clock, file system, window system.
     [[nodiscard]] platform::Platform& platform();
+    /// The window; initialization must have succeeded.
     [[nodiscard]] platform::Window& window();
     /// The mount points that asset paths ("assets://...") resolve through.
     [[nodiscard]] assets::MountTable& mounts();
@@ -439,6 +455,7 @@ public:
     /// The swapchain image of the current frame, to render into during AppCallbacks::render; a null handle
     /// outside it.
     [[nodiscard]] rhi::TextureHandle backbuffer() const noexcept { return m_backbuffer; }
+    /// The keyboard, mouse and gamepad state of the current frame.
     [[nodiscard]] const platform::Input& input() const noexcept { return m_input; }
     /// The console (#624): the engine's own commands and variables (`quit`, `time.scale`, ...) are in it, and
     /// a game adds its own before run(). With the debug UI, the Console window types into it; `--set
@@ -493,8 +510,11 @@ public:
     /// The game's input actions (#620): define and bind them before run(), and read them in the callbacks.
     /// The App updates them each frame after the events, and gives each scene a copy as a resource.
     [[nodiscard]] platform::InputActions& actions() noexcept { return m_actions; }
+    /// The game's input actions, for reading.
     [[nodiscard]] const platform::InputActions& actions() const noexcept { return m_actions; }
+    /// The timer that measures the frames.
     [[nodiscard]] const platform::FrameTimer& frameTimer() const noexcept { return m_frameTimer; }
+    /// The accumulator that decides how many fixed steps run each frame.
     [[nodiscard]] const platform::FixedStepAccumulator& fixedStep() const noexcept { return m_fixedStep; }
     /// Whether the last frame was paused because the window had no image (minimized).
     [[nodiscard]] bool isPaused() const noexcept { return m_paused; }
@@ -527,6 +547,7 @@ public:
     /// instances of every scene are refreshed whenever a prefab file changed, whether a scene is watched or
     /// not. Main thread.
     void watchSceneFile(scene::Scene& scene, std::string path, scene::SceneLoad load);
+    /// The scenes, for reading.
     [[nodiscard]] const scene::SceneManager& scenes() const noexcept { return m_scenes; }
 
 #if TESERRA_WITH_DEBUG_UI

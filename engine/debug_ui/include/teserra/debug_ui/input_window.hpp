@@ -17,6 +17,7 @@ namespace teserra::debugui {
 
 /// A row of the input window: one action.
 struct ActionRow {
+    /// The action's name.
     std::string name;
     /// "button", "axis" or "2D axis".
     std::string kind;
@@ -25,9 +26,11 @@ struct ActionRow {
     std::string sources;
     /// The sources are not the ones the game defined: the player rebound the action.
     bool rebound = false;
+    /// Whether the action is down.
     bool down = false;
     /// A button: 0 to 1. An axis: -1 to 1. A 2D axis: the length of `vector`.
     f32 value = 0.0F;
+    /// A 2D axis: the direction, +Y up.
     Vec2 vector{0.0F};
 };
 

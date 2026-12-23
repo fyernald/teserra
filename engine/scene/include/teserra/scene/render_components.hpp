@@ -58,6 +58,7 @@ struct SpriteRenderer {
     /// A flash over the sprite: toward flash.rgb by flash.a (renderer::SpriteDrawItem::flash). A white hit
     /// flash is {1, 1, 1, 1}, fading by lowering a.
     Color flash{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 0.0F};
+    /// How the sprite combines with what is behind it.
     SpriteBlend blend = SpriteBlend::Alpha;
     /// Not darkened by 2D lighting (renderer::SpriteDrawItem::emissive): it draws above every lit sprite,
     /// whatever their layers.
@@ -97,6 +98,7 @@ struct TilemapRenderer {
     assets::Asset<Tileset> tileset{};
     /// Multiplies every tile, in linear values.
     Color tint{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    /// How the tiles combine with what is behind them.
     SpriteBlend blend = SpriteBlend::Alpha;
     /// The sprite layer of the first tilemap layer.
     i16 layer = 0;

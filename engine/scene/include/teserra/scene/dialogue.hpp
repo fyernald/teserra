@@ -39,35 +39,49 @@
 
 namespace teserra::scene {
 
+/// The "version" a dialogue file must have.
 inline constexpr i64 kDialogueFileVersion = 1;
 
 /// A condition on variables: a comparison, or all, any or the negation of others.
 struct DialogueCondition {
+    /// What a condition does.
     enum class Kind : u8 {
         Compare,
         All,
         Any,
         Not
     };
+    /// What the condition does.
     Kind kind = Kind::Compare;
+    /// Compare: the variable to read.
     std::string variable;
+    /// Compare: how to compare the variable with `value`.
     CompareOp op = CompareOp::Equal;
+    /// Compare: the value to compare with.
     Variables::Value value{false};
+    /// All, Any and Not: the conditions to combine.
     std::vector<DialogueCondition> children;
 
+    /// Whether the condition holds on `variables`.
     [[nodiscard]] bool evaluate(const Variables& variables) const;
 };
 
+/// A choice of a Choice node.
 struct DialogueOption {
+    /// What the player reads; the variables in `{braces}` are put in.
     std::string text;
     /// The node it leads to, as an index into DialogueDef::nodes(); kDialogueEnd ends the conversation.
     u32 next = 0;
+    /// The option is shown only while this holds; without one it is always shown.
     std::optional<DialogueCondition> condition;
 };
 
+/// The index that ends the conversation, in place of a node.
 inline constexpr u32 kDialogueEnd = 0xFFFFFFFFU;
 
+/// One step of a conversation: what its type needs is set, the rest is left as it is.
 struct DialogueNode {
+    /// What a node does.
     enum class Type : u8 {
         Line,
         Choice,
@@ -75,19 +89,27 @@ struct DialogueNode {
         Branch,
         End
     };
+    /// What the node does.
     Type type = Type::End;
+    /// The node's name in the file, which `next` of others refers to.
     std::string id;
     /// Line: who talks and what is said (`{name}` is replaced by a variable).
     std::string speaker;
+    /// Line: what is said.
     std::string text;
     /// Line and Set: the node that follows. Branch: where the condition leads, and where it does not.
     u32 next = kDialogueEnd;
+    /// Branch: where the conversation goes when the condition does not hold.
     u32 otherwise = kDialogueEnd;
+    /// Choice: what the player can pick.
     std::vector<DialogueOption> options;
     /// Set: the variable, and either a value to put in it or a number to add to it.
     std::string variable;
+    /// Set: the value to put in the variable, or to add to it.
     Variables::Value value{false};
+    /// Set: whether `value` is added to the variable instead of put in it.
     bool add = false;
+    /// Branch: the condition that picks `next` or `otherwise`.
     std::optional<DialogueCondition> condition;
 };
 
@@ -98,7 +120,9 @@ public:
     /// type, a missing start, a `next` that names no node, a condition or an option that is malformed.
     [[nodiscard]] static Result<DialogueDef> parse(std::string_view json);
 
+    /// The nodes of the conversation.
     [[nodiscard]] const std::vector<DialogueNode>& nodes() const noexcept { return m_nodes; }
+    /// The index of the node the conversation starts at.
     [[nodiscard]] u32 start() const noexcept { return m_start; }
     /// The index of the node called `id`, or kDialogueEnd.
     [[nodiscard]] u32 find(std::string_view id) const noexcept;
@@ -136,19 +160,24 @@ private:
 
 /// What a UI shows now.
 struct DialogueState {
+    /// What the UI shows.
     enum class Kind : u8 {
         Line,
         Choices,
         Ended
     };
+    /// An option the player can pick.
     struct Choice {
+        /// What the player reads, with the variables put in.
         std::string text;
         /// The option of the node it is, which choose() takes as its position among the visible ones.
         u32 option = 0;
     };
+    /// What the UI shows now: a line, a list of choices, or nothing.
     Kind kind = Kind::Ended;
     /// Line: the speaker and the text, with the variables put in.
     std::string speaker;
+    /// Line: the text, with the variables put in.
     std::string text;
     /// Choices: the options whose condition holds, in the order of the file.
     std::vector<Choice> choices;
@@ -160,6 +189,7 @@ struct DialogueState {
 /// stops at the next line or choice, or at the end.
 class DialogueRunner {
 public:
+    /// A runner that walks `def`, which it shares with the other runners of the conversation.
     explicit DialogueRunner(std::shared_ptr<const DialogueDef> def)
         : m_def(std::move(def)) {}
 
@@ -170,7 +200,9 @@ public:
     /// Takes the `visible`-th of the choices that are shown. Nothing, and false, for a position that is not
     /// one or when the state is not a choice.
     bool choose(usize visible);
+    /// What a UI shows now.
     [[nodiscard]] const DialogueState& state() const noexcept { return m_state; }
+    /// Whether the conversation is over.
     [[nodiscard]] bool ended() const noexcept { return m_state.kind == DialogueState::Kind::Ended; }
     /// The conversation this runner walks: its nodes, for a debug view.
     [[nodiscard]] const DialogueDef& definition() const noexcept { return *m_def; }

@@ -47,6 +47,7 @@ inline constexpr i64 kSceneFileVersion = 1;
 /// entities are added or removed. Entity references (a camera's target, a Parent) are saved as the id of the
 /// entity. Ids are random, so two people who add entities to one scene on two branches do not collide.
 struct StableId {
+    /// The id; 0 is none.
     u64 value = 0;
 };
 
@@ -54,6 +55,8 @@ struct StableId {
 /// of assets.
 class SceneWriteContext {
 public:
+    /// A context for the entities `ids` and the assets of `assets`, which must outlive it; `assets` may be
+    /// null.
     SceneWriteContext(const std::unordered_map<ecs::Entity, u64>& ids,
                       const assets::AssetRegistry* assets) noexcept
         : m_ids(&ids), m_assets(assets) {}
@@ -79,6 +82,8 @@ private:
 /// assets.
 class SceneReadContext {
 public:
+    /// A context for the file's ids `entities` and the assets of `assets`, which must outlive it; `assets`
+    /// may be null.
     SceneReadContext(const std::unordered_map<u64, ecs::Entity>& entities,
                      assets::AssetRegistry* assets) noexcept
         : m_entities(&entities), m_assets(assets) {}
@@ -132,12 +137,15 @@ concept HasSceneCodec = requires { SceneCodec<T>::write; };
 /// One component of a loaded entity that the schema does not know (written by a newer engine, or by a plugin
 /// that is not loaded): its name and its value as compact JSON, kept so that saving the scene writes it back.
 struct UnknownComponent {
+    /// The component's name in the file.
     std::string name;
+    /// The component's value as compact JSON.
     std::string json;
 };
 
 /// The components an entity carried from a file without the schema knowing them.
 struct UnknownComponents {
+    /// The components, in the order the file had them.
     std::vector<UnknownComponent> components;
 };
 
@@ -149,7 +157,9 @@ public:
     /// A component type of the schema, with what the reader and the writer need to treat it without knowing
     /// its type.
     struct Entry {
+        /// The registered name of the component, as a file writes it.
         std::string_view name;
+        /// What the world knows about the component type.
         const ecs::ComponentMeta* meta = nullptr;
         /// Whether the entity has it, a tag included.
         bool (*has)(const ecs::World&, ecs::Entity) = nullptr;
@@ -167,6 +177,7 @@ public:
         /// The codec of the type, for the members its field table cannot hold; nullptr without one.
         void (*writeExtra)(assets::JsonWriter&, const void* value, const void* defaults,
                            const SceneWriteContext&) = nullptr;
+        /// Reads one member that the field table cannot hold; nullptr without a codec.
         SceneMember (*readExtra)(std::string_view member, const assets::JsonValue&, void* target,
                                  const SceneReadContext&) = nullptr;
     };
@@ -218,6 +229,7 @@ public:
     /// Turns the JSON of a file of version `from` into the JSON of version `from + 1`, including its
     /// "version" member. Nothing is registered for it while kSceneFileVersion is 1, the first one.
     using Migration = std::function<Result<std::string>(const assets::JsonValue& root)>;
+    /// Registers the function that turns a file of version `from` into the text of version `from` + 1.
     void addMigration(i64 from, Migration migration);
     /// The migration of version `from`, or an empty function.
     [[nodiscard]] const Migration& migration(i64 from) const noexcept;
@@ -294,6 +306,7 @@ struct SceneLoad {
 /// The text of a scene file as an asset (`*.tscene`), so that the registry reloads it when the file
 /// changes and `version()` tells that it did.
 struct SceneFile {
+    /// The text of the file, JSON.
     std::string json;
 };
 
@@ -301,6 +314,7 @@ struct SceneFile {
 /// assets. Registered by registerSceneAssetLoaders().
 class SceneFileLoader final : public assets::AssetLoader<SceneFile> {
 public:
+    /// The name of the asset type, "SceneFile".
     [[nodiscard]] std::string_view typeName() const override { return "SceneFile"; }
     [[nodiscard]] std::span<const std::string_view> extensions() const override { return kExtensions; }
     [[nodiscard]] Result<SceneFile> load(assets::AssetLoadContext& context,

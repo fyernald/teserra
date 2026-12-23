@@ -44,13 +44,16 @@ struct CameraShake {
 
 /// How far the view moves, in the camera's space.
 struct ShakeOffset {
+    /// The movement of the view along x and y, in world units.
     Vec2 offset{0.0F};
+    /// The turn of the view, in radians.
     f32 roll = 0.0F;
 };
 
 /// The offset of `shake` at its time and trauma: a pure function, and exactly zero without trauma.
 [[nodiscard]] ShakeOffset shakeOffset(const CameraShake& shake) noexcept;
 
+/// The name the camera shake system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kCameraShakeSystemName = "teserra.camera_shake";
 
 /// Advances and decays every CameraShake on real time, so it keeps shaking through a hit-stop. Registered by

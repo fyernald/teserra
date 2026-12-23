@@ -91,6 +91,7 @@ template <typename... Args>
 // caller's format string followed by its arguments. This works without __VA_OPT__, which MSVC's
 // traditional preprocessor lacks.
 // `text` is the condition as written, stringified by the public macro before macros in it expand.
+/// Shared implementation of the assertion macros; not for use outside them.
 #define TESERRA_DETAIL_ASSERT_CHECK(assertKind, condition, text, ...)                                        \
     do {                                                                                                     \
         if (!(condition)) [[unlikely]] {                                                                     \

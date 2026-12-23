@@ -31,11 +31,15 @@ namespace teserra::scene {
 /// or resets. A voice that ended (a clip it does not loop) stays ended until `playing` turns false and true
 /// again. The component holds the clip, so it stays loaded while the entity has it.
 struct AudioSource {
+    /// The sound to play.
     assets::Asset<audio::AudioClip> clip{};
+    /// The bus the voice plays on.
     audio::Bus bus = audio::Bus::Effects;
+    /// The volume of the voice, from 0 up.
     f32 volume = 1.0F;
     /// Greater than 0.
     f32 pitch = 1.0F;
+    /// Whether the voice starts over at the end of the clip.
     bool loop = false;
     /// The voice plays while true; false stops it, true again starts it over.
     bool playing = true;
@@ -44,6 +48,7 @@ struct AudioSource {
     bool spatial = false;
     /// Full volume up to minDistance world units from the listener, silent from maxDistance on.
     f32 minDistance = 1.0F;
+    /// The distance from which the sound is silent.
     f32 maxDistance = 20.0F;
 };
 
@@ -57,6 +62,7 @@ inline constexpr std::string_view kAudioSystemName = "scene.audio";
 
 /// The voices of a scene's AudioSources, a resource of every scene's world.
 struct AudioSourceVoices {
+    /// The voice that plays for each entity with an AudioSource.
     std::unordered_map<ecs::Entity, audio::VoiceHandle> voices;
 };
 
