@@ -266,6 +266,8 @@ inline constexpr f32 kMaxUiUserScale = 3.0F;
 [[nodiscard]] Vec2 uiScreenSize(const UiSettings& settings, UVec2 outputSize) noexcept;
 /// A window position (top-left origin) in UI units (bottom-left origin).
 [[nodiscard]] Vec2 windowToUi(const UiSettings& settings, const UiScreen& screen, Vec2 window) noexcept;
+/// A point in UI units (bottom-left origin) as a window position (top-left origin): windowToUi() undone.
+[[nodiscard]] Vec2 uiToWindow(const UiSettings& settings, const UiScreen& screen, Vec2 ui) noexcept;
 
 /// Where the mouse points in the UI, a resource of every Scene updated in PreUpdate from last frame's layout.
 struct UiPointer {

@@ -61,6 +61,7 @@ public:
     [[nodiscard]] std::optional<ServiceUser> user() const override { return std::nullopt; }
     [[nodiscard]] DeviceKind deviceKind() const override { return DeviceKind::Desktop; }
     [[nodiscard]] bool isOverlayActive() const override { return false; }
+    bool showTextInput(const TextInputRequest& /*request*/) override { return false; }
     void unlockAchievement(std::string_view /*id*/) override {}
     void clearAchievement(std::string_view /*id*/) override {}
     [[nodiscard]] std::optional<bool> isAchievementUnlocked(std::string_view /*id*/) const override {

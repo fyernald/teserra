@@ -181,6 +181,12 @@ TEST_CASE("Steam: the player, the device and the presence", "[platform][services
 
     CHECK(steam->user() == ServiceUser{.name = "Ada", .id = "76561197960287930"});
     CHECK(steam->deviceKind() == DeviceKind::SteamDeck);
+    CHECK(steam->showTextInput({.x = 10, .y = 20, .width = 300, .height = 40}));
+    CHECK(steam->showTextInput({.x = 1, .y = 2, .width = 3, .height = 4, .multiline = true}));
+    const std::vector<std::string> shown = fake.calls();
+    CHECK(std::vector<std::string>(shown.end() - 2, shown.end()) ==
+          std::vector<std::string>{"ShowFloatingGamepadTextInput 0 10 20 300 40",
+                                   "ShowFloatingGamepadTextInput 1 1 2 3 4"});
 
     steam->setPresence({.state = "Level 3", .details = "12 goblins left"});
     steam->setPresence({.state = "Menu"});

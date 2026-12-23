@@ -583,6 +583,15 @@ Vec2 windowToUi(const UiSettings& settings, const UiScreen& screen, Vec2 window)
     return Vec2{pixels.x, static_cast<f32>(screen.outputSize.y) - pixels.y} / scale;
 }
 
+Vec2 uiToWindow(const UiSettings& settings, const UiScreen& screen, Vec2 ui) noexcept {
+    const f32 scale = uiScale(settings, screen.outputSize);
+    if (scale <= 0.0F || screen.outputSize.x == 0 || screen.outputSize.y == 0) {
+        return Vec2{0.0F};
+    }
+    const Vec2 pixels{ui.x * scale, static_cast<f32>(screen.outputSize.y) - (ui.y * scale)};
+    return pixels * (Vec2{screen.windowSize} / Vec2{screen.outputSize});
+}
+
 ecs::Entity uiHitTest(ecs::World& world, Vec2 point) {
     return topmost(world.view<const UiResolved, const UiRect>(), point);
 }
