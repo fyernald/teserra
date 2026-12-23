@@ -209,6 +209,28 @@ TEST_CASE("A light occluder's outline round trips, open or closed", "[scene][sce
     CHECK(write(loaded) == saved);
 }
 
+TEST_CASE("A sprite's deformation round trips with its grid and offsets",
+          "[scene][scene_file][render][deform]") {
+    ecs::World world;
+    const ecs::Entity flag = world.create();
+    SpriteDeform deform{.columns = 3, .rows = 1};
+    deform.offset(3, 0) = {0.25F, -0.5F};
+    world.add<SpriteDeform>(flag, deform);
+
+    const std::string saved = write(world);
+    CHECK(saved.find("\"columns\": 3") != std::string::npos);
+    ecs::World loaded;
+    const SceneLoad load = read(loaded, saved);
+    CHECK(load.skippedMembers == 0);
+    const SpriteDeform& back = loaded.get<SpriteDeform>(only(loaded));
+    CHECK(back.columns == 3);
+    CHECK(back.rows == 1);
+    REQUIRE(back.offsets.size() == 8);
+    CHECK(back.offsets[3] == Vec2{0.25F, -0.5F});
+    CHECK(back.offsets[0] == Vec2{0.0F});
+    CHECK(write(loaded) == saved);
+}
+
 TEST_CASE("Lines, polygons and trails round trip; their triangles and points are made again",
           "[scene][scene_file][render]") {
     Registry registry;

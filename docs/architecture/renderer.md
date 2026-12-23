@@ -298,6 +298,13 @@ Lights can cast shadows from outlines ([ADR-0047](../adr/0047-2d-light-shadows.m
 - **Caster sprites:** an occluder is in its own shadow beyond its near edges, so the side of a crate away from the light is dark, as a top-down wall should be. To keep a caster lit, draw it `emissive`, or put its outline a little inside its sprite.
 - **Cost:** for each light with shadows and each sample, two to three rays per edge end in reach, each tested against the edges in reach. The acceptance scene of #591 (50 boxed occluders, 8 soft lights at 4 samples) is a test of the extraction; shadows from tilemap layers and a debug view of the polygon are follow-up work.
 
+## Deformed sprites
+
+A **`scene::SpriteDeform {columns, rows, offsets}`** beside a `SpriteRenderer` (part of #591) draws the sprite as a grid of `columns` x `rows` cells over its rectangle instead of one quad, and moves each of the grid's `(columns + 1) * (rows + 1)` corners by its offset: a flag in the wind, a jelly that squashes, a sign that wobbles when hit. Offsets are in the sprite's space (world units before the transform, x right and y up), row by row from the image's top-left corner; `offset(column, row)` gives one, making room for all of them first, and missing ones stay put. Both are saved in scene files.
+
+- **Extraction** turns such a sprite into a `MeshDrawItem` of its grid with the sprite's texture, UVs, tint, flash, blend, layer and depth (a `YSort` too), so it sorts among sprites as meshes do, and leaves it out of `FramePacket::sprites`. Culling uses the moved corners. A steady frame allocates nothing.
+- **Limits:** a deformed sprite draws with the built-in sprite material and is lit like other meshes; its `material`, `emissive` flag and normal map are not used.
+
 ## Post-processing
 
 Effects over the main scene target (#435), run between the scene's passes and the composite. All are off by default, and a frame without them records what it did before they existed: no extra pass, texture or pipeline.

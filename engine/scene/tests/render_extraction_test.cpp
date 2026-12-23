@@ -1,6 +1,6 @@
 // Render extraction: cameras become views, visible sprites become draw items, sprites outside every view's
-// 3D bounds are culled, cameras with a render target get its size, and a steady-state Extract of 10 000
-// sprites allocates nothing.
+// 3D bounds are culled, cameras with a render target get its size, deformed sprites become meshes of their
+// grids, and a steady-state Extract of 10 000 sprites allocates nothing.
 
 #include <teserra/scene/render_extraction.hpp>
 
@@ -30,6 +30,8 @@
 #include <array>
 #include <cstddef>
 #include <memory>
+#include <span>
+#include <vector>
 
 using namespace teserra;
 using namespace teserra::scene;
@@ -581,4 +583,84 @@ TEST_CASE("Render extraction: the scene's fade becomes the last post effect, unl
     CHECK(extract(level).packet.post.fade.amount == 0.9F);
     level.world().resource<renderer::PostProcess>().fade = {.amount = 0.1F};
     CHECK(extract(level).packet.post.fade.amount == 0.4F);
+}
+
+TEST_CASE("Render extraction: a deformed sprite is a mesh of its grid, each corner moved by its offset",
+          "[scene][render][deform]") {
+    Scene scene("deform");
+    addCamera(scene);
+    // A 4 x 2 sprite centered on (1, 0), in 2 columns and 1 row.
+    const ecs::Entity flag = addSprite(scene, {1.0F, 0.0F, 0.0F},
+                                       {.uv = {.min = {0.0F, 0.5F}, .max = {0.5F, 1.0F}},
+                                        .size = {4.0F, 2.0F},
+                                        .tint = {.r = 1.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F},
+                                        .layer = 3});
+    SpriteDeform& deform = scene.add<SpriteDeform>(flag, SpriteDeform{.columns = 2, .rows = 1});
+    deform.offset(2, 0) = {0.5F, 1.0F}; // the top-right corner goes up and out
+    CHECK(deform.offsets.size() == deform.cornerCount());
+    CHECK(deform.cornerCount() == 6);
+
+    const RenderExtraction& extraction = extract(scene);
+    CHECK(extraction.packet.sprites.empty()); // drawn as a mesh, not a quad
+    REQUIRE(extraction.packet.meshes.size() == 1);
+    const renderer::MeshDrawItem& mesh = extraction.packet.meshes[0];
+    CHECK(mesh.vertexCount == 6);
+    CHECK(mesh.indexCount == 12);
+    CHECK(mesh.layer == 3);
+    CHECK(mesh.texture == testTexture().get().handle());
+    const std::span<const renderer::SpriteVertex> vertices(extraction.packet.meshVertices);
+    CHECK(vertices[0].position == Vec3{-1.0F, 1.0F, 0.0F}); // top left
+    CHECK(vertices[1].position == Vec3{1.0F, 1.0F, 0.0F});  // top middle
+    CHECK(vertices[2].position == Vec3{3.5F, 2.0F, 0.0F});  // top right, moved
+    CHECK(vertices[5].position == Vec3{3.0F, -1.0F, 0.0F}); // bottom right
+    CHECK(vertices[0].uv == Vec2{0.0F, 0.5F});
+    CHECK(vertices[5].uv == Vec2{0.5F, 1.0F});
+    CHECK(vertices[3].color == std::array<u8, 4>{255, 0, 0, 255});
+    // The first cell as a sprite's quad: top left, bottom left, bottom right, top left, bottom right, top
+    // right.
+    const std::span<const u32> indices(extraction.packet.meshIndices);
+    CHECK(std::vector<u32>(indices.begin(), indices.begin() + 6) == std::vector<u32>{0, 3, 4, 0, 4, 1});
+    for (const u32 index : indices) {
+        CHECK(index < mesh.vertexCount);
+    }
+}
+
+TEST_CASE("Render extraction: a deformed sprite off every view is culled, and a grid of no cells has one",
+          "[scene][render][deform]") {
+    Scene scene("deform");
+    addCamera(scene);
+    const ecs::Entity away = addSprite(scene, {40.0F, 0.0F, 0.0F});
+    scene.add<SpriteDeform>(away, SpriteDeform{.columns = 3, .rows = 3});
+    // Its offset brings it into view: the moved corners count.
+    const ecs::Entity reaching = addSprite(scene, {12.0F, 0.0F, 0.0F}, {.size = {1.0F, 1.0F}});
+    SpriteDeform& reach = scene.add<SpriteDeform>(reaching, SpriteDeform{.columns = 1, .rows = 1});
+    reach.offset(0, 1) = {-4.0F, 0.0F};
+    const ecs::Entity flat = addSprite(scene, Vec3{0.0F});
+    scene.add<SpriteDeform>(flat, SpriteDeform{.columns = 0, .rows = 0});
+
+    const RenderExtraction& extraction = extract(scene);
+    CHECK(extraction.culledSprites == 1);
+    REQUIRE(extraction.packet.meshes.size() == 2);
+    CHECK(extraction.packet.meshes[0].vertexCount + extraction.packet.meshes[1].vertexCount == 8);
+    CHECK(extraction.packet.meshVertices.size() == 8); // nothing is left of the culled one
+}
+
+TEST_CASE("Render extraction: steady deformed sprites allocate nothing",
+          "[scene][render][deform][allocation]") {
+    Scene scene("deform");
+    addCamera(scene);
+    for (u32 i = 0; i < 100; ++i) {
+        const ecs::Entity entity = addSprite(scene, {static_cast<f32>(i % 10) - 5.0F, 0.0F, 0.0F});
+        scene.add<SpriteDeform>(entity, SpriteDeform{.columns = 4, .rows = 4}).offset(4, 4) = {0.1F, 0.1F};
+    }
+    RenderExtraction& extraction = extract(scene);
+    extract(scene);
+    REQUIRE(extraction.packet.meshes.size() == 100);
+    u64 allocations = 0;
+    {
+        const test::AllocationCounter counter;
+        scene.run(ecs::Phase::Extract);
+        allocations = counter.count();
+    }
+    CHECK(allocations == 0);
 }
