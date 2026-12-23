@@ -87,10 +87,12 @@ public:
     /// memory like render(): call one of the two per frame, not both. Passes see an empty FramePacket.
     void renderOverlays(const FrameTarget& output, rhi::CommandList& commands);
 
+    /// What the last frame drew, for counters and tests.
     [[nodiscard]] const RendererStats& stats() const noexcept { return m_stats; }
 
     /// Changes how the scene target is sized and presented, from the next render().
     void setSceneTarget(const SceneTargetConfig& config);
+    /// How the scene target is sized and presented.
     [[nodiscard]] const SceneTargetConfig& sceneTarget() const noexcept { return m_sceneConfig; }
     /// The size of the main scene target for an output of `outputSize` pixels: what cameras of the scene
     /// target see.

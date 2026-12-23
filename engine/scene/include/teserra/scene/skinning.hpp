@@ -50,7 +50,8 @@ struct SkinnedMeshRenderer {
     renderer::SpriteBlend blend = renderer::SpriteBlend::Alpha;
     /// Higher layers draw over lower ones, as for sprites.
     i16 layer = 0;
-    /// Orders the model among the sprites of its layer: higher values draw later, on top.
+    /// Orders the model among the sprites of its layer: higher values draw later, on top. A YSort on the
+    /// entity sets it from the entity's height instead.
     f32 sortDepth = 0.0F;
     /// Hidden models are not drawn.
     bool visible = true;

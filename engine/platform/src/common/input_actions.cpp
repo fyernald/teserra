@@ -246,7 +246,7 @@ ButtonBehavior InputActions::behavior(ActionId id) const {
 }
 
 void InputActions::update(const Input& input, f32 deltaSeconds) {
-    const std::optional<u32> pad = m_gamepad ? m_gamepad : input.firstGamepad();
+    const std::optional<u32> pad = activeGamepad(input);
     for (Action& action : m_actions) {
         const ActionDefinition& definition = action.definition;
         ActionState next;
@@ -315,6 +315,35 @@ void InputActions::update(const Input& input, f32 deltaSeconds) {
     }
 }
 
+std::optional<u32> InputActions::activeGamepad(const Input& input) const noexcept {
+    return m_gamepad ? m_gamepad : input.firstGamepad();
+}
+
+std::optional<ActionSource> InputActions::sourceFor(ActionId id, InputDevice device) const {
+    const ActionDefinition& definition = at(id).definition;
+    if (definition.kind != ActionKind::Button) {
+        return std::nullopt;
+    }
+    const auto found = std::ranges::find_if(definition.buttons, [device](const ActionSource& source) {
+        const bool gamepadSource =
+            std::holds_alternative<GamepadButton>(source) || std::holds_alternative<AxisHalf>(source);
+        return gamepadSource == (device == InputDevice::Gamepad);
+    });
+    if (found == definition.buttons.end()) {
+        return std::nullopt;
+    }
+    return *found;
+}
+
+std::string InputActions::prompt(ActionId id, const Input& input) const {
+    const std::optional<ActionSource> source = sourceFor(id, m_lastDevice);
+    if (!source) {
+        return {};
+    }
+    const std::optional<u32> pad = activeGamepad(input);
+    return promptLabel(*source, pad ? input.gamepadKind(*pad) : GamepadKind::Generic);
+}
+
 std::optional<ActionSource> captureSource(const Input& input) {
     for (usize index = 1; index < kKeyCount; ++index) {
         if (input.wasPressed(static_cast<Key>(index))) {
@@ -355,6 +384,17 @@ std::string describe(const ActionSource& source) {
                           },
                       },
                       source);
+}
+
+std::string promptLabel(const ActionSource& source, GamepadKind kind) {
+    if (const auto* button = std::get_if<GamepadButton>(&source)) {
+        return std::string(gamepadButtonLabel(*button, kind));
+    }
+    if (const auto* half = std::get_if<AxisHalf>(&source)) {
+        return std::string(gamepadAxisLabel(half->axis, half->positive, kind));
+    }
+    // Keys and mouse buttons read the same everywhere.
+    return describe(source);
 }
 
 } // namespace teserra::platform

@@ -38,22 +38,34 @@ namespace teserra {
 
 /// Engine names for glm types (ADR-0008): code uses these, never glm:: directly.
 using Vec2 = glm::vec2;
+/// A vector of three floats.
 using Vec3 = glm::vec3;
+/// A vector of four floats.
 using Vec4 = glm::vec4;
+/// A vector of two signed 32-bit integers.
 using IVec2 = glm::ivec2;
+/// A vector of two unsigned 32-bit integers, such as a size in pixels.
 using UVec2 = glm::uvec2;
+/// A 3x3 matrix of floats, stored column by column.
 using Mat3 = glm::mat3;
+/// A 4x4 matrix of floats, stored column by column.
 using Mat4 = glm::mat4;
+/// A rotation as a unit quaternion.
 using Quat = glm::quat;
 
 /// Linear RGBA color, components normally in [0, 1]. sRGB conversion is the renderer's job. Laid out as
 /// four floats, so it can be copied into GPU-visible structs.
 struct Color {
+    /// The red component.
     f32 r = 0.0F;
+    /// The green component.
     f32 g = 0.0F;
+    /// The blue component.
     f32 b = 0.0F;
+    /// The opacity: 1 is opaque, 0 is transparent.
     f32 a = 1.0F;
 
+    /// Whether every component is equal.
     friend constexpr bool operator==(const Color&, const Color&) = default;
 };
 static_assert(sizeof(Color) == 4 * sizeof(f32), "Color must stay four tightly packed floats");
@@ -61,18 +73,24 @@ static_assert(sizeof(Color) == 4 * sizeof(f32), "Color must stay four tightly pa
 /// Axis-aligned rectangle in 2D pixel or texture space: `position` is the top-left corner (ADR-0024: top-
 /// left origin for render targets, viewports and UVs), `size` extends right and down.
 struct Rect {
+    /// The top-left corner.
     Vec2 position{0.0F};
+    /// The width and height; the rectangle extends right and down from `position`.
     Vec2 size{0.0F};
 
+    /// Whether the position and the size are equal.
     friend bool operator==(const Rect&, const Rect&) = default;
 };
 
 /// Axis-aligned bounding box in world space, inclusive of its faces. A 2D box is an Aabb with
 /// min.z == max.z. Valid when min <= max on every axis.
 struct Aabb {
+    /// The corner with the smallest coordinates.
     Vec3 min{0.0F};
+    /// The corner with the largest coordinates.
     Vec3 max{0.0F};
 
+    /// Whether both corners are equal.
     friend bool operator==(const Aabb&, const Aabb&) = default;
 };
 
@@ -84,9 +102,11 @@ namespace math {
 [[nodiscard]] inline f32 dot(const Vec2& a, const Vec2& b) noexcept {
     return glm::dot(a, b);
 }
+/// The dot product of the 3D vectors `a` and `b`.
 [[nodiscard]] inline f32 dot(const Vec3& a, const Vec3& b) noexcept {
     return glm::dot(a, b);
 }
+/// The dot product of the 4D vectors `a` and `b`.
 [[nodiscard]] inline f32 dot(const Vec4& a, const Vec4& b) noexcept {
     return glm::dot(a, b);
 }
@@ -100,6 +120,7 @@ namespace math {
 [[nodiscard]] inline f32 length(const Vec2& v) noexcept {
     return glm::length(v);
 }
+/// The Euclidean length of the 3D vector `v`.
 [[nodiscard]] inline f32 length(const Vec3& v) noexcept {
     return glm::length(v);
 }
@@ -108,12 +129,15 @@ namespace math {
 [[nodiscard]] inline Vec2 normalize(const Vec2& v) noexcept {
     return glm::normalize(v);
 }
+/// Unit vector in the direction of the 3D vector `v`, which must not be zero.
 [[nodiscard]] inline Vec3 normalize(const Vec3& v) noexcept {
     return glm::normalize(v);
 }
+/// Unit vector in the direction of the 4D vector `v`, which must not be zero.
 [[nodiscard]] inline Vec4 normalize(const Vec4& v) noexcept {
     return glm::normalize(v);
 }
+/// The quaternion `q` scaled to unit length, which must not be zero.
 [[nodiscard]] inline Quat normalize(const Quat& q) noexcept {
     return glm::normalize(q);
 }
@@ -124,6 +148,7 @@ template <typename T>
     return a + (b - a) * t;
 }
 
+/// Blends `a` toward `b` by `t` on every component, alpha included; `t` is not clamped.
 [[nodiscard]] inline Color lerp(const Color& a, const Color& b, f32 t) noexcept {
     return {lerp(a.r, b.r, t), lerp(a.g, b.g, t), lerp(a.b, b.b, t), lerp(a.a, b.a, t)};
 }
@@ -164,6 +189,7 @@ template <typename T>
 [[nodiscard]] inline Mat4 inverse(const Mat4& m) noexcept {
     return glm::inverse(m);
 }
+/// Inverse of an invertible 3x3 matrix (the result is undefined for singular matrices).
 [[nodiscard]] inline Mat3 inverse(const Mat3& m) noexcept {
     return glm::inverse(m);
 }

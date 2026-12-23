@@ -34,8 +34,11 @@ enum class PassResource : u8 {
 
 /// The textures of a frame resource.
 struct FrameTarget {
+    /// The color texture.
     rhi::TextureHandle texture{};
+    /// The format of the color texture.
     rhi::Format format = rhi::Format::Undefined;
+    /// The size in texels.
     UVec2 size{0U};
     /// The depth attachment that goes with `texture`; null without one.
     rhi::TextureHandle depthTexture{};
@@ -53,15 +56,18 @@ class PassBuilder {
 public:
     /// Declares that the pass reads, or writes, `resource`.
     void reads(PassResource resource) noexcept { m_reads |= bit(resource); }
+    /// Declares that the pass writes `resource`.
     void writes(PassResource resource) noexcept { m_writes |= bit(resource); }
 
     /// What the pass declared: reads, writes, or either.
     [[nodiscard]] bool readsResource(PassResource resource) const noexcept {
         return (m_reads & bit(resource)) != 0;
     }
+    /// Whether the pass declared that it writes `resource`.
     [[nodiscard]] bool writesResource(PassResource resource) const noexcept {
         return (m_writes & bit(resource)) != 0;
     }
+    /// Whether the pass declared that it reads or writes `resource`.
     [[nodiscard]] bool usesResource(PassResource resource) const noexcept {
         return readsResource(resource) || writesResource(resource);
     }
@@ -86,6 +92,7 @@ public:
     [[nodiscard]] UploadRing& uploads() const noexcept { return *m_uploads; }
     /// The frame's views, sorted by RenderView::order.
     [[nodiscard]] std::span<const RenderView> views() const noexcept { return m_views; }
+    /// The device's frame slot, which the frame's per-slot GPU objects are indexed by.
     [[nodiscard]] u32 frameSlot() const noexcept { return m_device->frameSlot(); }
     /// The textures of `resource`. Asserts that the pass declared it in declare().
     [[nodiscard]] const FrameTarget& target(PassResource resource) const;

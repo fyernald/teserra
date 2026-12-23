@@ -27,6 +27,7 @@ enum class VertexStepRate : u8 {
 struct VertexBufferLayout {
     /// Bytes between consecutive elements.
     u32 stride = 0;
+    /// Whether the buffer advances for every vertex or for every instance.
     VertexStepRate stepRate = VertexStepRate::PerVertex;
 };
 
@@ -36,6 +37,7 @@ struct VertexAttribute {
     u32 location = 0;
     /// Index into GraphicsPipelineDesc::vertexBuffers.
     u32 bufferIndex = 0;
+    /// The type of the input in the shader.
     VertexFormat format = VertexFormat::Float;
     /// Byte offset within an element of the buffer.
     u32 offset = 0;
@@ -71,7 +73,9 @@ enum class FillMode : u8 {
 
 /// Depth offset applied to rasterized fragments, e.g. against shadow acne.
 struct DepthBias {
+    /// A bias that is the same for every fragment, in units of the smallest depth difference.
     f32 constantFactor = 0.0F;
+    /// A bias that grows with the slope of the triangle.
     f32 slopeFactor = 0.0F;
     /// Largest absolute bias; 0 for no clamp.
     f32 clamp = 0.0F;
@@ -79,15 +83,21 @@ struct DepthBias {
 
 /// How triangles become fragments: culling, winding, fill and depth bias.
 struct RasterState {
+    /// Which faces are discarded.
     CullMode cullMode = CullMode::None;
+    /// The winding of the faces that count as front.
     FrontFace frontFace = FrontFace::CounterClockwise;
+    /// Whether triangles are filled or drawn as outlines.
     FillMode fillMode = FillMode::Fill;
+    /// The depth offset.
     DepthBias depthBias{};
 };
 
 /// Depth test and write. Stencil state is future work and will be added here.
 struct DepthStencilState {
+    /// Whether fragments are compared with the stored depth.
     bool depthTest = false;
+    /// Whether passing fragments write their depth.
     bool depthWrite = false;
     /// Passes when it compares the fragment's depth with the stored one as true. Depth is 0 (near) to 1
     /// (far).
@@ -130,13 +140,21 @@ TESERRA_FLAGS(ColorWriteMask)
 
 /// Blending of one color target. Disabled blending writes the source color.
 struct BlendState {
+    /// Whether blending is on; off writes the source color.
     bool enabled = false;
+    /// The multiplier of the source color.
     BlendFactor srcColor = BlendFactor::One;
+    /// The multiplier of the stored color.
     BlendFactor dstColor = BlendFactor::Zero;
+    /// How the color of the source and the stored one are combined.
     BlendOp colorOp = BlendOp::Add;
+    /// The multiplier of the source alpha.
     BlendFactor srcAlpha = BlendFactor::One;
+    /// The multiplier of the stored alpha.
     BlendFactor dstAlpha = BlendFactor::Zero;
+    /// How the alpha of the source and the stored one are combined.
     BlendOp alphaOp = BlendOp::Add;
+    /// Which color components are written.
     ColorWriteMask writeMask = ColorWriteMask::All;
 };
 
@@ -146,25 +164,33 @@ struct RenderTargetLayout {
     std::array<Format, kMaxColorAttachments> colorFormats{};
     /// Format::Undefined without a depth-stencil attachment.
     Format depthStencilFormat = Format::Undefined;
+    /// The samples per pixel of the targets.
     u32 sampleCount = 1;
 };
 
 /// Creation parameters of a graphics pipeline.
 struct GraphicsPipelineDesc {
+    /// The vertex shader module.
     ShaderModuleHandle vertexShader{};
+    /// The fragment shader module.
     ShaderModuleHandle fragmentShader{};
     /// Bind group layouts the shaders use (iteration 6); null for shaders without resources.
     PipelineLayoutHandle layout{};
     /// Indexed by VertexAttribute::bufferIndex and by the draw's vertex buffer slot. Only read during
     /// creation, like vertexAttributes.
     std::span<const VertexBufferLayout> vertexBuffers{};
+    /// The vertex shader inputs, read during creation.
     std::span<const VertexAttribute> vertexAttributes{};
+    /// How vertices are assembled into primitives.
     PrimitiveTopology topology = PrimitiveTopology::TriangleList;
+    /// Culling, winding, fill and depth bias.
     RasterState raster{};
+    /// Depth test and write.
     DepthStencilState depthStencil{};
     /// Indexed like targets.colorFormats. A C array, like RenderPassDesc::colorAttachments, so that
     /// `.colorBlend = {{.enabled = true, ...}}` needs no third pair of braces.
     BlendState colorBlend[kMaxColorAttachments]{}; // NOLINT(modernize-avoid-c-arrays)
+    /// The formats of the targets the pipeline draws into.
     RenderTargetLayout targets{};
     /// Shown by graphics debuggers and in validation messages.
     std::string_view debugName{};

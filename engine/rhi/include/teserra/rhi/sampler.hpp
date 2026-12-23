@@ -40,11 +40,17 @@ enum class CompareOp : u8 {
 
 /// Creation parameters of a sampler.
 struct SamplerDesc {
+    /// How texels are mixed when the texture is shrunk.
     Filter minFilter = Filter::Linear;
+    /// How texels are mixed when the texture is enlarged.
     Filter magFilter = Filter::Linear;
+    /// Whether mip levels are mixed or the nearest one is used.
     MipmapMode mipmapMode = MipmapMode::Linear;
+    /// What happens to coordinates outside 0 to 1 along U.
     AddressMode addressU = AddressMode::ClampToEdge;
+    /// What happens to coordinates outside 0 to 1 along V.
     AddressMode addressV = AddressMode::ClampToEdge;
+    /// What happens to coordinates outside 0 to 1 along W.
     AddressMode addressW = AddressMode::ClampToEdge;
     /// 1 disables anisotropic filtering; values above DeviceLimits::maxSamplerAnisotropy are clamped.
     f32 maxAnisotropy = 1.0F;

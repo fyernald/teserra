@@ -41,34 +41,43 @@ enum class UiButtonState : u8 {
 /// once. Its SpriteRenderer, if any, takes the tint of its state. It takes the mouse without
 /// UiRect::blocksInput.
 struct UiButton {
+    /// Whether the button ignores the mouse and confirm; it shows `disabledColor`.
     bool disabled = false;
+    /// The tint of the sprite while the button is idle.
     Color normal{.r = 0.75F, .g = 0.75F, .b = 0.75F, .a = 1.0F};
+    /// The tint while the mouse is over the button.
     Color hovered{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    /// The tint while the button is pressed.
     Color pressed{.r = 0.5F, .g = 0.5F, .b = 0.5F, .a = 1.0F};
+    /// The tint while the button has the focus.
     Color focused{.r = 1.0F, .g = 0.92F, .b = 0.7F, .a = 1.0F};
+    /// The tint of a disabled button.
     Color disabledColor{.r = 0.35F, .g = 0.35F, .b = 0.35F, .a = 1.0F};
     /// Set by the widget system.
     UiButtonState state = UiButtonState::Normal;
 };
 
-/// A button was clicked.
 /// A switch that each click or confirm of its button flips (#710, docs/architecture/ecs.md#ui-toggles): a
 /// checkbox, a toggle, an option of a group. Needs a UiButton on the same entity. While on, its sprite is
 /// also tinted by `onColor` (multiplied with the button's state color), which a checkbox shows as a mark.
 struct UiToggle {
+    /// Whether the switch is on.
     bool on = false;
+    /// The tint the sprite is multiplied with while the switch is on.
     Color onColor{.r = 0.6F, .g = 1.0F, .b = 0.6F, .a = 1.0F};
 };
 
 /// Toggles of the same non-zero group id act as radio buttons: turning one on turns the others of the group
 /// off, and a click on the one that is on does nothing, so exactly one stays on.
 struct UiToggleGroup {
+    /// The group id; 0 is no group.
     u32 group = 0;
 };
 
 /// The index of a tab, on the toggle that is its button (with a UiToggle and a UiToggleGroup: the group id is
 /// the tab bar's, so exactly one tab is on).
 struct UiTabIndex {
+    /// The tab's index, which a UiTabPanel of the same group names.
     u32 index = 0;
 };
 
@@ -78,6 +87,7 @@ struct UiTabIndex {
 struct UiTabPanel {
     /// The UiToggleGroup id of the tab bar.
     u32 group = 0;
+    /// The UiTabIndex of the tab that shows this page.
     u32 index = 0;
 };
 
@@ -221,12 +231,15 @@ struct UiDragCancelled {
 /// byte offsets on code point boundaries. The entity's Text shows `text`, or `placeholder` while it is empty
 /// and not focused.
 struct UiTextInput {
+    /// The text the player typed.
     std::string text{};
     /// The caret, and the other end of the selection (equal when nothing is selected).
     usize cursor = 0;
+    /// The other end of the selection.
     usize anchor = 0;
     /// The most code points `text` may hold; 0 for no limit.
     u32 maxChars = 0;
+    /// What the Text shows while `text` is empty and the field has no focus.
     std::string placeholder{};
 };
 
@@ -276,39 +289,50 @@ struct UiTextFitScratch {
 
 /// Sent when the text of an input changed.
 struct UiTextChanged {
+    /// The input.
     ecs::Entity entity{};
 };
 
 /// Sent when Enter is pressed in a focused input (the UiScreen's confirm).
 struct UiTextSubmitted {
+    /// The input.
     ecs::Entity entity{};
 };
 
 /// Sent when a toggle changes: by a click or confirm, or because another of its group was turned on.
 struct UiToggled {
+    /// The toggle.
     ecs::Entity entity{};
+    /// Whether it is on now.
     bool on = false;
 };
 
+/// Sent when a button was clicked: pressed and released on it, or confirmed while it had the focus.
 struct UiClicked {
+    /// The button.
     ecs::Entity entity{};
 };
 
 /// A value from 0 to 1 set with the mouse (drag) or, while focused, with left and right. Needs a UiButton on
 /// the same entity for focus. Its filled part is drawn with the SpriteRenderer's texture tinted `fill`.
 struct UiSlider {
+    /// The value, from 0 to 1.
     f32 value = 0.5F;
     /// What one press of left or right changes.
     f32 step = 0.1F;
+    /// The tint of the filled part.
     Color fill{.r = 1.0F, .g = 0.75F, .b = 0.3F, .a = 1.0F};
 };
 
 /// A slider's value changed.
 struct UiValueChanged {
+    /// The slider.
     ecs::Entity entity{};
+    /// The new value.
     f32 value = 0.0F;
 };
 
+/// The direction a UiProgressBar fills in.
 enum class UiFillDirection : u8 {
     LeftToRight,
     RightToLeft,
@@ -320,14 +344,19 @@ enum class UiFillDirection : u8 {
 struct UiProgressBar {
     /// 0 to 1.
     f32 value = 1.0F;
+    /// The color of the filled part.
     Color fill{.r = 0.9F, .g = 0.2F, .b = 0.2F, .a = 1.0F};
+    /// The color of the trail.
     Color trailColor{.r = 1.0F, .g = 0.85F, .b = 0.6F, .a = 1.0F};
+    /// The direction the bar fills in.
     UiFillDirection direction = UiFillDirection::LeftToRight;
     /// Seconds the trail holds after a drop, and how much of the bar it then loses per second.
     f32 trailDelay = 0.35F;
+    /// How much of the bar the trail loses per second, once it moves.
     f32 trailSpeed = 0.8F;
     /// Set by the widget system.
     f32 trail = 1.0F;
+    /// The seconds left before the trail starts to move.
     f32 hold = 0.0F;
 };
 
@@ -382,6 +411,7 @@ struct UiDragState {
 /// The button the keyboard and gamepad act on, a resource of every Scene. Moved by navigation and by the
 /// mouse entering a button; set it to choose where a menu starts.
 struct UiFocus {
+    /// The focused button, or a null entity.
     ecs::Entity focused{};
 };
 
@@ -391,15 +421,22 @@ struct UiWidgetState {
     ecs::Entity hovered{}; ///< what the mouse was over last frame
     /// This frame's buttons that can take the focus, for navigation.
     struct Candidate {
+        /// The button.
         ecs::Entity entity{};
+        /// The center of its rect, in UI units.
         Vec2 center{0.0F};
     };
+    /// The candidates, for navigation.
     std::vector<Candidate> candidates;
 };
 
+/// The name the widget system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiWidgetSystemName = "teserra.ui_widgets";
+/// The name the progress system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiProgressSystemName = "teserra.ui_progress";
+/// The name the text input system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiTextInputSystemName = "teserra.ui_text_input";
+/// The name the tab system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiTabSystemName = "teserra.ui_tabs";
 /// The name the dropdown system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiDropdownSystemName = "teserra.ui_dropdowns";
@@ -456,6 +493,7 @@ void uiDragSystem(ecs::SystemContext& context);
 /// The byte offset of the code point boundary before `index` in `text` (0 at the start) and the one after it
 /// (the size at the end): what the caret moves by. Bytes that are not UTF-8 count as one code point each.
 [[nodiscard]] usize previousCodePoint(std::string_view text, usize index) noexcept;
+/// The offset of the next code point boundary after `index`; see previousCodePoint().
 [[nodiscard]] usize nextCodePoint(std::string_view text, usize index) noexcept;
 /// How many code points `text` holds.
 [[nodiscard]] usize codePointCount(std::string_view text) noexcept;

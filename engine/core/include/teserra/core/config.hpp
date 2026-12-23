@@ -37,8 +37,10 @@
 // which consumers of the engine may not pass, so prefer _MSVC_LANG there.
 
 #if defined(_MSVC_LANG)
+/// The C++ standard the code is compiled as, in the form of `__cplusplus` (202002L for C++20).
 #define TESERRA_CPLUSPLUS _MSVC_LANG
 #else
+/// The C++ standard the code is compiled as, in the form of `__cplusplus` (202002L for C++20).
 #define TESERRA_CPLUSPLUS __cplusplus
 #endif
 
@@ -50,7 +52,9 @@
 // configuration), 0 otherwise. It can be used both in #if and as a constant expression.
 
 #if defined(NDEBUG)
+/// 1 in a Debug configuration (`NDEBUG` is not defined) and 0 otherwise; usable in `#if` and as a constant.
 #define TESERRA_DEBUG_BUILD 0
 #else
+/// 1 in a Debug configuration (`NDEBUG` is not defined) and 0 otherwise; usable in `#if` and as a constant.
 #define TESERRA_DEBUG_BUILD 1
 #endif
