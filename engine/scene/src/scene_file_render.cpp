@@ -755,6 +755,9 @@ struct SceneCodec<LineRenderer> {
     static constexpr auto kEndColor = Plain<E, Color>{"endColor", &E::endColor};
     static constexpr auto kClosed = Plain<E, bool>{"closed", &E::closed};
     static constexpr auto kMiterLimit = Plain<E, f32>{"miterLimit", &E::miterLimit};
+    static constexpr auto kDash = Plain<E, f32>{"dash", &E::dash};
+    static constexpr auto kGap = Plain<E, f32>{"gap", &E::gap};
+    static constexpr auto kDashOffset = Plain<E, f32>{"dashOffset", &E::dashOffset};
     static constexpr auto kLayer = Plain<E, i16>{"layer", &E::layer};
     static constexpr auto kSortDepth = Plain<E, f32>{"sortDepth", &E::sortDepth};
     static constexpr auto kVisible = Plain<E, bool>{"visible", &E::visible};
@@ -766,8 +769,8 @@ struct SceneCodec<LineRenderer> {
         putEnum(json, "cap", value.cap, defaults.cap, kLineCapNames);
         putEnum(json, "textureMode", value.textureMode, defaults.textureMode, kLineTextureNames);
         putEnum(json, "blend", value.blend, defaults.blend, kBlendNames);
-        putPlain(json, value, defaults, kWidth, kEndWidth, kColor, kEndColor, kClosed, kMiterLimit, kLayer,
-                 kSortDepth, kVisible);
+        putPlain(json, value, defaults, kWidth, kEndWidth, kColor, kEndColor, kClosed, kMiterLimit, kDash,
+                 kGap, kDashOffset, kLayer, kSortDepth, kVisible);
     }
 
     static SceneMember read(std::string_view member, const JsonValue& value, E& target,
@@ -791,7 +794,7 @@ struct SceneCodec<LineRenderer> {
             return result(getEnum(value, target.blend, kBlendNames));
         }
         return getPlain(member, value, target, kWidth, kEndWidth, kColor, kEndColor, kClosed, kMiterLimit,
-                        kLayer, kSortDepth, kVisible);
+                        kDash, kGap, kDashOffset, kLayer, kSortDepth, kVisible);
     }
 };
 
@@ -802,12 +805,16 @@ struct SceneCodec<PolygonRenderer> {
     static constexpr auto kLayer = Plain<E, i16>{"layer", &E::layer};
     static constexpr auto kSortDepth = Plain<E, f32>{"sortDepth", &E::sortDepth};
     static constexpr auto kVisible = Plain<E, bool>{"visible", &E::visible};
+    static constexpr auto kOutlineWidth = Plain<E, f32>{"outlineWidth", &E::outlineWidth};
+    static constexpr auto kOutlineColor = Plain<E, Color>{"outlineColor", &E::outlineColor};
 
     static void write(JsonWriter& json, const E& value, const E& defaults, const SceneWriteContext& context) {
         putPoints(json, "points", value.points);
         putAsset(json, "texture", value.texture, context);
+        putAsset(json, "outlineTexture", value.outlineTexture, context);
         putEnum(json, "blend", value.blend, defaults.blend, kBlendNames);
-        putPlain(json, value, defaults, kColor, kLayer, kSortDepth, kVisible);
+        putEnum(json, "outlineJoin", value.outlineJoin, defaults.outlineJoin, kLineJoinNames);
+        putPlain(json, value, defaults, kColor, kLayer, kSortDepth, kVisible, kOutlineWidth, kOutlineColor);
     }
 
     static SceneMember read(std::string_view member, const JsonValue& value, E& target,
@@ -818,10 +825,17 @@ struct SceneCodec<PolygonRenderer> {
         if (member == "texture") {
             return getAsset(value, target.texture, context);
         }
+        if (member == "outlineTexture") {
+            return getAsset(value, target.outlineTexture, context);
+        }
         if (member == "blend") {
             return result(getEnum(value, target.blend, kBlendNames));
         }
-        return getPlain(member, value, target, kColor, kLayer, kSortDepth, kVisible);
+        if (member == "outlineJoin") {
+            return result(getEnum(value, target.outlineJoin, kLineJoinNames));
+        }
+        return getPlain(member, value, target, kColor, kLayer, kSortDepth, kVisible, kOutlineWidth,
+                        kOutlineColor);
     }
 };
 

@@ -100,6 +100,8 @@ struct RenderExtraction {
     std::vector<Mat4> skinMatrices;
     /// The points of the line or trail being drawn (shapeExtractionSystem()); reused.
     std::vector<StrokePoint> strokePoints;
+    /// The points of the dash being drawn; reused.
+    std::vector<StrokePoint> dashPoints;
 };
 
 /// `world` moved so that its translation's x and y are whole multiples of 1 / pixelsPerUnit.
