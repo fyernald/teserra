@@ -24,8 +24,8 @@
 #include <teserra/core/result.hpp>
 #include <teserra/core/types.hpp>
 #include <teserra/scene/behavior_tree.hpp>
+#include <teserra/scene/named_functions.hpp>
 
-#include <map>
 #include <string>
 #include <string_view>
 
@@ -52,9 +52,9 @@ public:
     [[nodiscard]] BtScore score(std::string_view name) const;
 
 private:
-    std::map<std::string, BtAction, std::less<>> m_actions;
-    std::map<std::string, BtCondition, std::less<>> m_conditions;
-    std::map<std::string, BtScore, std::less<>> m_scores;
+    NamedFunctions<BtAction> m_actions;
+    NamedFunctions<BtCondition> m_conditions;
+    NamedFunctions<BtScore> m_scores;
 };
 
 /// Reads a tree file. Errors, with the path of the node (`root.children[1].child`): not a JSON object of
