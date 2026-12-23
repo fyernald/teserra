@@ -44,6 +44,19 @@ rhi::Viewport viewportOf(const RenderView& view, UVec2 targetSize) noexcept {
     return {.x = position.x, .y = position.y, .width = extent.x, .height = extent.y};
 }
 
+// The RHI's name for `wrap`.
+[[nodiscard]] constexpr rhi::AddressMode addressMode(assets::TextureWrap wrap) noexcept {
+    switch (wrap) {
+        case assets::TextureWrap::Repeat:
+            return rhi::AddressMode::Repeat;
+        case assets::TextureWrap::Mirror:
+            return rhi::AddressMode::MirroredRepeat;
+        case assets::TextureWrap::Clamp:
+            break;
+    }
+    return rhi::AddressMode::ClampToEdge;
+}
+
 } // namespace
 
 void SpritePass::Bound::bindVertices(rhi::CommandList& commands, rhi::BufferHandle buffer, u64 offset) {
@@ -106,14 +119,12 @@ Result<std::unique_ptr<SpritePass>> SpritePass::create(rhi::Device& device,
     const std::array groups{frameLayout, rhi::BindGroupLayoutHandle{}, pass->m_materialLayout};
     TESERRA_TRY_ASSIGN(pass->m_pipelineLayout,
                        device.createPipelineLayout({.groups = groups, .debugName = "Sprites"}));
-    TESERRA_TRY_ASSIGN(pass->m_sampler, device.createSampler({.minFilter = config.filter,
-                                                              .magFilter = config.filter,
-                                                              .mipmapMode = rhi::MipmapMode::Nearest,
-                                                              .debugName = "Sprites"}));
-    TESERRA_TRY_ASSIGN(pass->m_tilemapSampler, device.createSampler({.minFilter = config.tilemapFilter,
-                                                                     .magFilter = config.tilemapFilter,
-                                                                     .mipmapMode = rhi::MipmapMode::Nearest,
-                                                                     .debugName = "Tilemap chunks"}));
+    // The samplers of textures that keep the pass's filters; others are made when a texture asks for them.
+    pass->m_config = config;
+    TESERRA_TRY(pass->createSampler(config.filter, assets::TextureWrap::Clamp));
+    if (config.tilemapFilter != config.filter) {
+        TESERRA_TRY(pass->createSampler(config.tilemapFilter, assets::TextureWrap::Clamp));
+    }
 
     // The quad pattern of every sprite a batch may hold; draws pick theirs with a vertex offset.
     std::vector<u16> indices;
@@ -146,8 +157,9 @@ SpritePass::~SpritePass() {
         m_device.destroy(pipeline.pipeline);
     }
     m_device.destroy(m_indices);
-    m_device.destroy(m_sampler);
-    m_device.destroy(m_tilemapSampler);
+    for (const Sampler& sampler : m_samplers) {
+        m_device.destroy(sampler.sampler);
+    }
     for (const MaterialPipelineLayout& layout : m_materialPipelineLayouts) {
         m_device.destroy(layout.layout);
     }
@@ -198,7 +210,8 @@ rhi::PipelineLayoutHandle SpritePass::materialPipelineLayout(rhi::BindGroupLayou
 
 bool SpritePass::bindMaterialDraw(rhi::CommandList& commands, Bound& bound, const FrameTarget& target,
                                   const MaterialInstance& instance, rhi::TextureHandle texture,
-                                  rhi::BufferHandle vertices, u64 vertexOffset) {
+                                  const assets::TextureSampling& sampling, rhi::BufferHandle vertices,
+                                  u64 vertexOffset) {
     const Material& material = instance.material();
     if (!material.layout().empty() && instance.group().isNull()) {
         return false; // a texture slot without a texture
@@ -217,7 +230,7 @@ bool SpritePass::bindMaterialDraw(rhi::CommandList& commands, Bound& bound, cons
                                  .colorFormat = target.format,
                                  .depthFormat = target.depthFormat},
                                 material.name());
-    const rhi::BindGroupHandle drawGroup = textureGroup(texture, GroupKind::Draw);
+    const rhi::BindGroupHandle drawGroup = textureGroup(texture, GroupKind::Draw, sampling);
     if (drawPipeline.isNull() || drawGroup.isNull()) {
         return false; // logged when creation failed
     }
@@ -270,17 +283,60 @@ rhi::GraphicsPipelineHandle SpritePass::pipeline(const FrameTarget& target, Spri
     return handle;
 }
 
-rhi::BindGroupHandle SpritePass::textureGroup(rhi::TextureHandle texture, GroupKind kind) {
+Result<rhi::SamplerHandle> SpritePass::createSampler(rhi::Filter filter, assets::TextureWrap wrap) {
+    const rhi::AddressMode address = addressMode(wrap);
+    TESERRA_TRY_ASSIGN(const rhi::SamplerHandle created,
+                       m_device.createSampler({.minFilter = filter,
+                                               .magFilter = filter,
+                                               .mipmapMode = rhi::MipmapMode::Nearest,
+                                               .addressU = address,
+                                               .addressV = address,
+                                               .debugName = "Sprite texture"}));
+    m_samplers.push_back({.filter = filter, .wrap = wrap, .sampler = created});
+    return created;
+}
+
+rhi::SamplerHandle SpritePass::sampler(GroupKind kind, const assets::TextureSampling& sampling) {
+    const rhi::Filter filter = [&] {
+        switch (sampling.filter) {
+            case assets::TextureFilter::Nearest:
+                return rhi::Filter::Nearest;
+            case assets::TextureFilter::Linear:
+                return rhi::Filter::Linear;
+            case assets::TextureFilter::Default:
+                break;
+        }
+        return kind == GroupKind::Tilemap ? m_config.tilemapFilter : m_config.filter;
+    }();
+    const auto found = std::ranges::find_if(
+        m_samplers, [&](const Sampler& each) { return each.filter == filter && each.wrap == sampling.wrap; });
+    if (found != m_samplers.end()) {
+        return found->sampler;
+    }
+    Result<rhi::SamplerHandle> created = createSampler(filter, sampling.wrap);
+    if (!created) {
+        TESERRA_LOG_ERROR(LogCategory::Renderer, "Could not create a sprite sampler: {}", created.error());
+        return {};
+    }
+    // Made the first time a texture asks for it, never on the per-sprite path; the log shows when.
+    TESERRA_LOG_DEBUG(LogCategory::Renderer, "Created a sprite sampler");
+    return *created;
+}
+
+rhi::BindGroupHandle SpritePass::textureGroup(rhi::TextureHandle texture, GroupKind kind,
+                                              const assets::TextureSampling& sampling) {
     const auto found = std::ranges::find_if(m_textureGroups, [&](const TextureGroup& group) {
-        return group.texture == texture && group.kind == kind;
+        return group.texture == texture && group.kind == kind && group.sampling == sampling;
     });
     if (found != m_textureGroups.end()) {
         return found->group;
     }
+    const rhi::SamplerHandle textureSampler = sampler(kind, sampling);
+    if (textureSampler.isNull()) {
+        return {}; // logged
+    }
     const std::array entries{
-        rhi::BindGroupEntry{.binding = 0,
-                            .texture = texture,
-                            .sampler = kind == GroupKind::Tilemap ? m_tilemapSampler : m_sampler}};
+        rhi::BindGroupEntry{.binding = 0, .texture = texture, .sampler = textureSampler}};
     Result<rhi::BindGroupHandle> created =
         m_device.createBindGroup({.layout = kind == GroupKind::Draw ? m_drawLayout : m_materialLayout,
                                   .entries = entries,
@@ -290,16 +346,17 @@ rhi::BindGroupHandle SpritePass::textureGroup(rhi::TextureHandle texture, GroupK
                           texture, created.error());
         return {};
     }
-    m_textureGroups.push_back({.texture = texture, .kind = kind, .group = *created});
+    m_textureGroups.push_back({.texture = texture, .kind = kind, .sampling = sampling, .group = *created});
     return *created;
 }
 
 bool SpritePass::bindDraw(rhi::CommandList& commands, Bound& bound, const FrameTarget& target,
-                          SpriteBlend blend, rhi::TextureHandle texture, bool tilemap,
-                          rhi::BufferHandle vertices, u64 vertexOffset) {
+                          SpriteBlend blend, rhi::TextureHandle texture,
+                          const assets::TextureSampling& sampling, bool tilemap, rhi::BufferHandle vertices,
+                          u64 vertexOffset) {
     const rhi::GraphicsPipelineHandle drawPipeline = pipeline(target, blend);
     const rhi::BindGroupHandle group =
-        textureGroup(texture, tilemap ? GroupKind::Tilemap : GroupKind::Sprite);
+        textureGroup(texture, tilemap ? GroupKind::Tilemap : GroupKind::Sprite, sampling);
     if (drawPipeline.isNull() || group.isNull()) {
         return false; // logged when creation failed
     }
@@ -506,12 +563,12 @@ void SpritePass::drawOverlay(PassContext& context, rhi::CommandList& commands,
     commands.bindIndexBuffer(m_indices, rhi::IndexType::Uint16);
     Bound bound;
     for (const SpriteBatch& batch : m_batcher.batches()) {
-        const bool ready =
-            batch.texture != target.texture &&
-            (batch.material != nullptr ? bindMaterialDraw(commands, bound, target, *batch.material,
-                                                          batch.texture, vertices->buffer, vertices->offset)
-                                       : bindDraw(commands, bound, target, batch.blend, batch.texture, false,
-                                                  vertices->buffer, vertices->offset));
+        const bool ready = batch.texture != target.texture &&
+                           (batch.material != nullptr
+                                ? bindMaterialDraw(commands, bound, target, *batch.material, batch.texture,
+                                                   batch.sampling, vertices->buffer, vertices->offset)
+                                : bindDraw(commands, bound, target, batch.blend, batch.texture,
+                                           batch.sampling, false, vertices->buffer, vertices->offset));
         if (ready) {
             commands.drawIndexed({.indexCount = batch.spriteCount * 6,
                                   .vertexOffset = static_cast<i32>(batch.firstSprite * 4)});
@@ -566,7 +623,8 @@ void SpritePass::drawView(PassContext& context, rhi::CommandList& commands, usiz
     };
     const auto drawChunk = [&](const TilemapChunkDrawItem& chunk) {
         if (chunk.texture != target.texture &&
-            bindDraw(commands, boundState, target, chunk.blend, chunk.texture, true, chunk.vertexBuffer, 0)) {
+            bindDraw(commands, boundState, target, chunk.blend, chunk.texture, chunk.sampling, true,
+                     chunk.vertexBuffer, 0)) {
             boundState.bindIndices(commands, m_indices, rhi::IndexType::Uint16, 0);
             commands.drawIndexed({.indexCount = chunk.quadCount * 6, .firstIndex = chunk.firstQuad * 6});
             ++m_stats.drawCalls;
@@ -574,8 +632,8 @@ void SpritePass::drawView(PassContext& context, rhi::CommandList& commands, usiz
     };
     const auto drawMesh = [&](const MeshDrawItem& mesh) {
         if (mesh.texture != target.texture &&
-            bindDraw(commands, boundState, target, mesh.blend, mesh.texture, false, draws.meshVertices.buffer,
-                     draws.meshVertices.offset)) {
+            bindDraw(commands, boundState, target, mesh.blend, mesh.texture, mesh.sampling, false,
+                     draws.meshVertices.buffer, draws.meshVertices.offset)) {
             boundState.bindIndices(commands, draws.meshIndices.buffer, rhi::IndexType::Uint32,
                                    draws.meshIndices.offset);
             commands.drawIndexed({.indexCount = mesh.indexCount,
@@ -588,7 +646,8 @@ void SpritePass::drawView(PassContext& context, rhi::CommandList& commands, usiz
         if (item.texture == target.texture) {
             return;
         }
-        if (m_gpuParticles->draw(commands, target, item, textureGroup(item.texture, GroupKind::Sprite))) {
+        if (m_gpuParticles->draw(commands, target, item,
+                                 textureGroup(item.texture, GroupKind::Sprite, item.sampling))) {
             // Its pipeline layout has a set 1 of its own, so later draws bind everything again.
             boundState = {};
             ++m_stats.drawCalls;
@@ -645,12 +704,13 @@ void SpritePass::drawView(PassContext& context, rhi::CommandList& commands, usiz
             // A sprite showing the target being drawn (a minimap seen by its own camera) is left out of it:
             // a texture cannot be sampled while it is rendered into.
             const UploadRing::Allocation& vertices = draws.spriteVertices;
-            const bool bound = batch.texture != target.texture &&
-                               (batch.material != nullptr
-                                    ? bindMaterialDraw(commands, boundState, target, *batch.material,
-                                                       batch.texture, vertices.buffer, vertices.offset)
-                                    : bindDraw(commands, boundState, target, batch.blend, batch.texture,
-                                               false, vertices.buffer, vertices.offset));
+            const bool bound =
+                batch.texture != target.texture &&
+                (batch.material != nullptr
+                     ? bindMaterialDraw(commands, boundState, target, *batch.material, batch.texture,
+                                        batch.sampling, vertices.buffer, vertices.offset)
+                     : bindDraw(commands, boundState, target, batch.blend, batch.texture, batch.sampling,
+                                false, vertices.buffer, vertices.offset));
             if (bound) {
                 boundState.bindIndices(commands, m_indices, rhi::IndexType::Uint16, 0);
                 commands.drawIndexed(

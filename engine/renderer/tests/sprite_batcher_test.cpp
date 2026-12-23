@@ -117,6 +117,19 @@ TEST_CASE("A batch breaks at its capacity and at a blend change", "[renderer][sp
     CHECK(unlimited.batches()[1].blend == SpriteBlend::Premultiplied);
 }
 
+TEST_CASE("A batch breaks where the sampling of its texture changes", "[renderer][sprites][sampling]") {
+    std::array sprites{sprite(texture(4)), sprite(texture(4)), sprite(texture(4))};
+    sprites[2].sampling.wrap = assets::TextureWrap::Repeat;
+    SpriteBatcher batcher;
+
+    batcher.prepare(sprites);
+
+    REQUIRE(batcher.batches().size() == 2);
+    CHECK(batcher.batches()[0].spriteCount == 2);
+    CHECK(batcher.batches()[0].sampling == assets::TextureSampling{});
+    CHECK(batcher.batches()[1].sampling.wrap == assets::TextureWrap::Repeat);
+}
+
 TEST_CASE("Sprites with equal keys keep their order", "[renderer][sprites]") {
     std::vector<SpriteDrawItem> sprites(50, sprite(texture(3)));
     for (usize i = 0; i < sprites.size(); ++i) {

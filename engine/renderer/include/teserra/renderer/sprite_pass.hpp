@@ -4,6 +4,7 @@
 // built-in sprite_unlit material, one draw call per batch of SpriteBatcher, and the tilemap chunks, meshes
 // and GPU particles between them.
 
+#include <teserra/assets/texture_sampling.hpp>
 #include <teserra/core/result.hpp>
 #include <teserra/core/types.hpp>
 #include <teserra/renderer/material.hpp>
@@ -28,10 +29,11 @@ class Lighting2D;
 
 /// Creation parameters of the sprite pass.
 struct SpritePassConfig {
-    /// How sprite textures are filtered when scaled; pixel art wants Nearest.
+    /// How sprite textures are filtered when scaled; pixel art wants Nearest. A texture whose import settings
+    /// name a "filter" (Texture::sampling()) is filtered so instead.
     rhi::Filter filter = rhi::Filter::Linear;
-    /// How tilemap chunk textures are filtered. Nearest keeps neighboring tiles from bleeding into each other
-    /// at any zoom.
+    /// How tilemap chunk textures are filtered, unless theirs name a filter. Nearest keeps neighboring tiles
+    /// from bleeding into each other at any zoom.
     rhi::Filter tilemapFilter = rhi::Filter::Nearest;
 };
 
@@ -124,7 +126,14 @@ private:
     struct TextureGroup {
         rhi::TextureHandle texture;
         GroupKind kind = GroupKind::Sprite;
+        assets::TextureSampling sampling{};
         rhi::BindGroupHandle group;
+    };
+    // A sampler of a filter and a wrap, shared by every texture sampled so.
+    struct Sampler {
+        rhi::Filter filter = rhi::Filter::Linear;
+        assets::TextureWrap wrap = assets::TextureWrap::Clamp;
+        rhi::SamplerHandle sampler;
     };
     struct MaterialPipelineLayout {
         rhi::BindGroupLayoutHandle materialLayout; // may be null
@@ -173,17 +182,25 @@ private:
 
     // The pipeline for `blend` into targets like `target`, created on first use; null if creation failed.
     [[nodiscard]] rhi::GraphicsPipelineHandle pipeline(const FrameTarget& target, SpriteBlend blend);
-    // The group of `texture` of `kind`, created on first use; null if creation failed.
-    [[nodiscard]] rhi::BindGroupHandle textureGroup(rhi::TextureHandle texture, GroupKind kind);
+    // Creates the sampler of `filter` and `wrap` and keeps it.
+    [[nodiscard]] Result<rhi::SamplerHandle> createSampler(rhi::Filter filter, assets::TextureWrap wrap);
+    // The sampler for textures of `kind` sampled as `sampling` (a Default filter is the pass's filter of
+    // `kind`), created on first use; null if creation failed.
+    [[nodiscard]] rhi::SamplerHandle sampler(GroupKind kind, const assets::TextureSampling& sampling);
+    // The group of `texture` of `kind` sampled as `sampling`, created on first use; null if creation failed.
+    [[nodiscard]] rhi::BindGroupHandle textureGroup(rhi::TextureHandle texture, GroupKind kind,
+                                                    const assets::TextureSampling& sampling);
     // The pipeline layout of sprite materials with `materialLayout` at set 2, created on first use.
     [[nodiscard]] rhi::PipelineLayoutHandle materialPipelineLayout(rhi::BindGroupLayoutHandle materialLayout);
     // Binds what a draw with `material` needs; false if it cannot draw.
     [[nodiscard]] bool bindMaterialDraw(rhi::CommandList& commands, Bound& bound, const FrameTarget& target,
                                         const MaterialInstance& material, rhi::TextureHandle texture,
-                                        rhi::BufferHandle vertices, u64 vertexOffset);
+                                        const assets::TextureSampling& sampling, rhi::BufferHandle vertices,
+                                        u64 vertexOffset);
     // Binds what a draw needs; false if its pipeline or group could not be created.
     [[nodiscard]] bool bindDraw(rhi::CommandList& commands, Bound& bound, const FrameTarget& target,
-                                SpriteBlend blend, rhi::TextureHandle texture, bool tilemap,
+                                SpriteBlend blend, rhi::TextureHandle texture,
+                                const assets::TextureSampling& sampling, bool tilemap,
                                 rhi::BufferHandle vertices, u64 vertexOffset);
     // Uploads the packet's meshes with triangles and orders them into m_meshOrder.
     void prepareMeshes(PassContext& context, FrameDraws& draws);
@@ -203,8 +220,8 @@ private:
     rhi::ShaderModuleHandle m_premultipliedShader;
     rhi::BindGroupLayoutHandle m_materialLayout;
     rhi::PipelineLayoutHandle m_pipelineLayout;
-    rhi::SamplerHandle m_sampler;
-    rhi::SamplerHandle m_tilemapSampler;
+    SpritePassConfig m_config;
+    std::vector<Sampler> m_samplers;
     rhi::BufferHandle m_indices;
     std::vector<Pipeline> m_pipelines;
     std::unique_ptr<Lighting2D> m_lighting;

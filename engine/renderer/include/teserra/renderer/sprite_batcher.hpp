@@ -4,6 +4,7 @@
 // 64-bit key, grouped into batches that share a texture and a blend mode, and expanded into four vertices
 // each. A steady-state frame allocates nothing.
 
+#include <teserra/assets/texture_sampling.hpp>
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
 #include <teserra/renderer/frame_packet.hpp>
@@ -32,6 +33,8 @@ inline constexpr u32 kMaxSpritesPerBatch = 16383;
 struct SpriteBatch {
     /// The texture the sprites of the batch share.
     rhi::TextureHandle texture{};
+    /// How the batch samples its texture (SpriteDrawItem::sampling).
+    assets::TextureSampling sampling{};
     /// How the sprites combine with what is behind them.
     SpriteBlend blend = SpriteBlend::Alpha;
     /// The material instance of the batch's sprites; null for sprite_unlit.
@@ -52,8 +55,8 @@ public:
     explicit SpriteBatcher(u32 maxSpritesPerBatch = kMaxSpritesPerBatch);
 
     /// Sorts `sprites` by spriteSortKey() (equal keys keep their order) and builds the batches. A batch
-    /// breaks where the texture, blend or material instance changes, or when it is full.
-    /// With `emissiveLast`, emissive sprites come after every other one, in batches marked emissive.
+    /// breaks where the texture, its sampling, the blend or the material instance changes, or when it is
+    /// full. With `emissiveLast`, emissive sprites come after every other one, in batches marked emissive.
     void prepare(std::span<const SpriteDrawItem> sprites, bool emissiveLast = false);
 
     /// The batches of the last prepare(), in draw order.

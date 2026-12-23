@@ -314,6 +314,35 @@ TEST_CASE("Render extraction: cameras become views and visible sprites draw item
     CHECK(next.culledSprites == 1);
 }
 
+TEST_CASE("Render extraction: a sprite's draw item samples its texture as the texture says",
+          "[scene][render][sampling]") {
+    constexpr std::array kWhite{std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}};
+    const std::unique_ptr<rhi::null::NullDevice> device = rhi::null::createHeadlessDevice({});
+    assets::AssetRegistry registry;
+    const assets::TextureSampling rope{.filter = assets::TextureFilter::Nearest,
+                                       .wrap = assets::TextureWrap::Repeat};
+    const assets::Asset<renderer::Texture> chain =
+        registry.load<renderer::Texture>("test://chain", [&]() -> Result<renderer::Texture> {
+            TESERRA_TRY_ASSIGN(renderer::Texture texture, renderer::Texture::create(*device, {1, 1}, kWhite));
+            texture.setSampling(rope);
+            return texture;
+        });
+    const assets::Asset<renderer::Texture> plain = registry.load<renderer::Texture>(
+        "test://plain", [&] { return renderer::Texture::create(*device, {1, 1}, kWhite); });
+    Scene level("level");
+    addCamera(level);
+    addSprite(level, {0.0F, 0.0F, 0.0F}, {.texture = chain});
+    addSprite(level, {1.0F, 0.0F, 0.0F}, {.texture = chain});
+    addSprite(level, {2.0F, 0.0F, 0.0F}, {.texture = plain});
+
+    const RenderExtraction& extraction = extract(level);
+
+    REQUIRE(extraction.packet.sprites.size() == 3);
+    CHECK(extraction.packet.sprites[0].sampling == rope);
+    CHECK(extraction.packet.sprites[1].sampling == rope); // the texture remembered from the sprite before
+    CHECK(extraction.packet.sprites[2].sampling == assets::TextureSampling{});
+}
+
 TEST_CASE("Render extraction: PixelSnap draws sprites and cameras on whole art pixels", "[scene][render]") {
     Scene level("level");
     const ecs::Entity camera = addCamera(level, {0.53F, -0.27F, 0.0F});

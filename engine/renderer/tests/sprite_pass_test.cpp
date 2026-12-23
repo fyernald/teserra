@@ -9,6 +9,7 @@
 #include <teserra/renderer/camera.hpp>
 #include <teserra/renderer/gpu_particles.hpp>
 #include <teserra/renderer/renderer.hpp>
+#include <teserra/rhi/backend/commands.hpp>
 #include <teserra/rhi/buffer.hpp>
 #include <teserra/rhi_null/null_device.hpp>
 #include <teserra/test/allocation_counter.hpp>
@@ -759,4 +760,73 @@ TEST_CASE("GPU particles: steady-state frames create nothing and allocate nothin
     }
     CHECK(allocations == 0);
     CHECK(scene.device->liveObjectCount() == objects);
+}
+
+namespace {
+
+// The samplers of the groups the sprite pass bound at set 2 in the last frame, in order (the renderer's
+// composite pass after it is left out).
+std::vector<rhi::SamplerDesc> boundSamplers(const rhi::null::NullDevice& device) {
+    std::vector<rhi::SamplerDesc> samplers;
+    for (const rhi::backend::Command command : device.submitted()[0]->commands()) {
+        if (command.type() == rhi::backend::CommandType::PushDebugGroup &&
+            command.debugLabel() == "Composite") {
+            break;
+        }
+        if (command.type() != rhi::backend::CommandType::BindGroup ||
+            command.as<rhi::backend::BindGroupCommand>().index != rhi::kMaterialGroup) {
+            continue;
+        }
+        const rhi::BindGroupDesc* group =
+            device.bindGroup(command.as<rhi::backend::BindGroupCommand>().group);
+        REQUIRE(group != nullptr);
+        REQUIRE(group->entries.size() == 1);
+        const rhi::SamplerDesc* sampler = device.sampler(group->entries[0].sampler);
+        REQUIRE(sampler != nullptr);
+        samplers.push_back(*sampler);
+    }
+    return samplers;
+}
+
+} // namespace
+
+TEST_CASE("Sprite pass: a texture is sampled with its own filter and wrap, or the pass's",
+          "[renderer][sprites][sampling]") {
+    Scene scene(3);
+    const rhi::BufferHandle buffer = *scene.device->createBuffer(
+        {.sizeInBytes = 4096, .usage = rhi::BufferUsage::Vertex | rhi::BufferUsage::CopyDst});
+    // A sprite of the pass's filter (linear), a rope that tiles, a mirrored one, and a chunk of the tilemap
+    // filter (nearest); the last sprite shares the rope's sampler.
+    const assets::TextureSampling rope{.filter = assets::TextureFilter::Nearest,
+                                       .wrap = assets::TextureWrap::Repeat};
+    scene.packet.sprites = {
+        {.texture = scene.textures[0], .layer = 1},
+        {.texture = scene.textures[1], .sampling = rope, .layer = 2},
+        {.texture = scene.textures[2],
+         .sampling = {.filter = assets::TextureFilter::Linear, .wrap = assets::TextureWrap::Mirror},
+         .layer = 3},
+        {.texture = scene.textures[0], .sampling = rope, .layer = 4}};
+    scene.packet.tilemapChunks = {{.vertexBuffer = buffer, .quadCount = 1, .texture = scene.textures[0]}};
+
+    (void)scene.render();
+
+    const std::vector<rhi::SamplerDesc> samplers = boundSamplers(*scene.device);
+    REQUIRE(samplers.size() == 5);
+    CHECK(samplers[0].magFilter == rhi::Filter::Nearest); // the chunk, at layer 0
+    CHECK(samplers[0].addressU == rhi::AddressMode::ClampToEdge);
+    CHECK(samplers[1].magFilter == rhi::Filter::Linear);
+    CHECK(samplers[1].addressU == rhi::AddressMode::ClampToEdge);
+    CHECK(samplers[2].magFilter == rhi::Filter::Nearest);
+    CHECK(samplers[2].minFilter == rhi::Filter::Nearest);
+    CHECK(samplers[2].addressU == rhi::AddressMode::Repeat);
+    CHECK(samplers[2].addressV == rhi::AddressMode::Repeat);
+    CHECK(samplers[3].magFilter == rhi::Filter::Linear);
+    CHECK(samplers[3].addressU == rhi::AddressMode::MirroredRepeat);
+    CHECK(samplers[4].addressU == rhi::AddressMode::Repeat);
+
+    // Every sampler and group is made once: the next frame creates nothing.
+    const usize objects = scene.device->liveObjectCount();
+    (void)scene.render();
+    CHECK(scene.device->liveObjectCount() == objects);
+    scene.device->destroy(buffer);
 }
