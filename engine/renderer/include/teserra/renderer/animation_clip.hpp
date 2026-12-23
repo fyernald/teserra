@@ -27,7 +27,9 @@ struct AnimationClip {
     std::vector<u32> frames{};
     /// Seconds each frame shows, one per frame; empty plays them all at fps.
     std::vector<f32> durations{};
+    /// The playback rate in frames per second, for frames without a duration.
     f32 fps = 10.0F;
+    /// What the clip does after its last frame.
     AnimationMode mode = AnimationMode::Loop;
 };
 
@@ -46,11 +48,13 @@ struct AnimationClip {
 /// clip file replaces the clip in place. Errors (InvalidData) name what is wrong.
 class AnimationClipLoader final : public assets::AssetLoader<AnimationClip> {
 public:
+    /// The name of the asset type, "Animation clip".
     [[nodiscard]] std::string_view typeName() const override { return "Animation clip"; }
     /// {"tanim", "json"}: asset types are part of the key, so other JSON assets have their own loaders.
     [[nodiscard]] std::span<const std::string_view> extensions() const override { return kExtensions; }
     [[nodiscard]] Result<AnimationClip> load(assets::AssetLoadContext& context,
                                              std::span<const std::byte> bytes) override;
+    /// Reads the changed file into `asset`; on failure `asset` keeps what it had.
     [[nodiscard]] Result<void> reload(assets::AssetLoadContext& context, std::span<const std::byte> bytes,
                                       AnimationClip& asset) override;
 

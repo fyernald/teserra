@@ -28,6 +28,7 @@ inline constexpr i64 kDisplaySettingsVersion = 1;
 
 /// How the game is shown on the player's display.
 struct DisplaySettings {
+    /// How the window occupies the screen.
     platform::WindowMode mode = platform::WindowMode::Windowed;
     /// The monitor a fullscreen mode covers, an index into Platform::monitors(); nothing is the monitor the
     /// window is on.
@@ -39,6 +40,7 @@ struct DisplaySettings {
     /// The size of the window when it is windowed, in screen coordinates; 0 x 0 is AppConfig::windowSize.
     UVec2 windowSize{0U};
 
+    /// Whether every setting is equal.
     friend bool operator==(const DisplaySettings&, const DisplaySettings&) = default;
 };
 
@@ -53,6 +55,7 @@ void writeDisplaySettings(const DisplaySettings& settings, assets::JsonWriter& j
 
 /// Settings read from a file, and what was left out.
 struct DisplaySettingsRead {
+    /// The settings, with what the file left out taken from the base.
     DisplaySettings settings;
     /// Members that were present but not usable (an unknown mode, a size of 0 or beyond 16384 on one side, a
     /// monitor beyond 255): they keep their value from `base`.

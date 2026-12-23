@@ -47,20 +47,28 @@ public:
     explicit JsonWriter(u32 indent)
         : m_indent(indent) {}
 
+    /// Opens an object: a value, or the value of a key.
     JsonWriter& beginObject(Layout layout = Layout::Expanded);
+    /// Closes the object that is open.
     JsonWriter& endObject();
+    /// Opens an array: a value, or the value of a key.
     JsonWriter& beginArray(Layout layout = Layout::Inline);
+    /// Closes the array that is open.
     JsonWriter& endArray();
 
     /// The name of the next member of an object.
     JsonWriter& key(std::string_view name);
 
+    /// Writes `null`.
     JsonWriter& null();
+    /// Writes `true` or `false`.
     JsonWriter& boolean(bool value);
+    /// Writes a whole number.
     JsonWriter& integer(i64 value);
     /// A real number, written so that it reads back exactly. NaN and infinity have no JSON spelling and
     /// are written as null.
     JsonWriter& number(f64 value);
+    /// Writes a string, escaped and in quotes.
     JsonWriter& string(std::string_view value);
 
     /// Whether the document is complete: one value, with everything closed.

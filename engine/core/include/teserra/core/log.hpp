@@ -20,12 +20,19 @@
 #include <string_view>
 
 // Level values for TESERRA_LOG_LEVEL_MIN, usable in #if. They match teserra::LogLevel.
+/// The number of LogLevel::Trace, for TESERRA_LOG_LEVEL_MIN.
 #define TESERRA_LOG_LEVEL_TRACE 0
+/// The number of LogLevel::Debug, for TESERRA_LOG_LEVEL_MIN.
 #define TESERRA_LOG_LEVEL_DEBUG 1
+/// The number of LogLevel::Info, for TESERRA_LOG_LEVEL_MIN.
 #define TESERRA_LOG_LEVEL_INFO 2
+/// The number of LogLevel::Warn, for TESERRA_LOG_LEVEL_MIN.
 #define TESERRA_LOG_LEVEL_WARN 3
+/// The number of LogLevel::Error, for TESERRA_LOG_LEVEL_MIN.
 #define TESERRA_LOG_LEVEL_ERROR 4
+/// The number of LogLevel::Critical, for TESERRA_LOG_LEVEL_MIN.
 #define TESERRA_LOG_LEVEL_CRITICAL 5
+/// A level above every message: TESERRA_LOG_LEVEL_MIN set to it removes every call.
 #define TESERRA_LOG_LEVEL_OFF 6
 
 // Compile-time floor: calls below it are removed entirely. Defaults to Trace in Debug builds and Info
@@ -33,8 +40,10 @@
 // only affects the translation units compiled with it.
 #if !defined(TESERRA_LOG_LEVEL_MIN)
 #if TESERRA_DEBUG_BUILD
+/// The compile-time floor of the log: calls below it are removed. Trace in Debug builds.
 #define TESERRA_LOG_LEVEL_MIN TESERRA_LOG_LEVEL_TRACE
 #else
+/// The compile-time floor of the log: calls below it are removed. Info in builds that are not Debug.
 #define TESERRA_LOG_LEVEL_MIN TESERRA_LOG_LEVEL_INFO
 #endif
 #endif
@@ -128,10 +137,15 @@ void flush();
 
 /// A message as delivered to a CallbackSink. The views are only valid during the callback.
 struct LogRecord {
+    /// The severity.
     LogLevel level;
+    /// The category it was logged under.
     LogCategory category;
+    /// The name of the category.
     std::string_view categoryName;
+    /// The formatted text.
     std::string_view message;
+    /// Where the logging macro was used.
     std::source_location location;
 };
 
@@ -149,7 +163,9 @@ public:
 
     CallbackSink(const CallbackSink&) = delete;
     CallbackSink& operator=(const CallbackSink&) = delete;
+    /// Takes over the delivery of `other`, which stops receiving messages.
     CallbackSink(CallbackSink&& other) noexcept;
+    /// Stops delivering to this sink's callback and takes over the delivery of `other`, which stops.
     CallbackSink& operator=(CallbackSink&& other) noexcept;
 
 private:
@@ -189,6 +205,7 @@ constexpr void checkFormat(std::format_string<Args...> /*format*/, Args&&... /*a
 // check in a discarded statement, as MSVC and Clang do. Nor in a lambda: since P2564 its call operator
 // becomes consteval instead of failing. The check sits behind a plain `if (false)`, so it is compiled in
 // the caller's own function, but the arguments are never evaluated and the optimizer removes it.
+/// Shared implementation of the TESERRA_LOG_* macros; not for use outside them.
 #define TESERRA_DETAIL_LOG_AT(levelValue, logLevel, category, ...)                                           \
     do {                                                                                                     \
         if constexpr ((levelValue) >= TESERRA_LOG_LEVEL_MIN) {                                               \
@@ -205,13 +222,18 @@ constexpr void checkFormat(std::format_string<Args...> /*format*/, Args&&... /*a
 /// TESERRA_LOG_<LEVEL>(category, format, args...): logs a std::format message in `category`.
 #define TESERRA_LOG_TRACE(category, ...)                                                                     \
     TESERRA_DETAIL_LOG_AT(TESERRA_LOG_LEVEL_TRACE, ::teserra::LogLevel::Trace, category, __VA_ARGS__)
+/// Logs a message at the Debug level; see TESERRA_LOG_TRACE.
 #define TESERRA_LOG_DEBUG(category, ...)                                                                     \
     TESERRA_DETAIL_LOG_AT(TESERRA_LOG_LEVEL_DEBUG, ::teserra::LogLevel::Debug, category, __VA_ARGS__)
+/// Logs a message at the Info level; see TESERRA_LOG_TRACE.
 #define TESERRA_LOG_INFO(category, ...)                                                                      \
     TESERRA_DETAIL_LOG_AT(TESERRA_LOG_LEVEL_INFO, ::teserra::LogLevel::Info, category, __VA_ARGS__)
+/// Logs a message at the Warn level; see TESERRA_LOG_TRACE.
 #define TESERRA_LOG_WARN(category, ...)                                                                      \
     TESERRA_DETAIL_LOG_AT(TESERRA_LOG_LEVEL_WARN, ::teserra::LogLevel::Warn, category, __VA_ARGS__)
+/// Logs a message at the Error level; see TESERRA_LOG_TRACE.
 #define TESERRA_LOG_ERROR(category, ...)                                                                     \
     TESERRA_DETAIL_LOG_AT(TESERRA_LOG_LEVEL_ERROR, ::teserra::LogLevel::Error, category, __VA_ARGS__)
+/// Logs a message at the Critical level; see TESERRA_LOG_TRACE.
 #define TESERRA_LOG_CRITICAL(category, ...)                                                                  \
     TESERRA_DETAIL_LOG_AT(TESERRA_LOG_LEVEL_CRITICAL, ::teserra::LogLevel::Critical, category, __VA_ARGS__)

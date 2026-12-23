@@ -34,14 +34,18 @@ public:
     /// `width` x `height` free cells. `cellSize` must be positive.
     NavGrid(u32 width, u32 height, f32 cellSize = 1.0F, Vec2 origin = {});
 
+    /// How many cells wide the grid is.
     [[nodiscard]] u32 width() const noexcept { return m_width; }
+    /// How many cells high the grid is.
     [[nodiscard]] u32 height() const noexcept { return m_height; }
+    /// The side of a cell, in world units.
     [[nodiscard]] f32 cellSize() const noexcept { return m_cellSize; }
     /// The world position of the lower-left corner of cell (0, 0).
     [[nodiscard]] Vec2 origin() const noexcept { return m_origin; }
     /// Moves the grid, e.g. to where the entity of a tilemap stands.
     void setOrigin(Vec2 origin) noexcept;
 
+    /// Whether `cell` is inside the grid.
     [[nodiscard]] bool contains(IVec2 cell) const noexcept {
         return cell.x >= 0 && cell.y >= 0 && static_cast<u32>(cell.x) < m_width &&
                static_cast<u32>(cell.y) < m_height;
@@ -62,6 +66,7 @@ public:
     void setExtraCost(IVec2 cell, u8 cost) noexcept;
     /// All of them at once, row by row; `costs` holds one per cell.
     void setExtraCosts(std::span<const u8> costs) noexcept;
+    /// The extra cost of walking through `cell`; 0 outside the grid.
     [[nodiscard]] u8 extraCost(IVec2 cell) const noexcept {
         return contains(cell) ? m_extra[index(cell)] : u8{0};
     }
@@ -87,6 +92,7 @@ private:
 
 /// navGridFromTiles()'s default: any tile blocks, for a layer that only holds the walls.
 struct AnyTileBlocks {
+    /// Whether `tile` blocks: any tile does.
     [[nodiscard]] bool operator()(TileId tile) const noexcept { return tile != kNoTile; }
 };
 
@@ -120,7 +126,9 @@ class FlowField {
 public:
     /// The cost of a cell no goal can be reached from, blocked cells included.
     static constexpr u32 kUnreachable = ~0U;
+    /// The cost of a step along a row or a column.
     static constexpr u32 kStraightCost = 10;
+    /// The cost of a diagonal step.
     static constexpr u32 kDiagonalCost = 14;
 
     /// Searches `grid` (which it copies) from the goal cells; goals outside it or blocked are ignored. With
@@ -179,6 +187,7 @@ public:
 
     /// The newest finished field; empty before the first update().
     [[nodiscard]] const FlowField& field() const noexcept { return m_fields[m_front]; }
+    /// Whether a field is being built on the workers now.
     [[nodiscard]] bool building() const noexcept { return m_building; }
     /// Fields built so far.
     [[nodiscard]] u64 builds() const noexcept { return m_builds; }

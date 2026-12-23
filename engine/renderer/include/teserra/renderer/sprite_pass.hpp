@@ -37,7 +37,9 @@ struct SpritePassConfig {
 
 /// What the last frame drew, for counters and tests.
 struct SpritePassStats {
+    /// The sprites of the packet that were drawn.
     u32 sprites = 0;
+    /// The batches the sprites made.
     u32 batches = 0;
     /// Tilemap chunk draw items of the packet with quads (a chunk can be several).
     u32 tilemapChunks = 0;
@@ -98,6 +100,7 @@ public:
     void forgetMaterial(const Material& material);
     /// The layout of set 3 that sprite materials read the sprite's texture through.
     [[nodiscard]] rhi::BindGroupLayoutHandle drawGroupLayout() const noexcept { return m_drawLayout; }
+    /// What the last frame drew.
     [[nodiscard]] const SpritePassStats& stats() const noexcept { return m_stats; }
     /// Whether the pass steps and draws GPU particles (FramePacket::gpuParticles); false if their shaders or
     /// pipelines could not be made, which was logged.
@@ -145,9 +148,10 @@ private:
                          u64 offset);
     };
     // A mesh of the packet in draw order.
-    struct OrderedMesh {
-        u64 key = 0; // drawOrderKey() of its layer and depth
-        u32 mesh = 0;
+    // A chunk or mesh of the packet and where it goes in the draw order.
+    struct OrderedDraw {
+        u64 key = 0;  // drawOrderKey() of its layer and depth
+        u32 item = 0; // its index in the packet's chunks or meshes
     };
     // What execute() prepared for the views of a frame.
     struct FrameDraws {
@@ -206,10 +210,10 @@ private:
     std::unique_ptr<Lighting2D> m_lighting;
     std::unique_ptr<GpuParticleRenderer> m_gpuParticles;
     std::vector<TextureGroup> m_textureGroups;
-    // The packet's tilemap chunks with quads, ordered by layer; reused every frame.
-    std::vector<u32> m_chunkOrder;
+    // The packet's tilemap chunks with quads, in draw order; reused every frame.
+    std::vector<OrderedDraw> m_chunkOrder;
     // The packet's meshes with triangles, in draw order; reused every frame.
-    std::vector<OrderedMesh> m_meshOrder;
+    std::vector<OrderedDraw> m_meshOrder;
     // The packet's GPU particle items with a stepped pool, ordered by layer; reused every frame.
     std::vector<u32> m_gpuParticleOrder;
     // The targets cleared this frame; reused every frame.

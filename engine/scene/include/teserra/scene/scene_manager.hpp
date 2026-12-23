@@ -41,6 +41,7 @@ public:
 
     /// The scene that runs this frame, or nullptr before the first one is activated.
     [[nodiscard]] Scene* active() noexcept { return m_active; }
+    /// The scene that runs this frame, for reading, or nullptr.
     [[nodiscard]] const Scene* active() const noexcept { return m_active; }
 
     /// Makes `scene`, which must belong to this manager (asserted), the active scene from the next frame
@@ -49,6 +50,7 @@ public:
     /// runs both on it, which restarts it when its exit hook resets it.
     void switchTo(Scene& scene);
 
+    /// Whether switchTo() asked for a scene that takes effect at the next frame boundary.
     [[nodiscard]] bool hasPendingSwitch() const noexcept { return m_pending != nullptr; }
 
     /// The frame boundary: applies a pending switch and runs the hooks. Called by the App at the start of

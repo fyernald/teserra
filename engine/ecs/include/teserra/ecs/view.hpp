@@ -60,6 +60,7 @@ public:
     /// What an iteration yields: the entity and a reference to each included component.
     using Element = std::tuple<Entity, Included&...>;
 
+    /// A view over the given pools; made by World::view().
     View(std::tuple<PoolOf<Included>*...> included, std::tuple<ComponentPool<Excluded>*...> excluded,
          const ComponentPool<Disabled>* disabled) noexcept
         : m_included(included),
@@ -80,28 +81,36 @@ public:
     class Iterator {
     public:
         // The names std::input_iterator requires.
+        /// The type of the distance between two iterators.
         using difference_type = std::ptrdiff_t; // NOLINT(readability-identifier-naming)
-        using value_type = Element;             // NOLINT(readability-identifier-naming)
+        /// The type an iterator gives: the entity and references to its components.
+        using value_type = Element; // NOLINT(readability-identifier-naming)
 
         Iterator() noexcept = default;
+        /// An iterator at position `index` of the view's leading pool, moved on to the next entity that
+        /// matches.
         Iterator(const View* view, usize index) noexcept
             : m_view(view), m_index(index) {
             skipNonMembers();
         }
 
+        /// The entity at the iterator and references to its components.
         [[nodiscard]] Element operator*() const {
             return m_view->element(m_view->m_leader->entities()[m_index]);
         }
+        /// Moves to the next matching entity.
         Iterator& operator++() noexcept {
             ++m_index;
             skipNonMembers();
             return *this;
         }
+        /// Moves to the next matching entity and returns the iterator as it was.
         Iterator operator++(int) noexcept {
             Iterator before = *this;
             ++*this;
             return before;
         }
+        /// Whether both iterators are at the same position.
         friend bool operator==(const Iterator& a, const Iterator& b) noexcept {
             return a.m_index == b.m_index;
         }
@@ -120,6 +129,7 @@ public:
 
     /// The first matching entity.
     [[nodiscard]] Iterator begin() const noexcept { return Iterator(this, 0); }
+    /// The end of the matching entities.
     [[nodiscard]] Iterator end() const noexcept { return Iterator(this, m_leader->size()); }
     /// Whether no entity matches.
     [[nodiscard]] bool empty() const noexcept { return begin() == end(); }

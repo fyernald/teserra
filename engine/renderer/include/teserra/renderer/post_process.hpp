@@ -17,6 +17,7 @@ namespace teserra::renderer {
 /// (SceneTargetConfig::hdr) that is what exceeds the screen's range; without one nothing exceeds 1, so the
 /// threshold must be below it.
 struct Bloom {
+    /// Whether the effect runs.
     bool enabled = false;
     /// The brightness (the largest channel, linear) above which a pixel blooms.
     f32 threshold = 1.0F;
@@ -28,10 +29,12 @@ struct Bloom {
     u32 levels = 5;
 };
 
+/// The most blur steps Bloom::levels can take.
 inline constexpr u32 kMaxBloomLevels = 8;
 
 /// Exposure, contrast, saturation and a tint. The defaults change nothing.
 struct ColorGrade {
+    /// Whether the effect runs.
     bool enabled = false;
     /// Stops: +1 doubles the light, -1 halves it.
     f32 exposure = 0.0F;
@@ -45,6 +48,7 @@ struct ColorGrade {
 
 /// The edges of the screen pulled toward `color`.
 struct Vignette {
+    /// Whether the effect runs.
     bool enabled = false;
     /// How much of `color` the far corners get, 0 to 1.
     f32 intensity = 0.5F;
@@ -58,6 +62,7 @@ struct Vignette {
 
 /// Red and blue pulled apart from the middle of the picture outward, as a lens does.
 struct ChromaticAberration {
+    /// Whether the effect runs.
     bool enabled = false;
     /// How far red and blue each move at the corners, in pixels of the scene target; nothing in the middle.
     f32 offset = 3.0F;
@@ -87,13 +92,18 @@ struct HeatHaze {
     f32 strength = 0.0F;
 };
 
+/// How many shockwaves a Distortion has.
 inline constexpr u32 kMaxShockwaves = 4;
+/// How many heat hazes a Distortion has.
 inline constexpr u32 kMaxHeatHazes = 3;
 
 /// The picture bent: shockwaves and heat haze.
 struct Distortion {
+    /// Whether the effect runs.
     bool enabled = false;
+    /// The rings that bend the picture.
     std::array<Shockwave, kMaxShockwaves> shockwaves{};
+    /// The areas that shimmer.
     std::array<HeatHaze, kMaxHeatHazes> hazes{};
     /// Half the width of a shockwave's ring, as a share of the picture's height.
     f32 ringWidth = 0.06F;
@@ -156,10 +166,15 @@ struct ScreenFade {
 
 /// The effects of a frame (FramePacket::post).
 struct PostProcess {
+    /// Glow around bright pixels.
     Bloom bloom{};
+    /// Exposure, contrast, saturation and tint.
     ColorGrade colorGrade{};
+    /// The edges of the screen pulled toward a color.
     Vignette vignette{};
+    /// Red and blue pulled apart toward the corners.
     ChromaticAberration aberration{};
+    /// Shockwaves and heat haze.
     Distortion distortion{};
     /// Last of all, over everything the other effects made, so it shows what the player gets.
     ColorVision colorVision{};

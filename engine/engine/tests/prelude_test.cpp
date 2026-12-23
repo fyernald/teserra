@@ -42,6 +42,8 @@ static_assert(std::is_same_v<prelude::MouseButton, platform::MouseButton>);
 static_assert(std::is_same_v<prelude::GamepadButton, platform::GamepadButton>);
 static_assert(std::is_same_v<prelude::GamepadAxis, platform::GamepadAxis>);
 static_assert(std::is_same_v<prelude::Input, platform::Input>);
+static_assert(std::is_same_v<prelude::GameServices, platform::GameServices>);
+static_assert(std::is_same_v<prelude::Presence, platform::Presence>);
 static_assert(std::is_same_v<prelude::Asset<prelude::Texture>, assets::Asset<renderer::Texture>>);
 static_assert(std::is_same_v<prelude::AudioClip, audio::AudioClip>);
 static_assert(std::is_same_v<prelude::SpriteSheet, renderer::SpriteSheet>);

@@ -41,11 +41,15 @@ enum class TweenMode : u8 {
 
 /// One property moving from `from` to `to`.
 struct TweenTrack {
+    /// The property the track writes.
     TweenTarget target = TweenTarget::Position;
+    /// The curve from `from` to `to`.
     Ease ease = Ease::Linear;
+    /// What the track does after its duration.
     TweenMode mode = TweenMode::Once;
     /// The ends, in the components the target uses.
     Vec4 from{0.0F};
+    /// The value it ends on, in the components the target uses.
     Vec4 to{0.0F};
     /// Seconds from `from` to `to`; 0 or less ends at once.
     f32 duration = 0.25F;
@@ -75,6 +79,7 @@ struct TweenTrack {
         return track;
     }
 
+    /// A track that moves the position.
     [[nodiscard]] static TweenTrack position(Vec3 from, Vec3 to, f32 duration,
                                              Ease curve = Ease::Linear) noexcept {
         return {.target = TweenTarget::Position,
@@ -83,6 +88,7 @@ struct TweenTrack {
                 .to = {to, 0.0F},
                 .duration = duration};
     }
+    /// A track that changes the scale.
     [[nodiscard]] static TweenTrack scale(Vec3 from, Vec3 to, f32 duration,
                                           Ease curve = Ease::Linear) noexcept {
         return {.target = TweenTarget::Scale,
@@ -91,6 +97,7 @@ struct TweenTrack {
                 .to = {to, 0.0F},
                 .duration = duration};
     }
+    /// A track that turns the entity around +Z, in radians.
     [[nodiscard]] static TweenTrack rotation(f32 from, f32 to, f32 duration,
                                              Ease curve = Ease::Linear) noexcept {
         return {.target = TweenTarget::Rotation,
@@ -99,6 +106,7 @@ struct TweenTrack {
                 .to = Vec4{to},
                 .duration = duration};
     }
+    /// A track that changes the tint of the sprite.
     [[nodiscard]] static TweenTrack spriteColor(Color from, Color to, f32 duration,
                                                 Ease curve = Ease::Linear) noexcept {
         return {.target = TweenTarget::SpriteColor,
@@ -107,6 +115,7 @@ struct TweenTrack {
                 .to = {to.r, to.g, to.b, to.a},
                 .duration = duration};
     }
+    /// A track that changes the color of the text.
     [[nodiscard]] static TweenTrack textColor(Color from, Color to, f32 duration,
                                               Ease curve = Ease::Linear) noexcept {
         return {.target = TweenTarget::TextColor,
@@ -124,6 +133,7 @@ inline constexpr usize kMaxTweenTracks = 4;
 struct Tween {
     /// The first `count` are running.
     std::array<TweenTrack, kMaxTweenTracks> tracks{};
+    /// How many tracks are running.
     u32 count = 0;
 
     /// Adds a track, replacing the one of the same target if there is one, so restarting a pop never stacks.
@@ -137,13 +147,16 @@ struct Tween {
 
 /// A once-track reached its end.
 struct TweenFinished {
+    /// The entity that was animated.
     ecs::Entity entity{};
+    /// The property whose track ended.
     TweenTarget target = TweenTarget::Position;
 };
 
 /// The value of `track` at its time: `from` while delayed, then along its curve.
 [[nodiscard]] Vec4 tweenValue(const TweenTrack& track) noexcept;
 
+/// The name the tween system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kTweenSystemName = "teserra.tween";
 
 /// Advances every Tween by the Time resource's delta (the real one for unscaled tracks) and writes the

@@ -34,6 +34,7 @@ struct UiRect {
     /// The anchored span of the parent, 0 to 1 from its bottom-left: equal values anchor to a point, {0, 0}
     /// and {1, 1} stretch with the parent.
     Vec2 anchorMin{0.5F};
+    /// The far corner of the anchored span, as `anchorMin` is the near one.
     Vec2 anchorMax{0.5F};
     /// The point of this rect that position places, 0 to 1 from its bottom-left.
     Vec2 pivot{0.5F};
@@ -82,6 +83,7 @@ enum class UiAlign : u8 {
 /// instead of their own anchors (docs/architecture/ecs.md#ui-containers, #592). A child keeps its `size` as
 /// the size it wants; its `position` becomes a nudge from the place the container gives it.
 struct UiContainer {
+    /// How the children are arranged.
     UiLayoutKind kind = UiLayoutKind::Vertical;
     /// UI units between children (between cells, for a grid).
     f32 spacing = 0.0F;
@@ -154,9 +156,11 @@ struct UiResolved {
     Mat4 visual{1.0F};
     /// What this rect is cut to, when an ancestor clips its children.
     Rect clip{};
+    /// Whether `clip` applies: an ancestor clips its children.
     bool clipped = false;
     /// This rect and every ancestor are visible.
     bool visible = true;
+    /// The layer, with those of its ancestors added.
     i16 layer = 0;
     /// How many UI ancestors it has: children draw over parents of the same layer.
     u16 depth = 0;
@@ -168,19 +172,29 @@ struct UiResolved {
 struct UiTextEdit {
     /// UTF-8 typed this frame.
     std::string typed{};
+    /// Backspace was pressed: delete the character before the caret.
     bool backspace = false;
+    /// Delete was pressed: delete the character after the caret.
     bool del = false;
+    /// Left was pressed: move the caret one character left.
     bool left = false;
+    /// Right was pressed: move the caret one character right.
     bool right = false;
+    /// Home was pressed: move the caret to the start.
     bool home = false;
+    /// End was pressed: move the caret to the end.
     bool end = false;
     /// Shift is held: left, right, home and end extend the selection.
     bool shift = false;
+    /// Select all was asked for.
     bool selectAll = false;
+    /// Copy was asked for: the selection goes to the clipboard.
     bool copy = false;
+    /// Cut was asked for: the selection goes to the clipboard and is deleted.
     bool cut = false;
     /// Paste was asked for; `pasteText` is the clipboard's text.
     bool paste = false;
+    /// The clipboard's text, for a paste.
     std::string pasteText{};
 
     /// Clears everything in place, keeping the strings' memory: a fresh UiTextEdit would construct two
@@ -203,14 +217,20 @@ struct UiScreen {
     Vec2 mousePosition{0.0F};
     /// The left mouse button.
     bool mouseDown = false;
+    /// The left button went down this frame.
     bool mousePressed = false;
+    /// The left button came up this frame.
     bool mouseReleased = false;
     /// Menu input of this frame: arrows, the d-pad and the left stick to move the focus (UiFocus), Enter and
     /// the gamepad's South button to confirm.
     bool navUp = false;
+    /// Menu input moved the focus down.
     bool navDown = false;
+    /// Menu input moved the focus left.
     bool navLeft = false;
+    /// Menu input moved the focus right.
     bool navRight = false;
+    /// Menu input confirmed the focused element.
     bool confirm = false;
     /// The mouse wheel this frame, in notches: +y away from the player (up), +x to the right.
     Vec2 scroll{0.0F};
@@ -237,6 +257,7 @@ struct UiSettings {
 
 /// The limits of UiSettings::userScale: small text stays readable and a layout still fits.
 inline constexpr f32 kMinUiUserScale = 0.5F;
+/// The largest UiSettings::userScale.
 inline constexpr f32 kMaxUiUserScale = 3.0F;
 
 /// Pixels per UI unit for an output of `outputSize`; 0 for an empty output.
@@ -245,6 +266,8 @@ inline constexpr f32 kMaxUiUserScale = 3.0F;
 [[nodiscard]] Vec2 uiScreenSize(const UiSettings& settings, UVec2 outputSize) noexcept;
 /// A window position (top-left origin) in UI units (bottom-left origin).
 [[nodiscard]] Vec2 windowToUi(const UiSettings& settings, const UiScreen& screen, Vec2 window) noexcept;
+/// A point in UI units (bottom-left origin) as a window position (top-left origin): windowToUi() undone.
+[[nodiscard]] Vec2 uiToWindow(const UiSettings& settings, const UiScreen& screen, Vec2 ui) noexcept;
 
 /// Where the mouse points in the UI, a resource of every Scene updated in PreUpdate from last frame's layout.
 struct UiPointer {
@@ -262,24 +285,33 @@ struct UiPointer {
 
 /// The layout system's working memory, a resource so a steady-state frame allocates nothing.
 struct UiLayoutScratch {
+    /// One UI element in the order the layout visits them: parents first.
     struct Node {
+        /// How many UI ancestors it has.
         u32 depth = 0;
+        /// The entity.
         ecs::Entity entity{};
         ecs::Entity parent{}; ///< the nearest ancestor with a UiRect, or null
     };
+    /// The elements in the order the layout visits them.
     std::vector<Node> order;
     /// Per entity index: 1 + the position in `resolved` of this frame's layout of it, or 0.
     std::vector<u32> slots;
+    /// This frame's layout of each element, indexed through `slots`.
     std::vector<UiResolved> resolved;
     /// Per entity index: 1 + the position in `cells` of the place a container gave it this frame, or 0.
     std::vector<u32> cellOf;
+    /// The places that containers gave their children, indexed through `cellOf`.
     std::vector<Rect> cells;
     /// Per entity index: whether that container was laid out this frame.
     std::vector<u8> laidOut;
     /// Working memory of one container's layout.
     struct Item {
+        /// The child.
         ecs::Entity entity{};
+        /// The size the child asks for.
         Vec2 want{0.0F};
+        /// The child's UiLayoutItem::grow.
         f32 grow = 0.0F;
         /// The child's UiLayoutItem::minSize: per axis, 0 for none.
         Vec2 minSize{0.0F};
@@ -290,7 +322,9 @@ struct UiLayoutScratch {
         /// Grown to its maximum: the rest of the room goes to the others.
         bool full = false;
     };
+    /// The children of the container being laid out.
     std::vector<Item> items;
+    /// The heights of a grid's rows or of a wrap container's rows.
     std::vector<f32> rowHeights;
     /// A wrap container's rows: the position in `items` of the first item of each.
     std::vector<usize> rowStarts;
@@ -303,7 +337,9 @@ struct UiLayoutScratch {
     std::vector<u8> fitAxes;
 };
 
+/// The name uiLayoutSystem is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiLayoutSystemName = "teserra.ui_layout";
+/// The name uiPointerSystem is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiPointerSystemName = "teserra.ui_pointer";
 /// The name the wheel scrolling system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiScrollSystemName = "teserra.ui_scroll";

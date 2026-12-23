@@ -43,15 +43,21 @@ inline constexpr u32 kAllMips = std::numeric_limits<u32>::max();
 
 /// Creation parameters of a texture. Texel row 0 is the top row (docs/architecture/rhi.md#conventions).
 struct TextureDesc {
+    /// Whether the texture is 2D, a 2D array, a cube or 3D.
     TextureDimension dimension = TextureDimension::Tex2D;
+    /// How the texels are stored.
     Format format = Format::Rgba8Srgb;
+    /// The width in texels.
     u32 width = 1;
+    /// The height in texels.
     u32 height = 1;
     /// Depth of a Tex3D, layers of a Tex2DArray; 6 for a Cube; 1 otherwise.
     u32 depthOrLayers = 1;
     /// Number of mip levels, or kAllMips.
     u32 mipLevels = 1;
+    /// The samples per texel: 1 for an ordinary texture.
     u32 sampleCount = 1;
+    /// What the texture is used for; validation rejects other uses.
     TextureUsage usage = TextureUsage::Sampled | TextureUsage::CopyDst;
     /// Shown by graphics debuggers and in validation messages.
     std::string_view debugName{};
@@ -71,14 +77,19 @@ struct TextureDesc {
 /// where row 0 is the top row (docs/architecture/rhi.md#conventions), of the layers arrayLayer to
 /// arrayLayer + layerCount - 1.
 struct TextureRegion {
+    /// The mip level the box is in.
     u32 mipLevel = 0;
     /// First array layer.
     u32 arrayLayer = 0;
+    /// How many layers the box spans, from `arrayLayer` on.
     u32 layerCount = 1;
     /// Top-left texel of the region.
     u32 x = 0;
+    /// The top row of the region.
     u32 y = 0;
+    /// The width of the box in texels.
     u32 width = 0;
+    /// The height of the box in texels.
     u32 height = 0;
 };
 

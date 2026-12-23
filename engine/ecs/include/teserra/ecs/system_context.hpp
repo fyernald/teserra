@@ -24,9 +24,13 @@ namespace teserra::ecs {
 /// write implies a read. In debug builds SystemContext asserts on anything else; the Schedule uses the same
 /// declarations to decide which parallel systems can run together.
 struct SystemAccess {
+    /// The components the system reads.
     std::vector<TypeKey> componentReads;
+    /// The components the system writes.
     std::vector<TypeKey> componentWrites;
+    /// The resources the system reads.
     std::vector<TypeKey> resourceReads;
+    /// The resources the system writes.
     std::vector<TypeKey> resourceWrites;
 
     /// Whether component `key` may be read (a write implies a read).
@@ -35,6 +39,7 @@ struct SystemAccess {
     }
     /// Whether component `key` may be written.
     [[nodiscard]] bool writesComponent(TypeKey key) const noexcept { return contains(componentWrites, key); }
+    /// Whether resource `key` may be read (a write implies a read).
     [[nodiscard]] bool readsResource(TypeKey key) const noexcept {
         return contains(resourceReads, key) || contains(resourceWrites, key);
     }
@@ -163,6 +168,7 @@ public:
     /// Structural changes, applied at the end of the phase (the sync point).
     [[nodiscard]] Commands& commands() noexcept { return *m_commands; }
 
+    /// The name the system was added with.
     [[nodiscard]] std::string_view systemName() const noexcept { return m_systemName; }
 
     /// The job system the schedule runs with (the App's), or nullptr without one: for a system that splits

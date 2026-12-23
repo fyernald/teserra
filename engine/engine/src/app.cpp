@@ -11,6 +11,8 @@
 #include <teserra/engine/default_font.hpp>
 #include <teserra/platform/crash_bundle.hpp>
 #include <teserra/platform/crash_handler.hpp>
+#include <teserra/platform/discord_services.hpp>
+#include <teserra/platform/steam_services.hpp>
 #include <teserra/platform/system_info.hpp>
 #include <teserra/renderer/assets.hpp>
 #include <teserra/renderer/debug_pass.hpp>
@@ -296,7 +298,9 @@ App::App(AppConfig config, std::unique_ptr<platform::Platform> platform)
 }
 
 App::~App() {
-    // The run ended without crashing, so its facts are not needed.
+    // The run ended without crashing, so its facts and its input are not needed. The replay is closed first:
+    // an open file may not be removed.
+    m_crashReplay.reset();
     if (!m_crashDirectory.empty()) {
         platform::endCrashSession(m_crashDirectory);
     }
@@ -342,11 +346,23 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
         // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
         m_crashDirectory = startCrashReports(m_config, *m_mounts, logFile);
     }
+    if (m_config.crashReplay && !m_crashDirectory.empty()) {
+        Result<platform::CrashReplayWriter> replay = platform::CrashReplayWriter::open(
+            m_crashDirectory,
+            {.seed = m_seed, .game = m_config.title, .engine = std::string(versionString())});
+        if (replay) {
+            m_crashReplay.emplace(std::move(*replay));
+        } else {
+            TESERRA_LOG_WARN(LogCategory::App, "No crash replay: {}", replay.error());
+        }
+    }
     m_jobs = std::make_unique<JobSystem>(JobSystemConfig{.workerThreads = m_config.workerThreads});
     TESERRA_LOG_DEBUG(LogCategory::App, "Job system: {} worker threads", m_jobs->workerCount());
     m_consoleWorkers.value = m_consoleWorkers.applied = static_cast<i32>(m_jobs->workerCount());
 
     loadDisplaySettingsFile();
+    startServices();
+    loadAchievements();
     m_windowedSize = m_config.windowSize;
     m_videoMode = m_config.windowModeOptions.videoMode;
 
@@ -425,6 +441,8 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
             "UI contrast", [this] { m_uiContrastWindow.draw(m_scenes, &m_entityInspector); },
             /*open=*/false);
         m_debugUi->addWindow("Input", [this] { m_inputWindow.draw(m_actions); }, /*open=*/false);
+        m_debugUi->addWindow(
+            "Services", [this] { m_servicesWindow.draw(m_services, m_achievements); }, /*open=*/false);
         m_debugUi->addWindow("Assets", [this] { m_assetList.draw(*m_assets); }, /*open=*/false);
         m_debugUi->addWindow("Audio", [this] { m_audioWindow.draw(*m_audio); }, /*open=*/false);
         m_debugUi->addWindow("Renderer", [this] { drawRendererWindow(); }, /*open=*/false);
@@ -468,6 +486,7 @@ void App::playReplayFrame(std::chrono::nanoseconds& now) {
         }
     }
     const platform::ReplayFrame* frame = m_player->next();
+    m_replayedFrame = frame;
     if (frame == nullptr) {
         quit(); // a replay without frames
     } else {
@@ -485,6 +504,7 @@ void App::saveReplay() {
     if (!m_recorder) {
         return;
     }
+    m_recorder->setStateNames(m_stateHasher.names());
     const std::vector<std::byte> bytes = platform::serializeReplay(m_recorder->replay());
     if (const Result<void> written = m_platform->fileSystem().writeFile(m_config.recordReplay, bytes);
         written) {
@@ -493,6 +513,102 @@ void App::saveReplay() {
     } else {
         TESERRA_LOG_ERROR(LogCategory::App, "Cannot write the replay '{}': {}", m_config.recordReplay,
                           written.error());
+    }
+}
+
+void App::startServices() {
+    const ServicesSettings& settings = m_config.services;
+    if (!settings.discordApplicationId.empty()) {
+        m_services.add(platform::makeDiscordServices({.applicationId = settings.discordApplicationId},
+                                                     m_platform->clock()));
+    }
+    if (!settings.steam) {
+        return;
+    }
+    // The library a game ships next to its executable; without it the game simply runs without Steam.
+    platform::FileSystem& files = m_platform->fileSystem();
+    const Result<std::string> directory = files.executableDirectory();
+    const std::string library =
+        directory ? *directory + "/" + std::string(platform::steamLibraryFileName()) : std::string{};
+    if (library.empty() || !files.exists(library)) {
+        if (settings.steamAppId != 0) {
+            TESERRA_LOG_INFO(LogCategory::App, "Running without Steam: no {} next to the executable",
+                             platform::steamLibraryFileName());
+        }
+        return;
+    }
+    Result<std::unique_ptr<platform::Services>> steam =
+        platform::openSteamServices({.libraryPath = library, .appId = settings.steamAppId});
+    if (!steam) {
+        TESERRA_LOG_WARN(LogCategory::App, "Running without Steam: {}", steam.error());
+        return;
+    }
+    m_services.add(std::move(*steam));
+}
+
+void App::loadAchievements() {
+    const std::string& path = m_config.services.achievementsFile;
+    if (path.empty() || !m_mounts.has_value()) {
+        return;
+    }
+    const Result<std::vector<std::byte>> bytes = m_mounts->readFile(path);
+    if (!bytes) {
+        TESERRA_LOG_WARN(LogCategory::App, "The achievements file '{}' cannot be read: {}", path,
+                         bytes.error());
+        return;
+    }
+    const std::string text(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+    Result<assets::AchievementsFile> file = assets::AchievementsFile::parse(text);
+    if (!file) {
+        TESERRA_LOG_WARN(LogCategory::App, "The achievements file '{}' was not used: {}", path, file.error());
+        return;
+    }
+    m_achievements = std::move(*file);
+}
+
+void App::updateServices() {
+    m_services.update();
+    m_serviceEvents.clear();
+    m_services.pollEvents(m_serviceEvents);
+    for (const platform::ServiceEvent& event : m_serviceEvents) {
+        if (const auto* overlay = std::get_if<platform::OverlayChanged>(&event); overlay && overlay->active) {
+            // The overlay takes the keyboard and the mouse: keys held under it would stay down.
+            m_input.processEvent(platform::FocusChanged{.focused = false});
+        } else if (const auto* status = std::get_if<platform::ServiceStatusChanged>(&event)) {
+            TESERRA_LOG_INFO(LogCategory::App, "{} is {}", status->service,
+                             status->status == platform::ServiceStatus::Connected ? "connected" : "offline");
+        }
+    }
+    m_overlayPaused = m_config.services.pauseOnOverlay && m_services.isOverlayActive();
+}
+
+void App::hashFrameState(scene::Scene* active) {
+    if (active == nullptr || (!m_recorder && !m_player)) {
+        return;
+    }
+    if (m_player && !m_compareHashes) {
+        // Once, at the first frame: the game has registered its own state by now.
+        m_compareHashes = m_player->header().stateNames == m_stateHasher.names();
+        if (!*m_compareHashes && !m_player->header().stateNames.empty()) {
+            TESERRA_LOG_WARN(
+                LogCategory::App,
+                "The replay hashes other state than this game does: its frames are not compared");
+        }
+    }
+    m_frameHashes.clear();
+    m_stateHasher.hash(active->world(), m_frameHashes);
+    if (m_recorder) {
+        m_recorder->setStateHashes(m_frameHashes);
+    }
+    if (m_player && *m_compareHashes && m_replayedFrame != nullptr && !m_replayDrift) {
+        if (const std::optional<usize> differs =
+                scene::firstDifference(m_replayedFrame->stateHashes, m_frameHashes)) {
+            m_replayDrift = ReplayDrift{.frame = m_player->position() - 1,
+                                        .state = m_player->header().stateNames[*differs]};
+            TESERRA_LOG_ERROR(LogCategory::App,
+                              "The replay drifts from its recording at frame {}: {} differs",
+                              m_replayDrift->frame, m_replayDrift->state);
+        }
     }
 }
 
@@ -1068,6 +1184,16 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
     std::chrono::nanoseconds frameTime = m_platform->clock().now();
     if (m_player) {
         playReplayFrame(frameTime);
+    } else if (callbacks.bot) {
+        m_botEvents.clear();
+        callbacks.bot(*this, m_botEvents);
+        for (const platform::Event& event : m_botEvents) {
+            m_events.push(event);
+        }
+    }
+    // Before anything of the frame runs, so the frame of a crash is in the replay.
+    if (m_crashReplay && !m_crashReplay->writeFrame(frameTime - m_lastTick, m_events.events())) {
+        m_crashReplay.reset();
     }
     {
         TESERRA_PROFILE_SCOPE("Events");
@@ -1091,6 +1217,7 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
             }
         }
     }
+    updateServices();
     m_actions.update(m_input,
                      std::clamp(std::chrono::duration<f32>(frameTime - m_lastTick).count(), 0.0F, 0.25F));
 
@@ -1155,7 +1282,9 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
             active->time().setTimeScale(m_consoleTimeScale); // the console's `time.scale` changed
             m_appliedTimeScale = m_consoleTimeScale;
         }
-        active->time().advance(m_frameTimer.deltaSeconds(), m_fixedStep.stepSeconds());
+        // Under a service's overlay game time stands still; the frame is still drawn under it.
+        active->time().advance(m_overlayPaused ? 0.0F : m_frameTimer.deltaSeconds(),
+                               m_fixedStep.stepSeconds());
         ecs::World& world = active->world();
         if (m_consoleLighting != m_appliedLighting) {
             if (auto* ambient = world.tryResource<scene::AmbientLight>()) {
@@ -1189,6 +1318,11 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         if (scene::LocalizationContext* localization = world.tryResource<scene::LocalizationContext>()) {
             localization->localizer = &m_localizer;
         }
+        if (platform::GameServices* services = world.tryResource<platform::GameServices>()) {
+            services->services = &m_services;
+        } else {
+            world.insertResource<platform::GameServices>(platform::GameServices{.services = &m_services});
+        }
         if (platform::InputActions* actions = world.tryResource<platform::InputActions>()) {
             *actions = m_actions;
         } else {
@@ -1207,9 +1341,17 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
             fillUiNavigation(*screen);
             screen->edit.reset();
             const scene::UiFocus* focus = world.tryResource<scene::UiFocus>();
+            ecs::Entity textField{};
             if (focus != nullptr && !focus->focused.isNull() && world.isAlive(focus->focused) &&
                 world.has<scene::UiTextInput>(focus->focused)) {
                 fillUiTextEdit(*screen);
+                textField = focus->focused;
+            }
+            if (textField != m_keyboardField) {
+                m_keyboardField = textField;
+                if (!textField.isNull()) {
+                    showOnScreenKeyboard(world, textField, *screen);
+                }
             }
         }
         if (world.tryResource<audio::Audio>() == nullptr) {
@@ -1238,6 +1380,9 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         gameDelta = std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::duration<f32>(active->time().deltaSeconds()));
     }
+    if (m_overlayPaused) {
+        gameDelta = std::chrono::nanoseconds{0};
+    }
     const u32 steps = m_fixedStep.advance(gameDelta);
 #if TESERRA_WITH_DEBUG_UI
     m_lastFixedSteps = steps;
@@ -1259,6 +1404,11 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         callbacks.update(*this, m_frameTimer.deltaSeconds());
     }
     runPhase(ecs::Phase::PostUpdate);
+    // After the updates, so a stat a system set this frame unlocks its achievement this frame.
+    if (m_achievements.hasRules()) {
+        m_achievements.unlockReached(m_services);
+    }
+    hashFrameState(active);
     if (active != nullptr) {
         if (auto* extraction = active->world().tryResource<scene::RenderExtraction>()) {
             const rhi::Swapchain* swapchain = m_device ? m_device->swapchain() : nullptr;
@@ -1369,6 +1519,28 @@ void App::fillUiNavigation(scene::UiScreen& screen) {
     screen.confirm = pressed(platform::Key::Enter, platform::GamepadButton::South);
     screen.cancel = pressed(platform::Key::Escape, platform::GamepadButton::East);
     m_uiStickWas = {.left = left, .up = up, .right = right, .down = down};
+}
+
+void App::showOnScreenKeyboard(ecs::World& world, ecs::Entity field, const scene::UiScreen& screen) {
+    // A player on a controller, or on a Steam Deck, has no keyboard to type with.
+    if (m_actions.lastDevice() != platform::InputDevice::Gamepad &&
+        m_services.deviceKind() != platform::DeviceKind::SteamDeck) {
+        return;
+    }
+    const scene::UiResolved* resolved = world.tryGet<scene::UiResolved>(field);
+    const scene::UiSettings* settings = world.tryResource<scene::UiSettings>();
+    if (resolved == nullptr || settings == nullptr) {
+        return;
+    }
+    // The rect's top-left and bottom-right corners: UI units go up from the bottom, windows down from the
+    // top.
+    const Rect rect = resolved->rect;
+    const Vec2 topLeft = scene::uiToWindow(*settings, screen, rect.position + Vec2{0.0F, rect.size.y});
+    const Vec2 bottomRight = scene::uiToWindow(*settings, screen, rect.position + Vec2{rect.size.x, 0.0F});
+    m_services.showTextInput({.x = static_cast<i32>(topLeft.x),
+                              .y = static_cast<i32>(topLeft.y),
+                              .width = static_cast<i32>(bottomRight.x - topLeft.x),
+                              .height = static_cast<i32>(bottomRight.y - topLeft.y)});
 }
 
 void App::fillUiTextEdit(scene::UiScreen& screen) {

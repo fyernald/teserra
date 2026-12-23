@@ -57,6 +57,7 @@ public:
     /// Holds the pool against structural changes while it lives: views take one while they iterate.
     class Lock {
     public:
+        /// Locks `pool` until this object is destroyed.
         explicit Lock(const ComponentPoolBase& pool) noexcept
             : m_pool(&pool) {
             pool.m_locks.fetch_add(1, std::memory_order_relaxed);
@@ -66,6 +67,7 @@ public:
                 m_pool->m_locks.fetch_sub(1, std::memory_order_relaxed);
             }
         }
+        /// Takes the lock of `other`, which holds nothing afterwards.
         Lock(Lock&& other) noexcept
             : m_pool(std::exchange(other.m_pool, nullptr)) {}
         Lock& operator=(Lock&&) = delete;
@@ -77,6 +79,7 @@ public:
     };
     /// Locks the pool: adding or removing components while a lock lives asserts.
     [[nodiscard]] Lock lock() const noexcept { return Lock(*this); }
+    /// Whether a Lock is held on the pool.
     [[nodiscard]] bool isLocked() const noexcept { return m_locks.load(std::memory_order_relaxed) > 0; }
     /// Pages of the sparse array allocated so far: one per range of kPageSize entity indices that ever had
     /// the component.
@@ -86,14 +89,17 @@ public:
     }
 
 protected:
+    /// A pool of the component type that `meta` describes, which must outlive the pool.
     explicit ComponentPoolBase(const ComponentMeta& meta) noexcept
         : m_meta(&meta) {}
 
+    /// The sparse entry of an entity that has no component.
     static constexpr u32 kAbsent = std::numeric_limits<u32>::max();
     /// Entities per page of the sparse array; a page is allocated when an entity in its range first gets
     /// the component.
     static constexpr u32 kPageSize = 4096;
 
+    /// The position of the component of the entity with index `entityIndex` in the dense arrays, or kAbsent.
     [[nodiscard]] u32 denseIndex(u32 entityIndex) const noexcept {
         const u32 page = entityIndex / kPageSize;
         if (page >= m_pages.size() || !m_pages[page]) {
@@ -103,6 +109,7 @@ protected:
     }
 
     // Appends `entity` to the dense entities and points its sparse entry at it; returns its dense index.
+    /// Adds `entity` to the pool and returns its dense index.
     u32 insertEntity(Entity entity) {
         requireUnlocked("add");
         const u32 page = entity.index() / kPageSize;
@@ -121,6 +128,7 @@ protected:
 
     // Moves the last dense entity into `entity`'s place and pops it (swap-and-pop); returns the dense index
     // that was freed, which subclasses mirror in their component array.
+    /// Removes `entity` from the pool and returns the dense index that was freed.
     u32 eraseEntity(Entity entity) {
         requireUnlocked("remove");
         const u32 index = denseIndex(entity.index());
@@ -132,6 +140,7 @@ protected:
         return index;
     }
 
+    /// Removes the component of `entity`, which must have one.
     virtual void removeAt(Entity entity) = 0;
 
 private:
@@ -158,6 +167,7 @@ private:
 template <Component T>
 class ComponentPool final : public ComponentPoolBase {
 public:
+    /// Whether the component is a tag: an empty type that stores no data.
     static constexpr bool kTag = std::is_empty_v<T>;
 
     ComponentPool() noexcept
@@ -188,6 +198,7 @@ public:
     {
         return has(entity) ? &m_components[denseIndex(entity.index())] : nullptr;
     }
+    /// The entity's component for reading, or nullptr if it has none.
     [[nodiscard]] const T* tryGet(Entity entity) const noexcept
         requires(!kTag)
     {
@@ -208,6 +219,7 @@ public:
     {
         return m_components;
     }
+    /// The components in dense order, in step with entities(), for reading.
     [[nodiscard]] std::span<const T> components() const noexcept
         requires(!kTag)
     {
