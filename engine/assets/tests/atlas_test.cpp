@@ -114,6 +114,18 @@ TEST_CASE("Atlas: a wide image makes a wide atlas, not a square one", "[assets][
     CHECK(layout->size == UVec2{128, 16});
 }
 
+TEST_CASE("Atlas: the padding past the last images takes no room", "[assets][atlas]") {
+    const Result<AtlasLayout> single = layoutAtlas(std::vector{UVec2{16, 16}}, {.padding = 1});
+    REQUIRE(single.has_value());
+    CHECK(single->size == UVec2{16, 16});
+
+    // As large as an atlas may be.
+    const Result<AtlasLayout> largest =
+        layoutAtlas(std::vector{UVec2{64, 64}}, {.padding = 1, .maxSize = 64});
+    REQUIRE(largest.has_value());
+    CHECK(largest->size == UVec2{64, 64});
+}
+
 TEST_CASE("Atlas: a packed image copies each image and repeats its edges into the extruded border",
           "[assets][atlas]") {
     const std::vector<ImageData> images{labeled(3, 2, 1), labeled(2, 2, 2)};

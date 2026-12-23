@@ -13,6 +13,7 @@ teserra_add_module(assets LAYER 2
         include/teserra/assets/json_writer.hpp
         include/teserra/assets/mount_table.hpp
         include/teserra/assets/pack_file.hpp
+        include/teserra/assets/presence_file.hpp
         include/teserra/assets/save_data.hpp
         include/teserra/assets/tiled.hpp
     SOURCES
@@ -28,6 +29,7 @@ teserra_add_module(assets LAYER 2
         src/mount_source.cpp
         src/mount_table.cpp
         src/pack_file.cpp
+        src/presence_file.cpp
         src/save_data.cpp
         src/tiled.cpp
 )

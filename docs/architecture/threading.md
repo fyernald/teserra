@@ -1,6 +1,6 @@
 # Threading
 
-How Teserra uses threads: what runs on the main thread, what runs in jobs, and how shared state is guarded. Decision record: [ADR-0029](../adr/0029-job-system.md). Related: [memory and performance](memory-and-performance.md), [ECS](ecs.md#scheduling), [renderer](renderer.md).
+How Teserra uses threads: what runs on the main thread, what runs in jobs, and how shared state is guarded. Decision record: [ADR-0029](../adr/0029-job-system.md). Related: [memory and performance](memory-and-performance.md), [ECS](ecs.md#systems-and-scheduling), [renderer](renderer.md).
 
 ## Model
 
