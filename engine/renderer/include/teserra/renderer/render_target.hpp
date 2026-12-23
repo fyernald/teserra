@@ -93,7 +93,9 @@ struct SceneTargetConfig {
 
 /// Where the composite pass puts the scene target in the output, in output pixels from the top-left corner.
 struct CompositeRect {
+    /// The top-left corner of the rectangle in the output.
     Vec2 position{0.0F};
+    /// The width and height of the rectangle in output pixels.
     Vec2 size{0.0F};
     /// Output pixels per scene pixel: with StretchMode::Integer a whole number of at least 1, or below 1 when
     /// the output is smaller than the scene (it is then scaled down to fit, keeping its aspect ratio); with
@@ -106,6 +108,7 @@ struct CompositeRect {
     /// Output pixels per scene pixel on each axis.
     [[nodiscard]] Vec2 axisScale() const noexcept { return {scale, scaleY > 0.0F ? scaleY : scale}; }
 
+    /// Whether every member is equal.
     friend bool operator==(const CompositeRect&, const CompositeRect&) = default;
 };
 

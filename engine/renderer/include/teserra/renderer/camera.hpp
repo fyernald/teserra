@@ -19,9 +19,11 @@ namespace teserra::renderer {
 /// A box projection: `height` world units are visible vertically, the width follows the aspect ratio, and
 /// the box is centered on the camera.
 struct Orthographic {
+    /// The visible height in world units.
     f32 height = 10.0F;
     /// Distances in front of the camera; negative values reach behind it, which suits 2D layers at any z.
     f32 nearPlane = -100.0F;
+    /// The distance of the far plane.
     f32 farPlane = 100.0F;
 };
 
@@ -31,16 +33,19 @@ struct Perspective {
     f32 fovYRadians = 1.0472F;
     /// Positive distances in front of the camera, nearPlane < farPlane.
     f32 nearPlane = 0.1F;
+    /// The distance of the far plane.
     f32 farPlane = 1000.0F;
 };
 
 /// How a view sees the world. Where the camera is comes from its world transform, given separately.
 struct Camera {
+    /// Orthographic or perspective, with its parameters.
     std::variant<Orthographic, Perspective> projection = Orthographic{};
     /// The part of the target the view covers, normalized: {0, 0} is the top-left corner, {1, 1} the size.
     Rect viewport{.position = Vec2{0.0F}, .size = Vec2{1.0F}};
     /// Views render in ascending order.
     i32 order = 0;
+    /// The color the view clears its part of the target to.
     Color clearColor{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
     /// What the camera renders into: a target of the renderer (Renderer::createRenderTarget()), such as a
     /// minimap that sprites then show, or the null handle for the main scene target.
@@ -66,10 +71,14 @@ inline constexpr u32 kMaxLightGridSize = 4096;
 /// What a pixel-art light buffer covers (FramePacket::lightPixelsPerUnit): `size` square texels of `cell`
 /// world units from `min`, which is a whole number of cells from the world's origin.
 struct LightGrid {
+    /// The corner with the smallest coordinates, in world units.
     Vec2 min{0.0F};
+    /// The side of one texel, in world units.
     f32 cell = 0.0F;
+    /// How many texels the grid has along each axis.
     UVec2 size{0U};
 
+    /// The corner with the largest coordinates, in world units.
     [[nodiscard]] Vec2 max() const noexcept { return min + (Vec2{size} * cell); }
 };
 
@@ -117,7 +126,10 @@ struct Camera2D {
     /// The position the view uses: snapped to whole screen pixels with pixelSnap.
     [[nodiscard]] Vec2 viewPosition() const noexcept;
 
+    /// Where the world point `point` appears, in pixels of a viewport of `viewportSize` from its top-left
+    /// corner.
     [[nodiscard]] Vec2 worldToScreen(const Vec2& point, UVec2 viewportSize) const noexcept;
+    /// The world point at the pixel `pixel` of a viewport of `viewportSize`: the inverse of worldToScreen().
     [[nodiscard]] Vec2 screenToWorld(const Vec2& pixel, UVec2 viewportSize) const noexcept;
 };
 

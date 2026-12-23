@@ -37,7 +37,9 @@ struct SpritePassConfig {
 
 /// What the last frame drew, for counters and tests.
 struct SpritePassStats {
+    /// The sprites of the packet that were drawn.
     u32 sprites = 0;
+    /// The batches the sprites made.
     u32 batches = 0;
     /// Tilemap chunk draw items of the packet with quads (a chunk can be several).
     u32 tilemapChunks = 0;
@@ -98,6 +100,7 @@ public:
     void forgetMaterial(const Material& material);
     /// The layout of set 3 that sprite materials read the sprite's texture through.
     [[nodiscard]] rhi::BindGroupLayoutHandle drawGroupLayout() const noexcept { return m_drawLayout; }
+    /// What the last frame drew.
     [[nodiscard]] const SpritePassStats& stats() const noexcept { return m_stats; }
     /// Whether the pass steps and draws GPU particles (FramePacket::gpuParticles); false if their shaders or
     /// pipelines could not be made, which was logged.

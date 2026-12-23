@@ -37,7 +37,9 @@ public:
     [[nodiscard]] static Result<Font> create(assets::AssetRegistry& registry, rhi::Device& device,
                                              FontData data, std::string_view path);
 
+    /// Takes the glyph data and the atlas of `other`, which is empty afterwards.
     Font(Font&&) noexcept = default;
+    /// Replaces this font with `other`, which is empty afterwards.
     Font& operator=(Font&&) noexcept = default;
     Font(const Font&) = delete;
     Font& operator=(const Font&) = delete;
@@ -45,7 +47,9 @@ public:
 
     /// Metrics, glyphs and kerning; `atlasPixels` is empty.
     [[nodiscard]] const FontData& data() const noexcept { return m_data; }
+    /// How the atlas is drawn: as a distance field or as plain pixels.
     [[nodiscard]] FontKind kind() const noexcept { return m_data.kind; }
+    /// The atlas texture, kept loaded by the font.
     [[nodiscard]] const assets::Asset<Texture>& atlas() const noexcept { return m_atlas; }
     /// What the font's glyphs draw with: the atlas and its parameters.
     [[nodiscard]] const MaterialInstance& material() const noexcept { return m_material; }
@@ -94,6 +98,7 @@ public:
     explicit FontLoader(rhi::Device& device) noexcept
         : m_device(&device) {}
 
+    /// The name of the asset type, "Font".
     [[nodiscard]] std::string_view typeName() const override { return "Font"; }
     /// {"tfont"}
     [[nodiscard]] std::span<const std::string_view> extensions() const override;
