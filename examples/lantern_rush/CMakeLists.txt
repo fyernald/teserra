@@ -19,17 +19,6 @@ teserra_add_shaders(teserra_lantern_rush OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY
 if(TESERRA_BUILD_TESTS)
     # The level-up draw (tier weights and fallbacks), the numbers, the statuses' rules and the dash, on their own.
     teserra_add_test(lantern_rush SOURCES offer_test.cpp balance_test.cpp status_test.cpp items_test.cpp dash_test.cpp weather_test.cpp gold_test.cpp view_test.cpp sound_test.cpp reveal_test.cpp reveal.hpp chief_test.cpp chief.hpp runes_test.cpp runes.hpp streak_test.cpp streak.hpp relics_test.cpp relics.hpp progress_test.cpp progress.cpp progress.hpp spit_test.cpp spit.hpp split_test.cpp split.hpp evolve_test.cpp evolve.hpp orbit_test.cpp orbit.hpp swarm_test.cpp swarm.hpp elite_test.cpp elite.hpp omens_test.cpp omens.hpp wall_test.cpp wall.hpp mapview_test.cpp mapview.hpp post_test.cpp post.hpp lens_test.cpp lens.hpp trials_test.cpp trials.hpp tension_test.cpp tension.hpp entrance_test.cpp entrance.hpp guard_test.cpp guard.hpp hitstop_test.cpp hitstop.hpp gold.hpp view.hpp sound.hpp offer.hpp balance.hpp status.hpp items.hpp dash.hpp weather.hpp DEPENDS core scene assets platform)
-    teserra_add_smoke_run(lantern_rush TARGET teserra_lantern_rush FRAMES 1200 ARGS --autoplay)
-
-    # The demo with slow frames (#939): slow_frames.trpl is a replay of 200 frames of 220 ms without input, long
-    # enough for things to end in one frame that otherwise end apart, whatever the speed of the machine.
-    add_test(NAME examples.lantern_rush.slow_frames
-             COMMAND teserra_lantern_rush --hidden-window --no-audio --autoplay
-                     --replay ${CMAKE_CURRENT_SOURCE_DIR}/slow_frames.trpl
-             WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
-    set_tests_properties(examples.lantern_rush.slow_frames PROPERTIES
-        FAIL_REGULAR_EXPRESSION "[[](error|critical)]"
-        SKIP_REGULAR_EXPRESSION "${TESERRA_SMOKE_SKIP_REGEX}"
-        RESOURCE_LOCK examples.lantern_rush.log # every run of the game writes the same log file
-        LABELS "examples")
+    # Slow frames: frames of about 0.22 s are where a leap and its shadow ended in one frame (#911).
+    teserra_add_smoke_run(lantern_rush TARGET teserra_lantern_rush FRAMES 1200 SLOW_FRAME_MS 220 ARGS --autoplay)
 endif()
