@@ -32,8 +32,11 @@ enum class ImageFormat : u8 {
 /// A decoded image in CPU memory. Row 0 is the top row of the image and pixels run left to right in each
 /// row (ADR-0024), with no padding between rows.
 struct ImageData {
+    /// The width in pixels.
     u32 width = 0;
+    /// The height in pixels.
     u32 height = 0;
+    /// How the bytes of a pixel are laid out.
     ImageFormat format = ImageFormat::Rgba8;
     /// `height` rows of rowPitch() bytes, top row first.
     std::vector<std::byte> pixels{};
@@ -69,9 +72,11 @@ struct ImageDecodeConfig {
 /// the renderer's loader.
 class ImageLoader final : public AssetLoader<ImageData> {
 public:
+    /// A loader that decodes with `config`.
     explicit ImageLoader(const ImageDecodeConfig& config = {}) noexcept
         : m_config(config) {}
 
+    /// The name of the asset type, "Image".
     [[nodiscard]] std::string_view typeName() const override { return "Image"; }
 
     /// {"png"}
