@@ -1,0 +1,33 @@
+name: Spike physics TSan
+on:
+  push:
+    branches: [spike/physics-tsan]
+permissions:
+  contents: read
+jobs:
+  tsan:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install tools
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*
+          sudo apt-get update && sudo apt-get install -y ninja-build
+          echo "VCPKG_ROOT=$VCPKG_INSTALLATION_ROOT" >> "$GITHUB_ENV"
+      - name: GCC, optimized
+        run: |
+          cmake --preset linux-gcc-portable -B build/gcc -DCMAKE_BUILD_TYPE=Release > gcc.log 2>&1 || tail -30 gcc.log
+          cmake --build build/gcc --target teserra_physics_tests 2>&1 | tail -15
+          build/gcc/engine/physics/tests/teserra_physics_tests 2>&1 | tail -30 | sed 's/^/GCC: /'
+      - name: ThreadSanitizer
+        run: |
+          cmake --preset linux-gcc-portable -B build/tsan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DTESERRA_WARNINGS_AS_ERRORS=OFF \
+            -DVCPKG_TARGET_TRIPLET=x64-linux-tsan -DVCPKG_OVERLAY_TRIPLETS="$PWD/spikes/tsan" \
+            -DCMAKE_C_FLAGS="-fsanitize=thread" -DCMAKE_CXX_FLAGS="-fsanitize=thread" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=thread" > tsan.log 2>&1 || tail -40 tsan.log
+          cmake --build build/tsan --target teserra_physics_tests 2>&1 | tail -15
+          TSAN_OPTIONS="halt_on_error=0" build/tsan/engine/physics/tests/teserra_physics_tests > run.log 2>&1 || true
+          echo "TSAN: warnings $(grep -c 'WARNING: ThreadSanitizer' run.log || true)"
+          grep 'SUMMARY: ThreadSanitizer' run.log | sort | uniq -c | sort -rn | head -20 | sed 's/^/TSAN: /' || true
+          grep -m1 -A45 'WARNING: ThreadSanitizer' run.log | sed 's/^/FIRST: /' || true
+          tail -4 run.log | sed 's/^/TSAN: /'
