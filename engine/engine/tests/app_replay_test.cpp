@@ -6,6 +6,7 @@
 #include <teserra/core/random.hpp>
 #include <teserra/engine/app.hpp>
 #include <teserra/platform/replay.hpp>
+#include <teserra/platform/services.hpp>
 #include <teserra/scene/state_hash.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/test/log_capture.hpp>
@@ -159,6 +160,60 @@ TEST_CASE("App: a recorded run plays back the same", "[engine][app][replay]") {
     }
 
     CHECK(replayed == recorded);
+}
+
+TEST_CASE("App: a replay repeats the overlay of its run and ignores its own (#934)",
+          "[engine][app][replay]") {
+    struct Frame {
+        f32 delta = 0.0F;
+        bool paused = false;
+        bool spaceDown = false;
+
+        bool operator==(const Frame&) const = default;
+    };
+    // Runs `app` with an overlay that opens during frame `opens` and closes during frame `closes`; the App
+    // sees each the frame after.
+    const auto run = [](App& app, u64 opens, u64 closes) {
+        auto owned = std::make_unique<platform::FakeServices>();
+        platform::FakeServices& fake = *owned;
+        app.services().add(std::move(owned));
+        std::vector<Frame> frames;
+        scene::Scene& level = app.scenes().create("level");
+        static_cast<void>(app.run(level, {.update = [&](App& running, f32 /*dt*/) {
+                                      frames.push_back(
+                                          {.delta = level.time().deltaSeconds(),
+                                           .paused = running.isOverlayPaused(),
+                                           .spaceDown = running.input().isDown(platform::Key::Space)});
+                                      if (running.frameCount() == opens || running.frameCount() == closes) {
+                                          fake.setOverlayActive(running.frameCount() == opens);
+                                      }
+                                  }}));
+        return frames;
+    };
+
+    auto recordPlatform = std::make_unique<test::HeadlessPlatform>();
+    test::HeadlessPlatform& recording = *recordPlatform;
+    test::MemoryFileSystem& files = recording.useFileSystem(std::make_unique<test::MemoryFileSystem>());
+    recording.setFrameTimes({16ms});
+    recording.queueEvent(1, key(platform::Key::Space, true)); // held when the overlay opens
+    AppConfig config = replayConfig(8);
+    config.recordReplay = "walk.trpl";
+    std::vector<Frame> recorded;
+    std::vector<std::byte> file;
+    {
+        App app(config, std::move(recordPlatform));
+        REQUIRE(app.isInitialized());
+        recorded = run(app, 2, 4);
+        file = files.readFile("walk.trpl").value_or(std::vector<std::byte>{});
+    }
+    REQUIRE(recorded.size() == 8);
+    CHECK(recorded[2].spaceDown);
+    CHECK(recorded[3] == Frame{.delta = 0.0F, .paused = true, .spaceDown = false});
+    CHECK(recorded[4].paused);
+    CHECK_FALSE(recorded[5].paused);
+
+    const std::unique_ptr<App> player = replayApp(file);
+    CHECK(run(*player, 5, 6) == recorded);
 }
 
 TEST_CASE("App: a replay ends the run after its last frame", "[engine][app][replay]") {

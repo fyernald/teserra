@@ -1,0 +1,332 @@
+// UI themes (ADR-0044, #592): a theme file's tokens, styles, classes that fall back to their parents, the
+// theme it extends and its high-contrast layer, the errors that name what is wrong, and the system that
+// writes a style into the widgets when the class, the theme or the look changes, and leaves a game's own
+// edits.
+
+#include <teserra/scene/ui_theme.hpp>
+
+#include <teserra/assets/asset_registry.hpp>
+#include <teserra/assets/mount_table.hpp>
+#include <teserra/scene/accessibility.hpp>
+#include <teserra/scene/render_components.hpp>
+#include <teserra/scene/scene.hpp>
+#include <teserra/scene/text.hpp>
+#include <teserra/scene/ui.hpp>
+#include <teserra/scene/ui_widgets.hpp>
+#include <teserra/test/log_capture.hpp>
+#include <teserra/test/memory_file_system.hpp>
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
+
+#include <map>
+#include <string>
+#include <string_view>
+
+using namespace teserra;
+using namespace teserra::scene;
+using Catch::Approx;
+using Catch::Matchers::ContainsSubstring;
+
+namespace {
+
+constexpr std::string_view kDark = R"({
+  "version": 1,
+  "font": "assets://fonts/ui.tfont",
+  "colors": { "text": "#ffffff", "accent": "#ff0000", "panel": "#00000080" },
+  "styles": {
+    "button": {
+      "sprite": { "path": "assets://ui/button.png", "slice": [6, 4, 6, 4], "unitsPerTexel": 2 },
+      "states": { "normal": { "tint": "#808080" }, "focused": { "tint": "$accent" }, "on": { "tint": "#00ff00" } },
+      "text": "$text"
+    },
+    "button.primary": { "states": { "normal": { "tint": "$accent" } } },
+    "panel": { "tint": "$panel" },
+    "label.title": { "text": "$accent", "size": 28 },
+    "slider": { "fill": "#0000ff" }
+  },
+  "highContrast": {
+    "colors": { "accent": "#ffff00" },
+    "styles": { "panel": { "tint": "#000000" } }
+  }
+})";
+
+UiTheme parsed(std::string_view json, const UiTheme::BaseLookup& base = {}) {
+    Result<UiTheme> theme = UiTheme::parse(json, base);
+    if (!theme) {
+        FAIL(theme.error().message);
+    }
+    return std::move(*theme);
+}
+
+std::string errorOf(std::string_view json) {
+    const Result<UiTheme> theme = UiTheme::parse(json);
+    REQUIRE_FALSE(theme.has_value());
+    CHECK(theme.error().code == ErrorCode::InvalidData);
+    return theme.error().message;
+}
+
+Color state(const UiStyleDef& style, UiStyleState which) {
+    return style.states[static_cast<usize>(which)].value_or(
+        Color{.r = -1.0F, .g = -1.0F, .b = -1.0F, .a = -1.0F});
+}
+
+constexpr Color kRed{.r = 1.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
+constexpr Color kYellow{.r = 1.0F, .g = 1.0F, .b = 0.0F, .a = 1.0F};
+
+} // namespace
+
+TEST_CASE("UI theme: hex colors are sRGB, tokens resolve and every entry of a style is read",
+          "[scene][ui][theme]") {
+    const UiTheme theme = parsed(kDark);
+    const UiStyleDef button = theme.style("button");
+    CHECK(state(button, UiStyleState::Focused) == kRed);
+    // 0x80 in sRGB is about 0.216 linear.
+    CHECK(state(button, UiStyleState::Normal).r == Approx(0.2158605F));
+    CHECK(state(button, UiStyleState::On).g == Approx(1.0F));
+    CHECK_FALSE(button.states[static_cast<usize>(UiStyleState::Pressed)].has_value());
+    CHECK(button.text == Color{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F});
+    const UiStyleSprite sprite = button.sprite.value_or(UiStyleSprite{});
+    CHECK(sprite.path == "assets://ui/button.png");
+    CHECK(sprite.slice == Vec4{6.0F, 4.0F, 6.0F, 4.0F});
+    CHECK(sprite.unitsPerTexel == 2.0F);
+    CHECK(button.fontPath == "assets://fonts/ui.tfont"); // the theme's font, under every class
+
+    CHECK(theme.style("panel").tint.value_or(Color{}).a == Approx(128.0F / 255.0F)); // alpha is not sRGB
+    CHECK(theme.style("slider").fill.value_or(Color{}).b == Approx(1.0F));
+    CHECK(theme.style("label.title").size == 28.0F);
+    CHECK(theme.color("accent") == kRed);
+    CHECK_FALSE(theme.color("missing").has_value());
+}
+
+TEST_CASE("UI theme: a class falls back to its parent and names only what it changes", "[scene][ui][theme]") {
+    const UiTheme theme = parsed(kDark);
+    const UiStyleDef primary = theme.style("button.primary");
+    CHECK(state(primary, UiStyleState::Normal) == kRed);
+    CHECK(state(primary, UiStyleState::Focused) == kRed); // the button's
+    CHECK(primary.sprite.has_value());
+    // A class the theme lacks looks like its parent; one with no parent at all gets only the theme's font.
+    CHECK(state(theme.style("button.primary.large"), UiStyleState::Normal) == kRed);
+    const UiStyleDef unknown = theme.style("checkbox");
+    CHECK_FALSE(unknown.sprite.has_value());
+    CHECK_FALSE(unknown.text.has_value());
+    CHECK(unknown.fontPath == "assets://fonts/ui.tfont");
+    CHECK(theme.hasStyle("button.primary"));
+    CHECK_FALSE(theme.hasStyle("button.primary.large"));
+}
+
+TEST_CASE("UI theme: the high-contrast layer replaces the tokens and styles it names", "[scene][ui][theme]") {
+    const UiTheme theme = parsed(kDark);
+    REQUIRE(theme.hasHighContrast());
+    // The token changes everywhere it is used, the panel's own tint is replaced, the rest stays.
+    CHECK(state(theme.style("button", true), UiStyleState::Focused) == kYellow);
+    CHECK(state(theme.style("button.primary", true), UiStyleState::Normal) == kYellow);
+    CHECK(theme.style("panel", true).tint == Color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F});
+    CHECK(theme.style("label.title", true).size == 28.0F);
+    CHECK(theme.color("accent", true) == kYellow);
+
+    const UiTheme plain = parsed(R"({"version": 1, "styles": {"panel": {"tint": "#ff0000"}}})");
+    CHECK_FALSE(plain.hasHighContrast());
+    CHECK(plain.style("panel", true).tint == kRed); // without a layer, high contrast looks the same
+}
+
+TEST_CASE("UI theme: a theme that extends another replaces what it names, entry by entry",
+          "[scene][ui][theme]") {
+    const UiTheme base = parsed(kDark);
+    const std::map<std::string, const UiTheme*, std::less<>> loaded{{"assets://ui/dark.tuitheme", &base}};
+    const auto lookup = [&](std::string_view path) -> const UiTheme* {
+        const auto found = loaded.find(path);
+        return found != loaded.end() ? found->second : nullptr;
+    };
+    const UiTheme light = parsed(R"({
+      "version": 1, "extends": "assets://ui/dark.tuitheme",
+      "colors": { "text": "#000000" },
+      "styles": { "button": { "states": { "focused": { "tint": "#0000ff" } } } }
+    })",
+                                 lookup);
+    CHECK(light.extends() == "assets://ui/dark.tuitheme");
+    const UiStyleDef button = light.style("button");
+    CHECK(state(button, UiStyleState::Focused) == Color{.r = 0.0F, .g = 0.0F, .b = 1.0F, .a = 1.0F});
+    CHECK(state(button, UiStyleState::Normal).r == Approx(0.2158605F));      // the base's
+    CHECK(button.text == Color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F}); // its token, its own value
+    CHECK(button.sprite.has_value());
+    // The base's high-contrast layer, under the new file.
+    CHECK(light.hasHighContrast());
+    CHECK(state(light.style("button.primary", true), UiStyleState::Normal) == kYellow);
+
+    const Result<UiTheme> orphan =
+        UiTheme::parse(R"({"version": 1, "extends": "assets://ui/gone.tuitheme"})", lookup);
+    REQUIRE_FALSE(orphan.has_value());
+    CHECK_THAT(orphan.error().message, ContainsSubstring("assets://ui/gone.tuitheme"));
+}
+
+TEST_CASE("UI theme: what is wrong is named", "[scene][ui][theme]") {
+    CHECK_THAT(errorOf("[1]"), ContainsSubstring("\"version\" 1"));
+    CHECK_THAT(errorOf(R"({"version": 2})"), ContainsSubstring("\"version\" 1"));
+    CHECK_THAT(errorOf(R"({"version": 1, "colours": {}})"), ContainsSubstring("\"colours\""));
+    CHECK_THAT(errorOf(R"({"version": 1, "colors": {"text": "white"}})"), ContainsSubstring("\"text\""));
+    CHECK_THAT(errorOf(R"({"version": 1, "styles": {"button": {"tnit": "#ffffff"}}})"),
+               ContainsSubstring("\"button\" has no entry \"tnit\""));
+    CHECK_THAT(errorOf(R"({"version": 1, "styles": {"button": {"tint": "#ffff"}}})"),
+               ContainsSubstring("\"button\": \"tint\""));
+    CHECK_THAT(errorOf(R"({"version": 1, "styles": {"button": {"states": {"held": {"tint": "#ffffff"}}}}})"),
+               ContainsSubstring("no state \"held\""));
+    CHECK_THAT(errorOf(R"({"version": 1, "styles": {"button": {"tint": "$accent"}}})"),
+               ContainsSubstring("\"$accent\""));
+    CHECK_THAT(
+        errorOf(R"({"version": 1, "styles": {"panel": {"sprite": {"path": "a.png", "slice": [1, 2]}}}})"),
+        ContainsSubstring("\"slice\""));
+    CHECK_THAT(errorOf(R"({"version": 1, "styles": {"label": {"size": -3}}})"),
+               ContainsSubstring("\"size\""));
+    CHECK_THAT(errorOf(R"({"version": 1, "styles": {".label": {}}})"), ContainsSubstring("class name"));
+}
+
+namespace {
+
+// A scene with the theme of kDark, made in code, and a button, a panel, a slider and a title label.
+struct ThemedScene {
+    ThemedScene() {
+        dark = registry.load<UiTheme>("game://dark.tuitheme", [] { return UiTheme::parse(kDark); });
+        level.world().resource<UiThemeSettings>().theme = dark;
+        button = widget("button.primary");
+        level.add<UiButton>(button);
+        level.add<SpriteRenderer>(button);
+        level.add<UiToggle>(button);
+        panel = widget("panel");
+        level.add<SpriteRenderer>(panel);
+        slider = widget("slider");
+        level.add<UiSlider>(slider);
+        title = widget("label.title");
+        level.add<Text>(title, Text{.text = "Settings"});
+    }
+
+    ecs::Entity widget(std::string styleClass) {
+        const ecs::Entity entity = level.spawn();
+        level.add<UiRect>(entity, UiRect::anchored({0.5F, 0.5F}, {}, {100.0F, 40.0F}));
+        level.add<UiStyle>(entity, UiStyle{.styleClass = std::move(styleClass)});
+        return entity;
+    }
+
+    void frame() { level.run(ecs::Phase::PreUpdate); }
+
+    template <typename T>
+    T& get(ecs::Entity entity) {
+        return level.world().get<T>(entity);
+    }
+
+    assets::AssetRegistry registry;
+    assets::Asset<UiTheme> dark;
+    Scene level{"menu"};
+    ecs::Entity button;
+    ecs::Entity panel;
+    ecs::Entity slider;
+    ecs::Entity title;
+};
+
+} // namespace
+
+TEST_CASE("UI theme system: a style reaches the components the widgets read", "[scene][ui][theme]") {
+    ThemedScene scene;
+    scene.frame();
+
+    const UiButton& button = scene.get<UiButton>(scene.button);
+    CHECK(button.normal == kRed);
+    CHECK(button.focused == kRed);
+    CHECK(button.pressed == UiButton{}.pressed); // the theme names no pressed color
+    CHECK(scene.get<UiToggle>(scene.button).onColor.g == Approx(1.0F));
+    // The nine-slice is added; the texture of a theme read without a registry is left.
+    REQUIRE(scene.level.world().tryGet<UiNineSlice>(scene.button) != nullptr);
+    CHECK(scene.get<UiNineSlice>(scene.button).border == Vec4{6.0F, 4.0F, 6.0F, 4.0F});
+    CHECK(scene.get<UiNineSlice>(scene.button).unitsPerTexel == 2.0F);
+    CHECK(scene.get<SpriteRenderer>(scene.panel).tint.a == Approx(128.0F / 255.0F));
+    CHECK(scene.get<UiSlider>(scene.slider).fill.b == Approx(1.0F));
+    CHECK(scene.get<Text>(scene.title).color == kRed);
+    CHECK(scene.get<Text>(scene.title).size == 28.0F);
+}
+
+TEST_CASE("UI theme system: a game's edit stays until something changes, and keep protects for good",
+          "[scene][ui][theme]") {
+    ThemedScene scene;
+    scene.frame();
+    scene.get<SpriteRenderer>(scene.panel).tint = kYellow; // the game's own color
+    scene.get<Text>(scene.title).color = kYellow;
+    scene.get<UiStyle>(scene.title).keep = static_cast<u32>(UiStyleKeep::Text);
+    scene.frame();
+    CHECK(scene.get<SpriteRenderer>(scene.panel).tint == kYellow);
+    CHECK(scene.get<Text>(scene.title).color == kYellow);
+
+    SECTION("high contrast restyles every widget, but not the kept text") {
+        scene.level.world().resource<AccessibilitySettings>().highContrast = true;
+        scene.frame();
+        CHECK(scene.get<SpriteRenderer>(scene.panel).tint ==
+              Color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F});
+        CHECK(scene.get<UiButton>(scene.button).normal == kYellow);
+        CHECK(scene.get<Text>(scene.title).color == kYellow);
+    }
+    SECTION("another class restyles that widget") {
+        scene.get<UiStyle>(scene.panel).styleClass = "button";
+        scene.frame();
+        CHECK(scene.get<SpriteRenderer>(scene.panel).tint == kYellow); // "button" names no tint
+        CHECK(scene.level.world().tryGet<UiNineSlice>(scene.panel) != nullptr);
+    }
+    SECTION("another theme restyles every widget") {
+        scene.level.world().resource<UiThemeSettings>().theme =
+            scene.registry.load<UiTheme>("game://flat.tuitheme", [] {
+                return UiTheme::parse(R"({"version": 1, "styles": {"panel": {"tint": "#ff0000"}}})");
+            });
+        scene.frame();
+        CHECK(scene.get<SpriteRenderer>(scene.panel).tint == kRed);
+    }
+    SECTION("without a theme nothing is touched") {
+        scene.level.world().resource<UiThemeSettings>().theme = {};
+        scene.get<UiStyle>(scene.panel).styleClass = "button";
+        scene.frame();
+        CHECK(scene.get<SpriteRenderer>(scene.panel).tint == kYellow);
+    }
+}
+
+TEST_CASE("UI theme loader: a file loads the theme it extends, and a reload restyles the widgets",
+          "[scene][ui][theme][assets]") {
+    const test::LogCapture logs;
+    test::MemoryFileSystem files;
+    files.addTextFile(
+        "/game/ui/base.tuitheme",
+        R"({"version": 1, "colors": {"panel": "#ff0000"}, "styles": {"panel": {"tint": "$panel"}}})");
+    files.addTextFile(
+        "/game/ui/game.tuitheme",
+        R"({"version": 1, "extends": "assets://ui/base.tuitheme", "styles": {"label": {"size": 20}}})");
+    assets::MountTable mounts{files};
+    REQUIRE(mounts.mount("assets", "/game"));
+    assets::AssetRegistry registry{{.mounts = &mounts}};
+    registerUiThemeLoader(registry);
+    const assets::Asset<UiTheme> theme = registry.load<UiTheme>("assets://ui/game.tuitheme");
+    REQUIRE(theme.isReady());
+    REQUIRE_FALSE(theme.isFallback());
+    CHECK(theme.get().style("panel").tint == kRed);
+    CHECK(theme.get().style("label").size == 20.0F);
+
+    Scene level{"menu"};
+    level.world().resource<UiThemeSettings>().theme = theme;
+    const ecs::Entity panel = level.spawn();
+    level.add<UiRect>(panel, UiRect::anchored({0.5F, 0.5F}, {}, {100.0F, 40.0F}));
+    level.add<SpriteRenderer>(panel);
+    level.add<UiStyle>(panel, UiStyle{.styleClass = "panel"});
+    level.run(ecs::Phase::PreUpdate);
+    CHECK(level.world().get<SpriteRenderer>(panel).tint == kRed);
+
+    // The file changes while the game runs: the panel follows it the next frame.
+    files.addTextFile(
+        "/game/ui/game.tuitheme",
+        R"({"version": 1, "extends": "assets://ui/base.tuitheme", "colors": {"panel": "#ffff00"}})");
+    REQUIRE(registry.reload(theme.id()).has_value());
+    level.run(ecs::Phase::PreUpdate);
+    CHECK(level.world().get<SpriteRenderer>(panel).tint == kYellow);
+
+    // A file that is not a good theme is refused, and the theme and the panel keep their look.
+    files.addTextFile("/game/ui/game.tuitheme", R"({"version": 1, "styles": {"panel": {"tint": "$gone"}}})");
+    CHECK_FALSE(registry.reload(theme.id()).has_value());
+    level.run(ecs::Phase::PreUpdate);
+    CHECK(theme.get().style("panel").tint == kYellow);
+    CHECK(level.world().get<SpriteRenderer>(panel).tint == kYellow);
+}

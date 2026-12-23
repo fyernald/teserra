@@ -13,6 +13,7 @@
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/tilemap.hpp>
 #include <teserra/scene/typed_text.hpp>
+#include <teserra/scene/ui_theme.hpp>
 #include <teserra/scene/ui_widgets.hpp>
 
 #include "scene_file_detail.hpp"
@@ -283,6 +284,7 @@ struct SceneCodec<Text> {
         put(json, "sortDepth", value.sortDepth, defaults.sortDepth);
         put(json, "emissive", value.emissive, defaults.emissive);
         put(json, "visible", value.visible, defaults.visible);
+        put(json, "markup", value.markup, defaults.markup);
     }
 
     static SceneMember read(std::string_view member, const JsonValue& value, Text& target,
@@ -326,6 +328,9 @@ struct SceneCodec<Text> {
         }
         if (member == "visible") {
             return result(get(value, target.visible));
+        }
+        if (member == "markup") {
+            return result(get(value, target.markup));
         }
         return SceneMember::Unknown;
     }
@@ -887,6 +892,7 @@ void registerRenderSceneComponents(SceneSchema& schema) {
     schema.add<UiSlider>();
     schema.add<UiProgressBar>();
     schema.add<UiNineSlice>();
+    schema.add<UiStyle>();
     schema.add<UiToggle>();
     schema.add<UiToggleGroup>();
     schema.add<UiTextInput>();

@@ -67,6 +67,10 @@ public:
         queueCallback(kStatsReceived, data);
     }
 
+    void connectController(bool connected) const {
+        function<void(bool)>("fakeSteamConnectController")(connected);
+    }
+
     void queueOverlay(bool active) const {
         const std::array<u8, 16> data{static_cast<u8>(active ? 1 : 0)};
         queueCallback(kOverlayActivated, data);
@@ -195,6 +199,33 @@ TEST_CASE("Steam: the player, the device and the presence", "[platform][services
     CHECK(std::vector<std::string>(calls.end() - 3, calls.end()) ==
           std::vector<std::string>{"SetRichPresence status=Level 3 - 12 goblins left",
                                    "SetRichPresence status=Menu", "ClearRichPresence"});
+}
+
+TEST_CASE("Steam: glyphs come from Steam Input for the first controller, by the Xbox input of each source",
+          "[platform][services][steam]") {
+    const FakeSteam fake;
+    const std::unique_ptr<Services> steam = openOrFail();
+    // No controller yet: nothing to draw.
+    steam->update();
+    CHECK(steam->glyphPath(GamepadButton::South).empty());
+
+    fake.connectController(true);
+    steam->update();
+    CHECK(steam->glyphPath(GamepadButton::South) == "/glyphs/100.png"); // A
+    CHECK(steam->glyphPath(GamepadButton::Start) == "/glyphs/106.png"); // Menu
+    CHECK(steam->glyphPath(GamepadButton::DpadLeft) == "/glyphs/126.png");
+    CHECK(steam->glyphPath(AxisHalf{.axis = GamepadAxis::RightTrigger}) == "/glyphs/110.png");
+    CHECK(steam->glyphPath(AxisHalf{.axis = GamepadAxis::LeftY, .positive = true}) == "/glyphs/114.png");
+    CHECK(steam->glyphPath(AxisHalf{.axis = GamepadAxis::RightX, .positive = false}) == "/glyphs/122.png");
+    // What Steam Input has no glyph for, and what is not a gamepad's.
+    CHECK(steam->glyphPath(GamepadButton::Guide).empty());
+    CHECK(steam->glyphPath(AxisHalf{.axis = GamepadAxis::LeftTrigger, .positive = false}).empty());
+    CHECK(steam->glyphPath(Key::Space).empty());
+    CHECK(steam->glyphPath(MouseButton::Left).empty());
+
+    fake.connectController(false);
+    steam->update();
+    CHECK(steam->glyphPath(GamepadButton::South).empty());
 }
 
 TEST_CASE("Steam: a Steam that does not start is an error with its reason", "[platform][services][steam]") {
