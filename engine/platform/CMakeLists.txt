@@ -18,6 +18,7 @@ teserra_add_module(platform LAYER 1
         include/teserra/platform/platform.hpp
         include/teserra/platform/replay.hpp
         include/teserra/platform/services.hpp
+        include/teserra/platform/steam_services.hpp
         include/teserra/platform/system_info.hpp
         include/teserra/platform/window.hpp
 )
@@ -51,9 +52,11 @@ if(WIN32)
     target_sources(teserra_platform PRIVATE
         src/windows/crash_handler_windows.cpp
         src/windows/dynamic_library_windows.cpp
+        src/windows/environment_windows.cpp
         src/windows/file_system_windows.cpp
         src/windows/system_info_windows.cpp
     )
+    set(TESERRA_STEAM_LIBRARY_NAME "steam_api64.dll")
     # SHGetKnownFolderPath (shell32), CoTaskMemFree (ole32), the FOLDERID_* GUIDs (uuid),
     # MiniDumpWriteDump (dbghelp) and RegGetValueW (advapi32).
     target_link_libraries(teserra_platform PRIVATE shell32 ole32 uuid dbghelp advapi32)
@@ -62,15 +65,24 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_sources(teserra_platform PRIVATE
         src/linux/crash_handler_linux.cpp
         src/posix/dynamic_library_posix.cpp
+        src/posix/environment_posix.cpp
         src/linux/system_info_linux.cpp
         src/posix/file_system_posix.cpp
     )
+    set(TESERRA_STEAM_LIBRARY_NAME "libsteam_api.so")
     # dlopen and dlsym: in libdl on older C libraries, in libc since glibc 2.34 (CMAKE_DL_LIBS is then empty).
     target_link_libraries(teserra_platform PRIVATE ${CMAKE_DL_LIBS})
     set(TESERRA_PLATFORM_OS_SERVICES ON)
 elseif(NOT TESERRA_PORTABLE_ONLY)
     message(FATAL_ERROR "teserra_platform: no OS services for ${CMAKE_SYSTEM_NAME} yet (see the new "
         "platform port checklist in platform-abstraction.md)")
+endif()
+
+# Steam as a platform service (ADR-0046) loads the Steam API library with DynamicLibrary, an OS service; the
+# library's file name is the one the Steamworks SDK ships for the OS.
+if(TESERRA_PLATFORM_OS_SERVICES)
+    target_sources(teserra_platform PRIVATE src/common/steam_services.cpp)
+    target_compile_definitions(teserra_platform PRIVATE TESERRA_STEAM_LIBRARY_NAME="${TESERRA_STEAM_LIBRARY_NAME}")
 endif()
 
 # The portable build stops here: the interfaces, the portable sources and the OS services above, without a
