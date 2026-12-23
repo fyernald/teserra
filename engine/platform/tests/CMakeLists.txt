@@ -3,19 +3,22 @@ set(platform_test_sources
     event_queue_test.cpp
     fixed_step_accumulator_test.cpp
     frame_timer_test.cpp
+    gamepad_prompt_test.cpp
     gamepad_tracker_test.cpp
     input_actions_test.cpp
+    input_presets_test.cpp
     input_test.cpp
     key_test.cpp
     replay_test.cpp
     rumble_tracker_test.cpp
+    services_test.cpp
     system_info_parse_test.cpp
     window_mode_test.cpp
 )
 # The native file system, wherever the OS services are built (also in the portable build on Linux).
 if(TESERRA_PLATFORM_OS_SERVICES)
-    list(APPEND platform_test_sources crash_bundle_test.cpp dynamic_library_test.cpp file_system_test.cpp
-                                                       system_info_test.cpp)
+    list(APPEND platform_test_sources crash_bundle_test.cpp discord_services_test.cpp dynamic_library_test.cpp
+                                      file_system_test.cpp steam_services_test.cpp system_info_test.cpp)
 endif()
 # These need a Platform, which the portable build (#68) does not have.
 if(NOT TESERRA_PORTABLE_ONLY)
@@ -23,9 +26,10 @@ if(NOT TESERRA_PORTABLE_ONLY)
 endif()
 # OS-specific tests are selected here, like OS-specific sources (no #ifdef in shared code).
 if(WIN32)
-    list(APPEND platform_test_sources windows/window_events_windows_test.cpp)
+    list(APPEND platform_test_sources windows/environment_windows_test.cpp windows/window_events_windows_test.cpp)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    list(APPEND platform_test_sources posix/file_system_posix_test.cpp)
+    list(APPEND platform_test_sources posix/discord_ipc_posix_test.cpp posix/environment_posix_test.cpp
+                                      posix/file_system_posix_test.cpp)
     if(NOT TESERRA_PORTABLE_ONLY)
         list(APPEND platform_test_sources linux/window_linux_test.cpp)
     endif()
@@ -77,6 +81,21 @@ if(TESERRA_PLATFORM_OS_SERVICES)
     add_dependencies(teserra_platform_tests teserra_platform_test_library)
     target_compile_definitions(teserra_platform_tests PRIVATE
         TESERRA_TEST_LIBRARY_NAME="$<TARGET_FILE_NAME:teserra_platform_test_library>")
+
+    # A stand-in for the Steam API library with the same flat functions, for the Steam service's test.
+    add_library(teserra_platform_fake_steam SHARED fake_steam_api.cpp)
+    set_target_properties(teserra_platform_fake_steam PROPERTIES
+        CXX_EXTENSIONS OFF
+        CXX_SCAN_FOR_MODULES OFF
+        WINDOWS_EXPORT_ALL_SYMBOLS ON
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    )
+    target_compile_features(teserra_platform_fake_steam PRIVATE cxx_std_20)
+    teserra_set_warnings(teserra_platform_fake_steam)
+    add_dependencies(teserra_platform_tests teserra_platform_fake_steam)
+    target_compile_definitions(teserra_platform_tests PRIVATE
+        TESERRA_TEST_STEAM_LIBRARY_NAME="$<TARGET_FILE_NAME:teserra_platform_fake_steam>")
 endif()
 
 # Every public header compiles on its own and keeps private dependencies (GLFW, <windows.h>) out.

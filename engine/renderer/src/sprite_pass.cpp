@@ -328,13 +328,13 @@ void SpritePass::prepareMeshes(PassContext& context, FrameDraws& draws) {
                               u64{item.firstIndex} + item.indexCount <= packet.meshIndices.size();
         TESERRA_ASSERT(inPacket, "Mesh {} reaches past the packet's mesh vertices or indices", mesh);
         if (inPacket && item.indexCount >= 3 && item.vertexCount > 0) {
-            m_meshOrder.push_back({.key = drawOrderKey(item.layer, item.sortDepth), .mesh = mesh});
+            m_meshOrder.push_back({.key = drawOrderKey(item.layer, item.sortDepth), .item = mesh});
             vertexCount = std::max(vertexCount, usize{item.firstVertex} + item.vertexCount);
             indexCount = std::max(indexCount, usize{item.firstIndex} + item.indexCount);
         }
     }
     std::ranges::sort(m_meshOrder, {},
-                      [](const OrderedMesh& mesh) { return std::pair{mesh.key, mesh.mesh}; });
+                      [](const OrderedDraw& mesh) { return std::pair{mesh.key, mesh.item}; });
     if (m_meshOrder.empty()) {
         return;
     }
@@ -392,17 +392,18 @@ void SpritePass::execute(PassContext& context, rhi::CommandList& commands) {
             draws.spriteVertices = *vertices;
         }
     }
-    // Chunks with quads by layer, keeping the order of the packet within a layer.
+    // Chunks with quads by layer and depth, keeping the order of the packet among chunks of the same ones.
     m_chunkOrder.clear();
     for (u32 chunk = 0; chunk < draws.chunks.size(); ++chunk) {
-        if (draws.chunks[chunk].quadCount > 0 && !draws.chunks[chunk].vertexBuffer.isNull()) {
-            m_chunkOrder.push_back(chunk);
+        const TilemapChunkDrawItem& item = draws.chunks[chunk];
+        if (item.quadCount > 0 && !item.vertexBuffer.isNull()) {
+            m_chunkOrder.push_back({.key = drawOrderKey(item.layer, item.sortDepth), .item = chunk});
         }
     }
     // The index breaks ties, so the order within a layer stays the packet's without std::stable_sort, which
     // may allocate (libstdc++ does for any size), and a steady-state frame must not.
     std::ranges::sort(m_chunkOrder, {},
-                      [&](u32 chunk) { return std::pair{draws.chunks[chunk].layer, chunk}; });
+                      [](const OrderedDraw& chunk) { return std::pair{chunk.key, chunk.item}; });
     m_stats.tilemapChunks = static_cast<u32>(m_chunkOrder.size());
     prepareMeshes(context, draws);
 
@@ -547,8 +548,8 @@ void SpritePass::drawView(PassContext& context, rhi::CommandList& commands, usiz
     usize nextChunk = 0;
     usize nextMesh = 0;
     usize nextParticles = 0;
-    const auto chunkPending = [&](i32 layer) {
-        return nextChunk < m_chunkOrder.size() && draws.chunks[m_chunkOrder[nextChunk]].layer <= layer;
+    const auto chunkPending = [&](u64 key) {
+        return nextChunk < m_chunkOrder.size() && m_chunkOrder[nextChunk].key <= key;
     };
     const auto meshPending = [&](u64 key) {
         return nextMesh < m_meshOrder.size() && m_meshOrder[nextMesh].key <= key;
@@ -560,8 +561,8 @@ void SpritePass::drawView(PassContext& context, rhi::CommandList& commands, usiz
     };
     // Whether a chunk, a mesh or GPU particles go before `sprite`.
     const auto pendingBefore = [&](const SpriteDrawItem& sprite) {
-        return chunkPending(sprite.layer) || particlesPending(sprite.layer) ||
-               (nextMesh < m_meshOrder.size() && meshPending(drawOrderKey(sprite.layer, sprite.sortDepth)));
+        const u64 key = drawOrderKey(sprite.layer, sprite.sortDepth);
+        return chunkPending(key) || particlesPending(sprite.layer) || meshPending(key);
     };
     const auto drawChunk = [&](const TilemapChunkDrawItem& chunk) {
         if (chunk.texture != target.texture &&
@@ -594,21 +595,20 @@ void SpritePass::drawView(PassContext& context, rhi::CommandList& commands, usiz
         }
     };
     // Draws the chunks, meshes and GPU particles not drawn yet that go before a sprite of `layer` and draw
-    // order `key`, in their own order: a chunk goes before the meshes of its layer, and GPU particles after
-    // both.
+    // order `key`, in their own order: a chunk goes before the meshes of its layer and depth, and GPU
+    // particles after both.
     const auto drawPendingUpTo = [&](i32 layer, u64 key) {
         while (true) {
-            const bool chunk = chunkPending(layer);
+            const bool chunk = chunkPending(key);
             const bool mesh = meshPending(key);
             if (particlesPending(layer) &&
-                (!chunk || particlesLayer() < draws.chunks[m_chunkOrder[nextChunk]].layer) &&
-                (!mesh || particlesLayer() < draws.meshes[m_meshOrder[nextMesh].mesh].layer)) {
+                (!chunk || particlesLayer() < draws.chunks[m_chunkOrder[nextChunk].item].layer) &&
+                (!mesh || particlesLayer() < draws.meshes[m_meshOrder[nextMesh].item].layer)) {
                 drawParticles(draws.gpuParticles[m_gpuParticleOrder[nextParticles++]]);
-            } else if (chunk && (!mesh || draws.chunks[m_chunkOrder[nextChunk]].layer <=
-                                              draws.meshes[m_meshOrder[nextMesh].mesh].layer)) {
-                drawChunk(draws.chunks[m_chunkOrder[nextChunk++]]);
+            } else if (chunk && (!mesh || m_chunkOrder[nextChunk].key <= m_meshOrder[nextMesh].key)) {
+                drawChunk(draws.chunks[m_chunkOrder[nextChunk++].item]);
             } else if (mesh) {
-                drawMesh(draws.meshes[m_meshOrder[nextMesh++].mesh]);
+                drawMesh(draws.meshes[m_meshOrder[nextMesh++].item]);
             } else {
                 return;
             }

@@ -58,6 +58,7 @@ struct SpriteRenderer {
     /// A flash over the sprite: toward flash.rgb by flash.a (renderer::SpriteDrawItem::flash). A white hit
     /// flash is {1, 1, 1, 1}, fading by lowering a.
     Color flash{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 0.0F};
+    /// How the sprite combines with what is behind it.
     SpriteBlend blend = SpriteBlend::Alpha;
     /// Not darkened by 2D lighting (renderer::SpriteDrawItem::emissive): it draws above every lit sprite,
     /// whatever their layers.
@@ -67,7 +68,8 @@ struct SpriteRenderer {
     assets::Asset<renderer::MaterialInstance> material{};
     /// Higher layers draw over lower ones.
     i16 layer = 0;
-    /// Orders sprites within a layer: higher values draw later, on top. Top-down games use -y.
+    /// Orders sprites within a layer: higher values draw later, on top. A YSort on the entity sets it from
+    /// the entity's height instead.
     f32 sortDepth = 0.0F;
     /// Hidden sprites are not extracted.
     bool visible = true;
@@ -84,8 +86,9 @@ struct SpriteRenderer {
                                                             std::string_view name);
 
 /// Draws the Tilemap of its entity, placed by the entity's GlobalTransform, with the tiles of `tileset`.
-/// Tilemap layer i draws at sprite layer `layer + i * layerSpacing`, before the sprites of that layer; a
-/// spacing above 1 leaves layers for sprites between tile layers.
+/// Tilemap layer i draws at sprite layer `layer + i * layerSpacing`, before the sprites of that layer, or
+/// among them by height when `ySortLayers` sorts it; a spacing above 1 leaves layers for sprites between
+/// tile layers.
 ///
 ///     level.add<Tilemap>(map, std::move(tiles));
 ///     level.add<TilemapRenderer>(map, TilemapRenderer{.tileset = tileset, .layerSpacing = 10});
@@ -95,13 +98,40 @@ struct TilemapRenderer {
     assets::Asset<Tileset> tileset{};
     /// Multiplies every tile, in linear values.
     Color tint{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    /// How the tiles combine with what is behind them.
     SpriteBlend blend = SpriteBlend::Alpha;
     /// The sprite layer of the first tilemap layer.
     i16 layer = 0;
     /// Sprite layers between consecutive tilemap layers.
     i16 layerSpacing = 1;
+    /// The tilemap layers drawn among the sprites of their sprite layer by height (docs/architecture/
+    /// renderer.md#y-sorting): bit i sorts layer i, for the first 32 layers. Each row of tiles of such a
+    /// layer gets the depth of its bottom edge (ySortDepth() of its height), so a sprite with a YSort whose
+    /// feet are above that edge draws behind the row and one below it in front. The other layers draw under
+    /// every sprite of their sprite layer.
+    u32 ySortLayers = 0;
     /// Hidden tilemaps are not extracted.
     bool visible = true;
+};
+
+/// The sort depth of something whose base is at world height `worldY`: minus that height, so what is lower
+/// on the screen draws later, on top. YSort and y-sorted tile layers use it.
+[[nodiscard]] constexpr f32 ySortDepth(f32 worldY) noexcept {
+    return -worldY;
+}
+
+/// Draws the entity's sprite (SpriteRenderer) and skinned mesh (SkinnedMeshRenderer) by height, for top-down
+/// and isometric games (docs/architecture/renderer.md#y-sorting): their sortDepth is replaced by
+/// ySortDepth() of the height of the entity's GlobalTransform plus `offset`, so a character lower on the
+/// screen draws over one behind it, and over or under the rows of y-sorted tile layers
+/// (TilemapRenderer::ySortLayers) of the same sprite layer. Only the frame packet changes.
+///
+///     level.add<SpriteRenderer>(hero, SpriteRenderer{.texture = heroTexture, .pivot = {0.5F, 1.0F}});
+///     level.add<YSort>(hero);   // sorts by the feet: the pivot is at the bottom
+struct YSort {
+    /// Moves the point that sorts up from the entity's position, in world units: a sprite whose pivot is at
+    /// its center sorts by its feet with minus half its height.
+    f32 offset = 0.0F;
 };
 
 /// Draws a pixel-art scene on whole art pixels, so it does not shimmer as things move, while Transforms keep
@@ -124,3 +154,4 @@ TESERRA_COMPONENT(teserra::renderer::Camera, "Camera");
 TESERRA_COMPONENT(teserra::scene::SpriteRenderer, "SpriteRenderer");
 TESERRA_COMPONENT(teserra::scene::TilemapRenderer, "TilemapRenderer");
 TESERRA_COMPONENT(teserra::scene::PixelSnap, "PixelSnap");
+TESERRA_COMPONENT(teserra::scene::YSort, "YSort");

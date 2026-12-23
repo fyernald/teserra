@@ -40,7 +40,9 @@ public:
     /// Clears the selection if its scene left `scenes` or its entity was destroyed, so nothing reads freed
     /// memory. The draw functions call it first.
     void validate(scene::SceneManager& scenes);
+    /// The scene of the selected entity, or nullptr.
     [[nodiscard]] const scene::Scene* selectedScene() const noexcept { return m_scene; }
+    /// The selected entity, or the null entity.
     [[nodiscard]] ecs::Entity selectedEntity() const noexcept { return m_entity; }
 
 private:

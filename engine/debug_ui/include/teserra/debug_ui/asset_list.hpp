@@ -18,9 +18,13 @@ namespace teserra::debugui {
 
 /// A row of the asset list.
 struct AssetRow {
+    /// The asset's virtual path.
     std::string path;
+    /// The name of the asset's type, from its loader (a static string).
     std::string_view typeName; // static: a loader's type name
+    /// Whether the asset is loading, loaded or failed.
     assets::AssetState state = assets::AssetState::Loaded;
+    /// How many Asset handles refer to it.
     u32 references = 0;
 };
 

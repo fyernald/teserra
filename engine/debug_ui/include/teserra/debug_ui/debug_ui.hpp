@@ -37,9 +37,11 @@ struct DebugUiConfig {
 
 /// A window of the debug UI, listed in its View menu (DebugUi::addWindow()).
 struct DebugWindow {
+    /// The name of the window, as the View menu lists it.
     std::string name;
     /// Makes the window's contents with ImGui:: calls, between its ImGui::Begin() and End().
     std::function<void()> draw;
+    /// Whether the window is open.
     bool open = true;
 };
 
@@ -49,6 +51,7 @@ struct DebugWindow {
 /// functions that need it, so several DebugUi objects can exist.
 class DebugUi {
 public:
+    /// Creates the ImGui context. Fails if it cannot be made.
     [[nodiscard]] static Result<std::unique_ptr<DebugUi>> create(const DebugUiConfig& config = {});
     /// Marks every texture of the context destroyed for ImGui, then destroys the context. The ImGuiPass that
     /// drew it releases the GPU textures itself.
@@ -76,6 +79,8 @@ public:
     /// as of the last beginFrame(): the mouse is over or dragging one of its windows, or a text field has
     /// focus. The game should not react to that input meanwhile.
     [[nodiscard]] bool wantsMouse() const noexcept;
+    /// Whether ImGui wants the keyboard (a text field has focus); the game should not react to keys
+    /// meanwhile.
     [[nodiscard]] bool wantsKeyboard() const noexcept;
 
     /// What the last endFrame() built, for ImGuiPass::setDrawData(); nullptr before the first frame. Valid

@@ -1,18 +1,29 @@
 // App replays (#605): a run records its input and the length of its frames, and playing the file back gives
 // the same game whatever the machine does meanwhile (other frame times, other keys, a stray close request
-// aside).
+// aside). Each frame's state hashes go with it, so a replay that drifts says where. A crash replay is written
+// as the run goes, so a crash leaves the run up to its frame.
 
 #include <teserra/core/random.hpp>
 #include <teserra/engine/app.hpp>
+#include <teserra/platform/replay.hpp>
+#include <teserra/scene/state_hash.hpp>
+#include <teserra/scene/transform.hpp>
 #include <teserra/test/log_capture.hpp>
 #include <teserra/test/memory_file_system.hpp>
 
 #include "headless_platform.hpp"
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstddef>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iterator>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -53,6 +64,53 @@ Seen runAndSee(App& app) {
 
 platform::KeyChanged key(platform::Key which, bool down) {
     return {.key = which, .down = down, .repeat = false};
+}
+
+// Runs a scene with one walker that moves `speed(frame)` units a second along x and draws a random number
+// each frame.
+void runWalker(App& app, const std::function<f32(u32)>& speed) {
+    scene::Scene& level = app.scenes().create("walk");
+    const ecs::Entity walker = level.spawn();
+    level.add<scene::Transform>(walker);
+    u32 frame = 0;
+    static_cast<void>(app.run(level, {.update = [&](App& /*running*/, f32 dt) {
+                                  level.world().get<scene::Transform>(walker).position.x += speed(frame) * dt;
+                                  static_cast<void>(level.world().resource<Random>().nextU32());
+                                  ++frame;
+                              }}));
+}
+
+// Records a walk of `frames` frames at a constant speed and returns the replay file.
+std::vector<std::byte> recordWalk(u64 frames) {
+    auto platform = std::make_unique<test::HeadlessPlatform>();
+    test::HeadlessPlatform& headless = *platform;
+    test::MemoryFileSystem& files = headless.useFileSystem(std::make_unique<test::MemoryFileSystem>());
+    headless.setFrameTimes({16ms, 20ms, 16ms});
+    AppConfig config = replayConfig(frames);
+    config.recordReplay = "walk.trpl";
+    App app(config, std::move(platform));
+    REQUIRE(app.isInitialized());
+    runWalker(app, [](u32) { return 2.0F; });
+    return files.readFile("walk.trpl").value_or(std::vector<std::byte>{});
+}
+
+// Whether a message of `log` holds `text`.
+bool logged(const test::LogCapture& log, std::string_view text) {
+    return std::ranges::any_of(log.records(), [&](const test::CapturedLog& record) {
+        return record.message.find(text) != std::string::npos;
+    });
+}
+
+// An App that plays `file`.
+std::unique_ptr<App> replayApp(const std::vector<std::byte>& file) {
+    auto platform = std::make_unique<test::HeadlessPlatform>();
+    static_cast<void>(
+        platform->useFileSystem(std::make_unique<test::MemoryFileSystem>()).writeFile("walk.trpl", file));
+    AppConfig config = replayConfig(0);
+    config.playReplay = "walk.trpl";
+    auto app = std::make_unique<App>(config, std::move(platform));
+    REQUIRE(app->isInitialized());
+    return app;
 }
 
 } // namespace
@@ -151,4 +209,122 @@ TEST_CASE("App: a file that is not a replay stops the start, and --record and --
     flagged.args = {static_cast<int>(argv.size()), argv.data()};
     const App missing(flagged, std::make_unique<test::HeadlessPlatform>());
     CHECK_FALSE(missing.isInitialized()); // --replay named a file that is not there
+}
+
+TEST_CASE("App: a replay keeps each frame's state hashes, and a run that repeats does not drift",
+          "[engine][app][replay]") {
+    const std::vector<std::byte> file = recordWalk(4);
+    const Result<platform::Replay> replay = platform::parseReplay(file);
+    REQUIRE(replay.has_value());
+    CHECK(replay->header.stateNames == std::vector<std::string>{"Transform", "Random"});
+    REQUIRE(replay->frames.size() == 4);
+    for (const platform::ReplayFrame& frame : replay->frames) {
+        CHECK(frame.stateHashes.size() == 2);
+    }
+    CHECK(replay->frames[0].stateHashes != replay->frames[1].stateHashes); // the walker moved
+
+    const std::unique_ptr<App> app = replayApp(file);
+    runWalker(*app, [](u32) { return 2.0F; });
+
+    CHECK(app->frameCount() == 4);
+    CHECK_FALSE(app->replayDrift().has_value());
+}
+
+TEST_CASE("App: a replay that drifts names the first frame and the state that differs",
+          "[engine][app][replay]") {
+    const std::vector<std::byte> file = recordWalk(5);
+    const test::LogCapture log;
+
+    // The walker goes faster from the third frame on, which the recording did not.
+    const std::unique_ptr<App> app = replayApp(file);
+    runWalker(*app, [](u32 frame) { return frame < 2 ? 2.0F : 3.0F; });
+
+    const std::optional<ReplayDrift> drift = app->replayDrift();
+    REQUIRE(drift.has_value());
+    CHECK(drift.value_or(ReplayDrift{}).frame == 2);
+    CHECK(drift.value_or(ReplayDrift{}).state == "Transform");
+    CHECK(logged(log, "drifts from its recording at frame 2: Transform differs"));
+}
+
+TEST_CASE("App: a replay that hashes other state is played without comparing", "[engine][app][replay]") {
+    const std::vector<std::byte> file = recordWalk(3);
+    const test::LogCapture log;
+
+    const std::unique_ptr<App> app = replayApp(file);
+    app->stateHasher().addResource<Random>(
+        "Another random", [](scene::StateHash& hash, const Random& random) { hash.add(random.seed()); });
+    runWalker(*app, [](u32) { return 9.0F; });
+
+    CHECK_FALSE(app->replayDrift().has_value());
+    CHECK(logged(log, "hashes other state"));
+}
+
+TEST_CASE(
+    "App: a crash replay holds the run up to the frame that runs, plays it back, and goes at a normal end",
+    "[engine][app][replay][crash]") {
+    // The crash folder is a real one: the crash handler and the replay write real files.
+    const std::filesystem::path root =
+        std::filesystem::temp_directory_path() / "teserra_app_crash_replay_test";
+    std::filesystem::remove_all(root);
+    const auto user = root / "user";
+    std::filesystem::create_directories(user);
+    const auto replayFile = [&]() -> std::filesystem::path {
+        std::error_code error;
+        for (const auto& entry : std::filesystem::directory_iterator(user / "crashes", error)) {
+            if (entry.path().filename().string().starts_with("replay-")) {
+                return entry.path();
+            }
+        }
+        return {};
+    };
+    const auto readBytes = [](const std::filesystem::path& file) {
+        std::ifstream stream(file, std::ios::binary);
+        const std::string text{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+        std::vector<std::byte> bytes(text.size());
+        std::ranges::transform(text, bytes.begin(), [](char c) { return static_cast<std::byte>(c); });
+        return bytes;
+    };
+
+    auto recordPlatform = std::make_unique<test::HeadlessPlatform>();
+    recordPlatform->setFrameTimes({16ms, 20ms, 7ms, 33ms, 16ms});
+    recordPlatform->queueEvent(2, key(platform::Key::Space, true));
+    recordPlatform->queueEvent(4, key(platform::Key::Space, false));
+    AppConfig config = replayConfig(5);
+    config.seed = 42;
+    config.mounts = {{.scheme = "user", .directory = user.generic_string()}};
+    config.crashReplay = true;
+    Seen recorded;
+    std::vector<usize> framesInFile;
+    std::vector<std::byte> lastFile;
+    {
+        App app(config, std::move(recordPlatform));
+        REQUIRE(app.isInitialized());
+        scene::Scene& level = app.scenes().create("level");
+        static_cast<void>(
+            app.run(level, {.update = [&](App& running, f32 dt) {
+                        recorded.deltas.push_back(dt);
+                        recorded.spaceDown.push_back(running.input().isDown(platform::Key::Space));
+                        recorded.spacePressed.push_back(running.input().wasPressed(platform::Key::Space));
+                        recorded.randoms.push_back(level.world().resource<Random>().nextU32());
+                        // What a crash in this frame would leave.
+                        lastFile = readBytes(replayFile());
+                        const Result<platform::Replay> replay = platform::parseReplay(lastFile);
+                        framesInFile.push_back(replay ? replay->frames.size() : 0);
+                    }}));
+    }
+    CHECK(framesInFile == std::vector<usize>{1, 2, 3, 4, 5});
+    CHECK(replayFile().empty()); // a normal end
+    std::filesystem::remove_all(root);
+
+    // The file as the last frame left it plays the same run.
+    auto playPlatform = std::make_unique<test::HeadlessPlatform>();
+    REQUIRE(playPlatform->useFileSystem(std::make_unique<test::MemoryFileSystem>())
+                .writeFile("crash.trpl", lastFile)
+                .has_value());
+    AppConfig playConfig = replayConfig(0);
+    playConfig.playReplay = "crash.trpl";
+    App app(playConfig, std::move(playPlatform));
+    REQUIRE(app.isInitialized());
+    CHECK(app.seed() == 42);
+    CHECK(runAndSee(app) == recorded);
 }

@@ -31,15 +31,24 @@ enum class CompareOp : u8 {
     AtLeast
 };
 
+/// Named values of a game, a few typed values by name: a quest flag, a gold count, a name. A name holds one
+/// type at a time, and setting it again replaces the value.
 class Variables {
 public:
+    /// What a variable can hold.
     using Value = std::variant<bool, i32, f32, std::string>;
 
+    /// Sets the variable `name` to a boolean, or replaces what it held.
     void set(std::string_view name, bool value) { setValue(name, Value{value}); }
+    /// Sets the variable `name` to a whole number, or replaces what it held.
     void set(std::string_view name, i32 value) { setValue(name, Value{value}); }
+    /// Sets the variable `name` to a number, or replaces what it held.
     void set(std::string_view name, f32 value) { setValue(name, Value{value}); }
+    /// Sets the variable `name` to a text, or replaces what it held.
     void set(std::string_view name, std::string_view value) { setValue(name, Value{std::string(value)}); }
+    /// Sets the variable `name` to a text, so that a string literal is a text and not a boolean.
     void set(std::string_view name, const char* value) { setValue(name, Value{std::string(value)}); }
+    /// Sets the variable `name` to `value`, or replaces what it held.
     void setValue(std::string_view name, Value value);
 
     /// The variable `name` if it is set and holds a T (bool, i32, f32 or std::string).
@@ -59,10 +68,15 @@ public:
     }
     /// A numeric variable (an integer or a float) as a double.
     [[nodiscard]] std::optional<f64> number(std::string_view name) const;
+    /// The value of the variable `name`, or nullptr if it is not set.
     [[nodiscard]] const Value* find(std::string_view name) const;
+    /// Whether the variable `name` is set.
     [[nodiscard]] bool has(std::string_view name) const { return find(name) != nullptr; }
+    /// Unsets the variable `name`, if it is set.
     void erase(std::string_view name);
+    /// Unsets every variable.
     void clear() { m_values.clear(); }
+    /// How many variables are set.
     [[nodiscard]] usize size() const noexcept { return m_values.size(); }
 
     /// Calls `function(name, value)` for every variable, in the order of the names.

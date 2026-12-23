@@ -15,9 +15,12 @@ namespace teserra::ecs {
 
 /// Identifies a component type: the hash of its name.
 struct TypeKey {
+    /// The hash.
     u64 value = 0;
 
+    /// Whether both keys are the same.
     friend constexpr bool operator==(TypeKey, TypeKey) noexcept = default;
+    /// Orders keys by value, so that they can be sorted.
     friend constexpr auto operator<=>(TypeKey, TypeKey) noexcept = default;
 };
 
@@ -96,8 +99,10 @@ template <typename T>
 
 } // namespace teserra::ecs
 
+/// Hashes a TypeKey, so that keys can be keys of unordered containers.
 template <>
 struct std::hash<teserra::ecs::TypeKey> {
+    /// The hash of the key: its value, which is a hash already.
     [[nodiscard]] std::size_t operator()(teserra::ecs::TypeKey key) const noexcept {
         return static_cast<std::size_t>(key.value); // already a hash
     }

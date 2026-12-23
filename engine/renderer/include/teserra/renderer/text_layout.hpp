@@ -34,9 +34,11 @@ enum class TextAlign : u8 {
     Right,
 };
 
+/// How a text is laid out.
 struct TextLayoutOptions {
     /// Units per em: the font's size.
     f32 size = 1.0F;
+    /// How the lines line up.
     TextAlign align = TextAlign::Left;
     /// Lines longer than this (in the units of `size`) break at the last space before it, or inside a word
     /// that is longer than a line. 0 never wraps; lines break only at '\n'.
@@ -49,6 +51,7 @@ struct TextLayoutOptions {
 struct PositionedGlyph {
     /// The quad, relative to the block's top-left corner, y up.
     Vec2 min{0.0F};
+    /// The corner of the quad with the largest coordinates, relative to the block's top-left corner, y up.
     Vec2 max{0.0F};
     /// Its part of the font atlas, top-left origin.
     UvRect uv{};
