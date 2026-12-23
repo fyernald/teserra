@@ -12,6 +12,7 @@
 #include <teserra/renderer/sprite_vertex.hpp>
 #include <teserra/rhi/handles.hpp>
 
+#include <limits>
 #include <numbers>
 #include <optional>
 #include <vector>
@@ -106,7 +107,7 @@ struct LightDrawItem {
 
 /// One built tilemap chunk to draw this frame (docs/architecture/renderer.md#tilemaps): a static vertex
 /// buffer of SpriteVertex quads in world space, from a ChunkMeshCache. It draws with the sprite material,
-/// like a batch of sprites, before the sprites of its layer.
+/// like a batch of sprites, before the sprites of its layer, or among them by depth when it has one.
 struct TilemapChunkDrawItem {
     /// Four vertices per quad, in the corner order of SpriteBatcher::writeVertices().
     rhi::BufferHandle vertexBuffer{};
@@ -119,8 +120,13 @@ struct TilemapChunkDrawItem {
     rhi::TextureHandle texture{};
     /// How the tiles combine with what is behind them.
     SpriteBlend blend = SpriteBlend::Alpha;
-    /// Chunks draw over sprites of lower layers and under sprites of their own and higher layers.
+    /// Chunks draw over sprites of lower layers and under sprites of higher layers.
     i16 layer = 0;
+    /// Orders the chunk within its layer, as SpriteDrawItem::sortDepth orders sprites: a chunk draws under
+    /// the sprites and meshes of its layer at its depth or above, and over those below it. The default, minus
+    /// infinity, puts it under every sprite of its layer; a part of a y-sorted tile layer has the depth of
+    /// its row (docs/architecture/renderer.md#y-sorting).
+    f32 sortDepth = -std::numeric_limits<f32>::infinity();
 };
 
 /// A mesh of triangles to draw this frame (docs/architecture/renderer.md#meshes), such as a part of a skinned

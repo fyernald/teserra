@@ -85,7 +85,7 @@ ecs::Entity only(ecs::World& world) {
 TEST_CASE("The built-in schema has the render components when there is a renderer",
           "[scene][scene_file][render]") {
     const SceneSchema schema = SceneSchema::builtIn();
-    for (const char* name : {"Camera", "SpriteRenderer", "TilemapRenderer", "Tilemap", "Text"}) {
+    for (const char* name : {"Camera", "SpriteRenderer", "TilemapRenderer", "YSort", "Tilemap", "Text"}) {
         CHECK(schema.find(name) != nullptr);
     }
 }
@@ -279,6 +279,7 @@ TEST_CASE("A tilemap renderer and its tileset round trip", "[scene][scene_file][
                                                .tint = {.r = 0.5F, .g = 0.5F, .b = 1.0F, .a = 1.0F},
                                                .layer = 2,
                                                .layerSpacing = 10,
+                                               .ySortLayers = 0b10,
                                                .visible = false});
     const std::string saved = write(world, countingIds(&registry.assets));
     CHECK(saved.find("\"tileset\": \"game://tiles\"") != std::string::npos);
@@ -288,9 +289,24 @@ TEST_CASE("A tilemap renderer and its tileset round trip", "[scene][scene_file][
     CHECK(back.tileset == registry.tileset);
     CHECK(back.layerSpacing == 10);
     CHECK(back.layer == 2);
+    CHECK(back.ySortLayers == 0b10);
     CHECK_FALSE(back.visible);
     CHECK(back.tint.b == 1.0F);
     CHECK(write(loaded, countingIds(&registry.assets)) == saved);
+}
+
+TEST_CASE("A y-sort round trips with its offset, and a default one is empty", "[scene][scene_file][render]") {
+    ecs::World world;
+    world.add<YSort>(world.create(), YSort{.offset = -0.5F});
+    world.add<YSort>(world.create());
+    const std::string saved = write(world);
+    CHECK(saved.find("\"YSort\": {}") != std::string::npos);
+    ecs::World loaded;
+    CHECK(read(loaded, saved).skippedMembers == 0);
+    std::vector<f32> offsets;
+    loaded.forEachEntity([&](ecs::Entity entity) { offsets.push_back(loaded.get<YSort>(entity).offset); });
+    CHECK(offsets == std::vector<f32>{-0.5F, 0.0F});
+    CHECK(write(loaded) == saved);
 }
 
 TEST_CASE("A text round trips with its string, color and alignment", "[scene][scene_file][render]") {

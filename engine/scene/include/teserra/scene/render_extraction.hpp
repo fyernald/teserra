@@ -34,6 +34,14 @@ struct ExtractedChunk {
     u32 quadsInPacket = 0;
 };
 
+/// A run of a chunk's tiles in draw order that share a row (RenderExtraction::tileRows).
+struct TileRun {
+    /// The run's first tile, as an index into the draw order.
+    u16 first = 0;
+    /// The tiles in the run.
+    u16 count = 0;
+};
+
 /// The render data of a scene's frame; a resource of every scene's World. The App sets targetSize before
 /// Extract and renders `packet` after it. The vectors keep their capacity, so a steady-state frame allocates
 /// nothing.
@@ -79,6 +87,8 @@ struct RenderExtraction {
     std::vector<renderer::SpriteVertex> chunkVertices;
     /// The chunks of the layer being extracted, in draw order; reused.
     std::vector<ExtractedChunk> chunkOrder;
+    /// The rows of tiles of a chunk of the tilemap being extracted, for its y-sorted layers; reused.
+    std::vector<TileRun> tileRows;
     /// The layout of the text being extracted; reused.
     renderer::TextLayout textLayout;
     /// The fonts the text being extracted is laid out in (its font and the fallbacks): what `textLayout`'s
