@@ -1102,7 +1102,8 @@ void extractLights(ecs::SystemContext& context, RenderExtraction& extraction) {
                                            .radius = radius,
                                            .color =
                                                Vec3{light.color.r, light.color.g, light.color.b} * intensity,
-                                           .falloff = std::max(light.falloff, kMinLightFalloff)};
+                                           .falloff = std::max(light.falloff, kMinLightFalloff),
+                                           .height = std::max(light.height, 0.0F) * radius};
         if (light.shadows) {
             if (!gathered) {
                 gatherOccluderEdges(context, extraction.occluderEdges);
@@ -1242,6 +1243,7 @@ void renderExtractionSystem(ecs::SystemContext& context) {
             .tint = sprite.tint,
             .flash = flashAt(sprite.flash, access.flash),
             .texture = texture,
+            .normalMap = sprite.normalMap.isReady() ? sprite.normalMap.get().handle() : rhi::TextureHandle{},
             .blend = sprite.blend,
             .material = sprite.material.isReady() ? &sprite.material.get() : nullptr,
             .layer = sprite.layer,

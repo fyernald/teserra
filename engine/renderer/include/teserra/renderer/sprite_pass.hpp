@@ -188,6 +188,11 @@ private:
                                 rhi::BufferHandle vertices, u64 vertexOffset);
     // Uploads the packet's meshes with triangles and orders them into m_meshOrder.
     void prepareMeshes(PassContext& context, FrameDraws& draws);
+    // Creates what the normal pass draws with; false, logged, if it cannot (normal maps are then left out).
+    [[nodiscard]] bool createNormalPass();
+    // Draws the lit batches into the bound normal buffer (docs/architecture/renderer.md#normal-maps), in draw
+    // order, inside its render pass.
+    void drawNormals(rhi::CommandList& commands, const FrameDraws& draws);
     // Draws the batches, chunks and meshes of view `view` into `target`, inside the render pass of its
     // target.
     void drawView(PassContext& context, rhi::CommandList& commands, usize view, const FrameTarget& target,
@@ -208,6 +213,11 @@ private:
     rhi::SamplerHandle m_tilemapSampler;
     rhi::BufferHandle m_indices;
     std::vector<Pipeline> m_pipelines;
+    // The normal pass of normal-mapped sprites; null without 2D lighting or when it could not be created.
+    rhi::ShaderModuleHandle m_normalVertex;
+    rhi::ShaderModuleHandle m_normalFragment;
+    rhi::PipelineLayoutHandle m_normalLayout;
+    rhi::GraphicsPipelineHandle m_normalPipeline;
     std::unique_ptr<Lighting2D> m_lighting;
     std::unique_ptr<GpuParticleRenderer> m_gpuParticles;
     std::vector<TextureGroup> m_textureGroups;

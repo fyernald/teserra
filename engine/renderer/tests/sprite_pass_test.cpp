@@ -289,6 +289,63 @@ TEST_CASE("2D lighting: lights with shadows draw their triangles after the whole
     CHECK(areasOnly[1] == "Draw vertexCount=3 instanceCount=1 firstVertex=6 firstInstance=1");
 }
 
+TEST_CASE("2D lighting: a frame with normal maps draws its lit sprites into a normal buffer first",
+          "[renderer][lights][normals]") {
+    Scene scene(3);
+    // A normal-mapped sprite, a flat one over it and an emissive one, which is not lit.
+    scene.packet.sprites = {{.texture = scene.textures[0], .normalMap = scene.textures[1]},
+                            {.texture = scene.textures[0], .layer = 1},
+                            {.texture = scene.textures[2], .emissive = true}};
+    scene.packet.lights = {{.radius = 2.0F}};
+
+    const std::vector<std::string> lines = scene.render();
+    // The normal buffer's pass, the light buffer's and the scene's.
+    CHECK(countStartingWith(lines, "BeginRenderPass") == 3);
+    CHECK(lineOf(lines, R"(PushDebugGroup "Normals")") < lineOf(lines, "Draw vertexCount=6 instanceCount=1"));
+    const std::vector<std::string> draws = linesStartingWith(lines, "Draw");
+    REQUIRE(draws.size() == 7); // 2 normal draws, the light, 2 lit sprites, the apply, the emissive sprite
+    // The lit sprites in draw order, the normal-mapped one first; the emissive one is not among them.
+    CHECK(draws[0] == "DrawIndexed indexCount=6 instanceCount=1 firstIndex=0 vertexOffset=0 firstInstance=0");
+    CHECK(draws[1] == "DrawIndexed indexCount=6 instanceCount=1 firstIndex=0 vertexOffset=4 firstInstance=0");
+    CHECK(draws[2].starts_with("Draw vertexCount=6"));     // the light
+    CHECK(countStartingWith(lines, "PushConstants") == 2); // whether each batch has a normal map
+
+    // Without a normal map, the frame draws as before: no normal pass.
+    scene.packet.sprites[0].normalMap = {};
+    const std::vector<std::string> flat = scene.render();
+    CHECK(countStartingWith(flat, "BeginRenderPass") == 2);
+    CHECK(countStartingWith(flat, R"(PushDebugGroup "Normals")") == 0);
+}
+
+TEST_CASE("2D lighting: normal buffers create nothing and allocate nothing in steady frames",
+          "[renderer][lights][normals][allocation]") {
+    Scene scene(2);
+    scene.packet.sprites = {{.texture = scene.textures[0], .normalMap = scene.textures[1]}};
+    scene.packet.lights = {{.radius = 2.0F}};
+    for (int warmUp = 0; warmUp < 3; ++warmUp) {
+        (void)scene.render();
+    }
+    const usize objects = scene.device->liveObjectCount();
+    const auto frame = [&] {
+        scene.device->beginFrame();
+        rhi::CommandList& commands = scene.device->acquireCommandList();
+        scene.renderer->render(scene.packet, scene.target, commands);
+        scene.device->submit(commands);
+        scene.device->endFrame();
+    };
+    frame();
+    u64 allocations = 0;
+    {
+        const test::AllocationCounter counter;
+        for (int i = 0; i < 10; ++i) {
+            frame();
+        }
+        allocations = counter.count();
+    }
+    CHECK(allocations == 0);
+    CHECK(scene.device->liveObjectCount() == objects);
+}
+
 TEST_CASE("2D lighting: a dark ambient darkens without any light", "[renderer][lights]") {
     Scene scene(1);
     scene.packet.sprites = {{.texture = scene.textures[0]}};

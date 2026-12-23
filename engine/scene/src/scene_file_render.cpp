@@ -138,6 +138,7 @@ struct SceneCodec<SpriteRenderer> {
     static void write(JsonWriter& json, const SpriteRenderer& value, const SpriteRenderer& defaults,
                       const SceneWriteContext& context) {
         putAsset(json, "texture", value.texture, context);
+        putAsset(json, "normalMap", value.normalMap, context);
         putAsset(json, "material", value.material, context);
         if (!(value.uv == defaults.uv)) {
             json.key("uv").beginObject(JsonWriter::Layout::Inline);
@@ -161,6 +162,9 @@ struct SceneCodec<SpriteRenderer> {
                             const SceneReadContext& context) {
         if (member == "texture") {
             return getAsset(value, target.texture, context);
+        }
+        if (member == "normalMap") {
+            return getAsset(value, target.normalMap, context);
         }
         if (member == "material") {
             return getAsset(value, target.material, context);

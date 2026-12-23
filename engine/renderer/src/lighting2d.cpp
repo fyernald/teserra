@@ -16,11 +16,17 @@ namespace {
 
 // The light buffer's instances are the packet's lights as they are: light2d.vert reads position and radius,
 // then color and falloff.
-static_assert(sizeof(LightDrawItem) == 32);
+static_assert(sizeof(LightDrawItem) == 48);
 static_assert(offsetof(LightDrawItem, radius) == 12 && offsetof(LightDrawItem, color) == 16 &&
-              offsetof(LightDrawItem, falloff) == 28);
+              offsetof(LightDrawItem, falloff) == 28 && offsetof(LightDrawItem, height) == 32);
 
 constexpr rhi::Format kLightFormat = rhi::Format::Rgba16Float;
+// The normal buffer: the normal in 0..1 in rgb, and in alpha whether a normal-mapped sprite is there.
+constexpr rhi::Format kNormalFormat = rhi::Format::Rgba8Unorm;
+// A surface facing the viewer, with no mark: what an empty normal buffer holds.
+Vec4 noNormal() noexcept {
+    return {0.5F, 0.5F, 1.0F, 0.0F};
+}
 constexpr u64 kInstanceAlignment = 4;
 constexpr u32 kVerticesPerLight = 6; // light2d.vert's two triangles
 constexpr u32 kVerticesPerGrid = 6;  // light_apply_pixel.vert's two triangles
@@ -32,17 +38,19 @@ struct LightSteps {
     f32 dither = 0.0F;
 };
 
-constexpr std::array<rhi::VertexAttribute, 2> kLightAttributes{{
+constexpr std::array<rhi::VertexAttribute, 3> kLightAttributes{{
     {.location = 0, .format = rhi::VertexFormat::Float4, .offset = 0},
     {.location = 1, .format = rhi::VertexFormat::Float4, .offset = 16},
+    {.location = 3, .format = rhi::VertexFormat::Float4, .offset = 32},
 }};
 constexpr rhi::VertexBufferLayout kLightBuffer{.stride = sizeof(LightDrawItem),
                                                .stepRate = rhi::VertexStepRate::PerInstance};
 // light2d_area.vert: a world position per vertex in buffer 0, the light per instance in buffer 1.
-constexpr std::array<rhi::VertexAttribute, 3> kAreaAttributes{{
+constexpr std::array<rhi::VertexAttribute, 4> kAreaAttributes{{
     {.location = 0, .bufferIndex = 1, .format = rhi::VertexFormat::Float4, .offset = 0},
     {.location = 1, .bufferIndex = 1, .format = rhi::VertexFormat::Float4, .offset = 16},
     {.location = 2, .bufferIndex = 0, .format = rhi::VertexFormat::Float2, .offset = 0},
+    {.location = 3, .bufferIndex = 1, .format = rhi::VertexFormat::Float4, .offset = 32},
 }};
 constexpr std::array<rhi::VertexBufferLayout, 2> kAreaBuffers{{
     {.stride = sizeof(Vec2), .stepRate = rhi::VertexStepRate::PerVertex},
@@ -72,7 +80,8 @@ Result<std::unique_ptr<Lighting2D>> Lighting2D::create(rhi::Device& device,
                        device.createShaderModule({.stage = rhi::ShaderStage::Fragment,
                                                   .blob = shaders::kLightApplyFrag,
                                                   .debugName = "light apply fragment"}));
-    const std::array lightGroups{frameLayout};
+    // The lights read the normal buffer at set 2.
+    const std::array lightGroups{frameLayout, rhi::BindGroupLayoutHandle{}, textureLayout};
     TESERRA_TRY_ASSIGN(lighting->m_lightLayout,
                        device.createPipelineLayout({.groups = lightGroups, .debugName = "Lights"}));
     const std::array applyGroups{rhi::BindGroupLayoutHandle{}, rhi::BindGroupLayoutHandle{}, textureLayout};
@@ -124,6 +133,20 @@ Result<std::unique_ptr<Lighting2D>> Lighting2D::create(rhi::Device& device,
     TESERRA_TRY_ASSIGN(lighting->m_pixelLightPipeline,
                        lighting->lightPipeline(lighting->m_pixelLightVertex, lighting->m_pixelLightFragment,
                                                lighting->m_pixelLightLayout, false, "light2d pixel"));
+    TESERRA_TRY_ASSIGN(lighting->m_flatNormals,
+                       device.createTexture({.format = kNormalFormat,
+                                             .width = 1,
+                                             .height = 1,
+                                             .usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::CopyDst,
+                                             .debugName = "Flat normals"}));
+    constexpr std::array<u8, 4> kFlatTexel{128, 128, 255, 0};
+    device.writeTexture(lighting->m_flatNormals, {.width = 1, .height = 1},
+                        std::as_bytes(std::span(kFlatTexel)));
+    const std::array flatEntries{rhi::BindGroupEntry{
+        .binding = 0, .texture = lighting->m_flatNormals, .sampler = lighting->m_pixelSampler}};
+    TESERRA_TRY_ASSIGN(lighting->m_flatNormalsGroup,
+                       device.createBindGroup(
+                           {.layout = textureLayout, .entries = flatEntries, .debugName = "Flat normals"}));
     TESERRA_TRY_ASSIGN(lighting->m_pixelAreaVertex,
                        device.createShaderModule({.stage = rhi::ShaderStage::Vertex,
                                                   .blob = shaders::kLight2dPixelAreaVert,
@@ -162,6 +185,8 @@ Lighting2D::~Lighting2D() {
     for (const ApplyPipeline& each : m_applyPipelines) {
         m_device.destroy(each.pipeline);
     }
+    m_device.destroy(m_flatNormalsGroup);
+    m_device.destroy(m_flatNormals);
     m_device.destroy(m_pixelAreaPipeline);
     m_device.destroy(m_pixelAreaVertex);
     m_device.destroy(m_pixelLightPipeline);
@@ -184,9 +209,89 @@ Lighting2D::~Lighting2D() {
 }
 
 void Lighting2D::destroy(Buffer& each) {
+    m_device.destroy(each.normalsGroup);
+    m_device.destroy(each.normals);
     m_device.destroy(each.group);
     m_device.destroy(each.texture);
     each = {};
+}
+
+bool Lighting2D::makeNormals(Buffer& each) {
+    if (!each.normalsGroup.isNull()) {
+        return true;
+    }
+    if (each.texture.isNull()) {
+        return false;
+    }
+    Result<rhi::TextureHandle> texture =
+        m_device.createTexture({.format = kNormalFormat,
+                                .width = each.size.x,
+                                .height = each.size.y,
+                                .usage = rhi::TextureUsage::RenderTarget | rhi::TextureUsage::Sampled,
+                                .debugName = "Normal buffer"});
+    if (!texture) {
+        TESERRA_LOG_ERROR(LogCategory::Renderer, "Could not create a {}x{} normal buffer: {}", each.size.x,
+                          each.size.y, texture.error());
+        return false;
+    }
+    // Read texel by texel, so the sampler does not matter.
+    const std::array entries{
+        rhi::BindGroupEntry{.binding = 0, .texture = *texture, .sampler = m_pixelSampler}};
+    Result<rhi::BindGroupHandle> group = m_device.createBindGroup(
+        {.layout = m_textureLayout, .entries = entries, .debugName = "Normal buffer"});
+    if (!group) {
+        TESERRA_LOG_ERROR(LogCategory::Renderer, "Could not create the normal buffer's group: {}",
+                          group.error());
+        m_device.destroy(*texture);
+        return false;
+    }
+    each.normals = *texture;
+    each.normalsGroup = *group;
+    return true;
+}
+
+CameraData Lighting2D::gridCamera(const LightGrid& grid, f32 time) {
+    const Vec2 max = grid.max();
+    CameraData camera;
+    camera.projection = math::orthographic(grid.min.x, max.x, grid.min.y, max.y, -1.0F, 1.0F);
+    camera.viewProjection = camera.projection;
+    camera.inverseViewProjection = math::inverse(camera.projection);
+    camera.viewportSize = Vec2{grid.size};
+    camera.time = time;
+    return camera;
+}
+
+rhi::BindGroupHandle Lighting2D::takeNormals(Buffer& each) {
+    const bool drawn = each.normalsDrawn;
+    each.normalsDrawn = false;
+    return drawn ? each.normalsGroup : m_flatNormalsGroup;
+}
+
+bool Lighting2D::beginNormals(PassContext& context, rhi::CommandList& commands, usize view, UVec2 size,
+                              const std::optional<LightGrid>& grid) {
+    const UVec2 extent = grid ? grid->size : size;
+    Buffer& target = buffer(view, extent, grid.has_value());
+    if (!makeNormals(target)) {
+        return false;
+    }
+    commands.beginRenderPass({.colorAttachments = {{.texture = target.normals,
+                                                    .loadOp = rhi::LoadOp::Clear,
+                                                    .storeOp = rhi::StoreOp::Store,
+                                                    .clearColor = noNormal()}}});
+    commands.setViewport(
+        {.x = 0.0F, .y = 0.0F, .width = static_cast<f32>(extent.x), .height = static_cast<f32>(extent.y)});
+    commands.setScissor({.x = 0, .y = 0, .width = extent.x, .height = extent.y});
+    if (grid) {
+        context.bindCamera(commands, gridCamera(*grid, context.views()[view].camera.time));
+    } else {
+        context.bindView(commands, view);
+    }
+    target.normalsDrawn = true;
+    return true;
+}
+
+void Lighting2D::endNormals(rhi::CommandList& commands) {
+    commands.endRenderPass();
 }
 
 Lighting2D::Buffer& Lighting2D::buffer(usize view, UVec2 size, bool pixelated) {
@@ -304,6 +409,7 @@ void Lighting2D::renderBuffer(PassContext& context, rhi::CommandList& commands, 
         return;
     }
     target.grid.reset();
+    const rhi::BindGroupHandle normals = takeNormals(target);
     commands.beginRenderPass({.colorAttachments = {{.texture = target.texture,
                                                     .loadOp = rhi::LoadOp::Clear,
                                                     .storeOp = rhi::StoreOp::Store,
@@ -312,7 +418,10 @@ void Lighting2D::renderBuffer(PassContext& context, rhi::CommandList& commands, 
         commands.setViewport(
             {.x = 0.0F, .y = 0.0F, .width = static_cast<f32>(size.x), .height = static_cast<f32>(size.y)});
         commands.setScissor({.x = 0, .y = 0, .width = size.x, .height = size.y});
-        drawLights(commands, m_lightPipeline, m_areaPipeline, [&] { context.bindView(commands, view); });
+        drawLights(commands, m_lightPipeline, m_areaPipeline, [&] {
+            context.bindView(commands, view);
+            commands.bindGroup(rhi::kMaterialGroup, normals);
+        });
     }
     commands.endRenderPass();
 }
@@ -324,6 +433,7 @@ void Lighting2D::renderPixelBuffer(PassContext& context, rhi::CommandList& comma
         return;
     }
     target.grid = grid;
+    const rhi::BindGroupHandle normals = takeNormals(target);
     commands.beginRenderPass({.colorAttachments = {{.texture = target.texture,
                                                     .loadOp = rhi::LoadOp::Clear,
                                                     .storeOp = rhi::StoreOp::Store,
@@ -335,18 +445,13 @@ void Lighting2D::renderPixelBuffer(PassContext& context, rhi::CommandList& comma
                               .height = static_cast<f32>(grid.size.y)});
         commands.setScissor({.x = 0, .y = 0, .width = grid.size.x, .height = grid.size.y});
         // A camera of its own: straight down on exactly what the grid covers, one texel a cell.
-        const Vec2 max = grid.max();
-        CameraData camera;
-        camera.projection = math::orthographic(grid.min.x, max.x, grid.min.y, max.y, -1.0F, 1.0F);
-        camera.viewProjection = camera.projection;
-        camera.inverseViewProjection = math::inverse(camera.projection);
-        camera.viewportSize = Vec2{grid.size};
-        camera.time = context.views()[view].camera.time;
+        const CameraData camera = gridCamera(grid, context.views()[view].camera.time);
         const LightSteps steps{.cellsPerUnit = 1.0F / grid.cell,
                                .bands = static_cast<f32>(bands),
                                .dither = dither ? 1.0F : 0.0F};
         drawLights(commands, m_pixelLightPipeline, m_pixelAreaPipeline, [&] {
             context.bindCamera(commands, camera);
+            commands.bindGroup(rhi::kMaterialGroup, normals);
             commands.pushConstants(steps);
         });
     }

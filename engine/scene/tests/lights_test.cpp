@@ -82,6 +82,7 @@ TEST_CASE("2D lights: a light becomes a draw item", "[scene][lights]") {
     CHECK(light.radius == Catch::Approx(6.0F)); // the larger scale
     CHECK(light.color == Vec3{2.0F, 1.0F, 0.5F});
     CHECK(light.falloff == 1.5F);
+    CHECK(light.height == Catch::Approx(3.0F)); // half the radius by default
     CHECK(extraction.packet.lit());
 }
 
@@ -185,6 +186,39 @@ TEST_CASE("2D lights: sprites and particles carry their emissive flag", "[scene]
     CHECK(std::ranges::all_of(extraction.packet.sprites, &renderer::SpriteDrawItem::emissive));
 }
 
+TEST_CASE("2D lights: a sprite's normal map goes into its draw item when it is ready",
+          "[scene][lights][normals]") {
+    auto device = rhi::null::createHeadlessDevice({});
+    assets::AssetRegistry registry;
+    constexpr std::array kFlat{std::byte{128}, std::byte{128}, std::byte{255}, std::byte{255}};
+    const assets::Asset<renderer::Texture> stone = registry.load<renderer::Texture>(
+        "test://stone", [&] { return renderer::Texture::create(*device, {1, 1}, kFlat); });
+    const assets::Asset<renderer::Texture> bumps = registry.load<renderer::Texture>(
+        "test://stone_normals", [&] { return renderer::Texture::create(*device, {1, 1}, kFlat); });
+
+    Scene level("level");
+    addCamera(level);
+    const ecs::Entity wall = level.spawn();
+    level.add<Transform>(wall);
+    level.add<SpriteRenderer>(wall, SpriteRenderer{.texture = stone, .normalMap = bumps});
+    const ecs::Entity plain = level.spawn();
+    level.add<Transform>(plain);
+    level.add<SpriteRenderer>(plain, SpriteRenderer{.texture = stone});
+
+    const RenderExtraction& extraction = extract(level);
+    REQUIRE(extraction.packet.sprites.size() == 2);
+    const auto mapped =
+        std::ranges::count_if(extraction.packet.sprites, [&](const renderer::SpriteDrawItem& sprite) {
+            return sprite.normalMap == bumps.get().handle();
+        });
+    const auto flat =
+        std::ranges::count_if(extraction.packet.sprites, [](const renderer::SpriteDrawItem& sprite) {
+            return sprite.normalMap.isNull();
+        });
+    CHECK(mapped == 1);
+    CHECK(flat == 1);
+}
+
 TEST_CASE("2D lights: flicker is smooth, bounded and repeatable", "[scene][lights]") {
     CHECK(flickerFactor({.flicker = 0.0F}, 7, 3.25) == 1.0F);
 
@@ -209,7 +243,7 @@ TEST_CASE("2D lights: flicker is smooth, bounded and repeatable", "[scene][light
 
 TEST_CASE("2D lights: components describe their fields", "[scene][lights]") {
     CHECK(ecs::componentName<PointLight2D>() == "PointLight2D");
-    CHECK(ecs::componentMeta<PointLight2D>().fields.size() == 9);
+    CHECK(ecs::componentMeta<PointLight2D>().fields.size() == 10);
     CHECK(ecs::componentMeta<AmbientLight>().fields.size() == 5);
 }
 
