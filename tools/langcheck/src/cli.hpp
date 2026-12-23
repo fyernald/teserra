@@ -14,9 +14,9 @@
 // no others, and close what the reference closes. How often it uses a tag is its own business: word order
 // differs. A text without a tag in the reference is not looked at, since a bracket may be just that.
 //
-// Each problem is one line on the
-// error stream, "<table>: error: ...", which IDEs and CI logs link to the file; nothing is printed when the
-// tables are complete. An --allow-missing that no longer applies is a warning, so it can be removed.
+// Each problem is one line on the error stream, "<table>: error: ...", which IDEs and CI logs link to the
+// file; nothing is printed when the tables are complete. An --allow-missing that no longer applies is a
+// warning, so it can be removed.
 
 #include <iosfwd>
 #include <span>
@@ -25,8 +25,8 @@
 namespace teserra::langcheck {
 
 inline constexpr int kExitSuccess = 0;
-inline constexpr int kExitIncomplete =
-    1; ///< a table does not read, repeats a language lacks keys or breaks markup
+/// A table does not read, repeats a language, lacks keys or has broken markup.
+inline constexpr int kExitIncomplete = 1;
 inline constexpr int kExitUsageError = 2; ///< bad arguments, a file that cannot be read or no reference table
 
 /// Runs the tool with `args`, without the program name. Help goes to `out`, problems to `err`. Returns the
