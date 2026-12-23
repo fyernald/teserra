@@ -73,9 +73,10 @@ public:
     [[nodiscard]] static Result<CrashReplayWriter> open(const std::filesystem::path& directory,
                                                         const ReplayHeader& header);
 
-    /// Appends a frame of length `delta` with the replay events of `events`. Returns false, and writes no
-    /// more frames, once a write failed.
-    bool writeFrame(std::chrono::nanoseconds delta, std::span<const Event> events);
+    /// Appends a frame of length `delta` with the replay events of `events`, and whether a service's overlay
+    /// was open in it. Returns false, and writes no more frames, once a write failed.
+    bool writeFrame(std::chrono::nanoseconds delta, std::span<const Event> events,
+                    bool overlayActive = false);
 
     /// The frames written.
     [[nodiscard]] usize frameCount() const noexcept { return m_frames; }

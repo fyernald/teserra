@@ -513,13 +513,14 @@ public:
     [[nodiscard]] bool isPaused() const noexcept { return m_paused; }
     /// The stores and clients the game talks to (ADR-0046): Steam when AppConfig::services starts it, and any
     /// the game adds with `services().add()`. With none, every call does nothing. Each scene gets it as a
-    /// platform::GameServices resource. The App updates it once a frame, before the input actions.
+    /// platform::GameServices resource. The App updates it once a frame, before the frame's events.
     [[nodiscard]] platform::ServiceSet& services() noexcept { return m_services; }
     /// What the services reported this frame (an overlay that opened, a service that went offline).
     [[nodiscard]] std::span<const platform::ServiceEvent> serviceEvents() const noexcept {
         return m_serviceEvents;
     }
     /// Whether game time stands still because a service's overlay is open (ServicesSettings::pauseOnOverlay).
+    /// While a replay plays, the overlay is the one of the recorded run.
     [[nodiscard]] bool isOverlayPaused() const noexcept { return m_overlayPaused; }
     /// The game's achievements and stats (ServicesSettings::achievementsFile); empty without a file.
     [[nodiscard]] const assets::AchievementsFile& achievements() const noexcept { return m_achievements; }
@@ -662,6 +663,8 @@ private:
     // Started before the window and the device and shut down after them (Steam's overlay hooks the device).
     platform::ServiceSet m_services;
     std::vector<platform::ServiceEvent> m_serviceEvents;
+    bool m_overlayActive = false; // a service's overlay is open, or was in the frame a replay plays
+    bool m_overlayOpened = false; // it opened this frame
     bool m_overlayPaused = false;
     assets::AchievementsFile m_achievements;
     // The text field the on-screen keyboard was last asked for, so that it is asked once per focus.
