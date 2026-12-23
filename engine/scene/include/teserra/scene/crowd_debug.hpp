@@ -11,11 +11,15 @@
 
 namespace teserra::scene {
 
+/// How drawCrowdDensity() colors the cells.
 struct CrowdDebugStyle {
     /// The color of a cell with one body, and of one with `crowded` or more; those between in between.
     Color sparse{.r = 0.3F, .g = 0.8F, .b = 1.0F, .a = 1.0F};
+    /// The color of a cell with `crowded` bodies or more.
     Color dense{.r = 1.0F, .g = 0.2F, .b = 0.1F, .a = 1.0F};
+    /// How many bodies make a cell as dense as it gets.
     u32 crowded = 8;
+    /// The z the cells are drawn at.
     f32 z = 0.0F;
 };
 

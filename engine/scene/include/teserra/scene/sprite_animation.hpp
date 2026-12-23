@@ -48,8 +48,11 @@ struct SpriteAnimation {
     assets::Asset<renderer::SpriteSheet> sheet{};
     /// The frames, as region indices of the sheet, in order; empty plays every region in order.
     std::vector<u32> frames{};
+    /// The frame rate, for frames without a duration of their own.
     f32 fps = 10.0F;
+    /// What the animation does after its last frame.
     AnimationMode mode = AnimationMode::Loop;
+    /// Whether the animation advances.
     bool playing = true;
     /// A multiplier on the frame rate.
     f32 speed = 1.0F;
@@ -58,6 +61,7 @@ struct SpriteAnimation {
 
     /// Seconds played (scaled by speed) and the current frame, an index into `frames`.
     f32 time = 0.0F;
+    /// The current frame, an index into `frames`.
     u32 frame = 0;
     /// A one-shot reached its last frame.
     bool finished = false;
@@ -73,6 +77,7 @@ struct SpriteAnimation {
 
 /// A one-shot animation (AnimationMode::Once) reached its last frame.
 struct AnimationFinished {
+    /// The entity whose animation ended.
     ecs::Entity entity{};
 };
 
@@ -87,6 +92,7 @@ struct AnimationFinished {
 /// The same for frames that each show for their own time: `durations` holds one per frame, in seconds.
 [[nodiscard]] u32 animationFrame(f32 time, std::span<const f32> durations, AnimationMode mode) noexcept;
 
+/// The name the sprite animation system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kSpriteAnimationSystemName = "teserra.sprite_animation";
 
 /// Advances every playing SpriteAnimation and writes its entity's SpriteRenderer. Registered by Scene in
