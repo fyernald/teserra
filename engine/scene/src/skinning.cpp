@@ -149,6 +149,7 @@ void skinningSystem(ecs::SystemContext& context) {
                 .firstIndex = partIndex,
                 .indexCount = static_cast<u32>(part.indices.size()),
                 .texture = mesh.textures[index].get().handle(),
+                .sampling = mesh.textures[index].get().sampling(),
                 .blend = mesh.blend,
                 .layer = mesh.layer,
                 .renderLayers = renderLayers,

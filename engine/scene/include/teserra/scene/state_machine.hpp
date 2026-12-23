@@ -141,6 +141,12 @@ public:
     /// Whether a state change is waiting.
     [[nodiscard]] bool hasRequest() const noexcept { return m_next != kAnyState; }
 
+    /// Runs `def` from now on, for a definition read again from its file. A machine in a state that `def`
+    /// has a state of the same name for goes on in it, with its time and without calling a callback; any
+    /// other machine enters the first state at the next run, without the old state's onExit (its functions
+    /// may be gone). A request made for the old definition is dropped.
+    void setDefinition(std::shared_ptr<const StateMachineDef> def);
+
 private:
     friend void stateMachineSystem(ecs::SystemContext& context);
 

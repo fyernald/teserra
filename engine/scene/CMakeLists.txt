@@ -35,8 +35,8 @@ endif()
 set(scene_assets_headers "")
 set(scene_assets_sources "")
 if(TARGET teserra_assets)
-    set(scene_assets_headers include/teserra/scene/animator.hpp include/teserra/scene/animator_file.hpp include/teserra/scene/behavior_tree_file.hpp include/teserra/scene/bone_attachment.hpp include/teserra/scene/dialogue.hpp include/teserra/scene/localization.hpp include/teserra/scene/prefab.hpp include/teserra/scene/property_animation.hpp include/teserra/scene/scene_file.hpp include/teserra/scene/skeleton.hpp include/teserra/scene/terrain_wang.hpp include/teserra/scene/variables_file.hpp)
-    set(scene_assets_sources src/animator.cpp src/animator_file.cpp src/behavior_tree_file.cpp src/bone_attachment.cpp src/dialogue.cpp src/localization.cpp src/prefab.cpp src/property_animation.cpp src/scene_file.cpp src/scene_file_animation.cpp src/scene_file_skeleton.cpp src/skeleton.cpp src/terrain_wang.cpp src/variable_json.cpp src/variables_file.cpp)
+    set(scene_assets_headers include/teserra/scene/animator.hpp include/teserra/scene/animator_file.hpp include/teserra/scene/behavior_tree_file.hpp include/teserra/scene/bone_attachment.hpp include/teserra/scene/dialogue.hpp include/teserra/scene/localization.hpp include/teserra/scene/prefab.hpp include/teserra/scene/property_animation.hpp include/teserra/scene/scene_file.hpp include/teserra/scene/skeleton.hpp include/teserra/scene/state_machine_file.hpp include/teserra/scene/terrain_wang.hpp include/teserra/scene/variables_file.hpp)
+    set(scene_assets_sources src/animator.cpp src/animator_file.cpp src/behavior_tree_file.cpp src/bone_attachment.cpp src/dialogue.cpp src/localization.cpp src/prefab.cpp src/property_animation.cpp src/scene_file.cpp src/scene_file_animation.cpp src/scene_file_skeleton.cpp src/skeleton.cpp src/state_machine_file.cpp src/terrain_wang.cpp src/variable_json.cpp src/variables_file.cpp)
 endif()
 
 # LocalizedText (the renderer's Text and the Localizer of the assets module), UI themes (renderer assets in an
@@ -84,6 +84,7 @@ teserra_add_module(scene LAYER 5
         include/teserra/scene/hierarchy.hpp
         include/teserra/scene/light_shadows.hpp
         include/teserra/scene/lights.hpp
+        include/teserra/scene/named_functions.hpp
         include/teserra/scene/nav_mesh.hpp
         include/teserra/scene/path_finder.hpp
         include/teserra/scene/path_follower.hpp

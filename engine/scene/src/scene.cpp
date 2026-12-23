@@ -22,6 +22,7 @@
 #include <teserra/scene/bone_attachment.hpp>
 #include <teserra/scene/property_animation.hpp>
 #include <teserra/scene/skeleton.hpp>
+#include <teserra/scene/state_machine_file.hpp>
 #endif
 #include <teserra/scene/timers.hpp>
 #include <teserra/scene/transform.hpp>
@@ -81,6 +82,13 @@ Scene::Scene(std::string name)
     // Clips that animate fields by name: the App points the context at its schema.
     m_world.insertResource<AnimationContext>();
     m_world.insertResource<AnimatorContext>();
+    m_world.insertResource<StateMachineFunctions>();
+    // Before the game's Update, where its state machine system runs, so a file's new states apply this frame.
+    m_schedule
+        .add(ecs::Phase::PreUpdate, std::string(kStateMachineSourceSystemName), stateMachineSourceSystem)
+        .writes<StateMachineSource>()
+        .writes<StateMachine>()
+        .readsResource<StateMachineFunctions>();
     ecs::addEvents<ClipFinished>(m_world);
     ecs::addEvents<AnimationEvent>(m_world);
     ecs::addEvents<AnimatorStateChanged>(m_world);

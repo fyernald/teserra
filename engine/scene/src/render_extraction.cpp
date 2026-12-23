@@ -363,6 +363,7 @@ void extractTilemaps(ecs::SystemContext& context, RenderExtraction& extraction, 
                 extracted.mesh = mesh;
             }
             const renderer::TilemapChunkDrawItem item{.texture = textureHandle,
+                                                      .sampling = texture.get().sampling(),
                                                       .blend = tilemap.blend,
                                                       .layer = drawLayer,
                                                       .renderLayers = renderLayers};
@@ -414,8 +415,8 @@ namespace {
 // sprites), each corner at its UV and moved by its offset. False, adding nothing, when it is outside every
 // view.
 bool addDeformedSprite(RenderExtraction& extraction, const SpriteRenderer& sprite, const SpriteDeform& deform,
-                       const Mat4& world, rhi::TextureHandle texture, f32 sortDepth, u32 renderLayers,
-                       const Color& flash) {
+                       const Mat4& world, rhi::TextureHandle texture, const assets::TextureSampling& sampling,
+                       f32 sortDepth, u32 renderLayers, const Color& flash) {
     renderer::FramePacket& packet = extraction.packet;
     const u32 columns = std::max(deform.columns, 1U);
     const u32 rows = std::max(deform.rows, 1U);
@@ -466,6 +467,7 @@ bool addDeformedSprite(RenderExtraction& extraction, const SpriteRenderer& sprit
                              .firstIndex = static_cast<u32>(firstIndex),
                              .indexCount = static_cast<u32>(packet.meshIndices.size() - firstIndex),
                              .texture = texture,
+                             .sampling = sampling,
                              .blend = sprite.blend,
                              .layer = sprite.layer,
                              .renderLayers = renderLayers,
@@ -913,6 +915,7 @@ void extractUi(ecs::SystemContext& context, RenderExtraction& extraction) {
         if (const SpriteRenderer* sprite = context.tryGet<const SpriteRenderer>(entity);
             sprite != nullptr && sprite->visible) {
             rhi::TextureHandle texture{};
+            assets::TextureSampling sampling{};
             if (!sprite->renderTarget.isNull()) {
                 const renderer::FrameTarget* const target =
                     extraction.renderer != nullptr ? extraction.renderer->renderTarget(sprite->renderTarget)
@@ -920,6 +923,7 @@ void extractUi(ecs::SystemContext& context, RenderExtraction& extraction) {
                 texture = target != nullptr ? target->texture : rhi::TextureHandle{};
             } else if (sprite->texture.isReady()) {
                 texture = sprite->texture.get().handle();
+                sampling = sprite->texture.get().sampling();
             }
             if (!texture.isNull()) {
                 const renderer::SpriteDrawItem item{
@@ -927,6 +931,7 @@ void extractUi(ecs::SystemContext& context, RenderExtraction& extraction) {
                     .tint = sprite->tint,
                     .flash = flashAt(sprite->flash, accessibilityOf(context).flash),
                     .texture = texture,
+                    .sampling = sampling,
                     .blend = sprite->blend,
                     .material = sprite->material.isReady() ? &sprite->material.get() : nullptr,
                     .sortDepth = depth};
@@ -1026,6 +1031,7 @@ void extractParticles(ecs::SystemContext& context, RenderExtraction& extraction)
             continue;
         }
         const rhi::TextureHandle texture = emitter.texture.get().handle();
+        const assets::TextureSampling sampling = emitter.texture.get().sampling();
         const bool snapping = emitter.snapToPixels && pixelsPerUnit > 0.0F;
         for (const Particle& particle : emitter.particles) {
             const f32 t = particle.age / particle.lifetime;
@@ -1033,6 +1039,7 @@ void extractParticles(ecs::SystemContext& context, RenderExtraction& extraction)
                 .size = Vec2{emitter.sizeAt(t)},
                 .tint = emitter.colorAt(t),
                 .texture = texture,
+                .sampling = sampling,
                 .blend = emitter.blend,
                 .layer = emitter.layer,
                 .renderLayers = renderLayers,
@@ -1156,6 +1163,7 @@ void extractGpuParticles(ecs::SystemContext& context, RenderExtraction& extracti
                          .angularVelocityJitter = emitter.angularVelocityJitter},
             .world = world,
             .texture = emitter.texture.get().handle(),
+            .sampling = emitter.texture.get().sampling(),
             .blend = emitter.blend,
             .layer = emitter.layer,
             .renderLayers = renderLayersOf(context.tryGet<const RenderLayers>(entity)),
@@ -1398,13 +1406,16 @@ void renderExtractionSystem(ecs::SystemContext& context) {
     // sprites with the same one asks the registry once (#339).
     assets::AssetHandle lastAsset{};
     rhi::TextureHandle lastTexture{};
+    assets::TextureSampling lastSampling{};
     for (const auto& [entity, sprite, global] : context.view<const SpriteRenderer, const GlobalTransform>()) {
         if (!sprite.visible || context.has<UiRect>(entity)) {
             continue;
         }
         rhi::TextureHandle texture{};
+        assets::TextureSampling sampling{};
         if (sprite.renderTarget.isNull() && !lastAsset.isNull() && sprite.texture.handle() == lastAsset) {
             texture = lastTexture;
+            sampling = lastSampling;
         } else if (!sprite.renderTarget.isNull()) {
             const renderer::FrameTarget* const target =
                 extraction.renderer != nullptr ? extraction.renderer->renderTarget(sprite.renderTarget)
@@ -1415,8 +1426,10 @@ void renderExtractionSystem(ecs::SystemContext& context) {
             texture = target->texture;
         } else if (sprite.texture.isReady()) {
             texture = sprite.texture.get().handle();
+            sampling = sprite.texture.get().sampling();
             lastAsset = sprite.texture.handle();
             lastTexture = texture;
+            lastSampling = sampling;
         } else {
             continue;
         }
@@ -1427,8 +1440,8 @@ void renderExtractionSystem(ecs::SystemContext& context) {
             ySort != nullptr ? ySortDepth(global.matrix[3].y + ySort->offset) : sprite.sortDepth;
         const u32 renderLayers = renderLayersOf(context.tryGet<const RenderLayers>(entity));
         if (const SpriteDeform* const deform = context.tryGet<const SpriteDeform>(entity)) {
-            if (!addDeformedSprite(extraction, sprite, *deform, world, texture, sortDepth, renderLayers,
-                                   flashAt(sprite.flash, access.flash))) {
+            if (!addDeformedSprite(extraction, sprite, *deform, world, texture, sampling, sortDepth,
+                                   renderLayers, flashAt(sprite.flash, access.flash))) {
                 ++extraction.culledSprites;
             }
             continue;
@@ -1445,6 +1458,7 @@ void renderExtractionSystem(ecs::SystemContext& context) {
             .tint = sprite.tint,
             .flash = flashAt(sprite.flash, access.flash),
             .texture = texture,
+            .sampling = sampling,
             .normalMap = sprite.normalMap.isReady() ? sprite.normalMap.get().handle() : rhi::TextureHandle{},
             .blend = sprite.blend,
             .material = sprite.material.isReady() ? &sprite.material.get() : nullptr,
