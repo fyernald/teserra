@@ -1,7 +1,8 @@
 #pragma once
 
-// The markup of a Text (ADR-0045, #923, #936): tags in square brackets give a part of one string a color, a
-// size, or bold or italic letters. Text::markup switches it on for a text; nothing else has to be called:
+// The markup of a Text (ADR-0045, #923, #936, #954): tags in square brackets give a part of one string a
+// color, a size, or bold or italic letters. Text::markup switches it on for a text; nothing else has to be
+// called:
 //
 //   level.add<Text>(line, Text{.text = "The [color=gold]Lantern[/color] is out.", .markup = true});
 //
@@ -12,12 +13,18 @@
 //   [size=1.5] ... [/size]            this many times as large as Text::size, from 0.1 to 10
 //   [b] ... [/b]                      the font's bold variant (Font::setVariants())
 //   [i] ... [/i]                      its italic variant; inside [b], the bold italic one
+//   [wave] ... [/wave]                the letters go up and down, one after another
+//   [shake] ... [/shake]              the letters tremble
+//   [rainbow] ... [/rainbow]          the letters go through the colors, instead of a color tag's
 //   [[                                the character [
 //
 // Tags nest, up to 32 deep, and close in the reverse order. The innermost color and the innermost size count.
 // A color multiplies Text::color, so a white text shows it as written. A font without the variant draws its
 // regular letters. A tag left open ends with the text. A tag that is not known or not valid, or that closes
 // another tag than the last one opened, shows as written, so a typo is seen, and is logged once.
+//
+// The effects move with the scene's time (a paused game holds them), and only what is drawn: the text is laid
+// out as if they were not there. AccessibilitySettings::shake scales them, and at 0 nothing moves.
 //
 // Leave Text::markup off for what a player typed: the player could write tags.
 
@@ -31,6 +38,19 @@
 
 namespace teserra::scene {
 
+/// The effects of a part of a text, any of them together.
+struct TextEffects {
+    /// The letters go up and down, one after another.
+    bool wave = false;
+    /// The letters tremble.
+    bool shake = false;
+    /// The letters go through the colors of the rainbow.
+    bool rainbow = false;
+
+    /// Whether there is any effect.
+    [[nodiscard]] constexpr bool any() const noexcept { return wave || shake || rainbow; }
+};
+
 /// A part of a text inside a tag.
 struct MarkupRun {
     /// Its first byte in MarkupResult::plain.
@@ -43,6 +63,8 @@ struct MarkupRun {
     f32 size = 1.0F;
     /// Bold, italic, both or neither.
     renderer::FontStyle style = renderer::FontStyle::Regular;
+    /// How it moves.
+    TextEffects effects{};
 };
 
 /// A part of a marked-up string that looks like a tag and is not one.

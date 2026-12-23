@@ -6,7 +6,6 @@
 
 #include <array>
 #include <charconv>
-#include <cmath>
 #include <optional>
 #include <system_error>
 
@@ -36,16 +35,10 @@ constexpr std::array<NamedColor, 13> kNamedColors{{
     {.name = "brown", .rgb = 0xA52A2A},
 }};
 
-// An sRGB channel, 0 to 255, as a linear value.
-f32 linearChannel(u32 channel) noexcept {
-    const f32 value = static_cast<f32>(channel) / 255.0F;
-    return value <= 0.04045F ? value / 12.92F : std::pow((value + 0.055F) / 1.055F, 2.4F);
-}
-
 Color colorOf(u32 rgb, u32 alpha) noexcept {
-    return {.r = linearChannel((rgb >> 16U) & 0xFFU),
-            .g = linearChannel((rgb >> 8U) & 0xFFU),
-            .b = linearChannel(rgb & 0xFFU),
+    return {.r = linearFromSrgb((rgb >> 16U) & 0xFFU),
+            .g = linearFromSrgb((rgb >> 8U) & 0xFFU),
+            .b = linearFromSrgb(rgb & 0xFFU),
             .a = static_cast<f32>(alpha) / 255.0F};
 }
 
@@ -111,7 +104,9 @@ bool MarkupReader::readTag(std::string_view tag, MarkupPiece& piece) noexcept {
     constexpr std::string_view kColor = "color=";
     constexpr std::string_view kSize = "size=";
     if (tag.starts_with('/')) {
-        constexpr std::array<std::string_view, 4> kClosing{"/color", "/size", "/b", "/i"}; // by MarkupTag
+        // By MarkupTag.
+        constexpr std::array<std::string_view, 7> kClosing{"/color", "/size",  "/b",      "/i",
+                                                           "/wave",  "/shake", "/rainbow"};
         if (m_depth == 0 || tag != kClosing[static_cast<usize>(m_open[m_depth - 1])]) {
             return false;
         }
@@ -127,6 +122,12 @@ bool MarkupReader::readTag(std::string_view tag, MarkupPiece& piece) noexcept {
         piece.tag = MarkupTag::Bold;
     } else if (tag == "i") {
         piece.tag = MarkupTag::Italic;
+    } else if (tag == "wave") {
+        piece.tag = MarkupTag::Wave;
+    } else if (tag == "shake") {
+        piece.tag = MarkupTag::Shake;
+    } else if (tag == "rainbow") {
+        piece.tag = MarkupTag::Rainbow;
     } else if (tag.starts_with(kColor)) {
         const std::optional<Color> color = parseColor(tag.substr(kColor.size()));
         if (!color) {
@@ -216,6 +217,15 @@ void parseMarkup(std::string_view source, MarkupResult& out) {
                         break;
                     case MarkupTag::Italic:
                         inside.style = with(inside.style, renderer::FontStyle::Italic);
+                        break;
+                    case MarkupTag::Wave:
+                        inside.effects.wave = true;
+                        break;
+                    case MarkupTag::Shake:
+                        inside.effects.shake = true;
+                        break;
+                    case MarkupTag::Rainbow:
+                        inside.effects.rainbow = true;
                         break;
                 }
                 out.open.push_back(inside);

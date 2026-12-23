@@ -9,7 +9,7 @@ Where a setting is in `AccessibilitySettings` (`app.accessibility()`), it is als
 | Need | Setting or call | Notes |
 |---|---|---|
 | Larger UI and text | `AccessibilitySettings::uiScale` (0.5 to 3), `access.uiscale` | Every anchor, container and text follows; `UiSettings::integerScale` still rounds down to whole pixels. Lay the UI out in UI units and leave room for 2x. |
-| Less camera shake | `AccessibilitySettings::shake` (0 to 1), `access.shake` | Scales `CameraShake` when the frame is extracted; the game's trauma values stay as they were. |
+| Less camera shake, calmer text effects | `AccessibilitySettings::shake` (0 to 1), `access.shake` | Scales `CameraShake` when the frame is extracted, and the `[wave]` and `[shake]` of a text (0 stops a `[rainbow]` too); the game's trauma values stay as they were. |
 | Fewer flashes | `AccessibilitySettings::flash` (0 to 1), `access.flash` | Scales `SpriteRenderer::flash`. |
 | No fast full-screen flashes | Always on: `kMinTransitionSeconds` | A scene fade (`App::transitionTo()`) lasts at least a third of a second, so the engine's own full-screen effects stay within three flashes a second whatever the game asks for (ADR-0037). It is not a setting. |
 | No lens effects | `AccessibilitySettings::lensEffects`, `access.lens` | Switches chromatic aberration and distortion (shockwaves, heat haze) off. |
