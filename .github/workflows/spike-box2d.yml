@@ -17,25 +17,27 @@ jobs:
           sudo apt-get install -y gcc-14 g++-14 || true
           sudo apt-get install -y gcc-16 g++-16 || true
           ls /usr/bin/gcc-* /usr/bin/clang-* | cat
-      - name: Which settings differ
+      - name: What the compilers target by default
         run: |
-          run() { # name, C compiler, flags of Box2D and the spike
-            cmake -S spikes/box2d -B "build/$1" -G Ninja -DCMAKE_BUILD_TYPE=None -DCMAKE_C_COMPILER=$2 -DCMAKE_CXX_COMPILER=${2/gcc/g++} \
-              "-DCMAKE_C_FLAGS=$3" "-DCMAKE_CXX_FLAGS=$3" -DFETCHCONTENT_BASE_DIR="$PWD/build/deps-$1" \
+          for c in gcc-13 gcc-14 gcc-15 gcc-16 clang; do
+            echo "TARGET $c: $($c -dM -E -x c /dev/null | grep -E '__(FMA|AVX2|AVX|SSE4_2|SSE2)__' | cut -d' ' -f2 | tr '\n' ' ') $($c -Q --help=target 2>/dev/null | grep -E '^ +-march=' | tr -s ' \t' ' ')"
+          done
+          gcc -v 2>&1 | tail -3
+      - name: Which side needs the flag
+        run: |
+          run() { # name, C++ compiler suffix, flags of C (Box2D), flags of C++ (the engine and the spike)
+            cmake -S spikes/box2d -B "build/$1" -G Ninja -DCMAKE_BUILD_TYPE=None -DCMAKE_C_COMPILER=gcc$2 -DCMAKE_CXX_COMPILER=g++$2 \
+              "-DCMAKE_C_FLAGS=$3" "-DCMAKE_CXX_FLAGS=$4" -DFETCHCONTENT_BASE_DIR="$PWD/build/deps-$1" \
               -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" > "$1.log" 2>&1 || { tail -5 "$1.log"; return; }
             cmake --build "build/$1" --target box2d_spike >> "$1.log" 2>&1 || { echo "RESULT $1: build failed"; tail -15 "$1.log"; return; }
-            "./build/$1/box2d_spike" all > "$1.txt" 2> "$1.err" || true
-            grep -m3 -E 'runtime error|ERROR' "$1.err" || true
+            "./build/$1/box2d_spike" all > "$1.txt" || true
             first=$(diff <(tr -d '\r' < spikes/box2d/expected.txt) "$1.txt" | grep -m1 '^>' || true)
-            echo "RESULT $1: ${first:-same}"
+            echo "RESULT $1: ${first:-same}; fused: $(objdump -d build/$1/box2d_spike | grep -c -E 'vfn?m(add|sub)')"
           }
-          run gcc15-O0 gcc "-O0"
-          run gcc15-O1 gcc "-O1 -DNDEBUG"
-          run gcc15-O2 gcc "-O2 -DNDEBUG"
-          run gcc15-O3 gcc "-O3 -DNDEBUG"
-          run gcc15-O3-nocontract gcc "-O3 -DNDEBUG -ffp-contract=off"
-          run gcc15-O3-novector gcc "-O3 -DNDEBUG -fno-tree-vectorize -fno-tree-slp-vectorize"
-          run gcc15-O3-noalias gcc "-O3 -DNDEBUG -fno-strict-aliasing"
-          run gcc15-ubsan gcc "-O1 -fsanitize=undefined,address"
-          run gcc14-O3 gcc-14 "-O3 -DNDEBUG"
-          run gcc16-O3 gcc-16 "-O3 -DNDEBUG"
+          O="-O3 -DNDEBUG"
+          run neither "" "$O" "$O"
+          run box2d-only "" "$O -ffp-contract=off" "$O"
+          run cxx-only "" "$O" "$O -ffp-contract=off"
+          run both "" "$O -ffp-contract=off" "$O -ffp-contract=off"
+          run baseline "" "$O -march=x86-64" "$O -march=x86-64"
+          run gcc13 -13 "$O" "$O"
