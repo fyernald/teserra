@@ -4,6 +4,7 @@ teserra_add_module(platform LAYER 1
         include/teserra/platform/clock.hpp
         include/teserra/platform/crash_bundle.hpp
         include/teserra/platform/crash_handler.hpp
+        include/teserra/platform/discord_services.hpp
         include/teserra/platform/dynamic_library.hpp
         include/teserra/platform/event.hpp
         include/teserra/platform/file_system.hpp
@@ -28,6 +29,7 @@ target_sources(teserra_platform PRIVATE
     src/common/clock.cpp
     src/common/crash_bundle.cpp
     src/common/crash_report.cpp
+    src/common/discord_ipc.cpp
     src/common/dynamic_library.cpp
     src/common/fixed_step_accumulator.cpp
     src/common/frame_timer.cpp
@@ -51,6 +53,7 @@ target_sources(teserra_platform PRIVATE
 if(WIN32)
     target_sources(teserra_platform PRIVATE
         src/windows/crash_handler_windows.cpp
+        src/windows/discord_ipc_windows.cpp
         src/windows/dynamic_library_windows.cpp
         src/windows/environment_windows.cpp
         src/windows/file_system_windows.cpp
@@ -64,6 +67,7 @@ if(WIN32)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_sources(teserra_platform PRIVATE
         src/linux/crash_handler_linux.cpp
+        src/posix/discord_ipc_posix.cpp
         src/posix/dynamic_library_posix.cpp
         src/posix/environment_posix.cpp
         src/linux/system_info_linux.cpp
@@ -78,10 +82,11 @@ elseif(NOT TESERRA_PORTABLE_ONLY)
         "platform port checklist in platform-abstraction.md)")
 endif()
 
-# Steam as a platform service (ADR-0046) loads the Steam API library with DynamicLibrary, an OS service; the
-# library's file name is the one the Steamworks SDK ships for the OS.
+# Steam and Discord as platform services (ADR-0046): Steam loads its library with DynamicLibrary and Discord
+# talks over a pipe or socket, OS services both. The Steam library's file name is the one the Steamworks SDK
+# ships for the OS.
 if(TESERRA_PLATFORM_OS_SERVICES)
-    target_sources(teserra_platform PRIVATE src/common/steam_services.cpp)
+    target_sources(teserra_platform PRIVATE src/common/discord_services.cpp src/common/steam_services.cpp)
     target_compile_definitions(teserra_platform PRIVATE TESERRA_STEAM_LIBRARY_NAME="${TESERRA_STEAM_LIBRARY_NAME}")
 endif()
 
