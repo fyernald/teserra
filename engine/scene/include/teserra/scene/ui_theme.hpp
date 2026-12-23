@@ -204,6 +204,18 @@ private:
 /// Registers UiThemeLoader with `registry`; the App does it for its registry.
 void registerUiThemeLoader(assets::AssetRegistry& registry);
 
+/// Where the engine's own theme is (ADR-0044): a plain look in tints only, with the widgets' own default
+/// colors and a high-contrast layer, which a game assigns as it is or extends with a theme of its own.
+inline constexpr std::string_view kDefaultUiThemePath = "engine://ui/default.tuitheme";
+
+/// The text of the engine's own theme, built into the engine: the `.tuitheme` at kDefaultUiThemePath.
+[[nodiscard]] std::string_view defaultUiThemeText() noexcept;
+
+/// The engine's own theme in `registry`, made from defaultUiThemeText() the first time and shared after that
+/// at kDefaultUiThemePath, so load<UiTheme>() of the path and a theme that names it in "extends" find it with
+/// no file. The App loads it when it starts.
+[[nodiscard]] assets::Asset<UiTheme> loadDefaultUiTheme(assets::AssetRegistry& registry);
+
 /// The parts of a widget that a theme leaves alone, for UiStyle::keep: the game sets them itself.
 enum class UiStyleKeep : u8 {
     /// Tints: a button's state colors, a toggle's on color, a sprite's tint and a fill.

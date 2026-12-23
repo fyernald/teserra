@@ -22,6 +22,7 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <string>
 #include <string_view>
@@ -401,4 +402,65 @@ TEST_CASE("UI theme loader: a file loads the theme it extends, and a reload rest
     level.run(ecs::Phase::PreUpdate);
     CHECK(theme.get().style("panel").tint == kYellow);
     CHECK(level.world().get<SpriteRenderer>(panel).tint == kYellow);
+}
+
+namespace {
+
+// Whether two colors are the same to within what an sRGB byte rounds to.
+bool near(const Color& a, const Color& b) {
+    constexpr f32 kByte = 0.01F;
+    return std::abs(a.r - b.r) < kByte && std::abs(a.g - b.g) < kByte && std::abs(a.b - b.b) < kByte &&
+           std::abs(a.a - b.a) < kByte;
+}
+
+} // namespace
+
+TEST_CASE("UI theme: the engine's own theme has the widgets' default colors and a high-contrast layer",
+          "[scene][ui][theme]") {
+    const UiTheme theme = parsed(defaultUiThemeText());
+    const UiButton defaults;
+    for (const char* name : {"button", "button.primary", "toggle", "slider", "input"}) {
+        INFO(name);
+        const UiStyleDef style = theme.style(name);
+        CHECK(near(state(style, UiStyleState::Normal), defaults.normal));
+        CHECK(near(state(style, UiStyleState::Hovered), defaults.hovered));
+        CHECK(near(state(style, UiStyleState::Pressed), defaults.pressed));
+        CHECK(near(state(style, UiStyleState::Focused), defaults.focused));
+        CHECK(near(state(style, UiStyleState::Disabled), defaults.disabledColor));
+    }
+    CHECK(near(state(theme.style("toggle"), UiStyleState::On), UiToggle{}.onColor));
+    CHECK(near(theme.style("slider").fill.value_or(Color{}), UiSlider{}.fill));
+    CHECK(near(theme.style("progress").fill.value_or(Color{}), UiProgressBar{}.fill));
+    CHECK(theme.style("label").text == Text{}.color);
+    CHECK(theme.style("button.label").stateText[static_cast<usize>(UiStyleState::Disabled)].has_value());
+    CHECK(theme.style("panel").tint.value_or(Color{}).a < 1.0F); // a dark glass
+    CHECK(theme.style("label").fontPath.empty());                // texts keep the App's default font
+
+    REQUIRE(theme.hasHighContrast());
+    CHECK(state(theme.style("button", true), UiStyleState::Focused) == kYellow);
+    CHECK(theme.style("panel", true).tint == Color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F});
+}
+
+TEST_CASE("UI theme: the engine's own theme loads once by its path, and a game's theme extends it",
+          "[scene][ui][theme][assets]") {
+    test::MemoryFileSystem files;
+    files.addTextFile("/game/ui/game.tuitheme",
+                      R"({"version": 1, "extends": "engine://ui/default.tuitheme",
+                          "colors": {"focused": "#ff0000"}, "styles": {"panel": {"tint": "#ffff00"}}})");
+    assets::MountTable mounts{files};
+    REQUIRE(mounts.mount("assets", "/game"));
+    assets::AssetRegistry registry{{.mounts = &mounts}};
+    registerUiThemeLoader(registry);
+    const assets::Asset<UiTheme> engine = loadDefaultUiTheme(registry);
+    REQUIRE(engine.isReady());
+    CHECK(loadDefaultUiTheme(registry).id() == engine.id());
+    CHECK(registry.load<UiTheme>(kDefaultUiThemePath).id() == engine.id()); // no file is read for it
+
+    const assets::Asset<UiTheme> game = registry.load<UiTheme>("assets://ui/game.tuitheme");
+    REQUIRE(game.isReady());
+    REQUIRE_FALSE(game.isFallback());
+    CHECK(state(game.get().style("button"), UiStyleState::Focused) == kRed); // its token over the engine's
+    CHECK(near(state(game.get().style("button"), UiStyleState::Normal), UiButton{}.normal));
+    CHECK(game.get().style("panel").tint == kYellow);
+    CHECK(game.get().extends() == kDefaultUiThemePath);
 }
