@@ -165,3 +165,10 @@ TEST_CASE("math: glm is configured by teserra_core", "[core][math]") {
     FAIL("unexpected glm configuration");
 #endif
 }
+
+TEST_CASE("math: linearFromSrgb follows the sRGB curve, straight below the knee", "[core][math]") {
+    CHECK(linearFromSrgb(0U) == 0.0F);
+    CHECK_THAT(linearFromSrgb(255U), WithinAbs(1.0, 1e-6));
+    CHECK_THAT(linearFromSrgb(10U), WithinAbs(10.0 / 255.0 / 12.92, 1e-6));
+    CHECK_THAT(linearFromSrgb(128U), WithinAbs(0.2158605, 1e-5));
+}

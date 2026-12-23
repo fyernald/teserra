@@ -229,3 +229,81 @@ TEST_CASE("Services: an on-screen keyboard comes from the first service that sho
     CHECK(callsOf(chatRef).back() == "showTextInput 1 2 3 4 multiline");
     CHECK(storeRef.calls().empty()); // the chat showed one first
 }
+
+TEST_CASE("Services: glyphs come from the first service that draws one", "[platform][services][glyphs]") {
+    const NullServices none;
+    CHECK(none.glyphPath(GamepadButton::South).empty());
+
+    auto first = std::make_unique<FakeServices>("chat");
+    auto second = std::make_unique<FakeServices>("store");
+    second->setGlyphPath(GamepadButton::South, "/store/a.png");
+    second->setGlyphPath(AxisHalf{.axis = GamepadAxis::RightTrigger}, "/store/rt.png");
+    first->setGlyphPath(AxisHalf{.axis = GamepadAxis::RightTrigger}, "/chat/rt.png");
+    FakeServices& chat = *first;
+    ServiceSet set;
+    set.add(std::move(first));
+    set.add(std::move(second));
+    CHECK(set.glyphPath(GamepadButton::South) == "/store/a.png");
+    CHECK(set.glyphPath(AxisHalf{.axis = GamepadAxis::RightTrigger}) == "/chat/rt.png");
+    CHECK(set.glyphPath(GamepadButton::North).empty());
+    chat.setGlyphPath(AxisHalf{.axis = GamepadAxis::RightTrigger}, ""); // taken away
+    CHECK(set.glyphPath(AxisHalf{.axis = GamepadAxis::RightTrigger}) == "/store/rt.png");
+}
+
+TEST_CASE("promptGlyph: the glyph of an action's gamepad source while the player is on a gamepad",
+          "[platform][services][glyphs]") {
+    Input input;
+    InputActions actions;
+    const ActionId jump = actions.addButton("jump", {Key::Space, GamepadButton::South});
+    const ActionId pause = actions.addButton("pause", {Key::Escape});
+    FakeServices steam("steam");
+    steam.setGlyphPath(GamepadButton::South, "/glyphs/a.png");
+
+    const auto frame = [&](const Event& event) {
+        input.beginFrame();
+        input.processEvent(event);
+        actions.update(input);
+    };
+    frame(KeyChanged{.key = Key::Space, .down = true, .repeat = false});
+    CHECK(promptGlyph(actions, jump, steam).empty()); // on the keyboard: the text prompt
+    frame(GamepadConnectionChanged{.gamepad = 0, .connected = true});
+    frame(GamepadButtonChanged{.gamepad = 0, .button = GamepadButton::East, .down = true});
+    REQUIRE(actions.lastDevice() == InputDevice::Gamepad);
+    CHECK(promptGlyph(actions, jump, steam) == "/glyphs/a.png");
+    CHECK(promptGlyph(actions, pause, steam).empty()); // no gamepad source
+    CHECK(promptGlyph(actions, jump, NullServices{}).empty());
+}
+
+TEST_CASE("Services: presence values change their revision only when a value does", "[platform][services]") {
+    PresenceValues values;
+    CHECK(values.revision() == 0);
+    values.set("level", 3);
+    values.set("zone", "the Mines");
+    CHECK(values.revision() == 2);
+    values.set("level", 3); // the same value
+    CHECK(values.revision() == 2);
+    REQUIRE(values.find("level") != nullptr);
+    CHECK(*values.find("level") == "3");
+    CHECK(*values.find("zone") == "the Mines");
+    values.set("level", -4);
+    CHECK(*values.find("level") == "-4");
+    values.set("level", 0);
+    CHECK(*values.find("level") == "0");
+    values.erase("zone");
+    values.erase("zone");
+    CHECK(values.find("zone") == nullptr);
+    CHECK(values.revision() == 5);
+}
+
+TEST_CASE("Services: a presence text names values in braces", "[platform][services]") {
+    PresenceValues values;
+    values.set("level", 3);
+    values.set("goblins", 12);
+
+    CHECK(fillPresenceText("Level {level}", values) == "Level 3");
+    CHECK(fillPresenceText("{goblins} goblins, level {level}", values) == "12 goblins, level 3");
+    CHECK(fillPresenceText("Boss: {boss}", values) == "Boss: "); // never set
+    CHECK(fillPresenceText("{{level}} and }}", values) == "{level} and }");
+    CHECK(fillPresenceText("an open { brace", values) == "an open { brace");
+    CHECK(fillPresenceText("", values).empty());
+}

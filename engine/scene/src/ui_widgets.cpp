@@ -10,6 +10,8 @@
 #include <teserra/scene/time.hpp>
 #include <teserra/scene/ui.hpp>
 
+#include "markup_layout.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -1059,17 +1061,18 @@ void uiTextFitSystem(ecs::SystemContext& context) {
         if (fit.maxWidth > 0.0F) {
             text.wrapWidth = fit.maxWidth;
         }
-        asset.get().collectChain(scratch.fonts);
-        scratch.data.clear();
-        for (const renderer::Font* font : scratch.fonts) {
-            scratch.data.push_back(&font->data());
-        }
         // The text fit and the extraction lay out the same string, so the rect is as large as what is drawn.
-        rect.size = renderer::measureText(scratch.data, text.text,
+        if (text.markup) {
+            parseMarkup(text.text, scratch.markup);
+        }
+        prepareTextLayout(asset.get(), text.markup ? &scratch.markup : nullptr, scratch.fonts, scratch.data,
+                          scratch.runs);
+        rect.size = renderer::measureText(scratch.data, text.markup ? scratch.markup.plain : text.text,
                                           {.size = text.size,
                                            .align = text.align,
                                            .wrapWidth = text.wrapWidth,
-                                           .lineSpacing = text.lineSpacing});
+                                           .lineSpacing = text.lineSpacing},
+                                          scratch.runs);
     }
 }
 

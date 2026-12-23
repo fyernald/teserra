@@ -4,6 +4,7 @@
 #include <teserra/core/log.hpp>
 #include <teserra/renderer/camera.hpp>
 #include <teserra/renderer/text_layout.hpp>
+#include <teserra/scene/lights.hpp>
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/scene_file.hpp>
@@ -12,6 +13,7 @@
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/tilemap.hpp>
 #include <teserra/scene/typed_text.hpp>
+#include <teserra/scene/ui_theme.hpp>
 #include <teserra/scene/ui_widgets.hpp>
 
 #include "scene_file_detail.hpp"
@@ -140,6 +142,7 @@ struct SceneCodec<SpriteRenderer> {
     static void write(JsonWriter& json, const SpriteRenderer& value, const SpriteRenderer& defaults,
                       const SceneWriteContext& context) {
         putAsset(json, "texture", value.texture, context);
+        putAsset(json, "normalMap", value.normalMap, context);
         putAsset(json, "material", value.material, context);
         if (!(value.uv == defaults.uv)) {
             json.key("uv").beginObject(JsonWriter::Layout::Inline);
@@ -163,6 +166,9 @@ struct SceneCodec<SpriteRenderer> {
                             const SceneReadContext& context) {
         if (member == "texture") {
             return getAsset(value, target.texture, context);
+        }
+        if (member == "normalMap") {
+            return getAsset(value, target.normalMap, context);
         }
         if (member == "material") {
             return getAsset(value, target.material, context);
@@ -301,6 +307,7 @@ struct SceneCodec<Text> {
         put(json, "sortDepth", value.sortDepth, defaults.sortDepth);
         put(json, "emissive", value.emissive, defaults.emissive);
         put(json, "visible", value.visible, defaults.visible);
+        put(json, "markup", value.markup, defaults.markup);
     }
 
     static SceneMember read(std::string_view member, const JsonValue& value, Text& target,
@@ -344,6 +351,9 @@ struct SceneCodec<Text> {
         }
         if (member == "visible") {
             return result(get(value, target.visible));
+        }
+        if (member == "markup") {
+            return result(get(value, target.markup));
         }
         return SceneMember::Unknown;
     }
@@ -741,6 +751,30 @@ struct SceneCodec<ParticleEmitter> {
     }
 };
 
+// ---- SpriteDeform ---------------------------------------------------------------------------------------
+
+// The grid and its corners' offsets, as a polygon's points are saved.
+template <>
+struct SceneCodec<SpriteDeform> {
+    using E = SpriteDeform;
+    static constexpr auto kColumns = Plain<E, u32>{"columns", &E::columns};
+    static constexpr auto kRows = Plain<E, u32>{"rows", &E::rows};
+
+    static void write(JsonWriter& json, const E& value, const E& defaults,
+                      const SceneWriteContext& /*context*/) {
+        putPlain(json, value, defaults, kColumns, kRows);
+        putPoints(json, "offsets", value.offsets);
+    }
+
+    static SceneMember read(std::string_view member, const JsonValue& value, E& target,
+                            const SceneReadContext& /*context*/) {
+        if (member == "offsets") {
+            return result(getPoints(value, target.offsets));
+        }
+        return getPlain(member, value, target, kColumns, kRows);
+    }
+};
+
 // ---- LineRenderer, PolygonRenderer, TrailRenderer
 // -------------------------------------------------------------------
 
@@ -825,6 +859,28 @@ struct SceneCodec<PolygonRenderer> {
     }
 };
 
+// An occluder's outline, saved as a polygon's points are.
+template <>
+struct SceneCodec<LightOccluder2D> {
+    using E = LightOccluder2D;
+    static constexpr auto kClosed = Plain<E, bool>{"closed", &E::closed};
+    static constexpr auto kVisible = Plain<E, bool>{"visible", &E::visible};
+
+    static void write(JsonWriter& json, const E& value, const E& defaults,
+                      const SceneWriteContext& /*context*/) {
+        putPoints(json, "points", value.points);
+        putPlain(json, value, defaults, kClosed, kVisible);
+    }
+
+    static SceneMember read(std::string_view member, const JsonValue& value, E& target,
+                            const SceneReadContext& /*context*/) {
+        if (member == "points") {
+            return result(getPoints(value, target.points));
+        }
+        return getPlain(member, value, target, kClosed, kVisible);
+    }
+};
+
 template <>
 struct SceneCodec<TrailRenderer> {
     using E = TrailRenderer;
@@ -877,12 +933,15 @@ void registerRenderSceneComponents(SceneSchema& schema) {
     schema.add<ParticleEmitter>();
     schema.add<ParticleAttractor>();
     schema.add<LineRenderer>();
+    schema.add<SpriteDeform>();
     schema.add<PolygonRenderer>();
+    schema.add<LightOccluder2D>();
     schema.add<TrailRenderer>();
     schema.add<UiButton>();
     schema.add<UiSlider>();
     schema.add<UiProgressBar>();
     schema.add<UiNineSlice>();
+    schema.add<UiStyle>();
     schema.add<UiToggle>();
     schema.add<UiToggleGroup>();
     schema.add<UiTextInput>();

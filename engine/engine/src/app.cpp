@@ -43,6 +43,7 @@
 #include <chrono>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -363,6 +364,7 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
     loadDisplaySettingsFile();
     startServices();
     loadAchievements();
+    loadPresence();
     m_windowedSize = m_config.windowSize;
     m_videoMode = m_config.windowModeOptions.videoMode;
 
@@ -399,6 +401,7 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
     registry.registerLoader<assets::TiledMap>(std::make_unique<assets::TiledMapLoader>());
     registry.registerLoader<assets::GltfModel>(std::make_unique<assets::GltfModelLoader>());
     scene::registerSceneAssetLoaders(registry);
+    scene::registerUiThemeLoader(registry);
     if (m_device) {
         TESERRA_TRY(renderer::registerAssetLoaders(registry, *m_device));
         TESERRA_TRY(createRenderer());
@@ -564,6 +567,36 @@ void App::loadAchievements() {
         return;
     }
     m_achievements = std::move(*file);
+}
+
+void App::loadPresence() {
+    const std::string& path = m_config.services.presenceFile;
+    if (path.empty() || !m_mounts.has_value()) {
+        return;
+    }
+    const Result<std::vector<std::byte>> bytes = m_mounts->readFile(path);
+    if (!bytes) {
+        TESERRA_LOG_WARN(LogCategory::App, "The presence file '{}' cannot be read: {}", path, bytes.error());
+        return;
+    }
+    const std::string text(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+    Result<assets::PresenceFile> file = assets::PresenceFile::parse(text);
+    if (!file) {
+        TESERRA_LOG_WARN(LogCategory::App, "The presence file '{}' was not used: {}", path, file.error());
+        return;
+    }
+    m_presenceFile = std::move(*file);
+    m_presenceStart =
+        std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch())
+            .count();
+}
+
+void App::updatePresence() {
+    if (!m_presenceFile || m_presenceSent == m_presenceValues.revision()) {
+        return;
+    }
+    m_services.setPresence(m_presenceFile->fill(m_presenceValues, m_presenceStart));
+    m_presenceSent = m_presenceValues.revision();
 }
 
 void App::updateServices() {
@@ -1309,6 +1342,12 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         }
         if (scene::UiSettings* ui = world.tryResource<scene::UiSettings>()) {
             ui->userScale = m_accessibility.uiScale;
+            ui->deviceScale = m_services.deviceKind() == platform::DeviceKind::SteamDeck
+                                  ? m_config.services.handheldUiScale
+                                  : 1.0F;
+        }
+        if (scene::UiThemeSettings* theme = world.tryResource<scene::UiThemeSettings>()) {
+            theme->theme = m_uiTheme;
         }
         if (scene::SceneFade* fade = world.tryResource<scene::SceneFade>()) {
             // The App owns it: the fade of a transition, or none (a scene that was left covered starts
@@ -1327,8 +1366,10 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         }
         if (platform::GameServices* services = world.tryResource<platform::GameServices>()) {
             services->services = &m_services;
+            services->presence = &m_presenceValues;
         } else {
-            world.insertResource<platform::GameServices>(platform::GameServices{.services = &m_services});
+            world.insertResource<platform::GameServices>(
+                platform::GameServices{.services = &m_services, .presence = &m_presenceValues});
         }
         if (platform::InputActions* actions = world.tryResource<platform::InputActions>()) {
             *actions = m_actions;
@@ -1415,6 +1456,7 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
     if (m_achievements.hasRules()) {
         m_achievements.unlockReached(m_services);
     }
+    updatePresence();
     hashFrameState(active);
     if (active != nullptr) {
         if (auto* extraction = active->world().tryResource<scene::RenderExtraction>()) {
@@ -2013,6 +2055,25 @@ rhi::Device& App::device() {
     TESERRA_ASSERT(isInitialized(), "The App failed to initialize: {}", *m_initError);
     TESERRA_ASSERT(m_device != nullptr, "The App has no device: AppConfig::backend is std::nullopt");
     return *m_device;
+}
+
+assets::Asset<renderer::Texture> App::promptGlyph(const platform::InputActions& actions,
+                                                  platform::ActionId id) {
+    const std::string path = platform::promptGlyph(actions, id, m_services);
+    if (path.empty() || !m_assets || m_device == nullptr) {
+        return {};
+    }
+    // The file is outside every mount, so the asset is named by a hash of its path, which a virtual path can
+    // hold whatever the folders of the service are called.
+    const std::string name = std::format("engine://glyphs/{:016x}.png", std::hash<std::string>{}(path));
+    rhi::Device& device = *m_device;
+    platform::FileSystem& files = m_platform->fileSystem();
+    return m_assets->load<renderer::Texture>(name, [&files, &device, &path]() -> Result<renderer::Texture> {
+        TESERRA_TRY_ASSIGN(const std::vector<std::byte> bytes, files.readFile(path));
+        TESERRA_TRY_ASSIGN(const assets::ImageData image, assets::decodeImage(bytes));
+        return renderer::Texture::create(device, {image.width, image.height}, image.pixels,
+                                         rhi::Format::Rgba8Srgb, "Glyph");
+    });
 }
 
 } // namespace teserra::engine

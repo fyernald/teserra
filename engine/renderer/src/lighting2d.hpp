@@ -1,8 +1,8 @@
 #pragma once
 
 // 2D lighting (docs/architecture/renderer.md#2d-lighting), used by the sprite pass: a light buffer per view,
-// cleared to the ambient color, into which every point light adds its quad, then multiplied over the view's
-// lit sprites.
+// cleared to the ambient color, into which every point light adds its quad (or, with shadows, the triangles
+// it reaches), then multiplied over the view's lit sprites.
 
 #include <teserra/core/math.hpp>
 #include <teserra/core/result.hpp>
@@ -32,8 +32,21 @@ public:
     Lighting2D(Lighting2D&&) = delete;
     Lighting2D& operator=(Lighting2D&&) = delete;
 
-    /// Uploads the frame's lights once, for every view's buffer.
-    void prepare(UploadRing& uploads, std::span<const LightDrawItem> lights);
+    /// Uploads the frame's lights once, for every view's buffer: the whole squares of `lights`, and the
+    /// triangles of `areas` in `areaVertices`.
+    void prepare(UploadRing& uploads, std::span<const LightDrawItem> lights,
+                 std::span<const LightAreaDrawItem> areas, std::span<const Vec2> areaVertices);
+    /// Begins the render pass of view `view`'s normal buffer (docs/architecture/renderer.md#normal-maps), the
+    /// size and camera of the light buffer that renderBuffer() (no `grid`) or renderPixelBuffer() (`grid`)
+    /// renders next for the view, with the camera bound; the caller draws the lit sprites into it and calls
+    /// endNormals(). False, beginning nothing, when the buffer cannot be made. Outside render passes.
+    [[nodiscard]] bool beginNormals(PassContext& context, rhi::CommandList& commands, usize view, UVec2 size,
+                                    const std::optional<LightGrid>& grid);
+    /// Ends the render pass beginNormals() began; the view's next light buffer reads the normals.
+    void endNormals(rhi::CommandList& commands);
+    /// The texture a sprite without a normal map draws into the normal buffer with: one texel facing the
+    /// viewer.
+    [[nodiscard]] rhi::TextureHandle flatNormals() const noexcept { return m_flatNormals; }
     /// Renders view `view`'s light buffer of `size` pixels. Outside render passes.
     void renderBuffer(PassContext& context, rhi::CommandList& commands, usize view, UVec2 size,
                       const Color& ambient);
@@ -50,10 +63,20 @@ private:
     struct Buffer {
         rhi::TextureHandle texture{};
         rhi::BindGroupHandle group{};
+        // The normal buffer of the same size, made the first time a frame has normal maps, and its group for
+        // the light pipelines; `normalsDrawn` while this frame's normals wait for the light buffer.
+        rhi::TextureHandle normals{};
+        rhi::BindGroupHandle normalsGroup{};
+        bool normalsDrawn = false;
         UVec2 size{0U};
         // A pixel-art buffer is sampled nearest, and applied over what its grid covers.
         bool pixelated = false;
         std::optional<LightGrid> grid;
+    };
+    // The vertices of one LightAreaDrawItem in the uploaded area vertices.
+    struct AreaDraw {
+        u32 firstVertex = 0;
+        u32 vertexCount = 0;
     };
     struct ApplyPipeline {
         rhi::Format format = rhi::Format::Undefined;
@@ -68,10 +91,23 @@ private:
     [[nodiscard]] rhi::GraphicsPipelineHandle applyPipeline(const FrameTarget& target, bool show,
                                                             bool pixelated);
     [[nodiscard]] Buffer& buffer(usize view, UVec2 size, bool pixelated);
+    // Makes `each`'s normal buffer if it has none; false if it cannot.
+    [[nodiscard]] bool makeNormals(Buffer& each);
+    // The camera of a pixel-art light buffer: straight down on exactly what `grid` covers, one texel a cell.
+    [[nodiscard]] static CameraData gridCamera(const LightGrid& grid, f32 time);
+    // The group the light pipelines read the normals of `each` from (set 2): its normal buffer while this
+    // frame's normals wait, the flat texel otherwise. Clears the wait.
+    [[nodiscard]] rhi::BindGroupHandle takeNormals(Buffer& each);
+    // Every light adds to the buffer; `area` reads a position per vertex and the light per instance.
     [[nodiscard]] Result<rhi::GraphicsPipelineHandle> lightPipeline(rhi::ShaderModuleHandle vertex,
                                                                     rhi::ShaderModuleHandle fragment,
                                                                     rhi::PipelineLayoutHandle layout,
-                                                                    const char* name);
+                                                                    bool area, const char* name);
+    // Draws the uploaded lights into the bound light buffer, with `square` for the whole squares and `area`
+    // for the triangles; `bind` binds the camera and the push constants after each pipeline.
+    template <typename Bind>
+    void drawLights(rhi::CommandList& commands, rhi::GraphicsPipelineHandle square,
+                    rhi::GraphicsPipelineHandle area, const Bind& bind);
     void destroy(Buffer& buffer);
 
     rhi::Device& m_device;
@@ -83,6 +119,8 @@ private:
     rhi::ShaderModuleHandle m_applyVertex{};
     rhi::ShaderModuleHandle m_applyFragment{};
     rhi::GraphicsPipelineHandle m_lightPipeline{};
+    rhi::ShaderModuleHandle m_areaVertex{};
+    rhi::GraphicsPipelineHandle m_areaPipeline{};
     rhi::SamplerHandle m_sampler{};
     // The pixel-art mode, apart from the smooth one so that it draws as it always has.
     rhi::PipelineLayoutHandle m_pixelLightLayout{};
@@ -91,11 +129,18 @@ private:
     rhi::ShaderModuleHandle m_pixelLightFragment{};
     rhi::ShaderModuleHandle m_pixelApplyVertex{};
     rhi::GraphicsPipelineHandle m_pixelLightPipeline{};
+    rhi::ShaderModuleHandle m_pixelAreaVertex{};
+    rhi::GraphicsPipelineHandle m_pixelAreaPipeline{};
     rhi::SamplerHandle m_pixelSampler{};
+    // One texel facing the viewer without a mark: what the light pipelines read without normal maps.
+    rhi::TextureHandle m_flatNormals{};
+    rhi::BindGroupHandle m_flatNormalsGroup{};
     std::vector<ApplyPipeline> m_applyPipelines;
     std::vector<Buffer> m_buffers;
     std::optional<UploadRing::Allocation> m_instances;
     u32 m_lightCount = 0;
+    std::optional<UploadRing::Allocation> m_areaVertices;
+    std::vector<AreaDraw> m_areaDraws;
 };
 
 } // namespace teserra::renderer

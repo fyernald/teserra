@@ -4,7 +4,9 @@
 #include "cli.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/interfaces/catch_interfaces_capture.hpp>
 
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -31,9 +33,21 @@ Outcome runTool(const std::vector<std::string>& args) {
     return {code, err.str()};
 }
 
-/// Writes `json` to <output>/<name> and gives its path.
+/// The folder of the running test case below the test output: ctest runs the cases at once, and two cases
+/// that wrote the same file there could each read the other's half-written table.
+fs::path caseFolder() {
+    std::string name = Catch::getResultCapture().getCurrentTestName();
+    for (char& each : name) {
+        if (std::isalnum(static_cast<unsigned char>(each)) == 0) {
+            each = '_';
+        }
+    }
+    return fs::path(TESERRA_LANGCHECK_TEST_OUTPUT) / name;
+}
+
+/// Writes `json` to <output>/<test case>/<name> and gives its path.
 std::string table(std::string_view name, std::string_view json) {
-    const fs::path path = fs::path(TESERRA_LANGCHECK_TEST_OUTPUT) / name;
+    const fs::path path = caseFolder() / name;
     fs::create_directories(path.parent_path());
     std::ofstream(path, std::ios::binary | std::ios::trunc) << json;
     return path.string();

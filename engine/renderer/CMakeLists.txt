@@ -59,7 +59,7 @@ teserra_add_module(renderer LAYER 3
 
 # The built-in materials' shaders and the fallbacks of shader assets, compiled at build time and embedded:
 # <teserra_renderer/shaders.hpp> declares teserra::renderer::shaders::kSpriteUnlitVert, kSpriteUnlitFrag,
-# kDebugLinesVert, kDebugLinesFrag, kCompositeVert, kCompositeFrag, those of the post-process chain (kBloomDownFrag, kBloomUpFrag, kColorGradeFrag, kColorVisionFrag, kFadeFrag, kVignetteFrag, kLensFrag), kErrorVert, kErrorFrag, kTextMsdfFrag and kTextBitmapFrag, and the GPU particles' kParticlesEmitComp, kParticlesUpdateComp, kParticlesArgsComp and kParticlesVert (ADR-0043). shaders/ also holds the includes of the engine shaders (teserra/camera.glsl, teserra/particles.glsl).
+# kDebugLinesVert, kDebugLinesFrag, kCompositeVert, kCompositeFrag, those of the post-process chain (kBloomDownFrag, kBloomUpFrag, kColorGradeFrag, kColorVisionFrag, kFadeFrag, kVignetteFrag, kLensFrag), kErrorVert, kErrorFrag, kTextMsdfFrag and kTextBitmapFrag, and the GPU particles' kParticlesEmitComp, kParticlesUpdateComp, kParticlesArgsComp and kParticlesVert (ADR-0043). shaders/ also holds the includes of the engine shaders (teserra/camera.glsl, teserra/particles.glsl, teserra/light_facing.glsl).
 teserra_add_shaders(teserra_renderer EMBED
     NAMESPACE teserra::renderer::shaders
     HEADER teserra_renderer/shaders.hpp
@@ -86,6 +86,10 @@ teserra_add_shaders(teserra_renderer EMBED
         shaders/light2d.frag
         shaders/light2d_pixel.vert
         shaders/light2d_pixel.frag
+        shaders/light2d_area.vert
+        shaders/light2d_pixel_area.vert
+        shaders/sprite_normal.vert
+        shaders/sprite_normal.frag
         shaders/light_apply.frag
         shaders/light_apply_pixel.vert
         shaders/error.frag
