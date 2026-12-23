@@ -258,6 +258,95 @@ TEST_CASE("2D lighting: lights fill a buffer, which is applied before the emissi
     CHECK(countStartingWith(lines, "BindPipeline") == 4);
 }
 
+TEST_CASE("2D lighting: lights with shadows draw their triangles after the whole squares",
+          "[renderer][lights][shadows]") {
+    Scene scene(1);
+    scene.packet.sprites = {{.texture = scene.textures[0]}};
+    scene.packet.lights = {{.radius = 2.0F}};
+    // Two lights with shadows: a fan of two triangles, and one of a single triangle.
+    scene.packet.lightAreaVertices = {{0.0F, 0.0F}, {1.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 0.0F}, {1.0F, 1.0F},
+                                      {0.0F, 1.0F}, {5.0F, 0.0F}, {6.0F, 0.0F}, {6.0F, 1.0F}};
+    scene.packet.lightAreas = {
+        {.light = {.radius = 3.0F}, .firstVertex = 0, .vertexCount = 6},
+        {.light = {.radius = 1.0F}, .firstVertex = 6, .vertexCount = 3},
+        {.light = {.radius = 1.0F}, .firstVertex = 9, .vertexCount = 3}}; // past the end
+
+    const std::vector<std::string> lines = scene.render();
+    CHECK(scene.sprites->stats().lights == 4);
+    const std::vector<std::string> draws = linesStartingWith(lines, "Draw");
+    REQUIRE(draws.size() == 5);
+    CHECK(draws[0] == "Draw vertexCount=6 instanceCount=1 firstVertex=0 firstInstance=0"); // the square
+    // Each area is its own light, after the squares among the instances.
+    CHECK(draws[1] == "Draw vertexCount=6 instanceCount=1 firstVertex=0 firstInstance=1");
+    CHECK(draws[2] == "Draw vertexCount=3 instanceCount=1 firstVertex=6 firstInstance=2");
+    CHECK(draws[3].ends_with("vertexOffset=0 firstInstance=0")); // the sprite
+    CHECK(draws[4].starts_with("Draw vertexCount=3"));           // the buffer over the view
+
+    // Only lights with shadows: no squares are drawn, and the frame is still lit.
+    scene.packet.lights.clear();
+    const std::vector<std::string> areasOnly = linesStartingWith(scene.render(), "Draw");
+    REQUIRE(areasOnly.size() == 4);
+    CHECK(areasOnly[0] == "Draw vertexCount=6 instanceCount=1 firstVertex=0 firstInstance=0");
+    CHECK(areasOnly[1] == "Draw vertexCount=3 instanceCount=1 firstVertex=6 firstInstance=1");
+}
+
+TEST_CASE("2D lighting: a frame with normal maps draws its lit sprites into a normal buffer first",
+          "[renderer][lights][normals]") {
+    Scene scene(3);
+    // A normal-mapped sprite, a flat one over it and an emissive one, which is not lit.
+    scene.packet.sprites = {{.texture = scene.textures[0], .normalMap = scene.textures[1]},
+                            {.texture = scene.textures[0], .layer = 1},
+                            {.texture = scene.textures[2], .emissive = true}};
+    scene.packet.lights = {{.radius = 2.0F}};
+
+    const std::vector<std::string> lines = scene.render();
+    // The normal buffer's pass, the light buffer's and the scene's.
+    CHECK(countStartingWith(lines, "BeginRenderPass") == 3);
+    CHECK(lineOf(lines, R"(PushDebugGroup "Normals")") < lineOf(lines, "Draw vertexCount=6 instanceCount=1"));
+    const std::vector<std::string> draws = linesStartingWith(lines, "Draw");
+    REQUIRE(draws.size() == 7); // 2 normal draws, the light, 2 lit sprites, the apply, the emissive sprite
+    // The lit sprites in draw order, the normal-mapped one first; the emissive one is not among them.
+    CHECK(draws[0] == "DrawIndexed indexCount=6 instanceCount=1 firstIndex=0 vertexOffset=0 firstInstance=0");
+    CHECK(draws[1] == "DrawIndexed indexCount=6 instanceCount=1 firstIndex=0 vertexOffset=4 firstInstance=0");
+    CHECK(draws[2].starts_with("Draw vertexCount=6"));     // the light
+    CHECK(countStartingWith(lines, "PushConstants") == 2); // whether each batch has a normal map
+
+    // Without a normal map, the frame draws as before: no normal pass.
+    scene.packet.sprites[0].normalMap = {};
+    const std::vector<std::string> flat = scene.render();
+    CHECK(countStartingWith(flat, "BeginRenderPass") == 2);
+    CHECK(countStartingWith(flat, R"(PushDebugGroup "Normals")") == 0);
+}
+
+TEST_CASE("2D lighting: normal buffers create nothing and allocate nothing in steady frames",
+          "[renderer][lights][normals][allocation]") {
+    Scene scene(2);
+    scene.packet.sprites = {{.texture = scene.textures[0], .normalMap = scene.textures[1]}};
+    scene.packet.lights = {{.radius = 2.0F}};
+    for (int warmUp = 0; warmUp < 3; ++warmUp) {
+        (void)scene.render();
+    }
+    const usize objects = scene.device->liveObjectCount();
+    const auto frame = [&] {
+        scene.device->beginFrame();
+        rhi::CommandList& commands = scene.device->acquireCommandList();
+        scene.renderer->render(scene.packet, scene.target, commands);
+        scene.device->submit(commands);
+        scene.device->endFrame();
+    };
+    frame();
+    u64 allocations = 0;
+    {
+        const test::AllocationCounter counter;
+        for (int i = 0; i < 10; ++i) {
+            frame();
+        }
+        allocations = counter.count();
+    }
+    CHECK(allocations == 0);
+    CHECK(scene.device->liveObjectCount() == objects);
+}
+
 TEST_CASE("2D lighting: a dark ambient darkens without any light", "[renderer][lights]") {
     Scene scene(1);
     scene.packet.sprites = {{.texture = scene.textures[0]}};
@@ -760,6 +849,60 @@ TEST_CASE("GPU particles: steady-state frames create nothing and allocate nothin
     }
     CHECK(allocations == 0);
     CHECK(scene.device->liveObjectCount() == objects);
+}
+
+TEST_CASE("Sprite pass: a view draws only what is on its render layers", "[renderer][sprites][layers]") {
+    Scene scene(2);
+    const rhi::TextureHandle hero = scene.textures[0];
+    const rhi::TextureHandle tiles = scene.textures[1];
+    const rhi::BufferHandle chunkVertices = *scene.device->createBuffer(
+        {.sizeInBytes = 4096, .usage = rhi::BufferUsage::Vertex | rhi::BufferUsage::CopyDst});
+    // Two sprites of layer 0 (the default), one of layer 2, a chunk of layer 2 and a mesh of layer 1.
+    scene.packet.sprites = {
+        {.texture = hero}, {.texture = hero, .renderLayers = 0b100}, {.texture = hero, .sortDepth = 1.0F}};
+    scene.packet.tilemapChunks = {
+        {.vertexBuffer = chunkVertices, .quadCount = 2, .texture = tiles, .renderLayers = 0b100}};
+    addMesh(scene.packet, {.texture = tiles, .renderLayers = 0b010, .sortDepth = 0.5F}, 4, kQuad);
+    scene.packet.views = {RenderView{.layerMask = kAllRenderLayers},
+                          RenderView{.order = 1, .layerMask = 0b100},
+                          RenderView{.order = 2, .layerMask = 0b001}};
+
+    const std::vector<std::string> lines = scene.render();
+
+    // Every view binds its camera; what each draws: everything, then layer 2's sprite and chunk, then the
+    // two sprites of layer 0, whose batches the layer 2 sprite splits.
+    CHECK(countStartingWith(lines, "BindGroup index=0") == 3);
+    CHECK(countStartingWith(lines, "DrawIndexed") == 5 + 2 + 2);
+    CHECK(scene.sprites->stats().batches == 3);
+    scene.device->destroy(chunkVertices);
+}
+
+TEST_CASE("2D lighting: a view's normal buffer has only the sprites on its render layers",
+          "[renderer][lights][normals][layers]") {
+    Scene scene(2);
+    scene.packet.sprites = {
+        {.texture = scene.textures[0], .normalMap = scene.textures[1]},
+        {.texture = scene.textures[0], .normalMap = scene.textures[1], .renderLayers = 0b10}};
+    scene.packet.lights = {{.radius = 2.0F}};
+    scene.packet.views = {RenderView{.layerMask = 0b01}};
+
+    const std::vector<std::string> lines = scene.render();
+
+    // One push of the normal pass and one draw in each of the normal buffer and the scene.
+    CHECK(countStartingWith(lines, R"(PushDebugGroup "Normals")") == 1);
+    CHECK(countStartingWith(lines, "PushConstants") == 1);
+    CHECK(countStartingWith(lines, "DrawIndexed") == 2);
+}
+
+TEST_CASE("Sprite pass: a view of no layers draws nothing but still clears", "[renderer][sprites][layers]") {
+    Scene scene(1);
+    scene.packet.sprites = {{.texture = scene.textures[0]}};
+    scene.packet.views = {RenderView{.layerMask = 0}};
+
+    const std::vector<std::string> lines = scene.render();
+
+    CHECK(countStartingWith(lines, "DrawIndexed") == 0);
+    CHECK(countStartingWith(lines, "BeginRenderPass") == 1);
 }
 
 namespace {

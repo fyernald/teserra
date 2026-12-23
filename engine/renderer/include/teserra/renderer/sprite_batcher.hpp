@@ -35,6 +35,8 @@ struct SpriteBatch {
     rhi::TextureHandle texture{};
     /// How the batch samples its texture (SpriteDrawItem::sampling).
     assets::TextureSampling sampling{};
+    /// The normal map the sprites of the batch share; null for none.
+    rhi::TextureHandle normalMap{};
     /// How the sprites combine with what is behind them.
     SpriteBlend blend = SpriteBlend::Alpha;
     /// The material instance of the batch's sprites; null for sprite_unlit.
@@ -45,6 +47,8 @@ struct SpriteBatch {
     u32 spriteCount = 0;
     /// The batch's sprites are emissive (only when prepared with emissive last).
     bool emissive = false;
+    /// The render layers its sprites are on (SpriteDrawItem::renderLayers), so a view skips the batch whole.
+    u32 renderLayers = kDefaultRenderLayers;
 };
 
 /// Sorts and batches a frame's sprites and writes their vertices. Reuse one batcher: its arrays keep their
@@ -55,8 +59,9 @@ public:
     explicit SpriteBatcher(u32 maxSpritesPerBatch = kMaxSpritesPerBatch);
 
     /// Sorts `sprites` by spriteSortKey() (equal keys keep their order) and builds the batches. A batch
-    /// breaks where the texture, its sampling, the blend or the material instance changes, or when it is
-    /// full. With `emissiveLast`, emissive sprites come after every other one, in batches marked emissive.
+    /// breaks where the texture, its sampling, the blend, the material instance or the render layers change,
+    /// or when it is full. With `emissiveLast`, emissive sprites come after every other one, in batches
+    /// marked emissive.
     void prepare(std::span<const SpriteDrawItem> sprites, bool emissiveLast = false);
 
     /// The batches of the last prepare(), in draw order.

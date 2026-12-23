@@ -6,6 +6,7 @@
 #include <teserra/assets/achievements_file.hpp>
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/assets/mount_table.hpp>
+#include <teserra/assets/presence_file.hpp>
 #include <teserra/audio/audio_engine.hpp>
 #include <teserra/core/config.hpp>
 #include <teserra/core/console.hpp>
@@ -42,6 +43,7 @@
 #include <teserra/scene/scene_file.hpp>
 #include <teserra/scene/scene_manager.hpp>
 #include <teserra/scene/state_hash.hpp>
+#include <teserra/scene/ui_theme.hpp>
 #if TESERRA_WITH_DEBUG_UI
 #include <teserra/debug_ui/asset_list.hpp>
 #include <teserra/debug_ui/audio_window.hpp>
@@ -136,6 +138,15 @@ struct ServicesSettings {
     /// updates, so an achievement unlocks when its stat reaches its value. A file that cannot be read or used
     /// is logged and ignored. Empty reads nothing.
     std::string achievementsFile{};
+    /// How much larger the UI is on a handheld (a service's deviceKind() is SteamDeck): the App puts it into
+    /// every scene's UiSettings::deviceScale while the game runs there, so text read on a monitor reads on a
+    /// 7-inch screen held closer. The player's own UI size multiplies it. 1 turns it off.
+    f32 handheldUiScale = 1.5F;
+    /// The game's rich presence as data, such as "assets://game.tpresence" (assets::PresenceFile): read at
+    /// start, filled from App::presence() and sent to the services once a frame after the updates, when a
+    /// value changed. "elapsed" counts from the start of the run. A file that cannot be read or used is
+    /// logged and ignored. Empty reads nothing; the game then calls services().setPresence() itself.
+    std::string presenceFile{};
 };
 
 /// Asset hot reload (docs/architecture/assets.md#hot-reload): the App calls assets().reloadChanged() every
@@ -187,6 +198,7 @@ struct SceneTransition {
 ///   input
 ///                     come from the file, and the real keyboard, mouse and gamepad are ignored)
 ///   --seed N          seed = N (repeats a run: each scene's Random resource starts from it)
+///   --frame-time MS   frameTime = MS milliseconds (every frame lasts that long, e.g. to test slow frames)
 ///   --debug-ui        debugUi.startOpen = true
 ///   --no-audio        audio.enabled = false
 ///   --workers N       workerThreads = N (0 runs every job on the main thread)
@@ -237,6 +249,10 @@ struct AppConfig {
     u32 maxFixedStepsPerFrame = platform::FixedStepAccumulator::kDefaultMaxStepsPerFrame;
     /// Number of frames after which run() returns; 0 runs until quit() or the window closes.
     u64 maxFrames = 0;
+    /// Makes every frame last this long, whatever the clock says: game time, fixed steps, held actions and
+    /// a recorded replay all see it. For tests that run a game as a slow machine would (`--frame-time 220`
+    /// for frames of 220 ms), and repeatable runs. A replay that plays keeps its own frame lengths.
+    std::optional<std::chrono::nanoseconds> frameTime = std::nullopt;
     /// While the window has no image to render into (minimized), the App is paused: each frame waits up to
     /// this long for window events instead of spinning, handles them (closing and quit() still work), and
     /// runs nothing else: no fixed steps, updates, scene phases or rendering, and scene Time stands still.
@@ -488,6 +504,12 @@ public:
     /// and whether the lens effects run. Every scene gets a copy each frame; the console's `access.*`
     /// variables change them.
     [[nodiscard]] scene::AccessibilitySettings& accessibility() noexcept { return m_accessibility; }
+    /// The UI theme of every scene (ADR-0044, docs/architecture/ecs.md#ui-themes): each frame, before the
+    /// scene runs, it is copied into the scene's UiThemeSettings, so assigning another theme restyles every
+    /// widget with a UiStyle.
+    ///
+    ///     app.uiTheme() = app.assets().load<scene::UiTheme>("assets://ui/dark.tuitheme");
+    [[nodiscard]] assets::Asset<scene::UiTheme>& uiTheme() noexcept { return m_uiTheme; }
     /// The seed of this run: AppConfig::seed, or the one taken from the clock. Games derive their own streams
     /// from it with `Random{app.seed()}.stream(id)`.
     [[nodiscard]] u64 seed() const noexcept { return m_seed; }
@@ -513,14 +535,26 @@ public:
     [[nodiscard]] bool isPaused() const noexcept { return m_paused; }
     /// The stores and clients the game talks to (ADR-0046): Steam when AppConfig::services starts it, and any
     /// the game adds with `services().add()`. With none, every call does nothing. Each scene gets it as a
-    /// platform::GameServices resource. The App updates it once a frame, before the input actions.
+    /// platform::GameServices resource. The App updates it once a frame, before the frame's events.
     [[nodiscard]] platform::ServiceSet& services() noexcept { return m_services; }
+    /// The picture of button action `id` on the player's controller, for a prompt such as "Press [glyph] to
+    /// jump": the glyph a service draws (platform::promptGlyph(), Steam Input's PNG) loaded as a texture, the
+    /// same asset for the same picture. A null asset while the player is on the keyboard and mouse, for an
+    /// action without a gamepad source, without a service that draws glyphs or a device, and when the file
+    /// does not load; a prompt then shows platform::InputActions::prompt()'s text.
+    [[nodiscard]] assets::Asset<renderer::Texture> promptGlyph(const platform::InputActions& actions,
+                                                               platform::ActionId id);
     /// What the services reported this frame (an overlay that opened, a service that went offline).
     [[nodiscard]] std::span<const platform::ServiceEvent> serviceEvents() const noexcept {
         return m_serviceEvents;
     }
     /// Whether game time stands still because a service's overlay is open (ServicesSettings::pauseOnOverlay).
+    /// While a replay plays, the overlay is the one of the recorded run.
     [[nodiscard]] bool isOverlayPaused() const noexcept { return m_overlayPaused; }
+    /// The values the presence file's fields name (ServicesSettings::presenceFile): `presence().set("level",
+    /// 3)` shows in every service with a presence once the frame's updates are done. Scenes reach it as
+    /// platform::GameServices::presence.
+    [[nodiscard]] platform::PresenceValues& presence() noexcept { return m_presenceValues; }
     /// The game's achievements and stats (ServicesSettings::achievementsFile); empty without a file.
     [[nodiscard]] const assets::AchievementsFile& achievements() const noexcept { return m_achievements; }
 
@@ -575,6 +609,10 @@ private:
     void updateServices();
     // Reads ServicesSettings::achievementsFile through the mounts.
     void loadAchievements();
+    // Reads ServicesSettings::presenceFile through the mounts.
+    void loadPresence();
+    // Sends the presence file filled with the presence values when one changed since the last time.
+    void updatePresence();
     // Asks the services for an on-screen keyboard next to the text field `field`, which just took the focus,
     // when the player is on a controller or a Steam Deck.
     void showOnScreenKeyboard(ecs::World& world, ecs::Entity field, const scene::UiScreen& screen);
@@ -662,8 +700,14 @@ private:
     // Started before the window and the device and shut down after them (Steam's overlay hooks the device).
     platform::ServiceSet m_services;
     std::vector<platform::ServiceEvent> m_serviceEvents;
+    bool m_overlayActive = false; // a service's overlay is open, or was in the frame a replay plays
+    bool m_overlayOpened = false; // it opened this frame
     bool m_overlayPaused = false;
     assets::AchievementsFile m_achievements;
+    std::optional<assets::PresenceFile> m_presenceFile;
+    platform::PresenceValues m_presenceValues;
+    std::optional<u64> m_presenceSent; // the revision of the values last sent
+    i64 m_presenceStart = 0;           // when the run started, in seconds since the Unix epoch
     // The text field the on-screen keyboard was last asked for, so that it is asked once per focus.
     ecs::Entity m_keyboardField{};
     std::unique_ptr<platform::Window> m_window;
@@ -720,6 +764,7 @@ private:
     std::vector<WatchedSceneFile> m_watchedSceneFiles;
     u32 m_execDepth = 0; // exec inside a script, bounded
     scene::AccessibilitySettings m_accessibility;
+    assets::Asset<scene::UiTheme> m_uiTheme;
     struct TransitionState {
         scene::Scene* target = nullptr;
         f32 elapsed = 0.0F;

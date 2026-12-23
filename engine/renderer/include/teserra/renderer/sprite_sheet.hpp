@@ -18,8 +18,10 @@
 //   Asset<SpriteSheet> hero = assets.load<SpriteSheet>("assets://sprites/hero.aseprite.json");
 //   const SheetClip* walk = hero.get().findClip("walk");
 //
-// So does a texture atlas (AtlasLoader): many images packed into one texture when it loads.
+// So do the files Aseprite saves (AsepriteLoader), with their tags as clips, and a texture atlas
+// (AtlasLoader): many images packed into one texture when it loads.
 //
+//   Asset<SpriteSheet> knight = assets.load<SpriteSheet>("assets://sprites/knight.aseprite");
 //   Asset<SpriteSheet> icons = assets.load<SpriteSheet>("assets://ui/icons.tatlas");
 
 #include <teserra/assets/asset_registry.hpp>
@@ -229,6 +231,38 @@ public:
 
 private:
     static constexpr std::array<std::string_view, 1> kExtensions{"tatlas"};
+
+    rhi::Device* m_device;
+};
+
+/// Loads SpriteSheets from the files Aseprite saves (`.aseprite`, `.ase`; assets::readAseprite()), with no
+/// export: each frame, its visible layers composed, is a region named "<file name><index>" ("hero0" for
+/// frame 0 of hero.aseprite), each frame tag a SheetClip with the frames' durations, and each slice a region
+/// of its name with its nine-slice borders, cut from the frame of its first key. The frames are packed into
+/// one texture as an atlas is (padding 1); the file's import settings (`.tmeta`) make it linear or
+/// mipmapped. `pixelsPerUnit` is the default 16.
+///
+/// Saving the file in Aseprite reloads the sheet in place (with hot reload on), as for an atlas: sprites made
+/// from it before keep the old texture and UVs until they are made again, and animations that look their
+/// frames up each time show the new ones.
+class AsepriteLoader final : public assets::AssetLoader<SpriteSheet> {
+public:
+    /// `device` must outlive the loader and the textures it makes.
+    explicit AsepriteLoader(rhi::Device& device) noexcept
+        : m_device(&device) {}
+
+    /// The name of the asset type, "Aseprite file".
+    [[nodiscard]] std::string_view typeName() const override { return "Aseprite file"; }
+    /// {"aseprite", "ase"}
+    [[nodiscard]] std::span<const std::string_view> extensions() const override { return kExtensions; }
+    [[nodiscard]] Result<SpriteSheet> load(assets::AssetLoadContext& context,
+                                           std::span<const std::byte> bytes) override;
+    /// Reads the saved file into `asset`; on failure `asset` keeps what it had.
+    [[nodiscard]] Result<void> reload(assets::AssetLoadContext& context, std::span<const std::byte> bytes,
+                                      SpriteSheet& asset) override;
+
+private:
+    static constexpr std::array<std::string_view, 2> kExtensions{"aseprite", "ase"};
 
     rhi::Device* m_device;
 };

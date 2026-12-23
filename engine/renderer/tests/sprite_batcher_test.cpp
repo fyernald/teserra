@@ -117,6 +117,34 @@ TEST_CASE("A batch breaks at its capacity and at a blend change", "[renderer][sp
     CHECK(unlimited.batches()[1].blend == SpriteBlend::Premultiplied);
 }
 
+TEST_CASE("A batch breaks where the normal map changes", "[renderer][sprites][lights]") {
+    std::array sprites{sprite(texture(4)), sprite(texture(4)), sprite(texture(4))};
+    sprites[1].normalMap = texture(9);
+    sprites[2].normalMap = texture(9);
+    SpriteBatcher batcher;
+    batcher.prepare(sprites);
+    REQUIRE(batcher.batches().size() == 2);
+    CHECK(batcher.batches()[0].normalMap.isNull());
+    CHECK(batcher.batches()[1].normalMap == texture(9));
+    CHECK(batcher.batches()[1].spriteCount == 2);
+}
+
+TEST_CASE("A batch breaks where the render layers change", "[renderer][sprites][layers]") {
+    std::array sprites{sprite(texture(4)), sprite(texture(4)), sprite(texture(4)), sprite(texture(4))};
+    sprites[2].renderLayers = 0b10;
+    SpriteBatcher batcher;
+
+    batcher.prepare(sprites);
+
+    REQUIRE(batcher.batches().size() == 3);
+    CHECK(batcher.batches()[0].spriteCount == 2);
+    CHECK(batcher.batches()[0].renderLayers == kDefaultRenderLayers);
+    CHECK(batcher.batches()[1].renderLayers == 0b10);
+    CHECK(batcher.batches()[2].renderLayers == kDefaultRenderLayers);
+    CHECK(drawsLayers(kAllRenderLayers, 0b10));
+    CHECK_FALSE(drawsLayers(0b01, 0b10));
+}
+
 TEST_CASE("A batch breaks where the sampling of its texture changes", "[renderer][sprites][sampling]") {
     std::array sprites{sprite(texture(4)), sprite(texture(4)), sprite(texture(4))};
     sprites[2].sampling.wrap = assets::TextureWrap::Repeat;

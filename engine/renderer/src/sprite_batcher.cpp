@@ -136,19 +136,22 @@ void SpriteBatcher::prepare(std::span<const SpriteDrawItem> sprites, bool emissi
         if (!m_batches.empty()) {
             SpriteBatch& last = m_batches.back();
             if (last.texture == sprite.texture && last.sampling == sprite.sampling &&
-                last.blend == sprite.blend && last.material == sprite.material && last.emissive == emissive &&
-                last.spriteCount < m_maxSpritesPerBatch) {
+                last.normalMap == sprite.normalMap && last.blend == sprite.blend &&
+                last.material == sprite.material && last.emissive == emissive &&
+                last.renderLayers == sprite.renderLayers && last.spriteCount < m_maxSpritesPerBatch) {
                 ++last.spriteCount;
                 continue;
             }
         }
         m_batches.push_back({.texture = sprite.texture,
                              .sampling = sprite.sampling,
+                             .normalMap = sprite.normalMap,
                              .blend = sprite.blend,
                              .material = sprite.material,
                              .firstSprite = position,
                              .spriteCount = 1,
-                             .emissive = emissive});
+                             .emissive = emissive,
+                             .renderLayers = sprite.renderLayers});
     }
 }
 

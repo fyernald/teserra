@@ -739,6 +739,16 @@ TEST_CASE("UiSettings: the player's scale multiplies the pixels per unit and shr
     CHECK(uiScale(settings, output) == Approx(kMinUiUserScale));
     settings.userScale = 50.0F;
     CHECK(uiScale(settings, output) == Approx(kMaxUiUserScale));
+    // A handheld's own size multiplies the player's, within the same limits.
+    settings.userScale = 1.0F;
+    settings.deviceScale = 1.5F;
+    CHECK(uiScale(settings, output) == Approx(1.5F));
+    settings.userScale = 2.5F;
+    CHECK(uiScale(settings, output) == Approx(kMaxUiUserScale));
+    settings.userScale = 1.0F;
+    settings.deviceScale = 0.0F;
+    CHECK(uiScale(settings, output) == Approx(kMinUiUserScale));
+    settings.deviceScale = 1.0F;
     // Pixel art keeps whole numbers: the product rounds down, at least 1.
     settings = {.integerScale = true, .userScale = 1.5F};
     CHECK(uiScale(settings, {1920, 1080}) == Approx(2.0F)); // 1.5 * 1.5 = 2.25

@@ -13,9 +13,11 @@
 #include <cstring>
 #include <format>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace teserra::platform {
@@ -90,6 +92,20 @@ Result<Api> loadApi(const DynamicLibrary& library) {
     TESERRA_TRY(require(library, "SteamAPI_ISteamUser_GetSteamID", api.steamId));
     optional(library, "SteamAPI_ISteamUtils_IsSteamRunningOnSteamDeck", api.runningOnSteamDeck);
     optional(library, "SteamAPI_ISteamUtils_ShowFloatingGamepadTextInput", api.showFloatingTextInput);
+
+    // Steam Input is used only for glyphs: all of its functions, or none of them.
+    Api input = api;
+    if (requireAny(library, kInputAccessors, input.input).has_value() &&
+        require(library, "SteamAPI_ISteamInput_Init", input.inputInit).has_value() &&
+        require(library, "SteamAPI_ISteamInput_Shutdown", input.inputShutdown).has_value() &&
+        require(library, "SteamAPI_ISteamInput_RunFrame", input.inputRunFrame).has_value() &&
+        require(library, "SteamAPI_ISteamInput_GetConnectedControllers", input.connectedControllers)
+            .has_value() &&
+        require(library, "SteamAPI_ISteamInput_GetActionOriginFromXboxOrigin", input.originFromXbox)
+            .has_value() &&
+        require(library, "SteamAPI_ISteamInput_GetGlyphPNGForActionOrigin", input.glyphPng).has_value()) {
+        return input;
+    }
     return api;
 }
 
@@ -103,7 +119,67 @@ struct SteamInterfaces {
     void* friends = nullptr;
     void* user = nullptr;
     void* utils = nullptr;
+    void* input = nullptr; // null without Steam Input, or when it did not start
 };
+
+// The Xbox input that Steam Input turns into `source` on the player's controller; none for a key, a mouse
+// button, the guide button and the negative half of a trigger.
+std::optional<steam::XboxOrigin> xboxOrigin(const ActionSource& source) {
+    using steam::XboxOrigin;
+    if (const GamepadButton* const button = std::get_if<GamepadButton>(&source)) {
+        switch (*button) {
+            case GamepadButton::South:
+                return XboxOrigin::A;
+            case GamepadButton::East:
+                return XboxOrigin::B;
+            case GamepadButton::West:
+                return XboxOrigin::X;
+            case GamepadButton::North:
+                return XboxOrigin::Y;
+            case GamepadButton::LeftBumper:
+                return XboxOrigin::LeftBumper;
+            case GamepadButton::RightBumper:
+                return XboxOrigin::RightBumper;
+            case GamepadButton::Back:
+                return XboxOrigin::View;
+            case GamepadButton::Start:
+                return XboxOrigin::Menu;
+            case GamepadButton::Guide:
+                return std::nullopt;
+            case GamepadButton::LeftStick:
+                return XboxOrigin::LeftStickClick;
+            case GamepadButton::RightStick:
+                return XboxOrigin::RightStickClick;
+            case GamepadButton::DpadUp:
+                return XboxOrigin::DpadNorth;
+            case GamepadButton::DpadRight:
+                return XboxOrigin::DpadEast;
+            case GamepadButton::DpadDown:
+                return XboxOrigin::DpadSouth;
+            case GamepadButton::DpadLeft:
+                return XboxOrigin::DpadWest;
+        }
+        return std::nullopt;
+    }
+    if (const AxisHalf* const half = std::get_if<AxisHalf>(&source)) {
+        const bool up = half->positive; // +Y is up, +X right (ADR-0024)
+        switch (half->axis) {
+            case GamepadAxis::LeftX:
+                return up ? XboxOrigin::LeftStickEast : XboxOrigin::LeftStickWest;
+            case GamepadAxis::LeftY:
+                return up ? XboxOrigin::LeftStickNorth : XboxOrigin::LeftStickSouth;
+            case GamepadAxis::RightX:
+                return up ? XboxOrigin::RightStickEast : XboxOrigin::RightStickWest;
+            case GamepadAxis::RightY:
+                return up ? XboxOrigin::RightStickNorth : XboxOrigin::RightStickSouth;
+            case GamepadAxis::LeftTrigger:
+                return up ? std::optional{XboxOrigin::LeftTriggerPull} : std::nullopt;
+            case GamepadAxis::RightTrigger:
+                return up ? std::optional{XboxOrigin::RightTriggerPull} : std::nullopt;
+        }
+    }
+    return std::nullopt;
+}
 
 // The text Steam shows as the rich presence `status`: the presence's two lines.
 std::string statusText(const Presence& presence) {
@@ -128,9 +204,18 @@ public:
         if (m_api.requestCurrentStats != nullptr) {
             m_api.requestCurrentStats(m_interfaces.userStats);
         }
+        // Run explicitly in update(): manual dispatch never runs Steam's own callbacks, which would.
+        if (m_interfaces.input != nullptr && !m_api.inputInit(m_interfaces.input, true)) {
+            m_interfaces.input = nullptr;
+        }
     }
 
-    ~SteamServices() override { m_api.shutdown(); }
+    ~SteamServices() override {
+        if (m_interfaces.input != nullptr) {
+            static_cast<void>(m_api.inputShutdown(m_interfaces.input));
+        }
+        m_api.shutdown();
+    }
 
     SteamServices(const SteamServices&) = delete;
     SteamServices& operator=(const SteamServices&) = delete;
@@ -141,6 +226,11 @@ public:
     [[nodiscard]] ServiceStatus status() const override { return ServiceStatus::Connected; }
 
     void update() override {
+        if (m_interfaces.input != nullptr) {
+            m_api.inputRunFrame(m_interfaces.input, true);
+            const i32 count = m_api.connectedControllers(m_interfaces.input, m_controllers.data());
+            m_controller = count > 0 ? m_controllers[0] : steam::InputHandle{0};
+        }
         m_api.dispatchRunFrame(m_pipe);
         steam::CallbackMessage message;
         while (m_api.dispatchNext(m_pipe, &message)) {
@@ -175,6 +265,16 @@ public:
         const i32 mode = request.multiline ? steam::kTextInputMultipleLines : steam::kTextInputSingleLine;
         return m_api.showFloatingTextInput(m_interfaces.utils, mode, request.x, request.y, request.width,
                                            request.height);
+    }
+
+    [[nodiscard]] std::string glyphPath(const ActionSource& source) const override {
+        const std::optional<steam::XboxOrigin> xbox = xboxOrigin(source);
+        if (m_interfaces.input == nullptr || m_controller == 0 || !xbox) {
+            return {};
+        }
+        const i32 origin = m_api.originFromXbox(m_interfaces.input, m_controller, static_cast<i32>(*xbox));
+        const char* const path = m_api.glyphPng(m_interfaces.input, origin, steam::kGlyphMedium, 0);
+        return path != nullptr ? std::string(path) : std::string{};
     }
 
     void unlockAchievement(std::string_view id) override {
@@ -271,6 +371,9 @@ private:
     steam::Handle m_pipe = 0;
     bool m_statsReady = false;
     bool m_overlayActive = false;
+    // The controllers Steam Input saw at the last update(); glyphs are those of the first.
+    std::array<steam::InputHandle, steam::kMaxControllers> m_controllers{};
+    steam::InputHandle m_controller = 0;
     std::vector<std::function<void()>> m_waiting;
     std::vector<ServiceEvent> m_pending;
 };
@@ -303,8 +406,11 @@ Result<std::unique_ptr<Services>> openSteamServices(const SteamServicesDesc& des
                     reason.data());
     }
 
-    const SteamInterfaces interfaces{
-        .userStats = api.userStats(), .friends = api.friends(), .user = api.user(), .utils = api.utils()};
+    const SteamInterfaces interfaces{.userStats = api.userStats(),
+                                     .friends = api.friends(),
+                                     .user = api.user(),
+                                     .utils = api.utils(),
+                                     .input = api.input != nullptr ? api.input() : nullptr};
     if (interfaces.userStats == nullptr || interfaces.friends == nullptr || interfaces.user == nullptr ||
         interfaces.utils == nullptr) {
         api.shutdown();

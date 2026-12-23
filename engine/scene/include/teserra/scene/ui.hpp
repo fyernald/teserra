@@ -253,6 +253,11 @@ struct UiSettings {
     /// so 2 makes everything twice as big and the screen half as many UI units. Kept between kMinUiUserScale
     /// and kMaxUiUserScale.
     f32 userScale = 1.0F;
+    /// The device's own size: multiplies userScale, so a handheld's small screen gets a larger UI than a
+    /// monitor of the same pixels. The App sets it from ServicesSettings::handheldUiScale on a Steam Deck and
+    /// to 1 elsewhere (docs/architecture/platform-abstraction.md#platform-services). At least
+    /// kMinUiUserScale, and the product with userScale at most kMaxUiUserScale.
+    f32 deviceScale = 1.0F;
 };
 
 /// The limits of UiSettings::userScale: small text stays readable and a layout still fits.

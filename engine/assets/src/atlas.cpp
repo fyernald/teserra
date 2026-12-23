@@ -176,7 +176,7 @@ Result<AtlasLayout> layoutAtlas(std::span<const UVec2> sizes, const AtlasSetting
     const auto atLeast = [](u64 texels) { return std::bit_ceil(std::max<u64>(texels, 1)); };
     u64 width = atLeast(std::max<u64>(widest - settings.padding, 1));
     u64 height = atLeast(std::max<u64>(tallest - settings.padding, 1));
-    while (width * height < area) {
+    while ((width + settings.padding) * (height + settings.padding) < area) {
         (width <= height ? width : height) *= 2;
     }
     while (width <= maxSize && height <= maxSize) {

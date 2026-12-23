@@ -222,12 +222,13 @@ Result<CrashReplayWriter> CrashReplayWriter::open(const fs::path& directory, con
     return CrashReplayWriter(std::move(path), std::move(stream));
 }
 
-bool CrashReplayWriter::writeFrame(std::chrono::nanoseconds delta, std::span<const Event> events) {
+bool CrashReplayWriter::writeFrame(std::chrono::nanoseconds delta, std::span<const Event> events,
+                                   bool overlayActive) {
     if (!m_stream) {
         return false;
     }
     m_bytes.clear();
-    serializeReplayFrame(delta, events, {}, m_bytes);
+    serializeReplayFrame(delta, events, {}, overlayActive, m_bytes);
     m_stream.write(reinterpret_cast<const char*>(m_bytes.data()),
                    static_cast<std::streamsize>(m_bytes.size()));
     // Out of the stream's buffer, so a crash in the frame keeps it.
