@@ -70,3 +70,4 @@ Small, reversible decisions belong in the issue's design note instead. A larger 
 | [0046](0046-platform-services.md) | Platform services behind one interface, with Steam loaded at run time | Proposed |
 | [0049](0049-texture-atlases.md) | Texture atlases packed by the engine when an atlas file loads | Proposed |
 | [0047](0047-2d-light-shadows.md) | 2D light shadows as visibility polygons built on the CPU at extraction | Proposed |
+| [0048](0048-normal-mapped-sprites.md) | Normal-mapped sprites through a normal buffer that the lights read | Proposed |
