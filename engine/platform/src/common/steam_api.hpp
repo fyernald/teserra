@@ -118,7 +118,7 @@ struct Api {
     /// Steam Input, for glyphs: optional, all of it or none (`input` is null then).
     void* (*input)() = nullptr;                                               ///< SteamAPI_SteamInput_vNNN.
     bool (*inputInit)(void* input, bool explicitlyCallRunFrame) = nullptr;    ///< ISteamInput::Init.
-    void (*inputShutdown)(void* input) = nullptr;                             ///< ISteamInput::Shutdown.
+    bool (*inputShutdown)(void* input) = nullptr;                             ///< ISteamInput::Shutdown.
     void (*inputRunFrame)(void* input, bool reserved) = nullptr;              ///< ISteamInput::RunFrame.
     i32 (*connectedControllers)(void* input, InputHandle* handles) = nullptr; ///< kMaxControllers of them.
     /// GetActionOriginFromXboxOrigin: an EXboxOrigin as the EInputActionOrigin of the controller.

@@ -212,7 +212,7 @@ public:
 
     ~SteamServices() override {
         if (m_interfaces.input != nullptr) {
-            m_api.inputShutdown(m_interfaces.input);
+            static_cast<void>(m_api.inputShutdown(m_interfaces.input));
         }
         m_api.shutdown();
     }
