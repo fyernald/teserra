@@ -25,6 +25,7 @@ struct GamepadDeadzones {
     f32 stick = 0.2F;   ///< Radial: on the length of the stick's direction, so diagonals are not cut.
     f32 trigger = 0.1F; ///< On the trigger's value.
 
+    /// Whether the stick and the trigger deadzones are equal.
     friend bool operator==(const GamepadDeadzones&, const GamepadDeadzones&) = default;
 };
 
@@ -58,8 +59,11 @@ public:
     /// True if `key` came up this frame, including the release caused by losing focus.
     [[nodiscard]] bool wasReleased(Key key) const;
 
+    /// Whether the mouse button is down.
     [[nodiscard]] bool isDown(MouseButton button) const;
+    /// Whether the mouse button went down this frame.
     [[nodiscard]] bool wasPressed(MouseButton button) const;
+    /// Whether the mouse button came up this frame.
     [[nodiscard]] bool wasReleased(MouseButton button) const;
 
     /// Last cursor position in window coordinates (see MouseMoved); (0, 0) until the first move.
@@ -82,6 +86,7 @@ public:
     /// The lowest index of a connected gamepad: the player's controller in a single-player game.
     [[nodiscard]] std::optional<u32> firstGamepad() const noexcept;
 
+    /// Whether `button` of the gamepad is down.
     [[nodiscard]] bool isDown(u32 gamepad, GamepadButton button) const;
     /// True if `button` went down this frame.
     [[nodiscard]] bool wasPressed(u32 gamepad, GamepadButton button) const;
@@ -95,6 +100,7 @@ public:
     /// One axis as the gamepad reported it, without a deadzone.
     [[nodiscard]] f32 rawAxis(u32 gamepad, GamepadAxis axis) const;
 
+    /// The deadzones that apply to every gamepad.
     [[nodiscard]] const GamepadDeadzones& gamepadDeadzones() const noexcept { return m_deadzones; }
     /// Sets the deadzones of every gamepad; each is at least 0 and below 1.
     void setGamepadDeadzones(const GamepadDeadzones& deadzones);

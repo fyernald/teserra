@@ -19,9 +19,12 @@ namespace teserra::platform {
 /// how asset hot reload notices edits (docs/architecture/assets.md#hot-reload). The time is in nanoseconds
 /// since an epoch of the file system's choosing, so stamps are only compared with each other.
 struct FileStamp {
+    /// When the file was last written, in nanoseconds since an epoch of the file system's choosing.
     i64 modified = 0;
+    /// The size of the file in bytes.
     u64 size = 0;
 
+    /// Whether the time and the size are equal.
     friend bool operator==(const FileStamp&, const FileStamp&) = default;
 };
 
@@ -105,9 +108,13 @@ public:
 
 protected:
     FileSystem() = default;
+    /// Copies an implementation's base; protected, so that a FileSystem is never copied apart from one.
     FileSystem(const FileSystem&) = default;
+    /// Copies an implementation's base, as the copy constructor does.
     FileSystem& operator=(const FileSystem&) = default;
+    /// Moves an implementation's base, as the copy constructor copies it.
     FileSystem(FileSystem&&) = default;
+    /// Moves an implementation's base, as the copy constructor copies it.
     FileSystem& operator=(FileSystem&&) = default;
 };
 

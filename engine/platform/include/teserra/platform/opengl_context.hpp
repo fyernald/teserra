@@ -31,9 +31,13 @@ public:
 
 protected:
     OpenGlContext() = default;
+    /// Copies an implementation's base; protected, so that a context is never copied apart from one.
     OpenGlContext(const OpenGlContext&) = default;
+    /// Copies an implementation's base, as the copy constructor does.
     OpenGlContext& operator=(const OpenGlContext&) = default;
+    /// Moves an implementation's base, as the copy constructor copies it.
     OpenGlContext(OpenGlContext&&) = default;
+    /// Moves an implementation's base, as the copy constructor copies it.
     OpenGlContext& operator=(OpenGlContext&&) = default;
 };
 

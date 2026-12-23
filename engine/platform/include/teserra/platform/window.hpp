@@ -46,10 +46,12 @@ enum class WindowMode : u8 {
 
 /// A video mode of a monitor: the size of its screen in screen coordinates and how often it refreshes.
 struct VideoMode {
+    /// The size of the screen in screen coordinates.
     UVec2 size{0U};
     /// In hertz; 0 when the window system does not say.
     u32 refreshRate = 0;
 
+    /// Whether the size and the refresh rate are equal.
     friend bool operator==(const VideoMode&, const VideoMode&) = default;
 };
 
@@ -65,6 +67,7 @@ struct MonitorInfo {
     std::vector<VideoMode> videoModes;
     /// Ratio between pixels and screen coordinates (1.0 at 96 DPI on Windows).
     Vec2 contentScale{1.0F};
+    /// Whether it is the primary monitor of the window system.
     bool primary = false;
 };
 
@@ -81,7 +84,9 @@ struct WindowModeOptions {
 /// An image for a window icon or a cursor: 8-bit RGBA pixels, rows from top to bottom, without padding, so
 /// `rgba` holds `size.x * size.y * 4` bytes.
 struct WindowImage {
+    /// The width and height in pixels.
     UVec2 size{0U};
+    /// The pixels, which must stay valid while the image is used.
     std::span<const u8> rgba;
 };
 
@@ -108,24 +113,29 @@ enum class CursorShape : u8 {
 
 /// Creation parameters of a window.
 struct WindowDesc {
+    /// The title (UTF-8).
     std::string title = "Teserra";
     /// Size in screen coordinates. On HiDPI displays the window is scaled by the monitor's content scale.
     UVec2 size{1280, 720};
+    /// Whether the user can change the size of the window.
     bool resizable = true;
     /// False creates a hidden window, e.g. for tests and headless runs.
     bool visible = true;
+    /// The graphics API the window is made for: it decides what context the window has.
     GraphicsApi graphicsApi = GraphicsApi::OpenGL;
     /// Requests an OpenGL debug context (KHR_debug output). Defaults to on in Debug builds.
     bool debugContext = TESERRA_DEBUG_BUILD != 0;
     /// The mode the window starts in; a fullscreen one is entered after the window exists, so leaving it
     /// goes back to `size`.
     WindowMode mode = WindowMode::Windowed;
+    /// The monitor and the video mode that `mode` uses when it is a fullscreen mode.
     WindowModeOptions modeOptions{};
 };
 
 /// The operating system's handles of a window, for code that must talk to the OS or a graphics API
 /// directly (a future Vulkan backend creating a surface). Opaque pointers, so no OS header is needed.
 struct NativeWindowHandle {
+    /// Which window system the handles belong to.
     enum class Kind : u8 {
         None,
         Win32,   ///< window: HWND, display: HINSTANCE
@@ -133,8 +143,11 @@ struct NativeWindowHandle {
         Wayland, ///< window: wl_surface*, display: wl_display*
     };
 
+    /// The window system of the handles; None for a window that has none (a test window).
     Kind kind = Kind::None;
+    /// The window handle, by the meaning of `kind`.
     void* window = nullptr;
+    /// The display or instance handle, by the meaning of `kind`.
     void* display = nullptr;
 };
 
@@ -178,6 +191,8 @@ public:
     /// The window's top-left corner on the virtual desktop, in screen coordinates; {0, 0} where the window
     /// system does not tell (Wayland).
     [[nodiscard]] virtual IVec2 position() const { return {}; }
+    /// Moves the window's top-left corner on the virtual desktop, in screen coordinates. A window system that
+    /// cannot place windows (Wayland) ignores it.
     virtual void setPosition(IVec2 position) { static_cast<void>(position); }
     /// The smallest and largest size the user can give a resizable window, in screen coordinates; nothing
     /// removes a limit.
@@ -192,12 +207,17 @@ public:
     [[nodiscard]] virtual std::string clipboardText() const { return {}; }
     /// Puts `text` (UTF-8) on the system clipboard; nothing happens where there is none.
     virtual void setClipboardText(std::string_view text) { static_cast<void>(text); }
+    /// Whether the window is kept above the others.
     [[nodiscard]] virtual bool isAlwaysOnTop() const { return false; }
+    /// Makes the window as large as the monitor allows while keeping its frame.
     virtual void maximize() {}
+    /// Minimizes the window to the task bar or the dock.
     virtual void minimize() {}
     /// Undoes maximize() or minimize().
     virtual void restore() {}
+    /// Whether the window is maximized.
     [[nodiscard]] virtual bool isMaximized() const { return false; }
+    /// Whether the window is minimized.
     [[nodiscard]] virtual bool isMinimized() const { return false; }
     /// The icon of the window, in the sizes given (the system picks the closest, 16 to 256 pixels are
     /// useful); an empty list brings back the default icon. Each image must have `size.x * size.y * 4`
@@ -206,6 +226,7 @@ public:
 
     /// How the cursor behaves over the window; see CursorMode.
     virtual void setCursorMode(CursorMode mode) { static_cast<void>(mode); }
+    /// The mode the cursor is in.
     [[nodiscard]] virtual CursorMode cursorMode() const { return CursorMode::Normal; }
     /// Shows a standard picture over the window.
     virtual void setCursorShape(CursorShape shape) { static_cast<void>(shape); }
@@ -218,8 +239,10 @@ public:
 
     /// True once the user asked to close the window; see WindowCloseRequested.
     [[nodiscard]] virtual bool shouldClose() const = 0;
+    /// Whether the window has keyboard focus.
     [[nodiscard]] virtual bool isFocused() const = 0;
 
+    /// The operating system's handles of the window.
     [[nodiscard]] virtual NativeWindowHandle nativeHandle() const = 0;
 
     /// The window's OpenGL context, or nullptr if it was created with GraphicsApi::None.
@@ -227,9 +250,13 @@ public:
 
 protected:
     Window() = default;
+    /// Copies a window's base state; only the implementations of a window call it.
     Window(const Window&) = default;
+    /// Copies a window's base state; only the implementations of a window call it.
     Window& operator=(const Window&) = default;
+    /// Moves a window's base state; only the implementations of a window call it.
     Window(Window&&) = default;
+    /// Moves a window's base state; only the implementations of a window call it.
     Window& operator=(Window&&) = default;
 };
 

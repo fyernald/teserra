@@ -23,37 +23,45 @@ struct WindowResized {
     UVec2 windowSize;      ///< In screen coordinates.
     UVec2 framebufferSize; ///< In pixels; what rendering uses.
 
+    /// Whether every member is equal.
     friend bool operator==(const WindowResized&, const WindowResized&) = default;
 };
 
 /// The user asked to close the window (close button, Alt+F4). Window::shouldClose() is now true; the
 /// application decides whether to quit.
 struct WindowCloseRequested {
+    /// Always true: the event has no members.
     friend bool operator==(const WindowCloseRequested&, const WindowCloseRequested&) = default;
 };
 
 /// The window gained or lost keyboard focus.
 struct FocusChanged {
+    /// Whether the window has focus now.
     bool focused;
 
+    /// Whether every member is equal.
     friend bool operator==(const FocusChanged&, const FocusChanged&) = default;
 };
 
 /// A key went down, came up, or repeats while held. When the window loses focus, keys still held are
 /// reported as released.
 struct KeyChanged {
+    /// The key that changed.
     Key key;
     bool down;   ///< True if the key is now down.
     bool repeat; ///< True for the operating system's key repeat while held (then `down` is true).
 
+    /// Whether every member is equal.
     friend bool operator==(const KeyChanged&, const KeyChanged&) = default;
 };
 
 /// A mouse button went down or came up.
 struct MouseButtonChanged {
+    /// The button that changed.
     MouseButton button;
     bool down; ///< True if the button is now down.
 
+    /// Whether every member is equal.
     friend bool operator==(const MouseButtonChanged&, const MouseButtonChanged&) = default;
 };
 
@@ -63,6 +71,7 @@ struct MouseMoved {
     /// the window's content area, +Y down. Can be outside the window while a button is held.
     Vec2 position;
 
+    /// Whether every member is equal.
     friend bool operator==(const MouseMoved&, const MouseMoved&) = default;
 };
 
@@ -71,6 +80,7 @@ struct MouseScrolled {
     /// In wheel notches; +Y is away from the user (scrolling up), +X is to the right.
     Vec2 offset;
 
+    /// Whether every member is equal.
     friend bool operator==(const MouseScrolled&, const MouseScrolled&) = default;
 };
 
@@ -79,6 +89,7 @@ struct MouseScrolled {
 struct TextEntered {
     char32_t codepoint; ///< A Unicode code point.
 
+    /// Whether every member is equal.
     friend bool operator==(const TextEntered&, const TextEntered&) = default;
 };
 
@@ -86,27 +97,35 @@ struct TextEntered {
 /// its axes away from rest; a disconnected one reports nothing more (Input releases its buttons).
 struct GamepadConnectionChanged {
     u32 gamepad; ///< Index, below kMaxGamepads.
+    /// Whether the gamepad is connected now.
     bool connected;
 
+    /// Whether every member is equal.
     friend bool operator==(const GamepadConnectionChanged&, const GamepadConnectionChanged&) = default;
 };
 
 /// A gamepad button went down or came up. Gamepads are polled, so a press and release between two polls is
 /// not seen.
 struct GamepadButtonChanged {
+    /// The index of the gamepad, below kMaxGamepads.
     u32 gamepad;
+    /// The button that changed.
     GamepadButton button;
     bool down; ///< True if the button is now down.
 
+    /// Whether every member is equal.
     friend bool operator==(const GamepadButtonChanged&, const GamepadButtonChanged&) = default;
 };
 
 /// A gamepad axis changed. The value is raw, without a deadzone (see Input::stick()).
 struct GamepadAxisMoved {
+    /// The index of the gamepad, below kMaxGamepads.
     u32 gamepad;
+    /// The axis that moved.
     GamepadAxis axis;
     f32 value; ///< -1 to 1 for stick axes (+Y up), 0 to 1 for triggers.
 
+    /// Whether every member is equal.
     friend bool operator==(const GamepadAxisMoved&, const GamepadAxisMoved&) = default;
 };
 
@@ -126,12 +145,14 @@ public:
 
     /// The events in the order they arrived.
     [[nodiscard]] std::span<const Event> events() const noexcept { return m_events; }
+    /// How many events there are.
     [[nodiscard]] usize size() const noexcept { return m_events.size(); }
     /// Whether there are no events.
     [[nodiscard]] bool empty() const noexcept { return m_events.empty(); }
 
     /// Iteration over the events, oldest first.
     [[nodiscard]] auto begin() const noexcept { return m_events.begin(); }
+    /// The end of the events: one past the newest.
     [[nodiscard]] auto end() const noexcept { return m_events.end(); }
 
 private:
