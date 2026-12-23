@@ -5,47 +5,37 @@ on:
 permissions:
   contents: read
 jobs:
-  run:
-    name: ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: gcc, os: ubuntu-26.04, cc: gcc, cxx: g++, triplet: x64-linux }
-          - { name: clang, os: ubuntu-26.04, cc: clang, cxx: clang++, triplet: x64-linux }
-          - { name: gcc-24.04, os: ubuntu-24.04, cc: gcc, cxx: g++, triplet: x64-linux }
-          - { name: msvc, os: windows-2025, cc: cl, cxx: cl, triplet: x64-windows }
-          - { name: clang-cl, os: windows-2025, cc: clang-cl, cxx: clang-cl, triplet: x64-windows }
-    defaults:
-      run:
-        shell: bash
+  gcc15:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-      - name: Install Ninja
-        if: runner.os == 'Linux'
+      - name: Install tools
         run: |
           sudo rm -f /etc/apt/sources.list.d/microsoft*
           sudo apt-get update && sudo apt-get install -y ninja-build
-      - name: Set up MSVC developer environment
-        if: runner.os == 'Windows'
-        shell: pwsh
+          sudo apt-get install -y gcc-14 g++-14 || true
+          sudo apt-get install -y gcc-16 g++-16 || true
+          ls /usr/bin/gcc-* /usr/bin/clang-* | cat
+      - name: Which settings differ
         run: |
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
-          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          $vcvars = Join-Path $vs "VC\Auxiliary\Build\vcvars64.bat"
-          $before = @{}
-          Get-ChildItem env: | ForEach-Object { $before[$_.Name] = $_.Value }
-          cmd /c "`"$vcvars`" >nul && set" | ForEach-Object {
-            if ($_ -match '^([^=]+)=(.*)$' -and $before[$Matches[1]] -ne $Matches[2]) { "$($Matches[1])=$($Matches[2])" >> $env:GITHUB_ENV }
+          run() { # name, C compiler, flags of Box2D and the spike
+            cmake -S spikes/box2d -B "build/$1" -G Ninja -DCMAKE_BUILD_TYPE=None -DCMAKE_C_COMPILER=$2 -DCMAKE_CXX_COMPILER=${2/gcc/g++} \
+              "-DCMAKE_C_FLAGS=$3" "-DCMAKE_CXX_FLAGS=$3" -DFETCHCONTENT_BASE_DIR="$PWD/build/deps-$1" \
+              -DCMAKE_TOOLCHAIN_FILE="$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" > "$1.log" 2>&1 || { tail -5 "$1.log"; return; }
+            cmake --build "build/$1" --target box2d_spike >> "$1.log" 2>&1 || { echo "RESULT $1: build failed"; tail -15 "$1.log"; return; }
+            "./build/$1/box2d_spike" all > "$1.txt" 2> "$1.err" || true
+            grep -m3 -E 'runtime error|ERROR' "$1.err" || true
+            first=$(diff <(tr -d '\r' < spikes/box2d/expected.txt) "$1.txt" | grep -m1 '^>' || true)
+            echo "RESULT $1: ${first:-same}"
           }
-      - name: Build
-        run: |
-          cmake -S spikes/box2d -B build/spike -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} \
-            -DCMAKE_TOOLCHAIN_FILE="${VCPKG_INSTALLATION_ROOT//\\//}/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }}
-          cmake --build build/spike --target box2d_spike
-      - name: Run
-        run: ./build/spike/box2d_spike | tee result.txt
-      - name: Compare with the desktop's MSVC run
-        run: diff <(grep ^hash result.txt | tr -d '\r') <(tr -d '\r' < spikes/box2d/expected.txt)
+          run gcc15-O0 gcc "-O0"
+          run gcc15-O1 gcc "-O1 -DNDEBUG"
+          run gcc15-O2 gcc "-O2 -DNDEBUG"
+          run gcc15-O3 gcc "-O3 -DNDEBUG"
+          run gcc15-O3-nocontract gcc "-O3 -DNDEBUG -ffp-contract=off"
+          run gcc15-O3-novector gcc "-O3 -DNDEBUG -fno-tree-vectorize -fno-tree-slp-vectorize"
+          run gcc15-O3-noalias gcc "-O3 -DNDEBUG -fno-strict-aliasing"
+          run gcc15-ubsan gcc "-O1 -fsanitize=undefined,address"
+          run gcc14-O3 gcc-14 "-O3 -DNDEBUG"
+          run gcc16-O3 gcc-16 "-O3 -DNDEBUG"

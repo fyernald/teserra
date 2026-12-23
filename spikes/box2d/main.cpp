@@ -152,7 +152,7 @@ std::vector<u64> determinism(u32 threads) {
             b2CreateRevoluteJoint(scene.world, &joint);
         }
     }
-    std::vector<u64> hashes;
+    std::vector<u64> hashes{scene.hash()}; // before the first step
     for (u32 step = 1; step <= 1800; ++step) {
         if (step % 30 == 0) {
             const usize gone = (step * 7U) % 500U;
@@ -197,17 +197,24 @@ void cost(u32 threads) {
 
 } // namespace
 
-int main() {
+int main(int argc, char**) {
+    if (argc > 1) { // every step's hash, to find the first one that differs
+        usize step = 0;
+        for (const u64 value : determinism(1)) {
+            std::printf("%zu %016llx\n", step++, static_cast<unsigned long long>(value));
+        }
+        return 0;
+    }
     const std::vector<u64> reference = determinism(1);
-    for (usize i = 99; i < reference.size(); i += 100) {
-        std::printf("hash %4zu %016llx\n", i + 1, static_cast<unsigned long long>(reference[i]));
+    for (usize i = 100; i < reference.size(); i += 100) {
+        std::printf("hash %4zu %016llx\n", i, static_cast<unsigned long long>(reference[i]));
     }
     bool same = true;
     for (const u32 threads : {1U, 2U, 4U, 8U}) {
         const std::vector<u64> other = determinism(threads);
         const auto [a, b] = std::mismatch(reference.begin(), reference.end(), other.begin());
         if (a != reference.end()) {
-            std::printf("DRIFT with %u threads at step %td\n", threads, (a - reference.begin()) + 1);
+            std::printf("DRIFT with %u threads at step %td\n", threads, a - reference.begin());
             same = false;
         }
     }
