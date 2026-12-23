@@ -133,6 +133,8 @@ TEST_CASE("State machine files: a bad file is refused with the place that is wro
     CHECK(failure(R"({"version": 1, "states": [{"onUpdate": "look"}]})") == "states[0] has no \"name\"");
     CHECK(failure(R"({"version": 1, "states": [{"name": "A"}, {"name": "A"}]})") ==
           "states[1]: a second state named 'A'");
+    CHECK(failure(R"({"version": 1, "states": [{"name": "*"}]})") ==
+          "states[0]: '*' means every state and names none");
     CHECK(failure(R"({"version": 1, "states": [{"name": "A", "onEnter": "dance"}]})") ==
           "states[0].onEnter: there is no action 'dance'");
     CHECK(failure(R"({"version": 1, "states": [{"name": "A", "onExit": true}]})") ==

@@ -44,7 +44,7 @@ Result<u32> readState(const JsonValue& transition, std::string_view member, cons
         return fail(ErrorCode::InvalidData, Module::Scene, "{}.{}: a state is named by a string", where,
                     member);
     }
-    if (anyAllowed && *name == "*") {
+    if (anyAllowed && *name == kAnyStateName) {
         return kAnyState;
     }
     const u32 state = def.find(*name);
@@ -66,6 +66,11 @@ Result<void> readStates(const JsonValue& states, const StateMachineRegistry& reg
         const std::optional<std::string_view> name = state["name"].asString();
         if (!state.isObject() || !name || name->empty()) {
             result = fail(ErrorCode::InvalidData, Module::Scene, "{} has no \"name\"", where);
+            return false;
+        }
+        if (*name == kAnyStateName) {
+            result = fail(ErrorCode::InvalidData, Module::Scene, "{}: '{}' means every state and names none",
+                          where, kAnyStateName);
             return false;
         }
         if (def.find(*name) != kAnyState) {

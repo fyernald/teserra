@@ -32,6 +32,8 @@ namespace teserra::scene {
 
 /// The "version" a state machine file must have.
 inline constexpr i64 kStateMachineFileVersion = 1;
+/// The "from" of a transition in a state machine file that leaves every state (kAnyState).
+inline constexpr std::string_view kAnyStateName = "*";
 
 /// The functions a state machine file may name.
 class StateMachineRegistry { // NOLINT(bugprone-exception-escape): the implicit move of the tables may
@@ -57,8 +59,8 @@ private:
 /// Reads a state machine file. A state has a "name" and may name its "onEnter", "onUpdate" and "onExit"
 /// actions; a transition has a "from" (a state's name, or "*" for every state), a "to" and a "when"
 /// condition. Errors, with the place in the file (`states[1].onEnter`, `transitions[0].to`): not a JSON
-/// object of version 1, no states, a state without a name or with the name of another, a member of the wrong
-/// type, a "from" or "to" that names no state, an action or condition that is not in `registry`.
+/// object of version 1, no states, a state without a name, with the name of another or called "*", a member
+/// of the wrong type, a "from" or "to" that names no state, an action or condition that is not in `registry`.
 [[nodiscard]] Result<StateMachineDef> parseStateMachine(std::string_view json,
                                                         const StateMachineRegistry& registry);
 
