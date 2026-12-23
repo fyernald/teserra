@@ -318,7 +318,7 @@ TEST_CASE("UiTextFit: a text with markup takes the size of its plain text", "[sc
 TEST_CASE("TypedText: types over markup without showing or timing a tag", "[scene][typed_text][markup]") {
     Scene level{"typed"};
     const ecs::Entity box = level.spawn();
-    level.add<Text>(box, Text{.markup = true});
+    level.add<Text>(box, Text{.text = {}, .markup = true});
     level.add<TypedText>(box, TypedText{.charsPerSecond = 10.0F, .punctuationPause = 0.0F});
     constexpr std::string_view kLine = "[color=red]H[/color]\u00e9[color=blue][[[/color]x[/no]";
     level.world().get<TypedText>(box).show(kLine);
@@ -358,7 +358,7 @@ TEST_CASE("TypedText: types over markup without showing or timing a tag", "[scen
 TEST_CASE("TypedText: the pause after punctuation counts through a tag", "[scene][typed_text][markup]") {
     Scene level{"typed"};
     const ecs::Entity box = level.spawn();
-    level.add<Text>(box, Text{.markup = true});
+    level.add<Text>(box, Text{.text = {}, .markup = true});
     level.add<TypedText>(box, TypedText{.charsPerSecond = 10.0F, .punctuationPause = 1.0F});
     level.world().get<TypedText>(box).show("[color=red]A.[/color]B");
     const auto step = [&](f32 seconds) {
