@@ -42,6 +42,7 @@
 #include <teserra/scene/scene_file.hpp>
 #include <teserra/scene/scene_manager.hpp>
 #include <teserra/scene/state_hash.hpp>
+#include <teserra/scene/ui_theme.hpp>
 #if TESERRA_WITH_DEBUG_UI
 #include <teserra/debug_ui/asset_list.hpp>
 #include <teserra/debug_ui/audio_window.hpp>
@@ -471,6 +472,12 @@ public:
     /// and whether the lens effects run. Every scene gets a copy each frame; the console's `access.*`
     /// variables change them.
     [[nodiscard]] scene::AccessibilitySettings& accessibility() noexcept { return m_accessibility; }
+    /// The UI theme of every scene (ADR-0044, docs/architecture/ecs.md#ui-themes): each frame, before the
+    /// scene runs, it is copied into the scene's UiThemeSettings, so assigning another theme restyles every
+    /// widget with a UiStyle.
+    ///
+    ///     app.uiTheme() = app.assets().load<scene::UiTheme>("assets://ui/dark.tuitheme");
+    [[nodiscard]] assets::Asset<scene::UiTheme>& uiTheme() noexcept { return m_uiTheme; }
     /// The seed of this run: AppConfig::seed, or the one taken from the clock. Games derive their own streams
     /// from it with `Random{app.seed()}.stream(id)`.
     [[nodiscard]] u64 seed() const noexcept { return m_seed; }
@@ -699,6 +706,7 @@ private:
     std::vector<WatchedSceneFile> m_watchedSceneFiles;
     u32 m_execDepth = 0; // exec inside a script, bounded
     scene::AccessibilitySettings m_accessibility;
+    assets::Asset<scene::UiTheme> m_uiTheme;
     struct TransitionState {
         scene::Scene* target = nullptr;
         f32 elapsed = 0.0F;
