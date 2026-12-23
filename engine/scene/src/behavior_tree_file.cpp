@@ -14,30 +14,27 @@ namespace teserra::scene {
 using assets::JsonValue;
 
 void BehaviorRegistry::addAction(std::string name, BtAction function) {
-    m_actions.insert_or_assign(std::move(name), function);
+    m_actions.add(std::move(name), function);
 }
 
 void BehaviorRegistry::addCondition(std::string name, BtCondition function) {
-    m_conditions.insert_or_assign(std::move(name), function);
+    m_conditions.add(std::move(name), function);
 }
 
 void BehaviorRegistry::addScore(std::string name, BtScore function) {
-    m_scores.insert_or_assign(std::move(name), function);
+    m_scores.add(std::move(name), function);
 }
 
 BtAction BehaviorRegistry::action(std::string_view name) const {
-    const auto found = m_actions.find(name);
-    return found != m_actions.end() ? found->second : nullptr;
+    return m_actions.find(name);
 }
 
 BtCondition BehaviorRegistry::condition(std::string_view name) const {
-    const auto found = m_conditions.find(name);
-    return found != m_conditions.end() ? found->second : nullptr;
+    return m_conditions.find(name);
 }
 
 BtScore BehaviorRegistry::score(std::string_view name) const {
-    const auto found = m_scores.find(name);
-    return found != m_scores.end() ? found->second : nullptr;
+    return m_scores.find(name);
 }
 
 namespace {

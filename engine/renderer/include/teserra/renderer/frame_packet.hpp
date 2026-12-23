@@ -3,6 +3,7 @@
 // What the renderer draws in a frame: plain arrays that the scene layer fills and the renderer reads
 // (docs/architecture/renderer.md#inputs-render-data-not-entities). The renderer never sees entities.
 
+#include <teserra/assets/texture_sampling.hpp>
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
 #include <teserra/renderer/camera_data.hpp>
@@ -92,6 +93,8 @@ struct SpriteDrawItem {
     Color flash{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 0.0F};
     /// The sprite's image.
     rhi::TextureHandle texture{};
+    /// How `texture` is filtered and wrapped (Texture::sampling()); Default is the sprite filter.
+    assets::TextureSampling sampling{};
     /// The directions the image's surface faces, laid out like `texture` (docs/architecture/renderer.md#
     /// normal-maps): red to the right, green up, blue toward the viewer. A lit sprite with one is lit by the
     /// direction to each light; null for none.
@@ -153,8 +156,10 @@ struct TilemapChunkDrawItem {
     u32 firstQuad = 0;
     /// How many quads the item draws, from `firstQuad` on.
     u32 quadCount = 0;
-    /// The tileset's texture, sampled with the sprite pass's tilemap filter (nearest by default).
+    /// The tileset's texture.
     rhi::TextureHandle texture{};
+    /// How `texture` is filtered and wrapped (Texture::sampling()); Default is the tilemap filter.
+    assets::TextureSampling sampling{};
     /// How the tiles combine with what is behind them.
     SpriteBlend blend = SpriteBlend::Alpha;
     /// Chunks draw over sprites of lower layers and under sprites of higher layers.
@@ -180,8 +185,10 @@ struct MeshDrawItem {
     u32 firstIndex = 0;
     /// Three per triangle, each less than vertexCount: they count from firstVertex.
     u32 indexCount = 0;
-    /// Sampled with the sprite filter.
+    /// The mesh's texture.
     rhi::TextureHandle texture{};
+    /// How `texture` is filtered and wrapped (Texture::sampling()); Default is the sprite filter.
+    assets::TextureSampling sampling{};
     /// How the mesh blends over what is drawn below it.
     SpriteBlend blend = SpriteBlend::Alpha;
     /// Like a sprite's: higher layers draw over lower ones, and higher depths draw later within a layer. A
@@ -248,8 +255,10 @@ struct GpuParticleDrawItem {
     /// Places the particles' space in the world: the identity for particles in the world, the emitter's
     /// transform for particles in its own space.
     Mat4 world{1.0F};
-    /// The image of every particle, sampled with the sprite filter.
+    /// The image of every particle.
     rhi::TextureHandle texture{};
+    /// How `texture` is filtered and wrapped (Texture::sampling()); Default is the sprite filter.
+    assets::TextureSampling sampling{};
     /// How the particles blend over what is drawn under them.
     SpriteBlend blend = SpriteBlend::Additive;
     /// The particles draw over the sprites, chunks and meshes of this layer and lower ones.
