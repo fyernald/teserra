@@ -2,42 +2,6 @@
 # The CI api-docs job fails on an undocumented symbol that is not listed here: document new API with `///`
 # instead of adding it. Remove entries by documenting their symbols and running --update with the Doxygen version
 # of that job (it prints it), since other versions word some warnings differently.
-engine/core/include/teserra/core/assert.hpp: Member TESERRA_DETAIL_ASSERT_CHECK(assertKind, condition, text,...) (macro definition) of file assert.hpp is not documented.
-engine/core/include/teserra/core/log.hpp: Member TESERRA_DETAIL_LOG_AT(levelValue, logLevel, category,...) (macro definition) of file log.hpp is not documented.
-engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_CRITICAL(category,...) (macro definition) of file log.hpp is not documented.
-engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_DEBUG(category,...) (macro definition) of file log.hpp is not documented.
-engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_ERROR(category,...) (macro definition) of file log.hpp is not documented.
-engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_INFO(category,...) (macro definition) of file log.hpp is not documented.
-engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_LEVEL_CRITICAL (macro definition) of file log.hpp is not documented.
-engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_LEVEL_DEBUG (macro definition) of file log.hpp is not documented.
-engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_LEVEL_ERROR (macro definition) of file log.hpp is not documented.
-engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_LEVEL_INFO (macro definition) of file log.hpp is not documented.
-engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_LEVEL_MIN (macro definition) of file log.hpp is not documented.
-engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_LEVEL_OFF (macro definition) of file log.hpp is not documented.
-engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_LEVEL_TRACE (macro definition) of file log.hpp is not documented.
-engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_LEVEL_WARN (macro definition) of file log.hpp is not documented.
-engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_WARN(category,...) (macro definition) of file log.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_DETAIL_ENGINE_SCOPE(name) (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_DETAIL_ENGINE_SCOPE_DYNAMIC(name) (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_DETAIL_ENGINE_THREAD_NAME(name) (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_DETAIL_TRACY_FUNCTION() (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_DETAIL_TRACY_SCOPE(name) (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_DETAIL_TRACY_SCOPE_DYNAMIC(name) (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_DETAIL_TRACY_THREAD_NAME(name) (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_DETAIL_VSYNC_WAIT_NAME (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_PROFILE_ALLOC(ptr, size) (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_PROFILE_CONCAT(a, b) (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_PROFILE_CONCAT_INNER(a, b) (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_PROFILE_FRAME_MARK() (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_PROFILE_FREE(ptr) (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_PROFILE_FUNCTION() (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_PROFILE_SCOPE(name) (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_PROFILE_SCOPE_DYNAMIC(name) (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_PROFILE_THREAD_NAME(name) (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profile.hpp: Member TESERRA_PROFILE_VSYNC_WAIT() (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/result.hpp: Member TESERRA_DETAIL_CONCAT(a, b) (macro definition) of file result.hpp is not documented.
-engine/core/include/teserra/core/result.hpp: Member TESERRA_DETAIL_CONCAT_IMPL(a, b) (macro definition) of file result.hpp is not documented.
-engine/core/include/teserra/core/result.hpp: Member TESERRA_DETAIL_TRY_RESULT (macro definition) of file result.hpp is not documented.
 engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_ENUM_VALUE(Type, value) (macro definition) of file component_meta.hpp is not documented.
 engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_EXPAND(...) (macro definition) of file component_meta.hpp is not documented.
 engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FIELD(Type, member) (macro definition) of file component_meta.hpp is not documented.
@@ -89,7 +53,6 @@ engine/platform/include/teserra/platform/replay.hpp: Member operator==(const Rep
 engine/platform/include/teserra/platform/replay.hpp: Member operator==(const ReplayFrame &, const ReplayFrame &)=default (friend) of struct teserra::platform::ReplayFrame is not documented.
 engine/platform/include/teserra/platform/replay.hpp: Member operator==(const ReplayHeader &, const ReplayHeader &)=default (friend) of struct teserra::platform::ReplayHeader is not documented.
 engine/platform/include/teserra/platform/replay.hpp: Member replay() const noexcept (function) of class teserra::platform::ReplayRecorder is not documented.
-engine/renderer/include/teserra/renderer/debug_draw.hpp: Member TESERRA_WITH_DEBUG_DRAW (macro definition) of file debug_draw.hpp is not documented.
 engine/scene/include/teserra/scene/collision.hpp: Compound teserra::ecs::ComponentFields< teserra::scene::Collider > is not documented.
 engine/scene/include/teserra/scene/collision.hpp: Member kFields (variable) of struct teserra::ecs::ComponentFields< teserra::scene::Collider > is not documented.
 engine/scene/include/teserra/scene/lights.hpp: Compound teserra::ecs::ComponentFields< teserra::scene::AmbientLight > is not documented.
