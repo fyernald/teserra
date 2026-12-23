@@ -5,6 +5,7 @@
 #include <teserra/scene/text_markup.hpp>
 
 #include <teserra/assets/asset_registry.hpp>
+#include <teserra/ecs/events.hpp>
 #include <teserra/renderer/font.hpp>
 #include <teserra/rhi_null/null_device.hpp>
 #include <teserra/scene/accessibility.hpp>
@@ -627,4 +628,182 @@ TEST_CASE("collectContrastIssues: a rainbow is measured by its faintest color",
     collectContrastIssues(fixture.level.world(), issues, kWhite);
     REQUIRE(issues.size() == 1);
     CHECK(issues[0].ratio < 1.5F); // its yellow on white
+}
+
+TEST_CASE("parseMarkup: links have an id and do not nest", "[scene][text][markup][links]") {
+    constexpr std::string_view kSource =
+        "a [url=the shop]b [b]c[/b][/url] [url=https://example.com/?a=1]d[/url]";
+    const MarkupResult result = parsed(kSource);
+    CHECK(result.plain == "a b c d");
+    CHECK(result.errors.empty());
+    REQUIRE(result.links.size() == 2);
+    const auto id = [&](usize link) {
+        return kSource.substr(result.links[link].begin, result.links[link].end - result.links[link].begin);
+    };
+    CHECK(id(0) == "the shop");
+    CHECK(id(1) == "https://example.com/?a=1");
+    REQUIRE(pieces(result) == std::vector<std::string>{"b ", "c", "d"});
+    CHECK(result.runs[0].link == 1);
+    CHECK(result.runs[1].link == 1);
+    CHECK(result.runs[2].link == 2);
+
+    CHECK(parsed("[url=]a").plain == "[url=]a");
+    CHECK(parsed("[url]a").plain == "[url]a");
+    CHECK(parsed("[url=x]a[i][url=y]b").plain == "a[url=y]b");
+    CHECK(parsed("[url=x]a[/url][url=y]b").links.size() == 2);
+}
+
+namespace {
+
+// A UI of one unit per window coordinate, with texts of 10 units: a letter is 6 wide, a space 3, a line 12.5
+// high. The default element of addUiText() is 150 by 40 at the bottom left, its text at the top.
+struct LinkFixture : Fixture {
+    LinkFixture() { screen() = {.outputSize = {1280, 720}, .windowSize = {1280, 720}}; }
+
+    UiScreen& screen() { return level.world().resource<UiScreen>(); }
+
+    ecs::Entity addLinks(std::string text, f32 wrapWidth = 0.0F) {
+        const ecs::Entity entity =
+            addUiText({.text = std::move(text), .size = 10.0F, .wrapWidth = wrapWidth, .markup = true});
+        level.add<UiLinks>(entity);
+        layout();
+        return entity;
+    }
+
+    void layout() {
+        level.run(ecs::Phase::PostUpdate);
+        level.run(ecs::Phase::PostUpdate);
+    }
+
+    // A frame with the mouse at the UI point `at`; the links clicked in it are added to `clicked`.
+    void frame(Vec2 at, bool pressed = false, bool released = false) {
+        screen().mousePosition = {at.x, 720.0F - at.y};
+        screen().mousePressed = pressed;
+        screen().mouseReleased = released;
+        level.run(ecs::Phase::PreUpdate);
+        level.world().resource<ecs::Events<UiLinkClicked>>().read(
+            cursor, [this](const UiLinkClicked& event) { clicked.push_back(event.id); });
+    }
+
+    void click(Vec2 at) {
+        frame(at, true);
+        frame(at, false, true);
+    }
+
+    u32 hovered(ecs::Entity entity) { return level.world().get<UiLinks>(entity).hovered; }
+
+    ecs::EventCursor cursor;
+    std::vector<std::string> clicked;
+};
+
+using Ids = std::vector<std::string>;
+
+} // namespace
+
+TEST_CASE("UiLinks: a click on a link sends its id once, and one beside it nothing",
+          "[scene][ui][markup][links]") {
+    LinkFixture fixture;
+    // AB is at 0 to 12, the link at 15 to 42, G at 45, the second link at 51 to 57.
+    const ecs::Entity text = fixture.addLinks("AB [url=shop]CD EF[/url] G[url=inn]H[/url]");
+    fixture.click({17.0F, 35.0F});
+    CHECK(fixture.clicked == Ids{"shop"});
+    CHECK(fixture.hovered(text) == 1);
+    CHECK(fixture.level.world().resource<UiPointer>().overUi);
+    fixture.click({28.5F, 35.0F}); // the space inside the link
+    CHECK(fixture.clicked == Ids{"shop", "shop"});
+    fixture.click({54.0F, 28.0F});
+    CHECK(fixture.clicked == Ids{"shop", "shop", "inn"});
+    fixture.clicked.clear();
+
+    fixture.click({6.0F, 35.0F});  // a word
+    fixture.click({17.0F, 20.0F}); // under the line
+    fixture.click({17.0F, 45.0F}); // over the element
+    CHECK(fixture.hovered(text) == 0);
+    CHECK_FALSE(fixture.level.world().resource<UiPointer>().overUi);
+    fixture.frame({17.0F, 35.0F}, true); // pressed on one, released on the other
+    fixture.frame({54.0F, 35.0F}, false, true);
+    fixture.frame({6.0F, 35.0F}, true); // pressed beside it
+    fixture.frame({17.0F, 35.0F}, false, true);
+    CHECK(fixture.clicked.empty());
+}
+
+TEST_CASE("UiLinks: a wrapped link is clickable on each of its lines", "[scene][ui][markup][links]") {
+    LinkFixture fixture;
+    // "AB CD" and, twice as large, "EF G": 12.5 and 25 high.
+    static_cast<void>(fixture.addLinks("AB [url=x]CD [size=2]EF[/size][/url] G", 30.0F));
+    fixture.click({17.0F, 35.0F});
+    fixture.click({3.0F, 5.0F});
+    fixture.click({20.0F, 25.0F});
+    CHECK(fixture.clicked == Ids{"x", "x", "x"});
+    fixture.click({3.0F, 35.0F});  // AB
+    fixture.click({28.5F, 10.0F}); // G
+    CHECK(fixture.clicked.size() == 3);
+}
+
+TEST_CASE("UiLinks: what is over the text, a modal and markup turned off keep the click",
+          "[scene][ui][markup][links]") {
+    LinkFixture fixture;
+    ecs::World& world = fixture.level.world();
+    const ecs::Entity text = fixture.addLinks("[url=x]ABCD[/url]");
+    const ecs::Entity cover = fixture.level.spawn();
+    fixture.level.add<UiRect>(cover, UiRect::anchored({0.0F, 0.0F}, {0.0F, 0.0F}, {150.0F, 40.0F}));
+    world.get<UiRect>(cover).blocksInput = true;
+    fixture.layout();
+    fixture.click({5.0F, 35.0F});
+    CHECK(fixture.clicked.empty());
+    world.get<UiRect>(cover).layer = -1; // behind the text
+    fixture.layout();
+    fixture.click({5.0F, 35.0F});
+    CHECK(fixture.clicked.size() == 1);
+
+    const ecs::Entity dialog = fixture.level.spawn();
+    fixture.level.add<UiRect>(dialog, UiRect::anchored({1.0F, 1.0F}, {0.0F, 0.0F}, {50.0F, 50.0F}));
+    fixture.level.add<UiModal>(dialog);
+    fixture.layout();
+    fixture.click({5.0F, 35.0F});
+    CHECK(fixture.clicked.size() == 1);
+    world.get<UiRect>(dialog).visible = false;
+    fixture.layout();
+    fixture.click({5.0F, 35.0F});
+    CHECK(fixture.clicked.size() == 2);
+
+    world.get<Text>(text).markup = false;
+    fixture.click({5.0F, 35.0F});
+    CHECK(fixture.clicked.size() == 2);
+}
+
+TEST_CASE("UiLinks: the press that closes an open dropdown is not a click on a link",
+          "[scene][ui][markup][links]") {
+    LinkFixture fixture;
+    static_cast<void>(fixture.addLinks("[url=x]ABCD[/url]"));
+    const ecs::Entity field = fixture.level.spawn();
+    fixture.level.add<UiRect>(field, UiRect::anchored({1.0F, 1.0F}, {0.0F, 0.0F}, {50.0F, 20.0F}));
+    fixture.level.add<UiDropdown>(field, UiDropdown{.open = true});
+    fixture.layout();
+    fixture.click({5.0F, 35.0F});
+    CHECK_FALSE(fixture.level.world().get<UiDropdown>(field).open);
+    CHECK(fixture.clicked.empty());
+    fixture.click({5.0F, 35.0F});
+    CHECK(fixture.clicked == Ids{"x"});
+}
+
+TEST_CASE("UiLinks: the link under the mouse is drawn in the hover color", "[scene][ui][markup][links]") {
+    LinkFixture fixture;
+    const ecs::Entity text = fixture.addLinks("A[color=red][url=x]B[/url][/color][url=y]C[/url]");
+    fixture.level.world().get<UiLinks>(text).hoverColor = kBlue;
+    fixture.frame({9.0F, 35.0F});
+    CHECK(tints(fixture.extract().packet.uiSprites) == std::vector<Color>{kWhite, kBlue, kWhite});
+    fixture.frame({3.0F, 35.0F});
+    CHECK(tints(fixture.extract().packet.uiSprites) == std::vector<Color>{kWhite, kRed, kWhite});
+}
+
+TEST_CASE("UiLinks: resting on a link allocates nothing", "[scene][ui][markup][links][allocation]") {
+    LinkFixture fixture;
+    static_cast<void>(fixture.addLinks("AB [url=shop]CD EF[/url]"));
+    for (int i = 0; i < 3; ++i) {
+        fixture.frame({17.0F, 35.0F});
+    }
+    const test::AllocationCounter counter;
+    fixture.level.run(ecs::Phase::PreUpdate);
+    CHECK(counter.count() == 0);
 }

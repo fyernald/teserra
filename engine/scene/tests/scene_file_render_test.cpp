@@ -520,14 +520,14 @@ TEST_CASE("The components of sprites, particles and the interface are in the bui
           "TrailRenderer",   "UiRect",           "UiContainer",     "UiLayoutItem", "UiScroll",
           "UiButton",        "UiSlider",         "UiProgressBar",   "UiNineSlice",  "UiDropdown",
           "UiDropdownList",  "UiDropdownOption", "UiTooltip",       "UiScrollBar",  "UiTextFit",
-          "UiModal",         "UiDraggable",      "UiDropTarget"}) {
+          "UiModal",         "UiDraggable",      "UiDropTarget",    "UiLinks"}) {
         CHECK(schema.find(name) != nullptr);
     }
     // What a scene does not save, and why (docs/architecture/ecs.md#scene-files): derived or running state.
-    for (const char* name :
-         {"GlobalTransform", "Children", "UiResolved", "UiWidgetState", "UiFocus", "Tween", "Timers",
-          "UiClicked", "UiValueChanged", "UiDropdownChanged", "UiTooltipState", "UiModalDismissed",
-          "UiDragState", "UiDragStarted", "UiDropped", "UiDragCancelled", "AnimationFinished"}) {
+    for (const char* name : {"GlobalTransform", "Children", "UiResolved", "UiWidgetState", "UiFocus", "Tween",
+                             "Timers", "UiClicked", "UiValueChanged", "UiDropdownChanged", "UiTooltipState",
+                             "UiModalDismissed", "UiDragState", "UiDragStarted", "UiDropped",
+                             "UiDragCancelled", "UiLinkClicked", "UiLinkState", "AnimationFinished"}) {
         CHECK(schema.find(name) == nullptr);
     }
 }

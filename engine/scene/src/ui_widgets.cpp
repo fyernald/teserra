@@ -1049,30 +1049,121 @@ void uiScrollBarSystem(ecs::SystemContext& context) {
 
 // ---- text that sets its rect's size (#844) ---------------------------------------------------------------
 
+namespace {
+
+// The font `text` is drawn in; null while it is not ready.
+const renderer::Font* fontOf(const Text& text, const DefaultFont* fallback) {
+    const assets::Asset<renderer::Font>& asset =
+        !text.font.isNull() ? text.font : (fallback != nullptr ? fallback->font : text.font);
+    return asset.isReady() ? &asset.get() : nullptr;
+}
+
+// Fills `scratch` with what the layout of `text` needs, and gives the string to lay out: the one the
+// extraction draws, so a rect is as large as the words and a link is where they are.
+std::string_view prepareText(const renderer::Font& font, const Text& text, UiTextFitScratch& scratch) {
+    if (text.markup) {
+        parseMarkup(text.text, scratch.markup);
+    }
+    prepareTextLayout(font, text.markup ? &scratch.markup : nullptr, scratch.fonts, scratch.data,
+                      scratch.runs);
+    return text.markup ? std::string_view(scratch.markup.plain) : std::string_view(text.text);
+}
+
+renderer::TextLayoutOptions layoutOptions(const Text& text) noexcept {
+    return {
+        .size = text.size, .align = text.align, .wrapWidth = text.wrapWidth, .lineSpacing = text.lineSpacing};
+}
+
+// Whether `above`, which has the mouse on it, takes it before `entity` does: in the order of uiHitTest().
+bool covers(ecs::SystemContext& context, ecs::Entity above, ecs::Entity entity, const UiResolved& resolved) {
+    const UiResolved* const other = above.isNull() ? nullptr : context.tryGet<const UiResolved>(above);
+    if (above == entity || other == nullptr) {
+        return false;
+    }
+    if (other->layer != resolved.layer) {
+        return other->layer > resolved.layer;
+    }
+    return other->depth != resolved.depth ? other->depth > resolved.depth : above.index() > entity.index();
+}
+
+// The link of `text`, laid out in `state`, at the UI point `point`; 0 for none.
+u32 linkUnder(const renderer::Font& font, const Text& text, const UiResolved& resolved, Vec2 point,
+              UiLinkState& state) {
+    const std::string_view shown = prepareText(font, text, state.scratch);
+    if (state.scratch.markup.links.empty()) {
+        return 0;
+    }
+    renderer::layoutText(state.scratch.data, shown, layoutOptions(text), state.scratch.runs, state.layout);
+    const Vec2 local{math::inverse(resolved.visual) * Vec4{point, 0.0F, 1.0F}};
+    return linkAt(state.layout, state.scratch.markup.runs,
+                  local - uiTextOrigin(resolved.rect, text, state.layout.size));
+}
+
+} // namespace
+
+void uiLinkSystem(ecs::SystemContext& context) {
+    TESERRA_PROFILE_FUNCTION();
+    const UiScreen& screen = context.resource<const UiScreen>();
+    const DefaultFont* const fallback = context.tryResource<const DefaultFont>();
+    UiPointer& pointer = context.resource<UiPointer>();
+    UiLinkState& state = context.resource<UiLinkState>();
+    // An open list and a drag keep the mouse.
+    const bool free = openDropdown(context).isNull() && context.resource<const UiDragState>().source.isNull();
+    const ecs::Entity modal = activeModal(context);
+    ecs::Entity found{};
+    u32 foundLink = 0;
+    UiResolved foundAt;
+    for (auto [entity, links, text, resolved] : context.view<UiLinks, const Text, const UiResolved>()) {
+        links.hovered = 0;
+        const bool above = found.isNull() || resolved.layer > foundAt.layer ||
+                           (resolved.layer == foundAt.layer && resolved.depth >= foundAt.depth);
+        if (!free || !above || !text.visible || !text.markup || !isOn(context, entity, pointer.position) ||
+            !reachable(context, entity, modal) || covers(context, pointer.hovered, entity, resolved)) {
+            continue;
+        }
+        const renderer::Font* const font = fontOf(text, fallback);
+        const u32 link = font != nullptr ? linkUnder(*font, text, resolved, pointer.position, state) : 0;
+        if (link != 0) {
+            found = entity;
+            foundLink = link;
+            foundAt = resolved;
+        }
+    }
+    if (!found.isNull()) {
+        context.tryGet<UiLinks>(found)->hovered = foundLink;
+        pointer.hovered = found;
+        pointer.overUi = true;
+    }
+    if (screen.mousePressed || !free) {
+        state.pressed = found;
+        state.pressedLink = foundLink;
+    }
+    if (screen.mouseReleased) {
+        if (!found.isNull() && found == state.pressed && foundLink == state.pressedLink) {
+            const std::string_view source = context.tryGet<const Text>(found)->text;
+            parseMarkup(source, state.scratch.markup);
+            const MarkupLink& link = state.scratch.markup.links[foundLink - 1];
+            context.resource<ecs::Events<UiLinkClicked>>().send(
+                {.entity = found, .id = std::string(source.substr(link.begin, link.end - link.begin))});
+        }
+        state.pressed = {};
+        state.pressedLink = 0;
+    }
+}
+
 void uiTextFitSystem(ecs::SystemContext& context) {
     const DefaultFont* const fallback = context.tryResource<const DefaultFont>();
     UiTextFitScratch& scratch = context.resource<UiTextFitScratch>();
     for (auto [entity, fit, text, rect] : context.view<const UiTextFit, Text, UiRect>()) {
-        const assets::Asset<renderer::Font>& asset =
-            !text.font.isNull() ? text.font : (fallback != nullptr ? fallback->font : text.font);
-        if (!asset.isReady()) {
+        const renderer::Font* const font = fontOf(text, fallback);
+        if (font == nullptr) {
             continue;
         }
         if (fit.maxWidth > 0.0F) {
             text.wrapWidth = fit.maxWidth;
         }
-        // The text fit and the extraction lay out the same string, so the rect is as large as what is drawn.
-        if (text.markup) {
-            parseMarkup(text.text, scratch.markup);
-        }
-        prepareTextLayout(asset.get(), text.markup ? &scratch.markup : nullptr, scratch.fonts, scratch.data,
-                          scratch.runs);
-        rect.size = renderer::measureText(scratch.data, text.markup ? scratch.markup.plain : text.text,
-                                          {.size = text.size,
-                                           .align = text.align,
-                                           .wrapWidth = text.wrapWidth,
-                                           .lineSpacing = text.lineSpacing},
-                                          scratch.runs);
+        const std::string_view shown = prepareText(*font, text, scratch);
+        rect.size = renderer::measureText(scratch.data, shown, layoutOptions(text), scratch.runs);
     }
 }
 

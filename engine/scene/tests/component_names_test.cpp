@@ -60,7 +60,7 @@ using Saved =
                     LightOccluder2D, ecs::Disabled, UiRect, UiContainer, UiLayoutItem, UiScroll, UiButton,
                     UiSlider, UiProgressBar, UiNineSlice, UiToggle, UiToggleGroup, UiTextInput, UiTabIndex,
                     UiTabPanel, UiDropdown, UiDropdownList, UiDropdownOption, UiTooltip, UiScrollBar,
-                    UiTextFit, UiModal, UiDraggable, UiDropTarget, UiStyle>;
+                    UiTextFit, UiLinks, UiModal, UiDraggable, UiDropTarget, UiStyle>;
 
 } // namespace
 

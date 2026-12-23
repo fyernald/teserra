@@ -1,6 +1,6 @@
 # ADR-0045: Rich text, a bracket markup parsed into runs that the layout and the extraction share
 
-- **Status:** Accepted (slices 1 to 3 are in, #923, #936 and #954)
+- **Status:** Accepted (slices 1 to 3 and the links of slice 4 are in, #923, #936, #954 and #959)
 - **Date:** 2026-12-19
 - **Related:** #592 (game UI containers, text input and themes), [ADR-0031 text and MSDF fonts](0031-text-msdf-fonts.md), [ADR-0032 game UI](0032-game-ui.md), [ADR-0044 UI themes](0044-ui-themes.md), [renderer.md](../architecture/renderer.md#text), [ecs.md](../architecture/ecs.md#dialogue)
 
@@ -59,7 +59,7 @@ Tags are in square brackets, closed in the reverse order they were opened:
 
 **Slice 3, effects**, are applied at extraction, from the run's `effect`, the glyph's index in the text and the scene's time: an offset or a color per glyph, never a change of layout, so they cost one extra pass over glyphs of runs that have an effect. `AccessibilitySettings::shake` scales their motion, and reduced motion removes it (they are the engine's own effects; ADR-0037's flash limit applies to color effects, which cycle slower than three times a second).
 
-**Slice 4, images and links.** An inline image is a glyph with no atlas rect of the font: a quad from a sprite sheet region, sized by the font's size and baseline-aligned, advanced like a letter, drawn with its own texture (another batch item). A link run keeps its quads' boxes so a click on the UI text finds the run under the pointer.
+**Slice 4, images and links.** An inline image is a glyph with no atlas rect of the font: a quad from a sprite sheet region, sized by the font's size and baseline-aligned, advanced like a letter, drawn with its own texture (another batch item). A link is clickable in a UI text whose element has a `UiLinks` component: `uiLinkSystem` lays out the text under the pointer and finds the link there, so nothing is kept for the texts that are not pointed at.
 
 ### Interaction with the rest
 

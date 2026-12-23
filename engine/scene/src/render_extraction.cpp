@@ -590,6 +590,12 @@ public:
         }
     }
 
+    // Draws link `link` (MarkupRun::link, 0 for none) in `color` instead of its own.
+    void hoverLink(u32 link, const Color& color) noexcept {
+        m_hovered = link;
+        m_hoverColor = color;
+    }
+
     // The look of the text's next glyph, which is of its byte `source`. Ask once for each, in their order.
     [[nodiscard]] GlyphLook next(u32 source) noexcept {
         const u32 index = m_index++;
@@ -600,8 +606,12 @@ public:
         if (!m_runs.empty() && source >= m_runs.front().begin) {
             const MarkupRun& run = m_runs.front();
             // Under high contrast a rainbow would jump between black and white.
-            const Color tint =
-                run.effects.rainbow && !m_background ? rainbowColor(rainbowHue(index, m_seconds)) : run.color;
+            Color tint = run.color;
+            if (run.link != 0 && run.link == m_hovered) {
+                tint = m_hoverColor;
+            } else if (run.effects.rainbow && !m_background) {
+                tint = rainbowColor(rainbowHue(index, m_seconds));
+            }
             look.tint = {.r = m_text.r * tint.r,
                          .g = m_text.g * tint.g,
                          .b = m_text.b * tint.b,
@@ -623,6 +633,8 @@ private:
     f64 m_seconds;
     f32 m_motion;
     u32 m_index = 0;
+    u32 m_hovered = 0;
+    Color m_hoverColor{};
     std::optional<Color> m_background;
     std::span<const MarkupRun> m_runs;
 };
@@ -902,20 +914,19 @@ void extractUi(ecs::SystemContext& context, RenderExtraction& extraction) {
         const renderer::Font& font = asset.get();
         layoutTextInChain(extraction, font, *text);
         const renderer::TextLayout& layout = extraction.textLayout;
-        // text.pivot (top-left origin) maps that point of the block onto the same point of the rect.
-        const Vec2 anchor{resolved.rect.position.x + (text->pivot.x * resolved.rect.size.x),
-                          resolved.rect.position.y + resolved.rect.size.y -
-                              (text->pivot.y * resolved.rect.size.y)};
-        const Vec2 offset{-text->pivot.x * layout.size.x, text->pivot.y * layout.size.y};
+        const Vec2 origin = uiTextOrigin(resolved.rect, *text, layout.size);
         const f64 seconds = context.resource<const Time>().elapsedSeconds();
         // High contrast draws a color with under 7 : 1 against what is behind the text black or white.
         GlyphLooks looks(extraction, *text, seconds, accessibilityOf(context).shake,
                          highContrast ? std::optional(uiTextBackground(context, entity, clear))
                                       : std::nullopt);
+        if (const UiLinks* const links = context.tryGet<const UiLinks>(entity)) {
+            looks.hoverLink(links->hovered, links->hoverColor);
+        }
         for (const renderer::PositionedGlyph& glyph : layout.glyphs) {
             const renderer::Font& drawn = *extraction.fontChain[glyph.font];
             const GlyphLook look = looks.next(glyph.source);
-            pushUiQuad(sprites, resolved, anchor + offset + glyph.min + look.offset, glyph.max - glyph.min,
+            pushUiQuad(sprites, resolved, origin + glyph.min + look.offset, glyph.max - glyph.min,
                        {.uv = glyph.uv,
                         .tint = look.tint,
                         .texture = drawn.atlas().get().handle(),
