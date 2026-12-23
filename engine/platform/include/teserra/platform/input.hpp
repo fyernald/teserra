@@ -81,6 +81,9 @@ public:
     [[nodiscard]] bool isConnected(u32 gamepad) const;
     /// The lowest index of a connected gamepad: the player's controller in a single-player game.
     [[nodiscard]] std::optional<u32> firstGamepad() const noexcept;
+    /// The kind of controller gamepad `gamepad` is, for the button names to show (#583); Generic while it is
+    /// not connected.
+    [[nodiscard]] GamepadKind gamepadKind(u32 gamepad) const;
 
     [[nodiscard]] bool isDown(u32 gamepad, GamepadButton button) const;
     /// True if `button` went down this frame.
@@ -110,6 +113,7 @@ public:
 private:
     struct Gamepad {
         bool connected = false;
+        GamepadKind kind = GamepadKind::Generic;
         std::bitset<kGamepadButtonCount> down;
         std::bitset<kGamepadButtonCount> pressed;
         std::bitset<kGamepadButtonCount> released;
@@ -119,7 +123,7 @@ private:
 
     [[nodiscard]] const Gamepad& gamepadAt(u32 gamepad) const;
     [[nodiscard]] Gamepad& gamepadAt(u32 gamepad);
-    void setGamepadConnected(u32 gamepad, bool connected);
+    void setGamepadConnected(u32 gamepad, bool connected, GamepadKind kind);
     void setGamepadButton(u32 gamepad, GamepadButton button, bool down);
     void setKey(Key key, bool down);
     void setButton(MouseButton button, bool down);

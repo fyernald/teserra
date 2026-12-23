@@ -3,6 +3,7 @@ set(platform_test_sources
     event_queue_test.cpp
     fixed_step_accumulator_test.cpp
     frame_timer_test.cpp
+    gamepad_prompt_test.cpp
     gamepad_tracker_test.cpp
     input_actions_test.cpp
     input_test.cpp

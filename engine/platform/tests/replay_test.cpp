@@ -1,6 +1,6 @@
 // Replays (#605): the file format round-trips every input event, rejects what is not a replay (every cut of a
-// good file, a wrong version, a damaged count) without crashing, and the recorder and player hand frames over
-// in order.
+// good file, a wrong version, a damaged count) without crashing, still reads version 1, and the recorder and
+// player hand frames over in order.
 
 #include <teserra/platform/replay.hpp>
 
@@ -21,14 +21,15 @@ Replay sampleReplay() {
     replay.header = {.seed = 0x1122334455667788ULL, .game = "Lantern Rush", .engine = "0.3.5"};
     replay.frames.push_back(
         {.delta = 16'666'667ns,
-         .events = {FocusChanged{.focused = true},
-                    KeyChanged{.key = Key::Space, .down = true, .repeat = false},
-                    KeyChanged{.key = Key::W, .down = true, .repeat = true},
-                    MouseButtonChanged{.button = MouseButton::Right, .down = true},
-                    MouseMoved{.position = {640.5F, -3.25F}}, MouseScrolled{.offset = {0.0F, -2.0F}},
-                    TextEntered{.codepoint = U'ç'}, GamepadConnectionChanged{.gamepad = 1, .connected = true},
-                    GamepadButtonChanged{.gamepad = 1, .button = GamepadButton::DpadLeft, .down = true},
-                    GamepadAxisMoved{.gamepad = 1, .axis = GamepadAxis::LeftY, .value = -0.75F}}});
+         .events = {
+             FocusChanged{.focused = true}, KeyChanged{.key = Key::Space, .down = true, .repeat = false},
+             KeyChanged{.key = Key::W, .down = true, .repeat = true},
+             MouseButtonChanged{.button = MouseButton::Right, .down = true},
+             MouseMoved{.position = {640.5F, -3.25F}}, MouseScrolled{.offset = {0.0F, -2.0F}},
+             TextEntered{.codepoint = U'ç'},
+             GamepadConnectionChanged{.gamepad = 1, .connected = true, .kind = GamepadKind::PlayStation},
+             GamepadButtonChanged{.gamepad = 1, .button = GamepadButton::DpadLeft, .down = true},
+             GamepadAxisMoved{.gamepad = 1, .axis = GamepadAxis::LeftY, .value = -0.75F}}});
     replay.frames.push_back({.delta = 8'000'000ns, .events = {}});
     replay.frames.push_back(
         {.delta = 33'000'000ns, .events = {KeyChanged{.key = Key::Space, .down = false, .repeat = false}}});
@@ -62,8 +63,8 @@ TEST_CASE("Replay: the bytes are the same everywhere, little-endian after TRPL a
     const std::vector<std::byte> expected{
         b('T'), b('R'),
         b('P'), b('L'), // magic
-        b(1),   b(0),
-        b(0),   b(0), // version 1
+        b(2),   b(0),
+        b(0),   b(0), // version 2
         b(1),   b(0),
         b(0),   b(0),
         b(0),   b(0),
@@ -129,8 +130,8 @@ TEST_CASE("Replay: not a replay, another version, extra bytes and a damaged coun
         bytes[0] = std::byte{'X'};
         CHECK_FALSE(parseReplay(bytes).has_value());
     }
-    SECTION("another version") {
-        bytes[4] = std::byte{2};
+    SECTION("a newer version") {
+        bytes[4] = std::byte{3};
         const Result<Replay> parsed = parseReplay(bytes);
         REQUIRE_FALSE(parsed.has_value());
         CHECK(parsed.error().code == ErrorCode::InvalidData);
@@ -162,6 +163,34 @@ TEST_CASE("Replay: not a replay, another version, extra bytes and a damaged coun
         good[good.size() - 3] = std::byte{250};
         CHECK_FALSE(parseReplay(good).has_value());
     }
+}
+
+TEST_CASE("Replay: a version 1 file still reads, its gamepads with no kind", "[platform][replay]") {
+    Replay replay;
+    replay.header = {.seed = 1, .game = "g", .engine = "e"};
+    replay.frames.push_back({.delta = 1ns,
+                             .events = {GamepadConnectionChanged{
+                                 .gamepad = 2, .connected = true, .kind = GamepadKind::Nintendo}}});
+    std::vector<std::byte> bytes = serializeReplay(replay);
+    // Version 1 wrote the connection without the kind, its last byte.
+    bytes[4] = std::byte{1};
+    bytes.pop_back();
+
+    const Result<Replay> parsed = parseReplay(bytes);
+
+    REQUIRE(parsed.has_value());
+    CHECK(parsed->frames[0].events ==
+          std::vector<Event>{GamepadConnectionChanged{.gamepad = 2, .connected = true}});
+}
+
+TEST_CASE("Replay: a gamepad kind this build does not know is refused", "[platform][replay]") {
+    Replay replay;
+    replay.frames.push_back(
+        {.delta = 1ns, .events = {GamepadConnectionChanged{.gamepad = 0, .connected = true}}});
+    std::vector<std::byte> bytes = serializeReplay(replay);
+    bytes.back() = static_cast<std::byte>(kGamepadKindCount);
+
+    CHECK_FALSE(parseReplay(bytes).has_value());
 }
 
 TEST_CASE("Replay: the player hands the frames over in order and then stops", "[platform][replay]") {
