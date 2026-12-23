@@ -44,6 +44,7 @@ class NullDevice;
 /// The swapchain of a null device: one image, a texture of the device with RenderTarget usage.
 class NullSwapchain final : public Swapchain {
 public:
+    /// A swapchain of `device` with an image of `framebufferSize`.
     NullSwapchain(NullDevice& device, const SwapchainDesc& desc, UVec2 framebufferSize);
     ~NullSwapchain() override;
 
@@ -98,13 +99,17 @@ public:
     [[nodiscard]] const DeviceInfo& info() const noexcept override { return m_info; }
 
     [[nodiscard]] Result<BufferHandle> createBuffer(const BufferDesc& desc) override;
+    /// Creates a texture; the texels written to it are kept in CPU memory (textureData()).
     [[nodiscard]] Result<TextureHandle> createTexture(const TextureDesc& desc) override;
+    /// Creates a sampler.
     [[nodiscard]] Result<SamplerHandle> createSampler(const SamplerDesc& desc) override;
     /// Reads the .tshader blob like every backend (readShaderModuleBlob) and keeps its reflection for
     /// validation.
     [[nodiscard]] Result<ShaderModuleHandle> createShaderModule(const ShaderModuleDesc& desc) override;
+    /// Creates a bind group layout, keeping a copy of its entries sorted by binding.
     [[nodiscard]] Result<BindGroupLayoutHandle>
     createBindGroupLayout(const BindGroupLayoutDesc& desc) override;
+    /// Creates a pipeline layout, keeping a copy of the entries of its groups.
     [[nodiscard]] Result<PipelineLayoutHandle> createPipelineLayout(const PipelineLayoutDesc& desc) override;
     [[nodiscard]] Result<BindGroupHandle> createBindGroup(const BindGroupDesc& desc) override;
     /// Asserts that the shaders are alive.
@@ -118,12 +123,19 @@ public:
     /// on the fake GPU (see beginFrame()), as a Vulkan backend must: pendingDestructionCount() counts them.
     /// Null handles are ignored; stale ones assert.
     void destroy(BufferHandle handle) override;
+    /// Destroys a texture, as destroy(BufferHandle) does.
     void destroy(TextureHandle handle) override;
+    /// Destroys a sampler, as destroy(BufferHandle) does.
     void destroy(SamplerHandle handle) override;
+    /// Destroys a shader module, as destroy(BufferHandle) does.
     void destroy(ShaderModuleHandle handle) override;
+    /// Destroys a bind group layout, as destroy(BufferHandle) does.
     void destroy(BindGroupLayoutHandle handle) override;
+    /// Destroys a pipeline layout, as destroy(BufferHandle) does.
     void destroy(PipelineLayoutHandle handle) override;
+    /// Destroys a bind group, as destroy(BufferHandle) does.
     void destroy(BindGroupHandle handle) override;
+    /// Destroys a graphics pipeline, as destroy(BufferHandle) does.
     void destroy(GraphicsPipelineHandle handle) override;
     /// Destroys a compute pipeline, as the other overloads do.
     void destroy(ComputePipelineHandle handle) override;
@@ -162,6 +174,7 @@ public:
     /// near zero; the results arrive when the frame's slot is reused, as with a real GPU.
     [[nodiscard]] bool isGpuTimingSupported() const noexcept override { return true; }
     void setGpuTiming(bool enabled) override { m_gpuTiming = enabled; }
+    /// Whether GPU timing is on.
     [[nodiscard]] bool isGpuTiming() const noexcept override { return m_gpuTiming; }
     void readGpuTimings(GpuTimingVisitor visit, void* context) override { m_gpuResults.read(visit, context); }
 
@@ -183,12 +196,19 @@ public:
     /// name, shader code, vertex layouts, entries) point into copies the device owns, valid while the object
     /// lives. The entries of bind group layouts and bind groups are sorted by binding.
     [[nodiscard]] const BufferDesc* buffer(BufferHandle handle) const noexcept;
+    /// The description of a live texture, or nullptr.
     [[nodiscard]] const TextureDesc* texture(TextureHandle handle) const noexcept;
+    /// The description of a live sampler, or nullptr.
     [[nodiscard]] const SamplerDesc* sampler(SamplerHandle handle) const noexcept;
+    /// The description of a live shader module, or nullptr.
     [[nodiscard]] const ShaderModuleDesc* shaderModule(ShaderModuleHandle handle) const noexcept;
+    /// The description of a live bind group layout, or nullptr.
     [[nodiscard]] const BindGroupLayoutDesc* bindGroupLayout(BindGroupLayoutHandle handle) const noexcept;
+    /// The description of a live pipeline layout, or nullptr.
     [[nodiscard]] const PipelineLayoutDesc* pipelineLayout(PipelineLayoutHandle handle) const noexcept;
+    /// The description of a live bind group, or nullptr.
     [[nodiscard]] const BindGroupDesc* bindGroup(BindGroupHandle handle) const noexcept;
+    /// The description of a live graphics pipeline, or nullptr.
     [[nodiscard]] const GraphicsPipelineDesc* graphicsPipeline(GraphicsPipelineHandle handle) const noexcept;
     /// The description of a live compute pipeline, as the lookups above; nullptr if the handle is not alive.
     [[nodiscard]] const ComputePipelineDesc* computePipeline(ComputePipelineHandle handle) const noexcept;
@@ -198,7 +218,9 @@ public:
     /// handle is not alive.
     [[nodiscard]] const backend::StoredPipelineLayout*
     storedPipelineLayout(PipelineLayoutHandle handle) const noexcept;
+    /// What validation keeps of a bind group; nullptr if the handle is not alive.
     [[nodiscard]] const backend::StoredBindGroup* storedBindGroup(BindGroupHandle handle) const noexcept;
+    /// What validation keeps of the layout of a graphics pipeline; nullptr if the handle is not alive.
     [[nodiscard]] const backend::StoredPipelineLayout*
     storedGraphicsPipelineLayout(GraphicsPipelineHandle handle) const noexcept;
     /// What validation keeps of the layout of a compute pipeline; nullptr if the handle is not alive.

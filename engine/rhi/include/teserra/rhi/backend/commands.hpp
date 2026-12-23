@@ -70,7 +70,9 @@ inline constexpr usize kCommandAlignment = 8;
 
 /// Start of every record.
 struct CommandHeader {
+    /// The kind of the record.
     CommandType type = CommandType::EndRenderPass;
+    /// Unused, so that the header is 8 bytes; 0.
     u16 reserved = 0;
     /// Bytes of the whole record: header, payload, trailing array and padding.
     u32 size = 0;
@@ -79,82 +81,125 @@ static_assert(sizeof(CommandHeader) == kCommandAlignment);
 
 /// The records of a command stream, one per CommandList call, read in place by backends.
 struct BeginRenderPassCommand {
+    /// The record's type.
     static constexpr CommandType kType = CommandType::BeginRenderPass;
+    /// The pass to begin.
     RenderPassDesc pass;
 };
 
+/// CommandList::bindPipeline() for a graphics pipeline: the pipeline later draws use.
 struct BindPipelineCommand {
+    /// The record's type.
     static constexpr CommandType kType = CommandType::BindPipeline;
+    /// The pipeline to bind.
     GraphicsPipelineHandle pipeline;
 };
 
 /// Followed by `dynamicOffsetCount` u32 dynamic offsets.
 struct BindGroupCommand {
+    /// The record's type.
     static constexpr CommandType kType = CommandType::BindGroup;
+    /// The bind group index (the set) to bind at.
     u32 index;
+    /// The bind group to bind.
     BindGroupHandle group;
+    /// How many dynamic offsets follow the record.
     u32 dynamicOffsetCount;
 };
 
 /// Followed by `count` VertexBufferBindings for the slots from `firstSlot` on.
 struct BindVertexBuffersCommand {
+    /// The record's type.
     static constexpr CommandType kType = CommandType::BindVertexBuffers;
+    /// The first vertex buffer slot to bind.
     u32 firstSlot;
+    /// How many bindings follow the record, one per slot from `firstSlot` on.
     u32 count;
 };
 
+/// CommandList::bindIndexBuffer(): the buffer that indexed draws read.
 struct BindIndexBufferCommand {
+    /// The record's type.
     static constexpr CommandType kType = CommandType::BindIndexBuffer;
+    /// The index buffer.
     BufferHandle buffer;
+    /// Whether the indices are 16 or 32 bits.
     IndexType indexType;
+    /// The byte offset of the first index in the buffer.
     u64 offset;
 };
 
+/// CommandList::setViewport(): the viewport of later draws.
 struct SetViewportCommand {
+    /// The record's type.
     static constexpr CommandType kType = CommandType::SetViewport;
+    /// The viewport.
     Viewport viewport;
 };
 
+/// CommandList::setScissor(): the scissor rectangle of later draws.
 struct SetScissorCommand {
+    /// The record's type.
     static constexpr CommandType kType = CommandType::SetScissor;
+    /// The scissor rectangle.
     ScissorRect scissor;
 };
 
+/// CommandList::draw(): a draw of vertices.
 struct DrawCommand {
+    /// The record's type.
     static constexpr CommandType kType = CommandType::Draw;
+    /// The arguments of the draw.
     DrawArgs args;
 };
 
+/// CommandList::drawIndexed(): a draw of indexed vertices.
 struct DrawIndexedCommand {
+    /// The record's type.
     static constexpr CommandType kType = CommandType::DrawIndexed;
+    /// The arguments of the draw.
     DrawIndexedArgs args;
 };
 
+/// CommandList::copyBuffer(): a copy from one buffer to another.
 struct CopyBufferCommand {
+    /// The record's type.
     static constexpr CommandType kType = CommandType::CopyBuffer;
+    /// What to copy.
     BufferCopy copy;
 };
 
+/// CommandList::copyBufferToTexture(): a copy from a buffer to a texture.
 struct CopyBufferToTextureCommand {
+    /// The record's type.
     static constexpr CommandType kType = CommandType::CopyBufferToTexture;
+    /// What to copy.
     BufferTextureCopy copy;
 };
 
+/// CommandList::copyTextureToBuffer(): a copy from a texture to a buffer.
 struct CopyTextureToBufferCommand {
+    /// The record's type.
     static constexpr CommandType kType = CommandType::CopyTextureToBuffer;
+    /// What to copy.
     BufferTextureCopy copy;
 };
 
 /// Followed by the `labelLength` characters of the label, not null-terminated.
 struct PushDebugGroupCommand {
+    /// The record's type.
     static constexpr CommandType kType = CommandType::PushDebugGroup;
+    /// How many characters of the label follow the record.
     u32 labelLength;
 };
 
 /// Followed by the `size` bytes written to the push constants from `offset` on.
 struct PushConstantsCommand {
+    /// The record's type.
     static constexpr CommandType kType = CommandType::PushConstants;
+    /// The byte offset in the push constants where the data goes.
     u32 offset;
+    /// How many bytes of data follow the record.
     u32 size;
 };
 
@@ -227,9 +272,11 @@ concept CommandPayload = std::is_trivially_copyable_v<T> && alignof(T) <= kComma
 ///         ...
 class Command {
 public:
+    /// The record that starts at `record`, which must be the header of one.
     explicit Command(const std::byte* record) noexcept
         : m_record(record) {}
 
+    /// The kind of the record.
     [[nodiscard]] CommandType type() const noexcept { return at<CommandHeader>(0)->type; }
     /// Bytes of the record, padding included.
     [[nodiscard]] u32 size() const noexcept { return at<CommandHeader>(0)->size; }
@@ -289,30 +336,41 @@ public:
     // A forward iterator whose operator* returns a Command by value, so for pre-C++20 algorithms it is an
     // input iterator (like the iterators of std::views::iota). The names are those std::iterator_traits uses.
     // NOLINTBEGIN(readability-identifier-naming)
+    /// What kind of iterator the C++20 ranges library sees.
     using iterator_concept = std::forward_iterator_tag;
+    /// What kind of iterator pre-C++20 algorithms see.
     using iterator_category = std::input_iterator_tag;
+    /// The type an iterator gives.
     using value_type = Command;
+    /// The type of the distance between two iterators.
     using difference_type = std::ptrdiff_t;
+    /// What dereferencing gives: a Command by value.
     using reference = Command;
+    /// Unused: an iterator gives no pointers.
     using pointer = void;
     // NOLINTEND(readability-identifier-naming)
 
     CommandIterator() = default;
+    /// An iterator at the record that starts at `record`.
     explicit CommandIterator(const std::byte* record) noexcept
         : m_record(record) {}
 
+    /// The record the iterator is at.
     [[nodiscard]] Command operator*() const noexcept { return Command(m_record); }
 
+    /// Moves to the next record.
     CommandIterator& operator++() noexcept {
         m_record += Command(m_record).size();
         return *this;
     }
+    /// Moves to the next record and returns the iterator as it was.
     CommandIterator operator++(int) noexcept {
         CommandIterator previous = *this;
         ++*this;
         return previous;
     }
 
+    /// Whether both iterators are at the same record.
     friend bool operator==(CommandIterator, CommandIterator) noexcept = default;
 
 private:
@@ -323,10 +381,13 @@ private:
 class CommandRange {
 public:
     CommandRange() = default;
+    /// The records in `bytes`, which must hold whole records.
     explicit CommandRange(std::span<const std::byte> bytes) noexcept
         : m_bytes(bytes) {}
 
+    /// The first record.
     [[nodiscard]] CommandIterator begin() const noexcept { return CommandIterator(m_bytes.data()); }
+    /// One past the last record.
     [[nodiscard]] CommandIterator end() const noexcept {
         return CommandIterator(m_bytes.data() + m_bytes.size());
     }
