@@ -246,14 +246,22 @@ TEST_CASE("Lines, polygons and trails round trip; their triangles and points are
                                                 .cap = LineCap::Square,
                                                 .texture = registry.texture,
                                                 .textureMode = LineTexture::Tile,
+                                                .dash = 0.5F,
+                                                .gap = 0.25F,
+                                                .dashOffset = 0.125F,
                                                 .layer = 2});
     const ecs::Entity water = world.create();
-    world.add<PolygonRenderer>(water, PolygonRenderer{.points = {{0.0F, 0.0F}, {3.0F, 0.0F}, {0.0F, 2.0F}},
-                                                      .color = {.r = 0.0F, .g = 0.5F, .b = 1.0F, .a = 0.75F},
-                                                      .texture = registry.texture,
-                                                      .blend = renderer::SpriteBlend::Additive,
-                                                      .triangles = {0, 1, 2},
-                                                      .triangulated = {{0.0F, 0.0F}}});
+    world.add<PolygonRenderer>(water,
+                               PolygonRenderer{.points = {{0.0F, 0.0F}, {3.0F, 0.0F}, {0.0F, 2.0F}},
+                                               .color = {.r = 0.0F, .g = 0.5F, .b = 1.0F, .a = 0.75F},
+                                               .texture = registry.texture,
+                                               .blend = renderer::SpriteBlend::Additive,
+                                               .outlineWidth = 0.1F,
+                                               .outlineColor = {.r = 1.0F, .g = 1.0F, .b = 0.0F, .a = 1.0F},
+                                               .outlineJoin = LineJoin::Round,
+                                               .outlineTexture = registry.texture,
+                                               .triangles = {0, 1, 2},
+                                               .triangulated = {{0.0F, 0.0F}}});
     const ecs::Entity comet = world.create();
     world.add<TrailRenderer>(comet, TrailRenderer{.lifetime = 0.75F,
                                                   .maxPoints = 16,
@@ -282,10 +290,17 @@ TEST_CASE("Lines, polygons and trails round trip; their triangles and points are
     CHECK(line.textureMode == LineTexture::Tile);
     CHECK(line.texture == registry.texture);
     CHECK(line.layer == 2);
+    CHECK(line.dash == 0.5F);
+    CHECK(line.gap == 0.25F);
+    CHECK(line.dashOffset == 0.125F);
     const PolygonRenderer& polygon = loaded.get<PolygonRenderer>(load.entities[1]);
     CHECK(polygon.points.size() == 3);
     CHECK(polygon.color.b == 1.0F);
     CHECK(polygon.blend == renderer::SpriteBlend::Additive);
+    CHECK(polygon.outlineWidth == 0.1F);
+    CHECK(polygon.outlineColor.g == 1.0F);
+    CHECK(polygon.outlineJoin == LineJoin::Round);
+    CHECK(polygon.outlineTexture == registry.texture);
     CHECK(polygon.triangles.empty());
     CHECK(polygon.triangulated.empty());
     const TrailRenderer& trail = loaded.get<TrailRenderer>(load.entities[2]);

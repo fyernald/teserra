@@ -7,6 +7,8 @@
 #include <teserra/ecs/system_context.hpp>
 #include <teserra/scene/time.hpp>
 
+#include <memory>
+#include <string>
 #include <utility>
 
 namespace teserra::scene {
@@ -59,6 +61,17 @@ u32 firstTransition(const StateMachineDef& def, u32 state, const StateContext& c
 }
 
 } // namespace
+
+void StateMachine::setDefinition(std::shared_ptr<const StateMachineDef> def) {
+    const std::string current(stateName());
+    m_def = std::move(def);
+    const u32 kept = current.empty() || m_def == nullptr ? kAnyState : m_def->find(current);
+    m_state = kept;
+    m_next = kept == kAnyState ? 0 : kAnyState;
+    if (kept == kAnyState) {
+        m_time = 0.0F;
+    }
+}
 
 void stateMachineSystem(ecs::SystemContext& context) {
     TESERRA_PROFILE_FUNCTION();

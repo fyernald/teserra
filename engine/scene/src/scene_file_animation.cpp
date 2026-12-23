@@ -1,11 +1,13 @@
 // The scene file codecs of the animation components (#866): an AnimationPlayer saves the clip file it plays
 // by its asset path and its clock, an Animator the animator file by its asset path and its parameters. What
-// the systems make of them (the clip and the definition they read, the state, the fade) is not saved. Only
-// in a build with the assets module.
+// the systems make of them (the clip and the definition they read, the state, the fade) is not saved. State
+// machines (#606) the same way: a StateMachineSource saves its file by path, and a StateMachine is saved
+// empty, so the entity has one for the file's definition. Only in a build with the assets module.
 
 #include <teserra/scene/animator.hpp>
 #include <teserra/scene/property_animation.hpp>
 #include <teserra/scene/scene_file.hpp>
+#include <teserra/scene/state_machine_file.hpp>
 
 #include "scene_file_detail.hpp"
 #include "scene_file_members.hpp"
@@ -67,9 +69,41 @@ struct SceneCodec<Animator> {
     }
 };
 
+// A state machine is made from its source's file, so it saves nothing of its own: its definition, state and
+// time are what the systems make again.
+template <>
+struct SceneCodec<StateMachine> {
+    static void write(JsonWriter& /*json*/, const StateMachine& /*value*/, const StateMachine& /*defaults*/,
+                      const SceneWriteContext& /*context*/) {}
+
+    static SceneMember read(std::string_view /*member*/, const JsonValue& /*value*/, StateMachine& /*target*/,
+                            const SceneReadContext& /*context*/) {
+        return SceneMember::Unknown;
+    }
+};
+
+// The file of a state machine; which version of it was read is the system's.
+template <>
+struct SceneCodec<StateMachineSource> {
+    static void write(JsonWriter& json, const StateMachineSource& value,
+                      const StateMachineSource& /*defaults*/, const SceneWriteContext& context) {
+        putAsset(json, "file", value.file, context);
+    }
+
+    static SceneMember read(std::string_view member, const JsonValue& value, StateMachineSource& target,
+                            const SceneReadContext& context) {
+        if (member == "file") {
+            return getAsset(value, target.file, context);
+        }
+        return SceneMember::Unknown;
+    }
+};
+
 void registerAnimationSceneComponents(SceneSchema& schema) {
     schema.add<AnimationPlayer>();
     schema.add<Animator>();
+    schema.add<StateMachine>();
+    schema.add<StateMachineSource>();
 }
 
 } // namespace teserra::scene
