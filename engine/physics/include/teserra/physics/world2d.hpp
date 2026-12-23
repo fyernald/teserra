@@ -18,9 +18,14 @@
 #include <teserra/core/result.hpp>
 #include <teserra/core/types.hpp>
 
+#include <memory>
 #include <span>
 #include <variant>
 #include <vector>
+
+namespace teserra {
+class JobSystem;
+}
 
 namespace teserra::physics {
 
@@ -195,6 +200,10 @@ struct WorldDef {
     /// How many times a step solves the contacts: more keeps tall stacks and long ropes stiffer and costs
     /// more.
     u32 subSteps = 4;
+    /// Shares the work of steps with many bodies among its workers, with the same result; null steps on the
+    /// calling thread. It has to outlive the world. If it gets more workers after the world was created,
+    /// steps stay on the calling thread.
+    JobSystem* jobs = nullptr;
 };
 
 /// What a world holds.
@@ -297,11 +306,13 @@ public:
     void setAwake(BodyHandle body, bool awake) noexcept;
 
 private:
-    World2D(u32 world, u32 subSteps) noexcept
-        : m_world(world), m_subSteps(subSteps) {}
+    struct Tasks;
+
+    World2D(u32 world, u32 subSteps, std::unique_ptr<Tasks> tasks) noexcept;
 
     u32 m_world = 0; // the solver's id; 0 after a move
     u32 m_subSteps = 4;
+    std::unique_ptr<Tasks> m_tasks; // null without workers; the solver points at it
     std::vector<BodyMove> m_moves;
 };
 

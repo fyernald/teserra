@@ -13,6 +13,11 @@ target_link_libraries(teserra_core_bench PRIVATE teserra_core Catch2::Catch2With
 target_compile_features(teserra_core_bench PRIVATE cxx_std_20)
 teserra_set_warnings(teserra_core_bench)
 
+add_executable(teserra_physics_bench physics/world2d_bench.cpp)
+target_link_libraries(teserra_physics_bench PRIVATE teserra_physics Catch2::Catch2WithMain)
+target_compile_features(teserra_physics_bench PRIVATE cxx_std_20)
+teserra_set_warnings(teserra_physics_bench)
+
 # The sprite batcher's CPU work (#138): the renderer alone, no GPU or window.
 if(TARGET teserra_renderer)
     add_executable(teserra_sprite_bench renderer/sprite_batcher_bench.cpp)
