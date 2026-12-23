@@ -1,8 +1,8 @@
 // The scene file codecs of the animation components (#866): an AnimationPlayer saves the clip file it plays
 // by its asset path and its clock, an Animator the animator file by its asset path and its parameters. What
 // the systems make of them (the clip and the definition they read, the state, the fade) is not saved. State
-// machines (#606) the same way: a StateMachineSource saves its file by path, and a StateMachine is saved
-// empty, so the entity has one for the file's definition. Only in a build with the assets module.
+// machines (#606): a StateMachineSource saves its file by path, and a StateMachine the name of the state it
+// is in, which it enters again once it has the file's definition. Only in a build with the assets module.
 
 #include <teserra/scene/animator.hpp>
 #include <teserra/scene/property_animation.hpp>
@@ -104,16 +104,30 @@ struct SceneCodec<Animator> {
     }
 };
 
-// A state machine is made from its source's file, so it saves nothing of its own: its definition, state and
-// time are what the systems make again.
+// A state machine is made from its source's file (or the game's code), so it saves only the name of the state
+// it is in: a loaded machine enters that state, through its onEnter, once it has a definition with it. The
+// time in the state is not saved.
 template <>
 struct SceneCodec<StateMachine> {
-    static void write(JsonWriter& /*json*/, const StateMachine& /*value*/, const StateMachine& /*defaults*/,
-                      const SceneWriteContext& /*context*/) {}
+    static void write(JsonWriter& json, const StateMachine& value, const StateMachine& /*defaults*/,
+                      const SceneWriteContext& /*context*/) {
+        const std::string_view state = value.state() != kAnyState ? value.stateName() : value.pendingState();
+        if (!state.empty()) {
+            json.key("state").string(state);
+        }
+    }
 
-    static SceneMember read(std::string_view /*member*/, const JsonValue& /*value*/, StateMachine& /*target*/,
+    static SceneMember read(std::string_view member, const JsonValue& value, StateMachine& target,
                             const SceneReadContext& /*context*/) {
-        return SceneMember::Unknown;
+        if (member != "state") {
+            return SceneMember::Unknown;
+        }
+        const std::optional<std::string_view> state = value.asString();
+        if (!state || state->empty()) {
+            return SceneMember::Bad;
+        }
+        target.resumeIn(*state);
+        return SceneMember::Read;
     }
 };
 
