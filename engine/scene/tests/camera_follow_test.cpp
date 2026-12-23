@@ -5,6 +5,7 @@
 
 #include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/scene.hpp>
+#include <teserra/scene/step_motion.hpp>
 #include <teserra/scene/transform.hpp>
 
 #include <catch2/catch_approx.hpp>
@@ -197,4 +198,14 @@ TEST_CASE("Camera follow: a child target is followed by its world position", "[s
     runFrames(level, 3, 0.016F); // the world transform exists from the first pass
 
     CHECK(level.world().get<Transform>(camera).position2D() == Vec2{12.0F, 3.0F});
+}
+
+TEST_CASE("CameraFollow: follows a body where it is drawn", "[scene][camera][physics]") {
+    Scene scene("follow");
+    const ecs::Entity target = addTarget(scene, {2.0F, 0.0F});
+    scene.add<StepMotion2D>(target, StepMotion2D{.fromPosition = {1.0F, 0.0F}, .toPosition = {2.0F, 0.0F}});
+    const ecs::Entity camera = addFollower(scene, target);
+    scene.time().setFixedStepFraction(0.25F);
+    runFrames(scene, 1, 0.02F);
+    CHECK(scene.world().get<Transform>(camera).position2D() == Vec2{1.25F, 0.0F});
 }

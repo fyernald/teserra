@@ -105,8 +105,10 @@ struct TransformHierarchyScratch {
 ///   exists after PostUpdate's sync point and is correct for Extract.
 /// - An entity whose parent (or any ancestor) is no longer alive is destroyed through commands: destroying a
 ///   parent destroys its subtree at the next PostUpdate.
+/// - An entity with a StepMotion2D is put between the last two fixed steps, by Time::fixedStepFraction().
 /// - Children components follow the Parent components.
-/// Reads Transform and Parent; writes GlobalTransform, Children and the TransformHierarchyScratch resource.
+/// Reads Transform, Parent, StepMotion2D and Time; writes GlobalTransform, Children and the
+/// TransformHierarchyScratch resource.
 void transformSystem(ecs::SystemContext& context);
 
 /// What transformSystem() does, directly on a World outside a Schedule, e.g. in tools and tests: new

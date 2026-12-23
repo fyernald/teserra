@@ -8,11 +8,13 @@
 #include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/state_hash.hpp>
+#include <teserra/scene/step_motion.hpp>
 #include <teserra/scene/transform.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
 #include <numbers>
 #include <vector>
 
@@ -364,6 +366,103 @@ TEST_CASE("Physics: a reset scene starts without bodies and keeps its gravity", 
     const ecs::Entity crate = addCrate(scene, {0.0F, 5.0F});
     run(scene, 60);
     CHECK(positionOf(scene, crate).y == Approx(4.5F).margin(0.02));
+}
+
+TEST_CASE("Physics: a body is drawn between the last two steps", "[scene][physics]") {
+    Scene scene("level");
+    const ecs::Entity crate = addCrate(
+        scene, {0.0F, 0.0F}, {.linearVelocity = {6.0F, 0.0F}, .angularVelocity = 3.0F, .gravityScale = 0.0F});
+    const ecs::Entity lamp = addChild(scene, crate, Transform{.position = {0.0F, 1.0F, 0.0F}});
+    ecs::World& world = scene.world();
+    const auto draw = [&](f32 fraction) {
+        world.resource<Time>().setFixedStepFraction(fraction);
+        scene.run(ecs::Phase::PostUpdate);
+        return worldPositionOf(scene, crate);
+    };
+    run(scene, 1);
+    // From the first step on: 0.1 m a step.
+    CHECK(draw(0.0F).x == Approx(0.0F).margin(1e-5));
+    CHECK(draw(0.25F).x == Approx(0.025F));
+    CHECK(draw(1.0F).x == Approx(0.1F));
+    run(scene, 1);
+    CHECK(draw(0.5F).x == Approx(0.15F));
+    CHECK(positionOf(scene, crate).x == Approx(0.2F)); // where it is did not change
+    const Transform drawn = Transform::fromMatrix(world.get<GlobalTransform>(crate).matrix);
+    CHECK(drawn.rotation2D() == Approx(1.5F * 3.0F * kStep).margin(1e-4));
+    // What hangs on it goes with it.
+    CHECK(worldPositionOf(scene, lamp).x == Approx(0.15F - std::sin(1.5F * 3.0F * kStep)).margin(1e-4));
+
+    SECTION("it does not smear when it is put elsewhere") {
+        world.get<Transform>(crate).setPosition2D({50.0F, 0.0F});
+        CHECK(draw(0.5F) == Vec2{50.0F, 0.0F});
+        run(scene, 1);
+        CHECK(draw(0.5F).x == Approx(50.05F));
+    }
+    SECTION("z and scale are its own") {
+        world.get<Transform>(crate).position.z = 4.0F;
+        world.get<Transform>(crate).setScale2D(Vec2{2.0F});
+        CHECK(draw(0.5F).x == Approx(0.15F));
+        const GlobalTransform& global = world.get<GlobalTransform>(crate);
+        CHECK(global.translation().z == 4.0F);
+        CHECK(math::length(Vec3{global.matrix[0]}) == Approx(2.0F));
+    }
+    SECTION("it stays where it stopped") {
+        world.get<RigidBody2D>(crate).linearVelocity = Vec2{0.0F};
+        world.get<RigidBody2D>(crate).angularVelocity = 0.0F;
+        run(scene, 120);
+        REQUIRE(bodiesOf(scene).world()->stats().awakeBodies == 0);
+        CHECK(draw(0.0F) == positionOf(scene, crate));
+        CHECK(draw(0.5F) == positionOf(scene, crate));
+    }
+    SECTION("off, it is where the last step put it") {
+        world.get<RigidBody2D>(crate).interpolate = false;
+        run(scene, 1);
+        CHECK_FALSE(world.has<StepMotion2D>(crate));
+        CHECK(draw(0.5F) == positionOf(scene, crate));
+        world.get<RigidBody2D>(crate).interpolate = true;
+        run(scene, 1);
+        CHECK(draw(0.5F).x == Approx(0.35F));
+    }
+    SECTION("without a body it is where it was left") {
+        world.remove<RigidBody2D>(crate);
+        run(scene, 1);
+        CHECK_FALSE(world.has<StepMotion2D>(crate));
+        CHECK(draw(0.5F) == positionOf(scene, crate));
+    }
+}
+
+TEST_CASE("Physics: smooth drawing does not change the simulation", "[scene][physics][determinism]") {
+    const auto play = [](bool interpolate) {
+        Scene scene("level");
+        static_cast<void>(addGround(scene));
+        for (u32 index = 0; index < 20; ++index) {
+            const f32 step = static_cast<f32>(index);
+            static_cast<void>(addCrate(scene, {step * 0.2F, 1.0F + (step * 1.1F)},
+                                       {.angularVelocity = step * 0.1F, .interpolate = interpolate}));
+        }
+        const StateHasher hasher = StateHasher::builtIn();
+        std::vector<u64> hashes;
+        for (u32 frame = 0; frame < 120; ++frame) {
+            scene.world().resource<Time>().setFixedStepFraction(static_cast<f32>(frame % 5) * 0.2F);
+            run(scene, 1);
+            hasher.hash(scene.world(), hashes);
+        }
+        return hashes;
+    };
+    CHECK(play(true) == play(false));
+}
+
+TEST_CASE("drawnTransform: turns the shorter way", "[scene][physics]") {
+    Transform from;
+    from.setRotation2D(math::radians(170.0F));
+    Transform to;
+    to.setRotation2D(math::radians(-170.0F)); // 20 degrees further
+    StepMotion2D motion{.fromRotation = from.rotation, .toRotation = to.rotation};
+    CHECK(std::abs(drawnTransform(to, motion, 0.5F).rotation2D()) == Approx(kPi));
+    CHECK(drawnTransform(to, motion, 0.0F).rotation2D() == Approx(math::radians(170.0F)));
+    CHECK(drawnTransform(to, motion, 1.0F).rotation == to.rotation);
+    motion.toRotation = from.rotation; // it was turned since
+    CHECK(drawnTransform(to, motion, 0.5F).rotation == to.rotation);
 }
 
 TEST_CASE("Physics: the same scene repeats on any number of workers", "[scene][physics][determinism]") {

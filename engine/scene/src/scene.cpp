@@ -17,6 +17,7 @@
 #include <teserra/scene/scene_fade.hpp>
 #include <teserra/scene/scene_manager.hpp>
 #include <teserra/scene/state_machine.hpp>
+#include <teserra/scene/step_motion.hpp>
 #if TESERRA_HAS_ASSETS
 #include <teserra/scene/animator.hpp>
 #include <teserra/scene/animator_file.hpp>
@@ -73,6 +74,8 @@ Scene::Scene(std::string name)
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kTransformSystemName), transformSystem)
         .reads<Transform>()
         .reads<Parent>()
+        .reads<StepMotion2D>()
+        .readsResource<Time>()
         .writes<GlobalTransform>()
         .writes<Children>()
         .writesResource<TransformHierarchyScratch>();
@@ -80,6 +83,7 @@ Scene::Scene(std::string name)
     m_schedule.add(ecs::Phase::FixedUpdate, std::string(kPhysicsSystemName), physicsSystem)
         .writes<Transform>()
         .writes<RigidBody2D>()
+        .writes<StepMotion2D>()
         .reads<Collider2D>()
         .reads<Parent>()
         .readsResource<Time>()
@@ -178,6 +182,7 @@ Scene::Scene(std::string name)
         .reads<CameraTransition>()
         .reads<CameraBlend>()
         .writes<Transform>()
+        .reads<StepMotion2D>()
         .reads<GlobalTransform>()
         .reads<Parent>()
         .readsResource<Time>()
