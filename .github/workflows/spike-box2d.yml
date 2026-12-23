@@ -35,9 +35,6 @@ jobs:
             echo "RESULT $1: ${first:-same}; fused: $(objdump -d build/$1/box2d_spike | grep -c -E 'vfn?m(add|sub)')"
           }
           O="-O3 -DNDEBUG"
-          run neither "" "$O" "$O"
-          run box2d-only "" "$O -ffp-contract=off" "$O"
-          run cxx-only "" "$O" "$O -ffp-contract=off"
-          run both "" "$O -ffp-contract=off" "$O -ffp-contract=off"
-          run baseline "" "$O -march=x86-64" "$O -march=x86-64"
-          run gcc13 -13 "$O" "$O"
+          run engine-flag "" "$O" "$O"
+          run engine-flag-O2 "" "-O2 -DNDEBUG" "-O2 -DNDEBUG"
+          run engine-flag-gcc16 -16 "$O" "$O"
