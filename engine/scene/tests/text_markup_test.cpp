@@ -520,6 +520,14 @@ TEST_CASE("parseMarkup: effects nest with each other and with the other tags", "
     CHECK(result.runs[2].effects.rainbow);
 }
 
+TEST_CASE("markupTags: the valid tags as written, in order", "[scene][text][markup]") {
+    std::vector<std::string_view> tags{"old"};
+    markupTags("[b]a[color=#ff0000]\u00e9[/color][oops][[i][/b][/b][size=2]", tags);
+    CHECK(tags == std::vector<std::string_view>{"b", "color=#ff0000", "/color", "/b", "size=2"});
+    markupTags("none", tags);
+    CHECK(tags.empty());
+}
+
 TEST_CASE("Text: effects move glyphs of their run a little, with the time",
           "[scene][text][markup][effects]") {
     Fixture fixture;
