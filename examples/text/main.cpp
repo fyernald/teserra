@@ -1,6 +1,7 @@
 // Text (#381, ADR-0031): the engine's default font, an MSDF atlas compiled at build time, drawn by Text
-// components. Sizes from small to large, alignment, word wrap, an outline, a counter that changes every
-// frame, and a camera that zooms in and out to show that the glyphs stay sharp at any scale.
+// components. Sizes from small to large, alignment, word wrap, words colored and sized by markup, an outline,
+// a counter that changes every frame, and a camera that zooms in and out to show that the glyphs stay sharp
+// at any scale.
 //
 //   Space            pause or resume the zoom
 //   O                turn the outline of the default font on or off
@@ -94,6 +95,12 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
                  .color = {.r = 0.7F, .g = 0.85F, .b = 1.0F, .a = 1.0F},
                  .align = TextAlign::Center,
                  .wrapWidth = 3.5F});
+    addText(level, {-8.0F, -2.2F, 0.0F},
+            Text{.text =
+                     "Markup: [color=gold]gold[/color], [color=#ff6040]any "
+                     "[color=cyan]nested[/color] hex[/color], [size=1.6]sizes[/size], and [[ is a bracket.",
+                 .size = 0.4F,
+                 .markup = true});
     const Entity counter =
         addText(level, {-8.0F, -4.0F, 0.0F}, Text{.text = "Frame:", .size = 0.35F, .layer = 10});
     level.add<Counter>(counter);

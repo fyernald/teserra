@@ -41,13 +41,15 @@ void chord(test::HeadlessPlatform& platform, u64 poll, platform::Key modifier, p
 }
 
 struct Game {
-    Game() {
+    // `handheldUiScale` is AppConfig's: 1 keeps one pixel per UI unit on a Steam Deck too.
+    explicit Game(f32 handheldUiScale = 1.0F) {
         auto platform = std::make_unique<test::HeadlessPlatform>();
         platform->setFrameTimes({std::chrono::milliseconds{50}});
         headless = platform.get();
         app = std::make_unique<App>(AppConfig{.title = "Text input test",
                                               .backend = rhi::Backend::Null,
                                               .maxFrames = 40,
+                                              .services = {.handheldUiScale = handheldUiScale},
                                               .crashReports = false},
                                     std::move(platform));
         REQUIRE(app->isInitialized());
@@ -157,4 +159,25 @@ TEST_CASE("App: a text field on a desktop with a keyboard asks for no on-screen 
     }}));
     CHECK(std::ranges::none_of(desktop.calls(),
                                [](const std::string& call) { return call.starts_with("showTextInput"); }));
+}
+
+TEST_CASE("App: on a Steam Deck every scene's UI is larger by the handheld scale", "[engine][app][ui]") {
+    Game game(1.5F);
+    auto owned = std::make_unique<platform::FakeServices>();
+    platform::FakeServices& deck = *owned;
+    game.app->services().add(std::move(owned));
+    f32 onDesktop = 0.0F;
+    f32 onDeck = 0.0F;
+    static_cast<void>(game.app->run({.update = [&](App& self, f32) {
+        const UiSettings& ui = game.level->world().resource<UiSettings>();
+        if (self.frameCount() == 2) {
+            onDesktop = ui.deviceScale;
+            deck.setDeviceKind(platform::DeviceKind::SteamDeck);
+        }
+        if (self.frameCount() == 4) {
+            onDeck = ui.deviceScale;
+        }
+    }}));
+    CHECK(onDesktop == 1.0F);
+    CHECK(onDeck == 1.5F);
 }

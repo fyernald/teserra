@@ -7,6 +7,7 @@
 #include <teserra/renderer/assets.hpp>
 #include <teserra/renderer/camera.hpp>
 #include <teserra/rhi_null/null_device.hpp>
+#include <teserra/scene/lights.hpp>
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/scene_file.hpp>
@@ -143,6 +144,7 @@ TEST_CASE("A sprite is written with its texture's path, and loaded again through
     world.add<Transform>(entity);
     SpriteRenderer sprite;
     sprite.texture = registry.texture;
+    sprite.normalMap = registry.texture;
     sprite.uv = {.min = {0.0F, 0.5F}, .max = {0.5F, 1.0F}};
     sprite.size = {2.0F, 1.0F};
     sprite.tint = {.r = 1.0F, .g = 0.5F, .b = 0.25F, .a = 0.75F};
@@ -155,6 +157,7 @@ TEST_CASE("A sprite is written with its texture's path, and loaded again through
 
     const std::string saved = write(world, countingIds(&registry.assets));
     CHECK(saved.find("\"texture\": \"game://hero\"") != std::string::npos);
+    CHECK(saved.find("\"normalMap\": \"game://hero\"") != std::string::npos);
     CHECK(saved.find("\"blend\": \"Additive\"") != std::string::npos);
 
     ecs::World loaded;
@@ -162,6 +165,7 @@ TEST_CASE("A sprite is written with its texture's path, and loaded again through
     CHECK(load.skippedMembers == 0);
     const SpriteRenderer& back = loaded.get<SpriteRenderer>(only(loaded));
     CHECK(back.texture == registry.texture); // the asset that the registry has under that path
+    CHECK(back.normalMap == registry.texture);
     CHECK(back.uv == sprite.uv);
     CHECK(back.size == sprite.size);
     CHECK(back.tint.a == 0.75F);
@@ -171,6 +175,60 @@ TEST_CASE("A sprite is written with its texture's path, and loaded again through
     CHECK(back.emissive);
     CHECK_FALSE(back.visible);
     CHECK(write(loaded, countingIds(&registry.assets)) == saved);
+}
+
+TEST_CASE("A light occluder's outline round trips, open or closed", "[scene][scene_file][render][shadows]") {
+    ecs::World world;
+    const ecs::Entity wall = world.create();
+    world.add<LightOccluder2D>(wall,
+                               LightOccluder2D{.points = {{0.0F, 0.0F}, {3.0F, 0.5F}}, .closed = false});
+    const ecs::Entity hidden = world.create();
+    world.add<LightOccluder2D>(
+        hidden, LightOccluder2D{.points = {{0.0F, 0.0F}, {1.0F, 0.0F}, {1.0F, 1.0F}}, .visible = false});
+
+    const std::string saved = write(world);
+    CHECK(saved.find("\"LightOccluder2D\"") != std::string::npos);
+    ecs::World loaded;
+    const SceneLoad load = read(loaded, saved);
+    CHECK(load.skippedMembers == 0);
+    usize seen = 0;
+    loaded.forEachEntity([&](ecs::Entity entity) {
+        const LightOccluder2D& occluder = loaded.get<LightOccluder2D>(entity);
+        if (occluder.points.size() == 2) {
+            CHECK(occluder.points[1] == Vec2{3.0F, 0.5F});
+            CHECK_FALSE(occluder.closed);
+            CHECK(occluder.visible);
+        } else {
+            CHECK(occluder.points.size() == 3);
+            CHECK(occluder.closed);
+            CHECK_FALSE(occluder.visible);
+        }
+        ++seen;
+    });
+    CHECK(seen == 2);
+    CHECK(write(loaded) == saved);
+}
+
+TEST_CASE("A sprite's deformation round trips with its grid and offsets",
+          "[scene][scene_file][render][deform]") {
+    ecs::World world;
+    const ecs::Entity flag = world.create();
+    SpriteDeform deform{.columns = 3, .rows = 1};
+    deform.offset(3, 0) = {0.25F, -0.5F};
+    world.add<SpriteDeform>(flag, deform);
+
+    const std::string saved = write(world);
+    CHECK(saved.find("\"columns\": 3") != std::string::npos);
+    ecs::World loaded;
+    const SceneLoad load = read(loaded, saved);
+    CHECK(load.skippedMembers == 0);
+    const SpriteDeform& back = loaded.get<SpriteDeform>(only(loaded));
+    CHECK(back.columns == 3);
+    CHECK(back.rows == 1);
+    REQUIRE(back.offsets.size() == 8);
+    CHECK(back.offsets[3] == Vec2{0.25F, -0.5F});
+    CHECK(back.offsets[0] == Vec2{0.0F});
+    CHECK(write(loaded) == saved);
 }
 
 TEST_CASE("Lines, polygons and trails round trip; their triangles and points are made again",
@@ -362,6 +420,7 @@ TEST_CASE("A text round trips with its string, color and alignment", "[scene][sc
     text.wrapWidth = 12.0F;
     text.pivot = {0.5F, 0.5F};
     text.layer = 100;
+    text.markup = true;
     world.add<Text>(world.create(), text);
     const std::string saved = write(world);
     CHECK(saved.find("\"align\": \"Center\"") != std::string::npos);
@@ -376,6 +435,7 @@ TEST_CASE("A text round trips with its string, color and alignment", "[scene][sc
     CHECK(back.wrapWidth == 12.0F);
     CHECK(back.pivot == Vec2{0.5F});
     CHECK(back.layer == 100);
+    CHECK(back.markup);
     CHECK(write(loaded) == saved);
 }
 
