@@ -19,7 +19,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <memory>
 #include <numbers>
@@ -202,6 +204,44 @@ TEST_CASE("appendStroke: repeated points are skipped, and too few points append 
     CHECK(*std::ranges::max_element(indices) == 3); // counted from the mesh's first vertex
 }
 
+TEST_CASE("appendDashedStroke: dashes of a pattern, each a stroke of its own with the stroke's U",
+          "[scene][shapes][dashes]") {
+    const std::vector<StrokePoint> line{point({0.0F, 0.0F}, 1.0F, 0.0F), point({10.0F, 0.0F}, 1.0F, 1.0F)};
+    std::vector<StrokePoint> scratch;
+    const auto dashed = [&](DashPattern pattern, std::span<const StrokePoint> points) {
+        Mesh mesh({}, {});
+        appendDashedStroke(points, {}, pattern, 0.0F, 0, mesh.vertices, mesh.indices, scratch);
+        return mesh;
+    };
+
+    // 2 on, 1 off over 10: dashes at 0, 3, 6 and 9, the last cut at the end.
+    const Mesh plain = dashed({.dash = 2.0F, .gap = 1.0F}, line);
+    CHECK(plain.vertices.size() == 16);
+    CHECK(plain.indices.size() == 24);
+    CHECK(plain.area() == Approx(7.0F));
+    CHECK(plain.at(4).x == Approx(3.0F));
+    CHECK(plain.vertices[4].uv.x == Approx(0.3F)); // the line's U where the dash starts
+
+    // An offset moves the pattern along: dashes at 1, 4 and 7. A negative one, or one past the pattern,
+    // gives the same as the offset it equals.
+    const Mesh moved = dashed({.dash = 2.0F, .gap = 1.0F, .offset = 1.0F}, line);
+    CHECK(moved.vertices.size() == 12);
+    CHECK(moved.at(0).x == Approx(1.0F));
+    CHECK(dashed({.dash = 2.0F, .gap = 1.0F, .offset = -2.0F}, line).vertices.size() == 12);
+    CHECK(dashed({.dash = 2.0F, .gap = 1.0F, .offset = 7.0F}, line).at(0).x == Approx(1.0F));
+
+    // A dash goes round a corner with the stroke's join: 3 of an L of 2 and 2, a mitered quarter turn.
+    const std::vector<StrokePoint> corner{point({0.0F, 0.0F}), point({2.0F, 0.0F}), point({2.0F, 2.0F})};
+    const Mesh bent = dashed({.dash = 3.0F, .gap = 2.0F}, corner);
+    CHECK(bent.area() == Approx(3.0F));
+    CHECK(bent.reach({2.0F, 1.0F}) < 2.6F);
+
+    // No gap, no dash, or too many dashes: the stroke whole.
+    CHECK(dashed({.dash = 2.0F}, line).vertices.size() == 4);
+    CHECK(dashed({.gap = 2.0F}, line).vertices.size() == 4);
+    CHECK(dashed({.dash = 0.001F, .gap = 0.001F}, line).vertices.size() == 4);
+}
+
 TEST_CASE("LineRenderer: a mesh of the sprite pass in the entity's space, with its width and colors along",
           "[scene][shapes]") {
     Fixture fixture;
@@ -302,6 +342,54 @@ TEST_CASE("PolygonRenderer: the outline's triangles, made again when it changes,
     CHECK(polygon.triangles.empty());
 }
 
+TEST_CASE("LineRenderer and PolygonRenderer: a dashed line, and an outline drawn over the fill",
+          "[scene][shapes][dashes]") {
+    Fixture fixture;
+    Scene scene{"shapes"};
+    addCamera(scene);
+    const ecs::Entity fence = scene.spawn();
+    scene.add<Transform>(fence);
+    scene.add<LineRenderer>(fence, LineRenderer{.points = {{0.0F, 0.0F}, {4.0F, 0.0F}},
+                                                .texture = fixture.white,
+                                                .dash = 1.0F,
+                                                .gap = 1.0F});
+    const ecs::Entity tile = scene.spawn();
+    scene.add<Transform>(tile, Transform{.position = {-5.0F, 0.0F, 0.0F}});
+    constexpr std::array kRed{std::byte{255}, std::byte{0}, std::byte{0}, std::byte{255}};
+    const assets::Asset<renderer::Texture> border = fixture.registry.load<renderer::Texture>(
+        "test://border", [&] { return renderer::Texture::create(*fixture.device, {1, 1}, kRed); });
+    scene.add<PolygonRenderer>(
+        tile, PolygonRenderer{.points = {{0.0F, 0.0F}, {2.0F, 0.0F}, {2.0F, 2.0F}, {0.0F, 2.0F}},
+                              .texture = fixture.white,
+                              .layer = 1,
+                              .outlineWidth = 0.25F,
+                              .outlineColor = {.r = 1.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F}});
+
+    const RenderExtraction& extraction = frame(scene);
+
+    // The line's two dashes are one mesh; the polygon is its fill, then its outline at the same layer.
+    REQUIRE(extraction.packet.meshes.size() == 3);
+    CHECK(extraction.packet.meshes[0].vertexCount == 8);
+    const renderer::MeshDrawItem& fill = extraction.packet.meshes[1];
+    const renderer::MeshDrawItem& outline = extraction.packet.meshes[2];
+    CHECK(fill.vertexCount == 4);
+    CHECK(outline.layer == 1);
+    CHECK(outline.texture == fixture.white.get().handle());
+    CHECK(extraction.packet.meshVertices[outline.firstVertex].color == std::array<u8, 4>{255, 0, 0, 255});
+    // A loop of four mitered corners: an inner and an outer vertex at each, and the loop's end on the first.
+    CHECK(outline.vertexCount == 10);
+
+    // An outline takes its own texture, and still draws when the fill does not.
+    PolygonRenderer& polygon = scene.world().get<PolygonRenderer>(tile);
+    polygon.texture = {};
+    polygon.outlineTexture = border;
+    const RenderExtraction& crossed = frame(scene);
+    REQUIRE(crossed.packet.meshes.size() == 2);
+    CHECK(crossed.packet.meshes[1].texture == border.get().handle());
+    polygon.outlineWidth = 0.0F;
+    CHECK(frame(scene).packet.meshes.size() == 1);
+}
+
 TEST_CASE("TrailRenderer: points kept as the entity moves, fading and narrowing until they go",
           "[scene][shapes]") {
     Fixture fixture;
@@ -365,9 +453,16 @@ TEST_CASE("Shapes: a steady frame allocates nothing", "[scene][shapes]") {
                                                      .join = LineJoin::Round,
                                                      .cap = LineCap::Round,
                                                      .texture = fixture.white});
-        scene.add<PolygonRenderer>(
-            entity,
-            PolygonRenderer{.points = {{0.0F, 0.0F}, {1.0F, 0.0F}, {0.0F, 1.0F}}, .texture = fixture.white});
+        scene.add<PolygonRenderer>(entity,
+                                   PolygonRenderer{.points = {{0.0F, 0.0F}, {1.0F, 0.0F}, {0.0F, 1.0F}},
+                                                   .texture = fixture.white,
+                                                   .outlineWidth = 0.1F});
+        const ecs::Entity dashed = scene.spawn();
+        scene.add<Transform>(dashed, Transform{.position = {static_cast<f32>(index) - 4.0F, -2.0F, 0.0F}});
+        scene.add<LineRenderer>(dashed, LineRenderer{.points = {{0.0F, 0.0F}, {1.0F, 1.0F}, {2.0F, 0.0F}},
+                                                     .texture = fixture.white,
+                                                     .dash = 0.3F,
+                                                     .gap = 0.1F});
         scene.add<TrailRenderer>(entity,
                                  TrailRenderer{.lifetime = 10.0F, .maxPoints = 4, .texture = fixture.white});
         entities.push_back(entity);
@@ -382,7 +477,7 @@ TEST_CASE("Shapes: a steady frame allocates nothing", "[scene][shapes]") {
         static_cast<void>(frame(scene, 0.016F));
     }
     const usize meshes = scene.world().resource<RenderExtraction>().packet.meshes.size();
-    CHECK(meshes == 24);
+    CHECK(meshes == 40);
 
     u64 allocations = 0;
     {
