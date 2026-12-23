@@ -1,6 +1,7 @@
 #include <teserra/physics/world2d.hpp>
 
 #include <teserra/core/assert.hpp>
+#include <teserra/core/job_system.hpp>
 
 #include <box2d/box2d.h>
 
@@ -9,7 +10,9 @@
 #include <cmath>
 #include <cstdint>
 #include <iterator>
+#include <memory>
 #include <numbers>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -226,7 +229,58 @@ private:
     [[nodiscard]] static Vec2 behind(Vec2 a, Vec2 b) noexcept { return {a.y - b.y, b.x - a.x}; }
 };
 
+// Fewer awake bodies than this are stepped faster by one thread than by waking the others.
+constexpr int kMinParallelBodies = 256;
+// The most threads that Box2D shares a step among.
+constexpr u32 kMaxThreads = 64;
+
 } // namespace
+
+// Box2D splits a step into tasks and hands them out through these hooks. It waits for all of them within the
+// step, so the groups serve one step after the other.
+struct World2D::Tasks {
+    JobSystem* jobs;
+    // The threads that can help: Box2D keeps memory for each, made with the world.
+    u32 threads;
+    // Whether the step at hand is shared.
+    bool parallel = false;
+    usize used = 0;
+    // One for each task of a step: one for each thread and a few more.
+    std::array<WaitGroup, kMaxThreads + 16> groups{};
+
+    explicit Tasks(JobSystem& system) noexcept
+        : jobs(&system), threads(std::min(system.workerCount() + 1, kMaxThreads)) {}
+
+    // Runs `task` over [0, count) in slices of at least `minRange`. Returns what finish() waits for, or null
+    // if it is done already.
+    static void* enqueue(b2TaskCallback* task, i32 count, i32 minRange, void* context, void* user) {
+        Tasks& self = *static_cast<Tasks*>(user);
+        if (!self.parallel || self.used == self.groups.size()) {
+            task(0, count, threadIndex(), context);
+            return nullptr;
+        }
+        WaitGroup& group = self.groups[self.used++];
+        const auto threads = static_cast<i32>(self.threads);
+        const i32 range = std::max(minRange, (count + threads - 1) / threads);
+        for (i32 first = 0; first < count; first += range) {
+            const i32 last = std::min(first + range, count);
+            self.jobs->submit(group,
+                              [task, context, first, last] { task(first, last, threadIndex(), context); });
+        }
+        return &group;
+    }
+
+    static void finish(void* group, void* user) {
+        static_cast<Tasks*>(user)->jobs->wait(*static_cast<WaitGroup*>(group));
+    }
+
+    // Which of the threads this is, for the memory Box2D keeps for each: the one that steps, which helps
+    // while it waits, is 0 unless it is a worker itself.
+    [[nodiscard]] static u32 threadIndex() noexcept {
+        const std::optional<u32> worker = JobSystem::currentWorker();
+        return worker ? *worker + 1 : 0;
+    }
+};
 
 // Box2D's own conversions are fast and up to 0.0015 radians off, which moves the end of a long wall by
 // centimeters, and those of the standard library differ between platforms. These use only operations that
@@ -269,11 +323,23 @@ Result<World2D> World2D::create(const WorldDef& def) {
     }
     b2WorldDef worldDef = b2DefaultWorldDef();
     worldDef.gravity = toBox(def.gravity);
+    std::unique_ptr<Tasks> tasks;
+    if (def.jobs != nullptr && def.jobs->workerCount() > 0) {
+        tasks = std::make_unique<Tasks>(*def.jobs);
+        worldDef.workerCount = static_cast<i32>(tasks->threads);
+        worldDef.enqueueTask = &Tasks::enqueue;
+        worldDef.finishTask = &Tasks::finish;
+        worldDef.userTaskContext = tasks.get();
+    }
     const b2WorldId world = b2CreateWorld(&worldDef);
     if (B2_IS_NULL(world)) {
         return fail(ErrorCode::OutOfMemory, Module::Physics, "Too many physics worlds exist");
     }
-    return World2D(b2StoreWorldId(world), def.subSteps);
+    return World2D(b2StoreWorldId(world), def.subSteps, std::move(tasks));
+}
+
+World2D::World2D(u32 world, u32 subSteps, std::unique_ptr<Tasks> tasks) noexcept
+    : m_world(world), m_subSteps(subSteps), m_tasks(std::move(tasks)) {
 }
 
 World2D::~World2D() {
@@ -285,12 +351,14 @@ World2D::~World2D() {
 World2D::World2D(World2D&& other) noexcept
     : m_world(std::exchange(other.m_world, 0)),
       m_subSteps(other.m_subSteps),
+      m_tasks(std::move(other.m_tasks)),
       m_moves(std::move(other.m_moves)) {
 }
 
 World2D& World2D::operator=(World2D&& other) noexcept {
     std::swap(m_world, other.m_world);
     std::swap(m_subSteps, other.m_subSteps);
+    std::swap(m_tasks, other.m_tasks);
     std::swap(m_moves, other.m_moves);
     return *this;
 }
@@ -302,6 +370,12 @@ void World2D::step(f32 seconds) {
         return;
     }
     const b2WorldId world = b2LoadWorldId(m_world);
+    if (m_tasks) {
+        // Threads that came after the world have no place in Box2D's memory, so they must not help.
+        m_tasks->parallel = m_tasks->jobs->workerCount() < m_tasks->threads &&
+                            b2World_GetAwakeBodyCount(world) >= kMinParallelBodies;
+        m_tasks->used = 0;
+    }
     b2World_Step(world, seconds, static_cast<int>(m_subSteps));
     const b2BodyEvents events = b2World_GetBodyEvents(world);
     for (const b2BodyMoveEvent& event : std::span(events.moveEvents, static_cast<usize>(events.moveCount))) {

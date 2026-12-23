@@ -1,5 +1,6 @@
 #include <teserra/physics/world2d.hpp>
 
+#include <teserra/core/job_system.hpp>
 #include <teserra/test/allocation_counter.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -50,6 +51,27 @@ void steps(World2D& world, int count) {
     for (int i = 0; i < count; ++i) {
         world.step(kStep);
     }
+}
+
+// FNV-1a over the bits of the state of every body.
+u64 hashOf(const World2D& world, const std::vector<BodyHandle>& bodies) {
+    u64 hash = 0xCBF29CE484222325ULL;
+    const auto add = [&hash](f32 value) {
+        const u32 bits = std::bit_cast<u32>(value == 0.0F ? 0.0F : value);
+        for (u32 shift = 0; shift < 32; shift += 8) {
+            hash = (hash ^ ((bits >> shift) & 0xFFU)) * 0x100000001B3ULL;
+        }
+    };
+    for (const BodyHandle body : bodies) {
+        add(world.position(body).x);
+        add(world.position(body).y);
+        add(world.rotation(body).cos);
+        add(world.rotation(body).sin);
+        add(world.linearVelocity(body).x);
+        add(world.linearVelocity(body).y);
+        add(world.angularVelocity(body));
+    }
+    return hash;
 }
 
 } // namespace
@@ -443,22 +465,91 @@ TEST_CASE("World2D: the same calls give the same bodies on every platform", "[ph
     bodies.push_back(ball);
     steps(world, 300);
 
-    u64 hash = 0xCBF29CE484222325ULL; // FNV-1a over the bits of every body
-    const auto add = [&hash](f32 value) {
-        const u32 bits = std::bit_cast<u32>(value == 0.0F ? 0.0F : value);
-        for (u32 shift = 0; shift < 32; shift += 8) {
-            hash = (hash ^ ((bits >> shift) & 0xFFU)) * 0x100000001B3ULL;
-        }
-    };
-    for (const BodyHandle body : bodies) {
-        add(world.position(body).x);
-        add(world.position(body).y);
-        add(world.rotation(body).cos);
-        add(world.rotation(body).sin);
-        add(world.linearVelocity(body).x);
-        add(world.linearVelocity(body).y);
-        add(world.angularVelocity(body));
-    }
     // A new version of Box2D may change it; a platform must not.
-    CHECK(hash == 0x5C7DFBCC84C9DD76ULL);
+    CHECK(hashOf(world, bodies) == 0x5C7DFBCC84C9DD76ULL);
+}
+
+TEST_CASE("World2D: any number of workers gives the same bodies and the same moves", "[physics][jobs]") {
+    // Enough boxes and balls in a pit for steps to be shared, and a bullet through them every ten steps.
+    struct Run {
+        std::vector<u64> hashes;
+        std::vector<u64> moved;
+    };
+    const auto run = [](JobSystem* jobs, u32 laterWorkers) {
+        World2D world = makeWorld({.jobs = jobs});
+        addFloor(world);
+        const BodyHandle walls = world.createBody({.settings = {.type = BodyType::Static}});
+        shape(world, walls, Box{.size = {1.0F, 100.0F}, .center = {-0.5F, 50.0F}});
+        shape(world, walls, Box{.size = {1.0F, 100.0F}, .center = {26.5F, 50.0F}});
+        std::vector<BodyHandle> bodies;
+        for (int row = 0; row < 25; ++row) {
+            for (int column = 0; column < 20; ++column) {
+                const Vec2 position{1.0F + (static_cast<f32>(column) * 1.25F) +
+                                        (static_cast<f32>(row % 3) * 0.25F),
+                                    0.75F + (static_cast<f32>(row) * 1.25F)};
+                const u64 number = bodies.size();
+                bodies.push_back(world.createBody({.position = position, .user = number}));
+                const bool isBall = (row + column) % 3 == 0;
+                shape(world, bodies.back(), isBall ? Shape{Circle{}} : Shape{Box{}}, {.restitution = 0.25F});
+            }
+        }
+        Run result;
+        for (int i = 0; i < 120; ++i) {
+            if (i == 60 && jobs != nullptr) {
+                jobs->setWorkerCount(laterWorkers);
+            }
+            if (i % 10 == 0) {
+                bodies.push_back(world.createBody({.settings = {.bullet = true},
+                                                   .position = {13.0F, 60.0F},
+                                                   .linearVelocity = {0.0F, -200.0F},
+                                                   .user = bodies.size()}));
+                shape(world, bodies.back(), Circle{.radius = 0.25F}, {.density = 10.0F});
+            }
+            world.step(kStep);
+            result.hashes.push_back(hashOf(world, bodies));
+            for (const BodyMove& move : world.moves()) {
+                result.moved.push_back(move.user);
+            }
+        }
+        return result;
+    };
+    const Run alone = run(nullptr, 0);
+    for (const u32 workers : {0U, 1U, 3U, 7U}) {
+        CAPTURE(workers);
+        JobSystem jobs({.workerThreads = workers});
+        const Run shared = run(&jobs, workers);
+        CHECK(shared.hashes == alone.hashes);
+        CHECK(shared.moved == alone.moved);
+        CHECK((jobs.stats().submitted > 0) == (workers > 0));
+    }
+    // More workers than the world was made for, and fewer.
+    for (const u32 later : {6U, 1U, 0U}) {
+        CAPTURE(later);
+        JobSystem jobs({.workerThreads = 3});
+        CHECK(run(&jobs, later).hashes == alone.hashes);
+    }
+}
+
+TEST_CASE("World2D: a few bodies are stepped without the workers, and a job can step a world",
+          "[physics][jobs]") {
+    JobSystem jobs({.workerThreads = 2});
+    World2D world = makeWorld({.jobs = &jobs});
+    addFloor(world);
+    const BodyHandle box = addBox(world, {0.0F, 3.0F});
+    steps(world, 30);
+    CHECK(jobs.stats().submitted == 0);
+
+    // The worker that steps a big world is one of the threads that share it.
+    for (int i = 0; i < 400; ++i) {
+        addBox(world, {static_cast<f32>(i % 40) * 1.5F, 6.0F + (static_cast<f32>(i % 10) * 1.5F)});
+    }
+    WaitGroup group;
+    jobs.submit(group, [&world] { steps(world, 30); });
+    jobs.wait(group);
+    CHECK(jobs.stats().submitted > 30);
+    CHECK_THAT(world.position(box).y, WithinAbs(0.5, 0.05));
+
+    World2D moved = std::move(world);
+    steps(moved, 5);
+    CHECK(moved.contains(box));
 }
