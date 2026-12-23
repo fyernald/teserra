@@ -250,8 +250,8 @@ void SpritePass::drawNormals(rhi::CommandList& commands, const FrameDraws& draws
             continue; // not lit, or not in the view, so not in its light buffer either
         }
         const bool mapped = !batch.normalMap.isNull();
-        // The normal map lies over the texture, so it is sampled the same way.
         const rhi::BindGroupHandle coverage = textureGroup(batch.texture, GroupKind::Sprite, batch.sampling);
+        // The normal map is laid out like the texture, so it is sampled as the texture is.
         const rhi::BindGroupHandle normals =
             mapped ? textureGroup(batch.normalMap, GroupKind::Draw, batch.sampling) : flat;
         if (coverage.isNull() || normals.isNull()) {

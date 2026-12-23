@@ -362,6 +362,7 @@ TEST_CASE("Render extraction: a sprite's draw item samples its texture as the te
     addSprite(level, {0.0F, 0.0F, 0.0F}, {.texture = chain});
     addSprite(level, {1.0F, 0.0F, 0.0F}, {.texture = chain});
     addSprite(level, {2.0F, 0.0F, 0.0F}, {.texture = plain});
+    level.add<SpriteDeform>(addSprite(level, {3.0F, 0.0F, 0.0F}, {.texture = chain}), SpriteDeform{});
 
     const RenderExtraction& extraction = extract(level);
 
@@ -369,6 +370,8 @@ TEST_CASE("Render extraction: a sprite's draw item samples its texture as the te
     CHECK(extraction.packet.sprites[0].sampling == rope);
     CHECK(extraction.packet.sprites[1].sampling == rope); // the texture remembered from the sprite before
     CHECK(extraction.packet.sprites[2].sampling == assets::TextureSampling{});
+    REQUIRE(extraction.packet.meshes.size() == 1); // the deformed sprite
+    CHECK(extraction.packet.meshes[0].sampling == rope);
 }
 
 TEST_CASE("Render extraction: PixelSnap draws sprites and cameras on whole art pixels", "[scene][render]") {

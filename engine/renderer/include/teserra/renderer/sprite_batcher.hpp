@@ -59,9 +59,9 @@ public:
     explicit SpriteBatcher(u32 maxSpritesPerBatch = kMaxSpritesPerBatch);
 
     /// Sorts `sprites` by spriteSortKey() (equal keys keep their order) and builds the batches. A batch
-    /// breaks where the texture, its sampling, the blend, the material instance or the render layers change,
-    /// or when it is full. With `emissiveLast`, emissive sprites come after every other one, in batches
-    /// marked emissive.
+    /// breaks where the texture, its sampling, the normal map, the blend, the material instance or the
+    /// render layers change, or when it is full. With `emissiveLast`, emissive sprites come after every other
+    /// one, in batches marked emissive.
     void prepare(std::span<const SpriteDrawItem> sprites, bool emissiveLast = false);
 
     /// The batches of the last prepare(), in draw order.
