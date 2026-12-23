@@ -20,6 +20,7 @@ struct SwapchainDesc {
     /// Preferred format of the images. A backend may pick a close one (Vulkan surfaces offer a fixed set);
     /// Swapchain::format() tells which, and pipelines drawing into the swapchain declare that one.
     Format format = Format::Rgba8Srgb;
+    /// How images are shown: whether presenting waits for the display.
     PresentMode presentMode = PresentMode::Fifo;
 };
 

@@ -24,8 +24,11 @@ namespace teserra::scene {
 ///     scene.add<Transform>(hero, Transform{.position = {2.0F, 1.0F, 0.0F}});
 ///     transform.setRotation2D(math::radians(90.0F)); // facing +Y
 struct Transform {
+    /// Where the entity is, relative to its parent (or the world); z orders drawing.
     Vec3 position{0.0F};
+    /// How the entity is turned, relative to its parent; the identity by default.
     Quat rotation{1.0F, 0.0F, 0.0F, 0.0F}; // identity (w, x, y, z)
+    /// How much larger or smaller the entity is, on each axis.
     Vec3 scale{1.0F};
 
     /// The translation, rotation and scale as one matrix: translate * rotate * scale.
@@ -35,6 +38,7 @@ struct Transform {
     /// matrix gives a negative x scale; a matrix that flattens an axis keeps its scale and gets no rotation.
     [[nodiscard]] static Transform fromMatrix(const Mat4& matrix) noexcept;
 
+    /// The x and y of the position.
     [[nodiscard]] Vec2 position2D() const noexcept { return {position.x, position.y}; }
     /// Sets x and y; keeps z (draw order and the 3D depth of a 2D scene).
     void setPosition2D(Vec2 xy) noexcept {
@@ -48,6 +52,7 @@ struct Transform {
     /// Rotates by `radians` around +Z, replacing any 3D rotation.
     void setRotation2D(f32 radians) noexcept;
 
+    /// The x and y of the scale.
     [[nodiscard]] Vec2 scale2D() const noexcept { return {scale.x, scale.y}; }
     /// Sets the x and y scale; keeps z.
     void setScale2D(Vec2 xy) noexcept {
@@ -59,6 +64,7 @@ struct Transform {
 /// The world matrix of an entity with a Transform, computed by updateGlobalTransforms(). Read it, do not
 /// write it: the next update overwrites it.
 struct GlobalTransform {
+    /// The local to world matrix.
     Mat4 matrix{1.0F};
 
     /// The world position: the matrix's translation.
@@ -71,15 +77,23 @@ inline constexpr std::string_view kTransformSystemName = "teserra.transforms";
 /// Reused memory of the transform system, so a steady-state frame allocates nothing: a resource of every
 /// scene's World.
 struct TransformHierarchyScratch {
+    /// An entity and how many ancestors it has.
     struct Entry {
+        /// How many ancestors the entity has.
         u32 depth = 0;
+        /// The entity.
         ecs::Entity entity{};
     };
+    /// A child and its parent.
     struct Link {
+        /// The parent.
         ecs::Entity parent{};
+        /// The child.
         ecs::Entity child{};
     };
+    /// The entities with a parent, in the order of their depth.
     std::vector<Entry> order;
+    /// The children whose parent is gone, to be destroyed.
     std::vector<Link> missing;
 };
 

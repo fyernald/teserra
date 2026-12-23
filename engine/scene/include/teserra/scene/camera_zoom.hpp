@@ -31,6 +31,7 @@ struct CameraZoom {
     f32 zoom = 1.0F;
     /// The lowest and highest zoom, both above 0. The goal and the zoom shown stay between them.
     f32 min = 0.1F;
+    /// The highest zoom.
     f32 max = 10.0F;
     /// Seconds the zoom takes to close most of the distance to its goal; 0 sets it at once.
     f32 smoothTime = 0.0F;
@@ -40,8 +41,11 @@ struct CameraZoom {
     bool wholePixels = false;
 
     // The state of the zoom; set by cameraZoomSystem(), not by the game.
+    /// The zoom shown now, which moves toward `zoom`.
     f32 current = 1.0F;
+    /// The speed of the zoom's smoothing.
     f32 velocity = 0.0F;
+    /// Whether `current` was set from `zoom` yet.
     bool started = false;
 };
 
@@ -60,6 +64,7 @@ struct CameraZoom {
 /// spring runs on the logarithm of the zoom, so zooming in and out feel the same.
 [[nodiscard]] f32 smoothZoom(f32 current, f32 goal, f32& velocity, f32 smoothTime, f32 dt) noexcept;
 
+/// The name the camera zoom system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kCameraZoomSystemName = "teserra.camera_zoom";
 
 /// Moves the zoom of every CameraZoom toward its goal. Registered by Scene in PostUpdate.

@@ -134,6 +134,19 @@ add_test(NAME cmake.pack.incremental
 )
 set_tests_properties(cmake.pack.incremental PROPERTIES LABELS "cmake;pack")
 
+# teserra_steam_library() and teserra_steam_build_scripts(): the Steam library next to the executable, the
+# steamcmd scripts, and configuration errors in a scratch copy of the fixture in steam/project/.
+add_test(NAME cmake.steam
+    COMMAND "${CMAKE_COMMAND}"
+        "-DTESERRA_SOURCE_DIR=${PROJECT_SOURCE_DIR}"
+        "-DTESERRA_WORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/steam"
+        "-DTESERRA_GENERATOR=${CMAKE_GENERATOR}"
+        "-DTESERRA_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}"
+        "-DTESERRA_CXX_COMPILER=${CMAKE_CXX_COMPILER}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/steam/TestSteam.cmake"
+)
+set_tests_properties(cmake.steam PROPERTIES LABELS "cmake")
+
 # Generated shader paths that Windows cannot write fail configuration with a clear message (#192).
 if(CMAKE_HOST_WIN32)
     add_test(NAME cmake.shaders.path_length

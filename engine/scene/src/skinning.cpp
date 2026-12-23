@@ -7,6 +7,7 @@
 #include <teserra/ecs/system_context.hpp>
 #include <teserra/renderer/sprite_vertex.hpp>
 #include <teserra/scene/accessibility.hpp>
+#include <teserra/scene/render_components.hpp>
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/skeleton.hpp>
 #include <teserra/scene/transform.hpp>
@@ -25,17 +26,6 @@ using renderer::SpriteVertex;
 using renderer::Texture;
 
 namespace {
-
-// The path of the white texture that parts without an image draw with.
-constexpr std::string_view kWhiteTexturePath = "engine://textures/white";
-
-assets::Asset<Texture> whiteTexture(assets::AssetRegistry& registry, rhi::Device& device) {
-    return registry.load<Texture>(kWhiteTexturePath, [&]() -> Result<Texture> {
-        constexpr std::array<std::byte, 4> kWhite{std::byte{0xFF}, std::byte{0xFF}, std::byte{0xFF},
-                                                  std::byte{0xFF}};
-        return Texture::create(device, UVec2{1U}, kWhite, rhi::Format::Rgba8Srgb, kWhiteTexturePath);
-    });
-}
 
 assets::Asset<Texture> imageTexture(const assets::GltfImage& image, usize index, std::string_view modelPath,
                                     assets::AssetRegistry& registry, rhi::Device& device) {
@@ -85,7 +75,7 @@ std::vector<assets::Asset<Texture>> gltfPartTextures(const GltfModel& model, std
     for (const GltfPart& part : model.parts) {
         if (!part.image) {
             if (white.isNull()) {
-                white = whiteTexture(registry, device);
+                white = renderer::whiteTexture(registry, device);
             }
             textures.push_back(white);
             continue;
@@ -129,6 +119,9 @@ void skinningSystem(ecs::SystemContext& context) {
         Color flash = mesh.flash;
         flash.a *= flashShare;
         const std::array<u8, 4> flashBytes = renderer::unorm8(flash);
+        const YSort* const ySort = context.tryGet<const YSort>(entity);
+        const f32 sortDepth =
+            ySort != nullptr ? ySortDepth(global.matrix[3].y + ySort->offset) : mesh.sortDepth;
         const usize firstMesh = packet.meshes.size();
         const usize firstVertex = packet.meshVertices.size();
         const usize firstIndex = packet.meshIndices.size();
@@ -157,7 +150,7 @@ void skinningSystem(ecs::SystemContext& context) {
                 .texture = mesh.textures[index].get().handle(),
                 .blend = mesh.blend,
                 .layer = mesh.layer,
-                .sortDepth = mesh.sortDepth,
+                .sortDepth = sortDepth,
             });
         }
         if (packet.meshes.size() == firstMesh) {

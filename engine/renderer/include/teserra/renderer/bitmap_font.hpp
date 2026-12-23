@@ -40,6 +40,7 @@ public:
     explicit BitmapFontLoader(rhi::Device& device) noexcept
         : m_device(&device) {}
 
+    /// The name of the asset type, "Font".
     [[nodiscard]] std::string_view typeName() const override { return "Font"; }
     /// {"fnt"}
     [[nodiscard]] std::span<const std::string_view> extensions() const override;

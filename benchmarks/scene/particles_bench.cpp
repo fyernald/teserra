@@ -1,11 +1,14 @@
 // Particles (#408): 10,000 live particles in 20 emitters of 500, the cost of a frame's simulation
 // (PostUpdate: transforms and particles) and of their extraction into sprite items, measured apart. Emission
 // keeps the count steady (a 0.5 s lifetime at 1,000 a second per emitter). Run the Release build:
-// `teserra_scene_bench "[particles]"`. The second case turns, swings and winds every particle (#457).
+// `teserra_scene_bench "[particles]"`. The second case turns, swings and winds every particle (#457). The
+// third runs the 20 emitters on the GPU path (ADR-0043): what the CPU still does for them, which must not
+// grow with their particles (the budget is 5 µs an emitter).
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/core/types.hpp>
 #include <teserra/renderer/assets.hpp>
+#include <teserra/renderer/gpu_particles.hpp>
 #include <teserra/rhi_null/null_device.hpp>
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/render_extraction.hpp>
@@ -24,8 +27,15 @@ using namespace teserra::scene;
 
 namespace {
 
-// `drifting`: every particle also turns, swings and drifts with the wind.
-void measure(bool drifting) {
+enum class Kind : u8 {
+    Plain,    // on the CPU
+    Drifting, // on the CPU, and every particle also turns, swings and drifts with the wind
+    Gpu,      // on the GPU path, with a pool cache on the null device: the CPU's share only
+};
+
+void measure(Kind kind) {
+    const bool drifting = kind == Kind::Drifting;
+    const bool gpu = kind == Kind::Gpu;
     const std::unique_ptr<rhi::null::NullDevice> device = rhi::null::createHeadlessDevice({});
     assets::AssetRegistry registry;
     const assets::Asset<renderer::Texture> texture = registry.load<renderer::Texture>("bench://white", [&] {
@@ -49,6 +59,10 @@ void measure(bool drifting) {
                                  .speedJitter = 1.0F,
                                  .gravity = {0.0F, -4.0F},
                                  .drag = 0.2F};
+        if (gpu) {
+            settings.simulation = ParticleSimulation::Gpu;
+            settings.maxParticles = 50'000; // a million in all: the CPU's work must not see it
+        }
         if (drifting) {
             settings.startAngleJitter = 3.0F;
             settings.angularVelocityJitter = 4.0F;
@@ -60,6 +74,10 @@ void measure(bool drifting) {
     level.world().resource<Wind>().velocity = {1.0F, 0.0F};
     auto& extraction = level.world().resource<RenderExtraction>();
     extraction.targetSize = {1600U, 900U};
+    renderer::GpuParticlePoolCache pools{*device};
+    if (gpu) {
+        extraction.gpuParticles = &pools;
+    }
     const auto frame = [&] {
         level.time().advance(1.0F / 60.0F, 1.0F / 60.0F);
         level.run(ecs::Phase::PostUpdate);
@@ -68,7 +86,12 @@ void measure(bool drifting) {
         frame();
         level.run(ecs::Phase::Extract);
     }
-    REQUIRE(extraction.packet.sprites.size() >= 9'500);
+    if (gpu) {
+        REQUIRE(extraction.packet.gpuParticles.size() == 20);
+        REQUIRE(extraction.packet.sprites.empty());
+    } else {
+        REQUIRE(extraction.packet.sprites.size() >= 9'500);
+    }
 
     BENCHMARK("simulate (PostUpdate)") {
         frame();
@@ -76,16 +99,20 @@ void measure(bool drifting) {
     };
     BENCHMARK("extract") {
         level.run(ecs::Phase::Extract);
-        return extraction.packet.sprites.size();
+        return extraction.packet.sprites.size() + extraction.packet.gpuParticles.size();
     };
 }
 
 } // namespace
 
 TEST_CASE("Particles: 10,000 live in 20 emitters", "[scene][particles][!benchmark]") {
-    measure(false);
+    measure(Kind::Plain);
 }
 
 TEST_CASE("Particles: 10,000 turning and swaying in the wind", "[scene][particles][!benchmark]") {
-    measure(true);
+    measure(Kind::Drifting);
+}
+
+TEST_CASE("Particles: 20 emitters on the GPU path, the CPU's share", "[scene][particles][gpu][!benchmark]") {
+    measure(Kind::Gpu);
 }

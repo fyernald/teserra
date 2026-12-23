@@ -71,9 +71,13 @@ inline constexpr u32 kAnyAnimatorState = 0xFFFFFFFFU;
 /// compareVariable()), and a `consume` condition resets a boolean parameter (a trigger) to false when its
 /// transition is taken.
 struct AnimatorCondition {
+    /// The parameter to test.
     std::string parameter;
+    /// How the parameter is compared with `value`.
     CompareOp op = CompareOp::Equal;
+    /// The value to compare with.
     Variables::Value value{true};
+    /// Whether taking the transition resets the boolean parameter to false.
     bool consume = false;
 };
 
@@ -99,11 +103,15 @@ struct AnimatorState {
     f32 speed = 1.0F;
 };
 
+/// A change of state of an animator, taken when its conditions hold.
 struct AnimatorTransition {
+    /// The state it leaves, or kAnyAnimatorState for every state.
     u32 from = kAnyAnimatorState;
+    /// The state it enters.
     u32 to = 0;
     /// All of them must hold; none always holds.
     std::vector<AnimatorCondition> conditions;
+    /// How the change of state looks and when it may happen.
     TransitionOptions options;
 };
 
@@ -127,8 +135,11 @@ public:
     void addTransition(u32 from, u32 to, std::vector<AnimatorCondition> conditions = {},
                        TransitionOptions options = {});
 
+    /// How many states there are.
     [[nodiscard]] usize stateCount() const noexcept { return m_states.size(); }
+    /// The states, indexed by their ids.
     [[nodiscard]] const std::vector<AnimatorState>& states() const noexcept { return m_states; }
+    /// The transitions, in the order they were added.
     [[nodiscard]] const std::vector<AnimatorTransition>& transitions() const noexcept {
         return m_transitions;
     }
@@ -142,6 +153,7 @@ private:
 
 /// The animator of an entity: its definition, its parameters and its state.
 struct Animator { // NOLINT(bugprone-exception-escape): the implicit move of the parameters may allocate
+    /// The states and transitions; null until set, or until `source` is read.
     std::shared_ptr<const AnimatorDef> def{};
     /// An animator file to take `def` from: the system reads it with the AnimatorContext's clips when it is
     /// ready, and again when the file changes (hot reload). The animator stays in the state it is in when
@@ -157,6 +169,7 @@ struct Animator { // NOLINT(bugprone-exception-escape): the implicit move of the
     /// For the system: whether `def` was read from `source` yet.
     bool sourceRead = false;
 
+    /// The name of the current state; empty before the first update or without a definition.
     [[nodiscard]] std::string_view stateName() const noexcept {
         return def != nullptr && state < def->stateCount() ? std::string_view(def->states()[state].name)
                                                            : std::string_view{};
@@ -165,11 +178,15 @@ struct Animator { // NOLINT(bugprone-exception-escape): the implicit move of the
 
 /// Sent when an animator moves to another state.
 struct AnimatorStateChanged {
+    /// The animator's entity.
     ecs::Entity entity{};
+    /// The state it left.
     u32 from = kAnyAnimatorState;
+    /// The state it entered.
     u32 to = 0;
 };
 
+/// The name the animator system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kAnimatorSystemName = "teserra.animator";
 
 /// Enters the first state of every Animator, tests its transitions and starts the clips of the state it moves

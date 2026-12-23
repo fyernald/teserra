@@ -23,21 +23,31 @@ namespace teserra::scene {
 /// The neighbors of a cell, as bits (y is up, so north is +y). The edges terrain uses the first four; the
 /// blob terrain all eight.
 namespace neighbor {
+/// The neighbor above.
 inline constexpr u8 kNorth = 1U << 0U;
+/// The neighbor above and to the right.
 inline constexpr u8 kNorthEast = 1U << 1U;
+/// The neighbor to the right.
 inline constexpr u8 kEast = 1U << 2U;
+/// The neighbor below and to the right.
 inline constexpr u8 kSouthEast = 1U << 3U;
+/// The neighbor below.
 inline constexpr u8 kSouth = 1U << 4U;
+/// The neighbor below and to the left.
 inline constexpr u8 kSouthWest = 1U << 5U;
+/// The neighbor to the left.
 inline constexpr u8 kWest = 1U << 6U;
+/// The neighbor above and to the left.
 inline constexpr u8 kNorthWest = 1U << 7U;
 } // namespace neighbor
 
 /// The number of tiles of an edges terrain (every combination of the four sides) and of a blob terrain (every
 /// combination of the eight neighbors, where a corner counts only if both its sides are there).
 inline constexpr usize kEdgeTileCount = 16;
+/// The number of tiles of a blob terrain.
 inline constexpr usize kBlobTileCount = 47;
 
+/// The tiles of an autotiling terrain, chosen by which neighbors of a cell are the same terrain.
 class Terrain {
 public:
     /// 16 tiles indexed by the four sides: bit 0 north, bit 1 east, bit 2 south, bit 3 west (so 0 is a lone
@@ -52,6 +62,7 @@ public:
     [[nodiscard]] TileId tileFor(u8 neighbors) const noexcept;
     /// Whether `tile` is one of this terrain's tiles.
     [[nodiscard]] bool contains(TileId tile) const noexcept;
+    /// Whether this is a blob terrain, not an edges one.
     [[nodiscard]] bool isBlob() const noexcept { return m_blob; }
 
 private:

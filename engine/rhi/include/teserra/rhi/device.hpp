@@ -55,6 +55,7 @@ struct DeviceInfo {
 
 /// Creation parameters of a device.
 struct DeviceDesc {
+    /// The backend to create the device with.
     Backend backend = Backend::OpenGL;
     /// RHI-level checks of descriptors and command lists before they reach the backend.
     bool enableValidation = TESERRA_DEBUG_BUILD != 0;
@@ -80,23 +81,29 @@ public:
 
     /// Which backend implements this device.
     [[nodiscard]] virtual Backend backend() const noexcept = 0;
+    /// What the device supports: sizes, alignments and counts.
     [[nodiscard]] virtual const DeviceLimits& limits() const noexcept = 0;
     /// The GPU and its driver, fixed when the device is created.
     [[nodiscard]] virtual const DeviceInfo& info() const noexcept = 0;
 
     /// Create objects from their descriptors; a failure (validation, driver) is an Error, never an exception.
     [[nodiscard]] virtual Result<BufferHandle> createBuffer(const BufferDesc& desc) = 0;
+    /// Creates a texture.
     [[nodiscard]] virtual Result<TextureHandle> createTexture(const TextureDesc& desc) = 0;
+    /// Creates a sampler.
     [[nodiscard]] virtual Result<SamplerHandle> createSampler(const SamplerDesc& desc) = 0;
     /// Fails with ErrorCode::CompilationFailed if the backend cannot compile the shader.
     [[nodiscard]] virtual Result<ShaderModuleHandle> createShaderModule(const ShaderModuleDesc& desc) = 0;
+    /// Creates a bind group layout.
     [[nodiscard]] virtual Result<BindGroupLayoutHandle>
     createBindGroupLayout(const BindGroupLayoutDesc& desc) = 0;
+    /// Creates a pipeline layout.
     [[nodiscard]] virtual Result<PipelineLayoutHandle>
     createPipelineLayout(const PipelineLayoutDesc& desc) = 0;
     /// The resources are not kept alive by the group: destroying one while a group that uses it may still be
     /// bound is a bug that validation reports.
     [[nodiscard]] virtual Result<BindGroupHandle> createBindGroup(const BindGroupDesc& desc) = 0;
+    /// Creates a graphics pipeline.
     [[nodiscard]] virtual Result<GraphicsPipelineHandle>
     createGraphicsPipeline(const GraphicsPipelineDesc& desc) = 0;
     /// Fails with ErrorCode::CompilationFailed if the backend cannot link the compute shader.
@@ -106,12 +113,19 @@ public:
     /// Destroys the object behind a handle; null handles are ignored. Using a destroyed handle is a bug
     /// that validation reports.
     virtual void destroy(BufferHandle handle) = 0;
+    /// Destroys a texture, as destroy(BufferHandle) does.
     virtual void destroy(TextureHandle handle) = 0;
+    /// Destroys a sampler, as destroy(BufferHandle) does.
     virtual void destroy(SamplerHandle handle) = 0;
+    /// Destroys a shader module, as destroy(BufferHandle) does.
     virtual void destroy(ShaderModuleHandle handle) = 0;
+    /// Destroys a bind group layout, as destroy(BufferHandle) does.
     virtual void destroy(BindGroupLayoutHandle handle) = 0;
+    /// Destroys a pipeline layout, as destroy(BufferHandle) does.
     virtual void destroy(PipelineLayoutHandle handle) = 0;
+    /// Destroys a bind group, as destroy(BufferHandle) does.
     virtual void destroy(BindGroupHandle handle) = 0;
+    /// Destroys a graphics pipeline, as destroy(BufferHandle) does.
     virtual void destroy(GraphicsPipelineHandle handle) = 0;
     /// Destroys a compute pipeline, as the other overloads do.
     virtual void destroy(ComputePipelineHandle handle) = 0;
@@ -169,6 +183,7 @@ public:
     /// Times every debug group of the command lists submitted from the next frame on (off by default). Each
     /// frame times at most kMaxGpuTimingsPerFrame groups.
     virtual void setGpuTiming(bool /*enabled*/) {}
+    /// Whether GPU timing is on.
     [[nodiscard]] virtual bool isGpuTiming() const noexcept { return false; }
     /// Calls `visit(context, timing)` for every timed group whose results arrived since the last call (frames
     /// the GPU has finished), oldest frame first. Results not read are dropped when newer ones replace them.
@@ -196,7 +211,9 @@ using CreateDeviceFunction = Result<std::unique_ptr<Device>> (*)(const DeviceDes
 /// How a backend is offered to createDevice(). Each backend library exports one (for example
 /// rhi::null::backendFactory()); the engine passes those the build includes.
 struct BackendFactory {
+    /// The backend this factory creates devices of.
     Backend backend = Backend::Null;
+    /// The function that creates a device of the backend.
     CreateDeviceFunction create = nullptr;
 };
 

@@ -7,6 +7,7 @@
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/scene_file.hpp>
+#include <teserra/scene/shapes.hpp>
 #include <teserra/scene/sprite_animation.hpp>
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/tilemap.hpp>
@@ -206,6 +207,7 @@ struct SceneCodec<TilemapRenderer> {
         putEnum(json, "blend", value.blend, defaults.blend, kBlendNames);
         put(json, "layer", value.layer, defaults.layer);
         put(json, "layerSpacing", value.layerSpacing, defaults.layerSpacing);
+        put(json, "ySortLayers", value.ySortLayers, defaults.ySortLayers);
         put(json, "visible", value.visible, defaults.visible);
     }
 
@@ -226,8 +228,30 @@ struct SceneCodec<TilemapRenderer> {
         if (member == "layerSpacing") {
             return result(get(value, target.layerSpacing));
         }
+        if (member == "ySortLayers") {
+            return result(get(value, target.ySortLayers));
+        }
         if (member == "visible") {
             return result(get(value, target.visible));
+        }
+        return SceneMember::Unknown;
+    }
+};
+
+// ---- YSort
+// -----------------------------------------------------------------------------------------------------
+
+template <>
+struct SceneCodec<YSort> {
+    static void write(JsonWriter& json, const YSort& value, const YSort& defaults,
+                      const SceneWriteContext& /*context*/) {
+        put(json, "offset", value.offset, defaults.offset);
+    }
+
+    static SceneMember read(std::string_view member, const JsonValue& value, YSort& target,
+                            const SceneReadContext& /*context*/) {
+        if (member == "offset") {
+            return result(get(value, target.offset));
         }
         return SceneMember::Unknown;
     }
@@ -694,16 +718,143 @@ struct SceneCodec<ParticleEmitter> {
     }
 };
 
+// ---- LineRenderer, PolygonRenderer, TrailRenderer
+// -------------------------------------------------------------------
+
+// The points of a line or a polygon as an array of [x, y]; what a polygon's or a trail's systems keep
+// (triangles, the trail's points) is made again after loading and is not saved.
+template <>
+struct SceneCodec<LineRenderer> {
+    using E = LineRenderer;
+    static constexpr auto kWidth = Plain<E, f32>{"width", &E::width};
+    static constexpr auto kEndWidth = Plain<E, f32>{"endWidth", &E::endWidth};
+    static constexpr auto kColor = Plain<E, Color>{"color", &E::color};
+    static constexpr auto kEndColor = Plain<E, Color>{"endColor", &E::endColor};
+    static constexpr auto kClosed = Plain<E, bool>{"closed", &E::closed};
+    static constexpr auto kMiterLimit = Plain<E, f32>{"miterLimit", &E::miterLimit};
+    static constexpr auto kLayer = Plain<E, i16>{"layer", &E::layer};
+    static constexpr auto kSortDepth = Plain<E, f32>{"sortDepth", &E::sortDepth};
+    static constexpr auto kVisible = Plain<E, bool>{"visible", &E::visible};
+
+    static void write(JsonWriter& json, const E& value, const E& defaults, const SceneWriteContext& context) {
+        putPoints(json, "points", value.points);
+        putAsset(json, "texture", value.texture, context);
+        putEnum(json, "join", value.join, defaults.join, kLineJoinNames);
+        putEnum(json, "cap", value.cap, defaults.cap, kLineCapNames);
+        putEnum(json, "textureMode", value.textureMode, defaults.textureMode, kLineTextureNames);
+        putEnum(json, "blend", value.blend, defaults.blend, kBlendNames);
+        putPlain(json, value, defaults, kWidth, kEndWidth, kColor, kEndColor, kClosed, kMiterLimit, kLayer,
+                 kSortDepth, kVisible);
+    }
+
+    static SceneMember read(std::string_view member, const JsonValue& value, E& target,
+                            const SceneReadContext& context) {
+        if (member == "points") {
+            return result(getPoints(value, target.points));
+        }
+        if (member == "texture") {
+            return getAsset(value, target.texture, context);
+        }
+        if (member == "join") {
+            return result(getEnum(value, target.join, kLineJoinNames));
+        }
+        if (member == "cap") {
+            return result(getEnum(value, target.cap, kLineCapNames));
+        }
+        if (member == "textureMode") {
+            return result(getEnum(value, target.textureMode, kLineTextureNames));
+        }
+        if (member == "blend") {
+            return result(getEnum(value, target.blend, kBlendNames));
+        }
+        return getPlain(member, value, target, kWidth, kEndWidth, kColor, kEndColor, kClosed, kMiterLimit,
+                        kLayer, kSortDepth, kVisible);
+    }
+};
+
+template <>
+struct SceneCodec<PolygonRenderer> {
+    using E = PolygonRenderer;
+    static constexpr auto kColor = Plain<E, Color>{"color", &E::color};
+    static constexpr auto kLayer = Plain<E, i16>{"layer", &E::layer};
+    static constexpr auto kSortDepth = Plain<E, f32>{"sortDepth", &E::sortDepth};
+    static constexpr auto kVisible = Plain<E, bool>{"visible", &E::visible};
+
+    static void write(JsonWriter& json, const E& value, const E& defaults, const SceneWriteContext& context) {
+        putPoints(json, "points", value.points);
+        putAsset(json, "texture", value.texture, context);
+        putEnum(json, "blend", value.blend, defaults.blend, kBlendNames);
+        putPlain(json, value, defaults, kColor, kLayer, kSortDepth, kVisible);
+    }
+
+    static SceneMember read(std::string_view member, const JsonValue& value, E& target,
+                            const SceneReadContext& context) {
+        if (member == "points") {
+            return result(getPoints(value, target.points));
+        }
+        if (member == "texture") {
+            return getAsset(value, target.texture, context);
+        }
+        if (member == "blend") {
+            return result(getEnum(value, target.blend, kBlendNames));
+        }
+        return getPlain(member, value, target, kColor, kLayer, kSortDepth, kVisible);
+    }
+};
+
+template <>
+struct SceneCodec<TrailRenderer> {
+    using E = TrailRenderer;
+    static constexpr auto kLifetime = Plain<E, f32>{"lifetime", &E::lifetime};
+    static constexpr auto kMinDistance = Plain<E, f32>{"minDistance", &E::minDistance};
+    static constexpr auto kMaxPoints = Plain<E, u32>{"maxPoints", &E::maxPoints};
+    static constexpr auto kWidth = Plain<E, f32>{"width", &E::width};
+    static constexpr auto kEndWidth = Plain<E, f32>{"endWidth", &E::endWidth};
+    static constexpr auto kColor = Plain<E, Color>{"color", &E::color};
+    static constexpr auto kEndColor = Plain<E, Color>{"endColor", &E::endColor};
+    static constexpr auto kEmitting = Plain<E, bool>{"emitting", &E::emitting};
+    static constexpr auto kLayer = Plain<E, i16>{"layer", &E::layer};
+    static constexpr auto kSortDepth = Plain<E, f32>{"sortDepth", &E::sortDepth};
+    static constexpr auto kVisible = Plain<E, bool>{"visible", &E::visible};
+
+    static void write(JsonWriter& json, const E& value, const E& defaults, const SceneWriteContext& context) {
+        putAsset(json, "texture", value.texture, context);
+        putEnum(json, "join", value.join, defaults.join, kLineJoinNames);
+        putEnum(json, "blend", value.blend, defaults.blend, kBlendNames);
+        putPlain(json, value, defaults, kLifetime, kMinDistance, kMaxPoints, kWidth, kEndWidth, kColor,
+                 kEndColor, kEmitting, kLayer, kSortDepth, kVisible);
+    }
+
+    static SceneMember read(std::string_view member, const JsonValue& value, E& target,
+                            const SceneReadContext& context) {
+        if (member == "texture") {
+            return getAsset(value, target.texture, context);
+        }
+        if (member == "join") {
+            return result(getEnum(value, target.join, kLineJoinNames));
+        }
+        if (member == "blend") {
+            return result(getEnum(value, target.blend, kBlendNames));
+        }
+        return getPlain(member, value, target, kLifetime, kMinDistance, kMaxPoints, kWidth, kEndWidth, kColor,
+                        kEndColor, kEmitting, kLayer, kSortDepth, kVisible);
+    }
+};
+
 void registerRenderSceneComponents(SceneSchema& schema) {
     schema.add<renderer::Camera>();
     schema.add<SpriteRenderer>();
     schema.add<TilemapRenderer>();
+    schema.add<YSort>();
     schema.add<Tilemap>();
     schema.add<Text>();
     schema.add<TypedText>();
     schema.add<SpriteAnimation>();
     schema.add<ParticleEmitter>();
     schema.add<ParticleAttractor>();
+    schema.add<LineRenderer>();
+    schema.add<PolygonRenderer>();
+    schema.add<TrailRenderer>();
     schema.add<UiButton>();
     schema.add<UiSlider>();
     schema.add<UiProgressBar>();

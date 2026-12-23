@@ -43,8 +43,11 @@ struct Timer {
     f32 duration = 0.0F;
     /// Seconds until it runs out.
     f32 remaining = 0.0F;
+    /// Whether it starts over when it runs out.
     bool repeat = false;
+    /// Whether it counts real time instead of game time.
     bool unscaled = false;
+    /// Whether it is held where it is.
     bool paused = false;
 };
 
@@ -52,6 +55,7 @@ struct Timer {
 /// enum is fine).
 class Timers {
 public:
+    /// How many timers an entity can have at once.
     static constexpr usize kMaxTimers = 8;
 
     /// Starts the timer `id` for `seconds`, or starts it over (and unpauses it) if it runs already. Returns
@@ -62,6 +66,7 @@ public:
     void stop(u32 id) noexcept;
     /// Holds a running timer where it is, or lets it go on.
     void pause(u32 id, bool paused = true) noexcept;
+    /// Whether the timer `id` runs.
     [[nodiscard]] bool running(u32 id) const noexcept { return find(id) != nullptr; }
     /// Seconds until the timer `id` runs out; 0 if it does not run.
     [[nodiscard]] f32 remaining(u32 id) const noexcept {
@@ -70,12 +75,16 @@ public:
     }
     /// How far into its period the timer `id` is, 0 to 1; 0 if it does not run.
     [[nodiscard]] f32 progress(u32 id) const noexcept;
+    /// How many timers run.
     [[nodiscard]] usize count() const noexcept { return m_count; }
 
     /// For the system: the timers in use, in the order they were started.
     [[nodiscard]] Timer* begin() noexcept { return m_timers.data(); }
+    /// One past the last timer in use.
     [[nodiscard]] Timer* end() noexcept { return m_timers.data() + m_count; }
+    /// The first timer in use, for reading.
     [[nodiscard]] const Timer* begin() const noexcept { return m_timers.data(); }
+    /// One past the last timer in use, for reading.
     [[nodiscard]] const Timer* end() const noexcept { return m_timers.data() + m_count; }
     /// Removes the timer at `index` of the in-use ones, keeping the order of the others.
     void removeAt(usize index) noexcept;
@@ -91,7 +100,9 @@ private:
 /// Sent when a timer runs out, once for a one-shot timer and once per period for a repeating one (a long
 /// frame that spans several periods sends several).
 struct TimerFinished {
+    /// The entity whose timer ran out.
     ecs::Entity entity{};
+    /// The timer's id.
     u32 id = 0;
 };
 
@@ -100,8 +111,10 @@ struct TimerFinished {
 struct Cooldown {
     /// Seconds from trigger() to ready.
     f32 duration = 1.0F;
+    /// Seconds until it is ready; 0 when it is.
     f32 remaining = 0.0F;
 
+    /// Whether it can be triggered.
     [[nodiscard]] bool ready() const noexcept { return remaining <= 0.0F; }
     /// Starts the cooldown if it is ready, and says whether it did.
     bool trigger() noexcept {
@@ -121,6 +134,7 @@ struct Cooldown {
     }
 };
 
+/// The name the timer system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kTimerSystemName = "teserra.timers";
 
 /// Counts down every Timers on the scene's Time and sends the TimerFinished events. Registered by Scene in

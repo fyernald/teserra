@@ -27,6 +27,7 @@ namespace teserra::debugui {
 /// the walk starts is kept, and comes back after the newest one.
 class ConsoleHistory {
 public:
+    /// How many lines the history keeps.
     static constexpr usize kCapacity = 100;
 
     /// Remembers a line that was run. Empty lines, and a line equal to the newest one, are not kept; the
@@ -41,6 +42,7 @@ public:
     /// Ends a walk, when the player types or runs a line.
     void stopWalking() noexcept;
 
+    /// The remembered lines, oldest first.
     [[nodiscard]] const std::deque<std::string>& lines() const noexcept { return m_lines; }
 
 private:
@@ -66,6 +68,7 @@ struct ConsoleCompletion {
 
 /// A line of the scrollback.
 struct ConsoleLine {
+    /// The text of the line.
     std::string text;
     /// An echoed command and output are shown plain, a refused line in red.
     bool ok = true;
@@ -76,6 +79,7 @@ struct ConsoleLine {
 /// The window: draws the scrollback and the input line, and runs what is typed on a Console. Main thread.
 class ConsoleWindow {
 public:
+    /// How many lines the scrollback keeps.
     static constexpr usize kMaxLines = 500;
 
     /// Draws into the current ImGui window and runs the line the player enters on `console`. Takes the log's
@@ -93,11 +97,14 @@ public:
 
     /// Adds lines to the scrollback (one per line break), dropping the oldest past kMaxLines.
     void print(std::string_view text, bool ok = true);
+    /// Empties the scrollback.
     void clear() noexcept { m_lines.clear(); }
     /// Echoes `line` like the window does, runs it, and prints the result: what Enter does.
     ConsoleResult run(Console& console, std::string_view line);
 
+    /// The scrollback, oldest first.
     [[nodiscard]] const std::deque<ConsoleLine>& lines() const noexcept { return m_lines; }
+    /// The lines that were run, which the arrow keys walk through.
     [[nodiscard]] ConsoleHistory& history() noexcept { return m_history; }
 
 private:

@@ -37,6 +37,7 @@ namespace teserra::renderer {
 
 /// A named rectangle of a sprite sheet's texture, in texels with the origin at the top-left corner.
 struct SpriteRegion {
+    /// The region's name, which finds it in the sheet.
     std::string name;
     /// Top-left texel.
     UVec2 position{0U};
@@ -46,6 +47,7 @@ struct SpriteRegion {
     /// without.
     std::array<u32, 4> border{};
 
+    /// Whether the name, the rectangle and the border are equal.
     friend bool operator==(const SpriteRegion&, const SpriteRegion&) = default;
 };
 
@@ -79,13 +81,16 @@ enum class AnimationMode : u8 {
 
 /// An animation a sheet file brings along, such as an Aseprite frame tag.
 struct SheetClip {
+    /// The clip's name.
     std::string name;
     /// Region indices, in the order played.
     std::vector<u32> frames;
     /// Seconds each frame shows; one per frame.
     std::vector<f32> durations;
+    /// What the clip does after its last frame.
     AnimationMode mode = AnimationMode::Loop;
 
+    /// Whether every member is equal.
     friend bool operator==(const SheetClip&, const SheetClip&) = default;
 };
 
@@ -109,6 +114,7 @@ public:
 
     /// The texture the regions cut, kept loaded by the sheet.
     [[nodiscard]] const assets::Asset<Texture>& texture() const noexcept { return m_texture; }
+    /// How many texels make one world unit, for sprites cut from the sheet.
     [[nodiscard]] f32 pixelsPerUnit() const noexcept { return m_pixelsPerUnit; }
     /// The regions, in the order they were defined.
     [[nodiscard]] std::span<const SpriteRegion> regions() const noexcept { return m_regions; }
@@ -162,11 +168,13 @@ private:
 /// neither of "grid" and "regions", and regions outside the texture.
 class SpriteSheetLoader final : public assets::AssetLoader<SpriteSheet> {
 public:
+    /// The name of the asset type, "Sprite sheet".
     [[nodiscard]] std::string_view typeName() const override { return "Sprite sheet"; }
     /// {"tsheet", "json"}: asset types are part of the key, so other JSON assets have their own loaders.
     [[nodiscard]] std::span<const std::string_view> extensions() const override { return kExtensions; }
     [[nodiscard]] Result<SpriteSheet> load(assets::AssetLoadContext& context,
                                            std::span<const std::byte> bytes) override;
+    /// Reads the changed file into `asset`; on failure `asset` keeps what it had.
     [[nodiscard]] Result<void> reload(assets::AssetLoadContext& context, std::span<const std::byte> bytes,
                                       SpriteSheet& asset) override;
 

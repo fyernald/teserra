@@ -56,12 +56,17 @@ namespace teserra::scene {
 
 /// One live particle, in the emitter's space: the world, or the emitter's local space with `localSpace`.
 struct Particle {
+    /// Where the particle is.
     Vec2 position{};
+    /// How fast it moves, in units a second.
     Vec2 velocity{};
+    /// Seconds since it was born.
     f32 age = 0.0F;
+    /// Seconds it lives.
     f32 lifetime = 1.0F;
     /// Radians counter-clockwise, and how fast it turns on, in radians a second.
     f32 angle = 0.0F;
+    /// How fast it turns, in radians a second.
     f32 spin = 0.0F;
     /// Where in its sway the particle started, in radians.
     f32 phase = 0.0F;
@@ -169,30 +174,38 @@ struct ParticleEmitter {
     assets::Asset<renderer::Texture> texture{};
     /// Particles a second while `emitting`.
     f32 rate = 10.0F;
+    /// Whether it spawns particles by `rate`; bursts and emitAt() work regardless.
     bool emitting = true;
     /// The most particles alive at once; emission beyond it is dropped. Storage for this many is reserved.
     u32 maxParticles = 256;
     /// Seconds a particle lives, plus or minus up to `lifetimeJitter`.
     f32 lifetime = 1.0F;
+    /// How much the lifetime varies, in seconds, each way.
     f32 lifetimeJitter = 0.0F;
     /// Units a second at spawn, plus or minus up to `speedJitter`.
     f32 speed = 1.0F;
+    /// How much the speed varies, in units a second, each way.
     f32 speedJitter = 0.0F;
     /// The direction of emission in radians in the emitter's space (0 along +x, pi/2 up), and the width of
     /// the cone around it; 2 pi emits in every direction.
     f32 direction = 0.0F;
+    /// The width of the cone of emission, in radians.
     f32 spread = 2.0F * std::numbers::pi_v<f32>;
     /// Particles start anywhere in this box around the emitter (half extents); zero starts them at its
     /// origin.
     Vec2 spawnArea{0.0F};
     /// Acceleration in units a second squared, and the share of velocity lost per second (0 to 1).
     Vec2 gravity{0.0F};
+    /// The share of velocity lost per second, 0 to 1.
     f32 drag = 0.0F;
     /// Size in world units and color over a particle's life, interpolated linearly from start to end, unless
     /// the curve of the same value below has keys.
     f32 startSize = 0.2F;
+    /// The size at the end of a particle's life, in world units.
     f32 endSize = 0.0F;
+    /// The color at the start of a particle's life.
     Color startColor{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    /// The color at the end of a particle's life.
     Color endColor{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 0.0F};
     /// The size of a particle over its life as a keyed curve, each key's time a share of the life (0 at
     /// birth, 1 at death), sorted by time. With keys it replaces startSize and endSize.
@@ -203,10 +216,13 @@ struct ParticleEmitter {
     /// How fast a particle moves along its velocity over its life, keyed as sizeOverLife: 1 is as it is, 0
     /// stops it, and gravity and drag still act on the velocity. Without keys it is 1.
     std::vector<CurveKey<f32>> speedOverLife{};
+    /// How the particles combine with what is behind them.
     renderer::SpriteBlend blend = renderer::SpriteBlend::Additive;
     /// Not darkened by 2D lighting, like SpriteRenderer::emissive: sparks and embers.
     bool emissive = false;
+    /// The layer the particles draw on, as SpriteRenderer::layer.
     i16 layer = 0;
+    /// The depth that orders the particles among the sprites of their layer.
     f32 sortDepth = 0.0F;
     /// False (the default): particles live in the world and stay where they were emitted when the emitter
     /// moves. True: they live in the emitter's space and move, turn and scale with it.
@@ -216,12 +232,16 @@ struct ParticleEmitter {
     /// How a particle is turned when it spawns (radians counter-clockwise) and how fast it turns on (radians
     /// a second), each plus or minus up to its jitter.
     f32 startAngle = 0.0F;
+    /// How much the start angle varies, in radians, each way.
     f32 startAngleJitter = 0.0F;
+    /// How fast a particle turns on, in radians a second.
     f32 angularVelocity = 0.0F;
+    /// How much the angular velocity varies, in radians a second, each way.
     f32 angularVelocityJitter = 0.0F;
     /// A swing from side to side along x, up to `swayAmplitude` units each way, `swayFrequency` times a
     /// second; each particle starts elsewhere in it.
     f32 swayAmplitude = 0.0F;
+    /// How many swings a second.
     f32 swayFrequency = 1.0F;
     /// How much of the scene's Wind carries world-space particles: 0 none, 1 at the wind's speed.
     f32 windInfluence = 0.0F;
@@ -256,14 +276,18 @@ struct ParticleEmitter {
     [[nodiscard]] std::span<const Particle> live() const noexcept { return particles; }
 
     // State of the particle system; games read it through live() and leave it alone.
+    /// The live particles, which `live()` gives.
     std::vector<Particle> particles{};
+    /// The particles of bursts that the next update emits.
     u32 pendingBurst = 0;
     /// Particles asked for at a place (emitAt() and sub-emitters), emitted on the next update; never more
     /// places than maxParticles wait from sub-emitters.
     std::vector<ParticleSpawn> pendingSpawns{};
     /// The sub-emitters of this emitter that went off during the update, handed to their emitters at its end.
     std::vector<SubEmission> fired{};
+    /// The fraction of a particle that `rate` owes, carried to the next update.
     f32 emitDebt = 0.0F;
+    /// The state of the random sequence.
     u32 random = 0;
     /// Whether the last update spawned on the GPU (simulation is Gpu, gpuParticleLimit() is empty and the
     /// scene is rendered); the particles of `particles` still age out on the CPU.
@@ -286,6 +310,7 @@ struct ParticleEmitter {
 /// "pixel snapping", "emissive", "emitAt()"), or empty when it has none.
 [[nodiscard]] std::string_view gpuParticleLimit(const ParticleEmitter& emitter) noexcept;
 
+/// The name the particle system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kParticleSystemName = "teserra.particles";
 
 /// Ages, moves, turns and removes particles, then emits new ones (rate and bursts), for every ParticleEmitter

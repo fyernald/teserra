@@ -49,21 +49,29 @@ struct CameraBlend {
     ecs::Entity to{};
     /// Seconds from start to arrival; 0 or less cuts to `to` at once.
     f32 duration = 1.0F;
+    /// The curve from the first shot to the second.
     Ease ease = Ease::QuadInOut;
     /// Runs on real time (Time::unscaledDeltaSeconds()): over a paused or frozen game.
     bool unscaled = false;
 
     // The state of the blend; set by cameraBlendSystem(), not by the game.
+    /// Where the blend starts, in x and y.
     Vec2 startPosition{0.0F};
+    /// The zoom the blend starts at.
     f32 startZoom = 1.0F;
+    /// Seconds since the blend started.
     f32 time = 0.0F;
+    /// Whether the system has read the start pose.
     bool started = false;
+    /// Whether the blend arrived.
     bool finished = false;
 };
 
 /// The blend reached `to`; sent once. The output keeps following `to` afterwards.
 struct CameraBlendFinished {
+    /// The output camera.
     ecs::Entity camera{};
+    /// The shot it arrived at.
     ecs::Entity to{};
 };
 
@@ -71,6 +79,7 @@ struct CameraBlendFinished {
 /// elastic curves), exactly 1 once it has arrived.
 [[nodiscard]] f32 blendProgress(const CameraBlend& blend) noexcept;
 
+/// The name the camera blend system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kCameraBlendSystemName = "teserra.camera_blend";
 
 /// Advances every CameraBlend and moves its camera. Registered by Scene in PostUpdate, after the follow, the

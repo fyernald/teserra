@@ -33,25 +33,33 @@ namespace teserra::scene {
 struct CameraTransition {
     /// Where the camera ends, in x and y; unused with `movesPosition` off.
     Vec2 position{0.0F};
+    /// Whether the transition moves the camera; false changes the zoom only.
     bool movesPosition = true;
     /// The zoom the camera ends at; 0 or less (and a camera without a CameraZoom) leaves the zoom alone.
     f32 zoom = 0.0F;
     /// Seconds from start to end; 0 or less gets there at once.
     f32 duration = 1.0F;
+    /// The curve from the start to the end.
     Ease ease = Ease::QuadInOut;
     /// Runs on real time (Time::unscaledDeltaSeconds()): over a paused or frozen game.
     bool unscaled = false;
 
     // The state of the transition; set by cameraTransitionSystem(), not by the game.
+    /// Where the camera was when the transition started.
     Vec2 fromPosition{0.0F};
+    /// The zoom when the transition started.
     f32 fromZoom = 1.0F;
+    /// Seconds since the transition started.
     f32 time = 0.0F;
+    /// Whether the system has read the start pose.
     bool started = false;
+    /// Whether the transition arrived.
     bool finished = false;
 };
 
 /// A transition reached its end.
 struct CameraTransitionFinished {
+    /// The camera that arrived.
     ecs::Entity camera{};
 };
 
@@ -63,6 +71,7 @@ struct CameraTransitionFinished {
 /// have to be above 0, else `to`.
 [[nodiscard]] f32 blendZoom(f32 from, f32 to, f32 progress) noexcept;
 
+/// The name the camera transition system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kCameraTransitionSystemName = "teserra.camera_transition";
 
 /// Advances every CameraTransition and moves its camera. Registered by Scene in PostUpdate, before the camera
