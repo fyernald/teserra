@@ -85,7 +85,9 @@ Result<Texture> Texture::fromImage(rhi::Device& device, const assets::ImageData&
     if (mipmaps) {
         device.generateMipmaps(texture);
     }
-    return Texture(device, texture, UVec2{image.width, image.height}, format, mipmaps);
+    Texture made(device, texture, UVec2{image.width, image.height}, format, mipmaps);
+    made.setSampling(settings.sampling);
+    return made;
 }
 
 std::span<const std::string_view> TextureLoader::extensions() const {
@@ -119,6 +121,8 @@ Result<void> TextureLoader::reload(assets::AssetLoadContext& context, std::span<
     if (mipmaps) {
         m_device->generateMipmaps(asset.handle());
     }
+    // The draw items take the sampling from the texture every frame, so a new filter or wrap shows at once.
+    asset.setSampling(settings.sampling);
     return {};
 }
 
