@@ -2,6 +2,7 @@ teserra_add_module(assets LAYER 2
     # platform for the FileSystem interface that mount points read through; no OS code is used.
     DEPENDS core platform
     PUBLIC_HEADERS
+        include/teserra/assets/achievements_file.hpp
         include/teserra/assets/asset_id.hpp
         include/teserra/assets/asset_registry.hpp
         include/teserra/assets/gltf.hpp
@@ -13,6 +14,7 @@ teserra_add_module(assets LAYER 2
         include/teserra/assets/save_data.hpp
         include/teserra/assets/tiled.hpp
     SOURCES
+        src/achievements_file.cpp
         src/asset_registry.cpp
         src/base64.cpp
         src/gltf.cpp

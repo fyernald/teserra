@@ -1004,6 +1004,9 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
     if (enemy.buried) {
         return; // under the ground
     }
+    if (enemy.health <= 0.0F) {
+        return; // killed already this frame: it goes when the commands are applied, and counts once
+    }
     if (enemy.kind == EnemyKind::Decoy) {
         // Any hit undoes a clone.
         if (cloneVanishes(blow.damage)) {

@@ -3,6 +3,7 @@
 // The application object: owns the engine services and runs the main loop (docs/architecture/
 // public-api.md#application-lifecycle, docs/architecture/overview.md#frame-flow-v1).
 
+#include <teserra/assets/achievements_file.hpp>
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/assets/mount_table.hpp>
 #include <teserra/audio/audio_engine.hpp>
@@ -22,6 +23,7 @@
 #include <teserra/platform/key.hpp>
 #include <teserra/platform/platform.hpp>
 #include <teserra/platform/replay.hpp>
+#include <teserra/platform/services.hpp>
 #include <teserra/platform/window.hpp>
 #include <teserra/renderer/chunk_mesh_cache.hpp>
 #include <teserra/renderer/debug_pass.hpp>
@@ -50,6 +52,7 @@
 #include <teserra/debug_ui/jobs_window.hpp>
 #include <teserra/debug_ui/log_console.hpp>
 #include <teserra/debug_ui/profiler_window.hpp>
+#include <teserra/debug_ui/services_window.hpp>
 #include <teserra/debug_ui/state_machine_window.hpp>
 #include <teserra/debug_ui/ui_contrast_window.hpp>
 #endif
@@ -60,6 +63,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -103,6 +107,31 @@ struct AudioSettings {
     u32 channels = 2;
     /// Voices that can play at once.
     u32 maxVoices = 32;
+};
+
+/// Platform services (docs/architecture/platform-abstraction.md#platform-services, ADR-0046): the stores and
+/// clients behind App::services().
+struct ServicesSettings {
+    /// Whether to start Steam when its library (platform::steamLibraryFileName()) is next to the executable.
+    /// Without the library the game runs without Steam and nothing is logged unless `steamAppId` is set.
+    bool steam = true;
+    /// The game's Steam app id: set as the process's `SteamAppId` before Steam starts, so a development build
+    /// started outside Steam needs no steam_appid.txt. Harmless in a build the Steam client started, which
+    /// has the same id; 0 leaves it to the client.
+    u32 steamAppId = 0;
+    /// The game's application id on Discord's developer portal: when set, the App adds Discord's rich
+    /// presence (platform::makeDiscordServices()), which shows App::services().setPresence() in Discord while
+    /// Discord runs and does nothing while it does not. Empty adds nothing.
+    std::string discordApplicationId{};
+    /// Whether game time stops while a service's overlay is open, as Valve asks of games: the active scene's
+    /// Time advances by 0 and no fixed step runs, while the frames are still drawn under the overlay. The
+    /// keys held when it opens are released.
+    bool pauseOnOverlay = true;
+    /// The game's achievements file, such as "assets://game.tachieve" (assets::AchievementsFile): read at
+    /// start, listed in the debug UI's Services window, and its unlock rules applied once a frame after the
+    /// updates, so an achievement unlocks when its stat reaches its value. A file that cannot be read or used
+    /// is logged and ignored. Empty reads nothing.
+    std::string achievementsFile{};
 };
 
 /// Asset hot reload (docs/architecture/assets.md#hot-reload): the App calls assets().reloadChanged() every
@@ -210,6 +239,8 @@ struct AppConfig {
     DebugUiSettings debugUi{};
     AudioSettings audio{};
     HotReloadSettings hotReload{};
+    /// The stores and clients behind App::services(), and whether their overlay pauses the game.
+    ServicesSettings services{};
     /// Mount points of App::mounts() (docs/architecture/assets.md#mount-points-and-files). Unless listed
     /// here, "assets" is mounted to the pack `<executable dir>/assets.tpak` if there is one and to the
     /// directory `<executable dir>/assets` otherwise, and "engine" the same way (`engine.tpak`, `engine`), so
@@ -449,6 +480,18 @@ public:
     [[nodiscard]] const platform::FixedStepAccumulator& fixedStep() const noexcept { return m_fixedStep; }
     /// Whether the last frame was paused because the window had no image (minimized).
     [[nodiscard]] bool isPaused() const noexcept { return m_paused; }
+    /// The stores and clients the game talks to (ADR-0046): Steam when AppConfig::services starts it, and any
+    /// the game adds with `services().add()`. With none, every call does nothing. Each scene gets it as a
+    /// platform::GameServices resource. The App updates it once a frame, before the input actions.
+    [[nodiscard]] platform::ServiceSet& services() noexcept { return m_services; }
+    /// What the services reported this frame (an overlay that opened, a service that went offline).
+    [[nodiscard]] std::span<const platform::ServiceEvent> serviceEvents() const noexcept {
+        return m_serviceEvents;
+    }
+    /// Whether game time stands still because a service's overlay is open (ServicesSettings::pauseOnOverlay).
+    [[nodiscard]] bool isOverlayPaused() const noexcept { return m_overlayPaused; }
+    /// The game's achievements and stats (ServicesSettings::achievementsFile); empty without a file.
+    [[nodiscard]] const assets::AchievementsFile& achievements() const noexcept { return m_achievements; }
 
     /// The scenes of this App and the active one. Available before initialization too, so that a game can
     /// build its scenes first.
@@ -493,6 +536,16 @@ private:
     // The engine's own commands and variables of the console, and the `--set name=value` flags.
     void registerConsole();
     void loadDisplaySettingsFile();
+    // Starts Steam if AppConfig::services asks for it and its library is there; before the window and the
+    // device, so that its overlay can hook the device.
+    void startServices();
+    // Updates the services and handles what they report; called once a frame after the events.
+    void updateServices();
+    // Reads ServicesSettings::achievementsFile through the mounts.
+    void loadAchievements();
+    // Asks the services for an on-screen keyboard next to the text field `field`, which just took the focus,
+    // when the player is on a controller or a Steam Deck.
+    void showOnScreenKeyboard(ecs::World& world, ecs::Entity field, const scene::UiScreen& screen);
     Result<void> loadReplay();
     void playReplayFrame(std::chrono::nanoseconds& now);
     void saveReplay();
@@ -574,6 +627,13 @@ private:
     std::unique_ptr<platform::Platform> m_platform;
     // Reads through the platform's file system, so it is destroyed before the platform.
     std::optional<assets::MountTable> m_mounts;
+    // Started before the window and the device and shut down after them (Steam's overlay hooks the device).
+    platform::ServiceSet m_services;
+    std::vector<platform::ServiceEvent> m_serviceEvents;
+    bool m_overlayPaused = false;
+    assets::AchievementsFile m_achievements;
+    // The text field the on-screen keyboard was last asked for, so that it is asked once per focus.
+    ecs::Entity m_keyboardField{};
     std::unique_ptr<platform::Window> m_window;
     std::unique_ptr<rhi::Device> m_device;
     // After the device: assets hold GPU objects of it. Before the scenes, whose components hold assets.
@@ -700,6 +760,7 @@ private:
     debugui::EntityInspector m_entityInspector;
     debugui::AssetList m_assetList;
     debugui::InputWindow m_inputWindow;
+    debugui::ServicesWindow m_servicesWindow;
     debugui::JobsWindow m_jobsWindow;
     debugui::ConsoleWindow m_consoleWindow;
     debugui::ProfilerWindow m_profilerWindow;
