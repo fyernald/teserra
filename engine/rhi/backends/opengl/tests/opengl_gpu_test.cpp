@@ -181,8 +181,13 @@ private:
     BufferHandle m_buffer;
 };
 
+// No warnings and no errors, except the driver's performance hints: NVIDIA's says that a readback waits for
+// the rendering, which is what these tests want (#921).
 void checkNoWarnings(const test::LogCapture& log) {
     for (const test::CapturedLog& record : log.records()) {
+        if (record.message.starts_with("OpenGL Performance ")) {
+            continue;
+        }
         INFO(record.message);
         CHECK(record.level < LogLevel::Warn);
     }
