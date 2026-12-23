@@ -435,6 +435,35 @@ std::string Localizer::translate(std::string_view key, i64 count, const Variable
     return std::string(key);
 }
 
+std::vector<std::string> Localizer::keys(std::string_view language) const {
+    std::vector<std::string> result;
+    if (const auto table = m_tables.find(language); table != m_tables.end()) {
+        result.reserve(table->second.entries.size());
+        for (const auto& [key, entry] : table->second.entries) {
+            result.push_back(key);
+        }
+    }
+    return result;
+}
+
+std::vector<std::string_view> Localizer::texts(std::string_view language, std::string_view key) const {
+    std::vector<std::string_view> result;
+    const Entry* const entry = find(language, key);
+    if (entry == nullptr) {
+        return result;
+    }
+    if (!entry->plural) {
+        result.emplace_back(entry->text);
+        return result;
+    }
+    for (usize form = 0; form < entry->forms.size(); ++form) {
+        if (entry->hasForm[form]) {
+            result.emplace_back(entry->forms[form]);
+        }
+    }
+    return result;
+}
+
 std::vector<std::string> Localizer::missingKeys(std::string_view language, std::string_view reference) const {
     std::vector<std::string> missing;
     const auto source = m_tables.find(reference);
