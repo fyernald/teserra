@@ -8,8 +8,10 @@
 #include <teserra/core/log.hpp>
 #include <teserra/scene/ease_names.hpp>
 #include <teserra/scene/scene_file.hpp>
+#include <teserra/scene/variables.hpp>
 
 #include "scene_file_detail.hpp"
+#include "variable_json.hpp"
 
 #include <algorithm>
 #include <array>
@@ -318,6 +320,39 @@ inline SceneMember getPlain(std::string_view member, const JsonValue& value, T& 
     };
     static_cast<void>((take(plain) || ...));
     return found;
+}
+
+// ---- variables, as an object of booleans, numbers and strings by name
+// -----------------------------------------------
+
+// Writes `variables` as the object `name`, or nothing when none is set.
+inline void putVariables(JsonWriter& json, std::string_view name, const Variables& variables) {
+    if (variables.size() == 0) {
+        return;
+    }
+    json.key(name).beginObject(JsonWriter::Layout::Inline);
+    variables.forEach([&json](const std::string& key, const Variables::Value& held) {
+        json.key(key);
+        writeVariable(json, held);
+    });
+    json.endObject();
+}
+
+// Reads an object of variables into `out`; false when it is not an object or a value is not a boolean, a
+// number or a string (the other values are still read).
+inline bool getVariables(const JsonValue& value, Variables& out) {
+    if (!value.isObject()) {
+        return false;
+    }
+    bool ok = true;
+    value.forEachMember([&](std::string_view key, const JsonValue& member) {
+        if (std::optional<Variables::Value> held = variableFromJson(member)) {
+            out.setValue(key, std::move(*held));
+        } else {
+            ok = false;
+        }
+    });
+    return ok;
 }
 
 // ---- assets, by their virtual paths

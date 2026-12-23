@@ -16,21 +16,7 @@ Result<void> saveVariables(const Variables& variables, const assets::SaveData& f
         json.key("variables").beginObject();
         variables.forEach([&](const std::string& name, const Variables::Value& value) {
             json.key(name);
-            std::visit(
-                [&json](const auto& held) {
-                    using T = std::decay_t<decltype(held)>;
-                    if constexpr (std::is_same_v<T, bool>) {
-                        json.boolean(held);
-                    } else if constexpr (std::is_same_v<T, i32>) {
-                        json.integer(held);
-                    } else if constexpr (std::is_same_v<T, f32>) {
-                        // A float with no fraction may read back as an integer: use number() for either.
-                        json.number(static_cast<f64>(held));
-                    } else {
-                        json.string(held);
-                    }
-                },
-                value);
+            detail::writeVariable(json, value);
         });
         json.endObject();
     });

@@ -17,6 +17,9 @@ enum class MarkupTag : u8 {
     Size,
     Bold,
     Italic,
+    Wave,
+    Shake,
+    Rainbow,
 };
 
 /// A tag, or one character that shows.

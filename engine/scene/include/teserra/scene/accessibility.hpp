@@ -23,7 +23,8 @@ inline constexpr i32 kColorblindTritanopia = 3;
 /// What a player changes so that a game is easier to see, hear and read: a resource of every scene, which the
 /// App fills from App::accessibility().
 struct AccessibilitySettings {
-    /// The share of the camera shake (CameraShake) that moves the view: 0 to 1.
+    /// The share of the camera shake (CameraShake) that moves the view, and of the motion of a text's effects
+    /// ([wave] and [shake] in its markup): 0 to 1. At 0 a [rainbow] stands still too.
     f32 shake = 1.0F;
     /// The share of a sprite's flash (SpriteRenderer::flash) that is drawn: 0 to 1.
     f32 flash = 1.0F;
