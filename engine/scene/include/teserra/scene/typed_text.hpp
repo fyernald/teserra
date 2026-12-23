@@ -13,8 +13,9 @@
 //   }
 //   ctx.readEvents<TypedTextFinished>([&](const TypedTextFinished& done) { ... });
 //
-// The characters are Unicode code points, so a text in any script is cut at a whole character. Needs the
-// renderer (Text).
+// The characters are Unicode code points, so a text in any script is cut at a whole character. With
+// Text::markup the tags take no time and never show, not even half (text_markup.hpp). Needs the renderer
+// (Text).
 
 #include <teserra/core/types.hpp>
 #include <teserra/ecs/component_meta.hpp>
@@ -51,7 +52,7 @@ struct TypedText { // NOLINT(bugprone-exception-escape): the implicit move of th
     [[nodiscard]] bool finished() const noexcept { return shown >= fullText.size(); }
     /// The whole text, including what does not show yet.
     [[nodiscard]] std::string_view text() const noexcept { return fullText; }
-    /// The part that shows.
+    /// The part that shows, with its tags when the Text has markup.
     [[nodiscard]] std::string_view visibleText() const noexcept {
         return std::string_view(fullText).substr(0, shown);
     }

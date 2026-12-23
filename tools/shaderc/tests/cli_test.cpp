@@ -155,9 +155,21 @@ TEST_CASE("shaderc CLI: usage errors exit with 2", "[shaderc][cli]") {
 }
 
 TEST_CASE("shaderc CLI: --depfile names the input and every included file", "[shaderc][cli]") {
-    const fs::path output = outputPath("depfile/triangle.vert.tshader");
+    const fs::path output = outputPath("dep file #1 $a/triangle.vert.tshader");
     const fs::path depfile = output.parent_path() / "triangle.vert.tshader.d";
-    const auto generic = [](const std::string& path) { return fs::path(path).generic_string(); };
+    // As Make reads it: the checkout's own path may have a space too (#919).
+    const auto escaped = [](const fs::path& path) {
+        std::string text;
+        for (const char c : path.generic_string()) {
+            if (c == ' ' || c == '#') {
+                text += '\\';
+            } else if (c == '$') {
+                text += '$';
+            }
+            text += c;
+        }
+        return text;
+    };
 
     const Run result =
         runShaderc({fixture("triangle.vert"), "-o", output.string(), "--depfile", depfile.string()});
@@ -166,9 +178,10 @@ TEST_CASE("shaderc CLI: --depfile names the input and every included file", "[sh
     REQUIRE(fs::is_regular_file(depfile));
     const std::vector<std::byte> bytes = readBytes(depfile);
     const std::string text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
-    CHECK(text == fs::absolute(output).lexically_normal().generic_string() + ": " +
-                      generic(fixture("triangle.vert")) + " \\\n  " + generic(fixture("common/frame.glsl")) +
-                      " \\\n  " + generic(fixture("common/constants.glsl")) + "\n");
+    CHECK(text == escaped(fs::absolute(output).lexically_normal()) + ": " +
+                      escaped(fixture("triangle.vert")) + " \\\n  " + escaped(fixture("common/frame.glsl")) +
+                      " \\\n  " + escaped(fixture("common/constants.glsl")) + "\n");
+    CHECK_THAT(text, ContainsSubstring(R"(/dep\ file\ \#1\ $$a/triangle.vert.tshader: )"));
 
     // A failed compile leaves no depfile, not even the one of an earlier run.
     const Run failed = runShaderc(

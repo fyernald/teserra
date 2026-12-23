@@ -70,6 +70,24 @@ Result<Texture> Texture::create(rhi::Device& device, UVec2 size, std::span<const
     return Texture(device, handle, size, format);
 }
 
+Result<Texture> Texture::fromImage(rhi::Device& device, const assets::ImageData& image,
+                                   const assets::AssetImportSettings& settings, std::string_view debugName) {
+    const bool mipmaps = settings.mipmaps && (image.width > 1 || image.height > 1);
+    const rhi::Format format = settings.srgb ? rhi::Format::Rgba8Srgb : rhi::Format::Rgba8Unorm;
+    TESERRA_TRY_ASSIGN(const rhi::TextureHandle texture, device.createTexture({
+                                                             .format = format,
+                                                             .width = image.width,
+                                                             .height = image.height,
+                                                             .mipLevels = mipmaps ? rhi::kAllMips : 1,
+                                                             .debugName = debugName,
+                                                         }));
+    device.writeTexture(texture, {.width = image.width, .height = image.height}, image.pixels);
+    if (mipmaps) {
+        device.generateMipmaps(texture);
+    }
+    return Texture(device, texture, UVec2{image.width, image.height}, format, mipmaps);
+}
+
 std::span<const std::string_view> TextureLoader::extensions() const {
     static constexpr std::array<std::string_view, 1> kExtensions{"png"};
     return kExtensions;
@@ -77,21 +95,7 @@ std::span<const std::string_view> TextureLoader::extensions() const {
 
 Result<Texture> TextureLoader::load(assets::AssetLoadContext& context, std::span<const std::byte> bytes) {
     TESERRA_TRY_ASSIGN(const assets::ImageData image, assets::decodeImage(bytes, m_config));
-    const assets::AssetImportSettings& settings = context.settings();
-    const bool mipmaps = settings.mipmaps && (image.width > 1 || image.height > 1);
-    const rhi::Format format = settings.srgb ? rhi::Format::Rgba8Srgb : rhi::Format::Rgba8Unorm;
-    TESERRA_TRY_ASSIGN(const rhi::TextureHandle texture, m_device->createTexture({
-                                                             .format = format,
-                                                             .width = image.width,
-                                                             .height = image.height,
-                                                             .mipLevels = mipmaps ? rhi::kAllMips : 1,
-                                                             .debugName = context.path(),
-                                                         }));
-    m_device->writeTexture(texture, {.width = image.width, .height = image.height}, image.pixels);
-    if (mipmaps) {
-        m_device->generateMipmaps(texture);
-    }
-    return Texture(*m_device, texture, UVec2{image.width, image.height}, format, mipmaps);
+    return Texture::fromImage(*m_device, image, context.settings(), context.path());
 }
 
 Result<void> TextureLoader::reload(assets::AssetLoadContext& context, std::span<const std::byte> bytes,
@@ -145,6 +149,8 @@ Result<void> registerAssetLoaders(assets::AssetRegistry& registry, rhi::Device& 
     registry.registerLoader<Texture>(std::make_unique<TextureLoader>(device));
     registry.registerLoader<Shader>(std::make_unique<ShaderLoader>(device));
     registry.registerLoader<SpriteSheet>(std::make_unique<SpriteSheetLoader>());
+    registry.registerLoader<SpriteSheet>(std::make_unique<AtlasLoader>(device));
+    registry.registerLoader<SpriteSheet>(std::make_unique<AsepriteLoader>(device));
     registry.registerLoader<AnimationClip>(std::make_unique<AnimationClipLoader>());
     registry.registerLoader<Material>(std::make_unique<MaterialLoader>(device));
     registry.registerLoader<MaterialInstance>(std::make_unique<MaterialInstanceLoader>(device));

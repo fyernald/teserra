@@ -151,8 +151,8 @@ TEST_CASE("App: --frame-time makes every frame last that long, whatever the cloc
     level.systems()
         .add(ecs::Phase::Update, "time",
              [&](ecs::SystemContext& ctx) {
-                 deltas.push_back(ctx.resource<scene::Time>().deltaSeconds());
-                 gameTime = ctx.resource<scene::Time>().elapsedSeconds();
+                 deltas.push_back(ctx.resource<const scene::Time>().deltaSeconds());
+                 gameTime = ctx.resource<const scene::Time>().elapsedSeconds();
              })
         .readsResource<scene::Time>();
 

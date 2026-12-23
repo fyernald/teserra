@@ -308,3 +308,91 @@ TEST_CASE("layoutText: a font chain reuses the layout's memory", "[renderer][tex
     layoutText(chain, "Score \xE7\x82\xB9\xE6\x95\xB0 \xE2\x98\xBA\nLives", {.wrapWidth = 4.0F}, text);
     CHECK(counter.count() == 0);
 }
+
+TEST_CASE("layoutText: runs of size 1 change nothing", "[renderer][text]") {
+    const FontData font = monoFont();
+    const std::array<const FontData*, 1> chain{&font};
+    const TextLayoutOptions options{
+        .size = 0.37F, .align = TextAlign::Center, .wrapWidth = 2.1F, .lineSpacing = 1.1F};
+    constexpr std::string_view kText = "AV long enough\n\nto wrap AV twice";
+    const std::array<TextRun, 2> runs{{{.begin = 1, .end = 6}, {.begin = 9, .end = 20}}};
+    TextLayout plain;
+    TextLayout split;
+    layoutText(chain, kText, options, plain);
+    layoutText(chain, kText, options, runs, split);
+    CHECK(split.size == plain.size);
+    CHECK(split.lineCount == plain.lineCount);
+    REQUIRE(split.glyphs.size() == plain.glyphs.size());
+    for (usize i = 0; i < plain.glyphs.size(); ++i) {
+        CAPTURE(i);
+        CHECK(split.glyphs[i].min == plain.glyphs[i].min);
+        CHECK(split.glyphs[i].max == plain.glyphs[i].max);
+    }
+}
+
+TEST_CASE("layoutText: a run's size scales its glyphs on the line's one baseline", "[renderer][text]") {
+    const FontData font = monoFont();
+    const std::array<const FontData*, 1> chain{&font};
+    const std::array<TextRun, 1> runs{{{.begin = 1, .end = 2, .size = 2.0F}}};
+    TextLayout text;
+    layoutText(chain, "ABC\nD", {}, runs, text);
+    REQUIRE(text.glyphs.size() == 4);
+    CHECK(text.glyphs[1].min.x == Approx(0.6F + 0.1F));
+    CHECK(text.glyphs[1].max.y - text.glyphs[1].min.y == Approx(1.4F));
+    CHECK(text.glyphs[2].min.x == Approx(0.6F + 1.2F + 0.05F));
+    // The large glyph sets the line: its ascender above the baseline, its height to the next line.
+    CHECK(text.glyphs[0].min.y == Approx(-1.6F));
+    CHECK(text.glyphs[1].min.y == Approx(-1.6F));
+    CHECK(text.glyphs[3].min.y == Approx(-2.5F - 0.8F));
+    CHECK(text.size.x == Approx(2.4F));
+    CHECK(text.size.y == Approx(2.5F + 1.25F));
+    CHECK(measureText(chain, "ABC\nD", {}, runs) == text.size);
+}
+
+TEST_CASE("layoutText: a line is as tall as the runs that end up on it", "[renderer][text]") {
+    const FontData font = monoFont();
+    const std::array<const FontData*, 1> chain{&font};
+    const auto height = [&](std::string_view text, const TextRun& run, f32 wrap = 0.0F) {
+        return measureText(chain, text, {.wrapWidth = wrap}, std::span{&run, 1}).y;
+    };
+    // "CD" is large and wraps to the second line, so the first keeps its height.
+    CHECK(height("AB CD", {.begin = 3, .end = 5, .size = 2.0F}, 3.0F) == Approx(1.25F + 2.5F));
+    // The first word is large, and the second one on the next line is not.
+    CHECK(height("AB CD", {.begin = 0, .end = 2, .size = 2.0F}, 3.0F) == Approx(2.5F + 1.25F));
+    // A large word that breaks inside: both of its lines are large.
+    CHECK(height("ABCD", {.begin = 0, .end = 4, .size = 2.0F}, 3.0F) == Approx(5.0F));
+    // A small run alone makes a small line, and an empty line has the size of its line break.
+    CHECK(height("AB", {.begin = 0, .end = 2, .size = 0.5F}) == Approx(0.625F));
+    CHECK(height("A\n\nB", {.begin = 2, .end = 3, .size = 2.0F}) == Approx(1.25F + 2.5F + 1.25F));
+}
+
+TEST_CASE("layoutText: a run's font is tried first, and kerning needs one font and size",
+          "[renderer][text]") {
+    const FontData regular = monoFont();
+    FontData bold = monoFont("AV");
+    for (GlyphMetrics& glyph : bold.glyphs) {
+        glyph.advance = 0.8F;
+    }
+    const std::array<const FontData*, 2> chain{&regular, &bold};
+    TextLayout text;
+    const std::array<TextRun, 1> boldRun{{{.begin = 1, .end = 4, .font = 1}}};
+    layoutText(chain, "AAVB", {}, boldRun, text);
+    REQUIRE(text.glyphs.size() == 4);
+    CHECK(text.glyphs[0].font == 0);
+    CHECK(text.glyphs[1].font == 1);
+    CHECK(text.glyphs[2].font == 1);
+    CHECK(text.glyphs[3].font == 0); // the bold font has no B
+    CHECK(text.missing.empty());
+    CHECK(text.glyphs[2].min.x == Approx(0.6F + 0.8F - 0.1F + 0.05F));
+
+    // "AV" kerns inside a run and not across its edge, whether the font or the size changes there.
+    const auto second = [&](const TextRun& run) {
+        layoutText(chain, "AV", {}, std::span{&run, 1}, text);
+        return text.glyphs.at(1).min.x;
+    };
+    CHECK(second({.begin = 0, .end = 2}) == Approx(0.5F + 0.05F));
+    CHECK(second({.begin = 1, .end = 2, .font = 1}) == Approx(0.6F + 0.05F));
+    CHECK(second({.begin = 1, .end = 2, .size = 2.0F}) == Approx(0.6F + 0.1F));
+    // An index past the list is the chain's own order.
+    CHECK(second({.begin = 0, .end = 2, .font = 9}) == Approx(0.5F + 0.05F));
+}

@@ -290,11 +290,11 @@ void updateTrail(TrailRenderer& trail, Vec2 position, f32 deltaSeconds) {
     }
 }
 
-// Ends the mesh that starts at `first` in the packet: a MeshDrawItem for what was added, or nothing if no
-// view sees it (counted as culled) or it has no triangles.
+// Ends the mesh that starts at `first` in the packet: a MeshDrawItem on `renderLayers` for what was added, or
+// nothing if no view sees it (counted as culled) or it has no triangles.
 void finishMesh(RenderExtraction& extraction, usize firstVertex, usize firstIndex,
                 const assets::Asset<renderer::Texture>& texture, renderer::SpriteBlend blend, i16 layer,
-                f32 sortDepth) {
+                f32 sortDepth, u32 renderLayers) {
     renderer::FramePacket& packet = extraction.packet;
     if (packet.meshIndices.size() == firstIndex) {
         packet.meshVertices.resize(firstVertex);
@@ -322,6 +322,7 @@ void finishMesh(RenderExtraction& extraction, usize firstVertex, usize firstInde
         .texture = texture.get().handle(),
         .blend = blend,
         .layer = layer,
+        .renderLayers = renderLayers,
         .sortDepth = sortDepth,
     });
 }
@@ -442,7 +443,8 @@ void shapeExtractionSystem(ecs::SystemContext& context) {
                      {.join = line.join, .cap = line.cap, .closed = closed, .miterLimit = line.miterLimit},
                      0.0F, static_cast<u32>(firstVertex), packet.meshVertices, packet.meshIndices);
         toWorld(packet.meshVertices, firstVertex, global.matrix);
-        finishMesh(extraction, firstVertex, firstIndex, line.texture, line.blend, line.layer, line.sortDepth);
+        finishMesh(extraction, firstVertex, firstIndex, line.texture, line.blend, line.layer, line.sortDepth,
+                   renderLayersOf(context.tryGet<const RenderLayers>(entity)));
     }
 
     for (const auto& [entity, polygon, global] :
@@ -474,7 +476,7 @@ void shapeExtractionSystem(ecs::SystemContext& context) {
                                   polygon.triangles.end());
         toWorld(packet.meshVertices, firstVertex, global.matrix);
         finishMesh(extraction, firstVertex, firstIndex, polygon.texture, polygon.blend, polygon.layer,
-                   polygon.sortDepth);
+                   polygon.sortDepth, renderLayersOf(context.tryGet<const RenderLayers>(entity)));
     }
 
     for (const auto& [entity, trail, global] : context.view<const TrailRenderer, const GlobalTransform>()) {
@@ -488,7 +490,7 @@ void shapeExtractionSystem(ecs::SystemContext& context) {
                      global.translation().z, static_cast<u32>(firstVertex), packet.meshVertices,
                      packet.meshIndices);
         finishMesh(extraction, firstVertex, firstIndex, trail.texture, trail.blend, trail.layer,
-                   trail.sortDepth);
+                   trail.sortDepth, renderLayersOf(context.tryGet<const RenderLayers>(entity)));
     }
 }
 

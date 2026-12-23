@@ -50,7 +50,8 @@ RenderView renderView(const Camera& camera, const Mat4& world, UVec2 targetSize,
             .clearColor = camera.clearColor,
             .order = camera.order,
             .viewport = camera.viewport,
-            .target = camera.target};
+            .target = camera.target,
+            .layerMask = camera.layerMask};
 }
 
 std::optional<LightGrid> pixelLightGrid(const CameraData& camera, f32 pixelsPerUnit) noexcept {
