@@ -52,6 +52,7 @@ struct TileProperties {
     /// the tile in a layer, its solidity and its other properties stay those of the tile itself.
     std::vector<TileFrame> animation{};
 
+    /// Whether every property is equal.
     friend bool operator==(const TileProperties&, const TileProperties&) = default;
 };
 
@@ -89,6 +90,7 @@ public:
     /// tiles without properties.
     [[nodiscard]] const TileProperties& properties(TileId tile) const noexcept;
 
+    /// Whether `tile` blocks movement.
     [[nodiscard]] bool isSolid(TileId tile) const noexcept { return properties(tile).solid; }
 
     /// How `tile` meets moving boxes: the callback that moveAgainstTiles() and pushOutOfTiles() take. Its

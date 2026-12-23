@@ -60,6 +60,7 @@ struct AmbientLight {
     /// With pixelated: the steps of each light's falloff (0 smooth), and whether neighboring steps are mixed
     /// by an ordered dither.
     u32 bands = 0;
+    /// Whether neighboring steps of the falloff are mixed by an ordered dither.
     bool dither = false;
     /// False draws the scene as if it had no lights and no darkness (extraction leaves both out), to compare
     /// a lit frame with an unlit one, such as from the debug UI's Renderer window. Lights and ambient are

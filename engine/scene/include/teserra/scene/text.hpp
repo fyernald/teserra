@@ -34,6 +34,7 @@ struct Text {
     f32 size = 1.0F;
     /// Multiplies the glyphs, in linear values.
     Color color{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    /// How the lines line up.
     TextAlign align = TextAlign::Left;
     /// Lines wrap at this width (world units); 0 never wraps.
     f32 wrapWidth = 0.0F;
@@ -48,12 +49,14 @@ struct Text {
     f32 sortDepth = 0.0F;
     /// Not darkened by 2D lighting, like SpriteRenderer::emissive.
     bool emissive = false;
+    /// Whether the text is drawn.
     bool visible = true;
 };
 
 /// The font of texts without one, a world resource the App inserts into every scene (its embedded default
 /// font).
 struct DefaultFont {
+    /// The font.
     assets::Asset<renderer::Font> font{};
 };
 
