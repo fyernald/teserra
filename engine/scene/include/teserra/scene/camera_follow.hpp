@@ -27,6 +27,7 @@ namespace teserra::scene {
 /// A target with a Parent is followed by its GlobalTransform of the previous frame, one frame late; a target
 /// without one by its Transform, so the camera shows the same frame as the target.
 struct CameraFollow {
+    /// The entity to follow; null follows nothing.
     ecs::Entity target{};
     /// Added to the target's position: where the target sits in the view (a little below the middle, say).
     Vec2 offset{0.0F};
@@ -42,10 +43,15 @@ struct CameraFollow {
     f32 lookAheadSmoothTime = 0.3F;
 
     // The state of the follow; set by cameraFollowSystem(), not by the game.
+    /// The speed of the camera's smoothing.
     Vec2 velocity{0.0F};
+    /// How far the camera is ahead of the target now.
     Vec2 lookAheadOffset{0.0F};
+    /// The speed of the look-ahead's smoothing.
     Vec2 lookAheadVelocity{0.0F};
+    /// Where the target was in the update before.
     Vec2 lastTarget{0.0F};
+    /// Whether the camera jumped to the target yet.
     bool started = false;
 };
 
@@ -54,7 +60,9 @@ struct CameraFollow {
 /// the view is moved (like CameraShake): the camera's Transform stays as it was, so the camera waits at an
 /// edge until its goal is back inside. Applies to orthographic cameras.
 struct CameraLimits {
+    /// The corner of the rectangle with the smallest coordinates.
     Vec2 min{0.0F};
+    /// The corner of the rectangle with the largest coordinates.
     Vec2 max{0.0F};
 };
 
@@ -73,6 +81,7 @@ struct CameraLimits {
 /// larger than the rectangle, the rectangle's middle.
 [[nodiscard]] Vec2 limitView(Vec2 center, Vec2 halfView, Vec2 min, Vec2 max) noexcept;
 
+/// The name the camera follow system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kCameraFollowSystemName = "teserra.camera_follow";
 
 /// Moves every CameraFollow camera. Registered by Scene in PostUpdate, before the transform system.

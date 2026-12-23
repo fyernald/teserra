@@ -38,6 +38,7 @@ namespace teserra::scene {
 /// A prefab asset: the text of its file, checked to be a JSON object with a root and a list of entities. What
 /// is in the entities is checked when it is made, against the schema it is made with.
 struct Prefab {
+    /// The text of the file, JSON.
     std::string json;
 };
 
@@ -45,6 +46,7 @@ struct Prefab {
 /// assets.
 class PrefabLoader final : public assets::AssetLoader<Prefab> {
 public:
+    /// The name of the asset type, "Prefab".
     [[nodiscard]] std::string_view typeName() const override { return "Prefab"; }
     [[nodiscard]] std::span<const std::string_view> extensions() const override { return kExtensions; }
     [[nodiscard]] Result<Prefab> load(assets::AssetLoadContext& context,
@@ -66,7 +68,9 @@ void registerSceneAssetLoaders(assets::AssetRegistry& registry);
 /// id>/<its entity id>/<Component>/<field>"`), is set to `json`, one JSON value as the scene file writes the
 /// field.
 struct PrefabOverride {
+    /// Which field: see above.
     std::string path;
+    /// The value, as one JSON value.
     std::string json;
 };
 
@@ -74,7 +78,9 @@ struct PrefabOverride {
 /// entity as
 /// `{"prefab": ..., "overrides": [...]}` and not as the entities it was expanded into.
 struct PrefabInstance {
+    /// The virtual path of the prefab file.
     std::string prefab;
+    /// What the instance changes, in the order it was set.
     std::vector<PrefabOverride> overrides;
     /// The id that the prefab gives its root entity, which the paths of overrides name it by.
     u64 rootId = 0;
@@ -86,7 +92,9 @@ struct PrefabInstance {
 /// On every entity an instance was expanded into, but its root: the root of the instance and the id of this
 /// entity in the prefab. The entities of an instance are not saved by a scene; the instance is.
 struct PrefabPart {
+    /// The root of the instance.
     ecs::Entity instance{};
+    /// The id of this entity in the prefab.
     u64 source = 0;
 };
 
