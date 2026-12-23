@@ -44,6 +44,11 @@ struct SpriteRenderer {
     /// The texture. Textures made in code are assets too: `assets.load<renderer::Texture>(path, create)`. A
     /// sprite whose texture is not ready (a null asset, or a failed load without a fallback) is not drawn.
     assets::Asset<renderer::Texture> texture{};
+    /// The directions the texture's surface faces, laid out like it (renderer::SpriteDrawItem::normalMap,
+    /// docs/architecture/renderer.md#normal-maps): a lit sprite with one is lit by the direction to each
+    /// light. Its colors are directions, so load it with `"srgb": false` in its import settings
+    /// (docs/architecture/assets.md). Not ready, or null: lit as a flat sprite.
+    assets::Asset<renderer::Texture> normalMap{};
     /// Shows the texture of this camera render target (renderer::Renderer::createRenderTarget()) instead of
     /// `texture`, e.g. a minimap. A destroyed target is not drawn.
     renderer::RenderTargetHandle renderTarget{};

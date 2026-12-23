@@ -85,6 +85,13 @@ public:
                                                 rhi::Format format = rhi::Format::Rgba8Srgb,
                                                 std::string_view debugName = {});
 
+    /// A texture of `image` as a PNG file of it loads with `settings` (TextureLoader): Rgba8Srgb, or
+    /// Rgba8Unorm without "srgb", with a full mip chain generated on the GPU with "mipmaps". For images made
+    /// or packed on the CPU (a texture atlas). Fails if the device cannot create the texture.
+    [[nodiscard]] static Result<Texture> fromImage(rhi::Device& device, const assets::ImageData& image,
+                                                   const assets::AssetImportSettings& settings,
+                                                   std::string_view debugName = {});
+
     /// The GPU texture.
     [[nodiscard]] rhi::TextureHandle handle() const noexcept { return m_texture.handle(); }
     /// Width and height in texels.
@@ -178,9 +185,9 @@ inline constexpr u32 kFallbackTextureSize = 8;
 /// The side of one check of the fallback texture, in texels.
 inline constexpr u32 kFallbackCheckSize = 4;
 
-/// Registers the renderer's loaders (TextureLoader, ShaderLoader, SpriteSheetLoader, AnimationClipLoader,
-/// MaterialLoader, MaterialInstanceLoader) for `device` with
-/// `registry`, and creates the fallbacks of their failed loads once:
+/// Registers the renderer's loaders (TextureLoader, ShaderLoader, SpriteSheetLoader, AtlasLoader,
+/// AnimationClipLoader, MaterialLoader, MaterialInstanceLoader) for `device` with `registry`, and creates the
+/// fallbacks of their failed loads once:
 /// - Texture: kFallbackTextureSize² magenta and black checks (Rgba8Srgb), magenta at the top left.
 /// - Shader, for paths ending with ".vert.tshader": a vertex shader without inputs whose triangles are
 ///   empty; ".frag.tshader": opaque magenta. teserra_add_shaders() names blobs after their sources, so the

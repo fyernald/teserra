@@ -13,7 +13,10 @@
 //     services.update(); // once a frame
 
 #include <teserra/core/types.hpp>
+#include <teserra/platform/input_actions.hpp>
 
+#include <concepts>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -130,6 +133,10 @@ public:
     /// the player is on a controller: its keys arrive as ordinary key and text events. Returns whether it
     /// was shown.
     virtual bool showTextInput(const TextInputRequest& request) = 0;
+    /// The path of an image file of `source` as it looks on the controller in the player's hands, drawn by
+    /// the service (Steam Input's PNGs): for a button prompt such as "Press [glyph] to jump". Empty when the
+    /// service has none, no controller is connected, or `source` is a key or a mouse button.
+    [[nodiscard]] virtual std::string glyphPath(const ActionSource& source) const = 0;
 
     /// Unlocks an achievement; unlocking it again does nothing. Stores may show it only after storeStats().
     virtual void unlockAchievement(std::string_view id) = 0;
@@ -175,6 +182,7 @@ public:
     [[nodiscard]] DeviceKind deviceKind() const override { return DeviceKind::Desktop; }
     [[nodiscard]] bool isOverlayActive() const override { return false; }
     bool showTextInput(const TextInputRequest& /*request*/) override { return false; }
+    [[nodiscard]] std::string glyphPath(const ActionSource& /*source*/) const override { return {}; }
     void unlockAchievement(std::string_view /*id*/) override {}
     void clearAchievement(std::string_view /*id*/) override {}
     [[nodiscard]] std::optional<bool> isAchievementUnlocked(std::string_view /*id*/) const override {
@@ -206,6 +214,8 @@ public:
     [[nodiscard]] bool isOverlayActive() const override { return m_overlayActive; }
     /// Records the call; shows a keyboard only after setShowsTextInput(true).
     bool showTextInput(const TextInputRequest& request) override;
+    /// The path that setGlyphPath() gave `source`, or empty.
+    [[nodiscard]] std::string glyphPath(const ActionSource& source) const override;
     void unlockAchievement(std::string_view id) override;
     void clearAchievement(std::string_view id) override;
     [[nodiscard]] std::optional<bool> isAchievementUnlocked(std::string_view id) const override;
@@ -241,6 +251,8 @@ public:
     void setDeviceKind(DeviceKind kind) noexcept { m_deviceKind = kind; }
     /// Whether showTextInput() shows a keyboard, as Steam's does on a Steam Deck.
     void setShowsTextInput(bool shows) noexcept { m_showsTextInput = shows; }
+    /// The path glyphPath() returns for `source`; an empty one takes it away.
+    void setGlyphPath(const ActionSource& source, std::string path);
 
 private:
     void record(std::string call);
@@ -254,6 +266,7 @@ private:
     std::set<std::string, std::less<>> m_unlocked;
     std::map<std::string, StatValue, std::less<>> m_stats;
     std::optional<Presence> m_presence{};
+    std::vector<std::pair<ActionSource, std::string>> m_glyphs;
     u32 m_storeCount = 0;
     std::vector<std::string> m_calls;
     std::vector<ServiceEvent> m_pending;
@@ -284,6 +297,8 @@ public:
     [[nodiscard]] bool isOverlayActive() const override;
     /// Asks each service in order until one shows a keyboard.
     bool showTextInput(const TextInputRequest& request) override;
+    /// The first path a service has.
+    [[nodiscard]] std::string glyphPath(const ActionSource& source) const override;
     void unlockAchievement(std::string_view id) override;
     void clearAchievement(std::string_view id) override;
     [[nodiscard]] std::optional<bool> isAchievementUnlocked(std::string_view id) const override;
@@ -297,14 +312,61 @@ private:
     std::vector<std::unique_ptr<Services>> m_services;
 };
 
+/// The glyph of button action `id` for a prompt (Services::glyphPath()): the image of its first gamepad
+/// source on the player's controller, while they play on a gamepad (InputActions::lastDevice()). Empty on the
+/// keyboard and mouse, for an action without a gamepad source, and without a service that draws glyphs; a
+/// prompt then shows InputActions::prompt()'s text.
+[[nodiscard]] std::string promptGlyph(const InputActions& actions, ActionId id, const Services& services);
+
+/// The values a presence template's fields name (assets::PresenceFile): "{level}" in a field shows the value
+/// set as "level". A game sets them where the values change and the App sends the filled presence when one
+/// does, so the game never builds a Presence itself.
+///
+///     values.set("level", 3);
+///     values.set("zone", "the Mines");
+class PresenceValues {
+public:
+    /// Sets `name` to `value`. A value that changes counts as a change (revision()); setting the same one
+    /// does not.
+    void set(std::string_view name, std::string_view value);
+    /// Sets `name` to a whole number, written in decimal.
+    void set(std::string_view name, i64 value);
+    /// Sets `name` to a whole number of another type; without this overload a literal 0 could be a null
+    /// string as well and would not compile.
+    template <std::integral T>
+    void set(std::string_view name, T value) {
+        set(name, static_cast<i64>(value));
+    }
+    /// Sets `name` to a string; without this overload a string literal would pick the integer one.
+    void set(std::string_view name, const char* value) { set(name, std::string_view(value)); }
+    /// Removes `name`, so the fields that name it show it empty.
+    void erase(std::string_view name);
+    /// The value of `name`, or null when it was never set.
+    [[nodiscard]] const std::string* find(std::string_view name) const noexcept;
+    /// Grows by one with each change of a value, so a reader that kept the last one knows when to fill the
+    /// template again.
+    [[nodiscard]] u64 revision() const noexcept { return m_revision; }
+
+private:
+    std::map<std::string, std::string, std::less<>> m_values;
+    u64 m_revision = 0;
+};
+
+/// `text` with each "{name}" replaced by the value of `name` in `values`, or by nothing when it has none;
+/// "{{" and "}}" are a brace. A "{" without its "}" stays as it is.
+[[nodiscard]] std::string fillPresenceText(std::string_view text, const PresenceValues& values);
+
 /// The App's services for scene systems: the App puts it in every scene's world as a resource.
 ///
 ///     schedule.add(Phase::Update, "first goblin", [](ecs::SystemContext& ctx) {
 ///         ctx.resource<platform::GameServices>().services->unlockAchievement("ACH_FIRST_GOBLIN");
+///         ctx.resource<platform::GameServices>().presence->set("goblins", 1);
 ///     }).writesResource<platform::GameServices>();
 struct GameServices {
     /// The App's ServiceSet; null in a world without an App, such as a test's.
     Services* services = nullptr;
+    /// The values the App's presence template names (ServicesSettings::presenceFile); null without an App.
+    PresenceValues* presence = nullptr;
 };
 
 } // namespace teserra::platform

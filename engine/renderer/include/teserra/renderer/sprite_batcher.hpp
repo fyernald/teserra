@@ -32,6 +32,8 @@ inline constexpr u32 kMaxSpritesPerBatch = 16383;
 struct SpriteBatch {
     /// The texture the sprites of the batch share.
     rhi::TextureHandle texture{};
+    /// The normal map the sprites of the batch share; null for none.
+    rhi::TextureHandle normalMap{};
     /// How the sprites combine with what is behind them.
     SpriteBlend blend = SpriteBlend::Alpha;
     /// The material instance of the batch's sprites; null for sprite_unlit.

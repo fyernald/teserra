@@ -27,6 +27,7 @@
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
+#include <cmath>
 #include <numbers>
 
 #if !defined(GLM_FORCE_DEPTH_ZERO_TO_ONE) || !defined(GLM_FORCE_RADIANS)
@@ -53,8 +54,9 @@ using Mat4 = glm::mat4;
 /// A rotation as a unit quaternion.
 using Quat = glm::quat;
 
-/// Linear RGBA color, components normally in [0, 1]. sRGB conversion is the renderer's job. Laid out as
-/// four floats, so it can be copied into GPU-visible structs.
+/// Linear RGBA color, components normally in [0, 1]. Colors that people write in sRGB (a hex code in a data
+/// file) become linear with linearFromSrgb(); textures are converted by the renderer. Laid out as four
+/// floats, so it can be copied into GPU-visible structs.
 struct Color {
     /// The red component.
     f32 r = 0.0F;
@@ -69,6 +71,13 @@ struct Color {
     friend constexpr bool operator==(const Color&, const Color&) = default;
 };
 static_assert(sizeof(Color) == 4 * sizeof(f32), "Color must stay four tightly packed floats");
+
+/// The linear value of an 8-bit sRGB channel, 0 to 255 (IEC 61966-2-1): what a "#e8c170" in a data file means
+/// as a Color component. Alpha is not sRGB: divide it by 255 instead.
+[[nodiscard]] inline f32 linearFromSrgb(u32 channel) noexcept {
+    const f32 value = static_cast<f32>(channel) / 255.0F;
+    return value <= 0.04045F ? value / 12.92F : std::pow((value + 0.055F) / 1.055F, 2.4F);
+}
 
 /// Axis-aligned rectangle in 2D pixel or texture space: `position` is the top-left corner (ADR-0024: top-
 /// left origin for render targets, viewports and UVs), `size` extends right and down.

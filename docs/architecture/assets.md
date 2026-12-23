@@ -86,6 +86,7 @@ Every file format the engine defines has its own extension, `t` and the kind ([A
 | Prefab | `.tprefab` | `scene::Prefab` |
 | Property clip | `.tclip` | `scene::ClipFile` |
 | Sprite sheet | `.tsheet` | `renderer::SpriteSheet` |
+| Texture atlas | `.tatlas` | `renderer::SpriteSheet` |
 | Sprite clip | `.tanim` | `renderer::AnimationClip` |
 | Material | `.tmat` | `renderer::Material` |
 | Material instance | `.tmatinst` | `renderer::MaterialInstance` |
@@ -94,12 +95,13 @@ Every file format the engine defines has its own extension, `t` and the kind ([A
 | Dialogue | `.tdialogue` | text for `scene::DialogueDef::parse()` |
 | Language table | `.tlang` | `AppConfig::languageFiles` |
 | Achievements and stats | `.tachieve` | `ServicesSettings::achievementsFile`, `assets::AchievementsFile` |
+| Rich presence | `.tpresence` | `ServicesSettings::presenceFile`, `assets::PresenceFile` |
 | Compiled shader | `.tshader` | `renderer::Shader` |
 | Font | `.tfont` | `renderer::Font` |
 | Pack | `.tpak` | a mount's files ([pack files](#pack-files)) |
 
 - **Old names still load.** Each JSON loader also reads `.json`, the extension of the `<name>.<kind>.json` files made before ADR-0039, and a sidecar is looked for as `<file>.tmeta`, then `<file>.asset.json`. A file moves to its new name when it, and the paths that name it in other files and in code, are renamed; the old names go no sooner than 2.0.
-- **Foreign formats keep their extensions:** `.png`, `.wav`, `.ogg`, Tiled's `.tmj` and `.tsj`, `.gltf` and `.glb`, BMFont's `.fnt` and Aseprite's JSON export (`.json`, read by the sheet loader).
+- **Foreign formats keep their extensions:** `.png`, `.wav`, `.ogg`, Tiled's `.tmj` and `.tsj`, `.gltf` and `.glb`, BMFont's `.fnt`, Aseprite's files (`.aseprite`, `.ase`, read by `AsepriteLoader`) and its JSON export (`.json`, read by the sheet loader).
 - **Files a game names itself**, such as saves and settings in `user://`, keep the name it gives them.
 
 ## Sprite sheets
@@ -131,6 +133,44 @@ level.add<SpriteRenderer>(hero, scene::spriteFromSheet(sheet, *sheet.find("hero3
   ```
 
 - **Aseprite exports** (#437): the same loader reads the JSON that `aseprite --format json-array --sheet hero.png --data hero.aseprite.json --list-tags` writes, recognized by its `meta` and `frames`. The image beside it is the texture, each frame a region named by its `filename`, and each frame tag a `SheetClip` (`clips()`, `findClip(name)`) with the frames' durations: forward and reverse loop, ping-pong tags ping-pong, and a tag that repeats once plays once. Rotated and trimmed frames are refused. `pixelsPerUnit` is the default 16.
+
+## Texture atlases
+
+A texture atlas packs many images into one texture, so sprites cut from them draw in one batch ([ADR-0049](../adr/0049-texture-atlases.md), #607). An atlas file, JSON named `<name>.tatlas`, lists the images; `renderer::AtlasLoader`, registered with the renderer's loaders, packs them when the file loads and gives an `Asset<SpriteSheet>`, used like any sheet:
+
+```json
+{"images": ["coin.png", "gem.png",
+            {"path": "hero_walk.png", "grid": {"cellSize": [16, 16]}},
+            {"path": "panel.png", "name": "panel", "border": [4, 4, 4, 4]}],
+ "padding": 1, "extrude": 0, "maxSize": 4096, "pixelsPerUnit": 16}
+```
+
+```cpp
+Asset<SpriteSheet> icons = app.assets().load<SpriteSheet>("assets://ui/icons.tatlas");
+level.add<SpriteRenderer>(coin, scene::spriteFromSheet(icons.get(), *icons.get().find("coin")));
+```
+
+- **Images** are virtual paths or paths relative to the atlas file, or objects with a `path`. Each is a region named after its file without the extension (`coin`), or its `name`, with an optional nine-slice `border`. A `grid` (the fields of a sheet's grid) cuts the image into cells named `<namePrefix><index>`, the image's name by default (`hero_walk0`, `hero_walk1`), so `regionsNamed()` and animation clips work as with sheets. Every region is packed on its own.
+- **Packing** (`assets::packAtlas()`, `<teserra/assets/atlas.hpp>`): the smallest power-of-two atlas up to `maxSize` (default 4096) that holds every region, largest first, without rotation; `padding` transparent texels between regions (default 1) and each region's edge repeated `extrude` texels outward (default 0; 1 or 2 for art drawn at fractions of a texel or with mips). The same file always packs the same way. The packer is plain CPU code on `ImageData`, for a build step or the editor too.
+- **Import settings:** the atlas's `.tmeta` makes its texture linear (`"srgb": false`) or mipmapped, as a PNG's.
+- **Hot reload:** a changed atlas file packs again and replaces the sheet in place. The texture is named after its texels, so sprites made before keep the old one until they are made again. A change to one of the images is seen when the atlas file reloads.
+- **Errors** name the image (`image 2: cannot read 'assets://ui/gone.png'`) or the field: malformed JSON, missing or mistyped fields, two regions of one name, an image that is not a PNG, and images that do not fit in `maxSize` (`Unsupported`).
+
+## Aseprite files
+
+The files Aseprite saves (`.aseprite`, `.ase`) load as sprite sheets directly, without an export (#607). `assets::readAseprite()` (`<teserra/assets/aseprite.hpp>`) reads a file into frames, tags and slices, and `renderer::AsepriteLoader`, registered with the renderer's loaders, makes an `Asset<SpriteSheet>` of it:
+
+```cpp
+Asset<SpriteSheet> knight = app.assets().load<SpriteSheet>("assets://sprites/knight.aseprite");
+const SheetClip* walk = knight.get().findClip("walk");     // a frame tag
+const std::optional<usize> first = knight.get().find("knight0");
+```
+
+- **Frames:** each frame is its visible image layers composed bottom to top with the cels' and layers' opacity and each cel's z-index; a layer in a hidden group is hidden. RGBA, grayscale and indexed files are read; raw, compressed and linked cels. Frame `i` is the region `<file name><i>` (`knight0`, `knight1`). Every blend mode is drawn as normal for now, and tilemap layers are left out.
+- **Tags** become `SheetClip`s, as with the JSON export: forward and reverse tags loop, ping-pong tags ping-pong, a tag that repeats once plays once, each frame showing for its own duration.
+- **Slices** become regions of their name, cut from the frame of their first key where they lie on the canvas, with the nine-slice borders of a slice with a center (UI panels). Pivots and later keys are not read yet.
+- **Packing:** the frames and slices are packed into one texture like an [atlas](#texture-atlases) (padding 1), and the file's `.tmeta` makes it linear or mipmapped. `pixelsPerUnit` is the default 16.
+- **Hot reload:** with hot reload on, saving in Aseprite reloads the sheet in place within the next poll (250 ms). As for an atlas, sprites made before keep the old texture until they are made again.
 
 ## Animation clips
 
@@ -332,4 +372,4 @@ stateDiagram-v2
 - **Hot reload of more types:** shaders and materials rebuilding their pipelines when a dependency's version changes, Tiled maps; directory-wide change notifications for the editor.
 - **Async loading:** `load()` returns immediately with `isReady() == false`; loaders run on worker threads; GPU uploads are finalized on the main thread.
 - **GUIDs and `.meta` files:** needed once the editor can rename/move assets.
-- **Cooker:** offline conversion, texture compression, atlas packing, binary tilemaps, archive packing.
+- **Cooker:** offline conversion, texture compression, baked atlases (calling `packAtlas()`), binary tilemaps, archive packing.

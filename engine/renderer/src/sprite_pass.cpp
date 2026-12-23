@@ -93,6 +93,10 @@ Result<std::unique_ptr<SpritePass>> SpritePass::create(rhi::Device& device,
     if (Result<std::unique_ptr<Lighting2D>> lighting =
             Lighting2D::create(device, frameLayout, pass->m_materialLayout)) {
         pass->m_lighting = std::move(*lighting);
+        // Normal maps are optional within it: without their pass, normal-mapped sprites light as flat ones.
+        if (!pass->createNormalPass()) {
+            TESERRA_LOG_ERROR(LogCategory::Renderer, "Normal-mapped sprites light as flat ones");
+        }
     } else {
         TESERRA_LOG_ERROR(LogCategory::Renderer, "2D lighting is off: {}", lighting.error());
     }
@@ -139,6 +143,10 @@ SpritePass::SpritePass(rhi::Device& device)
 SpritePass::~SpritePass() {
     m_lighting.reset(); // before the layouts they use
     m_gpuParticles.reset();
+    m_device.destroy(m_normalPipeline);
+    m_device.destroy(m_normalLayout);
+    m_device.destroy(m_normalFragment);
+    m_device.destroy(m_normalVertex);
     for (const TextureGroup& group : m_textureGroups) {
         m_device.destroy(group.group);
     }
@@ -171,6 +179,76 @@ void SpritePass::forgetTexture(rhi::TextureHandle texture) {
         m_device.destroy(group.group);
         return true;
     });
+}
+
+bool SpritePass::createNormalPass() {
+    const auto failed = [](const Error& error) {
+        TESERRA_LOG_ERROR(LogCategory::Renderer, "Could not create the normal pass: {}", error);
+        return false;
+    };
+    Result<rhi::ShaderModuleHandle> vertex =
+        m_device.createShaderModule({.stage = rhi::ShaderStage::Vertex,
+                                     .blob = shaders::kSpriteNormalVert,
+                                     .debugName = "sprite_normal vertex"});
+    if (!vertex) {
+        return failed(vertex.error());
+    }
+    m_normalVertex = *vertex;
+    Result<rhi::ShaderModuleHandle> fragment =
+        m_device.createShaderModule({.stage = rhi::ShaderStage::Fragment,
+                                     .blob = shaders::kSpriteNormalFrag,
+                                     .debugName = "sprite_normal fragment"});
+    if (!fragment) {
+        return failed(fragment.error());
+    }
+    m_normalFragment = *fragment;
+    // The sprite's texture at set 2 for its coverage, its normal map at set 3, whether it has one pushed.
+    const std::array groups{m_frameLayout, rhi::BindGroupLayoutHandle{}, m_materialLayout, m_drawLayout};
+    Result<rhi::PipelineLayoutHandle> layout = m_device.createPipelineLayout(
+        {.groups = groups,
+         .pushConstants = {.size = sizeof(f32), .visibility = rhi::ShaderStage::Fragment},
+         .debugName = "Sprite normals"});
+    if (!layout) {
+        return failed(layout.error());
+    }
+    m_normalLayout = *layout;
+    // Each sprite replaces what is below it where it covers; nothing blends.
+    Result<rhi::GraphicsPipelineHandle> pipeline =
+        m_device.createGraphicsPipeline({.vertexShader = m_normalVertex,
+                                         .fragmentShader = m_normalFragment,
+                                         .layout = m_normalLayout,
+                                         .vertexBuffers = std::span(&kSpriteVertexBuffer, 1),
+                                         .vertexAttributes = kSpriteVertexAttributes,
+                                         .targets = {.colorFormats = {rhi::Format::Rgba8Unorm}},
+                                         .debugName = "sprite_normal"});
+    if (!pipeline) {
+        return failed(pipeline.error());
+    }
+    m_normalPipeline = *pipeline;
+    return true;
+}
+
+void SpritePass::drawNormals(rhi::CommandList& commands, const FrameDraws& draws) {
+    commands.bindPipeline(m_normalPipeline);
+    commands.bindVertexBuffer(0, draws.spriteVertices.buffer, draws.spriteVertices.offset);
+    commands.bindIndexBuffer(m_indices, rhi::IndexType::Uint16, 0);
+    const rhi::BindGroupHandle flat = textureGroup(m_lighting->flatNormals(), GroupKind::Draw);
+    for (const SpriteBatch& batch : draws.batches) {
+        if (batch.emissive) {
+            continue; // not lit, so not in the light buffer either
+        }
+        const bool mapped = !batch.normalMap.isNull();
+        const rhi::BindGroupHandle coverage = textureGroup(batch.texture, GroupKind::Sprite);
+        const rhi::BindGroupHandle normals = mapped ? textureGroup(batch.normalMap, GroupKind::Draw) : flat;
+        if (coverage.isNull() || normals.isNull()) {
+            continue; // logged when creation failed
+        }
+        commands.bindGroup(rhi::kMaterialGroup, coverage);
+        commands.bindGroup(rhi::kDrawGroup, normals);
+        commands.pushConstants(mapped ? 1.0F : 0.0F);
+        commands.drawIndexed(
+            {.indexCount = batch.spriteCount * 6, .vertexOffset = static_cast<i32>(batch.firstSprite * 4)});
+    }
 }
 
 void SpritePass::forgetMaterial(const Material& material) {
@@ -433,24 +511,37 @@ void SpritePass::execute(PassContext& context, rhi::CommandList& commands) {
     const FrameTarget& sceneColor = context.target(PassResource::SceneColor);
     if (lit) {
         commands.pushDebugGroup("Lights");
-        m_stats.lights = static_cast<u32>(context.packet().lights.size());
-        m_lighting->prepare(context.uploads(), context.packet().lights);
+        const FramePacket& lights = context.packet();
+        m_stats.lights = static_cast<u32>(lights.lights.size() + lights.lightAreas.size());
+        m_lighting->prepare(context.uploads(), lights.lights, lights.lightAreas, lights.lightAreaVertices);
+        // Normal maps are drawn only in frames that have them.
+        const bool normals =
+            !m_normalPipeline.isNull() && std::ranges::any_of(draws.batches, [](const SpriteBatch& batch) {
+                return !batch.emissive && !batch.normalMap.isNull();
+            });
         for (usize each = 0; each < views.size(); ++each) {
             if (context.viewTarget(each).texture != sceneColor.texture) {
                 continue; // camera render targets are not lit
             }
             const FramePacket& packet = context.packet();
-            if (const std::optional<LightGrid> grid =
-                    pixelLightGrid(views[each].camera, packet.lightPixelsPerUnit)) {
-                m_lighting->renderPixelBuffer(context, commands, each, *grid, packet.ambient,
-                                              packet.lightBands, packet.lightDither);
-                continue;
-            }
+            const std::optional<LightGrid> grid =
+                pixelLightGrid(views[each].camera, packet.lightPixelsPerUnit);
             const rhi::Viewport area = viewportOf(views[each], sceneColor.size);
             const f32 scale = std::clamp(packet.lightScale, 0.05F, 1.0F);
             const UVec2 size{std::max(static_cast<u32>(area.width * scale), 1U),
                              std::max(static_cast<u32>(area.height * scale), 1U)};
-            m_lighting->renderBuffer(context, commands, each, size, context.packet().ambient);
+            if (normals && m_lighting->beginNormals(context, commands, each, size, grid)) {
+                commands.pushDebugGroup("Normals");
+                drawNormals(commands, draws);
+                commands.popDebugGroup();
+                m_lighting->endNormals(commands);
+            }
+            if (grid) {
+                m_lighting->renderPixelBuffer(context, commands, each, *grid, packet.ambient,
+                                              packet.lightBands, packet.lightDither);
+            } else {
+                m_lighting->renderBuffer(context, commands, each, size, context.packet().ambient);
+            }
         }
         commands.popDebugGroup();
     }
