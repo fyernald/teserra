@@ -231,6 +231,26 @@ A game lists its achievements and stats in a `.tachieve` file (`<teserra/assets/
 - **Reading:** `AchievementsFile::parse()` refuses, with a message that says why, a file of another version, an entry without an id, an id listed twice, an unknown stat kind and a rule whose stat is not in the file. The App logs such a file and runs without it.
 - **Debug UI:** the **Services** window lists the services (status, player, overlay), the achievements with how they unlock and their state as the services report it, with a button to unlock or lock one while testing, and the stats with their values (`debugui::ServicesWindow`).
 
+### Rich presence
+
+A game can give its presence as data, a `.tpresence` file (`<teserra/assets/presence_file.hpp>`, JSON inside, #609) named by `ServicesSettings::presenceFile`, whose fields name values in braces:
+
+```json
+{
+  "version": 1,
+  "state": "Level {level}",
+  "details": "{goblins} goblins left",
+  "largeImage": "forest", "largeImageText": "{zone}",
+  "party": "{players}", "partyMax": "4",
+  "elapsed": true
+}
+```
+
+- **Values:** the game sets them where they change, `app.presence().set("goblins", 12)` or, from a scene system, `ctx.resource<platform::GameServices>().presence->set("level", 3)` (`platform::PresenceValues`, strings or whole numbers). It never builds a `Presence` or calls `setPresence()`.
+- **Filling:** every field is a template (`platform::fillPresenceText()`): `{name}` is the value of `name`, or nothing when it was never set, and `{{` and `}}` are braces. `party` and `partyMax` give the party when both fill to whole numbers above 0. With `elapsed`, the presence counts from the start of the run.
+- **Sending:** once a frame after the updates, the App fills the file and calls `setPresence()` on every service when a value changed since the last time (`PresenceValues::revision()`), so a value set each frame to the same thing sends nothing. The services keep their own limits (Discord's 4 s).
+- **Reading:** `PresenceFile::parse()` refuses another version, a field that is not a string, and an `elapsed` that is not a boolean, with a message that says why; the App logs a file it cannot read or use and runs without it. Every field is optional, and members the engine does not know are ignored, so the editor can keep its own.
+
 ### Steam
 
 `openSteamServices({.libraryPath, .appId})` (`<teserra/platform/steam_services.hpp>`) returns Steam as a `Services`. The engine never includes a Steamworks header and never links Steam: it loads the Steam API library with `DynamicLibrary` and calls its flat C functions, so no build needs the SDK and one executable runs with Steam and without it.

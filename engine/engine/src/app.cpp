@@ -363,6 +363,7 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
     loadDisplaySettingsFile();
     startServices();
     loadAchievements();
+    loadPresence();
     m_windowedSize = m_config.windowSize;
     m_videoMode = m_config.windowModeOptions.videoMode;
 
@@ -564,6 +565,36 @@ void App::loadAchievements() {
         return;
     }
     m_achievements = std::move(*file);
+}
+
+void App::loadPresence() {
+    const std::string& path = m_config.services.presenceFile;
+    if (path.empty() || !m_mounts.has_value()) {
+        return;
+    }
+    const Result<std::vector<std::byte>> bytes = m_mounts->readFile(path);
+    if (!bytes) {
+        TESERRA_LOG_WARN(LogCategory::App, "The presence file '{}' cannot be read: {}", path, bytes.error());
+        return;
+    }
+    const std::string text(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+    Result<assets::PresenceFile> file = assets::PresenceFile::parse(text);
+    if (!file) {
+        TESERRA_LOG_WARN(LogCategory::App, "The presence file '{}' was not used: {}", path, file.error());
+        return;
+    }
+    m_presenceFile = std::move(*file);
+    m_presenceStart =
+        std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch())
+            .count();
+}
+
+void App::updatePresence() {
+    if (!m_presenceFile || m_presenceSent == m_presenceValues.revision()) {
+        return;
+    }
+    m_services.setPresence(m_presenceFile->fill(m_presenceValues, m_presenceStart));
+    m_presenceSent = m_presenceValues.revision();
 }
 
 void App::updateServices() {
@@ -1327,8 +1358,10 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         }
         if (platform::GameServices* services = world.tryResource<platform::GameServices>()) {
             services->services = &m_services;
+            services->presence = &m_presenceValues;
         } else {
-            world.insertResource<platform::GameServices>(platform::GameServices{.services = &m_services});
+            world.insertResource<platform::GameServices>(
+                platform::GameServices{.services = &m_services, .presence = &m_presenceValues});
         }
         if (platform::InputActions* actions = world.tryResource<platform::InputActions>()) {
             *actions = m_actions;
@@ -1415,6 +1448,7 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
     if (m_achievements.hasRules()) {
         m_achievements.unlockReached(m_services);
     }
+    updatePresence();
     hashFrameState(active);
     if (active != nullptr) {
         if (auto* extraction = active->world().tryResource<scene::RenderExtraction>()) {

@@ -229,3 +229,35 @@ TEST_CASE("Services: an on-screen keyboard comes from the first service that sho
     CHECK(callsOf(chatRef).back() == "showTextInput 1 2 3 4 multiline");
     CHECK(storeRef.calls().empty()); // the chat showed one first
 }
+
+TEST_CASE("Services: presence values change their revision only when a value does", "[platform][services]") {
+    PresenceValues values;
+    CHECK(values.revision() == 0);
+    values.set("level", 3);
+    values.set("zone", "the Mines");
+    CHECK(values.revision() == 2);
+    values.set("level", 3); // the same value
+    CHECK(values.revision() == 2);
+    REQUIRE(values.find("level") != nullptr);
+    CHECK(*values.find("level") == "3");
+    CHECK(*values.find("zone") == "the Mines");
+    values.set("level", -4);
+    CHECK(*values.find("level") == "-4");
+    values.erase("zone");
+    values.erase("zone");
+    CHECK(values.find("zone") == nullptr);
+    CHECK(values.revision() == 4);
+}
+
+TEST_CASE("Services: a presence text names values in braces", "[platform][services]") {
+    PresenceValues values;
+    values.set("level", 3);
+    values.set("goblins", 12);
+
+    CHECK(fillPresenceText("Level {level}", values) == "Level 3");
+    CHECK(fillPresenceText("{goblins} goblins, level {level}", values) == "12 goblins, level 3");
+    CHECK(fillPresenceText("Boss: {boss}", values) == "Boss: "); // never set
+    CHECK(fillPresenceText("{{level}} and }}", values) == "{level} and }");
+    CHECK(fillPresenceText("an open { brace", values) == "an open { brace");
+    CHECK(fillPresenceText("", values).empty());
+}

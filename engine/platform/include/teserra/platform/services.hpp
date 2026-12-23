@@ -14,6 +14,7 @@
 
 #include <teserra/core/types.hpp>
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -297,14 +298,49 @@ private:
     std::vector<std::unique_ptr<Services>> m_services;
 };
 
+/// The values a presence template's fields name (assets::PresenceFile): "{level}" in a field shows the value
+/// set as "level". A game sets them where the values change and the App sends the filled presence when one
+/// does, so the game never builds a Presence itself.
+///
+///     values.set("level", 3);
+///     values.set("zone", "the Mines");
+class PresenceValues {
+public:
+    /// Sets `name` to `value`. A value that changes counts as a change (revision()); setting the same one
+    /// does not.
+    void set(std::string_view name, std::string_view value);
+    /// Sets `name` to a whole number, written in decimal.
+    void set(std::string_view name, i64 value);
+    /// Sets `name` to a string; without this overload a string literal would pick the integer one.
+    void set(std::string_view name, const char* value) { set(name, std::string_view(value)); }
+    /// Removes `name`, so the fields that name it show it empty.
+    void erase(std::string_view name);
+    /// The value of `name`, or null when it was never set.
+    [[nodiscard]] const std::string* find(std::string_view name) const noexcept;
+    /// Grows by one with each change of a value, so a reader that kept the last one knows when to fill the
+    /// template again.
+    [[nodiscard]] u64 revision() const noexcept { return m_revision; }
+
+private:
+    std::map<std::string, std::string, std::less<>> m_values;
+    u64 m_revision = 0;
+};
+
+/// `text` with each "{name}" replaced by the value of `name` in `values`, or by nothing when it has none;
+/// "{{" and "}}" are a brace. A "{" without its "}" stays as it is.
+[[nodiscard]] std::string fillPresenceText(std::string_view text, const PresenceValues& values);
+
 /// The App's services for scene systems: the App puts it in every scene's world as a resource.
 ///
 ///     schedule.add(Phase::Update, "first goblin", [](ecs::SystemContext& ctx) {
 ///         ctx.resource<platform::GameServices>().services->unlockAchievement("ACH_FIRST_GOBLIN");
+///         ctx.resource<platform::GameServices>().presence->set("goblins", 1);
 ///     }).writesResource<platform::GameServices>();
 struct GameServices {
     /// The App's ServiceSet; null in a world without an App, such as a test's.
     Services* services = nullptr;
+    /// The values the App's presence template names (ServicesSettings::presenceFile); null without an App.
+    PresenceValues* presence = nullptr;
 };
 
 } // namespace teserra::platform
