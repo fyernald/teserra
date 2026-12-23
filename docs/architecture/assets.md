@@ -91,7 +91,7 @@ Every file format the engine defines has its own extension, `t` and the kind ([A
 | Material instance | `.tmatinst` | `renderer::MaterialInstance` |
 | Import settings | `<file>.tmeta` | `AssetImportSettings` |
 | Animator | `.tanimator` | text for `scene::parseAnimatorDef()` |
-| State machine | `.tfsm` | text for `scene::parseStateMachine()` |
+| State machine | `.tfsm` | `scene::StateMachineFile`, text for `scene::parseStateMachine()` |
 | Dialogue | `.tdialogue` | text for `scene::DialogueDef::parse()` |
 | Language table | `.tlang` | `AppConfig::languageFiles` |
 | Achievements and stats | `.tachieve` | `ServicesSettings::achievementsFile`, `assets::AchievementsFile` |

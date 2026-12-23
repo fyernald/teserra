@@ -1,9 +1,13 @@
 #include <teserra/scene/state_machine_file.hpp>
 
 #include <teserra/assets/json.hpp>
+#include <teserra/core/log.hpp>
+#include <teserra/core/profile.hpp>
+#include <teserra/ecs/system_context.hpp>
 
 #include <array>
 #include <format>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -148,6 +152,52 @@ Result<StateMachineDef> parseStateMachine(std::string_view json, const StateMach
     TESERRA_TRY(readStates(root["states"], registry, def));
     TESERRA_TRY(readTransitions(root["transitions"], registry, def));
     return def;
+}
+
+Result<StateMachineFile> StateMachineFileLoader::load(assets::AssetLoadContext& /*context*/,
+                                                      std::span<const std::byte> bytes) {
+    const Result<assets::JsonDocument> parsed = assets::JsonDocument::parse(bytes);
+    if (!parsed) {
+        return fail(ErrorCode::InvalidData, Module::Scene, "A state machine file is JSON: {}",
+                    parsed.error().message);
+    }
+    if (!parsed->root().isObject() || !parsed->root()["states"].isArray()) {
+        return fail(ErrorCode::InvalidData, Module::Scene, "A state machine file has a list of \"states\"");
+    }
+    return StateMachineFile{.json = std::string(reinterpret_cast<const char*>(bytes.data()), // NOLINT
+                                                bytes.size())};
+}
+
+Result<void> StateMachineFileLoader::reload(assets::AssetLoadContext& context,
+                                            std::span<const std::byte> bytes, StateMachineFile& asset) {
+    Result<StateMachineFile> reloaded = load(context, bytes);
+    if (!reloaded) {
+        return Unexpected(reloaded.error()); // the asset keeps what it had
+    }
+    asset = std::move(*reloaded);
+    return {};
+}
+
+void stateMachineSourceSystem(ecs::SystemContext& context) {
+    TESERRA_PROFILE_FUNCTION();
+    const StateMachineRegistry* registry = context.resource<const StateMachineFunctions>().registry;
+    if (registry == nullptr) {
+        return; // the game has not named its functions yet; the files are read once it has
+    }
+    for (auto [entity, source, machine] : context.view<StateMachineSource, StateMachine>()) {
+        if (!source.file.isReady() || (source.read && source.file.version() == source.readVersion)) {
+            continue;
+        }
+        source.read = true;
+        source.readVersion = source.file.version();
+        Result<StateMachineDef> def = parseStateMachine(source.file.get().json, *registry);
+        if (!def) {
+            TESERRA_LOG_WARN(LogCategory::Scene, "The state machine file of entity {} was not used: {}",
+                             entity.index(), def.error().message);
+            continue;
+        }
+        machine.setDefinition(std::make_shared<const StateMachineDef>(std::move(*def)));
+    }
 }
 
 } // namespace teserra::scene
