@@ -219,7 +219,9 @@ public:
     /// Destroys its bodies with it.
     ~World2D();
 
+    /// Takes the world of `other`, which only may be destroyed or assigned to afterwards.
     World2D(World2D&& other) noexcept;
+    /// Takes the world of `other`, which gets this one.
     World2D& operator=(World2D&& other) noexcept;
     World2D(const World2D&) = delete;
     World2D& operator=(const World2D&) = delete;
