@@ -1,6 +1,7 @@
 #include <teserra/scene/state_hash.hpp>
 
 #include <teserra/core/random.hpp>
+#include <teserra/scene/physics.hpp>
 #include <teserra/scene/transform.hpp>
 
 #include <bit>
@@ -98,6 +99,10 @@ StateHasher StateHasher::builtIn() {
         for (const u64 word : state.words) {
             hash.add(word);
         }
+    });
+    hasher.add<RigidBody2D>("RigidBody2D", [](StateHash& hash, const RigidBody2D& body) {
+        hash.add(body.linearVelocity);
+        hash.add(body.angularVelocity);
     });
     return hasher;
 }

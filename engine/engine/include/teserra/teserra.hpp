@@ -58,6 +58,7 @@
 #include <teserra/scene/lights.hpp>
 #include <teserra/scene/parallax.hpp>
 #include <teserra/scene/particles.hpp>
+#include <teserra/scene/physics.hpp>
 #include <teserra/scene/post_process.hpp>
 #include <teserra/scene/prefab.hpp>
 #include <teserra/scene/render_components.hpp>
@@ -139,6 +140,8 @@ using scene::CameraShake;
 using scene::Children;
 using scene::ChromaticAberration;
 using scene::Collider;
+using scene::Collider2D;
+using scene::ColliderShape;
 using scene::ColorGrade;
 using scene::CrowdBody;
 using scene::CrowdCongestion;
@@ -156,8 +159,10 @@ using scene::Parent;
 using scene::ParticleCollision;
 using scene::ParticleEmitter;
 using scene::Perspective;
+using scene::PhysicsWorld2D;
 using scene::PointLight2D;
 using scene::PostProcess;
+using scene::RigidBody2D;
 using scene::Scene;
 using scene::Shockwave;
 using scene::SpriteAnimation;

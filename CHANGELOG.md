@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- Rigid bodies in scenes (#974, part of #128, [physics.md](docs/architecture/physics.md#in-a-scene)): an entity with a `RigidBody2D` and a `Collider2D` (box, circle, capsule, polygon or chain) falls, collides and stacks, and a `Collider2D` alone is ground. The colliders of children belong to the body above them, scale applies, and both components are saved in scene files. The `PhysicsWorld2D` resource has the gravity and the solver's world for forces. The built-in state hash of replays now covers `RigidBody2D`, so a replay recorded before plays without being compared.
 - `Commands::set<T>()` and `removeIfPresent<T>()` (#998, [ecs.md](docs/architecture/ecs.md#structural-changes-commands)): give an entity a component whether it has one or not, and remove one only if it is there, for entities that an `EntityPool` hands out again.
 - Transitions in the shape of a picture (#1002, part of #612, [ecs.md](docs/architecture/ecs.md#scene-fade)): `FadeShape::Picture` covers the screen in the order that a grayscale texture, `SceneTransition::picture`, gives, and `PostProcess::fade` has it too. `T` in `examples/transitions` shows a clock hand.
 - The assets that an asset needs load in the background too (#1000, part of #612, [assets.md](docs/architecture/assets.md#background-loading)): a loader's `prepare()` names them with `dependsOn<T>(path)`. A sprite clip loaded with `loadAsync()` brings its sheet and texture without stopping the frame.

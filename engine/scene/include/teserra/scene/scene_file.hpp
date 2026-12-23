@@ -240,8 +240,8 @@ public:
     [[nodiscard]] const Migration& migration(i64 from) const noexcept;
 
     /// The engine's own components that a file can hold: Transform, Parent, the camera components,
-    /// ParallaxLayer, Collider, PointLight2D and Disabled, and with the renderer Camera, SpriteRenderer,
-    /// TilemapRenderer, Tilemap and Text.
+    /// ParallaxLayer, Collider, RigidBody2D, Collider2D, PointLight2D and Disabled, and with the renderer
+    /// Camera, SpriteRenderer, TilemapRenderer, Tilemap and Text.
     [[nodiscard]] static SceneSchema builtIn();
 
 private:
@@ -351,6 +351,8 @@ void registerSkeletonSceneComponents(SceneSchema& schema);
 /// Adds the components that play animations (AnimationPlayer, Animator) to `schema`; in the assets build.
 /// SceneSchema::builtIn() calls it.
 void registerAnimationSceneComponents(SceneSchema& schema);
+/// Adds RigidBody2D and Collider2D, whose points need a codec.
+void registerPhysicsSceneComponents(SceneSchema& schema);
 
 } // namespace teserra::scene
 

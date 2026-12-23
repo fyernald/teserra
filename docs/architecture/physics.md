@@ -10,10 +10,10 @@ Related: [ECS: collision](ecs.md#collision), [determinism](ecs.md#determinism), 
 |---|---|
 | `World2D`: bodies, shapes, materials, layers, forces, sleep (#972) | |
 | Steps on the job system (#973) | |
-| Used directly, from a system of the game | Components and a fixed step system in `scene` (#974), interpolated drawing (#975) |
+| Components and a fixed step system in `scene` (#974) | Interpolated drawing (#975) |
 | | Contact events and sensors (#976), raycasts and overlaps (#977), joints (#978), tilemaps as ground (#979) |
 
-The module depends only on `core`. It knows nothing of entities, scenes or tilemaps: a caller gives each body a number of its own (`BodyDef::user`) and gets it back with every move. `scene` will use it like any other caller.
+The module depends only on `core`. It knows nothing of entities, scenes or tilemaps: a caller gives each body a number of its own (`BodyDef::user`) and gets it back with every move. `scene` uses it like any other caller.
 
 ## A world
 
@@ -37,13 +37,39 @@ for (const physics::BodyMove& move : world.moves()) {
 - **Shapes** are `Circle`, `Box`, `Capsule`, `Polygon` (convex, up to 8 corners) and `Chain`, in the body's space; a body can have many. `addShape()` returns an error for a shape that cannot work (no area, a number that is not finite, a chain on a dynamic body), since shapes come from data files and tools too. Wrong handles and numbers that are not finite elsewhere are bugs and asserted.
 - **Chains** are ground. Boxes side by side catch a sliding body at their seams; the lines of a chain know their neighbours and do not. A chain stops only what comes from the right of its direction: ground goes from right to left.
 - **Fast bodies** do not pass through static ones. `bullet` extends that to moving bodies, at a cost.
-- **Sleep**: bodies at rest are not simulated until something touches them, and are in no list of moves, so a level full of resting crates costs next to nothing. `setGravity()` does not wake them.
+- **Sleep**: bodies at rest are not simulated until something touches them, and are in no list of moves, so a level full of resting crates costs next to nothing. `setGravity()` does not wake them; new settings (`setSettings()`) wake their body, and `setTransform()` wakes the body, what it leaves and what it gets to.
 - **Handles** are opaque 64-bit values. That of a destroyed body stays invalid (`contains()`).
 - **One thread at a time** uses a world, and worlds are created and destroyed on one thread. A step itself can use many ([below](#threads)). It allocates nothing on the engine's side once the list of moves has grown to the number of moving bodies; Box2D keeps its own memory between steps.
 
+## In a scene
+
+`<teserra/scene/physics.hpp>` (#974). Games give entities plain components, and a system does the rest:
+
+```cpp
+const Entity ground = scene.spawn();
+scene.add<Transform>(ground);
+scene.add<Collider2D>(ground, Collider2D{.size = {40.0F, 1.0F}}); // no RigidBody2D: ground
+
+const Entity crate = scene.spawn();
+scene.add<Transform>(crate, Transform{.position = {0.0F, 10.0F, 0.0F}});
+scene.add<RigidBody2D>(crate);
+scene.add<Collider2D>(crate);
+```
+
+- **`RigidBody2D`** makes an entity with a `Transform` a body: its type, dampings, gravity scale, fixed rotation, bullet and sleep, and its velocities, which each step writes and a game may set. The step writes the x, y and rotation of the `Transform`; z stays.
+- **`Collider2D`** is a shape: `Box`, `Circle`, `Capsule` (all by `size`), `Polygon` or `Chain` (by `points`), with an offset, an angle, a material, a layer and a mask. It belongs to the `RigidBody2D` of its entity or of the nearest ancestor that has one, so a body of many shapes is an entity with children. With none above it, it is static ground. `Collider`, the box that only reports overlaps ([ecs.md](ecs.md#collision)), is independent of it.
+- **The system** (`teserra.physics`) runs first in `FixedUpdate`: it compares the components with what it last saw or wrote, makes, changes and removes bodies and shapes, steps by `Time::fixedStepSeconds()` and writes back what moved. A game's system that sets velocities for the same step is added `.before(kPhysicsSystemName)`; others act on the next step.
+- **Setting a `Transform`** puts the body there at once, through whatever is between. To move something with collisions, set `linearVelocity`; for lifts and doors on a `Kinematic` body.
+- **Scale** applies to the shapes, that of parents too, and a mirrored sprite keeps its shape. A circle under a scale that is not uniform takes the larger one, and a turned box becomes a parallelogram.
+- **A body under a parent** is simulated in the world, and its `Transform` stays relative to the parent. When the parent is moved, the body goes with it at once, like any set `Transform`: bodies that should only collide with a moving one are better off without a parent.
+- **Disabled and destroyed** entities have no body, nor have the shapes under them. An enabled one starts again with the velocity it had.
+- **`PhysicsWorld2D`**, a resource, has the gravity, the body of an entity and the solver's world, for forces. The world is made when a step finds the first component: a scene without physics has none and only looks at two empty pools. `Scene::reset()` removes the bodies and keeps the gravity.
+- **Bad shapes** (no area, a chain on a dynamic body) are logged once and left out until the component changes.
+- **Saved** in [scene files](ecs.md#scene-files), velocities included; `StateHasher::builtIn()` covers them for replays. Contacts and sleep are not saved: a loaded scene starts awake.
+
 ## Threads
 
-`WorldDef::jobs` gives a world the `JobSystem` of the App, which has to outlive it. Box2D splits a step into tasks; they run as jobs, and the thread that steps helps while it waits, so there is no second thread pool. A step with fewer than 256 awake bodies stays on the calling thread, which is faster than waking the others.
+`WorldDef::jobs` gives a world the `JobSystem` of the App, which has to outlive it; a scene passes the one its schedule runs with, and makes its world again when that changes. Box2D splits a step into tasks; they run as jobs, and the thread that steps helps while it waits, so there is no second thread pool. A step with fewer than 256 awake bodies stays on the calling thread, which is faster than waking the others.
 
 - The result does not depend on the number of workers, including none.
 - Box2D keeps memory for each thread, made with the world. If the job system gets more workers later (the Jobs window can do that), steps stay on the calling thread; with fewer they are shared among those.

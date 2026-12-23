@@ -269,7 +269,7 @@ public:
     [[nodiscard]] u64 user(BodyHandle body) const noexcept;
     /// How the body behaves.
     [[nodiscard]] BodySettings settings(BodyHandle body) const noexcept;
-    /// Changes how the body behaves; only what differs is touched.
+    /// Changes how the body behaves, and wakes it; the same settings change nothing.
     void setSettings(BodyHandle body, const BodySettings& settings);
 
     /// Where the body's origin is.
@@ -277,6 +277,7 @@ public:
     /// How the body is turned.
     [[nodiscard]] Rotation rotation(BodyHandle body) const noexcept;
     /// Puts the body elsewhere at once, through whatever is between: to move with collisions, set a velocity.
+    /// Wakes it, and what it leaves and what it gets to.
     void setTransform(BodyHandle body, Vec2 position, Rotation rotation);
 
     /// The velocity of the body's center of mass, in meters per second.

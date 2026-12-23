@@ -26,6 +26,9 @@ namespace {
 static_assert(kMaxPolygonPoints == B2_MAX_POLYGON_VERTICES);
 static_assert(sizeof(void*) == sizeof(u64), "A body's user number is kept in Box2D's user pointer");
 
+// How far apart shapes that rest on each other can be, with room to spare.
+constexpr f32 kTouching = 0.05F;
+
 // Marks the handle of a chain, whose ids Box2D counts apart from those of shapes. An id's index is a positive
 // i32 in the upper half, so its top bit is free.
 constexpr u64 kChainBit = u64{1} << 63U;
@@ -104,7 +107,8 @@ constexpr u64 kChainBit = u64{1} << 63U;
     return std::isfinite(value) && value >= 0.0F;
 }
 
-[[nodiscard]] bool isValid(const BodySettings& settings) noexcept {
+// Only assertions ask, so a build without them does not use it.
+[[nodiscard]] [[maybe_unused]] bool isValid(const BodySettings& settings) noexcept {
     return isAmount(settings.linearDamping) && isAmount(settings.angularDamping) &&
            std::isfinite(settings.gravityScale);
 }
@@ -505,6 +509,9 @@ void World2D::setSettings(BodyHandle body, const BodySettings& settings) {
     if (settings.canSleep != current.canSleep) {
         b2Body_EnableSleep(id, settings.canSleep);
     }
+    if (settings != current) {
+        b2Body_SetAwake(id, true);
+    }
 }
 
 Vec2 World2D::position(BodyHandle body) const noexcept {
@@ -521,7 +528,26 @@ void World2D::setTransform(BodyHandle body, Vec2 position, Rotation rotation) {
     TESERRA_ASSERT(contains(body), "The body is not in this world");
     TESERRA_ASSERT(isFinite(position) && b2IsValidRotation(toBox(rotation)),
                    "The transform is not a valid one");
+    // Box2D leaves the bodies that rested on this one asleep in the air.
+    const auto wakeAround = [&] {
+        std::vector<b2BodyId> bodies;
+        const b2AABB box = b2Body_ComputeAABB(toBox(body));
+        b2World_OverlapAABB(
+            b2LoadWorldId(m_world),
+            {b2Sub(box.lowerBound, {kTouching, kTouching}), b2Add(box.upperBound, {kTouching, kTouching})},
+            b2QueryFilter{.categoryBits = ~u64{0}, .maskBits = ~u64{0}},
+            [](b2ShapeId shape, void* found) {
+                static_cast<std::vector<b2BodyId>*>(found)->push_back(b2Shape_GetBody(shape));
+                return true;
+            },
+            &bodies);
+        for (const b2BodyId other : bodies) {
+            b2Body_SetAwake(other, true);
+        }
+    };
+    wakeAround();
     b2Body_SetTransform(toBox(body), toBox(position), toBox(rotation));
+    wakeAround();
 }
 
 Vec2 World2D::linearVelocity(BodyHandle body) const noexcept {

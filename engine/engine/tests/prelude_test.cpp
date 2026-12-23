@@ -32,6 +32,8 @@ static_assert(std::is_same_v<prelude::Camera, renderer::Camera>);
 static_assert(std::is_same_v<prelude::Orthographic, renderer::Orthographic>);
 static_assert(std::is_same_v<prelude::Perspective, renderer::Perspective>);
 static_assert(std::is_same_v<prelude::Collider, scene::Collider>);
+static_assert(std::is_same_v<prelude::Collider2D, scene::Collider2D>);
+static_assert(std::is_same_v<prelude::RigidBody2D, scene::RigidBody2D>);
 static_assert(std::is_same_v<prelude::Parent, scene::Parent>);
 static_assert(std::is_same_v<prelude::Children, scene::Children>);
 static_assert(std::is_same_v<prelude::Time, scene::Time>);
