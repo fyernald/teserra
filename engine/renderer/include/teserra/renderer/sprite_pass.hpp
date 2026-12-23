@@ -51,7 +51,8 @@ struct SpritePassStats {
     u32 uiSprites = 0;
     /// GPU particle pools stepped on the GPU (FramePacket::gpuParticles).
     u32 gpuParticlePools = 0;
-    /// 2D lights of a lit frame.
+    /// 2D lights of a lit frame: the whole squares, and the areas of lights with shadows (a soft one counts
+    /// once per sample).
     u32 lights = 0;
 };
 

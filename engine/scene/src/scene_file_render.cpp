@@ -4,6 +4,7 @@
 #include <teserra/core/log.hpp>
 #include <teserra/renderer/camera.hpp>
 #include <teserra/renderer/text_layout.hpp>
+#include <teserra/scene/lights.hpp>
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/scene_file.hpp>
@@ -802,6 +803,28 @@ struct SceneCodec<PolygonRenderer> {
     }
 };
 
+// An occluder's outline, saved as a polygon's points are.
+template <>
+struct SceneCodec<LightOccluder2D> {
+    using E = LightOccluder2D;
+    static constexpr auto kClosed = Plain<E, bool>{"closed", &E::closed};
+    static constexpr auto kVisible = Plain<E, bool>{"visible", &E::visible};
+
+    static void write(JsonWriter& json, const E& value, const E& defaults,
+                      const SceneWriteContext& /*context*/) {
+        putPoints(json, "points", value.points);
+        putPlain(json, value, defaults, kClosed, kVisible);
+    }
+
+    static SceneMember read(std::string_view member, const JsonValue& value, E& target,
+                            const SceneReadContext& /*context*/) {
+        if (member == "points") {
+            return result(getPoints(value, target.points));
+        }
+        return getPlain(member, value, target, kClosed, kVisible);
+    }
+};
+
 template <>
 struct SceneCodec<TrailRenderer> {
     using E = TrailRenderer;
@@ -854,6 +877,7 @@ void registerRenderSceneComponents(SceneSchema& schema) {
     schema.add<ParticleAttractor>();
     schema.add<LineRenderer>();
     schema.add<PolygonRenderer>();
+    schema.add<LightOccluder2D>();
     schema.add<TrailRenderer>();
     schema.add<UiButton>();
     schema.add<UiSlider>();

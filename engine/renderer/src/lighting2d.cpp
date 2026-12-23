@@ -38,6 +38,16 @@ constexpr std::array<rhi::VertexAttribute, 2> kLightAttributes{{
 }};
 constexpr rhi::VertexBufferLayout kLightBuffer{.stride = sizeof(LightDrawItem),
                                                .stepRate = rhi::VertexStepRate::PerInstance};
+// light2d_area.vert: a world position per vertex in buffer 0, the light per instance in buffer 1.
+constexpr std::array<rhi::VertexAttribute, 3> kAreaAttributes{{
+    {.location = 0, .bufferIndex = 1, .format = rhi::VertexFormat::Float4, .offset = 0},
+    {.location = 1, .bufferIndex = 1, .format = rhi::VertexFormat::Float4, .offset = 16},
+    {.location = 2, .bufferIndex = 0, .format = rhi::VertexFormat::Float2, .offset = 0},
+}};
+constexpr std::array<rhi::VertexBufferLayout, 2> kAreaBuffers{{
+    {.stride = sizeof(Vec2), .stepRate = rhi::VertexStepRate::PerVertex},
+    {.stride = sizeof(LightDrawItem), .stepRate = rhi::VertexStepRate::PerInstance},
+}};
 
 } // namespace
 
@@ -75,7 +85,13 @@ Result<std::unique_ptr<Lighting2D>> Lighting2D::create(rhi::Device& device,
                                                                   .debugName = "Light buffer"}));
     TESERRA_TRY_ASSIGN(lighting->m_lightPipeline,
                        lighting->lightPipeline(lighting->m_lightVertex, lighting->m_lightFragment,
-                                               lighting->m_lightLayout, "light2d"));
+                                               lighting->m_lightLayout, false, "light2d"));
+    TESERRA_TRY_ASSIGN(lighting->m_areaVertex, device.createShaderModule({.stage = rhi::ShaderStage::Vertex,
+                                                                          .blob = shaders::kLight2dAreaVert,
+                                                                          .debugName = "light area vertex"}));
+    TESERRA_TRY_ASSIGN(lighting->m_areaPipeline,
+                       lighting->lightPipeline(lighting->m_areaVertex, lighting->m_lightFragment,
+                                               lighting->m_lightLayout, true, "light2d area"));
 
     TESERRA_TRY_ASSIGN(lighting->m_pixelLightVertex,
                        device.createShaderModule({.stage = rhi::ShaderStage::Vertex,
@@ -107,21 +123,29 @@ Result<std::unique_ptr<Lighting2D>> Lighting2D::create(rhi::Device& device,
                                                                        .debugName = "Pixel light buffer"}));
     TESERRA_TRY_ASSIGN(lighting->m_pixelLightPipeline,
                        lighting->lightPipeline(lighting->m_pixelLightVertex, lighting->m_pixelLightFragment,
-                                               lighting->m_pixelLightLayout, "light2d pixel"));
+                                               lighting->m_pixelLightLayout, false, "light2d pixel"));
+    TESERRA_TRY_ASSIGN(lighting->m_pixelAreaVertex,
+                       device.createShaderModule({.stage = rhi::ShaderStage::Vertex,
+                                                  .blob = shaders::kLight2dPixelAreaVert,
+                                                  .debugName = "pixel light area vertex"}));
+    TESERRA_TRY_ASSIGN(lighting->m_pixelAreaPipeline,
+                       lighting->lightPipeline(lighting->m_pixelAreaVertex, lighting->m_pixelLightFragment,
+                                               lighting->m_pixelLightLayout, true, "light2d pixel area"));
     return lighting;
 }
 
 Result<rhi::GraphicsPipelineHandle> Lighting2D::lightPipeline(rhi::ShaderModuleHandle vertex,
                                                               rhi::ShaderModuleHandle fragment,
-                                                              rhi::PipelineLayoutHandle layout,
+                                                              rhi::PipelineLayoutHandle layout, bool area,
                                                               const char* name) {
-    // Every light adds to the buffer.
     return m_device.createGraphicsPipeline(
         {.vertexShader = vertex,
          .fragmentShader = fragment,
          .layout = layout,
-         .vertexBuffers = std::span(&kLightBuffer, 1),
-         .vertexAttributes = kLightAttributes,
+         .vertexBuffers = area ? std::span<const rhi::VertexBufferLayout>(kAreaBuffers)
+                               : std::span<const rhi::VertexBufferLayout>(&kLightBuffer, 1),
+         .vertexAttributes = area ? std::span<const rhi::VertexAttribute>(kAreaAttributes)
+                                  : std::span<const rhi::VertexAttribute>(kLightAttributes),
          .colorBlend = {rhi::BlendState{.enabled = true,
                                         .srcColor = rhi::BlendFactor::One,
                                         .dstColor = rhi::BlendFactor::One,
@@ -138,6 +162,8 @@ Lighting2D::~Lighting2D() {
     for (const ApplyPipeline& each : m_applyPipelines) {
         m_device.destroy(each.pipeline);
     }
+    m_device.destroy(m_pixelAreaPipeline);
+    m_device.destroy(m_pixelAreaVertex);
     m_device.destroy(m_pixelLightPipeline);
     m_device.destroy(m_pixelSampler);
     m_device.destroy(m_pixelApplyLayout);
@@ -145,6 +171,8 @@ Lighting2D::~Lighting2D() {
     m_device.destroy(m_pixelApplyVertex);
     m_device.destroy(m_pixelLightFragment);
     m_device.destroy(m_pixelLightVertex);
+    m_device.destroy(m_areaPipeline);
+    m_device.destroy(m_areaVertex);
     m_device.destroy(m_lightPipeline);
     m_device.destroy(m_sampler);
     m_device.destroy(m_applyLayout);
@@ -197,20 +225,76 @@ Lighting2D::Buffer& Lighting2D::buffer(usize view, UVec2 size, bool pixelated) {
     return each;
 }
 
-void Lighting2D::prepare(UploadRing& uploads, std::span<const LightDrawItem> lights) {
+void Lighting2D::prepare(UploadRing& uploads, std::span<const LightDrawItem> lights,
+                         std::span<const LightAreaDrawItem> areas, std::span<const Vec2> areaVertices) {
     m_instances.reset();
     m_lightCount = 0;
-    if (lights.empty()) {
+    m_areaVertices.reset();
+    m_areaDraws.clear();
+    if (areaVertices.empty()) {
+        areas = {}; // nothing of them to draw
+    }
+    if (lights.empty() && areas.empty()) {
         return;
     }
+    // The instances: the whole squares first, then the light of each area, which its draw starts at.
     const std::optional<UploadRing::Allocation> memory =
-        uploads.allocate(lights.size_bytes(), kInstanceAlignment);
+        uploads.allocate((lights.size() + areas.size()) * sizeof(LightDrawItem), kInstanceAlignment);
     if (!memory) {
         return; // allocate() asserted
     }
     std::memcpy(memory->memory.data(), lights.data(), lights.size_bytes());
+    for (usize each = 0; each < areas.size(); ++each) {
+        std::memcpy(memory->memory.subspan((lights.size() + each) * sizeof(LightDrawItem)).data(),
+                    &areas[each].light, sizeof(LightDrawItem));
+    }
     m_instances = memory;
     m_lightCount = static_cast<u32>(lights.size());
+    if (areas.empty()) {
+        return;
+    }
+    const std::optional<UploadRing::Allocation> vertices =
+        uploads.allocate(areaVertices.size_bytes(), kInstanceAlignment);
+    if (!vertices) {
+        return; // allocate() asserted; the squares still draw
+    }
+    std::memcpy(vertices->memory.data(), areaVertices.data(), areaVertices.size_bytes());
+    m_areaVertices = vertices;
+    const auto vertexCount = static_cast<u32>(areaVertices.size());
+    for (const LightAreaDrawItem& area : areas) {
+        // An area that runs past the vertices draws what of it is there.
+        const u32 first = std::min(area.firstVertex, vertexCount);
+        m_areaDraws.push_back(
+            {.firstVertex = first, .vertexCount = std::min(area.vertexCount, vertexCount - first)});
+    }
+}
+
+template <typename Bind>
+void Lighting2D::drawLights(rhi::CommandList& commands, rhi::GraphicsPipelineHandle square,
+                            rhi::GraphicsPipelineHandle area, const Bind& bind) {
+    if (!m_instances) {
+        return;
+    }
+    if (m_lightCount > 0) {
+        commands.bindPipeline(square);
+        bind();
+        commands.bindVertexBuffer(0, m_instances->buffer, m_instances->offset);
+        commands.draw({.vertexCount = kVerticesPerLight, .instanceCount = m_lightCount});
+    }
+    if (m_areaVertices && !m_areaDraws.empty()) {
+        commands.bindPipeline(area);
+        bind();
+        commands.bindVertexBuffer(0, m_areaVertices->buffer, m_areaVertices->offset);
+        commands.bindVertexBuffer(1, m_instances->buffer, m_instances->offset);
+        for (usize each = 0; each < m_areaDraws.size(); ++each) {
+            const AreaDraw& draw = m_areaDraws[each];
+            if (draw.vertexCount > 0) {
+                commands.draw({.vertexCount = draw.vertexCount,
+                               .firstVertex = draw.firstVertex,
+                               .firstInstance = m_lightCount + static_cast<u32>(each)});
+            }
+        }
+    }
 }
 
 void Lighting2D::renderBuffer(PassContext& context, rhi::CommandList& commands, usize view, UVec2 size,
@@ -228,10 +312,7 @@ void Lighting2D::renderBuffer(PassContext& context, rhi::CommandList& commands, 
         commands.setViewport(
             {.x = 0.0F, .y = 0.0F, .width = static_cast<f32>(size.x), .height = static_cast<f32>(size.y)});
         commands.setScissor({.x = 0, .y = 0, .width = size.x, .height = size.y});
-        commands.bindPipeline(m_lightPipeline);
-        context.bindView(commands, view);
-        commands.bindVertexBuffer(0, m_instances->buffer, m_instances->offset);
-        commands.draw({.vertexCount = kVerticesPerLight, .instanceCount = m_lightCount});
+        drawLights(commands, m_lightPipeline, m_areaPipeline, [&] { context.bindView(commands, view); });
     }
     commands.endRenderPass();
 }
@@ -253,7 +334,6 @@ void Lighting2D::renderPixelBuffer(PassContext& context, rhi::CommandList& comma
                               .width = static_cast<f32>(grid.size.x),
                               .height = static_cast<f32>(grid.size.y)});
         commands.setScissor({.x = 0, .y = 0, .width = grid.size.x, .height = grid.size.y});
-        commands.bindPipeline(m_pixelLightPipeline);
         // A camera of its own: straight down on exactly what the grid covers, one texel a cell.
         const Vec2 max = grid.max();
         CameraData camera;
@@ -262,12 +342,13 @@ void Lighting2D::renderPixelBuffer(PassContext& context, rhi::CommandList& comma
         camera.inverseViewProjection = math::inverse(camera.projection);
         camera.viewportSize = Vec2{grid.size};
         camera.time = context.views()[view].camera.time;
-        context.bindCamera(commands, camera);
-        commands.pushConstants(LightSteps{.cellsPerUnit = 1.0F / grid.cell,
-                                          .bands = static_cast<f32>(bands),
-                                          .dither = dither ? 1.0F : 0.0F});
-        commands.bindVertexBuffer(0, m_instances->buffer, m_instances->offset);
-        commands.draw({.vertexCount = kVerticesPerLight, .instanceCount = m_lightCount});
+        const LightSteps steps{.cellsPerUnit = 1.0F / grid.cell,
+                               .bands = static_cast<f32>(bands),
+                               .dither = dither ? 1.0F : 0.0F};
+        drawLights(commands, m_pixelLightPipeline, m_pixelAreaPipeline, [&] {
+            context.bindCamera(commands, camera);
+            commands.pushConstants(steps);
+        });
     }
     commands.endRenderPass();
 }

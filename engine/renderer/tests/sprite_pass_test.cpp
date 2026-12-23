@@ -257,6 +257,38 @@ TEST_CASE("2D lighting: lights fill a buffer, which is applied before the emissi
     CHECK(countStartingWith(lines, "BindPipeline") == 4);
 }
 
+TEST_CASE("2D lighting: lights with shadows draw their triangles after the whole squares",
+          "[renderer][lights][shadows]") {
+    Scene scene(1);
+    scene.packet.sprites = {{.texture = scene.textures[0]}};
+    scene.packet.lights = {{.radius = 2.0F}};
+    // Two lights with shadows: a fan of two triangles, and one of a single triangle.
+    scene.packet.lightAreaVertices = {{0.0F, 0.0F}, {1.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 0.0F}, {1.0F, 1.0F},
+                                      {0.0F, 1.0F}, {5.0F, 0.0F}, {6.0F, 0.0F}, {6.0F, 1.0F}};
+    scene.packet.lightAreas = {
+        {.light = {.radius = 3.0F}, .firstVertex = 0, .vertexCount = 6},
+        {.light = {.radius = 1.0F}, .firstVertex = 6, .vertexCount = 3},
+        {.light = {.radius = 1.0F}, .firstVertex = 9, .vertexCount = 3}}; // past the end
+
+    const std::vector<std::string> lines = scene.render();
+    CHECK(scene.sprites->stats().lights == 4);
+    const std::vector<std::string> draws = linesStartingWith(lines, "Draw");
+    REQUIRE(draws.size() == 5);
+    CHECK(draws[0] == "Draw vertexCount=6 instanceCount=1 firstVertex=0 firstInstance=0"); // the square
+    // Each area is its own light, after the squares among the instances.
+    CHECK(draws[1] == "Draw vertexCount=6 instanceCount=1 firstVertex=0 firstInstance=1");
+    CHECK(draws[2] == "Draw vertexCount=3 instanceCount=1 firstVertex=6 firstInstance=2");
+    CHECK(draws[3].ends_with("vertexOffset=0 firstInstance=0")); // the sprite
+    CHECK(draws[4].starts_with("Draw vertexCount=3"));           // the buffer over the view
+
+    // Only lights with shadows: no squares are drawn, and the frame is still lit.
+    scene.packet.lights.clear();
+    const std::vector<std::string> areasOnly = linesStartingWith(scene.render(), "Draw");
+    REQUIRE(areasOnly.size() == 4);
+    CHECK(areasOnly[0] == "Draw vertexCount=6 instanceCount=1 firstVertex=0 firstInstance=0");
+    CHECK(areasOnly[1] == "Draw vertexCount=3 instanceCount=1 firstVertex=6 firstInstance=1");
+}
+
 TEST_CASE("2D lighting: a dark ambient darkens without any light", "[renderer][lights]") {
     Scene scene(1);
     scene.packet.sprites = {{.texture = scene.textures[0]}};

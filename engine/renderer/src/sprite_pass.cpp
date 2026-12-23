@@ -433,8 +433,9 @@ void SpritePass::execute(PassContext& context, rhi::CommandList& commands) {
     const FrameTarget& sceneColor = context.target(PassResource::SceneColor);
     if (lit) {
         commands.pushDebugGroup("Lights");
-        m_stats.lights = static_cast<u32>(context.packet().lights.size());
-        m_lighting->prepare(context.uploads(), context.packet().lights);
+        const FramePacket& lights = context.packet();
+        m_stats.lights = static_cast<u32>(lights.lights.size() + lights.lightAreas.size());
+        m_lighting->prepare(context.uploads(), lights.lights, lights.lightAreas, lights.lightAreaVertices);
         for (usize each = 0; each < views.size(); ++each) {
             if (context.viewTarget(each).texture != sceneColor.texture) {
                 continue; // camera render targets are not lit

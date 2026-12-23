@@ -86,6 +86,8 @@ teserra_add_shaders(teserra_renderer EMBED
         shaders/light2d.frag
         shaders/light2d_pixel.vert
         shaders/light2d_pixel.frag
+        shaders/light2d_area.vert
+        shaders/light2d_pixel_area.vert
         shaders/light_apply.frag
         shaders/light_apply_pixel.vert
         shaders/error.frag

@@ -9,6 +9,7 @@
 #include <teserra/scene/camera_shake.hpp>
 #include <teserra/scene/camera_zoom.hpp>
 #include <teserra/scene/hierarchy.hpp>
+#include <teserra/scene/light_shadows.hpp>
 #include <teserra/scene/lights.hpp>
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/post_process.hpp>
@@ -952,9 +953,68 @@ void extractPostProcess(ecs::SystemContext& context, RenderExtraction& extractio
     }
 }
 
-// The ambient light, and every visible PointLight2D that reaches a view, flickered and scaled. Nothing when
-// the ambient light is switched off.
+// The edges of every visible LightOccluder2D, in world units.
+void gatherOccluderEdges(ecs::SystemContext& context, std::vector<OccluderEdge>& edges) {
+    edges.clear();
+    for (const auto& [entity, occluder, global] :
+         context.view<const LightOccluder2D, const GlobalTransform>()) {
+        const usize count = occluder.points.size();
+        if (!occluder.visible || count < 2) {
+            continue;
+        }
+        const auto world = [&](usize index) {
+            return Vec2{global.matrix * Vec4{occluder.points[index], 0.0F, 1.0F}};
+        };
+        const usize last = occluder.closed && count > 2 ? count : count - 1;
+        for (usize each = 0; each < last; ++each) {
+            edges.push_back({.a = world(each), .b = world((each + 1) % count)});
+        }
+    }
+}
+
+// Adds `light` as the part of its square it reaches past the occluders (ADR-0047): once from its center for
+// a hard shadow, or from `samples` points of a source of `softness` with a share of the color each. False,
+// adding nothing, when no occluder edge reaches its square: it is then a whole square like any light.
+bool addShadowedLight(RenderExtraction& extraction, const renderer::LightDrawItem& light, f32 softness,
+                      u32 samples) {
+    const Vec2 center{light.position};
+    const Vec2 low = center - Vec2{light.radius};
+    const Vec2 high = center + Vec2{light.radius};
+    extraction.lightEdges.clear();
+    for (const OccluderEdge& edge : extraction.occluderEdges) {
+        if (std::max(edge.a.x, edge.b.x) >= low.x && std::min(edge.a.x, edge.b.x) <= high.x &&
+            std::max(edge.a.y, edge.b.y) >= low.y && std::min(edge.a.y, edge.b.y) <= high.y) {
+            extraction.lightEdges.push_back(edge);
+        }
+    }
+    if (extraction.lightEdges.empty()) {
+        return false;
+    }
+    // The source stays well inside the square, so every sample lights from inside it.
+    softness = std::clamp(softness, 0.0F, light.radius * 0.5F);
+    const u32 count = softness > 0.0F ? std::clamp(samples, 1U, kMaxShadowSamples) : 1U;
+    renderer::LightDrawItem share = light;
+    share.color /= static_cast<f32>(count);
+    renderer::FramePacket& packet = extraction.packet;
+    for (u32 each = 0; each < count; ++each) {
+        const usize first = packet.lightAreaVertices.size();
+        lightVisibility(shadowSamplePoint(center, softness, each, count),
+                        {.center = center, .radius = light.radius}, extraction.lightEdges,
+                        packet.lightAreaVertices, extraction.visibility);
+        const usize added = packet.lightAreaVertices.size() - first;
+        if (added > 0) {
+            packet.lightAreas.push_back({.light = share,
+                                         .firstVertex = static_cast<u32>(first),
+                                         .vertexCount = static_cast<u32>(added)});
+        }
+    }
+    return true;
+}
+
+// The ambient light, and every visible PointLight2D that reaches a view, flickered and scaled, a light with
+// shadows as the part of its square it reaches. Nothing when the ambient light is switched off.
 void extractLights(ecs::SystemContext& context, RenderExtraction& extraction) {
+    u32 shadowSamples = AmbientLight{}.shadowSamples;
     if (const AmbientLight* const ambient = context.tryResource<const AmbientLight>()) {
         if (!ambient->enabled) {
             return;
@@ -965,8 +1025,10 @@ void extractLights(ecs::SystemContext& context, RenderExtraction& extraction) {
         extraction.packet.lightPixelsPerUnit = ambient->pixelated ? snapPixelsPerUnit(context) : 0.0F;
         extraction.packet.lightBands = ambient->bands;
         extraction.packet.lightDither = ambient->dither;
+        shadowSamples = ambient->shadowSamples;
     }
     const f64 seconds = context.resource<const Time>().elapsedSeconds();
+    bool gathered = false; // the occluders, once a frame with a light that casts shadows
     for (const auto& [entity, light, global] : context.view<const PointLight2D, const GlobalTransform>()) {
         if (!light.visible) {
             continue;
@@ -984,11 +1046,21 @@ void extractLights(ecs::SystemContext& context, RenderExtraction& extraction) {
             ++extraction.culledLights;
             continue;
         }
-        extraction.packet.lights.push_back(
-            {.position = position,
-             .radius = radius,
-             .color = Vec3{light.color.r, light.color.g, light.color.b} * intensity,
-             .falloff = std::max(light.falloff, kMinLightFalloff)});
+        const renderer::LightDrawItem item{.position = position,
+                                           .radius = radius,
+                                           .color =
+                                               Vec3{light.color.r, light.color.g, light.color.b} * intensity,
+                                           .falloff = std::max(light.falloff, kMinLightFalloff)};
+        if (light.shadows) {
+            if (!gathered) {
+                gatherOccluderEdges(context, extraction.occluderEdges);
+                gathered = true;
+            }
+            if (addShadowedLight(extraction, item, light.shadowSoftness * scale, shadowSamples)) {
+                continue;
+            }
+        }
+        extraction.packet.lights.push_back(item);
     }
 }
 
