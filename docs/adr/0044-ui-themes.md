@@ -1,6 +1,6 @@
 # ADR-0044: UI themes, a style asset that widgets are given by class name
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-19
 - **Related:** #592 (game UI containers, text input and themes), #610 (accessibility options), [ADR-0032 game UI](0032-game-ui.md), [ADR-0039 own file extensions](0039-own-file-extensions.md), [ADR-0025 JSON](0025-json-yyjson.md), [ecs.md](../architecture/ecs.md#ui-containers), [accessibility guide](../guides/accessibility.md)
 
@@ -18,7 +18,7 @@ What the solution must do:
 - Be data, not code, so that it can be edited in a text editor now and in the editor later, and reload while the game runs (ADR-0039, the asset hot reload).
 - Allow a few looks of one game (dark, light, high contrast, colorblind safe) that the player switches between at run time.
 
-## Decision (proposed)
+## Decision
 
 ### A theme is an asset
 
@@ -77,6 +77,17 @@ The same mechanism serves a colorblind-safe palette: a game offers another `.tui
 ### Built-in theme
 
 The engine ships **`engine://ui/default.tuitheme`** with a plain look that matches today's component defaults, so a game gets a consistent look by assigning it, and the UI examples use it instead of repeating colors. It uses no pictures, only tints, so it needs no art.
+
+## Implementation notes (#592)
+
+The first slice follows the decision, with these differences, each for a reason found while building it:
+
+- The field of `UiStyle` is `styleClass`, not `cls`: the coding standards spell names out.
+- `uiThemeSystem` runs in PreUpdate, before the widget system, and not in PostUpdate: the widget system runs in PreUpdate and reads the button colors the theme writes, so the theme has to come first in the same frame.
+- A state names only its `tint` for now. A per-state text color needs the widget system to change a label's color with its button's state, which it does not do yet; the style's single `text` color serves every state until then.
+- A toggle's "on" is a sixth state (`on`) rather than `.on` appended to every state, because a toggle has one `onColor` that the widget system multiplies with the button's state color.
+- A slider and a progress bar get a `fill` entry, because their fill is a color of its own and not a state.
+- Not in this slice: `engine://ui/default.tuitheme`, the theme window of the debug UI, and moving the UI examples to a theme.
 
 ## Alternatives considered
 

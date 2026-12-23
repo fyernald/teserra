@@ -105,11 +105,12 @@ struct ContrastIssue {
     f32 ratio = 1.0F;
     /// The least ratio it needs (ContrastOptions::normal or large).
     f32 required = kContrastAA;
-    /// The text's color, opaque after blending over the background.
+    /// The text's color, opaque after blending over the background. Of a text with markup, the
+    /// color of the part that is furthest below what it needs.
     Color text{};
     /// The color behind the text, opaque after blending.
     Color background{};
-    /// The size of the text, in UI units per em.
+    /// The size of the text, or of that part of it, in UI units per em.
     f32 size = 0.0F;
 };
 

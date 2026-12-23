@@ -1,7 +1,9 @@
 teserra_add_test(renderer
     SOURCES
         animation_clip_test.cpp
+        aseprite_file_test.cpp
         assets_test.cpp
+        atlas_file_test.cpp
         bitmap_font_test.cpp
         camera_test.cpp
         chunk_mesh_cache_test.cpp
