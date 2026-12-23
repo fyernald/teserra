@@ -136,6 +136,10 @@ struct ServicesSettings {
     /// updates, so an achievement unlocks when its stat reaches its value. A file that cannot be read or used
     /// is logged and ignored. Empty reads nothing.
     std::string achievementsFile{};
+    /// How much larger the UI is on a handheld (a service's deviceKind() is SteamDeck): the App puts it into
+    /// every scene's UiSettings::deviceScale while the game runs there, so text read on a monitor reads on a
+    /// 7-inch screen held closer. The player's own UI size multiplies it. 1 turns it off.
+    f32 handheldUiScale = 1.5F;
 };
 
 /// Asset hot reload (docs/architecture/assets.md#hot-reload): the App calls assets().reloadChanged() every
@@ -513,7 +517,7 @@ public:
     [[nodiscard]] bool isPaused() const noexcept { return m_paused; }
     /// The stores and clients the game talks to (ADR-0046): Steam when AppConfig::services starts it, and any
     /// the game adds with `services().add()`. With none, every call does nothing. Each scene gets it as a
-    /// platform::GameServices resource. The App updates it once a frame, before the input actions.
+    /// platform::GameServices resource. The App updates it once a frame, before the frame's events.
     [[nodiscard]] platform::ServiceSet& services() noexcept { return m_services; }
     /// The picture of button action `id` on the player's controller, for a prompt such as "Press [glyph] to
     /// jump": the glyph a service draws (platform::promptGlyph(), Steam Input's PNG) loaded as a texture, the
@@ -527,6 +531,7 @@ public:
         return m_serviceEvents;
     }
     /// Whether game time stands still because a service's overlay is open (ServicesSettings::pauseOnOverlay).
+    /// While a replay plays, the overlay is the one of the recorded run.
     [[nodiscard]] bool isOverlayPaused() const noexcept { return m_overlayPaused; }
     /// The game's achievements and stats (ServicesSettings::achievementsFile); empty without a file.
     [[nodiscard]] const assets::AchievementsFile& achievements() const noexcept { return m_achievements; }
@@ -669,6 +674,8 @@ private:
     // Started before the window and the device and shut down after them (Steam's overlay hooks the device).
     platform::ServiceSet m_services;
     std::vector<platform::ServiceEvent> m_serviceEvents;
+    bool m_overlayActive = false; // a service's overlay is open, or was in the frame a replay plays
+    bool m_overlayOpened = false; // it opened this frame
     bool m_overlayPaused = false;
     assets::AchievementsFile m_achievements;
     // The text field the on-screen keyboard was last asked for, so that it is asked once per focus.
