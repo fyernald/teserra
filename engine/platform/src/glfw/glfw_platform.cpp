@@ -253,12 +253,13 @@ void GlfwPlatform::handOver(EventQueue& queue) {
 void GlfwPlatform::pollGamepads(EventQueue& queue) {
     for (u32 index = 0; index < kMaxGamepads; ++index) {
         const int jid = GLFW_JOYSTICK_1 + static_cast<int>(index);
-        const GamepadSnapshot snapshot = readGamepad(jid);
+        GamepadSnapshot snapshot = readGamepad(jid);
         if (snapshot.connected != m_gamepads.wasConnected(index)) {
             if (snapshot.connected) {
                 const char* name = glfwGetGamepadName(jid);
-                TESERRA_LOG_INFO(LogCategory::Platform, "Gamepad {} connected: {}", index,
-                                 name != nullptr ? name : "unknown");
+                snapshot.kind = gamepadKindFromName(name != nullptr ? name : "");
+                TESERRA_LOG_INFO(LogCategory::Platform, "Gamepad {} connected: {} ({})", index,
+                                 name != nullptr ? name : "unknown", gamepadKindName(snapshot.kind));
             } else {
                 m_rumbles.stop(index);
                 TESERRA_LOG_INFO(LogCategory::Platform, "Gamepad {} disconnected", index);

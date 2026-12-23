@@ -15,6 +15,8 @@ namespace teserra::platform {
 /// to 1.
 struct GamepadSnapshot {
     bool connected = false;
+    /// The kind of the controller, read only where it connects.
+    GamepadKind kind = GamepadKind::Generic;
     std::array<bool, kGamepadButtonCount> buttons{};
     std::array<f32, kGamepadAxisCount> axes{};
 };

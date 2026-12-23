@@ -44,11 +44,13 @@ enum class ShaderScalarType : u8 {
 /// A member of a uniform or storage block: what materials set parameters through
 /// (docs/architecture/renderer.md#materials-shaders-and-uniforms).
 struct ShaderBlockMember {
+    /// The name of the member.
     std::string name{};
     /// Bytes from the start of the block (std140 for uniform blocks).
     u32 offset = 0;
     /// Bytes the member spans, its array included.
     u32 size = 0;
+    /// Whether the member is made of floats, signed integers or unsigned integers.
     ShaderScalarType scalarType = ShaderScalarType::Float;
     /// Components of a vector or of a matrix column: 1 (scalar) to 4.
     u32 rows = 1;
@@ -57,13 +59,17 @@ struct ShaderBlockMember {
     /// Elements of an array member; 0 for a member that is not an array.
     u32 arraySize = 0;
 
+    /// Whether every member is equal.
     friend bool operator==(const ShaderBlockMember&, const ShaderBlockMember&) = default;
 };
 
 /// A resource the shader uses.
 struct ShaderBinding {
+    /// The descriptor set (bind group index).
     u32 group = 0;
+    /// The binding number in the set.
     u32 binding = 0;
+    /// What kind of resource it is.
     BindingType type = BindingType::UniformBuffer;
     /// Uniform buffers: the std140 size rounded up to 16 bytes, the smallest range that may be bound.
     /// Storage buffers: the size without a runtime-sized array. Textures: 0.
@@ -75,17 +81,22 @@ struct ShaderBinding {
     /// members were reflected.
     std::vector<ShaderBlockMember> members{};
 
+    /// Whether every member is equal.
     friend bool operator==(const ShaderBinding&, const ShaderBinding&) = default;
 };
 
 /// An input of a vertex shader.
 struct ShaderVertexInput {
+    /// The shader's `layout(location = N)`.
     u32 location = 0;
+    /// Whether the input is made of floats, signed integers or unsigned integers.
     ShaderScalarType scalarType = ShaderScalarType::Float;
     /// 1 to 4: float is 1, vec4 is 4.
     u32 components = 1;
+    /// The name of the variable.
     std::string name{};
 
+    /// Whether every member is equal.
     friend bool operator==(const ShaderVertexInput&, const ShaderVertexInput&) = default;
 };
 
@@ -99,16 +110,19 @@ struct ShaderReflection {
     /// kMaxPushConstantSize; 0 if the shader reads none.
     u32 pushConstantSize = 0;
 
+    /// Whether every member is equal.
     friend bool operator==(const ShaderReflection&, const ShaderReflection&) = default;
 };
 
 /// The parts of a blob. From readShaderBlob(), `spirv` and `glsl` point into the blob.
 struct ShaderBlobContents {
+    /// The stage the shader runs in.
     ShaderStage stage = ShaderStage::Vertex;
     /// SPIR-V for Vulkan 1.2, with its descriptor set and binding decorations. A whole number of words.
     std::span<const std::byte> spirv{};
     /// GLSL 450 core for OpenGL 4.5, with `layout(binding = flatBinding(set, binding))`.
     std::string_view glsl{};
+    /// What the shader uses.
     ShaderReflection reflection{};
 };
 

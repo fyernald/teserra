@@ -247,7 +247,41 @@ inline bool getCurve(const JsonValue& value, std::vector<CurveKey<T>>& out) {
     return ok;
 }
 
+// A list of points as an array of [x, y] arrays; nothing is written for an empty list.
+inline void putPoints(JsonWriter& json, std::string_view name, const std::vector<Vec2>& points) {
+    if (points.empty()) {
+        return;
+    }
+    json.key(name).beginArray(JsonWriter::Layout::Inline);
+    for (const Vec2& point : points) {
+        emit(json, point);
+    }
+    json.endArray();
+}
+
+// Reads the points putPoints() writes; `out` is left as it was when the list is not valid.
+inline bool getPoints(const JsonValue& value, std::vector<Vec2>& out) {
+    if (!value.isArray()) {
+        return false;
+    }
+    std::vector<Vec2> points;
+    points.reserve(value.size());
+    bool ok = true;
+    value.forEach([&](const JsonValue& entry) {
+        Vec2 point{0.0F};
+        ok = ok && get(entry, point);
+        points.push_back(point);
+    });
+    if (ok) {
+        out = std::move(points);
+    }
+    return ok;
+}
+
 inline constexpr std::array<std::string_view, 3> kBlendNames{"Alpha", "Premultiplied", "Additive"};
+inline constexpr std::array<std::string_view, 3> kLineJoinNames{"Miter", "Bevel", "Round"};
+inline constexpr std::array<std::string_view, 3> kLineCapNames{"Butt", "Square", "Round"};
+inline constexpr std::array<std::string_view, 2> kLineTextureNames{"Stretch", "Tile"};
 inline constexpr std::array<std::string_view, 3> kSubEmitterTriggerNames{"Birth", "Death", "Collision"};
 inline constexpr std::array<std::string_view, 2> kParticleSimulationNames{"Cpu", "Gpu"};
 inline constexpr std::array<std::string_view, 3> kAlignNames{"Left", "Center", "Right"};

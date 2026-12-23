@@ -46,6 +46,7 @@ class World;
 
 namespace teserra::scene {
 
+/// The "version" a clip file must have.
 inline constexpr i64 kPropertyClipVersion = 1;
 
 /// A key of a track: the value at `time`, one to four floats as many as the field has, and the curve to the
@@ -57,7 +58,9 @@ struct PropertyTrack {
     /// The component's place in the schema, the field's byte offset in it and its type, found when the clip
     /// was read.
     usize entry = 0;
+    /// The byte offset of the field in the component.
     u32 offset = 0;
+    /// The type of the field.
     ecs::FieldType type = ecs::FieldType::F32;
     /// The target as written, for messages and a debug view.
     std::string target;
@@ -70,15 +73,20 @@ struct PropertyTrack {
 
 /// A frame event of a clip: something that happens at a time, such as a footstep or the moment a blow lands.
 struct ClipEvent {
+    /// When it happens, in seconds into the clip.
     f32 time = 0.0F;
+    /// What happens: the name that AnimationEvent carries.
     std::string name;
 };
 
 /// Tracks over a duration, shared by the players that play it.
 class PropertyClip {
 public:
+    /// The length of the clip in seconds.
     [[nodiscard]] f32 duration() const noexcept { return m_duration; }
+    /// Whether the clip starts over at its end.
     [[nodiscard]] bool loops() const noexcept { return m_loop; }
+    /// The tracks, each animating one field.
     [[nodiscard]] const std::vector<PropertyTrack>& tracks() const noexcept { return m_tracks; }
     /// The events, by time.
     [[nodiscard]] const std::vector<ClipEvent>& events() const noexcept { return m_events; }
@@ -106,6 +114,7 @@ private:
 /// and `version()` tells that it did. An AnimationPlayer with a `source` plays what the file says, read
 /// against the App's schema, and plays the new clip when the file changes, from where it was.
 struct ClipFile {
+    /// The text of the file, JSON.
     std::string json;
 };
 
@@ -113,6 +122,7 @@ struct ClipFile {
 /// Registered by registerSceneAssetLoaders().
 class ClipFileLoader final : public assets::AssetLoader<ClipFile> {
 public:
+    /// The name of the asset type, "ClipFile".
     [[nodiscard]] std::string_view typeName() const override { return "ClipFile"; }
     [[nodiscard]] std::span<const std::string_view> extensions() const override { return kExtensions; }
     [[nodiscard]] Result<ClipFile> load(assets::AssetLoadContext& context,
@@ -134,6 +144,7 @@ private:
 
 /// Plays a clip on its entity.
 struct AnimationPlayer {
+    /// The clip to play.
     std::shared_ptr<const PropertyClip> clip{};
     /// A clip file to play instead of `clip`: the system reads it against the schema when it is ready and
     /// again when the file changes (hot reload), keeping the time. A file that does not read leaves the clip
@@ -143,14 +154,18 @@ struct AnimationPlayer {
     f32 time = 0.0F;
     /// Multiplies the scene's game time; negative plays backwards.
     f32 speed = 1.0F;
+    /// Whether the clip advances.
     bool playing = true;
 
+    /// Starts the clip over: from its beginning, or from its end when `speed` is negative.
     void play() noexcept {
         time = speed < 0.0F && clip != nullptr ? clip->duration() : 0.0F;
         playing = true;
         started = false;
     }
+    /// Stops the clip where it is.
     void pause() noexcept { playing = false; }
+    /// Goes on from where pause() stopped.
     void resume() noexcept { playing = true; }
     /// Jumps to `seconds` (the next update shows it, even paused).
     void seek(f32 seconds) noexcept {
@@ -162,9 +177,13 @@ struct AnimationPlayer {
     /// own pace for `blendSeconds`, and `clip` is mixed in over it. Set by the Animator, or by a game that
     /// blends by hand.
     std::shared_ptr<const PropertyClip> blendFrom{};
+    /// Seconds into `blendFrom`.
     f32 blendFromTime = 0.0F;
+    /// The speed `blendFrom` plays at.
     f32 blendFromSpeed = 1.0F;
+    /// How long the fade takes; 0 for none.
     f32 blendSeconds = 0.0F;
+    /// How much of the fade is done, in seconds.
     f32 blendElapsed = 0.0F;
 
     /// Fades into `next` over `seconds` from the clip that plays now, starting `next` from its beginning.
@@ -181,29 +200,37 @@ struct AnimationPlayer {
     /// For the system: a seek that was not shown yet, whether the clip began (its events at time 0 go off
     /// once), and the version of `source` that `clip` was read from.
     bool dirty = true;
+    /// For the system: whether the clip began, so that its events at time 0 go off once.
     bool started = false;
+    /// For the system: the version of `source` that `clip` was read from.
     u32 sourceVersion = 0;
+    /// For the system: whether `clip` was read from `source` yet.
     bool sourceRead = false;
 };
 
 /// Sent when a clip passes one of its events, once per pass (also with a long frame or a high speed, and
 /// across the loop point).
 struct AnimationEvent {
+    /// The entity of the player.
     ecs::Entity entity{};
+    /// The name of the clip event.
     std::string name;
 };
 
 /// Sent when a clip that does not loop reaches its end (or its start, playing backwards).
 struct ClipFinished {
+    /// The entity of the player.
     ecs::Entity entity{};
 };
 
 /// The schema the animation system reads fields through: a resource of every scene, which the App points at
 /// its own. Null: no clip plays.
 struct AnimationContext {
+    /// The schema to read and write fields through; null plays no clip.
     const SceneSchema* schema = nullptr;
 };
 
+/// The name the property animation system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kPropertyAnimationSystemName = "teserra.property_animation";
 
 /// Advances every AnimationPlayer by the scene's game time and writes its clip into the entity's components.

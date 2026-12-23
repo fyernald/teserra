@@ -45,6 +45,29 @@ engine::App app{{.title = "Hunt", .mods = engine::ModPolicy::Enabled}};
 
 If you enable mods, tell players the paths: a replacement for `assets://sprites/hero.png` is `mods/sprites/hero.png`.
 
+## Shipping on Steam
+
+The engine talks to Steam through its platform services ([ADR-0046](../adr/0046-platform-services.md), [platform-abstraction.md](../architecture/platform-abstraction.md#steam)). It never links Steam: the App loads the Steam API library when the library is next to the executable, so the same build runs with Steam and without it.
+
+1. **Download the Steamworks SDK** from the Steamworks partner site and accept Valve's license. Keep it out of your repository.
+2. **Copy its library next to the game** in your `CMakeLists.txt`, pointing at the SDK's folder (the one that holds `redistributable_bin`):
+
+   ```cmake
+   teserra_steam_library(my_game SDK_DIR "$ENV{STEAMWORKS_SDK}")
+   ```
+
+   It copies `steam_api64.dll` (Windows) or `libsteam_api.so` (Linux) next to the executable after each build.
+3. **Give the App your app id** for development builds started outside Steam: `AppConfig::services.steamAppId = 480;` (480 is Valve's test app). No `steam_appid.txt` is needed, and a build that Steam starts gets the same id from the client.
+4. **Achievements and stats**: enter them on the partner site, then list them with the same ids in a `.tachieve` file and name it in `AppConfig::services.achievementsFile` ([achievements](../architecture/platform-abstraction.md#achievements)). The debug UI's Services window shows them while you test.
+5. **Cloud saves need no code.** `user://` is `%APPDATA%\<userDataName>` on Windows and `$XDG_DATA_HOME/<userDataName>` on Linux. On the partner site's Steam Cloud page, turn on Auto-Cloud with the root `WinAppDataRoaming` and the path `<userDataName>` for Windows, and `LinuxXdgDataHome` with the same path for Linux.
+6. **Upload with steamcmd.** `teserra_steam_build_scripts(my_game APP_ID <app> DEPOT_ID <depot>)` writes `steam/app_build_<app>.vdf` and `steam/depot_build_<depot>.vdf` in the build directory. They upload the executable's folder, without debug symbols and logs:
+
+   ```sh
+   steamcmd +login <account> +run_app_build build/export/steam/app_build_<app>.vdf +quit
+   ```
+
+The overlay pauses the game while it is open (`ServicesSettings::pauseOnOverlay`). On a Steam Deck a text field that takes the focus opens Steam's on-screen keyboard. A game that starts without the library, or without the Steam client, logs it once and runs on.
+
 ## The folder to ship
 
 The executable, `assets.tpak`, the DLLs and runtime that [getting started](getting-started.md#shipping-your-game) lists, and the licenses. Test the folder on its own: copy it to another place, run the game from there, and check the log for errors.

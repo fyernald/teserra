@@ -47,7 +47,9 @@ public:
 
     World(const World&) = delete;
     World& operator=(const World&) = delete;
+    /// Takes the entities, components and resources of the other world, which is empty afterwards.
     World(World&&) noexcept = default;
+    /// Destroys this world's resources and takes the contents of `other`, which is empty afterwards.
     World& operator=(World&& other) noexcept {
         if (this != &other) {
             clearResources(); // in reverse insertion order, before the pools, as in the destructor
@@ -202,6 +204,7 @@ public:
         return static_cast<ComponentPool<T>*>(findPool(componentMeta<T>()));
     }
     template <Component T>
+    /// The pool of components of type T for reading, or nullptr if none was ever added.
     [[nodiscard]] const ComponentPool<T>* tryPool() const {
         return static_cast<const ComponentPool<T>*>(findPool(componentMeta<T>()));
     }
@@ -247,6 +250,7 @@ public:
         return *found;
     }
     template <Resource T>
+    /// The resource of type T for reading, which must exist (asserted).
     [[nodiscard]] const T& resource() const {
         const T* found = tryResource<T>();
         TESERRA_ASSERT(found != nullptr, "World has no resource {}", componentName<T>());
@@ -260,6 +264,7 @@ public:
         return found != nullptr ? &static_cast<ResourceHolder<T>*>(found)->value : nullptr;
     }
     template <Resource T>
+    /// The resource of type T for reading, or nullptr if there is none.
     [[nodiscard]] const T* tryResource() const {
         const ResourceBase* found = findResource(typeKey<T>(), componentName<T>());
         return found != nullptr ? &static_cast<const ResourceHolder<T>*>(found)->value : nullptr;

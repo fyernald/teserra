@@ -37,8 +37,11 @@ struct JobsLoad {
 /// The counters of a JobSystem at one moment, for JobsMonitor. (At namespace scope: Clang 18 cannot emplace
 /// an std::optional of a nested struct with member initializers inside its enclosing class.)
 struct JobsSnapshot {
+    /// When the snapshot was taken, in seconds.
     f64 seconds = 0.0;
+    /// The job system's counters.
     JobSystemStats stats{};
+    /// The counters of each worker thread.
     std::vector<JobThreadStats> workers;
 };
 

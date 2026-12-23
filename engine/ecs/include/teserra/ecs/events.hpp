@@ -26,6 +26,7 @@ namespace teserra::ecs {
 
 /// Where a reader is in a stream of events: the id of the next event it has not read.
 struct EventCursor {
+    /// The id of the next event the reader has not read.
     u64 next = 0;
 };
 
@@ -68,6 +69,7 @@ public:
 
     /// The events still readable: the previous frame's and this frame's.
     [[nodiscard]] usize size() const noexcept { return m_previous.size() + m_current.size(); }
+    /// Whether no event is readable.
     [[nodiscard]] bool empty() const noexcept { return size() == 0; }
 
     /// Drops every event; cursors stay valid.
@@ -103,6 +105,7 @@ public:
         }
     }
 
+    /// How many event types the registry updates.
     [[nodiscard]] usize size() const noexcept { return m_updates.size(); }
 
 private:

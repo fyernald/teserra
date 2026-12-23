@@ -102,6 +102,7 @@ public:
         return *object;
     }
 
+    /// The object behind `handle`, which must be live (asserted), read only.
     [[nodiscard]] const T& get(HandleType handle) const {
         const T* const object = tryGet(handle);
         TESERRA_ASSERT(object != nullptr, "Stale or null handle {}", handle);
@@ -110,6 +111,7 @@ public:
 
     /// The object behind `handle`, or nullptr if the handle is null or stale.
     [[nodiscard]] T* tryGet(HandleType handle) noexcept { return find(*this, handle); }
+    /// The object behind `handle`, read only, or nullptr if the handle is null or stale.
     [[nodiscard]] const T* tryGet(HandleType handle) const noexcept { return find(*this, handle); }
 
     /// Calls `function(handle, object)` for every live object, in slot order. The function must not
@@ -124,6 +126,7 @@ public:
         }
     }
 
+    /// As above, for a pool that is read only: `function(handle, object)` gets a const object.
     template <typename Function>
     void forEach(Function&& function) const {
         for (u32 index = 0; index < m_slots.size(); ++index) {
@@ -135,6 +138,7 @@ public:
 
     /// Number of live objects.
     [[nodiscard]] usize size() const noexcept { return m_size; }
+    /// Whether the pool has no live object.
     [[nodiscard]] bool empty() const noexcept { return m_size == 0; }
 
     /// Number of slots retired because their generation reached MaxGeneration.

@@ -38,10 +38,12 @@ struct GlyphMetrics {
     f32 advance = 0.0F;
     /// The quad around the pen position on the baseline, in ems (y up). Empty (min == max) for a space.
     Vec2 planeMin{0.0F};
+    /// The corner of the quad with the largest coordinates, in ems.
     Vec2 planeMax{0.0F};
     /// The quad's part of the atlas, top-left origin, normalized.
     UvRect uv{};
 
+    /// Whether the glyph has no quad, as a space.
     [[nodiscard]] bool isEmpty() const noexcept {
         return planeMax.x <= planeMin.x || planeMax.y <= planeMin.y;
     }
@@ -49,8 +51,11 @@ struct GlyphMetrics {
 
 /// An extra advance between two code points, in ems (usually negative: "AV" moves closer).
 struct KerningPair {
+    /// The code point on the left.
     u32 first = 0;
+    /// The code point on the right.
     u32 second = 0;
+    /// The extra advance in ems.
     f32 advance = 0.0F;
 };
 
@@ -71,7 +76,9 @@ struct FontMetrics {
 
 /// A font as data. Copyable, so tests and tools can build one by hand.
 struct FontData {
+    /// How the atlas is drawn: as a distance field or as plain pixels.
     FontKind kind = FontKind::Msdf;
+    /// The font-wide metrics.
     FontMetrics metrics{};
     /// Sorted by code point (sort() puts them in order).
     std::vector<GlyphMetrics> glyphs;
@@ -79,6 +86,7 @@ struct FontData {
     std::vector<KerningPair> kerning;
     /// The atlas: width × height RGBA8 texels, top row first.
     UVec2 atlasSize{0U};
+    /// The atlas pixels.
     std::vector<std::byte> atlasPixels;
 
     /// The glyph of `codepoint`, or nullptr. Glyphs must be sorted.
