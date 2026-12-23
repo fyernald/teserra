@@ -14,6 +14,7 @@ if(TARGET teserra_renderer)
         include/teserra/scene/post_process.hpp
         include/teserra/scene/render_components.hpp
         include/teserra/scene/render_extraction.hpp
+        include/teserra/scene/shapes.hpp
         include/teserra/scene/sprite_animation.hpp
         include/teserra/scene/text.hpp
         include/teserra/scene/tiled.hpp
@@ -23,7 +24,7 @@ if(TARGET teserra_renderer)
         include/teserra/scene/ui_widgets.hpp
         include/teserra/scene/view_queries.hpp
     )
-    set(scene_render_sources src/collision_debug.cpp src/crowd_debug.cpp src/flow_field_debug.cpp src/nav_mesh_debug.cpp src/parallax.cpp src/path_debug.cpp src/particles.cpp src/render_components.cpp src/render_extraction.cpp src/scene_file_render.cpp src/sprite_animation.cpp src/tiled.cpp src/tileset.cpp src/typed_text.cpp src/ui_contrast.cpp src/ui_widgets.cpp src/view_queries.cpp)
+    set(scene_render_sources src/collision_debug.cpp src/crowd_debug.cpp src/flow_field_debug.cpp src/nav_mesh_debug.cpp src/parallax.cpp src/path_debug.cpp src/particles.cpp src/render_components.cpp src/render_extraction.cpp src/scene_file_render.cpp src/shapes.cpp src/sprite_animation.cpp src/tiled.cpp src/tileset.cpp src/typed_text.cpp src/ui_contrast.cpp src/ui_widgets.cpp src/view_queries.cpp)
 endif()
 
 # Scene files read and write JSON and load assets by path, which needs the assets module that the portable build
@@ -81,6 +82,7 @@ teserra_add_module(scene LAYER 5
         include/teserra/scene/nav_mesh.hpp
         include/teserra/scene/path_finder.hpp
         include/teserra/scene/path_follower.hpp
+        include/teserra/scene/polygon.hpp
         include/teserra/scene/nav_mesh_path_queue.hpp
         include/teserra/scene/path_queue.hpp
         include/teserra/scene/scene.hpp
@@ -119,6 +121,7 @@ teserra_add_module(scene LAYER 5
         src/hierarchy.cpp
         src/lights.cpp
         src/nav_mesh.cpp
+        src/polygon.cpp
         src/scene.cpp
         src/state_hash.cpp
         src/state_machine.cpp
