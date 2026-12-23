@@ -121,7 +121,8 @@ struct UiLayoutItem {
 /// Scrolls the UI children of its UiContainer when they need more room than it has
 /// (docs/architecture/ecs.md#ui-containers, #592): the container lays them out as usual, then moves them
 /// together by `offset` and cuts them to its rect, as if `clipChildren` were set. The mouse wheel over it
-/// scrolls it, and the focus moved by the keyboard or a gamepad scrolls it to show the focused button.
+/// scrolls it, and the focus moved by the keyboard or a gamepad scrolls it to show the focused button; with
+// `dragContent` the mouse drags it too.
 struct UiScroll {
     /// How far the content is scrolled from its top-left, in UI units: x to the right, y down. The layout
     /// keeps it between 0 and the content's size less the view's, and at 0 along an axis that does not
@@ -134,6 +135,12 @@ struct UiScroll {
     bool vertical = true;
     /// UI units a notch of the mouse wheel scrolls.
     f32 wheelStep = 40.0F;
+    /// Whether a press on the content and a move of the mouse drag the content along, as a finger does on a
+    /// phone. A press on a UiDraggable, a slider or a scroll bar drags that instead.
+    bool dragContent = false;
+    /// UI units the mouse moves along a scrolling axis before a press becomes a drag of the content; until
+    /// then a release still clicks the button it was pressed on.
+    f32 dragThreshold = 8.0F;
     /// Written by the layout: the size of the children together, at least the view's. Read it, do not
     /// write it.
     Vec2 contentSize{0.0F};
@@ -384,7 +391,7 @@ TESERRA_FIELDS(teserra::scene::UiContainer, kind, spacing, padding, main, cross,
                fitHeight);
 TESERRA_FIELDS(teserra::scene::UiLayoutItem, grow, minSize, maxSize);
 // What a scene file saves of a UiScroll: not the sizes, which the layout writes.
-TESERRA_FIELDS(teserra::scene::UiScroll, offset, horizontal, vertical, wheelStep);
+TESERRA_FIELDS(teserra::scene::UiScroll, offset, horizontal, vertical, wheelStep, dragContent, dragThreshold);
 
 // What a scene file saves of a UiRect: all of it (the resolved rectangle is the UiResolved component).
 TESERRA_FIELDS(teserra::scene::UiRect, anchorMin, anchorMax, pivot, position, size, layer, visible,

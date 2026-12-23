@@ -399,6 +399,10 @@ void uiWidgetSystem(ecs::SystemContext& context) {
             hoveredDepth = resolved.depth;
         }
     }
+    // While the mouse drags a list's content, the buttons it passes over are neither hovered nor focused.
+    if (context.resource<const UiScrollDrag>().dragging) {
+        hovered = {};
+    }
     if (!hovered.isNull()) {
         pointer.overUi = true;
         pointer.hovered = hovered;
@@ -921,6 +925,59 @@ void uiDragSystem(ecs::SystemContext& context) {
     if (!state.source.isNull()) {
         pointer.overUi = true;
     }
+}
+
+void uiScrollDragSystem(ecs::SystemContext& context) {
+    TESERRA_PROFILE_FUNCTION();
+    const UiScreen& screen = context.resource<const UiScreen>();
+    UiPointer& pointer = context.resource<UiPointer>();
+    UiScrollDrag& drag = context.resource<UiScrollDrag>();
+
+    // A press picks the topmost scroll under it that can move, unless what it pressed drags by itself: a
+    // slider, a scroll bar or a draggable (which the drag system took note of this frame).
+    const UiDragState& items = context.resource<const UiDragState>();
+    if (screen.mousePressed) {
+        drag = {};
+        const ecs::Entity armed = context.resource<const UiWidgetState>().armed;
+        const bool dragsItself =
+            !items.pressed.isNull() ||
+            (!armed.isNull() && (context.has<UiSlider>(armed) || context.has<UiScrollBar>(armed)));
+        const ecs::Entity pressed =
+            dragsItself
+                ? ecs::Entity{}
+                : topmostUnder<UiScroll>(context, pointer.position, activeModal(context),
+                                         [](ecs::Entity, const UiScroll& scroll) {
+                                             return scroll.dragContent && scroll.maxOffset() != Vec2{0.0F};
+                                         });
+        if (const UiScroll* scroll = pressed.isNull() ? nullptr : context.tryGet<const UiScroll>(pressed)) {
+            drag = {.scroll = pressed,
+                    .start = pointer.position,
+                    .startOffset = scroll->offset,
+                    .dragging = false};
+        }
+    }
+    if (drag.scroll.isNull()) {
+        return;
+    }
+    UiScroll* const scroll = context.isAlive(drag.scroll) ? context.tryGet<UiScroll>(drag.scroll) : nullptr;
+    if (!screen.mouseDown || scroll == nullptr || !items.source.isNull()) {
+        drag = {}; // let go, or gone, or a draggable picked up by the keyboard meanwhile
+        return;
+    }
+    const Vec2 moved = pointer.position - drag.start;
+    const Vec2 along{scroll->horizontal ? moved.x : 0.0F, scroll->vertical ? moved.y : 0.0F};
+    if (!drag.dragging) {
+        if (math::length(along) < scroll->dragThreshold) {
+            return; // still a press: a release clicks the button under it
+        }
+        drag.dragging = true;
+        context.resource<UiWidgetState>().armed = {};
+    }
+    // The content follows the mouse: up in UI units moves it up, which is a larger offset down.
+    const Vec2 most = scroll->maxOffset();
+    const Vec2 wanted = drag.startOffset + Vec2{-along.x, along.y};
+    scroll->offset = {std::clamp(wanted.x, 0.0F, most.x), std::clamp(wanted.y, 0.0F, most.y)};
+    pointer.overUi = true;
 }
 
 void uiTextInputSystem(ecs::SystemContext& context) {
