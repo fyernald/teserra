@@ -2,43 +2,6 @@
 # The CI api-docs job fails on an undocumented symbol that is not listed here: document new API with `///`
 # instead of adding it. Remove entries by documenting their symbols and running --update with the Doxygen version
 # of that job (it prints it), since other versions word some warnings differently.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_ENUM_VALUE(Type, value) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_EXPAND(...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FIELD(Type, member) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH(M, T,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_1(M, T, x) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_10(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_11(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_12(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_13(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_14(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_15(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_16(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_17(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_18(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_19(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_2(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_20(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_21(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_22(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_23(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_24(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_25(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_26(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_27(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_28(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_29(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_3(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_30(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_31(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_32(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_4(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_5(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_6(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_7(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_8(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_9(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
-engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_PICK(_1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14, _15, _16, _17, _18, _19, _20, _21, _22, _23, _24, _25, _26, _27, _28, _29, _30, _31, _32, NAME,...) (macro definition) of file component_meta.hpp is not documented.
 engine/platform/include/teserra/platform/replay.hpp: Compound teserra::platform::Replay is not documented.
 engine/platform/include/teserra/platform/replay.hpp: Member ReplayPlayer(Replay replay) (function) of class teserra::platform::ReplayPlayer is not documented.
 engine/platform/include/teserra/platform/replay.hpp: Member ReplayRecorder(ReplayHeader header) (function) of class teserra::platform::ReplayRecorder is not documented.
