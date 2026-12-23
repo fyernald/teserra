@@ -565,7 +565,10 @@ f32 uiScale(const UiSettings& settings, UVec2 outputSize) noexcept {
         return 0.0F;
     }
     const f32 user = std::clamp(settings.userScale, kMinUiUserScale, kMaxUiUserScale);
-    const f32 scale = static_cast<f32>(outputSize.y) / settings.referenceHeight * user;
+    // NaN goes to the smallest size, as std::max(NaN, x) keeps the NaN.
+    const f32 device = settings.deviceScale >= kMinUiUserScale ? settings.deviceScale : kMinUiUserScale;
+    const f32 size = std::min(user * device, kMaxUiUserScale);
+    const f32 scale = static_cast<f32>(outputSize.y) / settings.referenceHeight * size;
     return settings.integerScale ? std::max(std::floor(scale), 1.0F) : scale;
 }
 
