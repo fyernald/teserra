@@ -37,11 +37,13 @@ struct ReplayHeader {
     /// The name of the game and the engine version that recorded it: a replay is only promised to repeat on
     /// the same build, and these say which one.
     std::string game;
+    /// The version of the engine that recorded the run (see `game`).
     std::string engine;
     /// What each of a frame's `stateHashes` covers, in their order: the names of the components and
     /// resources hashed (scene::StateHasher::names()). Empty when the run kept no hashes.
     std::vector<std::string> stateNames{};
 
+    /// Equal when every member is.
     friend bool operator==(const ReplayHeader&, const ReplayHeader&) = default;
 };
 
@@ -58,13 +60,18 @@ struct ReplayFrame {
     /// and releases the held keys when it opens, which no input event says.
     bool overlayActive = false;
 
+    /// Equal when every member is.
     friend bool operator==(const ReplayFrame&, const ReplayFrame&) = default;
 };
 
+/// The input of a run: what serializeReplay() writes and parseReplay() reads.
 struct Replay {
+    /// The run it came from.
     ReplayHeader header;
+    /// The frames of the run, in order.
     std::vector<ReplayFrame> frames;
 
+    /// Equal when every member is.
     friend bool operator==(const Replay&, const Replay&) = default;
 };
 
@@ -96,6 +103,7 @@ void serializeReplayFrame(std::chrono::nanoseconds delta, std::span<const Event>
 /// Collects the frames of a run.
 class ReplayRecorder {
 public:
+    /// Starts a recording without frames for the run that `header` describes.
     explicit ReplayRecorder(ReplayHeader header) { m_replay.header = std::move(header); }
 
     /// Adds a frame of length `delta` with the replay events of `events` (the others are dropped), and
@@ -107,7 +115,9 @@ public:
     /// Says what the frames' state hashes cover (ReplayHeader::stateNames).
     void setStateNames(std::vector<std::string> names) { m_replay.header.stateNames = std::move(names); }
 
+    /// What was recorded so far.
     [[nodiscard]] const Replay& replay() const noexcept { return m_replay; }
+    /// The number of frames recorded.
     [[nodiscard]] usize frameCount() const noexcept { return m_replay.frames.size(); }
 
 private:
@@ -117,6 +127,7 @@ private:
 /// Hands out the frames of a replay in order.
 class ReplayPlayer {
 public:
+    /// Starts before the first frame of `replay`.
     explicit ReplayPlayer(Replay replay)
         : m_replay(std::move(replay)) {}
 
@@ -124,10 +135,13 @@ public:
     [[nodiscard]] const ReplayFrame* next() noexcept {
         return m_next < m_replay.frames.size() ? &m_replay.frames[m_next++] : nullptr;
     }
+    /// Whether every frame was handed out.
     [[nodiscard]] bool finished() const noexcept { return m_next >= m_replay.frames.size(); }
     /// How many frames were handed out.
     [[nodiscard]] usize position() const noexcept { return m_next; }
+    /// What the replay says about its run.
     [[nodiscard]] const ReplayHeader& header() const noexcept { return m_replay.header; }
+    /// The number of frames of the replay.
     [[nodiscard]] usize frameCount() const noexcept { return m_replay.frames.size(); }
 
 private:

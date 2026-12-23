@@ -304,6 +304,7 @@ A horde following one field walks into one pile. `scene::CrowdGrid` (`scene/crow
 
 5,000 bodies in a pile on the reference machine: the grid is built in 0.15 ms, separation and steering of all take 1.56 ms on one thread and 0.23 ms on the job system, and pricing a 64 × 64 nav grid takes 0.05 ms ([benchmarks](../../benchmarks/README.md)). This is steering, not physics: bodies in a dense pile still overlap a little.
 
+### Transform hierarchies
 
 A weapon in a hand, a turret on a ship: `<teserra/scene/hierarchy.hpp>` (#98).
 
