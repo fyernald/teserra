@@ -120,6 +120,7 @@ void skinningSystem(ecs::SystemContext& context) {
         flash.a *= flashShare;
         const std::array<u8, 4> flashBytes = renderer::unorm8(flash);
         const YSort* const ySort = context.tryGet<const YSort>(entity);
+        const u32 renderLayers = renderLayersOf(context.tryGet<const RenderLayers>(entity));
         const f32 sortDepth =
             ySort != nullptr ? ySortDepth(global.matrix[3].y + ySort->offset) : mesh.sortDepth;
         const usize firstMesh = packet.meshes.size();
@@ -150,6 +151,7 @@ void skinningSystem(ecs::SystemContext& context) {
                 .texture = mesh.textures[index].get().handle(),
                 .blend = mesh.blend,
                 .layer = mesh.layer,
+                .renderLayers = renderLayers,
                 .sortDepth = sortDepth,
             });
         }

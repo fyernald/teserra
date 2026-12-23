@@ -87,6 +87,7 @@ struct SceneCodec<renderer::Camera> {
         put(json, "viewport", value.viewport, defaults.viewport);
         put(json, "order", value.order, defaults.order);
         put(json, "clearColor", value.clearColor, defaults.clearColor);
+        put(json, "layerMask", value.layerMask, defaults.layerMask);
     }
 
     static SceneMember readProjection(const JsonValue& value, renderer::Camera& target) {
@@ -123,6 +124,9 @@ struct SceneCodec<renderer::Camera> {
         }
         if (member == "clearColor") {
             return result(get(value, target.clearColor));
+        }
+        if (member == "layerMask") {
+            return result(get(value, target.layerMask));
         }
         return SceneMember::Unknown;
     }
@@ -252,6 +256,25 @@ struct SceneCodec<YSort> {
                             const SceneReadContext& /*context*/) {
         if (member == "offset") {
             return result(get(value, target.offset));
+        }
+        return SceneMember::Unknown;
+    }
+};
+
+// ---- RenderLayers
+// -------------------------------------------------------------------------------------------------
+
+template <>
+struct SceneCodec<RenderLayers> {
+    static void write(JsonWriter& json, const RenderLayers& value, const RenderLayers& defaults,
+                      const SceneWriteContext& /*context*/) {
+        put(json, "mask", value.mask, defaults.mask);
+    }
+
+    static SceneMember read(std::string_view member, const JsonValue& value, RenderLayers& target,
+                            const SceneReadContext& /*context*/) {
+        if (member == "mask") {
+            return result(get(value, target.mask));
         }
         return SceneMember::Unknown;
     }
@@ -846,6 +869,7 @@ void registerRenderSceneComponents(SceneSchema& schema) {
     schema.add<SpriteRenderer>();
     schema.add<TilemapRenderer>();
     schema.add<YSort>();
+    schema.add<RenderLayers>();
     schema.add<Tilemap>();
     schema.add<Text>();
     schema.add<TypedText>();

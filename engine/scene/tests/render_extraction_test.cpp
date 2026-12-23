@@ -314,6 +314,27 @@ TEST_CASE("Render extraction: cameras become views and visible sprites draw item
     CHECK(next.culledSprites == 1);
 }
 
+TEST_CASE("Render extraction: RenderLayers and a camera's layer mask reach the frame packet",
+          "[scene][render][layers]") {
+    Scene level("level");
+    const ecs::Entity camera = addCamera(level, Vec3{0.0F}, 0);
+    level.world().get<Camera>(camera).layerMask = renderLayer(0) | renderLayer(3);
+    addSprite(level, {0.0F, 0.0F, 0.0F});
+    const ecs::Entity ghost = addSprite(level, {1.0F, 0.0F, 0.0F});
+    level.add<RenderLayers>(ghost, RenderLayers{.mask = renderLayer(3)});
+
+    const RenderExtraction& extraction = extract(level);
+
+    REQUIRE(extraction.packet.views.size() == 1);
+    CHECK(extraction.packet.views[0].layerMask == 0b1001U);
+    REQUIRE(extraction.packet.sprites.size() == 2);
+    CHECK(extraction.packet.sprites[0].renderLayers == renderer::kDefaultRenderLayers);
+    CHECK(extraction.packet.sprites[1].renderLayers == 0b1000U);
+    CHECK(renderLayer(31) == 0x80000000U);
+    CHECK(renderLayer(32) == 0U);
+    CHECK(renderLayersOf(nullptr) == renderer::kDefaultRenderLayers);
+}
+
 TEST_CASE("Render extraction: PixelSnap draws sprites and cameras on whole art pixels", "[scene][render]") {
     Scene level("level");
     const ecs::Entity camera = addCamera(level, {0.53F, -0.27F, 0.0F});

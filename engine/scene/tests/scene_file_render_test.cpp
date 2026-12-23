@@ -309,6 +309,34 @@ TEST_CASE("A y-sort round trips with its offset, and a default one is empty", "[
     CHECK(write(loaded) == saved);
 }
 
+TEST_CASE("Render layers and a camera's layer mask round trip, and the defaults are empty",
+          "[scene][scene_file][render][layers]") {
+    ecs::World world;
+    const ecs::Entity ghost = world.create();
+    world.add<RenderLayers>(ghost, RenderLayers{.mask = renderLayer(2) | renderLayer(5)});
+    world.add<RenderLayers>(world.create());
+    world.add<renderer::Camera>(world.create(), renderer::Camera{.layerMask = renderLayer(5)});
+    const std::string saved = write(world);
+    CHECK(saved.find("\"RenderLayers\": {}") != std::string::npos);
+    CHECK(saved.find("\"layerMask\": 32") != std::string::npos);
+
+    ecs::World loaded;
+    CHECK(read(loaded, saved).skippedMembers == 0);
+    std::vector<u32> masks;
+    u32 cameraMask = 0;
+    loaded.forEachEntity([&](ecs::Entity entity) {
+        if (const RenderLayers* layers = loaded.tryGet<RenderLayers>(entity)) {
+            masks.push_back(layers->mask);
+        }
+        if (const renderer::Camera* camera = loaded.tryGet<renderer::Camera>(entity)) {
+            cameraMask = camera->layerMask;
+        }
+    });
+    CHECK(masks == std::vector<u32>{0b100100U, renderer::kDefaultRenderLayers});
+    CHECK(cameraMask == 0b100000U);
+    CHECK(write(loaded) == saved);
+}
+
 TEST_CASE("A text round trips with its string, color and alignment", "[scene][scene_file][render]") {
     ecs::World world;
     Text text;

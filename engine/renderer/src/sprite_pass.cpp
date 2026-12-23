@@ -543,6 +543,8 @@ void SpritePass::drawView(PassContext& context, rhi::CommandList& commands, usiz
                          .height = static_cast<u32>(area.height)});
     context.bindView(commands, view);
     Bound boundState;
+    // What is on none of the view's render layers is skipped; the order of the rest stays.
+    const u32 layerMask = context.views()[view].layerMask;
 
     // Chunks, meshes and GPU particles go between the sprites: the next ones not drawn yet.
     usize nextChunk = 0;
@@ -565,7 +567,7 @@ void SpritePass::drawView(PassContext& context, rhi::CommandList& commands, usiz
         return chunkPending(key) || particlesPending(sprite.layer) || meshPending(key);
     };
     const auto drawChunk = [&](const TilemapChunkDrawItem& chunk) {
-        if (chunk.texture != target.texture &&
+        if (drawsLayers(layerMask, chunk.renderLayers) && chunk.texture != target.texture &&
             bindDraw(commands, boundState, target, chunk.blend, chunk.texture, true, chunk.vertexBuffer, 0)) {
             boundState.bindIndices(commands, m_indices, rhi::IndexType::Uint16, 0);
             commands.drawIndexed({.indexCount = chunk.quadCount * 6, .firstIndex = chunk.firstQuad * 6});
@@ -573,7 +575,7 @@ void SpritePass::drawView(PassContext& context, rhi::CommandList& commands, usiz
         }
     };
     const auto drawMesh = [&](const MeshDrawItem& mesh) {
-        if (mesh.texture != target.texture &&
+        if (drawsLayers(layerMask, mesh.renderLayers) && mesh.texture != target.texture &&
             bindDraw(commands, boundState, target, mesh.blend, mesh.texture, false, draws.meshVertices.buffer,
                      draws.meshVertices.offset)) {
             boundState.bindIndices(commands, draws.meshIndices.buffer, rhi::IndexType::Uint32,
@@ -585,7 +587,7 @@ void SpritePass::drawView(PassContext& context, rhi::CommandList& commands, usiz
         }
     };
     const auto drawParticles = [&](const GpuParticleDrawItem& item) {
-        if (item.texture == target.texture) {
+        if (item.texture == target.texture || !drawsLayers(layerMask, item.renderLayers)) {
             return;
         }
         if (m_gpuParticles->draw(commands, target, item, textureGroup(item.texture, GroupKind::Sprite))) {
@@ -629,6 +631,9 @@ void SpritePass::drawView(PassContext& context, rhi::CommandList& commands, usiz
     for (const SpriteBatch& batch : draws.batches) {
         if (lit && batch.emissive && !applied) {
             applyLights();
+        }
+        if (!drawsLayers(layerMask, batch.renderLayers)) {
+            continue; // the chunks and meshes before its sprites draw before the next batch's
         }
         u32 first = batch.firstSprite;
         const u32 end = batch.firstSprite + batch.spriteCount;
