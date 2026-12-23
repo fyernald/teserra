@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <format>
+#include <optional>
+#include <string>
+#include <utility>
 
 namespace teserra::platform {
 
@@ -39,6 +42,20 @@ bool FakeServices::showTextInput(const TextInputRequest& request) {
     record(std::format("showTextInput {} {} {} {}{}", request.x, request.y, request.width, request.height,
                        request.multiline ? " multiline" : ""));
     return m_showsTextInput;
+}
+
+std::string FakeServices::glyphPath(const ActionSource& source) const {
+    const auto found = std::ranges::find(m_glyphs, source, &std::pair<ActionSource, std::string>::first);
+    return found != m_glyphs.end() ? found->second : std::string{};
+}
+
+void FakeServices::setGlyphPath(const ActionSource& source, std::string path) {
+    std::erase_if(m_glyphs, [&source](const std::pair<ActionSource, std::string>& entry) {
+        return entry.first == source;
+    });
+    if (!path.empty()) {
+        m_glyphs.emplace_back(source, std::move(path));
+    }
 }
 
 void FakeServices::unlockAchievement(std::string_view id) {
@@ -199,6 +216,15 @@ bool ServiceSet::showTextInput(const TextInputRequest& request) {
     });
 }
 
+std::string ServiceSet::glyphPath(const ActionSource& source) const {
+    for (const std::unique_ptr<Services>& service : m_services) {
+        if (std::string path = service->glyphPath(source); !path.empty()) {
+            return path;
+        }
+    }
+    return {};
+}
+
 void ServiceSet::unlockAchievement(std::string_view id) {
     forEach(m_services, [id](Services& service) { service.unlockAchievement(id); });
 }
@@ -230,6 +256,68 @@ void ServiceSet::setPresence(const Presence& presence) {
 
 void ServiceSet::clearPresence() {
     forEach(m_services, [](Services& service) { service.clearPresence(); });
+}
+
+std::string promptGlyph(const InputActions& actions, ActionId id, const Services& services) {
+    if (actions.lastDevice() != InputDevice::Gamepad) {
+        return {};
+    }
+    const std::optional<ActionSource> source = actions.sourceFor(id, InputDevice::Gamepad);
+    return source ? services.glyphPath(*source) : std::string{};
+}
+
+void PresenceValues::set(std::string_view name, std::string_view value) {
+    const auto found = m_values.find(name);
+    if (found == m_values.end()) {
+        m_values.emplace(std::string(name), std::string(value));
+    } else if (found->second != value) {
+        found->second = value;
+    } else {
+        return;
+    }
+    ++m_revision;
+}
+
+void PresenceValues::set(std::string_view name, i64 value) {
+    set(name, std::string_view(std::to_string(value)));
+}
+
+void PresenceValues::erase(std::string_view name) {
+    const auto found = m_values.find(name);
+    if (found != m_values.end()) {
+        m_values.erase(found);
+        ++m_revision;
+    }
+}
+
+const std::string* PresenceValues::find(std::string_view name) const noexcept {
+    const auto found = m_values.find(name);
+    return found != m_values.end() ? &found->second : nullptr;
+}
+
+std::string fillPresenceText(std::string_view text, const PresenceValues& values) {
+    std::string filled;
+    filled.reserve(text.size());
+    usize at = 0;
+    while (at < text.size()) {
+        const char c = text[at];
+        if ((c == '{' || c == '}') && at + 1 < text.size() && text[at + 1] == c) {
+            filled += c; // "{{" and "}}"
+            at += 2;
+            continue;
+        }
+        const usize close = c == '{' ? text.find('}', at + 1) : std::string_view::npos;
+        if (close == std::string_view::npos) {
+            filled += c;
+            ++at;
+            continue;
+        }
+        if (const std::string* value = values.find(text.substr(at + 1, close - at - 1))) {
+            filled += *value;
+        }
+        at = close + 1;
+    }
+    return filled;
 }
 
 } // namespace teserra::platform

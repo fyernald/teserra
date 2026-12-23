@@ -65,7 +65,7 @@ void endCrashSession(const std::filesystem::path& directory) noexcept;
 ///
 ///     auto replay = CrashReplayWriter::open(directory, {.seed = seed, .game = title, .engine = version});
 ///     replay->writeFrame(delta, events);   // each frame, before it runs
-class CrashReplayWriter {
+class CrashReplayWriter { // NOLINT(bugprone-exception-escape): moving MSVC's ofstream may throw bad_cast
 public:
     /// Starts this process's file with `header`, replacing one of an earlier call. Fails with
     /// InvalidArgument for an empty directory and with IoFailure if the directory or the file cannot be
@@ -73,9 +73,10 @@ public:
     [[nodiscard]] static Result<CrashReplayWriter> open(const std::filesystem::path& directory,
                                                         const ReplayHeader& header);
 
-    /// Appends a frame of length `delta` with the replay events of `events`. Returns false, and writes no
-    /// more frames, once a write failed.
-    bool writeFrame(std::chrono::nanoseconds delta, std::span<const Event> events);
+    /// Appends a frame of length `delta` with the replay events of `events`, and whether a service's overlay
+    /// was open in it. Returns false, and writes no more frames, once a write failed.
+    bool writeFrame(std::chrono::nanoseconds delta, std::span<const Event> events,
+                    bool overlayActive = false);
 
     /// The frames written.
     [[nodiscard]] usize frameCount() const noexcept { return m_frames; }

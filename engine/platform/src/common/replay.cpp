@@ -161,6 +161,8 @@ constexpr u32 kGamepadKindVersion = 2;
 constexpr u32 kStateHashVersion = 3;
 // The first version whose frame count may be kOpenEndedReplay.
 constexpr u32 kOpenEndedVersion = 3;
+// The first version that says after each frame's hashes whether an overlay was open.
+constexpr u32 kOverlayVersion = 4;
 
 // A count of at most 65535 things, as the file keeps it.
 u16 clampedCount(usize count) {
@@ -265,7 +267,8 @@ std::vector<std::byte> serializeReplayHeader(const ReplayHeader& header, u32 fra
 }
 
 void serializeReplayFrame(std::chrono::nanoseconds delta, std::span<const Event> events,
-                          std::span<const u64> stateHashes, std::vector<std::byte>& bytes) {
+                          std::span<const u64> stateHashes, bool overlayActive,
+                          std::vector<std::byte>& bytes) {
     Writer out{bytes};
     out.i64v(delta.count());
     const u16 kept = clampedCount(static_cast<usize>(std::ranges::count_if(events, isReplayEvent)));
@@ -282,13 +285,14 @@ void serializeReplayFrame(std::chrono::nanoseconds delta, std::span<const Event>
     for (u16 index = 0; index < hashes; ++index) {
         out.u64v(stateHashes[index]);
     }
+    out.boolean(overlayActive);
 }
 
 std::vector<std::byte> serializeReplay(const Replay& replay) {
     std::vector<std::byte> bytes =
         serializeReplayHeader(replay.header, static_cast<u32>(replay.frames.size()));
     for (const ReplayFrame& frame : replay.frames) {
-        serializeReplayFrame(frame.delta, frame.events, frame.stateHashes, bytes);
+        serializeReplayFrame(frame.delta, frame.events, frame.stateHashes, frame.overlayActive, bytes);
     }
     return bytes;
 }
@@ -348,6 +352,9 @@ Result<Replay> parseReplay(std::span<const std::byte> bytes) {
                 frame.stateHashes.push_back(in.u64v());
             }
         }
+        if (version >= kOverlayVersion) {
+            frame.overlayActive = in.boolean();
+        }
         if (!in.ok()) {
             if (openEnded) {
                 break; // the frame a crash cut short
@@ -363,8 +370,9 @@ Result<Replay> parseReplay(std::span<const std::byte> bytes) {
     return replay;
 }
 
-void ReplayRecorder::recordFrame(std::chrono::nanoseconds delta, std::span<const Event> events) {
-    ReplayFrame frame{.delta = delta, .events = {}};
+void ReplayRecorder::recordFrame(std::chrono::nanoseconds delta, std::span<const Event> events,
+                                 bool overlayActive) {
+    ReplayFrame frame{.delta = delta, .events = {}, .overlayActive = overlayActive};
     for (const Event& event : events) {
         if (isReplayEvent(event)) {
             frame.events.push_back(event);

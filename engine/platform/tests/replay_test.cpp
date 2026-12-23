@@ -65,8 +65,8 @@ TEST_CASE("Replay: the bytes are the same everywhere, little-endian after TRPL a
     const std::vector<std::byte> expected{
         b('T'), b('R'),
         b('P'), b('L'), // magic
-        b(3),   b(0),
-        b(0),   b(0), // version 3
+        b(4),   b(0),
+        b(0),   b(0), // version 4
         b(1),   b(0),
         b(0),   b(0),
         b(0),   b(0),
@@ -86,6 +86,7 @@ TEST_CASE("Replay: the bytes are the same everywhere, little-endian after TRPL a
         b(2),   b(static_cast<unsigned>(Key::A)),
         b(1),   b(0), // key, A, down, no repeat
         b(0),   b(0), // no state hashes
+        b(0),         // no overlay
     };
     CHECK(bytes == expected);
 }
@@ -132,7 +133,7 @@ TEST_CASE("Replay: the header and the frames written apart are the file serializ
     std::vector<std::byte> bytes =
         serializeReplayHeader(replay.header, static_cast<u32>(replay.frames.size()));
     for (const ReplayFrame& frame : replay.frames) {
-        serializeReplayFrame(frame.delta, frame.events, frame.stateHashes, bytes);
+        serializeReplayFrame(frame.delta, frame.events, frame.stateHashes, frame.overlayActive, bytes);
     }
     CHECK(bytes == serializeReplay(replay));
 }
@@ -143,7 +144,7 @@ TEST_CASE("Replay: an open-ended replay reads to the end, and drops a last frame
     std::vector<std::byte> bytes = serializeReplayHeader(replay.header, kOpenEndedReplay);
     std::vector<usize> frameEnds;
     for (const ReplayFrame& frame : replay.frames) {
-        serializeReplayFrame(frame.delta, frame.events, frame.stateHashes, bytes);
+        serializeReplayFrame(frame.delta, frame.events, frame.stateHashes, frame.overlayActive, bytes);
         frameEnds.push_back(bytes.size());
     }
     const Result<Replay> whole = parseReplay(bytes);
@@ -171,7 +172,7 @@ TEST_CASE("Replay: not a replay, another version, extra bytes and a damaged coun
         CHECK_FALSE(parseReplay(bytes).has_value());
     }
     SECTION("a newer version") {
-        bytes[4] = std::byte{4};
+        bytes[4] = static_cast<std::byte>(kReplayVersion + 1);
         const Result<Replay> parsed = parseReplay(bytes);
         REQUIRE_FALSE(parsed.has_value());
         CHECK(parsed.error().code == ErrorCode::InvalidData);
@@ -192,8 +193,9 @@ TEST_CASE("Replay: not a replay, another version, extra bytes and a damaged coun
         replay.frames.push_back(
             {.delta = 1ns, .events = {KeyChanged{.key = Key::A, .down = true, .repeat = false}}});
         std::vector<std::byte> good = serializeReplay(replay);
-        // The key event (tag, key, down, repeat) comes before the count of hashes (2 bytes).
-        good[good.size() - 6] = std::byte{99};
+        // The key event (tag, key, down, repeat) comes before the count of hashes (2 bytes) and the overlay
+        // (1).
+        good[good.size() - 7] = std::byte{99};
         CHECK_FALSE(parseReplay(good).has_value());
     }
     SECTION("a key that does not exist") {
@@ -201,9 +203,33 @@ TEST_CASE("Replay: not a replay, another version, extra bytes and a damaged coun
         replay.frames.push_back(
             {.delta = 1ns, .events = {KeyChanged{.key = Key::A, .down = true, .repeat = false}}});
         std::vector<std::byte> good = serializeReplay(replay);
-        good[good.size() - 5] = std::byte{250};
+        good[good.size() - 6] = std::byte{250};
         CHECK_FALSE(parseReplay(good).has_value());
     }
+}
+
+TEST_CASE("Replay: a frame keeps whether an overlay was open, and version 3 files read without it (#934)",
+          "[platform][replay]") {
+    ReplayRecorder recorder{{.seed = 1, .game = "g", .engine = "e"}};
+    recorder.recordFrame(16ms, {});
+    recorder.recordFrame(16ms, {}, true);
+    std::vector<std::byte> bytes = serializeReplay(recorder.replay());
+
+    const Result<Replay> parsed = parseReplay(bytes);
+    REQUIRE(parsed.has_value());
+    CHECK_FALSE(parsed->frames[0].overlayActive);
+    CHECK(parsed->frames[1].overlayActive);
+
+    // A version 3 file is the same without the last byte of each frame (length 8, two counts of 2).
+    constexpr usize kFrameSize = 8 + 2 + 2 + 1;
+    bytes[4] = std::byte{3};
+    bytes.erase(bytes.end() - static_cast<std::ptrdiff_t>(kFrameSize) - 1);
+    bytes.pop_back();
+    const Result<Replay> older = parseReplay(bytes);
+    REQUIRE(older.has_value());
+    REQUIRE(older->frames.size() == 2);
+    CHECK(older->frames[1].delta == 16ms);
+    CHECK_FALSE(older->frames[1].overlayActive);
 }
 
 TEST_CASE("Replay: version 1 and 2 files still read, without kinds or hashes", "[platform][replay]") {
