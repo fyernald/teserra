@@ -28,7 +28,9 @@ public:
 
     DynamicLibrary(const DynamicLibrary&) = delete;
     DynamicLibrary& operator=(const DynamicLibrary&) = delete;
+    /// Takes the library of `other`, which is left empty.
     DynamicLibrary(DynamicLibrary&& other) noexcept;
+    /// Unloads this library and takes the one of `other`, which is left empty.
     DynamicLibrary& operator=(DynamicLibrary&& other) noexcept;
 
     /// Loads the library at `path`, a UTF-8 path. Give an absolute path, for example one built from

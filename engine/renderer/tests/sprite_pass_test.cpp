@@ -371,6 +371,38 @@ TEST_CASE("Sprite pass: tilemap chunks draw before the sprites of their layer",
     }
 }
 
+TEST_CASE("Sprite pass: chunks with a depth draw among the sprites of their layer",
+          "[renderer][sprites][tilemap]") {
+    Scene scene(2);
+    const rhi::TextureHandle tiles = scene.textures[0];
+    const rhi::TextureHandle hero = scene.textures[1];
+    const rhi::BufferHandle ground = *scene.device->createBuffer(
+        {.sizeInBytes = 4096, .usage = rhi::BufferUsage::Vertex | rhi::BufferUsage::CopyDst});
+    const rhi::BufferHandle trees = *scene.device->createBuffer(
+        {.sizeInBytes = 4096, .usage = rhi::BufferUsage::Vertex | rhi::BufferUsage::CopyDst});
+    // Two rows of a y-sorted layer, given lower row first, and a ground chunk without a depth.
+    scene.packet.tilemapChunks = {
+        {.vertexBuffer = trees, .firstQuad = 2, .quadCount = 1, .texture = tiles, .sortDepth = -1.0F},
+        {.vertexBuffer = trees, .firstQuad = 0, .quadCount = 2, .texture = tiles, .sortDepth = -3.0F},
+        {.vertexBuffer = ground, .quadCount = 1, .texture = tiles},
+    };
+    // A sprite between the rows, and one below both.
+    scene.packet.sprites = {{.texture = hero, .sortDepth = 0.0F}, {.texture = hero, .sortDepth = -2.0F}};
+
+    // The ground, the upper row, the sprite between the rows, the lower row, the sprite below it.
+    CHECK(linesStartingWith(scene.render(), "DrawIndexed") ==
+          std::vector<std::string>{
+              "DrawIndexed indexCount=6 instanceCount=1 firstIndex=0 vertexOffset=0 firstInstance=0",
+              "DrawIndexed indexCount=12 instanceCount=1 firstIndex=0 vertexOffset=0 firstInstance=0",
+              "DrawIndexed indexCount=6 instanceCount=1 firstIndex=0 vertexOffset=0 firstInstance=0",
+              "DrawIndexed indexCount=6 instanceCount=1 firstIndex=12 vertexOffset=0 firstInstance=0",
+              "DrawIndexed indexCount=6 instanceCount=1 firstIndex=0 vertexOffset=4 firstInstance=0",
+          });
+    CHECK(scene.sprites->stats().tilemapChunks == 3);
+    scene.device->destroy(ground);
+    scene.device->destroy(trees);
+}
+
 TEST_CASE("Sprite pass: tilemap chunks draw without sprites, with their own sampler",
           "[renderer][sprites][tilemap]") {
     Scene scene(1);

@@ -37,6 +37,7 @@
 #include <teserra/platform/input_actions.hpp>
 #include <teserra/platform/key.hpp>
 #include <teserra/platform/mouse_button.hpp>
+#include <teserra/platform/services.hpp>
 #include <teserra/renderer/animation_clip.hpp>
 #include <teserra/renderer/assets.hpp>
 #include <teserra/renderer/debug_draw.hpp>
@@ -203,6 +204,11 @@ using platform::InputActions;
 using platform::InputDevice;
 using platform::Key;
 using platform::MouseButton;
+
+// Platform services: achievements, stats and presence (App::services(), the GameServices resource).
+using platform::GameServices;
+using platform::Presence;
+using platform::StatValue;
 
 // Sound: the mix and what picks the clips (the AudioEngine is App::audio()).
 using audio::AudioMixer;

@@ -8,9 +8,11 @@ teserra_add_test(engine
         app_render_test.cpp
         app_scene_render_test.cpp
         app_scene_test.cpp
+        app_services_test.cpp
         app_test.cpp
         app_window_test.cpp
         app_replay_test.cpp
+        app_bot_test.cpp
         default_font_test.cpp
         console_files_test.cpp
         display_settings_test.cpp

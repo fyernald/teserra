@@ -18,9 +18,13 @@ public:
 
 protected:
     Clock() = default;
+    /// Copies an implementation's base; protected, so that a Clock is never copied apart from one.
     Clock(const Clock&) = default;
+    /// Copies an implementation's base, as the copy constructor does.
     Clock& operator=(const Clock&) = default;
+    /// Moves an implementation's base, as the copy constructor copies it.
     Clock(Clock&&) = default;
+    /// Moves an implementation's base, as the copy constructor copies it.
     Clock& operator=(Clock&&) = default;
 };
 
@@ -38,6 +42,7 @@ private:
 /// Time that only moves when told to, for deterministic tests of anything driven by a Clock.
 class ManualClock final : public Clock {
 public:
+    /// Starts at `start` nanoseconds.
     explicit ManualClock(std::chrono::nanoseconds start = std::chrono::nanoseconds{0}) noexcept
         : m_now(start) {}
 

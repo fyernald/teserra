@@ -32,6 +32,7 @@ enum class Phase : u8 {
     Last
 };
 
+/// How many phases a Schedule has.
 inline constexpr usize kPhaseCount = 7;
 
 /// The name of `phase`, e.g. "Update".
@@ -161,13 +162,16 @@ public:
     /// The job system that runs parallel waves, or nullptr (the default) to run every system on the calling
     /// thread. Not while the schedule runs (asserted). It must outlive the schedule or the next call.
     void setJobSystem(JobSystem* jobs);
+    /// The job system that runs parallel waves, or nullptr.
     [[nodiscard]] JobSystem* jobSystem() const noexcept { return m_jobs; }
 
     /// Whether parallel waves run in parallel with a job system (true by default). false runs every system on
     /// the calling thread, in the same order: to rule threading out while debugging.
     void setParallel(bool enabled) noexcept { m_parallel = enabled; }
+    /// Whether parallel waves run in parallel.
     [[nodiscard]] bool isParallel() const noexcept { return m_parallel; }
 
+    /// How many systems the schedule has.
     [[nodiscard]] usize systemCount() const noexcept { return m_systems.size(); }
 
 private:

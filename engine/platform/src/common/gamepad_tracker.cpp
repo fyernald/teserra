@@ -9,7 +9,9 @@ void GamepadTracker::update(u32 gamepad, const GamepadSnapshot& current, EventQu
                    kMaxGamepads);
     GamepadSnapshot& last = m_last[gamepad];
     if (current.connected != last.connected) {
-        queue.push(GamepadConnectionChanged{.gamepad = gamepad, .connected = current.connected});
+        queue.push(GamepadConnectionChanged{.gamepad = gamepad,
+                                            .connected = current.connected,
+                                            .kind = current.connected ? current.kind : GamepadKind::Generic});
         // A new gamepad is compared with one at rest; a removed one reports nothing more.
         last = GamepadSnapshot{.connected = current.connected};
         if (!current.connected) {

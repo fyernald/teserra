@@ -36,8 +36,11 @@ enum class MemoryLocation : u8 {
 
 /// Creation parameters of a buffer.
 struct BufferDesc {
+    /// The size in bytes, above 0.
     u64 sizeInBytes = 0;
+    /// What the buffer is used for; validation rejects other uses.
     BufferUsage usage = BufferUsage::None;
+    /// Where the buffer lives and who can reach it.
     MemoryLocation memory = MemoryLocation::GpuOnly;
     /// Shown by graphics debuggers and in validation messages.
     std::string_view debugName{};

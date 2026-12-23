@@ -3,6 +3,7 @@
 // The application object: owns the engine services and runs the main loop (docs/architecture/
 // public-api.md#application-lifecycle, docs/architecture/overview.md#frame-flow-v1).
 
+#include <teserra/assets/achievements_file.hpp>
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/assets/mount_table.hpp>
 #include <teserra/audio/audio_engine.hpp>
@@ -13,6 +14,7 @@
 #include <teserra/core/result.hpp>
 #include <teserra/core/types.hpp>
 #include <teserra/engine/display_settings.hpp>
+#include <teserra/platform/crash_bundle.hpp>
 #include <teserra/platform/event.hpp>
 #include <teserra/platform/file_system.hpp>
 #include <teserra/platform/fixed_step_accumulator.hpp>
@@ -22,6 +24,7 @@
 #include <teserra/platform/key.hpp>
 #include <teserra/platform/platform.hpp>
 #include <teserra/platform/replay.hpp>
+#include <teserra/platform/services.hpp>
 #include <teserra/platform/window.hpp>
 #include <teserra/renderer/chunk_mesh_cache.hpp>
 #include <teserra/renderer/debug_pass.hpp>
@@ -38,6 +41,7 @@
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/scene_file.hpp>
 #include <teserra/scene/scene_manager.hpp>
+#include <teserra/scene/state_hash.hpp>
 #if TESERRA_WITH_DEBUG_UI
 #include <teserra/debug_ui/asset_list.hpp>
 #include <teserra/debug_ui/audio_window.hpp>
@@ -49,6 +53,7 @@
 #include <teserra/debug_ui/jobs_window.hpp>
 #include <teserra/debug_ui/log_console.hpp>
 #include <teserra/debug_ui/profiler_window.hpp>
+#include <teserra/debug_ui/services_window.hpp>
 #include <teserra/debug_ui/state_machine_window.hpp>
 #include <teserra/debug_ui/ui_contrast_window.hpp>
 #endif
@@ -59,6 +64,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -102,6 +108,31 @@ struct AudioSettings {
     u32 channels = 2;
     /// Voices that can play at once.
     u32 maxVoices = 32;
+};
+
+/// Platform services (docs/architecture/platform-abstraction.md#platform-services, ADR-0046): the stores and
+/// clients behind App::services().
+struct ServicesSettings {
+    /// Whether to start Steam when its library (platform::steamLibraryFileName()) is next to the executable.
+    /// Without the library the game runs without Steam and nothing is logged unless `steamAppId` is set.
+    bool steam = true;
+    /// The game's Steam app id: set as the process's `SteamAppId` before Steam starts, so a development build
+    /// started outside Steam needs no steam_appid.txt. Harmless in a build the Steam client started, which
+    /// has the same id; 0 leaves it to the client.
+    u32 steamAppId = 0;
+    /// The game's application id on Discord's developer portal: when set, the App adds Discord's rich
+    /// presence (platform::makeDiscordServices()), which shows App::services().setPresence() in Discord while
+    /// Discord runs and does nothing while it does not. Empty adds nothing.
+    std::string discordApplicationId{};
+    /// Whether game time stops while a service's overlay is open, as Valve asks of games: the active scene's
+    /// Time advances by 0 and no fixed step runs, while the frames are still drawn under the overlay. The
+    /// keys held when it opens are released.
+    bool pauseOnOverlay = true;
+    /// The game's achievements file, such as "assets://game.tachieve" (assets::AchievementsFile): read at
+    /// start, listed in the debug UI's Services window, and its unlock rules applied once a frame after the
+    /// updates, so an achievement unlocks when its stat reaches its value. A file that cannot be read or used
+    /// is logged and ignored. Empty reads nothing.
+    std::string achievementsFile{};
 };
 
 /// Asset hot reload (docs/architecture/assets.md#hot-reload): the App calls assets().reloadChanged() every
@@ -167,12 +198,13 @@ struct AppConfig {
     std::optional<u64> seed = std::nullopt;
     /// Whether the console runs cheat commands and variables (#624): on in debug builds, off in release ones.
     bool cheats = TESERRA_DEBUG_BUILD != 0;
-    /// Writes a replay of the run (platform::Replay: the seed, each frame's length and its input events) to
-    /// this file when run() ends (#605). Empty records nothing.
+    /// Writes a replay of the run (platform::Replay: the seed, each frame's length, its input events and the
+    /// state hashes of App::stateHasher()) to this file when run() ends (#605). Empty records nothing.
     std::string recordReplay = {};
     /// Plays the replay in this file: its seed replaces `seed`, each frame has the recorded length and the
-    /// recorded input instead of the real one, and the run ends after the last frame. Initialization fails if
-    /// the file is not a replay. Empty plays nothing.
+    /// recorded input instead of the real one, and the run ends after the last frame. Each frame's state is
+    /// compared with the recorded hashes; the first that differs is logged and kept in App::replayDrift().
+    /// Initialization fails if the file is not a replay. Empty plays nothing.
     std::string playReplay = {};
     /// How the window starts: windowed, or fullscreen on a monitor. App::window().setMode() changes it later.
     platform::WindowMode windowMode = platform::WindowMode::Windowed;
@@ -208,6 +240,8 @@ struct AppConfig {
     DebugUiSettings debugUi{};
     AudioSettings audio{};
     HotReloadSettings hotReload{};
+    /// The stores and clients behind App::services(), and whether their overlay pauses the game.
+    ServicesSettings services{};
     /// Mount points of App::mounts() (docs/architecture/assets.md#mount-points-and-files). Unless listed
     /// here, "assets" is mounted to the pack `<executable dir>/assets.tpak` if there is one and to the
     /// directory `<executable dir>/assets` otherwise, and "engine" the same way (`engine.tpak`, `engine`), so
@@ -233,6 +267,11 @@ struct AppConfig {
     /// handler is process-wide: a second App only changes where reports go. Failing to install it logs a
     /// warning.
     bool crashReports = true;
+    /// With crashReports, writes the run's input beside the crash session as it goes, a frame before the
+    /// frame runs (platform::CrashReplayWriter), so the bundle of a crash holds "replay.trpl", which
+    /// `--replay` plays up to the frame that crashed (docs/architecture/ecs.md#determinism). Off by default:
+    /// it writes to disk every frame, and it keeps what the player typed.
+    bool crashReplay = false;
     /// The log file the App writes beside the console output, so a tester has a log to attach; relative
     /// to the executable's directory unless absolute, empty for none. The App sets up the log only if
     /// nothing has called log::configure() before it (log::isConfigured()). A file that cannot be opened
@@ -271,9 +310,22 @@ struct AppConfig {
 
 class App;
 
+/// Where a played replay first left its recording (App::replayDrift(), #605).
+struct ReplayDrift {
+    /// The frame, counted from 0.
+    u64 frame = 0;
+    /// The first component or resource whose state hash differs, as StateHasher::names() calls it.
+    std::string state{};
+};
+
 /// What the game does each frame outside a scene's systems, e.g. in examples without scenes. Every callback
 /// is optional.
 struct AppCallbacks {
+    /// A playtest bot (#605): called at the start of each frame, before the frame's events are processed,
+    /// to add input events of its own to `input` (keys, mouse, gamepads) from what it reads of the game
+    /// through `app`. They reach App::input(), the actions and the scenes as a player's do, and a recorded
+    /// replay keeps them. Not called while a replay plays, whose recorded input takes the place of all input.
+    std::function<void(App& app, std::vector<platform::Event>& input)> bot{};
     /// Called for every event of the frame, after App::input() has processed it.
     std::function<void(App& app, const platform::Event& event)> onEvent{};
     /// Called zero or more times per frame, once per fixed step of `stepSeconds`.
@@ -422,6 +474,15 @@ public:
     /// The seed of this run: AppConfig::seed, or the one taken from the clock. Games derive their own streams
     /// from it with `Random{app.seed()}.stream(id)`.
     [[nodiscard]] u64 seed() const noexcept { return m_seed; }
+    /// What the state hash of each frame covers (#605): StateHasher::builtIn() to start with. Add the game's
+    /// own simulation components and resources before run(). With AppConfig::recordReplay the hashes of the
+    /// active scene at the end of each frame's PostUpdate go into the replay; with AppConfig::playReplay they
+    /// are compared with the recorded ones.
+    [[nodiscard]] scene::StateHasher& stateHasher() noexcept { return m_stateHasher; }
+    /// Where a played replay first left its recording: the frame (from 0) and the name of the first
+    /// component or resource whose hash differs. Nothing while it repeats, or when the replay has no hashes
+    /// or hashes other state.
+    [[nodiscard]] const std::optional<ReplayDrift>& replayDrift() const noexcept { return m_replayDrift; }
     /// The game's input actions (#620): define and bind them before run(), and read them in the callbacks.
     /// The App updates them each frame after the events, and gives each scene a copy as a resource.
     [[nodiscard]] platform::InputActions& actions() noexcept { return m_actions; }
@@ -430,6 +491,18 @@ public:
     [[nodiscard]] const platform::FixedStepAccumulator& fixedStep() const noexcept { return m_fixedStep; }
     /// Whether the last frame was paused because the window had no image (minimized).
     [[nodiscard]] bool isPaused() const noexcept { return m_paused; }
+    /// The stores and clients the game talks to (ADR-0046): Steam when AppConfig::services starts it, and any
+    /// the game adds with `services().add()`. With none, every call does nothing. Each scene gets it as a
+    /// platform::GameServices resource. The App updates it once a frame, before the input actions.
+    [[nodiscard]] platform::ServiceSet& services() noexcept { return m_services; }
+    /// What the services reported this frame (an overlay that opened, a service that went offline).
+    [[nodiscard]] std::span<const platform::ServiceEvent> serviceEvents() const noexcept {
+        return m_serviceEvents;
+    }
+    /// Whether game time stands still because a service's overlay is open (ServicesSettings::pauseOnOverlay).
+    [[nodiscard]] bool isOverlayPaused() const noexcept { return m_overlayPaused; }
+    /// The game's achievements and stats (ServicesSettings::achievementsFile); empty without a file.
+    [[nodiscard]] const assets::AchievementsFile& achievements() const noexcept { return m_achievements; }
 
     /// The scenes of this App and the active one. Available before initialization too, so that a game can
     /// build its scenes first.
@@ -474,9 +547,22 @@ private:
     // The engine's own commands and variables of the console, and the `--set name=value` flags.
     void registerConsole();
     void loadDisplaySettingsFile();
+    // Starts Steam if AppConfig::services asks for it and its library is there; before the window and the
+    // device, so that its overlay can hook the device.
+    void startServices();
+    // Updates the services and handles what they report; called once a frame after the events.
+    void updateServices();
+    // Reads ServicesSettings::achievementsFile through the mounts.
+    void loadAchievements();
+    // Asks the services for an on-screen keyboard next to the text field `field`, which just took the focus,
+    // when the player is on a controller or a Steam Deck.
+    void showOnScreenKeyboard(ecs::World& world, ecs::Entity field, const scene::UiScreen& screen);
     Result<void> loadReplay();
     void playReplayFrame(std::chrono::nanoseconds& now);
     void saveReplay();
+    // Hashes the active scene's state at the end of the frame's simulation, for the replay being recorded
+    // and against the one being played.
+    void hashFrameState(scene::Scene* active);
     void runConsoleFlags();
     // AppConfig::languageFiles into m_localizer, remembering each file's stamp.
     void loadLanguages();
@@ -552,6 +638,13 @@ private:
     std::unique_ptr<platform::Platform> m_platform;
     // Reads through the platform's file system, so it is destroyed before the platform.
     std::optional<assets::MountTable> m_mounts;
+    // Started before the window and the device and shut down after them (Steam's overlay hooks the device).
+    platform::ServiceSet m_services;
+    std::vector<platform::ServiceEvent> m_serviceEvents;
+    bool m_overlayPaused = false;
+    assets::AchievementsFile m_achievements;
+    // The text field the on-screen keyboard was last asked for, so that it is asked once per focus.
+    ecs::Entity m_keyboardField{};
     std::unique_ptr<platform::Window> m_window;
     std::unique_ptr<rhi::Device> m_device;
     // After the device: assets hold GPU objects of it. Before the scenes, whose components hold assets.
@@ -579,10 +672,18 @@ private:
     platform::Input m_input;
     u64 m_seed = 1;
     std::optional<platform::ReplayRecorder> m_recorder;
+    // The run's input, written as it goes for a crash bundle (AppConfig::crashReplay).
+    std::optional<platform::CrashReplayWriter> m_crashReplay;
     std::optional<platform::ReplayPlayer> m_player;
     std::chrono::nanoseconds m_replayClock{0};   // the time of the replayed frame
     std::chrono::nanoseconds m_lastTick{0};      // the time of the previous frame, for the length of the next
     std::vector<platform::Event> m_replayEvents; // reused: the events of a replayed frame
+    const platform::ReplayFrame* m_replayedFrame = nullptr; // the frame played this frame
+    scene::StateHasher m_stateHasher = scene::StateHasher::builtIn();
+    std::vector<u64> m_frameHashes;      // reused: the state hashes of this frame
+    std::optional<bool> m_compareHashes; // whether the played replay hashes what stateHasher() does
+    std::optional<ReplayDrift> m_replayDrift;
+    std::vector<platform::Event> m_botEvents; // reused: the events a playtest bot adds to a frame
     Console m_console;
     scene::SceneSchema m_sceneSchema = scene::SceneSchema::builtIn();
     scene::Localizer m_localizer;
@@ -673,6 +774,7 @@ private:
     debugui::EntityInspector m_entityInspector;
     debugui::AssetList m_assetList;
     debugui::InputWindow m_inputWindow;
+    debugui::ServicesWindow m_servicesWindow;
     debugui::JobsWindow m_jobsWindow;
     debugui::ConsoleWindow m_consoleWindow;
     debugui::ProfilerWindow m_profilerWindow;
