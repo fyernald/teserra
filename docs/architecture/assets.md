@@ -95,6 +95,7 @@ Every file format the engine defines has its own extension, `t` and the kind ([A
 | Dialogue | `.tdialogue` | text for `scene::DialogueDef::parse()` |
 | Language table | `.tlang` | `AppConfig::languageFiles` |
 | Achievements and stats | `.tachieve` | `ServicesSettings::achievementsFile`, `assets::AchievementsFile` |
+| Rich presence | `.tpresence` | `ServicesSettings::presenceFile`, `assets::PresenceFile` |
 | Compiled shader | `.tshader` | `renderer::Shader` |
 | Font | `.tfont` | `renderer::Font` |
 | Pack | `.tpak` | a mount's files ([pack files](#pack-files)) |
