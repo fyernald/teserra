@@ -240,6 +240,40 @@ void lineStroke(const LineRenderer& line, std::vector<StrokePoint>& out) {
     }
 }
 
+// Appends the polygon's outline, in its entity's space, as the stroke points of a loop that ends on its first
+// point again, U running once around it.
+void outlineStroke(const PolygonRenderer& polygon, std::vector<StrokePoint>& out) {
+    out.clear();
+    const std::vector<Vec2>& points = polygon.points;
+    f32 total = math::length(points.front() - points.back());
+    for (usize i = 1; i < points.size(); ++i) {
+        total += math::length(points[i] - points[i - 1]);
+    }
+    f32 along = 0.0F;
+    for (usize i = 0; i <= points.size(); ++i) {
+        const Vec2 point = points[i % points.size()];
+        if (i > 0) {
+            along += math::length(point - points[i - 1]);
+        }
+        out.push_back({.position = point,
+                       .width = polygon.outlineWidth,
+                       .color = polygon.outlineColor,
+                       .u = total > 0.0F ? along / total : 0.0F});
+    }
+}
+
+// The stroke point `distance` along the segment that ends at points[end], between its two points.
+StrokePoint pointAlong(std::span<const StrokePoint> points, usize end, f32 distance) {
+    const StrokePoint& from = points[end - 1];
+    const StrokePoint& to = points[end];
+    const f32 length = math::length(to.position - from.position);
+    const f32 t = length > 0.0F ? std::clamp(distance / length, 0.0F, 1.0F) : 1.0F;
+    return {.position = math::lerp(from.position, to.position, t),
+            .width = math::lerp(from.width, to.width, t),
+            .color = math::lerp(from.color, to.color, t),
+            .u = math::lerp(from.u, to.u, t)};
+}
+
 // Appends the trail's points, in the world, as stroke points from the entity to the oldest.
 void trailStroke(const TrailRenderer& trail, std::vector<StrokePoint>& out) {
     out.clear();
@@ -335,6 +369,35 @@ void toWorld(std::vector<SpriteVertex>& vertices, usize first, const Mat4& world
     }
 }
 
+// Adds the polygon's filled triangles, its texture stretched over the outline's box, as a mesh.
+void fillPolygon(RenderExtraction& extraction, const PolygonRenderer& polygon, const Mat4& world,
+                 u32 renderLayers) {
+    renderer::FramePacket& packet = extraction.packet;
+    const usize firstVertex = packet.meshVertices.size();
+    const usize firstIndex = packet.meshIndices.size();
+    Vec2 low = polygon.points.front();
+    Vec2 high = low;
+    for (const Vec2 point : polygon.points) {
+        low = {std::min(low.x, point.x), std::min(low.y, point.y)};
+        high = {std::max(high.x, point.x), std::max(high.y, point.y)};
+    }
+    constexpr f32 kTiny = std::numeric_limits<f32>::min();
+    const Vec2 size{std::max(high.x - low.x, kTiny), std::max(high.y - low.y, kTiny)};
+    const std::array<u8, 4> color = renderer::unorm8(polygon.color);
+    for (const Vec2 point : polygon.points) {
+        // (0, 0) at the box's top left, +Y up in the world.
+        packet.meshVertices.push_back(
+            SpriteVertex{.position = Vec3{point, 0.0F},
+                         .uv = {(point.x - low.x) / size.x, (high.y - point.y) / size.y},
+                         .color = color,
+                         .flash = {}});
+    }
+    packet.meshIndices.insert(packet.meshIndices.end(), polygon.triangles.begin(), polygon.triangles.end());
+    toWorld(packet.meshVertices, firstVertex, world);
+    finishMesh(extraction, firstVertex, firstIndex, polygon.texture, polygon.blend, polygon.layer,
+               polygon.sortDepth, renderLayers);
+}
+
 } // namespace
 
 void appendStroke(std::span<const StrokePoint> points, const StrokeStyle& style, f32 z, u32 firstVertex,
@@ -402,6 +465,62 @@ void appendStroke(std::span<const StrokePoint> points, const StrokeStyle& style,
     }
 }
 
+void appendDashedStroke(std::span<const StrokePoint> points, const StrokeStyle& style,
+                        const DashPattern& pattern, f32 z, u32 firstVertex,
+                        std::vector<SpriteVertex>& vertices, std::vector<u32>& indices,
+                        std::vector<StrokePoint>& scratch) {
+    const auto segmentLength = [&](usize end) {
+        return math::length(points[end].position - points[end - 1].position);
+    };
+    f32 total = 0.0F;
+    for (usize end = 1; end < points.size(); ++end) {
+        total += segmentLength(end);
+    }
+    const f32 period = pattern.dash + pattern.gap;
+    const bool dashed = pattern.dash > 0.0F && pattern.gap > 0.0F && std::isfinite(period) && total > 0.0F &&
+                        total / period < static_cast<f32>(kMaxLineDashes) - 1.0F;
+    if (!dashed) {
+        appendStroke(points, style, z, firstVertex, vertices, indices);
+        return;
+    }
+    StrokeStyle open = style;
+    open.closed = false;
+    // The dash that starts at or before the stroke's start; each next one a period later, counted so that a
+    // long line does not add up rounding errors.
+    f32 first = std::fmod(pattern.offset, period);
+    if (first > 0.0F) {
+        first -= period;
+    }
+    usize end = 1;           // the segment that ends at points[end] holds the dash's start
+    f32 segmentStart = 0.0F; // how far along the stroke points[end - 1] is
+    for (u32 index = 0;; ++index) {
+        const f32 start = first + (static_cast<f32>(index) * period);
+        if (start >= total) {
+            break;
+        }
+        const f32 from = std::max(start, 0.0F);
+        const f32 to = std::min(start + pattern.dash, total);
+        if (to <= from) {
+            continue;
+        }
+        while (end + 1 < points.size() && segmentStart + segmentLength(end) < from) {
+            segmentStart += segmentLength(end);
+            ++end;
+        }
+        scratch.clear();
+        scratch.push_back(pointAlong(points, end, from - segmentStart));
+        usize inside = end;
+        f32 insideStart = segmentStart;
+        while (inside + 1 < points.size() && insideStart + segmentLength(inside) < to) {
+            insideStart += segmentLength(inside);
+            scratch.push_back(points[inside]);
+            ++inside;
+        }
+        scratch.push_back(pointAlong(points, inside, to - insideStart));
+        appendStroke(scratch, open, z, firstVertex, vertices, indices);
+    }
+}
+
 void shapeSystem(ecs::SystemContext& context) {
     TESERRA_PROFILE_FUNCTION();
     for (const auto& [entity, polygon] : context.view<PolygonRenderer>()) {
@@ -440,9 +559,10 @@ void shapeExtractionSystem(ecs::SystemContext& context) {
         const usize firstIndex = packet.meshIndices.size();
         lineStroke(line, stroke);
         const bool closed = line.closed && line.points.size() > 2;
-        appendStroke(stroke,
-                     {.join = line.join, .cap = line.cap, .closed = closed, .miterLimit = line.miterLimit},
-                     0.0F, static_cast<u32>(firstVertex), packet.meshVertices, packet.meshIndices);
+        appendDashedStroke(
+            stroke, {.join = line.join, .cap = line.cap, .closed = closed, .miterLimit = line.miterLimit},
+            {.dash = line.dash, .gap = line.gap, .offset = line.dashOffset}, 0.0F,
+            static_cast<u32>(firstVertex), packet.meshVertices, packet.meshIndices, extraction.dashPoints);
         toWorld(packet.meshVertices, firstVertex, global.matrix);
         finishMesh(extraction, firstVertex, firstIndex, line.texture, line.blend, line.layer, line.sortDepth,
                    renderLayersOf(context.tryGet<const RenderLayers>(entity)));
@@ -450,36 +570,27 @@ void shapeExtractionSystem(ecs::SystemContext& context) {
 
     for (const auto& [entity, polygon, global] :
          context.view<const PolygonRenderer, const GlobalTransform>()) {
-        if (!polygon.visible || !polygon.texture.isReady() || polygon.triangles.empty() ||
-            polygon.points != polygon.triangulated) {
+        if (!polygon.visible) {
             continue;
         }
-        const usize firstVertex = packet.meshVertices.size();
-        const usize firstIndex = packet.meshIndices.size();
-        Vec2 low = polygon.points.front();
-        Vec2 high = low;
-        for (const Vec2 point : polygon.points) {
-            low = {std::min(low.x, point.x), std::min(low.y, point.y)};
-            high = {std::max(high.x, point.x), std::max(high.y, point.y)};
+        const u32 renderLayers = renderLayersOf(context.tryGet<const RenderLayers>(entity));
+        if (polygon.texture.isReady() && !polygon.triangles.empty() &&
+            polygon.points == polygon.triangulated) {
+            fillPolygon(extraction, polygon, global.matrix, renderLayers);
         }
-        constexpr f32 kTiny = std::numeric_limits<f32>::min();
-        const Vec2 size{std::max(high.x - low.x, kTiny), std::max(high.y - low.y, kTiny)};
-        const std::array<u8, 4> color = renderer::unorm8(polygon.color);
-        for (const Vec2 point : polygon.points) {
-            // (0, 0) at the box's top left, +Y up in the world.
-            packet.meshVertices.push_back(
-                SpriteVertex{.position = Vec3{point, 0.0F},
-                             .uv = {(point.x - low.x) / size.x, (high.y - point.y) / size.y},
-                             .color = color,
-                             .flash = {}});
+        const assets::Asset<renderer::Texture>& outlineTexture =
+            polygon.outlineTexture.isNull() ? polygon.texture : polygon.outlineTexture;
+        if (polygon.outlineWidth > 0.0F && polygon.points.size() >= 3 && outlineTexture.isReady()) {
+            const usize firstVertex = packet.meshVertices.size();
+            const usize firstIndex = packet.meshIndices.size();
+            outlineStroke(polygon, stroke);
+            appendStroke(stroke, {.join = polygon.outlineJoin, .closed = true}, 0.0F,
+                         static_cast<u32>(firstVertex), packet.meshVertices, packet.meshIndices);
+            toWorld(packet.meshVertices, firstVertex, global.matrix);
+            finishMesh(extraction, firstVertex, firstIndex, outlineTexture, polygon.blend, polygon.layer,
+                       polygon.sortDepth, renderLayers);
         }
-        packet.meshIndices.insert(packet.meshIndices.end(), polygon.triangles.begin(),
-                                  polygon.triangles.end());
-        toWorld(packet.meshVertices, firstVertex, global.matrix);
-        finishMesh(extraction, firstVertex, firstIndex, polygon.texture, polygon.blend, polygon.layer,
-                   polygon.sortDepth, renderLayersOf(context.tryGet<const RenderLayers>(entity)));
     }
-
     for (const auto& [entity, trail, global] : context.view<const TrailRenderer, const GlobalTransform>()) {
         if (!trail.visible || !trail.texture.isReady() || trail.points.size() < 2) {
             continue;

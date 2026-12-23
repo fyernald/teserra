@@ -101,6 +101,14 @@ struct LineRenderer {
     assets::Asset<renderer::Texture> texture{};
     /// How the texture runs along the line.
     LineTexture textureMode = LineTexture::Stretch;
+    /// The length of each dash along the line, in the entity's units; 0 (or a `gap` of 0) draws the line
+    /// whole. Each dash ends as `cap` says and keeps the width, color and U of its place on the line. A
+    /// pattern of more than kMaxLineDashes dashes draws the line whole.
+    f32 dash = 0.0F;
+    /// The length of the gap after each dash.
+    f32 gap = 0.0F;
+    /// How far along the line the pattern starts: a growing offset makes the dashes march along it.
+    f32 dashOffset = 0.0F;
     /// How the line blends over what is drawn below it.
     renderer::SpriteBlend blend = renderer::SpriteBlend::Alpha;
     /// Higher layers draw over lower ones, as for sprites.
@@ -128,8 +136,18 @@ struct PolygonRenderer {
     i16 layer = 0;
     /// Orders the polygon among the sprites of its layer: higher values draw later, on top.
     f32 sortDepth = 0.0F;
-    /// Hidden polygons are not drawn.
+    /// Hidden polygons are not drawn, nor is their outline.
     bool visible = true;
+    /// The full width of a line along the outline, centered on it, in the entity's units; 0 draws none. It
+    /// is drawn after the fill, so over it, and also when the outline cannot be cut into triangles.
+    f32 outlineWidth = 0.0F;
+    /// The outline's color, multiplying its texture, in linear values.
+    Color outlineColor{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
+    /// How the outline turns its corners.
+    LineJoin outlineJoin = LineJoin::Miter;
+    /// The outline's texture; without one the outline uses `texture`. U runs once around the outline, V
+    /// across it from the left side (0) to the right (1).
+    assets::Asset<renderer::Texture> outlineTexture{};
     /// The triangles of the outline, three indices into `points` each, which the shape system makes again
     /// when the points change.
     std::vector<u32> triangles{};
@@ -191,6 +209,32 @@ struct TrailRenderer {
 /// the first point's. The vertices carry no flash.
 void appendStroke(std::span<const StrokePoint> points, const StrokeStyle& style, f32 z, u32 firstVertex,
                   std::vector<renderer::SpriteVertex>& vertices, std::vector<u32>& indices);
+
+/// The most dashes a LineRenderer draws; a pattern with more draws the line whole, so a tiny dash on a long
+/// line does not make a mesh of millions of vertices.
+inline constexpr u32 kMaxLineDashes = 4096;
+
+/// How a stroke is cut into dashes: `dash` long, then a gap `gap` long, the pattern starting `offset` along
+/// the stroke (negative, or longer than the pattern, is fine).
+struct DashPattern {
+    /// The length of each dash; 0 draws the stroke whole.
+    f32 dash = 0.0F;
+    /// The length of the gap after each dash; 0 draws the stroke whole.
+    f32 gap = 0.0F;
+    /// How far along the stroke the pattern starts.
+    f32 offset = 0.0F;
+};
+
+/// Like appendStroke(), with the stroke cut into dashes: each dash is an open stroke of its own, ending as
+/// `style.cap` says, through the points that fall in it and a point made where it starts and where it ends
+/// between two of them, which takes the width, color and U of its place. A closed `style` is drawn as the
+/// open stroke `points` make, so the points of a loop end on its first point again. `scratch` holds a dash's
+/// points and keeps its capacity. A pattern without dashes, or of more than kMaxLineDashes dashes, draws the
+/// stroke whole.
+void appendDashedStroke(std::span<const StrokePoint> points, const StrokeStyle& style,
+                        const DashPattern& pattern, f32 z, u32 firstVertex,
+                        std::vector<renderer::SpriteVertex>& vertices, std::vector<u32>& indices,
+                        std::vector<StrokePoint>& scratch);
 
 /// The name of shapeSystem() in the scene's schedule, for `before()` and `after()`.
 inline constexpr std::string_view kShapeSystemName = "teserra.shapes";
