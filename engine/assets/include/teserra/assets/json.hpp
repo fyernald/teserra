@@ -29,19 +29,25 @@ public:
 
     /// False for a missing value; true for every value in the document, null included.
     [[nodiscard]] bool exists() const noexcept { return m_value != nullptr; }
+    /// Whether the value is `null`.
     [[nodiscard]] bool isNull() const noexcept;
+    /// Whether the value is `true` or `false`.
     [[nodiscard]] bool isBool() const noexcept;
     /// An integer or a real number.
     [[nodiscard]] bool isNumber() const noexcept;
     /// A number written without a fraction or exponent.
     [[nodiscard]] bool isInteger() const noexcept;
+    /// Whether the value is a string.
     [[nodiscard]] bool isString() const noexcept;
+    /// Whether the value is an array.
     [[nodiscard]] bool isArray() const noexcept;
+    /// Whether the value is an object.
     [[nodiscard]] bool isObject() const noexcept;
 
     /// "missing", "null", "boolean", "integer", "number", "string", "array" or "object", for messages.
     [[nodiscard]] std::string_view typeName() const noexcept;
 
+    /// The value of a boolean; nullopt for any other type.
     [[nodiscard]] std::optional<bool> asBool() const noexcept;
     /// Integers that fit an i64; nullopt for reals, even 2.0.
     [[nodiscard]] std::optional<i64> asInt() const noexcept;
@@ -104,7 +110,9 @@ public:
     /// Like parse(bytes), for text.
     [[nodiscard]] static Result<JsonDocument> parse(std::string_view text);
 
+    /// Takes the document of `other`, which is empty afterwards.
     JsonDocument(JsonDocument&& other) noexcept;
+    /// Frees this document and takes the one of `other`, which is empty afterwards.
     JsonDocument& operator=(JsonDocument&& other) noexcept;
     JsonDocument(const JsonDocument&) = delete;
     JsonDocument& operator=(const JsonDocument&) = delete;
