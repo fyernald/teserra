@@ -220,6 +220,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Fixed
 
+- Assets of two registries are no longer equal because their slots match (#970): `Asset<T>::operator==` compares the registry too, so render extraction no longer draws a sprite with the texture of another registry's sprite drawn just before it, and sprite animation gives a sprite its sheet's texture when the sprite shows one of another registry.
 - A replay repeats the pause of a service's overlay (#934, [ecs.md](docs/architecture/ecs.md#determinism)): each frame keeps whether the overlay was open (`ReplayFrame::overlayActive`, format version 4; older files still read), so a run or a crash replay in which the player opened Steam's overlay no longer drifts, and an overlay opened over a playing replay does not pause it. `serializeReplayFrame()` takes the overlay after the state hashes.
 - A crash report on Windows names the error when `MiniDumpWriteDump` fails (`failed with error 0x...`, #667) and writes a smaller dump of the stacks and modules when the full one cannot be read, and then one without the exception record, instead of no report.
 - `main` builds with MSVC 19.44 (Visual Studio 2022 17.14) again (#550): components are destroyed with `std::destroy_at` (the explicit destructor call was error C2300 for `ecs::Disabled`), a component's name no longer comes from a loop over a braced list that crashed the compiler (C1001), and a JSON writer test no longer has `` in a raw string. CI builds and tests with it on a `windows-2022` runner.
