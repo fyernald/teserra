@@ -26,12 +26,14 @@ struct GpuTiming {
     /// of the frame, so it can be drawn next to CPU zones. The conversion is only as exact as that
     /// calibration.
     u64 startNs = 0;
+    /// When the GPU finished the group's commands, in the same clock as `startNs`.
     u64 endNs = 0;
     /// Nesting depth among the timed groups of its command list: 0 for an outermost group.
     u16 depth = 0;
     /// The Device::frameNumber() the group was submitted in.
     u64 frame = 0;
 
+    /// How long the group took on the GPU, in nanoseconds.
     [[nodiscard]] u64 durationNs() const noexcept { return endNs - startNs; }
 };
 
