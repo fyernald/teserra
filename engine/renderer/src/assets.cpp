@@ -150,6 +150,7 @@ Result<void> registerAssetLoaders(assets::AssetRegistry& registry, rhi::Device& 
     registry.registerLoader<Shader>(std::make_unique<ShaderLoader>(device));
     registry.registerLoader<SpriteSheet>(std::make_unique<SpriteSheetLoader>());
     registry.registerLoader<SpriteSheet>(std::make_unique<AtlasLoader>(device));
+    registry.registerLoader<SpriteSheet>(std::make_unique<AsepriteLoader>(device));
     registry.registerLoader<AnimationClip>(std::make_unique<AnimationClipLoader>());
     registry.registerLoader<Material>(std::make_unique<MaterialLoader>(device));
     registry.registerLoader<MaterialInstance>(std::make_unique<MaterialInstanceLoader>(device));
