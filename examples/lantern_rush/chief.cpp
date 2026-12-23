@@ -424,10 +424,12 @@ void follow(ecs::SystemContext& ctx, const Art& art, ecs::Entity owner, Chief& c
 }
 
 // The end of a move: what went with it goes, unless its time ran out first (a chief held still by cold waits
-// in its move while the marks go on).
+// in its move while the marks go on). A mark whose time ran out this very frame is still there, but chiefs()
+// has destroyed it already (#911).
 void letGo(ecs::SystemContext& ctx, Chief& chief) {
     if (chief.shadow != ecs::Entity{}) {
-        if (ctx.tryGet<const ChiefMark>(chief.shadow) != nullptr) {
+        const ChiefMark* shadow = ctx.tryGet<const ChiefMark>(chief.shadow);
+        if (shadow != nullptr && shadow->left > 0.0F) {
             ctx.commands().destroy(chief.shadow);
         }
         chief.shadow = {};
