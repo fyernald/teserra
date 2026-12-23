@@ -22,8 +22,11 @@ namespace teserra::debugui {
 struct LogEntry {
     /// Counts the messages the buffer received, from 0.
     u64 sequence = 0;
+    /// The severity.
     LogLevel level = LogLevel::Info;
+    /// The category it was logged under.
     LogCategory category = LogCategory::Core;
+    /// The formatted text.
     std::string message;
     /// When it was received, in seconds since the buffer was created.
     f64 seconds = 0.0;
@@ -33,6 +36,7 @@ struct LogEntry {
 /// callback sink runs on the thread that logs); copyFrom() copies under the same lock.
 class LogBuffer {
 public:
+    /// A buffer that keeps the last `capacity` messages.
     explicit LogBuffer(usize capacity);
 
     LogBuffer(const LogBuffer&) = delete;
@@ -40,10 +44,12 @@ public:
     LogBuffer(LogBuffer&&) = delete;
     LogBuffer& operator=(LogBuffer&&) = delete;
 
+    /// Adds a message, dropping the oldest when the buffer is full.
     void push(const log::LogRecord& record);
     /// Appends to `out` the kept messages whose sequence is at least `first`, oldest first, and returns the
     /// sequence of the next message: pass it as `first` next time to get only newer ones.
     u64 copyFrom(u64 first, std::deque<LogEntry>& out) const;
+    /// How many messages the buffer keeps.
     [[nodiscard]] usize capacity() const noexcept { return m_ring.size(); }
 
 private:
@@ -63,6 +69,7 @@ struct LogFilter {
     /// shows all.
     std::string text{};
 
+    /// Whether `entry` is shown.
     [[nodiscard]] bool passes(const LogEntry& entry) const;
 };
 
@@ -70,8 +77,10 @@ struct LogFilter {
 /// shows them in an ImGui window. Main thread, except for the sink.
 class LogConsole {
 public:
+    /// How many messages the console keeps unless told otherwise.
     static constexpr usize kDefaultCapacity = 2000;
 
+    /// A console that keeps the last `capacity` messages and follows the log until it is destroyed.
     explicit LogConsole(usize capacity = kDefaultCapacity);
 
     LogConsole(const LogConsole&) = delete;
@@ -90,6 +99,7 @@ public:
 
     /// The messages taken so far, oldest first.
     [[nodiscard]] const std::deque<LogEntry>& entries() const noexcept { return m_entries; }
+    /// Which messages are shown.
     [[nodiscard]] LogFilter& filter() noexcept { return m_filter; }
     /// The messages received, for another window to show them too (ConsoleWindow::followLog()).
     [[nodiscard]] const LogBuffer& buffer() const noexcept { return m_buffer; }
