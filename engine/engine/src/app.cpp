@@ -120,6 +120,19 @@ Result<void> applyCommandLine(AppConfig& config) {
                             "--frames needs a positive frame count, got '{}'", count);
             }
             config.maxFrames = frames;
+        } else if (arg == "--frame-time") {
+            if (i + 1 >= args.argc) {
+                return fail(ErrorCode::InvalidArgument, Module::App, "--frame-time needs milliseconds");
+            }
+            const std::string_view number = args.argv[++i];
+            u32 milliseconds = 0;
+            const auto [end, error] =
+                std::from_chars(number.data(), number.data() + number.size(), milliseconds);
+            if (error != std::errc{} || end != number.data() + number.size() || milliseconds == 0) {
+                return fail(ErrorCode::InvalidArgument, Module::App,
+                            "--frame-time needs a positive number of milliseconds, got '{}'", number);
+            }
+            config.frameTime = std::chrono::milliseconds{milliseconds};
         } else if (arg == "--workers") {
             if (i + 1 >= args.argc) {
                 return fail(ErrorCode::InvalidArgument, Module::App, "--workers needs a worker count");
@@ -1181,7 +1194,8 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         }
     };
 
-    std::chrono::nanoseconds frameTime = m_platform->clock().now();
+    std::chrono::nanoseconds frameTime =
+        m_config.frameTime ? m_lastTick + *m_config.frameTime : m_platform->clock().now();
     if (m_player) {
         playReplayFrame(frameTime);
     } else if (callbacks.bot) {

@@ -187,6 +187,7 @@ struct SceneTransition {
 ///   input
 ///                     come from the file, and the real keyboard, mouse and gamepad are ignored)
 ///   --seed N          seed = N (repeats a run: each scene's Random resource starts from it)
+///   --frame-time MS   frameTime = MS milliseconds (every frame lasts that long, e.g. to test slow frames)
 ///   --debug-ui        debugUi.startOpen = true
 ///   --no-audio        audio.enabled = false
 ///   --workers N       workerThreads = N (0 runs every job on the main thread)
@@ -237,6 +238,10 @@ struct AppConfig {
     u32 maxFixedStepsPerFrame = platform::FixedStepAccumulator::kDefaultMaxStepsPerFrame;
     /// Number of frames after which run() returns; 0 runs until quit() or the window closes.
     u64 maxFrames = 0;
+    /// Makes every frame last this long, whatever the clock says: game time, fixed steps, held actions and
+    /// a recorded replay all see it. For tests that run a game as a slow machine would (`--frame-time 220`
+    /// for frames of 220 ms), and repeatable runs. A replay that plays keeps its own frame lengths.
+    std::optional<std::chrono::nanoseconds> frameTime = std::nullopt;
     /// While the window has no image to render into (minimized), the App is paused: each frame waits up to
     /// this long for window events instead of spinning, handles them (closing and quit() still work), and
     /// runs nothing else: no fixed steps, updates, scene phases or rendering, and scene Time stands still.
