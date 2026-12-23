@@ -13,6 +13,7 @@
 //     services.update(); // once a frame
 
 #include <teserra/core/types.hpp>
+#include <teserra/platform/input_actions.hpp>
 
 #include <map>
 #include <memory>
@@ -130,6 +131,10 @@ public:
     /// the player is on a controller: its keys arrive as ordinary key and text events. Returns whether it
     /// was shown.
     virtual bool showTextInput(const TextInputRequest& request) = 0;
+    /// The path of an image file of `source` as it looks on the controller in the player's hands, drawn by
+    /// the service (Steam Input's PNGs): for a button prompt such as "Press [glyph] to jump". Empty when the
+    /// service has none, no controller is connected, or `source` is a key or a mouse button.
+    [[nodiscard]] virtual std::string glyphPath(const ActionSource& source) const = 0;
 
     /// Unlocks an achievement; unlocking it again does nothing. Stores may show it only after storeStats().
     virtual void unlockAchievement(std::string_view id) = 0;
@@ -175,6 +180,7 @@ public:
     [[nodiscard]] DeviceKind deviceKind() const override { return DeviceKind::Desktop; }
     [[nodiscard]] bool isOverlayActive() const override { return false; }
     bool showTextInput(const TextInputRequest& /*request*/) override { return false; }
+    [[nodiscard]] std::string glyphPath(const ActionSource& /*source*/) const override { return {}; }
     void unlockAchievement(std::string_view /*id*/) override {}
     void clearAchievement(std::string_view /*id*/) override {}
     [[nodiscard]] std::optional<bool> isAchievementUnlocked(std::string_view /*id*/) const override {
@@ -206,6 +212,8 @@ public:
     [[nodiscard]] bool isOverlayActive() const override { return m_overlayActive; }
     /// Records the call; shows a keyboard only after setShowsTextInput(true).
     bool showTextInput(const TextInputRequest& request) override;
+    /// The path that setGlyphPath() gave `source`, or empty.
+    [[nodiscard]] std::string glyphPath(const ActionSource& source) const override;
     void unlockAchievement(std::string_view id) override;
     void clearAchievement(std::string_view id) override;
     [[nodiscard]] std::optional<bool> isAchievementUnlocked(std::string_view id) const override;
@@ -241,6 +249,8 @@ public:
     void setDeviceKind(DeviceKind kind) noexcept { m_deviceKind = kind; }
     /// Whether showTextInput() shows a keyboard, as Steam's does on a Steam Deck.
     void setShowsTextInput(bool shows) noexcept { m_showsTextInput = shows; }
+    /// The path glyphPath() returns for `source`; an empty one takes it away.
+    void setGlyphPath(const ActionSource& source, std::string path);
 
 private:
     void record(std::string call);
@@ -254,6 +264,7 @@ private:
     std::set<std::string, std::less<>> m_unlocked;
     std::map<std::string, StatValue, std::less<>> m_stats;
     std::optional<Presence> m_presence{};
+    std::vector<std::pair<ActionSource, std::string>> m_glyphs;
     u32 m_storeCount = 0;
     std::vector<std::string> m_calls;
     std::vector<ServiceEvent> m_pending;
@@ -284,6 +295,8 @@ public:
     [[nodiscard]] bool isOverlayActive() const override;
     /// Asks each service in order until one shows a keyboard.
     bool showTextInput(const TextInputRequest& request) override;
+    /// The first path a service has.
+    [[nodiscard]] std::string glyphPath(const ActionSource& source) const override;
     void unlockAchievement(std::string_view id) override;
     void clearAchievement(std::string_view id) override;
     [[nodiscard]] std::optional<bool> isAchievementUnlocked(std::string_view id) const override;
@@ -296,6 +309,12 @@ public:
 private:
     std::vector<std::unique_ptr<Services>> m_services;
 };
+
+/// The glyph of button action `id` for a prompt (Services::glyphPath()): the image of its first gamepad
+/// source on the player's controller, while they play on a gamepad (InputActions::lastDevice()). Empty on the
+/// keyboard and mouse, for an action without a gamepad source, and without a service that draws glyphs; a
+/// prompt then shows InputActions::prompt()'s text.
+[[nodiscard]] std::string promptGlyph(const InputActions& actions, ActionId id, const Services& services);
 
 /// The App's services for scene systems: the App puts it in every scene's world as a resource.
 ///

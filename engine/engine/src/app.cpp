@@ -43,6 +43,7 @@
 #include <chrono>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -2006,6 +2007,25 @@ rhi::Device& App::device() {
     TESERRA_ASSERT(isInitialized(), "The App failed to initialize: {}", *m_initError);
     TESERRA_ASSERT(m_device != nullptr, "The App has no device: AppConfig::backend is std::nullopt");
     return *m_device;
+}
+
+assets::Asset<renderer::Texture> App::promptGlyph(const platform::InputActions& actions,
+                                                  platform::ActionId id) {
+    const std::string path = platform::promptGlyph(actions, id, m_services);
+    if (path.empty() || !m_assets || m_device == nullptr) {
+        return {};
+    }
+    // The file is outside every mount, so the asset is named by a hash of its path, which a virtual path can
+    // hold whatever the folders of the service are called.
+    const std::string name = std::format("engine://glyphs/{:016x}.png", std::hash<std::string>{}(path));
+    rhi::Device& device = *m_device;
+    platform::FileSystem& files = m_platform->fileSystem();
+    return m_assets->load<renderer::Texture>(name, [&files, &device, &path]() -> Result<renderer::Texture> {
+        TESERRA_TRY_ASSIGN(const std::vector<std::byte> bytes, files.readFile(path));
+        TESERRA_TRY_ASSIGN(const assets::ImageData image, assets::decodeImage(bytes));
+        return renderer::Texture::create(device, {image.width, image.height}, image.pixels,
+                                         rhi::Format::Rgba8Srgb, "Glyph");
+    });
 }
 
 } // namespace teserra::engine

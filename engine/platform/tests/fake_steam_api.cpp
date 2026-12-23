@@ -27,11 +27,14 @@ struct Callback {
 };
 
 // One object per interface, so that each function can check it got the right one.
-std::array<int, 4> interfaces{};
+std::array<int, 5> interfaces{};
 void* const kUserStats = &interfaces[0];
 void* const kFriends = &interfaces[1];
 void* const kUser = &interfaces[2];
 void* const kUtils = &interfaces[3];
+void* const kInput = &interfaces[4];
+// The one controller Steam Input sees after fakeSteamConnectController().
+constexpr std::uint64_t kController = 42;
 constexpr std::int32_t kPipe = 7;
 
 struct State {
@@ -43,6 +46,9 @@ struct State {
     std::map<std::string, bool> achievements;
     std::map<std::string, std::int32_t> wholeStats;
     std::map<std::string, float> floatStats;
+    bool inputStarted = false;
+    bool controller = false;
+    std::string glyph; // what GetGlyphPNGForActionOrigin returned last
 };
 
 State& state() {
@@ -80,6 +86,10 @@ std::int32_t fakeSteamCallCount() {
 
 const char* fakeSteamCall(std::int32_t index) {
     return state().calls.at(static_cast<std::size_t>(index)).c_str();
+}
+
+void fakeSteamConnectController(bool connected) {
+    state().controller = connected;
 }
 
 void fakeSteamQueueCallback(std::int32_t id, const std::uint8_t* data, std::int32_t size) {
@@ -259,6 +269,48 @@ bool SteamAPI_ISteamUtils_ShowFloatingGamepadTextInput(void* self, std::int32_t 
            std::to_string(x) + " " + std::to_string(y) + " " + std::to_string(width) + " " +
            std::to_string(height));
     return state().deck;
+}
+
+// ISteamInput: an origin is the Xbox origin plus 100, and its glyph is "/glyphs/<origin>.png". Only a
+// started Steam Input that has run a frame sees the controller.
+
+void* SteamAPI_SteamInput_v006() {
+    return kInput;
+}
+
+bool SteamAPI_ISteamInput_Init(void* self, bool explicitlyCallRunFrame) {
+    state().inputStarted = self == kInput && explicitlyCallRunFrame;
+    return state().inputStarted;
+}
+
+bool SteamAPI_ISteamInput_Shutdown(void* self) {
+    state().inputStarted = state().inputStarted && self != kInput;
+    return true;
+}
+
+void SteamAPI_ISteamInput_RunFrame(void* /*self*/, bool /*reserved*/) {
+}
+
+std::int32_t SteamAPI_ISteamInput_GetConnectedControllers(void* self, std::uint64_t* handles) {
+    if (self != kInput || !state().inputStarted || !state().controller) {
+        return 0;
+    }
+    handles[0] = kController;
+    return 1;
+}
+
+std::int32_t SteamAPI_ISteamInput_GetActionOriginFromXboxOrigin(void* self, std::uint64_t controller,
+                                                                std::int32_t xboxOrigin) {
+    return self == kInput && controller == kController ? xboxOrigin + 100 : 0;
+}
+
+const char* SteamAPI_ISteamInput_GetGlyphPNGForActionOrigin(void* self, std::int32_t origin,
+                                                            std::int32_t size, std::uint32_t flags) {
+    if (self != kInput || origin == 0 || size != 1 || flags != 0) {
+        return nullptr;
+    }
+    state().glyph = "/glyphs/" + std::to_string(origin) + ".png";
+    return state().glyph.c_str();
 }
 
 // NOLINTEND(readability-identifier-naming)
