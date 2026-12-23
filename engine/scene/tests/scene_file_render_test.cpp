@@ -8,6 +8,7 @@
 #include <teserra/renderer/camera.hpp>
 #include <teserra/rhi_null/null_device.hpp>
 #include <teserra/scene/lights.hpp>
+#include <teserra/scene/localized_text.hpp>
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/scene_file.hpp>
@@ -516,11 +517,11 @@ TEST_CASE("The components of sprites, particles and the interface are in the bui
           "[scene][scene_file][render]") {
     const SceneSchema schema = SceneSchema::builtIn();
     for (const char* name :
-         {"SpriteAnimation", "TypedText",        "ParticleEmitter", "LineRenderer", "PolygonRenderer",
-          "TrailRenderer",   "UiRect",           "UiContainer",     "UiLayoutItem", "UiScroll",
-          "UiButton",        "UiSlider",         "UiProgressBar",   "UiNineSlice",  "UiDropdown",
-          "UiDropdownList",  "UiDropdownOption", "UiTooltip",       "UiScrollBar",  "UiTextFit",
-          "UiModal",         "UiDraggable",      "UiDropTarget"}) {
+         {"SpriteAnimation", "TypedText",      "LocalizedText",    "ParticleEmitter", "LineRenderer",
+          "PolygonRenderer", "TrailRenderer",  "UiRect",           "UiContainer",     "UiLayoutItem",
+          "UiScroll",        "UiButton",       "UiSlider",         "UiProgressBar",   "UiNineSlice",
+          "UiDropdown",      "UiDropdownList", "UiDropdownOption", "UiTooltip",       "UiScrollBar",
+          "UiTextFit",       "UiModal",        "UiDraggable",      "UiDropTarget"}) {
         CHECK(schema.find(name) != nullptr);
     }
     // What a scene does not save, and why (docs/architecture/ecs.md#scene-files): derived or running state.
@@ -1087,6 +1088,60 @@ TEST_CASE("A typed text round trips with its pace, not the text it is typing",
     CHECK_FALSE(again.unscaled);
     CHECK(again.text().empty()); // the text is the game's to show
     CHECK(write(loaded) == saved);
+}
+
+TEST_CASE("A localized text round trips with its key, count and arguments, and is shown again",
+          "[scene][scene_file][render][localization]") {
+    ecs::World world;
+    const ecs::Entity title = world.create();
+    world.add<LocalizedText>(title, LocalizedText{.key = "menu.play"});
+    const ecs::Entity items = world.create();
+    LocalizedText counted{.key = "hud.items", .count = 3};
+    counted.setArgument("name", "Ada");
+    counted.setArgument("level", 2);
+    counted.setArgument("hard", true);
+    counted.shown = true; // what the system did is not saved
+    counted.revision = 7;
+    world.add<LocalizedText>(items, std::move(counted));
+    const std::string saved = write(world);
+    CHECK(saved.find("shown") == std::string::npos);
+    CHECK(saved.find("revision") == std::string::npos);
+
+    ecs::World loaded;
+    CHECK(read(loaded, saved).skippedMembers == 0);
+    std::vector<const LocalizedText*> texts;
+    loaded.forEachEntity([&](ecs::Entity entity) {
+        if (const LocalizedText* text = loaded.tryGet<LocalizedText>(entity)) {
+            texts.push_back(text);
+        }
+    });
+    REQUIRE(texts.size() == 2);
+    const LocalizedText* plain = texts[0]->key == "menu.play" ? texts[0] : texts[1];
+    const LocalizedText* again = texts[0] == plain ? texts[1] : texts[0];
+    CHECK(plain->key == "menu.play");
+    CHECK_FALSE(plain->count.has_value());
+    CHECK(plain->arguments.size() == 0);
+    CHECK(again->key == "hud.items");
+    CHECK(again->count == 3);
+    CHECK(again->arguments.getOr<std::string>("name", "") == "Ada");
+    CHECK(again->arguments.getOr<i32>("level", 0) == 2);
+    CHECK(again->arguments.getOr<bool>("hard", false));
+    CHECK_FALSE(again->shown); // the system shows it again
+    CHECK(again->revision == 0);
+    CHECK(write(loaded) == saved);
+}
+
+TEST_CASE("A localized text with a wrong member keeps the others",
+          "[scene][scene_file][render][localization]") {
+    ecs::World world;
+    const SceneLoad load = read(world, R"({"version": 1, "entities": [{"id": "1", "components": {
+        "LocalizedText": {"key": "menu.quit", "count": "many", "arguments": {"name": "Ada", "list": [1]}}}}]})");
+    CHECK(load.skippedMembers == 2);
+    const LocalizedText& text = world.get<LocalizedText>(load.entities[0]);
+    CHECK(text.key == "menu.quit");
+    CHECK_FALSE(text.count.has_value());
+    CHECK(text.arguments.getOr<std::string>("name", "") == "Ada");
+    CHECK_FALSE(text.arguments.has("list"));
 }
 
 TEST_CASE("A scroll bar round trips pointing at its scroll and thumb, not its drag",

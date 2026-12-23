@@ -5,6 +5,7 @@
 #include <teserra/renderer/camera.hpp>
 #include <teserra/renderer/text_layout.hpp>
 #include <teserra/scene/lights.hpp>
+#include <teserra/scene/localized_text.hpp>
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/scene_file.hpp>
@@ -920,6 +921,49 @@ struct SceneCodec<TrailRenderer> {
     }
 };
 
+// ---- LocalizedText
+// ---------------------------------------------------------------------------------------------
+
+// The key, the count and the arguments: what the Text shows once the language tables are read. Whether it
+// is shown, and as of which revision, is the system's and is not saved, so a loaded text is shown again.
+template <>
+struct SceneCodec<LocalizedText> {
+    static void write(JsonWriter& json, const LocalizedText& value, const LocalizedText& /*defaults*/,
+                      const SceneWriteContext& /*context*/) {
+        if (!value.key.empty()) {
+            json.key("key").string(value.key);
+        }
+        if (value.count) {
+            json.key("count").integer(*value.count);
+        }
+        putVariables(json, "arguments", value.arguments);
+    }
+
+    static SceneMember read(std::string_view member, const JsonValue& value, LocalizedText& target,
+                            const SceneReadContext& /*context*/) {
+        if (member == "key") {
+            const std::optional<std::string_view> key = value.asString();
+            if (!key) {
+                return SceneMember::Bad;
+            }
+            target.key = std::string(*key);
+            return SceneMember::Read;
+        }
+        if (member == "count") {
+            std::optional<i64> count = value.asInt();
+            if (!count) {
+                return SceneMember::Bad;
+            }
+            target.count = count;
+            return SceneMember::Read;
+        }
+        if (member == "arguments") {
+            return result(getVariables(value, target.arguments));
+        }
+        return SceneMember::Unknown;
+    }
+};
+
 void registerRenderSceneComponents(SceneSchema& schema) {
     schema.add<renderer::Camera>();
     schema.add<SpriteRenderer>();
@@ -929,6 +973,7 @@ void registerRenderSceneComponents(SceneSchema& schema) {
     schema.add<Tilemap>();
     schema.add<Text>();
     schema.add<TypedText>();
+    schema.add<LocalizedText>();
     schema.add<SpriteAnimation>();
     schema.add<ParticleEmitter>();
     schema.add<ParticleAttractor>();
