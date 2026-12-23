@@ -571,15 +571,20 @@ void App::updateServices() {
     m_serviceEvents.clear();
     m_services.pollEvents(m_serviceEvents);
     for (const platform::ServiceEvent& event : m_serviceEvents) {
-        if (const auto* overlay = std::get_if<platform::OverlayChanged>(&event); overlay && overlay->active) {
-            // The overlay takes the keyboard and the mouse: keys held under it would stay down.
-            m_input.processEvent(platform::FocusChanged{.focused = false});
-        } else if (const auto* status = std::get_if<platform::ServiceStatusChanged>(&event)) {
+        if (const auto* status = std::get_if<platform::ServiceStatusChanged>(&event)) {
             TESERRA_LOG_INFO(LogCategory::App, "{} is {}", status->service,
                              status->status == platform::ServiceStatus::Connected ? "connected" : "offline");
         }
     }
-    m_overlayPaused = m_config.services.pauseOnOverlay && m_services.isOverlayActive();
+}
+
+void App::applyOverlay(bool active) {
+    if (active && !m_overlayActive) {
+        // The overlay takes the keyboard and the mouse: keys held under it would stay down.
+        m_input.processEvent(platform::FocusChanged{.focused = false});
+    }
+    m_overlayActive = active;
+    m_overlayPaused = m_config.services.pauseOnOverlay && active;
 }
 
 void App::hashFrameState(scene::Scene* active) {
@@ -1182,8 +1187,11 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
     };
 
     std::chrono::nanoseconds frameTime = m_platform->clock().now();
+    updateServices();
+    bool overlay = m_services.isOverlayActive();
     if (m_player) {
         playReplayFrame(frameTime);
+        overlay = m_replayedFrame != nullptr && m_replayedFrame->overlayActive;
     } else if (callbacks.bot) {
         m_botEvents.clear();
         callbacks.bot(*this, m_botEvents);
@@ -1192,7 +1200,7 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         }
     }
     // Before anything of the frame runs, so the frame of a crash is in the replay.
-    if (m_crashReplay && !m_crashReplay->writeFrame(frameTime - m_lastTick, m_events.events())) {
+    if (m_crashReplay && !m_crashReplay->writeFrame(frameTime - m_lastTick, m_events.events(), overlay)) {
         m_crashReplay.reset();
     }
     {
@@ -1217,13 +1225,13 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
             }
         }
     }
-    updateServices();
+    applyOverlay(overlay);
     m_actions.update(m_input,
                      std::clamp(std::chrono::duration<f32>(frameTime - m_lastTick).count(), 0.0F, 0.25F));
 
     m_frameTimer.tick(frameTime);
     if (m_recorder) {
-        m_recorder->recordFrame(frameTime - m_lastTick, m_events.events());
+        m_recorder->recordFrame(frameTime - m_lastTick, m_events.events(), overlay);
     }
     m_lastTick = frameTime;
     // Without an image, the frame stops here: the simulation pauses until the window is restored.

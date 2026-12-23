@@ -25,9 +25,10 @@
 namespace teserra::platform {
 
 /// The version of the file format that serializeReplay() writes. Version 2 adds the kind of a connected
-/// gamepad (#583), version 3 the state hashes (#605); parseReplay() still reads versions 1 and 2, whose
-/// gamepads come out as GamepadKind::Generic and whose frames have no hashes.
-inline constexpr u32 kReplayVersion = 3;
+/// gamepad (#583), version 3 the state hashes (#605), version 4 whether a service's overlay was open
+/// (#934); parseReplay() still reads versions 1 to 3, whose gamepads come out as GamepadKind::Generic
+/// (versions 1), whose frames have no hashes (versions 1 and 2) and no overlay.
+inline constexpr u32 kReplayVersion = 4;
 
 /// What a replay says about the run it came from.
 struct ReplayHeader {
@@ -55,6 +56,9 @@ struct ReplayFrame {
     /// The hashes of the simulation's state at the end of the frame, one per ReplayHeader::stateNames, so a
     /// replay that drifts can say where; empty for a frame without them.
     std::vector<u64> stateHashes{};
+    /// Whether a service's overlay (Steam's) was open in the frame: it stops game time and releases the held
+    /// keys (App::isOverlayPaused()), which a replay does again where the recorded run did.
+    bool overlayActive = false;
 
     /// Whether the lengths, the events and the hashes are equal.
     friend bool operator==(const ReplayFrame&, const ReplayFrame&) = default;
@@ -86,10 +90,11 @@ inline constexpr u32 kOpenEndedReplay = 0xFFFFFFFFU;
 /// The start of a replay file: the magic number, the version, `header` and `frameCount`, which is the number
 /// of frames that follow or kOpenEndedReplay. serializeReplay() is it followed by each frame.
 [[nodiscard]] std::vector<std::byte> serializeReplayHeader(const ReplayHeader& header, u32 frameCount);
-/// Appends one frame to `bytes`, as serializeReplay() writes it: its length, the replay events of `events`
-/// and its state hashes.
+/// Appends one frame to `bytes`, as serializeReplay() writes it: its length, the replay events of `events`,
+/// its state hashes and whether an overlay was open.
 void serializeReplayFrame(std::chrono::nanoseconds delta, std::span<const Event> events,
-                          std::span<const u64> stateHashes, std::vector<std::byte>& bytes);
+                          std::span<const u64> stateHashes, bool overlayActive,
+                          std::vector<std::byte>& bytes);
 /// The replay in `bytes`. Fails with InvalidData for bytes that are not a replay, a truncated one (but for
 /// the last frame of an open-ended one, kOpenEndedReplay), or one with an event or version this build does
 /// not know (a replay of a newer engine).
@@ -101,8 +106,10 @@ public:
     /// A recorder of a run with `header`, without frames yet.
     explicit ReplayRecorder(ReplayHeader header) { m_replay.header = std::move(header); }
 
-    /// Adds a frame of length `delta` with the replay events of `events` (the others are dropped).
-    void recordFrame(std::chrono::nanoseconds delta, std::span<const Event> events);
+    /// Adds a frame of length `delta` with the replay events of `events` (the others are dropped), in which a
+    /// service's overlay was open if `overlayActive`.
+    void recordFrame(std::chrono::nanoseconds delta, std::span<const Event> events,
+                     bool overlayActive = false);
     /// Gives the last recorded frame its state hashes; does nothing before the first frame.
     void setStateHashes(std::span<const u64> hashes);
     /// Says what the frames' state hashes cover (ReplayHeader::stateNames).

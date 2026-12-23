@@ -64,7 +64,7 @@ void endCrashSession(const std::filesystem::path& directory) noexcept;
 /// lose the end). It keeps no state hashes: a frame is written before it runs.
 ///
 ///     auto replay = CrashReplayWriter::open(directory, {.seed = seed, .game = title, .engine = version});
-///     replay->writeFrame(delta, events);   // each frame, before it runs
+///     replay->writeFrame(delta, events, overlay);   // each frame, before it runs
 class CrashReplayWriter { // NOLINT(bugprone-exception-escape): MSVC's std::ofstream may throw as it moves
 public:
     /// Starts this process's file with `header`, replacing one of an earlier call. Fails with
@@ -73,9 +73,10 @@ public:
     [[nodiscard]] static Result<CrashReplayWriter> open(const std::filesystem::path& directory,
                                                         const ReplayHeader& header);
 
-    /// Appends a frame of length `delta` with the replay events of `events`. Returns false, and writes no
-    /// more frames, once a write failed.
-    bool writeFrame(std::chrono::nanoseconds delta, std::span<const Event> events);
+    /// Appends a frame of length `delta` with the replay events of `events`, in which a service's overlay was
+    /// open if `overlayActive`. Returns false, and writes no more frames, once a write failed.
+    bool writeFrame(std::chrono::nanoseconds delta, std::span<const Event> events,
+                    bool overlayActive = false);
 
     /// The frames written.
     [[nodiscard]] usize frameCount() const noexcept { return m_frames; }

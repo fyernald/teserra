@@ -6,6 +6,7 @@
 #include <teserra/core/random.hpp>
 #include <teserra/engine/app.hpp>
 #include <teserra/platform/replay.hpp>
+#include <teserra/platform/services.hpp>
 #include <teserra/scene/state_hash.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/test/log_capture.hpp>
@@ -327,4 +328,73 @@ TEST_CASE(
     REQUIRE(app.isInitialized());
     CHECK(app.seed() == 42);
     CHECK(runAndSee(app) == recorded);
+}
+
+TEST_CASE("App: an overlay of the recorded run plays back, and a real one during the replay does not count",
+          "[engine][app][replay][services]") {
+    // What each frame saw: whether the game was paused, its game time and whether Space was down.
+    struct OverlaySeen {
+        std::vector<bool> paused;
+        std::vector<f32> gameDeltas;
+        std::vector<bool> spaceDown;
+
+        bool operator==(const OverlaySeen&) const = default;
+    };
+    const auto runAndWatch = [](App& app, platform::FakeServices* fake) {
+        OverlaySeen seen;
+        scene::Scene& level = app.scenes().create("level");
+        static_cast<void>(app.run(level, {.update = [&](App& running, f32) {
+                                      seen.paused.push_back(running.isOverlayPaused());
+                                      seen.gameDeltas.push_back(level.time().deltaSeconds());
+                                      seen.spaceDown.push_back(running.input().isDown(platform::Key::Space));
+                                      // Opens during frame 1 and closes during frame 3, as Steam would.
+                                      if (fake != nullptr && running.frameCount() == 1) {
+                                          fake->setOverlayActive(true);
+                                      } else if (fake != nullptr && running.frameCount() == 3) {
+                                          fake->setOverlayActive(false);
+                                      }
+                                  }}));
+        return seen;
+    };
+
+    auto recordPlatform = std::make_unique<test::HeadlessPlatform>();
+    test::MemoryFileSystem& recordFiles =
+        recordPlatform->useFileSystem(std::make_unique<test::MemoryFileSystem>());
+    recordPlatform->setFrameTimes({20ms});
+    recordPlatform->queueEvent(1, key(platform::Key::Space, true));
+    AppConfig recordConfig = replayConfig(6);
+    recordConfig.recordReplay = "overlay.trpl";
+    OverlaySeen recorded;
+    Result<std::vector<std::byte>> file;
+    {
+        App app(recordConfig, std::move(recordPlatform));
+        REQUIRE(app.isInitialized());
+        auto owned = std::make_unique<platform::FakeServices>();
+        platform::FakeServices* const fake = owned.get();
+        app.services().add(std::move(owned));
+        recorded = runAndWatch(app, fake);
+        file = recordFiles.readFile("overlay.trpl");
+    }
+    REQUIRE(file.has_value());
+    CHECK(recorded.paused == std::vector<bool>{false, false, true, true, false, false});
+    CHECK(recorded.spaceDown == std::vector<bool>{false, true, false, false, false, false});
+    const Result<platform::Replay> replay = platform::parseReplay(*file);
+    REQUIRE(replay.has_value());
+    CHECK(replay->frames[2].overlayActive);
+    CHECK_FALSE(replay->frames[4].overlayActive);
+
+    // Played back where the overlay is open the whole time: the recorded one counts, the real one does not.
+    auto playPlatform = std::make_unique<test::HeadlessPlatform>();
+    REQUIRE(playPlatform->useFileSystem(std::make_unique<test::MemoryFileSystem>())
+                .writeFile("overlay.trpl", *file)
+                .has_value());
+    AppConfig playConfig = replayConfig(0);
+    playConfig.playReplay = "overlay.trpl";
+    App app(playConfig, std::move(playPlatform));
+    REQUIRE(app.isInitialized());
+    auto open = std::make_unique<platform::FakeServices>();
+    open->setOverlayActive(true);
+    app.services().add(std::move(open));
+
+    CHECK(runAndWatch(app, nullptr) == recorded);
 }
