@@ -502,6 +502,19 @@ Hits land with three small primitives (#429):
 
 <a id="scene-fade"></a>`<teserra/scene/scene_fade.hpp>` (#752, part of #612). `App::transitionTo(scene, {.seconds = 0.5F, .color})` changes scenes with a fade: the picture fades to the color over the first half, `scene` becomes the active one in the middle (the App calls `scenes().switchTo()` there, so it takes effect at the next frame boundary and the new scene's first frame is still covered) and the picture fades back over the second half. It counts real time, so a paused or slowed game still fades. A fade lasts at least `kMinTransitionSeconds`, a third of a second, so transitions never flash over the whole picture more than three times a second; a shorter `seconds` is lengthened, and the log says so once at debug level ([ADR-0037](../adr/0037-flash-rate-limit.md), #610); a second call while one runs returns false and does nothing, and a scene that is destroyed meanwhile ends it without a switch. `App::isTransitioning()` tells whether one runs. The App writes the `SceneFade {color, amount}` resource of the active scene every frame (the amount comes from `fadeAmount(elapsed, seconds)`: up over the first half, down over the second), render extraction puts it into `PostProcess::fade`, which the post chain draws last, over every other effect, as one alpha-blended color: a frame with no fade records no pass. A game that fades by itself sets `PostProcess::fade`; the larger amount of the two wins. Wipes and custom shader transitions are for later slices of #612. [`examples/transitions`](../../examples/transitions/main.cpp) shows it.
 
+<a id="loading-screens"></a>**Loading screens** (#985). With `SceneTransition::loadingScreen` set to another scene, the picture fades to that scene, it stays while assets [load in the background](assets.md#background-loading) and at least `minLoadingSeconds` (0.5) after its fade ended, and then the picture fades to the next scene:
+
+```cpp
+for (const std::string& path : levelTextures) {
+    textures.push_back(app.assets().loadAsync<Texture>(path)); // keep the handles, or the loads are cancelled
+}
+app.transitionTo(level, {.loadingScreen = &loading});
+// each frame, in the loading scene:
+bar.value = app.assets().loadProgress().fraction();
+```
+
+Start the loads before the picture is covered: when nothing is loading then, the loading screen is skipped. It is a scene like any other, with its own systems and hooks, and `App::isShowingLoadingScreen()` tells when it is fully visible. It waits for every load in the background, not only those of the next scene.
+
 ## Scene files
 
 `<teserra/scene/scene_file.hpp>`, [ADR-0034](../adr/0034-scene-file-format.md), #661 (part of #582).
