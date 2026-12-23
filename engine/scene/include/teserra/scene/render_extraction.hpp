@@ -12,6 +12,7 @@
 #include <teserra/renderer/gpu_particles.hpp>
 #include <teserra/renderer/renderer.hpp>
 #include <teserra/renderer/text_layout.hpp>
+#include <teserra/scene/light_shadows.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/shapes.hpp>
 #include <teserra/scene/text.hpp>
@@ -108,6 +109,13 @@ struct RenderExtraction {
     std::vector<Mat4> skinMatrices;
     /// The points of the line or trail being drawn (shapeExtractionSystem()); reused.
     std::vector<StrokePoint> strokePoints;
+    /// The edges of every visible LightOccluder2D in world units, gathered once a frame with a light that
+    /// casts shadows; reused.
+    std::vector<OccluderEdge> occluderEdges;
+    /// The edges of `occluderEdges` that reach the light being extracted; reused.
+    std::vector<OccluderEdge> lightEdges;
+    /// The memory of lightVisibility(); reused.
+    LightVisibilityScratch visibility;
 };
 
 /// `world` moved so that its translation's x and y are whole multiples of 1 / pixelsPerUnit.

@@ -81,6 +81,7 @@ teserra_add_module(scene LAYER 5
         include/teserra/scene/flow_field.hpp
         include/teserra/scene/ease_names.hpp
         include/teserra/scene/hierarchy.hpp
+        include/teserra/scene/light_shadows.hpp
         include/teserra/scene/lights.hpp
         include/teserra/scene/nav_mesh.hpp
         include/teserra/scene/path_finder.hpp
@@ -122,6 +123,7 @@ teserra_add_module(scene LAYER 5
         src/path_queue.cpp
         src/timers.cpp
         src/hierarchy.cpp
+        src/light_shadows.cpp
         src/lights.cpp
         src/nav_mesh.cpp
         src/polygon.cpp

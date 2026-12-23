@@ -105,6 +105,18 @@ struct LightDrawItem {
     f32 falloff = 2.0F;
 };
 
+/// A light drawn over a part of its square (docs/architecture/renderer.md#shadows): the triangles of
+/// FramePacket::lightAreaVertices that its light reaches past the shadows' occluders. A soft shadow is
+/// several of them, one per point of the light's source, each with its share of the color.
+struct LightAreaDrawItem {
+    /// The light, its color already divided among the samples of its source.
+    LightDrawItem light{};
+    /// The first of its vertices in FramePacket::lightAreaVertices, three a triangle.
+    u32 firstVertex = 0;
+    /// How many vertices it draws.
+    u32 vertexCount = 0;
+};
+
 /// One built tilemap chunk to draw this frame (docs/architecture/renderer.md#tilemaps): a static vertex
 /// buffer of SpriteVertex quads in world space, from a ChunkMeshCache. It draws with the sprite material,
 /// like a batch of sprites, before the sprites of its layer, or among them by depth when it has one.
@@ -242,8 +254,12 @@ struct FramePacket {
     /// the output and draws over it.
     std::optional<RenderView> uiView;
     /// 2D lighting of the scene target's views: with lights, or an ambient other than white, they are
-    /// darkened to `ambient` and lit by `lights`; without both, drawing is unchanged.
+    /// darkened to `ambient` and lit by `lights` and `lightAreas`; without both, drawing is unchanged.
     std::vector<LightDrawItem> lights;
+    /// Lights with shadows: each draws the triangles it reaches instead of its whole square.
+    std::vector<LightAreaDrawItem> lightAreas;
+    /// The triangles of `lightAreas`, in world units.
+    std::vector<Vec2> lightAreaVertices;
     /// The light of the scene where no light shines, in linear values.
     Color ambient{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
     /// The light buffer's size as a fraction of each view's.
@@ -265,7 +281,8 @@ struct FramePacket {
 
     /// Whether the lighting applies.
     [[nodiscard]] bool lit() const noexcept {
-        return !lights.empty() || ambient.r != 1.0F || ambient.g != 1.0F || ambient.b != 1.0F;
+        return !lights.empty() || !lightAreas.empty() || ambient.r != 1.0F || ambient.g != 1.0F ||
+               ambient.b != 1.0F;
     }
 
     /// Empties every array, keeping the memory.
@@ -281,6 +298,8 @@ struct FramePacket {
         uiSprites.clear();
         uiView.reset();
         lights.clear();
+        lightAreas.clear();
+        lightAreaVertices.clear();
         ambient = {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
         lightScale = 0.5F;
         showLightBuffer = false;

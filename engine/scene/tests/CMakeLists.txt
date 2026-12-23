@@ -43,6 +43,7 @@ teserra_add_test(scene
         time_test.cpp
         timers_test.cpp
         hierarchy_test.cpp
+        light_shadows_test.cpp
         scene_systems_test.cpp
         scene_test.cpp
         state_hash_test.cpp
