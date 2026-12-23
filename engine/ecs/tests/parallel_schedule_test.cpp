@@ -203,14 +203,16 @@ TEST_CASE("Schedule: systems of a wave run on several threads", "[ecs][schedule]
     std::set<std::thread::id> threads;
     std::atomic<int> running{0};
     std::atomic<int> mostAtOnce{0};
+    // A system goes on once two have been running at once, however long a busy machine takes to give a worker
+    // its turn (#913). The limit is only for a schedule that never runs two, which must fail and not hang.
+    const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(20);
     const auto system = [&](SystemContext&) {
         const int now = running.fetch_add(1) + 1;
         int seen = mostAtOnce.load();
         while (now > seen && !mostAtOnce.compare_exchange_weak(seen, now)) {
         }
-        // Long enough for the others to start.
-        const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(20);
-        while (std::chrono::steady_clock::now() < end) {
+        while (mostAtOnce.load() < 2 && std::chrono::steady_clock::now() < limit) {
+            std::this_thread::yield();
         }
         {
             const std::lock_guard lock(mutex);
