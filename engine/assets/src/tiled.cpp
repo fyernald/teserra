@@ -9,7 +9,6 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
-#include <cmath>
 #include <cstddef>
 #include <format>
 #include <limits>
@@ -380,12 +379,6 @@ Result<std::vector<u32>> readLayerData(JsonValue layer, JsonValue data, UVec2 si
                        (std::to_integer<u32>(bytes[at + 3]) << 24U));
     }
     return gids;
-}
-
-// The sRGB value of a channel, 0 to 255, as a linear one (IEC 61966-2-1).
-f32 linearFromSrgb(u32 channel) {
-    const f32 value = static_cast<f32>(channel) / 255.0F;
-    return value <= 0.04045F ? value / 12.92F : std::pow((value + 0.055F) / 1.055F, 2.4F);
 }
 
 // A color member, "#RRGGBB" or "#AARRGGBB" in sRGB, as a linear Color; `fallback` when it is missing.

@@ -18,9 +18,15 @@ struct ChainGlyph {
     u32 font = 0;
 };
 
-// The glyph of the first font that has one. Without any, the fallback glyph of the first font that has one is
-// used, and the code point is listed once in `missing`.
-ChainGlyph findInChain(std::span<const FontData* const> fonts, u32 codepoint, std::vector<u32>& missing) {
+// The glyph of the font `preferred`, or else of the first font that has one. Without any, the fallback glyph
+// of the first font that has one is used, and the code point is listed once in `missing`.
+ChainGlyph findInChain(std::span<const FontData* const> fonts, u32 preferred, u32 codepoint,
+                       std::vector<u32>& missing) {
+    if (preferred < fonts.size() && fonts[preferred] != nullptr) {
+        if (const GlyphMetrics* glyph = fonts[preferred]->find(codepoint); glyph != nullptr) {
+            return {.glyph = glyph, .font = preferred};
+        }
+    }
     for (usize i = 0; i < fonts.size(); ++i) {
         if (fonts[i] == nullptr) {
             continue;
@@ -98,8 +104,14 @@ void layoutText(const FontData& font, std::string_view text, const TextLayoutOpt
 
 void layoutText(std::span<const FontData* const> fonts, std::string_view text,
                 const TextLayoutOptions& options, TextLayout& out) {
+    layoutText(fonts, text, options, std::span<const TextRun>{}, out);
+}
+
+void layoutText(std::span<const FontData* const> fonts, std::string_view text,
+                const TextLayoutOptions& options, std::span<const TextRun> runs, TextLayout& out) {
     out.glyphs.clear();
     out.lineWidths.clear();
+    out.lineScales.clear();
     out.missing.clear();
     out.size = Vec2{0.0F};
     out.lineCount = 0;
@@ -108,7 +120,6 @@ void layoutText(std::span<const FontData* const> fonts, std::string_view text,
         return;
     }
     const FontData& font = **first; // sets the lines
-    const f32 size = options.size;
     const f32 wrap = options.wrapWidth;
 
     // The current line: where its glyphs start, the pen, and the width up to its last visible glyph.
@@ -122,12 +133,17 @@ void layoutText(std::span<const FontData* const> fonts, std::string_view text,
     f32 penAfterBreak = 0.0F;
     u32 previous = 0;
     u32 previousFont = 0;
+    f32 previousScale = 1.0F;
+    // The largest run on the line up to its last break, and after it.
+    f32 scaleBeforeBreak = 0.0F;
+    f32 scaleAfterBreak = 0.0F;
 
-    const auto finishLine = [&](usize end, f32 width) {
+    const auto finishLine = [&](usize end, f32 width, f32 scale) {
         for (usize i = lineStart; i < end; ++i) {
             out.glyphs[i].line = out.lineCount;
         }
         out.lineWidths.push_back(width);
+        out.lineScales.push_back(scale);
         ++out.lineCount;
         lineStart = end;
         breakGlyph = kNoBreak;
@@ -135,22 +151,32 @@ void layoutText(std::span<const FontData* const> fonts, std::string_view text,
 
     usize offset = 0;
     while (offset < text.size()) {
+        const auto source = static_cast<u32>(offset);
+        while (!runs.empty() && source >= runs.front().end) {
+            runs = runs.subspan(1);
+        }
+        const TextRun run = !runs.empty() && source >= runs.front().begin ? runs.front() : TextRun{};
+        const f32 size = options.size * run.size;
         const u32 codepoint = decodeUtf8(text, offset);
         if (codepoint == '\n') {
-            finishLine(out.glyphs.size(), inkWidth);
+            // An empty line is as tall as the run its line break is in.
+            const f32 scale = std::max(scaleBeforeBreak, scaleAfterBreak);
+            finishLine(out.glyphs.size(), inkWidth, scale > 0.0F ? scale : run.size);
+            scaleBeforeBreak = 0.0F;
+            scaleAfterBreak = 0.0F;
             pen = 0.0F;
             inkWidth = 0.0F;
             lineHasGlyphs = false;
             previous = 0;
             continue;
         }
-        const auto [glyph, glyphFont] = findInChain(fonts, codepoint, out.missing);
+        const auto [glyph, glyphFont] = findInChain(fonts, run.font, codepoint, out.missing);
         if (glyph == nullptr) {
             previous = 0;
             continue;
         }
-        // Kerning is a font's own: between glyphs of two fonts there is none.
-        const f32 kerning = previous != 0 && previousFont == glyphFont
+        // Kerning is a font's own: between glyphs of two fonts, or of two sizes, there is none.
+        const f32 kerning = previous != 0 && previousFont == glyphFont && previousScale == run.size
                                 ? fonts[glyphFont]->kerningBetween(previous, glyph->codepoint) * size
                                 : 0.0F;
         const f32 advance = glyph->advance * size;
@@ -159,10 +185,15 @@ void layoutText(std::span<const FontData* const> fonts, std::string_view text,
                 breakGlyph = out.glyphs.size();
                 widthBeforeBreak = inkWidth;
                 penAfterBreak = pen + kerning + advance;
+                scaleBeforeBreak = std::max({scaleBeforeBreak, scaleAfterBreak, run.size});
+                scaleAfterBreak = 0.0F;
+            } else {
+                scaleAfterBreak = std::max(scaleAfterBreak, run.size);
             }
             pen += kerning + advance;
             previous = codepoint;
             previousFont = glyphFont;
+            previousScale = run.size;
             continue;
         }
 
@@ -171,7 +202,8 @@ void layoutText(std::span<const FontData* const> fonts, std::string_view text,
             if (breakGlyph != kNoBreak) {
                 // The word since the last space moves to the next line.
                 const usize moved = breakGlyph;
-                finishLine(moved, widthBeforeBreak);
+                finishLine(moved, widthBeforeBreak, scaleBeforeBreak);
+                scaleBeforeBreak = 0.0F; // what came after the break is the new line
                 for (usize i = moved; i < out.glyphs.size(); ++i) {
                     out.glyphs[i].min.x -= penAfterBreak;
                     out.glyphs[i].max.x -= penAfterBreak;
@@ -181,7 +213,8 @@ void layoutText(std::span<const FontData* const> fonts, std::string_view text,
                 x = pen + kerning;
             } else {
                 // A word longer than a line breaks before this glyph.
-                finishLine(out.glyphs.size(), inkWidth);
+                finishLine(out.glyphs.size(), inkWidth, scaleAfterBreak);
+                scaleAfterBreak = 0.0F;
                 pen = 0.0F;
                 inkWidth = 0.0F;
                 x = 0.0F;
@@ -194,30 +227,43 @@ void layoutText(std::span<const FontData* const> fonts, std::string_view text,
                 PositionedGlyph{.min = {x + (glyph->planeMin.x * size), glyph->planeMin.y * size},
                                 .max = {x + (glyph->planeMax.x * size), glyph->planeMax.y * size},
                                 .uv = glyph->uv,
-                                .font = glyphFont});
+                                .font = glyphFont,
+                                .source = source});
         }
         pen = x + advance;
         inkWidth = pen;
         lineHasGlyphs = true;
+        scaleAfterBreak = std::max(scaleAfterBreak, run.size);
         previous = glyph->codepoint;
         previousFont = glyphFont;
+        previousScale = run.size;
     }
-    finishLine(out.glyphs.size(), inkWidth);
+    const f32 lastScale = std::max(scaleBeforeBreak, scaleAfterBreak);
+    finishLine(out.glyphs.size(), inkWidth, lastScale > 0.0F ? lastScale : 1.0F);
 
     // Lines down from the top, aligned in the block's width.
-    const f32 lineHeight = font.metrics.lineHeight * options.lineSpacing * size;
-    const f32 ascender = font.metrics.ascender * size;
+    const f32 lineHeight = font.metrics.lineHeight * options.lineSpacing * options.size;
+    const f32 ascender = font.metrics.ascender * options.size;
     const f32 blockWidth = wrap > 0.0F ? wrap : *std::ranges::max_element(out.lineWidths);
+    // The lines above the glyph's, counted in lines of size 1. The glyphs are in the order of the lines.
+    u32 line = 0;
+    f32 linesAbove = 0.0F;
     for (PositionedGlyph& glyph : out.glyphs) {
+        for (; line < glyph.line; ++line) {
+            linesAbove += out.lineScales[line];
+        }
         const f32 lineWidth = out.lineWidths[glyph.line];
         const f32 shift = options.align == TextAlign::Left     ? 0.0F
                           : options.align == TextAlign::Center ? (blockWidth - lineWidth) * 0.5F
                                                                : blockWidth - lineWidth;
-        const f32 baseline = -ascender - (static_cast<f32>(glyph.line) * lineHeight);
+        const f32 baseline = (-ascender * out.lineScales[line]) - (linesAbove * lineHeight);
         glyph.min += Vec2{shift, baseline};
         glyph.max += Vec2{shift, baseline};
     }
-    out.size = Vec2{blockWidth, static_cast<f32>(out.lineCount) * lineHeight};
+    for (; line < out.lineCount; ++line) {
+        linesAbove += out.lineScales[line];
+    }
+    out.size = Vec2{blockWidth, linesAbove * lineHeight};
 }
 
 Vec2 measureText(const FontData& font, std::string_view text, const TextLayoutOptions& options) {
@@ -228,8 +274,13 @@ Vec2 measureText(const FontData& font, std::string_view text, const TextLayoutOp
 
 Vec2 measureText(std::span<const FontData* const> fonts, std::string_view text,
                  const TextLayoutOptions& options) {
+    return measureText(fonts, text, options, std::span<const TextRun>{});
+}
+
+Vec2 measureText(std::span<const FontData* const> fonts, std::string_view text,
+                 const TextLayoutOptions& options, std::span<const TextRun> runs) {
     thread_local TextLayout scratch;
-    layoutText(fonts, text, options, scratch);
+    layoutText(fonts, text, options, runs, scratch);
     return scratch.size;
 }
 

@@ -3,19 +3,24 @@ teserra_add_module(assets LAYER 2
     DEPENDS core platform
     PUBLIC_HEADERS
         include/teserra/assets/achievements_file.hpp
+        include/teserra/assets/aseprite.hpp
         include/teserra/assets/asset_id.hpp
         include/teserra/assets/asset_registry.hpp
+        include/teserra/assets/atlas.hpp
         include/teserra/assets/gltf.hpp
         include/teserra/assets/image.hpp
         include/teserra/assets/json.hpp
         include/teserra/assets/json_writer.hpp
         include/teserra/assets/mount_table.hpp
         include/teserra/assets/pack_file.hpp
+        include/teserra/assets/presence_file.hpp
         include/teserra/assets/save_data.hpp
         include/teserra/assets/tiled.hpp
     SOURCES
         src/achievements_file.cpp
+        src/aseprite.cpp
         src/asset_registry.cpp
+        src/atlas.cpp
         src/base64.cpp
         src/gltf.cpp
         src/image.cpp
@@ -24,6 +29,7 @@ teserra_add_module(assets LAYER 2
         src/mount_source.cpp
         src/mount_table.cpp
         src/pack_file.cpp
+        src/presence_file.cpp
         src/save_data.cpp
         src/tiled.cpp
 )

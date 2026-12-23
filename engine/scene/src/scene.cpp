@@ -48,6 +48,7 @@
 #if TESERRA_HAS_RENDERER && TESERRA_HAS_ASSETS
 #include <teserra/scene/localized_text.hpp>
 #include <teserra/scene/skinning.hpp>
+#include <teserra/scene/ui_theme.hpp>
 #endif
 
 #include <algorithm>
@@ -442,10 +443,13 @@ Scene::Scene(std::string name)
         .reads<GlobalTransform>()
         .reads<SpriteRenderer>()
         .reads<YSort>()
+        .reads<RenderLayers>()
         .reads<TilemapRenderer>()
         .reads<Text>()
         .reads<ParticleEmitter>()
+        .reads<SpriteDeform>()
         .reads<PointLight2D>()
+        .reads<LightOccluder2D>()
         .readsResource<AmbientLight>()
         .readsResource<PostProcess>()
         .readsResource<AccessibilitySettings>()
@@ -469,16 +473,33 @@ Scene::Scene(std::string name)
         .reads<LineRenderer>()
         .reads<PolygonRenderer>()
         .reads<TrailRenderer>()
+        .reads<RenderLayers>()
         .reads<GlobalTransform>()
         .writesResource<RenderExtraction>()
         .after(kRenderExtractionSystemName);
 #endif
 #if TESERRA_HAS_RENDERER && TESERRA_HAS_ASSETS
+    m_world.insertResource<UiThemeSettings>(); // the App copies its theme into it
+    // Before the widget system, which tints a button's sprite from the colors the theme writes.
+    m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiThemeSystemName), uiThemeSystem)
+        .reads<UiStyle>()
+        .writes<UiStyleApplied>()
+        .writes<UiButton>()
+        .writes<UiToggle>()
+        .writes<UiSlider>()
+        .writes<UiProgressBar>()
+        .writes<UiNineSlice>()
+        .writes<SpriteRenderer>()
+        .writes<Text>()
+        .readsResource<UiThemeSettings>()
+        .readsResource<AccessibilitySettings>()
+        .before(kUiWidgetSystemName);
     // After the render extraction, which clears the packet and adds the views the models are culled against.
     m_schedule.add(ecs::Phase::Extract, std::string(kSkinningSystemName), skinningSystem)
         .reads<Skeleton>()
         .reads<SkinnedMeshRenderer>()
         .reads<YSort>()
+        .reads<RenderLayers>()
         .reads<GlobalTransform>()
         .readsResource<AccessibilitySettings>()
         .writesResource<RenderExtraction>()

@@ -140,6 +140,47 @@ TEST_CASE("App: --frames N stops after N frames, other arguments are left alone"
     CHECK(fixture.headless.lastWindowDesc().visible);
 }
 
+TEST_CASE("App: --frame-time makes every frame last that long, whatever the clock says", "[engine][app]") {
+    const std::array argv{"game", "--frame-time", "220", "--frames", "4"};
+    AppConfig config = headlessConfig();
+    config.args = {static_cast<int>(argv.size()), argv.data()};
+    HeadlessApp fixture{config};
+    std::vector<f32> deltas;
+    f64 gameTime = 0.0;
+    scene::Scene& level = fixture.app.scenes().create("level");
+    level.systems()
+        .add(ecs::Phase::Update, "time",
+             [&](ecs::SystemContext& ctx) {
+                 deltas.push_back(ctx.resource<const scene::Time>().deltaSeconds());
+                 gameTime = ctx.resource<const scene::Time>().elapsedSeconds();
+             })
+        .readsResource<scene::Time>();
+
+    CHECK(fixture.app.run(level) == 0);
+
+    CHECK(fixture.app.config().frameTime == std::chrono::milliseconds{220});
+    REQUIRE(deltas.size() == 4);
+    for (const f32 delta : deltas) {
+        CHECK(delta == Catch::Approx(0.22F));
+    }
+    CHECK(gameTime == Catch::Approx(0.88));
+}
+
+TEST_CASE("App: a malformed --frame-time fails initialization", "[engine][app]") {
+    const auto badArguments = GENERATE(std::vector<const char*>{"game", "--frame-time", "slow"},
+                                       std::vector<const char*>{"game", "--frame-time", "0"},
+                                       std::vector<const char*>{"game", "--frame-time"});
+    AppConfig config = headlessConfig();
+    config.args = {static_cast<int>(badArguments.size()), badArguments.data()};
+    const test::LogCapture logs;
+    const HeadlessApp fixture{config};
+
+    CHECK_FALSE(fixture.app.isInitialized());
+    REQUIRE(fixture.app.initError() != nullptr);
+    CHECK(fixture.app.initError()->code == ErrorCode::InvalidArgument);
+    CHECK(fixture.app.initError()->message.find("--frame-time") != std::string::npos);
+}
+
 TEST_CASE("App: --hidden-window creates an invisible window", "[engine][app]") {
     const std::array argv{"game", "--hidden-window"};
     AppConfig config = headlessConfig();
