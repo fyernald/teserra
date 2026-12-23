@@ -3,6 +3,7 @@ teserra_add_module(assets LAYER 2
     DEPENDS core platform
     PUBLIC_HEADERS
         include/teserra/assets/achievements_file.hpp
+        include/teserra/assets/aseprite.hpp
         include/teserra/assets/asset_id.hpp
         include/teserra/assets/asset_registry.hpp
         include/teserra/assets/atlas.hpp
@@ -16,6 +17,7 @@ teserra_add_module(assets LAYER 2
         include/teserra/assets/tiled.hpp
     SOURCES
         src/achievements_file.cpp
+        src/aseprite.cpp
         src/asset_registry.cpp
         src/atlas.cpp
         src/base64.cpp

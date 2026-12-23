@@ -54,4 +54,5 @@ The atlas is packed when the file loads, in the game and in tests. A reload of t
 
 - `assets::AtlasSettings`, `AtlasLayout`, `PackedAtlas`, `layoutAtlas()` and `packAtlas()` in `<teserra/assets/atlas.hpp>`; `assets::cropImage()` in `<teserra/assets/image.hpp>`.
 - `renderer::AtlasLoader` and `renderer::gridRegions()` (the cells `SpriteSheet::grid()` cuts, shared with the atlas) in `<teserra/renderer/sprite_sheet.hpp>`; `Texture::fromImage()` makes a texture of an image with import settings, shared with `TextureLoader`.
+- Aseprite files (`renderer::AsepriteLoader`) pack their frames and slices with the same code.
 - Not yet: trimming transparent edges, several atlas pages when the images do not fit in one, Aseprite files as atlas entries, and reloading an atlas when one of its images changes.

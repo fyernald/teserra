@@ -1,5 +1,6 @@
 #include <teserra/renderer/sprite_sheet.hpp>
 
+#include <teserra/assets/aseprite.hpp>
 #include <teserra/assets/atlas.hpp>
 #include <teserra/assets/image.hpp>
 #include <teserra/assets/json.hpp>
@@ -122,6 +123,26 @@ Result<SheetGrid> readGrid(assets::JsonValue grid, std::string_view defaultPrefi
                      .border = border};
 }
 
+// The clip of Aseprite tag `tag`, whose frames show for `durations` seconds: forward and reverse tags loop,
+// ping-pong tags ping-pong (a reversed one starts from its last frame), and a tag played once plays once.
+SheetClip clipOfTag(const assets::AsepriteTag& tag, std::span<const f32> durations) {
+    const bool reverse = tag.direction == assets::AsepriteDirection::Reverse ||
+                         tag.direction == assets::AsepriteDirection::PingPongReverse;
+    const bool pingPong = tag.direction == assets::AsepriteDirection::PingPong ||
+                          tag.direction == assets::AsepriteDirection::PingPongReverse;
+    SheetClip clip{.name = tag.name,
+                   .frames = {},
+                   .durations = {},
+                   .mode = tag.repeat == 1 ? AnimationMode::Once
+                                           : (pingPong ? AnimationMode::PingPong : AnimationMode::Loop)};
+    for (u32 index = tag.from; index <= tag.to; ++index) {
+        const u32 frame = reverse ? tag.to - (index - tag.from) : index;
+        clip.frames.push_back(frame);
+        clip.durations.push_back(durations[frame]);
+    }
+    return clip;
+}
+
 // The "frames" and "meta" of an Aseprite export in the array format.
 Result<SpriteSheet> loadAseprite(assets::AssetLoadContext& context, assets::JsonValue root) {
     const assets::JsonValue meta = root["meta"];
@@ -189,20 +210,16 @@ Result<SpriteSheet> loadAseprite(assets::AssetLoadContext& context, assets::Json
             return false;
         }
         const std::string_view direction = tag["direction"].asString().value_or("forward");
-        const bool pingPong = direction.starts_with("pingpong");
-        const bool reverse = direction == "reverse" || direction == "pingpong_reverse";
-        SheetClip clip{.name = std::string(*name),
-                       .frames = {},
-                       .durations = {},
-                       .mode = pingPong ? AnimationMode::PingPong : AnimationMode::Loop};
-        if (tag["repeat"].asString() == std::optional<std::string_view>("1")) {
-            clip.mode = AnimationMode::Once;
-        }
-        for (i64 index = *from; index <= *to; ++index) {
-            const auto frame = static_cast<u32>(reverse ? *to - (index - *from) : index);
-            clip.frames.push_back(frame);
-            clip.durations.push_back(durations[frame]);
-        }
+        const assets::AsepriteTag read{
+            .name = std::string(*name),
+            .from = static_cast<u32>(*from),
+            .to = static_cast<u32>(*to),
+            .direction = direction == "reverse"            ? assets::AsepriteDirection::Reverse
+                         : direction == "pingpong"         ? assets::AsepriteDirection::PingPong
+                         : direction == "pingpong_reverse" ? assets::AsepriteDirection::PingPongReverse
+                                                           : assets::AsepriteDirection::Forward,
+            .repeat = tag["repeat"].asString() == std::optional<std::string_view>("1") ? 1U : 0U};
+        SheetClip clip = clipOfTag(read, durations);
         clips.push_back(std::move(clip));
         return true;
     });
@@ -506,6 +523,29 @@ Result<void> addAtlasImage(assets::AssetLoadContext& context, assets::JsonValue 
     return {};
 }
 
+// A sheet of `sources` packed into one texture by `settings`, the texture made on `device` and named after
+// its texels, so a reload that packs other texels makes a new texture while sprites made before keep the old
+// one, and one that packs the same texels shares it.
+Result<SpriteSheet> packedSheet(assets::AssetLoadContext& context, rhi::Device& device, AtlasSources& sources,
+                                const assets::AtlasSettings& settings, f32 pixelsPerUnit,
+                                std::vector<SheetClip> clips) {
+    TESERRA_TRY_ASSIGN(const assets::PackedAtlas packed, assets::packAtlas(sources.images, settings));
+    for (usize i = 0; i < sources.regions.size(); ++i) {
+        sources.regions[i].position = packed.positions[i];
+    }
+    const auto texels = std::string_view(reinterpret_cast<const char*>(packed.image.pixels.data()),
+                                         packed.image.pixels.size());
+    const std::string texturePath = std::format("{}#atlas-{:016x}", context.path(),
+                                                std::hash<std::string_view>{}(texels) ^ packed.image.width);
+    assets::Asset<Texture> texture = context.load<Texture>(texturePath, [&]() -> Result<Texture> {
+        return Texture::fromImage(device, packed.image, context.settings(), texturePath);
+    });
+    if (!texture.isLoaded()) {
+        return fail(ErrorCode::DeviceFailure, Module::Renderer, "Cannot create the texture of the atlas");
+    }
+    return SpriteSheet(std::move(texture), std::move(sources.regions), pixelsPerUnit, std::move(clips));
+}
+
 } // namespace
 
 Result<SpriteSheet> AtlasLoader::load(assets::AssetLoadContext& context, std::span<const std::byte> bytes) {
@@ -538,30 +578,59 @@ Result<SpriteSheet> AtlasLoader::load(assets::AssetLoadContext& context, std::sp
     });
     TESERRA_TRY(result);
 
-    TESERRA_TRY_ASSIGN(
-        const assets::PackedAtlas packed,
-        assets::packAtlas(sources.images, {.padding = padding, .extrude = extrude, .maxSize = maxSize}));
-    for (usize i = 0; i < sources.regions.size(); ++i) {
-        sources.regions[i].position = packed.positions[i];
-    }
-    // Named by its content, so a reload that packs other texels makes a new texture while sprites made
-    // before keep the old one, and one that packs the same texels shares it.
-    const auto texels = std::string_view(reinterpret_cast<const char*>(packed.image.pixels.data()),
-                                         packed.image.pixels.size());
-    const std::string texturePath = std::format("{}#atlas-{:016x}", context.path(),
-                                                std::hash<std::string_view>{}(texels) ^ packed.image.width);
-    rhi::Device& device = *m_device;
-    assets::Asset<Texture> texture = context.load<Texture>(texturePath, [&]() -> Result<Texture> {
-        return Texture::fromImage(device, packed.image, context.settings(), texturePath);
-    });
-    if (!texture.isLoaded()) {
-        return fail(ErrorCode::DeviceFailure, Module::Renderer, "Cannot create the texture of the atlas");
-    }
-    return SpriteSheet(std::move(texture), std::move(sources.regions), pixelsPerUnit);
+    return packedSheet(context, *m_device, sources,
+                       {.padding = padding, .extrude = extrude, .maxSize = maxSize}, pixelsPerUnit, {});
 }
 
 Result<void> AtlasLoader::reload(assets::AssetLoadContext& context, std::span<const std::byte> bytes,
                                  SpriteSheet& asset) {
+    TESERRA_TRY_ASSIGN(SpriteSheet next, load(context, bytes));
+    asset = std::move(next);
+    return {};
+}
+
+Result<SpriteSheet> AsepriteLoader::load(assets::AssetLoadContext& context,
+                                         std::span<const std::byte> bytes) {
+    Result<assets::AsepriteFile> file = assets::readAseprite(bytes);
+    if (!file) {
+        return Unexpected(
+            Error{.code = file.error().code, .module = Module::Renderer, .message = file.error().message});
+    }
+    const std::string_view stem = stemOf(context.path());
+    AtlasSources sources;
+    std::vector<f32> durations;
+    for (usize index = 0; index < file->frames.size(); ++index) {
+        assets::AsepriteFrame& frame = file->frames[index];
+        sources.regions.push_back({.name = std::format("{}{}", stem, index),
+                                   .position = {0U, 0U},
+                                   .size = {frame.image.width, frame.image.height}});
+        sources.images.push_back(std::move(frame.image));
+        durations.push_back(static_cast<f32>(frame.durationMs) / 1000.0F);
+    }
+    // A slice is cut from its frame, where it lies on the canvas.
+    for (const assets::AsepriteSlice& slice : file->slices) {
+        const IVec2 low = glm::clamp(slice.position, IVec2{0}, IVec2{file->size});
+        const IVec2 high = glm::clamp(slice.position + IVec2{slice.size}, IVec2{0}, IVec2{file->size});
+        if (slice.frame >= sources.images.size() || high.x <= low.x || high.y <= low.y ||
+            std::ranges::find(sources.regions, slice.name, &SpriteRegion::name) != sources.regions.end()) {
+            continue;
+        }
+        const UVec2 size{high - low};
+        sources.images.push_back(assets::cropImage(sources.images[slice.frame], UVec2{low}, size));
+        sources.regions.push_back(
+            {.name = slice.name, .position = {0U, 0U}, .size = size, .border = slice.border});
+    }
+    std::vector<SheetClip> clips;
+    clips.reserve(file->tags.size());
+    for (const assets::AsepriteTag& tag : file->tags) {
+        clips.push_back(clipOfTag(tag, durations));
+    }
+    return packedSheet(context, *m_device, sources, {.padding = 1, .extrude = 0, .maxSize = 8192},
+                       kDefaultPixelsPerUnit, std::move(clips));
+}
+
+Result<void> AsepriteLoader::reload(assets::AssetLoadContext& context, std::span<const std::byte> bytes,
+                                    SpriteSheet& asset) {
     TESERRA_TRY_ASSIGN(SpriteSheet next, load(context, bytes));
     asset = std::move(next);
     return {};
