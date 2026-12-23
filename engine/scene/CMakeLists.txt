@@ -38,13 +38,14 @@ if(TARGET teserra_assets)
     set(scene_assets_sources src/animator.cpp src/animator_file.cpp src/behavior_tree_file.cpp src/bone_attachment.cpp src/dialogue.cpp src/localization.cpp src/prefab.cpp src/property_animation.cpp src/scene_file.cpp src/scene_file_animation.cpp src/scene_file_skeleton.cpp src/skeleton.cpp src/terrain_wang.cpp src/variable_json.cpp src/variables_file.cpp)
 endif()
 
-# LocalizedText (the renderer's Text and the Localizer of the assets module) and skinning (the renderer's
-# meshes and glTF models) need both modules.
+# LocalizedText (the renderer's Text and the Localizer of the assets module), UI themes (renderer assets in an
+# asset file) and skinning (the renderer's meshes and glTF models) need both modules.
 set(scene_render_assets_headers "")
 set(scene_render_assets_sources "")
 if(TARGET teserra_renderer AND TARGET teserra_assets)
-    set(scene_render_assets_headers include/teserra/scene/localized_text.hpp include/teserra/scene/skinning.hpp)
-    set(scene_render_assets_sources src/localized_text.cpp src/skinning.cpp)
+    set(scene_render_assets_headers include/teserra/scene/localized_text.hpp include/teserra/scene/skinning.hpp
+                                    include/teserra/scene/ui_theme.hpp)
+    set(scene_render_assets_sources src/localized_text.cpp src/skinning.cpp src/ui_theme.cpp)
 endif()
 
 # AudioSource and AudioListener need the audio module, which the portable build leaves out too.

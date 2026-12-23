@@ -12,6 +12,7 @@
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/tilemap.hpp>
 #include <teserra/scene/typed_text.hpp>
+#include <teserra/scene/ui_theme.hpp>
 #include <teserra/scene/ui_widgets.hpp>
 
 #include "scene_file_detail.hpp"
@@ -863,6 +864,7 @@ void registerRenderSceneComponents(SceneSchema& schema) {
     schema.add<UiSlider>();
     schema.add<UiProgressBar>();
     schema.add<UiNineSlice>();
+    schema.add<UiStyle>();
     schema.add<UiToggle>();
     schema.add<UiToggleGroup>();
     schema.add<UiTextInput>();

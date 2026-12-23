@@ -22,7 +22,7 @@ namespace {
 std::wstring fromBlock(const wchar_t* name) {
     std::array<wchar_t, 64> value{};
     const DWORD length = GetEnvironmentVariableW(name, value.data(), static_cast<DWORD>(value.size()));
-    return std::wstring(value.data(), length < value.size() ? length : 0);
+    return {value.data(), length < value.size() ? length : 0};
 }
 
 // The variable as the C runtime has it.
