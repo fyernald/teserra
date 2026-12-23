@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.28)
+project(Box2dSpike LANGUAGES C CXX)
+# Box2D is built here and not by vcpkg, so that each compiler of the matrix compiles the solver too.
+include(FetchContent)
+set(BOX2D_SAMPLES OFF)
+set(BOX2D_UNIT_TESTS OFF)
+FetchContent_Declare(box2d GIT_REPOSITORY https://github.com/erincatto/box2d GIT_TAG v3.1.1 GIT_SHALLOW ON)
+FetchContent_MakeAvailable(box2d)
+set(TESERRA_PORTABLE_ONLY ON)
+add_subdirectory(../.. teserra)
+add_executable(box2d_spike main.cpp)
+target_link_libraries(box2d_spike PRIVATE teserra_core box2d::box2d)
+target_compile_features(box2d_spike PRIVATE cxx_std_20)

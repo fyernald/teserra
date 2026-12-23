@@ -1,0 +1,1 @@
+{ "name": "box2d-spike", "version": "0.0.0", "dependencies": ["glm", "spdlog", "tl-expected"] }
