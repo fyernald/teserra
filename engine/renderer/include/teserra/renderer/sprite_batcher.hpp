@@ -30,12 +30,15 @@ inline constexpr u32 kMaxSpritesPerBatch = 16383;
 
 /// Consecutive sprites in draw order that one draw call can render.
 struct SpriteBatch {
+    /// The texture the sprites of the batch share.
     rhi::TextureHandle texture{};
+    /// How the sprites combine with what is behind them.
     SpriteBlend blend = SpriteBlend::Alpha;
     /// The material instance of the batch's sprites; null for sprite_unlit.
     const MaterialInstance* material = nullptr;
     /// Index of the batch's first sprite in draw order; its first vertex is firstSprite * 4.
     u32 firstSprite = 0;
+    /// How many sprites the batch has.
     u32 spriteCount = 0;
     /// The batch's sprites are emissive (only when prepared with emissive last).
     bool emissive = false;

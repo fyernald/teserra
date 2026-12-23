@@ -19,15 +19,24 @@ namespace teserra::rhi::backend {
 /// The debug groups timed in one frame, in the order they were opened, with their names copied.
 class GpuTimingFrame {
 public:
+    /// The bytes of text that the names of a frame's groups can take together.
     static constexpr usize kNameBytes = 8192;
+    /// How deep groups nest; a group opened deeper is not timed.
     static constexpr usize kMaxDepth = 16;
 
+    /// One timed debug group.
     struct Group {
+        /// Where the group's name starts in the frame's copied names.
         u32 nameOffset = 0;
+        /// The length of the name in characters.
         u16 nameLength = 0;
+        /// How many groups were open when it opened: 0 for an outermost group.
         u16 depth = 0;
+        /// The backend's token (a query ID or a timestamp) of the start.
         u64 begin = 0; // the backend's tokens
+        /// The backend's token of the end; meaningful once `closed`.
         u64 end = 0;
+        /// Whether the group was ended.
         bool closed = false;
     };
 
@@ -92,11 +101,15 @@ public:
         group.closed = true;
     }
 
+    /// The groups of the frame, in the order they were opened.
     [[nodiscard]] const std::vector<Group>& groups() const noexcept { return m_groups; }
+    /// The name of `group`, which stays valid until the next reset().
     [[nodiscard]] std::string_view name(const Group& group) const noexcept {
         return {m_names.data() + group.nameOffset, group.nameLength};
     }
+    /// The frame number the groups belong to.
     [[nodiscard]] u64 frame() const noexcept { return m_frame; }
+    /// What converts the backend's clock to the CPU's steady clock for this frame, in nanoseconds.
     [[nodiscard]] i64 offsetNs() const noexcept { return m_offsetNs; }
 
 private:
@@ -113,7 +126,9 @@ private:
 /// Finished timings waiting for Device::readGpuTimings(); a few frames' worth, the oldest dropped when full.
 class GpuTimingResults {
 public:
+    /// How many timings the results hold.
     static constexpr usize kCapacity = Device::kMaxGpuTimingsPerFrame * 4;
+    /// The bytes of text that the names of the timings can take together.
     static constexpr usize kNameBytes = 32768;
 
     GpuTimingResults() {
@@ -151,11 +166,13 @@ public:
         clear();
     }
 
+    /// Forgets every timing.
     void clear() noexcept {
         m_entries.clear();
         m_nameUsed = 0;
     }
 
+    /// How many timings wait to be read.
     [[nodiscard]] usize size() const noexcept { return m_entries.size(); }
 
 private:

@@ -21,6 +21,7 @@ class FixedStepAccumulator {
 public:
     /// The default step for 60 updates per second.
     static constexpr std::chrono::nanoseconds kDefaultStep{16'666'667};
+    /// The default for the most steps one frame runs.
     static constexpr u32 kDefaultMaxStepsPerFrame = 5;
 
     /// `step` must be positive and `maxStepsPerFrame` at least 1 (asserted).
@@ -34,8 +35,11 @@ public:
     /// Steps the last advance() dropped because of the limit; non-zero means the simulation fell behind.
     [[nodiscard]] u64 lastDroppedSteps() const noexcept { return m_lastDroppedSteps; }
 
+    /// The length of one step.
     [[nodiscard]] std::chrono::nanoseconds step() const noexcept { return m_step; }
+    /// The length of one step in seconds, to pass to the simulation.
     [[nodiscard]] f32 stepSeconds() const noexcept;
+    /// The most steps advance() returns for one frame.
     [[nodiscard]] u32 maxStepsPerFrame() const noexcept { return m_maxStepsPerFrame; }
 
     /// Time carried over to the next frame; always less than one step.

@@ -19,9 +19,13 @@ namespace teserra::renderer {
 ///
 /// Matrices are column-major and follow ADR-0024 (right-handed, +Y up, depth [0, 1]).
 struct CameraData {
+    /// The world to view matrix.
     Mat4 view{1.0F};
+    /// The view to clip matrix.
     Mat4 projection{1.0F};
+    /// The world to clip matrix: projection times view.
     Mat4 viewProjection{1.0F};
+    /// The clip to world matrix.
     Mat4 inverseViewProjection{1.0F};
     /// The camera's world position in xyz; w is 1.
     Vec4 position{0.0F, 0.0F, 0.0F, 1.0F};
@@ -29,6 +33,7 @@ struct CameraData {
     Vec2 viewportSize{0.0F};
     /// Seconds of game time, for animated shaders; set by whoever fills the view.
     f32 time = 0.0F;
+    /// Unused, so that the block is a multiple of 16 bytes (std140).
     f32 padding = 0.0F; // std140 rounds the block up to 16 bytes
 };
 

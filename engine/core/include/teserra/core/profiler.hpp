@@ -39,8 +39,9 @@ inline constexpr std::string_view kVsyncWaitZoneName = "Vsync wait";
 
 /// A timed scope on one thread, or a GPU pass on the GPU lane (thread kGpuThread).
 struct ProfileZone {
-    /// Start and end, nanoseconds of the profiler's clock (Profiler::now()).
+    /// When it started, in nanoseconds of the profiler's clock (Profiler::now()).
     u64 startNs = 0;
+    /// When it ended, in nanoseconds of the profiler's clock.
     u64 endNs = 0;
     /// The zone's name in the name table (Profiler::name()).
     u32 name = 0;
@@ -49,6 +50,7 @@ struct ProfileZone {
     /// The thread that recorded it (Profiler::threadName()), or kGpuThread.
     u16 thread = 0;
 
+    /// How long it took, in nanoseconds.
     [[nodiscard]] u64 durationNs() const noexcept { return endNs - startNs; }
 };
 
@@ -56,19 +58,24 @@ struct ProfileZone {
 struct ProfileFrame {
     /// Counts frames since the profiler started (or since reset()).
     u64 index = 0;
+    /// When the frame started, in nanoseconds of the profiler's clock.
     u64 startNs = 0;
+    /// When the frame ended, in nanoseconds of the profiler's clock.
     u64 endNs = 0;
     /// Where its CPU zones are in the profiler's zone ring: read them with Profiler::zones(). Grouped by
     /// thread in the order the threads first recorded; on one thread, in the order the zones ended (inner
     /// zones first).
     u64 firstZone = 0;
+    /// How many CPU zones the frame has, from `firstZone` on.
     u32 zoneCount = 0;
     /// GPU zones of this frame, added later when their timestamps are read (#371); at most kMaxGpuZones.
     std::vector<ProfileZone> gpuZones;
 
+    /// How long the frame took, in nanoseconds.
     [[nodiscard]] u64 durationNs() const noexcept { return endNs - startNs; }
 };
 
+/// The sizes of the profiler's history, for Profiler::configure().
 struct ProfilerConfig {
     /// Frames kept in the history ring, at most.
     u32 historyFrames = 300;
@@ -87,6 +94,7 @@ public:
     /// GPU zones a frame keeps.
     static constexpr usize kMaxGpuZones = 128;
 
+    /// The process's profiler.
     [[nodiscard]] static Profiler& instance();
 
     /// The profiler's clock: steady, in nanoseconds.
@@ -94,11 +102,13 @@ public:
 
     /// Whether zones are recorded (on by default). Off, a zone costs one atomic load.
     void setRecording(bool recording) noexcept { m_recording.store(recording, std::memory_order_relaxed); }
+    /// Whether zones are being recorded.
     [[nodiscard]] bool isRecording() const noexcept { return m_recording.load(std::memory_order_relaxed); }
 
     /// While paused, endFrame() drops the frame's zones instead of adding a frame, so the history stays as it
     /// was for reading.
     void setPaused(bool paused) noexcept { m_paused = paused; }
+    /// Whether the history is paused.
     [[nodiscard]] bool isPaused() const noexcept { return m_paused; }
 
     /// Sets the history size and clears it. On the reading thread, while no zone is open on another thread.
@@ -141,15 +151,17 @@ public:
     /// The name of thread `thread` ("GPU" for kGpuThread), or "Thread <n>" if it has none.
     [[nodiscard]] std::string threadName(u16 thread) const;
 
+    /// What the profiler keeps for one thread; an implementation detail that ProfileScope passes along.
+    struct ThreadState;
     /// Starts a zone on the calling thread; returns its thread state, or nullptr when not recording. For
     /// ProfileScope.
-    struct ThreadState;
     [[nodiscard]] ThreadState* beginZone() noexcept;
     /// Ends the zone beginZone() started.
     void endZone(ThreadState& state, u32 name, u64 startNs) noexcept;
 
     /// The name table's limits.
     static constexpr usize kMaxNames = 4096;
+    /// The bytes of text the table copies in, for names given to intern().
     static constexpr usize kNameTextCapacity = usize{128} * 1024;
 
     Profiler(const Profiler&) = delete;

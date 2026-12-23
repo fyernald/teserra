@@ -60,7 +60,9 @@ enum class FieldType : u8 {
 
 /// A named value of an enumeration field.
 struct EnumValue {
+    /// The name of the value, as written in the enumeration.
     std::string_view name{};
+    /// The value, as a number.
     i64 value = 0;
 };
 
@@ -70,13 +72,18 @@ struct EnumValues {};
 
 /// One field of a component: its name, its byte offset in the component and its type.
 struct FieldDescriptor {
+    /// The name of the field.
     std::string_view name{};
+    /// The byte offset of the field in the component.
     u32 offset = 0;
+    /// The type of the field.
     FieldType type = FieldType::F32;
     /// FieldType::Enum: the named values of the enumeration, the size in bytes of the enum (1, 2, 4 or 8),
     /// which tells how much to read at `offset`, and whether its underlying type is signed.
     std::span<const EnumValue> enumValues{};
+    /// For an enumeration: its size in bytes (1, 2, 4 or 8), which tells how much to read at `offset`.
     u8 enumSize = 0;
+    /// For an enumeration: whether its underlying type is signed.
     bool enumSigned = false;
 };
 
@@ -87,9 +94,13 @@ struct ComponentFields {};
 
 /// What the world knows about a component type.
 struct ComponentMeta {
+    /// The key that names the type: the hash of its name.
     TypeKey key{};
+    /// The name of the type.
     std::string_view name{};
+    /// The size of the type in bytes.
     u32 size = 0;
+    /// The alignment of the type in bytes.
     u32 alignment = 0;
     /// An empty type: entities have it or not, and it stores no data.
     bool tag = false;
@@ -97,6 +108,7 @@ struct ComponentMeta {
     void (*moveConstruct)(void* to, void* from) = nullptr;
     /// Destroys the object at `object`.
     void (*destroy)(void* object) = nullptr;
+    /// The fields the type describes, in the order they are declared; empty for a type without a description.
     std::span<const FieldDescriptor> fields{};
 };
 

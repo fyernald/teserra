@@ -51,6 +51,7 @@ namespace detail {
 
 /// Identifies an asset by its virtual path. The value 0 means "no asset".
 struct AssetId {
+    /// The hash of the asset's virtual path; 0 is no asset.
     u64 value = 0;
 
     /// The ID of `virtualPath`: FNV-1a 64-bit of normalizeAssetPath(virtualPath), computed without
@@ -68,15 +69,19 @@ struct AssetId {
     /// Whether this is the null id, which no asset has.
     [[nodiscard]] constexpr bool isNull() const noexcept { return value == 0; }
 
+    /// Whether both ids are the same.
     friend constexpr bool operator==(AssetId, AssetId) noexcept = default;
+    /// Orders ids by value, so that they can be sorted and used as map keys.
     friend constexpr auto operator<=>(AssetId, AssetId) noexcept = default;
 };
 
 } // namespace teserra::assets
 
 // Specializing std templates for program-defined types is allowed ([namespace.std]).
+/// Hashes an AssetId, so that ids can be keys of unordered containers.
 template <>
 struct std::hash<teserra::assets::AssetId> { // NOLINT(bugprone-std-namespace-modification)
+    /// The hash of the id: its value.
     [[nodiscard]] std::size_t operator()(teserra::assets::AssetId id) const noexcept {
         return static_cast<std::size_t>(id.value);
     }
@@ -86,6 +91,7 @@ struct std::hash<teserra::assets::AssetId> { // NOLINT(bugprone-std-namespace-mo
 template <>
 struct std::formatter<teserra::assets::AssetId> // NOLINT(bugprone-std-namespace-modification)
     : std::formatter<std::string_view> {
+    /// Writes the id in the form above.
     auto format(teserra::assets::AssetId id, std::format_context& context) const {
         return std::format_to(context.out(), "{:#018x}", id.value);
     }

@@ -39,23 +39,30 @@ namespace teserra::assets {
 /// A custom property. Tiled's types map to: bool; int and object (an object id) to i64; float to f64;
 /// string, color ("#AARRGGBB") and file (a virtual path, resolved like images) to std::string.
 struct TiledProperty {
+    /// The name of the property.
     std::string name{};
+    /// The value, by the property's type.
     std::variant<bool, i64, f64, std::string> value{};
 
+    /// Whether the name and the value are equal.
     friend bool operator==(const TiledProperty&, const TiledProperty&) = default;
 };
 
 /// The custom properties of a map, layer, object, tileset or tile, in the file's order.
 struct TiledProperties {
+    /// The properties, in the file's order.
     std::vector<TiledProperty> items{};
 
     /// The property named `name`, or nullptr.
     [[nodiscard]] const TiledProperty* find(std::string_view name) const noexcept;
     /// The value of a bool property named `name`; std::nullopt if there is none or it is not a bool.
     [[nodiscard]] std::optional<bool> getBool(std::string_view name) const noexcept;
+    /// The value of an int property named `name`; std::nullopt if there is none or it is not an int.
     [[nodiscard]] std::optional<i64> getInt(std::string_view name) const noexcept;
     /// Floats, and ints converted.
     [[nodiscard]] std::optional<f64> getNumber(std::string_view name) const noexcept;
+    /// The value of a string, color or file property named `name`; std::nullopt if there is none or it is
+    /// another type.
     [[nodiscard]] std::optional<std::string_view> getString(std::string_view name) const noexcept;
 };
 
@@ -115,7 +122,9 @@ struct TiledText {
 
 /// An object of an object layer, in pixels with y down from the map's top-left corner.
 struct TiledObject {
+    /// The object's id in the map, unique across the map's layers.
     u32 id = 0;
+    /// The object's name.
     std::string name{};
     /// The object's class (Tiled 1.9+) or type.
     std::string type{};
@@ -124,6 +133,7 @@ struct TiledObject {
     /// The rectangle's top-left corner; the first point of a polygon or polyline is often here. For a tile,
     /// the bottom-left corner, as Tiled places tile objects.
     Vec2 position{0.0F};
+    /// The size in pixels; 0 for a point.
     Vec2 size{0.0F};
     /// The points of a polygon or polyline, relative to `position`; empty for the other shapes.
     std::vector<Vec2> points{};
@@ -134,6 +144,7 @@ struct TiledObject {
     TiledText text{};
     /// Degrees, clockwise, around `position`.
     f32 rotation = 0.0F;
+    /// Whether Tiled shows the object.
     bool visible = true;
     /// The object's own properties, after those of its template that it does not set itself.
     TiledProperties properties{};
@@ -154,6 +165,7 @@ struct TiledFrame {
 struct TiledTile {
     /// The tile's index in its tileset, from 0.
     u32 id = 0;
+    /// The tile's custom properties.
     TiledProperties properties{};
     /// The frames of an animated tile, in order; empty for a tile that does not move.
     std::vector<TiledFrame> animation{};
@@ -202,6 +214,7 @@ inline constexpr u32 kTiledGidIndexMask = ~kTiledGidFlagMask & ~0x10000000U;
 struct TiledTileset {
     /// The global tile id (gid) of the tileset's first tile; layer data uses gids.
     u32 firstGid = 1;
+    /// The tileset's name.
     std::string name{};
     /// The virtual path of the external .tsj file the tileset was read from; empty for one embedded in the
     /// map.
@@ -209,17 +222,23 @@ struct TiledTileset {
     /// The image's virtual path, resolved against the file that names it (resolveRelativePath()):
     /// "assets://tiles/terrain.png".
     std::string image{};
+    /// The size of the image in pixels.
     UVec2 imageSize{0U};
+    /// The size of one tile in pixels.
     UVec2 tileSize{0U};
     /// Pixels by which every tile of the tileset is drawn away from its place, y down ("tileoffset").
     IVec2 tileOffset{0};
     /// Pixels around the grid and between its tiles.
     u32 margin = 0;
+    /// Pixels between two tiles.
     u32 spacing = 0;
+    /// How many tiles one row of the image holds.
     u32 columns = 0;
+    /// How many tiles the tileset has.
     u32 tileCount = 0;
     /// The tiles with properties, by id.
     std::vector<TiledTile> tiles{};
+    /// The tileset's custom properties.
     TiledProperties properties{};
     /// The Wang sets of the tileset.
     std::vector<TiledWangSet> wangSets{};
@@ -243,13 +262,19 @@ struct TiledTileset {
 /// infinite map the layer is the smallest grid around its chunks, with no tile where no chunk is; a layer
 /// without chunks has size 0.
 struct TiledTileLayer {
+    /// The layer's name, after its groups' (see above).
     std::string name{};
     /// Tiled's tile coordinate (column, row down from the top) of the first gid: (0, 0) in a finite map, and
     /// the top-left corner of the chunks in an infinite one, which may be negative.
     IVec2 start{0};
+    /// The width and height of the layer in tiles.
     UVec2 size{0U};
+    /// The tile ids, `size.x * size.y` of them, row by row from the top; the flip flags are in their top
+    /// bits.
     std::vector<u32> gids{};
+    /// Whether Tiled shows the layer.
     bool visible = true;
+    /// How opaque the layer is drawn, from 0 to 1.
     f32 opacity = 1.0F;
     /// The layer's offset in pixels.
     Vec2 offset{0.0F};
@@ -261,6 +286,7 @@ struct TiledTileLayer {
     /// The layer's place among all the map's tile, object and image layers, bottom first from 0: how layers
     /// of different kinds stack.
     u32 order = 0;
+    /// The layer's custom properties.
     TiledProperties properties{};
 
     /// The gid at column `x`, row `y` of the layer (row 0 at the top): Tiled's tile start + (x, y).
@@ -270,8 +296,11 @@ struct TiledTileLayer {
 /// An object layer of a Tiled map: named points and shapes, such as spawn points. Its offset is not added to
 /// the positions of its objects.
 struct TiledObjectLayer {
+    /// The layer's name, after its groups' (see TiledTileLayer).
     std::string name{};
+    /// The objects, in the file's order.
     std::vector<TiledObject> objects{};
+    /// Whether Tiled shows the layer.
     bool visible = true;
     /// How opaque its tile objects are drawn, from 0 to 1.
     f32 opacity = 1.0F;
@@ -283,6 +312,7 @@ struct TiledObjectLayer {
     Color tint{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
     /// As TiledTileLayer::order.
     u32 order = 0;
+    /// The layer's custom properties.
     TiledProperties properties{};
 };
 
@@ -312,7 +342,6 @@ struct TiledImageLayer {
     TiledProperties properties{};
 };
 
-/// An orthogonal Tiled map.
 /// How a map's cells are laid out.
 enum class TiledOrientation : u8 {
     /// Rectangles in rows and columns.
@@ -356,21 +385,26 @@ struct TiledMap {
     bool infinite = false;
     /// Width and height of a tile in pixels.
     UVec2 tileSize{0U};
+    /// The tilesets, in the file's order, each with the gids it covers.
     std::vector<TiledTileset> tilesets{};
     /// Each kind in the file's order, bottom layer first, with the layers of groups in their place; `order`
     /// stacks the kinds.
     std::vector<TiledTileLayer> tileLayers{};
+    /// The object layers, as the tile layers.
     std::vector<TiledObjectLayer> objectLayers{};
     /// The image layers, as the tile layers.
     std::vector<TiledImageLayer> imageLayers{};
     /// The point of the map, in pixels, where layers of every parallax factor line up: with the view centered
     /// there, each layer is drawn at its offset.
     Vec2 parallaxOrigin{0.0F};
+    /// The map's custom properties.
     TiledProperties properties{};
 
     /// The tileset `gid` belongs to; nullptr for 0 and for gids of no tileset.
     [[nodiscard]] const TiledTileset* tilesetOf(u32 gid) const noexcept;
+    /// The first tile layer named `name`, with its groups ("background/hills"); nullptr if there is none.
     [[nodiscard]] const TiledTileLayer* findTileLayer(std::string_view name) const noexcept;
+    /// The first object layer named `name`, with its groups; nullptr if there is none.
     [[nodiscard]] const TiledObjectLayer* findObjectLayer(std::string_view name) const noexcept;
     /// The first image layer named `name`, with its groups ("background/sky"); nullptr if there is none.
     [[nodiscard]] const TiledImageLayer* findImageLayer(std::string_view name) const noexcept;
@@ -389,6 +423,7 @@ using TiledFileReader = std::function<Result<std::vector<std::byte>>(std::string
 /// Loads TiledMaps from .tmj files; external tilesets are read through the context's mount points.
 class TiledMapLoader final : public AssetLoader<TiledMap> {
 public:
+    /// The name of the asset type, "Tiled map".
     [[nodiscard]] std::string_view typeName() const override { return "Tiled map"; }
     /// {"tmj"}
     [[nodiscard]] std::span<const std::string_view> extensions() const override { return kExtensions; }

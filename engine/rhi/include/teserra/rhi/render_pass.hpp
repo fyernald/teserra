@@ -34,10 +34,13 @@ enum class StoreOp : u8 {
 struct ColorAttachment {
     /// A texture created with TextureUsage::RenderTarget, or a swapchain image. Null for an unused slot.
     TextureHandle texture{};
+    /// The mip level to render to.
     u32 mipLevel = 0;
     /// Layer of an array texture, face of a cube.
     u32 arrayLayer = 0;
+    /// What happens to the contents at the start of the pass.
     LoadOp loadOp = LoadOp::Load;
+    /// What happens to the contents at the end of the pass.
     StoreOp storeOp = StoreOp::Store;
     /// Used with LoadOp::Clear, in the texture's color space before encoding (linear for sRGB formats).
     Vec4 clearColor{0.0F, 0.0F, 0.0F, 1.0F};
@@ -47,14 +50,21 @@ struct ColorAttachment {
 struct DepthStencilAttachment {
     /// A texture created with TextureUsage::DepthStencil. Null for a pass without depth.
     TextureHandle texture{};
+    /// The mip level to render to.
     u32 mipLevel = 0;
+    /// Layer of an array texture, face of a cube.
     u32 arrayLayer = 0;
+    /// What happens to the depth at the start of the pass.
     LoadOp depthLoadOp = LoadOp::Clear;
+    /// What happens to the depth at the end of the pass.
     StoreOp depthStoreOp = StoreOp::DontCare;
     /// Used with LoadOp::Clear; 1 is the far plane.
     f32 clearDepth = 1.0F;
+    /// What happens to the stencil at the start of the pass.
     LoadOp stencilLoadOp = LoadOp::DontCare;
+    /// What happens to the stencil at the end of the pass.
     StoreOp stencilStoreOp = StoreOp::DontCare;
+    /// Used with LoadOp::Clear.
     u32 clearStencil = 0;
 };
 
@@ -72,6 +82,7 @@ struct RenderPassDesc {
     /// every slot must be null.
     // A C array: with std::array, designated initializers of the elements need a third pair of braces.
     ColorAttachment colorAttachments[kMaxColorAttachments]{}; // NOLINT(modernize-avoid-c-arrays)
+    /// The depth-stencil target; a null texture for a pass without one.
     DepthStencilAttachment depthStencil{};
 };
 

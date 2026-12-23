@@ -13,6 +13,7 @@
 #include <teserra/renderer/renderer.hpp>
 #include <teserra/renderer/text_layout.hpp>
 #include <teserra/scene/render_components.hpp>
+#include <teserra/scene/shapes.hpp>
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/tilemap.hpp>
 
@@ -31,6 +32,14 @@ struct ExtractedChunk {
     const renderer::ChunkMesh* mesh = nullptr;
     /// How many of the mesh's quads are in the packet so far.
     u32 quadsInPacket = 0;
+};
+
+/// A run of a chunk's tiles in draw order that share a row (RenderExtraction::tileRows).
+struct TileRun {
+    /// The run's first tile, as an index into the draw order.
+    u16 first = 0;
+    /// The tiles in the run.
+    u16 count = 0;
 };
 
 /// The render data of a scene's frame; a resource of every scene's World. The App sets targetSize before
@@ -78,6 +87,8 @@ struct RenderExtraction {
     std::vector<renderer::SpriteVertex> chunkVertices;
     /// The chunks of the layer being extracted, in draw order; reused.
     std::vector<ExtractedChunk> chunkOrder;
+    /// The rows of tiles of a chunk of the tilemap being extracted, for its y-sorted layers; reused.
+    std::vector<TileRun> tileRows;
     /// The layout of the text being extracted; reused.
     renderer::TextLayout textLayout;
     /// The fonts the text being extracted is laid out in (its font and the fallbacks): what `textLayout`'s
@@ -87,6 +98,8 @@ struct RenderExtraction {
     std::vector<const renderer::FontData*> fontDataChain;
     /// The joints' skin matrices of the model being skinned (skinningSystem()); reused.
     std::vector<Mat4> skinMatrices;
+    /// The points of the line or trail being drawn (shapeExtractionSystem()); reused.
+    std::vector<StrokePoint> strokePoints;
 };
 
 /// `world` moved so that its translation's x and y are whole multiples of 1 / pixelsPerUnit.

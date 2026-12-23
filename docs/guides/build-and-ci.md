@@ -68,6 +68,7 @@ cmake/TeserraShaders.cmake     # teserra_add_shaders(<target> SOURCES ...)
 cmake/TeserraAssets.cmake      # teserra_copy_assets(<target>): assets/ next to the executable
 cmake/TeserraLocalization.cmake # teserra_check_localization(<target>): language tables checked when building
 cmake/TeserraPack.cmake        # teserra_pack_assets(<target>): assets.tpak next to the executable
+cmake/TeserraSteam.cmake       # teserra_steam_library(), teserra_steam_build_scripts(): shipping on Steam
 cmake/TeserraTesting.cmake     # teserra_add_test(), _header_check(), _compile_fail_test(), _abort_test()
 cmake/TeserraChecks.cmake      # format, format-check and check targets (tools/scripts/*.py)
 cmake/TeserraToolchain.cmake   # toolchain used by the presets: checks VCPKG_ROOT, includes vcpkg
@@ -152,7 +153,7 @@ The include check reads `OPTIONAL_DEPENDS` like `DEPENDS`.
 | `ci-linux-asan` | The Linux asan build with warnings as errors and JUnit output | The `Sanitizers` workflow (#596) |
 | `linux-clang-coverage` | `linux-clang-portable` with `-fprofile-instr-generate -fcoverage-mapping`; its test preset writes the profiles to `build/linux-clang-coverage/profiles/` | The `Coverage` workflow ([coverage](testing-strategy.md#coverage)) |
 
-Every preset builds into `build/<preset>/` and exists as a configure, build, test and workflow preset with the same name. Windows presets use the `x64-windows` vcpkg triplet, Linux presets `x64-linux`; presets only show up on their host OS.
+Every preset builds into `build/<preset>/` and exists as a configure, build, test and workflow preset with the same name. Windows presets use the `x64-windows` vcpkg triplet, Linux presets `x64-linux`; presets only show up on their host OS. Test presets run four tests at a time (#874), the cores of a GitHub runner: each Catch2 test case is a CTest test of its own, and the suite took 414 s one at a time and 126 s four at a time on a 16-thread machine. A test that cannot share the machine with others gets a `RESOURCE_LOCK` (the build tree, an example's log file) or `RUN_SERIAL`; `ctest --preset <preset> -j <n>` overrides the count.
 
 Personal tweaks go in `CMakeUserPresets.json` next to `CMakePresets.json`. It is git-ignored and can inherit from the shared presets, for example:
 
@@ -404,7 +405,7 @@ CI runs it on pull requests in `linux (clang, ubuntu-26.04)`, after the build, w
 
 `TESERRA_RELEASE_SYMBOLS` (#556) makes Release builds keep debug symbols, so that a crash report of a released build (#554, [platform-abstraction.md](../architecture/platform-abstraction.md#crash-capture)) resolves to functions, files and lines. The generated code stays the same: on the test executable of `platform`, every section has the same size with and without it, and only `.rdata` grows by the 200-byte debug directory.
 
-- **MSVC:** `/Zi` for Release too (`CMAKE_MSVC_DEBUG_INFORMATION_FORMAT`), and the link `/DEBUG /OPT:REF /OPT:ICF /PDBALTPATH:%_PDB%`. `/DEBUG` alone would turn off the two optimizations; `/PDBALTPATH` records only the PDB's file name, not the build machine's path. A PDB lands next to each executable and DLL.
+- **MSVC:** `/Zi` for Release too (`CMAKE_MSVC_DEBUG_INFORMATION_FORMAT`, unless the build sets it, as CI's compiler cache does with `Embedded`), and the link `/DEBUG /OPT:REF /OPT:ICF /PDBALTPATH:%_PDB%`. `/DEBUG` alone would turn off the two optimizations; `/PDBALTPATH` records only the PDB's file name, not the build machine's path. A PDB lands next to each executable and DLL.
 - **Clang/GCC:** `-g` for Release and `--build-id`. The release packaging moves the debug sections into `<executable>.debug` files with `objcopy` and ships the executables without them, with a `.gnu_debuglink` to their file.
 - **Packaging:** `package_example.py --all-examples --symbols` writes the symbols archive beside the examples archive ([release artifacts](../process/release-process.md#release-artifacts)). It refuses a build without them.
 - Off for a subproject: a game decides its own flags.
@@ -415,7 +416,7 @@ Workflows live in `.github/workflows/`.
 
 | Workflow / job | Trigger | Blocking | Content |
 |---|---|---|---|
-| `ci.yml` → `windows-msvc`, `windows-msvc-release`, `windows-msvc-profile` | push to `main`, PRs (release and profile: [full CI](#jobs-on-pull-requests) only) | **Yes** | Configure (`ci-windows` / `ci-windows-release` / `ci-windows-profile`), build all targets, run unit + integration tests, upload JUnit; in parallel. `windows-msvc` then runs the suite again on Mesa llvmpipe with GPU tests and example smoke runs required ([testing strategy](testing-strategy.md#gpu-integration-tests)), and builds `templates/minimal_game` with Teserra from FetchContent (pointed at the checkout) and runs it on llvmpipe ([using Teserra in your game](#using-teserra-in-your-game)) |
+| `ci.yml` → `windows-msvc`, `windows-msvc-release`, `windows-msvc-profile` | push to `main`, PRs (release and profile: [full CI](#jobs-on-pull-requests) only) | **Yes** | Configure (`ci-windows` / `ci-windows-release` / `ci-windows-profile`), build all targets, run unit + integration tests, upload JUnit; in parallel. `windows-msvc` runs the suite once, on Mesa llvmpipe, with GPU tests and example smoke runs required ([testing strategy](testing-strategy.md#gpu-integration-tests)), and builds `templates/minimal_game` with Teserra from FetchContent (pointed at the checkout) and runs it on llvmpipe ([using Teserra in your game](#using-teserra-in-your-game)) |
 | `ci.yml` → `checks` | push, PRs | **Yes** | format check, layer/leak checks |
 | `ci.yml` → `linux (gcc, ubuntu-26.04)`, `linux (clang, ubuntu-26.04)`, `linux (clang, ubuntu-24.04)` | push to `main`, PRs (GCC and 24.04: [full CI](#jobs-on-pull-requests) only) | **Yes** | The supported Linux targets (#127): `ci-linux-gcc` / `ci-linux-clang` build all targets with warnings as errors and run the whole suite on Mesa llvmpipe under Xvfb with GPU tests and example smoke runs required (the step fails if a test did not run), then the platform's window tests again on Wayland (Weston's X11 backend inside Xvfb, since GLFW 3.4 crashes on a compositor without a seat), then the game template as in the Windows job. On pull requests, `linux (clang, ubuntu-26.04)` then runs clang-tidy on the changed lines ([clang-tidy on changes](#layer-and-leak-checks)). 24.04 builds with its own Clang 18 and its older standard library. **GCC needs 14.3 or newer:** GCC 13 and 14.2, the GCCs Ubuntu 24.04 packages, cannot brace-initialize a struct with a C-array member that has a default member initializer (`GraphicsPipelineDesc::colorBlend`, `RenderPassDesc::colorAttachments`), so even `createGraphicsPipeline({})` fails there (fixed in GCC 14.3). Without the initializer GCC 15 and Clang warn about the member in every designated initializer, and `std::array` would change how games write `.colorAttachments = {{.texture = ...}}`; so on 24.04 Clang is the supported compiler |
 | `ci.yml` → `linux-portable` | push to `main`, [full CI](#jobs-on-pull-requests) | **Yes** | `linux-gcc-portable`: the build without a window system (`TESERRA_PORTABLE_ONLY`: core, ecs, scene, rhi + null backend, platform without its window backend), so it keeps building for tools and servers; a few minutes, without GLFW, glslang or SPIRV-Cross |
@@ -432,9 +433,27 @@ A pull request runs three CI jobs: `checks`, `windows-msvc` (Debug, GPU tests, g
 
 **Full CI** adds `windows-msvc-release`, `windows-msvc-profile`, `windows-msvc-2022`, `linux (gcc, ubuntu-26.04)`, `linux (clang, ubuntu-24.04)` and `linux-portable`. It runs on every push to `main`, by hand, and on pull requests labeled `needs-full-ci`. The label counts from the next push, since a run started by labeling would cancel the one in progress; `gh workflow run ci.yml --ref <branch>` runs full CI without a push. Add the label to a change that can differ between build types or compilers: build files and presets, `vcpkg.json`, templates and type traits, component registration, code only Release or profiling builds compile. A failure of one of these jobs on `main` is fixed there first.
 
+### Checking a batch of pull requests
+
+Pull requests are tested on their own branch, not on `main` plus the others waiting beside them, and the required checks are not "up to date" ([branch protection](#branch-protection-manual-repository-setting)). Two pull requests that pass alone can still break each other, so a batch of them is checked together once before it is merged:
+
+1. Make a branch from `main` that merges the pull requests' branches, and push it. A push to a branch other than `main` starts no workflow.
+
+   ```bash
+   git switch -c batch/<date> origin/main
+   git merge --no-ff origin/<first-branch> origin/<second-branch> ...
+   git push origin batch/<date>
+   ```
+
+2. Run full CI on it by hand: `gh workflow run ci.yml --ref batch/<date>` (or Actions → CI → Run workflow). It runs every job, the three of a pull request and the six of [full CI](#jobs-on-pull-requests), on the combined tree.
+3. A merge that conflicts, a build or a test that fails now is a problem between the pull requests: fix it in one of them, push, and run again.
+4. When the run is green, squash-merge the pull requests one after the other and delete the `batch/<date>` branch. Each push to `main` runs full CI again, and a failure of one of its jobs is fixed on `main` first.
+
 The `windows-msvc` job runs on `windows-latest`: it runs `vcvars64.bat` of the newest Visual Studio on the runner (found with `vswhere`) and exports the resulting environment, uses the runner's preinstalled vcpkg as `VCPKG_ROOT`, then configures, builds and tests with the `ci-windows` preset. `windows-msvc-extra` runs the same steps with `ci-windows-release` as `windows-msvc-release`: local work builds only `windows-msvc-debug`, so full CI is where Release builds and runs its tests. A failed Catch2 check is annotated on its source line through a problem matcher (`.github/problem-matchers/catch2.json`); CTest's JUnit report (`build/ci-windows/junit.xml`) becomes the `windows-msvc tests` check run with a summary and is uploaded as an artifact. A newer push to the same branch or PR cancels the run in progress. Third-party actions are pinned to a commit SHA.
 
 **Caching.** vcpkg's `files` binary-cache provider writes compiled packages to a directory that `actions/cache` restores before configuring and saves right after a successful configure, so a later build or test failure loses nothing, and a run that is cancelled or fails while vcpkg is still installing saves nothing: an exact key hit is never saved again, so a partial or stale cache under a key would stay there. The key is triplet + runner image version (which fixes the compiler) + hash of `vcpkg.json` and `vcpkg-configuration.json`; a key miss falls back to the newest cache of the same triplet, so a manifest change only rebuilds the packages that changed. Pull request runs restore and never save: only other runs of the same pull request could read their caches, which count against the repository's 10 GB and push out the ones of `main`. A pull request that changes the manifest therefore rebuilds the changed packages on every push. vcpkg's former GitHub Actions cache provider (`x-gha`) no longer exists, and a GitHub Packages NuGet feed would need package write permissions and NuGet setup for the same result.
+
+**Compiler cache.** The two pull request build jobs, `windows-msvc` and `linux (clang, ubuntu-26.04)`, compile through [sccache](https://github.com/mozilla/sccache) (#874): the configure step sets it as `CMAKE_C_COMPILER_LAUNCHER` and `CMAKE_CXX_COMPILER_LAUNCHER`, and it keeps the objects in `$RUNNER_TEMP/sccache`, which `actions/cache` restores from the newest cache of the job on `main`. A push then compiles only the files its change reaches. sccache cannot cache an MSVC compile that writes into a shared PDB (`/Zi`), so the Windows job sets `CMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded` (`/Z7`): the debug information goes into the objects and the linker makes the same PDBs from them ([release symbols](#release-symbols) keeps a format a build chose). As with vcpkg, only `main` saves, after a build that passed, under a key with the commit; the step after it deletes the job's older compiler caches on `main`, so the cache holds one per job (sccache trims its directory to `SCCACHE_CACHE_SIZE`: 3 GB on Windows, 1 GB on Linux). The full CI jobs build without it: they run on `main`, where nobody waits for them, and their caches would not fit next to the vcpkg ones. The job log's `sccache` summary shows the hits.
 
 ### Branch protection (manual repository setting)
 
@@ -444,7 +463,7 @@ To set it up (Settings → Branches → Add branch ruleset, or a classic branch 
 
 1. Target branch `main`; enforcement **Active**.
 2. **Require a pull request before merging** (required approvals: 0, so the maintainer can self-merge).
-3. **Require status checks to pass**, with "require branches to be up to date"; add `windows-msvc`, `checks` and `linux (clang, ubuntu-26.04)`, the jobs every pull request runs (they appear in the list after the workflow has run once).
+3. **Require status checks to pass**, without "require branches to be up to date": with it, every merge makes the other open pull requests out of date and each of them waits for CI again, which for a batch of pull requests is a queue as long as the batch (#872). Checks of the whole batch come from [one run before merging](#checking-a-batch-of-pull-requests) instead; add `windows-msvc`, `checks` and `linux (clang, ubuntu-26.04)`, the jobs every pull request runs (they appear in the list after the workflow has run once).
 4. **Require linear history**; under Settings → General → Pull Requests allow only **squash merging**.
 5. **Block force pushes** and **restrict deletions**.
 

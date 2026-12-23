@@ -128,10 +128,15 @@ void flush();
 
 /// A message as delivered to a CallbackSink. The views are only valid during the callback.
 struct LogRecord {
+    /// The severity.
     LogLevel level;
+    /// The category it was logged under.
     LogCategory category;
+    /// The name of the category.
     std::string_view categoryName;
+    /// The formatted text.
     std::string_view message;
+    /// Where the logging macro was used.
     std::source_location location;
 };
 
@@ -149,7 +154,9 @@ public:
 
     CallbackSink(const CallbackSink&) = delete;
     CallbackSink& operator=(const CallbackSink&) = delete;
+    /// Takes over the delivery of `other`, which stops receiving messages.
     CallbackSink(CallbackSink&& other) noexcept;
+    /// Stops delivering to this sink's callback and takes over the delivery of `other`, which stops.
     CallbackSink& operator=(CallbackSink&& other) noexcept;
 
 private:
