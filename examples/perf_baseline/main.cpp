@@ -4,6 +4,7 @@
 //   teserra_perf_baseline --scene sprites --count 10000       spinning sprites
 //   teserra_perf_baseline --scene bodies --count 5000         bouncing colliders with a sprite each
 //   teserra_perf_baseline --scene particles --count 50000     a fountain that keeps that many particles alive
+//   teserra_perf_baseline --scene gpu_particles --count 1000000   the same on the GPU, at 1920 x 1080
 //   teserra_perf_baseline --scene tilemap --count 1024        a two-layer map that many tiles across, panned
 //   teserra_perf_baseline --scene ui --count 500              buttons, bars, sliders and labels on the screen
 //   teserra_perf_baseline --scene lights --count 1000         flickering lights over a dark ground
@@ -15,8 +16,8 @@
 // default 600). Vsync is off, so a frame takes what the machine needs. The engine's own flags work too
 // (--frames N cuts the run short, --hidden-window, --workers N).
 //
-// The last line on stdout is `PERF {...}`: the scene, the count, what was drawn (sprites, tiles, UI quads or
-// lights, as the scene has them) and the frame times in milliseconds.
+// The last line on stdout is `PERF {...}`: the scene, the count, what was drawn (sprites, tiles, UI quads,
+// lights or GPU particle slots, as the scene has them) and the frame times in milliseconds.
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/core/log.hpp>
@@ -28,6 +29,7 @@
 #include <teserra/engine/app.hpp>
 #include <teserra/renderer/assets.hpp>
 #include <teserra/renderer/frame_packet.hpp>
+#include <teserra/renderer/gpu_particles.hpp>
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/lights.hpp>
 #include <teserra/scene/particles.hpp>
@@ -53,6 +55,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace teserra;
@@ -284,6 +287,30 @@ void buildParticles(engine::App& app, scene::Scene& level, ecs::Entity /*camera*
                                          .endColor = {.r = 0.1F, .g = 0.3F, .b = 1.0F, .a = 0.0F}});
 }
 
+// The fountain of buildParticles() on the GPU (ADR-0043): small additive sparks, a few pixels each at
+// 1920 x 1080, that keep `count` alive. It uses only what the GPU path has, so it never falls back to the
+// CPU.
+void buildGpuParticles(engine::App& app, scene::Scene& level, ecs::Entity /*camera*/, u32 count) {
+    const assets::Asset<renderer::Texture> texture = whiteTexture(app);
+    const ecs::Entity fountain = level.spawn();
+    level.add<scene::Transform>(fountain, scene::Transform{.position = {0.0F, -kHalfHeight + 2.0F, 0.0F}});
+    scene::ParticleEmitter emitter{.texture = texture,
+                                   .rate = static_cast<f32>(count) / kParticleLifetime,
+                                   .maxParticles = count,
+                                   .lifetime = kParticleLifetime,
+                                   .speed = 18.0F,
+                                   .speedJitter = 6.0F,
+                                   .direction = math::radians(90.0F),
+                                   .spread = math::radians(50.0F),
+                                   .gravity = {0.0F, -9.0F},
+                                   .startSize = 0.12F,
+                                   .endSize = 0.04F,
+                                   .startColor = {.r = 0.4F, .g = 0.8F, .b = 1.0F, .a = 0.6F},
+                                   .endColor = {.r = 0.1F, .g = 0.3F, .b = 1.0F, .a = 0.0F}};
+    emitter.simulation = scene::ParticleSimulation::Gpu;
+    level.add<scene::ParticleEmitter>(fountain, std::move(emitter));
+}
+
 // A map of `side` x `side` tiles of one world unit around the origin, under the sprites: a full ground layer,
 // and decor on about one tile in seven. Returns the map's half size.
 Vec2 addTilemap(engine::App& app, scene::Scene& level, u32 side) {
@@ -429,14 +456,24 @@ usize lightsDrawn(const renderer::FramePacket& packet) {
     return packet.lights.size();
 }
 
-// A reference scene: how to build it, its count when --count is not given, its warmup in seconds and what its
-// `drawn` counts.
+// The slots of the GPU pools drawn: only the GPU knows how many of them are alive.
+usize gpuParticleSlotsDrawn(const renderer::FramePacket& packet) {
+    usize slots = 0;
+    for (const renderer::GpuParticleDrawItem& item : packet.gpuParticles) {
+        slots += item.pool != nullptr ? item.pool->capacity() : 0;
+    }
+    return slots;
+}
+
+// A reference scene: how to build it, its count when --count is not given, its warmup in seconds, what its
+// `drawn` counts and the size of its window.
 struct ReferenceScene {
     std::string_view name;
     u32 defaultCount = 0;
     f64 warmupSeconds = 1.0;
     void (*build)(engine::App&, scene::Scene&, ecs::Entity camera, u32 count) = buildIdle;
     usize (*drawn)(const renderer::FramePacket&) = spritesDrawn;
+    UVec2 window{1280U, 720U};
 };
 
 // Scenes with particles warm up for the particles' lifetime and more, so their count is steady.
@@ -450,6 +487,12 @@ constexpr std::array kScenes{
                    .defaultCount = 50000,
                    .warmupSeconds = kParticleWarmup,
                    .build = buildParticles},
+    ReferenceScene{.name = "gpu_particles",
+                   .defaultCount = 1'000'000,
+                   .warmupSeconds = kParticleWarmup,
+                   .build = buildGpuParticles,
+                   .drawn = gpuParticleSlotsDrawn,
+                   .window = {1920U, 1080U}},
     ReferenceScene{.name = "tilemap", .defaultCount = 1024, .build = buildTilemap, .drawn = tilesDrawn},
     ReferenceScene{.name = "ui", .defaultCount = 500, .build = buildUi, .drawn = uiQuadsDrawn},
     ReferenceScene{.name = "lights", .defaultCount = 1000, .build = buildLights, .drawn = lightsDrawn},
@@ -507,8 +550,10 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
         TESERRA_LOG_ERROR(LogCategory::App, "Unknown scene '{}': {}", options.scene, sceneNames());
         return 2;
     }
-    engine::App app{
-        {.title = "Teserra performance baseline", .windowSize = {1280, 720}, .vsync = false, .args = args}};
+    engine::App app{{.title = "Teserra performance baseline",
+                     .windowSize = reference->window,
+                     .vsync = false,
+                     .args = args}};
     if (!app.isInitialized()) {
         return 1;
     }
