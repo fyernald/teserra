@@ -17,6 +17,7 @@ teserra_add_module(platform LAYER 1
         include/teserra/platform/opengl_context.hpp
         include/teserra/platform/platform.hpp
         include/teserra/platform/replay.hpp
+        include/teserra/platform/services.hpp
         include/teserra/platform/system_info.hpp
         include/teserra/platform/window.hpp
 )
@@ -38,6 +39,7 @@ target_sources(teserra_platform PRIVATE
     src/common/native_file_system.cpp
     src/common/replay.cpp
     src/common/rumble_tracker.cpp
+    src/common/services.cpp
     src/common/system_info.cpp
     src/common/window_mode.cpp
 )
