@@ -48,6 +48,7 @@ struct ParallaxLayer {
 /// half a repeat of `view`, which looks exactly the same.
 [[nodiscard]] Vec2 parallaxPosition(Vec2 view, const ParallaxLayer& layer) noexcept;
 
+/// The name the parallax system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kParallaxSystemName = "teserra.parallax";
 
 /// Moves every ParallaxLayer. Registered by Scene in PostUpdate, after the camera follow and zoom and before

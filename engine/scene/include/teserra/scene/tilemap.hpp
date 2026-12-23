@@ -32,6 +32,7 @@ namespace teserra::scene {
 /// read it that way, so a flipped tile is solid or not as its tile is. Compare tiles with `tileIndex(a) ==
 /// tileIndex(b)` when the flags do not matter.
 using TileId = u32;
+/// The tile id of an empty cell.
 inline constexpr TileId kNoTile = 0;
 /// The tile's art mirrored left to right.
 inline constexpr TileId kTileFlipX = 0x80000000U;
@@ -127,6 +128,7 @@ inline constexpr i32 kTilemapChunkSize = 32;
 /// 32 x 32 tiles of a layer. Tile (x, y) of the chunk is tiles[y * kTilemapChunkSize + x]; row 0 is at the
 /// bottom (+Y up, ADR-0024).
 struct TilemapChunk {
+    /// The tiles, row by row from the bottom.
     std::array<TileId, static_cast<usize>(kTilemapChunkSize) * kTilemapChunkSize> tiles{};
     /// Tiles that are not kNoTile.
     u32 tileCount = 0;
@@ -143,6 +145,7 @@ struct TilemapChunk {
 /// One layer of a Tilemap: tiles in 32x32 chunks, allocated only where there are tiles.
 class TilemapLayer { // NOLINT(bugprone-exception-escape)
 public:
+    /// An empty layer called `name`.
     explicit TilemapLayer(std::string name);
 
     /// The layer's name, as given to Tilemap::addLayer().
@@ -169,6 +172,7 @@ public:
 
     /// The number of allocated chunks.
     [[nodiscard]] usize chunkCount() const noexcept { return m_chunks.size(); }
+    /// How many allocated chunks changed since the renderer built them.
     [[nodiscard]] usize dirtyChunkCount() const noexcept;
 
     /// Marks the chunk at `chunkCoord` as built; the renderer calls it after rebuilding the chunk. Does
@@ -219,6 +223,7 @@ struct Tilemap {
 
     /// The first layer named `name`, or nullptr.
     [[nodiscard]] TilemapLayer* findLayer(std::string_view name) noexcept;
+    /// The first layer named `name`, for reading, or nullptr.
     [[nodiscard]] const TilemapLayer* findLayer(std::string_view name) const noexcept;
 };
 

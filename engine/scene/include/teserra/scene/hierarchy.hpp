@@ -21,12 +21,14 @@ namespace teserra::scene {
 /// The entity this one is attached to. Its Transform is relative to the parent's GlobalTransform. Set it
 /// with setParent() or as a component (also through commands); changing `entity` reparents.
 struct Parent {
+    /// The parent entity.
     ecs::Entity entity{};
 };
 
 /// The entities whose Parent is this one, in the order they were attached. Maintained by setParent(),
 /// removeParent() and the transform system; read it, do not write it.
 struct Children {
+    /// The children, in the order they were attached.
     std::vector<ecs::Entity> entities{};
 };
 
