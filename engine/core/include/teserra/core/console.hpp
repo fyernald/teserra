@@ -103,6 +103,7 @@ struct ConsoleUsage<std::tuple<Ts...>> {
 /// must outlive the console. Neither copyable nor movable: the built-in commands refer to it.
 class Console {
 public:
+    /// What a command runs: the words after its name, and its result.
     using Handler = std::function<ConsoleResult(std::span<const std::string> arguments)>;
 
     Console();
@@ -138,9 +139,12 @@ public:
     /// Adds a variable bound to `value`. Reading prints it; setting parses the word as its type. A number
     /// with a range is clamped to it.
     void addVariable(std::string name, std::string help, bool& value, ConsoleFlags flags = {});
+    /// Adds a variable bound to a text; setting it takes the word as it is.
     void addVariable(std::string name, std::string help, std::string& value, ConsoleFlags flags = {});
+    /// Adds a variable bound to a whole number, kept from `min` to `max`.
     void addVariable(std::string name, std::string help, i32& value, i32 min, i32 max,
                      ConsoleFlags flags = {});
+    /// Adds a variable bound to a number, kept from `min` to `max`.
     void addVariable(std::string name, std::string help, f32& value, f32 min, f32 max,
                      ConsoleFlags flags = {});
 
@@ -168,10 +172,12 @@ public:
 
     /// Whether commands and variables flagged as cheats run. Off by default.
     void setCheatsEnabled(bool enabled) noexcept { m_cheats = enabled; }
+    /// Whether cheats run now.
     [[nodiscard]] bool cheatsEnabled() const noexcept { return m_cheats; }
 
     /// Whether a command or a variable has this name.
     [[nodiscard]] bool has(std::string_view name) const;
+    /// How many commands and variables there are, the built-in ones included.
     [[nodiscard]] usize size() const noexcept { return m_entries.size(); }
     /// The help text of a command or variable, or empty.
     [[nodiscard]] std::string_view help(std::string_view name) const;

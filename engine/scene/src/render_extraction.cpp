@@ -112,7 +112,7 @@ bool chunkDrawsBefore(const TileGrid& grid, IVec2 a, IVec2 b) noexcept {
 }
 
 // Appends `part` of a chunk's mesh to `items`, or grows the last item when it is the part of the same mesh
-// just before it.
+// just before it, at the same depth.
 void pushChunkPart(std::vector<renderer::TilemapChunkDrawItem>& items,
                    const renderer::TilemapChunkDrawItem& part) {
     if (part.quadCount == 0) {
@@ -120,7 +120,8 @@ void pushChunkPart(std::vector<renderer::TilemapChunkDrawItem>& items,
     }
     if (!items.empty()) {
         renderer::TilemapChunkDrawItem& last = items.back();
-        if (last.vertexBuffer == part.vertexBuffer && last.firstQuad + last.quadCount == part.firstQuad) {
+        if (last.vertexBuffer == part.vertexBuffer && last.firstQuad + last.quadCount == part.firstQuad &&
+            last.sortDepth == part.sortDepth) {
             last.quadCount += part.quadCount;
             return;
         }
@@ -175,6 +176,53 @@ void emitChunks(std::vector<ExtractedChunk>& chunks, const TileGrid& grid, const
             }
         }
         begin = end;
+    }
+}
+
+// The rows of tiles of a chunk in draw order (tileDrawOrder()): runs of `order` whose boxes have the same
+// bottom edge, the first one highest up. The same in every chunk of a map.
+void tileRows(const Tilemap& map, std::span<const u16> order, std::vector<TileRun>& rows) {
+    rows.clear();
+    f32 bottom = 0.0F;
+    for (usize index = 0; index < order.size(); ++index) {
+        const f32 y = map.tileBox(chunkTileAt(order[index])).min.y;
+        if (rows.empty() || y != bottom) {
+            rows.push_back({.first = static_cast<u16>(index), .count = 0});
+            bottom = y;
+        }
+        ++rows.back().count;
+    }
+}
+
+// Puts the seen chunks of a y-sorted layer in the packet as draw items like `item`: one part per row of tiles
+// (`rows` of `order`), at the depth of the row's bottom edge in the world (ySortDepth()). The sprite pass
+// orders the parts of every chunk by depth, so the rows of neighboring chunks interleave by themselves.
+void emitYSortedChunks(std::span<const ExtractedChunk> chunks, const Tilemap& map, const Mat4& world,
+                       const Tileset& tileset, std::span<const u16> order, std::span<const TileRun> rows,
+                       const renderer::TilemapChunkDrawItem& item,
+                       std::vector<renderer::TilemapChunkDrawItem>& items) {
+    for (const ExtractedChunk& extracted : chunks) {
+        if (extracted.mesh == nullptr) {
+            continue;
+        }
+        const IVec2 origin = extracted.coord * kTilemapChunkSize;
+        u32 firstQuad = 0;
+        for (const TileRun& row : rows) {
+            const std::span<const u16> tiles = order.subspan(row.first, row.count);
+            const auto quads = static_cast<u32>(std::ranges::count_if(
+                tiles, [&](u16 index) { return tileset.contains(extracted.chunk->tiles[index]); }));
+            if (quads == 0) {
+                continue;
+            }
+            const Vec2 bottomLeft = map.tileBox(origin + chunkTileAt(tiles.front())).min;
+            renderer::TilemapChunkDrawItem part = item;
+            part.vertexBuffer = extracted.mesh->vertexBuffer;
+            part.firstQuad = firstQuad;
+            part.quadCount = quads;
+            part.sortDepth = ySortDepth((world * Vec4{bottomLeft, 0.0F, 1.0F}).y);
+            pushChunkPart(items, part);
+            firstQuad += quads;
+        }
     }
 }
 
@@ -257,6 +305,12 @@ void extractTilemaps(ecs::SystemContext& context, RenderExtraction& extraction, 
         const f64 seconds = context.resource<const Time>().elapsedSeconds();
         const u64 animatedTag = tag ^ tileset.animationPhase(seconds);
         const u64 owner = std::hash<ecs::Entity>{}(entity);
+        // The rows of a chunk, for the layers drawn by height.
+        std::array<u16, kChunkTiles> order{};
+        if (tilemap.ySortLayers != 0) {
+            order = tileDrawOrder(map);
+            tileRows(map, order, extraction.tileRows);
+        }
 
         for (u32 layerIndex = 0; layerIndex < map.layers.size(); ++layerIndex) {
             TilemapLayer& layer = map.layers[layerIndex];
@@ -264,15 +318,15 @@ void extractTilemaps(ecs::SystemContext& context, RenderExtraction& extraction, 
                 std::clamp<i32>(tilemap.layer + (static_cast<i32>(layerIndex) * tilemap.layerSpacing),
                                 std::numeric_limits<i16>::min(), std::numeric_limits<i16>::max()));
             // Back to front (chunkDrawsBefore()): the sprite pass keeps the order of a layer's chunks.
-            std::vector<ExtractedChunk>& order = extraction.chunkOrder;
-            order.clear();
+            std::vector<ExtractedChunk>& chunks = extraction.chunkOrder;
+            chunks.clear();
             layer.forEachChunk([&](IVec2 chunkCoord, const TilemapChunk& chunk) {
-                order.push_back({.coord = chunkCoord, .chunk = &chunk});
+                chunks.push_back({.coord = chunkCoord, .chunk = &chunk});
             });
-            std::ranges::sort(order, [&](const ExtractedChunk& a, const ExtractedChunk& b) {
+            std::ranges::sort(chunks, [&](const ExtractedChunk& a, const ExtractedChunk& b) {
                 return chunkDrawsBefore(map.grid, a.coord, b.coord);
             });
-            for (ExtractedChunk& extracted : order) {
+            for (ExtractedChunk& extracted : chunks) {
                 const IVec2 chunkCoord = extracted.coord;
                 const TilemapChunk& chunk = *extracted.chunk;
                 if (!seenByAnyView(chunkBounds(chunkCoord, map, global.matrix), extraction.viewBounds)) {
@@ -300,9 +354,15 @@ void extractTilemaps(ecs::SystemContext& context, RenderExtraction& extraction, 
                 }
                 extracted.mesh = mesh;
             }
-            emitChunks(order, map.grid, tileset,
-                       {.texture = textureHandle, .blend = tilemap.blend, .layer = drawLayer},
-                       extraction.packet.tilemapChunks);
+            const renderer::TilemapChunkDrawItem item{
+                .texture = textureHandle, .blend = tilemap.blend, .layer = drawLayer};
+            if (layerIndex < std::numeric_limits<u32>::digits &&
+                (tilemap.ySortLayers & (1U << layerIndex)) != 0) {
+                emitYSortedChunks(chunks, map, global.matrix, tileset, order, extraction.tileRows, item,
+                                  extraction.packet.tilemapChunks);
+            } else {
+                emitChunks(chunks, map.grid, tileset, item, extraction.packet.tilemapChunks);
+            }
         }
     }
 }
@@ -1049,6 +1109,7 @@ void renderExtractionSystem(ecs::SystemContext& context) {
             ++extraction.culledSprites;
             continue;
         }
+        const YSort* const ySort = context.tryGet<const YSort>(entity);
         extraction.packet.sprites.push_back({
             .world = world,
             .uv = sprite.uv,
@@ -1060,7 +1121,7 @@ void renderExtractionSystem(ecs::SystemContext& context) {
             .blend = sprite.blend,
             .material = sprite.material.isReady() ? &sprite.material.get() : nullptr,
             .layer = sprite.layer,
-            .sortDepth = sprite.sortDepth,
+            .sortDepth = ySort != nullptr ? ySortDepth(global.matrix[3].y + ySort->offset) : sprite.sortDepth,
             .emissive = sprite.emissive,
         });
     }

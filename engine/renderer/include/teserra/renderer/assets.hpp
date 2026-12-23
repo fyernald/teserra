@@ -183,4 +183,12 @@ inline constexpr u32 kFallbackCheckSize = 4;
 /// `device` must outlive the registry. Fails if a fallback cannot be created on the device.
 [[nodiscard]] Result<void> registerAssetLoaders(assets::AssetRegistry& registry, rhi::Device& device);
 
+/// The path whiteTexture() keeps its texture under.
+inline constexpr std::string_view kWhiteTexturePath = "engine://textures/white";
+
+/// A white texture of one texel, made on `device` the first time and kept in `registry` as
+/// kWhiteTexturePath: what a mesh, a line or a polygon in plain colors draws with, its vertex colors showing
+/// as they are.
+[[nodiscard]] assets::Asset<Texture> whiteTexture(assets::AssetRegistry& registry, rhi::Device& device);
+
 } // namespace teserra::renderer

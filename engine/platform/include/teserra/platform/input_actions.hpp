@@ -235,6 +235,15 @@ public:
     /// stick or trigger past the press threshold. Keyboard and mouse until something else happens.
     [[nodiscard]] InputDevice lastDevice() const noexcept { return m_lastDevice; }
 
+    /// The first source of button action `id` that `device` has: a key or a mouse button for KeyboardMouse,
+    /// a gamepad button or an axis half for Gamepad. Nothing if it has none for that device, or if the action
+    /// is not a button.
+    [[nodiscard]] std::optional<ActionSource> sourceFor(ActionId id, InputDevice device) const;
+    /// What to show the player for button action `id` in a prompt such as "Press Cross to jump" (#583): the
+    /// label of its first source for the device they used last (lastDevice()), on the kind of controller
+    /// the actions read (Input::gamepadKind()). Empty if the action has no source for that device.
+    [[nodiscard]] std::string prompt(ActionId id, const Input& input) const;
+
 private:
     struct Action {
         ActionDefinition definition;
@@ -254,6 +263,8 @@ private:
     [[nodiscard]] ActionId requireId(std::string_view name) const;
     [[nodiscard]] Action& at(ActionId id);
     [[nodiscard]] const Action& at(ActionId id) const;
+    // The gamepad that gamepad sources read this frame: the chosen one, or the first connected.
+    [[nodiscard]] std::optional<u32> activeGamepad(const Input& input) const noexcept;
 
     std::vector<Action> m_actions;
     std::optional<u32> m_gamepad;
@@ -265,7 +276,10 @@ private:
 /// Nothing if there was none.
 [[nodiscard]] std::optional<ActionSource> captureSource(const Input& input);
 
-/// A readable name of `source` for prompts and logs: "W", "Mouse Left", "South", "LeftX+".
+/// A readable name of `source` for logs and rebind lists: "W", "Mouse Left", "South", "LeftX+".
 [[nodiscard]] std::string describe(const ActionSource& source);
+/// What is printed on `source` for a player, on a controller of `kind` for a gamepad source: "W",
+/// "Mouse Left", "Cross", "RT", "Left Stick Up" (gamepadButtonLabel(), gamepadAxisLabel()).
+[[nodiscard]] std::string promptLabel(const ActionSource& source, GamepadKind kind);
 
 } // namespace teserra::platform
