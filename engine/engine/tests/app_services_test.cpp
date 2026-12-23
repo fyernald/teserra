@@ -275,8 +275,9 @@ TEST_CASE("App: the presence file is filled from the values the game sets and se
     CHECK(shown == std::vector<std::string>{"none", "0 goblins left", "12 goblins left", "12 goblins left",
                                             "12 goblins left"});
     REQUIRE(fake.presence().has_value());
-    CHECK(fake.presence()->state == "Level 1");
-    CHECK(fake.presence()->startSeconds.has_value());
+    const platform::Presence sent = fake.presence().value_or(platform::Presence{});
+    CHECK(sent.state == "Level 1");
+    CHECK(sent.startSeconds.has_value());
     CHECK(countOf(fake.calls(), "setPresence Level 1") == 2); // once at the start, once for the 12 goblins
 }
 
