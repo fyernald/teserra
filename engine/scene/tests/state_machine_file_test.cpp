@@ -3,13 +3,21 @@
 
 #include <teserra/scene/state_machine_file.hpp>
 
+#include <teserra/assets/asset_registry.hpp>
+#include <teserra/assets/mount_table.hpp>
 #include <teserra/ecs/events.hpp>
+#include <teserra/scene/prefab.hpp>
 #include <teserra/scene/scene.hpp>
+#include <teserra/scene/scene_file.hpp>
 #include <teserra/scene/time.hpp>
+#include <teserra/test/log_capture.hpp>
+#include <teserra/test/memory_file_system.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -167,4 +175,151 @@ TEST_CASE("NamedFunctions: a name finds its function, a second add replaces it, 
     CHECK(conditions.find("near") == &playerGone);
     CHECK(conditions.find("far") == nullptr);
     CHECK(conditions.size() == 1);
+}
+
+TEST_CASE("StateMachine::setDefinition: the machine goes on in the state of the same name, or starts over",
+          "[scene][state_machine][file]") {
+    Result<StateMachineDef> first = parseStateMachine(kGuard, registry());
+    REQUIRE(first.has_value());
+    gLog.clear();
+    gNear = true;
+    Scene scene{"guards"};
+    scene.systems()
+        .add(ecs::Phase::Update, "state_machines", stateMachineSystem)
+        .writes<StateMachine>()
+        .readsResource<Time>()
+        .sendsEvents<StateChanged>();
+    const ecs::Entity guard = scene.spawn();
+    scene.add<StateMachine>(guard, StateMachine{std::make_shared<StateMachineDef>(std::move(*first))});
+    scene.time().advance(0.1F, 0.02F);
+    scene.run(ecs::Phase::Update);
+    StateMachine& machine = scene.world().get<StateMachine>(guard);
+    REQUIRE(machine.stateName() == "Chase");
+
+    // The same states in another order: still in Chase, now state 0, with no callback.
+    Result<StateMachineDef> reordered = parseStateMachine(
+        R"({"version": 1, "states": [{"name": "Chase", "onUpdate": "follow"}, {"name": "Idle"}]})",
+        registry());
+    REQUIRE(reordered.has_value());
+    gLog.clear();
+    machine.setDefinition(std::make_shared<StateMachineDef>(std::move(*reordered)));
+    CHECK(machine.state() == 0);
+    CHECK(machine.stateName() == "Chase");
+    CHECK_FALSE(machine.hasRequest());
+    CHECK(gLog.empty());
+
+    // Without a Chase state: the first state at the next run, without the old onExit.
+    Result<StateMachineDef> other =
+        parseStateMachine(R"({"version": 1, "states": [{"name": "Sleep", "onEnter": "look"}]})", registry());
+    REQUIRE(other.has_value());
+    machine.setDefinition(std::make_shared<StateMachineDef>(std::move(*other)));
+    CHECK(machine.state() == kAnyState);
+    CHECK(machine.hasRequest());
+    scene.time().advance(0.1F, 0.02F);
+    scene.run(ecs::Phase::Update);
+    CHECK(machine.stateName() == "Sleep");
+    CHECK(gLog == std::vector<std::string>{"look"});
+}
+
+TEST_CASE("StateMachineSource: a file is read with the scene's functions, and again when it changes",
+          "[scene][state_machine][file][assets]") {
+    const test::LogCapture logs;
+    test::MemoryFileSystem files;
+    files.addTextFile("/game/guard.tfsm", std::string(kGuard));
+    assets::MountTable mounts{files};
+    REQUIRE(mounts.mount("assets", "/game"));
+    assets::AssetRegistry assets{{.mounts = &mounts}};
+    registerSceneAssetLoaders(assets);
+    const assets::Asset<StateMachineFile> file = assets.load<StateMachineFile>("assets://guard.tfsm");
+    REQUIRE(file.isLoaded());
+
+    gLog.clear();
+    gNear = false;
+    const StateMachineRegistry functions = registry();
+    Scene scene{"guards"};
+    scene.systems()
+        .add(ecs::Phase::Update, "state_machines", stateMachineSystem)
+        .writes<StateMachine>()
+        .readsResource<Time>()
+        .sendsEvents<StateChanged>();
+    const ecs::Entity guard = scene.spawn();
+    scene.add<StateMachine>(guard);
+    scene.add<StateMachineSource>(guard, StateMachineSource{.file = file});
+    const auto step = [&] {
+        scene.time().advance(0.1F, 0.02F);
+        scene.run(ecs::Phase::PreUpdate);
+        scene.run(ecs::Phase::Update);
+    };
+    const auto machine = [&]() -> const StateMachine& { return scene.world().get<StateMachine>(guard); };
+
+    // Without the game's functions the file waits.
+    step();
+    CHECK(machine().definition() == nullptr);
+
+    scene.world().resource<StateMachineFunctions>().registry = &functions;
+    step();
+    REQUIRE(machine().definition() != nullptr);
+    CHECK(machine().stateName() == "Idle");
+    gNear = true;
+    step();
+    CHECK(machine().stateName() == "Chase");
+    const std::shared_ptr<const StateMachineDef> first = machine().definition();
+
+    // The file changes: Chase still there, so the guard goes on chasing with the new definition.
+    files.addTextFile("/game/guard.tfsm",
+                      R"({"version": 1, "states": [{"name": "Idle"}, {"name": "Chase"}]})");
+    REQUIRE(assets.reload(file.id()).has_value());
+    step();
+    CHECK(machine().definition() != first);
+    CHECK(machine().stateName() == "Chase");
+
+    // Without a change nothing is read again; a file that does not read is logged and leaves the definition.
+    const std::shared_ptr<const StateMachineDef> second = machine().definition();
+    step();
+    CHECK(machine().definition() == second);
+    files.addTextFile("/game/guard.tfsm",
+                      R"({"version": 1, "states": [{"name": "Idle", "onEnter": "dance"}]})");
+    REQUIRE(assets.reload(file.id()).has_value());
+    step();
+    CHECK(machine().definition() == second);
+    CHECK(std::ranges::count_if(logs.records(), [](const test::CapturedLog& record) {
+              return record.level == LogLevel::Warn &&
+                     record.message.find("states[0].onEnter: there is no action 'dance'") !=
+                         std::string::npos;
+          }) == 1);
+
+    // A file that is not a state machine is refused by the loader, and the asset keeps its text.
+    files.addTextFile("/game/guard.tfsm", R"({"version": 1})");
+    CHECK_FALSE(assets.reload(file.id()).has_value());
+}
+
+TEST_CASE("StateMachineSource: saved in a scene file with its file's path, and a StateMachine with it",
+          "[scene][state_machine][file][scene_file]") {
+    test::MemoryFileSystem files;
+    files.addTextFile("/game/guard.tfsm", std::string(kGuard));
+    assets::MountTable mounts{files};
+    REQUIRE(mounts.mount("assets", "/game"));
+    assets::AssetRegistry assets{{.mounts = &mounts}};
+    registerSceneAssetLoaders(assets);
+    ecs::World world;
+    const ecs::Entity guard = world.create();
+    world.add<StateMachine>(guard);
+    world.add<StateMachineSource>(
+        guard,
+        StateMachineSource{.file = assets.load<StateMachineFile>("assets://guard.tfsm"), .read = true});
+
+    const Result<std::string> saved =
+        writeScene(world, SceneSchema::builtIn(), {.newId = [] { return u64{7}; }, .assets = &assets});
+    REQUIRE(saved.has_value());
+    CHECK(saved->find(R"("StateMachine": {})") != std::string::npos);
+    CHECK(saved->find(R"("file": "assets://guard.tfsm")") != std::string::npos);
+
+    ecs::World loaded;
+    const Result<SceneLoad> load = readScene(loaded, SceneSchema::builtIn(), *saved, {.assets = &assets});
+    REQUIRE(load.has_value());
+    REQUIRE(load->entities.size() == 1);
+    CHECK(loaded.has<StateMachine>(load->entities[0]));
+    const StateMachineSource& source = loaded.get<StateMachineSource>(load->entities[0]);
+    CHECK(source.file.id() == assets.load<StateMachineFile>("assets://guard.tfsm").id());
+    CHECK_FALSE(source.read); // the system reads it again
 }
