@@ -92,23 +92,6 @@ engine/platform/include/teserra/platform/replay.hpp: Member replay() const noexc
 engine/renderer/include/teserra/renderer/debug_draw.hpp: Member TESERRA_WITH_DEBUG_DRAW (macro definition) of file debug_draw.hpp is not documented.
 engine/scene/include/teserra/scene/accessibility.hpp: Compound teserra::scene::AccessibilitySettings is not documented.
 engine/scene/include/teserra/scene/accessibility.hpp: Member operator==(const AccessibilitySettings &, const AccessibilitySettings &)=default (friend) of struct teserra::scene::AccessibilitySettings is not documented.
-engine/scene/include/teserra/scene/animator.hpp: Compound teserra::scene::AnimatorTransition is not documented.
-engine/scene/include/teserra/scene/animator.hpp: Member consume (variable) of struct teserra::scene::AnimatorCondition is not documented.
-engine/scene/include/teserra/scene/animator.hpp: Member def (variable) of struct teserra::scene::Animator is not documented.
-engine/scene/include/teserra/scene/animator.hpp: Member entity (variable) of struct teserra::scene::AnimatorStateChanged is not documented.
-engine/scene/include/teserra/scene/animator.hpp: Member from (variable) of struct teserra::scene::AnimatorStateChanged is not documented.
-engine/scene/include/teserra/scene/animator.hpp: Member from (variable) of struct teserra::scene::AnimatorTransition is not documented.
-engine/scene/include/teserra/scene/animator.hpp: Member kAnimatorSystemName (variable) of namespace teserra::scene is not documented.
-engine/scene/include/teserra/scene/animator.hpp: Member op (variable) of struct teserra::scene::AnimatorCondition is not documented.
-engine/scene/include/teserra/scene/animator.hpp: Member options (variable) of struct teserra::scene::AnimatorTransition is not documented.
-engine/scene/include/teserra/scene/animator.hpp: Member parameter (variable) of struct teserra::scene::AnimatorCondition is not documented.
-engine/scene/include/teserra/scene/animator.hpp: Member stateCount() const noexcept (function) of class teserra::scene::AnimatorDef is not documented.
-engine/scene/include/teserra/scene/animator.hpp: Member stateName() const noexcept (function) of struct teserra::scene::Animator is not documented.
-engine/scene/include/teserra/scene/animator.hpp: Member states() const noexcept (function) of class teserra::scene::AnimatorDef is not documented.
-engine/scene/include/teserra/scene/animator.hpp: Member to (variable) of struct teserra::scene::AnimatorStateChanged is not documented.
-engine/scene/include/teserra/scene/animator.hpp: Member to (variable) of struct teserra::scene::AnimatorTransition is not documented.
-engine/scene/include/teserra/scene/animator.hpp: Member transitions() const noexcept (function) of class teserra::scene::AnimatorDef is not documented.
-engine/scene/include/teserra/scene/animator.hpp: Member value (variable) of struct teserra::scene::AnimatorCondition is not documented.
 engine/scene/include/teserra/scene/audio_components.hpp: Member bus (variable) of struct teserra::prelude::AudioSource is not documented.
 engine/scene/include/teserra/scene/audio_components.hpp: Member bus (variable) of struct teserra::scene::AudioSource is not documented.
 engine/scene/include/teserra/scene/audio_components.hpp: Member clip (variable) of struct teserra::prelude::AudioSource is not documented.
@@ -120,49 +103,6 @@ engine/scene/include/teserra/scene/audio_components.hpp: Member maxDistance (var
 engine/scene/include/teserra/scene/audio_components.hpp: Member voices (variable) of struct teserra::scene::AudioSourceVoices is not documented.
 engine/scene/include/teserra/scene/audio_components.hpp: Member volume (variable) of struct teserra::prelude::AudioSource is not documented.
 engine/scene/include/teserra/scene/audio_components.hpp: Member volume (variable) of struct teserra::scene::AudioSource is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member BehaviorTree(std::shared_ptr< const BehaviorTreeDef > def) (function) of class teserra::scene::BehaviorTree is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member Value (typedef) of class teserra::scene::Blackboard is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member action (variable) of struct teserra::scene::BtNode is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member blackboard (variable) of struct teserra::scene::BtContext is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member blackboard() const noexcept (function) of class teserra::scene::BehaviorTree is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member blackboard() noexcept (function) of class teserra::scene::BehaviorTree is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member childCount (variable) of struct teserra::scene::BtNode is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member children() const noexcept (function) of class teserra::scene::BehaviorTreeDef is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member clear() noexcept (function) of class teserra::scene::Blackboard is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member condition (variable) of struct teserra::scene::BtNode is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member cooldown(u32 child, f32 seconds) (function) of class teserra::scene::BehaviorTreeBuilder is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member definition() const noexcept (function) of class teserra::scene::BehaviorTree is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member deltaSeconds (variable) of struct teserra::scene::BtContext is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member entity (variable) of struct teserra::scene::BtContext is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member erase(u32 key) noexcept (function) of class teserra::scene::Blackboard is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member has(u32 key) const noexcept (function) of class teserra::scene::Blackboard is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member inverter(u32 child) (function) of class teserra::scene::BehaviorTreeBuilder is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member kBehaviorTreeSystemName (variable) of namespace teserra::scene is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member kMaxEntries (variable) of class teserra::scene::Blackboard is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member node (variable) of struct teserra::scene::BehaviorTreeBuilder::Scored is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member nodeCount() const noexcept (function) of class teserra::scene::BehaviorTreeDef is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member nodes() const noexcept (function) of class teserra::scene::BehaviorTreeDef is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member parallel(std::initializer_list< u32 > children, BtParallelPolicy policy=BtParallelPolicy::AllSucceed) (function) of class teserra::scene::BehaviorTreeBuilder is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member policy (variable) of struct teserra::scene::BtNode is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member reactiveSelector(std::initializer_list< u32 > children) (function) of class teserra::scene::BehaviorTreeBuilder is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member reactiveSequence(std::initializer_list< u32 > children) (function) of class teserra::scene::BehaviorTreeBuilder is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member score (variable) of struct teserra::scene::BehaviorTreeBuilder::Scored is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member scores() const noexcept (function) of class teserra::scene::BehaviorTreeDef is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member selector(std::initializer_list< u32 > children) (function) of class teserra::scene::BehaviorTreeBuilder is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member sequence(std::initializer_list< u32 > children) (function) of class teserra::scene::BehaviorTreeBuilder is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member size() const noexcept (function) of class teserra::scene::Blackboard is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member succeeded (variable) of struct teserra::scene::BtNodeMemory is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member system (variable) of struct teserra::scene::BtContext is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member type (variable) of struct teserra::scene::BtNode is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member utility(std::initializer_list< Scored > choices) (function) of class teserra::scene::BehaviorTreeBuilder is not documented.
-engine/scene/include/teserra/scene/behavior_tree.hpp: Member utility(std::span< const Scored > choices) (function) of class teserra::scene::BehaviorTreeBuilder is not documented.
-engine/scene/include/teserra/scene/behavior_tree_file.hpp: Member action(std::string_view name) const (function) of class teserra::scene::BehaviorRegistry is not documented.
-engine/scene/include/teserra/scene/behavior_tree_file.hpp: Member addAction(std::string name, BtAction function) (function) of class teserra::scene::BehaviorRegistry is not documented.
-engine/scene/include/teserra/scene/behavior_tree_file.hpp: Member addCondition(std::string name, BtCondition function) (function) of class teserra::scene::BehaviorRegistry is not documented.
-engine/scene/include/teserra/scene/behavior_tree_file.hpp: Member addScore(std::string name, BtScore function) (function) of class teserra::scene::BehaviorRegistry is not documented.
-engine/scene/include/teserra/scene/behavior_tree_file.hpp: Member condition(std::string_view name) const (function) of class teserra::scene::BehaviorRegistry is not documented.
-engine/scene/include/teserra/scene/behavior_tree_file.hpp: Member kBehaviorTreeFileVersion (variable) of namespace teserra::scene is not documented.
-engine/scene/include/teserra/scene/behavior_tree_file.hpp: Member score(std::string_view name) const (function) of class teserra::scene::BehaviorRegistry is not documented.
 engine/scene/include/teserra/scene/camera_blend.hpp: Member camera (variable) of struct teserra::scene::CameraBlendFinished is not documented.
 engine/scene/include/teserra/scene/camera_blend.hpp: Member ease (variable) of struct teserra::scene::CameraBlend is not documented.
 engine/scene/include/teserra/scene/camera_blend.hpp: Member finished (variable) of struct teserra::scene::CameraBlend is not documented.
@@ -262,38 +202,6 @@ engine/scene/include/teserra/scene/crowd_debug.hpp: Compound teserra::scene::Cro
 engine/scene/include/teserra/scene/crowd_debug.hpp: Member crowded (variable) of struct teserra::scene::CrowdDebugStyle is not documented.
 engine/scene/include/teserra/scene/crowd_debug.hpp: Member dense (variable) of struct teserra::scene::CrowdDebugStyle is not documented.
 engine/scene/include/teserra/scene/crowd_debug.hpp: Member z (variable) of struct teserra::scene::CrowdDebugStyle is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Compound teserra::scene::DialogueNode is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Compound teserra::scene::DialogueOption is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Compound teserra::scene::DialogueState::Choice is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Member DialogueRunner(std::shared_ptr< const DialogueDef > def) (function) of class teserra::scene::DialogueRunner is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Member Kind (enumeration) of struct teserra::scene::DialogueCondition is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Member Kind (enumeration) of struct teserra::scene::DialogueState is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Member Type (enumeration) of struct teserra::scene::DialogueNode is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Member add (variable) of struct teserra::scene::DialogueNode is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Member children (variable) of struct teserra::scene::DialogueCondition is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Member condition (variable) of struct teserra::scene::DialogueNode is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Member condition (variable) of struct teserra::scene::DialogueOption is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Member ended() const noexcept (function) of class teserra::scene::DialogueRunner is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Member evaluate(const Variables &variables) const (function) of struct teserra::scene::DialogueCondition is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Member id (variable) of struct teserra::scene::DialogueNode is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Member kDialogueEnd (variable) of namespace teserra::scene is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Member kDialogueFileVersion (variable) of namespace teserra::scene is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Member kind (variable) of struct teserra::scene::DialogueCondition is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Member kind (variable) of struct teserra::scene::DialogueState is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Member nodes() const noexcept (function) of class teserra::scene::DialogueDef is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Member op (variable) of struct teserra::scene::DialogueCondition is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Member options (variable) of struct teserra::scene::DialogueNode is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Member otherwise (variable) of struct teserra::scene::DialogueNode is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Member start() const noexcept (function) of class teserra::scene::DialogueDef is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Member state() const noexcept (function) of class teserra::scene::DialogueRunner is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Member text (variable) of struct teserra::scene::DialogueNode is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Member text (variable) of struct teserra::scene::DialogueOption is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Member text (variable) of struct teserra::scene::DialogueState is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Member text (variable) of struct teserra::scene::DialogueState::Choice is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Member type (variable) of struct teserra::scene::DialogueNode is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Member value (variable) of struct teserra::scene::DialogueCondition is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Member value (variable) of struct teserra::scene::DialogueNode is not documented.
-engine/scene/include/teserra/scene/dialogue.hpp: Member variable (variable) of struct teserra::scene::DialogueCondition is not documented.
 engine/scene/include/teserra/scene/flow_field.hpp: Member building() const noexcept (function) of class teserra::prelude::AsyncFlowField is not documented.
 engine/scene/include/teserra/scene/flow_field.hpp: Member building() const noexcept (function) of class teserra::scene::AsyncFlowField is not documented.
 engine/scene/include/teserra/scene/flow_field.hpp: Member cellSize() const noexcept (function) of class teserra::prelude::NavGrid is not documented.
@@ -458,28 +366,6 @@ engine/scene/include/teserra/scene/sprite_animation.hpp: Member mode (variable) 
 engine/scene/include/teserra/scene/sprite_animation.hpp: Member mode (variable) of struct teserra::scene::SpriteAnimation is not documented.
 engine/scene/include/teserra/scene/sprite_animation.hpp: Member playing (variable) of struct teserra::prelude::SpriteAnimation is not documented.
 engine/scene/include/teserra/scene/sprite_animation.hpp: Member playing (variable) of struct teserra::scene::SpriteAnimation is not documented.
-engine/scene/include/teserra/scene/state_machine.hpp: Compound teserra::scene::StateActions is not documented.
-engine/scene/include/teserra/scene/state_machine.hpp: Compound teserra::scene::StateMachineDef::State is not documented.
-engine/scene/include/teserra/scene/state_machine.hpp: Compound teserra::scene::StateMachineDef::Transition is not documented.
-engine/scene/include/teserra/scene/state_machine.hpp: Member StateMachine(std::shared_ptr< const StateMachineDef > def, u32 initial=0) noexcept (function) of class teserra::scene::StateMachine is not documented.
-engine/scene/include/teserra/scene/state_machine.hpp: Member actions (variable) of struct teserra::scene::StateMachineDef::State is not documented.
-engine/scene/include/teserra/scene/state_machine.hpp: Member entity (variable) of struct teserra::scene::StateChanged is not documented.
-engine/scene/include/teserra/scene/state_machine.hpp: Member entity (variable) of struct teserra::scene::StateContext is not documented.
-engine/scene/include/teserra/scene/state_machine.hpp: Member from (variable) of struct teserra::scene::StateChanged is not documented.
-engine/scene/include/teserra/scene/state_machine.hpp: Member from (variable) of struct teserra::scene::StateMachineDef::Transition is not documented.
-engine/scene/include/teserra/scene/state_machine.hpp: Member kStateMachineSystemName (variable) of namespace teserra::scene is not documented.
-engine/scene/include/teserra/scene/state_machine.hpp: Member machine (variable) of struct teserra::scene::StateContext is not documented.
-engine/scene/include/teserra/scene/state_machine.hpp: Member name (variable) of struct teserra::scene::StateMachineDef::State is not documented.
-engine/scene/include/teserra/scene/state_machine.hpp: Member onEnter (variable) of struct teserra::scene::StateActions is not documented.
-engine/scene/include/teserra/scene/state_machine.hpp: Member onExit (variable) of struct teserra::scene::StateActions is not documented.
-engine/scene/include/teserra/scene/state_machine.hpp: Member onUpdate (variable) of struct teserra::scene::StateActions is not documented.
-engine/scene/include/teserra/scene/state_machine.hpp: Member stateCount() const noexcept (function) of class teserra::scene::StateMachineDef is not documented.
-engine/scene/include/teserra/scene/state_machine.hpp: Member states() const noexcept (function) of class teserra::scene::StateMachineDef is not documented.
-engine/scene/include/teserra/scene/state_machine.hpp: Member system (variable) of struct teserra::scene::StateContext is not documented.
-engine/scene/include/teserra/scene/state_machine.hpp: Member to (variable) of struct teserra::scene::StateChanged is not documented.
-engine/scene/include/teserra/scene/state_machine.hpp: Member to (variable) of struct teserra::scene::StateMachineDef::Transition is not documented.
-engine/scene/include/teserra/scene/state_machine.hpp: Member transitions() const noexcept (function) of class teserra::scene::StateMachineDef is not documented.
-engine/scene/include/teserra/scene/state_machine.hpp: Member when (variable) of struct teserra::scene::StateMachineDef::Transition is not documented.
 engine/scene/include/teserra/scene/terrain.hpp: Compound teserra::scene::Terrain is not documented.
 engine/scene/include/teserra/scene/terrain.hpp: Member isBlob() const noexcept (function) of class teserra::scene::Terrain is not documented.
 engine/scene/include/teserra/scene/terrain.hpp: Member kBlobTileCount (variable) of namespace teserra::scene is not documented.
