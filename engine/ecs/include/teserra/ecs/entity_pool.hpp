@@ -31,9 +31,11 @@ enum class PoolExhausted : u8 {
     RecycleOldest,
 };
 
+/// The settings of an EntityPool.
 struct EntityPoolConfig {
     /// The number of entities, made when the pool is.
     usize size = 0;
+    /// What acquire() does when every entity is in use.
     PoolExhausted whenEmpty = PoolExhausted::Fail;
 };
 
@@ -51,6 +53,7 @@ public:
     /// Adds the components of a new pooled entity.
     using Builder = std::function<void(World&, Entity)>;
 
+    /// Makes the entities of the pool in `world`; see above.
     EntityPool(World& world, EntityPoolConfig config, const Builder& build);
 
     EntityPool(const EntityPool&) = delete;
