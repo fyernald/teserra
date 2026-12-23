@@ -19,6 +19,8 @@
 #include <teserra/scene/ui_contrast.hpp>
 #include <teserra/scene/ui_widgets.hpp>
 
+#include "markup_layout.hpp"
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -458,23 +460,20 @@ void reportMarkupErrors(RenderExtraction& extraction, std::string_view source) {
 
 // Lays `text` out in `font` and its fallbacks into extraction.textLayout (#690); extraction.fontChain says
 // which font drew each glyph. The characters no font has are reported once. A text with markup is laid out
-// without its tags, and extraction.textMarkup has its colors.
+// without its tags, and extraction.textMarkup has its runs.
 void layoutTextInChain(RenderExtraction& extraction, const renderer::Font& font, const Text& text) {
     if (text.markup) {
         parseMarkup(text.text, extraction.textMarkup);
         reportMarkupErrors(extraction, text.text);
     }
-    font.collectChain(extraction.fontChain);
-    extraction.fontDataChain.clear();
-    for (const renderer::Font* link : extraction.fontChain) {
-        extraction.fontDataChain.push_back(&link->data());
-    }
+    prepareTextLayout(font, text.markup ? &extraction.textMarkup : nullptr, extraction.fontChain,
+                      extraction.fontDataChain, extraction.textRuns);
     renderer::layoutText(extraction.fontDataChain, text.markup ? extraction.textMarkup.plain : text.text,
                          {.size = text.size,
                           .align = text.align,
                           .wrapWidth = text.wrapWidth,
                           .lineSpacing = text.lineSpacing},
-                         extraction.textLayout);
+                         extraction.textRuns, extraction.textLayout);
     for (const u32 codepoint : extraction.textLayout.missing) {
         font.reportMissingGlyph(codepoint);
     }

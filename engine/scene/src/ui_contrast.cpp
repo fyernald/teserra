@@ -37,17 +37,18 @@ bool hasInk(std::string_view text) noexcept {
     return text.find_first_not_of(" \n") != std::string_view::npos;
 }
 
-// Calls `use` with each color the text shows: its own, and with markup its own times each run's.
+// Calls `use` with each color the text shows and the size it shows it at: the text's own, and with markup its
+// own times each run's.
 template <typename Use>
 void forEachColor(const Text& text, MarkupResult& markup, const Use& use) {
     if (!text.markup) {
-        use(text.color);
+        use(text.color, text.size);
         return;
     }
     parseMarkup(text.text, markup);
     const std::string_view plain = markup.plain;
     u32 at = 0;
-    bool own = false; // some of the text has no color of its own
+    bool own = false; // some of the text is in no run
     for (const MarkupRun& run : markup.runs) {
         own = own || hasInk(plain.substr(at, run.begin - at));
         at = run.end;
@@ -55,11 +56,12 @@ void forEachColor(const Text& text, MarkupResult& markup, const Use& use) {
             use(Color{.r = text.color.r * run.color.r,
                       .g = text.color.g * run.color.g,
                       .b = text.color.b * run.color.b,
-                      .a = text.color.a * run.color.a});
+                      .a = text.color.a * run.color.a},
+                text.size * run.size);
         }
     }
     if (own || hasInk(plain.substr(at))) {
-        use(text.color);
+        use(text.color, text.size);
     }
 }
 
@@ -124,22 +126,22 @@ void collectContrastIssues(ecs::World& world, std::vector<ContrastIssue>& issues
             continue;
         }
         const Color background = backgroundOf(world, entity, options.minBackgroundAlpha, base);
-        const f32 required = text.size >= options.largeTextSize ? options.large : options.normal;
-        // One issue for a text: its color that stands out least.
-        ContrastIssue worst{.entity = entity,
-                            .ratio = required,
-                            .required = required,
-                            .background = background,
-                            .size = text.size};
-        forEachColor(text, markup, [&](Color color) {
+        // One issue for a text: its part that is furthest below what a part of its size needs.
+        ContrastIssue worst{.entity = entity, .background = background};
+        f32 worstShare = 1.0F; // of what it needs
+        forEachColor(text, markup, [&](Color color, f32 size) {
+            const f32 required = size >= options.largeTextSize ? options.large : options.normal;
             const Color foreground = compositeOver(color, background);
             const f32 ratio = contrastRatio(foreground, background);
-            if (color.a > 0.0F && ratio < worst.ratio) {
+            if (color.a > 0.0F && ratio < required && ratio / required < worstShare) {
+                worstShare = ratio / required;
                 worst.ratio = ratio;
+                worst.required = required;
                 worst.text = foreground;
+                worst.size = size;
             }
         });
-        if (worst.ratio < required) {
+        if (worstShare < 1.0F) {
             issues.push_back(worst);
         }
     }

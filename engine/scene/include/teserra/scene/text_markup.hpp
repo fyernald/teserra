@@ -1,25 +1,29 @@
 #pragma once
 
-// The markup of a Text (ADR-0045, #923): tags in square brackets color a part of one string. Text::markup
-// switches it on for a text; nothing else has to be called:
+// The markup of a Text (ADR-0045, #923, #936): tags in square brackets give a part of one string a color, a
+// size, or bold or italic letters. Text::markup switches it on for a text; nothing else has to be called:
 //
 //   level.add<Text>(line, Text{.text = "The [color=gold]Lantern[/color] is out.", .markup = true});
 //
 //   [color=#rrggbb] ... [/color]      an sRGB color, as a paint program shows it
 //   [color=#rrggbbaa] ... [/color]    with an alpha
 //   [color=red] ... [/color]          a name: white, black, gray, red, orange, yellow, gold, green, cyan,
-//   blue,
-//                                     purple, pink or brown, as CSS defines them
+//                                     blue, purple, pink or brown, as CSS defines them
+//   [size=1.5] ... [/size]            this many times as large as Text::size, from 0.1 to 10
+//   [b] ... [/b]                      the font's bold variant (Font::setVariants())
+//   [i] ... [/i]                      its italic variant; inside [b], the bold italic one
 //   [[                                the character [
 //
-// Colors nest, and the innermost one counts. It multiplies Text::color, so a white text shows it as written.
-// A tag left open ends with the text. A tag that is not known or not valid shows as written, so a typo is
-// seen, and is logged once.
+// Tags nest, up to 32 deep, and close in the reverse order. The innermost color and the innermost size count.
+// A color multiplies Text::color, so a white text shows it as written. A font without the variant draws its
+// regular letters. A tag left open ends with the text. A tag that is not known or not valid, or that closes
+// another tag than the last one opened, shows as written, so a typo is seen, and is logged once.
 //
 // Leave Text::markup off for what a player typed: the player could write tags.
 
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
+#include <teserra/renderer/font.hpp>
 
 #include <string>
 #include <string_view>
@@ -27,14 +31,18 @@
 
 namespace teserra::scene {
 
-/// A part of a text with a color of its own.
+/// A part of a text inside a tag.
 struct MarkupRun {
     /// Its first byte in MarkupResult::plain.
     u32 begin = 0;
     /// The byte after its last one.
     u32 end = 0;
-    /// The color, in linear values.
-    Color color{};
+    /// The color, in linear values; white without a color tag.
+    Color color{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    /// How many times as large as the text it is.
+    f32 size = 1.0F;
+    /// Bold, italic, both or neither.
+    renderer::FontStyle style = renderer::FontStyle::Regular;
 };
 
 /// A part of a marked-up string that looks like a tag and is not one.
@@ -49,15 +57,16 @@ struct MarkupError {
 struct MarkupResult {
     /// The text that shows: the source without its tags.
     std::string plain;
-    /// The parts of `plain` with a color, in order and without overlaps; what is between them has none.
+    /// The parts of `plain` inside tags, in order and without overlaps; what is between them is as the Text
+    /// is.
     std::vector<MarkupRun> runs;
     /// The tags that are not known or not valid, which show as written.
     std::vector<MarkupError> errors;
-    /// Scratch memory of parseMarkup(), reused: the colors of the open tags.
-    std::vector<Color> open;
+    /// Scratch memory of parseMarkup(), reused: what a run looks like inside each open tag.
+    std::vector<MarkupRun> open;
 };
 
-/// Splits `source` into the text that shows and its colored runs, into `out`, whose memory is reused.
+/// Splits `source` into the text that shows and its runs, into `out`, whose memory is reused.
 void parseMarkup(std::string_view source, MarkupResult& out);
 
 } // namespace teserra::scene

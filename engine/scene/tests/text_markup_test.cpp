@@ -1,6 +1,6 @@
-// The markup of a Text (ADR-0045, #923): tags give the plain string and its colored runs, a tag that is not
-// one shows as written, and the drawn glyphs, the typing, the fitted rect and the contrast rules follow the
-// runs.
+// The markup of a Text (ADR-0045, #923, #936): tags give the plain string and its runs of a color, size or
+// style, a tag that is not one shows as written, and the drawn glyphs, the typing, the fitted rect and the
+// contrast rules follow the runs.
 
 #include <teserra/scene/text_markup.hpp>
 
@@ -57,12 +57,12 @@ std::vector<std::string> pieces(const MarkupResult& result) {
 }
 
 // Glyphs of A to Z and the brackets, 0.5 em wide, advance 0.6, and a space of 0.3.
-renderer::FontData monoFont() {
+renderer::FontData monoFont(f32 advance = 0.6F) {
     renderer::FontData font;
     font.metrics = {.ascender = 0.8F, .descender = -0.2F, .lineHeight = 1.25F};
     for (const char c : std::string_view("ABCDEFGHIJKLMNOPQRSTUVWXYZ[]=/abcdefghijklmnopqrstuvwxyz?")) {
         font.glyphs.push_back({.codepoint = static_cast<u8>(c),
-                               .advance = 0.6F,
+                               .advance = advance,
                                .planeMin = {0.05F, 0.0F},
                                .planeMax = {0.55F, 0.7F},
                                .uv = {.min = {0.0F, 0.0F}, .max = {0.03F, 1.0F}}});
@@ -76,13 +76,16 @@ renderer::FontData monoFont() {
 
 struct Fixture {
     Fixture() {
-        font = registry.load<renderer::Font>("test://mono.tfont", [&] {
-            return renderer::Font::create(registry, *device, monoFont(), "test://mono.tfont");
-        });
+        font = loadFont("test://mono.tfont", 0.6F);
         const ecs::Entity camera = level.spawn();
         level.add<Transform>(camera);
         level.add<Camera>(camera, Camera{.projection = Orthographic{.height = 10.0F}});
         level.world().resource<UiScreen>() = {.outputSize = {200, 100}, .windowSize = {200, 100}};
+    }
+
+    assets::Asset<renderer::Font> loadFont(const std::string& path, f32 advance) {
+        return registry.load<renderer::Font>(
+            path, [&] { return renderer::Font::create(registry, *device, monoFont(advance), path); });
     }
 
     ecs::Entity addText(Text text) {
@@ -371,4 +374,119 @@ TEST_CASE("TypedText: the pause after punctuation counts through a tag", "[scene
     CHECK(step(0.25F) == "A.");
     CHECK(step(0.5F) == "A."); // waits a second after the full stop
     CHECK(step(0.6F) == "A.B");
+}
+
+TEST_CASE("parseMarkup: sizes and styles nest with colors", "[scene][text][markup]") {
+    using renderer::FontStyle;
+    const MarkupResult result =
+        parsed("a[size=1.5]b[color=red]c[b]d[i]e[/i][/b][/color]f[size=0.5]g[/size][/size][i]h");
+    CHECK(result.plain == "abcdefgh");
+    CHECK(result.errors.empty());
+    REQUIRE(pieces(result) == std::vector<std::string>{"b", "c", "d", "e", "f", "g", "h"});
+    const std::vector<MarkupRun>& runs = result.runs;
+    CHECK(runs[0].size == 1.5F);
+    CHECK(runs[0].color == kWhite);
+    CHECK(runs[0].style == FontStyle::Regular);
+    CHECK(runs[1].size == 1.5F);
+    CHECK(runs[1].color == kRed);
+    CHECK(runs[2].style == FontStyle::Bold);
+    CHECK(runs[3].style == FontStyle::BoldItalic);
+    CHECK(runs[3].color == kRed);
+    CHECK(runs[3].size == 1.5F);
+    CHECK(runs[4].color == kWhite);
+    CHECK(runs[5].size == 0.5F); // of the text, not of the tag around it
+    CHECK(runs[6].style == FontStyle::Italic);
+    CHECK(runs[6].size == 1.0F);
+}
+
+TEST_CASE("parseMarkup: a size out of range and a tag closed out of order show as written",
+          "[scene][text][markup]") {
+    for (const std::string_view tag :
+         {"[size=0]", "[size=-1]", "[size=0.05]", "[size=11]", "[size=nan]", "[size=inf]", "[size=2x]",
+          "[size=]", "[size]", "[/b]", "[b=1]", "[B]"}) {
+        CAPTURE(tag);
+        const MarkupResult result = parsed(tag);
+        CHECK(result.plain == tag);
+        CHECK(result.errors.size() == 1);
+    }
+    CHECK(parsed("[size=0.1]a[/size][size=10]b").runs.size() == 2);
+
+    const MarkupResult crossed = parsed("[b]a[color=red]b[/b]c[/color]d");
+    CHECK(crossed.plain == "ab[/b]cd");
+    CHECK(crossed.errors.size() == 1);
+    CHECK(pieces(crossed) == std::vector<std::string>{"a", "b[/b]c", "d"});
+}
+
+TEST_CASE("parseMarkup: tags nest 32 deep, and one more shows as written", "[scene][text][markup]") {
+    std::string source;
+    for (int i = 0; i < 33; ++i) {
+        source += "[i]";
+    }
+    const MarkupResult result = parsed(source + "a");
+    CHECK(result.plain == "[i]a");
+    CHECK(result.errors.size() == 1);
+}
+
+TEST_CASE("Text: bold and italic draw with the font's variants, or with the font itself",
+          "[scene][text][markup]") {
+    Fixture fixture;
+    const assets::Asset<renderer::Font> bold = fixture.loadFont("test://bold.tfont", 0.8F);
+    const assets::Asset<renderer::Font> italic = fixture.loadFont("test://italic.tfont", 0.7F);
+    fixture.addText({.text = "A[b]B[i]C[/i][/b][i]D[/i][b]E", .markup = true});
+    const auto materials = [&] {
+        std::vector<const renderer::MaterialInstance*> out;
+        for (const renderer::SpriteDrawItem& sprite : fixture.extract().packet.sprites) {
+            out.push_back(sprite.material);
+        }
+        return out;
+    };
+    using Materials = std::vector<const renderer::MaterialInstance*>;
+    const renderer::MaterialInstance* const plain = &fixture.font.get().material();
+    const renderer::MaterialInstance* const heavy = &bold.get().material();
+    const renderer::MaterialInstance* const slanted = &italic.get().material();
+    CHECK(materials() == Materials(5, plain));
+    fixture.font.edit().setVariants({.bold = bold, .italic = italic});
+    CHECK(materials() == Materials{plain, heavy, heavy, slanted, heavy}); // no bold italic: the bold one
+    fixture.font.edit().setVariants({.italic = italic, .boldItalic = bold});
+    CHECK(materials() == Materials{plain, plain, heavy, slanted, plain});
+
+    static_cast<void>(fixture.extract());
+    const test::AllocationCounter counter;
+    static_cast<void>(fixture.extract());
+    CHECK(counter.count() == 0);
+}
+
+TEST_CASE("UiTextFit: sizes and bold letters count for the rect", "[scene][text][markup][ui]") {
+    Fixture fixture;
+    fixture.font.edit().setVariants(
+        {.bold = fixture.loadFont("test://bold.tfont", 0.8F), .italic = {}, .boldItalic = {}});
+    const ecs::Entity label =
+        fixture.addUiText({.text = "A[size=2]B[/size][b]C", .size = 10.0F, .markup = true});
+    fixture.level.add<UiTextFit>(label);
+    fixture.level.run(ecs::Phase::PostUpdate);
+    fixture.level.run(ecs::Phase::PostUpdate);
+    const Vec2 size = fixture.level.world().get<UiRect>(label).size;
+    CHECK(size.x == Approx(6.0F + 12.0F + 8.0F));
+    CHECK(size.y == Approx(25.0F)); // a line of size 2
+}
+
+TEST_CASE("collectContrastIssues: a part of a text needs what its own size needs",
+          "[scene][text][markup][ui_contrast]") {
+    Fixture fixture;
+    // About 3.6 : 1 on black: enough for large text and not for normal text.
+    constexpr Color kDim{.r = 0.13F, .g = 0.13F, .b = 0.13F, .a = 1.0F};
+    const auto issuesOf = [&](std::string text) {
+        const ecs::Entity entity =
+            fixture.addUiText({.text = std::move(text), .size = 16.0F, .color = kDim, .markup = true});
+        std::vector<ContrastIssue> issues;
+        collectContrastIssues(fixture.level.world(), issues,
+                              Color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F});
+        fixture.level.world().destroy(entity);
+        return issues;
+    };
+    CHECK(issuesOf("[size=2]AB").empty());
+    const std::vector<ContrastIssue> issues = issuesOf("[size=2]AB[/size]C");
+    REQUIRE(issues.size() == 1);
+    CHECK(issues[0].size == 16.0F);
+    CHECK(issues[0].required == kContrastAA);
 }

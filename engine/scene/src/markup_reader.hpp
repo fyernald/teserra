@@ -6,24 +6,37 @@
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
 
+#include <array>
 #include <string_view>
 
 namespace teserra::scene {
+
+/// The tags there are.
+enum class MarkupTag : u8 {
+    Color,
+    Size,
+    Bold,
+    Italic,
+};
 
 /// A tag, or one character that shows.
 struct MarkupPiece {
     enum class Kind : u8 {
         Character,
-        ColorOpen,
-        ColorClose,
+        Open,
+        Close,
     };
     Kind kind = Kind::Character;
     /// The bytes that show; empty for a tag.
     std::string_view shown;
     /// The character's code point; 0 for a tag.
     u32 codepoint = 0;
-    /// The color of a ColorOpen, in linear values.
+    /// Which tag an Open or a Close is.
+    MarkupTag tag = MarkupTag::Color;
+    /// The color of an Open of Color, in linear values.
     Color color{};
+    /// The size of an Open of Size.
+    f32 size = 1.0F;
     /// The whole tag, when this character is the '[' of one that is not known or not valid.
     std::string_view invalidTag;
 };
@@ -40,10 +53,17 @@ public:
     [[nodiscard]] usize position() const noexcept { return m_position; }
 
 private:
+    // Tags deeper than this are not valid: the reader allocates nothing, and is copied to look ahead.
+    static constexpr usize kMaxDepth = 32;
+
+    // Reads `tag`, what is between the brackets, into `piece`; false when it is not valid here.
+    bool readTag(std::string_view tag, MarkupPiece& piece) noexcept;
+
     std::string_view m_source;
     usize m_position = 0;
-    // Colors open now: a closing tag without one is not valid.
-    u32 m_open = 0;
+    // The tags open now: only the last one can close.
+    std::array<MarkupTag, kMaxDepth> m_open{};
+    usize m_depth = 0;
 };
 
 } // namespace teserra::scene
