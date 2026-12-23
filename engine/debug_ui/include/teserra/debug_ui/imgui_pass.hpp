@@ -25,8 +25,11 @@ namespace teserra::debugui {
 
 /// What the pass drew in its last execute().
 struct ImGuiPassStats {
+    /// The draw calls.
     u32 drawCalls = 0;
+    /// The vertices drawn.
     u32 vertices = 0;
+    /// The indices drawn.
     u32 indices = 0;
     /// Textures the pass created for ImGui and has alive (its font atlas, mostly).
     u32 textures = 0;
@@ -38,6 +41,7 @@ struct ImGuiPassStats {
 /// asks; other textures (textureId()) get a bind group on first use, dropped when unused for a few frames.
 class ImGuiPass final : public renderer::RenderPass {
 public:
+    /// Creates the pass's pipeline and buffers on `device`. Fails if a GPU object cannot be made.
     [[nodiscard]] static Result<std::unique_ptr<ImGuiPass>> create(rhi::Device& device);
     /// Destroys the textures it created and its GPU objects.
     ~ImGuiPass() override;
@@ -55,6 +59,7 @@ public:
     void declare(renderer::PassBuilder& builder) override;
     void execute(renderer::PassContext& context, rhi::CommandList& commands) override;
 
+    /// What the pass drew in its last execute().
     [[nodiscard]] const ImGuiPassStats& stats() const noexcept { return m_stats; }
 
 private:

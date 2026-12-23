@@ -28,16 +28,21 @@ namespace teserra::debugui {
 
 /// One row of the zone table: every zone of a frame with one name, on any thread.
 struct ZoneStats {
+    /// The zone's name in the profiler's name table (Profiler::name()).
     u32 name = 0;
     /// The zones with this name; on the GPU lane they are counted separately (`gpu`).
     u32 calls = 0;
+    /// The time of all the zones with this name together, in nanoseconds.
     u64 totalNs = 0;
     /// The total minus the time of the zones nested directly inside (summed per name), so a parent such as
     /// "Render" shows only what it spends itself.
     u64 selfNs = 0;
+    /// The longest of the zones with this name, in nanoseconds.
     u64 maxNs = 0;
+    /// Whether the zones are GPU zones.
     bool gpu = false;
 
+    /// The average time of a zone, in nanoseconds; 0 without calls.
     [[nodiscard]] u64 averageNs() const noexcept { return calls != 0 ? totalNs / calls : 0; }
 };
 
@@ -55,9 +60,11 @@ enum class ZoneSort : u8 {
 struct FrameStats {
     /// The frames in the history; the other fields are 0 when there are none.
     u32 frames = 0;
+    /// The average frame time, in nanoseconds.
     u64 averageNs = 0;
     /// The 99th percentile (nearest rank): 99 in 100 frames took no longer.
     u64 p99Ns = 0;
+    /// The longest frame time, in nanoseconds.
     u64 worstNs = 0;
 
     /// Frames per second at the average frame time, or 0 without frames.

@@ -38,51 +38,6 @@ engine/core/include/teserra/core/profile.hpp: Member TESERRA_PROFILE_VSYNC_WAIT(
 engine/core/include/teserra/core/result.hpp: Member TESERRA_DETAIL_CONCAT(a, b) (macro definition) of file result.hpp is not documented.
 engine/core/include/teserra/core/result.hpp: Member TESERRA_DETAIL_CONCAT_IMPL(a, b) (macro definition) of file result.hpp is not documented.
 engine/core/include/teserra/core/result.hpp: Member TESERRA_DETAIL_TRY_RESULT (macro definition) of file result.hpp is not documented.
-engine/debug_ui/include/teserra/debug_ui/asset_list.hpp: Member path (variable) of struct teserra::debugui::AssetRow is not documented.
-engine/debug_ui/include/teserra/debug_ui/asset_list.hpp: Member references (variable) of struct teserra::debugui::AssetRow is not documented.
-engine/debug_ui/include/teserra/debug_ui/asset_list.hpp: Member state (variable) of struct teserra::debugui::AssetRow is not documented.
-engine/debug_ui/include/teserra/debug_ui/asset_list.hpp: Member typeName (variable) of struct teserra::debugui::AssetRow is not documented.
-engine/debug_ui/include/teserra/debug_ui/console_window.hpp: Member clear() noexcept (function) of class teserra::debugui::ConsoleWindow is not documented.
-engine/debug_ui/include/teserra/debug_ui/console_window.hpp: Member history() noexcept (function) of class teserra::debugui::ConsoleWindow is not documented.
-engine/debug_ui/include/teserra/debug_ui/console_window.hpp: Member kCapacity (variable) of class teserra::debugui::ConsoleHistory is not documented.
-engine/debug_ui/include/teserra/debug_ui/console_window.hpp: Member kMaxLines (variable) of class teserra::debugui::ConsoleWindow is not documented.
-engine/debug_ui/include/teserra/debug_ui/console_window.hpp: Member lines() const noexcept (function) of class teserra::debugui::ConsoleHistory is not documented.
-engine/debug_ui/include/teserra/debug_ui/console_window.hpp: Member lines() const noexcept (function) of class teserra::debugui::ConsoleWindow is not documented.
-engine/debug_ui/include/teserra/debug_ui/console_window.hpp: Member text (variable) of struct teserra::debugui::ConsoleLine is not documented.
-engine/debug_ui/include/teserra/debug_ui/debug_ui.hpp: Member create(const DebugUiConfig &config={}) (function) of class teserra::debugui::DebugUi is not documented.
-engine/debug_ui/include/teserra/debug_ui/debug_ui.hpp: Member name (variable) of struct teserra::debugui::DebugWindow is not documented.
-engine/debug_ui/include/teserra/debug_ui/debug_ui.hpp: Member open (variable) of struct teserra::debugui::DebugWindow is not documented.
-engine/debug_ui/include/teserra/debug_ui/debug_ui.hpp: Member wantsKeyboard() const noexcept (function) of class teserra::debugui::DebugUi is not documented.
-engine/debug_ui/include/teserra/debug_ui/entity_inspector.hpp: Member selectedEntity() const noexcept (function) of class teserra::debugui::EntityInspector is not documented.
-engine/debug_ui/include/teserra/debug_ui/entity_inspector.hpp: Member selectedScene() const noexcept (function) of class teserra::debugui::EntityInspector is not documented.
-engine/debug_ui/include/teserra/debug_ui/imgui_pass.hpp: Member create(rhi::Device &device) (function) of class teserra::debugui::ImGuiPass is not documented.
-engine/debug_ui/include/teserra/debug_ui/imgui_pass.hpp: Member drawCalls (variable) of struct teserra::debugui::ImGuiPassStats is not documented.
-engine/debug_ui/include/teserra/debug_ui/imgui_pass.hpp: Member indices (variable) of struct teserra::debugui::ImGuiPassStats is not documented.
-engine/debug_ui/include/teserra/debug_ui/imgui_pass.hpp: Member stats() const noexcept (function) of class teserra::debugui::ImGuiPass is not documented.
-engine/debug_ui/include/teserra/debug_ui/imgui_pass.hpp: Member vertices (variable) of struct teserra::debugui::ImGuiPassStats is not documented.
-engine/debug_ui/include/teserra/debug_ui/input_window.hpp: Member down (variable) of struct teserra::debugui::ActionRow is not documented.
-engine/debug_ui/include/teserra/debug_ui/input_window.hpp: Member name (variable) of struct teserra::debugui::ActionRow is not documented.
-engine/debug_ui/include/teserra/debug_ui/input_window.hpp: Member vector (variable) of struct teserra::debugui::ActionRow is not documented.
-engine/debug_ui/include/teserra/debug_ui/jobs_window.hpp: Member seconds (variable) of struct teserra::debugui::JobsSnapshot is not documented.
-engine/debug_ui/include/teserra/debug_ui/jobs_window.hpp: Member stats (variable) of struct teserra::debugui::JobsSnapshot is not documented.
-engine/debug_ui/include/teserra/debug_ui/jobs_window.hpp: Member workers (variable) of struct teserra::debugui::JobsSnapshot is not documented.
-engine/debug_ui/include/teserra/debug_ui/log_console.hpp: Member LogBuffer(usize capacity) (function) of class teserra::debugui::LogBuffer is not documented.
-engine/debug_ui/include/teserra/debug_ui/log_console.hpp: Member LogConsole(usize capacity=kDefaultCapacity) (function) of class teserra::debugui::LogConsole is not documented.
-engine/debug_ui/include/teserra/debug_ui/log_console.hpp: Member capacity() const noexcept (function) of class teserra::debugui::LogBuffer is not documented.
-engine/debug_ui/include/teserra/debug_ui/log_console.hpp: Member category (variable) of struct teserra::debugui::LogEntry is not documented.
-engine/debug_ui/include/teserra/debug_ui/log_console.hpp: Member filter() noexcept (function) of class teserra::debugui::LogConsole is not documented.
-engine/debug_ui/include/teserra/debug_ui/log_console.hpp: Member kDefaultCapacity (variable) of class teserra::debugui::LogConsole is not documented.
-engine/debug_ui/include/teserra/debug_ui/log_console.hpp: Member level (variable) of struct teserra::debugui::LogEntry is not documented.
-engine/debug_ui/include/teserra/debug_ui/log_console.hpp: Member message (variable) of struct teserra::debugui::LogEntry is not documented.
-engine/debug_ui/include/teserra/debug_ui/log_console.hpp: Member passes(const LogEntry &entry) const (function) of struct teserra::debugui::LogFilter is not documented.
-engine/debug_ui/include/teserra/debug_ui/log_console.hpp: Member push(const log::LogRecord &record) (function) of class teserra::debugui::LogBuffer is not documented.
-engine/debug_ui/include/teserra/debug_ui/profiler_window.hpp: Member averageNs (variable) of struct teserra::debugui::FrameStats is not documented.
-engine/debug_ui/include/teserra/debug_ui/profiler_window.hpp: Member averageNs() const noexcept (function) of struct teserra::debugui::ZoneStats is not documented.
-engine/debug_ui/include/teserra/debug_ui/profiler_window.hpp: Member gpu (variable) of struct teserra::debugui::ZoneStats is not documented.
-engine/debug_ui/include/teserra/debug_ui/profiler_window.hpp: Member maxNs (variable) of struct teserra::debugui::ZoneStats is not documented.
-engine/debug_ui/include/teserra/debug_ui/profiler_window.hpp: Member name (variable) of struct teserra::debugui::ZoneStats is not documented.
-engine/debug_ui/include/teserra/debug_ui/profiler_window.hpp: Member totalNs (variable) of struct teserra::debugui::ZoneStats is not documented.
-engine/debug_ui/include/teserra/debug_ui/profiler_window.hpp: Member worstNs (variable) of struct teserra::debugui::FrameStats is not documented.
 engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_ENUM_VALUE(Type, value) (macro definition) of file component_meta.hpp is not documented.
 engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_EXPAND(...) (macro definition) of file component_meta.hpp is not documented.
 engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FIELD(Type, member) (macro definition) of file component_meta.hpp is not documented.
@@ -120,44 +75,6 @@ engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EAC
 engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_8(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
 engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_FOR_EACH_9(M, T, x,...) (macro definition) of file component_meta.hpp is not documented.
 engine/ecs/include/teserra/ecs/component_meta.hpp: Member TESERRA_DETAIL_PICK(_1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14, _15, _16, _17, _18, _19, _20, _21, _22, _23, _24, _25, _26, _27, _28, _29, _30, _31, _32, NAME,...) (macro definition) of file component_meta.hpp is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member actions() const noexcept (function) of class teserra::engine::App is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member actions() const noexcept (function) of class teserra::prelude::App is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member argc (variable) of struct teserra::engine::CommandLine is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member args (variable) of struct teserra::engine::AppConfig is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member args (variable) of struct teserra::prelude::AppConfig is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member argv (variable) of struct teserra::engine::CommandLine is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member audio (variable) of struct teserra::engine::AppConfig is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member audio (variable) of struct teserra::prelude::AppConfig is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member channels (variable) of struct teserra::engine::AudioSettings is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member debugUi (variable) of struct teserra::engine::AppConfig is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member debugUi (variable) of struct teserra::prelude::AppConfig is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member fixedStep() const noexcept (function) of class teserra::engine::App is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member fixedStep() const noexcept (function) of class teserra::prelude::App is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member frameTimer() const noexcept (function) of class teserra::engine::App is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member frameTimer() const noexcept (function) of class teserra::prelude::App is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member hotReload (variable) of struct teserra::engine::AppConfig is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member hotReload (variable) of struct teserra::prelude::AppConfig is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member input() const noexcept (function) of class teserra::engine::App is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member input() const noexcept (function) of class teserra::prelude::App is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member interval (variable) of struct teserra::engine::HotReloadSettings is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member isInitialized() const noexcept (function) of class teserra::engine::App is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member isInitialized() const noexcept (function) of class teserra::prelude::App is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member isQuitting() const noexcept (function) of class teserra::engine::App is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member isQuitting() const noexcept (function) of class teserra::prelude::App is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member resizable (variable) of struct teserra::engine::AppConfig is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member resizable (variable) of struct teserra::prelude::AppConfig is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member scenes() const noexcept (function) of class teserra::engine::App is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member scenes() const noexcept (function) of class teserra::prelude::App is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member scheme (variable) of struct teserra::engine::AssetMount is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member title (variable) of struct teserra::engine::AppConfig is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member title (variable) of struct teserra::prelude::AppConfig is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member window() (function) of class teserra::engine::App is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member window() (function) of class teserra::prelude::App is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member windowVisible (variable) of struct teserra::engine::AppConfig is not documented.
-engine/engine/include/teserra/engine/app.hpp: Member windowVisible (variable) of struct teserra::prelude::AppConfig is not documented.
-engine/engine/include/teserra/engine/display_settings.hpp: Member mode (variable) of struct teserra::engine::DisplaySettings is not documented.
-engine/engine/include/teserra/engine/display_settings.hpp: Member operator==(const DisplaySettings &, const DisplaySettings &)=default (friend) of struct teserra::engine::DisplaySettings is not documented.
-engine/engine/include/teserra/engine/display_settings.hpp: Member settings (variable) of struct teserra::engine::DisplaySettingsRead is not documented.
 engine/platform/include/teserra/platform/replay.hpp: Compound teserra::platform::Replay is not documented.
 engine/platform/include/teserra/platform/replay.hpp: Member ReplayPlayer(Replay replay) (function) of class teserra::platform::ReplayPlayer is not documented.
 engine/platform/include/teserra/platform/replay.hpp: Member ReplayRecorder(ReplayHeader header) (function) of class teserra::platform::ReplayRecorder is not documented.
