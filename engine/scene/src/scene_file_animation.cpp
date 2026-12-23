@@ -11,12 +11,10 @@
 
 #include "scene_file_detail.hpp"
 #include "scene_file_members.hpp"
-#include "variable_json.hpp"
 
 #include <optional>
 #include <string>
 #include <string_view>
-#include <variant>
 
 namespace teserra::scene {
 
@@ -63,28 +61,7 @@ struct SceneCodec<Animator> {
         if (!state.empty()) {
             json.key("state").string(state);
         }
-        if (value.parameters.size() == 0) {
-            return;
-        }
-        json.key("parameters").beginObject(JsonWriter::Layout::Inline);
-        value.parameters.forEach([&json](const std::string& name, const Variables::Value& held) {
-            json.key(name);
-            std::visit(
-                [&json](const auto& parameter) {
-                    using T = std::decay_t<decltype(parameter)>;
-                    if constexpr (std::is_same_v<T, bool>) {
-                        json.boolean(parameter);
-                    } else if constexpr (std::is_same_v<T, i32>) {
-                        json.integer(parameter);
-                    } else if constexpr (std::is_same_v<T, f32>) {
-                        json.number(static_cast<f64>(parameter));
-                    } else {
-                        json.string(parameter);
-                    }
-                },
-                held);
-        });
-        json.endObject();
+        putVariables(json, "parameters", value.parameters);
     }
 
     static SceneMember read(std::string_view member, const JsonValue& value, Animator& target,
@@ -101,18 +78,7 @@ struct SceneCodec<Animator> {
             return SceneMember::Read;
         }
         if (member == "parameters") {
-            if (!value.isObject()) {
-                return SceneMember::Bad;
-            }
-            bool ok = true;
-            value.forEachMember([&](std::string_view name, const JsonValue& parameter) {
-                if (const std::optional<Variables::Value> held = detail::variableFromJson(parameter)) {
-                    target.parameters.setValue(name, *held);
-                } else {
-                    ok = false;
-                }
-            });
-            return result(ok);
+            return result(getVariables(value, target.parameters));
         }
         return SceneMember::Unknown;
     }

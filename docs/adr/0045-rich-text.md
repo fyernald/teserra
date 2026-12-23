@@ -1,6 +1,6 @@
 # ADR-0045: Rich text, a bracket markup parsed into runs that the layout and the extraction share
 
-- **Status:** Accepted (slices 1 and 2 are in, #923 and #936)
+- **Status:** Accepted (slices 1 to 3 are in, #923, #936 and #954)
 - **Date:** 2026-12-19
 - **Related:** #592 (game UI containers, text input and themes), [ADR-0031 text and MSDF fonts](0031-text-msdf-fonts.md), [ADR-0032 game UI](0032-game-ui.md), [ADR-0044 UI themes](0044-ui-themes.md), [renderer.md](../architecture/renderer.md#text), [ecs.md](../architecture/ecs.md#dialogue)
 
@@ -57,7 +57,7 @@ Tags are in square brackets, closed in the reverse order they were opened:
 
 **Slice 2, size and weight, changes metrics.** A run with another size or font style changes a glyph's advance and a line's height, so the layout takes the runs: `layoutText(fonts, plain, options, runs, out)` scales the advance and quad of a glyph by its run's size, picks its font by the run's style (the first font of the chain's bold or italic variant: `Font::setVariants({.bold, .italic})`, falling back to the regular font when a variant is missing, not to a synthetic slant), and sets a line's height to its tallest run's. Kerning applies between glyphs of the same font and size only. The overload without runs is the same code with none. A nested size is of the text, not of the tag around it, as with colors: the innermost one counts. A text that is bold and italic takes the bold variant, then the italic one, when there is no bold italic font.
 
-**Slice 3, effects**, are applied at extraction, from the run's `effect`, the glyph's index in its run and the scene's time: an offset or a color per glyph, never a change of layout, so they cost one extra pass over glyphs of runs that have an effect. `AccessibilitySettings::shake` scales their motion, and reduced motion removes it (they are the engine's own effects; ADR-0037's flash limit applies to color effects, which cycle slower than three times a second).
+**Slice 3, effects**, are applied at extraction, from the run's `effect`, the glyph's index in the text and the scene's time: an offset or a color per glyph, never a change of layout, so they cost one extra pass over glyphs of runs that have an effect. `AccessibilitySettings::shake` scales their motion, and reduced motion removes it (they are the engine's own effects; ADR-0037's flash limit applies to color effects, which cycle slower than three times a second).
 
 **Slice 4, images and links.** An inline image is a glyph with no atlas rect of the font: a quad from a sprite sheet region, sized by the font's size and baseline-aligned, advanced like a letter, drawn with its own texture (another batch item). A link run keeps its quads' boxes so a click on the UI text finds the run under the pointer.
 
@@ -89,7 +89,7 @@ Tags are in square brackets, closed in the reverse order they were opened:
 **Negative / costs**
 - `PositionedGlyph` grows by a `u32`, and the layout API gains an overload (slice 2).
 - A second source of text color: `Text::color` and runs. The accessibility rules have to look at runs, or text in a run escapes the high-contrast rule (slice 1 follow-up).
-- The markup is a language: an unknown tag shows as written, which is visible but not an error a tool refuses until `teserra_langcheck` checks it.
+- The markup is a language: an unknown tag shows as written, which is visible but not an error the engine refuses. `teserra_langcheck` checks translations against the reference language (#956): by which tags they have, not how many, since word order differs.
 
 **Follow-up work**
 - Slice 1 (a sub-issue of #592): `Text::markup`, `parseMarkup()`, `PositionedGlyph::source`, the run tint in both extraction paths, tests and the `Text` docs; scene file field.
