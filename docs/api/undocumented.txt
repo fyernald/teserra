@@ -91,28 +91,6 @@ engine/assets/include/teserra/assets/tiled.hpp: Member visible (variable) of str
 engine/assets/include/teserra/assets/tiled.hpp: Member visible (variable) of struct teserra::assets::TiledObjectLayer is not documented.
 engine/assets/include/teserra/assets/tiled.hpp: Member visible (variable) of struct teserra::assets::TiledTileLayer is not documented.
 engine/core/include/teserra/core/assert.hpp: Member TESERRA_DETAIL_ASSERT_CHECK(assertKind, condition, text,...) (macro definition) of file assert.hpp is not documented.
-engine/core/include/teserra/core/assert.hpp: Member kind (variable) of struct teserra::AssertInfo is not documented.
-engine/core/include/teserra/core/assert.hpp: Member location (variable) of struct teserra::AssertInfo is not documented.
-engine/core/include/teserra/core/config.hpp: Member TESERRA_CPLUSPLUS (macro definition) of file config.hpp is not documented.
-engine/core/include/teserra/core/config.hpp: Member TESERRA_DEBUG_BUILD (macro definition) of file config.hpp is not documented.
-engine/core/include/teserra/core/console.hpp: Member Handler (typedef) of class teserra::Console is not documented.
-engine/core/include/teserra/core/console.hpp: Member addVariable(std::string name, std::string help, f32 &value, f32 min, f32 max, ConsoleFlags flags={}) (function) of class teserra::Console is not documented.
-engine/core/include/teserra/core/console.hpp: Member addVariable(std::string name, std::string help, i32 &value, i32 min, i32 max, ConsoleFlags flags={}) (function) of class teserra::Console is not documented.
-engine/core/include/teserra/core/console.hpp: Member addVariable(std::string name, std::string help, std::string &value, ConsoleFlags flags={}) (function) of class teserra::Console is not documented.
-engine/core/include/teserra/core/console.hpp: Member cheatsEnabled() const noexcept (function) of class teserra::Console is not documented.
-engine/core/include/teserra/core/console.hpp: Member size() const noexcept (function) of class teserra::Console is not documented.
-engine/core/include/teserra/core/handle.hpp: Compound std::hash< teserra::Handle< Tag > > is not documented.
-engine/core/include/teserra/core/handle.hpp: Member format(teserra::Handle< Tag > handle, std::format_context &context) const (function) of struct std::formatter< teserra::Handle< Tag > > is not documented.
-engine/core/include/teserra/core/handle.hpp: Member generation() const noexcept (function) of class teserra::Handle is not documented.
-engine/core/include/teserra/core/handle.hpp: Member index() const noexcept (function) of class teserra::Handle is not documented.
-engine/core/include/teserra/core/handle.hpp: Member operator()(teserra::Handle< Tag > handle) const noexcept (function) of struct std::hash< teserra::Handle< Tag > > is not documented.
-engine/core/include/teserra/core/handle.hpp: Member operator==(Handle, Handle) noexcept=default (friend) of class teserra::Handle is not documented.
-engine/core/include/teserra/core/handle_pool.hpp: Member empty() const noexcept (function) of class teserra::HandlePool is not documented.
-engine/core/include/teserra/core/handle_pool.hpp: Member forEach(Function &&function) const (function) of class teserra::HandlePool is not documented.
-engine/core/include/teserra/core/handle_pool.hpp: Member get(HandleType handle) const (function) of class teserra::HandlePool is not documented.
-engine/core/include/teserra/core/handle_pool.hpp: Member tryGet(HandleType handle) const noexcept (function) of class teserra::HandlePool is not documented.
-engine/core/include/teserra/core/job_system.hpp: Compound teserra::JobSystemConfig is not documented.
-engine/core/include/teserra/core/log.hpp: Member CallbackSink(CallbackSink &&other) noexcept (function) of class teserra::log::CallbackSink is not documented.
 engine/core/include/teserra/core/log.hpp: Member TESERRA_DETAIL_LOG_AT(levelValue, logLevel, category,...) (macro definition) of file log.hpp is not documented.
 engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_CRITICAL(category,...) (macro definition) of file log.hpp is not documented.
 engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_DEBUG(category,...) (macro definition) of file log.hpp is not documented.
@@ -127,49 +105,6 @@ engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_LEVEL_OFF (macro de
 engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_LEVEL_TRACE (macro definition) of file log.hpp is not documented.
 engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_LEVEL_WARN (macro definition) of file log.hpp is not documented.
 engine/core/include/teserra/core/log.hpp: Member TESERRA_LOG_WARN(category,...) (macro definition) of file log.hpp is not documented.
-engine/core/include/teserra/core/log.hpp: Member category (variable) of struct teserra::log::LogRecord is not documented.
-engine/core/include/teserra/core/log.hpp: Member categoryName (variable) of struct teserra::log::LogRecord is not documented.
-engine/core/include/teserra/core/log.hpp: Member level (variable) of struct teserra::log::LogRecord is not documented.
-engine/core/include/teserra/core/log.hpp: Member location (variable) of struct teserra::log::LogRecord is not documented.
-engine/core/include/teserra/core/log.hpp: Member message (variable) of struct teserra::log::LogRecord is not documented.
-engine/core/include/teserra/core/log.hpp: Member operator=(CallbackSink &&other) noexcept (function) of class teserra::log::CallbackSink is not documented.
-engine/core/include/teserra/core/math.hpp: Member IVec2 (typedef) of namespace teserra is not documented.
-engine/core/include/teserra/core/math.hpp: Member Mat3 (typedef) of namespace teserra is not documented.
-engine/core/include/teserra/core/math.hpp: Member Mat4 (typedef) of namespace teserra is not documented.
-engine/core/include/teserra/core/math.hpp: Member Quat (typedef) of namespace teserra is not documented.
-engine/core/include/teserra/core/math.hpp: Member UVec2 (typedef) of namespace teserra is not documented.
-engine/core/include/teserra/core/math.hpp: Member Vec3 (typedef) of namespace teserra is not documented.
-engine/core/include/teserra/core/math.hpp: Member Vec4 (typedef) of namespace teserra is not documented.
-engine/core/include/teserra/core/math.hpp: Member a (variable) of struct teserra::Color is not documented.
-engine/core/include/teserra/core/math.hpp: Member a (variable) of struct teserra::prelude::Color is not documented.
-engine/core/include/teserra/core/math.hpp: Member b (variable) of struct teserra::Color is not documented.
-engine/core/include/teserra/core/math.hpp: Member b (variable) of struct teserra::prelude::Color is not documented.
-engine/core/include/teserra/core/math.hpp: Member dot(const Vec3 &a, const Vec3 &b) noexcept (function) of namespace teserra::math is not documented.
-engine/core/include/teserra/core/math.hpp: Member dot(const Vec4 &a, const Vec4 &b) noexcept (function) of namespace teserra::math is not documented.
-engine/core/include/teserra/core/math.hpp: Member g (variable) of struct teserra::Color is not documented.
-engine/core/include/teserra/core/math.hpp: Member g (variable) of struct teserra::prelude::Color is not documented.
-engine/core/include/teserra/core/math.hpp: Member inverse(const Mat3 &m) noexcept (function) of namespace teserra::math is not documented.
-engine/core/include/teserra/core/math.hpp: Member length(const Vec3 &v) noexcept (function) of namespace teserra::math is not documented.
-engine/core/include/teserra/core/math.hpp: Member lerp(const Color &a, const Color &b, f32 t) noexcept (function) of namespace teserra::math is not documented.
-engine/core/include/teserra/core/math.hpp: Member max (variable) of struct teserra::Aabb is not documented.
-engine/core/include/teserra/core/math.hpp: Member max (variable) of struct teserra::prelude::Aabb is not documented.
-engine/core/include/teserra/core/math.hpp: Member min (variable) of struct teserra::Aabb is not documented.
-engine/core/include/teserra/core/math.hpp: Member min (variable) of struct teserra::prelude::Aabb is not documented.
-engine/core/include/teserra/core/math.hpp: Member normalize(const Quat &q) noexcept (function) of namespace teserra::math is not documented.
-engine/core/include/teserra/core/math.hpp: Member normalize(const Vec3 &v) noexcept (function) of namespace teserra::math is not documented.
-engine/core/include/teserra/core/math.hpp: Member normalize(const Vec4 &v) noexcept (function) of namespace teserra::math is not documented.
-engine/core/include/teserra/core/math.hpp: Member operator==(const Aabb &, const Aabb &)=default (friend) of struct teserra::Aabb is not documented.
-engine/core/include/teserra/core/math.hpp: Member operator==(const Aabb &, const Aabb &)=default (friend) of struct teserra::prelude::Aabb is not documented.
-engine/core/include/teserra/core/math.hpp: Member operator==(const Color &, const Color &)=default (friend) of struct teserra::Color is not documented.
-engine/core/include/teserra/core/math.hpp: Member operator==(const Color &, const Color &)=default (friend) of struct teserra::prelude::Color is not documented.
-engine/core/include/teserra/core/math.hpp: Member operator==(const Rect &, const Rect &)=default (friend) of struct teserra::Rect is not documented.
-engine/core/include/teserra/core/math.hpp: Member operator==(const Rect &, const Rect &)=default (friend) of struct teserra::prelude::Rect is not documented.
-engine/core/include/teserra/core/math.hpp: Member position (variable) of struct teserra::Rect is not documented.
-engine/core/include/teserra/core/math.hpp: Member position (variable) of struct teserra::prelude::Rect is not documented.
-engine/core/include/teserra/core/math.hpp: Member r (variable) of struct teserra::Color is not documented.
-engine/core/include/teserra/core/math.hpp: Member r (variable) of struct teserra::prelude::Color is not documented.
-engine/core/include/teserra/core/math.hpp: Member size (variable) of struct teserra::Rect is not documented.
-engine/core/include/teserra/core/math.hpp: Member size (variable) of struct teserra::prelude::Rect is not documented.
 engine/core/include/teserra/core/profile.hpp: Member TESERRA_DETAIL_ENGINE_SCOPE(name) (macro definition) of file profile.hpp is not documented.
 engine/core/include/teserra/core/profile.hpp: Member TESERRA_DETAIL_ENGINE_SCOPE_DYNAMIC(name) (macro definition) of file profile.hpp is not documented.
 engine/core/include/teserra/core/profile.hpp: Member TESERRA_DETAIL_ENGINE_THREAD_NAME(name) (macro definition) of file profile.hpp is not documented.
@@ -188,47 +123,9 @@ engine/core/include/teserra/core/profile.hpp: Member TESERRA_PROFILE_SCOPE(name)
 engine/core/include/teserra/core/profile.hpp: Member TESERRA_PROFILE_SCOPE_DYNAMIC(name) (macro definition) of file profile.hpp is not documented.
 engine/core/include/teserra/core/profile.hpp: Member TESERRA_PROFILE_THREAD_NAME(name) (macro definition) of file profile.hpp is not documented.
 engine/core/include/teserra/core/profile.hpp: Member TESERRA_PROFILE_VSYNC_WAIT() (macro definition) of file profile.hpp is not documented.
-engine/core/include/teserra/core/profiler.hpp: Compound teserra::ProfilerConfig is not documented.
-engine/core/include/teserra/core/profiler.hpp: Member beginZone() noexcept (function) of class teserra::Profiler is not documented.
-engine/core/include/teserra/core/profiler.hpp: Member durationNs() const noexcept (function) of struct teserra::ProfileFrame is not documented.
-engine/core/include/teserra/core/profiler.hpp: Member durationNs() const noexcept (function) of struct teserra::ProfileZone is not documented.
-engine/core/include/teserra/core/profiler.hpp: Member endNs (variable) of struct teserra::ProfileFrame is not documented.
-engine/core/include/teserra/core/profiler.hpp: Member endNs (variable) of struct teserra::ProfileZone is not documented.
-engine/core/include/teserra/core/profiler.hpp: Member instance() (function) of class teserra::Profiler is not documented.
-engine/core/include/teserra/core/profiler.hpp: Member isPaused() const noexcept (function) of class teserra::Profiler is not documented.
-engine/core/include/teserra/core/profiler.hpp: Member isRecording() const noexcept (function) of class teserra::Profiler is not documented.
-engine/core/include/teserra/core/profiler.hpp: Member kNameTextCapacity (variable) of class teserra::Profiler is not documented.
-engine/core/include/teserra/core/profiler.hpp: Member startNs (variable) of struct teserra::ProfileFrame is not documented.
-engine/core/include/teserra/core/profiler.hpp: Member zoneCount (variable) of struct teserra::ProfileFrame is not documented.
-engine/core/include/teserra/core/random.hpp: Member nextU64() noexcept (function) of class teserra::Random is not documented.
-engine/core/include/teserra/core/random.hpp: Member operator==(const RandomState &, const RandomState &)=default (friend) of struct teserra::RandomState is not documented.
-engine/core/include/teserra/core/random.hpp: Member seed (variable) of struct teserra::RandomState is not documented.
-engine/core/include/teserra/core/random.hpp: Member seed() const noexcept (function) of class teserra::Random is not documented.
-engine/core/include/teserra/core/random.hpp: Member setState(const RandomState &state) noexcept (function) of class teserra::Random is not documented.
-engine/core/include/teserra/core/random.hpp: Member state() const noexcept (function) of class teserra::Random is not documented.
-engine/core/include/teserra/core/random.hpp: Member words (variable) of struct teserra::RandomState is not documented.
-engine/core/include/teserra/core/result.hpp: Compound std::formatter< teserra::ErrorCode > is not documented.
-engine/core/include/teserra/core/result.hpp: Compound std::formatter< teserra::Module > is not documented.
 engine/core/include/teserra/core/result.hpp: Member TESERRA_DETAIL_CONCAT(a, b) (macro definition) of file result.hpp is not documented.
 engine/core/include/teserra/core/result.hpp: Member TESERRA_DETAIL_CONCAT_IMPL(a, b) (macro definition) of file result.hpp is not documented.
 engine/core/include/teserra/core/result.hpp: Member TESERRA_DETAIL_TRY_RESULT (macro definition) of file result.hpp is not documented.
-engine/core/include/teserra/core/result.hpp: Member code (variable) of struct teserra::Error is not documented.
-engine/core/include/teserra/core/result.hpp: Member format(const teserra::Error &error, std::format_context &context) const (function) of struct std::formatter< teserra::Error > is not documented.
-engine/core/include/teserra/core/result.hpp: Member format(teserra::ErrorCode code, std::format_context &context) const (function) of struct std::formatter< teserra::ErrorCode > is not documented.
-engine/core/include/teserra/core/result.hpp: Member format(teserra::Module module, std::format_context &context) const (function) of struct std::formatter< teserra::Module > is not documented.
-engine/core/include/teserra/core/result.hpp: Member module (variable) of struct teserra::Error is not documented.
-engine/core/include/teserra/core/result.hpp: Member operator==(const Error &, const Error &)=default (friend) of struct teserra::Error is not documented.
-engine/core/include/teserra/core/result.hpp: Member parse(std::format_parse_context &context) (function) of struct std::formatter< teserra::Error > is not documented.
-engine/core/include/teserra/core/types.hpp: Member f32 (typedef) of namespace teserra is not documented.
-engine/core/include/teserra/core/types.hpp: Member f64 (typedef) of namespace teserra is not documented.
-engine/core/include/teserra/core/types.hpp: Member i16 (typedef) of namespace teserra is not documented.
-engine/core/include/teserra/core/types.hpp: Member i32 (typedef) of namespace teserra is not documented.
-engine/core/include/teserra/core/types.hpp: Member i64 (typedef) of namespace teserra is not documented.
-engine/core/include/teserra/core/types.hpp: Member i8 (typedef) of namespace teserra is not documented.
-engine/core/include/teserra/core/types.hpp: Member u16 (typedef) of namespace teserra is not documented.
-engine/core/include/teserra/core/types.hpp: Member u32 (typedef) of namespace teserra is not documented.
-engine/core/include/teserra/core/types.hpp: Member u64 (typedef) of namespace teserra is not documented.
-engine/core/include/teserra/core/types.hpp: Member usize (typedef) of namespace teserra is not documented.
 engine/debug_ui/include/teserra/debug_ui/asset_list.hpp: Member path (variable) of struct teserra::debugui::AssetRow is not documented.
 engine/debug_ui/include/teserra/debug_ui/asset_list.hpp: Member references (variable) of struct teserra::debugui::AssetRow is not documented.
 engine/debug_ui/include/teserra/debug_ui/asset_list.hpp: Member state (variable) of struct teserra::debugui::AssetRow is not documented.
@@ -421,23 +318,6 @@ engine/engine/include/teserra/engine/display_settings.hpp: Member mode (variable
 engine/engine/include/teserra/engine/display_settings.hpp: Member operator==(const DisplaySettings &, const DisplaySettings &)=default (friend) of struct teserra::engine::DisplaySettings is not documented.
 engine/engine/include/teserra/engine/display_settings.hpp: Member settings (variable) of struct teserra::engine::DisplaySettingsRead is not documented.
 engine/engine/include/teserra/teserra.hpp: Member ActionKind (enumeration) of namespace teserra::prelude is not documented.
-engine/engine/include/teserra/teserra.hpp: Member IVec2 (typedef) of namespace teserra::prelude is not documented.
-engine/engine/include/teserra/teserra.hpp: Member Mat3 (typedef) of namespace teserra::prelude is not documented.
-engine/engine/include/teserra/teserra.hpp: Member Mat4 (typedef) of namespace teserra::prelude is not documented.
-engine/engine/include/teserra/teserra.hpp: Member Quat (typedef) of namespace teserra::prelude is not documented.
-engine/engine/include/teserra/teserra.hpp: Member UVec2 (typedef) of namespace teserra::prelude is not documented.
-engine/engine/include/teserra/teserra.hpp: Member Vec3 (typedef) of namespace teserra::prelude is not documented.
-engine/engine/include/teserra/teserra.hpp: Member Vec4 (typedef) of namespace teserra::prelude is not documented.
-engine/engine/include/teserra/teserra.hpp: Member f32 (typedef) of namespace teserra::prelude is not documented.
-engine/engine/include/teserra/teserra.hpp: Member f64 (typedef) of namespace teserra::prelude is not documented.
-engine/engine/include/teserra/teserra.hpp: Member i16 (typedef) of namespace teserra::prelude is not documented.
-engine/engine/include/teserra/teserra.hpp: Member i32 (typedef) of namespace teserra::prelude is not documented.
-engine/engine/include/teserra/teserra.hpp: Member i64 (typedef) of namespace teserra::prelude is not documented.
-engine/engine/include/teserra/teserra.hpp: Member i8 (typedef) of namespace teserra::prelude is not documented.
-engine/engine/include/teserra/teserra.hpp: Member u16 (typedef) of namespace teserra::prelude is not documented.
-engine/engine/include/teserra/teserra.hpp: Member u32 (typedef) of namespace teserra::prelude is not documented.
-engine/engine/include/teserra/teserra.hpp: Member u64 (typedef) of namespace teserra::prelude is not documented.
-engine/engine/include/teserra/teserra.hpp: Member usize (typedef) of namespace teserra::prelude is not documented.
 engine/platform/include/teserra/platform/clock.hpp: Member Clock(Clock &&)=default (function) of class teserra::platform::Clock is not documented.
 engine/platform/include/teserra/platform/clock.hpp: Member Clock(const Clock &)=default (function) of class teserra::platform::Clock is not documented.
 engine/platform/include/teserra/platform/clock.hpp: Member ManualClock(std::chrono::nanoseconds start=std::chrono::nanoseconds{0}) noexcept (function) of class teserra::platform::ManualClock is not documented.

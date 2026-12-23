@@ -61,6 +61,7 @@ private:
     std::atomic<u32> m_pending{0};
 };
 
+/// The settings of a JobSystem.
 struct JobSystemConfig {
     /// Worker threads. std::nullopt: JobSystem::defaultWorkerCount() (hardware threads - 1, leaving one for
     /// the main thread). 0: no threads; every job runs on the thread that submits it, as before the job
