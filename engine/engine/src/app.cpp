@@ -1309,6 +1309,9 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         }
         if (scene::UiSettings* ui = world.tryResource<scene::UiSettings>()) {
             ui->userScale = m_accessibility.uiScale;
+            ui->deviceScale = m_services.deviceKind() == platform::DeviceKind::SteamDeck
+                                  ? m_config.services.handheldUiScale
+                                  : 1.0F;
         }
         if (scene::SceneFade* fade = world.tryResource<scene::SceneFade>()) {
             // The App owns it: the fade of a transition, or none (a scene that was left covered starts

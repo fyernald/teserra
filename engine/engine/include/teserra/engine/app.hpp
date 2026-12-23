@@ -136,6 +136,10 @@ struct ServicesSettings {
     /// updates, so an achievement unlocks when its stat reaches its value. A file that cannot be read or used
     /// is logged and ignored. Empty reads nothing.
     std::string achievementsFile{};
+    /// How much larger the UI is on a handheld (a service's deviceKind() is SteamDeck): the App puts it into
+    /// every scene's UiSettings::deviceScale while the game runs there, so text read on a monitor reads on a
+    /// 7-inch screen held closer. The player's own UI size multiplies it. 1 turns it off.
+    f32 handheldUiScale = 1.5F;
 };
 
 /// Asset hot reload (docs/architecture/assets.md#hot-reload): the App calls assets().reloadChanged() every
