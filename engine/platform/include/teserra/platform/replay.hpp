@@ -60,7 +60,7 @@ struct ReplayFrame {
     /// keys (App::isOverlayPaused()), which a replay does again where the recorded run did.
     bool overlayActive = false;
 
-    /// Whether the lengths, the events and the hashes are equal.
+    /// Whether the lengths, the events, the hashes and the overlays are equal.
     friend bool operator==(const ReplayFrame&, const ReplayFrame&) = default;
 };
 
