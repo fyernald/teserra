@@ -143,6 +143,7 @@ TEST_CASE("A sprite is written with its texture's path, and loaded again through
     world.add<Transform>(entity);
     SpriteRenderer sprite;
     sprite.texture = registry.texture;
+    sprite.normalMap = registry.texture;
     sprite.uv = {.min = {0.0F, 0.5F}, .max = {0.5F, 1.0F}};
     sprite.size = {2.0F, 1.0F};
     sprite.tint = {.r = 1.0F, .g = 0.5F, .b = 0.25F, .a = 0.75F};
@@ -155,6 +156,7 @@ TEST_CASE("A sprite is written with its texture's path, and loaded again through
 
     const std::string saved = write(world, countingIds(&registry.assets));
     CHECK(saved.find("\"texture\": \"game://hero\"") != std::string::npos);
+    CHECK(saved.find("\"normalMap\": \"game://hero\"") != std::string::npos);
     CHECK(saved.find("\"blend\": \"Additive\"") != std::string::npos);
 
     ecs::World loaded;
@@ -162,6 +164,7 @@ TEST_CASE("A sprite is written with its texture's path, and loaded again through
     CHECK(load.skippedMembers == 0);
     const SpriteRenderer& back = loaded.get<SpriteRenderer>(only(loaded));
     CHECK(back.texture == registry.texture); // the asset that the registry has under that path
+    CHECK(back.normalMap == registry.texture);
     CHECK(back.uv == sprite.uv);
     CHECK(back.size == sprite.size);
     CHECK(back.tint.a == 0.75F);

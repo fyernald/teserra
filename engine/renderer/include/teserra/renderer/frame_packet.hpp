@@ -78,6 +78,10 @@ struct SpriteDrawItem {
     Color flash{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 0.0F};
     /// The sprite's image.
     rhi::TextureHandle texture{};
+    /// The directions the image's surface faces, laid out like `texture` (docs/architecture/renderer.md#
+    /// normal-maps): red to the right, green up, blue toward the viewer. A lit sprite with one is lit by the
+    /// direction to each light; null for none.
+    rhi::TextureHandle normalMap{};
     /// How the sprite combines with what is behind it.
     SpriteBlend blend = SpriteBlend::Alpha;
     /// Draws with this material instead of sprite_unlit (docs/architecture/renderer.md#sprite-materials):
@@ -103,6 +107,11 @@ struct LightDrawItem {
     Vec3 color{1.0F};
     /// The exponent of the light's falloff toward its radius.
     f32 falloff = 2.0F;
+    /// How high the light is above the sprites' plane, in world units: how steeply it falls on normal-mapped
+    /// sprites (a low light rakes across them).
+    f32 height = 2.0F;
+    /// Not used: keeps the instance three times 16 bytes.
+    Vec3 reserved{0.0F};
 };
 
 /// A light drawn over a part of its square (docs/architecture/renderer.md#shadows): the triangles of

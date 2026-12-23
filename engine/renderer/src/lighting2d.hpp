@@ -36,6 +36,17 @@ public:
     /// triangles of `areas` in `areaVertices`.
     void prepare(UploadRing& uploads, std::span<const LightDrawItem> lights,
                  std::span<const LightAreaDrawItem> areas, std::span<const Vec2> areaVertices);
+    /// Begins the render pass of view `view`'s normal buffer (docs/architecture/renderer.md#normal-maps), the
+    /// size and camera of the light buffer that renderBuffer() (no `grid`) or renderPixelBuffer() (`grid`)
+    /// renders next for the view, with the camera bound; the caller draws the lit sprites into it and calls
+    /// endNormals(). False, beginning nothing, when the buffer cannot be made. Outside render passes.
+    [[nodiscard]] bool beginNormals(PassContext& context, rhi::CommandList& commands, usize view, UVec2 size,
+                                    const std::optional<LightGrid>& grid);
+    /// Ends the render pass beginNormals() began; the view's next light buffer reads the normals.
+    void endNormals(rhi::CommandList& commands);
+    /// The texture a sprite without a normal map draws into the normal buffer with: one texel facing the
+    /// viewer.
+    [[nodiscard]] rhi::TextureHandle flatNormals() const noexcept { return m_flatNormals; }
     /// Renders view `view`'s light buffer of `size` pixels. Outside render passes.
     void renderBuffer(PassContext& context, rhi::CommandList& commands, usize view, UVec2 size,
                       const Color& ambient);
@@ -52,6 +63,11 @@ private:
     struct Buffer {
         rhi::TextureHandle texture{};
         rhi::BindGroupHandle group{};
+        // The normal buffer of the same size, made the first time a frame has normal maps, and its group for
+        // the light pipelines; `normalsDrawn` while this frame's normals wait for the light buffer.
+        rhi::TextureHandle normals{};
+        rhi::BindGroupHandle normalsGroup{};
+        bool normalsDrawn = false;
         UVec2 size{0U};
         // A pixel-art buffer is sampled nearest, and applied over what its grid covers.
         bool pixelated = false;
@@ -75,6 +91,13 @@ private:
     [[nodiscard]] rhi::GraphicsPipelineHandle applyPipeline(const FrameTarget& target, bool show,
                                                             bool pixelated);
     [[nodiscard]] Buffer& buffer(usize view, UVec2 size, bool pixelated);
+    // Makes `each`'s normal buffer if it has none; false if it cannot.
+    [[nodiscard]] bool makeNormals(Buffer& each);
+    // The camera of a pixel-art light buffer: straight down on exactly what `grid` covers, one texel a cell.
+    [[nodiscard]] static CameraData gridCamera(const LightGrid& grid, f32 time);
+    // The group the light pipelines read the normals of `each` from (set 2): its normal buffer while this
+    // frame's normals wait, the flat texel otherwise. Clears the wait.
+    [[nodiscard]] rhi::BindGroupHandle takeNormals(Buffer& each);
     // Every light adds to the buffer; `area` reads a position per vertex and the light per instance.
     [[nodiscard]] Result<rhi::GraphicsPipelineHandle> lightPipeline(rhi::ShaderModuleHandle vertex,
                                                                     rhi::ShaderModuleHandle fragment,
@@ -109,6 +132,9 @@ private:
     rhi::ShaderModuleHandle m_pixelAreaVertex{};
     rhi::GraphicsPipelineHandle m_pixelAreaPipeline{};
     rhi::SamplerHandle m_pixelSampler{};
+    // One texel facing the viewer without a mark: what the light pipelines read without normal maps.
+    rhi::TextureHandle m_flatNormals{};
+    rhi::BindGroupHandle m_flatNormalsGroup{};
     std::vector<ApplyPipeline> m_applyPipelines;
     std::vector<Buffer> m_buffers;
     std::optional<UploadRing::Allocation> m_instances;

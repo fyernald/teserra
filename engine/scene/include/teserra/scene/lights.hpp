@@ -40,6 +40,10 @@ struct PointLight2D {
     f32 flickerRate = 8.0F;
     /// Hidden lights are not extracted.
     bool visible = true;
+    /// How high the light is above the sprites, as a share of its radius: how steeply it falls on
+    /// normal-mapped sprites (docs/architecture/renderer.md#normal-maps). Low lights rake across them and
+    /// light the edges facing them; high ones light them more evenly.
+    f32 height = 0.5F;
     /// Whether LightOccluder2D outlines block the light (ADR-0047, docs/architecture/renderer.md#shadows).
     bool shadows = false;
     /// With shadows: the radius of the light's source in world units, before the transform's scale. 0 casts
@@ -106,7 +110,7 @@ TESERRA_COMPONENT(teserra::scene::LightOccluder2D, "LightOccluder2D");
 
 template <>
 struct teserra::ecs::ComponentFields<teserra::scene::PointLight2D> {
-    static constexpr std::array<FieldDescriptor, 9> kFields{{
+    static constexpr std::array<FieldDescriptor, 10> kFields{{
         {.name = "color", .offset = offsetof(teserra::scene::PointLight2D, color), .type = FieldType::Color},
         {.name = "intensity",
          .offset = offsetof(teserra::scene::PointLight2D, intensity),
@@ -124,6 +128,7 @@ struct teserra::ecs::ComponentFields<teserra::scene::PointLight2D> {
         {.name = "visible",
          .offset = offsetof(teserra::scene::PointLight2D, visible),
          .type = FieldType::Bool},
+        {.name = "height", .offset = offsetof(teserra::scene::PointLight2D, height), .type = FieldType::F32},
         {.name = "shadows",
          .offset = offsetof(teserra::scene::PointLight2D, shadows),
          .type = FieldType::Bool},
