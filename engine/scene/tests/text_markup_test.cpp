@@ -24,6 +24,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
 #include <cstddef>
 #include <memory>
 #include <string>
@@ -489,4 +490,141 @@ TEST_CASE("collectContrastIssues: a part of a text needs what its own size needs
     REQUIRE(issues.size() == 1);
     CHECK(issues[0].size == 16.0F);
     CHECK(issues[0].required == kContrastAA);
+}
+
+namespace {
+
+// Where the glyphs of the first text are drawn.
+std::vector<Vec2> places(const std::vector<renderer::SpriteDrawItem>& sprites) {
+    std::vector<Vec2> out;
+    out.reserve(sprites.size());
+    for (const renderer::SpriteDrawItem& sprite : sprites) {
+        out.emplace_back(sprite.world[3]);
+    }
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("parseMarkup: effects nest with each other and with the other tags", "[scene][text][markup]") {
+    const MarkupResult result =
+        parsed("a[wave]b[shake][color=red]c[/color][/shake][/wave][rainbow]d[/rainbow]e[/wave]");
+    CHECK(result.plain == "abcde[/wave]");
+    REQUIRE(pieces(result) == std::vector<std::string>{"b", "c", "d"});
+    CHECK(result.runs[0].effects.wave);
+    CHECK_FALSE(result.runs[0].effects.shake);
+    CHECK(result.runs[1].effects.wave);
+    CHECK(result.runs[1].effects.shake);
+    CHECK(result.runs[1].color == kRed);
+    CHECK_FALSE(result.runs[2].effects.wave);
+    CHECK(result.runs[2].effects.rainbow);
+}
+
+TEST_CASE("markupTags: the valid tags as written, in order", "[scene][text][markup]") {
+    std::vector<std::string_view> tags{"old"};
+    markupTags("[b]a[color=#ff0000]\u00e9[/color][oops][[i][/b][/b][size=2]", tags);
+    CHECK(tags == std::vector<std::string_view>{"b", "color=#ff0000", "/color", "/b", "size=2"});
+    markupTags("none", tags);
+    CHECK(tags.empty());
+}
+
+TEST_CASE("Text: effects move glyphs of their run a little, with the time",
+          "[scene][text][markup][effects]") {
+    Fixture fixture;
+    fixture.addText(
+        {.text = "A[wave]BC[/wave][size=2][shake]DE[/shake][/size]F", .size = 2.0F, .markup = true});
+    Fixture still;
+    still.addText({.text = "ABC[size=2]DE[/size]F", .size = 2.0F, .markup = true});
+    const std::vector<Vec2> base = places(still.extract().packet.sprites);
+    std::vector<Vec2> before;
+    int moved = 0;
+    for (int frame = 0; frame < 40; ++frame) {
+        CAPTURE(frame);
+        fixture.level.time().advance(0.06F, 0.06F);
+        const std::vector<Vec2> now = places(fixture.extract().packet.sprites);
+        REQUIRE(now.size() == base.size());
+        CHECK(now[0] == base[0]);
+        CHECK(now[5] == base[5]);
+        for (const usize i : {1U, 2U}) { // a wave of 0.1 em goes up and down only
+            CHECK(now[i].x == base[i].x);
+            CHECK(std::abs(now[i].y - base[i].y) <= 0.2001F);
+        }
+        for (const usize i : {3U, 4U}) { // 0.05 em of a run twice as large
+            CHECK(std::abs(now[i].x - base[i].x) <= 0.2001F);
+            CHECK(std::abs(now[i].y - base[i].y) <= 0.2001F);
+        }
+        if (!before.empty() && now[1] != before[1] && now[3] != before[3]) {
+            ++moved;
+        }
+        before = now;
+    }
+    CHECK(moved > 35);
+    // The same time gives the same picture.
+    CHECK(places(fixture.extract().packet.sprites) == before);
+}
+
+TEST_CASE("Text: a rainbow gives each letter a color of its own that changes, times the text's",
+          "[scene][text][markup][effects]") {
+    Fixture fixture;
+    fixture.addText({.text = "[rainbow]AB[/rainbow]C",
+                     .color = {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 0.5F},
+                     .markup = true});
+    const std::vector<Color> first = tints(fixture.extract().packet.sprites);
+    REQUIRE(first.size() == 3);
+    CHECK(first[0] != first[1]);
+    CHECK(first[0].a == 0.5F);
+    CHECK(first[2] == Color{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 0.5F});
+    fixture.level.time().advance(0.3F, 0.3F);
+    CHECK(tints(fixture.extract().packet.sprites)[0] != first[0]);
+}
+
+TEST_CASE("Text: with reduced motion the effects stand still", "[scene][text][markup][accessibility]") {
+    Fixture fixture;
+    fixture.addText({.text = "[wave][shake][rainbow]AB", .markup = true});
+    Fixture still;
+    still.addText({.text = "AB"});
+    fixture.level.world().resource<AccessibilitySettings>() = AccessibilitySettings::reducedMotion();
+    const std::vector<Vec2> base = places(still.extract().packet.sprites);
+    const std::vector<Color> colors = tints(fixture.extract().packet.sprites);
+    for (int frame = 0; frame < 5; ++frame) {
+        fixture.level.time().advance(0.13F, 0.13F);
+        const std::vector<renderer::SpriteDrawItem>& sprites = fixture.extract().packet.sprites;
+        CHECK(places(sprites) == base);
+        CHECK(tints(sprites) == colors);
+    }
+}
+
+TEST_CASE("Text: high contrast draws a rainbow in one readable color",
+          "[scene][text][markup][accessibility]") {
+    Fixture fixture;
+    fixture.addUiText({.text = "[rainbow]ABCDEFGH", .size = 10.0F, .markup = true});
+    fixture.level.world().resource<AccessibilitySettings>().highContrast = true;
+    const std::vector<Color> drawn = tints(fixture.extract().packet.uiSprites);
+    REQUIRE(drawn.size() == 8);
+    CHECK(drawn == std::vector<Color>(8, drawn[0]));
+    CHECK((drawn[0] == kWhite || drawn[0] == Color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F}));
+}
+
+TEST_CASE("Text: effects allocate nothing in a steady state", "[scene][text][markup][allocation]") {
+    Fixture fixture;
+    fixture.addText({.text = "[wave]AB[/wave][shake]CD[/shake][rainbow]EF", .markup = true});
+    for (int frame = 0; frame < 3; ++frame) { // the first frames with time in them warm the scene up
+        static_cast<void>(fixture.extract());
+        fixture.level.time().advance(0.1F, 0.1F);
+    }
+    const test::AllocationCounter counter;
+    static_cast<void>(fixture.extract());
+    CHECK(counter.count() == 0);
+}
+
+TEST_CASE("collectContrastIssues: a rainbow is measured by its faintest color",
+          "[scene][text][markup][ui_contrast]") {
+    Fixture fixture;
+    fixture.addUiText({.text = "[rainbow]AB", .size = 10.0F, .markup = true});
+    std::vector<ContrastIssue> issues;
+    collectContrastIssues(fixture.level.world(), issues, Color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F});
+    CHECK(issues.empty()); // over 4.5 : 1 on black all the way round
+    collectContrastIssues(fixture.level.world(), issues, kWhite);
+    REQUIRE(issues.size() == 1);
+    CHECK(issues[0].ratio < 1.5F); // its yellow on white
 }

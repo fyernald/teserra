@@ -342,6 +342,8 @@ teserra_langcheck --reference <language> [--allow-missing <language>:<key>]... <
 
 Exit codes: 0 complete, 1 a problem with the tables, 2 bad arguments, an unreadable file or no table of the reference language. A key a language lacks on purpose, which falls back at run time, is named with `--allow-missing`; one that no longer applies is a warning, so it gets removed.
 
+It also checks [markup](../architecture/renderer.md#text) (#956). A text of the reference language with at least one valid tag, such as `[color=gold]`, is a text with markup: a tag that is not valid is then an error in every language, and so is a translation that lacks a tag of the reference, has another one, or does not close one. A translation may use a tag more often than the reference, since word order differs, and the plural forms of a key count together. A text whose reference has no tag is not checked, because its brackets may be plain text.
+
 ```cmake
 teserra_check_localization(my_game REFERENCE en)                       # every *.tlang in assets/lang
 teserra_check_localization(my_game REFERENCE en DIRECTORY text ALLOW_MISSING de:credits.thanks)
