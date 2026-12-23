@@ -137,6 +137,10 @@ struct ServicesSettings {
     /// updates, so an achievement unlocks when its stat reaches its value. A file that cannot be read or used
     /// is logged and ignored. Empty reads nothing.
     std::string achievementsFile{};
+    /// How much larger the UI is on a handheld (a service's deviceKind() is SteamDeck): the App puts it into
+    /// every scene's UiSettings::deviceScale while the game runs there, so text read on a monitor reads on a
+    /// 7-inch screen held closer. The player's own UI size multiplies it. 1 turns it off.
+    f32 handheldUiScale = 1.5F;
     /// The game's rich presence as data, such as "assets://game.tpresence" (assets::PresenceFile): read at
     /// start, filled from App::presence() and sent to the services once a frame after the updates, when a
     /// value changed. "elapsed" counts from the start of the run. A file that cannot be read or used is
@@ -521,6 +525,13 @@ public:
     /// the game adds with `services().add()`. With none, every call does nothing. Each scene gets it as a
     /// platform::GameServices resource. The App updates it once a frame, before the frame's events.
     [[nodiscard]] platform::ServiceSet& services() noexcept { return m_services; }
+    /// The picture of button action `id` on the player's controller, for a prompt such as "Press [glyph] to
+    /// jump": the glyph a service draws (platform::promptGlyph(), Steam Input's PNG) loaded as a texture, the
+    /// same asset for the same picture. A null asset while the player is on the keyboard and mouse, for an
+    /// action without a gamepad source, without a service that draws glyphs or a device, and when the file
+    /// does not load; a prompt then shows platform::InputActions::prompt()'s text.
+    [[nodiscard]] assets::Asset<renderer::Texture> promptGlyph(const platform::InputActions& actions,
+                                                               platform::ActionId id);
     /// What the services reported this frame (an overlay that opened, a service that went offline).
     [[nodiscard]] std::span<const platform::ServiceEvent> serviceEvents() const noexcept {
         return m_serviceEvents;

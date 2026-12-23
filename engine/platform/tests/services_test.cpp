@@ -230,6 +230,50 @@ TEST_CASE("Services: an on-screen keyboard comes from the first service that sho
     CHECK(storeRef.calls().empty()); // the chat showed one first
 }
 
+TEST_CASE("Services: glyphs come from the first service that draws one", "[platform][services][glyphs]") {
+    const NullServices none;
+    CHECK(none.glyphPath(GamepadButton::South).empty());
+
+    auto first = std::make_unique<FakeServices>("chat");
+    auto second = std::make_unique<FakeServices>("store");
+    second->setGlyphPath(GamepadButton::South, "/store/a.png");
+    second->setGlyphPath(AxisHalf{.axis = GamepadAxis::RightTrigger}, "/store/rt.png");
+    first->setGlyphPath(AxisHalf{.axis = GamepadAxis::RightTrigger}, "/chat/rt.png");
+    FakeServices& chat = *first;
+    ServiceSet set;
+    set.add(std::move(first));
+    set.add(std::move(second));
+    CHECK(set.glyphPath(GamepadButton::South) == "/store/a.png");
+    CHECK(set.glyphPath(AxisHalf{.axis = GamepadAxis::RightTrigger}) == "/chat/rt.png");
+    CHECK(set.glyphPath(GamepadButton::North).empty());
+    chat.setGlyphPath(AxisHalf{.axis = GamepadAxis::RightTrigger}, ""); // taken away
+    CHECK(set.glyphPath(AxisHalf{.axis = GamepadAxis::RightTrigger}) == "/store/rt.png");
+}
+
+TEST_CASE("promptGlyph: the glyph of an action's gamepad source while the player is on a gamepad",
+          "[platform][services][glyphs]") {
+    Input input;
+    InputActions actions;
+    const ActionId jump = actions.addButton("jump", {Key::Space, GamepadButton::South});
+    const ActionId pause = actions.addButton("pause", {Key::Escape});
+    FakeServices steam("steam");
+    steam.setGlyphPath(GamepadButton::South, "/glyphs/a.png");
+
+    const auto frame = [&](const Event& event) {
+        input.beginFrame();
+        input.processEvent(event);
+        actions.update(input);
+    };
+    frame(KeyChanged{.key = Key::Space, .down = true, .repeat = false});
+    CHECK(promptGlyph(actions, jump, steam).empty()); // on the keyboard: the text prompt
+    frame(GamepadConnectionChanged{.gamepad = 0, .connected = true});
+    frame(GamepadButtonChanged{.gamepad = 0, .button = GamepadButton::East, .down = true});
+    REQUIRE(actions.lastDevice() == InputDevice::Gamepad);
+    CHECK(promptGlyph(actions, jump, steam) == "/glyphs/a.png");
+    CHECK(promptGlyph(actions, pause, steam).empty()); // no gamepad source
+    CHECK(promptGlyph(actions, jump, NullServices{}).empty());
+}
+
 TEST_CASE("Services: presence values change their revision only when a value does", "[platform][services]") {
     PresenceValues values;
     CHECK(values.revision() == 0);
