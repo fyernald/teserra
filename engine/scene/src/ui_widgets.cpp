@@ -512,6 +512,14 @@ void uiWidgetSystem(ecs::SystemContext& context) {
             }
         }
     }
+    // A label takes the color of its button's state: the button on its entity, or the nearest one above it.
+    for (auto [entity, states, text] : context.view<const UiTextStates, Text>()) {
+        const ecs::Entity owner = selfOrAncestorWith<UiButton>(context, entity);
+        const UiButton* button = owner.isNull() ? nullptr : context.tryGet<const UiButton>(owner);
+        if (button != nullptr) {
+            text.color = states.color(button->state);
+        }
+    }
     if (screen.mouseReleased) {
         state.armed = {};
     }
