@@ -2,17 +2,3 @@
 # The CI api-docs job fails on an undocumented symbol that is not listed here: document new API with `///`
 # instead of adding it. Remove entries by documenting their symbols and running --update with the Doxygen version
 # of that job (it prints it), since other versions word some warnings differently.
-engine/platform/include/teserra/platform/replay.hpp: Compound teserra::platform::Replay is not documented.
-engine/platform/include/teserra/platform/replay.hpp: Member ReplayPlayer(Replay replay) (function) of class teserra::platform::ReplayPlayer is not documented.
-engine/platform/include/teserra/platform/replay.hpp: Member ReplayRecorder(ReplayHeader header) (function) of class teserra::platform::ReplayRecorder is not documented.
-engine/platform/include/teserra/platform/replay.hpp: Member engine (variable) of struct teserra::platform::ReplayHeader is not documented.
-engine/platform/include/teserra/platform/replay.hpp: Member finished() const noexcept (function) of class teserra::platform::ReplayPlayer is not documented.
-engine/platform/include/teserra/platform/replay.hpp: Member frameCount() const noexcept (function) of class teserra::platform::ReplayPlayer is not documented.
-engine/platform/include/teserra/platform/replay.hpp: Member frameCount() const noexcept (function) of class teserra::platform::ReplayRecorder is not documented.
-engine/platform/include/teserra/platform/replay.hpp: Member frames (variable) of struct teserra::platform::Replay is not documented.
-engine/platform/include/teserra/platform/replay.hpp: Member header (variable) of struct teserra::platform::Replay is not documented.
-engine/platform/include/teserra/platform/replay.hpp: Member header() const noexcept (function) of class teserra::platform::ReplayPlayer is not documented.
-engine/platform/include/teserra/platform/replay.hpp: Member operator==(const Replay &, const Replay &)=default (friend) of struct teserra::platform::Replay is not documented.
-engine/platform/include/teserra/platform/replay.hpp: Member operator==(const ReplayFrame &, const ReplayFrame &)=default (friend) of struct teserra::platform::ReplayFrame is not documented.
-engine/platform/include/teserra/platform/replay.hpp: Member operator==(const ReplayHeader &, const ReplayHeader &)=default (friend) of struct teserra::platform::ReplayHeader is not documented.
-engine/platform/include/teserra/platform/replay.hpp: Member replay() const noexcept (function) of class teserra::platform::ReplayRecorder is not documented.

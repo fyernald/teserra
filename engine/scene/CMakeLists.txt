@@ -17,6 +17,7 @@ if(TARGET teserra_renderer)
         include/teserra/scene/shapes.hpp
         include/teserra/scene/sprite_animation.hpp
         include/teserra/scene/text.hpp
+        include/teserra/scene/text_markup.hpp
         include/teserra/scene/tiled.hpp
         include/teserra/scene/tileset.hpp
         include/teserra/scene/typed_text.hpp
@@ -24,7 +25,8 @@ if(TARGET teserra_renderer)
         include/teserra/scene/ui_widgets.hpp
         include/teserra/scene/view_queries.hpp
     )
-    set(scene_render_sources src/collision_debug.cpp src/crowd_debug.cpp src/flow_field_debug.cpp src/nav_mesh_debug.cpp src/parallax.cpp src/path_debug.cpp src/particles.cpp src/render_components.cpp src/render_extraction.cpp src/scene_file_render.cpp src/shapes.cpp src/sprite_animation.cpp src/tiled.cpp src/tileset.cpp src/typed_text.cpp src/ui_contrast.cpp src/ui_widgets.cpp src/view_queries.cpp)
+    set(scene_render_sources src/collision_debug.cpp src/crowd_debug.cpp src/flow_field_debug.cpp src/nav_mesh_debug.cpp src/parallax.cpp src/path_debug.cpp src/particles.cpp src/render_components.cpp src/render_extraction.cpp src/scene_file_render.cpp src/shapes.cpp src/sprite_animation.cpp src/markup_layout.cpp
+        src/text_markup.cpp src/tiled.cpp src/tileset.cpp src/typed_text.cpp src/ui_contrast.cpp src/ui_widgets.cpp src/view_queries.cpp)
 endif()
 
 # Scene files read and write JSON and load assets by path, which needs the assets module that the portable build
@@ -36,13 +38,14 @@ if(TARGET teserra_assets)
     set(scene_assets_sources src/animator.cpp src/animator_file.cpp src/behavior_tree_file.cpp src/bone_attachment.cpp src/dialogue.cpp src/localization.cpp src/prefab.cpp src/property_animation.cpp src/scene_file.cpp src/scene_file_animation.cpp src/scene_file_skeleton.cpp src/skeleton.cpp src/terrain_wang.cpp src/variable_json.cpp src/variables_file.cpp)
 endif()
 
-# LocalizedText (the renderer's Text and the Localizer of the assets module) and skinning (the renderer's
-# meshes and glTF models) need both modules.
+# LocalizedText (the renderer's Text and the Localizer of the assets module), UI themes (renderer assets in an
+# asset file) and skinning (the renderer's meshes and glTF models) need both modules.
 set(scene_render_assets_headers "")
 set(scene_render_assets_sources "")
 if(TARGET teserra_renderer AND TARGET teserra_assets)
-    set(scene_render_assets_headers include/teserra/scene/localized_text.hpp include/teserra/scene/skinning.hpp)
-    set(scene_render_assets_sources src/localized_text.cpp src/skinning.cpp)
+    set(scene_render_assets_headers include/teserra/scene/localized_text.hpp include/teserra/scene/skinning.hpp
+                                    include/teserra/scene/ui_theme.hpp)
+    set(scene_render_assets_sources src/localized_text.cpp src/skinning.cpp src/ui_theme.cpp)
 endif()
 
 # AudioSource and AudioListener need the audio module, which the portable build leaves out too.

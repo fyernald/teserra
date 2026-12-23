@@ -319,6 +319,7 @@ TEST_CASE("A text round trips with its string, color and alignment", "[scene][sc
     text.wrapWidth = 12.0F;
     text.pivot = {0.5F, 0.5F};
     text.layer = 100;
+    text.markup = true;
     world.add<Text>(world.create(), text);
     const std::string saved = write(world);
     CHECK(saved.find("\"align\": \"Center\"") != std::string::npos);
@@ -333,6 +334,7 @@ TEST_CASE("A text round trips with its string, color and alignment", "[scene][sc
     CHECK(back.wrapWidth == 12.0F);
     CHECK(back.pivot == Vec2{0.5F});
     CHECK(back.layer == 100);
+    CHECK(back.markup);
     CHECK(write(loaded) == saved);
 }
 
