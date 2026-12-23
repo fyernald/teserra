@@ -3,7 +3,6 @@
 #include "inflate.hpp"
 
 #include <algorithm>
-#include <cstring>
 #include <format>
 #include <string_view>
 #include <utility>
@@ -130,6 +129,9 @@ struct Decoder {
     usize depth = 32; // bits per pixel
     u8 transparentIndex = 0;
     std::array<Rgba, 256> palette{};
+    // A palette chunk was read: the old ones, which files keep for old readers, have no alpha and are
+    // ignored.
+    bool hasPalette = false;
     std::vector<Layer> layers{};
     // Every frame's cels, for linked cels to find theirs.
     std::vector<std::vector<Cel>> cels{};
@@ -223,7 +225,7 @@ Result<void> readLayer(Reader& chunk, u16 headerFlags, Decoder& decoder) {
     return {};
 }
 
-Result<void> readCel(Reader& chunk, usize frame, Decoder& decoder) {
+Result<void> readCel(Reader& chunk, usize frame, const ImageDecodeConfig& limits, Decoder& decoder) {
     Cel cel;
     cel.layer = chunk.word();
     cel.position = {chunk.shortValue(), chunk.shortValue()};
@@ -262,15 +264,22 @@ Result<void> readCel(Reader& chunk, usize frame, Decoder& decoder) {
     if (chunk.failed()) {
         return invalid(where + "the cel has no size");
     }
-    cel.pixels.resize(pixelBytes);
+    // Before any memory is taken: a broken size must not ask for gigabytes.
+    if (pixelBytes > limits.maxSizeInBytes) {
+        return fail(ErrorCode::Unsupported, Module::Assets, "{}the cel's {}x{} pixels are too large", where,
+                    cel.size.x, cel.size.y);
+    }
     if (type == kRawCel) {
         const std::span<const std::byte> raw = chunk.take(pixelBytes);
         if (chunk.failed()) {
             return invalid(std::format("{}{} bytes of pixels are missing", where, pixelBytes));
         }
-        std::memcpy(cel.pixels.data(), raw.data(), raw.size());
-    } else if (!detail::inflateExactly(chunk.take(chunk.remaining()), detail::DeflateFrame::Zlib,
-                                       cel.pixels)) {
+        cel.pixels.assign(raw.begin(), raw.end());
+        decoder.cels[frame].push_back(std::move(cel));
+        return {};
+    }
+    cel.pixels.resize(pixelBytes);
+    if (!detail::inflateExactly(chunk.take(chunk.remaining()), detail::DeflateFrame::Zlib, cel.pixels)) {
         return invalid(
             std::format("{}the cel's {}x{} pixels do not decompress", where, cel.size.x, cel.size.y));
     }
@@ -279,6 +288,7 @@ Result<void> readCel(Reader& chunk, usize frame, Decoder& decoder) {
 }
 
 void readPalette(Reader& chunk, Decoder& decoder) {
+    decoder.hasPalette = true;
     static_cast<void>(chunk.dword()); // the palette's new size
     const u32 first = chunk.dword();
     const u32 last = chunk.dword();
@@ -296,6 +306,9 @@ void readPalette(Reader& chunk, Decoder& decoder) {
 }
 
 void readOldPalette(Reader& chunk, Decoder& decoder) {
+    if (decoder.hasPalette) {
+        return;
+    }
     const u16 packets = chunk.word();
     usize index = 0;
     for (u16 packet = 0; packet < packets && !chunk.failed(); ++packet) {
@@ -423,7 +436,7 @@ Result<AsepriteFile> readAseprite(std::span<const std::byte> bytes, const ImageD
                     TESERRA_TRY(readLayer(chunk, static_cast<u16>(flags), decoder));
                     break;
                 case kCelChunk:
-                    TESERRA_TRY(readCel(chunk, index, decoder));
+                    TESERRA_TRY(readCel(chunk, index, limits, decoder));
                     break;
                 case kPaletteChunk:
                     readPalette(chunk, decoder);

@@ -79,6 +79,8 @@ struct AseDocument {
     u16 depth = 32;
     u8 transparentIndex = 0;
     std::vector<std::array<u8, 4>> palette{};
+    /// The colors of an old palette chunk, written after the palette as Aseprite does; empty for none.
+    std::vector<std::array<u8, 3>> oldPalette{};
     std::vector<AseLayer> layers{};
     std::vector<AseFrame> frames{};
     std::vector<AseTag> tags{};
@@ -135,6 +137,16 @@ inline std::vector<std::byte> writeAseprite(const AseDocument& doc) {
                     data.insert(data.end(), color.begin(), color.end());
                 }
                 chunk(0x2019, data);
+            }
+            if (!doc.oldPalette.empty()) {
+                std::vector<u8> data;
+                putWord(data, 1); // one packet, from color 0
+                data.push_back(0);
+                data.push_back(static_cast<u8>(doc.oldPalette.size()));
+                for (const std::array<u8, 3>& color : doc.oldPalette) {
+                    data.insert(data.end(), color.begin(), color.end());
+                }
+                chunk(0x0004, data);
             }
             for (const AseLayer& layer : doc.layers) {
                 std::vector<u8> data;

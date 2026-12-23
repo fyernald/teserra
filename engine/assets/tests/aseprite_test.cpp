@@ -8,6 +8,7 @@
 #include <teserra/test/aseprite.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <array>
@@ -138,6 +139,36 @@ TEST_CASE("Aseprite: grayscale and indexed pixels become RGBA", "[assets][asepri
     CHECK(pixelAt(indexedFile->frames[0].image, 0, 0) == kRed);
     // Index 0 is transparent on the upper layer, so the background's blue shows.
     CHECK(pixelAt(indexedFile->frames[0].image, 1, 0) == kBlue);
+}
+
+TEST_CASE("Aseprite: an old palette chunk counts only without a new one", "[assets][aseprite]") {
+    test::AseDocument doc{.width = 1, .height = 1, .depth = 8, .transparentIndex = 0};
+    doc.layers = {{.name = "layer"}};
+    doc.frames.push_back({.cels = {{.layer = 0, .width = 1, .height = 1, .pixels = {1}}}});
+    doc.oldPalette = {{0, 0, 0}, {255, 0, 0}};
+
+    const Result<AsepriteFile> old = readAseprite(test::writeAseprite(doc));
+    REQUIRE(old.has_value());
+    CHECK(pixelAt(old->frames[0].image, 0, 0) == kRed);
+
+    // Files with both have the alpha only in the new one.
+    doc.palette = {{0, 0, 0, 255}, {255, 0, 0, 128}};
+    const Result<AsepriteFile> both = readAseprite(test::writeAseprite(doc));
+    REQUIRE(both.has_value());
+    CHECK(pixelAt(both->frames[0].image, 0, 0) == std::array<u8, 4>{255, 0, 0, 128});
+}
+
+TEST_CASE("Aseprite: a cel larger than the limit is refused before its memory is taken",
+          "[assets][aseprite]") {
+    const bool compressed = GENERATE(false, true);
+    test::AseDocument doc{.width = 1, .height = 1};
+    doc.layers = {{.name = "layer"}};
+    doc.frames.push_back({.cels = {{.layer = 0, .width = 65535, .height = 65535, .compressed = compressed}}});
+
+    const Result<AsepriteFile> file = readAseprite(test::writeAseprite(doc));
+
+    REQUIRE_FALSE(file.has_value());
+    CHECK(file.error().code == ErrorCode::Unsupported);
 }
 
 TEST_CASE("Aseprite: a linked cel shows the cel of an earlier frame", "[assets][aseprite]") {
