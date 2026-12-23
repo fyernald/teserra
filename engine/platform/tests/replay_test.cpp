@@ -6,6 +6,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <chrono>
 #include <string>
 #include <vector>
@@ -123,6 +124,42 @@ TEST_CASE("Replay: every cut of a replay file is refused and none crashes", "[pl
         CHECK(parsed.error().code == ErrorCode::InvalidData);
     }
     CHECK(parseReplay(bytes).has_value());
+}
+
+TEST_CASE("Replay: the header and the frames written apart are the file serializeReplay() writes",
+          "[platform][replay]") {
+    const Replay replay = sampleReplay();
+    std::vector<std::byte> bytes =
+        serializeReplayHeader(replay.header, static_cast<u32>(replay.frames.size()));
+    for (const ReplayFrame& frame : replay.frames) {
+        serializeReplayFrame(frame.delta, frame.events, frame.stateHashes, bytes);
+    }
+    CHECK(bytes == serializeReplay(replay));
+}
+
+TEST_CASE("Replay: an open-ended replay reads to the end, and drops a last frame cut short",
+          "[platform][replay]") {
+    const Replay replay = sampleReplay();
+    std::vector<std::byte> bytes = serializeReplayHeader(replay.header, kOpenEndedReplay);
+    std::vector<usize> frameEnds;
+    for (const ReplayFrame& frame : replay.frames) {
+        serializeReplayFrame(frame.delta, frame.events, frame.stateHashes, bytes);
+        frameEnds.push_back(bytes.size());
+    }
+    const Result<Replay> whole = parseReplay(bytes);
+    REQUIRE(whole.has_value());
+    CHECK(*whole == replay);
+
+    // Every cut after the header keeps the whole frames before it.
+    const usize headerSize = serializeReplayHeader(replay.header, kOpenEndedReplay).size();
+    for (usize length = headerSize; length < bytes.size(); ++length) {
+        CAPTURE(length);
+        const Result<Replay> cut = parseReplay(std::span<const std::byte>(bytes).first(length));
+        REQUIRE(cut.has_value());
+        const auto complete =
+            static_cast<usize>(std::ranges::count_if(frameEnds, [&](usize end) { return end <= length; }));
+        CHECK(cut->frames.size() == complete);
+    }
 }
 
 TEST_CASE("Replay: not a replay, another version, extra bytes and a damaged count are refused",

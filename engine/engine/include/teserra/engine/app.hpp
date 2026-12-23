@@ -14,6 +14,7 @@
 #include <teserra/core/result.hpp>
 #include <teserra/core/types.hpp>
 #include <teserra/engine/display_settings.hpp>
+#include <teserra/platform/crash_bundle.hpp>
 #include <teserra/platform/event.hpp>
 #include <teserra/platform/file_system.hpp>
 #include <teserra/platform/fixed_step_accumulator.hpp>
@@ -266,6 +267,11 @@ struct AppConfig {
     /// handler is process-wide: a second App only changes where reports go. Failing to install it logs a
     /// warning.
     bool crashReports = true;
+    /// With crashReports, writes the run's input beside the crash session as it goes, a frame before the
+    /// frame runs (platform::CrashReplayWriter), so the bundle of a crash holds "replay.trpl", which
+    /// `--replay` plays up to the frame that crashed (docs/architecture/ecs.md#determinism). Off by default:
+    /// it writes to disk every frame, and it keeps what the player typed.
+    bool crashReplay = false;
     /// The log file the App writes beside the console output, so a tester has a log to attach; relative
     /// to the executable's directory unless absolute, empty for none. The App sets up the log only if
     /// nothing has called log::configure() before it (log::isConfigured()). A file that cannot be opened
@@ -666,6 +672,8 @@ private:
     platform::Input m_input;
     u64 m_seed = 1;
     std::optional<platform::ReplayRecorder> m_recorder;
+    // The run's input, written as it goes for a crash bundle (AppConfig::crashReplay).
+    std::optional<platform::CrashReplayWriter> m_crashReplay;
     std::optional<platform::ReplayPlayer> m_player;
     std::chrono::nanoseconds m_replayClock{0};   // the time of the replayed frame
     std::chrono::nanoseconds m_lastTick{0};      // the time of the previous frame, for the length of the next

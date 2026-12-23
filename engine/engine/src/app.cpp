@@ -298,7 +298,9 @@ App::App(AppConfig config, std::unique_ptr<platform::Platform> platform)
 }
 
 App::~App() {
-    // The run ended without crashing, so its facts are not needed.
+    // The run ended without crashing, so its facts and its input are not needed. The replay is closed first:
+    // an open file may not be removed.
+    m_crashReplay.reset();
     if (!m_crashDirectory.empty()) {
         platform::endCrashSession(m_crashDirectory);
     }
@@ -343,6 +345,16 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
         // mountAssets() made the table.
         // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
         m_crashDirectory = startCrashReports(m_config, *m_mounts, logFile);
+    }
+    if (m_config.crashReplay && !m_crashDirectory.empty()) {
+        Result<platform::CrashReplayWriter> replay = platform::CrashReplayWriter::open(
+            m_crashDirectory,
+            {.seed = m_seed, .game = m_config.title, .engine = std::string(versionString())});
+        if (replay) {
+            m_crashReplay.emplace(std::move(*replay));
+        } else {
+            TESERRA_LOG_WARN(LogCategory::App, "No crash replay: {}", replay.error());
+        }
     }
     m_jobs = std::make_unique<JobSystem>(JobSystemConfig{.workerThreads = m_config.workerThreads});
     TESERRA_LOG_DEBUG(LogCategory::App, "Job system: {} worker threads", m_jobs->workerCount());
@@ -1178,6 +1190,10 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         for (const platform::Event& event : m_botEvents) {
             m_events.push(event);
         }
+    }
+    // Before anything of the frame runs, so the frame of a crash is in the replay.
+    if (m_crashReplay && !m_crashReplay->writeFrame(frameTime - m_lastTick, m_events.events())) {
+        m_crashReplay.reset();
     }
     {
         TESERRA_PROFILE_SCOPE("Events");
