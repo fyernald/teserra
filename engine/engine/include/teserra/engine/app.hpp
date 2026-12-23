@@ -328,6 +328,11 @@ struct ReplayDrift {
 /// What the game does each frame outside a scene's systems, e.g. in examples without scenes. Every callback
 /// is optional.
 struct AppCallbacks {
+    /// A playtest bot (#605): called at the start of each frame, before the frame's events are processed,
+    /// to add input events of its own to `input` (keys, mouse, gamepads) from what it reads of the game
+    /// through `app`. They reach App::input(), the actions and the scenes as a player's do, and a recorded
+    /// replay keeps them. Not called while a replay plays, whose recorded input takes the place of all input.
+    std::function<void(App& app, std::vector<platform::Event>& input)> bot{};
     /// Called for every event of the frame, after App::input() has processed it.
     std::function<void(App& app, const platform::Event& event)> onEvent{};
     /// Called zero or more times per frame, once per fixed step of `stepSeconds`.
@@ -691,6 +696,7 @@ private:
     std::vector<u64> m_frameHashes;      // reused: the state hashes of this frame
     std::optional<bool> m_compareHashes; // whether the played replay hashes what stateHasher() does
     std::optional<ReplayDrift> m_replayDrift;
+    std::vector<platform::Event> m_botEvents; // reused: the events a playtest bot adds to a frame
     Console m_console;
     scene::SceneSchema m_sceneSchema = scene::SceneSchema::builtIn();
     scene::Localizer m_localizer;
