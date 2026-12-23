@@ -129,6 +129,22 @@ TEST_CASE("A batch breaks where the normal map changes", "[renderer][sprites][li
     CHECK(batcher.batches()[1].spriteCount == 2);
 }
 
+TEST_CASE("A batch breaks where the render layers change", "[renderer][sprites][layers]") {
+    std::array sprites{sprite(texture(4)), sprite(texture(4)), sprite(texture(4)), sprite(texture(4))};
+    sprites[2].renderLayers = 0b10;
+    SpriteBatcher batcher;
+
+    batcher.prepare(sprites);
+
+    REQUIRE(batcher.batches().size() == 3);
+    CHECK(batcher.batches()[0].spriteCount == 2);
+    CHECK(batcher.batches()[0].renderLayers == kDefaultRenderLayers);
+    CHECK(batcher.batches()[1].renderLayers == 0b10);
+    CHECK(batcher.batches()[2].renderLayers == kDefaultRenderLayers);
+    CHECK(drawsLayers(kAllRenderLayers, 0b10));
+    CHECK_FALSE(drawsLayers(0b01, 0b10));
+}
+
 TEST_CASE("Sprites with equal keys keep their order", "[renderer][sprites]") {
     std::vector<SpriteDrawItem> sprites(50, sprite(texture(3)));
     for (usize i = 0; i < sprites.size(); ++i) {

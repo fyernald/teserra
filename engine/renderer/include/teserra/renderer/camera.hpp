@@ -50,6 +50,9 @@ struct Camera {
     /// What the camera renders into: a target of the renderer (Renderer::createRenderTarget()), such as a
     /// minimap that sprites then show, or the null handle for the main scene target.
     RenderTargetHandle target{};
+    /// The render layers the camera draws (RenderView::layerMask), one bit each: a camera of a minimap or of
+    /// a group with its own effect draws only its layers into its target. Every layer by default.
+    u32 layerMask = kAllRenderLayers;
 };
 
 /// The projection matrix of `camera` for a viewport of the given width / height.

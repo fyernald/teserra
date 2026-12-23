@@ -165,6 +165,29 @@ struct YSort {
     f32 offset = 0.0F;
 };
 
+/// The render layer `index` (0 to 31) as a mask of one bit, for RenderLayers::mask and Camera::layerMask.
+[[nodiscard]] constexpr u32 renderLayer(u32 index) noexcept {
+    return index < 32 ? (1U << index) : 0U;
+}
+
+/// The render layers an entity's sprite, text, tilemap, meshes and particles are on, one bit each
+/// (docs/architecture/renderer.md#render-layers). A camera draws only what shares a layer with its
+/// Camera::layerMask, so a minimap camera can leave the HUD out, or the camera of a group with its own
+/// effect draw only that group into its target. Without the component an entity is on layer 0.
+///
+///     level.add<RenderLayers>(ghost, RenderLayers{.mask = renderLayer(3)});
+///     level.add<Camera>(spectral, Camera{.target = glowTarget, .layerMask = renderLayer(3)});
+struct RenderLayers {
+    /// The layers, one bit each; 0 shows the entity in no view.
+    u32 mask = renderer::kDefaultRenderLayers;
+};
+
+/// The mask of `layers`, a RenderLayers of an entity or null for one without: renderer::kDefaultRenderLayers
+/// then.
+[[nodiscard]] constexpr u32 renderLayersOf(const RenderLayers* layers) noexcept {
+    return layers != nullptr ? layers->mask : renderer::kDefaultRenderLayers;
+}
+
 /// Draws a pixel-art scene on whole art pixels, so it does not shimmer as things move, while Transforms keep
 /// exact positions. A resource of the scene: with it, extraction moves each sprite so that its quad's
 /// bottom-left corner is on a whole art pixel, and rounds the positions of orthographic cameras and tilemaps
@@ -187,3 +210,4 @@ TESERRA_COMPONENT(teserra::scene::SpriteDeform, "SpriteDeform");
 TESERRA_COMPONENT(teserra::scene::TilemapRenderer, "TilemapRenderer");
 TESERRA_COMPONENT(teserra::scene::PixelSnap, "PixelSnap");
 TESERRA_COMPONENT(teserra::scene::YSort, "YSort");
+TESERRA_COMPONENT(teserra::scene::RenderLayers, "RenderLayers");

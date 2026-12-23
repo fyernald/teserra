@@ -190,9 +190,9 @@ private:
     void prepareMeshes(PassContext& context, FrameDraws& draws);
     // Creates what the normal pass draws with; false, logged, if it cannot (normal maps are then left out).
     [[nodiscard]] bool createNormalPass();
-    // Draws the lit batches into the bound normal buffer (docs/architecture/renderer.md#normal-maps), in draw
-    // order, inside its render pass.
-    void drawNormals(rhi::CommandList& commands, const FrameDraws& draws);
+    // Draws the lit batches that a view of `layerMask` draws into the bound normal buffer
+    // (docs/architecture/renderer.md#normal-maps), in draw order, inside its render pass.
+    void drawNormals(rhi::CommandList& commands, const FrameDraws& draws, u32 layerMask);
     // Draws the batches, chunks and meshes of view `view` into `target`, inside the render pass of its
     // target.
     void drawView(PassContext& context, rhi::CommandList& commands, usize view, const FrameTarget& target,

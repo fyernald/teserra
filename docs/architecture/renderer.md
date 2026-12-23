@@ -101,6 +101,7 @@ struct Camera {
     i32 order = 0;
     Color clearColor{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
     RenderTargetHandle target{};  // null: the main scene target
+    u32 layerMask = kAllRenderLayers;  // the render layers this camera draws
 };
 ```
 
@@ -198,6 +199,15 @@ A sprite with `SpriteDrawItem::material` (`scene::SpriteRenderer::material`) dra
 - **Camera targets:** `Renderer::createRenderTarget({size, colorFormat, depthFormat})` returns a `RenderTargetHandle`; `renderTarget(handle)` gives its `FrameTarget`, whose color texture sprites can show (minimaps). A camera with `Camera::target` renders into it; `RenderView::target` carries it, extraction sizes the view from `RenderExtraction::renderer`, and cameras of destroyed targets are left out. The renderer drops views of destroyed targets (asserted). Views render in `order`, so the camera of a target renders before the views that show it by having a lower order.
 - **Synchronization:** render to a target, then sample it in a later render pass, is ordered by the RHI; the renderer records no barrier (Vulkan readiness). An OpenGL test reads back a scaled frame to check crisp edges and the letterbox.
 - `examples/pixel_perfect` renders at 320×180 with nearest sprite filtering (`AppConfig::spritePass`), draws on whole art pixels with `scene::PixelSnap` while the hero moves exactly, follows the hero with a child camera, and shows a minimap from a second camera; F2 switches to the window's resolution, and F3 goes through the four stretch modes.
+
+## Render layers
+
+Render layers (#591) decide which cameras draw what, as Unity's culling mask and Godot's visual layers do. Every draw item carries `renderLayers`, a mask of the 32 layers it is on, and every `RenderView` a `layerMask`, the layers its camera draws; `drawsLayers(layerMask, renderLayers)` is true when they share one. Items are on layer 0 (`kDefaultRenderLayers`) unless told otherwise, and views draw every layer (`kAllRenderLayers`), so a game that never sets either draws as before.
+
+- In a scene, `scene::RenderLayers {mask}` puts an entity's sprite, text, tilemap chunks, particles, line, polygon, trail and skinned mesh on the layers of its mask (`renderLayer(index)` makes the bit of one layer), and `Camera::layerMask` sets what the camera's view draws. Both are saved in scene files.
+- The sprite pass leaves out of each view the sprites, chunks, meshes and GPU particles that are on none of its layers. A batch breaks where the layers change, so a view skips a whole batch; sprites of one texture on one layer still batch as before. Lights and debug lines are drawn in every view.
+- **Canvas groups.** To fade or tint a group of sprites as one picture, put them on a layer of their own, take that layer out of the main camera's mask, and have a second camera with only that layer render it into a render target. A sprite that shows the target, with the group's opacity or a material, draws the group in the main view. Overlapping parts of the group then fade as one, which tinting each sprite cannot do.
+- Render layers are separate from `layer` (the draw order) and from physics collision layers.
 
 ## Debug draw
 

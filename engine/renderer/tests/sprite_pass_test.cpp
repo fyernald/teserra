@@ -849,3 +849,57 @@ TEST_CASE("GPU particles: steady-state frames create nothing and allocate nothin
     CHECK(allocations == 0);
     CHECK(scene.device->liveObjectCount() == objects);
 }
+
+TEST_CASE("Sprite pass: a view draws only what is on its render layers", "[renderer][sprites][layers]") {
+    Scene scene(2);
+    const rhi::TextureHandle hero = scene.textures[0];
+    const rhi::TextureHandle tiles = scene.textures[1];
+    const rhi::BufferHandle chunkVertices = *scene.device->createBuffer(
+        {.sizeInBytes = 4096, .usage = rhi::BufferUsage::Vertex | rhi::BufferUsage::CopyDst});
+    // Two sprites of layer 0 (the default), one of layer 2, a chunk of layer 2 and a mesh of layer 1.
+    scene.packet.sprites = {
+        {.texture = hero}, {.texture = hero, .renderLayers = 0b100}, {.texture = hero, .sortDepth = 1.0F}};
+    scene.packet.tilemapChunks = {
+        {.vertexBuffer = chunkVertices, .quadCount = 2, .texture = tiles, .renderLayers = 0b100}};
+    addMesh(scene.packet, {.texture = tiles, .renderLayers = 0b010, .sortDepth = 0.5F}, 4, kQuad);
+    scene.packet.views = {RenderView{.layerMask = kAllRenderLayers},
+                          RenderView{.order = 1, .layerMask = 0b100},
+                          RenderView{.order = 2, .layerMask = 0b001}};
+
+    const std::vector<std::string> lines = scene.render();
+
+    // Every view binds its camera; what each draws: everything, then layer 2's sprite and chunk, then the
+    // two sprites of layer 0, whose batches the layer 2 sprite splits.
+    CHECK(countStartingWith(lines, "BindGroup index=0") == 3);
+    CHECK(countStartingWith(lines, "DrawIndexed") == 5 + 2 + 2);
+    CHECK(scene.sprites->stats().batches == 3);
+    scene.device->destroy(chunkVertices);
+}
+
+TEST_CASE("2D lighting: a view's normal buffer has only the sprites on its render layers",
+          "[renderer][lights][normals][layers]") {
+    Scene scene(2);
+    scene.packet.sprites = {
+        {.texture = scene.textures[0], .normalMap = scene.textures[1]},
+        {.texture = scene.textures[0], .normalMap = scene.textures[1], .renderLayers = 0b10}};
+    scene.packet.lights = {{.radius = 2.0F}};
+    scene.packet.views = {RenderView{.layerMask = 0b01}};
+
+    const std::vector<std::string> lines = scene.render();
+
+    // One push of the normal pass and one draw in each of the normal buffer and the scene.
+    CHECK(countStartingWith(lines, R"(PushDebugGroup "Normals")") == 1);
+    CHECK(countStartingWith(lines, "PushConstants") == 1);
+    CHECK(countStartingWith(lines, "DrawIndexed") == 2);
+}
+
+TEST_CASE("Sprite pass: a view of no layers draws nothing but still clears", "[renderer][sprites][layers]") {
+    Scene scene(1);
+    scene.packet.sprites = {{.texture = scene.textures[0]}};
+    scene.packet.views = {RenderView{.layerMask = 0}};
+
+    const std::vector<std::string> lines = scene.render();
+
+    CHECK(countStartingWith(lines, "DrawIndexed") == 0);
+    CHECK(countStartingWith(lines, "BeginRenderPass") == 1);
+}

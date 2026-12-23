@@ -293,6 +293,7 @@ void extractTilemaps(ecs::SystemContext& context, RenderExtraction& extraction, 
                                                    ? snapToPixels(globalTransform.matrix, pixelsPerUnit)
                                                    : globalTransform.matrix};
         const Tileset& tileset = tilemap.tileset.get();
+        const u32 renderLayers = renderLayersOf(context.tryGet<const RenderLayers>(entity));
         const assets::Asset<renderer::Texture>& texture = tileset.sheet().texture();
         if (!texture.isReady()) {
             continue;
@@ -359,8 +360,10 @@ void extractTilemaps(ecs::SystemContext& context, RenderExtraction& extraction, 
                 }
                 extracted.mesh = mesh;
             }
-            const renderer::TilemapChunkDrawItem item{
-                .texture = textureHandle, .blend = tilemap.blend, .layer = drawLayer};
+            const renderer::TilemapChunkDrawItem item{.texture = textureHandle,
+                                                      .blend = tilemap.blend,
+                                                      .layer = drawLayer,
+                                                      .renderLayers = renderLayers};
             if (layerIndex < std::numeric_limits<u32>::digits &&
                 (tilemap.ySortLayers & (1U << layerIndex)) != 0) {
                 emitYSortedChunks(chunks, map, global.matrix, tileset, order, extraction.tileRows, item,
@@ -409,7 +412,8 @@ namespace {
 // sprites), each corner at its UV and moved by its offset. False, adding nothing, when it is outside every
 // view.
 bool addDeformedSprite(RenderExtraction& extraction, const SpriteRenderer& sprite, const SpriteDeform& deform,
-                       const Mat4& world, rhi::TextureHandle texture, f32 sortDepth, const Color& flash) {
+                       const Mat4& world, rhi::TextureHandle texture, f32 sortDepth, u32 renderLayers,
+                       const Color& flash) {
     renderer::FramePacket& packet = extraction.packet;
     const u32 columns = std::max(deform.columns, 1U);
     const u32 rows = std::max(deform.rows, 1U);
@@ -462,6 +466,7 @@ bool addDeformedSprite(RenderExtraction& extraction, const SpriteRenderer& sprit
                              .texture = texture,
                              .blend = sprite.blend,
                              .layer = sprite.layer,
+                             .renderLayers = renderLayers,
                              .sortDepth = sortDepth});
     return true;
 }
@@ -584,6 +589,7 @@ void extractTexts(ecs::SystemContext& context, RenderExtraction& extraction) {
         if (!text.visible || text.text.empty() || context.has<UiRect>(entity)) {
             continue;
         }
+        const u32 renderLayers = renderLayersOf(context.tryGet<const RenderLayers>(entity));
         const assets::Asset<renderer::Font>& asset =
             !text.font.isNull() ? text.font : (fallback != nullptr ? fallback->font : text.font);
         if (!asset.isReady()) {
@@ -622,6 +628,7 @@ void extractTexts(ecs::SystemContext& context, RenderExtraction& extraction) {
                 .blend = renderer::SpriteBlend::Alpha,
                 .material = &drawn.material(),
                 .layer = text.layer,
+                .renderLayers = renderLayers,
                 .sortDepth = text.sortDepth,
                 .emissive = text.emissive,
             });
@@ -883,6 +890,7 @@ void extractParticles(ecs::SystemContext& context, RenderExtraction& extraction)
         if (emitter.particles.empty() || !emitter.texture.isReady()) {
             continue;
         }
+        const u32 renderLayers = renderLayersOf(context.tryGet<const RenderLayers>(entity));
         const f32 z = global.matrix[3].z;
         // A turning square reaches as far as its diagonal.
         const bool turns = emitter.startAngle != 0.0F || emitter.startAngleJitter != 0.0F ||
@@ -910,6 +918,7 @@ void extractParticles(ecs::SystemContext& context, RenderExtraction& extraction)
                 .texture = texture,
                 .blend = emitter.blend,
                 .layer = emitter.layer,
+                .renderLayers = renderLayers,
                 .sortDepth = emitter.sortDepth,
                 .emissive = emitter.emissive,
             });
@@ -1032,6 +1041,7 @@ void extractGpuParticles(ecs::SystemContext& context, RenderExtraction& extracti
             .texture = emitter.texture.get().handle(),
             .blend = emitter.blend,
             .layer = emitter.layer,
+            .renderLayers = renderLayersOf(context.tryGet<const RenderLayers>(entity)),
         });
     }
 }
@@ -1298,8 +1308,9 @@ void renderExtractionSystem(ecs::SystemContext& context) {
         const YSort* const ySort = context.tryGet<const YSort>(entity);
         const f32 sortDepth =
             ySort != nullptr ? ySortDepth(global.matrix[3].y + ySort->offset) : sprite.sortDepth;
+        const u32 renderLayers = renderLayersOf(context.tryGet<const RenderLayers>(entity));
         if (const SpriteDeform* const deform = context.tryGet<const SpriteDeform>(entity)) {
-            if (!addDeformedSprite(extraction, sprite, *deform, world, texture, sortDepth,
+            if (!addDeformedSprite(extraction, sprite, *deform, world, texture, sortDepth, renderLayers,
                                    flashAt(sprite.flash, access.flash))) {
                 ++extraction.culledSprites;
             }
@@ -1321,6 +1332,7 @@ void renderExtractionSystem(ecs::SystemContext& context) {
             .blend = sprite.blend,
             .material = sprite.material.isReady() ? &sprite.material.get() : nullptr,
             .layer = sprite.layer,
+            .renderLayers = renderLayers,
             .sortDepth = sortDepth,
             .emissive = sprite.emissive,
         });

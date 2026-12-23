@@ -22,6 +22,17 @@ namespace teserra::renderer {
 class GpuParticlePool;
 class MaterialInstance;
 
+/// The render layers a draw item is on when nothing says otherwise: layer 0 (docs/architecture/renderer.md#
+/// render-layers).
+inline constexpr u32 kDefaultRenderLayers = 1;
+/// Every render layer: what a view draws when nothing says otherwise.
+inline constexpr u32 kAllRenderLayers = 0xFFFFFFFFU;
+
+/// Whether a view of `layerMask` draws an item on `renderLayers`: they share a layer.
+[[nodiscard]] constexpr bool drawsLayers(u32 layerMask, u32 renderLayers) noexcept {
+    return (layerMask & renderLayers) != 0;
+}
+
 /// A camera that renders this frame.
 struct RenderView {
     /// How the view sees the world and where the camera is.
@@ -35,6 +46,9 @@ struct RenderView {
     /// What the view renders into: a target of the renderer (Renderer::createRenderTarget()), or the null
     /// handle for the main scene target.
     RenderTargetHandle target{};
+    /// The render layers the view draws, one bit each: sprites, tilemap chunks, meshes and GPU particles on
+    /// none of them are left out of it (drawsLayers()). Lights and debug lines are in every view.
+    u32 layerMask = kAllRenderLayers;
 };
 
 /// How a sprite of the built-in sprite_unlit material combines with what is behind it; part of the batch id.
@@ -89,6 +103,8 @@ struct SpriteDrawItem {
     const MaterialInstance* material = nullptr;
     /// Higher layers draw over lower ones.
     i16 layer = 0;
+    /// The render layers it is on, one bit each; a view draws it when it shares one (RenderView::layerMask).
+    u32 renderLayers = kDefaultRenderLayers;
     /// Orders sprites within a layer: higher values draw later, on top. Top-down games use -y.
     f32 sortDepth = 0.0F;
     /// Not darkened by 2D lighting (docs/architecture/renderer.md#2d-lighting): drawn after the lights are
@@ -143,6 +159,8 @@ struct TilemapChunkDrawItem {
     SpriteBlend blend = SpriteBlend::Alpha;
     /// Chunks draw over sprites of lower layers and under sprites of higher layers.
     i16 layer = 0;
+    /// The render layers it is on, one bit each; a view draws it when it shares one (RenderView::layerMask).
+    u32 renderLayers = kDefaultRenderLayers;
     /// Orders the chunk within its layer, as SpriteDrawItem::sortDepth orders sprites: a chunk draws under
     /// the sprites and meshes of its layer at its depth or above, and over those below it. The default, minus
     /// infinity, puts it under every sprite of its layer; a part of a y-sorted tile layer has the depth of
@@ -169,6 +187,8 @@ struct MeshDrawItem {
     /// Like a sprite's: higher layers draw over lower ones, and higher depths draw later within a layer. A
     /// mesh draws under the sprites of its own layer and depth, and over the tilemap chunks of its layer.
     i16 layer = 0;
+    /// The render layers it is on, one bit each; a view draws it when it shares one (RenderView::layerMask).
+    u32 renderLayers = kDefaultRenderLayers;
     /// Orders the mesh within its layer, as SpriteDrawItem::sortDepth orders sprites.
     f32 sortDepth = 0.0F;
 };
@@ -234,6 +254,8 @@ struct GpuParticleDrawItem {
     SpriteBlend blend = SpriteBlend::Additive;
     /// The particles draw over the sprites, chunks and meshes of this layer and lower ones.
     i16 layer = 0;
+    /// The render layers it is on, one bit each; a view draws it when it shares one (RenderView::layerMask).
+    u32 renderLayers = kDefaultRenderLayers;
 };
 
 /// The render data of one frame. Reuse one packet from frame to frame and clear() it: the vectors keep
