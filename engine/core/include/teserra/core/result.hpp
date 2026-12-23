@@ -114,11 +114,14 @@ enum class Module : u8 {
 /// A recoverable failure. Formats as "<message> (<module>, <code>)", e.g.
 /// "File 'hero.png' not found (Platform, NotFound)".
 struct Error {
+    /// What kind of failure it is.
     ErrorCode code;
+    /// The module (or the game) that produced it.
     Module module;
     /// Short description for people: what failed and on which object. May be empty.
     std::string message;
 
+    /// Whether the code, the module and the message are equal.
     friend bool operator==(const Error&, const Error&) = default;
 };
 
@@ -142,15 +145,19 @@ template <typename... Args>
 
 } // namespace teserra
 
+/// Formats an ErrorCode as its name, for example "NotFound".
 template <>
 struct std::formatter<teserra::ErrorCode> : std::formatter<std::string_view> {
+    /// Writes the name of `code`.
     auto format(teserra::ErrorCode code, std::format_context& context) const {
         return std::formatter<std::string_view>::format(teserra::errorCodeName(code), context);
     }
 };
 
+/// Formats a Module as its name, for example "Platform".
 template <>
 struct std::formatter<teserra::Module> : std::formatter<std::string_view> {
+    /// Writes the name of `module`.
     auto format(teserra::Module module, std::format_context& context) const {
         return std::formatter<std::string_view>::format(teserra::moduleName(module), context);
     }
@@ -159,6 +166,7 @@ struct std::formatter<teserra::Module> : std::formatter<std::string_view> {
 /// Formats an Error with "{}" (no format specification).
 template <>
 struct std::formatter<teserra::Error> {
+    /// Accepts "{}" only; a format specification is an error.
     constexpr auto parse(std::format_parse_context& context) {
         // Only "{}". A specification is a compile error for checked format strings; this throw only
         // happens at runtime for unchecked ones (std::vformat), which engine code does not use.
@@ -168,6 +176,7 @@ struct std::formatter<teserra::Error> {
         return context.begin();
     }
 
+    /// Writes the error as in Error's description.
     auto format(const teserra::Error& error, std::format_context& context) const {
         if (error.message.empty()) {
             return std::format_to(context.out(), "{} ({})", error.code, error.module);
@@ -177,8 +186,11 @@ struct std::formatter<teserra::Error> {
 };
 
 // Shared implementation of the TRY macros: a uniquely named variable per line holds the result.
+/// Implementation detail of TESERRA_DETAIL_CONCAT.
 #define TESERRA_DETAIL_CONCAT_IMPL(a, b) a##b
+/// Joins `a` and `b` into one name, after expanding them.
 #define TESERRA_DETAIL_CONCAT(a, b) TESERRA_DETAIL_CONCAT_IMPL(a, b)
+/// The name of the variable that a TRY macro keeps its result in: one per line.
 #define TESERRA_DETAIL_TRY_RESULT TESERRA_DETAIL_CONCAT(teserraTryResult, __LINE__)
 
 /// TESERRA_TRY(expression): evaluates a Result and returns its error from the enclosing function, which

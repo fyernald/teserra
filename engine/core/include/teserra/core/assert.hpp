@@ -41,11 +41,13 @@ enum class AssertKind : u8 {
 
 /// A failed assertion as passed to the assert handler. The views are only valid during the call.
 struct AssertInfo {
+    /// Which macro failed.
     AssertKind kind;
     /// Source text of the condition; empty for TESERRA_UNREACHABLE and TESERRA_FATAL.
     std::string_view expression;
     /// Formatted message; empty if none was given.
     std::string_view message;
+    /// The file, line and function of the failed check.
     std::source_location location;
 };
 
@@ -89,6 +91,7 @@ template <typename... Args>
 // caller's format string followed by its arguments. This works without __VA_OPT__, which MSVC's
 // traditional preprocessor lacks.
 // `text` is the condition as written, stringified by the public macro before macros in it expand.
+/// Shared implementation of the assertion macros; not for use outside them.
 #define TESERRA_DETAIL_ASSERT_CHECK(assertKind, condition, text, ...)                                        \
     do {                                                                                                     \
         if (!(condition)) [[unlikely]] {                                                                     \

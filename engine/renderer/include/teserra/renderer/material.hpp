@@ -46,11 +46,16 @@ enum class BlendMode : u8 {
 
 /// The pipeline state a material draws with; part of the key of its pipelines.
 struct MaterialState {
+    /// How the color combines with what is behind it.
     BlendMode blend = BlendMode::Alpha;
+    /// Whether fragments are compared with the stored depth.
     bool depthTest = false;
+    /// Whether passing fragments write their depth.
     bool depthWrite = false;
+    /// Which faces are discarded.
     rhi::CullMode cullMode = rhi::CullMode::None;
 
+    /// Whether every member is equal.
     friend bool operator==(const MaterialState&, const MaterialState&) = default;
 };
 
@@ -59,10 +64,13 @@ struct MaterialState {
 
 /// A parameter: a member of the material's parameter block.
 struct MaterialParameter {
+    /// The member's name in the shader's block.
     std::string name;
     /// Bytes from the start of the block, std140.
     u32 offset = 0;
+    /// Bytes the member spans, its array included.
     u32 size = 0;
+    /// Whether the member is made of floats, signed integers or unsigned integers.
     rhi::ShaderScalarType scalarType = rhi::ShaderScalarType::Float;
     /// Components of a vector or matrix column, 1 to 4.
     u32 rows = 1;
@@ -74,7 +82,9 @@ struct MaterialParameter {
 
 /// A texture of the material: a sampled texture of set 2.
 struct MaterialTextureSlot {
+    /// The texture's name in the shader.
     std::string name;
+    /// The binding number in set 2.
     u32 binding = 0;
 };
 
@@ -84,6 +94,7 @@ struct MaterialLayout {
     std::optional<u32> blockBinding;
     /// The block's std140 size, rounded up to 16 bytes.
     u32 blockSize = 0;
+    /// The members of the parameter block, in offset order.
     std::vector<MaterialParameter> parameters;
     /// Sorted by binding.
     std::vector<MaterialTextureSlot> textures;
@@ -96,21 +107,28 @@ struct MaterialLayout {
     [[nodiscard]] static Result<MaterialLayout>
     fromReflection(std::span<const rhi::ShaderReflection* const> stages);
 
+    /// The parameter named `name`, or nullptr.
     [[nodiscard]] const MaterialParameter* parameter(std::string_view name) const noexcept;
+    /// The texture slot named `name`, or nullptr.
     [[nodiscard]] const MaterialTextureSlot* texture(std::string_view name) const noexcept;
+    /// Whether the layout has neither a parameter block nor a texture.
     [[nodiscard]] bool empty() const noexcept { return !blockBinding && textures.empty(); }
 };
 
 /// What a material is made of (Material::create()).
 struct MaterialDesc {
+    /// The vertex shader.
     assets::Asset<Shader> vertex;
+    /// The fragment shader.
     assets::Asset<Shader> fragment;
+    /// The pipeline state the material draws with.
     MaterialState state{};
     /// How the material's textures are filtered.
     rhi::Filter filter = rhi::Filter::Linear;
     /// Textures that instances start with, by slot name. Parameter defaults are zero; setDefault()
     /// changes them.
     std::vector<std::pair<std::string, assets::Asset<Texture>>> textures{};
+    /// Shown by graphics debuggers and in validation messages.
     std::string_view debugName{};
 };
 
@@ -124,7 +142,9 @@ public:
     /// created.
     [[nodiscard]] static Result<Material> create(rhi::Device& device, MaterialDesc desc);
 
+    /// Takes the shaders and GPU objects of `other`, which is empty afterwards.
     Material(Material&&) noexcept = default;
+    /// Replaces this material with `other`, which is empty afterwards.
     Material& operator=(Material&&) noexcept = default;
     Material(const Material&) = delete;
     Material& operator=(const Material&) = delete;
@@ -132,12 +152,15 @@ public:
 
     /// The shader modules and state pipelines of this material are made of.
     [[nodiscard]] rhi::ShaderModuleHandle vertexShader() const { return m_vertex.get().handle(); }
+    /// The fragment shader module.
     [[nodiscard]] rhi::ShaderModuleHandle fragmentShader() const { return m_fragment.get().handle(); }
+    /// The pipeline state the material draws with.
     [[nodiscard]] const MaterialState& state() const noexcept { return m_state; }
     /// Set 2 of the shaders: the parameter block and the texture slots.
     [[nodiscard]] const MaterialLayout& layout() const noexcept { return m_layout; }
     /// The layout of set 2; null for a material without parameters or textures.
     [[nodiscard]] rhi::BindGroupLayoutHandle groupLayout() const noexcept { return m_groupLayout.handle(); }
+    /// The sampler of the material's textures.
     [[nodiscard]] rhi::SamplerHandle sampler() const noexcept { return m_sampler.handle(); }
     /// The parameter block that instances start with.
     [[nodiscard]] std::span<const std::byte> defaults() const noexcept { return m_defaults; }
@@ -148,6 +171,7 @@ public:
     }
     /// A number unique to this material among the live ones, for sort keys.
     [[nodiscard]] u32 id() const noexcept { return m_id; }
+    /// The name the material was given.
     [[nodiscard]] const std::string& name() const noexcept { return m_name; }
 
     /// Sets the default of parameter `name` (see MaterialInstance::set()); false if there is no such
@@ -177,16 +201,23 @@ private:
 /// vec4 (also from a Color) or mat4. An array takes its first element. False if the type differs or the
 /// block is too small.
 [[nodiscard]] bool writeParameter(const MaterialParameter& parameter, std::span<std::byte> block, f32 value);
+/// As above, for an int.
 [[nodiscard]] bool writeParameter(const MaterialParameter& parameter, std::span<std::byte> block, i32 value);
+/// As above, for an unsigned int.
 [[nodiscard]] bool writeParameter(const MaterialParameter& parameter, std::span<std::byte> block, u32 value);
+/// As above, for a vec2.
 [[nodiscard]] bool writeParameter(const MaterialParameter& parameter, std::span<std::byte> block,
                                   const Vec2& value);
+/// As above, for a vec3.
 [[nodiscard]] bool writeParameter(const MaterialParameter& parameter, std::span<std::byte> block,
                                   const Vec3& value);
+/// As above, for a vec4.
 [[nodiscard]] bool writeParameter(const MaterialParameter& parameter, std::span<std::byte> block,
                                   const Vec4& value);
+/// As above, for a color, which fills a vec4.
 [[nodiscard]] bool writeParameter(const MaterialParameter& parameter, std::span<std::byte> block,
                                   const Color& value);
+/// As above, for a mat4.
 [[nodiscard]] bool writeParameter(const MaterialParameter& parameter, std::span<std::byte> block,
                                   const Mat4& value);
 
@@ -200,7 +231,9 @@ public:
     [[nodiscard]] static Result<MaterialInstance> create(rhi::Device& device,
                                                          assets::Asset<Material> material);
 
+    /// Takes the values and GPU objects of `other`, which is empty afterwards.
     MaterialInstance(MaterialInstance&&) noexcept = default;
+    /// Replaces this instance with `other`, which is empty afterwards.
     MaterialInstance& operator=(MaterialInstance&&) noexcept = default;
     MaterialInstance(const MaterialInstance&) = delete;
     MaterialInstance& operator=(const MaterialInstance&) = delete;
@@ -267,9 +300,11 @@ private:
 /// arrays of 16 numbers (column by column) matrices. Errors (InvalidData) name the field.
 class MaterialLoader final : public assets::AssetLoader<Material> {
 public:
+    /// A loader that makes the materials' GPU objects on `device`, which must outlive it.
     explicit MaterialLoader(rhi::Device& device) noexcept
         : m_device(&device) {}
 
+    /// The name of the asset type, "Material".
     [[nodiscard]] std::string_view typeName() const override { return "Material"; }
 
     /// {"tmat", "json"}: asset types are part of the key, so other JSON assets have their own loaders.
@@ -286,9 +321,11 @@ private:
 /// parameters and textures as in MaterialLoader, over the material's defaults.
 class MaterialInstanceLoader final : public assets::AssetLoader<MaterialInstance> {
 public:
+    /// A loader that makes the instances' GPU objects on `device`, which must outlive it.
     explicit MaterialInstanceLoader(rhi::Device& device) noexcept
         : m_device(&device) {}
 
+    /// The name of the asset type, "Material instance".
     [[nodiscard]] std::string_view typeName() const override { return "Material instance"; }
 
     [[nodiscard]] std::span<const std::string_view> extensions() const override;

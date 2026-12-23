@@ -24,6 +24,7 @@ public:
 
     /// Time between the last two ticks; zero after the first tick.
     [[nodiscard]] std::chrono::nanoseconds delta() const noexcept { return m_delta; }
+    /// The time between the last two ticks in seconds.
     [[nodiscard]] f32 deltaSeconds() const noexcept;
 
     /// Time from the first tick to the last one.

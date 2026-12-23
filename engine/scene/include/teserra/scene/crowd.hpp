@@ -30,8 +30,11 @@ namespace teserra::scene {
 
 /// One body of a crowd: where it is, how far it reaches and how it moves (for alignment).
 struct CrowdBody {
+    /// Where the body is.
     Vec2 position{0.0F};
+    /// How far it reaches.
     f32 radius = 0.5F;
+    /// How it moves, in units a second.
     Vec2 velocity{0.0F};
 };
 
@@ -76,7 +79,9 @@ public:
     void clear() noexcept;
     /// Adds a body and returns its index: the number of bodies added before it.
     u32 add(const CrowdBody& body);
+    /// How many bodies were added.
     [[nodiscard]] usize size() const noexcept { return m_bodies.size(); }
+    /// The body added at `index`.
     [[nodiscard]] const CrowdBody& body(u32 index) const noexcept { return m_bodies[index]; }
 
     /// Sorts the bodies into cells of `cellSize` world units (about the size of two bodies is a good one),
@@ -104,8 +109,11 @@ public:
 
     /// The grid of the last build(): `width` x `height` cells of cellSize() from origin().
     [[nodiscard]] Vec2 origin() const noexcept { return m_origin; }
+    /// The side of a cell of the last build(), in world units.
     [[nodiscard]] f32 cellSize() const noexcept { return m_cellSize; }
+    /// The columns of the last build()'s grid.
     [[nodiscard]] u32 width() const noexcept { return m_width; }
+    /// The rows of the last build()'s grid.
     [[nodiscard]] u32 height() const noexcept { return m_height; }
     /// Bodies whose centers are in cell (x, y) of that grid; 0 outside it.
     [[nodiscard]] u32 count(IVec2 cell) const noexcept;

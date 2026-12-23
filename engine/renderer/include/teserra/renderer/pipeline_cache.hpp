@@ -19,18 +19,27 @@ namespace teserra::renderer {
 /// A vertex layout as RHI data. Layouts are compared by the address of their attributes, so each one is a
 /// constant such as kSpriteVertexAttributes.
 struct VertexLayoutRef {
+    /// The vertex buffer bindings.
     std::span<const rhi::VertexBufferLayout> buffers{};
+    /// The vertex shader inputs.
     std::span<const rhi::VertexAttribute> attributes{};
 };
 
 /// What a pipeline is made of.
 struct PipelineKey {
+    /// The vertex shader module.
     rhi::ShaderModuleHandle vertexShader{};
+    /// The fragment shader module.
     rhi::ShaderModuleHandle fragmentShader{};
+    /// The pipeline layout.
     rhi::PipelineLayoutHandle layout{};
+    /// Blending, depth and culling.
     MaterialState state{};
+    /// The layout of the vertices.
     VertexLayoutRef vertexLayout{};
+    /// The format of the color target.
     rhi::Format colorFormat = rhi::Format::Undefined;
+    /// The format of the depth target; Undefined for a pass without one.
     rhi::Format depthFormat = rhi::Format::Undefined;
 };
 
@@ -38,6 +47,7 @@ struct PipelineKey {
 /// through a small array: a steady-state frame allocates nothing.
 class PipelineCache {
 public:
+    /// A cache that creates its pipelines on `device`, which must outlive it.
     explicit PipelineCache(rhi::Device& device) noexcept
         : m_device(device) {}
     ~PipelineCache();
@@ -53,6 +63,7 @@ public:
     /// Destroys the pipelines that use `shader`, e.g. before a material's shaders unload.
     void forget(rhi::ShaderModuleHandle shader);
 
+    /// How many pipelines the cache keeps.
     [[nodiscard]] usize size() const noexcept { return m_entries.size(); }
 
 private:

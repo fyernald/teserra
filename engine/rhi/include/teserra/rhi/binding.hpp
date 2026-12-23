@@ -47,12 +47,14 @@ enum class BindingType : u8 {
 struct BindGroupLayoutEntry {
     /// The shader's `binding = B`, below kMaxBindingsPerGroup.
     u32 binding = 0;
+    /// What kind of resource the binding holds.
     BindingType type = BindingType::UniformBuffer;
     /// The stages that see the binding: Vertex and/or Fragment, or Compute alone.
     ShaderStage visibility = ShaderStage::Vertex | ShaderStage::Fragment;
     /// Uniform buffers only: bindGroup() passes an offset for this binding, added to the bind group's.
     bool hasDynamicOffset = false;
 
+    /// Whether every member is equal.
     friend bool operator==(const BindGroupLayoutEntry&, const BindGroupLayoutEntry&) = default;
 };
 
@@ -72,6 +74,7 @@ struct PushConstantRange {
     /// The stages that read them: Vertex, Fragment or both.
     ShaderStage visibility = ShaderStage::Vertex | ShaderStage::Fragment;
 
+    /// Whether the size and the visibility are equal.
     friend bool operator==(const PushConstantRange&, const PushConstantRange&) = default;
 };
 
@@ -88,6 +91,7 @@ struct PipelineLayoutDesc {
 
 /// A range of a buffer.
 struct BufferBinding {
+    /// The buffer.
     BufferHandle buffer{};
     /// Uniform buffers: a multiple of DeviceLimits::uniformBufferOffsetAlignment.
     u64 offset = 0;
@@ -104,11 +108,13 @@ struct BindGroupEntry {
     BufferBinding buffer{};
     /// SampledTexture bindings: the texture and the sampler it is read with.
     TextureHandle texture{};
+    /// The sampler a SampledTexture binding reads with.
     SamplerHandle sampler{};
 };
 
 /// Creation parameters of a bind group.
 struct BindGroupDesc {
+    /// The layout the group follows: every entry must fit it.
     BindGroupLayoutHandle layout{};
     /// One per binding of the layout, in any order. Only read during creation.
     std::span<const BindGroupEntry> entries{};

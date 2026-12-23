@@ -68,9 +68,35 @@ struct GamepadRumble {
     f32 seconds = 0.2F;
 };
 
+/// The kind of controller a gamepad is, for the button names a game shows the player (#583). Every kind has
+/// the standard layout and reports the same buttons; only what is printed on them differs.
+enum class GamepadKind : u8 {
+    Generic, ///< Another or an unknown controller: shown with the names of an Xbox controller.
+    Xbox,
+    PlayStation,
+    Nintendo, ///< A Switch controller, whose face buttons are lettered the other way: South is B.
+    SteamDeck,
+};
+
+/// Number of GamepadKind values; SteamDeck must stay the last enumerator.
+inline constexpr usize kGamepadKindCount = static_cast<usize>(GamepadKind::SteamDeck) + 1;
+
 /// English name of `button` for logs and debug UI ("South", "DpadUp").
 [[nodiscard]] std::string_view gamepadButtonName(GamepadButton button) noexcept;
 /// English name of `axis` for logs and debug UI ("LeftX", "RightTrigger").
 [[nodiscard]] std::string_view gamepadAxisName(GamepadAxis axis) noexcept;
+/// English name of `kind` for logs and debug UI ("PlayStation", "SteamDeck").
+[[nodiscard]] std::string_view gamepadKindName(GamepadKind kind) noexcept;
+
+/// The kind of a controller from the name its driver gives ("PS5 Controller", "Xbox One Controller",
+/// "Steam Deck"), case ignored; Generic for a name that says none of them.
+[[nodiscard]] GamepadKind gamepadKindFromName(std::string_view name) noexcept;
+
+/// What is printed on `button` of a controller of `kind`, for a prompt: South is "A" on an Xbox controller,
+/// "Cross" on a PlayStation one and "B" on a Switch one; LeftBumper is "LB", "L1" or "L".
+[[nodiscard]] std::string_view gamepadButtonLabel(GamepadButton button, GamepadKind kind) noexcept;
+/// What is printed for one direction of `axis` on a controller of `kind`: a trigger's own name ("RT", "R2",
+/// "ZR"; only its positive half has values), or a stick and the direction ("Left Stick Up").
+[[nodiscard]] std::string_view gamepadAxisLabel(GamepadAxis axis, bool positive, GamepadKind kind) noexcept;
 
 } // namespace teserra::platform

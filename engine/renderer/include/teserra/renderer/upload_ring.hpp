@@ -26,6 +26,7 @@ class UploadRing {
 public:
     /// A sub-allocation of the current frame.
     struct Allocation {
+        /// The buffer the memory belongs to.
         rhi::BufferHandle buffer{};
         /// From the start of the buffer, for binding.
         u64 offset = 0;
@@ -39,7 +40,9 @@ public:
     /// bound as 32-bit dynamic offsets).
     [[nodiscard]] static Result<UploadRing> create(rhi::Device& device, u64 bytesPerFrame);
 
+    /// Takes the buffers of `other`, which is empty afterwards.
     UploadRing(UploadRing&& other) noexcept;
+    /// Destroys this ring's buffers and takes those of `other`, which is empty afterwards.
     UploadRing& operator=(UploadRing&& other) noexcept;
     UploadRing(const UploadRing&) = delete;
     UploadRing& operator=(const UploadRing&) = delete;

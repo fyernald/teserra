@@ -1,5 +1,7 @@
 #include <teserra/scene/nav_mesh.hpp>
 
+#include <teserra/scene/polygon.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -24,15 +26,6 @@ Vec2 lowest(Vec2 a, Vec2 b) noexcept {
 }
 Vec2 highest(Vec2 a, Vec2 b) noexcept {
     return {std::max(a.x, b.x), std::max(a.y, b.y)};
-}
-
-// Twice the signed area of `points`: positive when they go counterclockwise.
-f32 doubleArea(std::span<const Vec2> points) noexcept {
-    f32 sum = 0.0F;
-    for (usize i = 0; i < points.size(); ++i) {
-        sum += cross(points[i], points[(i + 1) % points.size()]);
-    }
-    return sum;
 }
 
 // Whether `point` is inside the convex counterclockwise polygon `corners` or on its edge, within `slack`.
@@ -156,11 +149,11 @@ std::vector<Vec2> grownWalls(std::span<const Vec2> ring, f32 radius) {
 // and keep apart once their walls have grown: no two edges meet but neighbors in a loop, and every hole is
 // inside the outline and outside the other holes.
 bool keepApart(std::span<const std::vector<Vec2>> loops) {
-    if (doubleArea(loops[0]) <= 0.0F) {
+    if (doubleSignedArea(loops[0]) <= 0.0F) {
         return false;
     }
     for (usize h = 1; h < loops.size(); ++h) {
-        if (doubleArea(loops[h]) >= 0.0F) {
+        if (doubleSignedArea(loops[h]) >= 0.0F) {
             return false;
         }
     }
@@ -309,57 +302,17 @@ Result<void> bridgeHole(const std::vector<Vec2>& points, std::vector<u32>& ring,
     return {};
 }
 
-// Cuts the counterclockwise `ring` into triangles by ear clipping.
+// Cuts the counterclockwise `ring` into triangles, each a polygon of three corners.
 Result<std::vector<std::vector<u32>>> clipEars(const std::vector<Vec2>& points, std::vector<u32> ring) {
-    std::vector<std::vector<u32>> triangles;
-    const auto at = [&](usize i) { return points[ring[i % ring.size()]]; };
-    const auto isEar = [&](usize i) {
-        const usize count = ring.size();
-        const Vec2 a = at(i + count - 1);
-        const Vec2 b = at(i);
-        const Vec2 c = at(i + 1);
-        if (cross(b - a, c - b) <= 0.0F) {
-            return false; // reflex or flat
-        }
-        for (usize k = 0; k < count; ++k) {
-            const Vec2 p = at(k);
-            if (p == a || p == b || p == c) {
-                continue;
-            }
-            if (cross(b - a, p - a) >= 0.0F && cross(c - b, p - b) >= 0.0F && cross(a - c, p - c) >= 0.0F) {
-                return false;
-            }
-        }
-        return true;
-    };
-    usize i = 0;
-    usize sinceEar = 0;
-    while (ring.size() > 3) {
-        const usize count = ring.size();
-        i %= count;
-        const Vec2 a = at(i + count - 1);
-        const Vec2 b = at(i);
-        const Vec2 c = at(i + 1);
-        if (cross(b - a, c - b) == 0.0F && math::dot(b - a, c - b) >= 0.0F) {
-            // A point on a straight edge (or a repeated point): it adds nothing to the area.
-            ring.erase(ring.begin() + static_cast<std::ptrdiff_t>(i));
-            sinceEar = 0;
-            continue;
-        }
-        if (isEar(i)) {
-            triangles.push_back({ring[(i + count - 1) % count], ring[i], ring[(i + 1) % count]});
-            ring.erase(ring.begin() + static_cast<std::ptrdiff_t>(i));
-            sinceEar = 0;
-            continue;
-        }
-        ++i;
-        if (++sinceEar > count) {
-            return fail(ErrorCode::InvalidArgument, Module::Scene,
-                        "The navigation mesh's outline cannot be cut into triangles: does it cross itself?");
-        }
+    std::vector<u32> corners;
+    if (!triangulateRing(points, std::move(ring), corners)) {
+        return fail(ErrorCode::InvalidArgument, Module::Scene,
+                    "The navigation mesh's outline cannot be cut into triangles: does it cross itself?");
     }
-    if (cross(at(1) - at(0), at(2) - at(1)) > 0.0F) {
-        triangles.push_back({ring[0], ring[1], ring[2]});
+    std::vector<std::vector<u32>> triangles;
+    triangles.reserve(corners.size() / 3);
+    for (usize i = 0; i + 2 < corners.size(); i += 3) {
+        triangles.push_back({corners[i], corners[i + 1], corners[i + 2]});
     }
     return triangles;
 }
@@ -574,7 +527,7 @@ Result<NavMesh> NavMesh::fromPolygons(std::span<const Vec2> outline, std::span<c
     std::vector<std::vector<Vec2>> loops;
     loops.reserve(holes.size() + 1);
     const auto add = [&](std::span<const Vec2> loop, bool counterclockwise) -> Result<void> {
-        const f32 area = doubleArea(loop);
+        const f32 area = doubleSignedArea(loop);
         if (loop.size() < 3 || area == 0.0F) {
             return fail(
                 ErrorCode::InvalidArgument, Module::Scene,

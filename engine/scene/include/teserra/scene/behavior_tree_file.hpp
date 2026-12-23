@@ -31,17 +31,24 @@
 
 namespace teserra::scene {
 
+/// The "version" a tree file must have.
 inline constexpr i64 kBehaviorTreeFileVersion = 1;
 
 /// The functions a tree file may name.
 class BehaviorRegistry { // NOLINT(bugprone-exception-escape): the implicit move of the maps may allocate
 public:
+    /// Makes `function` the action that tree files call `name`.
     void addAction(std::string name, BtAction function);
+    /// Makes `function` the condition that tree files call `name`.
     void addCondition(std::string name, BtCondition function);
+    /// Makes `function` the score that tree files call `name`.
     void addScore(std::string name, BtScore function);
 
+    /// The action called `name`, or nullptr.
     [[nodiscard]] BtAction action(std::string_view name) const;
+    /// The condition called `name`, or nullptr.
     [[nodiscard]] BtCondition condition(std::string_view name) const;
+    /// The score called `name`, or nullptr.
     [[nodiscard]] BtScore score(std::string_view name) const;
 
 private:

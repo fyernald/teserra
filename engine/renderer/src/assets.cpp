@@ -156,4 +156,12 @@ Result<void> registerAssetLoaders(assets::AssetRegistry& registry, rhi::Device& 
     return {};
 }
 
+assets::Asset<Texture> whiteTexture(assets::AssetRegistry& registry, rhi::Device& device) {
+    return registry.load<Texture>(kWhiteTexturePath, [&]() -> Result<Texture> {
+        constexpr std::array<std::byte, 4> kWhite{std::byte{0xFF}, std::byte{0xFF}, std::byte{0xFF},
+                                                  std::byte{0xFF}};
+        return Texture::create(device, UVec2{1U}, kWhite, rhi::Format::Rgba8Srgb, kWhiteTexturePath);
+    });
+}
+
 } // namespace teserra::renderer

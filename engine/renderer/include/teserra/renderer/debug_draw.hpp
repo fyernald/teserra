@@ -20,6 +20,8 @@
 #include <vector>
 
 #ifndef TESERRA_WITH_DEBUG_DRAW
+/// Whether debug draw is compiled in: 1 by default; 0 (CMake option TESERRA_WITH_DEBUG_DRAW=OFF) turns every
+/// call into an empty inline function.
 #define TESERRA_WITH_DEBUG_DRAW 1
 #endif
 
@@ -30,7 +32,9 @@ inline constexpr bool kDebugDrawCompiled = TESERRA_WITH_DEBUG_DRAW != 0;
 
 /// A vertex of a debug line: a world position and a linear color as RGBA bytes.
 struct DebugVertex {
+    /// Where the end of the line is, in world units.
     Vec3 position{0.0F};
+    /// The color of the end of the line: red, green, blue and alpha bytes.
     std::array<u8, 4> color{};
 };
 static_assert(sizeof(DebugVertex) == 16);
@@ -41,8 +45,10 @@ class DebugDrawList {
 public:
     /// While disabled, shapes are ignored. Enabled by default.
     void setEnabled(bool enabled) noexcept { m_enabled = enabled; }
+    /// Whether shapes are being collected: compiled in and enabled.
     [[nodiscard]] bool isEnabled() const noexcept { return kDebugDrawCompiled && m_enabled; }
 
+    /// A line from `a` to `b`.
     void line(const Vec3& a, const Vec3& b, const Color& color) {
         if constexpr (kDebugDrawCompiled) {
             if (m_enabled) {
@@ -103,6 +109,7 @@ public:
 
     /// The vertices of the lines so far, two per line.
     [[nodiscard]] std::span<const DebugVertex> vertices() const noexcept { return m_vertices; }
+    /// How many lines there are.
     [[nodiscard]] usize lineCount() const noexcept { return m_vertices.size() / 2; }
 
     /// Removes every line, keeping the memory.

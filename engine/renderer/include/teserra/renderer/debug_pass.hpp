@@ -18,7 +18,9 @@ namespace teserra::renderer {
 
 /// What the last frame drew.
 struct DebugPassStats {
+    /// How many lines the frame drew.
     u32 lines = 0;
+    /// How many draw calls the lines took.
     u32 drawCalls = 0;
 };
 
