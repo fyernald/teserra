@@ -134,6 +134,22 @@ Result<ImageData> decodeImage(std::span<const std::byte> bytes, const ImageDecod
 
 namespace teserra::assets {
 
+ImageData cropImage(const ImageData& image, UVec2 position, UVec2 size) {
+    TESERRA_ASSERT(position.x + size.x <= image.width && position.y + size.y <= image.height,
+                   "cropImage() of {}x{} pixels at ({}, {}) from a {}x{} image", size.x, size.y, position.x,
+                   position.y, image.width, image.height);
+    ImageData cropped{.width = size.x, .height = size.y, .format = image.format};
+    const usize texel = bytesPerPixel(image.format);
+    const usize pitch = cropped.rowPitch();
+    cropped.pixels.resize(pitch * size.y);
+    for (u32 row = 0; row < size.y; ++row) {
+        const std::byte* const source =
+            image.pixels.data() + (usize{position.y + row} * image.rowPitch()) + (usize{position.x} * texel);
+        std::memcpy(cropped.pixels.data() + (usize{row} * pitch), source, pitch);
+    }
+    return cropped;
+}
+
 std::span<const std::string_view> ImageLoader::extensions() const {
     static constexpr std::array<std::string_view, 1> kExtensions{"png"};
     return kExtensions;

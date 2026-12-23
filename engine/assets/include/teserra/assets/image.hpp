@@ -3,6 +3,7 @@
 // CPU images decoded from PNG files (ADR-0010, docs/architecture/assets.md#image-decoding).
 
 #include <teserra/assets/asset_registry.hpp>
+#include <teserra/core/math.hpp>
 #include <teserra/core/result.hpp>
 #include <teserra/core/types.hpp>
 
@@ -67,6 +68,10 @@ struct ImageDecodeConfig {
 /// (SECURITY.md).
 [[nodiscard]] Result<ImageData> decodeImage(std::span<const std::byte> bytes,
                                             const ImageDecodeConfig& config = {});
+
+/// The `size` pixels of `image` at `position` (top-left origin) as an image of their own; the rectangle must
+/// lie inside the image (asserted).
+[[nodiscard]] ImageData cropImage(const ImageData& image, UVec2 position, UVec2 size);
 
 /// Loads ImageData assets from PNG files with decodeImage(). For images the CPU uses; textures come from
 /// the renderer's loader.

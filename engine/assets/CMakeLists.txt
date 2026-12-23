@@ -5,6 +5,7 @@ teserra_add_module(assets LAYER 2
         include/teserra/assets/achievements_file.hpp
         include/teserra/assets/asset_id.hpp
         include/teserra/assets/asset_registry.hpp
+        include/teserra/assets/atlas.hpp
         include/teserra/assets/gltf.hpp
         include/teserra/assets/image.hpp
         include/teserra/assets/json.hpp
@@ -17,6 +18,7 @@ teserra_add_module(assets LAYER 2
     SOURCES
         src/achievements_file.cpp
         src/asset_registry.cpp
+        src/atlas.cpp
         src/base64.cpp
         src/gltf.cpp
         src/image.cpp
