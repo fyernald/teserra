@@ -7,6 +7,7 @@
 #include <teserra/renderer/assets.hpp>
 #include <teserra/renderer/camera.hpp>
 #include <teserra/rhi_null/null_device.hpp>
+#include <teserra/scene/lights.hpp>
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/scene_file.hpp>
@@ -174,6 +175,38 @@ TEST_CASE("A sprite is written with its texture's path, and loaded again through
     CHECK(back.emissive);
     CHECK_FALSE(back.visible);
     CHECK(write(loaded, countingIds(&registry.assets)) == saved);
+}
+
+TEST_CASE("A light occluder's outline round trips, open or closed", "[scene][scene_file][render][shadows]") {
+    ecs::World world;
+    const ecs::Entity wall = world.create();
+    world.add<LightOccluder2D>(wall,
+                               LightOccluder2D{.points = {{0.0F, 0.0F}, {3.0F, 0.5F}}, .closed = false});
+    const ecs::Entity hidden = world.create();
+    world.add<LightOccluder2D>(
+        hidden, LightOccluder2D{.points = {{0.0F, 0.0F}, {1.0F, 0.0F}, {1.0F, 1.0F}}, .visible = false});
+
+    const std::string saved = write(world);
+    CHECK(saved.find("\"LightOccluder2D\"") != std::string::npos);
+    ecs::World loaded;
+    const SceneLoad load = read(loaded, saved);
+    CHECK(load.skippedMembers == 0);
+    usize seen = 0;
+    loaded.forEachEntity([&](ecs::Entity entity) {
+        const LightOccluder2D& occluder = loaded.get<LightOccluder2D>(entity);
+        if (occluder.points.size() == 2) {
+            CHECK(occluder.points[1] == Vec2{3.0F, 0.5F});
+            CHECK_FALSE(occluder.closed);
+            CHECK(occluder.visible);
+        } else {
+            CHECK(occluder.points.size() == 3);
+            CHECK(occluder.closed);
+            CHECK_FALSE(occluder.visible);
+        }
+        ++seen;
+    });
+    CHECK(seen == 2);
+    CHECK(write(loaded) == saved);
 }
 
 TEST_CASE("Lines, polygons and trails round trip; their triangles and points are made again",
