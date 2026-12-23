@@ -24,6 +24,7 @@ class MaterialInstance;
 
 /// A camera that renders this frame.
 struct RenderView {
+    /// How the view sees the world and where the camera is.
     CameraData camera{};
     /// What the view's area is cleared to before it is drawn, in linear values.
     Color clearColor{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
@@ -49,9 +50,12 @@ enum class SpriteBlend : u8 {
 
 /// The part of a texture a sprite shows, in UVs with the origin at the texture's top-left corner (ADR-0024).
 struct UvRect {
+    /// The top-left corner of the part.
     Vec2 min{0.0F};
+    /// The bottom-right corner of the part.
     Vec2 max{1.0F};
 
+    /// Whether both corners are equal.
     friend bool operator==(const UvRect&, const UvRect&) = default;
 };
 
@@ -59,6 +63,7 @@ struct UvRect {
 struct SpriteDrawItem {
     /// A full 3D transform: 2D games use the z = 0 plane and a rotation about Z.
     Mat4 world{1.0F};
+    /// The part of the texture the sprite shows.
     UvRect uv{};
     /// World units.
     Vec2 size{1.0F};
@@ -71,7 +76,9 @@ struct SpriteDrawItem {
     /// flash color), keeping the alpha. A multiplying tint cannot make a sprite white; this can. Custom
     /// materials receive it at vertex location 3 and may apply it.
     Color flash{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 0.0F};
+    /// The sprite's image.
     rhi::TextureHandle texture{};
+    /// How the sprite combines with what is behind it.
     SpriteBlend blend = SpriteBlend::Alpha;
     /// Draws with this material instead of sprite_unlit (docs/architecture/renderer.md#sprite-materials):
     /// its parameters at set 2, `texture` at set 3. The game keeps the instance alive while sprites use it.
@@ -88,11 +95,13 @@ struct SpriteDrawItem {
 /// A 2D point light (docs/architecture/renderer.md#2d-lighting): adds color * (1 - distance / radius)^falloff
 /// to the light buffer around its position.
 struct LightDrawItem {
+    /// Where the light is, in world units.
     Vec3 position{0.0F};
     /// World units.
     f32 radius = 4.0F;
     /// Linear, times intensity; may exceed 1.
     Vec3 color{1.0F};
+    /// The exponent of the light's falloff toward its radius.
     f32 falloff = 2.0F;
 };
 
@@ -105,9 +114,11 @@ struct TilemapChunkDrawItem {
     /// The first of the item's quads in `vertexBuffer`: a chunk can draw in parts, each between parts of its
     /// neighbors.
     u32 firstQuad = 0;
+    /// How many quads the item draws, from `firstQuad` on.
     u32 quadCount = 0;
     /// The tileset's texture, sampled with the sprite pass's tilemap filter (nearest by default).
     rhi::TextureHandle texture{};
+    /// How the tiles combine with what is behind them.
     SpriteBlend blend = SpriteBlend::Alpha;
     /// Chunks draw over sprites of lower layers and under sprites of higher layers.
     i16 layer = 0;
@@ -233,6 +244,7 @@ struct FramePacket {
     /// 2D lighting of the scene target's views: with lights, or an ambient other than white, they are
     /// darkened to `ambient` and lit by `lights`; without both, drawing is unchanged.
     std::vector<LightDrawItem> lights;
+    /// The light of the scene where no light shines, in linear values.
     Color ambient{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
     /// The light buffer's size as a fraction of each view's.
     f32 lightScale = 0.5F;
@@ -245,6 +257,7 @@ struct FramePacket {
     /// With lightPixelsPerUnit: the steps of each light's falloff, 0 for a smooth one, and whether
     /// neighboring steps are mixed by an ordered (Bayer 4x4) dither.
     u32 lightBands = 0;
+    /// Whether neighboring steps of the light's falloff are mixed by a dither; see `lightBands`.
     bool lightDither = false;
 
     /// The effects over the main scene target (docs/architecture/renderer.md#post-processing).

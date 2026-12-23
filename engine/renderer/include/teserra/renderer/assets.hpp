@@ -89,6 +89,7 @@ public:
     [[nodiscard]] rhi::TextureHandle handle() const noexcept { return m_texture.handle(); }
     /// Width and height in texels.
     [[nodiscard]] UVec2 size() const noexcept { return m_size; }
+    /// The format of the texture.
     [[nodiscard]] rhi::Format format() const noexcept { return m_format; }
     /// Whether the texture has a full mip chain.
     [[nodiscard]] bool mipmapped() const noexcept { return m_mipmapped; }
@@ -111,6 +112,7 @@ public:
 
     /// The shader module.
     [[nodiscard]] rhi::ShaderModuleHandle handle() const noexcept { return m_module.handle(); }
+    /// The stage the shader runs in.
     [[nodiscard]] rhi::ShaderStage stage() const noexcept { return m_stage; }
     /// What the shader uses: bindings with their block members, and vertex inputs.
     [[nodiscard]] const rhi::ShaderReflection& reflection() const noexcept { return m_reflection; }
@@ -134,6 +136,7 @@ public:
     explicit TextureLoader(rhi::Device& device, const assets::ImageDecodeConfig& config = {}) noexcept
         : m_device(&device), m_config(config) {}
 
+    /// The name of the asset type, "Texture".
     [[nodiscard]] std::string_view typeName() const override { return "Texture"; }
 
     /// {"png"}
@@ -158,6 +161,7 @@ public:
     explicit ShaderLoader(rhi::Device& device) noexcept
         : m_device(&device) {}
 
+    /// The name of the asset type, "Shader".
     [[nodiscard]] std::string_view typeName() const override { return "Shader"; }
 
     /// {"tshader"}
@@ -171,6 +175,7 @@ private:
 
 /// Side of the fallback texture in texels: magenta and black checks of kFallbackCheckSize texels.
 inline constexpr u32 kFallbackTextureSize = 8;
+/// The side of one check of the fallback texture, in texels.
 inline constexpr u32 kFallbackCheckSize = 4;
 
 /// Registers the renderer's loaders (TextureLoader, ShaderLoader, SpriteSheetLoader, AnimationClipLoader,
