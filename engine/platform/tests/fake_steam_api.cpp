@@ -12,7 +12,9 @@
 #include <string>
 #include <vector>
 
-namespace {
+// The engine's CallbackMessage (steam_api.hpp), under the same name: the engine calls GetNextCallback through
+// a pointer that takes this type, and UndefinedBehaviorSanitizer stops a call through another type (#912).
+namespace teserra::platform::steam {
 
 struct CallbackMessage {
     std::int32_t user;
@@ -20,6 +22,12 @@ struct CallbackMessage {
     std::uint8_t* data;
     std::int32_t size;
 };
+
+} // namespace teserra::platform::steam
+
+using teserra::platform::steam::CallbackMessage;
+
+namespace {
 
 struct Callback {
     std::int32_t id = 0;
