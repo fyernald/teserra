@@ -99,6 +99,8 @@ struct GamepadConnectionChanged {
     u32 gamepad; ///< Index, below kMaxGamepads.
     /// Whether the gamepad is connected now.
     bool connected;
+    /// The kind of the gamepad that was connected (#583), for its button names; Generic for a disconnection.
+    GamepadKind kind = GamepadKind::Generic;
 
     /// Whether every member is equal.
     friend bool operator==(const GamepadConnectionChanged&, const GamepadConnectionChanged&) = default;

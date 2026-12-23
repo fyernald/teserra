@@ -1,7 +1,8 @@
 // Input actions (#583, #621, docs/architecture/platform-abstraction.md): a hero moved and a hit made only
 // through named actions, so the keyboard and a gamepad work through one code path; a rebind screen (Tab) that
-// asks for the next key, button or stick push of the player and keeps the choice through user://; and a
-// rumble of the gamepad's motors with every hit.
+// asks for the next key, button or stick push of the player and keeps the choice through user://; a
+// rumble of the gamepad's motors with every hit; and a hint that names the key or the button of the device
+// used last, as it is printed on that gamepad ("Cross" on a PlayStation one).
 //
 //   WASD, arrows, left stick   move ("move")
 //   Space, South, left click   hit ("hit"): shakes the screen and rumbles a gamepad (not on Linux yet)
@@ -235,7 +236,10 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
                                 running.platform().canRumble(*running.input().firstGamepad())
                             ? "yes"
                             : "no",
-                        demo.menuOpen ? "" : "WASD or stick moves, Space hits, Tab rebinds");
+                        demo.menuOpen ? ""
+                                      : std::format("WASD or stick moves, {} hits, {} rebinds",
+                                                    actions.prompt(demo.actions.hit, running.input()),
+                                                    actions.prompt(demo.actions.menu, running.input())));
                 }});
     // The bindings of the player stay for the next run.
     if (!demo.autoplay) {
