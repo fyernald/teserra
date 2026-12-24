@@ -8,7 +8,8 @@ Related: [ECS: collision](ecs.md#collision), [determinism](ecs.md#determinism), 
 
 | Now | Next (#128) |
 |---|---|
-| `World2D`: bodies, shapes, materials, layers, forces, sleep (#972) | Steps on the job system (#973) |
+| `World2D`: bodies, shapes, materials, layers, forces, sleep (#972) | |
+| Steps on the job system (#973) | |
 | Used directly, from a system of the game | Components and a fixed step system in `scene` (#974), interpolated drawing (#975) |
 | | Contact events and sensors (#976), raycasts and overlaps (#977), joints (#978), tilemaps as ground (#979) |
 
@@ -38,7 +39,14 @@ for (const physics::BodyMove& move : world.moves()) {
 - **Fast bodies** do not pass through static ones. `bullet` extends that to moving bodies, at a cost.
 - **Sleep**: bodies at rest are not simulated until something touches them, and are in no list of moves, so a level full of resting crates costs next to nothing. `setGravity()` does not wake them.
 - **Handles** are opaque 64-bit values. That of a destroyed body stays invalid (`contains()`).
-- **One thread at a time** uses a world, and worlds are created and destroyed on one thread. A step allocates nothing on the engine's side once the list of moves has grown to the number of moving bodies; Box2D keeps its own memory between steps.
+- **One thread at a time** uses a world, and worlds are created and destroyed on one thread. A step itself can use many ([below](#threads)). It allocates nothing on the engine's side once the list of moves has grown to the number of moving bodies; Box2D keeps its own memory between steps.
+
+## Threads
+
+`WorldDef::jobs` gives a world the `JobSystem` of the App, which has to outlive it. Box2D splits a step into tasks; they run as jobs, and the thread that steps helps while it waits, so there is no second thread pool. A step with fewer than 256 awake bodies stays on the calling thread, which is faster than waking the others.
+
+- The result does not depend on the number of workers, including none.
+- Box2D keeps memory for each thread, made with the world. If the job system gets more workers later (the Jobs window can do that), steps stay on the calling thread; with fewer they are shared among those.
 
 ## Determinism
 
@@ -50,4 +58,13 @@ The same calls in the same order give the same bodies, bit for bit, on MSVC, Cla
 
 ## Cost
 
-Measured by the spike of #968 with 5,000 awake bodies, median per step: 4.2 ms on one thread of the reference machine, 1.4 ms on 4 and 1.0 ms on 8; 4.3 to 5.6 ms on one thread of the CI runners. `World2D` uses one thread until #973.
+`teserra_physics_bench "[physics]"`, one step of boxes piled up in a pit that never sleep, on the reference machine (8 cores, Release):
+
+| Bodies | Calling thread only | 1 worker | 3 workers | 7 workers | 15 workers |
+|---|---|---|---|---|---|
+| 250 | 0.09 ms | 0.10 ms | 0.10 ms | 0.10 ms | 0.12 ms |
+| 500 | 0.22 ms | 0.15 ms | 0.10 ms | 0.18 ms | 0.14 ms |
+| 1,000 | 0.62 ms | 0.40 ms | 0.30 ms | 0.22 ms | 0.25 ms |
+| 5,000 | 3.77 ms | 2.24 ms | 1.36 ms | 0.88 ms | 0.87 ms |
+
+The spike of #968 measured 4.3 to 5.6 ms for 5,000 bodies on one thread of the CI runners.
