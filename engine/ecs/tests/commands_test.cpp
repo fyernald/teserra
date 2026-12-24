@@ -4,6 +4,7 @@
 
 #include <teserra/ecs/commands.hpp>
 
+#include <teserra/ecs/entity_pool.hpp>
 #include <teserra/test/allocation_counter.hpp>
 #include <teserra/test/assert.hpp>
 
@@ -240,6 +241,105 @@ TEST_CASE("Steady-state recording and applying allocate nothing", "[ecs][command
     CHECK(world.entityCount() == 100);
 }
 
+TEST_CASE("set() adds or replaces, and removeIfPresent() removes or does nothing", "[ecs][commands]") {
+    World world;
+    Commands commands(world);
+    const Entity has = world.create();
+    world.add<Name>(has, "the first name, too long for the small string");
+    world.add<Frozen>(has);
+    const Entity bare = world.create();
+
+    commands.set<Name>(has, "the second name, too long for the small string");
+    commands.set<Name>(bare, "a new name");
+    commands.set<Frozen>(has);
+    commands.set<Frozen>(bare);
+    const Entity reserved = commands.create();
+    commands.set<Health>(reserved, 5);
+    commands.set<Health>(reserved, 6);                          // the last one counts
+    CHECK(world.get<Name>(has).value.starts_with("the first")); // nothing before apply()
+    commands.apply();
+    CHECK(world.get<Name>(has).value == "the second name, too long for the small string");
+    CHECK(world.get<Name>(bare).value == "a new name");
+    CHECK(world.has<Frozen>(has));
+    CHECK(world.has<Frozen>(bare));
+    CHECK(world.get<Health>(reserved).points == 6);
+
+    const Name* const before = world.tryGet<Name>(has);
+    commands.set<Name>(has, "the third name, too long for the small string");
+    commands.apply();
+    CHECK(world.tryGet<Name>(has) == before); // replaced in place
+    CHECK(before->value.starts_with("the third"));
+
+    commands.removeIfPresent<Name>(has);
+    commands.removeIfPresent<Name>(has); // gone by then
+    commands.removeIfPresent<Health>(bare);
+    commands.removeIfPresent<Frozen>(bare);
+    commands.apply();
+    CHECK_FALSE(world.has<Name>(has));
+    CHECK_FALSE(world.has<Health>(bare));
+    CHECK_FALSE(world.has<Frozen>(bare));
+}
+
+TEST_CASE("set() destroys what it recorded, applied or cleared", "[ecs][commands]") {
+    const int before = Counted::alive;
+    {
+        World world;
+        Commands commands(world);
+        const Entity entity = world.create();
+        world.add<Counted>(entity);
+        commands.set<Counted>(entity);
+        commands.apply();
+        CHECK(Counted::alive == before + 1);
+        commands.set<Counted>(entity);
+        commands.clear();
+        CHECK(Counted::alive == before + 1);
+    }
+    CHECK(Counted::alive == before);
+}
+
+TEST_CASE("A pooled entity is reused through set() and removeIfPresent() without allocating",
+          "[ecs][commands][pool][allocation]") {
+    World world;
+    Commands commands(world);
+    EntityPool pool(world, {.size = 50}, [](World& target, Entity entity) { target.add<Position>(entity); });
+    std::vector<Entity> used;
+    used.reserve(50);
+    int wave = 0;
+    const auto frame = [&] {
+        ++wave;
+        for (int i = 0; i < 50; ++i) {
+            const Entity entity = pool.acquire(commands);
+            commands.set<Position>(entity, wave);
+            if (i % 2 == 0) {
+                commands.set<Health>(entity, i); // only some have it
+            }
+            used.push_back(entity);
+        }
+        commands.apply();
+        for (const Entity entity : used) {
+            commands.removeIfPresent<Health>(entity);
+            pool.release(commands, entity);
+        }
+        used.clear();
+        commands.apply();
+    };
+    frame(); // warm-up
+    frame();
+    u64 allocations = 0;
+    {
+        const test::AllocationCounter counter;
+        frame();
+        allocations = counter.count();
+    }
+    CHECK(allocations == 0);
+    CHECK(pool.available() == 50);
+    world.forEachEntity([&](Entity entity) {
+        CHECK(world.isDisabled(entity));
+        CHECK(world.get<Position>(entity).x == 3);
+        CHECK_FALSE(world.has<Health>(entity));
+    });
+}
+
 #if TESERRA_ENABLE_ASSERTS
 
 TEST_CASE("Commands for dead entities, and applying during iteration, assert",
@@ -251,6 +351,12 @@ TEST_CASE("Commands for dead entities, and applying during iteration, assert",
 
     CHECK(test::requireAssert([&] { commands.add<Position>(dead, 1); }).message() ==
           std::format("Commands::add({}) for entity {}, which is neither alive nor reserved",
+                      componentName<Position>(), dead));
+    CHECK(test::requireAssert([&] { commands.set<Position>(dead, 1); }).message() ==
+          std::format("Commands::set({}) for entity {}, which is neither alive nor reserved",
+                      componentName<Position>(), dead));
+    CHECK(test::requireAssert([&] { commands.removeIfPresent<Position>(dead); }).message() ==
+          std::format("Commands::removeIfPresent({}) for entity {}, which is neither alive nor reserved",
                       componentName<Position>(), dead));
     CHECK(test::requireAssert([&] { commands.destroy(dead); }).message() ==
           std::format("Commands::destroy() for entity {}, which is neither alive nor reserved", dead));
@@ -300,7 +406,7 @@ TEST_CASE("Commands match a reference model after random batches", "[ecs][comman
             const int length = std::uniform_int_distribution<int>(1, 40)(random);
             for (int step = 0; step < length; ++step) {
                 const std::optional<Entity> target = pick();
-                const int operation = target ? std::uniform_int_distribution<int>(0, 5)(random) : 0;
+                const int operation = target ? std::uniform_int_distribution<int>(0, 7)(random) : 0;
                 if (operation == 0) {
                     const Entity entity = commands.create();
                     model.emplace(entity, Model{});
@@ -327,6 +433,21 @@ TEST_CASE("Commands match a reference model after random batches", "[ecs][comman
                         commands.add<Frozen>(*target);
                     }
                     state.frozen = !state.frozen;
+                } else if (operation == 4) {
+                    // Whether it has them or not.
+                    const Entity entity = target.value_or(Entity{});
+                    Model& state = model.at(entity);
+                    if (chance(50)) {
+                        commands.set<Health>(entity, step);
+                        commands.set<Frozen>(entity);
+                        state.health = step;
+                        state.frozen = true;
+                    } else {
+                        commands.removeIfPresent<Health>(entity);
+                        commands.removeIfPresent<Frozen>(entity);
+                        state.health.reset();
+                        state.frozen = false;
+                    }
                 } else {
                     Model& state = model.at(*target);
                     if (state.name && chance(50)) {
