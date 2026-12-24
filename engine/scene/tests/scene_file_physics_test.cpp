@@ -26,7 +26,9 @@ TEST_CASE("Scene files keep bodies and colliders with their points", "[scene][sc
                                            .points = {{2.0F, 0.0F}, {0.25F, 0.5F}, {-2.0F, 0.0F}},
                                            .friction = 0.25F,
                                            .layer = 4,
-                                           .mask = 0xF0U});
+                                           .mask = 0xF0U,
+                                           .sensor = true,
+                                           .reportHits = true});
     const Result<std::string> text = writeScene(world, schema);
     REQUIRE(text.has_value());
     CHECK(text->find("\"Kinematic\"") != std::string::npos); // by name

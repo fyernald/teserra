@@ -4,6 +4,7 @@
 #include <teserra/test/allocation_counter.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
@@ -584,4 +585,102 @@ TEST_CASE("World2D: a body wakes with new settings, and what rested on one that 
         world.step(1.0F / 60.0F);
     }
     CHECK(world.position(cup).y < -1.0F);
+}
+
+TEST_CASE("World2D: shapes report when they begin and stop touching", "[physics]") {
+    World2D world = makeWorld();
+    const BodyHandle floor = addFloor(world, {.user = 1});
+    const BodyHandle ball = world.createBody({.position = {0.0F, 2.0F}});
+    const ShapeHandle ballShape = shape(world, ball, Circle{}, {.user = 2});
+    const auto pairs = [](std::span<const ShapeContact> contacts) {
+        std::vector<std::pair<u64, u64>> result;
+        for (const ShapeContact& contact : contacts) {
+            result.push_back(std::minmax({contact.userA, contact.userB}));
+        }
+        return result;
+    };
+    const std::vector<std::pair<u64, u64>> theirs{{1, 2}};
+
+    int begun = 0;
+    for (int i = 0; i < 120; ++i) {
+        world.step(kStep);
+        if (!world.begun().empty()) {
+            CHECK(pairs(world.begun()) == theirs);
+            ++begun;
+        }
+        CHECK(world.ended().empty());
+    }
+    CHECK(begun == 1);
+
+    SECTION("it leaves") {
+        world.setTransform(ball, {0.0F, 5.0F}, {});
+    }
+    SECTION("its shape goes") {
+        world.removeShape(ballShape);
+    }
+    SECTION("its body goes") {
+        world.destroyBody(ball);
+    }
+    SECTION("the other body goes, and a new shape gets its place") {
+        world.destroyBody(floor);
+        addBox(world, {50.0F, 0.0F}, {.user = 9});
+    }
+    world.step(kStep);
+    CHECK(pairs(world.ended()) == theirs);
+    world.step(kStep);
+    CHECK(world.ended().empty());
+}
+
+TEST_CASE("World2D: a sensor reports what is in it and stops nothing", "[physics]") {
+    World2D world = makeWorld();
+    const BodyHandle area = world.createBody({.settings = {.type = BodyType::Static}});
+    shape(world, area, Box{.size = {4.0F, 1.0F}}, {.mask = 2, .sensor = true, .user = 1});
+    const BodyHandle seen = addBox(world, {-1.0F, 3.0F}, {.layer = 2, .user = 2});
+    addBox(world, {1.0F, 3.0F}, {.layer = 4, .user = 3});
+    CHECK(world.mass(seen) > 0.0F);
+    int begun = 0;
+    int ended = 0;
+    for (int i = 0; i < 120; ++i) {
+        world.step(kStep);
+        for (const ShapeContact& contact : world.begun()) {
+            CHECK(contact.userA + contact.userB == 3); // not the layer it does not look at
+            ++begun;
+        }
+        ended += static_cast<int>(world.ended().size());
+    }
+    CHECK(begun == 1);
+    CHECK(ended == 1);
+    CHECK(world.position(seen).y < -5.0F);
+
+    const BodyHandle light = world.createBody({});
+    shape(world, light, Box{}, {.sensor = true});
+    CHECK(world.mass(light) == 0.0F);
+    CHECK_FALSE(world.addShape(area, Chain{.points = {{1.0F, 0.0F}, {0.0F, 0.0F}}}, {.sensor = true}));
+}
+
+TEST_CASE("World2D: hard hits have a place, a direction and a speed", "[physics]") {
+    World2D world = makeWorld({.gravity = {0.0F, 0.0F}});
+    const BodyHandle wall =
+        world.createBody({.settings = {.type = BodyType::Static}, .position = {3.0F, 0.0F}});
+    shape(world, wall, Box{}, {.user = 1});
+    const bool reports = GENERATE(true, false);
+    const f32 speed = GENERATE(8.0F, 0.5F);
+    const BodyHandle ball = world.createBody({.linearVelocity = {speed, 0.0F}});
+    shape(world, ball, Circle{}, {.reportHits = reports, .user = 2});
+    std::vector<ShapeHit> hits;
+    bool touched = false;
+    for (int i = 0; i < 300; ++i) {
+        world.step(kStep);
+        hits.insert(hits.end(), world.hits().begin(), world.hits().end());
+        touched = touched || !world.begun().empty();
+    }
+    CHECK(touched);
+    if (!reports || speed < 1.0F) {
+        CHECK(hits.empty());
+        return;
+    }
+    REQUIRE(hits.size() == 1);
+    CHECK_THAT(hits[0].speed, WithinAbs(8.0, 0.01));
+    CHECK_THAT(hits[0].point.x, WithinAbs(2.5, 0.1));
+    CHECK_THAT(hits[0].normal.x, WithinAbs(hits[0].userA == 2 ? 1.0 : -1.0, 1e-4));
 }

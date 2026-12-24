@@ -79,6 +79,9 @@ Scene::Scene(std::string name)
         .writes<GlobalTransform>()
         .writes<Children>()
         .writesResource<TransformHierarchyScratch>();
+    ecs::addEvents<CollisionStarted>(m_world);
+    ecs::addEvents<CollisionEnded>(m_world);
+    ecs::addEvents<CollisionHit>(m_world);
     m_world.insertResource<PhysicsWorld2D>();
     m_schedule.add(ecs::Phase::FixedUpdate, std::string(kPhysicsSystemName), physicsSystem)
         .writes<Transform>()
@@ -87,7 +90,10 @@ Scene::Scene(std::string name)
         .reads<Collider2D>()
         .reads<Parent>()
         .readsResource<Time>()
-        .writesResource<PhysicsWorld2D>();
+        .writesResource<PhysicsWorld2D>()
+        .sendsEvents<CollisionStarted>()
+        .sendsEvents<CollisionEnded>()
+        .sendsEvents<CollisionHit>();
     ecs::addEvents<TweenFinished>(m_world);
     ecs::addEvents<TimerFinished>(m_world);
     ecs::addEvents<StateChanged>(m_world);
@@ -246,8 +252,6 @@ Scene::Scene(std::string name)
         .readsResource<UiSettings>()
         .writesResource<UiLayoutScratch>();
     m_world.insertResource<CollisionState>();
-    ecs::addEvents<CollisionStarted>(m_world);
-    ecs::addEvents<CollisionEnded>(m_world);
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kCollisionSystemName), collisionSystem)
         .reads<Collider>()
         .reads<GlobalTransform>()

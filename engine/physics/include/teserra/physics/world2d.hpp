@@ -177,6 +177,37 @@ struct ShapeDef {
     u32 layer = 1;
     /// The layers it collides with.
     u32 mask = ~0U;
+    /// Only reports what overlaps it (World2D::begun() and ended()), and stops nothing: pick-ups and trigger
+    /// areas. It weighs nothing, has no part in continuous collision, so something fast can pass it between
+    /// two steps, and notices other sensors too. A chain cannot be one.
+    bool sensor = false;
+    /// Whether World2D::hits() has its hard hits. One of the two shapes is enough; a chain has none of its
+    /// own.
+    bool reportHits = false;
+    /// The caller's own number for it, given back in ShapeContact and ShapeHit.
+    u64 user = 0;
+};
+
+/// Two shapes that began or stopped touching.
+struct ShapeContact {
+    /// The ShapeDef::user of one of them.
+    u64 userA = 0;
+    /// The ShapeDef::user of the other one.
+    u64 userB = 0;
+};
+
+/// Two shapes that hit each other at over 1 meter per second.
+struct ShapeHit {
+    /// The ShapeDef::user of one of them.
+    u64 userA = 0;
+    /// The ShapeDef::user of the other one.
+    u64 userB = 0;
+    /// Where, in the world.
+    Vec2 point{0.0F};
+    /// The direction of the hit, from the first shape to the second one, of length 1.
+    Vec2 normal{0.0F};
+    /// How fast they came together along the normal, in meters per second.
+    f32 speed = 0.0F;
 };
 
 /// A body that the last step moved.
@@ -241,6 +272,15 @@ public:
     /// The bodies the last step moved, in a fixed order; until the next step. One that was destroyed since
     /// then is still listed.
     [[nodiscard]] std::span<const BodyMove> moves() const noexcept { return m_moves; }
+    /// The pairs of shapes that began to touch in the last step, sensors with what they overlap too, in a
+    /// fixed order; until the next step. Each line of a chain counts for itself, and two sensors report each
+    /// other twice.
+    [[nodiscard]] std::span<const ShapeContact> begun() const noexcept { return m_begun; }
+    /// The pairs that stopped touching since the step before the last one, also because a shape or its body
+    /// was removed; listed as in begun().
+    [[nodiscard]] std::span<const ShapeContact> ended() const noexcept { return m_ended; }
+    /// The hard hits of the last step, of the shapes that ask for them (ShapeDef::reportHits).
+    [[nodiscard]] std::span<const ShapeHit> hits() const noexcept { return m_hits; }
 
     /// The gravity.
     [[nodiscard]] Vec2 gravity() const noexcept;
@@ -311,12 +351,26 @@ public:
 private:
     struct Tasks;
 
+    // The number of a shape that was removed since the last step, which reports the ends of its contacts.
+    struct RemovedShape {
+        u64 shape = 0;
+        u64 user = 0;
+    };
+
     World2D(u32 world, u32 subSteps, std::unique_ptr<Tasks> tasks) noexcept;
+
+    // Notes the numbers of the shapes of `body` before they go.
+    void noteRemoved(BodyHandle body);
+    void readContacts();
 
     u32 m_world = 0; // the solver's id; 0 after a move
     u32 m_subSteps = 4;
     std::unique_ptr<Tasks> m_tasks; // null without workers; the solver points at it
     std::vector<BodyMove> m_moves;
+    std::vector<ShapeContact> m_begun;
+    std::vector<ShapeContact> m_ended;
+    std::vector<ShapeHit> m_hits;
+    std::vector<RemovedShape> m_removed;
 };
 
 } // namespace teserra::physics

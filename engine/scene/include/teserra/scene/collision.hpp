@@ -457,7 +457,9 @@ template <typename Collides>
     return TileHit{.distance = contact.distance, .normal = contact.normal};
 }
 
-/// Sent when the colliders of two entities start to overlap; `a` is the entity with the lower id.
+/// Sent when the colliders of two entities start to overlap; `a` is the entity with the lower id. Colliders
+/// are Collider, compared once a frame, and Collider2D (<teserra/scene/physics.hpp>), which touch in a fixed
+/// step; the two kinds do not see each other.
 struct CollisionStarted {
     /// The entity with the lower id.
     ecs::Entity a{};
