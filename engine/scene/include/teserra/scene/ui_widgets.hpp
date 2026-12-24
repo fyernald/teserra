@@ -480,6 +480,19 @@ struct UiDragState {
     ecs::Entity ghost{};
 };
 
+/// A drag of the content of a UiScroll with `dragContent`, a resource of every Scene; the scroll drag system
+/// writes it.
+struct UiScrollDrag {
+    /// The UiScroll pressed on, or null.
+    ecs::Entity scroll{};
+    /// UI units: where the mouse was pressed.
+    Vec2 start{0.0F};
+    /// The scroll's offset when the mouse was pressed.
+    Vec2 startOffset{0.0F};
+    /// The mouse moved far enough: the content follows it, and the press clicks no button.
+    bool dragging = false;
+};
+
 /// The button the keyboard and gamepad act on, a resource of every Scene. Moved by navigation and by the
 /// mouse entering a button; set it to choose where a menu starts.
 struct UiFocus {
@@ -518,6 +531,8 @@ inline constexpr std::string_view kUiTooltipSystemName = "teserra.ui_tooltips";
 inline constexpr std::string_view kUiModalSystemName = "teserra.ui_modals";
 /// The name the drag-and-drop system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiDragSystemName = "teserra.ui_drag";
+/// The name the scroll drag system is registered under, to order a game's systems around it.
+inline constexpr std::string_view kUiScrollDragSystemName = "teserra.ui_scroll_drag";
 /// The name the text fit system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiTextFitSystemName = "teserra.ui_text_fit";
 /// The name the scroll bar system is registered under, to order a game's systems around it.
@@ -569,6 +584,12 @@ void uiDragSystem(ecs::SystemContext& context);
 /// PreUpdate, between the widget and the dropdown systems.
 void uiLinkSystem(ecs::SystemContext& context);
 
+/// Drags the content of the topmost UiScroll with `dragContent` that the mouse pressed on, once the mouse has
+/// moved its `dragThreshold` along an axis that scrolls; the press then clicks nothing. A press on a slider
+/// or a scroll bar, or a UiDraggable picked up, leaves the content alone. Registered by Scene in PreUpdate,
+/// after the drag-and-drop system.
+void uiScrollDragSystem(ecs::SystemContext& context);
+
 /// The byte offset of the code point boundary before `index` in `text` (0 at the start) and the one after it
 /// (the size at the end): what the caret moves by. Bytes that are not UTF-8 count as one code point each.
 [[nodiscard]] usize previousCodePoint(std::string_view text, usize index) noexcept;
@@ -615,6 +636,7 @@ TESERRA_COMPONENT(teserra::scene::UiFocus, "UiFocus");
 TESERRA_COMPONENT(teserra::scene::UiWidgetState, "UiWidgetState");
 TESERRA_COMPONENT(teserra::scene::UiTooltipState, "UiTooltipState");
 TESERRA_COMPONENT(teserra::scene::UiDragState, "UiDragState");
+TESERRA_COMPONENT(teserra::scene::UiScrollDrag, "UiScrollDrag");
 
 // What a scene file saves of the widgets: what a designer sets. The state they move through while the game
 // runs (UiButton::state, the trail and hold of a progress bar) is not saved.

@@ -789,6 +789,37 @@ TEST_CASE("UiLinks: the press that closes an open dropdown is not a click on a l
     CHECK(fixture.clicked == Ids{"x"});
 }
 
+TEST_CASE("UiLinks: dragging a list's content by a link does not click the link",
+          "[scene][ui][markup][links]") {
+    LinkFixture fixture;
+    Scene& level = fixture.level;
+    const ecs::Entity list = level.spawn();
+    level.add<UiRect>(list, UiRect::anchored({0.0F, 0.0F}, {0.0F, 0.0F}, {100.0F, 100.0F}));
+    level.add<UiContainer>(list, UiContainer{.kind = UiLayoutKind::Vertical});
+    level.add<UiScroll>(list, UiScroll{.dragContent = true});
+    const auto space = [&](f32 height) {
+        const ecs::Entity entity = level.spawn();
+        level.add<UiRect>(entity, UiRect::anchored({0.0F, 0.0F}, {0.0F, 0.0F}, {100.0F, height}));
+        setParent(level.world(), entity, list);
+    };
+    space(20.0F);
+    // The link is at 67.5 to 80 until the list scrolls.
+    setParent(level.world(), fixture.addLinks("[url=x]ABCD[/url]"), list);
+    space(200.0F);
+    fixture.layout();
+
+    fixture.screen().mouseDown = true;
+    fixture.frame({5.0F, 72.0F}, true);
+    fixture.frame({5.0F, 87.0F}); // the content, and the link with it, follow the mouse
+    fixture.layout();
+    CHECK(level.world().get<UiScroll>(list).offset.y == Approx(15.0F));
+    fixture.screen().mouseDown = false;
+    fixture.frame({5.0F, 87.0F}, false, true);
+    CHECK(fixture.clicked.empty());
+    fixture.click({5.0F, 87.0F}); // where the link is now
+    CHECK(fixture.clicked == Ids{"x"});
+}
+
 TEST_CASE("UiLinks: the link under the mouse is drawn in the hover color", "[scene][ui][markup][links]") {
     LinkFixture fixture;
     const ecs::Entity text = fixture.addLinks("A[color=red][url=x]B[/url][/color][url=y]C[/url]");

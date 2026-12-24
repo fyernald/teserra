@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- Dragging a list's content (part of #592, [ecs.md](docs/architecture/ecs.md#ui-containers)): `UiScroll::dragContent` lets the mouse drag a scrolling container's content, as on a phone, once it has moved `dragThreshold` units; the press then clicks nothing, a shorter move is still a click, and a slider, a scroll bar or a draggable inside drags itself instead. Saved in scene files.
 - The engine's own UI theme (part of #592, [ADR-0044](docs/adr/0044-ui-themes.md), [ecs.md](docs/architecture/ecs.md#ui-themes)): `engine://ui/default.tuitheme` is built into the engine with the widgets' default colors, dimmed labels on disabled buttons, dark panels, tooltips and dialogs and a high-contrast layer. `app.uiTheme() = app.defaultUiTheme();` uses it, and a game's theme can extend it.
 - Text colors per button state (part of #592, [ADR-0044](docs/adr/0044-ui-themes.md), [ecs.md](docs/architecture/ecs.md#ui-themes)): a `UiTextStates` on a `Text` colors it by the state of the button it is on or inside, so a label lights up with its button and dims when it is disabled; a theme's states take a `text` color beside their `tint` and write it. Saved in scene files.
 - Localized texts in scene files (part of #594, [ecs.md](docs/architecture/ecs.md#localization)): a `LocalizedText` is saved with its key, count and arguments and shows in the language in use when the scene loads; scene codecs, animator parameters and variables files share one way of writing a variable.
