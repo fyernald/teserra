@@ -741,7 +741,7 @@ bool applyMember(const LoadEnv& env, const SceneSchema::Entry& entry, std::byte*
         return readField(value, *field, data, env.entities);
     }
     if (entry.readExtra != nullptr) {
-        const SceneReadContext context(env.entities, env.options.assets);
+        const SceneReadContext context(env.entities, env.options.assets, env.options.background);
         return entry.readExtra(member, value, data, context) == SceneMember::Read;
     }
     return false;
