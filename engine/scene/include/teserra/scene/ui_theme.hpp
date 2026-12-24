@@ -16,15 +16,17 @@
 //     "colors": { "text": "#f2f2f2", "accent": "#e8c170" },
 //     "styles": {
 //       "button": { "states": { "normal": { "tint": "#bfbfbf" }, "focused": { "tint": "$accent" } } },
+//       "button.label": { "text": "$text", "states": { "disabled": { "text": "#808080" } } },
 //       "label.title": { "text": "$accent", "size": 28 }
 //     },
 //     "highContrast": { "colors": { "text": "#ffffff" } }
 //   }
 //
 // uiThemeSystem() writes a style into the components the widgets already read (a button's state colors, a
-// sprite's texture and tint, a nine-slice, a text's color, size and font) when something changes: the class,
-// the theme or its file, or AccessibilitySettings::highContrast. A game's own edit stays until the next
-// change, and UiStyle::keep protects the parts a game always sets itself.
+// sprite's texture and tint, a nine-slice, a text's color, size and font, and its color in each state of the
+// button it is in) when something changes: the class, the theme or its file, or
+// AccessibilitySettings::highContrast. A game's own edit stays until the next change, and UiStyle::keep
+// protects the parts a game always sets itself.
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/core/math.hpp>
@@ -92,6 +94,9 @@ struct UiStyleDef {
     std::array<std::optional<Color>, kUiStyleStateCount> states{};
     /// A Text's color.
     std::optional<Color> text{};
+    /// A Text's color in each of a button's five states, by UiStyleState (the On entry is always empty): the
+    /// UiTextStates of the text, which follows the state of its button.
+    std::array<std::optional<Color>, kUiStyleStateCount> stateText{};
     /// A Text's size, in its units per em.
     std::optional<f32> size{};
     /// A Text's font path, as the file names it; empty for none.
@@ -148,6 +153,7 @@ private:
         std::optional<ColorEntry> tint;
         std::array<std::optional<ColorEntry>, kUiStyleStateCount> states{};
         std::optional<ColorEntry> text;
+        std::array<std::optional<ColorEntry>, kUiStyleStateCount> stateText{};
         std::optional<f32> size;
         std::string fontPath;
         assets::Asset<renderer::Font> font{};
@@ -197,6 +203,18 @@ private:
 
 /// Registers UiThemeLoader with `registry`; the App does it for its registry.
 void registerUiThemeLoader(assets::AssetRegistry& registry);
+
+/// Where the engine's own theme is (ADR-0044): a plain look in tints only, with the widgets' own default
+/// colors and a high-contrast layer, which a game assigns as it is or extends with a theme of its own.
+inline constexpr std::string_view kDefaultUiThemePath = "engine://ui/default.tuitheme";
+
+/// The text of the engine's own theme, built into the engine: the `.tuitheme` at kDefaultUiThemePath.
+[[nodiscard]] std::string_view defaultUiThemeText() noexcept;
+
+/// The engine's own theme in `registry`, made from defaultUiThemeText() the first time and shared after that
+/// at kDefaultUiThemePath, so load<UiTheme>() of the path and a theme that names it in "extends" find it with
+/// no file. The App loads it when it starts.
+[[nodiscard]] assets::Asset<UiTheme> loadDefaultUiTheme(assets::AssetRegistry& registry);
 
 /// The parts of a widget that a theme leaves alone, for UiStyle::keep: the game sets them itself.
 enum class UiStyleKeep : u8 {

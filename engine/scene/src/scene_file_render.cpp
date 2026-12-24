@@ -1066,6 +1066,7 @@ void registerRenderSceneComponents(SceneSchema& schema) {
     schema.add<LightOccluder2D>();
     schema.add<TrailRenderer>();
     schema.add<UiButton>();
+    schema.add<UiTextStates>();
     schema.add<UiSlider>();
     schema.add<UiProgressBar>();
     schema.add<UiNineSlice>();

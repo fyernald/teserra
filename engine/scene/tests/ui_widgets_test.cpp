@@ -127,6 +127,66 @@ TEST_CASE("UI widgets: a click is a press and release on the same button, sent o
     CHECK(fixture.level.world().resource<UiPointer>().overUi == false);
 }
 
+TEST_CASE("UI widgets: a label takes the color of its button's state", "[scene][ui]") {
+    Fixture fixture;
+    ecs::World& world = fixture.level.world();
+    const UiTextStates colors{.normal = {.r = 0.8F, .g = 0.8F, .b = 0.8F, .a = 1.0F},
+                              .hovered = {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F},
+                              .pressed = {.r = 0.5F, .g = 0.5F, .b = 0.5F, .a = 1.0F},
+                              .focused = {.r = 1.0F, .g = 0.9F, .b = 0.0F, .a = 1.0F},
+                              .disabledColor = {.r = 0.3F, .g = 0.3F, .b = 0.3F, .a = 1.0F}};
+    const ecs::Entity button = fixture.button({100.0F, 100.0F});
+    // A label inside the button, and an icon inside the label: both follow the button.
+    const ecs::Entity label = fixture.level.spawn();
+    fixture.level.add<Text>(label, Text{.text = "Play"});
+    fixture.level.add<UiTextStates>(label, colors);
+    setParent(world, label, button);
+    const ecs::Entity deeper = fixture.level.spawn();
+    fixture.level.add<Text>(deeper, Text{.text = ">"});
+    fixture.level.add<UiTextStates>(deeper, colors);
+    setParent(world, deeper, label);
+    // A button with its text on itself.
+    const ecs::Entity own = fixture.button({300.0F, 100.0F});
+    fixture.level.add<Text>(own, Text{.text = "Quit"});
+    fixture.level.add<UiTextStates>(own, colors);
+    // A text with no button anywhere above keeps its color.
+    const Color loose{.r = 0.1F, .g = 0.2F, .b = 0.3F, .a = 1.0F};
+    const ecs::Entity alone = fixture.level.spawn();
+    fixture.level.add<Text>(alone, Text{.text = "Title", .color = loose});
+    fixture.level.add<UiTextStates>(alone, colors);
+    fixture.layout();
+
+    fixture.mouse({900.0F, 600.0F});
+    fixture.frame();
+    CHECK(world.get<Text>(label).color == colors.normal);
+    CHECK(world.get<Text>(deeper).color == colors.normal);
+    CHECK(world.get<Text>(own).color == colors.normal);
+    CHECK(world.get<Text>(alone).color == loose);
+
+    fixture.mouse({120.0F, 110.0F});
+    fixture.frame();
+    CHECK(world.get<Text>(label).color == colors.hovered);
+    CHECK(world.get<Text>(deeper).color == colors.hovered);
+    CHECK(world.get<Text>(own).color == colors.normal);
+
+    fixture.screen().mousePressed = true;
+    fixture.screen().mouseDown = true;
+    fixture.frame();
+    CHECK(world.get<Text>(label).color == colors.pressed);
+    fixture.screen().mouseDown = false;
+    fixture.screen().mouseReleased = true;
+    fixture.mouse({900.0F, 600.0F});
+    fixture.frame();
+    CHECK(world.get<Text>(label).color == colors.focused); // the hover left the focus on it
+
+    world.get<UiButton>(button).disabled = true;
+    world.get<UiButton>(own).disabled = true;
+    fixture.frame();
+    CHECK(world.get<Text>(label).color == colors.disabledColor);
+    CHECK(world.get<Text>(own).color == colors.disabledColor);
+    CHECK(world.get<Text>(alone).color == loose);
+}
+
 TEST_CASE("UI widgets: navigation reaches every button of a 3x3 grid and a list", "[scene][ui]") {
     Fixture fixture;
     std::array<ecs::Entity, 9> grid{};
