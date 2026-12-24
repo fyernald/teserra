@@ -17,6 +17,7 @@ if(TARGET teserra_renderer)
         include/teserra/scene/shapes.hpp
         include/teserra/scene/sprite_animation.hpp
         include/teserra/scene/text.hpp
+        include/teserra/scene/text_images.hpp
         include/teserra/scene/text_markup.hpp
         include/teserra/scene/tiled.hpp
         include/teserra/scene/tileset.hpp

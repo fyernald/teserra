@@ -13,6 +13,7 @@
 #include <array>
 #include <cstddef>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -395,4 +396,35 @@ TEST_CASE("layoutText: a run's font is tried first, and kerning needs one font a
     CHECK(second({.begin = 1, .end = 2, .size = 2.0F}) == Approx(0.6F + 0.1F));
     // An index past the list is the chain's own order.
     CHECK(second({.begin = 0, .end = 2, .font = 9}) == Approx(0.5F + 0.05F));
+}
+
+TEST_CASE("layoutText: a box in the line has the place and the advance it asks for", "[renderer][text]") {
+    const FontData font = monoFont();
+    const std::array<const FontData*, 1> chain{&font};
+    // The character of a box needs no glyph in the font.
+    constexpr std::string_view kBox = "\xEF\xBF\xBC";
+    const std::string text = "A" + std::string(kBox) + "B";
+    TextRun box{.begin = 1, .end = 4, .box = {1.5F, 2.0F}, .boxBottom = -0.25F};
+    TextLayout layout;
+    layoutText(chain, text, {}, std::span(&box, 1), layout);
+    REQUIRE(layout.glyphs.size() == 3);
+    CHECK(layout.missing.empty());
+    const f32 baseline = layout.glyphs[0].min.y;
+    CHECK(layout.glyphs[1].min.x == Approx(0.6F));
+    CHECK(layout.glyphs[1].max.x == Approx(2.1F));
+    CHECK(layout.glyphs[1].min.y == Approx(baseline - 0.25F));
+    CHECK(layout.glyphs[1].max.y == Approx(baseline + 1.75F));
+    CHECK(layout.glyphs[1].source == 1);
+    CHECK(layout.glyphs[2].min.x == Approx(2.1F + 0.05F));
+    CHECK(layout.size.x == Approx(2.7F));
+
+    // The size of its run counts, and a box that does not fit wraps like a word.
+    box.size = 2.0F;
+    layoutText(chain, text, {}, std::span(&box, 1), layout);
+    CHECK(layout.glyphs[1].max.x - layout.glyphs[1].min.x == Approx(3.0F));
+    box = {.begin = 2, .end = 5, .box = {1.5F, 1.0F}};
+    layoutText(chain, "A " + std::string(kBox), {.wrapWidth = 2.0F}, std::span(&box, 1), layout);
+    REQUIRE(layout.glyphs.size() == 2);
+    CHECK(layout.glyphs[1].line == 1);
+    CHECK(layout.glyphs[1].min.x == Approx(0.0F));
 }
