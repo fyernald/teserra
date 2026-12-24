@@ -18,6 +18,15 @@
 // Asset<T> adds a reference and destroying one removes it; a slot without references is unloaded by the
 // next endFrame(), so an asset dropped and loaded again within one frame is not loaded twice.
 //
+// In the background (#967, docs/architecture/assets.md#background-loading): loadAsync() gives a handle at
+// once, which is not ready until a later frame; a thread of the registry reads and decodes the file, and
+// finishLoads(), which the App calls each frame, makes the asset:
+//
+//   Asset<Texture> boss = assets.loadAsync<Texture>("assets://boss.png");
+//   ...
+//   if (boss.isReady()) { ... }                     // loaded, or failed with a fallback
+//   bar.value = assets.loadProgress().fraction();   // for a loading bar
+//
 // Threads (docs/architecture/threading.md#what-runs-where): loading, reloading, endFrame(), forEach() and
 // registering loaders and fallbacks happen on the thread that created the registry (asserted), while no job
 // uses assets. Copying, moving and destroying Asset<T>s is thread-safe: the reference counts are guarded by a
@@ -39,6 +48,7 @@
 #include <teserra/core/result.hpp>
 #include <teserra/core/types.hpp>
 
+#include <chrono>
 #include <concepts>
 #include <cstddef>
 #include <functional>
@@ -62,6 +72,8 @@ using AssetHandle = Handle<struct AssetTag>;
 template <typename T>
 class Asset;
 class AssetRegistry;
+class AssetPrepareContext;
+class PreparedAsset;
 struct AssetImportSettings;
 
 namespace detail {
@@ -143,6 +155,14 @@ public:
         return true;
     }
 
+    /// The part of a load that needs neither the main thread nor another asset, such as decoding an image:
+    /// AssetRegistry::loadAsync() calls it on the registry's loading thread, before load(), which finds the
+    /// result in AssetLoadContext::prepared(). A load() that is not in the background has none, so load()
+    /// must do the work itself without one. It runs while the main thread uses the loader, so it is const and
+    /// must not write anything the loader shares. An error fails the load. Prepares nothing by default.
+    [[nodiscard]] virtual Result<PreparedAsset> prepare(const AssetPrepareContext& context,
+                                                        std::span<const std::byte> bytes) const;
+
 protected:
     AssetLoaderBase() = default;
     AssetLoaderBase(const AssetLoaderBase&) = default;
@@ -187,6 +207,57 @@ struct AssetImportSettings {
 [[nodiscard]] Result<AssetImportSettings> parseImportSettings(std::span<const std::byte> bytes,
                                                               std::string_view sidecarPath);
 
+/// What AssetLoaderBase::prepare() made for load(): an object of any type, or nothing. It may be destroyed on
+/// either thread.
+class PreparedAsset {
+public:
+    /// Nothing.
+    PreparedAsset() noexcept = default;
+
+    /// Holds `value`.
+    template <typename T>
+    [[nodiscard]] static PreparedAsset make(T&& value) {
+        PreparedAsset prepared;
+        prepared.m_object = detail::ErasedObject::make(std::forward<T>(value));
+        prepared.m_type = detail::assetTypeId<std::remove_cvref_t<T>>();
+        return prepared;
+    }
+
+    /// The object, to use or to move from; null when there is none or it is not a T.
+    template <typename T>
+    [[nodiscard]] T* get() const noexcept {
+        return m_type == detail::assetTypeId<T>() ? static_cast<T*>(m_object.get()) : nullptr;
+    }
+
+private:
+    detail::ErasedObject m_object;
+    detail::AssetTypeId m_type = nullptr;
+};
+
+/// What a loader can use in AssetLoaderBase::prepare(), on the loading thread. Only valid during the call.
+class AssetPrepareContext {
+public:
+    /// The normalized virtual path of the asset being loaded.
+    [[nodiscard]] std::string_view path() const noexcept { return m_path; }
+
+    /// The asset's import settings: its sidecar's, or the defaults when it has none.
+    [[nodiscard]] const AssetImportSettings& settings() const noexcept { return m_settings; }
+
+    /// The whole content of another file, read through the registry's mount points.
+    [[nodiscard]] Result<std::vector<std::byte>> readFile(std::string_view virtualPath) const;
+
+private:
+    friend class AssetRegistry;
+
+    AssetPrepareContext(const AssetRegistry& registry, std::string_view path,
+                        const AssetImportSettings& settings) noexcept
+        : m_registry(&registry), m_path(path), m_settings(settings) {}
+
+    const AssetRegistry* m_registry;
+    std::string_view m_path;
+    const AssetImportSettings& m_settings;
+};
+
 /// What a loader can do while it loads an asset: load the assets it depends on, read other files, and see
 /// the asset's import settings. Only valid during AssetLoader::load().
 class AssetLoadContext {
@@ -196,6 +267,13 @@ public:
 
     /// The asset's import settings: its sidecar's, or the defaults when it has none.
     [[nodiscard]] const AssetImportSettings& settings() const noexcept { return m_settings; }
+
+    /// What the loader's prepare() made for this load, to use or to move from. Null when it is not a load in
+    /// the background, or prepare() made nothing or something else.
+    template <typename T>
+    [[nodiscard]] T* prepared() const noexcept {
+        return m_prepared != nullptr ? m_prepared->get<T>() : nullptr;
+    }
 
     /// A dependency, loaded through the registry like AssetRegistry::load<T>(path): a material's textures.
     /// The asset being loaded may keep it.
@@ -222,13 +300,14 @@ public:
 private:
     friend class AssetRegistry;
 
-    AssetLoadContext(AssetRegistry& registry, std::string_view path,
-                     const AssetImportSettings& settings) noexcept
-        : m_registry(&registry), m_path(path), m_settings(settings) {}
+    AssetLoadContext(AssetRegistry& registry, std::string_view path, const AssetImportSettings& settings,
+                     const PreparedAsset* prepared = nullptr) noexcept
+        : m_registry(&registry), m_path(path), m_settings(settings), m_prepared(prepared) {}
 
     AssetRegistry* m_registry;
     std::string_view m_path;
     const AssetImportSettings& m_settings;
+    const PreparedAsset* m_prepared;
 };
 
 /// Produces assets of type T from the bytes of their files. Registered per type with
@@ -283,11 +362,14 @@ public:
     [[nodiscard]] bool isNull() const noexcept { return m_registry == nullptr; }
 
     /// Whether get() may be called: the asset loaded, or its load failed and a fallback is bound. False for a
-    /// null asset and for a failed load of a type without a fallback.
+    /// null asset, for one that is still loading and for a failed load of a type without a fallback.
     [[nodiscard]] bool isReady() const noexcept;
 
     /// Whether the asset itself loaded (not a fallback).
     [[nodiscard]] bool isLoaded() const noexcept;
+
+    /// Whether the asset is being loaded in the background (AssetRegistry::loadAsync()).
+    [[nodiscard]] bool isLoading() const noexcept;
 
     /// Whether the load failed and get() returns the fallback of the type.
     [[nodiscard]] bool isFallback() const noexcept { return isReady() && !isLoaded(); }
@@ -328,14 +410,42 @@ private:
 };
 
 /// Options of an AssetRegistry.
-/// Whether an asset loaded, or its load failed (AssetRegistry::forEach()). Loads are synchronous: an asset is
-/// never seen half-loaded.
+/// Whether an asset loaded, or its load failed (AssetRegistry::forEach()). An asset is never seen
+/// half-loaded.
 enum class AssetState : u8 {
     Loaded,
     /// The load failed, and the asset resolves to the fallback of its type (AssetRegistry::setFallback()).
     Fallback,
     /// The load failed, and its type has no fallback: the asset is not ready.
     Failed,
+    /// It is being loaded in the background (AssetRegistry::loadAsync()): not ready yet.
+    Loading,
+};
+
+/// Which of the assets waiting to be loaded in the background is read first; those of one priority in the
+/// order they were asked for.
+enum class AssetPriority : u8 {
+    /// Needed later, such as the next level.
+    Low,
+    /// The default.
+    Normal,
+    /// Needed on the screen now.
+    High,
+};
+
+/// How far the loads in the background are (AssetRegistry::loadProgress()).
+struct AssetLoadProgress {
+    /// Those that ended, well or not.
+    u32 finished = 0;
+    /// All of them since the last time none was left.
+    u32 total = 0;
+
+    /// Whether nothing is loading.
+    [[nodiscard]] bool isDone() const noexcept { return finished == total; }
+    /// From 0 to 1, by the number of assets; 1 when nothing is loading.
+    [[nodiscard]] f32 fraction() const noexcept {
+        return isDone() ? 1.0F : static_cast<f32>(finished) / static_cast<f32>(total);
+    }
 };
 
 /// What AssetRegistry::forEach() reports of an asset. The views are valid during the visit only.
@@ -361,6 +471,9 @@ struct AssetRegistryConfig {
     /// Where load<T>(path) reads files; it must outlive the registry. Null: only load<T>(path, create)
     /// works.
     const MountTable* mounts = nullptr;
+    /// Whether loadAsync() reads files on a thread, which starts with the first one. Off, finishLoads() and
+    /// waitForLoads() read them on the calling thread.
+    bool loadingThread = true;
 };
 
 /// Owns the assets, deduplicated by path, and unloads them once nothing refers to them.
@@ -407,6 +520,28 @@ public:
         requires std::invocable<Create&> && std::same_as<std::invoke_result_t<Create&>, Result<T>>
     [[nodiscard]] Asset<T> load(std::string_view virtualPath, Create&& create);
 
+    /// Like load(path), in the background: returns at once with an asset that isLoading(). The file is read
+    /// and prepared (AssetLoaderBase::prepare()) on the registry's loading thread, and a later finishLoads()
+    /// makes the asset, or logs the failure and binds the fallback. A path that is loaded or loading already
+    /// returns its slot, whatever the priority. load() of an asset that is loading finishes it before it
+    /// returns. Dropping every handle cancels the load at the next endFrame().
+    ///
+    /// What the loader loads with AssetLoadContext::load() is still loaded on the main thread: load a sheet's
+    /// texture first to have it in the background too.
+    template <typename T>
+    [[nodiscard]] Asset<T> loadAsync(std::string_view virtualPath,
+                                     AssetPriority priority = AssetPriority::Normal);
+
+    /// Makes the assets whose files were read by the loading thread, until `budget` is used up, and at least
+    /// one if any is read. Returns how many ended. The App calls it once a frame, before the systems run.
+    usize finishLoads(std::chrono::nanoseconds budget);
+
+    /// Finishes every load in the background, those that this starts included, before it returns.
+    void waitForLoads();
+
+    /// How far the loads in the background are, for a loading bar.
+    [[nodiscard]] AssetLoadProgress loadProgress() const noexcept { return m_progress; }
+
     /// Unloads the assets nothing refers to. The App calls it at the end of each frame.
     void endFrame();
 
@@ -436,9 +571,10 @@ public:
     template <typename Function>
     void forEach(Function&& function) const {
         m_slots.forEach([&](AssetHandle, const Slot& slot) {
-            const AssetState state = slot.object.get() != nullptr ? AssetState::Loaded
-                                     : slot.fallback != nullptr   ? AssetState::Fallback
-                                                                  : AssetState::Failed;
+            const AssetState state = slot.loading != LoadStep::None ? AssetState::Loading
+                                     : slot.object.get() != nullptr ? AssetState::Loaded
+                                     : slot.fallback != nullptr     ? AssetState::Fallback
+                                                                    : AssetState::Failed;
             function(AssetInfo{.id = slot.id,
                                .path = slot.path,
                                .typeName = typeNameOf(slot.type),
@@ -451,6 +587,7 @@ private:
     template <typename T>
     friend class Asset;
     friend class AssetLoadContext;
+    friend class AssetPrepareContext;
 
     struct LoaderEntry {
         detail::AssetTypeId type = nullptr;
@@ -475,6 +612,32 @@ private:
     // Loads the asset of a slot again from its file, through the loader of its type.
     using ReloadFunction = Result<void> (*)(AssetRegistry& registry, AssetHandle handle);
 
+    // Where a load in the background is.
+    enum class LoadStep : u8 {
+        None,      // not loading
+        Reading,   // in m_queue
+        Finishing, // its loader makes the asset
+    };
+
+    // A load in the background: what the main thread asks for, then what the loading thread made of it.
+    struct BackgroundLoad {
+        // Makes the asset, on the main thread.
+        using Finish = Result<detail::ErasedObject> (*)(AssetRegistry& registry, BackgroundLoad& load);
+
+        AssetHandle handle{};
+        std::string path{};
+        detail::AssetLoaderBase* loader = nullptr;
+        Finish finish = nullptr;
+        ReloadFunction reload = nullptr;
+
+        FileStamps stamps{};
+        AssetImportSettings settings{};
+        std::vector<std::byte> bytes{};
+        PreparedAsset prepared{};
+        std::optional<Error> error{};
+    };
+    class LoadQueue;
+
     struct Slot {
         AssetId id;
         std::string path;
@@ -483,6 +646,7 @@ private:
         const void* fallback = nullptr; // what a failed slot resolves to, owned by m_fallbacks; or null
         u32 references = 0;
         bool queued = false; // listed for endFrame(), at most once
+        LoadStep loading = LoadStep::None;
         // Hot reload, for assets loaded through a loader: how to load the file again, the stamps it was
         // read with, the new stamps the previous reloadChanged() saw (waiting to settle), and the number of
         // reloads.
@@ -525,6 +689,17 @@ private:
     void watch(AssetHandle handle, ReloadFunction reloadFunction, const FileStamps& stamps);
     // Calls the slot's reload function; bumps the version on success, logs a failure.
     Result<void> reloadSlot(AssetHandle handle);
+    // Gives a new slot's load to the queue.
+    void startLoad(std::unique_ptr<BackgroundLoad> load, AssetPriority priority);
+    // Reads the file of `load` and lets its loader prepare it. On the loading thread: uses nothing of the
+    // registry but the mount table.
+    void readLoad(BackgroundLoad& load) const;
+    // Makes the asset of a load that is read.
+    void finishLoad(BackgroundLoad& load);
+    // Finishes the load of `handle` now, if it is loading.
+    void finishLoadOf(AssetHandle handle);
+    template <typename T>
+    static Result<detail::ErasedObject> finishWithLoader(AssetRegistry& registry, BackgroundLoad& load);
     template <typename T>
     static Result<void> reloadWithLoader(AssetRegistry& registry, AssetHandle handle);
 
@@ -539,6 +714,7 @@ private:
     void release(AssetHandle handle) noexcept;
     [[nodiscard]] bool isReady(AssetHandle handle) const noexcept;
     [[nodiscard]] bool isLoaded(AssetHandle handle) const noexcept;
+    [[nodiscard]] bool isLoading(AssetHandle handle) const noexcept;
     [[nodiscard]] AssetId idOf(AssetHandle handle) const noexcept;
     [[nodiscard]] u32 versionOf(AssetHandle handle) const noexcept;
     [[nodiscard]] const void* object(AssetHandle handle, detail::AssetTypeId type) const;
@@ -563,6 +739,9 @@ private:
     // or removed: always taken with std::lock_guard. Never held while an asset object is created or
     // destroyed, because those may load or release other assets.
     mutable std::mutex m_referencesMutex;
+    AssetLoadProgress m_progress;
+    // Made by the first loadAsync(); last, so that its thread ends before what it uses.
+    std::unique_ptr<LoadQueue> m_queue;
 };
 
 template <typename T>
@@ -594,6 +773,36 @@ Asset<T> AssetRegistry::load(std::string_view virtualPath) {
         watch(asset.handle(), &reloadWithLoader<T>, *stamps);
     }
     return asset;
+}
+
+template <typename T>
+Asset<T> AssetRegistry::loadAsync(std::string_view virtualPath, AssetPriority priority) {
+    std::string normalized = normalizeAssetPath(virtualPath);
+    const AssetId id = idOf(normalized);
+    const detail::AssetTypeId type = detail::assetTypeId<T>();
+    if (const AssetHandle known = acquire(id, normalized, type); !known.isNull()) {
+        return Asset<T>(*this, known);
+    }
+    const Result<detail::AssetLoaderBase*> loader = findLoader(type, virtualPath);
+    if (!loader) {
+        return load<T>(virtualPath); // which fails at once
+    }
+    auto started = std::make_unique<BackgroundLoad>();
+    started->path = normalized;
+    started->loader = *loader;
+    started->finish = &finishWithLoader<T>;
+    started->reload = &reloadWithLoader<T>;
+    const AssetHandle handle = insert(id, std::move(normalized), type, {});
+    started->handle = handle;
+    startLoad(std::move(started), priority);
+    return Asset<T>(*this, handle);
+}
+
+template <typename T>
+Result<detail::ErasedObject> AssetRegistry::finishWithLoader(AssetRegistry& registry, BackgroundLoad& load) {
+    AssetLoadContext context(registry, load.path, load.settings, &load.prepared);
+    TESERRA_TRY_ASSIGN(T loaded, static_cast<AssetLoader<T>*>(load.loader)->load(context, load.bytes));
+    return detail::ErasedObject::make(std::move(loaded));
 }
 
 template <typename T>
@@ -633,7 +842,9 @@ Asset<T> AssetRegistry::load(std::string_view virtualPath, Create&& create) {
     const AssetId id = idOf(normalized);
     const detail::AssetTypeId type = detail::assetTypeId<T>();
     if (const AssetHandle loaded = acquire(id, normalized, type); !loaded.isNull()) {
-        return Asset<T>(*this, loaded);
+        Asset<T> asset(*this, loaded);
+        finishLoadOf(loaded);
+        return asset;
     }
     Result<T> created = std::invoke(create);
     detail::ErasedObject object;
@@ -687,6 +898,11 @@ bool Asset<T>::isReady() const noexcept {
 template <typename T>
 bool Asset<T>::isLoaded() const noexcept {
     return m_registry != nullptr && m_registry->isLoaded(m_handle);
+}
+
+template <typename T>
+bool Asset<T>::isLoading() const noexcept {
+    return m_registry != nullptr && m_registry->isLoading(m_handle);
 }
 
 template <typename T>

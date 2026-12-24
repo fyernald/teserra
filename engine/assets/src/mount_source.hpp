@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -18,7 +19,7 @@
 namespace teserra::assets::detail {
 
 /// One source of the files of a mount point. Paths given to it are relative to the mount point, already
-/// checked, with '/' separators.
+/// checked, with '/' separators. read(), stamp() and openRead() may be called by several threads at a time.
 class MountSource {
 public:
     virtual ~MountSource() = default;
@@ -98,6 +99,8 @@ private:
 
     platform::FileSystem* m_fileSystem;
     std::string m_packPath;
+    // The pack is read at one position and opened again, so one thread uses it at a time.
+    std::mutex m_mutex;
     platform::FileStamp m_opened;
     PackFile m_pack;
 };

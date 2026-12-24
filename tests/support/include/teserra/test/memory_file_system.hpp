@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <span>
 #include <string>
@@ -63,7 +64,10 @@ public:
     [[nodiscard]] const std::vector<std::string>& reads() const noexcept { return m_reads; }
 
     [[nodiscard]] Result<std::vector<std::byte>> readFile(std::string_view path) override {
-        m_reads.emplace_back(path);
+        {
+            const std::lock_guard lock(m_readsMutex); // a loading thread reads too
+            m_reads.emplace_back(path);
+        }
         const auto found = m_files.find(path);
         if (found == m_files.end()) {
             return fail(ErrorCode::NotFound, Module::Platform, "File '{}' not found", path);
@@ -138,6 +142,7 @@ private:
     }
 
     std::string m_executableDirectory;
+    std::mutex m_readsMutex;
     std::map<std::string, std::vector<std::byte>, std::less<>> m_files;
     std::set<std::string, std::less<>> m_directories;
     std::map<std::string, i64, std::less<>> m_stamps;

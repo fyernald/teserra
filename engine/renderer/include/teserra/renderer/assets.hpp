@@ -158,6 +158,9 @@ public:
     [[nodiscard]] std::span<const std::string_view> extensions() const override;
     [[nodiscard]] Result<Texture> load(assets::AssetLoadContext& context,
                                        std::span<const std::byte> bytes) override;
+    /// Decodes the image, for a load in the background.
+    [[nodiscard]] Result<assets::PreparedAsset> prepare(const assets::AssetPrepareContext& context,
+                                                        std::span<const std::byte> bytes) const override;
     /// Writes the changed image into `asset`'s texture and regenerates its mips. Unsupported if the size,
     /// color space or mipmaps changed.
     [[nodiscard]] Result<void> reload(assets::AssetLoadContext& context, std::span<const std::byte> bytes,
