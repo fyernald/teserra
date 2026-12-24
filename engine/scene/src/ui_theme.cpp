@@ -480,6 +480,102 @@ void registerUiThemeLoader(assets::AssetRegistry& registry) {
     registry.registerLoader<UiTheme>(std::make_unique<UiThemeLoader>());
 }
 
+// ---- the engine's own theme
+// ---------------------------------------------------------------------------------
+
+namespace {
+
+// The widgets' default colors as sRGB: UiButton's 0.75, 1, 0.5, (1, 0.92, 0.7) and 0.35, UiToggle's on
+// (0.6, 1, 0.6), UiSlider's fill (1, 0.75, 0.3) and UiProgressBar's (0.9, 0.2, 0.2) are linear in the
+// components. Panels, tips and dialogs, white by default, get a dark glass so text reads over them.
+constexpr std::string_view kDefaultUiTheme = R"({
+  "version": 1,
+  "colors": {
+    "text": "#ffffff",
+    "textDisabled": "#a0a0a0",
+    "idle": "#e1e1e1",
+    "hovered": "#ffffff",
+    "pressed": "#bcbcbc",
+    "focused": "#fff6da",
+    "disabled": "#a0a0a0",
+    "on": "#cbffcb",
+    "sliderFill": "#ffe195",
+    "progressFill": "#f37c7c",
+    "panel": "#1c1f2be6"
+  },
+  "styles": {
+    "button": {
+      "states": {
+        "normal": { "tint": "$idle" },
+        "hovered": { "tint": "$hovered" },
+        "pressed": { "tint": "$pressed" },
+        "focused": { "tint": "$focused" },
+        "disabled": { "tint": "$disabled" }
+      },
+      "text": "$text"
+    },
+    "button.label": { "text": "$text", "states": { "disabled": { "text": "$textDisabled" } } },
+    "toggle": {
+      "states": {
+        "normal": { "tint": "$idle" },
+        "hovered": { "tint": "$hovered" },
+        "pressed": { "tint": "$pressed" },
+        "focused": { "tint": "$focused" },
+        "disabled": { "tint": "$disabled" },
+        "on": { "tint": "$on" }
+      }
+    },
+    "slider": {
+      "states": {
+        "normal": { "tint": "$idle" },
+        "hovered": { "tint": "$hovered" },
+        "pressed": { "tint": "$pressed" },
+        "focused": { "tint": "$focused" },
+        "disabled": { "tint": "$disabled" }
+      },
+      "fill": "$sliderFill"
+    },
+    "input": {
+      "states": {
+        "normal": { "tint": "$idle" },
+        "hovered": { "tint": "$hovered" },
+        "pressed": { "tint": "$pressed" },
+        "focused": { "tint": "$focused" },
+        "disabled": { "tint": "$disabled" }
+      },
+      "text": "$text"
+    },
+    "progress": { "fill": "$progressFill" },
+    "panel": { "tint": "$panel" },
+    "tooltip": { "tint": "$panel" },
+    "modal": { "tint": "$panel" },
+    "label": { "text": "$text" }
+  },
+  "highContrast": {
+    "colors": {
+      "textDisabled": "#c0c0c0",
+      "idle": "#ffffff",
+      "pressed": "#ffffff",
+      "focused": "#ffff00",
+      "disabled": "#808080",
+      "on": "#00ff00",
+      "sliderFill": "#ffff00",
+      "progressFill": "#ff4040",
+      "panel": "#000000"
+    }
+  }
+})";
+
+} // namespace
+
+std::string_view defaultUiThemeText() noexcept {
+    return kDefaultUiTheme;
+}
+
+assets::Asset<UiTheme> loadDefaultUiTheme(assets::AssetRegistry& registry) {
+    return registry.load<UiTheme>(kDefaultUiThemePath, [] { return UiTheme::parse(kDefaultUiTheme); });
+}
+
 // ---- applying a theme ------------------------------------------------------------------------------------
 
 namespace {
