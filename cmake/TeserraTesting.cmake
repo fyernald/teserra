@@ -145,6 +145,9 @@ function(teserra_add_header_check module)
 #if defined(MA_VERSION_MAJOR)
 #error "<@include_path@> exposes miniaudio, which is private to teserra_audio (ADR-0027)"
 #endif
+#if defined(B2_API)
+#error "<@include_path@> exposes Box2D, which is private to teserra_physics (ADR-0033)"
+#endif
 ]])
         list(APPEND sources "${source}")
     endforeach()

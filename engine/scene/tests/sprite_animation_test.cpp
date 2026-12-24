@@ -107,6 +107,23 @@ TEST_CASE("SpriteAnimation: writes the frame's texture, UVs and size to the spri
     CHECK(fixture.sprite(entity).size.x == Approx(3.0F));
 }
 
+TEST_CASE("SpriteAnimation: a sprite showing a texture of another registry takes the sheet's",
+          "[scene][animation]") {
+    // The first texture of another registry has the same slot as the sheet's, but is another texture. The
+    // registry outlives the scene, which may still hold its texture.
+    const std::unique_ptr<rhi::null::NullDevice> device = rhi::null::createHeadlessDevice({});
+    assets::AssetRegistry other;
+    Fixture fixture;
+    const std::vector<std::byte> texels(usize{4}, std::byte{255});
+    const assets::Asset<renderer::Texture> stranger = other.load<renderer::Texture>(
+        "test://stranger", [&] { return renderer::Texture::create(*device, {1, 1}, texels); });
+    REQUIRE(stranger.handle() == fixture.texture.handle());
+    const ecs::Entity entity = fixture.add({});
+    fixture.sprite(entity).texture = stranger;
+    fixture.step(0.0F);
+    CHECK(fixture.sprite(entity).texture == fixture.texture);
+}
+
 TEST_CASE("SpriteAnimation: chosen frames, by index or by name", "[scene][animation]") {
     Fixture fixture;
     CHECK(framesNamed(fixture.sheet.get(), "walk") == std::vector<u32>{0, 1, 2, 3});

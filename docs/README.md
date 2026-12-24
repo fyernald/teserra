@@ -12,6 +12,7 @@ Start with the [architecture overview](architecture/overview.md). The backlog an
 | [renderer.md](architecture/renderer.md) | Frame structure, passes, cameras, sprite batcher, materials, render targets, 3D readiness checklist |
 | [platform-abstraction.md](architecture/platform-abstraction.md) | Platform interfaces, selection mechanism, new platform port checklist |
 | [ecs.md](architecture/ecs.md) | Entities, sparse-set storage, views, commands, scheduling, roadmap |
+| [physics.md](architecture/physics.md) | 2D rigid bodies: worlds, shapes, determinism, cost |
 | [memory-and-performance.md](architecture/memory-and-performance.md) | Allocation rules, profiling, benchmarking policy, v1 performance budget |
 | [assets.md](architecture/assets.md) | Asset IDs, handles, loaders, mount points, future cooker/hot reload |
 | [editor-and-scripting-future.md](architecture/editor-and-scripting-future.md) | How v1 keeps the editor and scripting possible |
