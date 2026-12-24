@@ -3,6 +3,7 @@
 #include <teserra/core/assert.hpp>
 #include <teserra/core/job_system.hpp>
 
+#include "box2d_types.hpp"
 #include <box2d/box2d.h>
 
 #include <algorithm>
@@ -30,66 +31,6 @@ static_assert(sizeof(void*) == sizeof(u64), "A body's user number is kept in Box
 
 // How far apart shapes that rest on each other can be, with room to spare.
 constexpr f32 kTouching = 0.05F;
-
-// Marks the handle of a chain, whose ids Box2D counts apart from those of shapes. An id's index is a positive
-// i32 in the upper half, so its top bit is free.
-constexpr u64 kChainBit = u64{1} << 63U;
-
-[[nodiscard]] b2Vec2 toBox(Vec2 value) noexcept {
-    return {value.x, value.y};
-}
-
-[[nodiscard]] Vec2 fromBox(b2Vec2 value) noexcept {
-    return {value.x, value.y};
-}
-
-[[nodiscard]] b2Rot toBox(Rotation value) noexcept {
-    return {value.cos, value.sin};
-}
-
-[[nodiscard]] Rotation fromBox(b2Rot value) noexcept {
-    return {.cos = value.c, .sin = value.s};
-}
-
-[[nodiscard]] b2BodyType toBox(BodyType type) noexcept {
-    switch (type) {
-        case BodyType::Static:
-            return b2_staticBody;
-        case BodyType::Kinematic:
-            return b2_kinematicBody;
-        case BodyType::Dynamic:
-            break;
-    }
-    return b2_dynamicBody;
-}
-
-[[nodiscard]] BodyType fromBox(b2BodyType type) noexcept {
-    switch (type) {
-        case b2_staticBody:
-            return BodyType::Static;
-        case b2_kinematicBody:
-            return BodyType::Kinematic;
-        default:
-            return BodyType::Dynamic;
-    }
-}
-
-[[nodiscard]] b2BodyId toBox(BodyHandle body) noexcept {
-    return b2LoadBodyId(body.value);
-}
-
-[[nodiscard]] BodyHandle fromBox(b2BodyId body) noexcept {
-    return {b2StoreBodyId(body)};
-}
-
-// The caller's number travels in the pointer Box2D keeps for each body; it is never dereferenced.
-[[nodiscard]] void* toUserData(u64 user) noexcept {
-    return reinterpret_cast<void*>(static_cast<std::uintptr_t>(user)); // NOLINT(performance-no-int-to-ptr)
-}
-
-[[nodiscard]] u64 fromUserData(const void* data) noexcept {
-    return reinterpret_cast<std::uintptr_t>(data);
-}
 
 [[nodiscard]] bool isFinite(Vec2 value) noexcept {
     return std::isfinite(value.x) && std::isfinite(value.y);
@@ -290,12 +231,6 @@ private:
            (filter.ignore.isNull() || fromBox(b2Shape_GetBody(shape)) != filter.ignore);
 }
 
-// The handle that addShape() gave for it: a line belongs to its chain.
-[[nodiscard]] ShapeHandle handleOf(b2ShapeId shape) noexcept {
-    const b2ChainId chain = b2Shape_GetParentChain(shape);
-    return {B2_IS_NON_NULL(chain) ? b2StoreChainId(chain) | kChainBit : b2StoreShapeId(shape)};
-}
-
 // The points and radius of `shape` at `position`, as Box2D's queries take them.
 [[nodiscard]] b2ShapeProxy proxyOf(const ConvexShape& shape, Vec2 position) {
     std::array<b2Vec2, kMaxPolygonPoints> points{};
@@ -358,33 +293,7 @@ struct CastQuery {
     }
 };
 
-[[nodiscard]] f32 lengthOf(Vec2 value) noexcept {
-    return std::sqrt((value.x * value.x) + (value.y * value.y));
-}
-
 // ---- joints ----------------------------------------------------------------------------------------------
-
-[[nodiscard]] b2JointId toBox(JointHandle joint) noexcept {
-    return b2LoadJointId(joint.value);
-}
-
-[[nodiscard]] b2JointType toBox(JointType type) noexcept {
-    switch (type) {
-        case JointType::Distance:
-            return b2_distanceJoint;
-        case JointType::Revolute:
-            return b2_revoluteJoint;
-        case JointType::Prismatic:
-            return b2_prismaticJoint;
-        case JointType::Weld:
-            return b2_weldJoint;
-        case JointType::Wheel:
-            return b2_wheelJoint;
-        case JointType::Mouse:
-            break;
-    }
-    return b2_mouseJoint;
-}
 
 [[nodiscard]] Result<void> check(const JointDef& def) {
     const bool finite = isFinite(def.anchorA) && isFinite(def.anchorB) && isFinite(def.axis) &&

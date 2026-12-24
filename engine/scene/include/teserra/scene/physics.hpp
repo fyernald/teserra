@@ -320,7 +320,7 @@ inline constexpr std::string_view kPhysicsSystemName = "teserra.physics";
 /// JointBroken. A game's system that sets velocities for the same step adds itself
 /// `.before(kPhysicsSystemName)`. An entity that is disabled or destroyed has no body. Reads Collider2D,
 /// TilemapCollider2D, Tilemap, TilemapRenderer, Parent and Time; writes Transform, RigidBody2D, Joint2D,
-/// StepMotion2D and PhysicsWorld2D.
+/// CharacterController2D, StepMotion2D and PhysicsWorld2D.
 void physicsSystem(ecs::SystemContext& context);
 
 } // namespace teserra::scene

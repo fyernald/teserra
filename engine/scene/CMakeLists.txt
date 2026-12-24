@@ -88,6 +88,7 @@ teserra_add_module(scene LAYER 5
         include/teserra/scene/nav_mesh.hpp
         include/teserra/scene/path_finder.hpp
         include/teserra/scene/path_follower.hpp
+        include/teserra/scene/character_controller.hpp
         include/teserra/scene/physics.hpp
         include/teserra/scene/polygon.hpp
         include/teserra/scene/nav_mesh_path_queue.hpp

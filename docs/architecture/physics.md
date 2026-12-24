@@ -15,6 +15,7 @@ Related: [ECS: collision](ecs.md#collision), [determinism](ecs.md#determinism), 
 | Raycasts, shape casts and overlaps (#977) | |
 | Joints (#978) | |
 | Tilemaps as ground (#979) | |
+| Characters (#980) | |
 
 The module depends only on `core`. It knows nothing of entities, scenes or tilemaps: a caller gives each body a number of its own (`BodyDef::user`) and gets it back with every move. `scene` uses it like any other caller.
 
@@ -131,6 +132,29 @@ scene.add<TilemapCollider2D>(level, TilemapCollider2D{.tileLayer = "ground"});
 - **Hollow.** The lines stop what comes from outside. A body that a new tile covers is inside the ground and is not pushed out: `pushOutOfTiles()` finds the way out.
 - **Bodies.** The ground belongs to a body like a `Collider2D`, so tiles on a `Kinematic` body are a moving platform. A `Dynamic` one cannot be made of tiles.
 - Only orthogonal tilemaps; another one logs a warning and has no ground.
+
+### Characters
+
+The hero of a platformer is no crate: it stops when the player lets go, climbs stairs and never tips over. A `CharacterController2D` (`<teserra/scene/character_controller.hpp>`, #980) moves a `Kinematic` body with a `Capsule` or a `Circle` that way:
+
+```cpp
+scene.add<RigidBody2D>(hero, RigidBody2D{.type = physics::BodyType::Kinematic});
+scene.add<Collider2D>(hero, Collider2D{.shape = ColliderShape::Capsule, .size = {0.6F, 1.6F}});
+scene.add<CharacterController2D>(hero);
+
+// Each frame:
+character.velocity.x = axis * 6.0F;
+if (jump && character.grounded) {
+    character.velocity.y = 9.0F;
+}
+```
+
+- **Its velocity is its own.** The game sets `velocity`; each step adds the gravity in the air, moves the body and takes away what a wall, a ceiling or the ground stopped. The body gets the velocity that brings it there, so crates and sensors meet it like any kinematic one.
+- **On the ground** it goes to the side at `velocity.x`, up and down slopes of up to `maxSlope`, as `moveAgainstTiles()` does, and over steps of up to `stepHeight`, in both directions without leaving the ground. It stands still on a slope, and slides down steeper ones as fast as it would fall.
+- **Platforms** take it along whichever way they move, and `ground` and `groundVelocity` say which one. Leaving one adds its velocity. One-way ground lets it up through, and down with `dropThrough`.
+- **Bodies in its way** are pushed with up to `pushForce`; heavier ones are walls. What it stands on does not feel its weight.
+- **It sees** what the layers of its collider collide with, other characters included.
+- **How it works**: `physics::moveCharacter()` (`<teserra/physics/character.hpp>`) sweeps the capsule through the world as the last step left it, half a centimeter off every surface, so it neither tunnels nor catches on seams. It allocates nothing.
 
 ### Queries
 
