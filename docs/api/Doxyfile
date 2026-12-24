@@ -31,6 +31,7 @@ STRIP_FROM_INC_PATH    = engine/assets/include \
                          engine/debug_ui/include \
                          engine/ecs/include \
                          engine/engine/include \
+                         engine/physics/include \
                          engine/platform/include \
                          engine/renderer/include \
                          engine/rhi/include \

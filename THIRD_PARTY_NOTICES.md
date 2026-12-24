@@ -20,6 +20,7 @@ ships the shader compiler (an SDK package; the installable CMake package of #143
 | [GLM](https://github.com/g-truc/glm) | 1.0.3 | MIT (or the Happy Bunny License) | Copyright (c) 2005 - G-Truc Creation | [copying.txt](https://github.com/g-truc/glm/blob/1.0.3/copying.txt) |
 | [yyjson](https://github.com/ibireme/yyjson) | 0.12.0 | MIT | Copyright (c) 2020 YaoYuan | [LICENSE](https://github.com/ibireme/yyjson/blob/0.12.0/LICENSE) |
 | [LZ4](https://github.com/lz4/lz4) (the library, `lib/`) | 1.10.0 | BSD 2-Clause | Copyright (c) 2011-2020, Yann Collet | [lib/LICENSE](https://github.com/lz4/lz4/blob/v1.10.0/lib/LICENSE) |
+| [Box2D](https://box2d.org/) | 3.1.1 | MIT | Copyright (c) 2022 Erin Catto | [LICENSE](https://github.com/erincatto/box2d/blob/v3.1.1/LICENSE) |
 | [Dear ImGui](https://github.com/ocornut/imgui) (docking branch), in builds with `TESERRA_WITH_DEBUG_UI` | 1.92.8 | MIT | Copyright (c) 2014-2026 Omar Cornut | [LICENSE.txt](https://github.com/ocornut/imgui/blob/v1.92.8-docking/LICENSE.txt) |
 | [miniaudio](https://miniaud.io/) | 0.11.25 | Unlicense or MIT No Attribution (MIT-0), at your choice | Copyright 2025 David Reid (MIT-0); dedicated to the public domain (Unlicense) | [LICENSE](https://github.com/mackron/miniaudio/blob/0.11.25/LICENSE) |
 | [stb_image](https://github.com/nothings/stb) | 2.30 (stb commit f75e8d1, 2024-07-29) | MIT or public domain (Unlicense), at your choice | Copyright (c) 2017 Sean Barrett | [LICENSE](https://github.com/nothings/stb/blob/f75e8d1cad7d90d72ef7a4661f1b994ef78b4e31/LICENSE) |
@@ -32,7 +33,7 @@ ships the shader compiler (an SDK package; the installable CMake package of #143
 
 ## Notes
 
-- GLFW, spdlog, {fmt}, yyjson and LZ4 are shipped as DLLs next to the executables in Windows packages; GLM,
+- GLFW, spdlog, {fmt}, yyjson, LZ4 and Box2D are shipped as DLLs next to the executables in Windows packages; GLM,
   expected, stb_image, miniaudio, stb_vorbis and the glad loader are compiled into them. The packaging script refuses a DLL that
   is not listed here (`NOTICED_DLLS` in `tools/scripts/package_example.py`).
 - In the Linux archive every component above is compiled into the executables. They link only the C and C++

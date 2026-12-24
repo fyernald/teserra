@@ -23,6 +23,7 @@ teserra/
 │   ├── renderer/               # Layer 3: frame structure, cameras, sprite batcher, materials, debug draw
 │   │   └── shaders/            #   engine built-in shaders (GLSL 450, compiled by teserra_shaderc)
 │   ├── ecs/                    # Layer 4: World, entities, component pools, views, scheduler primitives
+│   ├── physics/                # Layer 4: 2D rigid bodies (the only place Box2D is allowed)
 │   ├── scene/                  # Layer 5: Scene, transforms, hierarchy, render extraction, tilemaps
 │   └── engine/                 # Layer 6: App, main loop, engine services wiring, public umbrella header
 ├── editor/                     # Layer 7 (future, v0.3+): editor executable

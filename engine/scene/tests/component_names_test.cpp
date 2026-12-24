@@ -12,6 +12,7 @@
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/lights.hpp>
+#include <teserra/scene/localized_text.hpp>
 #include <teserra/scene/parallax.hpp>
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/property_animation.hpp>
@@ -23,6 +24,7 @@
 #include <teserra/scene/state_machine.hpp>
 #include <teserra/scene/state_machine_file.hpp>
 #include <teserra/scene/text.hpp>
+#include <teserra/scene/text_images.hpp>
 #include <teserra/scene/tilemap.hpp>
 #include <teserra/scene/timers.hpp>
 #include <teserra/scene/transform.hpp>
@@ -53,15 +55,17 @@ struct SavedComponents {
     static std::vector<std::string_view> names() { return {ecs::componentName<Components>()...}; }
 };
 
-using Saved = SavedComponents<
-    Transform, Parent, Skeleton, BoneAttachment, SkeletalPlayer, AnimationPlayer, Animator, StateMachine,
-    StateMachineSource, renderer::Camera, CameraFollow, CameraLimits, CameraZoom, CameraShake,
-    CameraTransition, CameraBlend, ParallaxLayer, SpriteRenderer, SpriteDeform, SpriteAnimation, Collider,
-    Tilemap, TilemapRenderer, YSort, RenderLayers, Text, TypedText, ParticleEmitter, ParticleAttractor,
-    LineRenderer, PolygonRenderer, TrailRenderer, PointLight2D, LightOccluder2D, ecs::Disabled, UiRect,
-    UiContainer, UiLayoutItem, UiScroll, UiButton, UiSlider, UiProgressBar, UiNineSlice, UiToggle,
-    UiToggleGroup, UiTextInput, UiTabIndex, UiTabPanel, UiDropdown, UiDropdownList, UiDropdownOption,
-    UiTooltip, UiScrollBar, UiTextFit, UiModal, UiDraggable, UiDropTarget, UiStyle>;
+using Saved =
+    SavedComponents<Transform, Parent, Skeleton, BoneAttachment, SkeletalPlayer, AnimationPlayer, Animator,
+                    StateMachine, StateMachineSource, renderer::Camera, CameraFollow, CameraLimits,
+                    CameraZoom, CameraShake, CameraTransition, CameraBlend, ParallaxLayer, SpriteRenderer,
+                    SpriteDeform, SpriteAnimation, Collider, Tilemap, TilemapRenderer, YSort, RenderLayers,
+                    Text, TypedText, LocalizedText, ParticleEmitter, ParticleAttractor, LineRenderer,
+                    PolygonRenderer, TrailRenderer, PointLight2D, LightOccluder2D, ecs::Disabled, UiRect,
+                    UiContainer, UiLayoutItem, UiScroll, UiButton, UiSlider, UiProgressBar, UiNineSlice,
+                    UiToggle, UiToggleGroup, UiTextInput, UiTextStates, UiTabIndex, UiTabPanel, UiDropdown,
+                    UiDropdownList, UiDropdownOption, UiTooltip, UiScrollBar, UiTextFit, UiLinks, TextImages,
+                    UiModal, UiDraggable, UiDropTarget, UiStyle>;
 
 } // namespace
 

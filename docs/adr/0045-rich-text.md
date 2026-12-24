@@ -1,6 +1,6 @@
 # ADR-0045: Rich text, a bracket markup parsed into runs that the layout and the extraction share
 
-- **Status:** Accepted (slices 1 and 2 are in, #923 and #936)
+- **Status:** Accepted (all four slices are in, #923, #936, #954, #959 and #963)
 - **Date:** 2026-12-19
 - **Related:** #592 (game UI containers, text input and themes), [ADR-0031 text and MSDF fonts](0031-text-msdf-fonts.md), [ADR-0032 game UI](0032-game-ui.md), [ADR-0044 UI themes](0044-ui-themes.md), [renderer.md](../architecture/renderer.md#text), [ecs.md](../architecture/ecs.md#dialogue)
 
@@ -40,7 +40,7 @@ Tags are in square brackets, closed in the reverse order they were opened:
 | `[b]`, `[i]` ... `[/b]`, `[/i]` | the span uses the font's bold or italic variant | 2 |
 | `[size=1.5]` ... `[/size]` | the span is this many times as large | 2 |
 | `[wave]`, `[shake]`, `[rainbow]` ... `[/wave]` | the glyphs move or change color with time | 3 |
-| `[img=path]` | an inline image from a sprite sheet region, as wide as a letter | 4 |
+| `[img=coin]` | an image in the line, by its name in the `TextImages` component; nothing closes it | 4 |
 | `[url=id]` ... `[/url]` | the span is a link: a click sends a `UiLinkClicked` event with the id | 4 |
 
 - **Escaping.** `[[` is a literal `[`. A `]` alone is a literal `]`. A tag that is not known, or a name or value that does not parse, is **shown as written** (so a typo is visible) and logged once per string. A tag left open at the end closes there.
@@ -57,9 +57,9 @@ Tags are in square brackets, closed in the reverse order they were opened:
 
 **Slice 2, size and weight, changes metrics.** A run with another size or font style changes a glyph's advance and a line's height, so the layout takes the runs: `layoutText(fonts, plain, options, runs, out)` scales the advance and quad of a glyph by its run's size, picks its font by the run's style (the first font of the chain's bold or italic variant: `Font::setVariants({.bold, .italic})`, falling back to the regular font when a variant is missing, not to a synthetic slant), and sets a line's height to its tallest run's. Kerning applies between glyphs of the same font and size only. The overload without runs is the same code with none. A nested size is of the text, not of the tag around it, as with colors: the innermost one counts. A text that is bold and italic takes the bold variant, then the italic one, when there is no bold italic font.
 
-**Slice 3, effects**, are applied at extraction, from the run's `effect`, the glyph's index in its run and the scene's time: an offset or a color per glyph, never a change of layout, so they cost one extra pass over glyphs of runs that have an effect. `AccessibilitySettings::shake` scales their motion, and reduced motion removes it (they are the engine's own effects; ADR-0037's flash limit applies to color effects, which cycle slower than three times a second).
+**Slice 3, effects**, are applied at extraction, from the run's `effect`, the glyph's index in the text and the scene's time: an offset or a color per glyph, never a change of layout, so they cost one extra pass over glyphs of runs that have an effect. `AccessibilitySettings::shake` scales their motion, and reduced motion removes it (they are the engine's own effects; ADR-0037's flash limit applies to color effects, which cycle slower than three times a second).
 
-**Slice 4, images and links.** An inline image is a glyph with no atlas rect of the font: a quad from a sprite sheet region, sized by the font's size and baseline-aligned, advanced like a letter, drawn with its own texture (another batch item). A link run keeps its quads' boxes so a click on the UI text finds the run under the pointer.
+**Slice 4, images and links.** An inline image is one character of the plain string (U+FFFC) with a run of its own, whose `TextRun::box` gives the layout its size and its place on the baseline; it advances and wraps like a letter and is drawn with its own texture (another batch item). The tag has a name and not a path, as first proposed: `TextImages` on the entity gives the name its texture and region, so no translation holds a file path, and a game swaps the icons of a keyboard for those of a gamepad without touching the text. A link is clickable in a UI text whose element has a `UiLinks` component: `uiLinkSystem` lays out the text under the pointer and finds the link there, so nothing is kept for the texts that are not pointed at.
 
 ### Interaction with the rest
 
@@ -89,7 +89,7 @@ Tags are in square brackets, closed in the reverse order they were opened:
 **Negative / costs**
 - `PositionedGlyph` grows by a `u32`, and the layout API gains an overload (slice 2).
 - A second source of text color: `Text::color` and runs. The accessibility rules have to look at runs, or text in a run escapes the high-contrast rule (slice 1 follow-up).
-- The markup is a language: an unknown tag shows as written, which is visible but not an error a tool refuses until `teserra_langcheck` checks it.
+- The markup is a language: an unknown tag shows as written, which is visible but not an error the engine refuses. `teserra_langcheck` checks translations against the reference language (#956): by which tags they have, not how many, since word order differs.
 
 **Follow-up work**
 - Slice 1 (a sub-issue of #592): `Text::markup`, `parseMarkup()`, `PositionedGlyph::source`, the run tint in both extraction paths, tests and the `Text` docs; scene file field.

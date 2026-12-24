@@ -415,6 +415,7 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
     registry.registerLoader<assets::GltfModel>(std::make_unique<assets::GltfModelLoader>());
     scene::registerSceneAssetLoaders(registry);
     scene::registerUiThemeLoader(registry);
+    m_defaultUiTheme = scene::loadDefaultUiTheme(registry);
     if (m_device) {
         TESERRA_TRY(renderer::registerAssetLoaders(registry, *m_device));
         TESERRA_TRY(createRenderer());

@@ -8,6 +8,7 @@
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/assets/mount_table.hpp>
 #include <teserra/scene/accessibility.hpp>
+#include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/text.hpp>
@@ -20,6 +21,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <map>
 #include <string>
 #include <string_view>
@@ -44,6 +47,7 @@ constexpr std::string_view kDark = R"({
     "button.primary": { "states": { "normal": { "tint": "$accent" } } },
     "panel": { "tint": "$panel" },
     "label.title": { "text": "$accent", "size": 28 },
+    "button.label": { "text": "$text", "states": { "hovered": { "text": "$accent" }, "disabled": { "text": "#000000" } } },
     "slider": { "fill": "#0000ff" }
   },
   "highContrast": {
@@ -69,6 +73,11 @@ std::string errorOf(std::string_view json) {
 
 Color state(const UiStyleDef& style, UiStyleState which) {
     return style.states[static_cast<usize>(which)].value_or(
+        Color{.r = -1.0F, .g = -1.0F, .b = -1.0F, .a = -1.0F});
+}
+
+Color stateText(const UiStyleDef& style, UiStyleState which) {
+    return style.stateText[static_cast<usize>(which)].value_or(
         Color{.r = -1.0F, .g = -1.0F, .b = -1.0F, .a = -1.0F});
 }
 
@@ -98,6 +107,19 @@ TEST_CASE("UI theme: hex colors are sRGB, tokens resolve and every entry of a st
     CHECK(theme.style("label.title").size == 28.0F);
     CHECK(theme.color("accent") == kRed);
     CHECK_FALSE(theme.color("missing").has_value());
+
+    // A state's text color, with or without a tint; a class without one names none.
+    const UiStyleDef label = theme.style("button.label");
+    CHECK(stateText(label, UiStyleState::Hovered) == kRed);
+    CHECK(stateText(label, UiStyleState::Disabled) == Color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F});
+    CHECK_FALSE(label.stateText[static_cast<usize>(UiStyleState::Normal)].has_value());
+    CHECK(state(label, UiStyleState::Focused) == kRed); // the tints of "button" still reach it
+    CHECK(std::ranges::none_of(button.stateText, [](const auto& color) { return color.has_value(); }));
+    const UiStyleDef both = parsed(R"({"version": 1, "styles": {"tab": {"states": {
+        "pressed": {"tint": "#808080", "text": "#ff0000"}}}}})")
+                                .style("tab");
+    CHECK(state(both, UiStyleState::Pressed).r == Approx(0.2158605F));
+    CHECK(stateText(both, UiStyleState::Pressed) == kRed);
 }
 
 TEST_CASE("UI theme: a class falls back to its parent and names only what it changes", "[scene][ui][theme]") {
@@ -174,6 +196,15 @@ TEST_CASE("UI theme: what is wrong is named", "[scene][ui][theme]") {
                ContainsSubstring("no state \"held\""));
     CHECK_THAT(errorOf(R"({"version": 1, "styles": {"button": {"tint": "$accent"}}})"),
                ContainsSubstring("\"$accent\""));
+    CHECK_THAT(errorOf(R"({"version": 1, "styles": {"button": {"states": {"hovered": {}}}}})"),
+               ContainsSubstring("\"tint\", a \"text\" or both"));
+    CHECK_THAT(
+        errorOf(R"({"version": 1, "styles": {"button": {"states": {"hovered": {"glow": "#ffffff"}}}}})"),
+        ContainsSubstring("\"tint\", a \"text\" or both"));
+    CHECK_THAT(errorOf(R"({"version": 1, "styles": {"toggle": {"states": {"on": {"text": "#ffffff"}}}}})"),
+               ContainsSubstring("no text color of its own"));
+    CHECK_THAT(errorOf(R"({"version": 1, "styles": {"button": {"states": {"hovered": {"text": "$glow"}}}}})"),
+               ContainsSubstring("hovered.text"));
     CHECK_THAT(
         errorOf(R"({"version": 1, "styles": {"panel": {"sprite": {"path": "a.png", "slice": [1, 2]}}}})"),
         ContainsSubstring("\"slice\""));
@@ -243,6 +274,48 @@ TEST_CASE("UI theme system: a style reaches the components the widgets read", "[
     CHECK(scene.get<UiSlider>(scene.slider).fill.b == Approx(1.0F));
     CHECK(scene.get<Text>(scene.title).color == kRed);
     CHECK(scene.get<Text>(scene.title).size == 28.0F);
+}
+
+TEST_CASE("UI theme system: a label's colors in its button's states", "[scene][ui][theme]") {
+    ThemedScene scene;
+    ecs::World& world = scene.level.world();
+    const ecs::Entity label = scene.widget("button.label");
+    world.add<Text>(label, Text{.text = "Play"});
+    setParent(world, label, scene.button);
+    // A label that already follows its button takes the style's "text" in the states it does not name.
+    const ecs::Entity plain = scene.widget("label.title");
+    world.add<Text>(plain, Text{.text = "Back"});
+    world.add<UiTextStates>(plain);
+    setParent(world, plain, scene.button);
+    scene.frame();
+
+    const Color white{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    REQUIRE(world.tryGet<UiTextStates>(label) != nullptr); // added, since the style names a state's text
+    const UiTextStates& states = world.get<UiTextStates>(label);
+    CHECK(states.normal == white);
+    CHECK(states.hovered == kRed);
+    CHECK(states.pressed == white);
+    CHECK(states.focused == white);
+    CHECK(states.disabledColor == Color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F});
+    const UiTextStates& titled = world.get<UiTextStates>(plain);
+    CHECK(titled.normal == kRed);
+    CHECK(titled.hovered == kRed);
+    CHECK(titled.disabledColor == kRed);
+    CHECK(world.tryGet<UiTextStates>(scene.title) == nullptr); // a label outside any button gets none
+
+    // The widget system shows them as the button's state changes.
+    scene.get<UiButton>(scene.button).disabled = true;
+    scene.frame();
+    CHECK(scene.get<Text>(label).color == Color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F});
+    CHECK(scene.get<Text>(plain).color == kRed);
+
+    SECTION("keep protects the state colors with the text") {
+        scene.get<UiTextStates>(label).hovered = kYellow;
+        scene.get<UiStyle>(label).keep = static_cast<u32>(UiStyleKeep::Text);
+        world.resource<AccessibilitySettings>().highContrast = true; // restyles every widget
+        scene.frame();
+        CHECK(scene.get<UiTextStates>(label).hovered == kYellow);
+    }
 }
 
 TEST_CASE("UI theme system: a game's edit stays until something changes, and keep protects for good",
@@ -329,4 +402,65 @@ TEST_CASE("UI theme loader: a file loads the theme it extends, and a reload rest
     level.run(ecs::Phase::PreUpdate);
     CHECK(theme.get().style("panel").tint == kYellow);
     CHECK(level.world().get<SpriteRenderer>(panel).tint == kYellow);
+}
+
+namespace {
+
+// Whether two colors are the same to within what an sRGB byte rounds to.
+bool near(const Color& a, const Color& b) {
+    constexpr f32 kByte = 0.01F;
+    return std::abs(a.r - b.r) < kByte && std::abs(a.g - b.g) < kByte && std::abs(a.b - b.b) < kByte &&
+           std::abs(a.a - b.a) < kByte;
+}
+
+} // namespace
+
+TEST_CASE("UI theme: the engine's own theme has the widgets' default colors and a high-contrast layer",
+          "[scene][ui][theme]") {
+    const UiTheme theme = parsed(defaultUiThemeText());
+    const UiButton defaults;
+    for (const char* name : {"button", "button.primary", "toggle", "slider", "input"}) {
+        INFO(name);
+        const UiStyleDef style = theme.style(name);
+        CHECK(near(state(style, UiStyleState::Normal), defaults.normal));
+        CHECK(near(state(style, UiStyleState::Hovered), defaults.hovered));
+        CHECK(near(state(style, UiStyleState::Pressed), defaults.pressed));
+        CHECK(near(state(style, UiStyleState::Focused), defaults.focused));
+        CHECK(near(state(style, UiStyleState::Disabled), defaults.disabledColor));
+    }
+    CHECK(near(state(theme.style("toggle"), UiStyleState::On), UiToggle{}.onColor));
+    CHECK(near(theme.style("slider").fill.value_or(Color{}), UiSlider{}.fill));
+    CHECK(near(theme.style("progress").fill.value_or(Color{}), UiProgressBar{}.fill));
+    CHECK(theme.style("label").text == Text{}.color);
+    CHECK(theme.style("button.label").stateText[static_cast<usize>(UiStyleState::Disabled)].has_value());
+    CHECK(theme.style("panel").tint.value_or(Color{}).a < 1.0F); // a dark glass
+    CHECK(theme.style("label").fontPath.empty());                // texts keep the App's default font
+
+    REQUIRE(theme.hasHighContrast());
+    CHECK(state(theme.style("button", true), UiStyleState::Focused) == kYellow);
+    CHECK(theme.style("panel", true).tint == Color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F});
+}
+
+TEST_CASE("UI theme: the engine's own theme loads once by its path, and a game's theme extends it",
+          "[scene][ui][theme][assets]") {
+    test::MemoryFileSystem files;
+    files.addTextFile("/game/ui/game.tuitheme",
+                      R"({"version": 1, "extends": "engine://ui/default.tuitheme",
+                          "colors": {"focused": "#ff0000"}, "styles": {"panel": {"tint": "#ffff00"}}})");
+    assets::MountTable mounts{files};
+    REQUIRE(mounts.mount("assets", "/game"));
+    assets::AssetRegistry registry{{.mounts = &mounts}};
+    registerUiThemeLoader(registry);
+    const assets::Asset<UiTheme> engine = loadDefaultUiTheme(registry);
+    REQUIRE(engine.isReady());
+    CHECK(loadDefaultUiTheme(registry).id() == engine.id());
+    CHECK(registry.load<UiTheme>(kDefaultUiThemePath).id() == engine.id()); // no file is read for it
+
+    const assets::Asset<UiTheme> game = registry.load<UiTheme>("assets://ui/game.tuitheme");
+    REQUIRE(game.isReady());
+    REQUIRE_FALSE(game.isFallback());
+    CHECK(state(game.get().style("button"), UiStyleState::Focused) == kRed); // its token over the engine's
+    CHECK(near(state(game.get().style("button"), UiStyleState::Normal), UiButton{}.normal));
+    CHECK(game.get().style("panel").tint == kYellow);
+    CHECK(game.get().extends() == kDefaultUiThemePath);
 }
