@@ -65,6 +65,7 @@
 #include <teserra/scene/scene_file.hpp>
 #include <teserra/scene/sprite_animation.hpp>
 #include <teserra/scene/text.hpp>
+#include <teserra/scene/text_images.hpp>
 #include <teserra/scene/tile_queries.hpp>
 #include <teserra/scene/tilemap.hpp>
 #include <teserra/scene/tileset.hpp>
