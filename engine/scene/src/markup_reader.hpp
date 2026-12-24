@@ -17,9 +17,13 @@ enum class MarkupTag : u8 {
     Size,
     Bold,
     Italic,
+    Wave,
+    Shake,
+    Rainbow,
+    Url,
 };
 
-/// A tag, or one character that shows.
+/// A tag, or one character that shows; an image is a character.
 struct MarkupPiece {
     enum class Kind : u8 {
         Character,
@@ -37,6 +41,10 @@ struct MarkupPiece {
     Color color{};
     /// The size of an Open of Size.
     f32 size = 1.0F;
+    /// The id of an Open of Url.
+    std::string_view link;
+    /// The name of the image, when this character is one.
+    std::string_view image;
     /// The whole tag, when this character is the '[' of one that is not known or not valid.
     std::string_view invalidTag;
 };

@@ -43,6 +43,7 @@
 #include <teserra/scene/shapes.hpp>
 #include <teserra/scene/sprite_animation.hpp>
 #include <teserra/scene/text.hpp>
+#include <teserra/scene/text_images.hpp>
 #include <teserra/scene/typed_text.hpp>
 #endif
 #if TESERRA_HAS_RENDERER && TESERRA_HAS_ASSETS
@@ -256,6 +257,7 @@ Scene::Scene(std::string name)
     m_world.insertResource<UiTextFitScratch>();
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kUiTextFitSystemName), uiTextFitSystem)
         .reads<UiTextFit>()
+        .reads<TextImages>()
         .writes<Text>()
         .writes<UiRect>()
         .readsResource<DefaultFont>()
@@ -277,6 +279,7 @@ Scene::Scene(std::string name)
     m_world.insertResource<UiWidgetState>();
     m_world.insertResource<UiTooltipState>();
     m_world.insertResource<UiDragState>();
+    m_world.insertResource<UiScrollDrag>();
     ecs::addEvents<UiClicked>(m_world);
     ecs::addEvents<UiValueChanged>(m_world);
     ecs::addEvents<UiToggled>(m_world);
@@ -306,9 +309,12 @@ Scene::Scene(std::string name)
         .reads<UiToggleGroup>()
         .reads<UiTextInput>()
         .writes<SpriteRenderer>()
+        .reads<UiTextStates>()
+        .writes<Text>()
         .reads<UiDropdown>()
         .reads<UiDropdownOption>()
         .readsResource<UiScreen>()
+        .readsResource<UiScrollDrag>()
         .writesResource<UiPointer>()
         .writesResource<UiFocus>()
         .writesResource<UiWidgetState>()
@@ -371,6 +377,21 @@ Scene::Scene(std::string name)
         .sendsEvents<UiDropped>()
         .sendsEvents<UiDragCancelled>()
         .after(kUiDropdownSystemName);
+    m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiScrollDragSystemName), uiScrollDragSystem)
+        .writes<UiScroll>()
+        .reads<UiRect>()
+        .reads<UiResolved>()
+        .reads<UiSlider>()
+        .reads<UiScrollBar>()
+        .reads<UiModal>()
+        .reads<Parent>()
+        .readsResource<UiScreen>()
+        .writesResource<UiPointer>()
+        .writesResource<UiWidgetState>()
+        .readsResource<UiDragState>()
+        .writesResource<UiScrollDrag>()
+        .after(kUiDragSystemName)
+        .before(kUiScrollBarSystemName);
     m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiScrollBarSystemName), uiScrollBarSystem)
         .writes<UiScrollBar>()
         .writes<UiScroll>()
@@ -380,6 +401,26 @@ Scene::Scene(std::string name)
         .readsResource<UiPointer>()
         .readsResource<UiWidgetState>()
         .after(kUiWidgetSystemName);
+    m_world.insertResource<UiLinkState>();
+    ecs::addEvents<UiLinkClicked>(m_world);
+    m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiLinkSystemName), uiLinkSystem)
+        .writes<UiLinks>()
+        .reads<Text>()
+        .reads<TextImages>()
+        .reads<UiRect>()
+        .reads<UiResolved>()
+        .reads<UiModal>()
+        .reads<UiDropdown>()
+        .reads<Parent>()
+        .readsResource<UiScreen>()
+        .readsResource<UiDragState>()
+        .readsResource<UiScrollDrag>()
+        .readsResource<DefaultFont>()
+        .writesResource<UiPointer>()
+        .writesResource<UiLinkState>()
+        .sendsEvents<UiLinkClicked>()
+        .after(kUiWidgetSystemName)
+        .before(kUiDropdownSystemName); // whose list closes on a press, which is then no link's
     m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiTooltipSystemName), uiTooltipSystem)
         .reads<UiTooltip>()
         .reads<UiModal>()
@@ -446,6 +487,7 @@ Scene::Scene(std::string name)
         .reads<RenderLayers>()
         .reads<TilemapRenderer>()
         .reads<Text>()
+        .reads<TextImages>()
         .reads<ParticleEmitter>()
         .reads<SpriteDeform>()
         .reads<PointLight2D>()
@@ -460,6 +502,7 @@ Scene::Scene(std::string name)
         .reads<UiNineSlice>()
         .reads<UiProgressBar>()
         .reads<UiSlider>()
+        .reads<UiLinks>()
         .readsResource<UiScreen>()
         .readsResource<UiSettings>()
         .writes<Tilemap>()
@@ -489,6 +532,7 @@ Scene::Scene(std::string name)
         .writes<UiSlider>()
         .writes<UiProgressBar>()
         .writes<UiNineSlice>()
+        .writes<UiTextStates>()
         .writes<SpriteRenderer>()
         .writes<Text>()
         .readsResource<UiThemeSettings>()

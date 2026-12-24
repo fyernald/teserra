@@ -59,6 +59,40 @@ struct UiButton {
     UiButtonState state = UiButtonState::Normal;
 };
 
+/// The color of a Text by the state of a button (part of #592, docs/architecture/ecs.md#ui-containers): the
+/// button on the same entity, or else the nearest ancestor with a UiButton, so a label inside a button lights
+/// up with it. Needs a Text; the widget system sets Text::color from the button's state every frame, and a
+/// text with no button anywhere above it keeps its color. A theme writes it from the `text` of each state.
+struct UiTextStates {
+    /// The color while the button is idle.
+    Color normal{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    /// The color while the mouse is over the button.
+    Color hovered{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    /// The color while the button is pressed.
+    Color pressed{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    /// The color while the button has the focus.
+    Color focused{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    /// The color while the button is disabled.
+    Color disabledColor{.r = 0.6F, .g = 0.6F, .b = 0.6F, .a = 1.0F};
+
+    /// The color of `state`.
+    [[nodiscard]] const Color& color(UiButtonState state) const noexcept {
+        switch (state) {
+            case UiButtonState::Hovered:
+                return hovered;
+            case UiButtonState::Pressed:
+                return pressed;
+            case UiButtonState::Focused:
+                return focused;
+            case UiButtonState::Disabled:
+                return disabledColor;
+            case UiButtonState::Normal:
+                break;
+        }
+        return normal;
+    }
+};
+
 /// A switch that each click or confirm of its button flips (#710, docs/architecture/ecs.md#ui-toggles): a
 /// checkbox, a toggle, an option of a group. Needs a UiButton on the same entity. While on, its sprite is
 /// also tinted by `onColor` (multiplied with the button's state color), which a checkbox shows as a mark.
@@ -293,6 +327,38 @@ struct UiTextFitScratch {
     std::vector<renderer::TextRun> runs;
 };
 
+/// Makes the links of the element's Text clickable (docs/architecture/ecs.md#ui-containers, #959): the parts
+/// in `[url=id]...[/url]` of a text with markup. A press and release of the mouse on the same link sends
+/// UiLinkClicked. The rect must cover the text, which UiTextFit takes care of. The keyboard and a gamepad do
+/// not reach a link, so offer a button too for what it does.
+struct UiLinks {
+    /// What the link under the mouse is drawn in, times Text::color, instead of its own color.
+    Color hoverColor{.r = 1.0F, .g = 0.8F, .b = 0.25F, .a = 1.0F};
+    /// Written by the system: the link under the mouse, 1 for the first of the text; 0 for none.
+    u32 hovered = 0;
+};
+
+/// Sent when a link of a text with UiLinks was clicked. What the id means is up to the game: the engine opens
+/// nothing.
+struct UiLinkClicked {
+    /// The element with the Text.
+    ecs::Entity entity{};
+    /// The link's id, the `shop` of `[url=shop]`.
+    std::string id;
+};
+
+/// What the link system keeps: the link being pressed, and memory that is reused. A resource of every Scene.
+struct UiLinkState {
+    /// The element with the link the mouse went down on, or a null entity.
+    ecs::Entity pressed{};
+    /// That link, counted as in UiLinks::hovered.
+    u32 pressedLink = 0;
+    /// What the text under the mouse is laid out with.
+    UiTextFitScratch scratch;
+    /// The layout of the text under the mouse.
+    renderer::TextLayout layout;
+};
+
 /// Sent when the text of an input changed.
 struct UiTextChanged {
     /// The input.
@@ -414,6 +480,19 @@ struct UiDragState {
     ecs::Entity ghost{};
 };
 
+/// A drag of the content of a UiScroll with `dragContent`, a resource of every Scene; the scroll drag system
+/// writes it.
+struct UiScrollDrag {
+    /// The UiScroll pressed on, or null.
+    ecs::Entity scroll{};
+    /// UI units: where the mouse was pressed.
+    Vec2 start{0.0F};
+    /// The scroll's offset when the mouse was pressed.
+    Vec2 startOffset{0.0F};
+    /// The mouse moved far enough: the content follows it, and the press clicks no button.
+    bool dragging = false;
+};
+
 /// The button the keyboard and gamepad act on, a resource of every Scene. Moved by navigation and by the
 /// mouse entering a button; set it to choose where a menu starts.
 struct UiFocus {
@@ -452,10 +531,15 @@ inline constexpr std::string_view kUiTooltipSystemName = "teserra.ui_tooltips";
 inline constexpr std::string_view kUiModalSystemName = "teserra.ui_modals";
 /// The name the drag-and-drop system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiDragSystemName = "teserra.ui_drag";
+/// The name the scroll drag system is registered under, to order a game's systems around it.
+inline constexpr std::string_view kUiScrollDragSystemName = "teserra.ui_scroll_drag";
 /// The name the text fit system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiTextFitSystemName = "teserra.ui_text_fit";
 /// The name the scroll bar system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiScrollBarSystemName = "teserra.ui_scroll_bars";
+
+/// The name the link system is registered under, to order a game's systems around it.
+inline constexpr std::string_view kUiLinkSystemName = "teserra.ui_links";
 
 /// Button states, clicks, sliders and focus navigation. Registered by Scene in PreUpdate after the pointer.
 void uiWidgetSystem(ecs::SystemContext& context);
@@ -496,6 +580,16 @@ void uiModalSystem(ecs::SystemContext& context);
 /// Registered by Scene in PreUpdate, after the widget system.
 void uiDragSystem(ecs::SystemContext& context);
 
+/// Finds the link under the mouse in the texts with UiLinks and sends UiLinkClicked. Registered by Scene in
+/// PreUpdate, between the widget and the dropdown systems.
+void uiLinkSystem(ecs::SystemContext& context);
+
+/// Drags the content of the topmost UiScroll with `dragContent` that the mouse pressed on, once the mouse has
+/// moved its `dragThreshold` along an axis that scrolls; the press then clicks nothing. A press on a slider
+/// or a scroll bar, or a UiDraggable picked up, leaves the content alone. Registered by Scene in PreUpdate,
+/// after the drag-and-drop system.
+void uiScrollDragSystem(ecs::SystemContext& context);
+
 /// The byte offset of the code point boundary before `index` in `text` (0 at the start) and the one after it
 /// (the size at the end): what the caret moves by. Bytes that are not UTF-8 count as one code point each.
 [[nodiscard]] usize previousCodePoint(std::string_view text, usize index) noexcept;
@@ -508,12 +602,16 @@ void uiDragSystem(ecs::SystemContext& context);
 
 TESERRA_COMPONENT(teserra::scene::UiButton, "UiButton");
 TESERRA_COMPONENT(teserra::scene::UiClicked, "UiClicked");
+TESERRA_COMPONENT(teserra::scene::UiTextStates, "UiTextStates");
 TESERRA_COMPONENT(teserra::scene::UiToggle, "UiToggle");
 TESERRA_COMPONENT(teserra::scene::UiToggleGroup, "UiToggleGroup");
 TESERRA_COMPONENT(teserra::scene::UiTabIndex, "UiTabIndex");
 TESERRA_COMPONENT(teserra::scene::UiTabPanel, "UiTabPanel");
 TESERRA_COMPONENT(teserra::scene::UiScrollBar, "UiScrollBar");
 TESERRA_COMPONENT(teserra::scene::UiTextFit, "UiTextFit");
+TESERRA_COMPONENT(teserra::scene::UiLinks, "UiLinks");
+TESERRA_COMPONENT(teserra::scene::UiLinkClicked, "UiLinkClicked");
+TESERRA_COMPONENT(teserra::scene::UiLinkState, "UiLinkState");
 TESERRA_COMPONENT(teserra::scene::UiTooltip, "UiTooltip");
 TESERRA_COMPONENT(teserra::scene::UiModal, "UiModal");
 TESERRA_COMPONENT(teserra::scene::UiModalDismissed, "UiModalDismissed");
@@ -538,11 +636,13 @@ TESERRA_COMPONENT(teserra::scene::UiFocus, "UiFocus");
 TESERRA_COMPONENT(teserra::scene::UiWidgetState, "UiWidgetState");
 TESERRA_COMPONENT(teserra::scene::UiTooltipState, "UiTooltipState");
 TESERRA_COMPONENT(teserra::scene::UiDragState, "UiDragState");
+TESERRA_COMPONENT(teserra::scene::UiScrollDrag, "UiScrollDrag");
 
 // What a scene file saves of the widgets: what a designer sets. The state they move through while the game
 // runs (UiButton::state, the trail and hold of a progress bar) is not saved.
 TESERRA_ENUM(teserra::scene::UiFillDirection, LeftToRight, RightToLeft, BottomToTop);
 TESERRA_FIELDS(teserra::scene::UiButton, disabled, normal, hovered, pressed, focused, disabledColor);
+TESERRA_FIELDS(teserra::scene::UiTextStates, normal, hovered, pressed, focused, disabledColor);
 TESERRA_FIELDS(teserra::scene::UiSlider, value, step, fill);
 TESERRA_FIELDS(teserra::scene::UiToggle, on, onColor);
 TESERRA_FIELDS(teserra::scene::UiToggleGroup, group);
@@ -550,6 +650,8 @@ TESERRA_FIELDS(teserra::scene::UiTextInput, text, maxChars, placeholder);
 TESERRA_FIELDS(teserra::scene::UiTabIndex, index);
 TESERRA_FIELDS(teserra::scene::UiTabPanel, group, index);
 TESERRA_FIELDS(teserra::scene::UiTextFit, maxWidth);
+// What a scene file saves of a UiLinks: not the link under the mouse.
+TESERRA_FIELDS(teserra::scene::UiLinks, hoverColor);
 TESERRA_FIELDS(teserra::scene::UiTooltip, tip, delay, gap);
 // What a scene file saves of a scroll bar: not the drag.
 TESERRA_FIELDS(teserra::scene::UiScrollBar, scroll, thumb, vertical, minThumb, hideWhenFits);
