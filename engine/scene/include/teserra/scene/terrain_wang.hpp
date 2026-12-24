@@ -17,11 +17,12 @@ namespace teserra::scene {
 
 /// The Terrain of `color` (from 1) in `set`, whose tiles are `tileset`'s: an "edge" set gives an edges
 /// terrain from the four sides of each tile's `wangid`, a "mixed" set a blob terrain from all eight
-/// positions, each tile counting the positions that hold `color` as the neighbors it wants. The terrain holds
-/// global tile ids (the tileset's `firstGid` plus the tile's id). Errors: a corner set (not supported: its
-/// tiles are chosen by the corners of a cell, not by the cells round it), a color the set does not have, and
-/// a set that has no tile for some combination, naming it. A tile that uses other colors as well is not part
-/// of this color's terrain.
+/// positions, each tile counting the positions that hold `color` as the neighbors it wants, and a "corner"
+/// set a corners terrain from the four corners, each tile counting the corners that hold `color` as the
+/// corners of the cell that are the terrain (the tile with none may be missing: the cell is then left empty).
+/// The terrain holds global tile ids (the tileset's `firstGid` plus the tile's id). Errors: a color the set
+/// does not have, and a set that has no tile for some combination, naming it. A tile that uses other colors
+/// as well is not part of this color's terrain.
 [[nodiscard]] Result<Terrain> terrainFromWangSet(const assets::TiledTileset& tileset,
                                                  const assets::TiledWangSet& set, u32 color = 1);
 
