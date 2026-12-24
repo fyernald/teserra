@@ -58,6 +58,10 @@ A tile's collision is one bit today: `TileProperties::solid`. Boxes move against
 - renderer.md (terrains), ecs.md (collision) and assets.md (Tiled properties) describe the result.
 - Static chain shapes from tiles in the physics break-down (#128).
 
+## Implementation notes (#587)
+
+- **Corner sets.** `Terrain::corners()` is the third table: 16 tiles indexed by the corners that are the terrain, in the order of a Tiled corner set's `wangid` (top right, bottom right, bottom left, top left). The decision that a layer holds nothing but tiles stands: each tile of a corners terrain says which of its corners are the terrain (`cornersOf()`), and a corner is the terrain when any of the four cells round it says so. That makes painting a corner, or a cell's four, a change of the four cells round each corner only, and lets `retileTerrainArea()` give the ring round tiles set in bulk its edges. The tile with no corner of the color may be missing from a set, and is then the empty cell. `terrainFromWangSet()` no longer refuses corner sets.
+
 ## Revisit if
 
 - Artists ask for shapes the fixed kinds cannot give (then Tiled's collision objects, through Box2D).
