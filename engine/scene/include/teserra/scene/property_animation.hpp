@@ -209,12 +209,16 @@ struct AnimationPlayer {
 };
 
 /// Sent when a clip passes one of its events, once per pass (also with a long frame or a high speed, and
-/// across the loop point).
+/// across the loop point). The name is the clip's own, so a steady frame sends events without allocating
+/// whatever their length; the event keeps its clip alive, so the name stays valid as long as the event (and
+/// any copy of it) does. Copy the text, std::string(name), to keep it longer.
 struct AnimationEvent {
     /// The entity of the player.
     ecs::Entity entity{};
     /// The name of the clip event.
-    std::string name;
+    std::string_view name;
+    /// The clip that sent it (a PropertyClip or a SkeletalClip), which holds the name.
+    std::shared_ptr<const void> clip;
 };
 
 /// Sent when a clip that does not loop reaches its end (or its start, playing backwards).

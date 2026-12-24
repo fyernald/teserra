@@ -9,6 +9,7 @@
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/time.hpp>
 #include <teserra/scene/transform.hpp>
+#include <teserra/test/allocation_counter.hpp>
 #include <teserra/test/log_capture.hpp>
 #include <teserra/test/memory_file_system.hpp>
 
@@ -198,7 +199,7 @@ std::vector<std::string> events(Level& level, f32 seconds) {
     level.scene.time().advance(seconds, 0.02F);
     level.scene.run(ecs::Phase::Update);
     std::vector<std::string> names;
-    sent.read(cursor, [&](const AnimationEvent& event) { names.push_back(event.name); });
+    sent.read(cursor, [&](const AnimationEvent& event) { names.emplace_back(event.name); });
     return names;
 }
 
@@ -322,4 +323,68 @@ TEST_CASE("AnimationPlayer: a clip file is read when it is ready, and again when
     // A file that is not JSON is refused by the loader, and the asset keeps its text.
     files.addTextFile("/game/door.tclip", "{oops");
     CHECK_FALSE(registry.reload(file.id()).has_value());
+}
+
+TEST_CASE("AnimationPlayer: a steady frame of looping clips with events and blends allocates nothing",
+          "[scene][animation][allocation]") {
+    Level level;
+    // Names longer than any string keeps inside itself: an event that copied its name would allocate.
+    const std::shared_ptr<const PropertyClip> walk = clip(
+        R"({"version": 1, "duration": 1.0, "loop": true, "tracks": [{"target": "Transform.position", "keys": [
+            {"t": 0, "v": [0, 0, 0]}, {"t": 1, "v": [1, 0, 0]}]}],
+            "events": [{"t": 0, "name": "left_foot_on_wooden_planks"},
+                       {"t": 0.5, "name": "right_foot_on_wooden_planks"}]})",
+        level.schema);
+    const std::shared_ptr<const PropertyClip> slide = clip(kSlide, level.schema);
+    std::vector<ecs::Entity> walkers;
+    for (int i = 0; i < 64; ++i) {
+        const ecs::Entity walker = level.scene.spawn();
+        level.scene.add<Transform>(walker);
+        level.scene.add<CameraFollow>(walker);
+        level.scene.add<AnimationPlayer>(walker, AnimationPlayer{.clip = walk});
+        walkers.push_back(walker);
+    }
+    // Each frame passes an event of every walker, and half of them fade into the other clip and back.
+    const auto frame = [&](int index) {
+        for (usize i = 0; i < walkers.size(); i += 2) {
+            AnimationPlayer& player = level.scene.world().get<AnimationPlayer>(walkers[i]);
+            player.crossfadeTo(index % 2 == 0 ? slide : walk, 0.2F);
+        }
+        level.scene.time().advance(0.3F, 0.02F);
+        level.scene.run(ecs::Phase::PreUpdate); // a frame: last frame's events make room for this one's
+        level.scene.run(ecs::Phase::Update);
+    };
+    for (int index = 0; index < 8; ++index) {
+        frame(index); // the event buffers grow to what a frame sends
+    }
+    u64 allocations = 0;
+    {
+        const test::AllocationCounter counter;
+        for (int index = 8; index < 16; ++index) {
+            frame(index);
+        }
+        allocations = counter.count();
+    }
+    CHECK(allocations == 0);
+}
+
+TEST_CASE("AnimationEvent: the name is the clip's, and the event keeps the clip alive",
+          "[scene][animation][events]") {
+    Level level;
+    const ecs::Entity walker = level.scene.spawn();
+    level.scene.add<Transform>(walker);
+    level.scene.add<AnimationPlayer>(walker, AnimationPlayer{.clip = stepClip(level.schema, "false")});
+    auto& sent = level.scene.world().resource<ecs::Events<AnimationEvent>>();
+    ecs::EventCursor cursor = sent.latest();
+    level.scene.time().advance(0.25F, 0.02F);
+    level.scene.run(ecs::Phase::Update);
+    std::vector<AnimationEvent> kept;
+    sent.read(cursor, [&](const AnimationEvent& event) { kept.push_back(event); });
+    REQUIRE(kept.size() == 1);
+    // The player drops its clip; the event still holds it, so the name is still there.
+    level.scene.world().get<AnimationPlayer>(walker).clip = nullptr;
+    sent.clear();
+    CHECK(kept[0].name == "start");
+    CHECK(kept[0].clip != nullptr);
+    CHECK(kept[0].entity == walker);
 }
