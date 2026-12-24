@@ -42,7 +42,8 @@ endforeach()
 
 # Teserra's options and flags stay inside Teserra: the parent's variables and directory properties are
 # unchanged, and no engine target passes compile or link options on to the targets that link it. Warnings,
-# warnings as errors and sanitizer flags are PRIVATE or directory-scoped inside Teserra.
+# warnings as errors and sanitizer flags are PRIVATE or directory-scoped inside Teserra. The one exception is core's
+# "no fused multiply-add", which the inline math of the headers needs in a game's own code too (#983).
 foreach(variable IN LISTS _fixture_variables)
     if(NOT "${${variable}}" STREQUAL "${_fixture_before_${variable}}")
         message(FATAL_ERROR
@@ -62,6 +63,9 @@ foreach(module IN ITEMS core platform rhi rhi_null rhi_opengl assets renderer ec
     endif()
     foreach(property IN ITEMS INTERFACE_COMPILE_OPTIONS INTERFACE_LINK_OPTIONS)
         get_target_property(value teserra_${module} ${property})
+        if(module STREQUAL "core" AND property STREQUAL "INTERFACE_COMPILE_OPTIONS")
+            list(REMOVE_ITEM value "-ffp-contract=off" "/clang:-ffp-contract=off")
+        endif()
         if(value)
             message(FATAL_ERROR "Fixture: teserra_${module} passes ${property} '${value}' on to the game")
         endif()

@@ -45,6 +45,16 @@ find_package(glm CONFIG REQUIRED)
 teserra_link_third_party(core PUBLIC glm::glm-header-only)
 target_compile_definitions(teserra_core PUBLIC GLM_FORCE_DEPTH_ZERO_TO_ONE GLM_FORCE_RADIANS)
 
+# No fused multiply-add (#983): a fused a * b + c rounds once instead of twice, so a compiler that targets a CPU
+# with it (GCC 14 and later on Ubuntu 26.04 do by default) would give other last bits than the others, and
+# replays would drift. PUBLIC, because the inline math of the headers and the systems of games have to round the
+# same way. MSVC does not fuse by default.
+if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC" AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    target_compile_options(teserra_core PUBLIC /clang:-ffp-contract=off)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+    target_compile_options(teserra_core PUBLIC -ffp-contract=off)
+endif()
+
 # tl-expected is PUBLIC: Result<T> is tl::expected in engine signatures (ADR-0016). Header-only.
 find_package(tl-expected CONFIG REQUIRED)
 teserra_link_third_party(core PUBLIC tl::expected)

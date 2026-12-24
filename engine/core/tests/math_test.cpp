@@ -172,3 +172,11 @@ TEST_CASE("math: linearFromSrgb follows the sRGB curve, straight below the knee"
     CHECK_THAT(linearFromSrgb(10U), WithinAbs(10.0 / 255.0 / 12.92, 1e-6));
     CHECK_THAT(linearFromSrgb(128U), WithinAbs(0.2158605, 1e-5));
 }
+
+TEST_CASE("math: a product and a sum round twice, never fused into one", "[core][math]") {
+    // The square of 1 + 2^-12 is 1 + 2^-11 + 2^-24, which rounds to 1 + 2^-11; fused, the 2^-24 is left over.
+    volatile f32 input = 1.0F + 0x1p-12F;
+    const f32 x = input;
+    const f32 rest = (x * x) - (1.0F + 0x1p-11F);
+    CHECK(rest == 0.0F);
+}
