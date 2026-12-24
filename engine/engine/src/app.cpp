@@ -1101,7 +1101,15 @@ bool App::transitionTo(scene::Scene& scene, const SceneTransition& transition) {
     if (m_transition.target != nullptr) {
         return false;
     }
-    m_transition = {.target = &scene, .elapsed = 0.0F, .options = transition, .switched = false};
+    TESERRA_ASSERT(transition.loadingScreen == nullptr ||
+                       (transition.loadingScreen != &scene && m_scenes.owns(*transition.loadingScreen)),
+                   "The loading screen of transitionTo() is another scene of scenes()");
+    m_transition = {.target = &scene,
+                    .stage = transition.loadingScreen != nullptr ? TransitionStage::ToLoading
+                                                                 : TransitionStage::ToTarget,
+                    .elapsed = 0.0F,
+                    .options = transition,
+                    .switched = false};
     // The flash-rate limit of ADR-0037; a shorter fade or a NaN gets the minimum.
     if (!(transition.seconds >= kMinTransitionSeconds)) {
         m_transition.options.seconds = kMinTransitionSeconds;
@@ -1126,12 +1134,33 @@ void App::updateTransition(f32 seconds) {
         return;
     }
     m_transition.elapsed += seconds;
+    const bool loaded = !m_assets.has_value() || m_assets->loadProgress().isDone();
+    if (m_transition.stage == TransitionStage::Loading) {
+        if (loaded && m_transition.elapsed >= m_transition.options.minLoadingSeconds) {
+            m_transition.stage = TransitionStage::ToTarget;
+            m_transition.elapsed = 0.0F;
+            m_transition.switched = false;
+        }
+        return;
+    }
     // The middle, when the picture is covered: the switch takes effect at the next frame boundary.
     if (!m_transition.switched && m_transition.elapsed >= m_transition.options.seconds * 0.5F) {
-        m_scenes.switchTo(*m_transition.target);
+        if (m_transition.stage == TransitionStage::ToLoading &&
+            (loaded || !m_scenes.owns(*m_transition.options.loadingScreen))) {
+            m_transition.stage = TransitionStage::ToTarget; // nothing to wait for, or to show
+        }
+        m_scenes.switchTo(m_transition.stage == TransitionStage::ToLoading
+                              ? *m_transition.options.loadingScreen
+                              : *m_transition.target);
         m_transition.switched = true;
     }
-    if (m_transition.elapsed >= m_transition.options.seconds) {
+    if (m_transition.elapsed < m_transition.options.seconds) {
+        return;
+    }
+    if (m_transition.stage == TransitionStage::ToLoading) {
+        m_transition.stage = TransitionStage::Loading;
+        m_transition.elapsed = 0.0F;
+    } else {
         m_transition = {};
     }
 }
@@ -1379,7 +1408,7 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         if (scene::SceneFade* fade = world.tryResource<scene::SceneFade>()) {
             // The App owns it: the fade of a transition, or none (a scene that was left covered starts
             // clear).
-            *fade = m_transition.target != nullptr
+            *fade = m_transition.target != nullptr && !isShowingLoadingScreen()
                         ? scene::SceneFade{.color = m_transition.options.color,
                                            .amount = scene::fadeAmount(m_transition.elapsed,
                                                                        m_transition.options.seconds)}
