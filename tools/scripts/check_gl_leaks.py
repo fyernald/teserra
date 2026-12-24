@@ -136,6 +136,14 @@ RULES = (
         re.compile(r"^miniaudio\.h$"),
     ),
     Rule(
+        "box2d-leak",
+        "Box2D",
+        "engine/physics/src/ (use <teserra/physics/...>, ADR-0033)",
+        _under("engine/physics/src/"),
+        re.compile(r"\b(?:b2[A-Z_]\w*|B2_[A-Z]\w*)"),
+        re.compile(r"^box2d/"),
+    ),
+    Rule(
         "glm-leak",
         "glm",
         "engine/core/ (use the aliases of <teserra/core/math.hpp>, ADR-0008)",
