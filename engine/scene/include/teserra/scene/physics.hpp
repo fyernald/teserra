@@ -53,6 +53,9 @@ struct RigidBody2D {
     bool bullet = false;
     /// Whether it may stop being simulated while it rests.
     bool canSleep = true;
+    /// Drawn between the last two fixed steps (StepMotion2D), so it moves smoothly at any frame rate, up to a
+    /// step behind its Transform. Off, it is drawn at its Transform, which only changes with each step.
+    bool interpolate = true;
 };
 
 /// The form of a Collider2D.
@@ -150,7 +153,7 @@ inline constexpr std::string_view kPhysicsSystemName = "teserra.physics";
 /// components, steps the world by Time::fixedStepSeconds() and writes the Transforms and velocities of what
 /// moved. A game's system that sets velocities for the same step adds itself `.before(kPhysicsSystemName)`.
 /// An entity that is disabled or destroyed has no body. Reads Collider2D, Parent and Time; writes Transform,
-/// RigidBody2D and PhysicsWorld2D.
+/// RigidBody2D, StepMotion2D and PhysicsWorld2D.
 void physicsSystem(ecs::SystemContext& context);
 
 } // namespace teserra::scene
@@ -160,7 +163,7 @@ TESERRA_COMPONENT(teserra::scene::Collider2D, "Collider2D");
 TESERRA_ENUM(teserra::physics::BodyType, Static, Kinematic, Dynamic);
 TESERRA_ENUM(teserra::scene::ColliderShape, Box, Circle, Capsule, Polygon, Chain);
 TESERRA_FIELDS(teserra::scene::RigidBody2D, type, linearVelocity, angularVelocity, linearDamping,
-               angularDamping, gravityScale, fixedRotation, bullet, canSleep);
+               angularDamping, gravityScale, fixedRotation, bullet, canSleep, interpolate);
 // The points are not a field: the scene file has a codec for them.
 TESERRA_FIELDS(teserra::scene::Collider2D, shape, size, offset, angle, closed, density, friction, restitution,
                layer, mask);

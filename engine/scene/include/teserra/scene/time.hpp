@@ -36,10 +36,19 @@ public:
     [[nodiscard]] f32 hitStopSeconds() const noexcept { return m_hitStopSeconds; }
     /// Seconds of one fixed step, for code that runs in fixed steps.
     [[nodiscard]] f32 fixedStepSeconds() const noexcept { return m_fixedStepSeconds; }
+    /// How far this frame is from the last fixed step to the next one, from 0 to 1: drawing uses it to put
+    /// what moves in fixed steps between two of them (StepMotion2D). 1 in a scene that no App runs, which
+    /// draws everything where the last step put it.
+    [[nodiscard]] f32 fixedStepFraction() const noexcept { return m_fixedStepFraction; }
     /// Seconds of game time this scene was active for, up to and including this frame.
     [[nodiscard]] f64 elapsedSeconds() const noexcept { return m_elapsedSeconds; }
     /// Frames this scene was active for, including this one.
     [[nodiscard]] u64 frame() const noexcept { return m_frame; }
+
+    /// Sets fixedStepFraction(), limited to 0 to 1. Called by the App once it knows a frame's fixed steps.
+    void setFixedStepFraction(f32 fraction) noexcept {
+        m_fixedStepFraction = std::clamp(fraction, 0.0F, 1.0F);
+    }
 
     /// Starts a frame of `realSeconds` of real time. Called by the App for the active scene, once per frame.
     void advance(f32 realSeconds, f32 fixedStepSeconds) noexcept {
@@ -58,6 +67,7 @@ private:
     f32 m_timeScale = 1.0F;
     f32 m_hitStopSeconds = 0.0F;
     f32 m_fixedStepSeconds = 0.0F;
+    f32 m_fixedStepFraction = 1.0F;
     f64 m_elapsedSeconds = 0.0;
     u64 m_frame = 0;
 };

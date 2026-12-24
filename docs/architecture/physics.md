@@ -10,7 +10,7 @@ Related: [ECS: collision](ecs.md#collision), [determinism](ecs.md#determinism), 
 |---|---|
 | `World2D`: bodies, shapes, materials, layers, forces, sleep (#972) | |
 | Steps on the job system (#973) | |
-| Components and a fixed step system in `scene` (#974) | Interpolated drawing (#975) |
+| Components and a fixed step system in `scene` (#974), drawn smoothly between the steps (#975) | |
 | | Contact events and sensors (#976), raycasts and overlaps (#977), joints (#978), tilemaps as ground (#979) |
 
 The module depends only on `core`. It knows nothing of entities, scenes or tilemaps: a caller gives each body a number of its own (`BodyDef::user`) and gets it back with every move. `scene` uses it like any other caller.
@@ -66,6 +66,16 @@ scene.add<Collider2D>(crate);
 - **`PhysicsWorld2D`**, a resource, has the gravity, the body of an entity and the solver's world, for forces. The world is made when a step finds the first component: a scene without physics has none and only looks at two empty pools. `Scene::reset()` removes the bodies and keeps the gravity.
 - **Bad shapes** (no area, a chain on a dynamic body) are logged once and left out until the component changes.
 - **Saved** in [scene files](ecs.md#scene-files), velocities included; `StateHasher::builtIn()` covers them for replays. Contacts and sleep are not saved: a loaded scene starts awake.
+
+### Between the steps
+
+A frame falls between two fixed steps, so a body drawn at its `Transform` would stand still in some frames and jump in others. `StepMotion2D` (`<teserra/scene/step_motion.hpp>`, #975) has where a step took an entity from and to. The transform system puts the `GlobalTransform` between the two, by `Time::fixedStepFraction()`: the share of a step the App's accumulator carries over.
+
+- **The `Transform` stays the simulated one**, so replays and state hashes do not depend on it, and game code reads what the solver has. The `GlobalTransform`, up to one step behind, is what is drawn, and what children, cameras and sounds go by. `CameraFollow` follows a body where it is drawn.
+- **No smear.** The two poses count only while the `Transform` is where the step put it, so an entity that a game moves is drawn there at once. Its z and scale are always its own.
+- **Off per body** with `RigidBody2D::interpolate = false`.
+- **A game's own fixed step system** can write a `StepMotion2D` for what it moves, and gets the same drawing.
+- A scene that no App runs has a fraction of 1: everything is drawn at its `Transform`.
 
 ## Threads
 

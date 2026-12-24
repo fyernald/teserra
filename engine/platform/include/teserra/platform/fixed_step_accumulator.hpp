@@ -44,6 +44,11 @@ public:
 
     /// Time carried over to the next frame; always less than one step.
     [[nodiscard]] std::chrono::nanoseconds accumulated() const noexcept { return m_accumulated; }
+    /// accumulated() as a share of a step, from 0 to 1: how far drawing is between the last step and
+    /// the next.
+    [[nodiscard]] f32 fraction() const noexcept {
+        return static_cast<f32>(static_cast<f64>(m_accumulated.count()) / static_cast<f64>(m_step.count()));
+    }
 
 private:
     std::chrono::nanoseconds m_step;

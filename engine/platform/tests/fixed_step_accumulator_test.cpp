@@ -49,6 +49,7 @@ TEST_CASE("FixedStepAccumulator: long frames run several steps and keep the rema
 
     CHECK(accumulator.advance(25ms) == 2);
     CHECK(accumulator.accumulated() == 5ms);
+    CHECK(accumulator.fraction() == 0.5F);
     CHECK(accumulator.advance(5ms) == 1);
     CHECK(accumulator.accumulated() == 0ms);
     CHECK(accumulator.advance(30ms) == 3); // exact multiple

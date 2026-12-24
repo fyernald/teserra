@@ -6,7 +6,9 @@
 #include <teserra/core/random.hpp>
 #include <teserra/engine/app.hpp>
 #include <teserra/scene/accessibility.hpp>
+#include <teserra/scene/physics.hpp>
 #include <teserra/scene/scene_fade.hpp>
+#include <teserra/scene/transform.hpp>
 #include <teserra/test/assert.hpp>
 #include <teserra/test/log_capture.hpp>
 #include <teserra/test/memory_file_system.hpp>
@@ -595,4 +597,42 @@ TEST_CASE("fadeAmount: up over the first half, down over the second, nothing out
     CHECK(scene::fadeAmount(2.0F, 1.0F) == 0.0F);
     CHECK(scene::fadeAmount(-1.0F, 1.0F) == 0.0F);
     CHECK(scene::fadeAmount(0.5F, 0.0F) == 0.0F);
+}
+
+TEST_CASE("App: a falling body is drawn further down in every frame of a fast display",
+          "[engine][app][scene][physics]") {
+    // 144 Hz with 60 steps a second: most frames have no step.
+    auto platform = std::make_unique<test::HeadlessPlatform>();
+    platform->setFrameTimes({6'944'444ns});
+    AppConfig config = headlessConfig(144);
+    config.fixedStep = platform::FixedStepAccumulator::kDefaultStep;
+    App app(std::move(config), std::move(platform));
+    scene::Scene& level = app.scenes().create("level");
+    const ecs::Entity crate = level.spawn();
+    level.add<scene::Transform>(crate);
+    level.add<scene::RigidBody2D>(crate);
+    level.add<scene::Collider2D>(crate);
+
+    std::vector<f32> drawn;     // where each frame shows it
+    std::vector<f32> simulated; // where its Transform is
+    level.systems()
+        .add(ecs::Phase::Last, "record",
+             [&](ecs::SystemContext& context) {
+                 drawn.push_back(context.tryGet<const scene::GlobalTransform>(crate)->translation().y);
+                 simulated.push_back(context.tryGet<const scene::Transform>(crate)->position.y);
+             })
+        .reads<scene::GlobalTransform>()
+        .reads<scene::Transform>();
+    REQUIRE(app.run(level) == 0);
+
+    REQUIRE(drawn.size() == 144);
+    const auto still = [](const std::vector<f32>& heights) {
+        // The first steps are left out: they start from rest.
+        return std::ranges::adjacent_find(heights.begin() + 6, heights.end(), std::ranges::less_equal{}) !=
+               heights.end();
+    };
+    CHECK_FALSE(still(drawn));
+    CHECK(still(simulated));
+    CHECK(drawn.back() < -4.0F);
+    CHECK(drawn.back() >= simulated.back()); // never ahead of the simulation
 }

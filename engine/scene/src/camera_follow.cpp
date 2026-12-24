@@ -5,6 +5,7 @@
 #include <teserra/scene/camera_blend.hpp>
 #include <teserra/scene/camera_transition.hpp>
 #include <teserra/scene/hierarchy.hpp>
+#include <teserra/scene/step_motion.hpp>
 #include <teserra/scene/time.hpp>
 #include <teserra/scene/transform.hpp>
 
@@ -43,7 +44,7 @@ f32 limitAxis(f32 center, f32 half, f32 min, f32 max) noexcept {
     return std::clamp(center, min + half, max - half);
 }
 
-// Where `entity` is for the follow: the Transform of a root, the GlobalTransform of a child.
+// Where `entity` is for the follow: the Transform of a root as it is drawn, the GlobalTransform of a child.
 bool positionOf(ecs::SystemContext& context, ecs::Entity entity, Vec2& position) {
     if (context.has<Parent>(entity)) {
         if (const auto* global = context.tryGet<const GlobalTransform>(entity)) {
@@ -53,7 +54,10 @@ bool positionOf(ecs::SystemContext& context, ecs::Entity entity, Vec2& position)
         return false;
     }
     if (const auto* transform = context.tryGet<const Transform>(entity)) {
-        position = transform->position2D();
+        const auto* motion = context.tryGet<const StepMotion2D>(entity);
+        const f32 fraction = context.resource<const Time>().fixedStepFraction();
+        position =
+            (motion != nullptr ? drawnTransform(*transform, *motion, fraction) : *transform).position2D();
         return true;
     }
     return false;

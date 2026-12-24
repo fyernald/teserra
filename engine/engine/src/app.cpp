@@ -1506,6 +1506,9 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         gameDelta = std::chrono::nanoseconds{0};
     }
     const u32 steps = m_fixedStep.advance(gameDelta);
+    if (active != nullptr) {
+        active->time().setFixedStepFraction(m_fixedStep.fraction());
+    }
 #if TESERRA_WITH_DEBUG_UI
     m_lastFixedSteps = steps;
 #endif

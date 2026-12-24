@@ -5,6 +5,7 @@
 #include <teserra/core/profile.hpp>
 #include <teserra/ecs/component_pool.hpp>
 #include <teserra/scene/hierarchy.hpp>
+#include <teserra/scene/step_motion.hpp>
 #include <teserra/scene/time.hpp>
 #include <teserra/scene/transform.hpp>
 
@@ -193,6 +194,8 @@ struct BodyRecord {
     f32 angularVelocity = 0.0F;
     // The entity in the space of its body: its scale, as the solver's bodies have none.
     Placement scale;
+    // Whether it has a StepMotion2D, or gets one when it moves.
+    bool interpolate = false;
     u64 seen = 0; // the last step that found the components
 };
 
@@ -341,6 +344,11 @@ void PhysicsWorld2D::State::syncBody(ecs::SystemContext& context, ecs::Entity en
             world->setAngularVelocity(record->body, angularVelocity);
         }
     }
+    const bool interpolate = rigid != nullptr && rigid->interpolate;
+    if (record->interpolate && !interpolate && context.has<StepMotion2D>(entity)) {
+        context.commands().remove<StepMotion2D>(entity);
+    }
+    record->interpolate = interpolate;
     record->settings = settings;
     record->linearVelocity = linearVelocity;
     record->angularVelocity = angularVelocity;
@@ -437,6 +445,13 @@ void PhysicsWorld2D::State::sync(ecs::SystemContext& context) {
         syncShape(context, entity, collider);
     }
     // Then what is disabled or lost its components.
+    for (usize index = 0; index < bodies.size(); ++index) {
+        const ecs::Entity entity = bodies.entities()[index];
+        const BodyRecord& record = bodies.components()[index];
+        if (record.seen != step && record.interpolate && context.has<StepMotion2D>(entity)) {
+            context.commands().remove<StepMotion2D>(entity);
+        }
+    }
     removeIf([&](ecs::Entity /*entity*/, u64 seen) { return seen != step; });
 }
 
@@ -460,9 +475,21 @@ void PhysicsWorld2D::State::writeMove(ecs::SystemContext& context, const physics
         record.parent = *parent;
     }
     Transform& transform = *context.tryGet<Transform>(entity);
+    const Transform before = transform;
     transform.setPosition2D(position);
     transform.rotation = quaternionOf(rotation);
     record.transform = transform;
+    if (record.interpolate) {
+        const StepMotion2D motion{.fromPosition = before.position2D(),
+                                  .fromRotation = before.rotation,
+                                  .toPosition = position,
+                                  .toRotation = transform.rotation};
+        if (StepMotion2D* last = context.tryGet<StepMotion2D>(entity)) {
+            *last = motion;
+        } else {
+            context.commands().add<StepMotion2D>(entity, motion);
+        }
+    }
     if (RigidBody2D* rigid = context.tryGet<RigidBody2D>(entity)) {
         rigid->linearVelocity = world->linearVelocity(record.body);
         rigid->angularVelocity = world->angularVelocity(record.body);
@@ -553,6 +580,13 @@ void physicsSystem(ecs::SystemContext& context) {
     state.sync(context);
     if (state.bodies.size() == 0) {
         return;
+    }
+    // A body that this step does not move has arrived.
+    for (auto [entity, motion] : context.view<StepMotion2D>()) {
+        if (state.bodies.has(entity)) {
+            motion.fromPosition = motion.toPosition;
+            motion.fromRotation = motion.toRotation;
+        }
     }
     state.world->step(context.resource<const Time>().fixedStepSeconds());
     state.writeMoves(context);

@@ -1,6 +1,8 @@
 #include <teserra/scene/transform.hpp>
 
 #include <teserra/core/assert.hpp>
+#include <teserra/scene/step_motion.hpp>
+#include <teserra/scene/time.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -61,6 +63,11 @@ public:
     T* tryGet(ecs::Entity entity) {
         return m_context->tryGet<T>(entity);
     }
+    // The share of a fixed step to draw at; 1 draws every entity at its Transform.
+    [[nodiscard]] f32 stepFraction() {
+        const Time* time = m_context->tryResource<const Time>();
+        return time != nullptr ? time->fixedStepFraction() : 1.0F;
+    }
     [[nodiscard]] bool isAlive(ecs::Entity entity) const noexcept { return m_context->isAlive(entity); }
     [[nodiscard]] ecs::Commands& commands() noexcept { return m_context->commands(); }
 
@@ -81,6 +88,10 @@ public:
     T* tryGet(ecs::Entity entity) {
         return m_world->tryGet<std::remove_const_t<T>>(entity);
     }
+    [[nodiscard]] f32 stepFraction() {
+        const Time* time = m_world->tryResource<Time>();
+        return time != nullptr ? time->fixedStepFraction() : 1.0F;
+    }
     [[nodiscard]] bool isAlive(ecs::Entity entity) const noexcept { return m_world->isAlive(entity); }
     // Created on first use: a frame without structural changes makes none.
     [[nodiscard]] ecs::Commands& commands() {
@@ -100,27 +111,36 @@ private:
     std::optional<ecs::Commands> m_commands;
 };
 
+// Relative to the parent, as drawn: between two fixed steps for what moves in them.
 template <typename Access>
-Mat4 localMatrix(Access& access, ecs::Entity entity) {
+Mat4 localMatrix(Access& access, ecs::Entity entity, f32 stepFraction) {
     const Transform* transform = access.template tryGet<const Transform>(entity);
-    return transform != nullptr ? transform->matrix() : Mat4{1.0F};
+    if (transform == nullptr) {
+        return Mat4{1.0F};
+    }
+    if (stepFraction < 1.0F) {
+        if (const StepMotion2D* motion = access.template tryGet<const StepMotion2D>(entity)) {
+            return drawnTransform(*transform, *motion, stepFraction).matrix();
+        }
+    }
+    return transform->matrix();
 }
 
 // The world matrix of `entity` from its GlobalTransform when it has a Transform and a GlobalTransform
 // (updated earlier this pass: roots first, then by depth), or else from its chain of local transforms (an
 // entity whose GlobalTransform is still a pending command).
 template <typename Access>
-Mat4 worldMatrix(Access& access, ecs::Entity entity) {
+Mat4 worldMatrix(Access& access, ecs::Entity entity, f32 stepFraction) {
     if (access.template tryGet<const Transform>(entity) != nullptr) {
         if (const GlobalTransform* global = access.template tryGet<const GlobalTransform>(entity)) {
             return global->matrix;
         }
     }
-    Mat4 matrix = localMatrix(access, entity);
+    Mat4 matrix = localMatrix(access, entity, stepFraction);
     const Parent* link = access.template tryGet<const Parent>(entity);
     for (u32 depth = 0; link != nullptr && depth < kMaxHierarchyDepth && access.isAlive(link->entity);
          ++depth) {
-        matrix = localMatrix(access, link->entity) * matrix;
+        matrix = localMatrix(access, link->entity, stepFraction) * matrix;
         link = access.template tryGet<const Parent>(link->entity);
     }
     return matrix;
@@ -138,9 +158,24 @@ void setGlobal(Access& access, ecs::Entity entity, const Mat4& matrix) {
 
 template <typename Access>
 void propagate(Access& access, TransformHierarchyScratch& scratch) {
+    f32 stepFraction = access.stepFraction();
+    if (const auto motions = access.template view<const StepMotion2D>(); motions.begin() == motions.end()) {
+        stepFraction = 1.0F; // nothing to look for
+    }
     // Roots: the world matrix is the local one.
-    for (const auto& [entity, transform] : access.template view<const Transform>(ecs::exclude<Parent>)) {
-        setGlobal(access, entity, transform.matrix());
+    if (stepFraction < 1.0F) {
+        for (const auto& [entity, transform] :
+             access.template view<const Transform>(ecs::exclude<Parent, StepMotion2D>)) {
+            setGlobal(access, entity, transform.matrix());
+        }
+        for (const auto& [entity, transform, motion] :
+             access.template view<const Transform, const StepMotion2D>(ecs::exclude<Parent>)) {
+            setGlobal(access, entity, drawnTransform(transform, motion, stepFraction).matrix());
+        }
+    } else {
+        for (const auto& [entity, transform] : access.template view<const Transform>(ecs::exclude<Parent>)) {
+            setGlobal(access, entity, transform.matrix());
+        }
     }
 
     // Children, ordered by depth so that parents are done first. An entity whose chain reaches an entity that
@@ -170,12 +205,13 @@ void propagate(Access& access, TransformHierarchyScratch& scratch) {
     }
     std::ranges::sort(scratch.order, {}, &TransformHierarchyScratch::Entry::depth);
     for (const TransformHierarchyScratch::Entry& entry : scratch.order) {
-        const Transform* transform = access.template tryGet<const Transform>(entry.entity);
-        if (transform == nullptr) {
+        if (access.template tryGet<const Transform>(entry.entity) == nullptr) {
             continue; // no GlobalTransform; its children see the parent's world matrix through it
         }
         const ecs::Entity parent = access.template tryGet<const Parent>(entry.entity)->entity;
-        setGlobal(access, entry.entity, worldMatrix(access, parent) * transform->matrix());
+        setGlobal(access, entry.entity,
+                  worldMatrix(access, parent, stepFraction) *
+                      localMatrix(access, entry.entity, stepFraction));
     }
 
     // Children lists follow the Parent components: stale entries go, missing ones are appended.
