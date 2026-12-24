@@ -3,7 +3,7 @@
 Teserra is a layered C++20 engine. v1 ships a 2D engine; every layer is designed so that 3D rendering, a Vulkan backend and a Linux port are **additions**, not rewrites.
 
 This page is the map. Each layer has its own document:
-[RHI](rhi.md) · [renderer](renderer.md) · [game UI](ui.md) · [platform](platform-abstraction.md) · [ECS](ecs.md) · [assets](assets.md) · [audio](audio.md) · [memory and performance](memory-and-performance.md) · [editor and scripting (future)](editor-and-scripting-future.md).
+[RHI](rhi.md) · [renderer](renderer.md) · [game UI](ui.md) · [platform](platform-abstraction.md) · [ECS](ecs.md) · [assets](assets.md) · [audio](audio.md) · [physics](physics.md) · [memory and performance](memory-and-performance.md) · [editor and scripting (future)](editor-and-scripting-future.md).
 
 ## Design goals
 
@@ -26,6 +26,7 @@ flowchart BT
     renderer["<b>renderer</b> (L3)<br/>frames, passes, cameras,<br/>sprite batcher, materials"]
     audio["<b>audio</b> (L3)<br/>AudioEngine, clips,<br/>voices (miniaudio)"]
     ecs["<b>ecs</b> (L4)<br/>World, Entity, pools,<br/>views, events"]
+    physics["<b>physics</b> (L4)<br/>World2D, bodies, shapes<br/>(Box2D)"]
     scene["<b>scene</b> (L5)<br/>Scene, Transform, systems,<br/>render extraction, tilemaps"]
     engine["<b>engine</b> (L6)<br/>App, main loop, services"]
     editor["<b>editor</b> (L7, future)"]
@@ -37,6 +38,7 @@ flowchart BT
     renderer --> assets
     audio --> assets
     ecs --> core
+    physics --> core
     scene --> ecs
     scene --> renderer
     engine --> scene
@@ -56,6 +58,7 @@ Arrows point from a module to what it depends on. A module may depend on any mod
 | 3 | `teserra_audio` | Sound: clips, voices mixed into the sound device or offline ([ADR-0027](../adr/0027-audio-miniaudio.md), [audio](audio.md)) | core, assets | miniaudio (PRIVATE) |
 | 3 | `teserra_renderer` | Frame structure, render passes, cameras, materials, sprite batching, debug draw | rhi, assets | - |
 | 4 | `teserra_ecs` | Entities, component storage, views, events, deferred commands | core | - |
+| 4 | `teserra_physics` | 2D rigid bodies: a world of bodies and shapes, stepped by its caller ([ADR-0033](../adr/0033-2d-physics-library.md), [physics](physics.md)) | core | Box2D (PRIVATE) |
 | 5 | `teserra_scene` | Scenes owning worlds, transforms, system scheduling, ECS-to-renderer extraction, tilemaps | ecs, renderer, assets | - |
 | 6 | `teserra_debug_ui` | The in-game debug tools: a Dear ImGui context and its renderer backend on the RHI, drawn as an overlay pass of the renderer ([ADR-0013](../adr/0013-dear-imgui-debug-ui-and-editor.md)); only with `TESERRA_WITH_DEBUG_UI` | scene, renderer, assets, audio, platform | Dear ImGui (PUBLIC: games write their own debug windows) |
 | 7 | `teserra_engine` | `App`, main loop, wiring of services, backend selection, umbrella header `<teserra/teserra.hpp>` | scene, debug_ui, rhi backends | - |
