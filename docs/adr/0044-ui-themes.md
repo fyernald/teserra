@@ -84,7 +84,7 @@ The first slice follows the decision, with these differences, each for a reason 
 
 - The field of `UiStyle` is `styleClass`, not `cls`: the coding standards spell names out.
 - `uiThemeSystem` runs in PreUpdate, before the widget system, and not in PostUpdate: the widget system runs in PreUpdate and reads the button colors the theme writes, so the theme has to come first in the same frame.
-- A state names only its `tint` for now. A per-state text color needs the widget system to change a label's color with its button's state, which it does not do yet; the style's single `text` color serves every state until then.
+- The first slice named only a state's `tint`, because a per-state text color needs the widget system to change a label's color with its button's state. A later slice of #592 added it: a state is a `{tint, text}` with either or both (`on` keeps only its `tint`), the widget system colors a `Text` with a `UiTextStates` by the state of the button on it or above it, and the theme writes that component.
 - A toggle's "on" is a sixth state (`on`) rather than `.on` appended to every state, because a toggle has one `onColor` that the widget system multiplies with the button's state color.
 - A slider and a progress bar get a `fill` entry, because their fill is a color of its own and not a state.
 - Not in this slice: `engine://ui/default.tuitheme`, the theme window of the debug UI, and moving the UI examples to a theme.
