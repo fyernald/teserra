@@ -8,8 +8,8 @@ teserra_check_public_includes(teserra_transitions)
 # to the executable.
 teserra_copy_assets(teserra_transitions)
 
-# Smoke runs (docs/guides/testing-strategy.md#example-smoke-runs): 340 frames, also with the debug UI open. The
+# Smoke runs (docs/guides/testing-strategy.md#example-smoke-runs): 400 frames, also with the debug UI open. The
 # demo changes scenes by itself.
 if(TESERRA_BUILD_TESTS)
-    teserra_add_smoke_run(transitions TARGET teserra_transitions FRAMES 340 ARGS --autoplay)
+    teserra_add_smoke_run(transitions TARGET teserra_transitions FRAMES 400 ARGS --autoplay --frame-time 16)
 endif()

@@ -64,6 +64,8 @@ renderer::ScreenFadeShape screenFadeShape(FadeShape shape) noexcept {
             return renderer::ScreenFadeShape::Iris;
         case FadeShape::Dissolve:
             return renderer::ScreenFadeShape::Dissolve;
+        case FadeShape::Picture:
+            return renderer::ScreenFadeShape::Picture;
         case FadeShape::Fade:
             break;
     }
@@ -1207,7 +1209,9 @@ void extractPostProcess(ecs::SystemContext& context, RenderExtraction& extractio
                                        .uncover = fade->uncover,
                                        .direction = fade->direction,
                                        .center = fade->center,
-                                       .softness = fade->softness};
+                                       .softness = fade->softness,
+                                       .picture = fade->picture,
+                                       .pictureSrgb = fade->pictureSrgb};
     }
     const AccessibilitySettings& access = accessibilityOf(context);
     if (!access.lensEffects) {

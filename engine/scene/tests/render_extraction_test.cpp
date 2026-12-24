@@ -674,14 +674,17 @@ TEST_CASE("Render extraction: the scene's fade becomes the last post effect, unl
     for (const auto& [shape, expected] :
          {std::pair{FadeShape::Wipe, renderer::ScreenFadeShape::Wipe},
           std::pair{FadeShape::Iris, renderer::ScreenFadeShape::Iris},
-          std::pair{FadeShape::Dissolve, renderer::ScreenFadeShape::Dissolve}}) {
+          std::pair{FadeShape::Dissolve, renderer::ScreenFadeShape::Dissolve},
+          std::pair{FadeShape::Picture, renderer::ScreenFadeShape::Picture}}) {
         cover.shape = shape;
+        cover.pictureSrgb = shape != FadeShape::Picture;
         const renderer::ScreenFade& shaped = extract(level).packet.post.fade;
         CHECK(shaped.shape == expected);
         CHECK(shaped.uncover);
         CHECK(shaped.direction == Vec2{0.0F, -1.0F});
         CHECK(shaped.center == Vec2{0.1F, 0.2F});
         CHECK(shaped.softness == 0.7F);
+        CHECK(shaped.pictureSrgb == cover.pictureSrgb);
     }
 
     level.world().resource<renderer::PostProcess>().fade = {.amount = 0.9F};

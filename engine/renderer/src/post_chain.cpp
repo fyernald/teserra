@@ -45,7 +45,7 @@ Result<std::unique_ptr<PostChain>> PostChain::create(rhi::Device& device) {
     const std::array blobs{std::span(shaders::kBloomDownFrag),  std::span(shaders::kBloomUpFrag),
                            std::span(shaders::kColorGradeFrag), std::span(shaders::kVignetteFrag),
                            std::span(shaders::kLensFrag),       std::span(shaders::kColorVisionFrag),
-                           std::span(shaders::kFadeFrag)};
+                           std::span(shaders::kFadeFrag),       std::span(shaders::kFadePictureFrag)};
     for (usize i = 0; i < blobs.size(); ++i) {
         TESERRA_TRY_ASSIGN(
             chain->m_fragments[i],
@@ -88,6 +88,7 @@ PostChain::~PostChain() {
     destroy(m_graded);
     destroy(m_lensed);
     destroy(m_seen);
+    m_device.destroy(m_fadeGroup);
     m_device.destroy(m_visionGroup);
     m_device.destroy(m_lensGroup);
     m_device.destroy(m_sceneGroup);
@@ -120,7 +121,7 @@ rhi::GraphicsPipelineHandle PostChain::pipeline(Step step, rhi::Format format) {
                  .dstColor = rhi::BlendFactor::One,
                  .srcAlpha = rhi::BlendFactor::Zero,
                  .dstAlpha = rhi::BlendFactor::One};
-    } else if (step == Step::Vignette || step == Step::Fade) {
+    } else if (step == Step::Vignette || step == Step::Fade || step == Step::FadePicture) {
         blend = {.enabled = true,
                  .srcColor = rhi::BlendFactor::SrcAlpha,
                  .dstColor = rhi::BlendFactor::OneMinusSrcAlpha,
@@ -360,30 +361,48 @@ FrameTarget PostChain::run(rhi::CommandList& commands, const FrameTarget& scene,
     if (settings.colorVision.active()) {
         colorVision(commands, current, settings.colorVision);
     }
-    if (const ScreenFade& fade = settings.fade; fade.active()) {
-        const rhi::GraphicsPipelineHandle drawPipeline = pipeline(Step::Fade, current.format);
-        if (!drawPipeline.isNull()) {
-            commands.pushDebugGroup("Fade");
-            const f32 aspect = static_cast<f32>(current.size.x) / static_cast<f32>(current.size.y);
-            // A wipe crosses from corner to corner, whatever its angle: 1 along `step` is all of the way.
-            Vec2 step = fade.center;
-            if (fade.shape == ScreenFadeShape::Wipe) {
-                const f32 across = (std::abs(fade.direction.x) * aspect) + std::abs(fade.direction.y);
-                step = across > 0.0F ? Vec2{fade.direction.x * aspect, -fade.direction.y} / across
-                                     : Vec2{1.0F, 0.0F};
-            }
-            const Constants cover{
-                .first = {fade.color.r, fade.color.g, fade.color.b, std::clamp(fade.amount, 0.0F, 1.0F)},
-                .second = {static_cast<f32>(fade.shape), std::clamp(fade.softness, 0.001F, 1.0F),
-                           fade.uncover ? 1.0F : 0.0F, aspect},
-                .third = {step, 0.0F, 0.0F}};
-            draw(commands, current.texture, current.size, rhi::LoadOp::Load, drawPipeline, {},
-                 bytesOf(cover));
-            commands.popDebugGroup();
-        }
+    if (settings.fade.active()) {
+        screenFade(commands, current, settings.fade);
     }
     commands.popDebugGroup();
     return current;
+}
+
+void PostChain::screenFade(rhi::CommandList& commands, const FrameTarget& current, const ScreenFade& fade) {
+    // A picture that is not there gives a plain fade.
+    const bool fromPicture = fade.shape == ScreenFadeShape::Picture && !fade.picture.isNull();
+    if (fromPicture && fade.picture != m_fadePicture) {
+        // The device keeps the old group until the frames that use it are done.
+        m_device.destroy(m_fadeGroup);
+        m_fadePicture = fade.picture;
+        m_fadeGroup = createGroup(fade.picture, m_sampler);
+    }
+    const rhi::GraphicsPipelineHandle drawPipeline =
+        pipeline(fromPicture ? Step::FadePicture : Step::Fade, current.format);
+    if (drawPipeline.isNull() || (fromPicture && m_fadeGroup.isNull())) {
+        return;
+    }
+    const f32 aspect = static_cast<f32>(current.size.x) / static_cast<f32>(current.size.y);
+    Vec4 place{fade.center, 0.0F, 0.0F};
+    if (fromPicture) {
+        place = {fade.pictureSrgb ? 1.0F : 0.0F, 0.0F, 0.0F, 0.0F};
+    } else if (fade.shape == ScreenFadeShape::Wipe) {
+        // A wipe crosses from corner to corner, whatever its angle: 1 along `place` is all of the way.
+        const f32 across = (std::abs(fade.direction.x) * aspect) + std::abs(fade.direction.y);
+        place = across > 0.0F
+                    ? Vec4{fade.direction.x * aspect / across, -fade.direction.y / across, 0.0F, 0.0F}
+                    : Vec4{1.0F, 0.0F, 0.0F, 0.0F};
+    }
+    const ScreenFadeShape shape = fade.shape == ScreenFadeShape::Picture ? ScreenFadeShape::Fade : fade.shape;
+    const Constants cover{
+        .first = {fade.color.r, fade.color.g, fade.color.b, std::clamp(fade.amount, 0.0F, 1.0F)},
+        .second = {static_cast<f32>(shape), std::clamp(fade.softness, 0.001F, 1.0F),
+                   fade.uncover ? 1.0F : 0.0F, aspect},
+        .third = place};
+    commands.pushDebugGroup("Fade");
+    draw(commands, current.texture, current.size, rhi::LoadOp::Load, drawPipeline,
+         fromPicture ? m_fadeGroup : rhi::BindGroupHandle{}, bytesOf(cover));
+    commands.popDebugGroup();
 }
 
 } // namespace teserra::renderer
