@@ -63,6 +63,7 @@ AssetRegistry::AssetRegistry(AssetRegistryConfig config)
 
 AssetRegistry::~AssetRegistry() {
     m_queue.reset(); // the loading thread ends with the file it reads
+    m_blocked.clear();
     endFrame();
     // Asset<T>s left now would point to a destroyed registry. Name one of them to help find the owner.
     if (!m_slots.empty()) {
@@ -87,6 +88,7 @@ void AssetRegistry::endFrame() {
         }
         for (const AssetHandle handle : m_unloading) {
             detail::ErasedObject unloaded;
+            std::unique_ptr<BackgroundLoad> cancelled;
             {
                 const std::lock_guard lock(m_referencesMutex);
                 Slot& slot = m_slots.get(handle);
@@ -102,14 +104,14 @@ void AssetRegistry::endFrame() {
                 }
                 if (slot.loading != LoadStep::None) {
                     ++m_progress.finished;
-                    if (m_queue != nullptr) {
+                    if (cancelled = takeBlocked(handle); cancelled == nullptr && m_queue != nullptr) {
                         m_queue->cancel(handle);
                     }
                 }
                 unloaded = std::move(slot.object);
                 m_slots.destroy(handle);
             }
-            // `unloaded` is destroyed here, outside the lock: its destructor may release other assets.
+            // `unloaded` and `cancelled` are destroyed here, outside the lock: they may release other assets.
         }
         m_unloading.clear();
     }
@@ -177,6 +179,7 @@ void AssetRegistry::startLoad(std::unique_ptr<BackgroundLoad> load, AssetPriorit
         m_queue = std::make_unique<LoadQueue>([this](BackgroundLoad& waiting) { readLoad(waiting); },
                                               m_config.loadingThread);
     }
+    load->priority = priority;
     m_queue->push(std::move(load), priority);
 }
 
@@ -185,7 +188,7 @@ void AssetRegistry::readLoad(BackgroundLoad& load) const {
         load.stamps = readStamps(load.path);
         TESERRA_TRY_ASSIGN(load.settings, readImportSettings(load.path));
         TESERRA_TRY_ASSIGN(load.bytes, readForLoader(*load.loader, load.path, load.settings));
-        const AssetPrepareContext context(*this, load.path, load.settings);
+        const AssetPrepareContext context(*this, load.path, load.settings, load.dependencies);
         TESERRA_TRY_ASSIGN(load.prepared, load.loader->prepare(context, load.bytes));
         return {};
     }();
@@ -220,8 +223,56 @@ void AssetRegistry::finishLoadOf(AssetHandle handle) {
     if (step != LoadStep::Reading) {
         return;
     }
-    if (const std::unique_ptr<BackgroundLoad> load = m_queue->take(handle); load != nullptr) {
+    // The loader loads what it needs itself then, which finishes those that are loading.
+    std::unique_ptr<BackgroundLoad> load = takeBlocked(handle);
+    if (load == nullptr) {
+        load = m_queue->take(handle);
+    }
+    if (load != nullptr) {
         finishLoad(*load);
+    }
+}
+
+bool AssetRegistry::isBlocked(const BackgroundLoad& load) const noexcept {
+    return std::ranges::any_of(load.dependencies, [&](const detail::AssetDependency& dependency) {
+        return isLoading(dependency.handle);
+    });
+}
+
+std::unique_ptr<AssetRegistry::BackgroundLoad> AssetRegistry::takeBlocked(AssetHandle handle) {
+    const auto found = std::ranges::find_if(
+        m_blocked, [&](const std::unique_ptr<BackgroundLoad>& load) { return load->handle == handle; });
+    if (found == m_blocked.end()) {
+        return nullptr;
+    }
+    std::unique_ptr<BackgroundLoad> load = std::move(*found);
+    m_blocked.erase(found);
+    return load;
+}
+
+std::unique_ptr<AssetRegistry::BackgroundLoad> AssetRegistry::nextToFinish(bool wait) {
+    while (true) {
+        const auto ready = std::ranges::find_if(
+            m_blocked, [&](const std::unique_ptr<BackgroundLoad>& load) { return !isBlocked(*load); });
+        if (ready != m_blocked.end()) {
+            return takeBlocked((*ready)->handle);
+        }
+        std::unique_ptr<BackgroundLoad> load = m_queue->takeRead(wait);
+        if (load == nullptr) {
+            // With nothing left to read, those that are blocked wait for each other: finishing one reports
+            // the cycle, as load() does.
+            return m_blocked.empty() || !m_queue->isIdle() ? nullptr : takeBlocked(m_blocked.front()->handle);
+        }
+        if (!load->error.has_value()) {
+            for (detail::AssetDependency& dependency : load->dependencies) {
+                dependency.asset =
+                    dependency.start(*this, dependency.path, load->priority, dependency.handle);
+            }
+        }
+        if (!isBlocked(*load)) {
+            return load;
+        }
+        m_blocked.push_back(std::move(load));
     }
 }
 
@@ -232,7 +283,7 @@ usize AssetRegistry::finishLoads(std::chrono::nanoseconds budget) {
     }
     const auto start = std::chrono::steady_clock::now();
     usize finished = 0;
-    while (const std::unique_ptr<BackgroundLoad> load = m_queue->takeRead(false)) {
+    while (const std::unique_ptr<BackgroundLoad> load = nextToFinish(false)) {
         finishLoad(*load);
         ++finished;
         if (std::chrono::steady_clock::now() - start >= budget) {
@@ -245,7 +296,7 @@ usize AssetRegistry::finishLoads(std::chrono::nanoseconds budget) {
 void AssetRegistry::waitForLoads() {
     assertOwner("waitForLoads()");
     while (!m_progress.isDone()) {
-        const std::unique_ptr<BackgroundLoad> load = m_queue->takeRead(true);
+        const std::unique_ptr<BackgroundLoad> load = nextToFinish(true);
         if (load == nullptr) {
             break;
         }

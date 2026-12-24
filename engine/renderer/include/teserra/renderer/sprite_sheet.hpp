@@ -187,6 +187,9 @@ public:
     [[nodiscard]] std::span<const std::string_view> extensions() const override { return kExtensions; }
     [[nodiscard]] Result<SpriteSheet> load(assets::AssetLoadContext& context,
                                            std::span<const std::byte> bytes) override;
+    /// Names the texture as a dependency, for a load in the background.
+    [[nodiscard]] Result<assets::PreparedAsset> prepare(const assets::AssetPrepareContext& context,
+                                                        std::span<const std::byte> bytes) const override;
     /// Reads the changed file into `asset`; on failure `asset` keeps what it had.
     [[nodiscard]] Result<void> reload(assets::AssetLoadContext& context, std::span<const std::byte> bytes,
                                       SpriteSheet& asset) override;
