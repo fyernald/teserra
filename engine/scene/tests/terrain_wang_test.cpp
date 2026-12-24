@@ -59,6 +59,24 @@ assets::TiledWangSet edgeSet() {
     return set;
 }
 
+// A corner set with one tile for each of the 15 combinations of corners that has one, tile id = the four-bit
+// index (bit 0 top right, 1 bottom right, 2 bottom left, 3 top left).
+assets::TiledWangSet cornerSet() {
+    assets::TiledWangSet set;
+    set.name = "meadow";
+    set.type = "corner";
+    set.colorCount = 1;
+    for (u32 index = 1; index < 16; ++index) {
+        u8 mask = 0;
+        mask |= (index & 1U) != 0U ? neighbor::kNorthEast : u8{0};
+        mask |= (index & 2U) != 0U ? neighbor::kSouthEast : u8{0};
+        mask |= (index & 4U) != 0U ? neighbor::kSouthWest : u8{0};
+        mask |= (index & 8U) != 0U ? neighbor::kNorthWest : u8{0};
+        set.tiles.push_back(tileFor(index, mask, 1));
+    }
+    return set;
+}
+
 assets::TiledTileset tilesetOf(u32 firstGid) {
     assets::TiledTileset tileset;
     tileset.name = "grass";
@@ -131,16 +149,11 @@ TEST_CASE("terrainFromWangSet: a second color is its own terrain, and tiles of o
     CHECK_FALSE(second->contains(201));
 }
 
-TEST_CASE(
-    "terrainFromWangSet: a corner set, a color the set lacks and a missing tile are errors that say why",
-    "[scene][terrain][tiled]") {
+TEST_CASE("terrainFromWangSet: a color the set lacks and a missing tile are errors that say why",
+          "[scene][terrain][tiled]") {
     const auto message = [](const Result<Terrain>& result) {
         return result ? std::string{} : result.error().message;
     };
-    assets::TiledWangSet corner = edgeSet();
-    corner.type = "corner";
-    CHECK_THAT(message(terrainFromWangSet(tilesetOf(1), corner)),
-               ContainsSubstring("corner sets are not supported"));
     CHECK_THAT(message(terrainFromWangSet(tilesetOf(1), edgeSet(), 2)),
                ContainsSubstring("1 colors, not a color 2"));
     CHECK_THAT(message(terrainFromWangSet(tilesetOf(1), edgeSet(), 0)), ContainsSubstring("not a color 0"));
@@ -154,4 +167,38 @@ TEST_CASE(
     blobGap.tiles.erase(blobGap.tiles.begin() + 10);
     CHECK_THAT(message(terrainFromWangSet(tilesetOf(1), blobGap)),
                ContainsSubstring("no tile with color 1 at"));
+    assets::TiledWangSet cornerGap = cornerSet();
+    cornerGap.tiles.erase(cornerGap.tiles.begin() + 4); // index 5: top right and bottom left
+    CHECK_THAT(message(terrainFromWangSet(tilesetOf(1), cornerGap)),
+               ContainsSubstring("no tile with color 1 at: top right, bottom left"));
+}
+
+TEST_CASE("terrainFromWangSet: a corner set becomes a corners terrain, empty where no corner is the color",
+          "[scene][terrain][tiled]") {
+    const Result<Terrain> terrain = terrainFromWangSet(tilesetOf(10), cornerSet());
+    REQUIRE(terrain.has_value());
+    CHECK(terrain->kind() == TerrainKind::Corners);
+    CHECK(terrain->tileFor(0) == kNoTile);
+    CHECK(terrain->tileFor(neighbor::kNorthEast) == 11);
+    CHECK(terrain->tileFor(neighbor::kNorthEast | neighbor::kSouthEast | neighbor::kSouthWest |
+                           neighbor::kNorthWest) == 25);
+    // A painted cell is whole, and the cell above it shows the color at its two bottom corners.
+    TilemapLayer layer{"ground"};
+    paintTerrain(layer, *terrain, {0, 0});
+    CHECK(layer.tile({0, 0}) == 25);
+    CHECK(layer.tile({0, 1}) == 16); // bottom right (2) and bottom left (4)
+    // A tile with no corner of the color, when the set has one, is the empty cell's.
+    assets::TiledWangSet withEmpty = cornerSet();
+    withEmpty.tiles.push_back(tileFor(40, 0, 1));
+    const Result<Terrain> filled = terrainFromWangSet(tilesetOf(10), withEmpty);
+    REQUIRE(filled.has_value());
+    CHECK(filled->tileFor(0) == 50);
+    // Taking a corner away gives the cell that tile, but an empty cell with no corner stays empty.
+    TilemapLayer meadow{"meadow"};
+    paintTerrainCorner(meadow, *filled, {0, 0});
+    eraseTerrainCorner(meadow, *filled, {0, 0});
+    CHECK(meadow.tile({0, 0}) == 50);
+    eraseTerrainCorner(meadow, *filled, {5, 5});
+    retileTerrainArea(meadow, *filled, {3, 3}, {6, 6});
+    CHECK(meadow.tile({5, 5}) == kNoTile);
 }
