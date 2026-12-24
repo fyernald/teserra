@@ -1410,8 +1410,17 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
             // clear).
             *fade = m_transition.target != nullptr && !isShowingLoadingScreen()
                         ? scene::SceneFade{.color = m_transition.options.color,
-                                           .amount = scene::fadeAmount(m_transition.elapsed,
-                                                                       m_transition.options.seconds)}
+                                           // The frame that asks for the switch still draws the old scene:
+                                           // it is all covered, however long the frame was.
+                                           .amount = m_scenes.hasPendingSwitch()
+                                                         ? 1.0F
+                                                         : scene::fadeAmount(m_transition.elapsed,
+                                                                             m_transition.options.seconds),
+                                           .shape = m_transition.options.shape,
+                                           .uncover = m_transition.switched,
+                                           .direction = m_transition.options.direction,
+                                           .center = m_transition.options.center,
+                                           .softness = m_transition.options.softness}
                         : scene::SceneFade{};
         }
         if (scene::AnimationContext* animation = world.tryResource<scene::AnimationContext>()) {
