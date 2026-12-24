@@ -232,7 +232,7 @@ void skeletalAnimationSystem(ecs::SystemContext& context) {
         if (clip == nullptr) {
             continue;
         }
-        detail::advanceClip(player, *clip, dt, entity, events, finished);
+        detail::advanceClip(player, player.clip, dt, entity, events, finished);
         const f32 weight = detail::advanceBlend(player, dt);
         const GltfModel* model = bindSkeleton(skeleton);
         if (!animates(clip, model)) {
