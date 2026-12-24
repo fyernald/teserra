@@ -15,6 +15,18 @@
 
 namespace teserra::scene {
 
+/// How the picture is covered in a change of scene (#995), as renderer::ScreenFadeShape.
+enum class FadeShape : u8 {
+    /// Everywhere at once, the color growing denser.
+    Fade,
+    /// The color comes in from one side and leaves on the other.
+    Wipe,
+    /// A circle closes on a point, and opens from it.
+    Iris,
+    /// Block by block, in a random order that is the same every time.
+    Dissolve,
+};
+
 /// What covers the picture, a resource of every scene. The App writes it every frame (the fade of a
 /// transition, or none); a game that fades by itself sets PostProcess::fade.
 struct SceneFade {
@@ -22,6 +34,17 @@ struct SceneFade {
     Color color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
     /// How much of the color covers the picture, 0 (nothing) to 1 (all of it).
     f32 amount = 0.0F;
+    /// The way it is covered.
+    FadeShape shape = FadeShape::Fade;
+    /// Whether it is in its second half, when the picture is uncovered.
+    bool uncover = false;
+    /// Where the edge of a wipe moves, x to the right and y up.
+    Vec2 direction{1.0F, 0.0F};
+    /// The point an iris closes on, {0, 0} the top-left corner of the picture and {1, 1} its bottom-right
+    /// one.
+    Vec2 center{0.5F};
+    /// How soft the edge is, 0 (sharp) to 1.
+    f32 softness = 0.1F;
 };
 
 /// How much of the screen the fade covers `elapsed` seconds into a transition of `seconds`: 0 to 1 over the
