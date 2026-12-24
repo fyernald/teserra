@@ -75,7 +75,7 @@ The audit of #354. "Main thread" means the thread that created the service, whic
 | `audio::AudioEngine` | Main thread (`play()`, `update()` asserted); systems reach it through the `audio::Audio` resource with `writesResource<audio::Audio>()` | miniaudio guards its own mixing thread |
 | `ecs::World`, `SystemContext` | Structural changes and applying `Commands` on the main thread; `.parallel()` systems and jobs inside a system read and write the components their system declared (a job only its own entities) | Declared access (`reads<T>()`, `writes<T>()`); pool locks are atomic |
 | `ecs::Events<E>` | The systems that declare `sendsEvents<E>()` / `readsEvents<E>()`; not from jobs | Declared access |
-| `physics::World2D` | One thread at a time, which may be a job; worlds are created and destroyed on one thread. Its steps submit jobs of their own ([physics.md](physics.md#threads)) | — |
+| `physics::World2D` | One thread at a time, which may be a job; its queries (`raycast()` to `overlap()`) on any number of threads while none changes it. Worlds are created and destroyed on one thread. Its steps submit jobs of their own ([physics.md](physics.md#threads)) | — |
 | `renderer::DebugDrawList` | The systems that declare `writesResource<DebugDrawList>()`; a job collects its shapes in its own slice and the system adds them after `wait()` | Declared access |
 | `renderer::Renderer`, `rhi::Device`, command lists | Main thread (the OpenGL device asserts it) | — |
 | `platform::Platform`, `Window`, `Input` | Main thread (window functions asserted) | — |

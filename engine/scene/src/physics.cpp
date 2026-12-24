@@ -634,6 +634,18 @@ void PhysicsWorld2D::State::sendHits(ecs::SystemContext& context) {
     }
 }
 
+namespace {
+
+PhysicsHit hitOf(const physics::CastHit& hit) noexcept {
+    return {.entity = toEntity(hit.user), .point = hit.point, .normal = hit.normal, .distance = hit.distance};
+}
+
+std::optional<PhysicsHit> hitOf(const std::optional<physics::CastHit>& hit) noexcept {
+    return hit ? std::optional(hitOf(*hit)) : std::nullopt;
+}
+
+} // namespace
+
 PhysicsWorld2D::PhysicsWorld2D()
     : m_state(std::make_unique<State>()) {
 }
@@ -663,6 +675,56 @@ physics::World2D* PhysicsWorld2D::world() noexcept {
 BodyHandle PhysicsWorld2D::body(ecs::Entity entity) const noexcept {
     const BodyRecord* record = std::as_const(m_state->bodies).tryGet(entity);
     return record != nullptr ? record->body : BodyHandle{};
+}
+
+physics::QueryFilter PhysicsWorld2D::filterOf(const PhysicsFilter& filter) const noexcept {
+    physics::QueryFilter result{.mask = filter.mask, .sensors = filter.sensors};
+    if (!filter.ignore.isNull()) {
+        // The body it is part of: its own, or for the collider of a child the one its shape is on.
+        result.ignore = body(filter.ignore);
+        const ShapeRecord* shape = std::as_const(m_state->shapes).tryGet(filter.ignore);
+        if (result.ignore.isNull() && shape != nullptr) {
+            result.ignore = shape->body;
+        }
+    }
+    return result;
+}
+
+std::optional<PhysicsHit> PhysicsWorld2D::raycast(Vec2 from, Vec2 delta, const PhysicsFilter& filter) const {
+    return m_state->world ? hitOf(m_state->world->raycast(from, delta, filterOf(filter))) : std::nullopt;
+}
+
+void PhysicsWorld2D::raycastAll(Vec2 from, Vec2 delta, std::vector<PhysicsHit>& out,
+                                const PhysicsFilter& filter) const {
+    if (!m_state->world) {
+        return;
+    }
+    // Kept, so that queries allocate nothing after the first ones; each thread has its own.
+    thread_local std::vector<physics::CastHit> hits;
+    hits.clear();
+    m_state->world->raycastAll(from, delta, hits, filterOf(filter));
+    for (const physics::CastHit& hit : hits) {
+        out.push_back(hitOf(hit));
+    }
+}
+
+std::optional<PhysicsHit> PhysicsWorld2D::shapeCast(const physics::ConvexShape& shape, Vec2 position,
+                                                    Vec2 delta, const PhysicsFilter& filter) const {
+    return m_state->world ? hitOf(m_state->world->shapeCast(shape, position, delta, filterOf(filter)))
+                          : std::nullopt;
+}
+
+void PhysicsWorld2D::overlap(const physics::ConvexShape& shape, Vec2 position, std::vector<ecs::Entity>& out,
+                             const PhysicsFilter& filter) const {
+    if (!m_state->world) {
+        return;
+    }
+    thread_local std::vector<physics::OverlapHit> hits;
+    hits.clear();
+    m_state->world->overlap(shape, position, hits, filterOf(filter));
+    for (const physics::OverlapHit& hit : hits) {
+        out.push_back(toEntity(hit.user)); // one shape each, in the order of the numbers
+    }
 }
 
 void PhysicsWorld2D::clear() {

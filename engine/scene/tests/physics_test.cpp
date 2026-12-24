@@ -625,6 +625,50 @@ TEST_CASE("Physics: events come in the same order on any number of workers",
     }));
 }
 
+TEST_CASE("Physics: queries give entities", "[scene][physics]") {
+    Scene scene("level");
+    PhysicsWorld2D& bodies = bodiesOf(scene);
+    std::vector<ecs::Entity> found;
+    std::vector<PhysicsHit> hits;
+    CHECK_FALSE(bodies.raycast({0.0F, 5.0F}, {0.0F, -10.0F}).has_value()); // no body yet
+    CHECK_FALSE(bodies.shapeCast(physics::Circle{}, {0.0F, 5.0F}, {0.0F, -10.0F}).has_value());
+    bodies.overlap(physics::Circle{}, {0.0F, 0.0F}, found);
+    bodies.raycastAll({0.0F, 5.0F}, {0.0F, -10.0F}, hits);
+    CHECK((found.empty() && hits.empty()));
+
+    const ecs::Entity ground = addGround(scene);
+    const ecs::Entity hero = addCrate(scene, {0.0F, 0.5F}, {.gravityScale = 0.0F});
+    const ecs::Entity head = addChild(scene, hero, Transform{.position = {0.0F, 1.0F, 0.0F}});
+    scene.add<Collider2D>(head, Collider2D{.shape = ColliderShape::Circle});
+    const ecs::Entity area = spawnAt(scene, {0.0F, 3.0F});
+    scene.add<Collider2D>(area, Collider2D{.sensor = true});
+    run(scene, 1);
+
+    const PhysicsHit hit = bodies.raycast({0.0F, 5.0F}, {0.0F, -10.0F}).value_or(PhysicsHit{});
+    CHECK(hit.entity == head);
+    CHECK(hit.distance == Approx(3.0F).margin(1e-3));
+    CHECK(hit.normal.y == Approx(1.0F).margin(1e-3));
+    const auto below = [&](const PhysicsFilter& filter) {
+        return bodies.raycast({0.0F, 5.0F}, {0.0F, -10.0F}, filter).value_or(PhysicsHit{}).entity;
+    };
+    CHECK(below({.sensors = true}) == area);
+    // The ground under the hero, whichever of its parts asks.
+    CHECK(below({.ignore = hero}) == ground);
+    CHECK(below({.ignore = head}) == ground);
+    const PhysicsHit box = bodies.shapeCast(physics::Box{}, {0.0F, 5.0F}, {0.0F, -10.0F}, {.ignore = hero})
+                               .value_or(PhysicsHit{});
+    CHECK(box.entity == ground);
+    CHECK(box.distance == Approx(4.5F).margin(0.02));
+
+    bodies.raycastAll({0.0F, 5.0F}, {0.0F, -10.0F}, hits);
+    REQUIRE(hits.size() == 3);
+    CHECK(hits[0].entity == head);
+    CHECK(hits[1].entity == hero);
+    CHECK(hits[2].entity == ground);
+    bodies.overlap(physics::Circle{.radius = 2.0F}, {0.0F, 0.0F}, found);
+    CHECK(found == std::vector{ground, hero, head});
+}
+
 TEST_CASE("Physics: the same scene repeats on any number of workers", "[scene][physics][determinism]") {
     // Enough bodies for the solver to split its work, half of them under a parent.
     const auto play = [](JobSystem* jobs, bool dropJobs) {

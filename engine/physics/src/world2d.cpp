@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <iterator>
 #include <memory>
@@ -15,6 +16,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -242,6 +244,90 @@ private:
     // The line from a to b turned to the side that the chain does not stop.
     [[nodiscard]] static Vec2 behind(Vec2 a, Vec2 b) noexcept { return {a.y - b.y, b.x - a.x}; }
 };
+
+// ---- queries ---------------------------------------------------------------------------------------------
+
+[[nodiscard]] b2QueryFilter queryFilterOf(const QueryFilter& filter) noexcept {
+    return {.categoryBits = ~u64{0}, .maskBits = filter.mask};
+}
+
+// Whether a query sees a shape that its layers let through.
+[[nodiscard]] bool sees(const QueryFilter& filter, b2ShapeId shape) noexcept {
+    return (filter.sensors || !b2Shape_IsSensor(shape)) &&
+           (filter.ignore.isNull() || fromBox(b2Shape_GetBody(shape)) != filter.ignore);
+}
+
+// The handle that addShape() gave for it: a line belongs to its chain.
+[[nodiscard]] ShapeHandle handleOf(b2ShapeId shape) noexcept {
+    const b2ChainId chain = b2Shape_GetParentChain(shape);
+    return {B2_IS_NON_NULL(chain) ? b2StoreChainId(chain) | kChainBit : b2StoreShapeId(shape)};
+}
+
+// The points and radius of `shape` at `position`, as Box2D's queries take them.
+[[nodiscard]] b2ShapeProxy proxyOf(const ConvexShape& shape, Vec2 position) {
+    std::array<b2Vec2, kMaxPolygonPoints> points{};
+    int count = 0;
+    f32 radius = 0.0F;
+    if (const Circle* circle = std::get_if<Circle>(&shape)) {
+        points[0] = toBox(circle->center);
+        count = 1;
+        radius = circle->radius;
+    } else if (const Box* box = std::get_if<Box>(&shape)) {
+        const b2Polygon corners = b2MakeOffsetBox(box->size.x * 0.5F, box->size.y * 0.5F, toBox(box->center),
+                                                  toBox(Rotation::fromAngle(box->angle)));
+        std::ranges::copy(std::span(corners.vertices).first(4), points.begin());
+        count = 4;
+    } else if (const Capsule* capsule = std::get_if<Capsule>(&shape)) {
+        points[0] = toBox(capsule->a);
+        points[1] = toBox(capsule->b);
+        count = 2;
+        radius = capsule->radius;
+    } else if (const Polygon* polygon = std::get_if<Polygon>(&shape)) {
+        TESERRA_ASSERT(polygon->points.size() >= 3 && polygon->points.size() <= kMaxPolygonPoints,
+                       "A polygon of {} points in a physics query", polygon->points.size());
+        std::ranges::transform(polygon->points, points.begin(), [](Vec2 point) { return toBox(point); });
+        count = static_cast<int>(polygon->points.size());
+    }
+    TESERRA_ASSERT(isAmount(radius) && isFinite(position) &&
+                       std::ranges::all_of(std::span(points).first(static_cast<usize>(count)),
+                                           [](b2Vec2 point) { return isFinite(fromBox(point)); }),
+                   "The numbers of a shape in a physics query are not finite or its radius is negative");
+    return b2MakeOffsetProxy(points.data(), count, radius, toBox(position), b2Rot_identity);
+}
+
+// What a cast fills in: the nearest hit so far, or every one.
+struct CastQuery {
+    const QueryFilter& filter;
+    f32 length;
+    // A ray does not count what it starts in; a cast shape does.
+    bool skipsStart;
+    std::vector<CastHit>* all = nullptr;
+    std::optional<CastHit> first{};
+
+    static f32 found(b2ShapeId shape, b2Vec2 point, b2Vec2 normal, f32 fraction, void* context) {
+        constexpr f32 kSkip = -1.0F;
+        CastQuery& self = *static_cast<CastQuery*>(context);
+        if (!sees(self.filter, shape) || (self.skipsStart && fraction == 0.0F)) {
+            return kSkip;
+        }
+        const CastHit hit{.shape = handleOf(shape),
+                          .body = fromBox(b2Shape_GetBody(shape)),
+                          .user = fromUserData(b2Shape_GetUserData(shape)),
+                          .point = fromBox(point),
+                          .normal = fromBox(normal),
+                          .distance = fraction * self.length};
+        if (self.all != nullptr) {
+            self.all->push_back(hit);
+            return 1.0F; // the whole way
+        }
+        self.first = hit;
+        return fraction; // nothing further away
+    }
+};
+
+[[nodiscard]] f32 lengthOf(Vec2 value) noexcept {
+    return std::sqrt((value.x * value.x) + (value.y * value.y));
+}
 
 // Fewer awake bodies than this are stepped faster by one thread than by waking the others.
 constexpr int kMinParallelBodies = 256;
@@ -702,6 +788,59 @@ bool World2D::isAwake(BodyHandle body) const noexcept {
 void World2D::setAwake(BodyHandle body, bool awake) noexcept {
     TESERRA_ASSERT(contains(body), "The body is not in this world");
     b2Body_SetAwake(toBox(body), awake);
+}
+
+std::optional<CastHit> World2D::raycast(Vec2 from, Vec2 delta, const QueryFilter& filter) const {
+    TESERRA_ASSERT(isFinite(from) && isFinite(delta), "A ray is not finite");
+    CastQuery query{.filter = filter, .length = lengthOf(delta), .skipsStart = true};
+    b2World_CastRay(b2LoadWorldId(m_world), toBox(from), toBox(delta), queryFilterOf(filter),
+                    &CastQuery::found, &query);
+    return query.first;
+}
+
+void World2D::raycastAll(Vec2 from, Vec2 delta, std::vector<CastHit>& out, const QueryFilter& filter) const {
+    TESERRA_ASSERT(isFinite(from) && isFinite(delta), "A ray is not finite");
+    const auto before = static_cast<std::ptrdiff_t>(out.size());
+    CastQuery query{.filter = filter, .length = lengthOf(delta), .skipsStart = true, .all = &out};
+    b2World_CastRay(b2LoadWorldId(m_world), toBox(from), toBox(delta), queryFilterOf(filter),
+                    &CastQuery::found, &query);
+    std::ranges::sort(out.begin() + before, out.end(), {},
+                      [](const CastHit& hit) { return std::tuple(hit.distance, hit.user, hit.shape.value); });
+}
+
+std::optional<CastHit> World2D::shapeCast(const ConvexShape& shape, Vec2 position, Vec2 delta,
+                                          const QueryFilter& filter) const {
+    TESERRA_ASSERT(isFinite(delta), "The way of a shape cast is not finite");
+    const b2ShapeProxy proxy = proxyOf(shape, position);
+    CastQuery query{.filter = filter, .length = lengthOf(delta), .skipsStart = false};
+    b2World_CastShape(b2LoadWorldId(m_world), &proxy, toBox(delta), queryFilterOf(filter), &CastQuery::found,
+                      &query);
+    return query.first;
+}
+
+void World2D::overlap(const ConvexShape& shape, Vec2 position, std::vector<OverlapHit>& out,
+                      const QueryFilter& filter) const {
+    struct Query {
+        const QueryFilter& filter;
+        std::vector<OverlapHit>& out;
+    } query{.filter = filter, .out = out};
+    const auto before = static_cast<std::ptrdiff_t>(out.size());
+    const b2ShapeProxy proxy = proxyOf(shape, position);
+    b2World_OverlapShape(
+        b2LoadWorldId(m_world), &proxy, queryFilterOf(filter),
+        [](b2ShapeId found, void* context) {
+            const Query& self = *static_cast<const Query*>(context);
+            if (sees(self.filter, found)) {
+                self.out.push_back({.shape = handleOf(found),
+                                    .body = fromBox(b2Shape_GetBody(found)),
+                                    .user = fromUserData(b2Shape_GetUserData(found))});
+            }
+            return true;
+        },
+        &query);
+    std::ranges::sort(out.begin() + before, out.end(), {},
+                      [](const OverlapHit& hit) { return std::tuple(hit.user, hit.shape.value); });
+    out.erase(std::unique(out.begin() + before, out.end()), out.end()); // the lines of one chain
 }
 
 } // namespace teserra::physics

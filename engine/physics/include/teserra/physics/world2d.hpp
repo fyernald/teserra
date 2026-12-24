@@ -19,6 +19,7 @@
 #include <teserra/core/types.hpp>
 
 #include <memory>
+#include <optional>
 #include <span>
 #include <variant>
 #include <vector>
@@ -165,6 +166,10 @@ struct Chain {
 /// Any shape.
 using Shape = std::variant<Circle, Box, Capsule, Polygon, Chain>;
 
+/// A shape with an inside, for World2D::shapeCast() and overlap(). A circle there can have a radius of 0: a
+/// point.
+using ConvexShape = std::variant<Circle, Box, Capsule, Polygon>;
+
 /// What a shape is made of and what it collides with.
 struct ShapeDef {
     /// In kilograms per square meter: the mass a dynamic body gets from it. A chain has none.
@@ -224,6 +229,46 @@ struct BodyMove {
     bool fellAsleep = false;
 };
 
+/// What a query of a World2D sees.
+struct QueryFilter {
+    /// The layers it looks at: the shapes whose ShapeDef::layer shares a bit with it. A shape that collides
+    /// with no layer is not found.
+    u32 mask = ~0U;
+    /// Whether it finds sensors too.
+    bool sensors = false;
+    /// A body it does not see: the one that asks. Null for none.
+    BodyHandle ignore{};
+};
+
+/// A shape that a ray or a cast shape meets.
+struct CastHit {
+    /// The shape; for a line of a chain, the chain.
+    ShapeHandle shape{};
+    /// Its body.
+    BodyHandle body{};
+    /// Its ShapeDef::user.
+    u64 user = 0;
+    /// Where they meet, in the world.
+    Vec2 point{0.0F};
+    /// The normal of the surface there, of length 1; 0 for a cast shape that starts in the shape.
+    Vec2 normal{0.0F};
+    /// How far the ray or the cast shape got, in meters.
+    f32 distance = 0.0F;
+};
+
+/// A shape that World2D::overlap() finds.
+struct OverlapHit {
+    /// The shape; for a line of a chain, the chain.
+    ShapeHandle shape{};
+    /// Its body.
+    BodyHandle body{};
+    /// Its ShapeDef::user.
+    u64 user = 0;
+
+    /// Whether both are the same shape.
+    friend bool operator==(const OverlapHit&, const OverlapHit&) = default;
+};
+
 /// A world to create.
 struct WorldDef {
     /// In meters per second squared.
@@ -249,7 +294,8 @@ struct WorldStats {
     u32 contacts = 0;
 };
 
-/// A world of bodies. One thread uses it at a time, and worlds are created and destroyed on one thread. A
+/// A world of bodies. One thread uses it at a time, except for the queries (raycast() to overlap()), which
+/// any number of threads may run while none changes it. Worlds are created and destroyed on one thread. A
 /// handle given to its functions must name a live body or shape of this world (asserted), and numbers must be
 /// finite (asserted).
 class World2D {
@@ -347,6 +393,22 @@ public:
     [[nodiscard]] bool isAwake(BodyHandle body) const noexcept;
     /// Wakes the body and what touches it, or puts them to sleep.
     void setAwake(BodyHandle body, bool awake) noexcept;
+
+    /// The first shape that a ray meets on its way from `from` by `delta`; nothing if it meets none. What the
+    /// ray starts in does not count, so a body can look out of itself. Queries see the bodies where they are
+    /// now, between two steps.
+    [[nodiscard]] std::optional<CastHit> raycast(Vec2 from, Vec2 delta, const QueryFilter& filter = {}) const;
+    /// Adds every shape that the ray meets to `out`, the nearest first; a chain once for each of its lines.
+    void raycastAll(Vec2 from, Vec2 delta, std::vector<CastHit>& out, const QueryFilter& filter = {}) const;
+    /// The first shape that `shape`, placed at `position`, meets on its way by `delta`; at a distance of 0
+    /// one that it overlaps from the start. The numbers of `shape` must be those of a shape that addShape()
+    /// takes (asserted).
+    [[nodiscard]] std::optional<CastHit> shapeCast(const ConvexShape& shape, Vec2 position, Vec2 delta,
+                                                   const QueryFilter& filter = {}) const;
+    /// Adds the shapes that `shape`, placed at `position`, overlaps or touches to `out`: each once, a chain
+    /// too, in the order of their numbers (ShapeDef::user), then that of their making.
+    void overlap(const ConvexShape& shape, Vec2 position, std::vector<OverlapHit>& out,
+                 const QueryFilter& filter = {}) const;
 
 private:
     struct Tasks;
