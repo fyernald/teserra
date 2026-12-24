@@ -122,7 +122,7 @@ struct UiLayoutItem {
 /// (docs/architecture/ecs.md#ui-containers, #592): the container lays them out as usual, then moves them
 /// together by `offset` and cuts them to its rect, as if `clipChildren` were set. The mouse wheel over it
 /// scrolls it, and the focus moved by the keyboard or a gamepad scrolls it to show the focused button; with
-// `dragContent` the mouse drags it too.
+/// `dragContent` the mouse drags it too.
 struct UiScroll {
     /// How far the content is scrolled from its top-left, in UI units: x to the right, y down. The layout
     /// keeps it between 0 and the content's size less the view's, and at 0 along an axis that does not
