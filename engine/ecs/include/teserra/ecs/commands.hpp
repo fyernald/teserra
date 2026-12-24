@@ -163,16 +163,16 @@ private:
     };
     static constexpr usize kChunkSize = usize{16} * 1024;
 
-    // Constructs a T from `args` now, for `apply` to move into the World.
+    // Constructs a T from `args` now, for `applyValue` to move into the World.
     template <typename T, typename... Args>
-    void recordValue(Entity entity, void (*apply)(World&, Entity, void*), Args&&... args) {
+    void recordValue(Entity entity, void (*applyValue)(World&, Entity, void*), Args&&... args) {
         static_assert(alignof(T) <= kMaxAlignment,
                       "Commands supports components aligned to at most 64 bytes");
         void* payload = allocate(sizeof(T), alignof(T));
         ::new (payload) T(std::forward<Args>(args)...);
         m_records.push_back({.operation = Operation::Add,
                              .entity = entity,
-                             .apply = apply,
+                             .apply = applyValue,
                              .discard = &discardPayload<T>,
                              .payload = payload});
     }
