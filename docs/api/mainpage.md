@@ -12,6 +12,7 @@ The public headers of Teserra's modules, generated from their `///` comments. Ea
 | assets | `<teserra/assets/...>` | The asset registry, mounts, images, JSON and Tiled maps |
 | audio | `<teserra/audio/...>` | Audio clips and the audio engine |
 | ecs | `<teserra/ecs/...>` | The world, components, views, systems and schedules |
+| physics | `<teserra/physics/...>` | 2D rigid bodies: worlds, bodies, shapes |
 | scene | `<teserra/scene/...>` | Scenes, transforms, tilemaps, collision, lights, particles, animation, tweens, crowds, UI |
 | debug_ui | `<teserra/debug_ui/...>` | Dear ImGui windows: inspector, profiler, log console |
 | engine | `<teserra/engine/...>`, `<teserra/teserra.hpp>` | The `App` that ties them together, and the one include for games |
