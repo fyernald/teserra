@@ -684,3 +684,123 @@ TEST_CASE("World2D: hard hits have a place, a direction and a speed", "[physics]
     CHECK_THAT(hits[0].point.x, WithinAbs(2.5, 0.1));
     CHECK_THAT(hits[0].normal.x, WithinAbs(hits[0].userA == 2 ? 1.0 : -1.0, 1e-4));
 }
+
+TEST_CASE("World2D: a ray meets the nearest shape", "[physics]") {
+    World2D world = makeWorld({.gravity = {0.0F, 0.0F}});
+    const BodyHandle near = addBox(world, {3.0F, 0.0F}, {.user = 1});
+    addBox(world, {6.0F, 0.0F}, {.layer = 2, .user = 2});
+    addBox(world, {9.0F, 0.0F}, {.user = 3});
+    const BodyHandle area = world.createBody({.position = {1.5F, 0.0F}});
+    shape(world, area, Box{}, {.sensor = true, .user = 4});
+    const auto ray = [&](const QueryFilter& filter) {
+        const std::optional<CastHit> hit = world.raycast({0.0F, 0.25F}, {20.0F, 0.0F}, filter);
+        return hit ? hit->user : 0;
+    };
+
+    const CastHit hit = world.raycast({0.0F, 0.25F}, {20.0F, 0.0F}).value_or(CastHit{});
+    CHECK(hit.user == 1);
+    CHECK(hit.body == near);
+    CHECK(world.contains(hit.shape));
+    CHECK_THAT(hit.distance, WithinAbs(2.5, 1e-4));
+    CHECK_THAT(hit.point.x, WithinAbs(2.5, 1e-4));
+    CHECK_THAT(hit.point.y, WithinAbs(0.25, 1e-4));
+    CHECK_THAT(hit.normal.x, WithinAbs(-1.0, 1e-4));
+
+    CHECK(ray({.mask = 2}) == 2);
+    CHECK(ray({.sensors = true}) == 4);
+    CHECK(ray({.ignore = near}) == 2);
+    CHECK_FALSE(world.raycast({0.0F, 0.25F}, {2.4F, 0.0F}).has_value()); // too short
+    CHECK_FALSE(world.raycast({0.0F, 5.0F}, {20.0F, 0.0F}).has_value());
+    CHECK_FALSE(world.raycast({0.0F, 0.25F}, {0.0F, 0.0F}).has_value());
+    // From inside the first box.
+    const CastHit out = world.raycast({3.0F, 0.0F}, {20.0F, 0.0F}).value_or(CastHit{});
+    CHECK(out.user == 2);
+
+    std::vector<CastHit> all;
+    world.raycastAll({12.0F, 0.0F}, {-20.0F, 0.0F}, all);
+    REQUIRE(all.size() == 3);
+    CHECK(all[0].user == 3);
+    CHECK(all[1].user == 2);
+    CHECK(all[2].user == 1);
+}
+
+TEST_CASE("World2D: a cast shape stops where it no longer fits", "[physics]") {
+    World2D world = makeWorld();
+    addFloor(world, {.user = 1});
+    const auto down = [&](const ConvexShape& cast, Vec2 from) {
+        const CastHit hit = world.shapeCast(cast, from, {0.0F, -10.0F}).value_or(CastHit{});
+        CHECK(hit.user == 1);
+        CHECK_THAT(hit.normal.y, WithinAbs(1.0, 1e-3));
+        return hit.distance;
+    };
+    CHECK_THAT(down(Circle{.radius = 0.5F}, {0.0F, 3.0F}), WithinAbs(2.5, 0.01));
+    CHECK_THAT(down(Box{.size = {1.0F, 2.0F}}, {0.0F, 3.0F}), WithinAbs(2.0, 0.01));
+    CHECK_THAT(down(Capsule{}, {0.0F, 3.0F}), WithinAbs(2.5, 0.01));
+    CHECK_THAT(down(Polygon{.points = {{-1.0F, 0.0F}, {1.0F, 0.0F}, {0.0F, -1.0F}}}, {0.0F, 3.0F}),
+               WithinAbs(2.0, 0.01));
+
+    const CastHit inside = world.shapeCast(Circle{}, {0.0F, 0.0F}, {0.0F, -1.0F}).value_or(CastHit{});
+    CHECK(inside.user == 1);
+    CHECK(inside.distance == 0.0F);
+    CHECK(inside.normal == Vec2{0.0F});
+    CHECK_FALSE(world.shapeCast(Circle{}, {0.0F, 3.0F}, {5.0F, 0.0F}).has_value());
+}
+
+TEST_CASE("World2D: an overlap lists each shape once, in the order of their numbers", "[physics]") {
+    World2D world = makeWorld();
+    const BodyHandle ground = world.createBody({.settings = {.type = BodyType::Static}});
+    const ShapeHandle chain =
+        shape(world, ground, Chain{.points = {{2.0F, 0.0F}, {1.0F, 0.0F}, {0.0F, 0.0F}, {-1.0F, 0.0F}}},
+              {.user = 7});
+    // Made against the order of their numbers.
+    for (u64 user = 6; user >= 1; --user) {
+        addBox(world, {static_cast<f32>(user) * 0.5F, 0.5F}, {.user = user});
+    }
+    std::vector<OverlapHit> hits;
+    hits.reserve(16);
+    const auto users = [&] {
+        std::vector<u64> result(hits.size());
+        std::ranges::transform(hits, result.begin(), &OverlapHit::user);
+        return result;
+    };
+    const Circle blast{.radius = 1.2F};
+    {
+        const test::AllocationCounter allocations;
+        world.overlap(blast, {0.5F, 0.0F}, hits);
+        CHECK(allocations.count() == 0);
+    }
+    CHECK(users() == std::vector<u64>{1, 2, 3, 4, 7});
+    CHECK(hits.back().shape == chain);
+
+    // A point, added to what is there.
+    world.overlap(Circle{.radius = 0.0F}, {0.6F, 0.5F}, hits);
+    CHECK(users() == std::vector<u64>{1, 2, 3, 4, 7, 1, 2});
+    hits.clear();
+    world.overlap(blast, {0.0F, 50.0F}, hits);
+    CHECK(hits.empty());
+}
+
+TEST_CASE("World2D: queries run on many threads at once", "[physics]") {
+    World2D world = makeWorld();
+    addFloor(world, {.user = 1});
+    for (int index = 0; index < 25; ++index) {
+        addBox(world, {(static_cast<f32>(index) * 1.5F) - 20.0F, 0.5F}, {.user = 2});
+    }
+    steps(world, 10);
+    const auto distanceAt = [&](usize index) {
+        const Vec2 from{(static_cast<f32>(index) * 0.08F) - 20.0F, 10.0F};
+        const std::optional<CastHit> hit = world.raycast(from, {0.0F, -20.0F});
+        return hit ? hit->distance : -1.0F;
+    };
+    JobSystem jobs({.workerThreads = 3});
+    std::vector<f32> distances(500);
+    jobs.parallelFor(0, distances.size(), 8, [&](usize first, usize last) {
+        for (usize index = first; index < last; ++index) {
+            distances[index] = distanceAt(index);
+        }
+    });
+    for (usize index = 0; index < distances.size(); ++index) {
+        CHECK(distances[index] > 0.0F);
+        CHECK(distances[index] == distanceAt(index));
+    }
+}

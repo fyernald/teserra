@@ -133,6 +133,29 @@ struct CollisionHit {
     }
 };
 
+/// What a query of PhysicsWorld2D sees.
+struct PhysicsFilter {
+    /// The layers it looks at: the Collider2D whose `layer` shares a bit with it. One whose own mask is 0 is
+    /// not found.
+    u32 mask = ~0U;
+    /// Whether it finds sensors too.
+    bool sensors = false;
+    /// The entity that asks: its body, with every collider of it, is not seen. Null for none.
+    ecs::Entity ignore{};
+};
+
+/// The entity that a ray or a cast shape meets.
+struct PhysicsHit {
+    /// The entity with the Collider2D.
+    ecs::Entity entity{};
+    /// Where, in the world.
+    Vec2 point{0.0F};
+    /// The normal of the surface there, of length 1; 0 for a cast shape that starts in the collider.
+    Vec2 normal{0.0F};
+    /// How far the ray or the cast shape got, in meters.
+    f32 distance = 0.0F;
+};
+
 /// The bodies of a scene: a resource of every scene's World. The solver's world is made with the first body,
 /// so a scene without physics has none.
 ///
@@ -163,6 +186,24 @@ public:
     /// a Collider2D that belongs to an ancestor's body.
     [[nodiscard]] physics::BodyHandle body(ecs::Entity entity) const noexcept;
 
+    /// The first entity that a ray meets on its way from `from` by `delta`: line of sight, bullets, the
+    /// ground under a foot. What the ray starts in does not count. The queries see the bodies as the last
+    /// fixed step left them, those of entities destroyed since included. Any number of threads may ask, as
+    /// from jobs of a system that reads this resource.
+    [[nodiscard]] std::optional<PhysicsHit> raycast(Vec2 from, Vec2 delta,
+                                                    const PhysicsFilter& filter = {}) const;
+    /// Adds every entity that the ray meets to `out`, the nearest first; a chain once for each of its lines.
+    void raycastAll(Vec2 from, Vec2 delta, std::vector<PhysicsHit>& out,
+                    const PhysicsFilter& filter = {}) const;
+    /// The first entity that `shape`, placed at `position`, meets on its way by `delta`; at a distance of 0
+    /// one that it overlaps from the start.
+    [[nodiscard]] std::optional<PhysicsHit> shapeCast(const physics::ConvexShape& shape, Vec2 position,
+                                                      Vec2 delta, const PhysicsFilter& filter = {}) const;
+    /// Adds the entities that `shape`, placed at `position`, overlaps to `out`, each once and in the order of
+    /// their ids: an explosion, or with a circle of radius 0 what is under the mouse.
+    void overlap(const physics::ConvexShape& shape, Vec2 position, std::vector<ecs::Entity>& out,
+                 const PhysicsFilter& filter = {}) const;
+
     /// Removes every body, without CollisionEnded for what touched, and keeps the gravity: Scene::reset()
     /// calls it. The next fixed step makes the bodies of the components again.
     void clear();
@@ -171,6 +212,9 @@ private:
     friend void physicsSystem(ecs::SystemContext& context);
 
     struct State;
+
+    [[nodiscard]] physics::QueryFilter filterOf(const PhysicsFilter& filter) const noexcept;
+
     std::unique_ptr<State> m_state;
 };
 
