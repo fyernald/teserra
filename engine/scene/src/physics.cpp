@@ -212,6 +212,22 @@ struct ShapeRecord {
     u64 seen = 0;
 };
 
+struct JointRecord {
+    physics::JointHandle joint; // null when the numbers make none
+    physics::JointDef def;
+    u64 seen = 0;
+};
+
+// The body that an entity is part of.
+struct Mount {
+    const BodyRecord* body = nullptr;
+    // The body is disabled, and what is on it with it.
+    bool disabled = false;
+    // The entity in the space of the body, and how it is turned there.
+    Placement placement;
+    Rotation turn{};
+};
+
 // Two entities whose colliders touch, as their numbers, the lower one first.
 struct Pair {
     u64 a = 0;
@@ -253,6 +269,7 @@ struct PhysicsWorld2D::State {
     bool failed = false;                     // the solver has no room for another world
     ecs::ComponentPool<BodyRecord> bodies;
     ecs::ComponentPool<ShapeRecord> shapes;
+    ecs::ComponentPool<JointRecord> joints;
     u64 step = 0;
 
     // A body that moved and has a parent, written after the bodies above it.
@@ -273,8 +290,11 @@ struct PhysicsWorld2D::State {
     void clear();
     void syncBody(ecs::SystemContext& context, ecs::Entity entity, const Transform& transform,
                   const RigidBody2D* rigid);
+    // Up to the nearest body of this step: of a RigidBody2D, or with `orGround` also of a Collider2D alone.
+    Mount mountOf(ecs::SystemContext& context, ecs::Entity entity, bool orGround);
     void syncShape(ecs::SystemContext& context, ecs::Entity entity, const Collider2D& collider);
-    // Removes the bodies and shapes of the entities for which `gone(entity, seen)` is true.
+    void syncJoint(ecs::SystemContext& context, ecs::Entity entity, const Joint2D& joint);
+    // Removes the bodies, shapes and joints of the entities for which `gone(entity, seen)` is true.
     template <typename Predicate>
     void removeIf(Predicate&& gone);
     void sync(ecs::SystemContext& context);
@@ -282,6 +302,7 @@ struct PhysicsWorld2D::State {
     void writeMoves(ecs::SystemContext& context);
     void sendTouches(ecs::SystemContext& context);
     void sendHits(ecs::SystemContext& context);
+    void sendBroken(ecs::SystemContext& context);
 };
 
 namespace {
@@ -321,6 +342,9 @@ Rotation throughParent(const Placement& parent, Rotation local) noexcept {
 } // namespace
 
 void PhysicsWorld2D::State::clear() {
+    for (usize index = joints.size(); index-- > 0;) {
+        joints.remove(joints.entities()[index]);
+    }
     for (usize index = shapes.size(); index-- > 0;) {
         shapes.remove(shapes.entities()[index]);
     }
@@ -395,38 +419,56 @@ void PhysicsWorld2D::State::syncBody(ecs::SystemContext& context, ecs::Entity en
     record->seen = step;
 }
 
-void PhysicsWorld2D::State::syncShape(ecs::SystemContext& context, ecs::Entity entity,
-                                      const Collider2D& collider) {
-    // Up to the entity whose body it belongs to, with the way there as its place on the body.
-    Placement placement;
-    const BodyRecord* owner = nullptr;
+Mount PhysicsWorld2D::State::mountOf(ecs::SystemContext& context, ecs::Entity entity, bool orGround) {
+    // With the way there as its place on the body.
+    Mount mount;
     ecs::Entity at = entity;
     for (u32 depth = 0; depth < kMaxHierarchyDepth; ++depth) {
-        if (context.has<RigidBody2D>(at)) {
-            owner = bodies.tryGet(at);
-            if (owner == nullptr || owner->seen != step) {
-                return; // the body is disabled, and its shapes with it
+        const bool rigid = context.has<RigidBody2D>(at);
+        if (rigid || orGround) {
+            const BodyRecord* body = bodies.tryGet(at);
+            if (body != nullptr && body->seen == step) {
+                mount.body = body;
+                mount.placement = body->scale * mount.placement;
+                mount.turn = determinant(body->scale) < 0.0F ? inverse(mount.turn) : mount.turn;
+                break;
             }
-            break;
+            if (rigid) {
+                mount.disabled = true;
+                break;
+            }
         }
         const Parent* link = context.tryGet<const Parent>(at);
         if (link == nullptr) {
             break;
         }
         if (const Transform* transform = context.tryGet<const Transform>(at)) {
-            placement = placementOf(*transform) * placement;
+            const Placement local = placementOf(*transform);
+            mount.placement = local * mount.placement;
+            mount.turn = rotationOf(transform->rotation) *
+                         (determinant(local) < 0.0F ? inverse(mount.turn) : mount.turn);
         }
         at = link->entity;
     }
+    return mount;
+}
+
+void PhysicsWorld2D::State::syncShape(ecs::SystemContext& context, ecs::Entity entity,
+                                      const Collider2D& collider) {
+    const Mount mount = mountOf(context, entity, false);
+    if (mount.disabled) {
+        return;
+    }
+    Placement placement = mount.placement;
+    const BodyRecord* owner = mount.body;
     if (owner == nullptr) {
         syncBody(context, entity, *context.tryGet<const Transform>(entity), nullptr);
         owner = bodies.tryGet(entity);
         if (owner == nullptr || owner->seen != step) {
             return; // an ancestor is gone
         }
-        placement = {};
+        placement = owner->scale;
     }
-    placement = owner->scale * placement;
 
     ShapeRecord* record = shapes.tryGet(entity);
     if (record != nullptr && record->body == owner->body && record->collider == collider &&
@@ -452,8 +494,78 @@ void PhysicsWorld2D::State::syncShape(ecs::SystemContext& context, ecs::Entity e
     }
 }
 
+void PhysicsWorld2D::State::syncJoint(ecs::SystemContext& context, ecs::Entity entity, const Joint2D& joint) {
+    const bool mouse = joint.type == physics::JointType::Mouse;
+    if (joint.broken || (!mouse && !joint.other.isNull() && !context.isAlive(joint.other))) {
+        return;
+    }
+    const Mount held = mountOf(context, entity, true);
+    const Mount other = mouse || joint.other.isNull() ? Mount{} : mountOf(context, joint.other, true);
+    if (held.body == nullptr || (other.body == nullptr && !mouse && !joint.other.isNull())) {
+        return; // until both have a body
+    }
+    const physics::JointDef def{
+        .type = joint.type,
+        .a = other.body != nullptr ? other.body->body : BodyHandle{},
+        .b = held.body->body,
+        .anchorA = place(other.placement, joint.otherAnchor),
+        .anchorB = place(held.placement, joint.anchor),
+        .axis = turn(other.placement, joint.axis),
+        .angle = joint.angle + other.turn.angle() - held.turn.angle(),
+        .length = joint.length,
+        .limited = joint.limited,
+        .lower = joint.lower,
+        .upper = joint.upper,
+        .motor = joint.motor,
+        .motorSpeed = joint.motorSpeed,
+        .motorForce = joint.motorForce,
+        .spring = joint.spring,
+        .damping = joint.damping,
+        .breakForce = joint.breakForce,
+        .breakTorque = joint.breakTorque,
+        .collide = joint.collide,
+        .user = toUser(entity),
+    };
+    JointRecord* record = joints.tryGet(entity);
+    if (record != nullptr && record->def == def) {
+        record->seen = step;
+        return;
+    }
+    if (record == nullptr) {
+        record = &joints.add(entity);
+    } else if (world->contains(record->joint)) {
+        const bool same = record->def.type == def.type && record->def.a == def.a && record->def.b == def.b;
+        if (same && world->setJoint(record->joint, def)) {
+            record->def = def;
+            record->seen = step;
+            return;
+        }
+        world->removeJoint(record->joint);
+    }
+    const Result<physics::JointHandle> made =
+        mouse || !joint.other.isNull()
+            ? world->addJoint(def)
+            : fail(ErrorCode::InvalidArgument, Module::Scene, "it has no other entity");
+    *record = {.joint = made ? *made : physics::JointHandle{}, .def = def, .seen = step};
+    if (!made) {
+        // Once, like a bad shape.
+        TESERRA_LOG_WARN(LogCategory::Scene, "The Joint2D of entity {} holds nothing: {}", entity,
+                         made.error());
+    }
+}
+
 template <typename Predicate>
 void PhysicsWorld2D::State::removeIf(Predicate&& gone) {
+    for (usize index = joints.size(); index-- > 0;) {
+        const ecs::Entity entity = joints.entities()[index];
+        const JointRecord& record = joints.components()[index];
+        if (gone(entity, record.seen)) {
+            if (world->contains(record.joint)) {
+                world->removeJoint(record.joint);
+            }
+            joints.remove(entity);
+        }
+    }
     for (usize index = shapes.size(); index-- > 0;) {
         const ecs::Entity entity = shapes.entities()[index];
         const ShapeRecord& record = shapes.components()[index];
@@ -484,6 +596,9 @@ void PhysicsWorld2D::State::sync(ecs::SystemContext& context) {
     }
     for (const auto& [entity, transform, collider] : context.view<const Transform, const Collider2D>()) {
         syncShape(context, entity, collider);
+    }
+    for (const auto& [entity, joint] : context.view<const Joint2D>()) {
+        syncJoint(context, entity, joint);
     }
     // Then what is disabled or lost its components.
     for (usize index = 0; index < bodies.size(); ++index) {
@@ -634,6 +749,17 @@ void PhysicsWorld2D::State::sendHits(ecs::SystemContext& context) {
     }
 }
 
+void PhysicsWorld2D::State::sendBroken(ecs::SystemContext& context) {
+    for (const physics::JointBreak& broken : world->broken()) {
+        const ecs::Entity entity = toEntity(broken.user);
+        Joint2D& joint = *context.tryGet<Joint2D>(entity);
+        joint.broken = true;
+        context.sendEvent(JointBroken{
+            .entity = entity, .other = joint.other, .force = broken.force, .torque = broken.torque});
+        joints.remove(entity);
+    }
+}
+
 namespace {
 
 PhysicsHit hitOf(const physics::CastHit& hit) noexcept {
@@ -773,6 +899,7 @@ void physicsSystem(ecs::SystemContext& context) {
     state.writeMoves(context);
     state.sendTouches(context);
     state.sendHits(context);
+    state.sendBroken(context);
 }
 
 } // namespace teserra::scene

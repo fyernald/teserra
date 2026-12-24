@@ -804,3 +804,233 @@ TEST_CASE("World2D: queries run on many threads at once", "[physics]") {
         CHECK(distances[index] == distanceAt(index));
     }
 }
+
+namespace {
+
+JointHandle join(World2D& world, const JointDef& def) {
+    const Result<JointHandle> joint = world.addJoint(def);
+    REQUIRE(joint.has_value());
+    return *joint;
+}
+
+f32 distance(Vec2 a, Vec2 b) {
+    return std::hypot(a.x - b.x, a.y - b.y);
+}
+
+} // namespace
+
+TEST_CASE("World2D: a rod keeps its length, a rope only stops at it", "[physics][joints]") {
+    World2D world = makeWorld();
+    const BodyHandle rod = addBox(world, {2.0F, 0.0F});
+    join(world, {.b = rod, .length = 2.0F});
+    const BodyHandle rope = addBox(world, {10.0F, 0.0F});
+    join(world, {.b = rope, .anchorA = {10.0F, 0.5F}, .limited = true, .upper = 3.0F});
+    f32 lowest = 0.0F;
+    for (int step = 0; step < 240; ++step) {
+        world.step(kStep);
+        CHECK_THAT(distance(world.position(rod), {0.0F, 0.0F}), WithinAbs(2.0, 0.02));
+        lowest = std::min(lowest, world.position(rod).y);
+    }
+    CHECK(lowest < -1.9F); // it swings
+    CHECK_THAT(world.position(rope).y, WithinAbs(-2.5, 0.02));
+    CHECK(world.stats().bodies == 2); // what holds them in the world is not one of the caller's
+}
+
+TEST_CASE("World2D: a spring gives way and comes back", "[physics][joints]") {
+    World2D world = makeWorld({.gravity = {0.0F, 0.0F}});
+    const BodyHandle box = addBox(world, {4.0F, 0.0F});
+    join(world, {.b = box, .length = 2.0F, .spring = 2.0F, .damping = 0.2F});
+    f32 nearest = 4.0F;
+    for (int step = 0; step < 300; ++step) {
+        world.step(kStep);
+        nearest = std::min(nearest, world.position(box).x);
+    }
+    CHECK(nearest < 1.5F); // past its length
+    CHECK_THAT(world.position(box).x, WithinAbs(2.0, 0.02));
+}
+
+TEST_CASE("World2D: a hinge holds a point, within its limits and with its motor", "[physics][joints]") {
+    World2D world = makeWorld();
+    const JointDef hinge{.type = JointType::Revolute, .anchorB = {-1.0F, 0.0F}};
+    JointDef limited = hinge;
+    limited.b = addBox(world, {1.0F, 0.0F});
+    limited.limited = true;
+    limited.lower = -0.5F;
+    join(world, limited);
+    steps(world, 240);
+    CHECK_THAT(world.rotation(limited.b).angle(), WithinAbs(-0.5, 0.02));
+    CHECK_THAT(distance(world.position(limited.b), {0.0F, 0.0F}), WithinAbs(1.0, 0.02));
+
+    JointDef driven = hinge;
+    driven.b = addBox(world, {21.0F, 0.0F});
+    driven.anchorA = {20.0F, 0.0F};
+    driven.motor = true;
+    driven.motorSpeed = 2.0F;
+    const JointHandle joint = join(world, driven);
+    steps(world, 60);
+    CHECK_THAT(world.angularVelocity(driven.b), WithinAbs(2.0, 0.02));
+    driven.motorSpeed = -3.0F;
+    REQUIRE(world.setJoint(joint, driven).has_value());
+    steps(world, 60);
+    CHECK_THAT(world.angularVelocity(driven.b), WithinAbs(-3.0, 0.02));
+}
+
+TEST_CASE("World2D: a slider moves along its axis only", "[physics][joints]") {
+    World2D world = makeWorld();
+    JointDef lift{.type = JointType::Prismatic,
+                  .b = addBox(world, {0.0F, 0.0F}),
+                  .axis = {0.0F, 2.0F}, // of any length
+                  .limited = true,
+                  .lower = -1.0F,
+                  .upper = 3.0F};
+    const JointHandle joint = join(world, lift);
+    world.applyImpulse(lift.b, {3.0F, 0.0F}, {0.0F, 0.5F});
+    steps(world, 120);
+    CHECK_THAT(world.position(lift.b).x, WithinAbs(0.0, 0.01));
+    CHECK_THAT(world.position(lift.b).y, WithinAbs(-1.0, 0.02));
+    CHECK_THAT(world.rotation(lift.b).angle(), WithinAbs(0.0, 0.01));
+
+    lift.motor = true;
+    lift.motorSpeed = 1.0F;
+    REQUIRE(world.setJoint(joint, lift).has_value());
+    steps(world, 60);
+    CHECK_THAT(world.linearVelocity(lift.b).y, WithinAbs(1.0, 0.02));
+    steps(world, 240);
+    CHECK_THAT(world.position(lift.b).y, WithinAbs(3.0, 0.02));
+}
+
+TEST_CASE("World2D: a weld holds bodies together, a wheel rolls on its spring", "[physics][joints]") {
+    World2D world = makeWorld();
+    addFloor(world);
+    const BodyHandle wall =
+        world.createBody({.settings = {.type = BodyType::Static}, .position = {0.0F, 5.0F}});
+    const BodyHandle shelf = addBox(world, {1.0F, 5.0F});
+    join(world, {.type = JointType::Weld, .a = wall, .b = shelf, .anchorA = {1.0F, 0.0F}});
+    steps(world, 120);
+    CHECK_THAT(world.position(shelf).y, WithinAbs(5.0, 0.02));
+    CHECK_THAT(world.rotation(shelf).angle(), WithinAbs(0.0, 0.02));
+
+    const BodyHandle car = world.createBody({.position = {10.0F, 1.2F}});
+    shape(world, car, Box{.size = {3.0F, 0.5F}});
+    for (const f32 x : {-1.0F, 1.0F}) {
+        const BodyHandle wheel = world.createBody({.position = {10.0F + x, 0.5F}});
+        shape(world, wheel, Circle{.radius = 0.5F}, {.friction = 1.0F});
+        join(world, {.type = JointType::Wheel,
+                     .a = car,
+                     .b = wheel,
+                     .anchorA = {x, -0.7F},
+                     .motor = true,
+                     .motorSpeed = -4.0F,
+                     .spring = 4.0F});
+    }
+    steps(world, 180);
+    CHECK(world.position(car).x > 12.0F);
+    CHECK_THAT(world.linearVelocity(car).x, WithinAbs(2.0, 0.1)); // 4 radians a second on half a meter
+    CHECK_THAT(world.position(car).y, WithinAbs(1.2, 0.15));
+}
+
+TEST_CASE("World2D: a mouse joint drags a point of a body", "[physics][joints]") {
+    World2D world = makeWorld();
+    addFloor(world);
+    JointDef drag{.type = JointType::Mouse,
+                  .b = addBox(world, {0.0F, 0.5F}),
+                  .anchorA = {2.0F, 3.0F},
+                  .anchorB = {0.0F, 0.5F},
+                  .motorForce = 500.0F,
+                  .damping = 1.0F};
+    steps(world, 200);
+    REQUIRE_FALSE(world.isAwake(drag.b));
+    const JointHandle joint = join(world, drag);
+    // How far the point it is held at is from where it is pulled.
+    const auto away = [&] {
+        const Rotation turn = world.rotation(drag.b);
+        return distance(world.position(drag.b) + Vec2{-turn.sin, turn.cos} * 0.5F, drag.anchorA);
+    };
+    CHECK(away() > 2.0F);
+    steps(world, 180);
+    CHECK_THAT(away(), WithinAbs(0.0, 0.1));
+    drag.anchorA = {-2.0F, 3.0F};
+    REQUIRE(world.setJoint(joint, drag).has_value());
+    steps(world, 180);
+    CHECK_THAT(away(), WithinAbs(0.0, 0.1));
+    world.removeJoint(joint);
+    CHECK_FALSE(world.contains(joint));
+    steps(world, 300);
+    CHECK_THAT(world.position(drag.b).y, WithinAbs(0.5, 0.02));
+}
+
+TEST_CASE("World2D: a body at rest wakes for a new shape", "[physics][joints]") {
+    World2D world = makeWorld();
+    const BodyHandle box = addBox(world, {0.0F, -1.0F});
+    join(world, {.b = box, .breakForce = 50.0F});
+    steps(world, 120);
+    REQUIRE_FALSE(world.isAwake(box));
+    const ShapeHandle added = shape(world, box, Box{}, {.density = 10.0F});
+    CHECK(world.isAwake(box));
+    world.step(kStep);
+    CHECK(world.broken().size() == 1); // 108 newtons
+    steps(world, 1);
+    world.setAwake(box, false);
+    world.removeShape(added);
+    CHECK(world.isAwake(box));
+}
+
+TEST_CASE("World2D: a joint breaks under too much force and goes with its body", "[physics][joints]") {
+    World2D world = makeWorld();
+    // Boxes of 1 kilogram: 9.81 newtons hang on each.
+    const BodyHandle light = addBox(world, {0.0F, -1.0F});
+    const BodyHandle heavy = addBox(world, {5.0F, -1.0F});
+    const JointHandle holds = join(world, {.b = light, .breakForce = 15.0F, .user = 1});
+    JointDef weak{.b = heavy, .anchorA = {5.0F, 0.0F}, .breakForce = 15.0F, .user = 2};
+    const JointHandle breaks = join(world, weak);
+    steps(world, 60);
+    CHECK(world.contains(holds));
+    CHECK(world.contains(breaks));
+    weak.breakForce = 5.0F;
+    REQUIRE(world.setJoint(breaks, weak).has_value());
+    world.step(kStep);
+    REQUIRE(world.broken().size() == 1);
+    CHECK(world.broken()[0].user == 2);
+    CHECK_THAT(world.broken()[0].force, WithinAbs(9.81, 0.5));
+    CHECK_FALSE(world.contains(breaks));
+    steps(world, 30);
+    CHECK(world.broken().empty());
+    CHECK(world.position(heavy).y < -1.5F);
+    CHECK_THAT(world.position(light).y, WithinAbs(-1.0, 0.02));
+
+    const JointHandle bent = join(world, {.type = JointType::Weld,
+                                          .b = heavy,
+                                          .anchorA = world.position(heavy) - Vec2{3.0F, 0.0F},
+                                          .anchorB = {-3.0F, 0.0F},
+                                          .breakTorque = 10.0F});
+    steps(world, 10);
+    CHECK_FALSE(world.contains(bent)); // 9.81 newtons on 3 meters
+
+    world.destroyBody(light);
+    CHECK_FALSE(world.contains(holds));
+    steps(world, 2);
+    CHECK(world.broken().empty());
+}
+
+TEST_CASE("World2D: joints with bad numbers are refused", "[physics][joints]") {
+    World2D world = makeWorld();
+    const BodyHandle a = addBox(world, {0.0F, 0.0F});
+    const BodyHandle b = addBox(world, {2.0F, 0.0F});
+    const auto refused = [&](const JointDef& def) { return !world.addJoint(def).has_value(); };
+    CHECK(refused({.a = a}));
+    CHECK(refused({.a = a, .b = a}));
+    CHECK(refused({.type = JointType::Mouse, .a = a, .b = b}));
+    CHECK(refused({.a = a, .b = b, .length = -1.0F}));
+    CHECK(refused({.a = a, .b = b, .anchorA = {std::numeric_limits<f32>::quiet_NaN(), 0.0F}}));
+    CHECK(refused({.a = a, .b = b, .limited = true, .lower = 2.0F, .upper = 1.0F}));
+    CHECK(refused({.type = JointType::Wheel, .a = a, .b = b, .axis = {0.0F, 0.0F}}));
+
+    const JointHandle joint = join(world, {.a = a, .b = b, .length = 2.0F});
+    CHECK_FALSE(world.setJoint(joint, {.a = a, .b = b, .spring = -1.0F}).has_value());
+    CHECK(world.contains(joint));
+    // Joined bodies pass through each other unless told otherwise.
+    const BodyHandle c = addBox(world, {0.5F, 0.0F});
+    join(world, {.type = JointType::Weld, .a = a, .b = c, .anchorA = {0.5F, 0.0F}});
+    steps(world, 30);
+    CHECK_THAT(distance(world.position(a), world.position(c)), WithinAbs(0.5, 0.02));
+}

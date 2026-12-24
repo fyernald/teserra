@@ -27,6 +27,7 @@ struct SceneCodec<Collider2D> {
 void registerPhysicsSceneComponents(SceneSchema& schema) {
     schema.add<RigidBody2D>();
     schema.add<Collider2D>();
+    schema.add<Joint2D>();
 }
 
 } // namespace teserra::scene

@@ -215,6 +215,89 @@ struct ShapeHit {
     f32 speed = 0.0F;
 };
 
+/// A joint between two bodies of a World2D.
+struct JointHandle {
+    /// The handle's bits; 0 for no joint.
+    u64 value = 0;
+
+    /// Whether it names no joint.
+    [[nodiscard]] constexpr bool isNull() const noexcept { return value == 0; }
+    /// Whether both name the same joint.
+    friend constexpr bool operator==(const JointHandle&, const JointHandle&) = default;
+};
+
+/// What a joint holds and what it lets move.
+enum class JointType : u8 {
+    Distance,  ///< Keeps two points apart by a length: a rod, with limits a rope, with a spring a spring.
+    Revolute,  ///< Holds two points together and lets the bodies turn: a hinge.
+    Prismatic, ///< Lets the body move along an axis and not turn: a slider, a lift.
+    Weld,      ///< Holds the bodies together as they are.
+    Wheel,     ///< Lets the body turn, and move along an axis with a spring: a wheel on its suspension.
+    Mouse,     ///< Pulls a point of the body to a point of the world, softly: dragging.
+};
+
+/// A joint to create, or new numbers for one. What a member means depends on the type: lengths and forces for
+/// a Distance and a Prismatic joint are angles and torques for a Revolute one.
+struct JointDef {
+    /// What it holds and what it lets move.
+    JointType type = JointType::Distance;
+    /// The body it is measured from. Null for the world itself, which a Mouse joint needs.
+    BodyHandle a{};
+    /// The body it holds.
+    BodyHandle b{};
+    /// Where it holds `a`, in the space of that body: in the world for a null one.
+    Vec2 anchorA{0.0F};
+    /// Where it holds `b`, in the space of that body.
+    Vec2 anchorB{0.0F};
+    /// The way a Prismatic and a Wheel joint let `b` move, in the space of `a`; of any length but 0.
+    Vec2 axis{0.0F, 1.0F};
+    /// The angle of `b` from `a` that counts as 0 for a Revolute, Prismatic or Weld joint, in radians.
+    f32 angle = 0.0F;
+    /// The length of a Distance joint.
+    f32 length = 1.0F;
+    /// Whether `lower` and `upper` apply. Not for Weld and Mouse.
+    bool limited = false;
+    /// The least length of a Distance joint, the least angle of a Revolute one (not under -0.99 pi) or how
+    /// far a Prismatic or a Wheel joint lets `b` move against `axis` (as a negative number).
+    f32 lower = 0.0F;
+    /// The most of the same.
+    f32 upper = 0.0F;
+    /// Whether it drives `b` at `motorSpeed`. Not for Weld and Mouse.
+    bool motor = false;
+    /// In meters per second along the joint, or in radians per second for a Revolute and a Wheel joint.
+    f32 motorSpeed = 0.0F;
+    /// The most force of the motor, in newtons, or its torque in newton meters; for a Mouse joint the most
+    /// force it pulls with.
+    f32 motorForce = 100.0F;
+    /// How stiff the spring is, as how often it would swing in a second. 0 is none: a Distance and a Weld
+    /// joint are rigid then, and a Distance joint with limits is free between them. The spring of the others
+    /// pulls back to 0. A Mouse joint, which is always soft, takes 5 for 0.
+    f32 spring = 0.0F;
+    /// How fast the spring stops swinging: 0 never, 1 without swinging over.
+    f32 damping = 0.7F;
+    /// The force that breaks it, in newtons; 0 for none.
+    f32 breakForce = 0.0F;
+    /// The torque that breaks it, in newton meters; 0 for none.
+    f32 breakTorque = 0.0F;
+    /// Whether the two bodies collide with each other.
+    bool collide = false;
+    /// The caller's own number for it, given back in JointBreak.
+    u64 user = 0;
+
+    /// Whether every member is equal.
+    friend bool operator==(const JointDef&, const JointDef&) = default;
+};
+
+/// A joint that the last step broke. It is gone.
+struct JointBreak {
+    /// Its JointDef::user.
+    u64 user = 0;
+    /// The force on it, in newtons.
+    f32 force = 0.0F;
+    /// The torque on it, in newton meters.
+    f32 torque = 0.0F;
+};
+
 /// A body that the last step moved.
 struct BodyMove {
     /// The body.
@@ -325,6 +408,8 @@ public:
     /// The pairs that stopped touching since the step before the last one, also because a shape or its body
     /// was removed; listed as in begun().
     [[nodiscard]] std::span<const ShapeContact> ended() const noexcept { return m_ended; }
+    /// The joints that the last step broke (JointDef::breakForce), in the order of their making.
+    [[nodiscard]] std::span<const JointBreak> broken() const noexcept { return m_broken; }
     /// The hard hits of the last step, of the shapes that ask for them (ShapeDef::reportHits).
     [[nodiscard]] std::span<const ShapeHit> hits() const noexcept { return m_hits; }
 
@@ -337,19 +422,33 @@ public:
 
     /// A new body, without a shape.
     [[nodiscard]] BodyHandle createBody(const BodyDef& def);
-    /// Removes a body and its shapes, and wakes what rested on it.
+    /// Removes a body with its shapes and joints, and wakes what rested on it.
     void destroyBody(BodyHandle body);
     /// Whether `body` is a live body of this world. Any handle may be asked for.
     [[nodiscard]] bool contains(BodyHandle body) const noexcept;
 
-    /// Gives `body` a shape. Fails for a shape that is smaller than kMinShapeSize, has no area, too few or
-    /// too many points or a number that is not finite, for a negative density, friction or restitution, and
-    /// for a chain on a dynamic body.
+    /// Gives `body` a shape, and wakes it. Fails for a shape that is smaller than kMinShapeSize, has no area,
+    /// too few or too many points or a number that is not finite, for a negative density, friction or
+    /// restitution, and for a chain on a dynamic body.
     [[nodiscard]] Result<ShapeHandle> addShape(BodyHandle body, const Shape& shape, const ShapeDef& def = {});
-    /// Takes a shape away from its body.
+    /// Takes a shape away from its body, and wakes it.
     void removeShape(ShapeHandle shape);
     /// Whether `shape` is a live shape of this world. Any handle may be asked for.
     [[nodiscard]] bool contains(ShapeHandle shape) const noexcept;
+
+    /// Joins two bodies, and wakes them. Fails without a second body, for a body with itself, a Mouse joint
+    /// with a first one, and for numbers that are not finite, negative where they cannot be, limits in the
+    /// wrong order or an axis of length 0.
+    [[nodiscard]] Result<JointHandle> addJoint(const JointDef& def);
+    /// Gives a joint new numbers and wakes its bodies, without a jerk: a motor that speeds up, the point a
+    /// Mouse joint pulls to. The type and the bodies must be those it was made with (asserted). Fails like
+    /// addJoint(), and changes nothing then.
+    [[nodiscard]] Result<void> setJoint(JointHandle joint, const JointDef& def);
+    /// Takes a joint away, and wakes its bodies.
+    void removeJoint(JointHandle joint);
+    /// Whether `joint` is a live joint of this world: false once it broke or one of its bodies was destroyed.
+    /// Any handle may be asked for.
+    [[nodiscard]] bool contains(JointHandle joint) const noexcept;
 
     /// The number its BodyDef gave the body.
     [[nodiscard]] u64 user(BodyHandle body) const noexcept;
@@ -419,11 +518,19 @@ private:
         u64 user = 0;
     };
 
+    // A joint that a step can break.
+    struct Breakable {
+        JointHandle joint{};
+        f32 force = 0.0F;
+        f32 torque = 0.0F;
+    };
+
     World2D(u32 world, u32 subSteps, std::unique_ptr<Tasks> tasks) noexcept;
 
     // Notes the numbers of the shapes of `body` before they go.
     void noteRemoved(BodyHandle body);
     void readContacts();
+    void breakJoints();
 
     u32 m_world = 0; // the solver's id; 0 after a move
     u32 m_subSteps = 4;
@@ -433,6 +540,9 @@ private:
     std::vector<ShapeContact> m_ended;
     std::vector<ShapeHit> m_hits;
     std::vector<RemovedShape> m_removed;
+    std::vector<Breakable> m_breakable;
+    std::vector<JointBreak> m_broken;
+    BodyHandle m_ground{}; // what joints with the world hold on to; null until there is one
 };
 
 } // namespace teserra::physics
