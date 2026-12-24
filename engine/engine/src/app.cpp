@@ -408,8 +408,11 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
         }
     }
 
+    // mountAssets() made the table.
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
+    const assets::MountTable& mounts = *m_mounts;
     m_assets.emplace(
-        assets::AssetRegistryConfig{.mounts = &*m_mounts, .loadingThread = m_config.workerThreads != 0U});
+        assets::AssetRegistryConfig{.mounts = &mounts, .loadingThread = m_config.workerThreads != 0U});
     assets::AssetRegistry& registry = *m_assets; // checked right after emplace(), unlike after a TESERRA_TRY
     registry.registerLoader<assets::ImageData>(std::make_unique<assets::ImageLoader>());
     registry.registerLoader<assets::TiledMap>(std::make_unique<assets::TiledMapLoader>());
