@@ -14,6 +14,7 @@ teserra_add_module(debug_ui LAYER 6
         include/teserra/debug_ui/input_window.hpp
         include/teserra/debug_ui/jobs_window.hpp
         include/teserra/debug_ui/log_console.hpp
+        include/teserra/debug_ui/physics_window.hpp
         include/teserra/debug_ui/profiler_window.hpp
         include/teserra/debug_ui/services_window.hpp
         include/teserra/debug_ui/state_machine_window.hpp
@@ -31,6 +32,7 @@ teserra_add_module(debug_ui LAYER 6
         src/input_window.cpp
         src/jobs_window.cpp
         src/log_console.cpp
+        src/physics_window.cpp
         src/profiler_window.cpp
         src/services_window.cpp
         src/state_machine_window.cpp

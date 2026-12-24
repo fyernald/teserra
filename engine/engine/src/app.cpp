@@ -461,6 +461,7 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
         m_debugUi->addWindow(
             "UI contrast", [this] { m_uiContrastWindow.draw(m_scenes, &m_entityInspector); },
             /*open=*/false);
+        m_debugUi->addWindow("Physics", [this] { m_physicsWindow.draw(m_scenes); }, /*open=*/false);
         m_debugUi->addWindow("Input", [this] { m_inputWindow.draw(m_actions); }, /*open=*/false);
         m_debugUi->addWindow(
             "Services", [this] { m_servicesWindow.draw(m_services, m_achievements); }, /*open=*/false);

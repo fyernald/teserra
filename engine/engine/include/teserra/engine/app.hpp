@@ -56,6 +56,7 @@
 #include <teserra/debug_ui/input_window.hpp>
 #include <teserra/debug_ui/jobs_window.hpp>
 #include <teserra/debug_ui/log_console.hpp>
+#include <teserra/debug_ui/physics_window.hpp>
 #include <teserra/debug_ui/profiler_window.hpp>
 #include <teserra/debug_ui/services_window.hpp>
 #include <teserra/debug_ui/state_machine_window.hpp>
@@ -892,6 +893,7 @@ private:
     debugui::ConsoleWindow m_consoleWindow;
     debugui::ProfilerWindow m_profilerWindow;
     debugui::StateMachineWindow m_stateMachineWindow;
+    debugui::PhysicsWindow m_physicsWindow;
     debugui::AudioWindow m_audioWindow;
     debugui::BehaviorTreeWindow m_behaviorTreeWindow;
     debugui::UiContrastWindow m_uiContrastWindow;

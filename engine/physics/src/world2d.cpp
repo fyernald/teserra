@@ -637,6 +637,7 @@ World2D::World2D(World2D&& other) noexcept
       m_removed(std::move(other.m_removed)),
       m_breakable(std::move(other.m_breakable)),
       m_broken(std::move(other.m_broken)),
+      m_debugLines(std::move(other.m_debugLines)),
       m_ground(other.m_ground) {
 }
 
@@ -652,6 +653,7 @@ World2D& World2D::operator=(World2D&& other) noexcept {
     std::swap(m_removed, other.m_removed);
     std::swap(m_breakable, other.m_breakable);
     std::swap(m_broken, other.m_broken);
+    std::swap(m_debugLines, other.m_debugLines);
     std::swap(m_ground, other.m_ground);
     return *this;
 }
@@ -771,7 +773,9 @@ WorldStats World2D::stats() const noexcept {
     return {.bodies = static_cast<u32>(counters.bodyCount) - (m_ground.isNull() ? 0 : 1),
             .awakeBodies = static_cast<u32>(b2World_GetAwakeBodyCount(world)),
             .shapes = static_cast<u32>(counters.shapeCount),
-            .contacts = static_cast<u32>(counters.contactCount)};
+            .contacts = static_cast<u32>(counters.contactCount),
+            .joints = static_cast<u32>(counters.jointCount),
+            .stepMilliseconds = b2World_GetProfile(world).step};
 }
 
 BodyHandle World2D::createBody(const BodyDef& def) {

@@ -41,6 +41,7 @@
 #include <teserra/scene/collision_debug.hpp>
 #include <teserra/scene/parallax.hpp>
 #include <teserra/scene/particles.hpp>
+#include <teserra/scene/physics_debug.hpp>
 #include <teserra/scene/post_process.hpp>
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/shapes.hpp>
@@ -301,6 +302,11 @@ Scene::Scene(std::string name)
         .readsResource<CollisionState>()
         .writesResource<renderer::DebugDrawList>()
         .after(kCollisionSystemName);
+    m_world.insertResource<PhysicsDebug>();
+    m_schedule.add(ecs::Phase::PostUpdate, std::string(kPhysicsDebugSystemName), physicsDebugSystem)
+        .readsResource<PhysicsDebug>()
+        .writesResource<PhysicsWorld2D>()
+        .writesResource<renderer::DebugDrawList>();
     m_world.insertResource<AmbientLight>();
     m_world.insertResource<PostProcess>();
     m_world.insertResource<UiFocus>();

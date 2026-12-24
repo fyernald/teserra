@@ -12,6 +12,7 @@ teserra_add_test(debug_ui
         input_window_test.cpp
         jobs_window_test.cpp
         log_console_test.cpp
+        physics_window_test.cpp
         profiler_window_test.cpp
         services_window_test.cpp
         state_machine_window_test.cpp

@@ -383,6 +383,35 @@ struct WorldStats {
     u32 shapes = 0;
     /// The pairs of shapes that are close enough to be tested for contact.
     u32 contacts = 0;
+    /// Its joints.
+    u32 joints = 0;
+    /// How long the last step took, in milliseconds. Differs from run to run: not for what a game decides.
+    f32 stepMilliseconds = 0.0F;
+};
+
+/// What World2D::debugLines() draws.
+struct DebugLinesDef {
+    /// The outlines of the shapes: static bodies green, kinematic ones blue, dynamic ones pink and, asleep,
+    /// gray, sensors in the color of wheat, bullets turquoise.
+    bool shapes = true;
+    /// The points where shapes touch, and the normal there.
+    bool contacts = true;
+    /// The joints, with their limits.
+    bool joints = true;
+    /// The centers of mass of the dynamic bodies, with their x axis in red and their y axis in green.
+    bool massCenters = false;
+    /// The size of a point and of the axes, in meters.
+    f32 pointSize = 0.1F;
+};
+
+/// A line of World2D::debugLines().
+struct DebugLine {
+    /// Where it starts.
+    Vec2 from{0.0F};
+    /// Where it ends.
+    Vec2 to{0.0F};
+    /// Its color, linear.
+    Color color{};
 };
 
 /// A world of bodies. One thread uses it at a time, except for the queries (raycast() to overlap()), which
@@ -427,6 +456,9 @@ public:
     void setGravity(Vec2 gravity) noexcept;
     /// What the world holds now.
     [[nodiscard]] WorldStats stats() const noexcept;
+    /// The world as lines, for debug drawing: the bodies as the last step left them. Until the next call.
+    /// Costs nothing while it is not called, and allocates nothing once the list has grown.
+    [[nodiscard]] std::span<const DebugLine> debugLines(const DebugLinesDef& def = {});
 
     /// A new body, without a shape.
     [[nodiscard]] BodyHandle createBody(const BodyDef& def);
@@ -552,6 +584,7 @@ private:
     std::vector<RemovedShape> m_removed;
     std::vector<Breakable> m_breakable;
     std::vector<JointBreak> m_broken;
+    std::vector<DebugLine> m_debugLines;
     BodyHandle m_ground{}; // what joints with the world hold on to; null until there is one
 };
 
