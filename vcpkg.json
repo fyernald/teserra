@@ -6,6 +6,7 @@
   "homepage": "https://github.com/fyernald/teserra",
   "license": "MIT",
   "dependencies": [
+    "box2d",
     "glm",
     "spdlog",
     "tl-expected"
