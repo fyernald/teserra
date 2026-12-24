@@ -1,8 +1,9 @@
 // The scene file codecs of the animation components (#866): an AnimationPlayer saves the clip file it plays
-// by its asset path and its clock, an Animator the animator file by its asset path and its parameters. What
-// the systems make of them (the clip and the definition they read, the state, the fade) is not saved. State
-// machines (#606): a StateMachineSource saves its file by path, and a StateMachine the name of the state it
-// is in, which it enters again once it has the file's definition. Only in a build with the assets module.
+// by its asset path and its clock, an Animator the animator file by its asset path, the name of its state and
+// its parameters. What the systems make of them (the clip and the definition they read, the fade) is not
+// saved. State machines (#606): a StateMachineSource saves its file by path, and a StateMachine the name of
+// the state it is in, which it enters again once it has the file's definition. Only in a build with the
+// assets module.
 
 #include <teserra/scene/animator.hpp>
 #include <teserra/scene/property_animation.hpp>
@@ -12,6 +13,8 @@
 #include "scene_file_detail.hpp"
 #include "scene_file_members.hpp"
 
+#include <optional>
+#include <string>
 #include <string_view>
 
 namespace teserra::scene {
@@ -48,12 +51,17 @@ struct SceneCodec<AnimationPlayer> {
     }
 };
 
-// The animator file and the parameters the designer gave: each a boolean, an integer, a number or a string.
+// The animator file, the state it is in by name (entered again when the scene loads) and the parameters the
+// designer gave: each a boolean, an integer, a number or a string.
 template <>
 struct SceneCodec<Animator> {
     static void write(JsonWriter& json, const Animator& value, const Animator& /*defaults*/,
                       const SceneWriteContext& context) {
         putAsset(json, "source", value.source, context);
+        const std::string_view state = !value.stateName().empty() ? value.stateName() : value.resumeState;
+        if (!state.empty()) {
+            json.key("state").string(state);
+        }
         putVariables(json, "parameters", value.parameters);
     }
 
@@ -61,6 +69,14 @@ struct SceneCodec<Animator> {
                             const SceneReadContext& context) {
         if (member == "source") {
             return getAsset(value, target.source, context);
+        }
+        if (member == "state") {
+            const std::optional<std::string_view> state = value.asString();
+            if (!state || state->empty()) {
+                return SceneMember::Bad;
+            }
+            target.resumeState = std::string(*state);
+            return SceneMember::Read;
         }
         if (member == "parameters") {
             return result(getVariables(value, target.parameters));

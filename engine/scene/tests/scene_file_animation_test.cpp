@@ -1,17 +1,22 @@
 // Scene files with animation (#866): an AnimationPlayer saves the clip file it plays by path and its clock,
-// an Animator the animator file by path and its parameters; the clip and the definition they read and the
-// state are what the systems make and are not saved.
+// an Animator the animator file by path, its state by name and its parameters; the clip and the definition
+// they read are what the systems make and are not saved, and a loaded animator enters its saved state.
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/ecs/world.hpp>
 #include <teserra/scene/animator.hpp>
 #include <teserra/scene/property_animation.hpp>
+#include <teserra/scene/scene.hpp>
 #include <teserra/scene/scene_file.hpp>
+#include <teserra/test/log_capture.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
+#include <memory>
 #include <string>
+#include <utility>
 
 using namespace teserra;
 using namespace teserra::scene;
@@ -104,4 +109,58 @@ TEST_CASE("An animator parameter that is not a value is skipped and counted",
     const Result<SceneLoad> load = readScene(world, SceneSchema::builtIn(), text);
     REQUIRE(load.has_value());
     CHECK(load->skippedMembers == 1);
+}
+
+TEST_CASE("An animator saves the state it is in, and a loaded one enters that state",
+          "[scene][scene_file][animation]") {
+    const test::LogCapture logs; // the unknown state is a warning
+    auto def = std::make_shared<AnimatorDef>();
+    def->addState("idle", nullptr);
+    def->addState("run", nullptr);
+    ecs::World world;
+    const ecs::Entity hero = world.create();
+    Animator running{.def = def};
+    running.state = 1;
+    world.add<Animator>(hero, std::move(running));
+    const Result<std::string> saved = writeScene(world, SceneSchema::builtIn(), countingIds(nullptr));
+    REQUIRE(saved.has_value());
+    CHECK(saved->find(R"("state": "run")") != std::string::npos);
+
+    // Loaded, it waits for its definition (from code here) and enters run, not idle.
+    Scene level{"hero"};
+    const Result<SceneLoad> load = readScene(level.world(), SceneSchema::builtIn(), *saved);
+    REQUIRE(load.has_value());
+    CHECK(load->skippedMembers == 0);
+    const ecs::Entity back = load->entities[0];
+    CHECK(level.world().get<Animator>(back).resumeState == "run");
+    CHECK(level.world().get<Animator>(back).state == kAnyAnimatorState);
+
+    // Saved again before it ran, it still names the state it waits for.
+    const Result<std::string> again = writeScene(level.world(), SceneSchema::builtIn(), countingIds(nullptr));
+    REQUIRE(again.has_value());
+    CHECK(again->find(R"("state": "run")") != std::string::npos);
+
+    level.world().get<Animator>(back).def = def;
+    level.add<AnimationPlayer>(back);
+    level.run(ecs::Phase::Update);
+    CHECK(level.world().get<Animator>(back).stateName() == "run");
+    CHECK(level.world().get<Animator>(back).resumeState.empty());
+
+    // A state the definition lacks: the first one, with a warning.
+    const ecs::Entity other = level.spawn();
+    level.add<Animator>(other, Animator{.def = def, .resumeState = "fly"});
+    level.add<AnimationPlayer>(other);
+    level.run(ecs::Phase::Update);
+    CHECK(level.world().get<Animator>(other).stateName() == "idle");
+    CHECK(std::ranges::count_if(logs.records(), [](const test::CapturedLog& record) {
+              return record.level == LogLevel::Warn && record.message.find("'fly'") != std::string::npos;
+          }) == 1);
+
+    // A state that is not a name is skipped and counted.
+    ecs::World bad;
+    const Result<SceneLoad> wrong =
+        readScene(bad, SceneSchema::builtIn(),
+                  R"({"version": 1, "entities": [{"id": "1", "components": {"Animator": {"state": 1}}}]})");
+    REQUIRE(wrong.has_value());
+    CHECK(wrong->skippedMembers == 1);
 }
