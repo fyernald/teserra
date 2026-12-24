@@ -8,7 +8,9 @@
 //   paintTerrain(layer, grass, {4, 2});            // the cell and its neighbors take the right tiles
 //   eraseTerrain(layer, grass, {4, 2});            // and the neighbors close their edges again
 //
-// A cell belongs to a terrain when its tile is one of the terrain's tiles, so a layer holds no extra data.
+// A cell belongs to a terrain when its tile is one of the terrain's tiles, so a layer holds no extra data. A
+// corners terrain (ADR-0036) is painted on the corners of cells instead: each tile shows which of its four
+// corners are the terrain, and a corner is the terrain when a tile round it says so.
 
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
@@ -46,6 +48,18 @@ inline constexpr u8 kNorthWest = 1U << 7U;
 inline constexpr usize kEdgeTileCount = 16;
 /// The number of tiles of a blob terrain.
 inline constexpr usize kBlobTileCount = 47;
+/// The number of tiles of a corners terrain: every combination of the four corners, the first being none.
+inline constexpr usize kCornerTileCount = 16;
+
+/// What a terrain's tiles are chosen by.
+enum class TerrainKind : u8 {
+    /// The four sides of a cell (16 tiles).
+    Edges,
+    /// The eight neighbors of a cell, a corner counting only with both its sides (47 tiles).
+    Blob,
+    /// The four corners of a cell, which are painted themselves (16 tiles; a Tiled corner set).
+    Corners,
+};
 
 /// The tiles of an autotiling terrain, chosen by which neighbors of a cell are the same terrain.
 class Terrain {
@@ -56,17 +70,27 @@ public:
     /// 47 tiles, the blob set, in the order of their canonical masks from the smallest up (blobMasks()): the
     /// first is the lone cell, the last the one surrounded on all eight sides.
     [[nodiscard]] static Terrain blob(const std::array<TileId, kBlobTileCount>& tiles);
+    /// 16 tiles indexed by the corners that are the terrain: bit 0 top right, bit 1 bottom right, bit 2
+    /// bottom left, bit 3 top left (the order of a Tiled corner set), so 15 is a whole cell of it. The first,
+    /// with no corner, is usually kNoTile: a cell with no corner of the terrain is empty.
+    [[nodiscard]] static Terrain corners(const std::array<TileId, kCornerTileCount>& tiles);
 
     /// The tile for a mask of neighbors (for an edges terrain only the four side bits count; for a blob a
-    /// corner counts only when both its sides are set).
+    /// corner counts only when both its sides are set; for a corners terrain only the four corner bits count,
+    /// as the corners of the cell that are the terrain).
     [[nodiscard]] TileId tileFor(u8 neighbors) const noexcept;
-    /// Whether `tile` is one of this terrain's tiles.
+    /// Whether `tile` is one of this terrain's tiles. kNoTile never is.
     [[nodiscard]] bool contains(TileId tile) const noexcept;
-    /// Whether this is a blob terrain, not an edges one.
-    [[nodiscard]] bool isBlob() const noexcept { return m_blob; }
+    /// The corners of a corners terrain's `tile` that are the terrain, as the corner bits of `neighbor::`; 0
+    /// for a tile that is not one of its own, and for any tile of another kind of terrain.
+    [[nodiscard]] u8 cornersOf(TileId tile) const noexcept;
+    /// What the tiles are chosen by.
+    [[nodiscard]] TerrainKind kind() const noexcept { return m_kind; }
+    /// Whether this is a blob terrain.
+    [[nodiscard]] bool isBlob() const noexcept { return m_kind == TerrainKind::Blob; }
 
 private:
-    bool m_blob = false;
+    TerrainKind m_kind = TerrainKind::Edges;
     std::array<TileId, 256> m_byMask{};
     std::vector<TileId> m_tiles;
 };
@@ -79,15 +103,28 @@ private:
 /// Which neighbors of `cell` are tiles of `terrain` in `layer`, as `neighbor::` bits.
 [[nodiscard]] u8 terrainNeighbors(const TilemapLayer& layer, const Terrain& terrain, IVec2 cell) noexcept;
 
+/// Which corners of `cell` are the corners terrain `terrain`, as the corner bits of `neighbor::`: a corner is
+/// when any of the four cells round it has a tile of the terrain with that corner.
+[[nodiscard]] u8 terrainCorners(const TilemapLayer& layer, const Terrain& terrain, IVec2 cell) noexcept;
+
 /// Gives `cell` the right tile of `terrain` for its neighbors, if it is a tile of the terrain; nothing
-/// otherwise.
+/// otherwise. For a corners terrain, an empty cell takes the tile of the corners round it as well, so the
+/// cells next to tiles set in bulk get their edges.
 void retileTerrain(TilemapLayer& layer, const Terrain& terrain, IVec2 cell);
-/// Makes `cell` terrain and retiles it and its eight neighbors.
+/// Makes `cell` terrain and retiles it and its eight neighbors (for a corners terrain: makes its four corners
+/// terrain).
 void paintTerrain(TilemapLayer& layer, const Terrain& terrain, IVec2 cell);
-/// Empties `cell` (if it is terrain) and retiles its eight neighbors, which close their edges.
+/// Empties `cell` (if it is terrain) and retiles its eight neighbors, which close their edges (for a corners
+/// terrain: its four corners stop being terrain, in the neighbors too).
 void eraseTerrain(TilemapLayer& layer, const Terrain& terrain, IVec2 cell);
+/// Makes the corner `corner` of a corners terrain terrain: the bottom-left corner of the cell of the same
+/// coordinates, shared by the four cells round it, which take their tiles. Cells with a tile of something
+/// else keep it. Asserts that the terrain is a corners one.
+void paintTerrainCorner(TilemapLayer& layer, const Terrain& terrain, IVec2 corner);
+/// Makes the corner `corner` of a corners terrain stop being terrain, as paintTerrainCorner() makes it so.
+void eraseTerrainCorner(TilemapLayer& layer, const Terrain& terrain, IVec2 corner);
 /// Retiles every cell of the rectangle `min` to `max` (inclusive) that is terrain, after tiles were set in
-/// bulk.
+/// bulk. For a corners terrain, include the ring of cells round what was set: they take its edges.
 void retileTerrainArea(TilemapLayer& layer, const Terrain& terrain, IVec2 min, IVec2 max);
 
 } // namespace teserra::scene
