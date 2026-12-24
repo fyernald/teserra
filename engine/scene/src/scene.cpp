@@ -82,10 +82,12 @@ Scene::Scene(std::string name)
     ecs::addEvents<CollisionStarted>(m_world);
     ecs::addEvents<CollisionEnded>(m_world);
     ecs::addEvents<CollisionHit>(m_world);
+    ecs::addEvents<JointBroken>(m_world);
     m_world.insertResource<PhysicsWorld2D>();
     m_schedule.add(ecs::Phase::FixedUpdate, std::string(kPhysicsSystemName), physicsSystem)
         .writes<Transform>()
         .writes<RigidBody2D>()
+        .writes<Joint2D>()
         .writes<StepMotion2D>()
         .reads<Collider2D>()
         .reads<Parent>()
@@ -93,7 +95,8 @@ Scene::Scene(std::string name)
         .writesResource<PhysicsWorld2D>()
         .sendsEvents<CollisionStarted>()
         .sendsEvents<CollisionEnded>()
-        .sendsEvents<CollisionHit>();
+        .sendsEvents<CollisionHit>()
+        .sendsEvents<JointBroken>();
     ecs::addEvents<TweenFinished>(m_world);
     ecs::addEvents<TimerFinished>(m_world);
     ecs::addEvents<StateChanged>(m_world);

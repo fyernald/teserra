@@ -151,6 +151,8 @@ using scene::Distortion;
 using scene::FlowField;
 using scene::GlobalTransform;
 using scene::HeatHaze;
+using scene::Joint2D;
+using scene::JointBroken;
 using scene::kMaxHeatHazes;
 using scene::kMaxShockwaves;
 using scene::NavGrid;

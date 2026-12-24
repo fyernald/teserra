@@ -133,6 +133,72 @@ struct CollisionHit {
     }
 };
 
+/// Joins the body of its entity to that of another one: doors, ropes, springs, wheels. Like a Collider2D it
+/// belongs to the RigidBody2D of its entity or of the nearest ancestor that has one, so a body with several
+/// joints has them on children. There is none while one of the two has no body, and a Collider2D without a
+/// RigidBody2D is one that holds still. Lengths are in meters, whatever the scale of the entities.
+///
+///     // A lamp on a rope of up to 2 meters under the ceiling.
+///     scene.add<Joint2D>(lamp, Joint2D{.other = ceiling, .limited = true, .upper = 2.0F});
+struct Joint2D {
+    /// What it holds and what it lets move.
+    physics::JointType type = physics::JointType::Distance;
+    /// The entity it is joined to, and measured from: the car for the Joint2D of its wheel. A Mouse joint has
+    /// none.
+    ecs::Entity other{};
+    /// Where it holds this entity, from its position, turned and scaled with it.
+    Vec2 anchor{0.0F};
+    /// Where it holds the other entity, in the same way; for a Mouse joint the point of the world it pulls
+    /// to.
+    Vec2 otherAnchor{0.0F};
+    /// The way a Prismatic and a Wheel joint let the entity move, as the other entity is turned.
+    Vec2 axis{0.0F, 1.0F};
+    /// The angle from the other entity that counts as 0 for a Revolute, Prismatic or Weld joint, in radians.
+    f32 angle = 0.0F;
+    /// The length of a Distance joint.
+    f32 length = 1.0F;
+    /// Whether `lower` and `upper` apply. Not for Weld and Mouse.
+    bool limited = false;
+    /// The least length of a Distance joint, angle of a Revolute one or way along `axis` of the others.
+    f32 lower = 0.0F;
+    /// The most of the same.
+    f32 upper = 0.0F;
+    /// Whether it drives the entity at `motorSpeed`. Not for Weld and Mouse.
+    bool motor = false;
+    /// In meters per second along the joint, or in radians per second for a Revolute and a Wheel joint.
+    f32 motorSpeed = 0.0F;
+    /// The most force of the motor, in newtons, or its torque in newton meters; for a Mouse joint the most
+    /// force it pulls with.
+    f32 motorForce = 100.0F;
+    /// How stiff its spring is, as how often it would swing in a second. 0 is none: a Distance and a Weld
+    /// joint are rigid then, and a Distance joint with limits is a rope. The spring of the others pulls back
+    /// to 0. A Mouse joint takes 5 for 0.
+    f32 spring = 0.0F;
+    /// How fast the spring stops swinging: 0 never, 1 without swinging over.
+    f32 damping = 0.7F;
+    /// The force that breaks it, in newtons; 0 for none.
+    f32 breakForce = 0.0F;
+    /// The torque that breaks it, in newton meters; 0 for none.
+    f32 breakTorque = 0.0F;
+    /// Whether the two bodies collide with each other.
+    bool collide = false;
+    /// Holds nothing: set by the step that breaks it, with a JointBroken. Setting it back mends the joint.
+    bool broken = false;
+};
+
+/// Sent after a fixed step in which the force or torque on a Joint2D was over what it bears. Not for a joint
+/// that goes because one of its bodies does.
+struct JointBroken {
+    /// The entity with the Joint2D.
+    ecs::Entity entity{};
+    /// The entity it was joined to; null for a Mouse joint.
+    ecs::Entity other{};
+    /// The force on it, in newtons.
+    f32 force = 0.0F;
+    /// The torque on it, in newton meters.
+    f32 torque = 0.0F;
+};
+
 /// What a query of PhysicsWorld2D sees.
 struct PhysicsFilter {
     /// The layers it looks at: the Collider2D whose `layer` shares a bit with it. One whose own mask is 0 is
@@ -180,7 +246,8 @@ public:
     void setGravity(Vec2 gravity) noexcept;
 
     /// The solver's world, for forces and what the components do not have; null until a fixed step finds the
-    /// first body. The physics system owns its bodies and shapes: do not create or destroy any.
+    /// first body. The physics system owns its bodies, shapes and joints: do not create or
+    /// destroy any.
     [[nodiscard]] physics::World2D* world() noexcept;
     /// The body of `entity`: null before the first fixed step that sees it, and for an entity without one, as
     /// a Collider2D that belongs to an ancestor's body.
@@ -223,20 +290,25 @@ inline constexpr std::string_view kPhysicsSystemName = "teserra.physics";
 
 /// The physics system, which every Scene runs first in FixedUpdate: brings the bodies in line with the
 /// components, steps the world by Time::fixedStepSeconds(), writes the Transforms and velocities of what
-/// moved and sends CollisionStarted, CollisionEnded and CollisionHit for the Collider2D that touch. A game's
-/// system that sets velocities for the same step adds itself `.before(kPhysicsSystemName)`. An entity that is
-/// disabled or destroyed has no body. Reads Collider2D, Parent and Time; writes Transform, RigidBody2D,
-/// StepMotion2D and PhysicsWorld2D.
+/// moved and sends CollisionStarted, CollisionEnded and CollisionHit for the Collider2D that touch, and
+/// JointBroken. A game's system that sets velocities for the same step adds itself
+/// `.before(kPhysicsSystemName)`. An entity that is disabled or destroyed has no body. Reads Collider2D,
+/// Parent and Time; writes Transform, RigidBody2D, Joint2D, StepMotion2D and PhysicsWorld2D.
 void physicsSystem(ecs::SystemContext& context);
 
 } // namespace teserra::scene
 
 TESERRA_COMPONENT(teserra::scene::RigidBody2D, "RigidBody2D");
 TESERRA_COMPONENT(teserra::scene::Collider2D, "Collider2D");
+TESERRA_COMPONENT(teserra::scene::Joint2D, "Joint2D");
 TESERRA_ENUM(teserra::physics::BodyType, Static, Kinematic, Dynamic);
+TESERRA_ENUM(teserra::physics::JointType, Distance, Revolute, Prismatic, Weld, Wheel, Mouse);
 TESERRA_ENUM(teserra::scene::ColliderShape, Box, Circle, Capsule, Polygon, Chain);
 TESERRA_FIELDS(teserra::scene::RigidBody2D, type, linearVelocity, angularVelocity, linearDamping,
                angularDamping, gravityScale, fixedRotation, bullet, canSleep, interpolate);
+TESERRA_FIELDS(teserra::scene::Joint2D, type, other, anchor, otherAnchor, axis, angle, length, limited, lower,
+               upper, motor, motorSpeed, motorForce, spring, damping, breakForce, breakTorque, collide,
+               broken);
 // The points are not a field: the scene file has a codec for them.
 TESERRA_FIELDS(teserra::scene::Collider2D, shape, size, offset, angle, closed, density, friction, restitution,
                layer, mask, sensor, reportHits);

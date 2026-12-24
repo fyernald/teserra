@@ -13,7 +13,8 @@ Related: [ECS: collision](ecs.md#collision), [determinism](ecs.md#determinism), 
 | Components and a fixed step system in `scene` (#974), drawn smoothly between the steps (#975) | |
 | Contact events, sensors and hits (#976) | |
 | Raycasts, shape casts and overlaps (#977) | |
-| | Joints (#978), tilemaps as ground (#979) |
+| Joints (#978) | |
+| | Tilemaps as ground (#979) |
 
 The module depends only on `core`. It knows nothing of entities, scenes or tilemaps: a caller gives each body a number of its own (`BodyDef::user`) and gets it back with every move. `scene` uses it like any other caller.
 
@@ -39,9 +40,10 @@ for (const physics::BodyMove& move : world.moves()) {
 - **Shapes** are `Circle`, `Box`, `Capsule`, `Polygon` (convex, up to 8 corners) and `Chain`, in the body's space; a body can have many. `addShape()` returns an error for a shape that cannot work (no area, a number that is not finite, a chain on a dynamic body), since shapes come from data files and tools too. Wrong handles and numbers that are not finite elsewhere are bugs and asserted.
 - **Chains** are ground. Boxes side by side catch a sliding body at their seams; the lines of a chain know their neighbours and do not. A chain stops only what comes from the right of its direction: ground goes from right to left.
 - **Fast bodies** do not pass through static ones. `bullet` extends that to moving bodies, at a cost.
-- **Sleep**: bodies at rest are not simulated until something touches them, and are in no list of moves, so a level full of resting crates costs next to nothing. `setGravity()` does not wake them; new settings (`setSettings()`) wake their body, and `setTransform()` wakes the body, what it leaves and what it gets to.
+- **Sleep**: bodies at rest are not simulated until something touches them, and are in no list of moves, so a level full of resting crates costs next to nothing. `setGravity()` does not wake them; new settings (`setSettings()`), shapes and joints wake their body, and `setTransform()` wakes the body, what it leaves and what it gets to.
 - **Contacts** (#976): `begun()` and `ended()` list the pairs of shapes that began or stopped touching in the last step, by the numbers of the shapes (`ShapeDef::user`), also when a shape was removed. A shape with `sensor` stops nothing and only reports what overlaps it; one with `reportHits` puts its hits at over 1 m/s in `hits()`, with the point, the normal and the speed.
 - **Queries** (#977): `raycast()` and `raycastAll()`, `shapeCast()` and `overlap()` ask what is where between two steps, by layer mask, without sensors unless asked and without one body that asks. Hits come sorted by distance, overlaps by the numbers of the shapes; nothing is allocated when the caller's vector has room.
+- **Joints** (#978) hold two bodies, or one and the world: `Distance` (a rod, a rope, a spring), `Revolute` (a hinge), `Prismatic` (a slider), `Weld`, `Wheel` and `Mouse` (dragging), with limits, a motor, a spring and a breaking force. `setJoint()` changes the numbers of a live one without a jerk. A joint goes with its bodies; `broken()` lists those that the last step broke.
 - **Handles** are opaque 64-bit values. That of a destroyed body stays invalid (`contains()`).
 - **One thread at a time** uses a world, except for queries, which many threads may run while none changes it. Worlds are created and destroyed on one thread. A step itself can use many ([below](#threads)). It allocates nothing on the engine's side once the list of moves has grown to the number of moving bodies; Box2D keeps its own memory between steps.
 
@@ -79,6 +81,38 @@ Contacts go out as the events that `Collider` sends too, so code that listens to
 - **`Collider2D::sensor`** makes a collider that sends the two and stops nothing. It has no continuous collision: give trigger areas the width that the fastest thing covers in a step.
 - **`CollisionHit`**, for the colliders with `reportHits`: the point, normal and speed of a hit at over 1 m/s, once a pair and step, for sounds and damage.
 - **Order.** Each step sends its events in the order of the pairs, on any number of workers. A system in `Update` sees those of every step of the frame.
+
+### Joints
+
+A `Joint2D` joins the body of its entity to that of `other` (#978). Like a `Collider2D` it can be on a child, so a body with several joints has them on children.
+
+```cpp
+// A door on its frame, open by up to a quarter turn, that a blow of 400 newtons tears off.
+scene.add<Joint2D>(door, Joint2D{.type = physics::JointType::Revolute,
+                                 .other = frame,
+                                 .anchor = {-0.5F, 0.0F},
+                                 .otherAnchor = {0.5F, 0.0F},
+                                 .limited = true,
+                                 .upper = 1.57F,
+                                 .breakForce = 400.0F});
+```
+
+| Type | Holds | Lets move | `lower`, `upper` | Motor |
+|---|---|---|---|---|
+| `Distance` | two points `length` apart | turning; with limits or a spring, the length | lengths | along the line |
+| `Revolute` | two points together | turning | angles | turns |
+| `Prismatic` | the angle and the axis | along `axis` | way along the axis | along the axis |
+| `Weld` | point and angle | nothing; with a spring it gives way | | |
+| `Wheel` | the axis | along `axis` with its spring, and turning | way along the axis | turns |
+| `Mouse` | nothing | a point is pulled to `otherAnchor` in the world, by up to `motorForce` | | |
+
+- **A rope** is a `Distance` joint with `limited` and an `upper` length; a **spring** is one with `spring`, how often it swings in a second.
+- **Both ends are explicit**, `anchor` and `otherAnchor`, and not taken from where the bodies are when the joint is made: a scene saved in the middle of a swing goes on the same way. Bodies that start apart from what the joint asks for are pulled together.
+- **What it hangs on** is an entity with a body: a `Collider2D` alone will do, or a `Static` `RigidBody2D` without a shape. While one of the two has none (disabled, destroyed) the joint holds nothing.
+- **Changing it** works like any component: a game sets `motorSpeed` or the point of a `Mouse` joint, and the next step has it.
+- **Breaking.** A step in which the force or torque is over `breakForce` or `breakTorque` sets `broken` and sends `JointBroken`. The component stays, and is saved as broken; setting `broken` to false mends it.
+- **Joined bodies** do not collide with each other unless `collide` says so.
+- Joints give way a little under load: a long chain of light bodies with a heavy one at its end stretches.
 
 ### Queries
 

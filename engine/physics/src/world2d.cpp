@@ -329,6 +329,167 @@ struct CastQuery {
     return std::sqrt((value.x * value.x) + (value.y * value.y));
 }
 
+// ---- joints ----------------------------------------------------------------------------------------------
+
+[[nodiscard]] b2JointId toBox(JointHandle joint) noexcept {
+    return b2LoadJointId(joint.value);
+}
+
+[[nodiscard]] b2JointType toBox(JointType type) noexcept {
+    switch (type) {
+        case JointType::Distance:
+            return b2_distanceJoint;
+        case JointType::Revolute:
+            return b2_revoluteJoint;
+        case JointType::Prismatic:
+            return b2_prismaticJoint;
+        case JointType::Weld:
+            return b2_weldJoint;
+        case JointType::Wheel:
+            return b2_wheelJoint;
+        case JointType::Mouse:
+            break;
+    }
+    return b2_mouseJoint;
+}
+
+[[nodiscard]] Result<void> check(const JointDef& def) {
+    const bool finite = isFinite(def.anchorA) && isFinite(def.anchorB) && isFinite(def.axis) &&
+                        std::isfinite(def.angle) && std::isfinite(def.lower) && std::isfinite(def.upper) &&
+                        std::isfinite(def.motorSpeed);
+    if (!finite || !isAmount(def.length) || !isAmount(def.motorForce) || !isAmount(def.spring) ||
+        !isAmount(def.damping) || !isAmount(def.breakForce) || !isAmount(def.breakTorque)) {
+        return fail(ErrorCode::InvalidArgument, Module::Physics,
+                    "A joint's numbers must be finite, and its length, forces, spring and damping not "
+                    "negative");
+    }
+    if (def.limited && def.lower > def.upper) {
+        return fail(ErrorCode::InvalidArgument, Module::Physics,
+                    "A joint's lower limit {} is over its upper one {}", def.lower, def.upper);
+    }
+    if ((def.type == JointType::Prismatic || def.type == JointType::Wheel) &&
+        lengthOf(def.axis) < kMinShapeSize) {
+        return fail(ErrorCode::InvalidArgument, Module::Physics, "The axis of a joint has no length");
+    }
+    return {};
+}
+
+// A joint of the type with Box2D's default numbers.
+[[nodiscard]] b2JointId makeJoint(b2WorldId world, const JointDef& def, b2BodyId a, b2BodyId b) {
+    const auto make = [&](auto joint, auto create) {
+        joint.bodyIdA = a;
+        joint.bodyIdB = b;
+        joint.collideConnected = def.collide;
+        joint.userData = toUserData(def.user);
+        return create(world, &joint);
+    };
+    switch (def.type) {
+        case JointType::Distance:
+            return make(b2DefaultDistanceJointDef(), b2CreateDistanceJoint);
+        case JointType::Revolute:
+            return make(b2DefaultRevoluteJointDef(), b2CreateRevoluteJoint);
+        case JointType::Prismatic:
+            return make(b2DefaultPrismaticJointDef(), b2CreatePrismaticJoint);
+        case JointType::Weld:
+            return make(b2DefaultWeldJointDef(), b2CreateWeldJoint);
+        case JointType::Wheel:
+            return make(b2DefaultWheelJointDef(), b2CreateWheelJoint);
+        case JointType::Mouse:
+            break;
+    }
+    return make(b2DefaultMouseJointDef(), b2CreateMouseJoint);
+}
+
+// Box2D forgets the impulses of a joint whose lengths are set, so only when they change.
+void setLengths(b2JointId id, const JointDef& def) {
+    const f32 length = def.limited ? std::clamp(def.length, def.lower, def.upper) : def.length;
+    if (b2DistanceJoint_GetLength(id) != std::max(length, kMinShapeSize)) {
+        b2DistanceJoint_SetLength(id, std::max(length, kMinShapeSize));
+    }
+    const f32 lower = std::max(def.lower, kMinShapeSize);
+    const f32 upper = std::max(def.upper, lower);
+    if (def.limited &&
+        (b2DistanceJoint_GetMinLength(id) != lower || b2DistanceJoint_GetMaxLength(id) != upper)) {
+        b2DistanceJoint_SetLengthRange(id, lower, upper);
+    }
+}
+
+void setNumbers(b2JointId id, const JointDef& def) {
+    b2Joint_SetLocalAnchorA(id, toBox(def.anchorA));
+    b2Joint_SetLocalAnchorB(id, toBox(def.anchorB));
+    b2Joint_SetCollideConnected(id, def.collide);
+    // Within half a turn, as Box2D takes it.
+    b2Joint_SetReferenceAngle(id, Rotation::fromAngle(def.angle).angle());
+    const bool sprung = def.spring > 0.0F;
+    switch (def.type) {
+        case JointType::Distance:
+            // What Box2D calls a spring is also what lets the length change.
+            b2DistanceJoint_EnableSpring(id, sprung || def.limited || def.motor);
+            b2DistanceJoint_SetSpringHertz(id, def.spring);
+            b2DistanceJoint_SetSpringDampingRatio(id, def.damping);
+            setLengths(id, def);
+            b2DistanceJoint_EnableLimit(id, def.limited);
+            b2DistanceJoint_EnableMotor(id, def.motor);
+            b2DistanceJoint_SetMotorSpeed(id, def.motorSpeed);
+            b2DistanceJoint_SetMaxMotorForce(id, def.motorForce);
+            break;
+        case JointType::Revolute: {
+            constexpr f32 kMostAngle = 0.99F * B2_PI;
+            b2RevoluteJoint_EnableSpring(id, sprung);
+            b2RevoluteJoint_SetSpringHertz(id, def.spring);
+            b2RevoluteJoint_SetSpringDampingRatio(id, def.damping);
+            if (def.limited) {
+                b2RevoluteJoint_SetLimits(id, std::clamp(def.lower, -kMostAngle, kMostAngle),
+                                          std::clamp(def.upper, -kMostAngle, kMostAngle));
+            }
+            b2RevoluteJoint_EnableLimit(id, def.limited);
+            b2RevoluteJoint_EnableMotor(id, def.motor);
+            b2RevoluteJoint_SetMotorSpeed(id, def.motorSpeed);
+            b2RevoluteJoint_SetMaxMotorTorque(id, def.motorForce);
+            break;
+        }
+        case JointType::Prismatic:
+            b2Joint_SetLocalAxisA(id, b2Normalize(toBox(def.axis)));
+            b2PrismaticJoint_EnableSpring(id, sprung);
+            b2PrismaticJoint_SetSpringHertz(id, def.spring);
+            b2PrismaticJoint_SetSpringDampingRatio(id, def.damping);
+            if (def.limited) {
+                b2PrismaticJoint_SetLimits(id, def.lower, def.upper);
+            }
+            b2PrismaticJoint_EnableLimit(id, def.limited);
+            b2PrismaticJoint_EnableMotor(id, def.motor);
+            b2PrismaticJoint_SetMotorSpeed(id, def.motorSpeed);
+            b2PrismaticJoint_SetMaxMotorForce(id, def.motorForce);
+            break;
+        case JointType::Weld:
+            b2WeldJoint_SetLinearHertz(id, def.spring);
+            b2WeldJoint_SetLinearDampingRatio(id, def.damping);
+            b2WeldJoint_SetAngularHertz(id, def.spring);
+            b2WeldJoint_SetAngularDampingRatio(id, def.damping);
+            break;
+        case JointType::Wheel:
+            b2Joint_SetLocalAxisA(id, b2Normalize(toBox(def.axis)));
+            b2WheelJoint_EnableSpring(id, sprung);
+            b2WheelJoint_SetSpringHertz(id, def.spring);
+            b2WheelJoint_SetSpringDampingRatio(id, def.damping);
+            if (def.limited) {
+                b2WheelJoint_SetLimits(id, def.lower, def.upper);
+            }
+            b2WheelJoint_EnableLimit(id, def.limited);
+            b2WheelJoint_EnableMotor(id, def.motor);
+            b2WheelJoint_SetMotorSpeed(id, def.motorSpeed);
+            b2WheelJoint_SetMaxMotorTorque(id, def.motorForce);
+            break;
+        case JointType::Mouse:
+            b2MouseJoint_SetTarget(id, toBox(def.anchorA));
+            b2MouseJoint_SetSpringHertz(id, sprung ? def.spring : 5.0F);
+            b2MouseJoint_SetSpringDampingRatio(id, def.damping);
+            b2MouseJoint_SetMaxForce(id, def.motorForce);
+            break;
+    }
+    b2Joint_WakeBodies(id);
+}
+
 // Fewer awake bodies than this are stepped faster by one thread than by waking the others.
 constexpr int kMinParallelBodies = 256;
 // The most threads that Box2D shares a step among.
@@ -461,7 +622,10 @@ World2D::World2D(World2D&& other) noexcept
       m_begun(std::move(other.m_begun)),
       m_ended(std::move(other.m_ended)),
       m_hits(std::move(other.m_hits)),
-      m_removed(std::move(other.m_removed)) {
+      m_removed(std::move(other.m_removed)),
+      m_breakable(std::move(other.m_breakable)),
+      m_broken(std::move(other.m_broken)),
+      m_ground(other.m_ground) {
 }
 
 World2D& World2D::operator=(World2D&& other) noexcept {
@@ -473,6 +637,9 @@ World2D& World2D::operator=(World2D&& other) noexcept {
     std::swap(m_ended, other.m_ended);
     std::swap(m_hits, other.m_hits);
     std::swap(m_removed, other.m_removed);
+    std::swap(m_breakable, other.m_breakable);
+    std::swap(m_broken, other.m_broken);
+    std::swap(m_ground, other.m_ground);
     return *this;
 }
 
@@ -482,6 +649,7 @@ void World2D::step(f32 seconds) {
     m_begun.clear();
     m_ended.clear();
     m_hits.clear();
+    m_broken.clear();
     if (seconds == 0.0F) {
         return;
     }
@@ -502,6 +670,26 @@ void World2D::step(f32 seconds) {
                            .fellAsleep = event.fellAsleep});
     }
     readContacts();
+    breakJoints();
+}
+
+void World2D::breakJoints() {
+    std::erase_if(m_breakable, [&](const Breakable& limits) {
+        const b2JointId id = toBox(limits.joint);
+        if (!b2Joint_IsValid(id)) {
+            return true; // it went with a body
+        }
+        const f32 force = lengthOf(fromBox(b2Joint_GetConstraintForce(id)));
+        const f32 torque = std::abs(b2Joint_GetConstraintTorque(id));
+        if ((limits.force == 0.0F || force <= limits.force) &&
+            (limits.torque == 0.0F || torque <= limits.torque)) {
+            return false;
+        }
+        m_broken.push_back({.user = fromUserData(b2Joint_GetUserData(id)), .force = force, .torque = torque});
+        b2Joint_WakeBodies(id);
+        b2DestroyJoint(id);
+        return true;
+    });
 }
 
 void World2D::readContacts() {
@@ -566,7 +754,7 @@ void World2D::setGravity(Vec2 gravity) noexcept {
 WorldStats World2D::stats() const noexcept {
     const b2WorldId world = b2LoadWorldId(m_world);
     const b2Counters counters = b2World_GetCounters(world);
-    return {.bodies = static_cast<u32>(counters.bodyCount),
+    return {.bodies = static_cast<u32>(counters.bodyCount) - (m_ground.isNull() ? 0 : 1),
             .awakeBodies = static_cast<u32>(b2World_GetAwakeBodyCount(world)),
             .shapes = static_cast<u32>(counters.shapeCount),
             .contacts = static_cast<u32>(counters.contactCount)};
@@ -609,7 +797,11 @@ Result<ShapeHandle> World2D::addShape(BodyHandle body, const Shape& shape, const
     if (!isAmount(def.density) || !isAmount(def.friction) || !isAmount(def.restitution)) {
         return badShape("A shape's density, friction and restitution cannot be negative");
     }
-    return std::visit(ShapeCreator{.body = toBox(body), .def = def}, shape);
+    Result<ShapeHandle> added = std::visit(ShapeCreator{.body = toBox(body), .def = def}, shape);
+    if (added) {
+        b2Body_SetAwake(toBox(body), true); // Box2D leaves it asleep with its new mass
+    }
+    return added;
 }
 
 void World2D::removeShape(ShapeHandle shape) {
@@ -622,11 +814,13 @@ void World2D::removeShape(ShapeHandle shape) {
             m_removed.push_back(
                 {.shape = b2StoreShapeId(line), .user = fromUserData(b2Shape_GetUserData(line))});
         }
-        b2DestroyChain(chain);
+        b2DestroyChain(chain); // of a static or kinematic body
     } else {
         const b2ShapeId id = b2LoadShapeId(shape.value);
         m_removed.push_back({.shape = shape.value, .user = fromUserData(b2Shape_GetUserData(id))});
+        const b2BodyId body = b2Shape_GetBody(id);
         b2DestroyShape(id, true);
+        b2Body_SetAwake(body, true);
     }
 }
 
@@ -638,6 +832,57 @@ bool World2D::contains(ShapeHandle shape) const noexcept {
     }
     const b2ShapeId id = b2LoadShapeId(shape.value);
     return id.world0 + 1 == world && b2Shape_IsValid(id);
+}
+
+Result<JointHandle> World2D::addJoint(const JointDef& def) {
+    TESERRA_ASSERT((def.a.isNull() || contains(def.a)) && (def.b.isNull() || contains(def.b)),
+                   "A body of the joint is not in this world");
+    TESERRA_TRY(check(def));
+    if (def.b.isNull() || def.a == def.b || (def.type == JointType::Mouse && !def.a.isNull())) {
+        return fail(ErrorCode::InvalidArgument, Module::Physics,
+                    "A joint needs two bodies, or one and the world: a Mouse joint takes only that");
+    }
+    if (def.a.isNull() && m_ground.isNull()) {
+        m_ground = createBody({.settings = {.type = BodyType::Static}});
+    }
+    const b2JointId id =
+        makeJoint(b2LoadWorldId(m_world), def, toBox(def.a.isNull() ? m_ground : def.a), toBox(def.b));
+    setNumbers(id, def);
+    const JointHandle joint{b2StoreJointId(id)};
+    if (def.breakForce > 0.0F || def.breakTorque > 0.0F) {
+        m_breakable.push_back({.joint = joint, .force = def.breakForce, .torque = def.breakTorque});
+    }
+    return joint;
+}
+
+Result<void> World2D::setJoint(JointHandle joint, const JointDef& def) {
+    TESERRA_ASSERT(contains(joint), "The joint is not in this world");
+    const b2JointId id = toBox(joint);
+    TESERRA_ASSERT(fromBox(b2Joint_GetBodyA(id)) == (def.a.isNull() ? m_ground : def.a) &&
+                       fromBox(b2Joint_GetBodyB(id)) == def.b && b2Joint_GetType(id) == toBox(def.type),
+                   "A joint keeps its type and its bodies");
+    TESERRA_TRY(check(def));
+    setNumbers(id, def);
+    b2Joint_SetUserData(id, toUserData(def.user));
+    const auto known = std::ranges::find(m_breakable, joint, &Breakable::joint);
+    if (known != m_breakable.end()) {
+        known->force = def.breakForce;
+        known->torque = def.breakTorque;
+    } else if (def.breakForce > 0.0F || def.breakTorque > 0.0F) {
+        m_breakable.push_back({.joint = joint, .force = def.breakForce, .torque = def.breakTorque});
+    }
+    return {};
+}
+
+void World2D::removeJoint(JointHandle joint) {
+    TESERRA_ASSERT(contains(joint), "The joint is not in this world");
+    b2Joint_WakeBodies(toBox(joint));
+    b2DestroyJoint(toBox(joint)); // breakJoints() forgets its limits
+}
+
+bool World2D::contains(JointHandle joint) const noexcept {
+    const b2JointId id = toBox(joint);
+    return id.world0 + 1 == b2LoadWorldId(m_world).index1 && b2Joint_IsValid(id);
 }
 
 u64 World2D::user(BodyHandle body) const noexcept {

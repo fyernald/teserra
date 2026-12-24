@@ -669,6 +669,124 @@ TEST_CASE("Physics: queries give entities", "[scene][physics]") {
     CHECK(found == std::vector{ground, hero, head});
 }
 
+TEST_CASE("Physics: a joint holds an entity to another one", "[scene][physics][joints]") {
+    Scene scene("level");
+    const ecs::Entity ceiling = spawnAt(scene, {0.0F, 10.0F});
+    scene.add<Collider2D>(ceiling, Collider2D{.size = {4.0F, 1.0F}});
+    const ecs::Entity lamp = addCrate(scene, {1.0F, 8.0F});
+    scene.add<Joint2D>(lamp, Joint2D{.other = ceiling,
+                                     .anchor = {0.0F, 0.5F},
+                                     .otherAnchor = {1.0F, -0.5F},
+                                     .limited = true,
+                                     .upper = 3.0F});
+    run(scene, 240);
+    CHECK(positionOf(scene, lamp).y == Approx(6.0F).margin(0.02)); // 9.5 - 3 - 0.5
+    CHECK(bodiesOf(scene).world()->stats().bodies == 2);
+
+    // A shorter rope pulls the sleeping lamp up.
+    scene.world().get<Joint2D>(lamp).upper = 1.0F;
+    run(scene, 240);
+    CHECK(positionOf(scene, lamp).y == Approx(8.0F).margin(0.02));
+
+    // Without its other body it holds nothing, and holds again when that is back.
+    scene.world().add<ecs::Disabled>(ceiling);
+    run(scene, 10);
+    CHECK(positionOf(scene, lamp).y < 7.95F);
+    scene.world().remove<ecs::Disabled>(ceiling);
+    run(scene, 240);
+    CHECK(positionOf(scene, lamp).y == Approx(8.0F).margin(0.02));
+
+    scene.world().destroy(ceiling);
+    run(scene, 60);
+    CHECK(positionOf(scene, lamp).y < 6.0F);
+    CHECK_FALSE(scene.world().get<Joint2D>(lamp).broken);
+}
+
+TEST_CASE("Physics: joints on children hold the body above them", "[scene][physics][joints]") {
+    Scene scene("level");
+    static_cast<void>(addGround(scene));
+    const ecs::Entity pole = spawnAt(scene, {0.0F, 5.0F});
+    scene.add<RigidBody2D>(pole, RigidBody2D{.type = BodyType::Static}); // no shape needed
+    const ecs::Entity sign = addCrate(scene, {2.0F, 5.0F});
+    // Turned and mirrored: the joint still sits at the left of the sign and holds it upright.
+    scene.world().get<Transform>(sign).scale = {-1.0F, 1.0F, 1.0F};
+    const ecs::Entity hook = addChild(
+        scene, sign,
+        Transform{.position = {1.0F, 0.0F, 0.0F}, .rotation = math::angleAxis(0.5F, Vec3{0.0F, 0.0F, 1.0F})});
+    scene.add<Joint2D>(hook, Joint2D{.type = physics::JointType::Weld,
+                                     .other = pole,
+                                     .otherAnchor = {1.0F, 0.0F},
+                                     .angle = -0.5F});
+    run(scene, 120);
+    CHECK(positionOf(scene, sign).x == Approx(2.0F).margin(0.02));
+    CHECK(positionOf(scene, sign).y == Approx(5.0F).margin(0.02));
+    CHECK(scene.world().get<Transform>(sign).rotation.z == Approx(0.0F).margin(0.01));
+}
+
+TEST_CASE("Physics: a broken joint sends an event and can be mended", "[scene][physics][joints]") {
+    Scene scene("level");
+    const ecs::Entity hook = spawnAt(scene, {0.0F, 5.0F});
+    scene.add<RigidBody2D>(hook, RigidBody2D{.type = BodyType::Static});
+    const ecs::Entity load = addCrate(scene, {0.0F, 4.0F});
+    scene.add<Joint2D>(load, Joint2D{.other = hook, .breakForce = 50.0F});
+    std::vector<JointBroken> events;
+    scene.systems()
+        .add(ecs::Phase::Update, "listen",
+             [&](ecs::SystemContext& context) {
+                 context.readEvents<JointBroken>([&](const JointBroken& event) { events.push_back(event); });
+             })
+        .readsEvents<JointBroken>();
+    run(scene, 60);
+    CHECK(events.empty());
+    CHECK(positionOf(scene, load).y == Approx(4.0F).margin(0.02));
+
+    scene.world().get<Collider2D>(load).density = 10.0F; // 98 newtons
+    run(scene, 30);
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].entity == load);
+    CHECK(events[0].other == hook);
+    CHECK(events[0].force > 50.0F);
+    CHECK(scene.world().get<Joint2D>(load).broken);
+    CHECK(positionOf(scene, load).y < 3.8F);
+
+    Joint2D& joint = scene.world().get<Joint2D>(load);
+    joint.broken = false;
+    joint.breakForce = 0.0F;
+    run(scene, 240);
+    CHECK(events.size() == 1);
+    CHECK(positionOf(scene, load).y == Approx(4.0F).margin(0.05));
+}
+
+TEST_CASE("Physics: a motor turns a wheel and the mouse drags", "[scene][physics][joints]") {
+    Scene scene("level");
+    static_cast<void>(addGround(scene));
+    const ecs::Entity car = addCrate(scene, {0.0F, 1.2F}, {}, Collider2D{.size = {3.0F, 0.5F}});
+    for (const f32 x : {-1.0F, 1.0F}) {
+        const ecs::Entity wheel = addCrate(scene, {x, 0.5F}, {}, Collider2D{.shape = ColliderShape::Circle});
+        scene.add<Joint2D>(wheel, Joint2D{.type = physics::JointType::Wheel,
+                                          .other = car,
+                                          .otherAnchor = {x, -0.7F},
+                                          .motor = true,
+                                          .motorSpeed = -4.0F,
+                                          .spring = 4.0F});
+    }
+    run(scene, 120);
+    CHECK(positionOf(scene, car).x > 1.5F);
+
+    const ecs::Entity crate = addCrate(scene, {-10.0F, 0.5F});
+    scene.add<Joint2D>(crate, Joint2D{.type = physics::JointType::Mouse, .otherAnchor = {-10.0F, 4.0F}});
+    run(scene, 240);
+    CHECK(positionOf(scene, crate).y == Approx(4.0F).margin(0.1));
+    scene.world().remove<Joint2D>(crate);
+    run(scene, 120);
+    CHECK(positionOf(scene, crate).y < 1.0F);
+
+    // One that joins nothing is only logged.
+    scene.add<Joint2D>(crate);
+    run(scene, 10);
+    CHECK(positionOf(scene, crate).y == Approx(0.5F).margin(0.02));
+}
+
 TEST_CASE("Physics: the same scene repeats on any number of workers", "[scene][physics][determinism]") {
     // Enough bodies for the solver to split its work, half of them under a parent.
     const auto play = [](JobSystem* jobs, bool dropJobs) {
