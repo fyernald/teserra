@@ -2,12 +2,14 @@
 // at the next frame boundary, only the active scene's Time advances, and the active scene's phases run in
 // frame order.
 
+#include <teserra/assets/asset_registry.hpp>
 #include <teserra/core/random.hpp>
 #include <teserra/engine/app.hpp>
 #include <teserra/scene/accessibility.hpp>
 #include <teserra/scene/scene_fade.hpp>
 #include <teserra/test/assert.hpp>
 #include <teserra/test/log_capture.hpp>
+#include <teserra/test/memory_file_system.hpp>
 
 #include "headless_platform.hpp"
 #include <catch2/catch_approx.hpp>
@@ -17,10 +19,14 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstddef>
 #include <format>
 #include <limits>
 #include <memory>
+#include <mutex>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace teserra;
@@ -307,6 +313,169 @@ TEST_CASE("App: transitionTo fades out, switches in the middle and fades back in
     CHECK(amounts[7] == 0.0F);
     CHECK(amounts[9] == 0.0F);
 }
+
+namespace {
+
+struct Slow {};
+
+// Loads nothing, and only once its gate is open.
+class SlowLoader final : public assets::AssetLoader<Slow> {
+public:
+    explicit SlowLoader(std::mutex& gate) noexcept
+        : m_gate(&gate) {}
+
+    [[nodiscard]] std::span<const std::string_view> extensions() const override { return kExtensions; }
+    [[nodiscard]] Result<assets::PreparedAsset> prepare(const assets::AssetPrepareContext& /*context*/,
+                                                        std::span<const std::byte> /*bytes*/) const override {
+        const std::lock_guard held(*m_gate);
+        return assets::PreparedAsset{};
+    }
+    [[nodiscard]] Result<Slow> load(assets::AssetLoadContext& /*context*/,
+                                    std::span<const std::byte> /*bytes*/) override {
+        return Slow{};
+    }
+
+private:
+    static constexpr std::array<std::string_view, 1> kExtensions{"slow"};
+    std::mutex* m_gate;
+};
+
+// An App with 0.1 s frames, the scenes "menu", "loading" and "level", and one slow asset.
+struct LoadingApp {
+    explicit LoadingApp(u64 frames)
+        : app(headlessConfig(frames), makePlatform()),
+          menu(app.scenes().create("menu")),
+          loading(app.scenes().create("loading")),
+          level(app.scenes().create("level")) {
+        app.assets().registerLoader<Slow>(std::make_unique<SlowLoader>(gate));
+    }
+
+    static std::unique_ptr<test::HeadlessPlatform> makePlatform() {
+        auto platform = std::make_unique<test::HeadlessPlatform>();
+        platform->setFrameTimes({100ms});
+        platform->useFileSystem(std::make_unique<test::MemoryFileSystem>("/game"))
+            .addTextFile("/game/assets/a.slow", "");
+        return platform;
+    }
+
+    std::mutex gate; // before the App, whose loading thread waits for it
+    App app;
+    scene::Scene& menu;
+    scene::Scene& loading;
+    scene::Scene& level;
+};
+
+} // namespace
+
+TEST_CASE("App: a loading screen stays until the assets are loaded", "[engine][app][scene][fade][async]") {
+    LoadingApp fixture(200);
+    std::unique_lock held(fixture.gate);
+    assets::Asset<Slow> asset;
+    std::vector<std::string> names;
+    u32 shown = 0;
+    static_cast<void>(
+        fixture.app.run(fixture.menu, {.update = [&](App& running, f32) {
+                            const scene::Scene& active = *running.scenes().active();
+                            if (names.empty() || names.back() != active.name()) {
+                                names.emplace_back(active.name());
+                            }
+                            if (running.frameCount() == 0) {
+                                asset = running.assets().loadAsync<Slow>("assets://a.slow");
+                                CHECK(running.transitionTo(fixture.level, {.seconds = 0.4F,
+                                                                           .loadingScreen = &fixture.loading,
+                                                                           .minLoadingSeconds = 1.0F}));
+                                CHECK_FALSE(running.isShowingLoadingScreen());
+                            }
+                            if (running.isShowingLoadingScreen()) {
+                                CHECK(&active == &fixture.loading);
+                                CHECK(active.world().resource<scene::SceneFade>().amount == 0.0F);
+                                CHECK(running.isTransitioning());
+                                // Longer than the minimum of ten frames: it is the asset it waits for.
+                                if (++shown == 20) {
+                                    CHECK_FALSE(asset.isReady());
+                                    held.unlock();
+                                    running.assets().waitForLoads();
+                                }
+                            }
+                            if (&active == &fixture.level) {
+                                CHECK(asset.isLoaded());
+                                if (!running.isTransitioning()) {
+                                    running.quit();
+                                }
+                            }
+                        }}));
+    CHECK(names == std::vector<std::string>{"menu", "loading", "level"});
+    CHECK(shown >= 20);
+    CHECK(shown <= 21);
+    CHECK_FALSE(fixture.app.isTransitioning());
+}
+
+TEST_CASE("App: a loading screen stays for its minimum, and is skipped when nothing is loading",
+          "[engine][app][scene][fade][async]") {
+    const bool loads = GENERATE(true, false);
+    LoadingApp fixture(60);
+    std::unique_lock held(fixture.gate);
+    assets::Asset<Slow> asset;
+    std::vector<std::string> names;
+    u32 shown = 0;
+    static_cast<void>(
+        fixture.app.run(fixture.menu, {.update = [&](App& running, f32) {
+                            const scene::Scene& active = *running.scenes().active();
+                            if (names.empty() || names.back() != active.name()) {
+                                names.emplace_back(active.name());
+                            }
+                            if (running.frameCount() == 0) {
+                                if (loads) {
+                                    asset = running.assets().loadAsync<Slow>("assets://a.slow");
+                                }
+                                CHECK(running.transitionTo(fixture.level, {.seconds = 0.4F,
+                                                                           .loadingScreen = &fixture.loading,
+                                                                           .minLoadingSeconds = 0.95F}));
+                            }
+                            if (held.owns_lock() && &active == &fixture.loading) {
+                                held.unlock();
+                                running.assets().waitForLoads(); // loaded before the screen is fully visible
+                            }
+                            shown += running.isShowingLoadingScreen() ? 1U : 0U;
+                        }}));
+    if (loads) {
+        CHECK(names == std::vector<std::string>{"menu", "loading", "level"});
+        CHECK(shown == 10); // of 0.1 s
+    } else {
+        CHECK(names == std::vector<std::string>{"menu", "level"});
+        CHECK(shown == 0);
+    }
+    CHECK_FALSE(fixture.app.isTransitioning());
+}
+
+TEST_CASE("App: a loading screen destroyed before it shows is skipped", "[engine][app][scene][fade][async]") {
+    LoadingApp fixture(12);
+    std::unique_lock held(fixture.gate);
+    assets::Asset<Slow> asset;
+    static_cast<void>(
+        fixture.app.run(fixture.menu, {.update = [&](App& running, f32) {
+                            if (running.frameCount() == 0) {
+                                asset = running.assets().loadAsync<Slow>("assets://a.slow");
+                                CHECK(running.transitionTo(
+                                    fixture.level, {.seconds = 0.4F, .loadingScreen = &fixture.loading}));
+                                running.scenes().destroy(fixture.loading);
+                            }
+                        }}));
+    CHECK(fixture.app.scenes().active() == &fixture.level);
+    CHECK_FALSE(fixture.app.isTransitioning());
+}
+
+#if TESERRA_ENABLE_ASSERTS
+
+TEST_CASE("App: the next scene cannot be its own loading screen", "[engine][app][scene][fade][validation]") {
+    App app(headlessConfig(1), std::make_unique<test::HeadlessPlatform>());
+    scene::Scene& level = app.scenes().create("level");
+    CHECK(test::requireAssert([&] {
+              static_cast<void>(app.transitionTo(level, {.loadingScreen = &level}));
+          }).message() == "The loading screen of transitionTo() is another scene of scenes()");
+}
+
+#endif
 
 TEST_CASE("App: a transition lasts at least kMinTransitionSeconds", "[engine][app][scene][fade]") {
     // ADR-0037: a fade out and back in is one flash over the whole picture, so none is shorter than a third
