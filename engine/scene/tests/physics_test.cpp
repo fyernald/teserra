@@ -5,6 +5,7 @@
 
 #include <teserra/core/job_system.hpp>
 #include <teserra/ecs/disabled.hpp>
+#include <teserra/scene/collision.hpp>
 #include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/state_hash.hpp>
@@ -14,8 +15,10 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <utility>
 #include <vector>
 
 using namespace teserra;
@@ -463,6 +466,163 @@ TEST_CASE("drawnTransform: turns the shorter way", "[scene][physics]") {
     CHECK(drawnTransform(to, motion, 1.0F).rotation == to.rotation);
     motion.toRotation = from.rotation; // it was turned since
     CHECK(drawnTransform(to, motion, 0.5F).rotation == to.rotation);
+}
+
+namespace {
+
+// What the collision events of a scene said, in their order.
+struct Heard {
+    std::vector<std::pair<ecs::Entity, ecs::Entity>> started;
+    std::vector<std::pair<ecs::Entity, ecs::Entity>> ended;
+    std::vector<CollisionHit> hits;
+};
+
+void listen(Scene& scene, Heard& heard) {
+    scene.systems()
+        .add(ecs::Phase::Update, "listen",
+             [&heard](ecs::SystemContext& context) {
+                 context.readEvents<CollisionStarted>(
+                     [&](const CollisionStarted& event) { heard.started.emplace_back(event.a, event.b); });
+                 context.readEvents<CollisionEnded>(
+                     [&](const CollisionEnded& event) { heard.ended.emplace_back(event.a, event.b); });
+                 context.readEvents<CollisionHit>(
+                     [&](const CollisionHit& event) { heard.hits.push_back(event); });
+             })
+        .readsEvents<CollisionStarted>()
+        .readsEvents<CollisionEnded>()
+        .readsEvents<CollisionHit>();
+}
+
+} // namespace
+
+TEST_CASE("Physics: a bullet that hits an enemy sends one CollisionStarted", "[scene][physics]") {
+    Scene scene("level");
+    Heard heard;
+    listen(scene, heard);
+    const ecs::Entity enemy = addCrate(scene, {5.0F, 0.0F}, {.gravityScale = 0.0F});
+    const ecs::Entity bullet =
+        addCrate(scene, {0.0F, 0.0F}, {.linearVelocity = {30.0F, 0.0F}, .gravityScale = 0.0F, .bullet = true},
+                 {.shape = ColliderShape::Circle, .size = Vec2{0.2F}, .reportHits = true});
+    run(scene, 60);
+    REQUIRE(heard.started.size() == 1);
+    CHECK(heard.started[0] == std::pair(enemy, bullet)); // the lower id first
+    REQUIRE(heard.hits.size() == 1);
+    CHECK(heard.hits[0].a == enemy);
+    CHECK(heard.hits[0].other(enemy) == bullet);
+    CHECK(heard.hits[0].normal.x == Approx(-1.0F).margin(1e-3)); // from the enemy to the bullet
+    CHECK(heard.hits[0].point.x == Approx(4.5F).margin(0.2));
+    CHECK(heard.hits[0].speed == Approx(30.0F).margin(0.5));
+}
+
+TEST_CASE("Physics: what stops touching sends one CollisionEnded", "[scene][physics]") {
+    Scene scene("level");
+    Heard heard;
+    listen(scene, heard);
+    // Ground of two lines, both under the crate.
+    const ecs::Entity ground = spawnAt(scene, {0.0F, 0.0F});
+    scene.add<Collider2D>(ground, Collider2D{.shape = ColliderShape::Chain,
+                                             .points = {{20.0F, 0.0F}, {0.0F, 0.0F}, {-20.0F, 0.0F}}});
+    const ecs::Entity crate = addCrate(scene, {0.0F, 0.6F});
+    run(scene, 60);
+    REQUIRE(heard.started == std::vector{std::pair(ground, crate)});
+    REQUIRE(heard.ended.empty());
+    ecs::World& world = scene.world();
+
+    SECTION("when it dies") {
+        world.destroy(crate);
+    }
+    SECTION("when both die") {
+        world.destroy(crate);
+        world.destroy(ground);
+    }
+    SECTION("when it is disabled") {
+        world.disable(crate);
+    }
+    SECTION("when it loses its collider") {
+        world.remove<Collider2D>(crate);
+    }
+    SECTION("when it is put elsewhere") {
+        world.get<Transform>(crate).setPosition2D({0.0F, 30.0F});
+    }
+    run(scene, 3);
+    CHECK(heard.ended == std::vector{std::pair(ground, crate)});
+    CHECK(heard.started.size() == 1);
+}
+
+TEST_CASE("Physics: a collider that changes while it touches sends nothing", "[scene][physics]") {
+    Scene scene("level");
+    Heard heard;
+    listen(scene, heard);
+    static_cast<void>(addGround(scene));
+    const ecs::Entity crate = addCrate(scene, {0.0F, 0.5F});
+    JobSystem jobs(JobSystemConfig{.workerThreads = 1});
+    run(scene, 30);
+    REQUIRE(heard.started.size() == 1);
+
+    SECTION("in form") {
+        for (u32 frame = 0; frame < 10; ++frame) {
+            scene.world().get<Collider2D>(crate).size.x += 0.1F;
+            run(scene, 1);
+        }
+    }
+    SECTION("with the world") {
+        scene.systems().setJobSystem(&jobs); // which makes it again
+        run(scene, 10);
+        scene.world().destroy(crate);
+        run(scene, 2);
+        CHECK(heard.ended.size() == 1);
+        heard.ended.clear();
+        scene.systems().setJobSystem(nullptr);
+    }
+    CHECK(heard.started.size() == 1);
+    CHECK(heard.ended.empty());
+}
+
+TEST_CASE("Physics: a sensor tells what is in it", "[scene][physics]") {
+    Scene scene("level");
+    Heard heard;
+    listen(scene, heard);
+    static_cast<void>(addGround(scene));
+    const ecs::Entity coin = spawnAt(scene, {3.0F, 0.5F});
+    scene.add<Collider2D>(coin, Collider2D{.mask = 2, .sensor = true});
+    const ecs::Entity hero =
+        addCrate(scene, {0.0F, 0.5F}, {.linearVelocity = {4.0F, 0.0F}, .fixedRotation = true},
+                 {.friction = 0.0F, .layer = 2});
+    run(scene, 120);
+    CHECK(positionOf(scene, hero).x == Approx(8.0F).margin(0.1)); // straight through
+    CHECK(std::ranges::count(heard.started, std::pair(coin, hero)) == 1);
+    CHECK(std::ranges::count(heard.ended, std::pair(coin, hero)) == 1);
+}
+
+TEST_CASE("Physics: events come in the same order on any number of workers",
+          "[scene][physics][determinism]") {
+    const auto play = [](JobSystem* jobs) {
+        Scene scene("pit");
+        scene.systems().setJobSystem(jobs);
+        Heard heard;
+        listen(scene, heard);
+        static_cast<void>(addGround(scene));
+        for (u32 index = 0; index < 400; ++index) {
+            const u32 column = index % 20;
+            const u32 row = index / 20;
+            static_cast<void>(addCrate(
+                scene, {(static_cast<f32>(column) * 1.1F) - 11.0F, 1.0F + (static_cast<f32>(row) * 1.1F)},
+                {.angularVelocity = static_cast<f32>(index % 7) * 0.3F}, {.reportHits = index % 2 == 0}));
+        }
+        run(scene, 90);
+        return heard;
+    };
+    const Heard alone = play(nullptr);
+    CHECK(alone.started.size() > 400);
+    CHECK(alone.ended.size() > 10);
+    CHECK(alone.hits.size() > 100);
+    JobSystem jobs(JobSystemConfig{.workerThreads = 3});
+    const Heard shared = play(&jobs);
+    CHECK(shared.started == alone.started);
+    CHECK(shared.ended == alone.ended);
+    CHECK(std::ranges::equal(shared.hits, alone.hits, [](const CollisionHit& x, const CollisionHit& y) {
+        return x.a == y.a && x.b == y.b && x.point == y.point && x.normal == y.normal && x.speed == y.speed;
+    }));
 }
 
 TEST_CASE("Physics: the same scene repeats on any number of workers", "[scene][physics][determinism]") {

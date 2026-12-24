@@ -23,6 +23,7 @@
 #include <teserra/physics/world2d.hpp>
 
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -100,9 +101,36 @@ struct Collider2D {
     u32 layer = 1;
     /// The layers it collides with.
     u32 mask = ~0U;
+    /// Only sends CollisionStarted and CollisionEnded for what overlaps it, and stops nothing: pick-ups and
+    /// trigger areas. It weighs nothing, and something fast can pass it between two steps. Not for a chain.
+    bool sensor = false;
+    /// Whether its hard hits, at over 1 meter per second, send CollisionHit: for sounds and damage. One of
+    /// the two colliders is enough; a chain has none of its own.
+    bool reportHits = false;
 
     /// Whether every member is equal.
     friend bool operator==(const Collider2D&, const Collider2D&) = default;
+};
+
+/// Sent after a fixed step in which the Collider2D of two entities hit each other at over 1 meter per second,
+/// when one of them has `reportHits`: once a step and pair, for its hardest hit. CollisionStarted says that
+/// two touch, however gently; this says how hard.
+struct CollisionHit {
+    /// The entity with the lower id.
+    ecs::Entity a{};
+    /// The other entity.
+    ecs::Entity b{};
+    /// Where they hit, in the world.
+    Vec2 point{0.0F};
+    /// The direction of the hit, from `a` to `b`, of length 1.
+    Vec2 normal{0.0F};
+    /// How fast they came together, in meters per second.
+    f32 speed = 0.0F;
+
+    /// The entity `self` hit; nothing if `self` is neither of the two.
+    [[nodiscard]] std::optional<ecs::Entity> other(ecs::Entity self) const noexcept {
+        return self == a ? std::optional(b) : self == b ? std::optional(a) : std::nullopt;
+    }
 };
 
 /// The bodies of a scene: a resource of every scene's World. The solver's world is made with the first body,
@@ -135,8 +163,8 @@ public:
     /// a Collider2D that belongs to an ancestor's body.
     [[nodiscard]] physics::BodyHandle body(ecs::Entity entity) const noexcept;
 
-    /// Removes every body, and keeps the gravity: Scene::reset() calls it. The next fixed step makes the
-    /// bodies of the components again.
+    /// Removes every body, without CollisionEnded for what touched, and keeps the gravity: Scene::reset()
+    /// calls it. The next fixed step makes the bodies of the components again.
     void clear();
 
 private:
@@ -150,10 +178,11 @@ private:
 inline constexpr std::string_view kPhysicsSystemName = "teserra.physics";
 
 /// The physics system, which every Scene runs first in FixedUpdate: brings the bodies in line with the
-/// components, steps the world by Time::fixedStepSeconds() and writes the Transforms and velocities of what
-/// moved. A game's system that sets velocities for the same step adds itself `.before(kPhysicsSystemName)`.
-/// An entity that is disabled or destroyed has no body. Reads Collider2D, Parent and Time; writes Transform,
-/// RigidBody2D, StepMotion2D and PhysicsWorld2D.
+/// components, steps the world by Time::fixedStepSeconds(), writes the Transforms and velocities of what
+/// moved and sends CollisionStarted, CollisionEnded and CollisionHit for the Collider2D that touch. A game's
+/// system that sets velocities for the same step adds itself `.before(kPhysicsSystemName)`. An entity that is
+/// disabled or destroyed has no body. Reads Collider2D, Parent and Time; writes Transform, RigidBody2D,
+/// StepMotion2D and PhysicsWorld2D.
 void physicsSystem(ecs::SystemContext& context);
 
 } // namespace teserra::scene
@@ -166,4 +195,4 @@ TESERRA_FIELDS(teserra::scene::RigidBody2D, type, linearVelocity, angularVelocit
                angularDamping, gravityScale, fixedRotation, bullet, canSleep, interpolate);
 // The points are not a field: the scene file has a codec for them.
 TESERRA_FIELDS(teserra::scene::Collider2D, shape, size, offset, angle, closed, density, friction, restitution,
-               layer, mask);
+               layer, mask, sensor, reportHits);

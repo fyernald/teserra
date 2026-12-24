@@ -4,6 +4,7 @@
 #include <teserra/core/log.hpp>
 #include <teserra/core/profile.hpp>
 #include <teserra/ecs/component_pool.hpp>
+#include <teserra/scene/collision.hpp>
 #include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/step_motion.hpp>
 #include <teserra/scene/time.hpp>
@@ -13,6 +14,8 @@
 #include <cmath>
 #include <memory>
 #include <optional>
+#include <span>
+#include <tuple>
 #include <utility>
 
 namespace teserra::scene {
@@ -156,7 +159,9 @@ physics::ShapeDef materialOf(const Collider2D& collider) noexcept {
             .friction = collider.friction,
             .restitution = collider.restitution,
             .layer = collider.layer,
-            .mask = collider.mask};
+            .mask = collider.mask,
+            .sensor = collider.sensor,
+            .reportHits = collider.reportHits};
 }
 
 BodySettings settingsOf(const RigidBody2D* rigid) noexcept {
@@ -207,6 +212,31 @@ struct ShapeRecord {
     u64 seen = 0;
 };
 
+// Two entities whose colliders touch, as their numbers, the lower one first.
+struct Pair {
+    u64 a = 0;
+    u64 b = 0;
+
+    friend auto operator<=>(const Pair&, const Pair&) = default;
+};
+
+Pair pairOf(u64 a, u64 b) noexcept {
+    return a < b ? Pair{.a = a, .b = b} : Pair{.a = b, .b = a};
+}
+
+struct Touch {
+    Pair pair;
+    // How many of their shapes touch: each line of a chain is one, and two sensors report each other.
+    i32 count = 0;
+    // Whether CollisionStarted was sent.
+    bool started = false;
+};
+
+struct TouchChange {
+    Pair pair;
+    i32 by = 0;
+};
+
 // Whether a game moved, turned or scaled the entity since `seen`; Z only orders the drawing.
 bool sameInPlane(const Transform& a, const Transform& b) noexcept {
     return a.position2D() == b.position2D() && a.rotation == b.rotation && a.scale2D() == b.scale2D();
@@ -232,6 +262,14 @@ struct PhysicsWorld2D::State {
     };
     std::vector<ChildMove> childMoves;
 
+    // The pairs that touch, in order, and the changes of the last step.
+    std::vector<Touch> touches;
+    std::vector<Touch> nextTouches;
+    std::vector<TouchChange> touchChanges;
+    std::vector<CollisionHit> hits;
+    // The world was made again: what still touches begins again, without another CollisionStarted.
+    bool recount = false;
+
     void clear();
     void syncBody(ecs::SystemContext& context, ecs::Entity entity, const Transform& transform,
                   const RigidBody2D* rigid);
@@ -242,6 +280,8 @@ struct PhysicsWorld2D::State {
     void sync(ecs::SystemContext& context);
     void writeMove(ecs::SystemContext& context, const physics::BodyMove& move, const Placement* parent);
     void writeMoves(ecs::SystemContext& context);
+    void sendTouches(ecs::SystemContext& context);
+    void sendHits(ecs::SystemContext& context);
 };
 
 namespace {
@@ -400,8 +440,9 @@ void PhysicsWorld2D::State::syncShape(ecs::SystemContext& context, ecs::Entity e
         world->removeShape(record->shape);
     }
     *record = {.body = owner->body, .shape = {}, .collider = collider, .placement = placement, .seen = step};
-    const Result<ShapeHandle> shape =
-        world->addShape(owner->body, shapeOf(collider, placement), materialOf(collider));
+    physics::ShapeDef def = materialOf(collider);
+    def.user = toUser(entity);
+    const Result<ShapeHandle> shape = world->addShape(owner->body, shapeOf(collider, placement), def);
     if (shape) {
         record->shape = *shape;
     } else {
@@ -519,6 +560,80 @@ void PhysicsWorld2D::State::writeMoves(ecs::SystemContext& context) {
     }
 }
 
+void PhysicsWorld2D::State::sendTouches(ecs::SystemContext& context) {
+    touchChanges.clear();
+    for (const physics::ShapeContact& contact : world->begun()) {
+        touchChanges.push_back({.pair = pairOf(contact.userA, contact.userB), .by = 1});
+    }
+    if (!recount) {
+        for (const physics::ShapeContact& contact : world->ended()) {
+            touchChanges.push_back({.pair = pairOf(contact.userA, contact.userB), .by = -1});
+        }
+    }
+    if (touchChanges.empty() && !recount) {
+        return;
+    }
+    std::ranges::sort(touchChanges, {}, &TouchChange::pair);
+
+    // Both lists are in the order of the pairs: walk them together. A pair counts once, whatever began and
+    // ended between its shapes within the step.
+    nextTouches.clear();
+    auto change = touchChanges.begin();
+    auto old = touches.begin();
+    while (change != touchChanges.end() || old != touches.end()) {
+        Touch touch;
+        if (change == touchChanges.end() || (old != touches.end() && old->pair <= change->pair)) {
+            touch = *old++;
+        } else {
+            touch.pair = change->pair;
+        }
+        if (recount) {
+            touch.count = 0;
+        }
+        for (; change != touchChanges.end() && change->pair == touch.pair; ++change) {
+            touch.count += change->by;
+        }
+        const ecs::Entity a = toEntity(touch.pair.a);
+        const ecs::Entity b = toEntity(touch.pair.b);
+        if (touch.count > 0) {
+            if (!touch.started) {
+                context.sendEvent(CollisionStarted{.a = a, .b = b});
+                touch.started = true;
+            }
+            nextTouches.push_back(touch);
+        } else if (touch.started) {
+            context.sendEvent(CollisionEnded{.a = a, .b = b});
+        }
+    }
+    std::swap(touches, nextTouches);
+    recount = false;
+}
+
+void PhysicsWorld2D::State::sendHits(ecs::SystemContext& context) {
+    if (world->hits().empty()) {
+        return;
+    }
+    hits.clear();
+    for (const physics::ShapeHit& hit : world->hits()) {
+        const Pair pair = pairOf(hit.userA, hit.userB);
+        hits.push_back({.a = toEntity(pair.a),
+                        .b = toEntity(pair.b),
+                        .point = hit.point,
+                        .normal = pair.a == hit.userA ? hit.normal : -hit.normal,
+                        .speed = hit.speed});
+    }
+    const auto pairIn = [](const CollisionHit& hit) { return Pair{.a = toUser(hit.a), .b = toUser(hit.b)}; };
+    // The hardest hit of each pair first; equal ones by place, so that the order is always the same.
+    std::ranges::sort(hits, {}, [&](const CollisionHit& hit) {
+        return std::tuple(pairIn(hit), -hit.speed, hit.point.x, hit.point.y);
+    });
+    for (usize index = 0; index < hits.size(); ++index) {
+        if (index == 0 || pairIn(hits[index]) != pairIn(hits[index - 1])) {
+            context.sendEvent(hits[index]);
+        }
+    }
+}
+
 PhysicsWorld2D::PhysicsWorld2D()
     : m_state(std::make_unique<State>()) {
 }
@@ -552,6 +667,8 @@ BodyHandle PhysicsWorld2D::body(ecs::Entity entity) const noexcept {
 
 void PhysicsWorld2D::clear() {
     m_state->clear();
+    m_state->touches.clear();
+    m_state->recount = false;
 }
 
 // ---- the system ------------------------------------------------------------------------------------------
@@ -559,7 +676,9 @@ void PhysicsWorld2D::clear() {
 void physicsSystem(ecs::SystemContext& context) {
     PhysicsWorld2D::State& state = *context.resource<PhysicsWorld2D>().m_state;
     if (state.world && state.jobs != context.jobs()) {
-        state.clear(); // the solver's world keeps the job system it was made with, which may be gone
+        // The solver's world keeps the job system it was made with, which may be gone.
+        state.clear();
+        state.recount = true;
     }
     if (!state.world) {
         const auto rigid = context.view<const RigidBody2D>();
@@ -578,8 +697,8 @@ void physicsSystem(ecs::SystemContext& context) {
         state.jobs = context.jobs();
     }
     state.sync(context);
-    if (state.bodies.size() == 0) {
-        return;
+    if (state.bodies.size() == 0 && state.touches.empty()) {
+        return; // with the last body gone, one more step reports what it touched
     }
     // A body that this step does not move has arrived.
     for (auto [entity, motion] : context.view<StepMotion2D>()) {
@@ -590,6 +709,8 @@ void physicsSystem(ecs::SystemContext& context) {
     }
     state.world->step(context.resource<const Time>().fixedStepSeconds());
     state.writeMoves(context);
+    state.sendTouches(context);
+    state.sendHits(context);
 }
 
 } // namespace teserra::scene

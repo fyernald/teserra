@@ -11,7 +11,8 @@ Related: [ECS: collision](ecs.md#collision), [determinism](ecs.md#determinism), 
 | `World2D`: bodies, shapes, materials, layers, forces, sleep (#972) | |
 | Steps on the job system (#973) | |
 | Components and a fixed step system in `scene` (#974), drawn smoothly between the steps (#975) | |
-| | Contact events and sensors (#976), raycasts and overlaps (#977), joints (#978), tilemaps as ground (#979) |
+| Contact events, sensors and hits (#976) | |
+| | Raycasts and overlaps (#977), joints (#978), tilemaps as ground (#979) |
 
 The module depends only on `core`. It knows nothing of entities, scenes or tilemaps: a caller gives each body a number of its own (`BodyDef::user`) and gets it back with every move. `scene` uses it like any other caller.
 
@@ -38,6 +39,7 @@ for (const physics::BodyMove& move : world.moves()) {
 - **Chains** are ground. Boxes side by side catch a sliding body at their seams; the lines of a chain know their neighbours and do not. A chain stops only what comes from the right of its direction: ground goes from right to left.
 - **Fast bodies** do not pass through static ones. `bullet` extends that to moving bodies, at a cost.
 - **Sleep**: bodies at rest are not simulated until something touches them, and are in no list of moves, so a level full of resting crates costs next to nothing. `setGravity()` does not wake them; new settings (`setSettings()`) wake their body, and `setTransform()` wakes the body, what it leaves and what it gets to.
+- **Contacts** (#976): `begun()` and `ended()` list the pairs of shapes that began or stopped touching in the last step, by the numbers of the shapes (`ShapeDef::user`), also when a shape was removed. A shape with `sensor` stops nothing and only reports what overlaps it; one with `reportHits` puts its hits at over 1 m/s in `hits()`, with the point, the normal and the speed.
 - **Handles** are opaque 64-bit values. That of a destroyed body stays invalid (`contains()`).
 - **One thread at a time** uses a world, and worlds are created and destroyed on one thread. A step itself can use many ([below](#threads)). It allocates nothing on the engine's side once the list of moves has grown to the number of moving bodies; Box2D keeps its own memory between steps.
 
@@ -66,6 +68,15 @@ scene.add<Collider2D>(crate);
 - **`PhysicsWorld2D`**, a resource, has the gravity, the body of an entity and the solver's world, for forces. The world is made when a step finds the first component: a scene without physics has none and only looks at two empty pools. `Scene::reset()` removes the bodies and keeps the gravity.
 - **Bad shapes** (no area, a chain on a dynamic body) are logged once and left out until the component changes.
 - **Saved** in [scene files](ecs.md#scene-files), velocities included; `StateHasher::builtIn()` covers them for replays. Contacts and sleep are not saved: a loaded scene starts awake.
+
+### Events
+
+Contacts go out as the events that `Collider` sends too, so code that listens to them works for bodies (#976):
+
+- **`CollisionStarted`** and **`CollisionEnded`**, once a pair of entities that have a `Collider2D`, however many shapes touch. For a body made of children they name the child that was hit; its body is the nearest `RigidBody2D` above. An entity that is destroyed, disabled or loses its collider while it touches ends its pairs in the next step, so its id in `CollisionEnded` may be dead. A collider that changes while it touches sends nothing.
+- **`Collider2D::sensor`** makes a collider that sends the two and stops nothing. It has no continuous collision: give trigger areas the width that the fastest thing covers in a step.
+- **`CollisionHit`**, for the colliders with `reportHits`: the point, normal and speed of a hit at over 1 m/s, once a pair and step, for sounds and damage.
+- **Order.** Each step sends its events in the order of the pairs, on any number of workers. A system in `Update` sees those of every step of the frame.
 
 ### Between the steps
 

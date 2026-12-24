@@ -126,10 +126,15 @@ constexpr u64 kChainBit = u64{1} << 63U;
 
 [[nodiscard]] b2ShapeDef shapeDefOf(const ShapeDef& def) noexcept {
     b2ShapeDef box = b2DefaultShapeDef();
-    box.density = def.density;
+    box.density = def.sensor ? 0.0F : def.density;
     box.material.friction = def.friction;
     box.material.restitution = def.restitution;
     box.filter = filterOf(def);
+    box.isSensor = def.sensor;
+    box.enableSensorEvents = true;
+    box.enableContactEvents = true;
+    box.enableHitEvents = def.reportHits;
+    box.userData = toUserData(def.user);
     return box;
 }
 
@@ -187,6 +192,9 @@ struct ShapeCreator {
 
     [[nodiscard]] Result<ShapeHandle> operator()(const Chain& chain) const {
         const std::vector<Vec2>& points = chain.points;
+        if (def.sensor) {
+            return badShape("A chain cannot be a sensor");
+        }
         if (b2Body_GetType(body) == b2_dynamicBody) {
             return badShape("A chain has no mass: only a static or kinematic body can have one");
         }
@@ -220,6 +228,8 @@ struct ShapeCreator {
         chainDef.materialCount = 1;
         chainDef.filter = filterOf(def);
         chainDef.isLoop = chain.closed;
+        chainDef.enableSensorEvents = true;
+        chainDef.userData = toUserData(def.user);
         return ShapeHandle{b2StoreChainId(b2CreateChain(body, &chainDef)) | kChainBit};
     }
 
@@ -339,7 +349,12 @@ Result<World2D> World2D::create(const WorldDef& def) {
     if (B2_IS_NULL(world)) {
         return fail(ErrorCode::OutOfMemory, Module::Physics, "Too many physics worlds exist");
     }
-    return World2D(b2StoreWorldId(world), def.subSteps, std::move(tasks));
+    World2D result(b2StoreWorldId(world), def.subSteps, std::move(tasks));
+    // Contacts come and go all the time: room for the usual ones from the start.
+    constexpr usize kUsualContacts = 64;
+    result.m_begun.reserve(kUsualContacts);
+    result.m_ended.reserve(kUsualContacts);
+    return result;
 }
 
 World2D::World2D(u32 world, u32 subSteps, std::unique_ptr<Tasks> tasks) noexcept
@@ -356,7 +371,11 @@ World2D::World2D(World2D&& other) noexcept
     : m_world(std::exchange(other.m_world, 0)),
       m_subSteps(other.m_subSteps),
       m_tasks(std::move(other.m_tasks)),
-      m_moves(std::move(other.m_moves)) {
+      m_moves(std::move(other.m_moves)),
+      m_begun(std::move(other.m_begun)),
+      m_ended(std::move(other.m_ended)),
+      m_hits(std::move(other.m_hits)),
+      m_removed(std::move(other.m_removed)) {
 }
 
 World2D& World2D::operator=(World2D&& other) noexcept {
@@ -364,12 +383,19 @@ World2D& World2D::operator=(World2D&& other) noexcept {
     std::swap(m_subSteps, other.m_subSteps);
     std::swap(m_tasks, other.m_tasks);
     std::swap(m_moves, other.m_moves);
+    std::swap(m_begun, other.m_begun);
+    std::swap(m_ended, other.m_ended);
+    std::swap(m_hits, other.m_hits);
+    std::swap(m_removed, other.m_removed);
     return *this;
 }
 
 void World2D::step(f32 seconds) {
     TESERRA_ASSERT(isAmount(seconds), "A physics step cannot take {} seconds", seconds);
     m_moves.clear();
+    m_begun.clear();
+    m_ended.clear();
+    m_hits.clear();
     if (seconds == 0.0F) {
         return;
     }
@@ -388,6 +414,57 @@ void World2D::step(f32 seconds) {
                            .position = fromBox(event.transform.p),
                            .rotation = fromBox(event.transform.q),
                            .fellAsleep = event.fellAsleep});
+    }
+    readContacts();
+}
+
+void World2D::readContacts() {
+    std::ranges::sort(m_removed, {}, &RemovedShape::shape);
+    const auto userOf = [&](b2ShapeId shape) -> u64 {
+        if (b2Shape_IsValid(shape)) {
+            return fromUserData(b2Shape_GetUserData(shape));
+        }
+        const u64 id = b2StoreShapeId(shape);
+        const auto found = std::ranges::lower_bound(m_removed, id, {}, &RemovedShape::shape);
+        TESERRA_ASSERT(found != m_removed.end() && found->shape == id, "A removed shape was not noted");
+        return found->user;
+    };
+    const auto list = [](const auto* events, int count) {
+        return std::span(events, static_cast<usize>(count));
+    };
+
+    const b2WorldId world = b2LoadWorldId(m_world);
+    const b2ContactEvents contacts = b2World_GetContactEvents(world);
+    for (const auto& event : list(contacts.beginEvents, contacts.beginCount)) {
+        m_begun.push_back({.userA = userOf(event.shapeIdA), .userB = userOf(event.shapeIdB)});
+    }
+    for (const auto& event : list(contacts.endEvents, contacts.endCount)) {
+        m_ended.push_back({.userA = userOf(event.shapeIdA), .userB = userOf(event.shapeIdB)});
+    }
+    for (const auto& event : list(contacts.hitEvents, contacts.hitCount)) {
+        m_hits.push_back({.userA = userOf(event.shapeIdA),
+                          .userB = userOf(event.shapeIdB),
+                          .point = fromBox(event.point),
+                          .normal = fromBox(event.normal),
+                          .speed = event.approachSpeed});
+    }
+    const b2SensorEvents sensors = b2World_GetSensorEvents(world);
+    for (const auto& event : list(sensors.beginEvents, sensors.beginCount)) {
+        m_begun.push_back({.userA = userOf(event.sensorShapeId), .userB = userOf(event.visitorShapeId)});
+    }
+    for (const auto& event : list(sensors.endEvents, sensors.endCount)) {
+        m_ended.push_back({.userA = userOf(event.sensorShapeId), .userB = userOf(event.visitorShapeId)});
+    }
+    m_removed.clear();
+}
+
+void World2D::noteRemoved(BodyHandle body) {
+    const b2BodyId id = toBox(body);
+    std::vector<b2ShapeId> shapes(static_cast<usize>(b2Body_GetShapeCount(id)));
+    shapes.resize(static_cast<usize>(b2Body_GetShapes(id, shapes.data(), static_cast<int>(shapes.size()))));
+    for (const b2ShapeId shape : shapes) {
+        m_removed.push_back(
+            {.shape = b2StoreShapeId(shape), .user = fromUserData(b2Shape_GetUserData(shape))});
     }
 }
 
@@ -432,6 +509,7 @@ BodyHandle World2D::createBody(const BodyDef& def) {
 
 void World2D::destroyBody(BodyHandle body) {
     TESERRA_ASSERT(contains(body), "The body is not in this world");
+    noteRemoved(body);
     b2DestroyBody(toBox(body));
 }
 
@@ -451,9 +529,18 @@ Result<ShapeHandle> World2D::addShape(BodyHandle body, const Shape& shape, const
 void World2D::removeShape(ShapeHandle shape) {
     TESERRA_ASSERT(contains(shape), "The shape is not in this world");
     if ((shape.value & kChainBit) != 0) {
-        b2DestroyChain(b2LoadChainId(shape.value & ~kChainBit));
+        const b2ChainId chain = b2LoadChainId(shape.value & ~kChainBit);
+        std::vector<b2ShapeId> lines(static_cast<usize>(b2Chain_GetSegmentCount(chain)));
+        b2Chain_GetSegments(chain, lines.data(), static_cast<int>(lines.size()));
+        for (const b2ShapeId line : lines) {
+            m_removed.push_back(
+                {.shape = b2StoreShapeId(line), .user = fromUserData(b2Shape_GetUserData(line))});
+        }
+        b2DestroyChain(chain);
     } else {
-        b2DestroyShape(b2LoadShapeId(shape.value), true);
+        const b2ShapeId id = b2LoadShapeId(shape.value);
+        m_removed.push_back({.shape = shape.value, .user = fromUserData(b2Shape_GetUserData(id))});
+        b2DestroyShape(id, true);
     }
 }
 
