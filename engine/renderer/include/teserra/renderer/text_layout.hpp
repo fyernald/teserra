@@ -65,6 +65,11 @@ struct TextRun {
     /// The font tried first for its characters, before the others in their order: an index in the list given
     /// to layoutText().
     u32 font = 0;
+    /// Above 0 in both, each of its characters is an empty box of this width and height in ems instead of a
+    /// glyph, for an image in the line (#963). The box is a PositionedGlyph with no part of an atlas.
+    Vec2 box{0.0F};
+    /// Where the bottom of the box is, in ems above the baseline.
+    f32 boxBottom = 0.0F;
 };
 
 /// One glyph quad of a laid-out text.

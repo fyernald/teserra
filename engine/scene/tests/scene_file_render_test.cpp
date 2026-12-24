@@ -15,6 +15,7 @@
 #include <teserra/scene/shapes.hpp>
 #include <teserra/scene/sprite_animation.hpp>
 #include <teserra/scene/text.hpp>
+#include <teserra/scene/text_images.hpp>
 #include <teserra/scene/tilemap.hpp>
 #include <teserra/scene/tileset.hpp>
 #include <teserra/scene/transform.hpp>
@@ -440,6 +441,40 @@ TEST_CASE("A text round trips with its string, color and alignment", "[scene][sc
     CHECK(write(loaded) == saved);
 }
 
+TEST_CASE("The images of a text round trip, and one without a name is skipped",
+          "[scene][scene_file][render]") {
+    Registry registry;
+    ecs::World world;
+    TextImages images;
+    images.images.push_back({.name = "coin", .texture = registry.texture});
+    images.images.push_back({.name = "key",
+                             .texture = registry.texture,
+                             .uv = {.min = {0.5F, 0.0F}, .max = {1.0F, 0.5F}},
+                             .size = {2.0F, 1.5F},
+                             .bottom = 0.25F});
+    world.add<TextImages>(world.create(), images);
+    const std::string saved = write(world, countingIds(&registry.assets));
+
+    ecs::World loaded;
+    CHECK(read(loaded, saved, &registry.assets).skippedMembers == 0);
+    const TextImages& back = loaded.get<TextImages>(only(loaded));
+    REQUIRE(back.images.size() == 2);
+    CHECK(back.images[0].name == "coin");
+    CHECK(back.images[0].texture.id() == registry.texture.id());
+    CHECK(back.images[0].size == Vec2{1.0F});
+    CHECK(back.images[1].name == "key");
+    CHECK(back.images[1].uv == images.images[1].uv);
+    CHECK(back.images[1].size == Vec2{2.0F, 1.5F});
+    CHECK(back.images[1].bottom == 0.25F);
+    CHECK(write(loaded, countingIds(&registry.assets)) == saved);
+
+    ecs::World bad;
+    const std::string text =
+        R"({"version": 1, "entities": [{"id": "1", "components": {"TextImages": {"images": [{"name": "a"}, {"size": [1, 1]}]}}}]})";
+    CHECK(read(bad, text).skippedMembers == 1);
+    CHECK(bad.get<TextImages>(only(bad)).images.size() == 1);
+}
+
 TEST_CASE("A tilemap round trips tile by tile, with negative coordinates and several layers",
           "[scene][scene_file][render]") {
     ecs::World world;
@@ -536,14 +571,15 @@ TEST_CASE("The components of sprites, particles and the interface are in the bui
           "PolygonRenderer", "TrailRenderer",  "UiRect",           "UiContainer",     "UiLayoutItem",
           "UiScroll",        "UiButton",       "UiSlider",         "UiProgressBar",   "UiNineSlice",
           "UiDropdown",      "UiDropdownList", "UiDropdownOption", "UiTooltip",       "UiScrollBar",
-          "UiTextFit",       "UiModal",        "UiDraggable",      "UiDropTarget"}) {
+          "UiTextFit",       "UiModal",        "UiDraggable",      "UiDropTarget",    "UiLinks",
+          "TextImages"}) {
         CHECK(schema.find(name) != nullptr);
     }
     // What a scene does not save, and why (docs/architecture/ecs.md#scene-files): derived or running state.
-    for (const char* name :
-         {"GlobalTransform", "Children", "UiResolved", "UiWidgetState", "UiFocus", "Tween", "Timers",
-          "UiClicked", "UiValueChanged", "UiDropdownChanged", "UiTooltipState", "UiModalDismissed",
-          "UiDragState", "UiDragStarted", "UiDropped", "UiDragCancelled", "AnimationFinished"}) {
+    for (const char* name : {"GlobalTransform", "Children", "UiResolved", "UiWidgetState", "UiFocus", "Tween",
+                             "Timers", "UiClicked", "UiValueChanged", "UiDropdownChanged", "UiTooltipState",
+                             "UiModalDismissed", "UiDragState", "UiDragStarted", "UiDropped",
+                             "UiDragCancelled", "UiLinkClicked", "UiLinkState", "AnimationFinished"}) {
         CHECK(schema.find(name) == nullptr);
     }
 }

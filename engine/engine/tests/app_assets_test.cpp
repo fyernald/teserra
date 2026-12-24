@@ -476,6 +476,8 @@ TEST_CASE("App: assets nothing refers to are unloaded at the end of the frame", 
     AssetsApp fixture{
         {}, [](test::MemoryFileSystem& files) { files.addFile("/game/assets/hero.png", redPng()); }};
     REQUIRE(fixture.app.isInitialized());
+    // What the engine keeps loaded for itself (its UI theme) stays; the game's image comes and goes.
+    const usize engine = fixture.app.assets().size();
     std::vector<usize> sizes;
     assets::Asset<assets::ImageData> hero;
 
@@ -485,14 +487,14 @@ TEST_CASE("App: assets nothing refers to are unloaded at the end of the frame", 
             hero = app.assets().load<assets::ImageData>("assets://hero.png");
         } else if (app.frameCount() == 1) {
             hero = {};
-            CHECK(app.assets().size() == 1); // unloaded when this frame ends, not at once
+            CHECK(app.assets().size() == engine + 1); // unloaded when this frame ends, not at once
         } else {
             app.quit();
         }
     }});
 
     CHECK(exitCode == 0);
-    CHECK(sizes == std::vector<usize>{0, 1, 0});
+    CHECK(sizes == std::vector<usize>{engine, engine + 1, engine});
 }
 
 TEST_CASE("App: a missing texture shows the fallback and logs exactly one error", "[engine][app][assets]") {

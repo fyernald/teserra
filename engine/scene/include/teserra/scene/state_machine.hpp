@@ -144,8 +144,15 @@ public:
     /// Runs `def` from now on, for a definition read again from its file. A machine in a state that `def`
     /// has a state of the same name for goes on in it, with its time and without calling a callback; any
     /// other machine enters the first state at the next run, without the old state's onExit (its functions
-    /// may be gone). A request made for the old definition is dropped.
+    /// may be gone), or the state a resumeIn() waits for. A request made for the old definition is dropped.
     void setDefinition(std::shared_ptr<const StateMachineDef> def);
+    /// Enters the state called `name` at the next run, through its onEnter and with its time from 0, instead
+    /// of the state it would enter: what a scene file restores. A machine with no definition yet keeps the
+    /// name until setDefinition() gives it one; a name the definition has no state for is ignored with a
+    /// warning.
+    void resumeIn(std::string_view name);
+    /// The state resumeIn() named that waits for a definition; empty for none.
+    [[nodiscard]] const std::string& pendingState() const noexcept { return m_pending; }
 
 private:
     friend void stateMachineSystem(ecs::SystemContext& context);
@@ -154,6 +161,7 @@ private:
     u32 m_state = kAnyState; // not entered yet
     u32 m_next = 0;          // the first evaluation enters this one
     f32 m_time = 0.0F;
+    std::string m_pending; // a state to resume in once there is a definition
 };
 
 /// Sent when a machine moves from one state to another (and, with `from` = kAnyState, when it is first
