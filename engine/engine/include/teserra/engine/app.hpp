@@ -509,7 +509,15 @@ public:
     /// widget with a UiStyle.
     ///
     ///     app.uiTheme() = app.assets().load<scene::UiTheme>("assets://ui/dark.tuitheme");
+    ///
+    /// None by default, so only a game that chooses a theme is styled. The engine's own theme is loaded at
+    /// start (scene::kDefaultUiThemePath): `app.uiTheme() = app.defaultUiTheme();` uses it as it is, and a
+    /// theme file of the game can extend it.
     [[nodiscard]] assets::Asset<scene::UiTheme>& uiTheme() noexcept { return m_uiTheme; }
+    /// The engine's own UI theme (scene::kDefaultUiThemePath), loaded at start.
+    [[nodiscard]] const assets::Asset<scene::UiTheme>& defaultUiTheme() const noexcept {
+        return m_defaultUiTheme;
+    }
     /// The seed of this run: AppConfig::seed, or the one taken from the clock. Games derive their own streams
     /// from it with `Random{app.seed()}.stream(id)`.
     [[nodiscard]] u64 seed() const noexcept { return m_seed; }
@@ -765,6 +773,8 @@ private:
     u32 m_execDepth = 0; // exec inside a script, bounded
     scene::AccessibilitySettings m_accessibility;
     assets::Asset<scene::UiTheme> m_uiTheme;
+    // The engine's own theme, kept loaded so a theme that extends it, and defaultUiTheme(), find it.
+    assets::Asset<scene::UiTheme> m_defaultUiTheme;
     struct TransitionState {
         scene::Scene* target = nullptr;
         f32 elapsed = 0.0F;

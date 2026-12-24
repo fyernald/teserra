@@ -223,7 +223,7 @@ teserra_copy_assets(minimal_game)    # assets/ next to the executable, where ass
 ```
 
 - **Dependencies.** vcpkg reads only the top-level project's manifest, so the game's `vcpkg.json` lists the libraries Teserra builds with: those of Teserra's `vcpkg.json` and its default feature `engine`. The game's `vcpkg-configuration.json` uses Teserra's baseline. The test `cmake.template.manifest_matches` keeps the template's two files in step with Teserra's.
-- **Nothing leaks.** As a subproject, Teserra builds no tests, examples or benchmarks and leaves the parent's flags alone: its warnings are `PRIVATE` to its targets, and `TESERRA_WARNINGS_AS_ERRORS` and `TESERRA_ENABLE_SANITIZERS` change only Teserra's directory. `cmake.subproject.options_do_not_leak` configures a parent project with both on and fails if a parent variable or directory property changed, or if an engine target passes compile or link options on.
+- **Nothing leaks.** As a subproject, Teserra builds no tests, examples or benchmarks and leaves the parent's flags alone: its warnings are `PRIVATE` to its targets, and `TESERRA_WARNINGS_AS_ERRORS` and `TESERRA_ENABLE_SANITIZERS` change only Teserra's directory. `cmake.subproject.options_do_not_leak` configures a parent project with both on and fails if a parent variable or directory property changed, or if an engine target passes compile or link options on, other than the core's `-ffp-contract=off`: a game's own code has to round like the engine for replays to repeat (#983).
 - **Helpers.** The root `CMakeLists.txt` includes Teserra's CMake helpers, so the game can call `teserra_copy_assets()`, [`teserra_add_shaders()`](#shaders-in-cmake), [`teserra_check_localization()`](#language-table-check) and `teserra_set_warnings()`.
 - **No module scanning.** Teserra does not use C++20 modules. Without `CMAKE_CXX_SCAN_FOR_MODULES OFF`, CMake 3.28+ scans the game's C++20 sources for them with the compiler's scanner, which Clang ships separately (`clang-scan-deps`, not in Ubuntu's `clang` package): the build fails with `CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS-NOTFOUND`. Found by following the getting-started guide on a clean Ubuntu 24.04 (#318).
 - **A local clone.** `-DFETCHCONTENT_SOURCE_DIR_TESERRA=<clone>` builds against a clone instead of the tag; CI builds the template this way against the commit under test.
@@ -341,6 +341,8 @@ teserra_langcheck --reference <language> [--allow-missing <language>:<key>]... <
 ```
 
 Exit codes: 0 complete, 1 a problem with the tables, 2 bad arguments, an unreadable file or no table of the reference language. A key a language lacks on purpose, which falls back at run time, is named with `--allow-missing`; one that no longer applies is a warning, so it gets removed.
+
+It also checks [markup](../architecture/renderer.md#text) (#956). A text of the reference language with at least one valid tag, such as `[color=gold]`, is a text with markup: a tag that is not valid is then an error in every language, and so is a translation that lacks a tag of the reference, has another one, or does not close one. A translation may use a tag more often than the reference, since word order differs, and the plural forms of a key count together. A text whose reference has no tag is not checked, because its brackets may be plain text.
 
 ```cmake
 teserra_check_localization(my_game REFERENCE en)                       # every *.tlang in assets/lang

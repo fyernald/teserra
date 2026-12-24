@@ -4,10 +4,11 @@
 
 #include "markup_reader.hpp"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
-#include <cmath>
 #include <optional>
+#include <span>
 #include <system_error>
 
 namespace teserra::scene {
@@ -36,16 +37,10 @@ constexpr std::array<NamedColor, 13> kNamedColors{{
     {.name = "brown", .rgb = 0xA52A2A},
 }};
 
-// An sRGB channel, 0 to 255, as a linear value.
-f32 linearChannel(u32 channel) noexcept {
-    const f32 value = static_cast<f32>(channel) / 255.0F;
-    return value <= 0.04045F ? value / 12.92F : std::pow((value + 0.055F) / 1.055F, 2.4F);
-}
-
 Color colorOf(u32 rgb, u32 alpha) noexcept {
-    return {.r = linearChannel((rgb >> 16U) & 0xFFU),
-            .g = linearChannel((rgb >> 8U) & 0xFFU),
-            .b = linearChannel(rgb & 0xFFU),
+    return {.r = linearFromSrgb((rgb >> 16U) & 0xFFU),
+            .g = linearFromSrgb((rgb >> 8U) & 0xFFU),
+            .b = linearFromSrgb(rgb & 0xFFU),
             .a = static_cast<f32>(alpha) / 255.0F};
 }
 
@@ -110,14 +105,25 @@ renderer::FontStyle with(renderer::FontStyle style, renderer::FontStyle more) no
 bool MarkupReader::readTag(std::string_view tag, MarkupPiece& piece) noexcept {
     constexpr std::string_view kColor = "color=";
     constexpr std::string_view kSize = "size=";
+    constexpr std::string_view kUrl = "url=";
     if (tag.starts_with('/')) {
-        constexpr std::array<std::string_view, 4> kClosing{"/color", "/size", "/b", "/i"}; // by MarkupTag
+        // By MarkupTag.
+        constexpr std::array<std::string_view, 8> kClosing{"/color", "/size",  "/b",       "/i",
+                                                           "/wave",  "/shake", "/rainbow", "/url"};
         if (m_depth == 0 || tag != kClosing[static_cast<usize>(m_open[m_depth - 1])]) {
             return false;
         }
         --m_depth;
         piece.kind = MarkupPiece::Kind::Close;
         piece.tag = m_open[m_depth];
+        return true;
+    }
+    // An image has nothing inside it to close.
+    constexpr std::string_view kImage = "img=";
+    if (tag.starts_with(kImage) && tag.size() > kImage.size()) {
+        piece.image = tag.substr(kImage.size());
+        piece.shown = kImageCharacter;
+        piece.codepoint = 0xFFFC;
         return true;
     }
     if (m_depth == kMaxDepth) {
@@ -127,6 +133,12 @@ bool MarkupReader::readTag(std::string_view tag, MarkupPiece& piece) noexcept {
         piece.tag = MarkupTag::Bold;
     } else if (tag == "i") {
         piece.tag = MarkupTag::Italic;
+    } else if (tag == "wave") {
+        piece.tag = MarkupTag::Wave;
+    } else if (tag == "shake") {
+        piece.tag = MarkupTag::Shake;
+    } else if (tag == "rainbow") {
+        piece.tag = MarkupTag::Rainbow;
     } else if (tag.starts_with(kColor)) {
         const std::optional<Color> color = parseColor(tag.substr(kColor.size()));
         if (!color) {
@@ -141,6 +153,14 @@ bool MarkupReader::readTag(std::string_view tag, MarkupPiece& piece) noexcept {
         }
         piece.tag = MarkupTag::Size;
         piece.size = *size;
+    } else if (tag.starts_with(kUrl)) {
+        // A link needs an id, and there is no link inside a link.
+        const std::span open = std::span(m_open).first(m_depth);
+        if (tag.size() == kUrl.size() || std::ranges::find(open, MarkupTag::Url) != open.end()) {
+            return false;
+        }
+        piece.tag = MarkupTag::Url;
+        piece.link = tag.substr(kUrl.size());
     } else {
         return false;
     }
@@ -186,6 +206,8 @@ bool MarkupReader::next(MarkupPiece& piece) noexcept {
 void parseMarkup(std::string_view source, MarkupResult& out) {
     out.plain.clear();
     out.runs.clear();
+    out.links.clear();
+    out.images.clear();
     out.errors.clear();
     out.open.clear();
     MarkupReader reader(source);
@@ -198,6 +220,17 @@ void parseMarkup(std::string_view source, MarkupResult& out) {
                     const auto at = static_cast<u32>(reader.position() - 1);
                     out.errors.push_back(
                         {.begin = at, .end = at + static_cast<u32>(piece.invalidTag.size())});
+                }
+                if (!piece.image.empty()) {
+                    endRun(out, begin);
+                    const auto at = static_cast<u32>(piece.image.data() - source.data());
+                    out.images.push_back({.begin = at, .end = at + static_cast<u32>(piece.image.size())});
+                    MarkupRun image = out.open.empty() ? MarkupRun{} : out.open.back();
+                    image.begin = static_cast<u32>(out.plain.size());
+                    image.end = image.begin + static_cast<u32>(piece.shown.size());
+                    image.image = static_cast<u32>(out.images.size());
+                    out.runs.push_back(image);
+                    begin = image.end;
                 }
                 out.plain.append(piece.shown);
                 break;
@@ -217,6 +250,21 @@ void parseMarkup(std::string_view source, MarkupResult& out) {
                     case MarkupTag::Italic:
                         inside.style = with(inside.style, renderer::FontStyle::Italic);
                         break;
+                    case MarkupTag::Wave:
+                        inside.effects.wave = true;
+                        break;
+                    case MarkupTag::Shake:
+                        inside.effects.shake = true;
+                        break;
+                    case MarkupTag::Rainbow:
+                        inside.effects.rainbow = true;
+                        break;
+                    case MarkupTag::Url: {
+                        const auto at = static_cast<u32>(piece.link.data() - source.data());
+                        out.links.push_back({.begin = at, .end = at + static_cast<u32>(piece.link.size())});
+                        inside.link = static_cast<u32>(out.links.size());
+                        break;
+                    }
                 }
                 out.open.push_back(inside);
                 break;
@@ -228,6 +276,19 @@ void parseMarkup(std::string_view source, MarkupResult& out) {
         }
     }
     endRun(out, begin);
+}
+
+void markupTags(std::string_view source, std::vector<std::string_view>& tags) {
+    tags.clear();
+    MarkupReader reader(source);
+    MarkupPiece piece;
+    usize begin = 0;
+    while (reader.next(piece)) {
+        if (piece.kind != MarkupPiece::Kind::Character || !piece.image.empty()) {
+            tags.push_back(source.substr(begin + 1, reader.position() - begin - 2));
+        }
+        begin = reader.position();
+    }
 }
 
 } // namespace teserra::scene
