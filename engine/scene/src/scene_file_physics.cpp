@@ -1,6 +1,7 @@
 // The scene file codecs of the physics components (#974): the points of a polygon or a chain and the tiles
 // that are ground (#979), next to the plain fields.
 
+#include <teserra/scene/character_controller.hpp>
 #include <teserra/scene/physics.hpp>
 #include <teserra/scene/scene_file.hpp>
 
@@ -84,6 +85,7 @@ void registerPhysicsSceneComponents(SceneSchema& schema) {
     schema.add<Collider2D>();
     schema.add<Joint2D>();
     schema.add<TilemapCollider2D>();
+    schema.add<CharacterController2D>();
 }
 
 } // namespace teserra::scene

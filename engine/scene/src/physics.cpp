@@ -4,6 +4,8 @@
 #include <teserra/core/log.hpp>
 #include <teserra/core/profile.hpp>
 #include <teserra/ecs/component_pool.hpp>
+#include <teserra/physics/character.hpp>
+#include <teserra/scene/character_controller.hpp>
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/step_motion.hpp>
@@ -199,6 +201,9 @@ ecs::Entity toEntity(u64 user) noexcept {
 
 struct BodyRecord {
     BodyHandle body;
+    // Of a character: what it stands on, and whether the log has what is wrong with it.
+    BodyHandle ground;
+    bool badCharacter = false;
     BodySettings settings;
     // As the system last saw or wrote them.
     Transform transform;
@@ -338,6 +343,8 @@ struct PhysicsWorld2D::State {
     void clear();
     void syncBody(ecs::SystemContext& context, ecs::Entity entity, const Transform& transform,
                   const RigidBody2D* rigid);
+    // Finds out where the characters go in the step of `seconds`.
+    void moveCharacters(ecs::SystemContext& context, f32 seconds);
     // Up to the nearest body of this step: of a RigidBody2D, or with `orGround` also of a Collider2D alone.
     Mount mountOf(ecs::SystemContext& context, ecs::Entity entity, bool orGround);
     // The body that the shapes of `entity` are on, with the place there: that of an ancestor, or else a
@@ -850,6 +857,45 @@ void PhysicsWorld2D::State::sync(ecs::SystemContext& context) {
     removeIf([&](ecs::Entity /*entity*/, u64 seen) { return seen != step; });
 }
 
+void PhysicsWorld2D::State::moveCharacters(ecs::SystemContext& context, f32 seconds) {
+    for (const auto& [entity, character] : context.view<CharacterController2D>()) {
+        BodyRecord* record = bodies.tryGet(entity);
+        if (record == nullptr) {
+            continue;
+        }
+        const Result<physics::CharacterResult> moved =
+            physics::moveCharacter(*world, record->body,
+                                   {.velocity = character.velocity,
+                                    .grounded = character.grounded,
+                                    .groundNormal = character.groundNormal,
+                                    .ground = record->ground,
+                                    .gravityScale = character.gravityScale,
+                                    .maxSlope = character.maxSlope,
+                                    .stepHeight = character.stepHeight,
+                                    .pushForce = character.pushForce,
+                                    .dropThrough = character.dropThrough},
+                                   seconds);
+        if (!moved) {
+            if (!record->badCharacter) { // once
+                TESERRA_LOG_WARN(LogCategory::Scene,
+                                 "The CharacterController2D of entity {} does not move: {}", entity,
+                                 moved.error());
+                record->badCharacter = true;
+            }
+            continue;
+        }
+        record->badCharacter = false;
+        record->ground = moved->ground;
+        character.velocity = moved->velocity;
+        character.grounded = moved->grounded;
+        character.ceiling = moved->ceiling;
+        character.groundNormal = moved->groundNormal;
+        character.groundVelocity = moved->groundVelocity;
+        character.ground = moved->grounded ? toEntity(moved->groundUser) : ecs::Entity{};
+        character.wallNormal = moved->wallNormal;
+    }
+}
+
 void PhysicsWorld2D::State::writeMove(ecs::SystemContext& context, const physics::BodyMove& move,
                                       const Placement* parent) {
     const ecs::Entity entity = toEntity(move.user);
@@ -1136,7 +1182,9 @@ void physicsSystem(ecs::SystemContext& context) {
             motion.fromRotation = motion.toRotation;
         }
     }
-    state.world->step(context.resource<const Time>().fixedStepSeconds());
+    const f32 seconds = context.resource<const Time>().fixedStepSeconds();
+    state.moveCharacters(context, seconds);
+    state.world->step(seconds);
     state.writeMoves(context);
     state.sendTouches(context);
     state.sendHits(context);

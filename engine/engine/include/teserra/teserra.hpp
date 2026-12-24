@@ -51,6 +51,7 @@
 #include <teserra/scene/camera_transition.hpp>
 #include <teserra/scene/camera_zoom.hpp>
 #include <teserra/scene/captions.hpp>
+#include <teserra/scene/character_controller.hpp>
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/crowd.hpp>
 #include <teserra/scene/flow_field.hpp>
@@ -137,6 +138,7 @@ using scene::Camera;
 using scene::CameraFollow;
 using scene::CameraLimits;
 using scene::CameraShake;
+using scene::CharacterController2D;
 using scene::Children;
 using scene::ChromaticAberration;
 using scene::Collider;

@@ -11,6 +11,7 @@
 #include <teserra/scene/camera_transition.hpp>
 #include <teserra/scene/camera_zoom.hpp>
 #include <teserra/scene/captions.hpp>
+#include <teserra/scene/character_controller.hpp>
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/lights.hpp>
 #include <teserra/scene/physics.hpp>
@@ -88,6 +89,7 @@ Scene::Scene(std::string name)
         .writes<Transform>()
         .writes<RigidBody2D>()
         .writes<Joint2D>()
+        .writes<CharacterController2D>()
         .writes<StepMotion2D>()
         .reads<Collider2D>()
         .reads<TilemapCollider2D>()

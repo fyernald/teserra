@@ -351,7 +351,7 @@ void registerSkeletonSceneComponents(SceneSchema& schema);
 /// Adds the components that play animations (AnimationPlayer, Animator) to `schema`; in the assets build.
 /// SceneSchema::builtIn() calls it.
 void registerAnimationSceneComponents(SceneSchema& schema);
-/// Adds RigidBody2D and Collider2D, whose points need a codec.
+/// Adds the components of physics.hpp and character_controller.hpp.
 void registerPhysicsSceneComponents(SceneSchema& schema);
 
 } // namespace teserra::scene

@@ -39,6 +39,7 @@ teserra_add_test(scene
         path_follower_test.cpp
         nav_mesh_path_queue_test.cpp
         path_queue_test.cpp
+        character_controller_test.cpp
         physics_test.cpp
         polygon_test.cpp
         time_test.cpp

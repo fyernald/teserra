@@ -2,8 +2,10 @@ teserra_add_module(physics LAYER 4
     # Only core: entities and scenes are teserra_scene's, which steps the world (docs/architecture/physics.md).
     DEPENDS core
     PUBLIC_HEADERS
+        include/teserra/physics/character.hpp
         include/teserra/physics/world2d.hpp
     SOURCES
+        src/character.cpp
         src/world2d.cpp
 )
 
