@@ -69,16 +69,8 @@ public:
     template <Component T, typename... Args>
         requires(!std::is_empty_v<T>)
     void add(Entity entity, Args&&... args) {
-        static_assert(alignof(T) <= kMaxAlignment,
-                      "Commands supports components aligned to at most 64 bytes");
         requireUsable(entity, "add", componentName<T>());
-        void* payload = allocate(sizeof(T), alignof(T));
-        ::new (payload) T(std::forward<Args>(args)...);
-        m_records.push_back({.operation = Operation::Add,
-                             .entity = entity,
-                             .apply = &applyAdd<T>,
-                             .discard = &discardPayload<T>,
-                             .payload = payload});
+        recordValue<T>(entity, &applyAdd<T>, std::forward<Args>(args)...);
     }
 
     /// Gives `entity` the tag T when applied.
@@ -87,6 +79,32 @@ public:
     void add(Entity entity) {
         requireUsable(entity, "add", componentName<T>());
         m_records.push_back({.operation = Operation::Add, .entity = entity, .apply = &applyAddTag<T>});
+    }
+
+    /// Gives `entity` a T, constructed from `args` now, when applied: replaces the value of the T it has by
+    /// then, or adds one. For an entity of an EntityPool, which keeps its components while it is switched
+    /// off.
+    template <Component T, typename... Args>
+        requires(!std::is_empty_v<T>)
+    void set(Entity entity, Args&&... args) {
+        requireUsable(entity, "set", componentName<T>());
+        recordValue<T>(entity, &applySet<T>, std::forward<Args>(args)...);
+    }
+
+    /// Gives `entity` the tag T when applied, unless it has it by then.
+    template <Component T>
+        requires std::is_empty_v<T>
+    void set(Entity entity) {
+        requireUsable(entity, "set", componentName<T>());
+        m_records.push_back({.operation = Operation::Add, .entity = entity, .apply = &applySetTag<T>});
+    }
+
+    /// Removes T from `entity` when applied, if it has one by then.
+    template <Component T>
+    void removeIfPresent(Entity entity) {
+        requireUsable(entity, "removeIfPresent", componentName<T>());
+        m_records.push_back(
+            {.operation = Operation::Remove, .entity = entity, .apply = &applyRemoveIfPresent<T>});
     }
 
     /// Removes T from `entity` when applied.
@@ -125,7 +143,7 @@ private:
     struct Record {
         Operation operation = Operation::Create;
         Entity entity;
-        // Add and Remove: the World call, instantiated for the component type.
+        // Add and Remove, set() and removeIfPresent() included: the World call for the component type.
         void (*apply)(World& world, Entity entity, void* payload) = nullptr;
         // Add of a data component: destroys the payload. apply() also destroys it after moving from it.
         void (*discard)(void* payload) noexcept = nullptr;
@@ -145,6 +163,20 @@ private:
     };
     static constexpr usize kChunkSize = usize{16} * 1024;
 
+    // Constructs a T from `args` now, for `apply` to move into the World.
+    template <typename T, typename... Args>
+    void recordValue(Entity entity, void (*apply)(World&, Entity, void*), Args&&... args) {
+        static_assert(alignof(T) <= kMaxAlignment,
+                      "Commands supports components aligned to at most 64 bytes");
+        void* payload = allocate(sizeof(T), alignof(T));
+        ::new (payload) T(std::forward<Args>(args)...);
+        m_records.push_back({.operation = Operation::Add,
+                             .entity = entity,
+                             .apply = apply,
+                             .discard = &discardPayload<T>,
+                             .payload = payload});
+    }
+
     template <typename T>
     static void applyAdd(World& world, Entity entity, void* payload) {
         world.add<T>(entity, std::move(*static_cast<T*>(payload)));
@@ -152,6 +184,26 @@ private:
     template <typename T>
     static void applyAddTag(World& world, Entity entity, void* /*payload*/) {
         world.add<T>(entity);
+    }
+    template <typename T>
+    static void applySet(World& world, Entity entity, void* payload) {
+        if (T* const existing = world.tryGet<T>(entity)) {
+            *existing = std::move(*static_cast<T*>(payload));
+        } else {
+            applyAdd<T>(world, entity, payload);
+        }
+    }
+    template <typename T>
+    static void applySetTag(World& world, Entity entity, void* /*payload*/) {
+        if (!world.has<T>(entity)) {
+            world.add<T>(entity);
+        }
+    }
+    template <typename T>
+    static void applyRemoveIfPresent(World& world, Entity entity, void* /*payload*/) {
+        if (world.has<T>(entity)) {
+            world.remove<T>(entity);
+        }
     }
     template <typename T>
     static void applyRemove(World& world, Entity entity, void* /*payload*/) {

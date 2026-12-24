@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- `Commands::set<T>()` and `removeIfPresent<T>()` (#998, [ecs.md](docs/architecture/ecs.md#structural-changes-commands)): give an entity a component whether it has one or not, and remove one only if it is there, for entities that an `EntityPool` hands out again.
 - Wipe, iris and dissolve transitions (#995, part of #612, [ecs.md](docs/architecture/ecs.md#scene-fade)): `SceneTransition::shape`, with `direction`, `center` and `softness`, and the same in `PostProcess::fade`. The last frame of the old scene is now fully covered, also when frames are slow.
 - Scenes read with their assets in the background (#990, part of #612, [ecs.md](docs/architecture/ecs.md#loading-screens)): with `SceneReadOptions::background`, `readScene()` and `spawnPrefab()` make the entities at once and load what their components refer to with `loadAsync()`, so a level can be read behind a loading screen without a list of its assets.
 - Loading screens (#985, part of #612, [ecs.md](docs/architecture/ecs.md#loading-screens)): `SceneTransition::loadingScreen` is a scene that `App::transitionTo()` shows while assets load in the background, for at least `minLoadingSeconds`, and skips when nothing is loading. `examples/transitions` has one with a progress bar.
