@@ -26,6 +26,14 @@ Constraints from the rest of the engine:
 - **Debug draw**: shapes, joints, contacts and sleeping bodies through the existing debug draw and the debug UI.
 - **The first piece of work is a spike** (the Decisions needed in #128): the vcpkg port and its version, a replay test that steps a scene of a few hundred bodies on MSVC, GCC and Clang and compares the state hash frame by frame, and the cost per step against the 5 000 body case of the performance baseline. If the spike fails the determinism check, the fallback is the second option below.
 
+## The spike (#968, 2026-12-24)
+
+Box2D 3.1.1, the version of vcpkg's port, stepped 1,800 times with 600 mixed bodies, a rope of joints and bullets, the state hashed after every step:
+
+- **Determinism**: the same hashes with MSVC 19.44 and 19.52, Clang 21 and GCC 13, 15 and 16, and with 1, 2, 4 and 8 threads of the `JobSystem`. GCC 14 and later on Ubuntu 26.04 first differed, because they fuse multiply-add in the code around Box2D (Box2D's own build turns it off); `-ffp-contract=off` for the engine (#983) fixes that. The fallback is not needed.
+- **Cost** of 5,000 awake bodies, median per step: 4.2 ms on 1 thread, 1.4 ms on 4 and 1.0 ms on 8 on the reference machine; 4.3 to 5.6 ms, 2.1 to 3.2 ms and 2.4 to 3.6 ms on CI runners.
+- **Where it lives**: a module `physics` in layer 4 that depends only on `core` ([physics.md](../architecture/physics.md)), with the components and the system in `scene`, instead of a module above `scene`. It is tested without a scene, and the portable build has it.
+
 ## Alternatives considered
 
 | Option | Why not (or why not now) |
