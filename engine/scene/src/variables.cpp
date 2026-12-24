@@ -7,7 +7,13 @@
 namespace teserra::scene {
 
 void Variables::setValue(std::string_view name, Value value) {
-    m_values.insert_or_assign(std::string(name), std::move(value));
+    // A name that is set already is found without making a string of it, so setting it again (a parameter
+    // every frame) allocates nothing.
+    if (const auto found = m_values.find(name); found != m_values.end()) {
+        found->second = std::move(value);
+        return;
+    }
+    m_values.emplace(std::string(name), std::move(value));
 }
 
 const Variables::Value* Variables::find(std::string_view name) const {
