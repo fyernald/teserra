@@ -476,6 +476,57 @@ TEST_CASE("Snapshot: color grade and vignette over a scene", "[snapshot][gpu]") 
     device.destroy(white);
 }
 
+TEST_CASE("Snapshot: the shapes that cover the picture in a change of scene", "[snapshot][gpu][fade]") {
+    SnapshotRenderer snapshot;
+    renderer::FramePacket packet;
+    packet.views.push_back(view(10.0F, {.r = 0.2F, .g = 0.6F, .b = 0.9F, .a = 1.0F}));
+    const auto draw = [&](const renderer::ScreenFade& fade) {
+        packet.post.fade = fade;
+        return snapshot.render([&](rhi::CommandList& commands) {
+            snapshot.app().renderer().render(packet, snapshot.output(), commands);
+        });
+    };
+    const Image clear = draw({});
+    const Image covered = draw({.amount = 1.0F});
+    REQUIRE(clear.rgba != covered.rgba);
+
+    using enum renderer::ScreenFadeShape;
+    // Up and to the right, so a flipped axis shows; a point off the center.
+    constexpr renderer::ScreenFade kWipe{
+        .amount = 0.4F, .shape = Wipe, .direction = {1.0F, 1.0F}, .softness = 0.2F};
+    constexpr renderer::ScreenFade kIris{.amount = 0.6F, .shape = Iris, .center = {0.3F, 0.25F}};
+    constexpr renderer::ScreenFade kDissolve{.amount = 0.5F, .shape = Dissolve};
+    checkSnapshot("fade_wipe", draw(kWipe), {.channel = 6, .maxDifferingRatio = 0.02});
+    checkSnapshot("fade_iris", draw(kIris), {.channel = 6, .maxDifferingRatio = 0.02});
+    checkSnapshot("fade_dissolve", draw(kDissolve), {.channel = 6, .maxDifferingRatio = 0.02});
+
+    // Each covers all of the picture at 1 and nothing at the end of 0, both ways.
+    for (renderer::ScreenFade fade : {kWipe, kIris, kDissolve}) {
+        for (const bool uncover : {false, true}) {
+            fade.uncover = uncover;
+            fade.amount = 1.0F;
+            CHECK(draw(fade).rgba == covered.rgba);
+            fade.amount = 0.00001F;
+            CHECK(draw(fade).rgba == clear.rgba);
+        }
+    }
+    // Leaving, a wipe has uncovered the side that it covered first.
+    const Image leaving = draw({.amount = 0.5F, .shape = Wipe, .uncover = true});
+    const Image coming = draw({.amount = 0.5F, .shape = Wipe});
+    const auto pixel = [](const Image& image, u32 x) {
+        const usize at = ((usize{image.height / 2} * image.width) + x) * 4;
+        return std::array{image.rgba[at], image.rgba[at + 1], image.rgba[at + 2]};
+    };
+    CHECK(pixel(coming, 2) == pixel(covered, 2));
+    CHECK(pixel(coming, 157) == pixel(clear, 157));
+    CHECK(pixel(leaving, 2) == pixel(clear, 2));
+    CHECK(pixel(leaving, 157) == pixel(covered, 157));
+    // An iris opens from the point it closed on.
+    const Image opening = draw({.amount = 0.5F, .shape = Iris, .uncover = true});
+    CHECK(pixel(opening, 80) == pixel(clear, 80));
+    CHECK(pixel(opening, 2) == pixel(covered, 2));
+}
+
 TEST_CASE("Snapshot: tilemap", "[snapshot][gpu]") {
     SnapshotRenderer snapshot;
     engine::App& app = snapshot.app();
