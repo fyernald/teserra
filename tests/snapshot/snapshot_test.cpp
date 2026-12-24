@@ -16,6 +16,8 @@
 #include <teserra/rhi/texture.hpp>
 #include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/particles.hpp>
+#include <teserra/scene/physics.hpp>
+#include <teserra/scene/physics_debug.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/scene.hpp>
@@ -995,4 +997,60 @@ TEST_CASE("Snapshot: UI nine-slice panels and bars", "[snapshot][gpu]") {
         app.renderer().render(extraction.packet, snapshot.output(), commands);
     });
     checkSnapshot("ui_widgets", image);
+}
+
+TEST_CASE("Snapshot: physics debug drawing of shapes, contacts, a joint and centers of mass",
+          "[snapshot][gpu][physics]") {
+    if (!renderer::kDebugDrawCompiled) {
+        SKIP("debug draw is compiled out");
+    }
+    SnapshotRenderer snapshot;
+    engine::App& app = snapshot.app();
+    scene::Scene level("physics");
+    const ecs::Entity camera = level.spawn();
+    // Half a pixel aside, so that level lines go through the middle of pixels and not between two rows, where
+    // rasterizers choose differently.
+    level.add<scene::Transform>(camera, scene::Transform{.position = {0.05F, 0.05F, 0.0F}});
+    level.add<scene::Camera>(camera,
+                             scene::Camera{.projection = scene::Orthographic{.height = 9.0F},
+                                           .clearColor = {.r = 0.02F, .g = 0.02F, .b = 0.03F, .a = 1.0F}});
+    const auto body = [&](Vec2 position, const scene::RigidBody2D& settings,
+                          const scene::Collider2D& collider) {
+        const ecs::Entity entity = level.spawn();
+        level.add<scene::Transform>(entity, scene::Transform{.position = {position, 0.0F}});
+        level.add<scene::RigidBody2D>(entity, settings);
+        level.add<scene::Collider2D>(entity, collider);
+        return entity;
+    };
+    using physics::BodyType;
+    body({0.0F, -3.5F}, {.type = BodyType::Static}, {.size = {14.0F, 1.0F}});
+    body({-5.0F, -2.5F}, {}, {});
+    body({-5.0F, -1.5F}, {}, {});
+    body({-2.5F, -2.4F}, {}, {.shape = scene::ColliderShape::Circle, .size = {1.2F, 1.2F}});
+    body({0.0F, -2.0F}, {.type = BodyType::Kinematic},
+         {.shape = scene::ColliderShape::Capsule, .size = {1.0F, 2.0F}});
+    // A lamp on a rod, at rest.
+    const ecs::Entity hook = body({4.0F, 3.0F}, {.type = BodyType::Static}, {.size = {1.0F, 0.4F}});
+    const ecs::Entity lamp = body({4.0F, 0.0F}, {}, {});
+    level.add<scene::Joint2D>(lamp, scene::Joint2D{.other = hook, .length = 3.0F});
+
+    auto& debug = level.world().resource<scene::PhysicsDebug>();
+    debug.enabled = true;
+    debug.massCenters = true;
+    debug.pointSize = 0.3F;
+    for (int frame = 0; frame < 10; ++frame) {
+        level.time().advance(1.0F / 60.0F, 1.0F / 60.0F);
+        level.run(ecs::Phase::FixedUpdate);
+    }
+    level.run(ecs::Phase::PostUpdate);
+    auto& extraction = level.world().resource<scene::RenderExtraction>();
+    extraction.targetSize = kSnapshotSize;
+    level.run(ecs::Phase::Extract);
+    REQUIRE_FALSE(extraction.packet.debugLines.empty());
+
+    const Image image = snapshot.render([&](rhi::CommandList& commands) {
+        app.renderer().render(extraction.packet, snapshot.output(), commands);
+    });
+    // Rasterizers place slanted lines a pixel apart.
+    checkSnapshot("physics_debug", image, {.channel = 6, .maxDifferingRatio = 0.03});
 }

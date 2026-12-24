@@ -6,6 +6,7 @@ teserra_add_module(physics LAYER 4
         include/teserra/physics/world2d.hpp
     SOURCES
         src/character.cpp
+        src/debug_lines.cpp
         src/world2d.cpp
 )
 

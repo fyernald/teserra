@@ -1,6 +1,7 @@
 teserra_add_test(physics
     SOURCES
         character_test.cpp
+        debug_lines_test.cpp
         world2d_test.cpp
     DEPENDS physics
 )

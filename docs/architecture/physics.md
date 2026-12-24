@@ -16,6 +16,7 @@ Related: [ECS: collision](ecs.md#collision), [determinism](ecs.md#determinism), 
 | Joints (#978) | |
 | Tilemaps as ground (#979) | |
 | Characters (#980) | |
+| Debug drawing and a debug window (#981) | |
 
 The module depends only on `core`. It knows nothing of entities, scenes or tilemaps: a caller gives each body a number of its own (`BodyDef::user`) and gets it back with every move. `scene` uses it like any other caller.
 
@@ -168,6 +169,21 @@ if (const auto ground = bodies.raycast(feet, {0.0F, -0.1F}, {.mask = kGround, .i
 ```
 
 They see the bodies as the last fixed step left them: a `Transform` that was set since counts from the next step, and an entity that was destroyed since can still be found. A ray does not count what it starts in; a cast shape does, at a distance of 0. A system that declares `readsResource<PhysicsWorld2D>()` may run in parallel with others that ask.
+
+### Seeing it
+
+When a body does something odd, look at what the solver has (#981). The **Physics** window of the debug UI (`debugui::PhysicsWindow`) shows for each scene how many bodies (and how many of them are awake), shapes, contacts and joints it has, how long the last step took, with a graph for the active scene, and has the switches of `PhysicsDebug`. A game can set that resource itself:
+
+```cpp
+#include <teserra/scene/physics_debug.hpp>
+
+scene.world().resource<PhysicsDebug>().enabled = true;
+```
+
+- **What is drawn**, over the picture and in the scene's `DebugDrawList`: the shapes (static bodies green, kinematic ones blue, dynamic ones pink and gray while they sleep, sensors in the color of wheat, bullets turquoise), the points of contact with their normals (green in their first step, then blue), the joints with their limits and, off by default, the centers of mass with the axes of the body.
+- **It shows the last fixed step**, so a body that is drawn between two steps can be a little behind its outline.
+- **Off, it costs nothing**: the system `teserra.physics_debug` returns at once. On, every shape of the world is drawn, also outside the view.
+- Without a scene, `World2D::debugLines()` gives the same lines, and `stats()` the numbers.
 
 ### Between the steps
 
