@@ -43,6 +43,7 @@
 #include <teserra/scene/shapes.hpp>
 #include <teserra/scene/sprite_animation.hpp>
 #include <teserra/scene/text.hpp>
+#include <teserra/scene/text_images.hpp>
 #include <teserra/scene/typed_text.hpp>
 #endif
 #if TESERRA_HAS_RENDERER && TESERRA_HAS_ASSETS
@@ -256,6 +257,7 @@ Scene::Scene(std::string name)
     m_world.insertResource<UiTextFitScratch>();
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kUiTextFitSystemName), uiTextFitSystem)
         .reads<UiTextFit>()
+        .reads<TextImages>()
         .writes<Text>()
         .writes<UiRect>()
         .readsResource<DefaultFont>()
@@ -387,6 +389,7 @@ Scene::Scene(std::string name)
     m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiLinkSystemName), uiLinkSystem)
         .writes<UiLinks>()
         .reads<Text>()
+        .reads<TextImages>()
         .reads<UiRect>()
         .reads<UiResolved>()
         .reads<UiModal>()
@@ -466,6 +469,7 @@ Scene::Scene(std::string name)
         .reads<RenderLayers>()
         .reads<TilemapRenderer>()
         .reads<Text>()
+        .reads<TextImages>()
         .reads<ParticleEmitter>()
         .reads<SpriteDeform>()
         .reads<PointLight2D>()

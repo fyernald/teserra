@@ -24,6 +24,7 @@
 #include <teserra/scene/state_machine.hpp>
 #include <teserra/scene/state_machine_file.hpp>
 #include <teserra/scene/text.hpp>
+#include <teserra/scene/text_images.hpp>
 #include <teserra/scene/tilemap.hpp>
 #include <teserra/scene/timers.hpp>
 #include <teserra/scene/transform.hpp>
@@ -63,8 +64,8 @@ using Saved =
                     PolygonRenderer, TrailRenderer, PointLight2D, LightOccluder2D, ecs::Disabled, UiRect,
                     UiContainer, UiLayoutItem, UiScroll, UiButton, UiSlider, UiProgressBar, UiNineSlice,
                     UiToggle, UiToggleGroup, UiTextInput, UiTextStates, UiTabIndex, UiTabPanel, UiDropdown,
-                    UiDropdownList, UiDropdownOption, UiTooltip, UiScrollBar, UiTextFit, UiLinks, UiModal,
-                    UiDraggable, UiDropTarget, UiStyle>;
+                    UiDropdownList, UiDropdownOption, UiTooltip, UiScrollBar, UiTextFit, UiLinks, TextImages,
+                    UiModal, UiDraggable, UiDropTarget, UiStyle>;
 
 } // namespace
 

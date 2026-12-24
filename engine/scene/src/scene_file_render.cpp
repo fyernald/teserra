@@ -12,6 +12,7 @@
 #include <teserra/scene/shapes.hpp>
 #include <teserra/scene/sprite_animation.hpp>
 #include <teserra/scene/text.hpp>
+#include <teserra/scene/text_images.hpp>
 #include <teserra/scene/tilemap.hpp>
 #include <teserra/scene/typed_text.hpp>
 #include <teserra/scene/ui_theme.hpp>
@@ -357,6 +358,73 @@ struct SceneCodec<Text> {
             return result(get(value, target.markup));
         }
         return SceneMember::Unknown;
+    }
+};
+
+// ---- TextImages
+// -----------------------------------------------------------------------------------------------------
+
+// Its images as a list of {"name", "texture", "uv", "size", "bottom"}, each but the name only when it is not
+// the default.
+template <>
+struct SceneCodec<TextImages> {
+    static void write(JsonWriter& json, const TextImages& value, const TextImages& /*defaults*/,
+                      const SceneWriteContext& context) {
+        if (value.images.empty()) {
+            return;
+        }
+        const TextImage defaults;
+        json.key("images").beginArray(JsonWriter::Layout::Expanded);
+        for (const TextImage& image : value.images) {
+            json.beginObject(JsonWriter::Layout::Inline);
+            json.key("name").string(image.name);
+            putAsset(json, "texture", image.texture, context);
+            if (!(image.uv == defaults.uv)) {
+                json.key("uv").beginObject(JsonWriter::Layout::Inline);
+                json.key("min");
+                emit(json, image.uv.min);
+                json.key("max");
+                emit(json, image.uv.max);
+                json.endObject();
+            }
+            put(json, "size", image.size, defaults.size);
+            put(json, "bottom", image.bottom, defaults.bottom);
+            json.endObject();
+        }
+        json.endArray();
+    }
+
+    static bool readImage(const JsonValue& value, TextImage& image, const SceneReadContext& context) {
+        const std::optional<std::string_view> name = value["name"].asString();
+        if (!name) {
+            return false;
+        }
+        image.name.assign(*name);
+        const JsonValue uv = value["uv"];
+        const JsonValue texture = value["texture"];
+        return (!texture.exists() || getAsset(texture, image.texture, context) == SceneMember::Read) &&
+               (!uv.exists() || (get(uv["min"], image.uv.min) && get(uv["max"], image.uv.max))) &&
+               getOptional(value["size"], image.size) && getOptional(value["bottom"], image.bottom);
+    }
+
+    static SceneMember read(std::string_view member, const JsonValue& value, TextImages& target,
+                            const SceneReadContext& context) {
+        if (member != "images") {
+            return SceneMember::Unknown;
+        }
+        if (!value.isArray()) {
+            return SceneMember::Bad;
+        }
+        bool ok = true;
+        target.images.clear();
+        value.forEach([&](const JsonValue& entry) {
+            TextImage image;
+            ok = readImage(entry, image, context) && ok;
+            if (!image.name.empty()) {
+                target.images.push_back(std::move(image));
+            }
+        });
+        return result(ok);
     }
 };
 
@@ -986,6 +1054,7 @@ void registerRenderSceneComponents(SceneSchema& schema) {
     schema.add<RenderLayers>();
     schema.add<Tilemap>();
     schema.add<Text>();
+    schema.add<TextImages>();
     schema.add<TypedText>();
     schema.add<LocalizedText>();
     schema.add<SpriteAnimation>();

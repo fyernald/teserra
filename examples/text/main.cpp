@@ -1,7 +1,7 @@
 // Text (#381, ADR-0031): the engine's default font, an MSDF atlas compiled at build time, drawn by Text
 // components. Sizes from small to large, alignment, word wrap, words colored, sized and moved by markup, an
-// outline, a counter that changes every frame, and a camera that zooms in and out to show that the glyphs
-// stay sharp at any scale.
+// image in a line, links, an outline, a counter that changes every frame, and a camera that zooms in and out
+// to show that the glyphs stay sharp at any scale.
 //
 //   Space            pause or resume the zoom
 //   O                turn the outline of the default font on or off
@@ -13,8 +13,11 @@
 
 #include <teserra/teserra.hpp>
 
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <format>
+#include <vector>
 
 using namespace teserra::prelude;
 
@@ -37,6 +40,28 @@ Entity addText(Scene& level, Vec3 position, Text text) {
     level.add<Transform>(entity, Transform{.position = position});
     level.add<Text>(entity, std::move(text));
     return entity;
+}
+
+constexpr u32 kCoinSize = 64;
+
+// A gold disk with a darker ring, its edge smooth.
+std::vector<std::byte> drawCoin() {
+    std::vector<std::byte> texels;
+    texels.reserve(usize{kCoinSize} * kCoinSize * 4);
+    constexpr f32 kRadius = static_cast<f32>(kCoinSize) * 0.5F;
+    for (u32 y = 0; y < kCoinSize; ++y) {
+        for (u32 x = 0; x < kCoinSize; ++x) {
+            const f32 distance =
+                std::hypot(static_cast<f32>(x) + 0.5F - kRadius, static_cast<f32>(y) + 0.5F - kRadius);
+            const bool ring = distance > kRadius * 0.62F && distance < kRadius * 0.76F;
+            const f32 alpha = std::clamp(kRadius - distance, 0.0F, 1.0F);
+            for (const f32 channel :
+                 {ring ? 190.0F : 255.0F, ring ? 120.0F : 200.0F, 40.0F, alpha * 255.0F}) {
+                texels.push_back(static_cast<std::byte>(channel));
+            }
+        }
+    }
+    return texels;
 }
 
 void zoomCamera(SystemContext& ctx) {
@@ -96,13 +121,21 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
                  .color = {.r = 0.7F, .g = 0.85F, .b = 1.0F, .a = 1.0F},
                  .align = TextAlign::Center,
                  .wrapWidth = 3.5F});
-    addText(level, {-8.0F, -2.2F, 0.0F},
-            Text{.text = "Markup: [color=gold]gold[/color], [color=#ff6040]any "
-                         "[color=cyan]nested[/color] hex[/color], [size=1.6]sizes[/size], "
-                         "[wave]waves[/wave], [shake]shakes[/shake], "
-                         "[rainbow]rainbows[/rainbow], and [[ is a bracket.",
-                 .size = 0.4F,
-                 .markup = true});
+    const Entity markup =
+        addText(level, {-8.0F, -2.2F, 0.0F},
+                Text{.text = "Markup: [color=gold]gold[/color], [color=#ff6040]any "
+                             "[color=cyan]nested[/color] hex[/color], [size=1.6]sizes[/size], "
+                             "[wave]waves[/wave], [shake]shakes[/shake], "
+                             "[rainbow]rainbows[/rainbow], an image [img=coin], and [[ is a bracket.",
+                     .size = 0.4F,
+                     .markup = true});
+    const std::vector<std::byte> coinTexels = drawCoin();
+    level.add<teserra::scene::TextImages>(
+        markup, teserra::scene::TextImages{
+                    {{.name = "coin", .texture = app.assets().load<Texture>("text://coin", [&] {
+                          return Texture::create(app.device(), {kCoinSize, kCoinSize}, coinTexels,
+                                                 teserra::rhi::Format::Rgba8Srgb, "Coin");
+                      })}}});
     const Entity counter =
         addText(level, {-8.0F, -4.0F, 0.0F}, Text{.text = "Frame:", .size = 0.35F, .layer = 10});
     level.add<Counter>(counter);

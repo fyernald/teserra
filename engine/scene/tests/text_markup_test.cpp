@@ -6,6 +6,7 @@
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/ecs/events.hpp>
+#include <teserra/renderer/assets.hpp>
 #include <teserra/renderer/font.hpp>
 #include <teserra/rhi_null/null_device.hpp>
 #include <teserra/scene/accessibility.hpp>
@@ -14,6 +15,7 @@
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/text.hpp>
+#include <teserra/scene/text_images.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/scene/typed_text.hpp>
 #include <teserra/scene/ui.hpp>
@@ -806,4 +808,146 @@ TEST_CASE("UiLinks: resting on a link allocates nothing", "[scene][ui][markup][l
     const test::AllocationCounter counter;
     fixture.level.run(ecs::Phase::PreUpdate);
     CHECK(counter.count() == 0);
+}
+
+TEST_CASE("parseMarkup: an image is one character with a run of its own", "[scene][text][markup][images]") {
+    constexpr std::string_view kSource = "a[color=red]b[img=big coin]c[/color][img=key]d";
+    const MarkupResult result = parsed(kSource);
+    const std::string mark(kImageCharacter);
+    CHECK(result.plain == "ab" + mark + "c" + mark + "d");
+    CHECK(result.errors.empty());
+    REQUIRE(pieces(result) == std::vector<std::string>{"b", mark, "c", mark});
+    CHECK(result.runs[0].image == 0);
+    CHECK(result.runs[1].image == 1);
+    CHECK(result.runs[1].color == kRed);
+    CHECK(result.runs[2].image == 0);
+    CHECK(result.runs[2].color == kRed);
+    CHECK(result.runs[3].image == 2);
+    CHECK(result.runs[3].color == kWhite);
+    REQUIRE(result.images.size() == 2);
+    CHECK(kSource.substr(result.images[0].begin, result.images[0].end - result.images[0].begin) ==
+          "big coin");
+
+    CHECK(parsed("[img=]a[img]").plain == "[img=]a[img]");
+    CHECK(parsed("[img=x][/img]").errors.size() == 1); // there is nothing to close
+    std::vector<std::string_view> tags;
+    markupTags(kSource, tags);
+    CHECK(tags == std::vector<std::string_view>{"color=red", "img=big coin", "/color", "img=key"});
+}
+
+namespace {
+
+// Texts of 10 units with the images "coin" (1 by 1 em) and "key" (2 by 1.5 em, on the baseline).
+struct ImageFixture : LinkFixture {
+    ImageFixture() {
+        texture = registry.load<renderer::Texture>("test://icons", [&]() -> Result<renderer::Texture> {
+            TESERRA_TRY_ASSIGN(const rhi::TextureHandle handle,
+                               device->createTexture({.width = 32, .height = 16}));
+            return renderer::Texture(*device, handle, {32, 16});
+        });
+        images.images = {
+            {.name = "coin", .texture = texture, .uv = {.min = {0.0F, 0.0F}, .max = {0.5F, 1.0F}}},
+            {.name = "key", .texture = texture, .size = {2.0F, 1.5F}, .bottom = 0.0F}};
+    }
+
+    assets::Asset<renderer::Texture> texture;
+    TextImages images;
+};
+
+} // namespace
+
+TEST_CASE("Text: an image is drawn in the line with its own texture and colors",
+          "[scene][text][markup][images]") {
+    ImageFixture fixture;
+    const Text text{.text = "A[color=red][img=coin]B[/color][img=key]",
+                    .size = 10.0F,
+                    .color = {.r = 0.0F, .g = 1.0F, .b = 1.0F, .a = 0.5F},
+                    .markup = true};
+    fixture.level.add<TextImages>(fixture.addText(text), fixture.images);
+    fixture.level.add<TextImages>(fixture.addUiText(text), fixture.images);
+    const RenderExtraction& extraction = fixture.extract();
+    const rhi::TextureHandle icons = fixture.texture.get().handle();
+    for (const auto* sprites : {&extraction.packet.sprites, &extraction.packet.uiSprites}) {
+        REQUIRE(sprites->size() == 4);
+        const renderer::SpriteDrawItem& coin = (*sprites)[1];
+        CHECK(coin.texture == icons);
+        CHECK(coin.material == nullptr);
+        CHECK(coin.uv.max == Vec2{0.5F, 1.0F});
+        CHECK(coin.size.x == Approx(10.0F));
+        CHECK(coin.tint == Color{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 0.5F});
+        // The B begins where the coin ends, and the key stands on the line of the letters.
+        const auto at = [&](usize i) { return Vec2{(*sprites)[i].world[3]}; };
+        CHECK(at(1).x - at(0).x == Approx(5.5F));
+        CHECK(at(1).y - at(0).y == Approx(-2.0F));
+        CHECK(at(2).x - at(1).x == Approx(10.5F));
+        CHECK(at(3).y == Approx(at(0).y));
+        CHECK((*sprites)[3].size.y == Approx(15.0F));
+        CHECK((*sprites)[2].texture != icons);
+    }
+
+    static_cast<void>(fixture.extract());
+    const test::AllocationCounter counter;
+    static_cast<void>(fixture.extract());
+    CHECK(counter.count() == 0);
+}
+
+TEST_CASE("Text: high contrast and the contrast check leave images alone", "[scene][ui][markup][images]") {
+    ImageFixture fixture;
+    const ecs::Entity entity =
+        fixture.addUiText({.text = "[color=black][img=coin][/color]A", .size = 10.0F, .markup = true});
+    fixture.level.add<TextImages>(entity, fixture.images);
+    fixture.level.world().resource<AccessibilitySettings>().highContrast = true;
+    CHECK(tints(fixture.extract().packet.uiSprites) == std::vector<Color>{kWhite, kWhite});
+    std::vector<ContrastIssue> issues;
+    collectContrastIssues(fixture.level.world(), issues, Color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F});
+    CHECK(issues.empty());
+}
+
+TEST_CASE("Text: an image that has no texture yet keeps its place, and an unknown one is logged once",
+          "[scene][text][markup][images]") {
+    ImageFixture fixture;
+    fixture.images.images[0].texture = {};
+    const ecs::Entity entity = fixture.addText({.text = "[img=coin]A", .size = 10.0F, .markup = true});
+    fixture.level.add<TextImages>(entity, fixture.images);
+    const std::vector<renderer::SpriteDrawItem>& sprites = fixture.extract().packet.sprites;
+    REQUIRE(sprites.size() == 1);
+    CHECK(sprites[0].world[3].x == Approx(10.5F));
+
+    fixture.level.world().get<Text>(entity).text = "[img=sword]A";
+    const test::LogCapture log;
+    static_cast<void>(fixture.extract());
+    static_cast<void>(fixture.extract());
+    usize warnings = 0;
+    for (const test::CapturedLog& record : log.records()) {
+        warnings += record.message.find("no image named 'sword'") != std::string::npos ? 1U : 0U;
+    }
+    CHECK(warnings == 1);
+}
+
+TEST_CASE("UiTextFit and UiLinks: an image counts for the rect and is part of a link",
+          "[scene][ui][markup][images]") {
+    ImageFixture fixture;
+    const ecs::Entity entity =
+        fixture.addUiText({.text = "A[url=buy][img=key][/url]", .size = 10.0F, .markup = true});
+    fixture.level.add<TextImages>(entity, fixture.images);
+    fixture.level.add<UiLinks>(entity);
+    fixture.level.add<UiTextFit>(entity);
+    fixture.layout();
+    CHECK(fixture.level.world().get<UiRect>(entity).size.x == Approx(26.0F));
+    fixture.click({20.0F, 5.0F});
+    CHECK(fixture.clicked == Ids{"buy"});
+}
+
+TEST_CASE("TypedText: an image is typed like a letter", "[scene][typed_text][markup][images]") {
+    ImageFixture fixture;
+    const ecs::Entity box = fixture.addText({.text = {}, .markup = true});
+    fixture.level.add<TypedText>(box, TypedText{.charsPerSecond = 10.0F, .punctuationPause = 0.0F});
+    fixture.level.world().get<TypedText>(box).show("A[img=coin]B");
+    std::vector<std::string> shown;
+    for (int i = 0; i < 3; ++i) {
+        fixture.level.time().advance(0.1001F, 0.1001F);
+        fixture.level.run(ecs::Phase::Update);
+        shown.push_back(fixture.level.world().get<Text>(box).text);
+    }
+    CHECK(shown == std::vector<std::string>{"A", "A[img=coin]", "A[img=coin]B"});
 }

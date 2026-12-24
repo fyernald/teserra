@@ -6,8 +6,20 @@
 
 namespace teserra::scene {
 
-void prepareTextLayout(const renderer::Font& font, const MarkupResult* markup,
-                       std::vector<const renderer::Font*>& fonts,
+const TextImage* textImageOf(const MarkupRun& run, const MarkupResult& markup, std::string_view source,
+                             const TextImages* images) noexcept {
+    if (run.image == 0 || images == nullptr) {
+        return nullptr;
+    }
+    const MarkupImage& named = markup.images[run.image - 1];
+    const std::string_view name = source.substr(named.begin, named.end - named.begin);
+    const auto found =
+        std::ranges::find_if(images->images, [&](const TextImage& image) { return image.name == name; });
+    return found != images->images.end() ? &*found : nullptr;
+}
+
+void prepareTextLayout(const renderer::Font& font, const MarkupResult* markup, std::string_view source,
+                       const TextImages* images, std::vector<const renderer::Font*>& fonts,
                        std::vector<const renderer::FontData*>& data, std::vector<renderer::TextRun>& runs) {
     font.collectChain(fonts);
     runs.clear();
@@ -21,7 +33,13 @@ void prepareTextLayout(const renderer::Font& font, const MarkupResult* markup,
                     fonts.push_back(variant);
                 }
             }
-            runs.push_back({.begin = run.begin, .end = run.end, .size = run.size, .font = first});
+            const TextImage* const image = textImageOf(run, *markup, source, images);
+            runs.push_back({.begin = run.begin,
+                            .end = run.end,
+                            .size = run.size,
+                            .font = first,
+                            .box = image != nullptr ? image->size : Vec2{0.0F},
+                            .boxBottom = image != nullptr ? image->bottom : 0.0F});
         }
     }
     data.clear();
