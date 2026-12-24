@@ -72,6 +72,7 @@ NOTICED_DLLS = {
     "fmt.dll": "{fmt}",
     "yyjson.dll": "yyjson",
     "lz4.dll": "LZ4",
+    "box2d.dll": "Box2D",
 }
 PACKAGED_BUILD_TYPES = frozenset({"Release", "RelWithDebInfo"})
 DEFAULT_FEEDBACK_URL = "https://github.com/fyernald/teserra/issues/new/choose"

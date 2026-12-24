@@ -374,6 +374,33 @@ TEST_CASE("Render extraction: a sprite's draw item samples its texture as the te
     CHECK(extraction.packet.meshes[0].sampling == rope);
 }
 
+TEST_CASE("Render extraction: sprites of two registries keep their own textures", "[scene][render]") {
+    // Two registries number their slots alike, so the texture remembered from the sprite before must be the
+    // same asset, not only the same slot.
+    constexpr std::array kWhite{std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}};
+    const std::unique_ptr<rhi::null::NullDevice> device = rhi::null::createHeadlessDevice({});
+    assets::AssetRegistry game;
+    assets::AssetRegistry tools;
+    const assets::Asset<renderer::Texture> hero = game.load<renderer::Texture>(
+        "test://hero", [&] { return renderer::Texture::create(*device, {1, 1}, kWhite); });
+    const assets::Asset<renderer::Texture> gizmo = tools.load<renderer::Texture>(
+        "test://gizmo", [&] { return renderer::Texture::create(*device, {1, 1}, kWhite); });
+    REQUIRE(hero.handle() == gizmo.handle());
+    REQUIRE(hero.get().handle() != gizmo.get().handle());
+    Scene level("level");
+    addCamera(level);
+    addSprite(level, {0.0F, 0.0F, 0.0F}, {.texture = hero});
+    addSprite(level, {1.0F, 0.0F, 0.0F}, {.texture = gizmo});
+    addSprite(level, {2.0F, 0.0F, 0.0F}, {.texture = hero});
+
+    const RenderExtraction& extraction = extract(level);
+
+    REQUIRE(extraction.packet.sprites.size() == 3);
+    CHECK(extraction.packet.sprites[0].texture == hero.get().handle());
+    CHECK(extraction.packet.sprites[1].texture == gizmo.get().handle());
+    CHECK(extraction.packet.sprites[2].texture == hero.get().handle());
+}
+
 TEST_CASE("Render extraction: PixelSnap draws sprites and cameras on whole art pixels", "[scene][render]") {
     Scene level("level");
     const ecs::Entity camera = addCamera(level, {0.53F, -0.27F, 0.0F});

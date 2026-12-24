@@ -10,6 +10,7 @@ build/windows-msvc-bench/benchmarks/teserra_core_bench "[arena]" --benchmark-sam
 build/windows-msvc-bench/benchmarks/teserra_scene_bench "[scene]" --benchmark-samples 50
 build/windows-msvc-bench/benchmarks/teserra_core_bench "[jobs]" --benchmark-samples 50
 build/windows-msvc-bench/benchmarks/teserra_sprite_bench "[sprites]" --benchmark-samples 50
+build/windows-msvc-bench/benchmarks/teserra_physics_bench "[physics]" --benchmark-samples 50
 ```
 
 Benchmarks are tagged `[!benchmark]`, so a plain run lists nothing; select them by tag (`[ecs]`, `[arena]`, `[jobs]`) or by name. Compare numbers only from the same machine. The `Benchmarks` workflow runs them on CI for reference, but CI runners are too noisy for thresholds.
