@@ -1013,6 +1013,7 @@ void registerRenderSceneComponents(SceneSchema& schema) {
     schema.add<UiTooltip>();
     schema.add<UiScrollBar>();
     schema.add<UiTextFit>();
+    schema.add<UiLinks>();
     schema.add<UiModal>();
     schema.add<UiDraggable>();
     schema.add<UiDropTarget>();

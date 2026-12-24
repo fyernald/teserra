@@ -327,6 +327,38 @@ struct UiTextFitScratch {
     std::vector<renderer::TextRun> runs;
 };
 
+/// Makes the links of the element's Text clickable (docs/architecture/ecs.md#ui-containers, #959): the parts
+/// in `[url=id]...[/url]` of a text with markup. A press and release of the mouse on the same link sends
+/// UiLinkClicked. The rect must cover the text, which UiTextFit takes care of. The keyboard and a gamepad do
+/// not reach a link, so offer a button too for what it does.
+struct UiLinks {
+    /// What the link under the mouse is drawn in, times Text::color, instead of its own color.
+    Color hoverColor{.r = 1.0F, .g = 0.8F, .b = 0.25F, .a = 1.0F};
+    /// Written by the system: the link under the mouse, 1 for the first of the text; 0 for none.
+    u32 hovered = 0;
+};
+
+/// Sent when a link of a text with UiLinks was clicked. What the id means is up to the game: the engine opens
+/// nothing.
+struct UiLinkClicked {
+    /// The element with the Text.
+    ecs::Entity entity{};
+    /// The link's id, the `shop` of `[url=shop]`.
+    std::string id;
+};
+
+/// What the link system keeps: the link being pressed, and memory that is reused. A resource of every Scene.
+struct UiLinkState {
+    /// The element with the link the mouse went down on, or a null entity.
+    ecs::Entity pressed{};
+    /// That link, counted as in UiLinks::hovered.
+    u32 pressedLink = 0;
+    /// What the text under the mouse is laid out with.
+    UiTextFitScratch scratch;
+    /// The layout of the text under the mouse.
+    renderer::TextLayout layout;
+};
+
 /// Sent when the text of an input changed.
 struct UiTextChanged {
     /// The input.
@@ -491,6 +523,9 @@ inline constexpr std::string_view kUiTextFitSystemName = "teserra.ui_text_fit";
 /// The name the scroll bar system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiScrollBarSystemName = "teserra.ui_scroll_bars";
 
+/// The name the link system is registered under, to order a game's systems around it.
+inline constexpr std::string_view kUiLinkSystemName = "teserra.ui_links";
+
 /// Button states, clicks, sliders and focus navigation. Registered by Scene in PreUpdate after the pointer.
 void uiWidgetSystem(ecs::SystemContext& context);
 /// Eases progress bars' trails on real time. Registered by Scene in PostUpdate.
@@ -530,6 +565,10 @@ void uiModalSystem(ecs::SystemContext& context);
 /// Registered by Scene in PreUpdate, after the widget system.
 void uiDragSystem(ecs::SystemContext& context);
 
+/// Finds the link under the mouse in the texts with UiLinks and sends UiLinkClicked. Registered by Scene in
+/// PreUpdate, between the widget and the dropdown systems.
+void uiLinkSystem(ecs::SystemContext& context);
+
 /// The byte offset of the code point boundary before `index` in `text` (0 at the start) and the one after it
 /// (the size at the end): what the caret moves by. Bytes that are not UTF-8 count as one code point each.
 [[nodiscard]] usize previousCodePoint(std::string_view text, usize index) noexcept;
@@ -549,6 +588,9 @@ TESERRA_COMPONENT(teserra::scene::UiTabIndex, "UiTabIndex");
 TESERRA_COMPONENT(teserra::scene::UiTabPanel, "UiTabPanel");
 TESERRA_COMPONENT(teserra::scene::UiScrollBar, "UiScrollBar");
 TESERRA_COMPONENT(teserra::scene::UiTextFit, "UiTextFit");
+TESERRA_COMPONENT(teserra::scene::UiLinks, "UiLinks");
+TESERRA_COMPONENT(teserra::scene::UiLinkClicked, "UiLinkClicked");
+TESERRA_COMPONENT(teserra::scene::UiLinkState, "UiLinkState");
 TESERRA_COMPONENT(teserra::scene::UiTooltip, "UiTooltip");
 TESERRA_COMPONENT(teserra::scene::UiModal, "UiModal");
 TESERRA_COMPONENT(teserra::scene::UiModalDismissed, "UiModalDismissed");
@@ -586,6 +628,8 @@ TESERRA_FIELDS(teserra::scene::UiTextInput, text, maxChars, placeholder);
 TESERRA_FIELDS(teserra::scene::UiTabIndex, index);
 TESERRA_FIELDS(teserra::scene::UiTabPanel, group, index);
 TESERRA_FIELDS(teserra::scene::UiTextFit, maxWidth);
+// What a scene file saves of a UiLinks: not the link under the mouse.
+TESERRA_FIELDS(teserra::scene::UiLinks, hoverColor);
 TESERRA_FIELDS(teserra::scene::UiTooltip, tip, delay, gap);
 // What a scene file saves of a scroll bar: not the drag.
 TESERRA_FIELDS(teserra::scene::UiScrollBar, scroll, thumb, vertical, minThumb, hideWhenFits);

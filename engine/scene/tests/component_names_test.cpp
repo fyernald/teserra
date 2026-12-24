@@ -63,8 +63,8 @@ using Saved =
                     PolygonRenderer, TrailRenderer, PointLight2D, LightOccluder2D, ecs::Disabled, UiRect,
                     UiContainer, UiLayoutItem, UiScroll, UiButton, UiSlider, UiProgressBar, UiNineSlice,
                     UiToggle, UiToggleGroup, UiTextInput, UiTextStates, UiTabIndex, UiTabPanel, UiDropdown,
-                    UiDropdownList, UiDropdownOption, UiTooltip, UiScrollBar, UiTextFit, UiModal, UiDraggable,
-                    UiDropTarget, UiStyle>;
+                    UiDropdownList, UiDropdownOption, UiTooltip, UiScrollBar, UiTextFit, UiLinks, UiModal,
+                    UiDraggable, UiDropTarget, UiStyle>;
 
 } // namespace
 

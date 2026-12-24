@@ -4,9 +4,11 @@
 
 #include "markup_reader.hpp"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <optional>
+#include <span>
 #include <system_error>
 
 namespace teserra::scene {
@@ -103,10 +105,11 @@ renderer::FontStyle with(renderer::FontStyle style, renderer::FontStyle more) no
 bool MarkupReader::readTag(std::string_view tag, MarkupPiece& piece) noexcept {
     constexpr std::string_view kColor = "color=";
     constexpr std::string_view kSize = "size=";
+    constexpr std::string_view kUrl = "url=";
     if (tag.starts_with('/')) {
         // By MarkupTag.
-        constexpr std::array<std::string_view, 7> kClosing{"/color", "/size",  "/b",      "/i",
-                                                           "/wave",  "/shake", "/rainbow"};
+        constexpr std::array<std::string_view, 8> kClosing{"/color", "/size",  "/b",       "/i",
+                                                           "/wave",  "/shake", "/rainbow", "/url"};
         if (m_depth == 0 || tag != kClosing[static_cast<usize>(m_open[m_depth - 1])]) {
             return false;
         }
@@ -142,6 +145,14 @@ bool MarkupReader::readTag(std::string_view tag, MarkupPiece& piece) noexcept {
         }
         piece.tag = MarkupTag::Size;
         piece.size = *size;
+    } else if (tag.starts_with(kUrl)) {
+        // A link needs an id, and there is no link inside a link.
+        const std::span open = std::span(m_open).first(m_depth);
+        if (tag.size() == kUrl.size() || std::ranges::find(open, MarkupTag::Url) != open.end()) {
+            return false;
+        }
+        piece.tag = MarkupTag::Url;
+        piece.link = tag.substr(kUrl.size());
     } else {
         return false;
     }
@@ -187,6 +198,7 @@ bool MarkupReader::next(MarkupPiece& piece) noexcept {
 void parseMarkup(std::string_view source, MarkupResult& out) {
     out.plain.clear();
     out.runs.clear();
+    out.links.clear();
     out.errors.clear();
     out.open.clear();
     MarkupReader reader(source);
@@ -227,6 +239,12 @@ void parseMarkup(std::string_view source, MarkupResult& out) {
                     case MarkupTag::Rainbow:
                         inside.effects.rainbow = true;
                         break;
+                    case MarkupTag::Url: {
+                        const auto at = static_cast<u32>(piece.link.data() - source.data());
+                        out.links.push_back({.begin = at, .end = at + static_cast<u32>(piece.link.size())});
+                        inside.link = static_cast<u32>(out.links.size());
+                        break;
+                    }
                 }
                 out.open.push_back(inside);
                 break;

@@ -5,6 +5,7 @@
 //
 //   Space            pause or resume the zoom
 //   O                turn the outline of the default font on or off
+//   Mouse            the links at the bottom do the same two things
 //   Esc              quit
 //
 //   teserra_text                                  until Escape or close
@@ -111,6 +112,16 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
                  .align = TextAlign::Right,
                  .pivot = {1.0F, 0.0F}});
 
+    // Links work in UI texts: UiLinks makes them clickable, UiTextFit gives the rect the size of the words.
+    const Entity links = level.spawn();
+    level.add<UiRect>(links, UiRect::anchored({0.5F, 0.0F}, {0.0F, 24.0F}, {}));
+    level.add<Text>(links, Text{.text = "Links: [color=cyan][url=zoom]pause the zoom[/url][/color] or "
+                                        "[color=cyan][url=outline]outline the letters[/url][/color]",
+                                .size = 24.0F,
+                                .markup = true});
+    level.add<teserra::scene::UiTextFit>(links);
+    level.add<teserra::scene::UiLinks>(links);
+
     level.systems()
         .add(Phase::Update, "zoom_camera", zoomCamera)
         .writes<Camera>()
@@ -123,22 +134,30 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
         .readsResource<Time>();
 
     bool outline = false;
-    const int exitCode = app.run(level, {.update = [&](App& running, f32) {
-                                     const Input& input = running.input();
-                                     if (input.wasPressed(Key::Escape)) {
-                                         running.quit();
-                                     }
-                                     if (input.wasPressed(Key::Space)) {
-                                         Zooming& zooming = level.world().get<Zooming>(camera);
-                                         zooming.paused = !zooming.paused;
-                                     }
-                                     const Asset<Font>& font = running.defaultFont();
-                                     if (input.wasPressed(Key::O) && font.isLoaded()) {
-                                         outline = !outline;
-                                         font.edit().setOutline({.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F},
-                                                                outline ? 0.25F : 0.0F);
-                                     }
-                                 }});
+    teserra::ecs::EventCursor linkCursor;
+    const int exitCode = app.run(
+        level, {.update = [&](App& running, f32) {
+            const Input& input = running.input();
+            if (input.wasPressed(Key::Escape)) {
+                running.quit();
+            }
+            bool toggleZoom = input.wasPressed(Key::Space);
+            bool toggleOutline = input.wasPressed(Key::O);
+            level.world().resource<teserra::ecs::Events<teserra::scene::UiLinkClicked>>().read(
+                linkCursor, [&](const teserra::scene::UiLinkClicked& link) {
+                    toggleZoom = toggleZoom || link.id == "zoom";
+                    toggleOutline = toggleOutline || link.id == "outline";
+                });
+            if (toggleZoom) {
+                Zooming& zooming = level.world().get<Zooming>(camera);
+                zooming.paused = !zooming.paused;
+            }
+            const Asset<Font>& font = running.defaultFont();
+            if (toggleOutline && font.isLoaded()) {
+                outline = !outline;
+                font.edit().setOutline({.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F}, outline ? 0.25F : 0.0F);
+            }
+        }});
     log::flush();
     return exitCode;
 }

@@ -16,6 +16,7 @@
 //   [wave] ... [/wave]                the letters go up and down, one after another
 //   [shake] ... [/shake]              the letters tremble
 //   [rainbow] ... [/rainbow]          the letters go through the colors, instead of a color tag's
+//   [url=shop] ... [/url]             a link: with UiLinks on the UI element, a click on it sends the id
 //   [[                                the character [
 //
 // Tags nest, up to 32 deep, and close in the reverse order. The innermost color and the innermost size count.
@@ -65,6 +66,8 @@ struct MarkupRun {
     renderer::FontStyle style = renderer::FontStyle::Regular;
     /// How it moves.
     TextEffects effects{};
+    /// The link it is part of: 1 for the first of MarkupResult::links, and so on; 0 for none.
+    u32 link = 0;
 };
 
 /// A part of a marked-up string that looks like a tag and is not one.
@@ -75,6 +78,14 @@ struct MarkupError {
     u32 end = 0;
 };
 
+/// The id of a link, the `shop` of `[url=shop]`.
+struct MarkupLink {
+    /// Its first byte in the source.
+    u32 begin = 0;
+    /// The byte after its last one.
+    u32 end = 0;
+};
+
 /// What parseMarkup() makes of a string.
 struct MarkupResult {
     /// The text that shows: the source without its tags.
@@ -82,6 +93,8 @@ struct MarkupResult {
     /// The parts of `plain` inside tags, in order and without overlaps; what is between them is as the Text
     /// is.
     std::vector<MarkupRun> runs;
+    /// The ids of the links, in order; MarkupRun::link counts them from 1.
+    std::vector<MarkupLink> links;
     /// The tags that are not known or not valid, which show as written.
     std::vector<MarkupError> errors;
     /// Scratch memory of parseMarkup(), reused: what a run looks like inside each open tag.

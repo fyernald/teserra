@@ -20,6 +20,7 @@ enum class MarkupTag : u8 {
     Wave,
     Shake,
     Rainbow,
+    Url,
 };
 
 /// A tag, or one character that shows.
@@ -40,6 +41,8 @@ struct MarkupPiece {
     Color color{};
     /// The size of an Open of Size.
     f32 size = 1.0F;
+    /// The id of an Open of Url.
+    std::string_view link;
     /// The whole tag, when this character is the '[' of one that is not known or not valid.
     std::string_view invalidTag;
 };
