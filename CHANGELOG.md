@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- Transitions in the shape of a picture (#1002, part of #612, [ecs.md](docs/architecture/ecs.md#scene-fade)): `FadeShape::Picture` covers the screen in the order that a grayscale texture, `SceneTransition::picture`, gives, and `PostProcess::fade` has it too. `T` in `examples/transitions` shows a clock hand.
 - The assets that an asset needs load in the background too (#1000, part of #612, [assets.md](docs/architecture/assets.md#background-loading)): a loader's `prepare()` names them with `dependsOn<T>(path)`. A sprite clip loaded with `loadAsync()` brings its sheet and texture without stopping the frame.
 - Wipe, iris and dissolve transitions (#995, part of #612, [ecs.md](docs/architecture/ecs.md#scene-fade)): `SceneTransition::shape`, with `direction`, `center` and `softness`, and the same in `PostProcess::fade`. The last frame of the old scene is now fully covered, also when frames are slow.
 - Scenes read with their assets in the background (#990, part of #612, [ecs.md](docs/architecture/ecs.md#loading-screens)): with `SceneReadOptions::background`, `readScene()` and `spawnPrefab()` make the entities at once and load what their components refer to with `loadAsync()`, so a level can be read behind a loading screen without a list of its assets.

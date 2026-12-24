@@ -10,6 +10,7 @@
 
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
+#include <teserra/rhi/handles.hpp>
 
 #include <algorithm>
 
@@ -25,6 +26,8 @@ enum class FadeShape : u8 {
     Iris,
     /// Block by block, in a random order that is the same every time.
     Dissolve,
+    /// In the order a grayscale picture gives (#1002), stretched over the screen: black first, white last.
+    Picture,
 };
 
 /// What covers the picture, a resource of every scene. The App writes it every frame (the fade of a
@@ -45,6 +48,10 @@ struct SceneFade {
     Vec2 center{0.5F};
     /// How soft the edge is, 0 (sharp) to 1.
     f32 softness = 0.1F;
+    /// The texture of FadeShape::Picture, which SceneTransition::picture keeps.
+    rhi::TextureHandle picture{};
+    /// Whether `picture` has an sRGB format.
+    bool pictureSrgb = true;
 };
 
 /// How much of the screen the fade covers `elapsed` seconds into a transition of `seconds`: 0 to 1 over the
