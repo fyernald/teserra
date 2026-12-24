@@ -1403,8 +1403,9 @@ void renderExtractionSystem(ecs::SystemContext& context) {
     }
 
     // Sprites mostly share textures: the last texture asset resolved in this pass is remembered, so a run of
-    // sprites with the same one asks the registry once (#339).
-    assets::AssetHandle lastAsset{};
+    // sprites with the same one asks the registry once (#339). It is compared as an asset, registry and slot,
+    // since the sprites of two registries can have the same slot.
+    const assets::Asset<renderer::Texture>* lastAsset = nullptr;
     rhi::TextureHandle lastTexture{};
     assets::TextureSampling lastSampling{};
     for (const auto& [entity, sprite, global] : context.view<const SpriteRenderer, const GlobalTransform>()) {
@@ -1413,7 +1414,7 @@ void renderExtractionSystem(ecs::SystemContext& context) {
         }
         rhi::TextureHandle texture{};
         assets::TextureSampling sampling{};
-        if (sprite.renderTarget.isNull() && !lastAsset.isNull() && sprite.texture.handle() == lastAsset) {
+        if (sprite.renderTarget.isNull() && lastAsset != nullptr && sprite.texture == *lastAsset) {
             texture = lastTexture;
             sampling = lastSampling;
         } else if (!sprite.renderTarget.isNull()) {
@@ -1427,7 +1428,7 @@ void renderExtractionSystem(ecs::SystemContext& context) {
         } else if (sprite.texture.isReady()) {
             texture = sprite.texture.get().handle();
             sampling = sprite.texture.get().sampling();
-            lastAsset = sprite.texture.handle();
+            lastAsset = &sprite.texture;
             lastTexture = texture;
             lastSampling = sampling;
         } else {

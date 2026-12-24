@@ -90,6 +90,20 @@ TEST_CASE("AssetRegistry: loading a path twice returns the same slot and creates
     CHECK(assets.size() == 2);
 }
 
+TEST_CASE("Asset<T>: assets of two registries are different, though their slots are numbered alike",
+          "[assets][registry]") {
+    AssetRegistry first;
+    AssetRegistry second;
+    int calls = 0;
+    const Asset<Payload> hero = first.load<Payload>("assets://hero.png", Create{&calls, 1});
+    const Asset<Payload> enemy = second.load<Payload>("assets://enemy.png", Create{&calls, 2});
+    REQUIRE(hero.handle() == enemy.handle()); // the first slot of each
+    CHECK(hero != enemy);
+    CHECK(hero == Asset<Payload>(hero));
+    CHECK(Asset<Payload>{} == Asset<Payload>{});
+    CHECK(hero != Asset<Payload>{});
+}
+
 TEST_CASE("AssetRegistry: an asset without references is unloaded at the end of the frame",
           "[assets][registry]") {
     AssetRegistry assets;
