@@ -2,6 +2,8 @@
 
 #include <cmath>
 #include <limits>
+#include <type_traits>
+#include <variant>
 
 namespace teserra::scene::detail {
 
@@ -21,6 +23,24 @@ std::optional<Variables::Value> variableFromJson(const assets::JsonValue& json) 
         return Variables::Value{std::string(*text)};
     }
     return std::nullopt;
+}
+
+void writeVariable(assets::JsonWriter& json, const Variables::Value& value) {
+    std::visit(
+        [&json](const auto& held) {
+            using T = std::decay_t<decltype(held)>;
+            if constexpr (std::is_same_v<T, bool>) {
+                json.boolean(held);
+            } else if constexpr (std::is_same_v<T, i32>) {
+                json.integer(held);
+            } else if constexpr (std::is_same_v<T, f32>) {
+                // A float with no fraction may read back as an integer: use number() for either.
+                json.number(static_cast<f64>(held));
+            } else {
+                json.string(held);
+            }
+        },
+        value);
 }
 
 std::optional<VariableComparison> comparisonFromJson(const assets::JsonValue& json) {

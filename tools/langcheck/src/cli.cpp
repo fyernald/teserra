@@ -3,8 +3,10 @@
 #include <teserra/core/result.hpp>
 #include <teserra/core/types.hpp>
 #include <teserra/scene/localization.hpp>
+#include <teserra/scene/text_markup.hpp>
 
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <iterator>
@@ -156,6 +158,87 @@ bool reportMissingKeys(const Tables& tables, std::string_view reference, std::se
     return complete;
 }
 
+/// The markup of a key's texts, its plural forms together.
+struct Markup { // NOLINT(bugprone-exception-escape): the implicit move of the sets may allocate
+    std::set<std::string_view> tags; ///< the opening ones, without their brackets
+    std::set<std::string> invalid;   ///< as written
+    bool leftOpen = false;           ///< a text ends inside a tag
+};
+
+Markup markupOf(const std::vector<std::string_view>& texts) {
+    Markup markup;
+    scene::MarkupResult parsed;
+    std::vector<std::string_view> tags;
+    for (const std::string_view text : texts) {
+        scene::parseMarkup(text, parsed);
+        for (const scene::MarkupError& error : parsed.errors) {
+            markup.invalid.emplace(text.substr(error.begin, error.end - error.begin));
+        }
+        scene::markupTags(text, tags);
+        usize depth = 0;
+        for (const std::string_view tag : tags) {
+            if (tag.starts_with('/')) {
+                --depth; // a closing tag without its opening one is not valid
+            } else {
+                ++depth;
+                markup.tags.insert(tag);
+            }
+        }
+        markup.leftOpen = markup.leftOpen || depth > 0;
+    }
+    return markup;
+}
+
+/// Reports what is wrong with the markup of a translation, `found`, against that of the reference, `wanted`,
+/// one line each. Whether nothing was.
+bool reportMarkupOfKey(const Markup& wanted, const Markup& found, const std::string& where,
+                       std::ostream& err) {
+    for (const std::string& tag : found.invalid) {
+        err << where << " has '" << tag << "', which is not a valid tag ('[[' shows a bracket)\n";
+    }
+    if (!found.invalid.empty()) {
+        return false; // most likely one of the tags that would be reported as missing
+    }
+    bool same = true;
+    for (const std::string_view tag : wanted.tags) {
+        if (!found.tags.contains(tag)) {
+            err << where << " lacks the tag '[" << tag << "]' of the reference language\n";
+            same = false;
+        }
+    }
+    for (const std::string_view tag : found.tags) {
+        if (!wanted.tags.contains(tag)) {
+            err << where << " has the tag '[" << tag << "]', which the reference language does not have\n";
+            same = false;
+        }
+    }
+    if (found.leftOpen && !wanted.leftOpen) {
+        err << where << " does not close a tag\n";
+        same = false;
+    }
+    return same;
+}
+
+/// Checks the texts whose reference has markup, in every language. Whether no problem was reported.
+bool reportMarkup(const Tables& tables, std::string_view reference, std::ostream& err) {
+    bool valid = true;
+    for (const std::string& key : tables.localizer.keys(reference)) {
+        const Markup wanted = markupOf(tables.localizer.texts(reference, key));
+        if (wanted.tags.empty()) {
+            continue;
+        }
+        for (const auto& [language, path] : tables.fileOf) {
+            const std::vector<std::string_view> texts = tables.localizer.texts(language, key);
+            if (texts.empty()) {
+                continue; // a missing key, reported as one
+            }
+            const std::string where = std::format("{}: error: '{}' in '{}'", pathText(path), key, language);
+            valid = reportMarkupOfKey(wanted, markupOf(texts), where, err) && valid;
+        }
+    }
+    return valid;
+}
+
 } // namespace
 
 int run(std::span<const std::string_view> args, std::ostream& out, std::ostream& err) {
@@ -176,6 +259,7 @@ int run(std::span<const std::string_view> args, std::ostream& out, std::ostream&
     }
 
     const bool complete = reportMissingKeys(*tables, options.reference, options.allowed, err);
+    const bool markupValid = reportMarkup(*tables, options.reference, err);
     // What is left was allowed to be missing but is not, or names a language without a table. Only said when
     // every table read: a table that did not read lacks nothing yet.
     if (tables->allRead) {
@@ -184,7 +268,7 @@ int run(std::span<const std::string_view> args, std::ostream& out, std::ostream&
                 << " no longer applies: remove it\n";
         }
     }
-    return complete && tables->allRead ? kExitSuccess : kExitIncomplete;
+    return complete && markupValid && tables->allRead ? kExitSuccess : kExitIncomplete;
 }
 
 } // namespace teserra::langcheck

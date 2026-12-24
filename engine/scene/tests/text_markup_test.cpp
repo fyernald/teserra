@@ -5,6 +5,8 @@
 #include <teserra/scene/text_markup.hpp>
 
 #include <teserra/assets/asset_registry.hpp>
+#include <teserra/ecs/events.hpp>
+#include <teserra/renderer/assets.hpp>
 #include <teserra/renderer/font.hpp>
 #include <teserra/rhi_null/null_device.hpp>
 #include <teserra/scene/accessibility.hpp>
@@ -13,6 +15,7 @@
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/text.hpp>
+#include <teserra/scene/text_images.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/scene/typed_text.hpp>
 #include <teserra/scene/ui.hpp>
@@ -24,6 +27,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
 #include <cstddef>
 #include <memory>
 #include <string>
@@ -489,4 +493,492 @@ TEST_CASE("collectContrastIssues: a part of a text needs what its own size needs
     REQUIRE(issues.size() == 1);
     CHECK(issues[0].size == 16.0F);
     CHECK(issues[0].required == kContrastAA);
+}
+
+namespace {
+
+// Where the glyphs of the first text are drawn.
+std::vector<Vec2> places(const std::vector<renderer::SpriteDrawItem>& sprites) {
+    std::vector<Vec2> out;
+    out.reserve(sprites.size());
+    for (const renderer::SpriteDrawItem& sprite : sprites) {
+        out.emplace_back(sprite.world[3]);
+    }
+    return out;
+}
+
+} // namespace
+
+TEST_CASE("parseMarkup: effects nest with each other and with the other tags", "[scene][text][markup]") {
+    const MarkupResult result =
+        parsed("a[wave]b[shake][color=red]c[/color][/shake][/wave][rainbow]d[/rainbow]e[/wave]");
+    CHECK(result.plain == "abcde[/wave]");
+    REQUIRE(pieces(result) == std::vector<std::string>{"b", "c", "d"});
+    CHECK(result.runs[0].effects.wave);
+    CHECK_FALSE(result.runs[0].effects.shake);
+    CHECK(result.runs[1].effects.wave);
+    CHECK(result.runs[1].effects.shake);
+    CHECK(result.runs[1].color == kRed);
+    CHECK_FALSE(result.runs[2].effects.wave);
+    CHECK(result.runs[2].effects.rainbow);
+}
+
+TEST_CASE("markupTags: the valid tags as written, in order", "[scene][text][markup]") {
+    std::vector<std::string_view> tags{"old"};
+    markupTags("[b]a[color=#ff0000]\u00e9[/color][oops][[i][/b][/b][size=2]", tags);
+    CHECK(tags == std::vector<std::string_view>{"b", "color=#ff0000", "/color", "/b", "size=2"});
+    markupTags("none", tags);
+    CHECK(tags.empty());
+}
+
+TEST_CASE("Text: effects move glyphs of their run a little, with the time",
+          "[scene][text][markup][effects]") {
+    Fixture fixture;
+    fixture.addText(
+        {.text = "A[wave]BC[/wave][size=2][shake]DE[/shake][/size]F", .size = 2.0F, .markup = true});
+    Fixture still;
+    still.addText({.text = "ABC[size=2]DE[/size]F", .size = 2.0F, .markup = true});
+    const std::vector<Vec2> base = places(still.extract().packet.sprites);
+    std::vector<Vec2> before;
+    int moved = 0;
+    for (int frame = 0; frame < 40; ++frame) {
+        CAPTURE(frame);
+        fixture.level.time().advance(0.06F, 0.06F);
+        const std::vector<Vec2> now = places(fixture.extract().packet.sprites);
+        REQUIRE(now.size() == base.size());
+        CHECK(now[0] == base[0]);
+        CHECK(now[5] == base[5]);
+        for (const usize i : {1U, 2U}) { // a wave of 0.1 em goes up and down only
+            CHECK(now[i].x == base[i].x);
+            CHECK(std::abs(now[i].y - base[i].y) <= 0.2001F);
+        }
+        for (const usize i : {3U, 4U}) { // 0.05 em of a run twice as large
+            CHECK(std::abs(now[i].x - base[i].x) <= 0.2001F);
+            CHECK(std::abs(now[i].y - base[i].y) <= 0.2001F);
+        }
+        if (!before.empty() && now[1] != before[1] && now[3] != before[3]) {
+            ++moved;
+        }
+        before = now;
+    }
+    CHECK(moved > 35);
+    // The same time gives the same picture.
+    CHECK(places(fixture.extract().packet.sprites) == before);
+}
+
+TEST_CASE("Text: a rainbow gives each letter a color of its own that changes, times the text's",
+          "[scene][text][markup][effects]") {
+    Fixture fixture;
+    fixture.addText({.text = "[rainbow]AB[/rainbow]C",
+                     .color = {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 0.5F},
+                     .markup = true});
+    const std::vector<Color> first = tints(fixture.extract().packet.sprites);
+    REQUIRE(first.size() == 3);
+    CHECK(first[0] != first[1]);
+    CHECK(first[0].a == 0.5F);
+    CHECK(first[2] == Color{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 0.5F});
+    fixture.level.time().advance(0.3F, 0.3F);
+    CHECK(tints(fixture.extract().packet.sprites)[0] != first[0]);
+}
+
+TEST_CASE("Text: with reduced motion the effects stand still", "[scene][text][markup][accessibility]") {
+    Fixture fixture;
+    fixture.addText({.text = "[wave][shake][rainbow]AB", .markup = true});
+    Fixture still;
+    still.addText({.text = "AB"});
+    fixture.level.world().resource<AccessibilitySettings>() = AccessibilitySettings::reducedMotion();
+    const std::vector<Vec2> base = places(still.extract().packet.sprites);
+    const std::vector<Color> colors = tints(fixture.extract().packet.sprites);
+    for (int frame = 0; frame < 5; ++frame) {
+        fixture.level.time().advance(0.13F, 0.13F);
+        const std::vector<renderer::SpriteDrawItem>& sprites = fixture.extract().packet.sprites;
+        CHECK(places(sprites) == base);
+        CHECK(tints(sprites) == colors);
+    }
+}
+
+TEST_CASE("Text: high contrast draws a rainbow in one readable color",
+          "[scene][text][markup][accessibility]") {
+    Fixture fixture;
+    fixture.addUiText({.text = "[rainbow]ABCDEFGH", .size = 10.0F, .markup = true});
+    fixture.level.world().resource<AccessibilitySettings>().highContrast = true;
+    const std::vector<Color> drawn = tints(fixture.extract().packet.uiSprites);
+    REQUIRE(drawn.size() == 8);
+    CHECK(drawn == std::vector<Color>(8, drawn[0]));
+    CHECK((drawn[0] == kWhite || drawn[0] == Color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F}));
+}
+
+TEST_CASE("Text: effects allocate nothing in a steady state", "[scene][text][markup][allocation]") {
+    Fixture fixture;
+    fixture.addText({.text = "[wave]AB[/wave][shake]CD[/shake][rainbow]EF", .markup = true});
+    for (int frame = 0; frame < 3; ++frame) { // the first frames with time in them warm the scene up
+        static_cast<void>(fixture.extract());
+        fixture.level.time().advance(0.1F, 0.1F);
+    }
+    const test::AllocationCounter counter;
+    static_cast<void>(fixture.extract());
+    CHECK(counter.count() == 0);
+}
+
+TEST_CASE("collectContrastIssues: a rainbow is measured by its faintest color",
+          "[scene][text][markup][ui_contrast]") {
+    Fixture fixture;
+    fixture.addUiText({.text = "[rainbow]AB", .size = 10.0F, .markup = true});
+    std::vector<ContrastIssue> issues;
+    collectContrastIssues(fixture.level.world(), issues, Color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F});
+    CHECK(issues.empty()); // over 4.5 : 1 on black all the way round
+    collectContrastIssues(fixture.level.world(), issues, kWhite);
+    REQUIRE(issues.size() == 1);
+    CHECK(issues[0].ratio < 1.5F); // its yellow on white
+}
+
+TEST_CASE("parseMarkup: links have an id and do not nest", "[scene][text][markup][links]") {
+    constexpr std::string_view kSource =
+        "a [url=the shop]b [b]c[/b][/url] [url=https://example.com/?a=1]d[/url]";
+    const MarkupResult result = parsed(kSource);
+    CHECK(result.plain == "a b c d");
+    CHECK(result.errors.empty());
+    REQUIRE(result.links.size() == 2);
+    const auto id = [&](usize link) {
+        return kSource.substr(result.links[link].begin, result.links[link].end - result.links[link].begin);
+    };
+    CHECK(id(0) == "the shop");
+    CHECK(id(1) == "https://example.com/?a=1");
+    REQUIRE(pieces(result) == std::vector<std::string>{"b ", "c", "d"});
+    CHECK(result.runs[0].link == 1);
+    CHECK(result.runs[1].link == 1);
+    CHECK(result.runs[2].link == 2);
+
+    CHECK(parsed("[url=]a").plain == "[url=]a");
+    CHECK(parsed("[url]a").plain == "[url]a");
+    CHECK(parsed("[url=x]a[i][url=y]b").plain == "a[url=y]b");
+    CHECK(parsed("[url=x]a[/url][url=y]b").links.size() == 2);
+}
+
+namespace {
+
+// A UI of one unit per window coordinate, with texts of 10 units: a letter is 6 wide, a space 3, a line 12.5
+// high. The default element of addUiText() is 150 by 40 at the bottom left, its text at the top.
+struct LinkFixture : Fixture {
+    LinkFixture() { screen() = {.outputSize = {1280, 720}, .windowSize = {1280, 720}}; }
+
+    UiScreen& screen() { return level.world().resource<UiScreen>(); }
+
+    ecs::Entity addLinks(std::string text, f32 wrapWidth = 0.0F) {
+        const ecs::Entity entity =
+            addUiText({.text = std::move(text), .size = 10.0F, .wrapWidth = wrapWidth, .markup = true});
+        level.add<UiLinks>(entity);
+        layout();
+        return entity;
+    }
+
+    void layout() {
+        level.run(ecs::Phase::PostUpdate);
+        level.run(ecs::Phase::PostUpdate);
+    }
+
+    // A frame with the mouse at the UI point `at`; the links clicked in it are added to `clicked`.
+    void frame(Vec2 at, bool pressed = false, bool released = false) {
+        screen().mousePosition = {at.x, 720.0F - at.y};
+        screen().mousePressed = pressed;
+        screen().mouseReleased = released;
+        level.run(ecs::Phase::PreUpdate);
+        level.world().resource<ecs::Events<UiLinkClicked>>().read(
+            cursor, [this](const UiLinkClicked& event) { clicked.push_back(event.id); });
+    }
+
+    void click(Vec2 at) {
+        frame(at, true);
+        frame(at, false, true);
+    }
+
+    u32 hovered(ecs::Entity entity) { return level.world().get<UiLinks>(entity).hovered; }
+
+    ecs::EventCursor cursor;
+    std::vector<std::string> clicked;
+};
+
+using Ids = std::vector<std::string>;
+
+} // namespace
+
+TEST_CASE("UiLinks: a click on a link sends its id once, and one beside it nothing",
+          "[scene][ui][markup][links]") {
+    LinkFixture fixture;
+    // AB is at 0 to 12, the link at 15 to 42, G at 45, the second link at 51 to 57.
+    const ecs::Entity text = fixture.addLinks("AB [url=shop]CD EF[/url] G[url=inn]H[/url]");
+    fixture.click({17.0F, 35.0F});
+    CHECK(fixture.clicked == Ids{"shop"});
+    CHECK(fixture.hovered(text) == 1);
+    CHECK(fixture.level.world().resource<UiPointer>().overUi);
+    fixture.click({28.5F, 35.0F}); // the space inside the link
+    CHECK(fixture.clicked == Ids{"shop", "shop"});
+    fixture.click({54.0F, 28.0F});
+    CHECK(fixture.clicked == Ids{"shop", "shop", "inn"});
+    fixture.clicked.clear();
+
+    fixture.click({6.0F, 35.0F});  // a word
+    fixture.click({17.0F, 20.0F}); // under the line
+    fixture.click({17.0F, 45.0F}); // over the element
+    CHECK(fixture.hovered(text) == 0);
+    CHECK_FALSE(fixture.level.world().resource<UiPointer>().overUi);
+    fixture.frame({17.0F, 35.0F}, true); // pressed on one, released on the other
+    fixture.frame({54.0F, 35.0F}, false, true);
+    fixture.frame({6.0F, 35.0F}, true); // pressed beside it
+    fixture.frame({17.0F, 35.0F}, false, true);
+    CHECK(fixture.clicked.empty());
+}
+
+TEST_CASE("UiLinks: a wrapped link is clickable on each of its lines", "[scene][ui][markup][links]") {
+    LinkFixture fixture;
+    // "AB CD" and, twice as large, "EF G": 12.5 and 25 high.
+    static_cast<void>(fixture.addLinks("AB [url=x]CD [size=2]EF[/size][/url] G", 30.0F));
+    fixture.click({17.0F, 35.0F});
+    fixture.click({3.0F, 5.0F});
+    fixture.click({20.0F, 25.0F});
+    CHECK(fixture.clicked == Ids{"x", "x", "x"});
+    fixture.click({3.0F, 35.0F});  // AB
+    fixture.click({28.5F, 10.0F}); // G
+    CHECK(fixture.clicked.size() == 3);
+}
+
+TEST_CASE("UiLinks: what is over the text, a modal and markup turned off keep the click",
+          "[scene][ui][markup][links]") {
+    LinkFixture fixture;
+    ecs::World& world = fixture.level.world();
+    const ecs::Entity text = fixture.addLinks("[url=x]ABCD[/url]");
+    const ecs::Entity cover = fixture.level.spawn();
+    fixture.level.add<UiRect>(cover, UiRect::anchored({0.0F, 0.0F}, {0.0F, 0.0F}, {150.0F, 40.0F}));
+    world.get<UiRect>(cover).blocksInput = true;
+    fixture.layout();
+    fixture.click({5.0F, 35.0F});
+    CHECK(fixture.clicked.empty());
+    world.get<UiRect>(cover).layer = -1; // behind the text
+    fixture.layout();
+    fixture.click({5.0F, 35.0F});
+    CHECK(fixture.clicked.size() == 1);
+
+    const ecs::Entity dialog = fixture.level.spawn();
+    fixture.level.add<UiRect>(dialog, UiRect::anchored({1.0F, 1.0F}, {0.0F, 0.0F}, {50.0F, 50.0F}));
+    fixture.level.add<UiModal>(dialog);
+    fixture.layout();
+    fixture.click({5.0F, 35.0F});
+    CHECK(fixture.clicked.size() == 1);
+    world.get<UiRect>(dialog).visible = false;
+    fixture.layout();
+    fixture.click({5.0F, 35.0F});
+    CHECK(fixture.clicked.size() == 2);
+
+    world.get<Text>(text).markup = false;
+    fixture.click({5.0F, 35.0F});
+    CHECK(fixture.clicked.size() == 2);
+}
+
+TEST_CASE("UiLinks: the press that closes an open dropdown is not a click on a link",
+          "[scene][ui][markup][links]") {
+    LinkFixture fixture;
+    static_cast<void>(fixture.addLinks("[url=x]ABCD[/url]"));
+    const ecs::Entity field = fixture.level.spawn();
+    fixture.level.add<UiRect>(field, UiRect::anchored({1.0F, 1.0F}, {0.0F, 0.0F}, {50.0F, 20.0F}));
+    fixture.level.add<UiDropdown>(field, UiDropdown{.open = true});
+    fixture.layout();
+    fixture.click({5.0F, 35.0F});
+    CHECK_FALSE(fixture.level.world().get<UiDropdown>(field).open);
+    CHECK(fixture.clicked.empty());
+    fixture.click({5.0F, 35.0F});
+    CHECK(fixture.clicked == Ids{"x"});
+}
+
+TEST_CASE("UiLinks: dragging a list's content by a link does not click the link",
+          "[scene][ui][markup][links]") {
+    LinkFixture fixture;
+    Scene& level = fixture.level;
+    const ecs::Entity list = level.spawn();
+    level.add<UiRect>(list, UiRect::anchored({0.0F, 0.0F}, {0.0F, 0.0F}, {100.0F, 100.0F}));
+    level.add<UiContainer>(list, UiContainer{.kind = UiLayoutKind::Vertical});
+    level.add<UiScroll>(list, UiScroll{.dragContent = true});
+    const auto space = [&](f32 height) {
+        const ecs::Entity entity = level.spawn();
+        level.add<UiRect>(entity, UiRect::anchored({0.0F, 0.0F}, {0.0F, 0.0F}, {100.0F, height}));
+        setParent(level.world(), entity, list);
+    };
+    space(20.0F);
+    // The link is at 67.5 to 80 until the list scrolls.
+    setParent(level.world(), fixture.addLinks("[url=x]ABCD[/url]"), list);
+    space(200.0F);
+    fixture.layout();
+
+    fixture.screen().mouseDown = true;
+    fixture.frame({5.0F, 72.0F}, true);
+    fixture.frame({5.0F, 87.0F}); // the content, and the link with it, follow the mouse
+    fixture.layout();
+    CHECK(level.world().get<UiScroll>(list).offset.y == Approx(15.0F));
+    fixture.screen().mouseDown = false;
+    fixture.frame({5.0F, 87.0F}, false, true);
+    CHECK(fixture.clicked.empty());
+    fixture.click({5.0F, 87.0F}); // where the link is now
+    CHECK(fixture.clicked == Ids{"x"});
+}
+
+TEST_CASE("UiLinks: the link under the mouse is drawn in the hover color", "[scene][ui][markup][links]") {
+    LinkFixture fixture;
+    const ecs::Entity text = fixture.addLinks("A[color=red][url=x]B[/url][/color][url=y]C[/url]");
+    fixture.level.world().get<UiLinks>(text).hoverColor = kBlue;
+    fixture.frame({9.0F, 35.0F});
+    CHECK(tints(fixture.extract().packet.uiSprites) == std::vector<Color>{kWhite, kBlue, kWhite});
+    fixture.frame({3.0F, 35.0F});
+    CHECK(tints(fixture.extract().packet.uiSprites) == std::vector<Color>{kWhite, kRed, kWhite});
+}
+
+TEST_CASE("UiLinks: resting on a link allocates nothing", "[scene][ui][markup][links][allocation]") {
+    LinkFixture fixture;
+    static_cast<void>(fixture.addLinks("AB [url=shop]CD EF[/url]"));
+    for (int i = 0; i < 3; ++i) {
+        fixture.frame({17.0F, 35.0F});
+    }
+    const test::AllocationCounter counter;
+    fixture.level.run(ecs::Phase::PreUpdate);
+    CHECK(counter.count() == 0);
+}
+
+TEST_CASE("parseMarkup: an image is one character with a run of its own", "[scene][text][markup][images]") {
+    constexpr std::string_view kSource = "a[color=red]b[img=big coin]c[/color][img=key]d";
+    const MarkupResult result = parsed(kSource);
+    const std::string mark(kImageCharacter);
+    CHECK(result.plain == "ab" + mark + "c" + mark + "d");
+    CHECK(result.errors.empty());
+    REQUIRE(pieces(result) == std::vector<std::string>{"b", mark, "c", mark});
+    CHECK(result.runs[0].image == 0);
+    CHECK(result.runs[1].image == 1);
+    CHECK(result.runs[1].color == kRed);
+    CHECK(result.runs[2].image == 0);
+    CHECK(result.runs[2].color == kRed);
+    CHECK(result.runs[3].image == 2);
+    CHECK(result.runs[3].color == kWhite);
+    REQUIRE(result.images.size() == 2);
+    CHECK(kSource.substr(result.images[0].begin, result.images[0].end - result.images[0].begin) ==
+          "big coin");
+
+    CHECK(parsed("[img=]a[img]").plain == "[img=]a[img]");
+    CHECK(parsed("[img=x][/img]").errors.size() == 1); // there is nothing to close
+    std::vector<std::string_view> tags;
+    markupTags(kSource, tags);
+    CHECK(tags == std::vector<std::string_view>{"color=red", "img=big coin", "/color", "img=key"});
+}
+
+namespace {
+
+// Texts of 10 units with the images "coin" (1 by 1 em) and "key" (2 by 1.5 em, on the baseline).
+struct ImageFixture : LinkFixture {
+    ImageFixture() {
+        texture = registry.load<renderer::Texture>("test://icons", [&]() -> Result<renderer::Texture> {
+            TESERRA_TRY_ASSIGN(const rhi::TextureHandle handle,
+                               device->createTexture({.width = 32, .height = 16}));
+            return renderer::Texture(*device, handle, {32, 16});
+        });
+        images.images = {
+            {.name = "coin", .texture = texture, .uv = {.min = {0.0F, 0.0F}, .max = {0.5F, 1.0F}}},
+            {.name = "key", .texture = texture, .size = {2.0F, 1.5F}, .bottom = 0.0F}};
+    }
+
+    assets::Asset<renderer::Texture> texture;
+    TextImages images;
+};
+
+} // namespace
+
+TEST_CASE("Text: an image is drawn in the line with its own texture and colors",
+          "[scene][text][markup][images]") {
+    ImageFixture fixture;
+    const Text text{.text = "A[color=red][img=coin]B[/color][img=key]",
+                    .size = 10.0F,
+                    .color = {.r = 0.0F, .g = 1.0F, .b = 1.0F, .a = 0.5F},
+                    .markup = true};
+    fixture.level.add<TextImages>(fixture.addText(text), fixture.images);
+    fixture.level.add<TextImages>(fixture.addUiText(text), fixture.images);
+    const RenderExtraction& extraction = fixture.extract();
+    const rhi::TextureHandle icons = fixture.texture.get().handle();
+    for (const auto* sprites : {&extraction.packet.sprites, &extraction.packet.uiSprites}) {
+        REQUIRE(sprites->size() == 4);
+        const renderer::SpriteDrawItem& coin = (*sprites)[1];
+        CHECK(coin.texture == icons);
+        CHECK(coin.material == nullptr);
+        CHECK(coin.uv.max == Vec2{0.5F, 1.0F});
+        CHECK(coin.size.x == Approx(10.0F));
+        CHECK(coin.tint == Color{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 0.5F});
+        // The B begins where the coin ends, and the key stands on the line of the letters.
+        const auto at = [&](usize i) { return Vec2{(*sprites)[i].world[3]}; };
+        CHECK(at(1).x - at(0).x == Approx(5.5F));
+        CHECK(at(1).y - at(0).y == Approx(-2.0F));
+        CHECK(at(2).x - at(1).x == Approx(10.5F));
+        CHECK(at(3).y == Approx(at(0).y));
+        CHECK((*sprites)[3].size.y == Approx(15.0F));
+        CHECK((*sprites)[2].texture != icons);
+    }
+
+    static_cast<void>(fixture.extract());
+    const test::AllocationCounter counter;
+    static_cast<void>(fixture.extract());
+    CHECK(counter.count() == 0);
+}
+
+TEST_CASE("Text: high contrast and the contrast check leave images alone", "[scene][ui][markup][images]") {
+    ImageFixture fixture;
+    const ecs::Entity entity =
+        fixture.addUiText({.text = "[color=black][img=coin][/color]A", .size = 10.0F, .markup = true});
+    fixture.level.add<TextImages>(entity, fixture.images);
+    fixture.level.world().resource<AccessibilitySettings>().highContrast = true;
+    CHECK(tints(fixture.extract().packet.uiSprites) == std::vector<Color>{kWhite, kWhite});
+    std::vector<ContrastIssue> issues;
+    collectContrastIssues(fixture.level.world(), issues, Color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F});
+    CHECK(issues.empty());
+}
+
+TEST_CASE("Text: an image that has no texture yet keeps its place, and an unknown one is logged once",
+          "[scene][text][markup][images]") {
+    ImageFixture fixture;
+    fixture.images.images[0].texture = {};
+    const ecs::Entity entity = fixture.addText({.text = "[img=coin]A", .size = 10.0F, .markup = true});
+    fixture.level.add<TextImages>(entity, fixture.images);
+    const std::vector<renderer::SpriteDrawItem>& sprites = fixture.extract().packet.sprites;
+    REQUIRE(sprites.size() == 1);
+    CHECK(sprites[0].world[3].x == Approx(10.5F));
+
+    fixture.level.world().get<Text>(entity).text = "[img=sword]A";
+    const test::LogCapture log;
+    static_cast<void>(fixture.extract());
+    static_cast<void>(fixture.extract());
+    usize warnings = 0;
+    for (const test::CapturedLog& record : log.records()) {
+        warnings += record.message.find("no image named 'sword'") != std::string::npos ? 1U : 0U;
+    }
+    CHECK(warnings == 1);
+}
+
+TEST_CASE("UiTextFit and UiLinks: an image counts for the rect and is part of a link",
+          "[scene][ui][markup][images]") {
+    ImageFixture fixture;
+    const ecs::Entity entity =
+        fixture.addUiText({.text = "A[url=buy][img=key][/url]", .size = 10.0F, .markup = true});
+    fixture.level.add<TextImages>(entity, fixture.images);
+    fixture.level.add<UiLinks>(entity);
+    fixture.level.add<UiTextFit>(entity);
+    fixture.layout();
+    CHECK(fixture.level.world().get<UiRect>(entity).size.x == Approx(26.0F));
+    fixture.click({20.0F, 5.0F});
+    CHECK(fixture.clicked == Ids{"buy"});
+}
+
+TEST_CASE("TypedText: an image is typed like a letter", "[scene][typed_text][markup][images]") {
+    ImageFixture fixture;
+    const ecs::Entity box = fixture.addText({.text = {}, .markup = true});
+    fixture.level.add<TypedText>(box, TypedText{.charsPerSecond = 10.0F, .punctuationPause = 0.0F});
+    fixture.level.world().get<TypedText>(box).show("A[img=coin]B");
+    std::vector<std::string> shown;
+    for (int i = 0; i < 3; ++i) {
+        fixture.level.time().advance(0.1001F, 0.1001F);
+        fixture.level.run(ecs::Phase::Update);
+        shown.push_back(fixture.level.world().get<Text>(box).text);
+    }
+    CHECK(shown == std::vector<std::string>{"A", "A[img=coin]", "A[img=coin]B"});
 }

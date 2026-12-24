@@ -139,6 +139,13 @@ public:
     [[nodiscard]] std::vector<std::string> missingKeys(std::string_view language,
                                                        std::string_view reference) const;
 
+    /// The keys of `language`, sorted: empty without a table. For tools that check a table.
+    [[nodiscard]] std::vector<std::string> keys(std::string_view language) const;
+    /// The texts of `key` in `language` as its table has them, without a fallback and with their
+    /// placeholders: one, or each plural form there is. Empty when the language lacks the key. They stay
+    /// valid until the table changes.
+    [[nodiscard]] std::vector<std::string_view> texts(std::string_view language, std::string_view key) const;
+
 private:
     struct Entry {
         std::string text;
