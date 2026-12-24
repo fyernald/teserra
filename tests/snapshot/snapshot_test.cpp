@@ -562,7 +562,9 @@ TEST_CASE("Snapshot: a picture gives the order in which a change of scene covers
     };
 
     constexpr auto kPicture = renderer::ScreenFadeShape::Picture;
-    renderer::ScreenFade fade{.amount = 0.5F, .shape = kPicture, .softness = 0.05F, .picture = srgb.handle()};
+    // Softer than what follows: GPUs filter so few texels in coarser steps than llvmpipe, and a sharp edge
+    // shows each step.
+    renderer::ScreenFade fade{.amount = 0.5F, .shape = kPicture, .softness = 0.5F, .picture = srgb.handle()};
     const Image half = draw(fade);
     checkSnapshot("fade_picture", half, {.channel = 6, .maxDifferingRatio = 0.02});
     const u32 right = half.width - 3;
@@ -571,6 +573,7 @@ TEST_CASE("Snapshot: a picture gives the order in which a change of scene covers
     CHECK(pixel(half, right, 2) == pixel(clear, right, 2));
     CHECK(pixel(half, 2, bottom) == pixel(clear, 2, bottom));
     CHECK(pixel(half, right, bottom) == pixel(covered, right, bottom));
+    fade.softness = 0.05F;
     // The gray 64 is a quarter of the way in both formats: covered well before 0.4, and not at 0.1.
     const u32 quarter = half.width * 3 / 8;
     for (const renderer::Texture* const picture : {&srgb, &linear}) {
