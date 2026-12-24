@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- `Commands::set<T>()` and `removeIfPresent<T>()` (#998, [ecs.md](docs/architecture/ecs.md#structural-changes-commands)): give an entity a component whether it has one or not, and remove one only if it is there, for entities that an `EntityPool` hands out again.
 - The state an animator is in, saved in scene files (part of #589, [ecs.md](docs/architecture/ecs.md#animator)): an `Animator` is saved with the name of its state, and a loaded one enters that state (`Animator::resumeState`) once it has its definition, so a saved character comes back running instead of idle.
 - The state a machine is in, saved in scene files (part of #606, [ecs.md](docs/architecture/ecs.md#state-machines)): a `StateMachine` is saved with the name of its state, and a loaded machine enters that state through its `onEnter` once it has its definition (`StateMachine::resumeIn()`), so a saved game puts each machine back where it was.
 - Dragging a list's content (part of #592, [ecs.md](docs/architecture/ecs.md#ui-containers)): `UiScroll::dragContent` lets the mouse drag a scrolling container's content, as on a phone, once it has moved `dragThreshold` units; the press then clicks nothing, a shorter move is still a click, and a slider, a scroll bar or a draggable inside drags itself instead. Saved in scene files.
