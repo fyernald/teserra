@@ -81,3 +81,34 @@ TEST_CASE("Scene files keep joints and the entity they hold on to", "[scene][sce
     CHECK(joint.breakForce == 80.0F);
     CHECK(joint.broken);
 }
+
+TEST_CASE("Scene files keep which tiles are ground", "[scene][scene_file][physics]") {
+    const SceneSchema schema = SceneSchema::builtIn();
+    ecs::World world;
+    const ecs::Entity map = world.create();
+    world.add<TilemapCollider2D>(
+        map,
+        TilemapCollider2D{
+            .tileLayer = "walls",
+            .tiles = {{.solid = true}, {}, {.solid = true, .shape = TileShape::SlopeLow, .oneWay = true}},
+            .friction = 0.25F,
+            .mask = 3});
+    const Result<std::string> text = writeScene(world, schema);
+    REQUIRE(text.has_value());
+    CHECK(text->find("\"one-way slope-low\"") != std::string::npos);
+
+    ecs::World loaded;
+    const Result<SceneLoad> load = readScene(loaded, schema, *text);
+    REQUIRE(load.has_value());
+    CHECK(load->skippedMembers == 0);
+    REQUIRE(load->entities.size() == 1);
+    CHECK(loaded.get<TilemapCollider2D>(load->entities[0]) == world.get<TilemapCollider2D>(map));
+
+    // A shape that does not exist is skipped, not guessed.
+    std::string wrong = *text;
+    wrong.replace(wrong.find("slope-low"), 9, "slope-lob");
+    ecs::World other;
+    const Result<SceneLoad> skipped = readScene(other, schema, wrong);
+    REQUIRE(skipped.has_value());
+    CHECK(skipped->skippedMembers == 1);
+}

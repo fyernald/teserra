@@ -174,6 +174,7 @@ using scene::SubEmitterTrigger;
 using scene::Text;
 using scene::TextAlign;
 using scene::Tilemap;
+using scene::TilemapCollider2D;
 using scene::TilemapRenderer;
 using scene::Tileset;
 using scene::Time;

@@ -21,9 +21,11 @@
 #include <teserra/ecs/system_context.hpp>
 #include <teserra/ecs/type_key.hpp>
 #include <teserra/physics/world2d.hpp>
+#include <teserra/scene/collision.hpp>
 
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -131,6 +133,30 @@ struct CollisionHit {
     [[nodiscard]] std::optional<ecs::Entity> other(ecs::Entity self) const noexcept {
         return self == a ? std::optional(b) : self == b ? std::optional(a) : std::nullopt;
     }
+};
+
+/// Makes ground of the solid tiles of a Tilemap on the same entity, an orthogonal one: outlines round whole
+/// areas of tiles, so nothing catches on a seam. Tiles have the shapes and one-way tops of their
+/// TileCollision, and a tile that changes changes the ground in the next step. Like a Collider2D it belongs
+/// to the RigidBody2D of its entity or of an ancestor, which must not be dynamic, or is a static body: a
+/// kinematic one makes a moving platform of tiles.
+struct TilemapCollider2D {
+    /// The name of the layer of the Tilemap; the first one for an empty name.
+    std::string tileLayer{};
+    /// How the tiles collide: entry n - 1 is for tile n, and a tile without an entry does not. Empty takes
+    /// Tileset::collision() of the entity's TilemapRenderer, once its tileset is loaded.
+    std::vector<TileCollision> tiles;
+    /// How much the ground holds what slides over it: 0 is ice, 1 is rubber.
+    f32 friction = 0.6F;
+    /// How much of the speed of a hit it gives back.
+    f32 restitution = 0.0F;
+    /// The layers it is in, as Collider2D::layer.
+    u32 layer = 1;
+    /// The layers it collides with.
+    u32 mask = ~0U;
+
+    /// Whether every member is equal.
+    friend bool operator==(const TilemapCollider2D&, const TilemapCollider2D&) = default;
 };
 
 /// Joins the body of its entity to that of another one: doors, ropes, springs, wheels. Like a Collider2D it
@@ -293,13 +319,15 @@ inline constexpr std::string_view kPhysicsSystemName = "teserra.physics";
 /// moved and sends CollisionStarted, CollisionEnded and CollisionHit for the Collider2D that touch, and
 /// JointBroken. A game's system that sets velocities for the same step adds itself
 /// `.before(kPhysicsSystemName)`. An entity that is disabled or destroyed has no body. Reads Collider2D,
-/// Parent and Time; writes Transform, RigidBody2D, Joint2D, StepMotion2D and PhysicsWorld2D.
+/// TilemapCollider2D, Tilemap, TilemapRenderer, Parent and Time; writes Transform, RigidBody2D, Joint2D,
+/// StepMotion2D and PhysicsWorld2D.
 void physicsSystem(ecs::SystemContext& context);
 
 } // namespace teserra::scene
 
 TESERRA_COMPONENT(teserra::scene::RigidBody2D, "RigidBody2D");
 TESERRA_COMPONENT(teserra::scene::Collider2D, "Collider2D");
+TESERRA_COMPONENT(teserra::scene::TilemapCollider2D, "TilemapCollider2D");
 TESERRA_COMPONENT(teserra::scene::Joint2D, "Joint2D");
 TESERRA_ENUM(teserra::physics::BodyType, Static, Kinematic, Dynamic);
 TESERRA_ENUM(teserra::physics::JointType, Distance, Revolute, Prismatic, Weld, Wheel, Mouse);
@@ -309,6 +337,7 @@ TESERRA_FIELDS(teserra::scene::RigidBody2D, type, linearVelocity, angularVelocit
 TESERRA_FIELDS(teserra::scene::Joint2D, type, other, anchor, otherAnchor, axis, angle, length, limited, lower,
                upper, motor, motorSpeed, motorForce, spring, damping, breakForce, breakTorque, collide,
                broken);
-// The points are not a field: the scene file has a codec for them.
+// The tiles are not a field, nor are the points below: the scene file has codecs for them.
+TESERRA_FIELDS(teserra::scene::TilemapCollider2D, tileLayer, friction, restitution, layer, mask);
 TESERRA_FIELDS(teserra::scene::Collider2D, shape, size, offset, angle, closed, density, friction, restitution,
                layer, mask, sensor, reportHits);

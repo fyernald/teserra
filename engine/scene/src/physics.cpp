@@ -7,11 +7,19 @@
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/step_motion.hpp>
+#include <teserra/scene/tile_outlines.hpp>
+#include <teserra/scene/tilemap.hpp>
 #include <teserra/scene/time.hpp>
 #include <teserra/scene/transform.hpp>
+#if TESERRA_HAS_RENDERER
+#include <teserra/scene/render_components.hpp>
+#include <teserra/scene/tileset.hpp>
+#endif
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <span>
@@ -212,6 +220,45 @@ struct ShapeRecord {
     u64 seen = 0;
 };
 
+// The ground of one chunk of a tilemap.
+struct ChunkGround {
+    IVec2 coord{0};
+    u64 revision = 0;
+    // Of the tiles near its edge, which the ground of its neighbours depends on.
+    u64 rim = 0;
+    std::vector<ShapeHandle> lines{};
+};
+
+struct TilemapRecord {
+    BodyHandle body;
+    TilemapCollider2D collider;
+    Placement placement;
+    Vec2 tileSize{0.0F};
+    // Of the tileset that the collisions are from; 0 for the component's own.
+    u64 tileset = 0;
+    u64 revision = 0;
+    std::vector<ChunkGround> chunks{}; // in the order of before()
+    u64 seen = 0;
+};
+
+// The order in which chunks get their ground: that of the layer's map depends on the platform.
+bool before(IVec2 a, IVec2 b) noexcept {
+    return a.y != b.y ? a.y < b.y : a.x < b.x;
+}
+
+// A hash of the tiles up to 2 away from the edge of the chunk (tileOutlines()).
+u64 rimOf(const TilemapChunk& chunk) noexcept {
+    u64 hash = 14695981039346656037ULL;
+    for (i32 y = 0; y < kTilemapChunkSize; ++y) {
+        const bool wholeRow = y < 2 || y >= kTilemapChunkSize - 2;
+        for (i32 x = 0; x < kTilemapChunkSize; x += (wholeRow || x != 1 ? 1 : kTilemapChunkSize - 3)) {
+            hash ^= chunk.tiles[(static_cast<usize>(y) * kTilemapChunkSize) + static_cast<usize>(x)];
+            hash *= 1099511628211ULL;
+        }
+    }
+    return hash;
+}
+
 struct JointRecord {
     physics::JointHandle joint; // null when the numbers make none
     physics::JointDef def;
@@ -269,6 +316,7 @@ struct PhysicsWorld2D::State {
     bool failed = false;                     // the solver has no room for another world
     ecs::ComponentPool<BodyRecord> bodies;
     ecs::ComponentPool<ShapeRecord> shapes;
+    ecs::ComponentPool<TilemapRecord> tilemaps;
     ecs::ComponentPool<JointRecord> joints;
     u64 step = 0;
 
@@ -292,7 +340,13 @@ struct PhysicsWorld2D::State {
                   const RigidBody2D* rigid);
     // Up to the nearest body of this step: of a RigidBody2D, or with `orGround` also of a Collider2D alone.
     Mount mountOf(ecs::SystemContext& context, ecs::Entity entity, bool orGround);
+    // The body that the shapes of `entity` are on, with the place there: that of an ancestor, or else a
+    // static one of its own. Nothing while the body is disabled.
+    std::optional<Mount> mountShapes(ecs::SystemContext& context, ecs::Entity entity);
     void syncShape(ecs::SystemContext& context, ecs::Entity entity, const Collider2D& collider);
+    void syncTilemap(ecs::SystemContext& context, ecs::Entity entity, const TilemapCollider2D& collider,
+                     const Tilemap& tilemap);
+    void removeLines(ChunkGround& chunk);
     void syncJoint(ecs::SystemContext& context, ecs::Entity entity, const Joint2D& joint);
     // Removes the bodies, shapes and joints of the entities for which `gone(entity, seen)` is true.
     template <typename Predicate>
@@ -344,6 +398,9 @@ Rotation throughParent(const Placement& parent, Rotation local) noexcept {
 void PhysicsWorld2D::State::clear() {
     for (usize index = joints.size(); index-- > 0;) {
         joints.remove(joints.entities()[index]);
+    }
+    for (usize index = tilemaps.size(); index-- > 0;) {
+        tilemaps.remove(tilemaps.entities()[index]);
     }
     for (usize index = shapes.size(); index-- > 0;) {
         shapes.remove(shapes.entities()[index]);
@@ -453,22 +510,30 @@ Mount PhysicsWorld2D::State::mountOf(ecs::SystemContext& context, ecs::Entity en
     return mount;
 }
 
+std::optional<Mount> PhysicsWorld2D::State::mountShapes(ecs::SystemContext& context, ecs::Entity entity) {
+    Mount mount = mountOf(context, entity, false);
+    if (mount.disabled) {
+        return std::nullopt;
+    }
+    if (mount.body == nullptr) {
+        syncBody(context, entity, *context.tryGet<const Transform>(entity), nullptr);
+        const BodyRecord* own = bodies.tryGet(entity);
+        if (own == nullptr || own->seen != step) {
+            return std::nullopt; // an ancestor is gone
+        }
+        mount = {.body = own, .placement = own->scale};
+    }
+    return mount;
+}
+
 void PhysicsWorld2D::State::syncShape(ecs::SystemContext& context, ecs::Entity entity,
                                       const Collider2D& collider) {
-    const Mount mount = mountOf(context, entity, false);
-    if (mount.disabled) {
+    const std::optional<Mount> mount = mountShapes(context, entity);
+    if (!mount) {
         return;
     }
-    Placement placement = mount.placement;
-    const BodyRecord* owner = mount.body;
-    if (owner == nullptr) {
-        syncBody(context, entity, *context.tryGet<const Transform>(entity), nullptr);
-        owner = bodies.tryGet(entity);
-        if (owner == nullptr || owner->seen != step) {
-            return; // an ancestor is gone
-        }
-        placement = owner->scale;
-    }
+    const Placement& placement = mount->placement;
+    const BodyRecord* owner = mount->body;
 
     ShapeRecord* record = shapes.tryGet(entity);
     if (record != nullptr && record->body == owner->body && record->collider == collider &&
@@ -491,6 +556,167 @@ void PhysicsWorld2D::State::syncShape(ecs::SystemContext& context, ecs::Entity e
         // Once: the record keeps it from being tried again until something changes.
         TESERRA_LOG_WARN(LogCategory::Scene, "The Collider2D of entity {} has no shape: {}", entity,
                          shape.error());
+    }
+}
+
+void PhysicsWorld2D::State::removeLines(ChunkGround& chunk) {
+    for (const ShapeHandle line : chunk.lines) {
+        if (world->contains(line)) {
+            world->removeShape(line);
+        }
+    }
+    chunk.lines.clear();
+}
+
+void PhysicsWorld2D::State::syncTilemap(ecs::SystemContext& context, ecs::Entity entity,
+                                        const TilemapCollider2D& collider, const Tilemap& tilemap) {
+    const std::optional<Mount> mount = mountShapes(context, entity);
+    if (!mount) {
+        return;
+    }
+    u64 tileset = 0;
+    std::function<TileCollision(TileId)> collides = [&collider](TileId tile) {
+        const usize index = tileIndex(tile);
+        return index <= collider.tiles.size() ? collider.tiles[index - 1] : TileCollision{};
+    };
+#if TESERRA_HAS_RENDERER
+    if (const auto* renderer = context.tryGet<const TilemapRenderer>(entity);
+        collider.tiles.empty() && renderer != nullptr && renderer->tileset.isReady()) {
+        tileset = renderer->tileset.id().value ^ (u64{renderer->tileset.version()} * 0x9E3779B97F4A7C15ULL);
+        collides = [&tiles = renderer->tileset.get()](TileId tile) { return tiles.collision(tile); };
+    }
+#endif
+    const TilemapLayer* layer = nullptr;
+    if (!tilemap.layers.empty()) {
+        layer = collider.tileLayer.empty() ? tilemap.layers.data() : tilemap.findLayer(collider.tileLayer);
+    }
+    const u64 revision = layer != nullptr ? layer->revision() : 0;
+
+    TilemapRecord* record = tilemaps.tryGet(entity);
+    const bool same = record != nullptr && record->body == mount->body->body &&
+                      record->collider == collider && nearlyEqual(record->placement, mount->placement) &&
+                      record->tileSize == tilemap.tileSize && record->tileset == tileset;
+    if (same && record->revision == revision) {
+        record->seen = step;
+        return;
+    }
+    if (record == nullptr) {
+        record = &tilemaps.add(entity);
+    }
+    if (!same) {
+        for (ChunkGround& chunk : record->chunks) {
+            removeLines(chunk);
+        }
+        *record = {.body = mount->body->body,
+                   .collider = collider,
+                   .placement = mount->placement,
+                   .tileSize = tilemap.tileSize,
+                   .tileset = tileset};
+    }
+    record->revision = revision;
+    record->seen = step;
+
+    std::string_view problem;
+    if (layer == nullptr) {
+        problem = "the Tilemap has no such layer";
+    } else if (tilemap.grid.orientation != TileOrientation::Orthogonal) {
+        problem = "only an orthogonal Tilemap can be ground";
+    } else if (mount->body->settings.type == BodyType::Dynamic) {
+        problem = "a dynamic body cannot be made of tiles";
+    }
+    if (!problem.empty()) {
+        // Once, like a bad shape.
+        TESERRA_LOG_WARN(LogCategory::Scene, "The TilemapCollider2D of entity {} has no ground: {}", entity,
+                         problem);
+        return;
+    }
+
+    // The chunks that changed, with the neighbours of those that changed near their edge.
+    std::vector<IVec2> changed;
+    const auto withNeighbours = [&](IVec2 coord) {
+        for (i32 y = -1; y <= 1; ++y) {
+            for (i32 x = -1; x <= 1; ++x) {
+                changed.push_back(coord + IVec2{x, y});
+            }
+        }
+    };
+    const auto groundOf = [&](IVec2 coord) {
+        return std::ranges::lower_bound(record->chunks, coord, before, &ChunkGround::coord);
+    };
+    for (const ChunkGround& ground : record->chunks) {
+        if (layer->chunk(ground.coord) == nullptr) {
+            withNeighbours(ground.coord); // another layer took its place
+        }
+    }
+    layer->forEachChunk([&](IVec2 coord, const TilemapChunk& chunk) {
+        const auto ground = groundOf(coord);
+        const bool known = ground != record->chunks.end() && ground->coord == coord;
+        if (known && ground->revision == chunk.revision) {
+            return;
+        }
+        if (known && ground->rim == rimOf(chunk)) {
+            changed.push_back(coord);
+        } else {
+            withNeighbours(coord);
+        }
+    });
+    std::ranges::sort(changed, before);
+    changed.erase(std::ranges::unique(changed).begin(), changed.end());
+
+    const physics::ShapeDef material{.friction = collider.friction,
+                                     .restitution = collider.restitution,
+                                     .layer = collider.layer,
+                                     .mask = collider.mask,
+                                     .user = toUser(entity)};
+    const bool mirrored = determinant(mount->placement) < 0.0F;
+    const auto onBody = [&](Vec2 tiles) { return place(mount->placement, tiles * tilemap.tileSize); };
+    std::vector<TileOutlineLine> outlines;
+    for (const IVec2 coord : changed) {
+        auto ground = groundOf(coord);
+        const bool known = ground != record->chunks.end() && ground->coord == coord;
+        const TilemapChunk* chunk = layer->chunk(coord);
+        if (known) {
+            removeLines(*ground);
+        }
+        if (chunk == nullptr) {
+            if (known) {
+                record->chunks.erase(ground);
+            }
+            continue;
+        }
+        if (!known) {
+            ground = record->chunks.insert(ground, ChunkGround{.coord = coord});
+        }
+        ground->revision = chunk->revision;
+        ground->rim = rimOf(*chunk);
+
+        outlines.clear();
+        tileOutlines(*layer, coord, collides, outlines);
+        for (const TileOutlineLine& outline : outlines) {
+            physics::Chain chain{.points = {}, .closed = outline.closed};
+            if (outline.before) {
+                chain.before = onBody(*outline.before);
+            }
+            if (outline.after) {
+                chain.after = onBody(*outline.after);
+            }
+            chain.points.reserve(outline.points.size());
+            std::ranges::transform(outline.points, std::back_inserter(chain.points), onBody);
+            if (mirrored) {
+                std::ranges::reverse(chain.points); // the solid side stays the same one
+                std::swap(chain.before, chain.after);
+            }
+            physics::ShapeDef def = material;
+            def.oneWay = outline.oneWay;
+            const Result<ShapeHandle> line = world->addShape(mount->body->body, chain, def);
+            if (!line) {
+                TESERRA_LOG_WARN(LogCategory::Scene,
+                                 "The TilemapCollider2D of entity {} has no ground in chunk ({}, {}): {}",
+                                 entity, coord.x, coord.y, line.error());
+                break;
+            }
+            ground->lines.push_back(*line);
+        }
     }
 }
 
@@ -566,6 +792,15 @@ void PhysicsWorld2D::State::removeIf(Predicate&& gone) {
             joints.remove(entity);
         }
     }
+    for (usize index = tilemaps.size(); index-- > 0;) {
+        const ecs::Entity entity = tilemaps.entities()[index];
+        if (gone(entity, tilemaps.components()[index].seen)) {
+            for (ChunkGround& chunk : tilemaps.get(entity).chunks) {
+                removeLines(chunk);
+            }
+            tilemaps.remove(entity);
+        }
+    }
     for (usize index = shapes.size(); index-- > 0;) {
         const ecs::Entity entity = shapes.entities()[index];
         const ShapeRecord& record = shapes.components()[index];
@@ -596,6 +831,10 @@ void PhysicsWorld2D::State::sync(ecs::SystemContext& context) {
     }
     for (const auto& [entity, transform, collider] : context.view<const Transform, const Collider2D>()) {
         syncShape(context, entity, collider);
+    }
+    for (const auto& [entity, transform, collider, tilemap] :
+         context.view<const Transform, const TilemapCollider2D, const Tilemap>()) {
+        syncTilemap(context, entity, collider, tilemap);
     }
     for (const auto& [entity, joint] : context.view<const Joint2D>()) {
         syncJoint(context, entity, joint);
@@ -871,7 +1110,9 @@ void physicsSystem(ecs::SystemContext& context) {
     if (!state.world) {
         const auto rigid = context.view<const RigidBody2D>();
         const auto colliders = context.view<const Collider2D>();
-        if (state.failed || (rigid.begin() == rigid.end() && colliders.begin() == colliders.end())) {
+        const auto tilemaps = context.view<const TilemapCollider2D>();
+        if (state.failed || (rigid.begin() == rigid.end() && colliders.begin() == colliders.end() &&
+                             tilemaps.begin() == tilemaps.end())) {
             return;
         }
         Result<physics::World2D> world =

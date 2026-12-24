@@ -10,12 +10,14 @@
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/state_hash.hpp>
 #include <teserra/scene/step_motion.hpp>
+#include <teserra/scene/tilemap.hpp>
 #include <teserra/scene/transform.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
 #include <utility>
@@ -785,6 +787,165 @@ TEST_CASE("Physics: a motor turns a wheel and the mouse drags", "[scene][physics
     scene.add<Joint2D>(crate);
     run(scene, 10);
     CHECK(positionOf(scene, crate).y == Approx(0.5F).margin(0.02));
+}
+
+namespace {
+
+constexpr TileId kFullTile = 1;
+constexpr TileId kSlopeTile = 2;
+constexpr TileId kOneWayTile = 3;
+
+// An entity with a tilemap that is ground, and its layer.
+ecs::Entity addTiles(Scene& scene, Vec2 position = {0.0F, 0.0F}, Vec2 tileSize = {1.0F, 1.0F}) {
+    const ecs::Entity entity = spawnAt(scene, position);
+    scene.add<Tilemap>(entity, Tilemap{.tileSize = tileSize}).addLayer("ground");
+    scene.add<TilemapCollider2D>(entity,
+                                 TilemapCollider2D{.tiles = {{.solid = true},
+                                                             {.solid = true, .shape = TileShape::Slope},
+                                                             {.solid = true, .oneWay = true}}});
+    return entity;
+}
+
+TilemapLayer& tilesOf(Scene& scene, ecs::Entity entity) {
+    return scene.world().get<Tilemap>(entity).layers[0];
+}
+
+} // namespace
+
+TEST_CASE("Physics: a ball rolls over a floor of tiles without a bump", "[scene][physics][tiles]") {
+    Scene scene("level");
+    const ecs::Entity map = addTiles(scene);
+    for (i32 x = -5; x < 100; ++x) { // over the edges of four chunks
+        for (i32 y = -3; y < 0; ++y) {
+            tilesOf(scene, map).setTile({x, y}, kFullTile);
+        }
+    }
+    // The same on one long box.
+    Scene smooth("smooth");
+    const Collider2D floor{.size = {200.0F, 1.0F}, .offset = {0.0F, -0.5F}};
+    smooth.add<Collider2D>(spawnAt(smooth, {0.0F, 0.0F}), floor);
+    std::array<std::array<ecs::Entity, 2>, 2> rolling{};
+    for (usize i = 0; i < 2; ++i) {
+        Scene& level = i == 0 ? scene : smooth;
+        rolling[i][0] = addCrate(level, {0.0F, 0.25F}, {.linearVelocity = {12.0F, 0.0F}},
+                                 Collider2D{.shape = ColliderShape::Circle, .size = Vec2{0.5F}});
+        rolling[i][1] = addCrate(level, {3.0F, 0.25F}, {.linearVelocity = {12.0F, 0.0F}},
+                                 Collider2D{.size = Vec2{0.5F}, .friction = 0.0F});
+    }
+    for (int frame = 0; frame < 420; ++frame) {
+        run(scene, 1);
+        run(smooth, 1);
+        for (usize i = 0; i < 2; ++i) {
+            const Vec2 tiles = positionOf(scene, rolling[0][i]);
+            const Vec2 box = positionOf(smooth, rolling[1][i]);
+            CHECK(tiles.y == Approx(box.y).margin(0.001));
+            CHECK(tiles.x == Approx(box.x).margin(0.01));
+        }
+    }
+    CHECK(positionOf(scene, rolling[0][0]).x > 50.0F);
+    CHECK(positionOf(scene, rolling[0][1]).x > 80.0F);
+}
+
+TEST_CASE("Physics: the ground of tiles follows their changes", "[scene][physics][tiles]") {
+    Scene scene("level");
+    const ecs::Entity map = addTiles(scene);
+    for (i32 x = 0; x < 96; ++x) {
+        tilesOf(scene, map).setTile({x, -1}, kFullTile);
+    }
+    const ecs::Entity middle = addCrate(scene, {40.5F, 0.4F}, {}, Collider2D{.size = Vec2{0.8F}});
+    const ecs::Entity edge = addCrate(scene, {63.5F, 0.4F}, {}, Collider2D{.size = Vec2{0.8F}});
+    run(scene, 120);
+    CHECK(positionOf(scene, middle).y == Approx(0.4F).margin(0.02));
+    const physics::World2D& world = *bodiesOf(scene).world();
+    REQUIRE_FALSE(world.isAwake(bodiesOf(scene).body(middle)));
+
+    // Dug out under both, the sleeping ones too, and closed again under what fell.
+    tilesOf(scene, map).setTile({40, -1}, kNoTile);
+    tilesOf(scene, map).setTile({63, -1}, kNoTile);
+    run(scene, 60);
+    CHECK(positionOf(scene, middle).y < -2.0F);
+    CHECK(positionOf(scene, edge).y < -2.0F);
+    const ecs::Entity next = addCrate(scene, {40.5F, 3.0F}, {}, Collider2D{.size = Vec2{0.8F}});
+    tilesOf(scene, map).setTile({40, -1}, kFullTile);
+    run(scene, 120);
+    CHECK(positionOf(scene, next).y == Approx(0.4F).margin(0.02));
+    // A new chunk, and another layer in place of the old one.
+    tilesOf(scene, map).setTile({200, -1}, kFullTile);
+    run(scene, 1);
+    CHECK(bodiesOf(scene).raycast({200.5F, 5.0F}, {0.0F, -10.0F}).has_value());
+    TilemapLayer other("ground");
+    other.setTile({200, 1}, kSlopeTile);
+    tilesOf(scene, map) = other;
+    run(scene, 60);
+    CHECK(positionOf(scene, next).y < -2.0F);
+    const PhysicsHit slope = bodiesOf(scene).raycast({200.25F, 5.0F}, {0.0F, -10.0F}).value_or(PhysicsHit{});
+    CHECK(slope.entity == map);
+    CHECK(slope.point.y == Approx(1.25F).margin(0.01));
+
+    scene.world().remove<TilemapCollider2D>(map);
+    run(scene, 1);
+    CHECK_FALSE(bodiesOf(scene).raycast({200.25F, 5.0F}, {0.0F, -10.0F}).has_value());
+}
+
+TEST_CASE("Physics: tiles far from a change keep their ground", "[scene][physics][tiles]") {
+    Scene scene("level");
+    const ecs::Entity map = addTiles(scene);
+    for (i32 x = 0; x < 96; ++x) {
+        tilesOf(scene, map).setTile({x, 10}, kFullTile);
+    }
+    run(scene, 1);
+    // By their shapes: a chunk that is made again gets new ones.
+    const auto shapeAt = [&](f32 x) {
+        const std::optional<physics::CastHit> hit =
+            bodiesOf(scene).world()->raycast({x, 15.0F}, {0.0F, -10.0F});
+        return hit ? hit->shape : physics::ShapeHandle{};
+    };
+    const physics::ShapeHandle first = shapeAt(16.5F);
+    const physics::ShapeHandle second = shapeAt(48.5F);
+    const physics::ShapeHandle third = shapeAt(80.5F);
+    run(scene, 5);
+    CHECK(shapeAt(16.5F) == first);
+    tilesOf(scene, map).setTile({40, 10}, kNoTile); // in the middle of the second chunk
+    run(scene, 1);
+    CHECK(shapeAt(16.5F) == first);
+    CHECK(shapeAt(48.5F) != second);
+    CHECK(shapeAt(80.5F) == third);
+    tilesOf(scene, map).setTile({64, 10}, kNoTile); // at the edge of the third one
+    run(scene, 1);
+    CHECK(shapeAt(16.5F) == first);
+    CHECK(shapeAt(80.5F) != third);
+}
+
+TEST_CASE("Physics: tiles under a moved, scaled or mirrored entity", "[scene][physics][tiles]") {
+    Scene scene("level");
+    const ecs::Entity map = addTiles(scene, {10.0F, 2.0F}, {0.5F, 0.5F});
+    scene.world().get<Transform>(map).scale = {-2.0F, 2.0F, 1.0F};
+    for (i32 x = 0; x < 40; ++x) {
+        tilesOf(scene, map).setTile({x, 0}, kFullTile);
+    }
+    const ecs::Entity crate = addCrate(scene, {-20.0F, 5.0F}); // over tile 30, from 10 to the left
+    run(scene, 120);
+    CHECK(positionOf(scene, crate).y == Approx(3.5F).margin(0.02));
+
+    // A platform of tiles that moves, and stops nothing from below.
+    const ecs::Entity lift = addTiles(scene, {30.0F, 0.0F});
+    scene.add<RigidBody2D>(lift, RigidBody2D{.type = BodyType::Kinematic, .linearVelocity = {0.0F, 1.0F}});
+    for (i32 x = 0; x < 4; ++x) {
+        tilesOf(scene, lift).setTile({x, 0}, kOneWayTile);
+    }
+    const ecs::Entity rider = addCrate(scene, {32.0F, 1.6F});
+    const ecs::Entity jumper = addCrate(scene, {33.2F, -2.0F}, {.linearVelocity = {0.0F, 12.0F}});
+    run(scene, 180);
+    const f32 top = positionOf(scene, lift).y + 1.0F;
+    CHECK(top == Approx(4.0F).margin(0.02));
+    CHECK(positionOf(scene, rider).y == Approx(top + 0.5F).margin(0.05));
+    CHECK(positionOf(scene, jumper).y == Approx(top + 0.5F).margin(0.05));
+
+    // Not on a dynamic body, nor of a layer that is not there: logged, and nothing else.
+    scene.world().get<RigidBody2D>(lift).type = BodyType::Dynamic;
+    scene.world().get<TilemapCollider2D>(map).tileLayer = "gruond";
+    run(scene, 60);
+    CHECK(positionOf(scene, crate).y < 3.0F);
 }
 
 TEST_CASE("Physics: the same scene repeats on any number of workers", "[scene][physics][determinism]") {
