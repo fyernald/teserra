@@ -170,17 +170,23 @@ void layoutText(std::span<const FontData* const> fonts, std::string_view text,
             previous = 0;
             continue;
         }
-        const auto [glyph, glyphFont] = findInChain(fonts, run.font, codepoint, out.missing);
+        const bool isBox = run.box.x > 0.0F && run.box.y > 0.0F;
+        const GlyphMetrics box{.codepoint = codepoint,
+                               .advance = run.box.x,
+                               .planeMin = {0.0F, run.boxBottom},
+                               .planeMax = {run.box.x, run.boxBottom + run.box.y}};
+        const auto [glyph, glyphFont] =
+            isBox ? ChainGlyph{.glyph = &box} : findInChain(fonts, run.font, codepoint, out.missing);
         if (glyph == nullptr) {
             previous = 0;
             continue;
         }
         // Kerning is a font's own: between glyphs of two fonts, or of two sizes, there is none.
-        const f32 kerning = previous != 0 && previousFont == glyphFont && previousScale == run.size
+        const f32 kerning = !isBox && previous != 0 && previousFont == glyphFont && previousScale == run.size
                                 ? fonts[glyphFont]->kerningBetween(previous, glyph->codepoint) * size
                                 : 0.0F;
         const f32 advance = glyph->advance * size;
-        if (codepoint == ' ') {
+        if (codepoint == ' ' && !isBox) {
             if (lineHasGlyphs) {
                 breakGlyph = out.glyphs.size();
                 widthBeforeBreak = inkWidth;
@@ -234,7 +240,7 @@ void layoutText(std::span<const FontData* const> fonts, std::string_view text,
         inkWidth = pen;
         lineHasGlyphs = true;
         scaleAfterBreak = std::max(scaleAfterBreak, run.size);
-        previous = glyph->codepoint;
+        previous = isBox ? 0 : glyph->codepoint;
         previousFont = glyphFont;
         previousScale = run.size;
     }

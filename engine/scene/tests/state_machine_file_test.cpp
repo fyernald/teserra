@@ -293,6 +293,54 @@ TEST_CASE("StateMachineSource: a file is read with the scene's functions, and ag
     CHECK_FALSE(assets.reload(file.id()).has_value());
 }
 
+TEST_CASE("StateMachine::resumeIn: the named state is entered at the next run, once there is a definition",
+          "[scene][state_machine][file]") {
+    const test::LogCapture logs; // the unknown name is a warning
+    gLog.clear();
+    gNear = false;
+    Scene scene{"guards"};
+    scene.systems()
+        .add(ecs::Phase::Update, "state_machines", stateMachineSystem)
+        .writes<StateMachine>()
+        .readsResource<Time>()
+        .sendsEvents<StateChanged>();
+    const ecs::Entity guard = scene.spawn();
+    scene.add<StateMachine>(guard);
+    StateMachine& machine = scene.world().get<StateMachine>(guard);
+    const auto step = [&] {
+        scene.time().advance(0.1F, 0.02F);
+        scene.run(ecs::Phase::Update);
+    };
+
+    // No definition yet: the name waits, and the machine does nothing.
+    machine.resumeIn("Chase");
+    CHECK(machine.pendingState() == "Chase");
+    step();
+    CHECK(machine.state() == kAnyState);
+
+    // The definition comes: Chase is entered through its onEnter, not Idle.
+    Result<StateMachineDef> def = parseStateMachine(kGuard, registry());
+    REQUIRE(def.has_value());
+    gNear = true; // Chase stays: only playerGone leaves it
+    machine.setDefinition(std::make_shared<StateMachineDef>(std::move(*def)));
+    CHECK(machine.pendingState().empty());
+    step();
+    CHECK(machine.stateName() == "Chase");
+    CHECK(gLog == std::vector<std::string>{"start run", "follow"});
+
+    // With a definition, the name is used at once; a name it lacks changes nothing.
+    gNear = false;
+    machine.resumeIn("Idle");
+    step();
+    CHECK(machine.stateName() == "Idle");
+    machine.resumeIn("Sleep");
+    CHECK(machine.pendingState().empty());
+    CHECK_FALSE(machine.hasRequest());
+    CHECK(std::ranges::count_if(logs.records(), [](const test::CapturedLog& record) {
+              return record.level == LogLevel::Warn && record.message.find("'Sleep'") != std::string::npos;
+          }) == 1);
+}
+
 TEST_CASE("StateMachineSource: saved in a scene file with its file's path, and a StateMachine with it",
           "[scene][state_machine][file][scene_file]") {
     test::MemoryFileSystem files;
@@ -311,7 +359,7 @@ TEST_CASE("StateMachineSource: saved in a scene file with its file's path, and a
     const Result<std::string> saved =
         writeScene(world, SceneSchema::builtIn(), {.newId = [] { return u64{7}; }, .assets = &assets});
     REQUIRE(saved.has_value());
-    CHECK(saved->find(R"("StateMachine": {})") != std::string::npos);
+    CHECK(saved->find(R"("StateMachine": {})") != std::string::npos); // not run yet: no state to save
     CHECK(saved->find(R"("file": "assets://guard.tfsm")") != std::string::npos);
 
     ecs::World loaded;
@@ -322,4 +370,73 @@ TEST_CASE("StateMachineSource: saved in a scene file with its file's path, and a
     const StateMachineSource& source = loaded.get<StateMachineSource>(load->entities[0]);
     CHECK(source.file.id() == assets.load<StateMachineFile>("assets://guard.tfsm").id());
     CHECK_FALSE(source.read); // the system reads it again
+}
+
+TEST_CASE("StateMachine: a scene file saves the state it is in, and a loaded machine enters it again",
+          "[scene][state_machine][file][scene_file]") {
+    test::MemoryFileSystem files;
+    files.addTextFile("/game/guard.tfsm", std::string(kGuard));
+    assets::MountTable mounts{files};
+    REQUIRE(mounts.mount("assets", "/game"));
+    assets::AssetRegistry assets{{.mounts = &mounts}};
+    registerSceneAssetLoaders(assets);
+    const StateMachineRegistry functions = registry();
+    const auto makeScene = [&](std::string_view name) {
+        auto scene = std::make_unique<Scene>(std::string(name));
+        scene->systems()
+            .add(ecs::Phase::Update, "state_machines", stateMachineSystem)
+            .writes<StateMachine>()
+            .readsResource<Time>()
+            .sendsEvents<StateChanged>();
+        scene->world().resource<StateMachineFunctions>().registry = &functions;
+        return scene;
+    };
+    const auto step = [](Scene& scene) {
+        scene.time().advance(0.1F, 0.02F);
+        scene.run(ecs::Phase::PreUpdate);
+        scene.run(ecs::Phase::Update);
+    };
+
+    // A guard that saw the player: in Chase when the game is saved.
+    gLog.clear();
+    gNear = true;
+    const std::unique_ptr<Scene> playing = makeScene("guards");
+    const ecs::Entity guard = playing->spawn();
+    playing->add<StateMachine>(guard);
+    playing->add<StateMachineSource>(
+        guard, StateMachineSource{.file = assets.load<StateMachineFile>("assets://guard.tfsm")});
+    step(*playing);
+    step(*playing);
+    REQUIRE(playing->world().get<StateMachine>(guard).stateName() == "Chase");
+    const Result<std::string> saved = writeScene(playing->world(), SceneSchema::builtIn(),
+                                                 {.newId = [] { return u64{7}; }, .assets = &assets});
+    REQUIRE(saved.has_value());
+    CHECK(saved->find(R"("state": "Chase")") != std::string::npos);
+
+    // Loaded again: the machine waits for its file's definition, then enters Chase, not Idle.
+    gLog.clear();
+    const std::unique_ptr<Scene> restored = makeScene("guards");
+    const Result<SceneLoad> load =
+        readScene(restored->world(), SceneSchema::builtIn(), *saved, {.assets = &assets});
+    REQUIRE(load.has_value());
+    REQUIRE(load->skippedMembers == 0);
+    const StateMachine& machine = restored->world().get<StateMachine>(load->entities[0]);
+    CHECK(machine.pendingState() == "Chase");
+    step(*restored);
+    CHECK(machine.stateName() == "Chase");
+    CHECK(gLog == std::vector<std::string>{"start run", "follow"});
+
+    // Saved again before it ran, it still names the state it waits for; a bad state is a skipped member.
+    ecs::World waiting;
+    REQUIRE(readScene(waiting, SceneSchema::builtIn(), *saved, {.assets = &assets}).has_value());
+    const Result<std::string> again =
+        writeScene(waiting, SceneSchema::builtIn(), {.newId = [] { return u64{7}; }, .assets = &assets});
+    REQUIRE(again.has_value());
+    CHECK(again->find(R"("state": "Chase")") != std::string::npos);
+    ecs::World bad;
+    const Result<SceneLoad> wrong = readScene(
+        bad, SceneSchema::builtIn(),
+        R"({"version": 1, "entities": [{"id": "1", "components": {"StateMachine": {"state": 3}}}]})", {});
+    REQUIRE(wrong.has_value());
+    CHECK(wrong->skippedMembers == 1);
 }

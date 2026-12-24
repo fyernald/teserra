@@ -148,6 +148,20 @@ bool refreshFromSource(Animator& animator, const AnimatorContext& tables) {
     return animator.state != kAnyAnimatorState;
 }
 
+// The state an animator enters first: the one it resumes in when the definition has it, else the first.
+u32 firstState(const AnimatorDef& def, Animator& animator) {
+    if (animator.resumeState.empty()) {
+        return 0;
+    }
+    const u32 found = def.find(animator.resumeState);
+    if (found == kAnyAnimatorState) {
+        TESERRA_LOG_WARN(LogCategory::Scene, "An animator was to resume in '{}', which it has no state for",
+                         animator.resumeState);
+    }
+    animator.resumeState.clear();
+    return found == kAnyAnimatorState ? 0 : found;
+}
+
 } // namespace
 
 void animatorSystem(ecs::SystemContext& context) {
@@ -168,11 +182,12 @@ void animatorSystem(ecs::SystemContext& context) {
             start(skeletal, state.skeletalClip, state.speed, 0.0F);
         }
         if (animator.state == kAnyAnimatorState) {
-            animator.state = 0;
-            const AnimatorState& first = def->states()[0];
+            animator.state = firstState(*def, animator);
+            const AnimatorState& first = def->states()[animator.state];
             start(properties, first.clip, first.speed, 0.0F);
             start(skeletal, first.skeletalClip, first.speed, 0.0F);
-            context.sendEvent(AnimatorStateChanged{.entity = entity, .from = kAnyAnimatorState, .to = 0});
+            context.sendEvent(
+                AnimatorStateChanged{.entity = entity, .from = kAnyAnimatorState, .to = animator.state});
         }
         // A state has ended once each of its clips has; a state whose clips play on no player never ends.
         const bool ended =
