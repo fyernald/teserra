@@ -37,17 +37,14 @@ std::string describeMask(u8 mask) {
 Result<Terrain> terrainFromWangSet(const assets::TiledTileset& tileset, const assets::TiledWangSet& set,
                                    u32 color) {
     const std::string where = std::format("Wang set '{}' of tileset '{}'", set.name, tileset.name);
-    if (set.type == "corner") {
-        return fail(
-            ErrorCode::InvalidData, Module::Scene,
-            "{}: corner sets are not supported yet (a corner set picks a tile by the corners of a cell)",
-            where);
-    }
     if (color == 0 || color > set.colorCount) {
         return fail(ErrorCode::InvalidData, Module::Scene, "{}: the set has {} colors, not a color {}", where,
                     set.colorCount, color);
     }
     const bool edges = set.type == "edge";
+    const bool corners = set.type == "corner";
+    constexpr u8 kCorners =
+        neighbor::kNorthEast | neighbor::kSouthEast | neighbor::kSouthWest | neighbor::kNorthWest;
     // The tile for each neighbor mask: the mask of the positions that hold the color, for tiles that use no
     // other.
     std::array<std::optional<TileId>, 256> byMask{};
@@ -67,7 +64,8 @@ Result<Terrain> terrainFromWangSet(const assets::TiledTileset& tileset, const as
         }
         const u8 key = edges ? static_cast<u8>(mask & (neighbor::kNorth | neighbor::kEast | neighbor::kSouth |
                                                        neighbor::kWest))
-                             : canonicalBlobMask(mask);
+                       : corners ? static_cast<u8>(mask & kCorners)
+                                 : canonicalBlobMask(mask);
         if (!byMask[key]) {
             byMask[key] = static_cast<TileId>(tileset.firstGid + tile.tileId);
         }
@@ -88,6 +86,25 @@ Result<Terrain> terrainFromWangSet(const assets::TiledTileset& tileset, const as
             tiles[sideIndex(mask)] = found.value();
         }
         return Terrain::edges(tiles);
+    }
+    if (corners) {
+        // The tile with no corner of the color may be missing: such a cell is empty.
+        std::array<TileId, kCornerTileCount> tiles{};
+        for (u32 index = 1; index < kCornerTileCount; ++index) {
+            u8 mask = 0;
+            mask |= (index & 1U) != 0U ? neighbor::kNorthEast : u8{0};
+            mask |= (index & 2U) != 0U ? neighbor::kSouthEast : u8{0};
+            mask |= (index & 4U) != 0U ? neighbor::kSouthWest : u8{0};
+            mask |= (index & 8U) != 0U ? neighbor::kNorthWest : u8{0};
+            const std::optional<TileId>& found = byMask[mask];
+            if (!found.has_value()) {
+                return fail(ErrorCode::NotFound, Module::Scene, "{}: no tile with color {} at: {}", where,
+                            color, describeMask(mask));
+            }
+            tiles[index] = found.value();
+        }
+        tiles[0] = byMask[0].value_or(kNoTile);
+        return Terrain::corners(tiles);
     }
     std::array<TileId, kBlobTileCount> tiles{};
     const std::array<u8, kBlobTileCount>& masks = blobMasks();
