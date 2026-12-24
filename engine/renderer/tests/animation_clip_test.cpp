@@ -85,6 +85,25 @@ TEST_CASE("Animation clips: a clip file picks frames of its sheet by prefix", "[
     CHECK(walk.get().sheet.get().regions().size() == 5);
 }
 
+TEST_CASE("Animation clips: a clip in the background brings its sheet and texture with it",
+          "[renderer][animation_clip][async]") {
+    Fixture fixture;
+    const assets::Asset<AnimationClip> walk =
+        fixture.registry.loadAsync<AnimationClip>("assets://walk.tanim");
+    // The Aseprite export names its image in another place.
+    const assets::Asset<SpriteSheet> exported =
+        fixture.registry.loadAsync<SpriteSheet>("assets://hero.aseprite.json");
+    fixture.registry.waitForLoads();
+    REQUIRE(walk.isLoaded());
+    REQUIRE(walk.get().sheet.isLoaded());
+    CHECK(walk.get().sheet.get().texture().isLoaded());
+    REQUIRE(exported.isLoaded());
+    CHECK(exported.get().texture() == walk.get().sheet.get().texture());
+    // The clip, both sheets and the texture they share, each of them a load in the background.
+    CHECK(fixture.registry.loadProgress().total == 4);
+    CHECK(fixture.registry.loadProgress().finished == 4);
+}
+
 TEST_CASE("Animation clips: sheet and clip files named before ADR-0039 still load",
           "[renderer][animation_clip]") {
     Fixture fixture;

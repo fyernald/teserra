@@ -234,6 +234,24 @@ private:
     detail::AssetTypeId m_type = nullptr;
 };
 
+enum class AssetPriority : u8;
+
+namespace detail {
+
+// An asset that AssetPrepareContext::dependsOn() named: how to load it, and then the Asset<T>, which keeps
+// it.
+struct AssetDependency {
+    using Start = ErasedObject (*)(AssetRegistry& registry, std::string_view path, AssetPriority priority,
+                                   AssetHandle& handle);
+
+    std::string path{};
+    Start start = nullptr;
+    ErasedObject asset{};
+    AssetHandle handle{};
+};
+
+} // namespace detail
+
 /// What a loader can use in AssetLoaderBase::prepare(), on the loading thread. Only valid during the call.
 class AssetPrepareContext {
 public:
@@ -246,16 +264,24 @@ public:
     /// The whole content of another file, read through the registry's mount points.
     [[nodiscard]] Result<std::vector<std::byte>> readFile(std::string_view virtualPath) const;
 
+    /// Names an asset that load() will ask for with AssetLoadContext::load(): it is loaded in the background
+    /// as well, with the priority of this one, and load() runs when all that were named have ended. One that
+    /// is not named is loaded by load(), on the main thread. Name only what load() uses.
+    template <typename T>
+    void dependsOn(std::string_view virtualPath) const;
+
 private:
     friend class AssetRegistry;
 
     AssetPrepareContext(const AssetRegistry& registry, std::string_view path,
-                        const AssetImportSettings& settings) noexcept
-        : m_registry(&registry), m_path(path), m_settings(settings) {}
+                        const AssetImportSettings& settings,
+                        std::vector<detail::AssetDependency>& dependencies) noexcept
+        : m_registry(&registry), m_path(path), m_settings(settings), m_dependencies(&dependencies) {}
 
     const AssetRegistry* m_registry;
     std::string_view m_path;
     const AssetImportSettings& m_settings;
+    std::vector<detail::AssetDependency>* m_dependencies;
 };
 
 /// What a loader can do while it loads an asset: load the assets it depends on, read other files, and see
@@ -526,8 +552,9 @@ public:
     /// returns its slot, whatever the priority. load() of an asset that is loading finishes it before it
     /// returns. Dropping every handle cancels the load at the next endFrame().
     ///
-    /// What the loader loads with AssetLoadContext::load() is still loaded on the main thread: load a sheet's
-    /// texture first to have it in the background too.
+    /// What the loader loads with AssetLoadContext::load() is loaded in the background too if its prepare()
+    /// names it (AssetPrepareContext::dependsOn()), as a sprite sheet does with its texture; the rest is
+    /// loaded on the main thread.
     template <typename T>
     [[nodiscard]] Asset<T> loadAsync(std::string_view virtualPath,
                                      AssetPriority priority = AssetPriority::Normal);
@@ -539,7 +566,8 @@ public:
     /// Finishes every load in the background, those that this starts included, before it returns.
     void waitForLoads();
 
-    /// How far the loads in the background are, for a loading bar.
+    /// How far the loads in the background are, for a loading bar. The assets that an asset needs are counted
+    /// from when it is read, so the share can go back a little.
     [[nodiscard]] AssetLoadProgress loadProgress() const noexcept { return m_progress; }
 
     /// Unloads the assets nothing refers to. The App calls it at the end of each frame.
@@ -615,7 +643,7 @@ private:
     // Where a load in the background is.
     enum class LoadStep : u8 {
         None,      // not loading
-        Reading,   // in m_queue
+        Reading,   // in m_queue, or in m_blocked
         Finishing, // its loader makes the asset
     };
 
@@ -629,11 +657,13 @@ private:
         detail::AssetLoaderBase* loader = nullptr;
         Finish finish = nullptr;
         ReloadFunction reload = nullptr;
+        AssetPriority priority{};
 
         FileStamps stamps{};
         AssetImportSettings settings{};
         std::vector<std::byte> bytes{};
         PreparedAsset prepared{};
+        std::vector<detail::AssetDependency> dependencies{};
         std::optional<Error> error{};
     };
     class LoadQueue;
@@ -694,6 +724,13 @@ private:
     // Reads the file of `load` and lets its loader prepare it. On the loading thread: uses nothing of the
     // registry but the mount table.
     void readLoad(BackgroundLoad& load) const;
+    // The next load to finish: read, and with all that it needs loaded. Null when there is none, with `wait`
+    // only when no load is left.
+    [[nodiscard]] std::unique_ptr<BackgroundLoad> nextToFinish(bool wait);
+    // The load of `handle` out of m_blocked, or null.
+    [[nodiscard]] std::unique_ptr<BackgroundLoad> takeBlocked(AssetHandle handle);
+    // Whether an asset that `load` needs is still loading.
+    [[nodiscard]] bool isBlocked(const BackgroundLoad& load) const noexcept;
     // Makes the asset of a load that is read.
     void finishLoad(BackgroundLoad& load);
     // Finishes the load of `handle` now, if it is loading.
@@ -740,6 +777,8 @@ private:
     // destroyed, because those may load or release other assets.
     mutable std::mutex m_referencesMutex;
     AssetLoadProgress m_progress;
+    // Read, and waiting for assets they need, in the order they were read.
+    std::vector<std::unique_ptr<BackgroundLoad>> m_blocked;
     // Made by the first loadAsync(); last, so that its thread ends before what it uses.
     std::unique_ptr<LoadQueue> m_queue;
 };
@@ -796,6 +835,17 @@ Asset<T> AssetRegistry::loadAsync(std::string_view virtualPath, AssetPriority pr
     started->handle = handle;
     startLoad(std::move(started), priority);
     return Asset<T>(*this, handle);
+}
+
+template <typename T>
+void AssetPrepareContext::dependsOn(std::string_view virtualPath) const {
+    m_dependencies->push_back({.path = std::string(virtualPath),
+                               .start = [](AssetRegistry& registry, std::string_view path,
+                                           AssetPriority priority, AssetHandle& handle) {
+                                   Asset<T> asset = registry.loadAsync<T>(path, priority);
+                                   handle = asset.handle();
+                                   return detail::ErasedObject::make(std::move(asset));
+                               }});
 }
 
 template <typename T>
