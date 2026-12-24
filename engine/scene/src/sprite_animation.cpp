@@ -149,7 +149,7 @@ void spriteAnimationSystem(ecs::SystemContext& context) {
             continue; // a frame that names no region of this sheet
         }
         // Copying an asset handle touches its reference count: only when the sheet's texture changes.
-        if (sprite.texture.handle() != sheet.texture().handle()) {
+        if (sprite.texture != sheet.texture()) {
             sprite.texture = sheet.texture();
         }
         sprite.uv = sheet.uv(region);

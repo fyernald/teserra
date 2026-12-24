@@ -414,12 +414,14 @@ public:
     /// for a null asset. What is built from the asset rebuilds when this changes.
     [[nodiscard]] u32 version() const noexcept;
 
-    /// The registry slot; null for a null asset.
+    /// The registry slot; null for a null asset. Two registries number their slots alike: compare assets with
+    /// == rather than their handles.
     [[nodiscard]] AssetHandle handle() const noexcept { return m_handle; }
 
-    /// Two assets are equal when they refer to the same slot.
+    /// Two assets are equal when they refer to the same slot of the same registry: two registries number
+    /// their slots alike, so a handle alone does not say which asset it is.
     friend bool operator==(const Asset& left, const Asset& right) noexcept {
-        return left.m_handle == right.m_handle;
+        return left.m_registry == right.m_registry && left.m_handle == right.m_handle;
     }
 
 private:

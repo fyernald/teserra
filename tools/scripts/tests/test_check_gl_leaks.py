@@ -172,6 +172,17 @@ class CheckGlLeaksTest(TreeTestCase):
             """)
         self.assertEqual(self.rules(), ["lz4-leak"] * 2)
 
+    def test_box2d_only_in_the_physics_module(self) -> None:
+        self.write("engine/physics/src/world2d.cpp", """
+            #include <box2d/box2d.h>
+            b2WorldDef settings = b2DefaultWorldDef();
+            """)
+        self.write("engine/scene/src/physics.cpp", """
+            #include <box2d/box2d.h>
+            const b2Vec2 gravity = B2_ZERO_INIT;
+            """)
+        self.assertEqual(self.rules(), ["box2d-leak"] * 3)
+
     def test_flat_bindings_only_in_the_shader_blob_header_the_gl_backend_and_shaderc(self) -> None:
         for allowed in ("engine/rhi/include/teserra/rhi/shader_blob.hpp",
                         "engine/rhi/backends/opengl/src/gl_device.cpp",
