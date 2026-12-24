@@ -408,7 +408,11 @@ Result<void> App::initialize(Result<std::unique_ptr<platform::Platform>> platfor
         }
     }
 
-    m_assets.emplace(assets::AssetRegistryConfig{.mounts = &*m_mounts});
+    // mountAssets() made the table.
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access)
+    const assets::MountTable& mounts = *m_mounts;
+    m_assets.emplace(
+        assets::AssetRegistryConfig{.mounts = &mounts, .loadingThread = m_config.workerThreads != 0U});
     assets::AssetRegistry& registry = *m_assets; // checked right after emplace(), unlike after a TESERRA_TRY
     registry.registerLoader<assets::ImageData>(std::make_unique<assets::ImageLoader>());
     registry.registerLoader<assets::TiledMap>(std::make_unique<assets::TiledMapLoader>());
@@ -1285,6 +1289,14 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
     m_paused = hasNoImage();
     if (m_paused) {
         return;
+    }
+    if (m_assets.has_value() && !m_assets->loadProgress().isDone()) {
+        TESERRA_PROFILE_SCOPE("Assets finish loads");
+        if (m_recorder || m_player) {
+            m_assets->waitForLoads();
+        } else {
+            m_assets->finishLoads(m_config.assetLoadBudget);
+        }
     }
     if (m_config.hotReload.enabled && (m_assets.has_value() || !m_languageFiles.empty())) {
         const std::chrono::nanoseconds now = m_platform->clock().now();

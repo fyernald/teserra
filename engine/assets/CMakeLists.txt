@@ -20,6 +20,7 @@ teserra_add_module(assets LAYER 2
     SOURCES
         src/achievements_file.cpp
         src/aseprite.cpp
+        src/asset_load_queue.cpp
         src/asset_registry.cpp
         src/atlas.cpp
         src/base64.cpp

@@ -85,6 +85,27 @@ TEST_CASE("Renderer assets: TextureLoader uploads a PNG file into an sRGB textur
     }
 }
 
+TEST_CASE("Renderer assets: a texture loaded in the background is the one load() makes",
+          "[renderer][assets][async]") {
+    Fixture fixture;
+    fixture.files.addTextFile("/game/assets/hero.png.tmeta", R"({"srgb": false, "filter": "nearest"})");
+
+    const assets::Asset<Texture> hero = fixture.registry.loadAsync<Texture>("assets://hero.png");
+    const assets::Asset<Texture> broken = fixture.registry.loadAsync<Texture>("assets://broken.png");
+    CHECK(hero.isLoading());
+    fixture.registry.waitForLoads();
+
+    REQUIRE(hero.isLoaded());
+    CHECK(hero.get().sampling().filter == assets::TextureFilter::Nearest);
+    const rhi::TextureDesc* desc = fixture.device->texture(hero.get().handle());
+    REQUIRE(desc != nullptr);
+    CHECK(desc->format == rhi::Format::Rgba8Unorm);
+    CHECK(desc->debugName == "assets://hero.png");
+    CHECK(std::ranges::equal(fixture.device->textureData(hero.get().handle()), kPixels,
+                             [](std::byte texel, u8 pixel) { return texel == std::byte{pixel}; }));
+    CHECK(broken.isFallback());
+}
+
 TEST_CASE("Renderer assets: import settings make a linear texture with mipmaps", "[renderer][assets]") {
     Fixture fixture;
     const std::array<u8, 16> pixels{};

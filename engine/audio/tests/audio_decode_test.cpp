@@ -208,6 +208,20 @@ TEST_CASE("AudioClipLoader: clips load as assets, streamed when the sidecar says
     REQUIRE(music.isLoaded());
     CHECK(music.get().isStreamed());
 
+    // In the background they are the same clips.
+    const std::vector<f32> tone(960, 0.25F);
+    files.addFile("/game/assets/bell.wav", writeWav(WavFormat::Pcm16, 48'000, 1, tone));
+    files.addFile("/game/assets/theme.ogg", readFixture("tone.ogg"));
+    files.addTextFile("/game/assets/theme.ogg.tmeta", R"({"stream": true})");
+    const assets::Asset<AudioClip> bell = registry.loadAsync<AudioClip>("assets://bell.wav");
+    const assets::Asset<AudioClip> theme = registry.loadAsync<AudioClip>("assets://theme.ogg");
+    CHECK(bell.isLoading());
+    registry.waitForLoads();
+    REQUIRE(bell.isLoaded());
+    CHECK(bell.get().frameCount() == 960);
+    REQUIRE(theme.isLoaded());
+    CHECK(theme.get().isStreamed());
+
     // A missing file logs one error and resolves to the silent fallback.
     const test::LogCapture logs;
     const assets::Asset<AudioClip> missing = registry.load<AudioClip>("assets://missing.wav");

@@ -28,6 +28,7 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <shared_mutex>
 #include <span>
 #include <string>
 #include <string_view>
@@ -143,7 +144,21 @@ private:
     [[nodiscard]] Mount* find(std::string_view scheme) noexcept;
     [[nodiscard]] Result<Location> locate(std::string_view virtualPath) const;
 
+    // Files are read by several threads at a time (AssetRegistry::loadAsync()), and the mounts change alone.
+    // A table that is moved leaves its lock behind: nothing may read through it then.
+    struct Lock {
+        Lock() = default;
+        ~Lock() = default;
+        Lock(const Lock&) = delete;
+        Lock& operator=(const Lock&) = delete;
+        Lock(Lock&& /*other*/) noexcept {}
+        Lock& operator=(Lock&& /*other*/) noexcept { return *this; }
+
+        std::shared_mutex mutex;
+    };
+
     platform::FileSystem* m_fileSystem;
+    mutable Lock m_lock;
     // A handful of mounts: a linear search beats a map.
     std::vector<Mount> m_mounts;
 };
