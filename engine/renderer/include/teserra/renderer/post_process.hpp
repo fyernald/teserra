@@ -7,6 +7,7 @@
 
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
+#include <teserra/rhi/handles.hpp>
 
 #include <algorithm>
 #include <array>
@@ -152,6 +153,20 @@ struct ColorVision {
 /// not change the picture.
 [[nodiscard]] Mat3 colorVisionMatrix(const ColorVision& vision) noexcept;
 
+/// How a ScreenFade covers the picture (#995).
+enum class ScreenFadeShape : u8 {
+    /// Everywhere at once, the color growing denser.
+    Fade,
+    /// From one side to the other.
+    Wipe,
+    /// From the edges in, around a circle that closes on a point.
+    Iris,
+    /// Block by block, in a random order that is the same every time.
+    Dissolve,
+    /// In the order a grayscale picture gives (#1002), stretched over the screen: black first, white last.
+    Picture,
+};
+
 /// A flat color laid over the whole picture, as the last of all effects (#752): the screen fading to black
 /// and back around a change of scene.
 struct ScreenFade {
@@ -159,6 +174,22 @@ struct ScreenFade {
     Color color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
     /// How much of `color` covers the picture, 0 (none: no pass runs) to 1 (all of it).
     f32 amount = 0.0F;
+    /// The way it covers the picture.
+    ScreenFadeShape shape = ScreenFadeShape::Fade;
+    /// Uncover the picture in the order it was covered in, while `amount` falls: a wipe that came in from the
+    /// left then leaves to the right, and does not go back. An iris ignores it: it opens from its point.
+    bool uncover = false;
+    /// Where the edge of a wipe moves, x to the right and y up; any length but 0.
+    Vec2 direction{1.0F, 0.0F};
+    /// The point an iris closes on, in the scene target's UVs: {0, 0} its top-left corner.
+    Vec2 center{0.5F};
+    /// How soft the edge of any shape but a fade is: the share of the way it takes, 0 (sharp) to 1.
+    f32 softness = 0.1F;
+    /// The picture of ScreenFadeShape::Picture, of which the red channel counts; the texture must live as
+    /// long as the frame does. Without one the shape is a fade.
+    rhi::TextureHandle picture{};
+    /// Whether `picture` has an sRGB format (Texture::format()), which sampling decodes.
+    bool pictureSrgb = true;
 
     /// Whether it changes the picture.
     [[nodiscard]] bool active() const noexcept { return amount > 0.0F; }

@@ -313,7 +313,7 @@ void propertyAnimationSystem(ecs::SystemContext& context, ecs::World& world) {
         if (clip == nullptr) {
             continue;
         }
-        detail::advanceClip(player, *clip, dt, entity, events, finished);
+        detail::advanceClip(player, player.clip, dt, entity, events, finished);
         if (const f32 weight = detail::advanceBlend(player, dt); weight < 1.0F) {
             // The clip that fades out goes on at its own pace, and the new one is mixed in over it.
             player.blendFrom->apply(world, *schema, entity, player.blendFromTime);

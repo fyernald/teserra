@@ -20,6 +20,8 @@ namespace {
             return "loaded";
         case assets::AssetState::Fallback:
             return "fallback";
+        case assets::AssetState::Loading:
+            return "loading";
         case assets::AssetState::Failed:
             break;
     }
@@ -48,9 +50,9 @@ void listAssets(const assets::AssetRegistry& registry, std::string_view filter, 
 }
 
 void AssetList::draw(const assets::AssetRegistry& registry) {
-    std::array<u32, 3> counts{};
+    std::array<u32, 4> counts{};
     registry.forEach([&](const assets::AssetInfo& info) { ++counts[static_cast<usize>(info.state)]; });
-    ImGui::Text("%u loaded, %u fallbacks, %u failed", counts[0], counts[1], counts[2]);
+    ImGui::Text("%u loaded, %u fallbacks, %u failed, %u loading", counts[0], counts[1], counts[2], counts[3]);
     ImGui::SetNextItemWidth(-1.0F);
     ImGui::InputTextWithHint("##filter", "Filter: path or type", m_filter.data(), m_filter.size());
     listAssets(registry, m_filter.data(), m_rows);
@@ -90,6 +92,9 @@ void AssetList::draw(const assets::AssetRegistry& registry) {
                     break;
                 case assets::AssetState::Failed:
                     ImGui::TextColored({1.0F, 0.4F, 0.35F, 1.0F}, "%s", stateName(row.state));
+                    break;
+                case assets::AssetState::Loading:
+                    ImGui::TextDisabled("%s", stateName(row.state));
                     break;
             }
             ImGui::TableNextColumn();

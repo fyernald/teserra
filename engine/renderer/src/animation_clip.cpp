@@ -118,6 +118,19 @@ Result<void> readTiming(assets::JsonValue root, AnimationClip& clip) {
 
 } // namespace
 
+Result<assets::PreparedAsset> AnimationClipLoader::prepare(const assets::AssetPrepareContext& context,
+                                                           std::span<const std::byte> bytes) const {
+    // Only the path of the sheet: load() reports what is wrong with a file.
+    if (const Result<assets::JsonDocument> document = assets::JsonDocument::parse(bytes)) {
+        if (const std::optional<std::string_view> path = document->root()["sheet"].asString()) {
+            if (const Result<std::string> resolved = assets::resolveRelativePath(context.path(), *path)) {
+                context.dependsOn<SpriteSheet>(*resolved);
+            }
+        }
+    }
+    return assets::PreparedAsset{};
+}
+
 Result<AnimationClip> AnimationClipLoader::load(assets::AssetLoadContext& context,
                                                 std::span<const std::byte> bytes) {
     Result<assets::JsonDocument> document = assets::JsonDocument::parse(bytes);

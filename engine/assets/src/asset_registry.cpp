@@ -3,6 +3,8 @@
 #include <teserra/assets/json.hpp>
 #include <teserra/core/log.hpp>
 
+#include "asset_load_queue.hpp"
+
 #include <algorithm>
 #include <format>
 #include <iterator>
@@ -60,6 +62,8 @@ AssetRegistry::AssetRegistry(AssetRegistryConfig config)
 }
 
 AssetRegistry::~AssetRegistry() {
+    m_queue.reset(); // the loading thread ends with the file it reads
+    m_blocked.clear();
     endFrame();
     // Asset<T>s left now would point to a destroyed registry. Name one of them to help find the owner.
     if (!m_slots.empty()) {
@@ -84,6 +88,7 @@ void AssetRegistry::endFrame() {
         }
         for (const AssetHandle handle : m_unloading) {
             detail::ErasedObject unloaded;
+            std::unique_ptr<BackgroundLoad> cancelled;
             {
                 const std::lock_guard lock(m_referencesMutex);
                 Slot& slot = m_slots.get(handle);
@@ -97,10 +102,16 @@ void AssetRegistry::endFrame() {
                     mapped != m_byId.end() && mapped->second == handle) {
                     m_byId.erase(mapped);
                 }
+                if (slot.loading != LoadStep::None) {
+                    ++m_progress.finished;
+                    if (cancelled = takeBlocked(handle); cancelled == nullptr && m_queue != nullptr) {
+                        m_queue->cancel(handle);
+                    }
+                }
                 unloaded = std::move(slot.object);
                 m_slots.destroy(handle);
             }
-            // `unloaded` is destroyed here, outside the lock: its destructor may release other assets.
+            // `unloaded` and `cancelled` are destroyed here, outside the lock: they may release other assets.
         }
         m_unloading.clear();
     }
@@ -154,6 +165,143 @@ AssetHandle AssetRegistry::insert(AssetId id, std::string normalizedPath, detail
     m_unreferenced.reserve(m_slots.size());
     m_unloading.reserve(m_slots.size());
     return handle;
+}
+
+void AssetRegistry::startLoad(std::unique_ptr<BackgroundLoad> load, AssetPriority priority) {
+    Slot& slot = m_slots.get(load->handle);
+    slot.loading = LoadStep::Reading;
+    slot.fallback = nullptr; // bound when the load fails
+    if (m_progress.isDone()) {
+        m_progress = {};
+    }
+    ++m_progress.total;
+    if (m_queue == nullptr) {
+        m_queue = std::make_unique<LoadQueue>([this](BackgroundLoad& waiting) { readLoad(waiting); },
+                                              m_config.loadingThread);
+    }
+    load->priority = priority;
+    m_queue->push(std::move(load), priority);
+}
+
+void AssetRegistry::readLoad(BackgroundLoad& load) const {
+    const Result<void> read = [&]() -> Result<void> {
+        load.stamps = readStamps(load.path);
+        TESERRA_TRY_ASSIGN(load.settings, readImportSettings(load.path));
+        TESERRA_TRY_ASSIGN(load.bytes, readForLoader(*load.loader, load.path, load.settings));
+        const AssetPrepareContext context(*this, load.path, load.settings, load.dependencies);
+        TESERRA_TRY_ASSIGN(load.prepared, load.loader->prepare(context, load.bytes));
+        return {};
+    }();
+    if (!read) {
+        load.error = read.error();
+    }
+}
+
+void AssetRegistry::finishLoad(BackgroundLoad& load) {
+    m_slots.get(load.handle).loading = LoadStep::Finishing;
+    Result<detail::ErasedObject> made = load.error.has_value()
+                                            ? Result<detail::ErasedObject>(Unexpected(std::move(*load.error)))
+                                            : load.finish(*this, load);
+    Slot& slot =
+        m_slots.get(load.handle); // after the loader, which may have loaded others and moved the slots
+    if (made) {
+        slot.object = std::move(*made);
+    } else {
+        logFailure(slot.path, made.error());
+        slot.fallback = findFallback(slot.type, slot.path);
+    }
+    slot.loading = LoadStep::None;
+    ++m_progress.finished;
+    watch(load.handle, load.reload, load.stamps);
+}
+
+void AssetRegistry::finishLoadOf(AssetHandle handle) {
+    const LoadStep step = m_slots.get(handle).loading;
+    TESERRA_ASSERT(step != LoadStep::Finishing,
+                   "Asset '{}' was loaded while it was being loaded (a dependency cycle)",
+                   m_slots.get(handle).path);
+    if (step != LoadStep::Reading) {
+        return;
+    }
+    // The loader loads what it needs itself then, which finishes those that are loading.
+    std::unique_ptr<BackgroundLoad> load = takeBlocked(handle);
+    if (load == nullptr) {
+        load = m_queue->take(handle);
+    }
+    if (load != nullptr) {
+        finishLoad(*load);
+    }
+}
+
+bool AssetRegistry::isBlocked(const BackgroundLoad& load) const noexcept {
+    return std::ranges::any_of(load.dependencies, [&](const detail::AssetDependency& dependency) {
+        return isLoading(dependency.handle);
+    });
+}
+
+std::unique_ptr<AssetRegistry::BackgroundLoad> AssetRegistry::takeBlocked(AssetHandle handle) {
+    const auto found = std::ranges::find_if(
+        m_blocked, [&](const std::unique_ptr<BackgroundLoad>& load) { return load->handle == handle; });
+    if (found == m_blocked.end()) {
+        return nullptr;
+    }
+    std::unique_ptr<BackgroundLoad> load = std::move(*found);
+    m_blocked.erase(found);
+    return load;
+}
+
+std::unique_ptr<AssetRegistry::BackgroundLoad> AssetRegistry::nextToFinish(bool wait) {
+    while (true) {
+        const auto ready = std::ranges::find_if(
+            m_blocked, [&](const std::unique_ptr<BackgroundLoad>& load) { return !isBlocked(*load); });
+        if (ready != m_blocked.end()) {
+            return takeBlocked((*ready)->handle);
+        }
+        std::unique_ptr<BackgroundLoad> load = m_queue->takeRead(wait);
+        if (load == nullptr) {
+            // With nothing left to read, those that are blocked wait for each other: finishing one reports
+            // the cycle, as load() does.
+            return m_blocked.empty() || !m_queue->isIdle() ? nullptr : takeBlocked(m_blocked.front()->handle);
+        }
+        if (!load->error.has_value()) {
+            for (detail::AssetDependency& dependency : load->dependencies) {
+                dependency.asset =
+                    dependency.start(*this, dependency.path, load->priority, dependency.handle);
+            }
+        }
+        if (!isBlocked(*load)) {
+            return load;
+        }
+        m_blocked.push_back(std::move(load));
+    }
+}
+
+usize AssetRegistry::finishLoads(std::chrono::nanoseconds budget) {
+    assertOwner("finishLoads()");
+    if (m_progress.isDone()) {
+        return 0;
+    }
+    const auto start = std::chrono::steady_clock::now();
+    usize finished = 0;
+    while (const std::unique_ptr<BackgroundLoad> load = nextToFinish(false)) {
+        finishLoad(*load);
+        ++finished;
+        if (std::chrono::steady_clock::now() - start >= budget) {
+            break;
+        }
+    }
+    return finished;
+}
+
+void AssetRegistry::waitForLoads() {
+    assertOwner("waitForLoads()");
+    while (!m_progress.isDone()) {
+        const std::unique_ptr<BackgroundLoad> load = nextToFinish(true);
+        if (load == nullptr) {
+            break;
+        }
+        finishLoad(*load);
+    }
 }
 
 void AssetRegistry::logFailure(std::string_view normalizedPath, const Error& error) const {
@@ -244,7 +392,7 @@ void AssetRegistry::addFallback(detail::AssetTypeId type, std::string_view pathS
     m_fallbacks.push_back({.type = type, .suffix = std::move(suffix), .object = std::move(fallback)});
     // Bind the failed slots that exist already, which may now have a better (longer) match.
     m_slots.forEach([&](AssetHandle, Slot& slot) {
-        if (slot.type == type && slot.object.get() == nullptr) {
+        if (slot.type == type && slot.object.get() == nullptr && slot.loading == LoadStep::None) {
             slot.fallback = findFallback(type, slot.path);
         }
     });
@@ -352,6 +500,15 @@ Result<AssetImportSettings> AssetRegistry::readImportSettings(std::string_view n
     return parseImportSettings(*bytes, sidecar);
 }
 
+Result<PreparedAsset> detail::AssetLoaderBase::prepare(const AssetPrepareContext& /*context*/,
+                                                       std::span<const std::byte> /*bytes*/) const {
+    return PreparedAsset{};
+}
+
+Result<std::vector<std::byte>> AssetPrepareContext::readFile(std::string_view virtualPath) const {
+    return m_registry->readFile(virtualPath);
+}
+
 Result<std::vector<std::byte>> AssetLoadContext::readFile(std::string_view virtualPath) const {
     return m_registry->readFile(virtualPath);
 }
@@ -384,6 +541,11 @@ bool AssetRegistry::isReady(AssetHandle handle) const noexcept {
 bool AssetRegistry::isLoaded(AssetHandle handle) const noexcept {
     const Slot* const slot = m_slots.tryGet(handle);
     return slot != nullptr && slot->object.get() != nullptr;
+}
+
+bool AssetRegistry::isLoading(AssetHandle handle) const noexcept {
+    const Slot* const slot = m_slots.tryGet(handle);
+    return slot != nullptr && slot->loading != LoadStep::None;
 }
 
 AssetId AssetRegistry::idOf(AssetHandle handle) const noexcept {
@@ -480,6 +642,7 @@ Result<void> AssetRegistry::reload(AssetId id) {
     if (found == m_byId.end()) {
         return fail(ErrorCode::NotFound, Module::Assets, "No asset has the ID {:016x}", id.value);
     }
+    finishLoadOf(found->second);
     Slot& slot = m_slots.get(found->second);
     if (slot.reload != nullptr) {
         slot.stamps = readStamps(slot.path);
@@ -494,6 +657,7 @@ const void* AssetRegistry::object(AssetHandle handle, detail::AssetTypeId type) 
     if (slot.object.get() != nullptr) {
         return slot.object.get();
     }
+    TESERRA_ASSERT(slot.loading == LoadStep::None, "Asset '{}' is not ready: it is still loading", slot.path);
     TESERRA_ASSERT(slot.fallback != nullptr,
                    "Asset '{}' is not ready: its load failed and its type has no fallback", slot.path);
     return slot.fallback;
