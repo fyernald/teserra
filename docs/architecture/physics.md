@@ -50,6 +50,18 @@ for (const physics::BodyMove& move : world.moves()) {
 - **Handles** are opaque 64-bit values. That of a destroyed body stays invalid (`contains()`).
 - **One thread at a time** uses a world, except for queries, which many threads may run while none changes it. Worlds are created and destroyed on one thread. A step itself can use many ([below](#threads)). It allocates nothing on the engine's side once the list of moves has grown to the number of moving bodies; Box2D keeps its own memory between steps.
 
+## A first level
+
+What a game does, step by step, with the [example](../../examples/physics_playground/main.cpp) to try it (#982):
+
+1. **Ground.** An entity with a `Transform` and a `Collider2D`; hills are a `Chain`, from right to left. For a map of tiles add a [`TilemapCollider2D`](#tilemaps) instead.
+2. **Things that fall.** A `Transform`, a `RigidBody2D` and a `Collider2D`, and a sprite of the same size. The `Transform` moves by itself.
+3. **The player.** A [`CharacterController2D`](#characters) for someone who walks and jumps; a plain body for a ball or a ship.
+4. **Doors, ropes, cars.** A [`Joint2D`](#joints) on the part that hangs on the other. `Wheel` with a `spring` and a `motor` makes a car, capsules joined by `Revolute` a rope.
+5. **Things that happen.** A `sensor` for a goal or a trap and [`CollisionStarted`](#events) in a system; `reportHits` for the sound of a blow.
+6. **Asking.** [`raycast()` and `overlap()`](#queries) for a line of sight, an explosion or what is under the mouse.
+7. **Something is odd?** [Look at what the solver sees](#seeing-it). Usual reasons: sizes in pixels rather than meters, a `Transform` set every frame (which moves a body through walls; set `linearVelocity`), a chain that runs from left to right.
+
 ## In a scene
 
 `<teserra/scene/physics.hpp>` (#974). Games give entities plain components, and a system does the rest:
@@ -220,5 +232,7 @@ The same calls in the same order give the same bodies, bit for bit, on MSVC, Cla
 | 500 | 0.22 ms | 0.15 ms | 0.10 ms | 0.18 ms | 0.14 ms |
 | 1,000 | 0.62 ms | 0.40 ms | 0.30 ms | 0.22 ms | 0.25 ms |
 | 5,000 | 3.77 ms | 2.24 ms | 1.36 ms | 0.88 ms | 0.87 ms |
+
+In a scene, the components come on top: 5,000 bodies with a `Transform`, a `RigidBody2D` and a `Collider2D` take 1.96 ms a step with 7 workers (4.55 ms on one thread), an eighth of a frame at 60 FPS ([benchmarks](../../benchmarks/README.md#rigid-bodies-physicsworld2d_benchcpp-scenephysics_benchcpp)).
 
 The spike of #968 measured 4.3 to 5.6 ms for 5,000 bodies on one thread of the CI runners.
