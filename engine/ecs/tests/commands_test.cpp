@@ -435,15 +435,16 @@ TEST_CASE("Commands match a reference model after random batches", "[ecs][comman
                     state.frozen = !state.frozen;
                 } else if (operation == 4) {
                     // Whether it has them or not.
-                    Model& state = model.at(*target);
+                    const Entity entity = target.value_or(Entity{});
+                    Model& state = model.at(entity);
                     if (chance(50)) {
-                        commands.set<Health>(*target, step);
-                        commands.set<Frozen>(*target);
+                        commands.set<Health>(entity, step);
+                        commands.set<Frozen>(entity);
                         state.health = step;
                         state.frozen = true;
                     } else {
-                        commands.removeIfPresent<Health>(*target);
-                        commands.removeIfPresent<Frozen>(*target);
+                        commands.removeIfPresent<Health>(entity);
+                        commands.removeIfPresent<Frozen>(entity);
                         state.health.reset();
                         state.frozen = false;
                     }
