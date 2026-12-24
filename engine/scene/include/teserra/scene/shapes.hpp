@@ -13,10 +13,12 @@
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
+#include <teserra/ecs/component_meta.hpp>
 #include <teserra/ecs/type_key.hpp>
 #include <teserra/renderer/assets.hpp>
 #include <teserra/renderer/frame_packet.hpp>
 #include <teserra/renderer/sprite_vertex.hpp>
+#include <teserra/scene/render_enum_names.hpp>
 
 #include <span>
 #include <string_view>
@@ -258,3 +260,12 @@ void shapeExtractionSystem(ecs::SystemContext& context);
 TESERRA_COMPONENT(teserra::scene::LineRenderer, "LineRenderer");
 TESERRA_COMPONENT(teserra::scene::PolygonRenderer, "PolygonRenderer");
 TESERRA_COMPONENT(teserra::scene::TrailRenderer, "TrailRenderer");
+TESERRA_ENUM(teserra::scene::LineJoin, Miter, Bevel, Round);
+TESERRA_ENUM(teserra::scene::LineCap, Butt, Square, Round);
+TESERRA_ENUM(teserra::scene::LineTexture, Stretch, Tile);
+TESERRA_FIELDS(teserra::scene::LineRenderer, width, endWidth, color, endColor, closed, join, cap, miterLimit,
+               dash, gap, dashOffset, textureMode, blend, layer, sortDepth, visible);
+TESERRA_FIELDS(teserra::scene::PolygonRenderer, color, blend, layer, sortDepth, visible, outlineWidth,
+               outlineColor, outlineJoin);
+TESERRA_FIELDS(teserra::scene::TrailRenderer, emitting, lifetime, minDistance, maxPoints, width, endWidth,
+               color, endColor, join, blend, layer, sortDepth, visible);

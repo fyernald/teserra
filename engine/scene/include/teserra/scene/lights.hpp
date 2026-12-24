@@ -107,6 +107,7 @@ struct AmbientLight {
 TESERRA_COMPONENT(teserra::scene::PointLight2D, "PointLight2D");
 TESERRA_COMPONENT(teserra::scene::AmbientLight, "AmbientLight");
 TESERRA_COMPONENT(teserra::scene::LightOccluder2D, "LightOccluder2D");
+TESERRA_FIELDS(teserra::scene::LightOccluder2D, closed, visible);
 
 template <>
 struct teserra::ecs::ComponentFields<teserra::scene::PointLight2D> {

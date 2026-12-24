@@ -52,6 +52,8 @@ using namespace detail::members;
 
 template <>
 struct SceneCodec<renderer::Camera> {
+    static constexpr std::array kMembers{SceneMemberInfo{.name = "projection"}};
+
     static bool sameProjection(const renderer::Camera& a, const renderer::Camera& b) {
         if (const auto* x = std::get_if<renderer::Orthographic>(&a.projection)) {
             const auto* y = std::get_if<renderer::Orthographic>(&b.projection);
@@ -88,10 +90,6 @@ struct SceneCodec<renderer::Camera> {
             }
             json.endObject();
         }
-        put(json, "viewport", value.viewport, defaults.viewport);
-        put(json, "order", value.order, defaults.order);
-        put(json, "clearColor", value.clearColor, defaults.clearColor);
-        put(json, "layerMask", value.layerMask, defaults.layerMask);
     }
 
     static SceneMember readProjection(const JsonValue& value, renderer::Camera& target) {
@@ -120,18 +118,6 @@ struct SceneCodec<renderer::Camera> {
         if (member == "projection") {
             return readProjection(value, target);
         }
-        if (member == "viewport") {
-            return result(get(value, target.viewport));
-        }
-        if (member == "order") {
-            return result(get(value, target.order));
-        }
-        if (member == "clearColor") {
-            return result(get(value, target.clearColor));
-        }
-        if (member == "layerMask") {
-            return result(get(value, target.layerMask));
-        }
         return SceneMember::Unknown;
     }
 };
@@ -141,6 +127,11 @@ struct SceneCodec<renderer::Camera> {
 
 template <>
 struct SceneCodec<SpriteRenderer> {
+    static constexpr std::array kMembers{SceneMemberInfo{.name = "texture", .files = "png"},
+                                         SceneMemberInfo{.name = "normalMap", .files = "png"},
+                                         SceneMemberInfo{.name = "material", .files = "tmatinst"},
+                                         SceneMemberInfo{.name = "uv"}};
+
     static void write(JsonWriter& json, const SpriteRenderer& value, const SpriteRenderer& defaults,
                       const SceneWriteContext& context) {
         putAsset(json, "texture", value.texture, context);
@@ -154,14 +145,6 @@ struct SceneCodec<SpriteRenderer> {
             emit(json, value.uv.max);
             json.endObject();
         }
-        put(json, "size", value.size, defaults.size);
-        put(json, "pivot", value.pivot, defaults.pivot);
-        put(json, "tint", value.tint, defaults.tint);
-        putEnum(json, "blend", value.blend, defaults.blend, kBlendNames);
-        put(json, "emissive", value.emissive, defaults.emissive);
-        put(json, "layer", value.layer, defaults.layer);
-        put(json, "sortDepth", value.sortDepth, defaults.sortDepth);
-        put(json, "visible", value.visible, defaults.visible);
     }
 
     static SceneMember read(std::string_view member, const JsonValue& value, SpriteRenderer& target,
@@ -179,30 +162,6 @@ struct SceneCodec<SpriteRenderer> {
             return result(value.isObject() && get(value["min"], target.uv.min) &&
                           get(value["max"], target.uv.max));
         }
-        if (member == "size") {
-            return result(get(value, target.size));
-        }
-        if (member == "pivot") {
-            return result(get(value, target.pivot));
-        }
-        if (member == "tint") {
-            return result(get(value, target.tint));
-        }
-        if (member == "blend") {
-            return result(getEnum(value, target.blend, kBlendNames));
-        }
-        if (member == "emissive") {
-            return result(get(value, target.emissive));
-        }
-        if (member == "layer") {
-            return result(get(value, target.layer));
-        }
-        if (member == "sortDepth") {
-            return result(get(value, target.sortDepth));
-        }
-        if (member == "visible") {
-            return result(get(value, target.visible));
-        }
         return SceneMember::Unknown;
     }
 };
@@ -212,77 +171,17 @@ struct SceneCodec<SpriteRenderer> {
 
 template <>
 struct SceneCodec<TilemapRenderer> {
-    static void write(JsonWriter& json, const TilemapRenderer& value, const TilemapRenderer& defaults,
+    static constexpr std::array kMembers{SceneMemberInfo{.name = "tileset"}};
+
+    static void write(JsonWriter& json, const TilemapRenderer& value, const TilemapRenderer& /*defaults*/,
                       const SceneWriteContext& context) {
         putAsset(json, "tileset", value.tileset, context);
-        put(json, "tint", value.tint, defaults.tint);
-        putEnum(json, "blend", value.blend, defaults.blend, kBlendNames);
-        put(json, "layer", value.layer, defaults.layer);
-        put(json, "layerSpacing", value.layerSpacing, defaults.layerSpacing);
-        put(json, "ySortLayers", value.ySortLayers, defaults.ySortLayers);
-        put(json, "visible", value.visible, defaults.visible);
     }
 
     static SceneMember read(std::string_view member, const JsonValue& value, TilemapRenderer& target,
                             const SceneReadContext& context) {
         if (member == "tileset") {
             return getAsset(value, target.tileset, context);
-        }
-        if (member == "tint") {
-            return result(get(value, target.tint));
-        }
-        if (member == "blend") {
-            return result(getEnum(value, target.blend, kBlendNames));
-        }
-        if (member == "layer") {
-            return result(get(value, target.layer));
-        }
-        if (member == "layerSpacing") {
-            return result(get(value, target.layerSpacing));
-        }
-        if (member == "ySortLayers") {
-            return result(get(value, target.ySortLayers));
-        }
-        if (member == "visible") {
-            return result(get(value, target.visible));
-        }
-        return SceneMember::Unknown;
-    }
-};
-
-// ---- YSort
-// -----------------------------------------------------------------------------------------------------
-
-template <>
-struct SceneCodec<YSort> {
-    static void write(JsonWriter& json, const YSort& value, const YSort& defaults,
-                      const SceneWriteContext& /*context*/) {
-        put(json, "offset", value.offset, defaults.offset);
-    }
-
-    static SceneMember read(std::string_view member, const JsonValue& value, YSort& target,
-                            const SceneReadContext& /*context*/) {
-        if (member == "offset") {
-            return result(get(value, target.offset));
-        }
-        return SceneMember::Unknown;
-    }
-};
-
-// ---- RenderLayers
-// -------------------------------------------------------------------------------------------------
-
-template <>
-struct SceneCodec<RenderLayers> {
-    static void write(JsonWriter& json, const RenderLayers& value, const RenderLayers& defaults,
-                      const SceneWriteContext& /*context*/) {
-        put(json, "mask", value.mask, defaults.mask);
-    }
-
-    static SceneMember read(std::string_view member, const JsonValue& value, RenderLayers& target,
-                            const SceneReadContext& /*context*/) {
-        if (member == "mask") {
-            return result(get(value, target.mask));
         }
         return SceneMember::Unknown;
     }
@@ -293,69 +192,17 @@ struct SceneCodec<RenderLayers> {
 
 template <>
 struct SceneCodec<Text> {
-    static void write(JsonWriter& json, const Text& value, const Text& defaults,
+    static constexpr std::array kMembers{SceneMemberInfo{.name = "font", .files = "tfont fnt"}};
+
+    static void write(JsonWriter& json, const Text& value, const Text& /*defaults*/,
                       const SceneWriteContext& context) {
         putAsset(json, "font", value.font, context);
-        if (value.text != defaults.text) {
-            json.key("text").string(value.text);
-        }
-        put(json, "size", value.size, defaults.size);
-        put(json, "color", value.color, defaults.color);
-        putEnum(json, "align", value.align, defaults.align, kAlignNames);
-        put(json, "wrapWidth", value.wrapWidth, defaults.wrapWidth);
-        put(json, "lineSpacing", value.lineSpacing, defaults.lineSpacing);
-        put(json, "pivot", value.pivot, defaults.pivot);
-        put(json, "layer", value.layer, defaults.layer);
-        put(json, "sortDepth", value.sortDepth, defaults.sortDepth);
-        put(json, "emissive", value.emissive, defaults.emissive);
-        put(json, "visible", value.visible, defaults.visible);
-        put(json, "markup", value.markup, defaults.markup);
     }
 
     static SceneMember read(std::string_view member, const JsonValue& value, Text& target,
                             const SceneReadContext& context) {
         if (member == "font") {
             return getAsset(value, target.font, context);
-        }
-        if (member == "text") {
-            const std::optional<std::string_view> text = value.asString();
-            if (text) {
-                target.text.assign(*text);
-            }
-            return result(text.has_value());
-        }
-        if (member == "size") {
-            return result(get(value, target.size));
-        }
-        if (member == "color") {
-            return result(get(value, target.color));
-        }
-        if (member == "align") {
-            return result(getEnum(value, target.align, kAlignNames));
-        }
-        if (member == "wrapWidth") {
-            return result(get(value, target.wrapWidth));
-        }
-        if (member == "lineSpacing") {
-            return result(get(value, target.lineSpacing));
-        }
-        if (member == "pivot") {
-            return result(get(value, target.pivot));
-        }
-        if (member == "layer") {
-            return result(get(value, target.layer));
-        }
-        if (member == "sortDepth") {
-            return result(get(value, target.sortDepth));
-        }
-        if (member == "emissive") {
-            return result(get(value, target.emissive));
-        }
-        if (member == "visible") {
-            return result(get(value, target.visible));
-        }
-        if (member == "markup") {
-            return result(get(value, target.markup));
         }
         return SceneMember::Unknown;
     }
@@ -368,6 +215,8 @@ struct SceneCodec<Text> {
 // the default.
 template <>
 struct SceneCodec<TextImages> {
+    static constexpr std::array kMembers{SceneMemberInfo{.name = "images"}};
+
     static void write(JsonWriter& json, const TextImages& value, const TextImages& /*defaults*/,
                       const SceneWriteContext& context) {
         if (value.images.empty()) {
@@ -439,6 +288,12 @@ struct SceneCodec<TextImages> {
 // the default.
 template <>
 struct SceneCodec<Tilemap> {
+    static constexpr std::array kMembers{
+        SceneMemberInfo{.name = "tileSize"},      SceneMemberInfo{.name = "orientation"},
+        SceneMemberInfo{.name = "staggerAxis"},   SceneMemberInfo{.name = "staggerIndex"},
+        SceneMemberInfo{.name = "hexSideLength"}, SceneMemberInfo{.name = "artSize"},
+        SceneMemberInfo{.name = "artOffset"},     SceneMemberInfo{.name = "layers"}};
+
     static void write(JsonWriter& json, const Tilemap& value, const Tilemap& defaults,
                       const SceneWriteContext& /*context*/) {
         put(json, "tileSize", value.tileSize, defaults.tileSize);
@@ -585,12 +440,12 @@ struct SceneCodec<Tilemap> {
 // the animation is (time, frame, finished) is not saved: a loaded scene plays it from the start.
 template <>
 struct SceneCodec<SpriteAnimation> {
-    static constexpr auto kFps = Plain<SpriteAnimation, f32>{"fps", &SpriteAnimation::fps};
-    static constexpr auto kPlaying = Plain<SpriteAnimation, bool>{"playing", &SpriteAnimation::playing};
-    static constexpr auto kSpeed = Plain<SpriteAnimation, f32>{"speed", &SpriteAnimation::speed};
-    static constexpr auto kSetSize = Plain<SpriteAnimation, bool>{"setSize", &SpriteAnimation::setSize};
+    static constexpr std::array kMembers{
+        SceneMemberInfo{.name = "clip", .files = "tanim"},
+        SceneMemberInfo{.name = "sheet", .files = "tsheet tatlas aseprite ase"},
+        SceneMemberInfo{.name = "frames"}};
 
-    static void write(JsonWriter& json, const SpriteAnimation& value, const SpriteAnimation& defaults,
+    static void write(JsonWriter& json, const SpriteAnimation& value, const SpriteAnimation& /*defaults*/,
                       const SceneWriteContext& context) {
         putAsset(json, "clip", value.clip, context);
         putAsset(json, "sheet", value.sheet, context);
@@ -601,8 +456,6 @@ struct SceneCodec<SpriteAnimation> {
             }
             json.endArray();
         }
-        putEnum(json, "mode", value.mode, defaults.mode, kAnimationModeNames);
-        putPlain(json, value, defaults, kFps, kPlaying, kSpeed, kSetSize);
     }
 
     static SceneMember read(std::string_view member, const JsonValue& value, SpriteAnimation& target,
@@ -627,10 +480,7 @@ struct SceneCodec<SpriteAnimation> {
             target.frames = ok ? std::move(frames) : std::move(target.frames);
             return result(ok);
         }
-        if (member == "mode") {
-            return result(getEnum(value, target.mode, kAnimationModeNames));
-        }
-        return getPlain(member, value, target, kFps, kPlaying, kSpeed, kSetSize);
+        return SceneMember::Unknown;
     }
 };
 
@@ -646,47 +496,16 @@ struct SceneCodec<SpriteAnimation> {
 template <>
 struct SceneCodec<ParticleEmitter> {
     using E = ParticleEmitter;
-    static constexpr auto kRate = Plain<E, f32>{"rate", &E::rate};
-    static constexpr auto kEmitting = Plain<E, bool>{"emitting", &E::emitting};
-    static constexpr auto kMax = Plain<E, u32>{"maxParticles", &E::maxParticles};
-    static constexpr auto kLifetime = Plain<E, f32>{"lifetime", &E::lifetime};
-    static constexpr auto kLifetimeJitter = Plain<E, f32>{"lifetimeJitter", &E::lifetimeJitter};
-    static constexpr auto kSpeed = Plain<E, f32>{"speed", &E::speed};
-    static constexpr auto kSpeedJitter = Plain<E, f32>{"speedJitter", &E::speedJitter};
-    static constexpr auto kDirection = Plain<E, f32>{"direction", &E::direction};
-    static constexpr auto kSpread = Plain<E, f32>{"spread", &E::spread};
-    static constexpr auto kSpawnArea = Plain<E, Vec2>{"spawnArea", &E::spawnArea};
-    static constexpr auto kGravity = Plain<E, Vec2>{"gravity", &E::gravity};
-    static constexpr auto kDrag = Plain<E, f32>{"drag", &E::drag};
-    static constexpr auto kStartSize = Plain<E, f32>{"startSize", &E::startSize};
-    static constexpr auto kEndSize = Plain<E, f32>{"endSize", &E::endSize};
-    static constexpr auto kStartColor = Plain<E, Color>{"startColor", &E::startColor};
-    static constexpr auto kEndColor = Plain<E, Color>{"endColor", &E::endColor};
-    static constexpr auto kEmissive = Plain<E, bool>{"emissive", &E::emissive};
-    static constexpr auto kLayer = Plain<E, i16>{"layer", &E::layer};
-    static constexpr auto kSortDepth = Plain<E, f32>{"sortDepth", &E::sortDepth};
-    static constexpr auto kLocalSpace = Plain<E, bool>{"localSpace", &E::localSpace};
-    static constexpr auto kSeed = Plain<E, u32>{"seed", &E::seed};
-    static constexpr auto kStartAngle = Plain<E, f32>{"startAngle", &E::startAngle};
-    static constexpr auto kStartAngleJitter = Plain<E, f32>{"startAngleJitter", &E::startAngleJitter};
-    static constexpr auto kAngularVelocity = Plain<E, f32>{"angularVelocity", &E::angularVelocity};
-    static constexpr auto kAngularVelocityJitter =
-        Plain<E, f32>{"angularVelocityJitter", &E::angularVelocityJitter};
-    static constexpr auto kSwayAmplitude = Plain<E, f32>{"swayAmplitude", &E::swayAmplitude};
-    static constexpr auto kSwayFrequency = Plain<E, f32>{"swayFrequency", &E::swayFrequency};
-    static constexpr auto kWindInfluence = Plain<E, f32>{"windInfluence", &E::windInfluence};
-    static constexpr auto kAttractorInfluence = Plain<E, f32>{"attractorInfluence", &E::attractorInfluence};
-    static constexpr auto kSnap = Plain<E, bool>{"snapToPixels", &E::snapToPixels};
+    static constexpr std::array kMembers{SceneMemberInfo{.name = "texture", .files = "png"},
+                                         SceneMemberInfo{.name = "sizeOverLife"},
+                                         SceneMemberInfo{.name = "colorOverLife"},
+                                         SceneMemberInfo{.name = "speedOverLife"},
+                                         SceneMemberInfo{.name = "collision"},
+                                         SceneMemberInfo{.name = "subEmitters"}};
 
-    static void write(JsonWriter& json, const E& value, const E& defaults, const SceneWriteContext& context) {
+    static void write(JsonWriter& json, const E& value, const E& /*defaults*/,
+                      const SceneWriteContext& context) {
         putAsset(json, "texture", value.texture, context);
-        putEnum(json, "blend", value.blend, defaults.blend, kBlendNames);
-        putEnum(json, "simulation", value.simulation, defaults.simulation, kParticleSimulationNames);
-        putPlain(json, value, defaults, kRate, kEmitting, kMax, kLifetime, kLifetimeJitter, kSpeed,
-                 kSpeedJitter, kDirection, kSpread, kSpawnArea, kGravity, kDrag, kStartSize, kEndSize,
-                 kStartColor, kEndColor, kEmissive, kLayer, kSortDepth, kLocalSpace, kSeed, kStartAngle,
-                 kStartAngleJitter, kAngularVelocity, kAngularVelocityJitter, kSwayAmplitude, kSwayFrequency,
-                 kWindInfluence, kAttractorInfluence, kSnap);
         putCurve(json, "sizeOverLife", value.sizeOverLife);
         putCurve(json, "colorOverLife", value.colorOverLife);
         putCurve(json, "speedOverLife", value.speedOverLife);
@@ -698,12 +517,6 @@ struct SceneCodec<ParticleEmitter> {
                             const SceneReadContext& context) {
         if (member == "texture") {
             return getAsset(value, target.texture, context);
-        }
-        if (member == "blend") {
-            return result(getEnum(value, target.blend, kBlendNames));
-        }
-        if (member == "simulation") {
-            return result(getEnum(value, target.simulation, kParticleSimulationNames));
         }
         if (member == "sizeOverLife") {
             return result(getCurve(value, target.sizeOverLife));
@@ -720,11 +533,7 @@ struct SceneCodec<ParticleEmitter> {
         if (member == "subEmitters") {
             return result(getSubEmitters(value, target.subEmitters, context));
         }
-        return getPlain(member, value, target, kRate, kEmitting, kMax, kLifetime, kLifetimeJitter, kSpeed,
-                        kSpeedJitter, kDirection, kSpread, kSpawnArea, kGravity, kDrag, kStartSize, kEndSize,
-                        kStartColor, kEndColor, kEmissive, kLayer, kSortDepth, kLocalSpace, kSeed,
-                        kStartAngle, kStartAngleJitter, kAngularVelocity, kAngularVelocityJitter,
-                        kSwayAmplitude, kSwayFrequency, kWindInfluence, kAttractorInfluence, kSnap);
+        return SceneMember::Unknown;
     }
 
     static void putCollision(JsonWriter& json, const ParticleCollision& collision,
@@ -826,12 +635,10 @@ struct SceneCodec<ParticleEmitter> {
 template <>
 struct SceneCodec<SpriteDeform> {
     using E = SpriteDeform;
-    static constexpr auto kColumns = Plain<E, u32>{"columns", &E::columns};
-    static constexpr auto kRows = Plain<E, u32>{"rows", &E::rows};
+    static constexpr std::array kMembers{SceneMemberInfo{.name = "offsets"}};
 
-    static void write(JsonWriter& json, const E& value, const E& defaults,
+    static void write(JsonWriter& json, const E& value, const E& /*defaults*/,
                       const SceneWriteContext& /*context*/) {
-        putPlain(json, value, defaults, kColumns, kRows);
         putPoints(json, "offsets", value.offsets);
     }
 
@@ -840,7 +647,7 @@ struct SceneCodec<SpriteDeform> {
         if (member == "offsets") {
             return result(getPoints(value, target.offsets));
         }
-        return getPlain(member, value, target, kColumns, kRows);
+        return SceneMember::Unknown;
     }
 };
 
@@ -852,28 +659,13 @@ struct SceneCodec<SpriteDeform> {
 template <>
 struct SceneCodec<LineRenderer> {
     using E = LineRenderer;
-    static constexpr auto kWidth = Plain<E, f32>{"width", &E::width};
-    static constexpr auto kEndWidth = Plain<E, f32>{"endWidth", &E::endWidth};
-    static constexpr auto kColor = Plain<E, Color>{"color", &E::color};
-    static constexpr auto kEndColor = Plain<E, Color>{"endColor", &E::endColor};
-    static constexpr auto kClosed = Plain<E, bool>{"closed", &E::closed};
-    static constexpr auto kMiterLimit = Plain<E, f32>{"miterLimit", &E::miterLimit};
-    static constexpr auto kDash = Plain<E, f32>{"dash", &E::dash};
-    static constexpr auto kGap = Plain<E, f32>{"gap", &E::gap};
-    static constexpr auto kDashOffset = Plain<E, f32>{"dashOffset", &E::dashOffset};
-    static constexpr auto kLayer = Plain<E, i16>{"layer", &E::layer};
-    static constexpr auto kSortDepth = Plain<E, f32>{"sortDepth", &E::sortDepth};
-    static constexpr auto kVisible = Plain<E, bool>{"visible", &E::visible};
+    static constexpr std::array kMembers{SceneMemberInfo{.name = "points"},
+                                         SceneMemberInfo{.name = "texture", .files = "png"}};
 
-    static void write(JsonWriter& json, const E& value, const E& defaults, const SceneWriteContext& context) {
+    static void write(JsonWriter& json, const E& value, const E& /*defaults*/,
+                      const SceneWriteContext& context) {
         putPoints(json, "points", value.points);
         putAsset(json, "texture", value.texture, context);
-        putEnum(json, "join", value.join, defaults.join, kLineJoinNames);
-        putEnum(json, "cap", value.cap, defaults.cap, kLineCapNames);
-        putEnum(json, "textureMode", value.textureMode, defaults.textureMode, kLineTextureNames);
-        putEnum(json, "blend", value.blend, defaults.blend, kBlendNames);
-        putPlain(json, value, defaults, kWidth, kEndWidth, kColor, kEndColor, kClosed, kMiterLimit, kDash,
-                 kGap, kDashOffset, kLayer, kSortDepth, kVisible);
     }
 
     static SceneMember read(std::string_view member, const JsonValue& value, E& target,
@@ -884,40 +676,22 @@ struct SceneCodec<LineRenderer> {
         if (member == "texture") {
             return getAsset(value, target.texture, context);
         }
-        if (member == "join") {
-            return result(getEnum(value, target.join, kLineJoinNames));
-        }
-        if (member == "cap") {
-            return result(getEnum(value, target.cap, kLineCapNames));
-        }
-        if (member == "textureMode") {
-            return result(getEnum(value, target.textureMode, kLineTextureNames));
-        }
-        if (member == "blend") {
-            return result(getEnum(value, target.blend, kBlendNames));
-        }
-        return getPlain(member, value, target, kWidth, kEndWidth, kColor, kEndColor, kClosed, kMiterLimit,
-                        kDash, kGap, kDashOffset, kLayer, kSortDepth, kVisible);
+        return SceneMember::Unknown;
     }
 };
 
 template <>
 struct SceneCodec<PolygonRenderer> {
     using E = PolygonRenderer;
-    static constexpr auto kColor = Plain<E, Color>{"color", &E::color};
-    static constexpr auto kLayer = Plain<E, i16>{"layer", &E::layer};
-    static constexpr auto kSortDepth = Plain<E, f32>{"sortDepth", &E::sortDepth};
-    static constexpr auto kVisible = Plain<E, bool>{"visible", &E::visible};
-    static constexpr auto kOutlineWidth = Plain<E, f32>{"outlineWidth", &E::outlineWidth};
-    static constexpr auto kOutlineColor = Plain<E, Color>{"outlineColor", &E::outlineColor};
+    static constexpr std::array kMembers{SceneMemberInfo{.name = "points"},
+                                         SceneMemberInfo{.name = "texture", .files = "png"},
+                                         SceneMemberInfo{.name = "outlineTexture", .files = "png"}};
 
-    static void write(JsonWriter& json, const E& value, const E& defaults, const SceneWriteContext& context) {
+    static void write(JsonWriter& json, const E& value, const E& /*defaults*/,
+                      const SceneWriteContext& context) {
         putPoints(json, "points", value.points);
         putAsset(json, "texture", value.texture, context);
         putAsset(json, "outlineTexture", value.outlineTexture, context);
-        putEnum(json, "blend", value.blend, defaults.blend, kBlendNames);
-        putEnum(json, "outlineJoin", value.outlineJoin, defaults.outlineJoin, kLineJoinNames);
-        putPlain(json, value, defaults, kColor, kLayer, kSortDepth, kVisible, kOutlineWidth, kOutlineColor);
     }
 
     static SceneMember read(std::string_view member, const JsonValue& value, E& target,
@@ -931,14 +705,7 @@ struct SceneCodec<PolygonRenderer> {
         if (member == "outlineTexture") {
             return getAsset(value, target.outlineTexture, context);
         }
-        if (member == "blend") {
-            return result(getEnum(value, target.blend, kBlendNames));
-        }
-        if (member == "outlineJoin") {
-            return result(getEnum(value, target.outlineJoin, kLineJoinNames));
-        }
-        return getPlain(member, value, target, kColor, kLayer, kSortDepth, kVisible, kOutlineWidth,
-                        kOutlineColor);
+        return SceneMember::Unknown;
     }
 };
 
@@ -946,13 +713,11 @@ struct SceneCodec<PolygonRenderer> {
 template <>
 struct SceneCodec<LightOccluder2D> {
     using E = LightOccluder2D;
-    static constexpr auto kClosed = Plain<E, bool>{"closed", &E::closed};
-    static constexpr auto kVisible = Plain<E, bool>{"visible", &E::visible};
+    static constexpr std::array kMembers{SceneMemberInfo{.name = "points"}};
 
-    static void write(JsonWriter& json, const E& value, const E& defaults,
+    static void write(JsonWriter& json, const E& value, const E& /*defaults*/,
                       const SceneWriteContext& /*context*/) {
         putPoints(json, "points", value.points);
-        putPlain(json, value, defaults, kClosed, kVisible);
     }
 
     static SceneMember read(std::string_view member, const JsonValue& value, E& target,
@@ -960,31 +725,18 @@ struct SceneCodec<LightOccluder2D> {
         if (member == "points") {
             return result(getPoints(value, target.points));
         }
-        return getPlain(member, value, target, kClosed, kVisible);
+        return SceneMember::Unknown;
     }
 };
 
 template <>
 struct SceneCodec<TrailRenderer> {
     using E = TrailRenderer;
-    static constexpr auto kLifetime = Plain<E, f32>{"lifetime", &E::lifetime};
-    static constexpr auto kMinDistance = Plain<E, f32>{"minDistance", &E::minDistance};
-    static constexpr auto kMaxPoints = Plain<E, u32>{"maxPoints", &E::maxPoints};
-    static constexpr auto kWidth = Plain<E, f32>{"width", &E::width};
-    static constexpr auto kEndWidth = Plain<E, f32>{"endWidth", &E::endWidth};
-    static constexpr auto kColor = Plain<E, Color>{"color", &E::color};
-    static constexpr auto kEndColor = Plain<E, Color>{"endColor", &E::endColor};
-    static constexpr auto kEmitting = Plain<E, bool>{"emitting", &E::emitting};
-    static constexpr auto kLayer = Plain<E, i16>{"layer", &E::layer};
-    static constexpr auto kSortDepth = Plain<E, f32>{"sortDepth", &E::sortDepth};
-    static constexpr auto kVisible = Plain<E, bool>{"visible", &E::visible};
+    static constexpr std::array kMembers{SceneMemberInfo{.name = "texture", .files = "png"}};
 
-    static void write(JsonWriter& json, const E& value, const E& defaults, const SceneWriteContext& context) {
+    static void write(JsonWriter& json, const E& value, const E& /*defaults*/,
+                      const SceneWriteContext& context) {
         putAsset(json, "texture", value.texture, context);
-        putEnum(json, "join", value.join, defaults.join, kLineJoinNames);
-        putEnum(json, "blend", value.blend, defaults.blend, kBlendNames);
-        putPlain(json, value, defaults, kLifetime, kMinDistance, kMaxPoints, kWidth, kEndWidth, kColor,
-                 kEndColor, kEmitting, kLayer, kSortDepth, kVisible);
     }
 
     static SceneMember read(std::string_view member, const JsonValue& value, E& target,
@@ -992,14 +744,7 @@ struct SceneCodec<TrailRenderer> {
         if (member == "texture") {
             return getAsset(value, target.texture, context);
         }
-        if (member == "join") {
-            return result(getEnum(value, target.join, kLineJoinNames));
-        }
-        if (member == "blend") {
-            return result(getEnum(value, target.blend, kBlendNames));
-        }
-        return getPlain(member, value, target, kLifetime, kMinDistance, kMaxPoints, kWidth, kEndWidth, kColor,
-                        kEndColor, kEmitting, kLayer, kSortDepth, kVisible);
+        return SceneMember::Unknown;
     }
 };
 
@@ -1010,6 +755,9 @@ struct SceneCodec<TrailRenderer> {
 // is shown, and as of which revision, is the system's and is not saved, so a loaded text is shown again.
 template <>
 struct SceneCodec<LocalizedText> {
+    static constexpr std::array kMembers{SceneMemberInfo{.name = "key"}, SceneMemberInfo{.name = "count"},
+                                         SceneMemberInfo{.name = "arguments"}};
+
     static void write(JsonWriter& json, const LocalizedText& value, const LocalizedText& /*defaults*/,
                       const SceneWriteContext& /*context*/) {
         if (!value.key.empty()) {

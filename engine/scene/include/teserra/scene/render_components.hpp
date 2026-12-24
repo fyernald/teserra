@@ -6,6 +6,7 @@
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
+#include <teserra/ecs/component_meta.hpp>
 #include <teserra/ecs/type_key.hpp>
 #include <teserra/renderer/assets.hpp>
 #include <teserra/renderer/camera.hpp>
@@ -13,6 +14,7 @@
 #include <teserra/renderer/material.hpp>
 #include <teserra/renderer/render_target.hpp>
 #include <teserra/renderer/sprite_sheet.hpp>
+#include <teserra/scene/render_enum_names.hpp>
 #include <teserra/scene/tileset.hpp>
 
 #include <optional>
@@ -211,3 +213,9 @@ TESERRA_COMPONENT(teserra::scene::TilemapRenderer, "TilemapRenderer");
 TESERRA_COMPONENT(teserra::scene::PixelSnap, "PixelSnap");
 TESERRA_COMPONENT(teserra::scene::YSort, "YSort");
 TESERRA_COMPONENT(teserra::scene::RenderLayers, "RenderLayers");
+TESERRA_FIELDS(teserra::renderer::Camera, viewport, order, clearColor, layerMask);
+TESERRA_FIELDS(teserra::scene::SpriteRenderer, size, pivot, tint, blend, emissive, layer, sortDepth, visible);
+TESERRA_FIELDS(teserra::scene::SpriteDeform, columns, rows);
+TESERRA_FIELDS(teserra::scene::TilemapRenderer, tint, blend, layer, layerSpacing, ySortLayers, visible);
+TESERRA_FIELDS(teserra::scene::YSort, offset);
+TESERRA_FIELDS(teserra::scene::RenderLayers, mask);

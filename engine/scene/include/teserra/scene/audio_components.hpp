@@ -7,6 +7,7 @@
 #include <teserra/audio/audio_clip.hpp>
 #include <teserra/audio/audio_engine.hpp>
 #include <teserra/core/types.hpp>
+#include <teserra/ecs/component_meta.hpp>
 #include <teserra/ecs/entity.hpp>
 #include <teserra/ecs/type_key.hpp>
 
@@ -77,4 +78,7 @@ void stopAudioSources(ecs::World& world);
 } // namespace teserra::scene
 
 TESERRA_COMPONENT(teserra::scene::AudioSource, "AudioSource");
+TESERRA_ENUM(teserra::audio::Bus, Master, Music, Effects);
+TESERRA_FIELDS(teserra::scene::AudioSource, bus, volume, pitch, loop, playing, spatial, minDistance,
+               maxDistance);
 TESERRA_COMPONENT(teserra::scene::AudioListener, "AudioListener");

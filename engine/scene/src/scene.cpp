@@ -75,6 +75,7 @@ Scene::Scene(std::string name)
         .readsResource<AccessibilitySettings>();
     m_world.insertResource<TransformHierarchyScratch>();
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kTransformSystemName), transformSystem)
+        .display()
         .reads<Transform>()
         .reads<Parent>()
         .reads<StepMotion2D>()
@@ -147,6 +148,7 @@ Scene::Scene(std::string name)
         .sendsEvents<AnimationEvent>();
     // After the clips of Update have posed the skeletons, so skinning sees this frame's pose.
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kSkeletonSystemName), skeletonSystem)
+        .display()
         .writes<Skeleton>();
     // Between this frame's joints and the transforms, so an attached entity and its children are on the bone.
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kBoneAttachmentSystemName), boneAttachmentSystem)
@@ -252,6 +254,7 @@ Scene::Scene(std::string name)
         .readsResource<UiPointer>()
         .after(kUiPointerSystemName);
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kUiLayoutSystemName), uiLayoutSystem)
+        .display()
         .reads<UiRect>()
         .reads<UiContainer>()
         .writes<UiScroll>()
@@ -297,6 +300,7 @@ Scene::Scene(std::string name)
     m_world.insertResource<renderer::DebugDrawList>();
     m_world.insertResource<CollisionDebug>();
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kCollisionDebugSystemName), collisionDebugSystem)
+        .display()
         .reads<Collider>()
         .reads<GlobalTransform>()
         .readsResource<CollisionDebug>()
@@ -305,6 +309,7 @@ Scene::Scene(std::string name)
         .after(kCollisionSystemName);
     m_world.insertResource<PhysicsDebug>();
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kPhysicsDebugSystemName), physicsDebugSystem)
+        .display()
         .readsResource<PhysicsDebug>()
         .writesResource<PhysicsWorld2D>()
         .writesResource<renderer::DebugDrawList>();
@@ -563,6 +568,7 @@ Scene::Scene(std::string name)
         .after(kTransformSystemName)
         .after(kCollisionSystemName);
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kShapeSystemName), shapeSystem)
+        .display()
         .writes<PolygonRenderer>()
         .writes<TrailRenderer>()
         .reads<GlobalTransform>()
@@ -581,6 +587,7 @@ Scene::Scene(std::string name)
         .after(kCameraBlendSystemName)
         .before(kTransformSystemName);
     m_schedule.add(ecs::Phase::Extract, std::string(kRenderExtractionSystemName), renderExtractionSystem)
+        .display()
         .reads<Camera>()
         .reads<CameraLimits>()
         .reads<CameraShake>()
@@ -617,6 +624,7 @@ Scene::Scene(std::string name)
         .writesResource<renderer::DebugDrawList>();
     // After the render extraction, which clears the packet and adds the views the shapes are culled against.
     m_schedule.add(ecs::Phase::Extract, std::string(kShapeExtractionSystemName), shapeExtractionSystem)
+        .display()
         .reads<LineRenderer>()
         .reads<PolygonRenderer>()
         .reads<TrailRenderer>()
@@ -667,6 +675,7 @@ Scene::Scene(std::string name)
         .before(kUiWidgetSystemName);
     // After the render extraction, which clears the packet and adds the views the models are culled against.
     m_schedule.add(ecs::Phase::Extract, std::string(kSkinningSystemName), skinningSystem)
+        .display()
         .reads<Skeleton>()
         .reads<SkinnedMeshRenderer>()
         .reads<YSort>()

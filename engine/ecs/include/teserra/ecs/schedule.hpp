@@ -90,6 +90,11 @@ public:
     /// on the main thread.
     SystemConfig& parallel();
 
+    /// Says that the system only shows the world: it derives what is laid out and drawn (transforms, layout,
+    /// extraction) and changes nothing that a scene file holds. Such systems also run while the schedule is
+    /// setDisplayOnly(), as in an editor.
+    SystemConfig& display();
+
     /// Runs before the system `name` of the same phase.
     SystemConfig& before(std::string_view name);
     /// Runs after the system `name` of the same phase.
@@ -171,6 +176,12 @@ public:
     /// Whether parallel waves run in parallel.
     [[nodiscard]] bool isParallel() const noexcept { return m_parallel; }
 
+    /// Whether run() leaves out every system that is not SystemConfig::display(), so that the world is shown
+    /// and not changed; for a tool that edits it. Off from the start.
+    void setDisplayOnly(bool enabled) noexcept { m_displayOnly = enabled; }
+    /// Whether only the systems that show the world run.
+    [[nodiscard]] bool isDisplayOnly() const noexcept { return m_displayOnly; }
+
     /// How many systems the schedule has.
     [[nodiscard]] usize systemCount() const noexcept { return m_systems.size(); }
 
@@ -186,6 +197,7 @@ private:
         std::vector<std::string> after{};
         EventCursors cursors{};
         bool parallel = false;
+        bool display = false;
         // Creates the pools of the components the system declared, before it runs on a worker: views create
         // missing pools, which changes the world's pool table that other systems read.
         std::vector<void (*)(World&)> pools{};
@@ -215,6 +227,7 @@ private:
     bool m_dirty = false;
     bool m_running = false;
     bool m_parallel = true;
+    bool m_displayOnly = false;
     JobSystem* m_jobs = nullptr;
 };
 

@@ -20,8 +20,6 @@ using detail::JsonWriter;
 
 using namespace detail::members;
 
-constexpr std::array<std::string_view, 3> kBusNames{"Master", "Music", "Effects"};
-
 } // namespace
 
 // What a designer sets of a sound: the clip, the bus, the volume and the pitch, whether it loops, plays at
@@ -30,18 +28,11 @@ constexpr std::array<std::string_view, 3> kBusNames{"Master", "Music", "Effects"
 template <>
 struct SceneCodec<AudioSource> {
     using A = AudioSource;
-    static constexpr auto kVolume = Plain<A, f32>{"volume", &A::volume};
-    static constexpr auto kPitch = Plain<A, f32>{"pitch", &A::pitch};
-    static constexpr auto kLoop = Plain<A, bool>{"loop", &A::loop};
-    static constexpr auto kPlaying = Plain<A, bool>{"playing", &A::playing};
-    static constexpr auto kSpatial = Plain<A, bool>{"spatial", &A::spatial};
-    static constexpr auto kMin = Plain<A, f32>{"minDistance", &A::minDistance};
-    static constexpr auto kMax = Plain<A, f32>{"maxDistance", &A::maxDistance};
+    static constexpr std::array kMembers{SceneMemberInfo{.name = "clip", .files = "wav ogg"}};
 
-    static void write(JsonWriter& json, const A& value, const A& defaults, const SceneWriteContext& context) {
+    static void write(JsonWriter& json, const A& value, const A& /*defaults*/,
+                      const SceneWriteContext& context) {
         putAsset(json, "clip", value.clip, context);
-        putEnum(json, "bus", value.bus, defaults.bus, kBusNames);
-        putPlain(json, value, defaults, kVolume, kPitch, kLoop, kPlaying, kSpatial, kMin, kMax);
     }
 
     static SceneMember read(std::string_view member, const JsonValue& value, A& target,
@@ -49,10 +40,7 @@ struct SceneCodec<AudioSource> {
         if (member == "clip") {
             return getAsset(value, target.clip, context);
         }
-        if (member == "bus") {
-            return result(getEnum(value, target.bus, kBusNames));
-        }
-        return getPlain(member, value, target, kVolume, kPitch, kLoop, kPlaying, kSpatial, kMin, kMax);
+        return SceneMember::Unknown;
     }
 };
 

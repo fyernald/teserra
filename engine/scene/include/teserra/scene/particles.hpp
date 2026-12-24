@@ -41,6 +41,7 @@
 #include <teserra/ecs/type_key.hpp>
 #include <teserra/renderer/assets.hpp>
 #include <teserra/renderer/frame_packet.hpp>
+#include <teserra/scene/render_enum_names.hpp>
 
 #include <numbers>
 #include <span>
@@ -325,4 +326,10 @@ void particleSystem(ecs::SystemContext& context);
 TESERRA_COMPONENT(teserra::scene::ParticleEmitter, "ParticleEmitter");
 TESERRA_COMPONENT(teserra::scene::Wind, "Wind");
 TESERRA_COMPONENT(teserra::scene::ParticleAttractor, "ParticleAttractor");
+TESERRA_ENUM(teserra::scene::ParticleSimulation, Cpu, Gpu);
+TESERRA_FIELDS(teserra::scene::ParticleEmitter, emitting, rate, maxParticles, lifetime, lifetimeJitter, speed,
+               speedJitter, direction, spread, spawnArea, gravity, drag, startSize, endSize, startColor,
+               endColor, blend, emissive, layer, sortDepth, localSpace, seed, startAngle, startAngleJitter,
+               angularVelocity, angularVelocityJitter, swayAmplitude, swayFrequency, windInfluence,
+               attractorInfluence, snapToPixels, simulation);
 TESERRA_FIELDS(teserra::scene::ParticleAttractor, strength, radius, absorbRadius, enabled);

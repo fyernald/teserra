@@ -280,47 +280,11 @@ inline bool getPoints(const JsonValue& value, std::vector<Vec2>& out) {
     return ok;
 }
 
-inline constexpr std::array<std::string_view, 3> kBlendNames{"Alpha", "Premultiplied", "Additive"};
-inline constexpr std::array<std::string_view, 3> kLineJoinNames{"Miter", "Bevel", "Round"};
-inline constexpr std::array<std::string_view, 3> kLineCapNames{"Butt", "Square", "Round"};
-inline constexpr std::array<std::string_view, 2> kLineTextureNames{"Stretch", "Tile"};
 inline constexpr std::array<std::string_view, 3> kSubEmitterTriggerNames{"Birth", "Death", "Collision"};
-inline constexpr std::array<std::string_view, 2> kParticleSimulationNames{"Cpu", "Gpu"};
-inline constexpr std::array<std::string_view, 3> kAlignNames{"Left", "Center", "Right"};
-inline constexpr std::array<std::string_view, 3> kAnimationModeNames{"Loop", "Once", "PingPong"};
 inline constexpr std::array<std::string_view, 4> kOrientationNames{"Orthogonal", "Isometric", "Staggered",
                                                                    "Hexagonal"};
 inline constexpr std::array<std::string_view, 2> kStaggerAxisNames{"X", "Y"};
 inline constexpr std::array<std::string_view, 2> kStaggerIndexNames{"Odd", "Even"};
-
-// A member of a component that is saved as it is, by name: the plain members of the codecs that also have
-// assets.
-template <typename T, typename V>
-struct Plain {
-    std::string_view name;
-    V T::* member;
-};
-
-template <typename T, typename... Vs>
-inline void putPlain(JsonWriter& json, const T& value, const T& defaults, const Plain<T, Vs>&... plain) {
-    (put(json, plain.name, value.*plain.member, defaults.*plain.member), ...);
-}
-
-// Reads `member` if it is one of `plain`; Unknown if not.
-template <typename T, typename... Vs>
-inline SceneMember getPlain(std::string_view member, const JsonValue& value, T& target,
-                            const Plain<T, Vs>&... plain) {
-    SceneMember found = SceneMember::Unknown;
-    const auto take = [&](const auto& one) {
-        if (member != one.name) {
-            return false;
-        }
-        found = result(get(value, target.*one.member));
-        return true;
-    };
-    static_cast<void>((take(plain) || ...));
-    return found;
-}
 
 // ---- variables, as an object of booleans, numbers and strings by name
 // -----------------------------------------------
@@ -375,6 +339,10 @@ inline void putAsset(JsonWriter& json, std::string_view name, const assets::Asse
 
 template <typename T>
 inline SceneMember getAsset(const JsonValue& value, assets::Asset<T>& out, const SceneReadContext& context) {
+    if (value.isNull()) { // a tool takes the asset away
+        out = {};
+        return SceneMember::Read;
+    }
     const std::optional<std::string_view> path = value.asString();
     if (!path || path->empty()) {
         return SceneMember::Bad;
