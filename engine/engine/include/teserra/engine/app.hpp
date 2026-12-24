@@ -186,6 +186,13 @@ struct SceneTransition {
     f32 seconds = 0.5F;
     /// The color the screen fades to, linear.
     Color color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
+    /// A scene to show while assets load in the background (assets::AssetRegistry::loadAsync()): the picture
+    /// fades to it, it stays until nothing is loading, and the picture fades to the next scene, each fade as
+    /// long as `seconds`. Skipped when nothing is loading once the picture is covered. One of scenes(), and
+    /// not the next scene (asserted); null for none.
+    scene::Scene* loadingScreen = nullptr;
+    /// How long the loading screen stays at least once it is not covered any more, so it does not flicker by.
+    f32 minLoadingSeconds = 0.5F;
 };
 
 /// Settings of an App. The engine flags in `args` override the matching fields:
@@ -424,6 +431,10 @@ public:
     bool transitionTo(scene::Scene& scene, const SceneTransition& transition = {});
     /// Whether a transition runs.
     [[nodiscard]] bool isTransitioning() const noexcept { return m_transition.target != nullptr; }
+    /// Whether a transition shows its loading screen and waits, not covered by a fade.
+    [[nodiscard]] bool isShowingLoadingScreen() const noexcept {
+        return m_transition.target != nullptr && m_transition.stage == TransitionStage::Loading;
+    }
 
     /// Ends run() after the current frame, which returns `exitCode`; the last call wins. A close
     /// request or reaching maxFrames calls quit(0) unless the game already quit.
@@ -780,9 +791,15 @@ private:
     assets::Asset<scene::UiTheme> m_uiTheme;
     // The engine's own theme, kept loaded so a theme that extends it, and defaultUiTheme(), find it.
     assets::Asset<scene::UiTheme> m_defaultUiTheme;
+    enum class TransitionStage : u8 {
+        ToLoading, // the fade to the loading screen
+        Loading,   // the loading screen, until the assets are loaded
+        ToTarget,  // the fade to the next scene
+    };
     struct TransitionState {
         scene::Scene* target = nullptr;
-        f32 elapsed = 0.0F;
+        TransitionStage stage = TransitionStage::ToTarget;
+        f32 elapsed = 0.0F; // in the stage
         SceneTransition options{};
         bool switched = false;
     };
