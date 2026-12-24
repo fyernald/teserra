@@ -9,7 +9,7 @@ Related: [ADR-0010 stb_image](../adr/0010-stb-image-decoding.md), [ADR-0020 hand
 | v1 (v0.1) | Future |
 |---|---|
 | `AssetId` from virtual paths, typed handles with reference counting | Stable GUIDs in sidecar `.meta` files (editor renames) |
-| Synchronous loading on the main thread; loading in the background with load states ([below](#background-loading)) | Dependencies in the background too |
+| Synchronous loading on the main thread; loading in the background with load states ([below](#background-loading)) | The dependencies of every loader in the background |
 | Loader registry by asset type and file extension | Dependency graph (material → textures) with batched loading |
 | Virtual mount points (`assets://`, `engine://`) | Packed archives for shipping, mod mount points |
 | Fallback assets for missing/failed loads; hot reload of edited files (v0.3, [below](#hot-reload)) | Directory-wide change notifications for the editor (new and renamed files) |
@@ -97,7 +97,7 @@ bar.value = assets.loadProgress().fraction();
 - **Failures** are logged once and bind the fallback, as with `load()`. While it loads, an asset has no fallback: `isReady()` is false and `get()` asserts.
 - **Dropping** every handle cancels the load at the end of the frame. A file that is being read then is read to its end and thrown away.
 - **Progress:** `loadProgress()` counts the assets that ended and all those asked for since the last time none was left. It starts again with the next `loadAsync()`.
-- **Dependencies** that `load()` asks for with `context.load()` are loaded on the main thread. Load a sheet's texture first and it is ready, or in the queue, when the sheet needs it.
+- **Dependencies** (#1000): `prepare()` names what `load()` will ask for with `context.dependsOn<Texture>(path)`. Those are loaded in the background as well, with the priority of the asset that needs them, and `load()` runs when all of them have ended, well or not. `SpriteSheetLoader` names its texture and `AnimationClipLoader` its sheet, so a clip brings both. What is not named (the textures and shaders of a material, the images of a theme) is loaded by `load()`, on the main thread; load it first with `loadAsync()` to avoid that. Assets that need each other assert, as with `load()`.
 - **Replays:** while one is recorded or played, each frame waits for all loads, so an asset is ready on the same frame in both runs.
 - With `AppConfig::workerThreads` 0 there is no loading thread, and `finishLoads()` reads the files itself.
 
@@ -397,6 +397,6 @@ stateDiagram-v2
 ## Future
 
 - **Hot reload of more types:** shaders and materials rebuilding their pipelines when a dependency's version changes, Tiled maps; directory-wide change notifications for the editor.
-- **Dependencies in the background:** a material's or a sheet's textures read by the loading thread as well.
+- **More dependencies in the background:** the textures of materials and themes, and packing atlases on the loading thread.
 - **GUIDs and `.meta` files:** needed once the editor can rename/move assets.
 - **Cooker:** offline conversion, texture compression, baked atlases (calling `packAtlas()`), binary tilemaps, archive packing.

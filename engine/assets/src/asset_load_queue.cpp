@@ -34,11 +34,7 @@ AssetRegistry::LoadQueue::LoadPtr AssetRegistry::LoadQueue::takeRead(bool wait) 
     {
         std::unique_lock lock(m_mutex);
         if (m_threaded && wait) {
-            m_signal.wait(lock, [this] {
-                return !m_finished.empty() ||
-                       (m_reading.isNull() &&
-                        std::ranges::all_of(m_waiting, [](const auto& waiting) { return waiting.empty(); }));
-            });
+            m_signal.wait(lock, [this] { return !m_finished.empty() || nothingToRead(); });
         }
         if (!m_finished.empty()) {
             load = std::move(m_finished.front());
@@ -75,6 +71,16 @@ AssetRegistry::LoadQueue::LoadPtr AssetRegistry::LoadQueue::take(AssetHandle han
         m_read(*load);
     }
     return load;
+}
+
+bool AssetRegistry::LoadQueue::isIdle() {
+    const std::lock_guard lock(m_mutex);
+    return m_finished.empty() && nothingToRead();
+}
+
+bool AssetRegistry::LoadQueue::nothingToRead() const {
+    return m_reading.isNull() &&
+           std::ranges::all_of(m_waiting, [](const auto& waiting) { return waiting.empty(); });
 }
 
 void AssetRegistry::LoadQueue::cancel(AssetHandle handle) {
