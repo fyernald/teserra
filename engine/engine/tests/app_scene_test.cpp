@@ -401,6 +401,46 @@ TEST_CASE("App: a transition's shape reaches the scene, and uncovers it from the
     CHECK(fades[7].shape == scene::FadeShape::Fade); // over
 }
 
+TEST_CASE("App: a transition in the shape of a picture, and a fade while the picture is not loaded",
+          "[engine][app][scene][fade]") {
+    const bool loaded = GENERATE(true, false);
+    auto platform = std::make_unique<test::HeadlessPlatform>();
+    platform->setFrameTimes({100ms});
+    AppConfig config = headlessConfig(8);
+    config.backend = rhi::Backend::Null;
+    App app(std::move(config), std::move(platform));
+    scene::Scene& menu = app.scenes().create("menu");
+    scene::Scene& level = app.scenes().create("level");
+    std::vector<scene::SceneFade> fades;
+    static_cast<void>(
+        app.run(menu, {.update = [&](App& running, f32) {
+                    fades.push_back(running.scenes().active()->world().resource<scene::SceneFade>());
+                    if (running.frameCount() == 0) {
+                        // The transition keeps the picture: no other handle to it is left.
+                        const std::array<std::byte, 8> texels{};
+                        assets::Asset<renderer::Texture> picture;
+                        if (loaded) {
+                            picture = running.assets().load<renderer::Texture>("game://curtain", [&] {
+                                return renderer::Texture::create(running.device(), {2, 1}, texels,
+                                                                 rhi::Format::Rgba8Unorm);
+                            });
+                            REQUIRE(picture.isLoaded());
+                        }
+                        CHECK(running.transitionTo(level, {.seconds = 0.6F,
+                                                           .shape = scene::FadeShape::Picture,
+                                                           .picture = std::move(picture)}));
+                    }
+                }}));
+    REQUIRE(fades.size() == 8);
+    for (const usize frame : {usize{1}, usize{5}}) { // in the menu, and in the level
+        CHECK(fades[frame].shape == (loaded ? scene::FadeShape::Picture : scene::FadeShape::Fade));
+        CHECK(fades[frame].picture.isNull() == !loaded);
+        CHECK(fades[frame].pictureSrgb == !loaded);
+        CHECK(fades[frame].amount > 0.0F);
+    }
+    CHECK(fades[7].picture.isNull());
+}
+
 TEST_CASE("App: a loading screen stays until the assets are loaded", "[engine][app][scene][fade][async]") {
     LoadingApp fixture(200);
     std::unique_lock held(fixture.gate);

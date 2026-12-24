@@ -47,7 +47,8 @@ private:
         Vignette,
         Lens,
         Vision,
-        Fade
+        Fade,
+        FadePicture
     };
 
     struct Pipeline {
@@ -99,10 +100,12 @@ private:
     void lens(rhi::CommandList& commands, FrameTarget& current, const PostProcess& settings);
     /// Writes `current` through the color vision matrix into a copy, and makes that current.
     void colorVision(rhi::CommandList& commands, FrameTarget& current, const ColorVision& settings);
+    /// Draws the cover of a scene change over `current`.
+    void screenFade(rhi::CommandList& commands, const FrameTarget& current, const ScreenFade& fade);
 
     rhi::Device& m_device;
     rhi::ShaderModuleHandle m_vertex{};
-    std::array<rhi::ShaderModuleHandle, 7> m_fragments{}; ///< by Step
+    std::array<rhi::ShaderModuleHandle, 8> m_fragments{}; ///< by Step
     rhi::BindGroupLayoutHandle m_textureLayout{};
     rhi::PipelineLayoutHandle m_sampledLayout{};
     rhi::PipelineLayoutHandle m_plainLayout{}; ///< without a texture, for the vignette
@@ -120,6 +123,9 @@ private:
     /// The texture the color vision pass samples and its group, recreated when it is another.
     rhi::TextureHandle m_visionSource{};
     rhi::BindGroupHandle m_visionGroup{};
+    /// The picture of the fade and its group, recreated when it is another.
+    rhi::TextureHandle m_fadePicture{};
+    rhi::BindGroupHandle m_fadeGroup{};
     rhi::TextureHandle m_sceneTexture{};
     rhi::BindGroupHandle m_sceneGroup{};
 };

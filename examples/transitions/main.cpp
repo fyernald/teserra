@@ -5,13 +5,14 @@
 //   Space or Enter   go to the other scene with a fade to black
 //   W                the same with a fade to white
 //   Q, E, R          the same with a wipe, an iris (a circle that closes) and a dissolve
+//   T                the same with the shape of a picture (#1002): the hand of a clock
 //   L                go to the planets, behind a loading screen (#985): a loader of the example computes
 //   their
 //                    pictures on the registry's loading thread, and a bar shows the progress
 //   Esc              quit
 //
 //   teserra_transitions                                  until Escape or close
-//   teserra_transitions --autoplay --frames 150          smoke run: changes scenes by itself
+//   teserra_transitions --autoplay --frames 400          smoke run: changes scenes by itself
 
 #include <teserra/teserra.hpp>
 
@@ -22,6 +23,7 @@
 #include <cstddef>
 #include <format>
 #include <memory>
+#include <numbers>
 #include <span>
 #include <string>
 #include <string_view>
@@ -52,6 +54,26 @@ f32 noise(Vec2 at, u32 seed) {
     const i32 y = static_cast<i32>(cell.y);
     return std::lerp(std::lerp(gridValue(x, y, seed), gridValue(x + 1, y, seed), ease.x),
                      std::lerp(gridValue(x, y + 1, seed), gridValue(x + 1, y + 1, seed), ease.x), ease.y);
+}
+
+// The picture of a transition: grays that grow clockwise from the top, black where the screen is covered
+// first.
+Asset<Texture> makeClockPicture(App& app) {
+    constexpr u32 kSize = 256;
+    std::vector<std::byte> texels;
+    texels.reserve(usize{kSize} * kSize * 4);
+    for (u32 y = 0; y < kSize; ++y) {
+        for (u32 x = 0; x < kSize; ++x) {
+            const f32 right = static_cast<f32>(x) + 0.5F - (kSize * 0.5F);
+            const f32 up = (kSize * 0.5F) - static_cast<f32>(y) - 0.5F;
+            const f32 turn = std::atan2(right, up) / (2.0F * std::numbers::pi_v<f32>);
+            const std::byte gray{static_cast<u8>((turn < 0.0F ? turn + 1.0F : turn) * 255.0F)};
+            texels.insert(texels.end(), {gray, gray, gray, std::byte{255}});
+        }
+    }
+    return app.assets().load<Texture>("game://clock", [&] {
+        return Texture::create(app.device(), {kSize, kSize}, texels, teserra::rhi::Format::Rgba8Unorm);
+    });
 }
 
 // The texels of a planet: seven octaves of noise bent around a ball that is lit from the top left.
@@ -139,11 +161,13 @@ Scene& makeScene(App& app, std::string_view name, Color background, Color text) 
     const Entity hint = level.spawn();
     level.add<Transform>(hint, Transform{.position = {0.0F, -4.0F, 0.0F}});
     level.add<Text>(
-        hint, Text{.text = "Space: black   W: white   Q: wipe   E: iris   R: dissolve   L: loading screen",
-                   .size = 0.4F,
-                   .color = text,
-                   .align = TextAlign::Center,
-                   .pivot = {0.5F, 0.5F}});
+        hint,
+        Text{.text =
+                 "Space: black   W: white   Q: wipe   E: iris   R: dissolve   T: clock   L: loading screen",
+             .size = 0.4F,
+             .color = text,
+             .align = TextAlign::Center,
+             .pivot = {0.5F, 0.5F}});
     return level;
 }
 
@@ -204,7 +228,10 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
     app.assets().registerLoader<Texture>(std::make_unique<PlanetLoader>(app.device()));
     std::vector<Asset<Texture>> planets; // kept: a load whose handles are gone is cancelled
 
+    const Asset<Texture> clock = makeClockPicture(app);
+
     u32 frame = 0;
+    u32 shapesShown = 0; // by --autoplay, one after the other
     const int exitCode = app.run(
         day, {.update = [&](App& running, f32) {
             ++frame;
@@ -215,13 +242,15 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
             const bool toBlack = input.wasPressed(Key::Space) || input.wasPressed(Key::Enter) ||
                                  (autoplay && frame < 150 && frame % 50 == 20);
             const bool shaped = input.wasPressed(Key::Q) || input.wasPressed(Key::E) ||
-                                input.wasPressed(Key::R) || (autoplay && frame > 150 && frame % 50 == 0);
+                                input.wasPressed(Key::R) || input.wasPressed(Key::T) ||
+                                (autoplay && frame > 150 && frame % 50 == 0);
             FadeShape shape = FadeShape::Fade;
             if (shaped) {
                 shape = input.wasPressed(Key::Q)   ? FadeShape::Wipe
                         : input.wasPressed(Key::E) ? FadeShape::Iris
                         : input.wasPressed(Key::R) ? FadeShape::Dissolve
-                                                   : static_cast<FadeShape>(1 + (frame / 50 % 3));
+                        : input.wasPressed(Key::T) ? FadeShape::Picture
+                                                   : static_cast<FadeShape>(1 + (shapesShown % 4));
             }
             const bool toWhite = input.wasPressed(Key::W) || (autoplay && frame < 150 && frame % 50 == 45);
             if (running.scenes().active() == &loading) {
@@ -243,8 +272,13 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
                 const Color color = toWhite ? Color{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F}
                                             : Color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
                 // Refused while a fade runs: the keys do nothing until it is done.
-                static_cast<void>(
-                    running.transitionTo(other, {.seconds = 0.8F, .color = color, .shape = shape}));
+                const bool started =
+                    running.transitionTo(other, {.seconds = 0.8F,
+                                                 .color = color,
+                                                 .shape = shape,
+                                                 .softness = shape == FadeShape::Picture ? 0.02F : 0.1F,
+                                                 .picture = clock});
+                shapesShown += started && shaped ? 1U : 0U;
             }
         }});
     log::flush();

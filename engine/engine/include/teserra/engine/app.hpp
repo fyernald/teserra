@@ -27,6 +27,7 @@
 #include <teserra/platform/replay.hpp>
 #include <teserra/platform/services.hpp>
 #include <teserra/platform/window.hpp>
+#include <teserra/renderer/assets.hpp>
 #include <teserra/renderer/chunk_mesh_cache.hpp>
 #include <teserra/renderer/debug_pass.hpp>
 #include <teserra/renderer/font.hpp>
@@ -187,15 +188,19 @@ struct SceneTransition {
     f32 seconds = 0.5F;
     /// The color the screen fades to, linear.
     Color color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
-    /// How the color covers the picture: a fade, a wipe, an iris or a dissolve.
+    /// How the color covers the picture: a fade, a wipe, an iris, a dissolve or the shape of `picture`.
     scene::FadeShape shape = scene::FadeShape::Fade;
     /// Where the edge of a wipe moves, x to the right and y up.
     Vec2 direction{1.0F, 0.0F};
     /// The point an iris closes on, such as the player: {0, 0} is the top-left corner of the picture and
     /// {1, 1} its bottom-right one.
     Vec2 center{0.5F};
-    /// How soft the edge of a wipe, an iris or a block is, 0 (sharp) to 1.
+    /// How soft the edge of any shape but a fade is, 0 (sharp) to 1.
     f32 softness = 0.1F;
+    /// For FadeShape::Picture: a grayscale texture stretched over the screen, where black is covered first
+    /// and white last, then uncovered in the same order. The transition keeps it. A fade instead if it is not
+    /// loaded when transitionTo() is called.
+    assets::Asset<renderer::Texture> picture{};
     /// A scene to show while assets load in the background (assets::AssetRegistry::loadAsync()): the picture
     /// fades to it, it stays until nothing is loading, and the picture fades to the next scene, each fade as
     /// long as `seconds`. Skipped when nothing is loading once the picture is covered. One of scenes(), and

@@ -1110,6 +1110,10 @@ bool App::transitionTo(scene::Scene& scene, const SceneTransition& transition) {
                     .elapsed = 0.0F,
                     .options = transition,
                     .switched = false};
+    // Now, so that a picture that is loaded meanwhile does not change the shape halfway.
+    if (transition.shape == scene::FadeShape::Picture && !transition.picture.isLoaded()) {
+        m_transition.options.shape = scene::FadeShape::Fade;
+    }
     // The flash-rate limit of ADR-0037; a shorter fade or a NaN gets the minimum.
     if (!(transition.seconds >= kMinTransitionSeconds)) {
         m_transition.options.seconds = kMinTransitionSeconds;
@@ -1422,6 +1426,11 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
                                            .center = m_transition.options.center,
                                            .softness = m_transition.options.softness}
                         : scene::SceneFade{};
+            if (fade->shape == scene::FadeShape::Picture) {
+                const renderer::Texture& picture = m_transition.options.picture.get();
+                fade->picture = picture.handle();
+                fade->pictureSrgb = rhi::formatInfo(picture.format()).isSrgb;
+            }
         }
         if (scene::AnimationContext* animation = world.tryResource<scene::AnimationContext>()) {
             animation->schema = &m_sceneSchema; // the clips read fields through the App's schema
