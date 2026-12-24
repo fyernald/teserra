@@ -2,6 +2,7 @@
 // assets they refer to written by virtual path and loaded again through a registry.
 
 #include <teserra/assets/asset_registry.hpp>
+#include <teserra/assets/mount_table.hpp>
 #include <teserra/core/result.hpp>
 #include <teserra/ecs/world.hpp>
 #include <teserra/renderer/assets.hpp>
@@ -11,6 +12,8 @@
 #include <teserra/scene/localized_text.hpp>
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/render_components.hpp>
+#include <teserra/scene/render_extraction.hpp>
+#include <teserra/scene/scene.hpp>
 #include <teserra/scene/scene_file.hpp>
 #include <teserra/scene/shapes.hpp>
 #include <teserra/scene/sprite_animation.hpp>
@@ -23,9 +26,12 @@
 #include <teserra/scene/ui.hpp>
 #include <teserra/scene/ui_widgets.hpp>
 #include <teserra/test/log_capture.hpp>
+#include <teserra/test/memory_file_system.hpp>
+#include <teserra/test/png.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -177,6 +183,55 @@ TEST_CASE("A sprite is written with its texture's path, and loaded again through
     CHECK(back.emissive);
     CHECK_FALSE(back.visible);
     CHECK(write(loaded, countingIds(&registry.assets)) == saved);
+}
+
+TEST_CASE("A scene read in the background holds assets that are loading, and draws them once they are ready",
+          "[scene][scene_file][render][async]") {
+    const std::unique_ptr<rhi::null::NullDevice> device = rhi::null::createHeadlessDevice({});
+    test::MemoryFileSystem files;
+    assets::MountTable mounts{files};
+    REQUIRE(mounts.mount("assets", "/game/assets").has_value());
+    constexpr std::array<u8, 4> kTexel{255, 0, 0, 255};
+    files.addFile("/game/assets/hero.png", test::writePng(1, 1, test::PngColor::Rgba, kTexel));
+    // Without a loading thread nothing is read before waitForLoads(), so the test sees both states.
+    assets::AssetRegistry registry{{.mounts = &mounts, .loadingThread = false}};
+    REQUIRE(renderer::registerAssetLoaders(registry, *device).has_value());
+    constexpr std::string_view kScene = R"({"version": 1, "entities": [
+        {"id": "1", "components": {"Transform": {}, "Camera": {}}},
+        {"id": "2", "components": {"Transform": {}, "SpriteRenderer": {"texture": "assets://hero.png"}}},
+        {"id": "3", "components": {"Transform": {}, "SpriteRenderer": {"texture": "assets://none.png"}}}]})";
+
+    Scene level("level");
+    const Result<SceneLoad> load =
+        readScene(level.world(), SceneSchema::builtIn(), kScene, {.assets = &registry, .background = true});
+    REQUIRE(load.has_value());
+    REQUIRE(load->entities.size() == 3);
+    CHECK(load->skippedMembers == 0);
+    const auto texture = [&](usize i) {
+        return level.world().get<SpriteRenderer>(load->entities[i]).texture;
+    };
+    CHECK(texture(1).isLoading());
+    CHECK(texture(2).isLoading());
+    CHECK(registry.loadProgress().total == 2);
+    CHECK(files.reads().empty());
+
+    const auto drawn = [&] {
+        RenderExtraction& extraction = level.world().resource<RenderExtraction>();
+        extraction.targetSize = {200U, 100U};
+        level.run(ecs::Phase::PostUpdate);
+        level.run(ecs::Phase::Extract);
+        return extraction.packet.sprites.size();
+    };
+    CHECK(drawn() == 0);
+    registry.waitForLoads();
+    CHECK(texture(1).isLoaded());
+    CHECK(texture(2).isFallback());
+    CHECK(drawn() == 2);
+
+    // Read again without the option: the same assets, at once.
+    ecs::World other;
+    const SceneLoad same = read(other, kScene, &registry);
+    CHECK(other.get<SpriteRenderer>(same.entities[1]).texture == texture(1));
 }
 
 TEST_CASE("A light occluder's outline round trips, open or closed", "[scene][scene_file][render][shadows]") {

@@ -83,25 +83,30 @@ private:
 class SceneReadContext {
 public:
     /// A context for the file's ids `entities` and the assets of `assets`, which must outlive it; `assets`
-    /// may be null.
-    SceneReadContext(const std::unordered_map<u64, ecs::Entity>& entities,
-                     assets::AssetRegistry* assets) noexcept
-        : m_entities(&entities), m_assets(assets) {}
+    /// may be null. With `background`, load() is loadAsync().
+    SceneReadContext(const std::unordered_map<u64, ecs::Entity>& entities, assets::AssetRegistry* assets,
+                     bool background = false) noexcept
+        : m_entities(&entities), m_assets(assets), m_background(background) {}
 
     /// The new entity of the file's id `id`, or a null entity.
     [[nodiscard]] ecs::Entity entityOf(u64 id) const;
     /// Whether assets can be loaded: readScene() was given a registry.
     [[nodiscard]] bool hasAssets() const noexcept { return m_assets != nullptr; }
     /// The asset at `path`, loaded through the registry (a path that the game made in code is found as it is
-    /// registered, so it has to be registered before the scene is read); a null asset without a registry.
+    /// registered, so it has to be registered before the scene is read); a null asset without a registry. It
+    /// may still be loading (SceneReadOptions::background), so a codec keeps it and does not look inside.
     template <typename T>
     [[nodiscard]] assets::Asset<T> load(std::string_view path) const {
-        return m_assets != nullptr ? m_assets->load<T>(path) : assets::Asset<T>{};
+        if (m_assets == nullptr) {
+            return {};
+        }
+        return m_background ? m_assets->loadAsync<T>(path) : m_assets->load<T>(path);
     }
 
 private:
     const std::unordered_map<u64, ecs::Entity>* m_entities;
     assets::AssetRegistry* m_assets;
+    bool m_background;
 };
 
 /// How a codec took a member of a component.
@@ -260,6 +265,11 @@ struct SceneWriteOptions {
 struct SceneReadOptions {
     /// Loads them by path. Without one the components keep no asset, and the log says so.
     assets::AssetRegistry* assets = nullptr;
+    /// Loads them in the background (assets::AssetRegistry::loadAsync(), #990): the entities are made at
+    /// once, with assets that are still loading and that nothing draws or plays until they are ready. For a
+    /// level that is read behind a loading screen (engine::SceneTransition). The prefabs a scene uses load at
+    /// once.
+    bool background = false;
 };
 
 /// The scene as JSON text: every entity of `world` that has a component of the schema (or a StableId, or
