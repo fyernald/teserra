@@ -337,6 +337,9 @@ TEST_CASE("World2D: a chain holds what comes from the right of its direction", "
     CHECK(restsOn({.points = outline, .closed = true}, {0.0F, 2.0F}));
     const std::vector<Vec2> room(outline.rbegin(), outline.rend());
     CHECK(restsOn({.points = room, .closed = true}, {0.0F, 0.0F}));
+    // Three points are enough, with the longest side first or last.
+    CHECK(restsOn({.points = {{-3.0F, 0.0F}, {0.0F, -2.0F}, {3.0F, 0.0F}}, .closed = true}, {0.5F, 1.0F}));
+    CHECK(restsOn({.points = {{3.0F, 0.0F}, {-3.0F, 0.0F}, {0.0F, -2.0F}}, .closed = true}, {0.5F, 1.0F}));
 }
 
 TEST_CASE("World2D: bodies slide over the joints of a chain without a bump", "[physics]") {
@@ -385,7 +388,7 @@ TEST_CASE("World2D: shapes that cannot work are errors", "[physics]") {
     CHECK(refuses(Polygon{std::vector<Vec2>(kMaxPolygonPoints + 1, Vec2{1.0F})}));
     CHECK(refuses(Chain{}));
     CHECK(refuses(Chain{.points = {{0.0F, 0.0F}, {0.0F, 0.0F}}}));
-    CHECK(refuses(Chain{.points = {{0.0F, 0.0F}, {1.0F, 0.0F}, {0.0F, 1.0F}}, .closed = true}));
+    CHECK(refuses(Chain{.points = {{0.0F, 0.0F}, {1.0F, 0.0F}}, .closed = true}));
     CHECK(refuses(Chain{.points = {{0.0F, 0.0F}, {1.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 0.0F}}, .closed = true}));
     CHECK(refuses(Box{}, {.density = -1.0F}));
     CHECK(refuses(Box{}, {.friction = kNan}));
@@ -1033,4 +1036,52 @@ TEST_CASE("World2D: joints with bad numbers are refused", "[physics][joints]") {
     join(world, {.type = JointType::Weld, .a = a, .b = c, .anchorA = {0.5F, 0.0F}});
     steps(world, 30);
     CHECK_THAT(distance(world.position(a), world.position(c)), WithinAbs(0.5, 0.02));
+}
+
+TEST_CASE("World2D: a one-way chain is ground from above only", "[physics]") {
+    World2D world = makeWorld();
+    const BodyHandle ground = world.createBody({.settings = {.type = BodyType::Static}});
+    shape(world, ground, Chain{.points = {{20.0F, 0.0F}, {-20.0F, 0.0F}}}, {.oneWay = true});
+    CHECK_FALSE(world.addShape(ground, Box{}, {.oneWay = true}).has_value());
+
+    // Falling at 30 meters per second it still lands.
+    const BodyHandle falls = addBox(world, {0.0F, 20.0F});
+    world.setLinearVelocity(falls, {0.0F, -30.0F});
+    // One jumps through and lands on it, one turns back halfway.
+    const BodyHandle jumps = addBox(world, {4.0F, -2.0F});
+    world.setLinearVelocity(jumps, {0.0F, 9.0F});
+    const BodyHandle turnsBack = addBox(world, {8.0F, -2.0F});
+    world.setLinearVelocity(turnsBack, {0.0F, 6.7F});
+    f32 highest = -2.0F;
+    for (int step = 0; step < 240; ++step) {
+        world.step(kStep);
+        highest = std::max(highest, world.position(turnsBack).y);
+    }
+    CHECK_THAT(world.position(falls).y, WithinAbs(0.5, 0.02));
+    CHECK_THAT(world.position(jumps).y, WithinAbs(0.5, 0.02));
+    CHECK(highest > 0.1F);
+    CHECK(highest < 0.45F);
+    CHECK(world.position(turnsBack).y < -5.0F);
+}
+
+TEST_CASE("World2D: a ball rolls from one chain to the next without a bump", "[physics]") {
+    World2D world = makeWorld();
+    const BodyHandle ground = world.createBody({.settings = {.type = BodyType::Static}});
+    for (int part = 0; part < 10; ++part) {
+        const f32 left = static_cast<f32>(part) * 2.0F;
+        shape(world, ground,
+              Chain{.points = {{left + 2.0F, 0.0F}, {left, 0.0F}},
+                    .before = Vec2{left + 3.0F, 0.0F},
+                    .after = Vec2{left - 1.0F, 0.0F}},
+              {.friction = 0.0F});
+    }
+    const BodyHandle ball = world.createBody({.position = {1.0F, 0.25F}, .linearVelocity = {6.0F, 0.0F}});
+    shape(world, ball, Circle{.radius = 0.25F}, {.friction = 0.0F});
+    steps(world, 30);
+    for (int step = 0; step < 100; ++step) {
+        world.step(kStep);
+        CHECK(std::abs(world.linearVelocity(ball).y) < 0.01F);
+    }
+    CHECK(world.position(ball).x > 12.0F);
+    CHECK_THAT(world.linearVelocity(ball).x, WithinAbs(6.0, 0.01));
 }

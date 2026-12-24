@@ -98,6 +98,7 @@ teserra_add_module(scene LAYER 5
         include/teserra/scene/state_machine.hpp
         include/teserra/scene/step_motion.hpp
         include/teserra/scene/terrain.hpp
+        include/teserra/scene/tile_outlines.hpp
         include/teserra/scene/tile_queries.hpp
         include/teserra/scene/tilemap.hpp
         include/teserra/scene/time.hpp
@@ -138,6 +139,7 @@ teserra_add_module(scene LAYER 5
         src/step_motion.cpp
         src/terrain.cpp
         src/tile_collision.cpp
+        src/tile_outlines.cpp
         src/tile_queries.cpp
         src/tilemap.cpp
         src/transform.cpp

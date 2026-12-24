@@ -193,15 +193,15 @@ struct ShapeCreator {
     }
 
     [[nodiscard]] Result<ShapeHandle> operator()(const Chain& chain) const {
-        const std::vector<Vec2>& points = chain.points;
+        std::vector<Vec2> points = chain.points;
         if (def.sensor) {
             return badShape("A chain cannot be a sensor");
         }
         if (b2Body_GetType(body) == b2_dynamicBody) {
             return badShape("A chain has no mass: only a static or kinematic body can have one");
         }
-        if (points.size() < (chain.closed ? 4U : 2U) || !isFinite(points)) {
-            return badShape("A chain needs at least 2 finite points, 4 if it is closed");
+        if (points.size() < (chain.closed ? 3U : 2U) || !isFinite(points)) {
+            return badShape("A chain needs at least 2 finite points, 3 if it is closed");
         }
         for (usize i = chain.closed ? 0 : 1; i < points.size(); ++i) {
             const Vec2 previous = i == 0 ? points.back() : points[i - 1];
@@ -210,15 +210,26 @@ struct ShapeCreator {
             }
         }
 
+        if ((chain.before && !isFinite(*chain.before)) || (chain.after && !isFinite(*chain.after))) {
+            return badShape("The points before and after a chain need to be finite");
+        }
+
+        if (points.size() == 3 && chain.closed) {
+            // Box2D wants at least 4 points, so a triangle gets one in the middle of its longest side.
+            std::ranges::rotate(points, points.begin() + longestSide(points));
+            points.insert(points.begin() + 1, (points[0] + points[1]) * 0.5F);
+        }
+
         // Box2D takes the first and last point of an open chain as the ground beside it, not as part of it.
         std::vector<b2Vec2> outline;
         outline.reserve(points.size() + 2);
         if (!chain.closed) {
-            outline.push_back(toBox(points.front() + behind(points[0], points[1])));
+            outline.push_back(toBox(chain.before.value_or(points.front() + behind(points[0], points[1]))));
         }
         std::ranges::transform(points, std::back_inserter(outline), [](Vec2 point) { return toBox(point); });
         if (!chain.closed) {
-            outline.push_back(toBox(points.back() + behind(points[points.size() - 2], points.back())));
+            outline.push_back(toBox(
+                chain.after.value_or(points.back() + behind(points[points.size() - 2], points.back()))));
         }
         b2SurfaceMaterial material = b2DefaultSurfaceMaterial();
         material.friction = def.friction;
@@ -232,13 +243,35 @@ struct ShapeCreator {
         chainDef.isLoop = chain.closed;
         chainDef.enableSensorEvents = true;
         chainDef.userData = toUserData(def.user);
-        return ShapeHandle{b2StoreChainId(b2CreateChain(body, &chainDef)) | kChainBit};
+        const b2ChainId id = b2CreateChain(body, &chainDef);
+        if (def.oneWay) {
+            std::vector<b2ShapeId> lines(static_cast<usize>(b2Chain_GetSegmentCount(id)));
+            b2Chain_GetSegments(id, lines.data(), static_cast<int>(lines.size()));
+            for (const b2ShapeId line : lines) {
+                b2Shape_EnablePreSolveEvents(line, true); // OneWay::staysOn() decides
+            }
+        }
+        return ShapeHandle{b2StoreChainId(id) | kChainBit};
     }
 
 private:
     [[nodiscard]] static f32 distance(Vec2 a, Vec2 b) noexcept {
         const Vec2 between = b - a;
         return std::sqrt((between.x * between.x) + (between.y * between.y));
+    }
+
+    // Which point of a closed outline the longest side starts at.
+    [[nodiscard]] static std::ptrdiff_t longestSide(const std::vector<Vec2>& points) noexcept {
+        usize longest = 0;
+        f32 length = 0.0F;
+        for (usize i = 0; i < points.size(); ++i) {
+            const f32 side = distance(points[i], points[(i + 1) % points.size()]);
+            if (side > length) {
+                length = side;
+                longest = i;
+            }
+        }
+        return static_cast<std::ptrdiff_t>(longest);
     }
 
     // The line from a to b turned to the side that the chain does not stop.
@@ -497,6 +530,74 @@ constexpr u32 kMaxThreads = 64;
 
 } // namespace
 
+// What rests on the lines of one-way chains. Box2D asks staysOn() for every shape that touches one.
+struct World2D::OneWay {
+    struct Pair {
+        u64 line = 0;
+        u64 shape = 0;
+
+        friend auto operator<=>(const Pair&, const Pair&) = default;
+    };
+
+    // The pairs that touched after the last step, in order.
+    std::vector<Pair> held;
+
+    static bool isLine(b2ShapeId shape) noexcept {
+        return b2Shape_IsValid(shape) && b2Shape_ArePreSolveEventsEnabled(shape);
+    }
+
+    static Pair pairOf(b2ShapeId a, b2ShapeId b) noexcept {
+        return isLine(a) ? Pair{.line = b2StoreShapeId(a), .shape = b2StoreShapeId(b)}
+                         : Pair{.line = b2StoreShapeId(b), .shape = b2StoreShapeId(a)};
+    }
+
+    // After a step, from its events.
+    void update(const b2ContactEvents& events) {
+        const auto list = [](const auto* begin, int count) {
+            return std::span(begin, static_cast<usize>(count));
+        };
+        if (!held.empty()) {
+            for (const b2ContactEndTouchEvent& event : list(events.endEvents, events.endCount)) {
+                // Either may be gone, so which of them is the line is not known.
+                const u64 a = b2StoreShapeId(event.shapeIdA);
+                const u64 b = b2StoreShapeId(event.shapeIdB);
+                for (const Pair pair : {Pair{.line = a, .shape = b}, Pair{.line = b, .shape = a}}) {
+                    const auto found = std::ranges::lower_bound(held, pair);
+                    if (found != held.end() && *found == pair) {
+                        held.erase(found);
+                    }
+                }
+            }
+        }
+        for (const b2ContactBeginTouchEvent& event : list(events.beginEvents, events.beginCount)) {
+            if (isLine(event.shapeIdA) || isLine(event.shapeIdB)) {
+                const Pair pair = pairOf(event.shapeIdA, event.shapeIdB);
+                held.insert(std::ranges::lower_bound(held, pair), pair);
+            }
+        }
+    }
+
+    // Whether the line holds the body that touches it: one that it held before, or that is no further through
+    // it than it can have come from above within a step. The threads of a step call it.
+    static bool staysOn(b2ShapeId a, b2ShapeId b, b2Manifold* contact, void* context) {
+        // Resting bodies sink in a little, and a step is a 30th of a second at the most.
+        constexpr f32 kDepth = 0.05F;
+        constexpr f32 kStep = 1.0F / 30.0F;
+        if (std::ranges::binary_search(static_cast<const OneWay*>(context)->held, pairOf(a, b))) {
+            return true;
+        }
+        const b2Vec2 between =
+            b2Sub(b2Body_GetLinearVelocity(b2Shape_GetBody(b)), b2Body_GetLinearVelocity(b2Shape_GetBody(a)));
+        const f32 approach = std::max(-b2Dot(between, contact->normal), 0.0F);
+        f32 depth = 0.0F;
+        for (const b2ManifoldPoint& point :
+             std::span(contact->points).first(static_cast<usize>(contact->pointCount))) {
+            depth = std::max(depth, -point.separation);
+        }
+        return depth <= kDepth + (approach * kStep);
+    }
+};
+
 // Box2D splits a step into tasks and hands them out through these hooks. It waits for all of them within the
 // step, so the groups serve one step after the other.
 struct World2D::Tasks {
@@ -597,6 +698,7 @@ Result<World2D> World2D::create(const WorldDef& def) {
         return fail(ErrorCode::OutOfMemory, Module::Physics, "Too many physics worlds exist");
     }
     World2D result(b2StoreWorldId(world), def.subSteps, std::move(tasks));
+    b2World_SetPreSolveCallback(world, &OneWay::staysOn, result.m_oneWay.get());
     // Contacts come and go all the time: room for the usual ones from the start.
     constexpr usize kUsualContacts = 64;
     result.m_begun.reserve(kUsualContacts);
@@ -604,8 +706,8 @@ Result<World2D> World2D::create(const WorldDef& def) {
     return result;
 }
 
-World2D::World2D(u32 world, u32 subSteps, std::unique_ptr<Tasks> tasks) noexcept
-    : m_world(world), m_subSteps(subSteps), m_tasks(std::move(tasks)) {
+World2D::World2D(u32 world, u32 subSteps, std::unique_ptr<Tasks> tasks)
+    : m_world(world), m_subSteps(subSteps), m_tasks(std::move(tasks)), m_oneWay(std::make_unique<OneWay>()) {
 }
 
 World2D::~World2D() {
@@ -618,6 +720,7 @@ World2D::World2D(World2D&& other) noexcept
     : m_world(std::exchange(other.m_world, 0)),
       m_subSteps(other.m_subSteps),
       m_tasks(std::move(other.m_tasks)),
+      m_oneWay(std::move(other.m_oneWay)),
       m_moves(std::move(other.m_moves)),
       m_begun(std::move(other.m_begun)),
       m_ended(std::move(other.m_ended)),
@@ -632,6 +735,7 @@ World2D& World2D::operator=(World2D&& other) noexcept {
     std::swap(m_world, other.m_world);
     std::swap(m_subSteps, other.m_subSteps);
     std::swap(m_tasks, other.m_tasks);
+    std::swap(m_oneWay, other.m_oneWay);
     std::swap(m_moves, other.m_moves);
     std::swap(m_begun, other.m_begun);
     std::swap(m_ended, other.m_ended);
@@ -709,6 +813,7 @@ void World2D::readContacts() {
 
     const b2WorldId world = b2LoadWorldId(m_world);
     const b2ContactEvents contacts = b2World_GetContactEvents(world);
+    m_oneWay->update(contacts);
     for (const auto& event : list(contacts.beginEvents, contacts.beginCount)) {
         m_begun.push_back({.userA = userOf(event.shapeIdA), .userB = userOf(event.shapeIdB)});
     }
@@ -796,6 +901,9 @@ Result<ShapeHandle> World2D::addShape(BodyHandle body, const Shape& shape, const
     TESERRA_ASSERT(contains(body), "The body is not in this world");
     if (!isAmount(def.density) || !isAmount(def.friction) || !isAmount(def.restitution)) {
         return badShape("A shape's density, friction and restitution cannot be negative");
+    }
+    if (def.oneWay && !std::holds_alternative<Chain>(shape)) {
+        return badShape("Only a chain can be one-way");
     }
     Result<ShapeHandle> added = std::visit(ShapeCreator{.body = toBox(body), .def = def}, shape);
     if (added) {

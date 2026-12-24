@@ -14,7 +14,7 @@ Related: [ECS: collision](ecs.md#collision), [determinism](ecs.md#determinism), 
 | Contact events, sensors and hits (#976) | |
 | Raycasts, shape casts and overlaps (#977) | |
 | Joints (#978) | |
-| | Tilemaps as ground (#979) |
+| Tilemaps as ground (#979) | |
 
 The module depends only on `core`. It knows nothing of entities, scenes or tilemaps: a caller gives each body a number of its own (`BodyDef::user`) and gets it back with every move. `scene` uses it like any other caller.
 
@@ -44,6 +44,7 @@ for (const physics::BodyMove& move : world.moves()) {
 - **Contacts** (#976): `begun()` and `ended()` list the pairs of shapes that began or stopped touching in the last step, by the numbers of the shapes (`ShapeDef::user`), also when a shape was removed. A shape with `sensor` stops nothing and only reports what overlaps it; one with `reportHits` puts its hits at over 1 m/s in `hits()`, with the point, the normal and the speed.
 - **Queries** (#977): `raycast()` and `raycastAll()`, `shapeCast()` and `overlap()` ask what is where between two steps, by layer mask, without sensors unless asked and without one body that asks. Hits come sorted by distance, overlaps by the numbers of the shapes; nothing is allocated when the caller's vector has room.
 - **Joints** (#978) hold two bodies, or one and the world: `Distance` (a rod, a rope, a spring), `Revolute` (a hinge), `Prismatic` (a slider), `Weld`, `Wheel` and `Mouse` (dragging), with limits, a motor, a spring and a breaking force. `setJoint()` changes the numbers of a live one without a jerk. A joint goes with its bodies; `broken()` lists those that the last step broke.
+- **Chains** are ground made of lines, one-sided, for bodies that are not dynamic. `before` and `after` say where the ground goes on in another chain, so nothing bumps where the two meet. With `oneWay` (#979) a body can also jump up through the line and land on it from above; a line holds what comes from above within a step, and what it already held.
 - **Handles** are opaque 64-bit values. That of a destroyed body stays invalid (`contains()`).
 - **One thread at a time** uses a world, except for queries, which many threads may run while none changes it. Worlds are created and destroyed on one thread. A step itself can use many ([below](#threads)). It allocates nothing on the engine's side once the list of moves has grown to the number of moving bodies; Box2D keeps its own memory between steps.
 
@@ -113,6 +114,23 @@ scene.add<Joint2D>(door, Joint2D{.type = physics::JointType::Revolute,
 - **Breaking.** A step in which the force or torque is over `breakForce` or `breakTorque` sets `broken` and sends `JointBroken`. The component stays, and is saved as broken; setting `broken` to false mends it.
 - **Joined bodies** do not collide with each other unless `collide` says so.
 - Joints give way a little under load: a long chain of light bodies with a heavy one at its end stretches.
+
+### Tilemaps
+
+A `TilemapCollider2D` next to a `Tilemap` makes ground of the solid tiles of one of its layers (#979):
+
+```cpp
+scene.add<Tilemap>(level, map);
+scene.add<TilemapRenderer>(level, TilemapRenderer{.tileset = tiles}); // the collisions are the tileset's
+scene.add<TilemapCollider2D>(level, TilemapCollider2D{.tileLayer = "ground"});
+```
+
+- **Which tiles** are solid, with which [shape](../adr/0036-tile-terrains-and-shapes.md) and which are one-way, comes from the tileset of the entity's `TilemapRenderer`, or from `tiles` for a map without one (a server, a test).
+- **Outlines, not boxes.** `tileOutlines()` (`<teserra/scene/tile_outlines.hpp>`) goes round whole areas of tiles, and a line that leaves a chunk knows where it goes on in the next one. So a ball rolls over a floor of tiles as over one long box. One-way tiles are the lines of their tops.
+- **Changes.** Every `setTile()` that changes a tile gives its chunk a new `revision`. The next step makes the ground of the changed chunks again, and of their neighbors when the change is within 2 tiles of the edge; a layer without a change costs one comparison. Bodies that slept on a changed chunk wake up.
+- **Hollow.** The lines stop what comes from outside. A body that a new tile covers is inside the ground and is not pushed out: `pushOutOfTiles()` finds the way out.
+- **Bodies.** The ground belongs to a body like a `Collider2D`, so tiles on a `Kinematic` body are a moving platform. A `Dynamic` one cannot be made of tiles.
+- Only orthogonal tilemaps; another one logs a warning and has no ground.
 
 ### Queries
 

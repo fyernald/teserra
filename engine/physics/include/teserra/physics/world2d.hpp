@@ -154,13 +154,18 @@ struct Polygon {
 
 /// Ground made of lines through its points, for bodies that are not dynamic: what slides over its joints
 /// feels no bump. It stops only what comes from the right of its direction, so ground goes from right to
-/// left, and an outline goes counter-clockwise to keep bodies out and clockwise to keep them in. The ends of
-/// an open chain are corners, as if the ground went on straight down.
+/// left, and an outline goes counter-clockwise to keep bodies out and clockwise to keep them in.
 struct Chain {
-    /// At least 2 points, 4 for a closed one.
+    /// At least 2 points, 3 for a closed one.
     std::vector<Vec2> points;
     /// Whether the last point joins the first one.
     bool closed = false;
+    /// Where the ground goes on before the first point of an open chain, when another chain has it: what
+    /// slides from one to the other feels no bump. Without, the end is a corner, as if the ground went
+    /// straight down there.
+    std::optional<Vec2> before{};
+    /// The same after the last point.
+    std::optional<Vec2> after{};
 };
 
 /// Any shape.
@@ -189,6 +194,9 @@ struct ShapeDef {
     /// Whether World2D::hits() has its hard hits. One of the two shapes is enough; a chain has none of its
     /// own.
     bool reportHits = false;
+    /// Only for a chain: also lets out what came through it from behind, so a body can jump up through a
+    /// platform and stand on it once it is over it. Without, a body that is half through is pushed out.
+    bool oneWay = false;
     /// The caller's own number for it, given back in ShapeContact and ShapeHit.
     u64 user = 0;
 };
@@ -429,7 +437,7 @@ public:
 
     /// Gives `body` a shape, and wakes it. Fails for a shape that is smaller than kMinShapeSize, has no area,
     /// too few or too many points or a number that is not finite, for a negative density, friction or
-    /// restitution, and for a chain on a dynamic body.
+    /// restitution, for a chain on a dynamic body and for a one-way shape that is not a chain.
     [[nodiscard]] Result<ShapeHandle> addShape(BodyHandle body, const Shape& shape, const ShapeDef& def = {});
     /// Takes a shape away from its body, and wakes it.
     void removeShape(ShapeHandle shape);
@@ -511,6 +519,7 @@ public:
 
 private:
     struct Tasks;
+    struct OneWay;
 
     // The number of a shape that was removed since the last step, which reports the ends of its contacts.
     struct RemovedShape {
@@ -525,7 +534,7 @@ private:
         f32 torque = 0.0F;
     };
 
-    World2D(u32 world, u32 subSteps, std::unique_ptr<Tasks> tasks) noexcept;
+    World2D(u32 world, u32 subSteps, std::unique_ptr<Tasks> tasks);
 
     // Notes the numbers of the shapes of `body` before they go.
     void noteRemoved(BodyHandle body);
@@ -534,7 +543,8 @@ private:
 
     u32 m_world = 0; // the solver's id; 0 after a move
     u32 m_subSteps = 4;
-    std::unique_ptr<Tasks> m_tasks; // null without workers; the solver points at it
+    std::unique_ptr<Tasks> m_tasks;   // null without workers; the solver points at it
+    std::unique_ptr<OneWay> m_oneWay; // the solver points at it too
     std::vector<BodyMove> m_moves;
     std::vector<ShapeContact> m_begun;
     std::vector<ShapeContact> m_ended;

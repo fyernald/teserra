@@ -90,6 +90,11 @@ Scene::Scene(std::string name)
         .writes<Joint2D>()
         .writes<StepMotion2D>()
         .reads<Collider2D>()
+        .reads<TilemapCollider2D>()
+        .reads<Tilemap>()
+#if TESERRA_HAS_RENDERER
+        .reads<TilemapRenderer>()
+#endif
         .reads<Parent>()
         .readsResource<Time>()
         .writesResource<PhysicsWorld2D>()

@@ -3,6 +3,7 @@
 #include <teserra/core/assert.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <utility>
 
@@ -94,6 +95,9 @@ void TilemapLayer::setTile(IVec2 coord, TileId tile) {
     }
     slot = tile;
     target.dirty = true;
+    static std::atomic<u64> lastRevision{0}; // of every layer, as layers are copied and replaced
+    target.revision = lastRevision.fetch_add(1, std::memory_order_relaxed) + 1;
+    m_revision = target.revision;
 }
 
 const TilemapChunk* TilemapLayer::chunk(IVec2 chunkCoord) const noexcept {

@@ -134,6 +134,9 @@ struct TilemapChunk {
     u32 tileCount = 0;
     /// Changed since the renderer last built it.
     bool dirty = true;
+    /// A new number with every change of a tile, which no other chunk gets: two chunks with the same one have
+    /// the same tiles.
+    u64 revision = 0;
 };
 
 /// The chunk that holds `tile`, by floor division: tile (-1, 0) is in chunk (-1, 0), tile (32, 0) in (1, 0).
@@ -170,6 +173,10 @@ public:
         }
     }
 
+    /// The revision of the chunk that changed last, 0 for a layer that never had a tile: while it stays the
+    /// same, so do the tiles. For who keeps something made from them.
+    [[nodiscard]] u64 revision() const noexcept { return m_revision; }
+
     /// The number of allocated chunks.
     [[nodiscard]] usize chunkCount() const noexcept { return m_chunks.size(); }
     /// How many allocated chunks changed since the renderer built them.
@@ -187,6 +194,7 @@ private:
 
     std::string m_name;
     std::unordered_map<u64, Entry> m_chunks;
+    u64 m_revision = 0;
 };
 
 /// A grid of tiles on an entity. In the default orthogonal grid, tile (x, y) covers [x, x + 1) x [y, y + 1)
