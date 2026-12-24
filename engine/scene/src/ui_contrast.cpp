@@ -54,6 +54,9 @@ void forEachColor(const Text& text, MarkupResult& markup, const Use& use) {
     for (const MarkupRun& run : markup.runs) {
         own = own || hasInk(plain.substr(at, run.begin - at));
         at = run.end;
+        if (run.image != 0) {
+            continue; // an image has its own colors
+        }
         if (!hasInk(plain.substr(run.begin, run.end - run.begin))) {
             continue;
         }
