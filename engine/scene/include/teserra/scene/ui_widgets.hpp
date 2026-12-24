@@ -59,6 +59,40 @@ struct UiButton {
     UiButtonState state = UiButtonState::Normal;
 };
 
+/// The color of a Text by the state of a button (part of #592, docs/architecture/ecs.md#ui-containers): the
+/// button on the same entity, or else the nearest ancestor with a UiButton, so a label inside a button lights
+/// up with it. Needs a Text; the widget system sets Text::color from the button's state every frame, and a
+/// text with no button anywhere above it keeps its color. A theme writes it from the `text` of each state.
+struct UiTextStates {
+    /// The color while the button is idle.
+    Color normal{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    /// The color while the mouse is over the button.
+    Color hovered{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    /// The color while the button is pressed.
+    Color pressed{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    /// The color while the button has the focus.
+    Color focused{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F};
+    /// The color while the button is disabled.
+    Color disabledColor{.r = 0.6F, .g = 0.6F, .b = 0.6F, .a = 1.0F};
+
+    /// The color of `state`.
+    [[nodiscard]] const Color& color(UiButtonState state) const noexcept {
+        switch (state) {
+            case UiButtonState::Hovered:
+                return hovered;
+            case UiButtonState::Pressed:
+                return pressed;
+            case UiButtonState::Focused:
+                return focused;
+            case UiButtonState::Disabled:
+                return disabledColor;
+            case UiButtonState::Normal:
+                break;
+        }
+        return normal;
+    }
+};
+
 /// A switch that each click or confirm of its button flips (#710, docs/architecture/ecs.md#ui-toggles): a
 /// checkbox, a toggle, an option of a group. Needs a UiButton on the same entity. While on, its sprite is
 /// also tinted by `onColor` (multiplied with the button's state color), which a checkbox shows as a mark.
@@ -547,6 +581,7 @@ void uiLinkSystem(ecs::SystemContext& context);
 
 TESERRA_COMPONENT(teserra::scene::UiButton, "UiButton");
 TESERRA_COMPONENT(teserra::scene::UiClicked, "UiClicked");
+TESERRA_COMPONENT(teserra::scene::UiTextStates, "UiTextStates");
 TESERRA_COMPONENT(teserra::scene::UiToggle, "UiToggle");
 TESERRA_COMPONENT(teserra::scene::UiToggleGroup, "UiToggleGroup");
 TESERRA_COMPONENT(teserra::scene::UiTabIndex, "UiTabIndex");
@@ -585,6 +620,7 @@ TESERRA_COMPONENT(teserra::scene::UiDragState, "UiDragState");
 // runs (UiButton::state, the trail and hold of a progress bar) is not saved.
 TESERRA_ENUM(teserra::scene::UiFillDirection, LeftToRight, RightToLeft, BottomToTop);
 TESERRA_FIELDS(teserra::scene::UiButton, disabled, normal, hovered, pressed, focused, disabledColor);
+TESERRA_FIELDS(teserra::scene::UiTextStates, normal, hovered, pressed, focused, disabledColor);
 TESERRA_FIELDS(teserra::scene::UiSlider, value, step, fill);
 TESERRA_FIELDS(teserra::scene::UiToggle, on, onColor);
 TESERRA_FIELDS(teserra::scene::UiToggleGroup, group);
