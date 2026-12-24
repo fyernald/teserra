@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- `examples/physics_playground` (#982, part of #128): crates, a wrecking ball on a rope, a car on springs, a gate that counts and dragging with the mouse; and a first level step by step in [physics.md](docs/architecture/physics.md#a-first-level).
 - Physics debug drawing and a **Physics** window (#981, part of #128, [physics.md](docs/architecture/physics.md#seeing-it)): the `PhysicsDebug` resource draws the solver's shapes by state, contacts, joints and centers of mass, and the window has the counts, the time of the step and the switches. `physics::World2D::debugLines()`; `WorldStats` has `joints` and `stepMilliseconds`.
 - Characters among bodies (#980, part of #128, [physics.md](docs/architecture/physics.md#characters)): a `CharacterController2D` walks slopes and steps, jumps, rides moving platforms, goes up through one-way ground and pushes crates, with the game setting its velocity. `physics::moveCharacter()` does the same for a `physics::World2D`.
 - Tilemaps as ground (#979, part of #128, [physics.md](docs/architecture/physics.md#tilemaps)): a `TilemapCollider2D` makes the solid tiles of a layer ground for bodies, as outlines round whole areas, so nothing catches on the seams between tiles or chunks. Tile shapes and one-way tiles work, only changed chunks are made again, and it is saved in scene files. `tileOutlines()` gives the outlines, `TilemapLayer::revision()` tells whether tiles changed, and a `physics::Chain` can be one-way and go on in another one.

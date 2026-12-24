@@ -98,6 +98,7 @@ PACKAGED_EXAMPLES = (
     "tilemap",
     "tilemap_orientations",
     "navigation",
+    "physics_playground",
     "platformer",
     "scene_sprites",
     "sprite_stress",
@@ -196,6 +197,12 @@ DESCRIPTIONS = {
         "What you should see: four small maps side by side: isometric, staggered, and hexagonal in rows and\n"
         "in columns. Trees and pillars stand taller than their cells and draw over the cells behind them.\n"
         "Moving the mouse outlines the cell under it, and the title names the map and the cell."
+    ),
+    "physics_playground": (
+        "What you should see: a heavy ball on a rope swinging into a pyramid of crates, a red car in front of\n"
+        "some hills and a green gate with a number. The left mouse button drags anything that moves, the right\n"
+        "one drops a crate. A and D or the arrows drive the car, and the number counts what goes through the\n"
+        "gate. F1 draws what the physics sees over the picture, R starts again."
     ),
     "navigation": (
         "What you should see: a city of gray blocks seen from above, with hundreds of colored dots walking\n"

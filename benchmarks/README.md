@@ -246,6 +246,15 @@ build/windows-msvc-bench/benchmarks/teserra_scene_bench "[many]" --benchmark-sam
 
 The tables of the desktops and the laptop are pasted here when they are run.
 
+## Rigid bodies (`physics/world2d_bench.cpp`, `scene/physics_bench.cpp`)
+
+`teserra_scene_bench "[physics]"` (#982): crates piled up in a pit that never sleep. The step is a whole `FixedUpdate` of the scene: the solver and keeping the components in line with it. The solver alone, by worker count, is in [physics.md](../docs/architecture/physics.md#cost).
+
+| Bodies | Step, calling thread only | Step, 7 workers | `PostUpdate` (transforms) |
+|---|---|---|---|
+| 1,000 | 0.79 ms | 0.42 ms | 0.03 ms |
+| 5,000 | 4.55 ms | 1.96 ms | 0.11 ms |
+
 ## ECS (`ecs/ecs_bench.cpp`)
 
 Baseline from #114, 50 samples, mean on the reference machine:
