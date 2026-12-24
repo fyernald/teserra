@@ -3,6 +3,8 @@
 
 #include <teserra/scene/terrain.hpp>
 
+#include <teserra/core/random.hpp>
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -30,6 +32,28 @@ Terrain blobTerrain() {
         tiles[index] = static_cast<TileId>(200 + index);
     }
     return Terrain::blob(tiles);
+}
+
+// A corners terrain whose tile for corner index i (bit 0 top right, 1 bottom right, 2 bottom left, 3 top
+// left) is 300 + i, but none for no corner.
+Terrain cornerTerrain() {
+    std::array<TileId, kCornerTileCount> tiles{};
+    for (usize index = 1; index < tiles.size(); ++index) {
+        tiles[index] = static_cast<TileId>(300 + index);
+    }
+    return Terrain::corners(tiles);
+}
+
+constexpr u8 kNe = neighbor::kNorthEast;
+constexpr u8 kSe = neighbor::kSouthEast;
+constexpr u8 kSw = neighbor::kSouthWest;
+constexpr u8 kNw = neighbor::kNorthWest;
+
+// The tile of cornerTerrain() for the corners in `mask`.
+TileId cornerTile(u8 mask) {
+    const u32 index = ((mask & kNe) != 0U ? 1U : 0U) | ((mask & kSe) != 0U ? 2U : 0U) |
+                      ((mask & kSw) != 0U ? 4U : 0U) | ((mask & kNw) != 0U ? 8U : 0U);
+    return index == 0 ? kNoTile : static_cast<TileId>(300 + index);
 }
 
 TileId blobTile(u8 mask) {
@@ -200,4 +224,149 @@ TEST_CASE("retileTerrainArea: tiles set in bulk are retiled in one pass", "[scen
     CHECK(layer.tile({1, 0}) == 110);
     CHECK(layer.tile({2, 0}) == 110);
     CHECK(layer.tile({3, 0}) == 108);
+}
+
+TEST_CASE("Terrain: a corners terrain picks a tile by the four corners and knows each tile's corners",
+          "[scene][terrain]") {
+    const Terrain corners = cornerTerrain();
+    CHECK(corners.kind() == TerrainKind::Corners);
+    CHECK_FALSE(corners.isBlob());
+    CHECK(edgeTerrain().kind() == TerrainKind::Edges);
+    CHECK(blobTerrain().kind() == TerrainKind::Blob);
+    CHECK(corners.tileFor(0) == kNoTile);
+    CHECK(corners.tileFor(kNe) == 301);
+    CHECK(corners.tileFor(kNe | kSe | kSw | kNw) == 315);
+    // The sides do not count.
+    CHECK(corners.tileFor(neighbor::kNorth | neighbor::kEast | kSw) == 304);
+    for (u32 mask = 0; mask < 256U; ++mask) {
+        const u8 cornerMask = static_cast<u8>(mask) & (kNe | kSe | kSw | kNw);
+        CHECK(corners.cornersOf(corners.tileFor(static_cast<u8>(mask))) == cornerMask);
+    }
+    CHECK_FALSE(corners.contains(kNoTile));
+    CHECK(corners.contains(308));
+    CHECK(corners.cornersOf(9) == 0);         // not one of its tiles
+    CHECK(edgeTerrain().cornersOf(105) == 0); // another kind of terrain has no corners
+}
+
+TEST_CASE("paintTerrain: a cell of a corners terrain is whole, and its neighbors take the corners they share",
+          "[scene][terrain]") {
+    TilemapLayer layer{"ground"};
+    const Terrain corners = cornerTerrain();
+    paintTerrain(layer, corners, {0, 0});
+    CHECK(layer.tile({0, 0}) == cornerTile(kNe | kSe | kSw | kNw));
+    // y is up: the cell above shares its two bottom corners, the one to the right its two left ones.
+    CHECK(layer.tile({0, 1}) == cornerTile(kSe | kSw));
+    CHECK(layer.tile({0, -1}) == cornerTile(kNe | kNw));
+    CHECK(layer.tile({1, 0}) == cornerTile(kSw | kNw));
+    CHECK(layer.tile({-1, 0}) == cornerTile(kNe | kSe));
+    CHECK(layer.tile({1, 1}) == cornerTile(kSw));
+    CHECK(layer.tile({-1, 1}) == cornerTile(kSe));
+    CHECK(layer.tile({-1, -1}) == cornerTile(kNe));
+    CHECK(layer.tile({1, -1}) == cornerTile(kNw));
+    CHECK(layer.tile({2, 0}) == kNoTile);
+    CHECK(terrainCorners(layer, corners, {1, 1}) == kSw);
+
+    // A 3 x 3 area: every cell of it is whole, and erasing the middle leaves a hole whose sides keep their
+    // outer corners.
+    TilemapLayer area{"area"};
+    for (i32 y = 0; y < 3; ++y) {
+        for (i32 x = 0; x < 3; ++x) {
+            paintTerrain(area, corners, {x, y});
+        }
+    }
+    for (i32 y = 0; y < 3; ++y) {
+        for (i32 x = 0; x < 3; ++x) {
+            CHECK(area.tile({x, y}) == cornerTile(kNe | kSe | kSw | kNw));
+        }
+    }
+    CHECK(area.tile({1, 3}) == cornerTile(kSe | kSw));
+    CHECK(area.tile({3, 3}) == cornerTile(kSw));
+    eraseTerrain(area, corners, {1, 1});
+    CHECK(area.tile({1, 1}) == kNoTile);
+    CHECK(area.tile({1, 2}) == cornerTile(kNe | kNw));
+    CHECK(area.tile({0, 1}) == cornerTile(kSw | kNw));
+    CHECK(area.tile({2, 2}) == cornerTile(kNe | kSe | kNw));
+    CHECK(area.tile({0, 0}) == cornerTile(kSe | kSw | kNw));
+}
+
+TEST_CASE("paintTerrainCorner: a corner shared by four cells, and other tiles round it are kept",
+          "[scene][terrain]") {
+    TilemapLayer layer{"ground"};
+    const Terrain corners = cornerTerrain();
+    layer.setTile({-1, -1}, 9); // a rock below and to the left of the corner (0, 0)
+    paintTerrainCorner(layer, corners, {0, 0});
+    CHECK(layer.tile({0, 0}) == cornerTile(kSw));
+    CHECK(layer.tile({-1, 0}) == cornerTile(kSe));
+    CHECK(layer.tile({0, -1}) == cornerTile(kNw));
+    CHECK(layer.tile({-1, -1}) == 9);
+    paintTerrainCorner(layer, corners, {1, 0});
+    CHECK(layer.tile({0, 0}) == cornerTile(kSw | kSe));
+    eraseTerrainCorner(layer, corners, {0, 0});
+    CHECK(layer.tile({0, 0}) == cornerTile(kSe));
+    CHECK(layer.tile({-1, 0}) == kNoTile);
+    CHECK(layer.tile({-1, -1}) == 9);
+    // Painting over the rock replaces it, as for the other kinds of terrain.
+    paintTerrain(layer, corners, {-1, -1});
+    CHECK(layer.tile({-1, -1}) == cornerTile(kNe | kSe | kSw | kNw));
+    retileTerrain(layer, corners, {5, 5}); // an empty cell with no corner round it stays empty
+    CHECK(layer.tile({5, 5}) == kNoTile);
+}
+
+TEST_CASE("retileTerrainArea: whole cells of a corners terrain set in bulk give their ring its edges",
+          "[scene][terrain]") {
+    const Terrain corners = cornerTerrain();
+    TilemapLayer painted{"painted"};
+    TilemapLayer bulk{"bulk"};
+    for (const IVec2 cell : {IVec2{0, 0}, IVec2{1, 0}, IVec2{1, 1}}) {
+        paintTerrain(painted, corners, cell);
+        bulk.setTile(cell, corners.tileFor(kNe | kSe | kSw | kNw));
+    }
+    retileTerrainArea(bulk, corners, {-1, -1}, {2, 2});
+    for (i32 y = -1; y <= 2; ++y) {
+        for (i32 x = -1; x <= 2; ++x) {
+            CHECK(bulk.tile({x, y}) == painted.tile({x, y}));
+        }
+    }
+}
+
+TEST_CASE("paintTerrain: a corners terrain matches a grid of painted corners after random strokes",
+          "[scene][terrain]") {
+    // The reference keeps which corners are terrain; every cell must show exactly its four.
+    constexpr i32 kSize = 8;
+    const Terrain corners = cornerTerrain();
+    TilemapLayer layer{"ground"};
+    std::array<std::array<bool, kSize + 1>, kSize + 1> painted{};
+    const auto setReference = [&](IVec2 corner, bool on) {
+        painted[static_cast<usize>(corner.y)][static_cast<usize>(corner.x)] = on;
+    };
+    Random random{12345U};
+    for (i32 stroke = 0; stroke < 400; ++stroke) {
+        const bool on = random.chance(0.66F);
+        if (random.chance(0.5F)) {
+            const IVec2 cell{random.range(0, kSize - 1), random.range(0, kSize - 1)};
+            on ? paintTerrain(layer, corners, cell) : eraseTerrain(layer, corners, cell);
+            for (const IVec2 offset : {IVec2{0, 0}, IVec2{1, 0}, IVec2{0, 1}, IVec2{1, 1}}) {
+                setReference(cell + offset, on);
+            }
+        } else {
+            const IVec2 corner{random.range(0, kSize), random.range(0, kSize)};
+            on ? paintTerrainCorner(layer, corners, corner) : eraseTerrainCorner(layer, corners, corner);
+            setReference(corner, on);
+        }
+    }
+    const auto at = [&](i32 x, i32 y) {
+        return x >= 0 && y >= 0 && x <= kSize && y <= kSize &&
+               painted[static_cast<usize>(y)][static_cast<usize>(x)];
+    };
+    for (i32 y = -1; y <= kSize; ++y) {
+        for (i32 x = -1; x <= kSize; ++x) {
+            u8 mask = 0;
+            mask |= at(x, y) ? kSw : u8{0};
+            mask |= at(x + 1, y) ? kSe : u8{0};
+            mask |= at(x + 1, y + 1) ? kNe : u8{0};
+            mask |= at(x, y + 1) ? kNw : u8{0};
+            CHECK(layer.tile({x, y}) == cornerTile(mask));
+            CHECK(terrainCorners(layer, corners, {x, y}) == mask);
+        }
+    }
 }
