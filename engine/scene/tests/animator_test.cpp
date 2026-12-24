@@ -8,6 +8,7 @@
 #include <teserra/scene/skeleton.hpp>
 #include <teserra/scene/time.hpp>
 #include <teserra/scene/transform.hpp>
+#include <teserra/test/allocation_counter.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -66,7 +67,7 @@ struct Hero {
         scene.time().advance(seconds, 0.02F);
         scene.run(ecs::Phase::Update);
         if (names != nullptr) {
-            sent.read(first, [&](const AnimationEvent& event) { names->push_back(event.name); });
+            sent.read(first, [&](const AnimationEvent& event) { names->emplace_back(event.name); });
         }
         if (changes != nullptr) {
             moved.read(second, [&](const AnimatorStateChanged& change) {
@@ -307,4 +308,48 @@ TEST_CASE("Animator: an entity with only a SkeletalPlayer is driven, and one wit
     hero.animator() = Animator{.def = hero.def};
     hero.step(0.1F);
     CHECK(hero.animator().state == kAnyAnimatorState);
+}
+
+TEST_CASE("Animator: a steady frame of state changes, blends, triggers and events allocates nothing",
+          "[scene][animator][allocation]") {
+    Hero hero;
+    // More heroes on the same definition, so a frame moves many animators.
+    for (int i = 0; i < 31; ++i) {
+        const ecs::Entity other = hero.scene.spawn();
+        hero.scene.add<Transform>(other);
+        hero.scene.add<AnimationPlayer>(other);
+        hero.scene.add<Animator>(other, Animator{.def = hero.def});
+    }
+    // A frame: last frame's events make room for this one's, then the animators and the players run.
+    const auto tick = [&](f32 seconds) {
+        hero.scene.time().advance(seconds, 0.02F);
+        hero.scene.run(ecs::Phase::PreUpdate);
+        hero.scene.run(ecs::Phase::Update);
+    };
+    // A round: run, stop, attack (its hit event and its end back in idle).
+    const auto round = [&] {
+        for (auto [entity, animator] : hero.scene.world().view<Animator>()) {
+            animator.parameters.set("speed", 3.0F);
+        }
+        tick(0.1F);
+        tick(0.3F);
+        for (auto [entity, animator] : hero.scene.world().view<Animator>()) {
+            animator.parameters.set("speed", 0.0F);
+            animator.parameters.set("attack", true);
+        }
+        tick(0.1F);
+        tick(0.3F);
+        tick(0.3F);
+        tick(0.02F);
+    };
+    round();
+    round();
+    u64 allocations = 0;
+    {
+        const test::AllocationCounter counter;
+        round();
+        allocations = counter.count();
+    }
+    CHECK(allocations == 0);
+    CHECK(hero.animator().stateName() == "idle");
 }

@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 
 namespace teserra::scene::detail {
 
@@ -42,9 +43,11 @@ namespace teserra::scene::detail {
 // game time at its speed: sends the clip's events it passes (once per pass, across the loop point too), wraps
 // the time of a clip that loops, and stops a clip that does not at the end it runs into with ClipFinished.
 // Marks the player dirty when its time moved.
+// `owner` is the clip, shared, which each event keeps.
 template <typename Player, typename Clip>
-void advanceClip(Player& player, const Clip& clip, f32 dt, ecs::Entity entity,
+void advanceClip(Player& player, const std::shared_ptr<const Clip>& owner, f32 dt, ecs::Entity entity,
                  ecs::Events<AnimationEvent>& events, ecs::Events<ClipFinished>& finished) {
+    const Clip& clip = *owner;
     if (!player.playing || clip.duration() <= 0.0F) {
         return;
     }
@@ -55,7 +58,7 @@ void advanceClip(Player& player, const Clip& clip, f32 dt, ecs::Entity entity,
     for (const ClipEvent& event : clip.events()) {
         const u32 count = eventPasses(event.time, before, after, clip.duration(), clip.loops());
         for (u32 pass = 0; pass < count; ++pass) {
-            events.send({.entity = entity, .name = event.name});
+            events.send({.entity = entity, .name = event.name, .clip = owner});
         }
     }
     player.time = after;

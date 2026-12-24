@@ -311,7 +311,7 @@ struct Player {
         scene.run(ecs::Phase::Update);
         scene.run(ecs::Phase::PostUpdate);
         if (names != nullptr) {
-            sent.read(firstEvent, [&](const AnimationEvent& event) { names->push_back(event.name); });
+            sent.read(firstEvent, [&](const AnimationEvent& event) { names->emplace_back(event.name); });
         }
         if (finishedCount != nullptr) {
             finished.read(firstFinish, [&](const ClipFinished& /*done*/) { ++*finishedCount; });
