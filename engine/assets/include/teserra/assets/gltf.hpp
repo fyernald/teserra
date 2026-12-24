@@ -180,6 +180,9 @@ public:
     [[nodiscard]] std::span<const std::string_view> extensions() const override { return kExtensions; }
     [[nodiscard]] Result<GltfModel> load(AssetLoadContext& context,
                                          std::span<const std::byte> bytes) override;
+    /// Parses the file and the buffers it names, for a load in the background.
+    [[nodiscard]] Result<PreparedAsset> prepare(const AssetPrepareContext& context,
+                                                std::span<const std::byte> bytes) const override;
 
 private:
     static constexpr std::array<std::string_view, 2> kExtensions{"glb", "gltf"};

@@ -143,6 +143,7 @@ MountTable::MountTable(MountTable&&) noexcept = default;
 MountTable& MountTable::operator=(MountTable&&) noexcept = default;
 
 Result<void> MountTable::mount(std::string_view scheme, std::string_view directory) {
+    const std::lock_guard lock(m_lock.mutex);
     TESERRA_TRY(checkScheme(scheme));
     if (directory.empty()) {
         return fail(ErrorCode::InvalidArgument, Module::Assets, "Cannot mount '{}://' to an empty directory",
@@ -164,6 +165,7 @@ Result<void> MountTable::mount(std::string_view scheme, std::string_view directo
 }
 
 Result<void> MountTable::mountPack(std::string_view scheme, std::string_view packPath) {
+    const std::lock_guard lock(m_lock.mutex);
     TESERRA_TRY(checkScheme(scheme));
     if (isMounted(scheme)) {
         return fail(ErrorCode::AlreadyExists, Module::Assets,
@@ -180,6 +182,7 @@ Result<void> MountTable::mountPack(std::string_view scheme, std::string_view pac
 }
 
 Result<void> MountTable::overlay(std::string_view scheme, std::string_view directory) {
+    const std::lock_guard lock(m_lock.mutex);
     Mount* mounted = find(scheme);
     if (mounted == nullptr) {
         return fail(ErrorCode::NotFound, Module::Assets, "Cannot add '{}' over '{}://': nothing is mounted",
@@ -195,6 +198,7 @@ Result<void> MountTable::overlay(std::string_view scheme, std::string_view direc
 }
 
 bool MountTable::unmount(std::string_view scheme) noexcept {
+    const std::lock_guard lock(m_lock.mutex);
     const auto found = std::ranges::find_if(
         m_mounts, [&](const Mount& mounted) { return equalsIgnoringCase(mounted.scheme, scheme); });
     if (found == m_mounts.end()) {
@@ -251,6 +255,7 @@ Result<MountTable::Location> MountTable::locate(std::string_view virtualPath) co
 }
 
 Result<std::string> MountTable::resolve(std::string_view virtualPath) const {
+    const std::shared_lock lock(m_lock.mutex);
     TESERRA_TRY_ASSIGN(const Location location, locate(virtualPath));
 
     // The directory source asked first that has the file; the one that is written to when none has.
@@ -276,6 +281,7 @@ Result<std::string> MountTable::resolve(std::string_view virtualPath) const {
 }
 
 Result<std::vector<std::byte>> MountTable::readFile(std::string_view virtualPath) const {
+    const std::shared_lock lock(m_lock.mutex);
     TESERRA_TRY_ASSIGN(const Location location, locate(virtualPath));
     return askSources<std::vector<std::byte>>(
         location.mount->sources, "read", virtualPath,
@@ -283,6 +289,7 @@ Result<std::vector<std::byte>> MountTable::readFile(std::string_view virtualPath
 }
 
 Result<std::unique_ptr<platform::FileReader>> MountTable::openRead(std::string_view virtualPath) const {
+    const std::shared_lock lock(m_lock.mutex);
     TESERRA_TRY_ASSIGN(const Location location, locate(virtualPath));
     return askSources<std::unique_ptr<platform::FileReader>>(
         location.mount->sources, "open", virtualPath,
@@ -290,6 +297,7 @@ Result<std::unique_ptr<platform::FileReader>> MountTable::openRead(std::string_v
 }
 
 Result<void> MountTable::writeFile(std::string_view virtualPath, std::span<const std::byte> bytes) const {
+    const std::shared_lock lock(m_lock.mutex);
     TESERRA_TRY_ASSIGN(const Location location, locate(virtualPath));
     // Writes go to the directory source asked first, never into a pack.
     for (const auto& source : std::views::reverse(location.mount->sources)) {
@@ -309,6 +317,7 @@ Result<void> MountTable::writeFile(std::string_view virtualPath, std::span<const
 }
 
 Result<platform::FileStamp> MountTable::stamp(std::string_view virtualPath) const {
+    const std::shared_lock lock(m_lock.mutex);
     TESERRA_TRY_ASSIGN(const Location location, locate(virtualPath));
     return askSources<platform::FileStamp>(
         location.mount->sources, "check", virtualPath,

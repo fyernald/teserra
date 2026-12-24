@@ -95,7 +95,16 @@ std::span<const std::string_view> TextureLoader::extensions() const {
     return kExtensions;
 }
 
+Result<assets::PreparedAsset> TextureLoader::prepare(const assets::AssetPrepareContext& /*context*/,
+                                                     std::span<const std::byte> bytes) const {
+    TESERRA_TRY_ASSIGN(assets::ImageData image, assets::decodeImage(bytes, m_config));
+    return assets::PreparedAsset::make(std::move(image));
+}
+
 Result<Texture> TextureLoader::load(assets::AssetLoadContext& context, std::span<const std::byte> bytes) {
+    if (const auto* const image = context.prepared<assets::ImageData>()) {
+        return Texture::fromImage(*m_device, *image, context.settings(), context.path());
+    }
     TESERRA_TRY_ASSIGN(const assets::ImageData image, assets::decodeImage(bytes, m_config));
     return Texture::fromImage(*m_device, image, context.settings(), context.path());
 }
