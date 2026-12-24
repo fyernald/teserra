@@ -48,7 +48,8 @@ public:
     void set(std::string_view name, std::string_view value) { setValue(name, Value{std::string(value)}); }
     /// Sets the variable `name` to a text, so that a string literal is a text and not a boolean.
     void set(std::string_view name, const char* value) { setValue(name, Value{std::string(value)}); }
-    /// Sets the variable `name` to `value`, or replaces what it held.
+    /// Sets the variable `name` to `value`, or replaces what it held. Replacing a number or a boolean
+    /// allocates nothing.
     void setValue(std::string_view name, Value value);
 
     /// The variable `name` if it is set and holds a T (bool, i32, f32 or std::string).

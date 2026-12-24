@@ -9,6 +9,7 @@
 #include <teserra/scene/prefab.hpp>
 #include <teserra/scene/variables.hpp>
 #include <teserra/scene/variables_file.hpp>
+#include <teserra/test/allocation_counter.hpp>
 #include <teserra/test/log_capture.hpp>
 #include <teserra/test/memory_file_system.hpp>
 
@@ -119,6 +120,29 @@ struct Storage {
 };
 
 } // namespace
+
+TEST_CASE("Variables: setting a number or a boolean that is set already allocates nothing",
+          "[scene][variables][allocation]") {
+    Variables vars;
+    // Names longer than a string keeps inside itself: a copy of the name would allocate.
+    vars.set("speed_of_the_hero_this_frame", 0.0F);
+    vars.set("attack_was_pressed_this_frame", false);
+    u64 allocations = 0;
+    {
+        const test::AllocationCounter counter;
+        for (int frame = 0; frame < 10; ++frame) {
+            vars.set("speed_of_the_hero_this_frame", static_cast<f32>(frame));
+            vars.set("attack_was_pressed_this_frame", frame % 2 == 0);
+        }
+        allocations = counter.count();
+    }
+    CHECK(allocations == 0);
+    CHECK(vars.getOr<f32>("speed_of_the_hero_this_frame", 0.0F) == 9.0F);
+    CHECK_FALSE(vars.getOr<bool>("attack_was_pressed_this_frame", true));
+    vars.set("speed_of_the_hero_this_frame", 3); // another type replaces it
+    CHECK(vars.getOr<i32>("speed_of_the_hero_this_frame", 0) == 3);
+    CHECK(vars.size() == 2);
+}
 
 TEST_CASE("Variables: saved through user:// and loaded back, with the types they had", "[scene][variables]") {
     Storage storage;
