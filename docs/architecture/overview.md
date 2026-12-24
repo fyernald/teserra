@@ -41,6 +41,7 @@ flowchart BT
     physics --> core
     scene --> ecs
     scene --> renderer
+    scene --> physics
     engine --> scene
     editor -.-> engine
 ```
@@ -59,7 +60,7 @@ Arrows point from a module to what it depends on. A module may depend on any mod
 | 3 | `teserra_renderer` | Frame structure, render passes, cameras, materials, sprite batching, debug draw | rhi, assets | - |
 | 4 | `teserra_ecs` | Entities, component storage, views, events, deferred commands | core | - |
 | 4 | `teserra_physics` | 2D rigid bodies: a world of bodies and shapes, stepped by its caller ([ADR-0033](../adr/0033-2d-physics-library.md), [physics](physics.md)) | core | Box2D (PRIVATE) |
-| 5 | `teserra_scene` | Scenes owning worlds, transforms, system scheduling, ECS-to-renderer extraction, tilemaps | ecs, renderer, assets | - |
+| 5 | `teserra_scene` | Scenes owning worlds, transforms, system scheduling, ECS-to-renderer extraction, tilemaps, rigid bodies as components | ecs, physics, renderer, assets | - |
 | 6 | `teserra_debug_ui` | The in-game debug tools: a Dear ImGui context and its renderer backend on the RHI, drawn as an overlay pass of the renderer ([ADR-0013](../adr/0013-dear-imgui-debug-ui-and-editor.md)); only with `TESERRA_WITH_DEBUG_UI` | scene, renderer, assets, audio, platform | Dear ImGui (PUBLIC: games write their own debug windows) |
 | 7 | `teserra_engine` | `App`, main loop, wiring of services, backend selection, umbrella header `<teserra/teserra.hpp>` | scene, debug_ui, rhi backends | - |
 | 8 | `teserra_editor` (future) | Editor executable | engine | Dear ImGui |

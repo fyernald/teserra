@@ -4,7 +4,7 @@
 // component and resource of a scene's world, the same on every platform, so a replay that drifts from its
 // recording says at which frame and in which component.
 //
-//   StateHasher hasher = StateHasher::builtIn();          // Transform and Random
+//   StateHasher hasher = StateHasher::builtIn();          // Transform, Random and RigidBody2D
 //   hasher.add<Health>("Health", [](StateHash& hash, const Health& health) { hash.add(health.points); });
 //   std::vector<u64> hashes;
 //   hasher.hash(world, hashes);                           // one per name in hasher.names()
@@ -103,8 +103,8 @@ public:
     /// Appends one hash per registered component or resource of `world` to `hashes`, in the order of names().
     void hash(ecs::World& world, std::vector<u64>& hashes) const;
 
-    /// The engine's own simulation state: every Transform (position, rotation and scale) and the scene's
-    /// Random (its seed and state).
+    /// The engine's own simulation state: every Transform (position, rotation and scale), the scene's
+    /// Random (its seed and state) and every RigidBody2D.
     [[nodiscard]] static StateHasher builtIn();
 
 private:

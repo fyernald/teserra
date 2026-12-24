@@ -553,3 +553,35 @@ TEST_CASE("World2D: a few bodies are stepped without the workers, and a job can 
     steps(moved, 5);
     CHECK(moved.contains(box));
 }
+
+TEST_CASE("World2D: a body wakes with new settings, and what rested on one that is put elsewhere falls",
+          "[physics]") {
+    World2D world = makeWorld();
+    const BodyHandle table = world.createBody({.settings = {.type = BodyType::Static}});
+    REQUIRE(world.addShape(table, Box{.size = {4.0F, 1.0F}}).has_value());
+    const BodyHandle cup = world.createBody({.position = {0.0F, 1.0F}});
+    // Only collides with the table's layer.
+    REQUIRE(world.addShape(cup, Box{}, {.layer = 8, .mask = 1}).has_value());
+    const auto rest = [&] {
+        for (int step = 0; step < 300 && world.isAwake(cup); ++step) {
+            world.step(1.0F / 60.0F);
+        }
+        REQUIRE_FALSE(world.isAwake(cup));
+    };
+    rest();
+
+    BodySettings settings = world.settings(cup);
+    world.setSettings(cup, settings);
+    CHECK_FALSE(world.isAwake(cup)); // nothing changed
+    settings.linearDamping = 0.5F;
+    world.setSettings(cup, settings);
+    CHECK(world.isAwake(cup));
+    rest();
+
+    world.setTransform(table, {0.0F, -10.0F}, {});
+    CHECK(world.isAwake(cup));
+    for (int step = 0; step < 60; ++step) {
+        world.step(1.0F / 60.0F);
+    }
+    CHECK(world.position(cup).y < -1.0F);
+}

@@ -304,10 +304,10 @@ TEST_CASE("App: a replay keeps each frame's state hashes, and a run that repeats
     const std::vector<std::byte> file = recordWalk(4);
     const Result<platform::Replay> replay = platform::parseReplay(file);
     REQUIRE(replay.has_value());
-    CHECK(replay->header.stateNames == std::vector<std::string>{"Transform", "Random"});
+    CHECK(replay->header.stateNames == std::vector<std::string>{"Transform", "Random", "RigidBody2D"});
     REQUIRE(replay->frames.size() == 4);
     for (const platform::ReplayFrame& frame : replay->frames) {
-        CHECK(frame.stateHashes.size() == 2);
+        CHECK(frame.stateHashes.size() == 3);
     }
     CHECK(replay->frames[0].stateHashes != replay->frames[1].stateHashes); // the walker moved
 

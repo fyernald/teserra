@@ -1,0 +1,403 @@
+// Rigid bodies of a scene (#974): the physics system keeps the solver's bodies in line with the components
+// and writes the Transforms of what moves.
+
+#include <teserra/scene/physics.hpp>
+
+#include <teserra/core/job_system.hpp>
+#include <teserra/ecs/disabled.hpp>
+#include <teserra/scene/hierarchy.hpp>
+#include <teserra/scene/scene.hpp>
+#include <teserra/scene/state_hash.hpp>
+#include <teserra/scene/transform.hpp>
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <numbers>
+#include <vector>
+
+using namespace teserra;
+using namespace teserra::scene;
+using Catch::Approx;
+using physics::BodyType;
+
+namespace {
+
+constexpr f32 kStep = 1.0F / 60.0F;
+constexpr f32 kPi = std::numbers::pi_v<f32>;
+
+// The frames of a headless game with one fixed step each.
+void run(Scene& scene, u32 frames) {
+    for (u32 frame = 0; frame < frames; ++frame) {
+        scene.world().resource<Time>().advance(kStep, kStep);
+        scene.run(ecs::Phase::PreUpdate);
+        scene.run(ecs::Phase::FixedUpdate);
+        scene.run(ecs::Phase::Update);
+        scene.run(ecs::Phase::PostUpdate);
+    }
+}
+
+ecs::Entity spawnAt(Scene& scene, Vec2 position) {
+    const ecs::Entity entity = scene.spawn();
+    scene.add<Transform>(entity, Transform{.position = {position, 0.0F}});
+    return entity;
+}
+
+// Ground whose top is at y = 0.
+ecs::Entity addGround(Scene& scene) {
+    const ecs::Entity ground = spawnAt(scene, {0.0F, -0.5F});
+    scene.add<Collider2D>(ground, Collider2D{.size = {40.0F, 1.0F}});
+    return ground;
+}
+
+ecs::Entity addCrate(Scene& scene, Vec2 position, const RigidBody2D& body = {},
+                     const Collider2D& collider = {}) {
+    const ecs::Entity crate = spawnAt(scene, position);
+    scene.add<RigidBody2D>(crate, body);
+    scene.add<Collider2D>(crate, collider);
+    return crate;
+}
+
+ecs::Entity addChild(Scene& scene, ecs::Entity parent, const Transform& transform) {
+    const ecs::Entity child = scene.spawn();
+    scene.add<Transform>(child, transform);
+    setParent(scene.world(), child, parent);
+    return child;
+}
+
+PhysicsWorld2D& bodiesOf(Scene& scene) {
+    return scene.world().resource<PhysicsWorld2D>();
+}
+
+Vec2 positionOf(Scene& scene, ecs::Entity entity) {
+    return scene.world().get<Transform>(entity).position2D();
+}
+
+Vec2 worldPositionOf(Scene& scene, ecs::Entity entity) {
+    return Vec2{scene.world().get<GlobalTransform>(entity).translation()};
+}
+
+f32 massOf(Scene& scene, ecs::Entity entity) {
+    PhysicsWorld2D& bodies = bodiesOf(scene);
+    return bodies.world()->mass(bodies.body(entity));
+}
+
+} // namespace
+
+TEST_CASE("Physics: a crate falls on the ground and its sprite follows", "[scene][physics]") {
+    Scene scene("level");
+    static_cast<void>(addGround(scene));
+    const ecs::Entity crate = addCrate(scene, {1.0F, 5.0F});
+    scene.world().get<Transform>(crate).position.z = 3.0F;
+    const ecs::Entity sprite = addChild(scene, crate, Transform{.position = {0.0F, 0.25F, 1.0F}});
+
+    run(scene, 30);
+    CHECK(positionOf(scene, crate).y < 4.0F);
+    CHECK(scene.world().get<RigidBody2D>(crate).linearVelocity.y < -4.0F);
+
+    run(scene, 210);
+    CHECK(positionOf(scene, crate).x == Approx(1.0F).margin(0.01));
+    CHECK(positionOf(scene, crate).y == Approx(0.5F).margin(0.01));
+    CHECK(scene.world().get<Transform>(crate).position.z == 3.0F);
+    CHECK(scene.world().get<RigidBody2D>(crate).linearVelocity.y == Approx(0.0F).margin(0.01));
+    CHECK(worldPositionOf(scene, sprite).y == Approx(0.75F).margin(0.02));
+}
+
+TEST_CASE("Physics: a scene without bodies has no world", "[scene][physics]") {
+    Scene scene("menu");
+    static_cast<void>(spawnAt(scene, {0.0F, 0.0F}));
+    run(scene, 3);
+    CHECK(bodiesOf(scene).world() == nullptr);
+
+    // A body needs a place.
+    const ecs::Entity lost = scene.spawn();
+    scene.add<RigidBody2D>(lost);
+    run(scene, 3);
+    CHECK(bodiesOf(scene).body(lost).isNull());
+}
+
+TEST_CASE("Physics: changing a component changes the body", "[scene][physics]") {
+    Scene scene("level");
+    static_cast<void>(addGround(scene));
+    const ecs::Entity crate = addCrate(scene, {0.0F, 5.0F}, {.gravityScale = 0.0F});
+    ecs::World& world = scene.world();
+    run(scene, 30);
+    CHECK(positionOf(scene, crate) == Vec2{0.0F, 5.0F});
+
+    SECTION("a velocity") {
+        world.get<RigidBody2D>(crate).linearVelocity = {2.0F, 0.0F};
+        world.get<RigidBody2D>(crate).angularVelocity = 1.0F;
+        run(scene, 60);
+        CHECK(positionOf(scene, crate).x == Approx(2.0F).margin(0.01));
+        CHECK(world.get<Transform>(crate).rotation2D() == Approx(1.0F).margin(0.01));
+    }
+    SECTION("a setting") {
+        world.get<RigidBody2D>(crate).gravityScale = 1.0F;
+        run(scene, 30);
+        CHECK(positionOf(scene, crate).y < 4.0F);
+    }
+    SECTION("the kind of body") {
+        world.get<RigidBody2D>(crate).gravityScale = 1.0F;
+        world.get<RigidBody2D>(crate).type = BodyType::Static;
+        run(scene, 30);
+        CHECK(positionOf(scene, crate).y == 5.0F);
+        world.get<RigidBody2D>(crate).type = BodyType::Dynamic;
+        run(scene, 240);
+        CHECK(positionOf(scene, crate).y == Approx(0.5F).margin(0.01)); // its shape came along
+    }
+    SECTION("a shape") {
+        CHECK(massOf(scene, crate) == Approx(1.0F));
+        world.get<Collider2D>(crate).size = {2.0F, 3.0F};
+        world.get<Collider2D>(crate).density = 0.5F;
+        run(scene, 1);
+        CHECK(massOf(scene, crate) == Approx(3.0F));
+        world.remove<Collider2D>(crate);
+        run(scene, 1);
+        CHECK(bodiesOf(scene).world()->stats().shapes == 1); // the ground's
+    }
+    SECTION("the Transform") {
+        world.get<Transform>(crate).setPosition2D({-3.0F, 2.0F});
+        world.get<Transform>(crate).setRotation2D(0.5F);
+        run(scene, 1);
+        const physics::World2D& solver = *bodiesOf(scene).world();
+        CHECK(solver.position(bodiesOf(scene).body(crate)) == Vec2{-3.0F, 2.0F});
+        CHECK(solver.rotation(bodiesOf(scene).body(crate)).angle() == Approx(0.5F));
+        run(scene, 10);
+        CHECK(positionOf(scene, crate) == Vec2{-3.0F, 2.0F});
+    }
+    SECTION("the gravity of the scene") {
+        world.get<RigidBody2D>(crate).gravityScale = 1.0F;
+        bodiesOf(scene).setGravity({0.0F, 5.0F});
+        run(scene, 30);
+        CHECK(positionOf(scene, crate).y > 5.5F);
+    }
+}
+
+TEST_CASE("Physics: disabled, stripped and destroyed entities have no body", "[scene][physics]") {
+    Scene scene("level");
+    const ecs::Entity ground = addGround(scene);
+    const ecs::Entity crate = addCrate(scene, {0.0F, 0.5F});
+    const ecs::Entity handle = addChild(scene, crate, Transform{.position = {1.0F, 0.0F, 0.0F}});
+    scene.add<Collider2D>(handle);
+    ecs::World& world = scene.world();
+    run(scene, 200);
+    REQUIRE(bodiesOf(scene).world()->stats().bodies == 2);
+    REQUIRE(bodiesOf(scene).world()->stats().awakeBodies == 0);
+
+    SECTION("what rested on the ground falls when it goes") {
+        world.destroy(ground);
+    }
+    SECTION("or is switched off") {
+        world.disable(ground);
+    }
+    SECTION("or loses its collider") {
+        world.remove<Collider2D>(ground);
+    }
+    SECTION("or moves away") {
+        world.get<Transform>(ground).position.y = -100.0F;
+        run(scene, 60);
+        CHECK(positionOf(scene, crate).y < -2.0F);
+        return;
+    }
+    run(scene, 60);
+    CHECK(bodiesOf(scene).world()->stats().bodies == 1);
+    CHECK(bodiesOf(scene).body(ground).isNull());
+    CHECK(positionOf(scene, crate).y < -2.0F);
+
+    // The shapes of its children go with a body, and come back with it.
+    world.disable(crate);
+    run(scene, 10);
+    CHECK(bodiesOf(scene).world()->stats().bodies == 0);
+    const Vec2 off = positionOf(scene, crate);
+    world.enable(crate);
+    run(scene, 1);
+    CHECK(positionOf(scene, crate).y < off.y);
+    CHECK(massOf(scene, crate) == Approx(2.0F));
+    world.destroy(crate);
+    world.resource<Time>().advance(kStep, kStep);
+    scene.run(ecs::Phase::FixedUpdate); // before the transform system destroys the child
+    CHECK(bodiesOf(scene).world()->stats().bodies == 0);
+}
+
+TEST_CASE("Physics: the colliders of children belong to the body above them", "[scene][physics]") {
+    Scene scene("level");
+    static_cast<void>(addGround(scene));
+    const ecs::Entity cart = spawnAt(scene, {0.0F, 3.0F});
+    scene.add<RigidBody2D>(cart);
+    // A group without a collider in between, and two wheels under it.
+    const ecs::Entity group = addChild(scene, cart, Transform{.position = {0.0F, -0.5F, 0.0F}});
+    for (const f32 x : {-1.0F, 1.0F}) {
+        const ecs::Entity wheel = addChild(scene, group, Transform{.position = {x, 0.0F, 0.0F}});
+        scene.add<Collider2D>(wheel, Collider2D{.shape = ColliderShape::Circle, .size = Vec2{0.5F}});
+    }
+    run(scene, 240);
+    CHECK(bodiesOf(scene).world()->stats().bodies == 2);
+    CHECK(massOf(scene, cart) == Approx(2.0F * kPi * 0.0625F));
+    CHECK(positionOf(scene, cart).y == Approx(0.75F).margin(0.02));
+    CHECK(scene.world().get<Transform>(cart).rotation2D() == Approx(0.0F).margin(0.01));
+}
+
+TEST_CASE("Physics: the scale applies to the shapes", "[scene][physics]") {
+    Scene scene("level");
+    ecs::World& world = scene.world();
+    const auto massWith = [&](const Collider2D& collider, Vec2 scale) {
+        const ecs::Entity entity = addCrate(scene, {0.0F, 0.0F}, {.gravityScale = 0.0F}, collider);
+        world.get<Transform>(entity).setScale2D(scale);
+        run(scene, 1);
+        const f32 mass = massOf(scene, entity);
+        world.destroy(entity);
+        return mass;
+    };
+    CHECK(massWith({.size = {1.0F, 2.0F}}, {3.0F, 0.5F}) == Approx(3.0F));
+    CHECK(massWith({.size = {1.0F, 2.0F}}, {-3.0F, 0.5F}) == Approx(3.0F)); // a mirrored sprite
+    // A turned box becomes a parallelogram, with the same change of area.
+    CHECK(massWith({.size = {1.0F, 2.0F}, .angle = 0.4F}, {3.0F, 0.5F}) == Approx(3.0F));
+    CHECK(massWith({.shape = ColliderShape::Circle}, {2.0F, 1.0F}) == Approx(kPi));
+    // Lying, upright and round: a rectangle and the circle of its ends.
+    CHECK(massWith({.shape = ColliderShape::Capsule, .size = {3.0F, 1.0F}}, {1.0F, 1.0F}) ==
+          Approx(2.0F + (kPi * 0.25F)));
+    CHECK(massWith({.shape = ColliderShape::Capsule, .size = {1.0F, 1.0F}}, {1.0F, 3.0F}) ==
+          Approx(2.0F + (kPi * 0.25F)));
+    CHECK(massWith({.shape = ColliderShape::Capsule}, {1.0F, 1.0F}) == Approx(kPi * 0.25F));
+    CHECK(massWith({.shape = ColliderShape::Polygon, .points = {{0.0F, 0.0F}, {2.0F, 0.0F}, {0.0F, 2.0F}}},
+                   {2.0F, -1.0F}) == Approx(4.0F));
+
+    // Growing on the ground.
+    static_cast<void>(addGround(scene));
+    const ecs::Entity crate = addCrate(scene, {0.0F, 0.5F});
+    run(scene, 60);
+    world.get<Transform>(crate).setScale2D(Vec2{2.0F});
+    run(scene, 240);
+    CHECK(positionOf(scene, crate).y == Approx(1.0F).margin(0.02));
+    CHECK(massOf(scene, crate) == Approx(4.0F));
+}
+
+TEST_CASE("Physics: chains are ground, mirrored too, and no shape of a dynamic body", "[scene][physics]") {
+    Scene scene("level");
+    const ecs::Entity ground = spawnAt(scene, {0.0F, 0.0F});
+    scene.add<Collider2D>(ground,
+                          Collider2D{.shape = ColliderShape::Chain,
+                                     .points = {{10.0F, 0.0F}, {3.0F, 0.0F}, {-3.0F, 0.0F}, {-10.0F, 0.0F}}});
+    scene.world().get<Transform>(ground).scale.x = -1.0F;
+    const ecs::Entity ball = addCrate(scene, {0.0F, 2.0F}, {}, Collider2D{.shape = ColliderShape::Circle});
+    const ecs::Entity bad =
+        addCrate(scene, {5.0F, 2.0F}, {.gravityScale = 0.0F},
+                 Collider2D{.shape = ColliderShape::Chain, .points = {{1.0F, 0.0F}, {0.0F, 0.0F}}});
+    run(scene, 180);
+    CHECK(positionOf(scene, ball).y == Approx(0.5F).margin(0.02));
+    CHECK_FALSE(bodiesOf(scene).body(bad).isNull());
+    CHECK(positionOf(scene, bad) == Vec2{5.0F, 2.0F});
+}
+
+TEST_CASE("Physics: a body under a parent moves in the world", "[scene][physics]") {
+    Scene scene("level");
+    static_cast<void>(addGround(scene));
+    Transform placed{.position = {4.0F, 6.0F, 0.0F}};
+    placed.setRotation2D(kPi / 2.0F);
+    SECTION("turned and scaled") {
+        placed.setScale2D(Vec2{2.0F});
+    }
+    SECTION("mirrored") {
+        placed.setScale2D({-2.0F, 2.0F});
+    }
+    const ecs::Entity room = scene.spawn();
+    scene.add<Transform>(room, placed);
+    const ecs::Entity crate = addChild(scene, room, Transform{.position = {-1.0F, 0.5F, 0.0F}});
+    scene.add<RigidBody2D>(crate, RigidBody2D{.linearVelocity = {1.0F, 0.0F}, .angularVelocity = 0.5F});
+    scene.add<Collider2D>(crate, Collider2D{.size = Vec2{0.5F}, .friction = 0.0F});
+    updateGlobalTransforms(scene.world());
+    const Vec2 start = worldPositionOf(scene, crate);
+
+    run(scene, 30);
+    const physics::World2D& solver = *bodiesOf(scene).world();
+    const physics::BodyHandle body = bodiesOf(scene).body(crate);
+    const Vec2 middle = worldPositionOf(scene, crate);
+    CHECK(middle.x == Approx(start.x + 0.5F).margin(0.01));
+    CHECK(middle.y < start.y - 1.0F);
+    CHECK(solver.position(body).x == Approx(middle.x).margin(1e-4));
+    CHECK(solver.position(body).y == Approx(middle.y).margin(1e-4));
+    CHECK(solver.rotation(body).angle() ==
+          Approx((placed.scale.x < 0.0F ? -kPi / 2.0F : kPi / 2.0F) + 0.25F).margin(0.01));
+    CHECK(massOf(scene, crate) == Approx(1.0F)); // half a meter, twice as large
+
+    // The parent takes it along.
+    scene.world().get<Transform>(room).position.x += 3.0F;
+    scene.world().get<RigidBody2D>(crate).linearVelocity = Vec2{0.0F};
+    run(scene, 1);
+    CHECK(worldPositionOf(scene, crate).x == Approx(middle.x + 3.0F).margin(0.01));
+}
+
+TEST_CASE("Physics: a body under a body is written after it", "[scene][physics]") {
+    Scene scene("level");
+    const ecs::Entity ship = addCrate(
+        scene, {0.0F, 0.0F}, {.linearVelocity = {3.0F, 0.0F}, .angularVelocity = 1.0F, .gravityScale = 0.0F});
+    const ecs::Entity drone = addChild(scene, ship, Transform{.position = {0.0F, 5.0F, 0.0F}});
+    scene.add<RigidBody2D>(drone, RigidBody2D{.linearVelocity = {0.0F, 1.0F}, .gravityScale = 0.0F});
+    scene.add<Collider2D>(drone);
+    run(scene, 60);
+    CHECK(worldPositionOf(scene, ship).x == Approx(3.0F).margin(0.01));
+    CHECK(worldPositionOf(scene, drone).x == Approx(0.0F).margin(0.01)); // on its own way
+    CHECK(worldPositionOf(scene, drone).y == Approx(6.0F).margin(0.01));
+}
+
+TEST_CASE("Physics: forces go through the resource", "[scene][physics]") {
+    Scene scene("level");
+    const ecs::Entity crate = addCrate(scene, {0.0F, 0.0F}, {.gravityScale = 0.0F});
+    CHECK(bodiesOf(scene).body(crate).isNull());
+    run(scene, 1);
+    PhysicsWorld2D& bodies = bodiesOf(scene);
+    bodies.world()->applyImpulse(bodies.body(crate), {2.0F, 0.0F});
+    run(scene, 60);
+    CHECK(scene.world().get<RigidBody2D>(crate).linearVelocity.x == Approx(2.0F));
+    CHECK(positionOf(scene, crate).x == Approx(2.0F).margin(0.01));
+}
+
+TEST_CASE("Physics: a reset scene starts without bodies and keeps its gravity", "[scene][physics]") {
+    Scene scene("level");
+    bodiesOf(scene).setGravity({0.0F, -1.0F});
+    static_cast<void>(addCrate(scene, {0.0F, 5.0F}));
+    run(scene, 10);
+    REQUIRE(bodiesOf(scene).world() != nullptr);
+    scene.reset();
+    CHECK(bodiesOf(scene).world() == nullptr);
+    CHECK(bodiesOf(scene).gravity() == Vec2{0.0F, -1.0F});
+    const ecs::Entity crate = addCrate(scene, {0.0F, 5.0F});
+    run(scene, 60);
+    CHECK(positionOf(scene, crate).y == Approx(4.5F).margin(0.02));
+}
+
+TEST_CASE("Physics: the same scene repeats on any number of workers", "[scene][physics][determinism]") {
+    // Enough bodies for the solver to split its work, half of them under a parent.
+    const auto play = [](JobSystem* jobs, bool dropJobs) {
+        Scene scene("pit");
+        scene.systems().setJobSystem(jobs);
+        static_cast<void>(addGround(scene));
+        const ecs::Entity room = spawnAt(scene, {0.5F, 0.25F});
+        for (u32 index = 0; index < 400; ++index) {
+            const u32 column = index % 20;
+            const u32 row = index / 20;
+            const Vec2 at{(static_cast<f32>(column) * 1.1F) - 11.0F, 1.0F + (static_cast<f32>(row) * 1.1F)};
+            const ecs::Entity body =
+                addCrate(scene, at, {.angularVelocity = static_cast<f32>(index % 7) * 0.3F},
+                         {.shape = index % 3 == 0 ? ColliderShape::Circle : ColliderShape::Box});
+            if (index % 2 == 0) {
+                setParent(scene.world(), body, room);
+            }
+        }
+        const StateHasher hasher = StateHasher::builtIn();
+        std::vector<u64> hashes;
+        for (u32 frame = 0; frame < 60; ++frame) {
+            if (dropJobs && frame == 30) {
+                scene.systems().setJobSystem(nullptr);
+            }
+            run(scene, 1);
+            hasher.hash(scene.world(), hashes);
+        }
+        return hashes;
+    };
+    const std::vector<u64> alone = play(nullptr, false);
+    JobSystem jobs(JobSystemConfig{.workerThreads = 3});
+    CHECK(play(&jobs, false) == alone);
+    // A world is made again when the job system goes; the bodies go on from where they are.
+    CHECK(play(&jobs, true).size() == alone.size());
+}

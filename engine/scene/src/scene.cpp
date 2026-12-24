@@ -13,6 +13,7 @@
 #include <teserra/scene/captions.hpp>
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/lights.hpp>
+#include <teserra/scene/physics.hpp>
 #include <teserra/scene/scene_fade.hpp>
 #include <teserra/scene/scene_manager.hpp>
 #include <teserra/scene/state_machine.hpp>
@@ -75,6 +76,14 @@ Scene::Scene(std::string name)
         .writes<GlobalTransform>()
         .writes<Children>()
         .writesResource<TransformHierarchyScratch>();
+    m_world.insertResource<PhysicsWorld2D>();
+    m_schedule.add(ecs::Phase::FixedUpdate, std::string(kPhysicsSystemName), physicsSystem)
+        .writes<Transform>()
+        .writes<RigidBody2D>()
+        .reads<Collider2D>()
+        .reads<Parent>()
+        .readsResource<Time>()
+        .writesResource<PhysicsWorld2D>();
     ecs::addEvents<TweenFinished>(m_world);
     ecs::addEvents<TimerFinished>(m_world);
     ecs::addEvents<StateChanged>(m_world);
@@ -572,6 +581,7 @@ void Scene::reset() {
     m_world.destroyAll();
     m_world.resource<Time>() = Time{};
     m_world.resource<CollisionState>() = CollisionState{};
+    m_world.resource<PhysicsWorld2D>().clear();
     m_world.resource<UiPointer>() = UiPointer{};
     // Each update moves the current events to the previous ones and drops the previous ones: after two,
     // none are left.

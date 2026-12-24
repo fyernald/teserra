@@ -76,14 +76,14 @@ TEST_CASE("StateHash: FNV-1a over little-endian bytes, and floats by value", "[s
 TEST_CASE("StateHasher: the built-in hashes cover Transform and Random, the same for the same state",
           "[scene][state_hash]") {
     const StateHasher hasher = StateHasher::builtIn();
-    CHECK(hasher.names() == std::vector<std::string>{"Transform", "Random"});
+    CHECK(hasher.names() == std::vector<std::string>{"Transform", "Random", "RigidBody2D"});
 
     Scene first{"first"};
     Scene second{"second"};
     populate(first);
     populate(second);
     const std::vector<u64> start = hashes(hasher, first);
-    REQUIRE(start.size() == 2);
+    REQUIRE(start.size() == 3);
     CHECK(hashes(hasher, second) == start);
     CHECK_FALSE(firstDifference(start, hashes(hasher, second)).has_value());
 
@@ -112,27 +112,28 @@ TEST_CASE("StateHasher: a game's components and resources, in the order they wer
     });
     hasher.addResource<Health>("Boss health",
                                [](StateHash& hash, const Health& health) { hash.add(health.points); });
-    CHECK(hasher.size() == 4);
-    CHECK(hasher.names() == std::vector<std::string>{"Transform", "Random", "Health", "Boss health"});
+    CHECK(hasher.size() == 5);
+    CHECK(hasher.names() ==
+          std::vector<std::string>{"Transform", "Random", "RigidBody2D", "Health", "Boss health"});
 
     Scene scene{"game"};
     populate(scene);
     const std::vector<u64> without = hashes(hasher, scene);
-    CHECK(without[3] == StateHash{}.value()); // no such resource: nothing was added
+    CHECK(without[4] == StateHash{}.value()); // no such resource: nothing was added
 
     scene.world().insertResource<Health>(Health{.points = 99});
     const std::vector<u64> with = hashes(hasher, scene);
-    CHECK(firstDifference(without, with) == 3U);
+    CHECK(firstDifference(without, with) == 4U);
 
     ecs::Entity hurt;
     scene.world().forEachEntity([&](ecs::Entity entity) { hurt = entity; });
     scene.world().get<Health>(hurt).points -= 1;
-    CHECK(firstDifference(with, hashes(hasher, scene)) == 2U);
+    CHECK(firstDifference(with, hashes(hasher, scene)) == 3U);
 
     // Appended to what is there.
     std::vector<u64> appended{7U};
     hasher.hash(scene.world(), appended);
-    CHECK(appended.size() == 5);
+    CHECK(appended.size() == 6);
 }
 
 TEST_CASE("firstDifference: lists of different lengths are not compared", "[scene][state_hash]") {

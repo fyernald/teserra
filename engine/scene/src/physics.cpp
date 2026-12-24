@@ -1,0 +1,561 @@
+#include <teserra/scene/physics.hpp>
+
+#include <teserra/core/assert.hpp>
+#include <teserra/core/log.hpp>
+#include <teserra/core/profile.hpp>
+#include <teserra/ecs/component_pool.hpp>
+#include <teserra/scene/hierarchy.hpp>
+#include <teserra/scene/time.hpp>
+#include <teserra/scene/transform.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <memory>
+#include <optional>
+#include <utility>
+
+namespace teserra::scene {
+
+using physics::BodyHandle;
+using physics::BodySettings;
+using physics::BodyType;
+using physics::Rotation;
+using physics::ShapeHandle;
+
+namespace {
+
+// ---- placements in the plane -----------------------------------------------------------------------------
+
+// What a matrix does in the XY plane: the images of the axes and of the origin.
+struct Placement {
+    Vec2 x{1.0F, 0.0F};
+    Vec2 y{0.0F, 1.0F};
+    Vec2 origin{0.0F};
+
+    friend bool operator==(const Placement&, const Placement&) = default;
+};
+
+Vec2 turn(const Placement& by, Vec2 v) noexcept {
+    return by.x * v.x + by.y * v.y;
+}
+
+Vec2 place(const Placement& by, Vec2 point) noexcept {
+    return by.origin + turn(by, point);
+}
+
+Placement operator*(const Placement& outer, const Placement& inner) noexcept {
+    return {.x = turn(outer, inner.x), .y = turn(outer, inner.y), .origin = place(outer, inner.origin)};
+}
+
+f32 determinant(const Placement& p) noexcept {
+    return (p.x.x * p.y.y) - (p.x.y * p.y.x);
+}
+
+f32 lengthOf(Vec2 v) noexcept {
+    return std::sqrt((v.x * v.x) + (v.y * v.y));
+}
+
+// The rotation that points +X along `v`; none for a zero one.
+Rotation toward(Vec2 v) noexcept {
+    const f32 length = lengthOf(v);
+    return length > 0.0F ? Rotation{.cos = v.x / length, .sin = v.y / length} : Rotation{};
+}
+
+Rotation inverse(Rotation r) noexcept {
+    return {.cos = r.cos, .sin = -r.sin};
+}
+
+Rotation operator*(Rotation a, Rotation b) noexcept {
+    return toward({(a.cos * b.cos) - (a.sin * b.sin), (a.sin * b.cos) + (a.cos * b.sin)});
+}
+
+Placement turned(Rotation r, Vec2 origin = Vec2{0.0F}) noexcept {
+    return {.x = {r.cos, r.sin}, .y = {-r.sin, r.cos}, .origin = origin};
+}
+
+Placement scaled(const Vec3& scale) noexcept {
+    return {.x = {scale.x, 0.0F}, .y = {0.0F, scale.y}};
+}
+
+// The turn around Z of a quaternion, without the angle: std::atan2 and std::sin differ between platforms.
+Rotation rotationOf(const Quat& q) noexcept {
+    return toward({1.0F - (2.0F * ((q.y * q.y) + (q.z * q.z))), 2.0F * ((q.w * q.z) + (q.x * q.y))});
+}
+
+// The quaternion around Z of a rotation, by the half-angle formulas; the larger part comes from the root.
+Quat quaternionOf(Rotation r) noexcept {
+    if (r.cos >= 0.0F) {
+        const f32 w = std::sqrt((1.0F + r.cos) * 0.5F);
+        return {w, 0.0F, 0.0F, r.sin / (2.0F * w)};
+    }
+    const f32 z = std::copysign(std::sqrt((1.0F - r.cos) * 0.5F), r.sin);
+    return {r.sin / (2.0F * z), 0.0F, 0.0F, z};
+}
+
+Placement placementOf(const Transform& transform) noexcept {
+    return turned(rotationOf(transform.rotation), transform.position2D()) * scaled(transform.scale);
+}
+
+// Equal but for the rounding that a turning parent brings into it.
+bool nearlyEqual(const Placement& a, const Placement& b) noexcept {
+    const auto near = [](f32 x, f32 y) {
+        return std::abs(x - y) <= 1e-5F * std::max({1.0F, std::abs(x), std::abs(y)});
+    };
+    return near(a.x.x, b.x.x) && near(a.x.y, b.x.y) && near(a.y.x, b.y.x) && near(a.y.y, b.y.y) &&
+           near(a.origin.x, b.origin.x) && near(a.origin.y, b.origin.y);
+}
+
+// ---- shapes ----------------------------------------------------------------------------------------------
+
+// The solver's shape of `collider` on an entity that is at `entity` in the space of the body.
+physics::Shape shapeOf(const Collider2D& collider, const Placement& entity) {
+    const Placement at = entity * turned(Rotation::fromAngle(collider.angle), collider.offset);
+    const f32 scaleX = lengthOf(at.x);
+    const f32 scaleY = lengthOf(at.y);
+    const Vec2 size{collider.size.x * scaleX, collider.size.y * scaleY};
+    switch (collider.shape) {
+        case ColliderShape::Box: {
+            // A scaled parent turns the box of a turned child into a parallelogram.
+            if (std::abs((at.x.x * at.y.x) + (at.x.y * at.y.y)) > 1e-4F * scaleX * scaleY) {
+                const Vec2 half = collider.size * 0.5F;
+                return physics::Polygon{.points = {place(at, -half), place(at, {half.x, -half.y}),
+                                                   place(at, half), place(at, {-half.x, half.y})}};
+            }
+            return physics::Box{.size = size, .center = at.origin, .angle = toward(at.x).angle()};
+        }
+        case ColliderShape::Circle:
+            return physics::Circle{.center = at.origin, .radius = std::max(size.x, size.y) * 0.5F};
+        case ColliderShape::Capsule: {
+            const bool upright = size.y >= size.x;
+            const Rotation along = toward(upright ? at.y : at.x);
+            const Vec2 end = Vec2{along.cos, along.sin} * (std::abs(size.y - size.x) * 0.5F);
+            return physics::Capsule{
+                .a = at.origin - end, .b = at.origin + end, .radius = std::min(size.x, size.y) * 0.5F};
+        }
+        case ColliderShape::Polygon:
+        case ColliderShape::Chain:
+            break;
+    }
+    std::vector<Vec2> points;
+    points.reserve(collider.points.size());
+    for (const Vec2 point : collider.points) {
+        points.push_back(place(at, point));
+    }
+    if (collider.shape == ColliderShape::Polygon) {
+        return physics::Polygon{.points = std::move(points)};
+    }
+    if (determinant(at) < 0.0F) {
+        std::ranges::reverse(points); // mirrored: the solid side stays the same one
+    }
+    return physics::Chain{.points = std::move(points), .closed = collider.closed};
+}
+
+physics::ShapeDef materialOf(const Collider2D& collider) noexcept {
+    return {.density = collider.density,
+            .friction = collider.friction,
+            .restitution = collider.restitution,
+            .layer = collider.layer,
+            .mask = collider.mask};
+}
+
+BodySettings settingsOf(const RigidBody2D* rigid) noexcept {
+    if (rigid == nullptr) {
+        return {.type = BodyType::Static};
+    }
+    return {.type = rigid->type,
+            .linearDamping = std::max(rigid->linearDamping, 0.0F),
+            .angularDamping = std::max(rigid->angularDamping, 0.0F),
+            .gravityScale = rigid->gravityScale,
+            .fixedRotation = rigid->fixedRotation,
+            .bullet = rigid->bullet,
+            .canSleep = rigid->canSleep};
+}
+
+u64 toUser(ecs::Entity entity) noexcept {
+    return (u64{entity.generation()} << 32U) | entity.index();
+}
+
+ecs::Entity toEntity(u64 user) noexcept {
+    return {static_cast<u32>(user), static_cast<u32>(user >> 32U)};
+}
+
+// ---- what the system knows of an entity ------------------------------------------------------------------
+
+// The world has no list of what changed, so each step compares the components with these copies.
+
+struct BodyRecord {
+    BodyHandle body;
+    BodySettings settings;
+    // As the system last saw or wrote them.
+    Transform transform;
+    Placement parent;
+    Vec2 linearVelocity{0.0F};
+    f32 angularVelocity = 0.0F;
+    // The entity in the space of its body: its scale, as the solver's bodies have none.
+    Placement scale;
+    u64 seen = 0; // the last step that found the components
+};
+
+struct ShapeRecord {
+    BodyHandle body;
+    ShapeHandle shape; // null when the collider makes none
+    Collider2D collider;
+    Placement placement;
+    u64 seen = 0;
+};
+
+// Whether a game moved, turned or scaled the entity since `seen`; Z only orders the drawing.
+bool sameInPlane(const Transform& a, const Transform& b) noexcept {
+    return a.position2D() == b.position2D() && a.rotation == b.rotation && a.scale2D() == b.scale2D();
+}
+
+} // namespace
+
+// ---- the resource ----------------------------------------------------------------------------------------
+
+struct PhysicsWorld2D::State {
+    Vec2 gravity{0.0F, -9.81F};
+    std::unique_ptr<physics::World2D> world; // null until there is something to simulate
+    JobSystem* jobs = nullptr;               // that `world` was made with
+    bool failed = false;                     // the solver has no room for another world
+    ecs::ComponentPool<BodyRecord> bodies;
+    ecs::ComponentPool<ShapeRecord> shapes;
+    u64 step = 0;
+
+    // A body that moved and has a parent, written after the bodies above it.
+    struct ChildMove {
+        u32 depth = 0;
+        usize move = 0;
+    };
+    std::vector<ChildMove> childMoves;
+
+    void clear();
+    void syncBody(ecs::SystemContext& context, ecs::Entity entity, const Transform& transform,
+                  const RigidBody2D* rigid);
+    void syncShape(ecs::SystemContext& context, ecs::Entity entity, const Collider2D& collider);
+    // Removes the bodies and shapes of the entities for which `gone(entity, seen)` is true.
+    template <typename Predicate>
+    void removeIf(Predicate&& gone);
+    void sync(ecs::SystemContext& context);
+    void writeMove(ecs::SystemContext& context, const physics::BodyMove& move, const Placement* parent);
+    void writeMoves(ecs::SystemContext& context);
+};
+
+namespace {
+
+// Where the parent of `entity` is in the world, from the Transforms: the GlobalTransforms are those of the
+// last frame. Nothing when an ancestor is gone: the transform system destroys the entity this frame.
+std::optional<Placement> parentPlacement(ecs::SystemContext& context, ecs::Entity entity) {
+    Placement result;
+    const Parent* link = context.tryGet<const Parent>(entity);
+    for (u32 depth = 0; link != nullptr && depth < kMaxHierarchyDepth; ++depth) {
+        if (!context.isAlive(link->entity)) {
+            return std::nullopt;
+        }
+        if (const Transform* transform = context.tryGet<const Transform>(link->entity)) {
+            result = placementOf(*transform) * result;
+        }
+        link = context.tryGet<const Parent>(link->entity);
+    }
+    return result;
+}
+
+u32 depthOf(ecs::SystemContext& context, ecs::Entity entity) {
+    u32 depth = 0;
+    const Parent* link = context.tryGet<const Parent>(entity);
+    while (link != nullptr && depth < kMaxHierarchyDepth) {
+        ++depth;
+        link = context.tryGet<const Parent>(link->entity);
+    }
+    return depth;
+}
+
+// A mirrored parent turns its children the other way round.
+Rotation throughParent(const Placement& parent, Rotation local) noexcept {
+    return toward(parent.x) * (determinant(parent) < 0.0F ? inverse(local) : local);
+}
+
+} // namespace
+
+void PhysicsWorld2D::State::clear() {
+    for (usize index = shapes.size(); index-- > 0;) {
+        shapes.remove(shapes.entities()[index]);
+    }
+    for (usize index = bodies.size(); index-- > 0;) {
+        bodies.remove(bodies.entities()[index]);
+    }
+    world.reset();
+    failed = false;
+}
+
+void PhysicsWorld2D::State::syncBody(ecs::SystemContext& context, ecs::Entity entity,
+                                     const Transform& transform, const RigidBody2D* rigid) {
+    const std::optional<Placement> above = parentPlacement(context, entity);
+    if (!above) {
+        return;
+    }
+    const Placement& parent = *above;
+    const BodySettings settings = settingsOf(rigid);
+    const Vec2 linearVelocity = rigid != nullptr ? rigid->linearVelocity : Vec2{0.0F};
+    const f32 angularVelocity = rigid != nullptr ? rigid->angularVelocity : 0.0F;
+
+    BodyRecord* record = bodies.tryGet(entity);
+    if (record != nullptr && record->settings.type != settings.type) {
+        // Another kind of body takes other shapes: syncShape() makes them again on the new one.
+        world->destroyBody(record->body);
+        record->body = {};
+    }
+    const bool isNew = record == nullptr || record->body.isNull();
+    if (record == nullptr) {
+        record = &bodies.add(entity);
+    }
+    const bool moved = isNew || record->parent != parent || !sameInPlane(record->transform, transform);
+    if (moved) {
+        const Vec2 position = place(parent, transform.position2D());
+        const Rotation rotation = throughParent(parent, rotationOf(transform.rotation));
+        const bool inPlace = parent == Placement{};
+        record->scale =
+            inPlace ? scaled(transform.scale) : turned(inverse(rotation)) * parent * placementOf(transform);
+        record->scale.origin = Vec2{0.0F};
+        if (isNew) {
+            record->body = world->createBody({.settings = settings,
+                                              .position = position,
+                                              .rotation = rotation,
+                                              .linearVelocity = linearVelocity,
+                                              .angularVelocity = angularVelocity,
+                                              .user = toUser(entity)});
+        } else {
+            world->setTransform(record->body, position, rotation);
+        }
+        record->transform = transform;
+        record->parent = parent;
+    }
+    if (!isNew) {
+        if (record->settings != settings) {
+            world->setSettings(record->body, settings);
+        }
+        if (record->linearVelocity != linearVelocity) {
+            world->setLinearVelocity(record->body, linearVelocity);
+        }
+        if (record->angularVelocity != angularVelocity) {
+            world->setAngularVelocity(record->body, angularVelocity);
+        }
+    }
+    record->settings = settings;
+    record->linearVelocity = linearVelocity;
+    record->angularVelocity = angularVelocity;
+    record->seen = step;
+}
+
+void PhysicsWorld2D::State::syncShape(ecs::SystemContext& context, ecs::Entity entity,
+                                      const Collider2D& collider) {
+    // Up to the entity whose body it belongs to, with the way there as its place on the body.
+    Placement placement;
+    const BodyRecord* owner = nullptr;
+    ecs::Entity at = entity;
+    for (u32 depth = 0; depth < kMaxHierarchyDepth; ++depth) {
+        if (context.has<RigidBody2D>(at)) {
+            owner = bodies.tryGet(at);
+            if (owner == nullptr || owner->seen != step) {
+                return; // the body is disabled, and its shapes with it
+            }
+            break;
+        }
+        const Parent* link = context.tryGet<const Parent>(at);
+        if (link == nullptr) {
+            break;
+        }
+        if (const Transform* transform = context.tryGet<const Transform>(at)) {
+            placement = placementOf(*transform) * placement;
+        }
+        at = link->entity;
+    }
+    if (owner == nullptr) {
+        syncBody(context, entity, *context.tryGet<const Transform>(entity), nullptr);
+        owner = bodies.tryGet(entity);
+        if (owner == nullptr || owner->seen != step) {
+            return; // an ancestor is gone
+        }
+        placement = {};
+    }
+    placement = owner->scale * placement;
+
+    ShapeRecord* record = shapes.tryGet(entity);
+    if (record != nullptr && record->body == owner->body && record->collider == collider &&
+        nearlyEqual(record->placement, placement)) {
+        record->seen = step;
+        return;
+    }
+    if (record == nullptr) {
+        record = &shapes.add(entity);
+    } else if (world->contains(record->shape)) {
+        world->removeShape(record->shape);
+    }
+    *record = {.body = owner->body, .shape = {}, .collider = collider, .placement = placement, .seen = step};
+    const Result<ShapeHandle> shape =
+        world->addShape(owner->body, shapeOf(collider, placement), materialOf(collider));
+    if (shape) {
+        record->shape = *shape;
+    } else {
+        // Once: the record keeps it from being tried again until something changes.
+        TESERRA_LOG_WARN(LogCategory::Scene, "The Collider2D of entity {} has no shape: {}", entity,
+                         shape.error());
+    }
+}
+
+template <typename Predicate>
+void PhysicsWorld2D::State::removeIf(Predicate&& gone) {
+    for (usize index = shapes.size(); index-- > 0;) {
+        const ecs::Entity entity = shapes.entities()[index];
+        const ShapeRecord& record = shapes.components()[index];
+        if (gone(entity, record.seen)) {
+            if (world->contains(record.shape)) {
+                world->removeShape(record.shape);
+            }
+            shapes.remove(entity);
+        }
+    }
+    for (usize index = bodies.size(); index-- > 0;) {
+        const ecs::Entity entity = bodies.entities()[index];
+        const BodyRecord& record = bodies.components()[index];
+        if (gone(entity, record.seen)) {
+            world->destroyBody(record.body);
+            bodies.remove(entity);
+        }
+    }
+}
+
+void PhysicsWorld2D::State::sync(ecs::SystemContext& context) {
+    TESERRA_PROFILE_SCOPE("Physics sync");
+    ++step;
+    // First, as a new entity may have the index of one that is gone.
+    removeIf([&](ecs::Entity entity, u64 /*seen*/) { return !context.isAlive(entity); });
+    for (const auto& [entity, transform, rigid] : context.view<const Transform, const RigidBody2D>()) {
+        syncBody(context, entity, transform, &rigid);
+    }
+    for (const auto& [entity, transform, collider] : context.view<const Transform, const Collider2D>()) {
+        syncShape(context, entity, collider);
+    }
+    // Then what is disabled or lost its components.
+    removeIf([&](ecs::Entity /*entity*/, u64 seen) { return seen != step; });
+}
+
+void PhysicsWorld2D::State::writeMove(ecs::SystemContext& context, const physics::BodyMove& move,
+                                      const Placement* parent) {
+    const ecs::Entity entity = toEntity(move.user);
+    BodyRecord& record = bodies.get(entity);
+    Vec2 position = move.position;
+    Rotation rotation = move.rotation;
+    if (parent != nullptr) {
+        const f32 area = determinant(*parent);
+        if (area == 0.0F) {
+            return; // a parent scaled to nothing: there is no place under it
+        }
+        const Vec2 from = position - parent->origin;
+        position = Vec2{(from.x * parent->y.y) - (from.y * parent->y.x),
+                        (from.y * parent->x.x) - (from.x * parent->x.y)} /
+                   area;
+        rotation = inverse(toward(parent->x)) * rotation;
+        rotation = area < 0.0F ? inverse(rotation) : rotation;
+        record.parent = *parent;
+    }
+    Transform& transform = *context.tryGet<Transform>(entity);
+    transform.setPosition2D(position);
+    transform.rotation = quaternionOf(rotation);
+    record.transform = transform;
+    if (RigidBody2D* rigid = context.tryGet<RigidBody2D>(entity)) {
+        rigid->linearVelocity = world->linearVelocity(record.body);
+        rigid->angularVelocity = world->angularVelocity(record.body);
+        record.linearVelocity = rigid->linearVelocity;
+        record.angularVelocity = rigid->angularVelocity;
+    }
+}
+
+void PhysicsWorld2D::State::writeMoves(ecs::SystemContext& context) {
+    TESERRA_PROFILE_SCOPE("Physics write back");
+    const std::span<const physics::BodyMove> moves = world->moves();
+    childMoves.clear();
+    for (usize index = 0; index < moves.size(); ++index) {
+        if (const u32 depth = depthOf(context, toEntity(moves[index].user)); depth > 0) {
+            childMoves.push_back({.depth = depth, .move = index});
+        } else {
+            writeMove(context, moves[index], nullptr);
+        }
+    }
+    // A body under another one is written once that one is where it goes.
+    std::ranges::stable_sort(childMoves, {}, &ChildMove::depth);
+    for (const ChildMove& child : childMoves) {
+        const physics::BodyMove& move = moves[child.move];
+        if (const std::optional<Placement> parent = parentPlacement(context, toEntity(move.user))) {
+            writeMove(context, move, &*parent);
+        }
+    }
+}
+
+PhysicsWorld2D::PhysicsWorld2D()
+    : m_state(std::make_unique<State>()) {
+}
+
+PhysicsWorld2D::~PhysicsWorld2D() = default;
+PhysicsWorld2D::PhysicsWorld2D(PhysicsWorld2D&& other) noexcept = default;
+PhysicsWorld2D& PhysicsWorld2D::operator=(PhysicsWorld2D&& other) noexcept = default;
+
+Vec2 PhysicsWorld2D::gravity() const noexcept {
+    return m_state->gravity;
+}
+
+void PhysicsWorld2D::setGravity(Vec2 gravity) noexcept {
+    if (m_state->world && m_state->gravity != gravity) {
+        m_state->world->setGravity(gravity);
+        for (const BodyRecord& record : m_state->bodies.components()) {
+            m_state->world->setAwake(record.body, true);
+        }
+    }
+    m_state->gravity = gravity;
+}
+
+physics::World2D* PhysicsWorld2D::world() noexcept {
+    return m_state->world.get();
+}
+
+BodyHandle PhysicsWorld2D::body(ecs::Entity entity) const noexcept {
+    const BodyRecord* record = std::as_const(m_state->bodies).tryGet(entity);
+    return record != nullptr ? record->body : BodyHandle{};
+}
+
+void PhysicsWorld2D::clear() {
+    m_state->clear();
+}
+
+// ---- the system ------------------------------------------------------------------------------------------
+
+void physicsSystem(ecs::SystemContext& context) {
+    PhysicsWorld2D::State& state = *context.resource<PhysicsWorld2D>().m_state;
+    if (state.world && state.jobs != context.jobs()) {
+        state.clear(); // the solver's world keeps the job system it was made with, which may be gone
+    }
+    if (!state.world) {
+        const auto rigid = context.view<const RigidBody2D>();
+        const auto colliders = context.view<const Collider2D>();
+        if (state.failed || (rigid.begin() == rigid.end() && colliders.begin() == colliders.end())) {
+            return;
+        }
+        Result<physics::World2D> world =
+            physics::World2D::create({.gravity = state.gravity, .jobs = context.jobs()});
+        if (!world) {
+            TESERRA_LOG_ERROR(LogCategory::Scene, "The scene has no physics: {}", world.error());
+            state.failed = true;
+            return;
+        }
+        state.world = std::make_unique<physics::World2D>(std::move(*world));
+        state.jobs = context.jobs();
+    }
+    state.sync(context);
+    if (state.bodies.size() == 0) {
+        return;
+    }
+    state.world->step(context.resource<const Time>().fixedStepSeconds());
+    state.writeMoves(context);
+}
+
+} // namespace teserra::scene

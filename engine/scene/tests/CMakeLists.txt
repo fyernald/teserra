@@ -5,7 +5,7 @@ endif()
 
 set(scene_assets_tests "")
 if(TARGET teserra_assets)
-    set(scene_assets_tests animator_file_test.cpp animator_test.cpp behavior_tree_file_test.cpp bone_attachment_test.cpp dialogue_test.cpp localization_test.cpp prefab_test.cpp property_animation_test.cpp skeleton_test.cpp state_machine_file_test.cpp terrain_wang_test.cpp scene_file_animation_test.cpp scene_file_test.cpp scene_file_skeleton_test.cpp)
+    set(scene_assets_tests animator_file_test.cpp animator_test.cpp behavior_tree_file_test.cpp bone_attachment_test.cpp dialogue_test.cpp localization_test.cpp prefab_test.cpp property_animation_test.cpp skeleton_test.cpp state_machine_file_test.cpp terrain_wang_test.cpp scene_file_animation_test.cpp scene_file_physics_test.cpp scene_file_test.cpp scene_file_skeleton_test.cpp)
 endif()
 
 set(scene_audio_tests "")
@@ -39,6 +39,7 @@ teserra_add_test(scene
         path_follower_test.cpp
         nav_mesh_path_queue_test.cpp
         path_queue_test.cpp
+        physics_test.cpp
         polygon_test.cpp
         time_test.cpp
         timers_test.cpp

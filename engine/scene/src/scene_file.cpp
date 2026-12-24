@@ -500,6 +500,7 @@ SceneSchema SceneSchema::builtIn() {
     schema.add<UiLayoutItem>();
     schema.add<UiScroll>();
     registerAnimationSceneComponents(schema);
+    registerPhysicsSceneComponents(schema);
 #if TESERRA_HAS_RENDERER
     registerRenderSceneComponents(schema);
 #endif
