@@ -426,9 +426,10 @@ TEST_CASE("App: a transition in the shape of a picture, and a fade while the pic
                             });
                             REQUIRE(picture.isLoaded());
                         }
-                        CHECK(running.transitionTo(level, {.seconds = 0.6F,
-                                                           .shape = scene::FadeShape::Picture,
-                                                           .picture = std::move(picture)}));
+                        const bool started = running.transitionTo(level, {.seconds = 0.6F,
+                                                                          .shape = scene::FadeShape::Picture,
+                                                                          .picture = std::move(picture)});
+                        CHECK(started);
                     }
                 }}));
     REQUIRE(fades.size() == 8);
