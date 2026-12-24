@@ -1,6 +1,7 @@
 // UI widgets (#432): button states and exactly one UiClicked per click or confirm, focus navigation over a
 // grid and a list, sliders by key and drag, progress bar trails, and nine-slice corners that keep their size.
-// A scrolling list (part of #592) follows the focus and is hovered only where it shows its buttons.
+// A scrolling list (part of #592) follows the focus, is hovered only where it shows its buttons, and the
+// mouse can drag its content.
 // Dropdowns (part of #592) open, pick and close with the mouse, the keyboard and the cancel input.
 // Modals (part of #592) keep the player inside a dialog or popup, close as asked and give the focus back.
 // Drag and drop (part of #592) with the mouse, the keyboard and the gamepad, a ghost, kinds and modals.
@@ -125,6 +126,66 @@ TEST_CASE("UI widgets: a click is a press and release on the same button, sent o
     CHECK(fixture.clicks.size() == 2);
     CHECK(fixture.stateOf(second) == UiButtonState::Disabled);
     CHECK(fixture.level.world().resource<UiPointer>().overUi == false);
+}
+
+TEST_CASE("UI widgets: a label takes the color of its button's state", "[scene][ui]") {
+    Fixture fixture;
+    ecs::World& world = fixture.level.world();
+    const UiTextStates colors{.normal = {.r = 0.8F, .g = 0.8F, .b = 0.8F, .a = 1.0F},
+                              .hovered = {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F},
+                              .pressed = {.r = 0.5F, .g = 0.5F, .b = 0.5F, .a = 1.0F},
+                              .focused = {.r = 1.0F, .g = 0.9F, .b = 0.0F, .a = 1.0F},
+                              .disabledColor = {.r = 0.3F, .g = 0.3F, .b = 0.3F, .a = 1.0F}};
+    const ecs::Entity button = fixture.button({100.0F, 100.0F});
+    // A label inside the button, and an icon inside the label: both follow the button.
+    const ecs::Entity label = fixture.level.spawn();
+    fixture.level.add<Text>(label, Text{.text = "Play"});
+    fixture.level.add<UiTextStates>(label, colors);
+    setParent(world, label, button);
+    const ecs::Entity deeper = fixture.level.spawn();
+    fixture.level.add<Text>(deeper, Text{.text = ">"});
+    fixture.level.add<UiTextStates>(deeper, colors);
+    setParent(world, deeper, label);
+    // A button with its text on itself.
+    const ecs::Entity own = fixture.button({300.0F, 100.0F});
+    fixture.level.add<Text>(own, Text{.text = "Quit"});
+    fixture.level.add<UiTextStates>(own, colors);
+    // A text with no button anywhere above keeps its color.
+    const Color loose{.r = 0.1F, .g = 0.2F, .b = 0.3F, .a = 1.0F};
+    const ecs::Entity alone = fixture.level.spawn();
+    fixture.level.add<Text>(alone, Text{.text = "Title", .color = loose});
+    fixture.level.add<UiTextStates>(alone, colors);
+    fixture.layout();
+
+    fixture.mouse({900.0F, 600.0F});
+    fixture.frame();
+    CHECK(world.get<Text>(label).color == colors.normal);
+    CHECK(world.get<Text>(deeper).color == colors.normal);
+    CHECK(world.get<Text>(own).color == colors.normal);
+    CHECK(world.get<Text>(alone).color == loose);
+
+    fixture.mouse({120.0F, 110.0F});
+    fixture.frame();
+    CHECK(world.get<Text>(label).color == colors.hovered);
+    CHECK(world.get<Text>(deeper).color == colors.hovered);
+    CHECK(world.get<Text>(own).color == colors.normal);
+
+    fixture.screen().mousePressed = true;
+    fixture.screen().mouseDown = true;
+    fixture.frame();
+    CHECK(world.get<Text>(label).color == colors.pressed);
+    fixture.screen().mouseDown = false;
+    fixture.screen().mouseReleased = true;
+    fixture.mouse({900.0F, 600.0F});
+    fixture.frame();
+    CHECK(world.get<Text>(label).color == colors.focused); // the hover left the focus on it
+
+    world.get<UiButton>(button).disabled = true;
+    world.get<UiButton>(own).disabled = true;
+    fixture.frame();
+    CHECK(world.get<Text>(label).color == colors.disabledColor);
+    CHECK(world.get<Text>(own).color == colors.disabledColor);
+    CHECK(world.get<Text>(alone).color == loose);
 }
 
 TEST_CASE("UI widgets: navigation reaches every button of a 3x3 grid and a list", "[scene][ui]") {
@@ -1523,4 +1584,105 @@ TEST_CASE(
     fixture.level.world().get<UiScrollBar>(fixture.track).hideWhenFits = true;
     fixture.frame();
     CHECK_FALSE(fixture.level.world().get<UiRect>(fixture.track).visible);
+}
+
+namespace {
+
+// A list 120 tall at (100, 100) whose content the mouse drags, with six buttons of 40: three show at a time.
+struct DragList {
+    explicit DragList(Fixture& fixture) {
+        list = fixture.level.spawn();
+        fixture.level.add<UiRect>(list, UiRect::anchored({0.0F, 0.0F}, {100.0F, 100.0F}, {200.0F, 120.0F}));
+        fixture.level.add<UiContainer>(list, UiContainer{.kind = UiLayoutKind::Vertical});
+        fixture.level.add<UiScroll>(list, UiScroll{.dragContent = true});
+        for (ecs::Entity& item : items) {
+            item = fixture.level.spawn();
+            fixture.level.add<UiRect>(item, UiRect{.size = {0.0F, 40.0F}});
+            fixture.level.add<UiButton>(item);
+            setParent(fixture.level.world(), item, list);
+        }
+    }
+
+    ecs::Entity list;
+    std::array<ecs::Entity, 6> items{};
+};
+
+} // namespace
+
+TEST_CASE("UI widgets: the mouse drags a list's content, and a drag clicks nothing", "[scene][ui][scroll]") {
+    Fixture fixture;
+    const DragList drag{fixture};
+    fixture.layout();
+    const UiScroll& scroll = fixture.level.world().get<UiScroll>(drag.list);
+
+    // A move shorter than the threshold is still a click.
+    press(fixture, {150.0F, 200.0F});
+    moveTo(fixture, {150.0F, 205.0F});
+    release(fixture);
+    fixture.layout();
+    CHECK(fixture.clicks == std::vector<ecs::Entity>{drag.items[0]});
+    CHECK(scroll.offset.y == 0.0F);
+
+    // Up by 50 moves the content up by 50; the button pressed is not pressed any more, nor hovered.
+    press(fixture, {150.0F, 200.0F});
+    moveTo(fixture, {150.0F, 250.0F});
+    CHECK(scroll.offset.y == Approx(50.0F));
+    CHECK(fixture.level.world().resource<UiScrollDrag>().dragging);
+    CHECK(fixture.level.world().resource<UiPointer>().overUi);
+    moveTo(fixture, {150.0F, 210.0F});
+    CHECK(scroll.offset.y == Approx(10.0F));
+    for (const ecs::Entity item : drag.items) {
+        CHECK(fixture.stateOf(item) != UiButtonState::Hovered);
+        CHECK(fixture.stateOf(item) != UiButtonState::Pressed);
+    }
+    moveTo(fixture, {150.0F, 500.0F});
+    CHECK(scroll.offset.y == Approx(120.0F)); // no further than the end
+    // Sideways does not move a list that only scrolls up and down.
+    moveTo(fixture, {400.0F, 500.0F});
+    CHECK(scroll.offset == Vec2{0.0F, 120.0F});
+    release(fixture);
+    fixture.layout();
+    CHECK(fixture.clicks.size() == 1);
+    CHECK_FALSE(fixture.level.world().resource<UiScrollDrag>().dragging);
+
+    // Down from the end brings the start back into view.
+    press(fixture, {150.0F, 110.0F});
+    moveTo(fixture, {150.0F, 60.0F});
+    CHECK(scroll.offset.y == Approx(70.0F));
+    release(fixture);
+    fixture.layout();
+    CHECK(fixture.clicks.size() == 1);
+
+    SECTION("a list without dragContent is not dragged") {
+        fixture.level.world().get<UiScroll>(drag.list).dragContent = false;
+        press(fixture, {150.0F, 200.0F});
+        moveTo(fixture, {150.0F, 120.0F});
+        CHECK(scroll.offset.y == Approx(70.0F));
+        release(fixture);
+        fixture.layout();
+    }
+}
+
+TEST_CASE("UI widgets: a slider or a draggable in a dragged list moves itself, not the content",
+          "[scene][ui][scroll]") {
+    Fixture fixture;
+    const DragList drag{fixture};
+    fixture.level.add<UiSlider>(drag.items[1]);
+    fixture.level.add<UiDraggable>(drag.items[2]);
+    fixture.layout();
+    const UiScroll& scroll = fixture.level.world().get<UiScroll>(drag.list);
+
+    press(fixture, {120.0F, 160.0F}); // the slider
+    moveTo(fixture, {280.0F, 200.0F});
+    CHECK(scroll.offset.y == 0.0F);
+    CHECK(fixture.level.world().get<UiSlider>(drag.items[1]).value == Approx(0.9F));
+    release(fixture);
+    fixture.layout();
+
+    press(fixture, {150.0F, 120.0F}); // the draggable
+    moveTo(fixture, {150.0F, 170.0F});
+    CHECK(scroll.offset.y == 0.0F);
+    CHECK(fixture.level.world().resource<UiDragState>().source == drag.items[2]);
+    release(fixture);
+    fixture.layout();
 }
