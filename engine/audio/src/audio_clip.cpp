@@ -115,9 +115,21 @@ bool AudioClipLoader::readsWholeFile(const assets::AssetImportSettings& settings
     return !settings.stream;
 }
 
+Result<assets::PreparedAsset> AudioClipLoader::prepare(const assets::AssetPrepareContext& context,
+                                                       std::span<const std::byte> bytes) const {
+    if (context.settings().stream) {
+        return assets::PreparedAsset{};
+    }
+    TESERRA_TRY_ASSIGN(AudioClip clip, decodeAudio(bytes, m_config));
+    return assets::PreparedAsset::make(std::move(clip));
+}
+
 Result<AudioClip> AudioClipLoader::load(assets::AssetLoadContext& context, std::span<const std::byte> bytes) {
     const assets::AssetImportSettings& settings = context.settings();
     Result<AudioClip> clip = [&]() -> Result<AudioClip> {
+        if (const auto* const decoded = context.prepared<AudioClip>()) {
+            return *decoded; // a clip shares its samples
+        }
         if (!settings.stream) {
             return decodeAudio(bytes, m_config);
         }

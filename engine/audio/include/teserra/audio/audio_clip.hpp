@@ -146,6 +146,9 @@ public:
     [[nodiscard]] bool readsWholeFile(const assets::AssetImportSettings& settings) const override;
     [[nodiscard]] Result<AudioClip> load(assets::AssetLoadContext& context,
                                          std::span<const std::byte> bytes) override;
+    /// Decodes a clip that is not streamed, for a load in the background.
+    [[nodiscard]] Result<assets::PreparedAsset> prepare(const assets::AssetPrepareContext& context,
+                                                        std::span<const std::byte> bytes) const override;
 
 private:
     AudioDecodeConfig m_config;

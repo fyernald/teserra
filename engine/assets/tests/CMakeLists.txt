@@ -6,6 +6,7 @@ teserra_add_test(assets
         asset_hot_reload_test.cpp
         asset_id_test.cpp
         asset_info_test.cpp
+        asset_load_async_test.cpp
         asset_loader_test.cpp
         asset_registry_test.cpp
         atlas_test.cpp
