@@ -4,6 +4,7 @@
 #include <teserra/core/log.hpp>
 #include <teserra/core/profiler.hpp>
 #include <teserra/platform/file_system.hpp>
+#include <teserra/scene/ui_theme.hpp>
 #include <teserra/test/assert.hpp>
 #include <teserra/test/log_capture.hpp>
 
@@ -224,6 +225,17 @@ TEST_CASE("App: a window starts windowed by default", "[engine][app]") {
 
     REQUIRE(fixture.app.isInitialized());
     CHECK(fixture.headless.lastWindowDesc().mode == platform::WindowMode::Windowed);
+}
+
+TEST_CASE("App: the engine's own UI theme is loaded at start and left for the game to choose",
+          "[engine][app][ui]") {
+    HeadlessApp fixture{headlessConfig()};
+    REQUIRE(fixture.app.isInitialized());
+    REQUIRE(fixture.app.defaultUiTheme().isReady());
+    CHECK_FALSE(fixture.app.defaultUiTheme().isFallback());
+    CHECK(fixture.app.uiTheme().isNull()); // nothing is styled until the game picks a theme
+    CHECK(fixture.app.assets().load<scene::UiTheme>(scene::kDefaultUiThemePath).id() ==
+          fixture.app.defaultUiTheme().id());
 }
 
 TEST_CASE("App: the console has the engine's commands and variables, and a game's own",

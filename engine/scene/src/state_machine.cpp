@@ -71,6 +71,25 @@ void StateMachine::setDefinition(std::shared_ptr<const StateMachineDef> def) {
     if (kept == kAnyState) {
         m_time = 0.0F;
     }
+    if (!m_pending.empty() && m_def != nullptr) {
+        const std::string pending = std::move(m_pending);
+        m_pending.clear();
+        resumeIn(pending);
+    }
+}
+
+void StateMachine::resumeIn(std::string_view name) {
+    if (m_def == nullptr) {
+        m_pending = std::string(name);
+        return;
+    }
+    const u32 state = m_def->find(name);
+    if (state == kAnyState) {
+        TESERRA_LOG_WARN(LogCategory::Scene,
+                         "A state machine was asked to resume in '{}', which it has no state for", name);
+        return;
+    }
+    m_next = state;
 }
 
 void stateMachineSystem(ecs::SystemContext& context) {

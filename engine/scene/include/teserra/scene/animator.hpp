@@ -164,6 +164,10 @@ struct Animator { // NOLINT(bugprone-exception-escape): the implicit move of the
     Variables parameters{};
     /// The current state (kAnyAnimatorState before the first update).
     u32 state = kAnyAnimatorState;
+    /// The state to enter first instead of the first state of the definition, by name: what a scene file
+    /// restores. The system enters it, starting its clips from their beginning, once the definition has it,
+    /// and clears it; a name the definition has no state for is logged and the first state is entered.
+    std::string resumeState{};
     /// For the system: the version of `source` that `def` was read from.
     u32 sourceVersion = 0;
     /// For the system: whether `def` was read from `source` yet.

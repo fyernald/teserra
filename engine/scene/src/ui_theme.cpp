@@ -193,13 +193,29 @@ Result<UiTheme> UiTheme::parse(std::string_view json, const BaseLookup& base) {
                                             where, state));
                     return false;
                 }
-                if (!entry.isObject() || !entry["tint"].exists() || unknownMember(entry, {"tint"})) {
+                const auto index = static_cast<usize>(found - kStateNames.begin());
+                const bool on = index == static_cast<usize>(UiStyleState::On);
+                const JsonValue tint = entry["tint"];
+                const JsonValue text = entry["text"];
+                if (!entry.isObject() || (!tint.exists() && !text.exists()) ||
+                    unknownMember(entry, {"tint", "text"}) || (on && text.exists())) {
                     reader.fail(
-                        std::format("{}: the state \"{}\" is an object with a \"tint\"", where, state));
+                        on ? std::format("{}: the state \"on\" is an object with a \"tint\" (a toggle "
+                                         "that is on has no text color of its own)",
+                                         where)
+                           : std::format("{}: the state \"{}\" is an object with a \"tint\", a "
+                                         "\"text\" or both",
+                                         where, state));
                     return false;
                 }
-                style.states[static_cast<usize>(found - kStateNames.begin())] =
-                    reader.color(entry["tint"], std::format("{}: the tint of \"{}\"", where, state));
+                if (tint.exists()) {
+                    style.states[index] =
+                        reader.color(tint, std::format("{}: the tint of \"{}\"", where, state));
+                }
+                if (text.exists() && !reader.error) {
+                    style.stateText[index] =
+                        reader.color(text, std::format("{}: the text of \"{}\"", where, state));
+                }
                 return !reader.error;
             });
         }
@@ -324,6 +340,7 @@ void UiTheme::merge(StyleEntries& into, const StyleEntries& over) {
     take(into.tint, over.tint);
     for (usize state = 0; state < kUiStyleStateCount; ++state) {
         take(into.states[state], over.states[state]);
+        take(into.stateText[state], over.stateText[state]);
     }
     take(into.text, over.text);
     take(into.size, over.size);
@@ -350,6 +367,7 @@ Result<void> UiTheme::checkTokens(const Layer& layer, std::string_view which) {
         TESERRA_TRY(check(style.fill, "fill"));
         for (usize state = 0; state < kUiStyleStateCount; ++state) {
             TESERRA_TRY(check(style.states[state], kStateNames[state]));
+            TESERRA_TRY(check(style.stateText[state], std::format("{}.text", kStateNames[state])));
         }
     }
     return {};
@@ -370,12 +388,14 @@ UiStyleDef UiTheme::resolve(const StyleEntries& entries, const Layer& layer) {
                      .tint = resolved(entries.tint),
                      .states = {},
                      .text = resolved(entries.text),
+                     .stateText = {},
                      .size = entries.size,
                      .fontPath = entries.fontPath,
                      .font = entries.font,
                      .fill = resolved(entries.fill)};
     for (usize state = 0; state < kUiStyleStateCount; ++state) {
         style.states[state] = resolved(entries.states[state]);
+        style.stateText[state] = resolved(entries.stateText[state]);
     }
     return style;
 }
@@ -460,9 +480,141 @@ void registerUiThemeLoader(assets::AssetRegistry& registry) {
     registry.registerLoader<UiTheme>(std::make_unique<UiThemeLoader>());
 }
 
+// ---- the engine's own theme
+// ---------------------------------------------------------------------------------
+
+namespace {
+
+// The widgets' default colors as sRGB: UiButton's 0.75, 1, 0.5, (1, 0.92, 0.7) and 0.35, UiToggle's on
+// (0.6, 1, 0.6), UiSlider's fill (1, 0.75, 0.3) and UiProgressBar's (0.9, 0.2, 0.2) are linear in the
+// components. Panels, tips and dialogs, white by default, get a dark glass so text reads over them.
+constexpr std::string_view kDefaultUiTheme = R"({
+  "version": 1,
+  "colors": {
+    "text": "#ffffff",
+    "textDisabled": "#a0a0a0",
+    "idle": "#e1e1e1",
+    "hovered": "#ffffff",
+    "pressed": "#bcbcbc",
+    "focused": "#fff6da",
+    "disabled": "#a0a0a0",
+    "on": "#cbffcb",
+    "sliderFill": "#ffe195",
+    "progressFill": "#f37c7c",
+    "panel": "#1c1f2be6"
+  },
+  "styles": {
+    "button": {
+      "states": {
+        "normal": { "tint": "$idle" },
+        "hovered": { "tint": "$hovered" },
+        "pressed": { "tint": "$pressed" },
+        "focused": { "tint": "$focused" },
+        "disabled": { "tint": "$disabled" }
+      },
+      "text": "$text"
+    },
+    "button.label": { "text": "$text", "states": { "disabled": { "text": "$textDisabled" } } },
+    "toggle": {
+      "states": {
+        "normal": { "tint": "$idle" },
+        "hovered": { "tint": "$hovered" },
+        "pressed": { "tint": "$pressed" },
+        "focused": { "tint": "$focused" },
+        "disabled": { "tint": "$disabled" },
+        "on": { "tint": "$on" }
+      }
+    },
+    "slider": {
+      "states": {
+        "normal": { "tint": "$idle" },
+        "hovered": { "tint": "$hovered" },
+        "pressed": { "tint": "$pressed" },
+        "focused": { "tint": "$focused" },
+        "disabled": { "tint": "$disabled" }
+      },
+      "fill": "$sliderFill"
+    },
+    "input": {
+      "states": {
+        "normal": { "tint": "$idle" },
+        "hovered": { "tint": "$hovered" },
+        "pressed": { "tint": "$pressed" },
+        "focused": { "tint": "$focused" },
+        "disabled": { "tint": "$disabled" }
+      },
+      "text": "$text"
+    },
+    "progress": { "fill": "$progressFill" },
+    "panel": { "tint": "$panel" },
+    "tooltip": { "tint": "$panel" },
+    "modal": { "tint": "$panel" },
+    "label": { "text": "$text" }
+  },
+  "highContrast": {
+    "colors": {
+      "textDisabled": "#c0c0c0",
+      "idle": "#ffffff",
+      "pressed": "#ffffff",
+      "focused": "#ffff00",
+      "disabled": "#808080",
+      "on": "#00ff00",
+      "sliderFill": "#ffff00",
+      "progressFill": "#ff4040",
+      "panel": "#000000"
+    }
+  }
+})";
+
+} // namespace
+
+std::string_view defaultUiThemeText() noexcept {
+    return kDefaultUiTheme;
+}
+
+assets::Asset<UiTheme> loadDefaultUiTheme(assets::AssetRegistry& registry) {
+    return registry.load<UiTheme>(kDefaultUiThemePath, [] { return UiTheme::parse(kDefaultUiTheme); });
+}
+
 // ---- applying a theme ------------------------------------------------------------------------------------
 
 namespace {
+
+// The colors of a text in its button's states: a state the style names takes its color, the others the
+// style's `text`, or else what the text had. A text with no UiTextStates gets one only when the style names a
+// state's text; one that has it follows the style's `text` in every state the style does not name.
+void applyTextStates(ecs::SystemContext& context, ecs::Entity entity, const UiStyleDef& style,
+                     const Color& textColor) {
+    UiTextStates* const existing = context.tryGet<UiTextStates>(entity);
+    const bool namesAState =
+        std::ranges::any_of(style.stateText, [](const auto& color) { return color.has_value(); });
+    if (existing == nullptr && !namesAState) {
+        return;
+    }
+    UiTextStates states = existing != nullptr ? *existing
+                                              : UiTextStates{.normal = textColor,
+                                                             .hovered = textColor,
+                                                             .pressed = textColor,
+                                                             .focused = textColor,
+                                                             .disabledColor = textColor};
+    const auto take = [&](UiStyleState which, Color& into) {
+        if (const std::optional<Color>& color = style.stateText[static_cast<usize>(which)]) {
+            into = *color;
+        } else if (style.text) {
+            into = *style.text;
+        }
+    };
+    take(UiStyleState::Normal, states.normal);
+    take(UiStyleState::Hovered, states.hovered);
+    take(UiStyleState::Pressed, states.pressed);
+    take(UiStyleState::Focused, states.focused);
+    take(UiStyleState::Disabled, states.disabledColor);
+    if (existing != nullptr) {
+        *existing = states;
+    } else {
+        context.commands().add<UiTextStates>(entity, states);
+    }
+}
 
 // Writes `style` into the widget components of `entity`, leaving the parts that `keep` names.
 void applyStyle(ecs::SystemContext& context, ecs::Entity entity, const UiStyleDef& style,
@@ -518,6 +670,7 @@ void applyStyle(ecs::SystemContext& context, ecs::Entity entity, const UiStyleDe
             if (style.size) {
                 text->size = *style.size;
             }
+            applyTextStates(context, entity, style, text->color);
         }
         if (!keep.keeps(UiStyleKeep::Font) && !style.font.handle().isNull()) {
             text->font = style.font;
