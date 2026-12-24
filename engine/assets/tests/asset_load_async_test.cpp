@@ -8,11 +8,13 @@
 #include <teserra/assets/pack_file.hpp>
 #include <teserra/core/log.hpp>
 #include <teserra/core/result.hpp>
+#include <teserra/test/assert.hpp>
 #include <teserra/test/log_capture.hpp>
 #include <teserra/test/memory_file_system.hpp>
 #include <teserra/test/png.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <array>
 #include <atomic>
@@ -118,14 +120,29 @@ private:
 // A file with the path of a note, its dependency.
 struct Folder {
     Asset<Note> note;
+    Asset<Folder> inner; // instead of a note, when the path is one of a folder
 };
 
 class FolderLoader final : public AssetLoader<Folder> {
 public:
     [[nodiscard]] std::span<const std::string_view> extensions() const override { return kExtensions; }
 
+    // Names its dependency when it is "declared", and not when it is a plain folder.
+    [[nodiscard]] Result<PreparedAsset> prepare(const AssetPrepareContext& context,
+                                                std::span<const std::byte> bytes) const override {
+        if (context.path().find("declared") != std::string_view::npos) {
+            const std::string path = textOf(bytes);
+            path.ends_with(".folder") ? context.dependsOn<Folder>(path) : context.dependsOn<Note>(path);
+        }
+        return PreparedAsset{};
+    }
+
     [[nodiscard]] Result<Folder> load(AssetLoadContext& context, std::span<const std::byte> bytes) override {
-        return Folder{.note = context.load<Note>(textOf(bytes))};
+        const std::string path = textOf(bytes);
+        if (path.ends_with(".folder")) {
+            return Folder{.note = {}, .inner = context.load<Folder>(path)};
+        }
+        return Folder{.note = context.load<Note>(path), .inner = {}};
     }
 
 private:
@@ -313,6 +330,94 @@ TEST_CASE("loadAsync: a dependency that is loading too is finished for the asset
     CHECK(note.isLoaded());
     CHECK(fixture.desk.prepared().size() == 1);
 }
+
+TEST_CASE(
+    "loadAsync: a dependency that prepare() names is loaded in the background, and the asset waits for it",
+    "[assets][async][dependencies]") {
+    const bool thread = GENERATE(true, false);
+    Fixture fixture(thread);
+    // A folder in a folder: two levels.
+    fixture.files.addTextFile("/game/assets/outer_declared.folder", "assets://inner_declared.folder");
+    fixture.files.addTextFile("/game/assets/inner_declared.folder", "assets://d.note");
+    std::unique_lock held(fixture.desk.gate, std::defer_lock);
+    const Asset<Folder> outer = fixture.assets.loadAsync<Folder>("assets://outer_declared.folder");
+    if (thread) {
+        held.lock();
+        while (fixture.desk.preparing.load() == 0) {
+            fixture.assets.finishLoads(std::chrono::nanoseconds{0});
+            std::this_thread::yield();
+        }
+        CHECK(outer.isLoading()); // the note is being read, and the frame goes on
+        CHECK(fixture.assets.finishLoads(std::chrono::nanoseconds{0}) == 0);
+        CHECK(fixture.assets.loadProgress().total == 3);
+        held.unlock();
+    }
+    CHECK(fixture.runFrames() == 3);
+    REQUIRE(outer.isLoaded());
+    REQUIRE(outer.get().inner.isLoaded());
+    const Asset<Note> note = outer.get().inner.get().note;
+    REQUIRE(note.isLoaded());
+    CHECK((note.get().preparedOn != std::this_thread::get_id()) == thread);
+    CHECK(fixture.assets.size() == 3);
+}
+
+TEST_CASE("loadAsync: a named dependency that fails gives its fallback", "[assets][async][dependencies]") {
+    Fixture fixture;
+    fixture.files.addTextFile("/game/assets/declared.folder", "assets://missing.note");
+    fixture.assets.setFallback(Note{.text = "fallback"});
+    const test::LogCapture log;
+    const Asset<Folder> folder = fixture.assets.loadAsync<Folder>("assets://declared.folder");
+    fixture.assets.waitForLoads();
+    REQUIRE(folder.isLoaded());
+    CHECK(folder.get().note.isFallback());
+    CHECK(count(log, "Cannot load 'assets://missing.note'") == 1);
+}
+
+TEST_CASE("loadAsync: dropping an asset that waits for a dependency drops both, and load() does not wait",
+          "[assets][async][dependencies]") {
+    Fixture fixture;
+    fixture.files.addTextFile("/game/assets/declared.folder", "assets://d.note");
+    std::unique_lock held(fixture.desk.gate);
+    Asset<Folder> folder = fixture.assets.loadAsync<Folder>("assets://declared.folder");
+    while (fixture.desk.preparing.load() == 0) {
+        fixture.assets.finishLoads(std::chrono::nanoseconds{0});
+        std::this_thread::yield();
+    }
+    SECTION("dropped") {
+        folder = {};
+        fixture.assets.endFrame();
+        CHECK(fixture.assets.size() == 0);
+        CHECK(fixture.assets.loadProgress().isDone());
+        held.unlock();
+    }
+    SECTION("the registry ends first") {
+        folder = {};
+        held.unlock();
+    }
+    SECTION("loaded now") {
+        held.unlock();
+        CHECK(fixture.assets.load<Folder>("assets://declared.folder") == folder);
+        REQUIRE(folder.isLoaded());
+        CHECK(folder.get().note.isLoaded());
+        CHECK(fixture.assets.loadProgress().isDone());
+        CHECK(fixture.desk.prepared().size() == 1);
+    }
+}
+
+#if TESERRA_ENABLE_ASSERTS
+
+TEST_CASE("loadAsync: a dependency cycle asserts and does not hang",
+          "[assets][async][dependencies][validation]") {
+    Fixture fixture;
+    fixture.files.addTextFile("/game/assets/x_declared.folder", "assets://y_declared.folder");
+    fixture.files.addTextFile("/game/assets/y_declared.folder", "assets://x_declared.folder");
+    const Asset<Folder> x = fixture.assets.loadAsync<Folder>("assets://x_declared.folder");
+    CHECK(
+        test::requireAssert([&] { fixture.assets.waitForLoads(); }).message().find("(a dependency cycle)") !=
+        std::string::npos);
+}
+
+#endif
 
 TEST_CASE("loadAsync: the asset is reloaded when its file changes", "[assets][async]") {
     Fixture fixture;

@@ -45,11 +45,16 @@ public:
     /// with it. Null when the queue does not have it.
     [[nodiscard]] LoadPtr take(AssetHandle handle);
 
+    /// Whether it has no load, neither to read nor read.
+    [[nodiscard]] bool isIdle();
+
     /// Forgets the load of `handle`, whose asset is gone.
     void cancel(AssetHandle handle);
 
 private:
     void threadLoop();
+    // Whether no load waits or is being read. m_mutex must be held.
+    [[nodiscard]] bool nothingToRead() const;
     // The next load to read, by priority; null when none waits. m_mutex must be held.
     [[nodiscard]] LoadPtr nextWaiting();
     // The load of `handle` out of `loads`, or null. m_mutex must be held.

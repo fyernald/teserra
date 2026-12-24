@@ -342,6 +342,23 @@ Vec2 SpriteSheet::worldSize(usize region) const {
     return Vec2{m_regions[region].size} / m_pixelsPerUnit;
 }
 
+Result<assets::PreparedAsset> SpriteSheetLoader::prepare(const assets::AssetPrepareContext& context,
+                                                         std::span<const std::byte> bytes) const {
+    // Only the path of the texture: load() reports what is wrong with a file.
+    if (const Result<assets::JsonDocument> document = assets::JsonDocument::parse(bytes)) {
+        const assets::JsonValue root = document->root();
+        const std::optional<std::string_view> path = root["meta"].isObject() && root["frames"].exists()
+                                                         ? root["meta"]["image"].asString()
+                                                         : root["texture"].asString();
+        if (path) {
+            if (const Result<std::string> resolved = assets::resolveRelativePath(context.path(), *path)) {
+                context.dependsOn<Texture>(*resolved);
+            }
+        }
+    }
+    return assets::PreparedAsset{};
+}
+
 Result<SpriteSheet> SpriteSheetLoader::load(assets::AssetLoadContext& context,
                                             std::span<const std::byte> bytes) {
     Result<assets::JsonDocument> document = assets::JsonDocument::parse(bytes);
