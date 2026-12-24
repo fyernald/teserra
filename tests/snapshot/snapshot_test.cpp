@@ -527,6 +527,81 @@ TEST_CASE("Snapshot: the shapes that cover the picture in a change of scene", "[
     CHECK(pixel(opening, 2) == pixel(covered, 2));
 }
 
+TEST_CASE("Snapshot: a picture gives the order in which a change of scene covers the screen",
+          "[snapshot][gpu][fade]") {
+    SnapshotRenderer snapshot;
+    rhi::Device& device = snapshot.app().device();
+    // 4 by 2 grays; the two rows differ, so a flipped picture shows.
+    constexpr std::array<u8, 8> kGrays{0, 64, 128, 255, 255, 192, 128, 0};
+    std::vector<u8> texels;
+    for (const u8 gray : kGrays) {
+        texels.insert(texels.end(), {gray, gray, gray, 255});
+    }
+    const auto texture = [&](rhi::Format format) {
+        Result<renderer::Texture> created =
+            renderer::Texture::create(device, {4, 2}, std::as_bytes(std::span(texels)), format, "grays");
+        REQUIRE(created);
+        return std::move(*created);
+    };
+    const renderer::Texture srgb = texture(rhi::Format::Rgba8Srgb);
+    const renderer::Texture linear = texture(rhi::Format::Rgba8Unorm);
+
+    renderer::FramePacket packet;
+    packet.views.push_back(view(10.0F, {.r = 0.2F, .g = 0.6F, .b = 0.9F, .a = 1.0F}));
+    const auto draw = [&](const renderer::ScreenFade& fade) {
+        packet.post.fade = fade;
+        return snapshot.render([&](rhi::CommandList& commands) {
+            snapshot.app().renderer().render(packet, snapshot.output(), commands);
+        });
+    };
+    const Image clear = draw({});
+    const Image covered = draw({.amount = 1.0F});
+    const auto pixel = [](const Image& image, u32 x, u32 y) {
+        const usize at = ((usize{y} * image.width) + x) * 4;
+        return std::array{image.rgba[at], image.rgba[at + 1], image.rgba[at + 2]};
+    };
+
+    constexpr auto kPicture = renderer::ScreenFadeShape::Picture;
+    // Softer than what follows: GPUs filter so few texels in coarser steps than llvmpipe, and a sharp edge
+    // shows each step.
+    renderer::ScreenFade fade{.amount = 0.5F, .shape = kPicture, .softness = 0.5F, .picture = srgb.handle()};
+    const Image half = draw(fade);
+    checkSnapshot("fade_picture", half, {.channel = 6, .maxDifferingRatio = 0.02});
+    const u32 right = half.width - 3;
+    const u32 bottom = half.height - 3;
+    CHECK(pixel(half, 2, 2) == pixel(covered, 2, 2)); // black, at the top left
+    CHECK(pixel(half, right, 2) == pixel(clear, right, 2));
+    CHECK(pixel(half, 2, bottom) == pixel(clear, 2, bottom));
+    CHECK(pixel(half, right, bottom) == pixel(covered, right, bottom));
+    fade.softness = 0.05F;
+    // The gray 64 is a quarter of the way in both formats: covered well before 0.4, and not at 0.1.
+    const u32 quarter = half.width * 3 / 8;
+    for (const renderer::Texture* const picture : {&srgb, &linear}) {
+        fade.picture = picture->handle();
+        fade.pictureSrgb = picture == &srgb;
+        fade.amount = 0.4F;
+        CHECK(pixel(draw(fade), quarter, 2) == pixel(covered, quarter, 2));
+        fade.amount = 0.1F;
+        CHECK(pixel(draw(fade), quarter, 2) == pixel(clear, quarter, 2));
+        // All of it at 1 and nothing at the end of 0, both ways.
+        for (const bool uncover : {false, true}) {
+            fade.uncover = uncover;
+            fade.amount = 1.0F;
+            CHECK(draw(fade).rgba == covered.rgba);
+            fade.amount = 0.00001F;
+            CHECK(draw(fade).rgba == clear.rgba);
+        }
+        fade.uncover = false;
+    }
+    // Uncovered in the order it was covered in: black first.
+    const Image leaving = draw(
+        {.amount = 0.5F, .shape = kPicture, .uncover = true, .softness = 0.05F, .picture = srgb.handle()});
+    CHECK(pixel(leaving, 2, 2) == pixel(clear, 2, 2));
+    CHECK(pixel(leaving, right, 2) == pixel(covered, right, 2));
+    // Without a picture it is a plain fade.
+    CHECK(draw({.amount = 0.5F, .shape = kPicture}).rgba == draw({.amount = 0.5F}).rgba);
+}
+
 TEST_CASE("Snapshot: tilemap", "[snapshot][gpu]") {
     SnapshotRenderer snapshot;
     engine::App& app = snapshot.app();

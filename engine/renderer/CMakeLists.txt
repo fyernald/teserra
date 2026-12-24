@@ -73,6 +73,7 @@ teserra_add_shaders(teserra_renderer EMBED
         shaders/color_grade.frag
         shaders/color_vision.frag
         shaders/fade.frag
+        shaders/fade_picture.frag
         shaders/vignette.frag
         shaders/lens.frag
         shaders/particles.vert
