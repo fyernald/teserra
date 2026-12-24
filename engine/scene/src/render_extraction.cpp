@@ -56,6 +56,20 @@ bool seenByAnyView(const Aabb& bounds, const std::vector<Aabb>& views) noexcept 
     return std::ranges::any_of(views, [&](const Aabb& view) { return math::intersects(bounds, view); });
 }
 
+renderer::ScreenFadeShape screenFadeShape(FadeShape shape) noexcept {
+    switch (shape) {
+        case FadeShape::Wipe:
+            return renderer::ScreenFadeShape::Wipe;
+        case FadeShape::Iris:
+            return renderer::ScreenFadeShape::Iris;
+        case FadeShape::Dissolve:
+            return renderer::ScreenFadeShape::Dissolve;
+        case FadeShape::Fade:
+            break;
+    }
+    return renderer::ScreenFadeShape::Fade;
+}
+
 u8 unorm8(f32 value) noexcept {
     return static_cast<u8>(std::lround(std::clamp(value, 0.0F, 1.0F) * 255.0F));
 }
@@ -1187,7 +1201,13 @@ void extractPostProcess(ecs::SystemContext& context, RenderExtraction& extractio
     // The fade of a scene change, unless the game's own covers more.
     if (const SceneFade* const fade = context.tryResource<const SceneFade>();
         fade != nullptr && fade->amount > extraction.packet.post.fade.amount) {
-        extraction.packet.post.fade = {.color = fade->color, .amount = fade->amount};
+        extraction.packet.post.fade = {.color = fade->color,
+                                       .amount = fade->amount,
+                                       .shape = screenFadeShape(fade->shape),
+                                       .uncover = fade->uncover,
+                                       .direction = fade->direction,
+                                       .center = fade->center,
+                                       .softness = fade->softness};
     }
     const AccessibilitySettings& access = accessibilityOf(context);
     if (!access.lensEffects) {

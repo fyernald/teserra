@@ -31,6 +31,7 @@
 #include <cstddef>
 #include <memory>
 #include <span>
+#include <utility>
 #include <vector>
 
 using namespace teserra;
@@ -663,6 +664,25 @@ TEST_CASE("Render extraction: the scene's fade becomes the last post effect, unl
     CHECK(fade.active());
     CHECK(fade.amount == 0.4F);
     CHECK(fade.color.r == 1.0F);
+
+    CHECK(fade.shape == renderer::ScreenFadeShape::Fade);
+    SceneFade& cover = level.world().resource<SceneFade>();
+    cover.uncover = true;
+    cover.direction = {0.0F, -1.0F};
+    cover.center = {0.1F, 0.2F};
+    cover.softness = 0.7F;
+    for (const auto& [shape, expected] :
+         {std::pair{FadeShape::Wipe, renderer::ScreenFadeShape::Wipe},
+          std::pair{FadeShape::Iris, renderer::ScreenFadeShape::Iris},
+          std::pair{FadeShape::Dissolve, renderer::ScreenFadeShape::Dissolve}}) {
+        cover.shape = shape;
+        const renderer::ScreenFade& shaped = extract(level).packet.post.fade;
+        CHECK(shaped.shape == expected);
+        CHECK(shaped.uncover);
+        CHECK(shaped.direction == Vec2{0.0F, -1.0F});
+        CHECK(shaped.center == Vec2{0.1F, 0.2F});
+        CHECK(shaped.softness == 0.7F);
+    }
 
     level.world().resource<renderer::PostProcess>().fade = {.amount = 0.9F};
     CHECK(extract(level).packet.post.fade.amount == 0.9F);

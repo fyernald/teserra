@@ -4,6 +4,7 @@
 //
 //   Space or Enter   go to the other scene with a fade to black
 //   W                the same with a fade to white
+//   Q, E, R          the same with a wipe, an iris (a circle that closes) and a dissolve
 //   L                go to the planets, behind a loading screen (#985): a loader of the example computes
 //   their
 //                    pictures on the registry's loading thread, and a bar shows the progress
@@ -28,6 +29,7 @@
 #include <vector>
 
 using namespace teserra::prelude;
+using teserra::scene::FadeShape;
 
 namespace {
 
@@ -136,11 +138,12 @@ Scene& makeScene(App& app, std::string_view name, Color background, Color text) 
                                 .pivot = {0.5F, 0.5F}});
     const Entity hint = level.spawn();
     level.add<Transform>(hint, Transform{.position = {0.0F, -4.0F, 0.0F}});
-    level.add<Text>(hint, Text{.text = "Space: fade to black   W: fade to white   L: loading screen",
-                               .size = 0.4F,
-                               .color = text,
-                               .align = TextAlign::Center,
-                               .pivot = {0.5F, 0.5F}});
+    level.add<Text>(
+        hint, Text{.text = "Space: black   W: white   Q: wipe   E: iris   R: dissolve   L: loading screen",
+                   .size = 0.4F,
+                   .color = text,
+                   .align = TextAlign::Center,
+                   .pivot = {0.5F, 0.5F}});
     return level;
 }
 
@@ -210,8 +213,17 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
                 running.quit();
             }
             const bool toBlack = input.wasPressed(Key::Space) || input.wasPressed(Key::Enter) ||
-                                 (autoplay && frame % 50 == 20);
-            const bool toWhite = input.wasPressed(Key::W) || (autoplay && frame % 50 == 45);
+                                 (autoplay && frame < 150 && frame % 50 == 20);
+            const bool shaped = input.wasPressed(Key::Q) || input.wasPressed(Key::E) ||
+                                input.wasPressed(Key::R) || (autoplay && frame > 150 && frame % 50 == 0);
+            FadeShape shape = FadeShape::Fade;
+            if (shaped) {
+                shape = input.wasPressed(Key::Q)   ? FadeShape::Wipe
+                        : input.wasPressed(Key::E) ? FadeShape::Iris
+                        : input.wasPressed(Key::R) ? FadeShape::Dissolve
+                                                   : static_cast<FadeShape>(1 + (frame / 50 % 3));
+            }
+            const bool toWhite = input.wasPressed(Key::W) || (autoplay && frame < 150 && frame % 50 == 45);
             if (running.scenes().active() == &loading) {
                 loading.world().get<UiProgressBar>(bar).value = running.assets().loadProgress().fraction();
             }
@@ -226,12 +238,13 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
                 }
                 // The second time nothing is loading, so the loading screen is skipped.
                 static_cast<void>(running.transitionTo(space, {.seconds = 0.6F, .loadingScreen = &loading}));
-            } else if (toBlack || toWhite) {
+            } else if (toBlack || toWhite || shaped) {
                 Scene& other = running.scenes().active() == &day ? night : day;
                 const Color color = toWhite ? Color{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F}
                                             : Color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
                 // Refused while a fade runs: the keys do nothing until it is done.
-                static_cast<void>(running.transitionTo(other, {.seconds = 0.8F, .color = color}));
+                static_cast<void>(
+                    running.transitionTo(other, {.seconds = 0.8F, .color = color, .shape = shape}));
             }
         }});
     log::flush();

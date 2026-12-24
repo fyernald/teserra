@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- Wipe, iris and dissolve transitions (#995, part of #612, [ecs.md](docs/architecture/ecs.md#scene-fade)): `SceneTransition::shape`, with `direction`, `center` and `softness`, and the same in `PostProcess::fade`. The last frame of the old scene is now fully covered, also when frames are slow.
 - Scenes read with their assets in the background (#990, part of #612, [ecs.md](docs/architecture/ecs.md#loading-screens)): with `SceneReadOptions::background`, `readScene()` and `spawnPrefab()` make the entities at once and load what their components refer to with `loadAsync()`, so a level can be read behind a loading screen without a list of its assets.
 - Loading screens (#985, part of #612, [ecs.md](docs/architecture/ecs.md#loading-screens)): `SceneTransition::loadingScreen` is a scene that `App::transitionTo()` shows while assets load in the background, for at least `minLoadingSeconds`, and skips when nothing is loading. `examples/transitions` has one with a progress bar.
 - Corner terrains (#587, [ADR-0036](docs/adr/0036-tile-terrains-and-shapes.md), [renderer.md](docs/architecture/renderer.md#tilemaps)): `Terrain::corners()` picks a tile by which of a cell's four corners are the terrain, so two terrains can meet in the middle of a tile; `paintTerrain()` and `eraseTerrain()` paint a cell's four corners, `paintTerrainCorner()` and `eraseTerrainCorner()` one, and `terrainFromWangSet()` turns a Tiled corner set into one instead of refusing it.
