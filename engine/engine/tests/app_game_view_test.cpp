@@ -191,3 +191,110 @@ TEST_CASE("App: a tool's camera replaces the scene's cameras and leaves them unc
     app.setGameView({});
     CHECK_FALSE(app.gameView().camera.has_value());
 }
+
+namespace {
+
+// How often each phase of `scene` ran, counted by systems added to it.
+struct PhaseCounts {
+    int startup = 0;
+    int fixed = 0;
+    int update = 0;
+    int post = 0;
+};
+
+void countPhases(scene::Scene& scene, PhaseCounts& counts) {
+    scene.systems().add(ecs::Phase::Startup, "count_startup",
+                        [&counts](ecs::SystemContext&) { ++counts.startup; });
+    scene.systems().add(ecs::Phase::FixedUpdate, "count_fixed",
+                        [&counts](ecs::SystemContext&) { ++counts.fixed; });
+    scene.systems().add(ecs::Phase::Update, "count_update",
+                        [&counts](ecs::SystemContext&) { ++counts.update; });
+    scene.systems().add(ecs::Phase::PostUpdate, "count_post",
+                        [&counts](ecs::SystemContext&) { ++counts.post; });
+}
+
+} // namespace
+
+TEST_CASE("App: a tool's window is the active scene while the scene it edits is drawn into the game view",
+          "[engine][app][game_view]") {
+    auto platform = std::make_unique<test::HeadlessPlatform>();
+    platform->queueEvent(1, platform::MouseMoved{.position = {500.0F, 300.0F}});
+    App app(nullConfig({1280, 720}, 3), std::move(platform));
+    REQUIRE(app.isInitialized());
+    scene::Scene& edited = app.scenes().create("edited");
+    buildScene(app, edited);
+    PhaseCounts editedRan;
+    countPhases(edited, editedRan);
+    scene::Scene& tool = app.scenes().create("tool");
+    PhaseCounts toolRan;
+    countPhases(tool, toolRan);
+    // The viewport of the tool: a UI rect that shows the game view's texture, 400 across and 200 down.
+    const ecs::Entity viewport = tool.spawn();
+    tool.add<scene::UiRect>(viewport,
+                            scene::UiRect::anchored({0.0F, 1.0F}, {400.0F, -200.0F}, {320.0F, 180.0F}));
+    tool.add<scene::SpriteRenderer>(viewport);
+    app.setGameView({.size = {320, 180},
+                     .shownAt = {.position = {400.0F, 200.0F}, .size = {320.0F, 180.0F}},
+                     .input = false,
+                     .scene = &edited,
+                     .running = false});
+    REQUIRE(app.run(tool) == 0);
+
+    // The edited scene is drawn at the texture's size, with its own camera and sprites, and does not run.
+    const scene::RenderExtraction& drawn = edited.world().resource<scene::RenderExtraction>();
+    CHECK(drawn.targetSize == UVec2{320, 180});
+    CHECK(drawn.packet.views.size() == 1);
+    CHECK(drawn.packet.sprites.size() == 3);
+    CHECK(edited.world().resource<scene::UiScreen>().outputSize == UVec2{320, 180});
+    CHECK(editedRan.startup == 0);
+    CHECK(editedRan.fixed == 0);
+    CHECK(editedRan.update == 0);
+    CHECK(editedRan.post == 3);
+    CHECK(edited.time().elapsedSeconds() == 0.0);
+    // The tool's window takes the whole window and its mouse, and runs as a game does.
+    const scene::UiScreen& screen = tool.world().resource<scene::UiScreen>();
+    CHECK(screen.outputSize == UVec2{1280, 720});
+    CHECK(screen.windowSize == UVec2{1280, 720});
+    CHECK(screen.mousePosition == Vec2{500.0F, 300.0F});
+    CHECK(tool.world().resource<scene::RenderExtraction>().targetSize == UVec2{1280, 720});
+    CHECK(toolRan.startup == 1);
+    CHECK(toolRan.update == 3);
+    // The renderer's scene target is the game view's: the tool's window is only UI over the window.
+    CHECK(app.renderer().stats().sceneSize == UVec2{320, 180});
+    CHECK(app.renderer().stats().views == 1);
+    REQUIRE_FALSE(app.gameViewTarget().isNull());
+}
+
+TEST_CASE("App: a scene a tool plays starts, runs its fixed steps on its own time and gets the game's input",
+          "[engine][app][game_view]") {
+    auto platform = std::make_unique<test::HeadlessPlatform>();
+    platform->queueEvent(1, platform::KeyChanged{.key = platform::Key::W, .down = true, .repeat = false});
+    platform->queueEvent(1, platform::MouseMoved{.position = {450.0F, 230.0F}});
+    AppConfig config = nullConfig({1280, 720}, 4);
+    config.frameTime = std::chrono::milliseconds{50};
+    config.fixedStep = std::chrono::milliseconds{25};
+    App app(config, std::move(platform));
+    REQUIRE(app.isInitialized());
+    scene::Scene& played = app.scenes().create("played");
+    buildScene(app, played);
+    PhaseCounts playedRan;
+    countPhases(played, playedRan);
+    played.time().setTimeScale(0.5F); // the game runs at half speed: one step of 25 ms a frame of 50 ms
+    scene::Scene& tool = app.scenes().create("tool");
+    PhaseCounts toolRan;
+    countPhases(tool, toolRan);
+    app.setGameView({.size = {320, 180},
+                     .shownAt = {.position = {400.0F, 200.0F}, .size = {320.0F, 180.0F}},
+                     .scene = &played});
+    REQUIRE(app.run(tool) == 0);
+
+    CHECK(playedRan.startup == 1);
+    CHECK(playedRan.update == 4);
+    // The game runs at half speed, so it steps half as often as the tool's window, on the frame's time.
+    CHECK(playedRan.fixed > 0);
+    CHECK(toolRan.fixed == 2 * playedRan.fixed);
+    CHECK(played.world().resource<platform::Input>().isDown(platform::Key::W));
+    CHECK(played.world().resource<scene::UiScreen>().mousePosition == Vec2{50.0F, 30.0F});
+    CHECK(tool.world().resource<platform::Input>().mousePosition() == Vec2{450.0F, 230.0F});
+    CHECK(tool.world().resource<platform::Input>().isDown(platform::Key::W));
+}

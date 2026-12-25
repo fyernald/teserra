@@ -572,3 +572,42 @@ TEST_CASE("Renderer: a view of a destroyed target asserts and is left out", "[re
 }
 
 #endif
+
+TEST_CASE("Renderer: renderUi() runs the overlay passes with another packet into another output, after "
+          "render() in the same frame",
+          "[renderer]") {
+    Scene scene({}, {32, 16});
+    std::vector<std::string> ran;
+    std::vector<const FramePacket*> packets;
+    std::vector<rhi::TextureHandle> outputs;
+    scene.renderer->addPass(viewsPass("Scene2D"));
+    scene.renderer->addOverlayPass(std::make_unique<TestPass>(
+        "Overlay", [](PassBuilder& builder) { builder.writes(PassResource::Output); },
+        [&](PassContext& context, rhi::CommandList& /*commands*/) {
+            ran.emplace_back("Overlay");
+            packets.push_back(&context.packet());
+            outputs.push_back(context.target(PassResource::Output).texture);
+            // The frame's upload memory goes on: what the overlay asks for is there in both runs.
+            CHECK(context.uploads().allocate(64, 16).has_value());
+        }));
+    const FrameTarget window = scene.output({64, 32});
+    FramePacket game;
+    game.views.push_back(RenderView{});
+    const FramePacket tool;
+
+    for (int frame = 0; frame < 3; ++frame) {
+        scene.device->beginFrame();
+        rhi::CommandList& commands = scene.device->acquireCommandList();
+        scene.renderer->render(game, scene.target, commands);
+        scene.renderer->renderUi(tool, window, commands);
+        scene.device->submit(commands);
+        scene.device->endFrame();
+        // The scene target keeps the game's output size: the tool's window does not resize it.
+        CHECK(scene.renderer->stats().sceneSize == UVec2{32, 16});
+    }
+    REQUIRE(ran.size() == 6);
+    CHECK(packets[0] == &game);
+    CHECK(packets[1] == &tool);
+    CHECK(outputs[0] == scene.target.texture);
+    CHECK(outputs[1] == window.texture);
+}
