@@ -20,10 +20,12 @@
 
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/core/types.hpp>
+#include <teserra/ecs/component_meta.hpp>
 #include <teserra/ecs/entity.hpp>
 #include <teserra/ecs/type_key.hpp>
 #include <teserra/renderer/animation_clip.hpp>
 #include <teserra/renderer/sprite_sheet.hpp>
+#include <teserra/scene/render_enum_names.hpp>
 
 #include <span>
 #include <string_view>
@@ -102,4 +104,5 @@ void spriteAnimationSystem(ecs::SystemContext& context);
 } // namespace teserra::scene
 
 TESERRA_COMPONENT(teserra::scene::SpriteAnimation, "SpriteAnimation");
+TESERRA_FIELDS(teserra::scene::SpriteAnimation, mode, fps, playing, speed, setSize);
 TESERRA_COMPONENT(teserra::scene::AnimationFinished, "AnimationFinished");

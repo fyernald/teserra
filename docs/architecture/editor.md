@@ -2,7 +2,7 @@
 
 The editor is the `teserra_editor` library (layer 8, above the engine) and the programs built on it. This page grows with the editor (#129); the decisions are in [ADR-0050](../adr/0050-editor-documents-and-undo.md), and the plan before it in [editor and scripting (future)](editor-and-scripting-future.md).
 
-Two parts: a document of a scene, its history and the edits every editor offers (#1021), which need no window; and the window (#1022), which draws a document and turns clicks into edits. Both run in tests without a window or a GPU: the window's tests build it in a scene of their own and use it with the mouse and the keyboard, as a person does.
+Two parts: a document of a scene, its history, the edits every editor offers (#1021) and playing the scene (#1024), which need no window; and the window (#1022), which draws a document and turns clicks into edits. Both run in tests without a window or a GPU: the window's tests build it in a scene of their own and use it with the mouse and the keyboard, as a person does.
 
 ## Documents
 
@@ -22,7 +22,7 @@ if (document.modified()) {
 
 - The document does not read or write files: the caller does, so saving can fail without the document believing it is saved.
 - `modified()` is true while the history is not where it was at the last save. Undoing back to the save makes the document clean again.
-- While a scene is edited, the systems that run on it should only show it (#1026). Play in the editor (#1024) runs a copy.
+- While a scene is edited, the systems that run on it should only show it (#1026). [Play](#play) runs a copy.
 
 ## Selection
 
@@ -61,7 +61,46 @@ document.change("Move", touched, [&](ecs::World& world) -> Result<void> {
 | `rename()` | Sets or takes off the `Name` |
 | `addComponent()`, `removeComponent()` | A component of the schema by its name |
 
+`<teserra/editor/tile_edits.hpp>` has the edits of a tilemap tool (#1033), for the layer of a map that a `TileTarget` names and with a `scene::TileBrush`, which is a tile, a [terrain](renderer.md#terrains) or, empty, an eraser:
+
+| Edit | What it does |
+|---|---|
+| `addTileLayer()` | An empty layer on top of the others |
+| `paintTiles()` | The cells on the line between two positions of the mouse; with one gesture, a whole stroke is one step |
+| `paintTileRect()` | Every cell of a rectangle |
+| `fillTiles()` | The connected area that holds the same tile or the same terrain, up to a rectangle such as the cells in view |
+| `paintLayout()` | An area made from rules and a seed ([generated maps](renderer.md#generated-maps)), each kind of ground with its own brush |
+
+- A terrain picks each tile from its neighbors, as `paintTerrain()` does in code. With the tileset's terrains in `TileTarget::terrains`, a terrain that is painted over or erased closes its edges as well, and a fill takes an area of it as a whole although its tiles differ.
+- An edit that changes no tile is no step of the history.
+- An edit writes the whole map twice, as every edit writes what it touches. One move of the mouse in a stroke takes about 3 ms on a map of 256 x 256 tiles and 10 ms on one of 512 x 512 (Release, one layer), so split larger levels into several maps (#1056 is to make this cheaper).
+
 A tool's own edit is a `change()` of the same kind. Editing one field through the field tables comes with the inspector (#1026).
+
+## Play
+
+An `editor::PlaySession` (#1024) plays the scene of a document in the editor. It runs a copy, so the document, its history and its selection stay what they were whatever the game does:
+
+```cpp
+editor::PlaySession session(document, addGameSystems);   // void addGameSystems(scene::Scene&)
+
+// In the App's update callback, once per frame:
+session.update();
+app.setGameView({.size = pixels,
+                 .shownAt = viewport,
+                 .input = session.running(),
+                 .scene = &session.shown().scene(),
+                 .running = session.running(),
+                 .singleStep = session.stepping()});
+```
+
+- **`play()`** writes the document as text, as a save does but not to a file, and reads it into a new scene, so unsaved edits play too. The function given to the session adds the systems, events and resources of the game to that scene first, for each play; without one, only the engine's systems run. Its Startup systems run in the first frame.
+- **`pause()`** holds the copy, and `play()` goes on with it. **`step()`** runs one frame and holds it again. The frame of a step takes one fixed step (`GameView::singleStep`) however fast the window draws, so each one moves the physics.
+- **`stop()`** empties the copy, which stops its sounds, and throws it away. The App may still be in a frame with that scene, so the session destroys it an `update()` later.
+- **`shown()`** is the document that panels show: the copy while it plays or is paused, and the edited one otherwise. The copy has the same stable ids and starts with the same selection, so the hierarchy and the inspector work on the running game. Edits made there have a history of their own and are lost with the copy.
+- What a game keeps outside the scene, such as files it saves or statics, is not copied.
+
+The buttons and the frame around the viewport that shows a game is playing come with the window (#1022).
 
 ## A game's own editor
 

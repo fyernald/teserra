@@ -5,11 +5,11 @@
       "id": "1",
       "components": {
         "SpriteRenderer": {
-          "texture": "game://hero",
-          "uv": {"min": [0, 0.5], "max": [0.5, 1]},
           "size": [2, 1],
           "blend": "Additive",
-          "layer": -4
+          "layer": -4,
+          "texture": "game://hero",
+          "uv": {"min": [0, 0.5], "max": [0.5, 1]}
         }
       }
     },
@@ -17,9 +17,9 @@
       "id": "2",
       "components": {
         "Camera": {
-          "projection": {"type": "Perspective", "fovY": 0.9, "near": 0.1, "far": 1000},
           "order": 3,
-          "clearColor": [0.1, 0.2, 0.3, 1]
+          "clearColor": [0.1, 0.2, 0.3, 1],
+          "projection": {"type": "Perspective", "fovY": 0.9, "near": 0.1, "far": 1000}
         }
       }
     },
@@ -133,8 +133,8 @@
       "id": "6",
       "components": {
         "TilemapRenderer": {
-          "tileset": "game://tiles",
-          "layerSpacing": 10
+          "layerSpacing": 10,
+          "tileset": "game://tiles"
         }
       }
     }

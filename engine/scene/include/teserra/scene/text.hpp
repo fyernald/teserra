@@ -13,9 +13,11 @@
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
+#include <teserra/ecs/component_meta.hpp>
 #include <teserra/ecs/type_key.hpp>
 #include <teserra/renderer/font.hpp>
 #include <teserra/renderer/text_layout.hpp>
+#include <teserra/scene/render_enum_names.hpp>
 
 #include <string>
 
@@ -67,4 +69,6 @@ struct DefaultFont {
 } // namespace teserra::scene
 
 TESERRA_COMPONENT(teserra::scene::Text, "Text");
+TESERRA_FIELDS(teserra::scene::Text, text, size, color, align, wrapWidth, lineSpacing, pivot, layer,
+               sortDepth, emissive, visible, markup);
 TESERRA_COMPONENT(teserra::scene::DefaultFont, "DefaultFont");

@@ -18,6 +18,8 @@ namespace teserra::scene {
 
 template <>
 struct SceneCodec<Collider2D> {
+    static constexpr std::array kMembers{SceneMemberInfo{.name = "points"}};
+
     static void write(detail::JsonWriter& json, const Collider2D& value, const Collider2D& /*defaults*/,
                       const SceneWriteContext& /*context*/) {
         detail::members::putPoints(json, "points", value.points);
@@ -33,6 +35,8 @@ struct SceneCodec<Collider2D> {
 // The tiles as the names of their shapes, "one-way " before those that are, "" for one that does not collide.
 template <>
 struct SceneCodec<TilemapCollider2D> {
+    static constexpr std::array kMembers{SceneMemberInfo{.name = "tiles"}};
+
     static constexpr std::string_view kOneWay = "one-way ";
 
     static void write(detail::JsonWriter& json, const TilemapCollider2D& value,

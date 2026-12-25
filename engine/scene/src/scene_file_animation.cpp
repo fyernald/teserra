@@ -33,13 +33,11 @@ using namespace detail::members;
 template <>
 struct SceneCodec<AnimationPlayer> {
     using P = AnimationPlayer;
-    static constexpr auto kTime = Plain<P, f32>{"time", &P::time};
-    static constexpr auto kSpeed = Plain<P, f32>{"speed", &P::speed};
-    static constexpr auto kPlaying = Plain<P, bool>{"playing", &P::playing};
+    static constexpr std::array kMembers{SceneMemberInfo{.name = "source", .files = "tclip"}};
 
-    static void write(JsonWriter& json, const P& value, const P& defaults, const SceneWriteContext& context) {
+    static void write(JsonWriter& json, const P& value, const P& /*defaults*/,
+                      const SceneWriteContext& context) {
         putAsset(json, "source", value.source, context);
-        putPlain(json, value, defaults, kTime, kSpeed, kPlaying);
     }
 
     static SceneMember read(std::string_view member, const JsonValue& value, P& target,
@@ -47,7 +45,7 @@ struct SceneCodec<AnimationPlayer> {
         if (member == "source") {
             return getAsset(value, target.source, context);
         }
-        return getPlain(member, value, target, kTime, kSpeed, kPlaying);
+        return SceneMember::Unknown;
     }
 };
 
@@ -55,6 +53,10 @@ struct SceneCodec<AnimationPlayer> {
 // designer gave: each a boolean, an integer, a number or a string.
 template <>
 struct SceneCodec<Animator> {
+    static constexpr std::array kMembers{SceneMemberInfo{.name = "source", .files = "tanimator"},
+                                         SceneMemberInfo{.name = "state"},
+                                         SceneMemberInfo{.name = "parameters"}};
+
     static void write(JsonWriter& json, const Animator& value, const Animator& /*defaults*/,
                       const SceneWriteContext& context) {
         putAsset(json, "source", value.source, context);
@@ -90,6 +92,8 @@ struct SceneCodec<Animator> {
 // time in the state is not saved.
 template <>
 struct SceneCodec<StateMachine> {
+    static constexpr std::array kMembers{SceneMemberInfo{.name = "state"}};
+
     static void write(JsonWriter& json, const StateMachine& value, const StateMachine& /*defaults*/,
                       const SceneWriteContext& /*context*/) {
         const std::string_view state = value.state() != kAnyState ? value.stateName() : value.pendingState();
@@ -115,6 +119,8 @@ struct SceneCodec<StateMachine> {
 // The file of a state machine; which version of it was read is the system's.
 template <>
 struct SceneCodec<StateMachineSource> {
+    static constexpr std::array kMembers{SceneMemberInfo{.name = "file", .files = "tfsm"}};
+
     static void write(JsonWriter& json, const StateMachineSource& value,
                       const StateMachineSource& /*defaults*/, const SceneWriteContext& context) {
         putAsset(json, "file", value.file, context);

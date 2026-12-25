@@ -14,6 +14,7 @@ if(TARGET teserra_renderer)
         include/teserra/scene/physics_debug.hpp
         include/teserra/scene/post_process.hpp
         include/teserra/scene/render_components.hpp
+        include/teserra/scene/render_enum_names.hpp
         include/teserra/scene/render_extraction.hpp
         include/teserra/scene/shapes.hpp
         include/teserra/scene/sprite_animation.hpp
@@ -101,8 +102,10 @@ teserra_add_module(scene LAYER 5
         include/teserra/scene/state_machine.hpp
         include/teserra/scene/step_motion.hpp
         include/teserra/scene/terrain.hpp
+        include/teserra/scene/tile_generation.hpp
         include/teserra/scene/tile_outlines.hpp
         include/teserra/scene/tile_queries.hpp
+        include/teserra/scene/tile_regions.hpp
         include/teserra/scene/tilemap.hpp
         include/teserra/scene/time.hpp
         include/teserra/scene/timers.hpp
@@ -142,8 +145,10 @@ teserra_add_module(scene LAYER 5
         src/step_motion.cpp
         src/terrain.cpp
         src/tile_collision.cpp
+        src/tile_generation.cpp
         src/tile_outlines.cpp
         src/tile_queries.cpp
+        src/tile_regions.cpp
         src/tilemap.cpp
         src/transform.cpp
         src/variables.cpp

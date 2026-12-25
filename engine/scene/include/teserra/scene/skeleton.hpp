@@ -28,6 +28,7 @@
 #include <teserra/core/math.hpp>
 #include <teserra/core/result.hpp>
 #include <teserra/core/types.hpp>
+#include <teserra/ecs/component_meta.hpp>
 #include <teserra/ecs/type_key.hpp>
 #include <teserra/scene/property_animation.hpp>
 
@@ -224,4 +225,5 @@ void skeletonSystem(ecs::SystemContext& context);
 } // namespace teserra::scene
 
 TESERRA_COMPONENT(teserra::scene::Skeleton, "Skeleton");
+TESERRA_FIELDS(teserra::scene::SkeletalPlayer, animation, loop, time, speed, playing);
 TESERRA_COMPONENT(teserra::scene::SkeletalPlayer, "SkeletalPlayer");

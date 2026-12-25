@@ -119,6 +119,14 @@ enum class SceneMember : u8 {
     Bad,
 };
 
+/// A member that a codec holds, for tools that show a component.
+struct SceneMemberInfo {
+    /// The member's name in the file.
+    std::string_view name{};
+    /// For an asset by its path, the extensions of the files it can be, "png tsheet"; empty for other data.
+    std::string_view files{};
+};
+
 /// Reads and writes what the field table of a component type cannot hold: an asset, a variant, a list.
 /// Specialize it for a type and add the type to a schema; the field table (if the type has one) handles the
 /// plain fields and the codec the other members of the component's JSON object.
@@ -128,7 +136,11 @@ enum class SceneMember : u8 {
 ///                           const SceneWriteContext& context);   // key(...) and a value, for each member
 ///         static SceneMember read(std::string_view member, const assets::JsonValue& value, Camera& target,
 ///                                 const SceneReadContext& context);
+///         // Optional, for tools: what read() takes.
+///         static constexpr std::array kMembers{SceneMemberInfo{.name = "projection"}};
 ///     };
+///
+/// read() takes null for an asset that a tool takes away.
 template <typename T>
 struct SceneCodec {};
 
@@ -136,6 +148,9 @@ namespace detail {
 
 template <typename T>
 concept HasSceneCodec = requires { SceneCodec<T>::write; };
+
+template <typename T>
+concept HasSceneMembers = requires { SceneCodec<T>::kMembers; };
 
 } // namespace detail
 
@@ -185,6 +200,8 @@ public:
         /// Reads one member that the field table cannot hold; nullptr without a codec.
         SceneMember (*readExtra)(std::string_view member, const assets::JsonValue&, void* target,
                                  const SceneReadContext&) = nullptr;
+        /// The members that the codec holds, if it says so (SceneCodec::kMembers).
+        std::span<const SceneMemberInfo> members{};
     };
 
     /// Adds component type `T`. The type needs a registered name (asserted), no other type of the schema may
@@ -222,6 +239,9 @@ public:
                                  const SceneReadContext& context) {
                 return SceneCodec<T>::read(member, value, *static_cast<T*>(target), context);
             };
+            if constexpr (detail::HasSceneMembers<T>) {
+                entry.members = SceneCodec<T>::kMembers;
+            }
         }
         insert(std::move(entry));
     }

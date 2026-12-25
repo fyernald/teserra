@@ -11,6 +11,7 @@
 #include <teserra/scene/ui.hpp>
 
 #include "headless_platform.hpp"
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
@@ -297,4 +298,30 @@ TEST_CASE("App: a scene a tool plays starts, runs its fixed steps on its own tim
     CHECK(played.world().resource<scene::UiScreen>().mousePosition == Vec2{50.0F, 30.0F});
     CHECK(tool.world().resource<platform::Input>().mousePosition() == Vec2{450.0F, 230.0F});
     CHECK(tool.world().resource<platform::Input>().isDown(platform::Key::W));
+}
+
+TEST_CASE("App: a tool runs a paused scene one fixed step at a time", "[engine][app][game_view]") {
+    AppConfig config = nullConfig({1280, 720}, 6);
+    config.frameTime = std::chrono::milliseconds{4}; // a fast window: several frames to a fixed step
+    App app(config, std::make_unique<test::HeadlessPlatform>());
+    REQUIRE(app.isInitialized());
+    scene::Scene& played = app.scenes().create("played");
+    buildScene(app, played);
+    PhaseCounts ran;
+    countPhases(played, ran);
+    scene::Scene& tool = app.scenes().create("tool");
+    app.setGameView({.size = {320, 180}, .scene = &played, .running = false});
+    int frame = 0;
+    // Paused, but for the frames after the second and the fourth.
+    const AppCallbacks callbacks{.update = [&](App& running, f32) {
+        ++frame;
+        const bool step = frame == 2 || frame == 4;
+        running.setGameView({.size = {320, 180}, .scene = &played, .running = step, .singleStep = step});
+    }};
+    REQUIRE(app.run(tool, callbacks) == 0);
+
+    CHECK(frame == 6);
+    CHECK(ran.update == 2);
+    CHECK(ran.fixed == 2); // each step moves the physics once, though 4 ms are no fixed step
+    CHECK(played.time().elapsedSeconds() == Catch::Approx(2.0 / 60.0));
 }

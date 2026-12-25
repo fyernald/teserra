@@ -18,7 +18,7 @@ endif()
 
 set(scene_render_assets_tests "")
 if(TARGET teserra_renderer AND TARGET teserra_assets)
-    set(scene_render_assets_tests localized_text_test.cpp skinning_test.cpp ui_dock_test.cpp ui_theme_test.cpp)
+    set(scene_render_assets_tests localized_text_test.cpp skinning_test.cpp ui_dock_test.cpp ui_theme_test.cpp scene_tools_test.cpp)
 endif()
 
 teserra_add_test(scene
@@ -51,8 +51,10 @@ teserra_add_test(scene
         state_hash_test.cpp
         state_machine_test.cpp
         terrain_test.cpp
+        tile_generation_test.cpp
         tile_outlines_test.cpp
         tile_queries_test.cpp
+        tile_regions_test.cpp
         tile_shapes_test.cpp
         tilemap_test.cpp
         transform_test.cpp

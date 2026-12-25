@@ -244,3 +244,4 @@ void propertyAnimationSystem(ecs::SystemContext& context, ecs::World& world);
 } // namespace teserra::scene
 
 TESERRA_COMPONENT(teserra::scene::AnimationPlayer, "AnimationPlayer");
+TESERRA_FIELDS(teserra::scene::AnimationPlayer, time, speed, playing);
