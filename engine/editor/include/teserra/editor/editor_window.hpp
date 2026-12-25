@@ -118,7 +118,9 @@ private:
 /// layout. The actions edit `document`, which must outlive the window.
 void addStandardActions(EditorWindow& window, Document& document);
 
-/// Adds the panels every editor has to `window`: the outliner, the inspector, the viewport and the console.
+/// Adds the panels every editor has to `window`: the outliner, the inspector, the viewport and the console,
+/// with the actions of the viewport's tools (addViewportActions()). Call it after addStandardActions(), whose
+/// toolbar and menus the tools join.
 void addStandardPanels(EditorWindow& window);
 
 } // namespace teserra::editor

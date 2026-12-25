@@ -15,6 +15,7 @@ teserra_add_module(editor LAYER 8
         include/teserra/editor/panels/outliner.hpp
         include/teserra/editor/panels/viewport.hpp
         include/teserra/editor/theme.hpp
+        include/teserra/editor/view_tools.hpp
     SOURCES
         src/actions.cpp
         src/document.cpp
@@ -26,6 +27,7 @@ teserra_add_module(editor LAYER 8
         src/panels/outliner.cpp
         src/panels/viewport.cpp
         src/theme.cpp
+        src/view_tools.cpp
         src/widgets.cpp
 )
 

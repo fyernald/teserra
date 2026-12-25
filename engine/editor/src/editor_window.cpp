@@ -392,7 +392,9 @@ void addStandardActions(EditorWindow& window, Document& document) {
 
 void addStandardPanels(EditorWindow& window) {
     window.addPanel(std::make_unique<OutlinerPanel>());
-    window.addPanel(std::make_unique<ViewportPanel>());
+    auto viewport = std::make_unique<ViewportPanel>();
+    addViewportActions(window, *viewport);
+    window.addPanel(std::move(viewport));
     window.addPanel(std::make_unique<InspectorPanel>());
     window.addPanel(std::make_unique<ConsolePanel>());
 }
