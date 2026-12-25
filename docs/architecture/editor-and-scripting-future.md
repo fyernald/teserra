@@ -23,7 +23,7 @@ flowchart BT
 - The editor is a **separate executable** linking the engine; the runtime never links editor code.
 - ImGui is rendered through an engine-owned RHI backend, with input from engine `Event`s ([ADR-0013](../adr/0013-dear-imgui-debug-ui-and-editor.md)).
 - **Play-in-editor** runs the game scene in a separate `World` copied from the edited one; stopping play discards the copy. This depends on serialization of components (metadata, below).
-- The editor renders the scene into an offscreen `RenderTarget` displayed as an ImGui image; the same render target mechanism games use.
+- The editor renders the scene into an offscreen `RenderTarget` shown on a rect of the engine's own UI, which the editor's window is built with ([ADR-0051](../adr/0051-editor-on-the-engine-ui.md)); the same render target mechanism games use.
 
 ### Prerequisites the editor needs from v1
 
