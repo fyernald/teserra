@@ -14,6 +14,7 @@ if(TARGET teserra_renderer)
         include/teserra/scene/physics_debug.hpp
         include/teserra/scene/post_process.hpp
         include/teserra/scene/render_components.hpp
+        include/teserra/scene/render_enum_names.hpp
         include/teserra/scene/render_extraction.hpp
         include/teserra/scene/shapes.hpp
         include/teserra/scene/sprite_animation.hpp

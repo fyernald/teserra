@@ -1115,6 +1115,15 @@ TEST_CASE("The format of the render components is the golden file", "[scene][sce
     ecs::World loaded;
     CHECK(read(loaded, golden, &registry.assets).skippedMembers == 0);
     CHECK(write(loaded, countingIds(&registry.assets)) == golden);
+
+    // A file that was saved while the codecs held the plain members too: another order, the same scene.
+    std::ifstream older(std::filesystem::path(TESERRA_SCENE_GOLDEN_DIR) / "scene_v1_render_older.tscene",
+                        std::ios::binary);
+    REQUIRE(older.good());
+    const std::string olderText((std::istreambuf_iterator<char>(older)), std::istreambuf_iterator<char>());
+    ecs::World same;
+    CHECK(read(same, olderText, &registry.assets).skippedMembers == 0);
+    CHECK(write(same, countingIds(&registry.assets)) == golden);
 }
 
 TEST_CASE("A container, its scroll and its items round trip, with the kind and the alignments by name",

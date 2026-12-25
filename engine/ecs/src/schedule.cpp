@@ -47,6 +47,11 @@ SystemConfig& SystemConfig::parallel() {
     return *this;
 }
 
+SystemConfig& SystemConfig::display() {
+    m_schedule->m_systems[m_index].display = true;
+    return *this;
+}
+
 SystemAccess& SystemConfig::access() {
     return m_schedule->m_systems[m_index].access;
 }
@@ -73,6 +78,7 @@ SystemConfig Schedule::add(Phase phase, std::string name, SystemFunction functio
                          .after = {},
                          .cursors = {},
                          .parallel = false,
+                         .display = false,
                          .pools = {},
                          .commands = {}});
     m_dirty = true;
@@ -266,6 +272,9 @@ Commands& Schedule::commandsOf(usize index, World& world) {
 
 void Schedule::runSystem(usize index, World& world) {
     System& system = m_systems[index];
+    if (m_displayOnly && !system.display) {
+        return;
+    }
     TESERRA_PROFILE_SCOPE_DYNAMIC(std::string_view(system.name));
     SystemContext context(world, *system.commands, system.name, system.access, &system.cursors, m_jobs);
     system.function(context);

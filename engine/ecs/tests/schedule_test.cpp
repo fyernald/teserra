@@ -294,6 +294,21 @@ TEST_CASE("Schedule: running another world uses that world's commands", "[ecs][s
     CHECK(second.entityCount() == 2);
 }
 
+TEST_CASE("Schedule: a schedule that only displays runs the systems that show the world", "[ecs][schedule]") {
+    World world;
+    Schedule schedule;
+    std::vector<std::string> ran;
+    schedule.add(Phase::Update, "move", [&](SystemContext&) { ran.emplace_back("move"); });
+    schedule.add(Phase::Update, "layout", [&](SystemContext&) { ran.emplace_back("layout"); }).display();
+    schedule.setDisplayOnly(true);
+    CHECK(schedule.isDisplayOnly());
+    schedule.run(Phase::Update, world);
+    CHECK(ran == std::vector<std::string>{"layout"});
+    schedule.setDisplayOnly(false);
+    schedule.run(Phase::Update, world);
+    CHECK(ran == std::vector<std::string>{"layout", "move", "layout"});
+}
+
 #if TESERRA_ENABLE_ASSERTS
 
 TEST_CASE("Schedule: systems test entities for components, tags included", "[ecs][schedule]") {

@@ -26,6 +26,8 @@ using namespace detail::members;
 // A skeleton is its model; the model's rest pose is what it starts in, and a clip or the game poses it.
 template <>
 struct SceneCodec<Skeleton> {
+    static constexpr std::array kMembers{SceneMemberInfo{.name = "model", .files = "glb gltf"}};
+
     static void write(JsonWriter& json, const Skeleton& value, const Skeleton& /*defaults*/,
                       const SceneWriteContext& context) {
         putAsset(json, "model", value.model, context);
@@ -44,6 +46,8 @@ struct SceneCodec<Skeleton> {
 // written when it is not the identity.
 template <>
 struct SceneCodec<BoneAttachment> {
+    static constexpr std::array kMembers{SceneMemberInfo{.name = "bone"}, SceneMemberInfo{.name = "offset"}};
+
     static void write(JsonWriter& json, const BoneAttachment& value, const BoneAttachment& defaults,
                       const SceneWriteContext& /*context*/) {
         if (value.bone != defaults.bone) {
@@ -88,38 +92,6 @@ struct SceneCodec<BoneAttachment> {
             return result(ok);
         }
         return SceneMember::Unknown;
-    }
-};
-
-// What a designer sets of a skeletal player: the animation of the skeleton's model by name, whether it loops,
-// and its clock. A clip made in code has no name to save, so such a player is only its clock.
-template <>
-struct SceneCodec<SkeletalPlayer> {
-    using P = SkeletalPlayer;
-    static constexpr auto kLoop = Plain<P, bool>{"loop", &P::loop};
-    static constexpr auto kTime = Plain<P, f32>{"time", &P::time};
-    static constexpr auto kSpeed = Plain<P, f32>{"speed", &P::speed};
-    static constexpr auto kPlaying = Plain<P, bool>{"playing", &P::playing};
-
-    static void write(JsonWriter& json, const P& value, const P& defaults,
-                      const SceneWriteContext& /*context*/) {
-        if (value.animation != defaults.animation) {
-            json.key("animation").string(value.animation);
-        }
-        putPlain(json, value, defaults, kLoop, kTime, kSpeed, kPlaying);
-    }
-
-    static SceneMember read(std::string_view member, const JsonValue& value, P& target,
-                            const SceneReadContext& /*context*/) {
-        if (member == "animation") {
-            const std::optional<std::string_view> name = value.asString();
-            if (!name) {
-                return SceneMember::Bad;
-            }
-            target.animation = std::string(*name);
-            return SceneMember::Read;
-        }
-        return getPlain(member, value, target, kLoop, kTime, kSpeed, kPlaying);
     }
 };
 
