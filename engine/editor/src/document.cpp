@@ -37,11 +37,9 @@ void destroyIds(ecs::World& world, std::span<const u64> ids) {
 
 } // namespace
 
-Document::Document(const scene::SceneSchema& schema, DocumentOptions options)
-    : m_schema(schema),
-      m_options(std::move(options)),
-      m_scene("Editor document"),
-      m_history(m_options.historyLimit) {
+Document::Document(scene::Scene& scene, const scene::SceneSchema& schema, DocumentOptions options)
+    : m_schema(schema), m_options(std::move(options)), m_scene(scene), m_history(m_options.historyLimit) {
+    m_scene.reset();
 }
 
 Result<void> Document::open(std::string_view text, std::string path) {

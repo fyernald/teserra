@@ -5,7 +5,8 @@
 // window, no GPU and no ImGui, so the editor's window draws it and turns clicks into edits, and tests run it
 // without either.
 //
-//   editor::Document document(schema);
+//   scene::Scene& edited = app.scenes().create("Edited");  // a scene the App draws, or any other
+//   editor::Document document(edited, schema);
 //   document.open(text, "assets://levels/cave.tscene");
 //   document.change("Move", touched, [&](ecs::World& world) -> Result<void> {
 //       world.get<Transform>(crate).position.x += 1;
@@ -63,12 +64,13 @@ struct ChangeOptions {
     SelectAfter select = SelectAfter::Keep;
 };
 
-/// One scene being edited. The scene's systems do not run on it: a tool changes it only through change(), so
-/// that every change can be undone.
+/// One scene being edited. A tool changes it only through change(), so that every change can be undone; the
+/// systems that run on it should only show it (#1026), not change it.
 class Document {
 public:
-    /// An empty, unsaved document whose scene is read and written with `schema`, which must outlive it.
-    explicit Document(const scene::SceneSchema& schema, DocumentOptions options = {});
+    /// An unsaved document of `scene`, which is emptied, read and written with `schema`. Both must outlive
+    /// it. The scene can be one the App draws (App::scenes()), so the editor shows it in a game view.
+    Document(scene::Scene& scene, const scene::SceneSchema& schema, DocumentOptions options = {});
 
     Document(const Document&) = delete;
     Document& operator=(const Document&) = delete;
@@ -156,7 +158,7 @@ private:
 
     const scene::SceneSchema& m_schema;
     DocumentOptions m_options;
-    scene::Scene m_scene;
+    scene::Scene& m_scene;
     std::string m_path;
     History m_history;
     std::vector<u64> m_selection;

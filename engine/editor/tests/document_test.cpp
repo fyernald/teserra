@@ -44,7 +44,8 @@ TEST_CASE("Document: an opened scene saves as it was read, and is not modified",
     CHECK(file.find(R"("value": "Lamp")") != std::string::npos);
     CHECK(file.find("FutureGlow") != std::string::npos); // what the build does not know stays
 
-    Document again(room.schema);
+    scene::Scene other("Other");
+    Document again(other, room.schema);
     REQUIRE(again.open(file, "copy.tscene").has_value());
     const Result<std::string> reread = again.save();
     REQUIRE(reread.has_value());

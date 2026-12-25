@@ -3,6 +3,7 @@
 // The scene the editor's tests edit, and a document of it with ids that are the same on every run.
 
 #include <teserra/editor/document.hpp>
+#include <teserra/scene/scene.hpp>
 #include <teserra/scene/scene_file.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -64,7 +65,9 @@ struct RoomDocument {
     }
 
     scene::SceneSchema schema = scene::SceneSchema::builtIn();
-    Document document{schema, DocumentOptions{.newId = [next = u64{0x100}]() mutable { return next++; }}};
+    scene::Scene edited{"Edited"};
+    Document document{edited, schema,
+                      DocumentOptions{.newId = [next = u64{0x100}]() mutable { return next++; }}};
 };
 
 } // namespace teserra::editor::test
