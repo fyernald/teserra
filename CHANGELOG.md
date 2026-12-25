@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- Play in the editor, without its buttons yet (#1024, part of the editor #129, [editor.md](docs/architecture/editor.md#play)): an `editor::PlaySession` plays a copy of a document's scene with the systems of the game, pauses it, steps it one frame at a time and throws it away on stop, which leaves the document as it was. `GameView::singleStep` makes a frame of a stepped scene one fixed step long.
 - UI menus (#1038, [ecs.md](docs/architecture/ecs.md#ui-containers)): a `UiMenu` title opens its `UiMenuList`, whose `UiMenuItem`s send `UiMenuChosen`; titles sharing a bar open one another as the mouse or left and right move across them, and a `UiContextMenu` opens a menu at the mouse on a right press. `UiScreen::mouseSecondaryPressed` holds the right button.
 - UI trees (#1038, [ecs.md](docs/architecture/ecs.md#ui-containers)): a `UiTree` of `UiTreeRow`s indents them by depth, opens and closes rows by their arrows, selects with a click, Control and Shift, and sends `UiTreeDropped` for a row dropped before, into or after another. `UiScreen::shift` and `UiScreen::control` hold the modifier keys.
 - Docks (#1038, [ui.md](docs/architecture/ui.md#docking)): a `UiDock` shows a `DockLayout` of panels with splitters and rows of tabs. A tab clicked shows its panel; dragged onto another area's tabs it joins them, and dropped near an edge of an area it splits the area there. `UiDockChanged` tells the program when to save the layout.

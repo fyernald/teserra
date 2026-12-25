@@ -7,10 +7,12 @@ teserra_add_module(editor LAYER 8
         include/teserra/editor/document.hpp
         include/teserra/editor/edits.hpp
         include/teserra/editor/history.hpp
+        include/teserra/editor/play_session.hpp
     SOURCES
         src/document.cpp
         src/edits.cpp
         src/history.cpp
+        src/play_session.cpp
 )
 
 if(TESERRA_BUILD_TESTS)

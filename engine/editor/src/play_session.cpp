@@ -1,0 +1,93 @@
+#include <teserra/editor/play_session.hpp>
+
+#include <string>
+#include <utility>
+
+namespace teserra::editor {
+
+struct PlaySession::Copy {
+    Copy(const std::function<void(scene::Scene&)>& setup, const scene::SceneSchema& schema,
+         const DocumentOptions& options)
+        : scene("Play"), document(prepared(scene, setup), schema, options) {}
+
+    // The document empties the scene, which keeps its systems and resources.
+    static scene::Scene& prepared(scene::Scene& scene, const std::function<void(scene::Scene&)>& setup) {
+        if (setup) {
+            setup(scene);
+        }
+        return scene;
+    }
+
+    scene::Scene scene;
+    Document document;
+    // Whether an update() came after the stop: it may have been in the same frame, so the next one lets go.
+    bool updatedSinceStop = false;
+};
+
+PlaySession::PlaySession(Document& document, std::function<void(scene::Scene&)> setup)
+    : m_document(document), m_setup(std::move(setup)) {
+}
+
+PlaySession::~PlaySession() {
+    stop();
+}
+
+Result<void> PlaySession::play() {
+    if (m_state != PlayState::Stopped) {
+        m_state = PlayState::Playing;
+        m_stepping = false;
+        return {};
+    }
+    const Result<std::string> text = m_document.save();
+    if (!text) {
+        return Unexpected(text.error());
+    }
+    auto copy = std::make_unique<Copy>(m_setup, m_document.schema(), m_document.options());
+    if (const Result<void> opened = copy->document.open(*text, {}); !opened) {
+        return Unexpected(opened.error());
+    }
+    copy->document.select(m_document.selection());
+    m_copy = std::move(copy);
+    m_state = PlayState::Playing;
+    return {};
+}
+
+void PlaySession::pause() noexcept {
+    if (m_state == PlayState::Playing) {
+        m_state = PlayState::Paused;
+    }
+}
+
+void PlaySession::step() noexcept {
+    if (m_state == PlayState::Stopped) {
+        return;
+    }
+    m_state = PlayState::Paused;
+    m_stepping = true;
+    m_stepFrame = m_copy->scene.time().frame();
+}
+
+void PlaySession::stop() {
+    if (m_state == PlayState::Stopped) {
+        return;
+    }
+    m_state = PlayState::Stopped;
+    m_stepping = false;
+    m_copy->document.clear();
+    m_stopped.push_back(std::move(m_copy));
+}
+
+void PlaySession::update() {
+    std::erase_if(m_stopped, [](const std::unique_ptr<Copy>& copy) {
+        return std::exchange(copy->updatedSinceStop, true);
+    });
+    if (m_stepping && m_copy->scene.time().frame() != m_stepFrame) {
+        m_stepping = false;
+    }
+}
+
+Document& PlaySession::shown() noexcept {
+    return m_copy ? m_copy->document : m_document;
+}
+
+} // namespace teserra::editor
