@@ -64,7 +64,7 @@ constexpr std::string_view kEditorTheme = R"({
         "pressed": { "tint": "$frameActive", "text": "$text" },
         "focused": { "tint": "$frameHovered", "text": "$text" },
         "disabled": { "tint": "$bar", "text": "$textMuted" },
-        "on": { "tint": "$panel", "text": "$text" }
+        "on": { "tint": "$panel" }
       }
     },
     "dock.content": { "sprite": { "path": "engine://textures/white" }, "tint": "$panel" },

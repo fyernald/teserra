@@ -2,13 +2,16 @@
 // uses it: the menus and toolbars that run actions, the shortcuts, the docked panels where the design has
 // them, the questions about unsaved work, and the camera of the viewport.
 
+#include <teserra/assets/asset_registry.hpp>
 #include <teserra/editor/document.hpp>
 #include <teserra/editor/editor_window.hpp>
 #include <teserra/editor/file_prompts.hpp>
 #include <teserra/editor/panels/inspector.hpp>
 #include <teserra/editor/panels/viewport.hpp>
 #include <teserra/editor/scene_files.hpp>
+#include <teserra/editor/theme.hpp>
 #include <teserra/scene/ui_dock.hpp>
+#include <teserra/scene/ui_theme.hpp>
 #include <teserra/scene/ui_widgets.hpp>
 #include <teserra/test/memory_file_system.hpp>
 
@@ -21,6 +24,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace teserra;
@@ -74,6 +78,51 @@ TEST_CASE("Actions: found by id, run only while enabled, with their shortcut's t
     CHECK(shortcutText({}).empty());
 }
 
+TEST_CASE("loadEditorTheme: the built-in theme reads, with a style for every class the window uses",
+          "[editor][window][theme]") {
+    const Result<scene::UiTheme> theme = scene::UiTheme::parse(editorThemeText());
+    REQUIRE(theme.has_value());
+    for (const std::string_view style : {styles::kWindow,
+                                         styles::kMenuBar,
+                                         styles::kMenuTitle,
+                                         styles::kMenuList,
+                                         styles::kMenuItem,
+                                         styles::kToolbar,
+                                         styles::kToolButton,
+                                         styles::kStatusBar,
+                                         styles::kPanel,
+                                         styles::kText,
+                                         styles::kTextMuted,
+                                         styles::kTextWarning,
+                                         styles::kTextError,
+                                         styles::kButton,
+                                         styles::kButtonPrimary,
+                                         styles::kField,
+                                         styles::kCheck,
+                                         styles::kRow,
+                                         styles::kArrow,
+                                         styles::kHeader,
+                                         styles::kDialog,
+                                         std::string_view("dock.area"),
+                                         std::string_view("dock.tabs"),
+                                         std::string_view("dock.tab"),
+                                         std::string_view("dock.bar"),
+                                         std::string_view("dock.zone"),
+                                         std::string_view("dock.ghost")}) {
+        INFO(style);
+        CHECK(theme->hasStyle(style));
+    }
+    for (const std::string_view token : {"accent", "textMuted", "axisX", "axisY", "axisZ"}) {
+        INFO(token);
+        CHECK(theme->color(token).has_value());
+    }
+    // Loaded into a registry, it is the asset the window's scene keeps, ready at once.
+    assets::AssetRegistry registry;
+    const assets::Asset<scene::UiTheme> loaded = loadEditorTheme(registry);
+    CHECK(loaded.isReady());
+    CHECK_FALSE(loaded.isFallback());
+}
+
 TEST_CASE("EditorWindow: the default layout docks every panel where the design has it", "[editor][window]") {
     RoomDocument room;
     WindowFrames frames;
@@ -105,7 +154,7 @@ TEST_CASE("EditorWindow: the default layout docks every panel where the design h
     scene::DockLayout moved = window.layout();
     const std::optional<scene::DockLayout::NodeId> left = moved.areaOf("Outliner");
     REQUIRE(left.has_value());
-    REQUIRE(moved.dockTab("Inspector", *left));
+    REQUIRE(moved.dockTab("Inspector", left.value_or(moved.root())));
     REQUIRE(moved.activate("Inspector"));
     REQUIRE(window.loadLayout(moved.write()));
     frames.settle();

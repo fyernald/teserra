@@ -72,7 +72,7 @@ TEST_CASE("Snapshot: the editor's window", "[snapshot][gpu][editor]") {
     auto& extraction = window.world().resource<scene::RenderExtraction>();
     extraction.targetSize = kSize;
     window.run(ecs::Phase::Extract);
-    REQUIRE(extraction.packet.sprites.size() > 50);
+    REQUIRE(extraction.packet.uiSprites.size() > 50);
     // A view of the window, cleared black: its UI covers all of it.
     renderer::RenderView view = renderer::renderView(
         renderer::Camera{.projection = renderer::Orthographic{.height = static_cast<f32>(kSize.y)}},
