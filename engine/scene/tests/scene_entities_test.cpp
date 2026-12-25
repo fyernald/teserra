@@ -110,7 +110,9 @@ TEST_CASE("Name: scene files save it, and an empty one is left out", "[scene][sc
     const SceneSchema schema = SceneSchema::builtIn();
     const Result<std::string> text = writeScene(world, schema);
     REQUIRE(text.has_value());
-    CHECK(text->find(R"("value": "Hero \"the brave\"")") != std::string::npos);
+    // Named because MSVC 19.44 misreads a raw string with \" as the argument of a macro.
+    const std::string_view saved = R"("value": "Hero \"the brave\"")";
+    CHECK(text->find(saved) != std::string::npos);
     CHECK(text->find(R"("Name": {})") != std::string::npos);
     ecs::World loaded;
     const Result<SceneLoad> load = readScene(loaded, schema, *text);
