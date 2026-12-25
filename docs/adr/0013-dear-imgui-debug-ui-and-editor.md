@@ -1,6 +1,6 @@
 # ADR-0013: Dear ImGui for debug UI and the future editor
 
-- **Status:** Accepted
+- **Status:** Accepted; its part about the editor is replaced by [ADR-0051](0051-editor-on-the-engine-ui.md)
 - **Date:** 2026-10-21
 - **Related:** [editor and scripting (future)](../architecture/editor-and-scripting-future.md), [ADR-0014](0014-scripting-deferred.md)
 

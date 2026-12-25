@@ -1,0 +1,66 @@
+# ADR-0051: The editor's window is built with the engine's own UI, not Dear ImGui
+
+- **Status:** Proposed
+- **Date:** 2026-12-25
+- **Related:** #129 (the editor), #1022 (the window), [ADR-0013](0013-dear-imgui-debug-ui-and-editor.md) (replaced for the editor), [ADR-0032](0032-game-ui.md) (game UI), [ADR-0044](0044-ui-themes.md) (UI themes), [ADR-0031](0031-text-msdf-fonts.md) (text), [ADR-0050](0050-editor-documents-and-undo.md) (documents and undo)
+
+## Context
+
+ADR-0013 chose Dear ImGui for the debug tools and "the future editor", in October, when the engine had no UI of its own. Since then the engine has one (ADR-0032 and what followed): UI elements are entities with anchored rects, laid out by containers, with scrolling, text fields, buttons, toggles, tabs, dropdowns, modals, tooltips, drag and drop, focus for the keyboard and gamepads, MSDF text that stays sharp at any size, and themes that are assets reloaded while the program runs (ADR-0044).
+
+The first editor window (#1022's first two pull requests) was drawn with ImGui. The owner of the project decided that this is the wrong base for the editor: the editor should be made with the engine's own UI. The reasons that hold:
+
+- **The look has to follow the design and keep changing.** The editor starts from a mockup that will be polished. ImGui's look is a style struct over a fixed set of shapes; the engine's UI is pictures, nine-slices, fonts and colors from a theme asset, which can match a design and be changed without touching code.
+- **One UI to learn and to improve.** A game's developers build their menus with the engine's UI. When the editor uses it too, every widget the editor needs (a tree, a field that is dragged to change a number, panels that split) is there for games, and every fix reaches both.
+- **The editor proves the engine.** An editor built on the engine's UI, text and input finds their bugs and their slow parts before games do, as the ImGui renderer once tested the RHI (ADR-0013).
+- **Fewer dependencies in the editor.** The editor would not need the debug UI's build option or ImGui's docking branch.
+
+What the engine's UI lacks for an editor: panels that split the window and can be resized, a tree whose rows open and close, rows of fields that edit numbers, vectors, colors and references, menus with shortcuts, a picture of the scene drawn into a part of the window, and keyboard shortcuts that do not go through ImGui.
+
+## Decision
+
+**The editor's window is a scene of UI entities drawn by the engine, and `teserra_editor` does not use ImGui.**
+
+- The window is its own `scene::Scene` (the *editor scene*), the App's active scene while the editor runs. Its entities are the menu bar, toolbars, panels and their rows; the scene being edited is another scene, which the editor scene never contains. The edited scene is drawn into a texture that the viewport panel shows (the App's game view of #1020, extended to name the scene it draws).
+- **Panels are retained, not redrawn.** A panel builds its entities once and updates them when the document changes (a revision number that every edit, undo and redo moves on), not every frame: the outliner adds, removes and renames rows; the inspector rebuilds its rows when the selection changes and updates the values of its fields otherwise. A click on a widget becomes an edit of the document, as before, so undo stays as ADR-0050 has it.
+- **The look comes from a theme asset** (ADR-0044), `editor://themes/dark.tuitheme`, with the editor's classes (panel, tab, row, field, button, toolbar button, menu). Its colors and metrics are those of the mockup, and changing them means editing the asset, while the editor runs. The `editor::Theme` struct of the first pull request is replaced by it.
+- **The missing parts are added to the engine's UI, for games too**, each tested without a GPU like the rest of the UI:
+  - `UiSplit`: two children side by side or one above the other, with a bar between them that the mouse drags; the editor's layout is a tree of splits whose leaves hold panels, in tabs where an area has several (`UiTabPanel`). Moving a panel to another area by dragging its tab comes later; until then the layout is the design's, resizable and saved.
+  - `UiTree`: rows with indentation, an arrow that opens and closes a row's children, selection with Ctrl and Shift, and drag and drop between rows (the outliner's reparenting), on top of `UiScroll` and `UiDraggable`.
+  - `UiNumberField`: a number that the mouse drags or the keyboard types, with a step and limits, which vector and color fields are rows of; a field of a reference is a dropdown.
+  - `UiMenuBar` and menus, from dropdowns, which show each action's shortcut.
+  - A picture of a render target on a UI rect, so the viewport shows the scene and later the game.
+- **Commands stay actions.** `editor::Actions` keeps its ids, labels, icons and enabled and checked states; a shortcut becomes a `platform::Key` with modifiers, read from the App's input, so no ImGui key remains.
+- **What has no UI in it stays as it is**: the document, the history and the edits (ADR-0050), the scene files and the autosave, the math of the view's camera and its tools (picking, boxes, handles, drags with snapping), and the rows that the outliner shows. Only the drawing and the clicks are written again.
+- **Dear ImGui stays the debug UI.** ADR-0013 still holds for the debug tools (the stats overlay, the profiler, the log console) and for builds that turn them off; only its part about the editor is replaced by this decision. The editor can open the debug UI over itself, as a game can.
+
+## Alternatives considered
+
+| Option | Why not (or why not now) |
+|---|---|
+| **Keep ImGui for the editor** (ADR-0013) | Quickest, and the first window already works, but the owner ruled it out, and its look cannot follow the design as far as the engine's UI can. |
+| **A separate immediate-mode UI of the engine's own, for tools** | A second UI system next to the game UI, with its own text, input and themes to keep up, and nothing of it shared with games. |
+| **Qt, or a web view** | A large dependency and another way of building UI, far from the engine; the editor would no longer show the engine's own rendering in its panels. |
+| **Docking with free floating windows from the start** | Most of the work of a docking system for a feature the design does not need yet; splits with tabs cover the design, and dragging tabs between areas can follow. |
+
+## Consequences
+
+**Positive**
+- The editor looks like its design and can be restyled by editing a theme, while it runs.
+- Games get splits, trees, number fields and menus.
+- The editor tests the UI, text and input of the engine every time it is used.
+
+**Negative / costs**
+- More work before the editor is usable than with ImGui: the missing widgets come first. The first two window pull requests of #1022 are redone (their drawing), and their parts without UI are kept.
+- An editor with thousands of rows asks more of the UI's layout than games have so far (about 0.17 ms for 1,000 rects today). The outliner and the inspector make rows only for what is shown, if it shows.
+- Text input in the engine's UI has to be as good as a tool's: selection, copy and paste, undo of typing. Gaps found there are fixed in the UI.
+
+**Follow-up work**
+- The UI widgets above, one pull request each with tests and docs, before the panels that need them.
+- #1022 again on them: the window, the outliner, the inspector, the viewport with its tools, the console and the file dialogs.
+- The App's game view names the scene it draws, so the editor scene is active while the edited scene is drawn into the viewport.
+
+## Revisit if
+
+- The engine's UI cannot keep up with the editor's panels in speed after the rows that are not shown are left out.
+- The editor needs windows outside the main window (a second monitor), which the engine's UI does not draw.
