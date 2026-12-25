@@ -305,6 +305,31 @@ struct UiScrollBar {
     f32 grab = 0.0F;
 };
 
+/// A bar between two panes that shares the room of their container between them (docs/architecture/ecs.md#ui-
+/// splitters, #1038): an editor's panels side by side, a list over its details. Needs a UiButton on the same
+/// entity, which is a child of a horizontal or vertical UiContainer between `first` and `second`. Each frame,
+/// before the layout, the splitter system sets the size of the two panes along the container from `fraction`
+/// and the room the container had in the last layout, so the bar stays where it is when the container grows;
+/// pressing on the bar and moving the mouse moves it. The panes' sizes across are left as they are, and the
+/// first frame, before any layout, keeps the sizes they were given.
+struct UiSplitter {
+    /// The pane before the bar: the one on its left, or above it.
+    ecs::Entity first{};
+    /// The pane after the bar.
+    ecs::Entity second{};
+    /// The share of the room the first pane takes: the container's room along its direction, inside its
+    /// padding, less the bar and the spacing around it.
+    f32 fraction = 0.5F;
+    /// The smallest size of the first pane along the container, in UI units.
+    f32 minFirst = 0.0F;
+    /// The smallest size of the second pane; when the two do not fit, the first gets its smallest size.
+    f32 minSecond = 0.0F;
+    /// Set by the system: the bar is being dragged.
+    bool dragging = false;
+    /// Set by the system: where on the bar the mouse took hold, in UI units from its start.
+    f32 grab = 0.0F;
+};
+
 /// Makes a UI element take the size of its Text (docs/architecture/ecs.md#ui-containers, #844, part of
 /// #592): before the layout, the UiRect's size becomes the size of the laid-out text, in its font and the
 /// fonts it falls back to, so a container that fits its content, or a row that centers it, sees the size of
@@ -576,6 +601,8 @@ inline constexpr std::string_view kUiScrollBarSystemName = "teserra.ui_scroll_ba
 
 /// The name the number field system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiNumberFieldSystemName = "teserra.ui_number_fields";
+/// The name the splitter system is registered under, to order a game's systems around it.
+inline constexpr std::string_view kUiSplitterSystemName = "teserra.ui_splitters";
 
 /// The name the link system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiLinkSystemName = "teserra.ui_links";
@@ -604,6 +631,9 @@ void uiScrollBarSystem(ecs::SystemContext& context);
 /// Drags, takes the typed text of and shows every UiNumberField. Registered by Scene in PreUpdate, after the
 /// text input system.
 void uiNumberFieldSystem(ecs::SystemContext& context);
+/// Sizes the two panes of every UiSplitter from its fraction, and moves the bar while it is pressed and
+/// dragged. Registered by Scene in PreUpdate, after the widget system.
+void uiSplitterSystem(ecs::SystemContext& context);
 
 /// Sets the UiRect size of every UiTextFit to the size of its Text. Registered by Scene in PostUpdate,
 /// before the layout.
@@ -652,6 +682,7 @@ TESERRA_COMPONENT(teserra::scene::UiTabIndex, "UiTabIndex");
 TESERRA_COMPONENT(teserra::scene::UiTabPanel, "UiTabPanel");
 TESERRA_COMPONENT(teserra::scene::UiScrollBar, "UiScrollBar");
 TESERRA_COMPONENT(teserra::scene::UiNumberField, "UiNumberField");
+TESERRA_COMPONENT(teserra::scene::UiSplitter, "UiSplitter");
 TESERRA_COMPONENT(teserra::scene::UiTextFit, "UiTextFit");
 TESERRA_COMPONENT(teserra::scene::UiLinks, "UiLinks");
 TESERRA_COMPONENT(teserra::scene::UiLinkClicked, "UiLinkClicked");
@@ -701,6 +732,8 @@ TESERRA_FIELDS(teserra::scene::UiTooltip, tip, delay, gap);
 TESERRA_FIELDS(teserra::scene::UiScrollBar, scroll, thumb, vertical, minThumb, hideWhenFits);
 // What a scene file saves of a number field: not the drag or the typing.
 TESERRA_FIELDS(teserra::scene::UiNumberField, value, step, min, max, dragSpeed, threshold, decimals);
+// What a scene file saves of a splitter: not the drag.
+TESERRA_FIELDS(teserra::scene::UiSplitter, first, second, fraction, minFirst, minSecond);
 // What a scene file saves of a UiModal: not what the modal system writes.
 TESERRA_FIELDS(teserra::scene::UiModal, firstFocus, closeOnCancel, closeOnOutsidePress);
 TESERRA_FIELDS(teserra::scene::UiDraggable, kinds, threshold, ghost);

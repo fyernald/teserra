@@ -53,6 +53,7 @@
 #if TESERRA_HAS_RENDERER && TESERRA_HAS_ASSETS
 #include <teserra/scene/localized_text.hpp>
 #include <teserra/scene/skinning.hpp>
+#include <teserra/scene/ui_dock.hpp>
 #include <teserra/scene/ui_theme.hpp>
 #endif
 
@@ -447,6 +448,16 @@ Scene::Scene(std::string name)
         .readsResource<UiPointer>()
         .readsResource<UiWidgetState>()
         .after(kUiWidgetSystemName);
+    m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiSplitterSystemName), uiSplitterSystem)
+        .writes<UiSplitter>()
+        .writes<UiRect>()
+        .reads<UiContainer>()
+        .reads<UiResolved>()
+        .reads<Parent>()
+        .readsResource<UiScreen>()
+        .readsResource<UiPointer>()
+        .readsResource<UiWidgetState>()
+        .after(kUiWidgetSystemName);
     m_world.insertResource<UiLinkState>();
     ecs::addEvents<UiLinkClicked>(m_world);
     m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiLinkSystemName), uiLinkSystem)
@@ -568,6 +579,27 @@ Scene::Scene(std::string name)
         .after(kRenderExtractionSystemName);
 #endif
 #if TESERRA_HAS_RENDERER && TESERRA_HAS_ASSETS
+    ecs::addEvents<UiDockChanged>(m_world);
+    // After the drags and the splitters of the frame, whose drops and fractions it applies to the layouts.
+    m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiDockSystemName), uiDockSystem)
+        .writes<UiDock>()
+        .reads<UiDockPanel>()
+        .reads<UiDockTab>()
+        .reads<UiDockZone>()
+        .reads<UiDockBar>()
+        .reads<UiSplitter>()
+        .reads<Parent>()
+        .reads<UiContainer>()
+        .writes<UiRect>()
+        .writes<UiToggle>()
+        .writes<Text>()
+        .readsResource<UiDragState>()
+        .readsEvents<UiDropped>()
+        .readsEvents<UiClicked>()
+        .readsEvents<UiDragStarted>()
+        .sendsEvents<UiDockChanged>()
+        .after(kUiDragSystemName)
+        .after(kUiSplitterSystemName);
     m_world.insertResource<UiThemeSettings>(); // the App copies its theme into it
     // Before the widget system, which tints a button's sprite from the colors the theme writes.
     m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiThemeSystemName), uiThemeSystem)
