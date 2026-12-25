@@ -1530,9 +1530,12 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
                                                                              : windowSize,
                                                            .ui = &m_gameUi});
     }
+    std::chrono::nanoseconds viewDelta{0};
     if (view != nullptr) {
-        const bool running = m_gameView.running && !m_overlayPaused;
-        view->time().advance(running ? m_frameTimer.deltaSeconds() : 0.0F, m_viewFixedStep.stepSeconds());
+        if (m_gameView.running && !m_overlayPaused) {
+            viewDelta = m_gameView.singleStep ? m_viewFixedStep.step() : m_frameTimer.delta();
+        }
+        view->time().advance(std::chrono::duration<f32>(viewDelta).count(), m_viewFixedStep.stepSeconds());
         prepareScene(*view, {.input = &m_input,
                              .outputSize = m_gameView.size,
                              .windowSize = UVec2(gameViewShownAt().size),
@@ -1579,8 +1582,11 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
     }
     // The scene a tool plays steps on its own time, slowed or stopped like it.
     if (view != nullptr && m_gameView.running) {
-        const u32 viewSteps = m_viewFixedStep.advance(std::chrono::duration_cast<std::chrono::nanoseconds>(
-            std::chrono::duration<f32>(view->time().deltaSeconds())));
+        if (view->time().deltaSeconds() != view->time().unscaledDeltaSeconds()) {
+            viewDelta = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::duration<f32>(view->time().deltaSeconds()));
+        }
+        const u32 viewSteps = m_viewFixedStep.advance(viewDelta);
         view->time().setFixedStepFraction(m_viewFixedStep.fraction());
         for (u32 step = 0; step < viewSteps; ++step) {
             view->run(ecs::Phase::FixedUpdate);

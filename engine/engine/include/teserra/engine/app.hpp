@@ -395,6 +395,9 @@ struct GameView {
     /// transforms follow what the tool changes and its game does not move; its Startup runs the first frame
     /// it runs.
     bool running = true;
+    /// Whether a frame of that `scene` takes one fixed step of real time, however long the frame of the tool
+    /// was: for a tool that runs a paused game one frame at a time (#1024), so each one moves its physics.
+    bool singleStep = false;
 };
 
 class App;
