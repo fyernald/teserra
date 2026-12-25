@@ -4,16 +4,62 @@
 #include <teserra/core/result.hpp>
 #include <teserra/renderer/assets.hpp>
 #include <teserra/renderer/font.hpp>
+#include <teserra/renderer/font_data.hpp>
+#include <teserra/rhi/device.hpp>
 #include <teserra/scene/ui_theme.hpp>
+
+#include <teserra_editor/fonts.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <span>
+#include <utility>
+#include <vector>
 
 namespace teserra::editor {
 
 namespace {
 
+constexpr usize kIconCount = static_cast<usize>(Icon::Layout) + 1U;
+
+// The rounded rectangle: kRoundedSize texels a side, its corners a quarter circle of kRoundedRadius texels,
+// edged over one texel so that it stays smooth when the theme stretches its middle.
+constexpr u32 kRoundedSize = 16U;
+constexpr f32 kRoundedRadius = 5.0F;
+
+std::vector<std::byte> roundedTexels() {
+    std::vector<std::byte> texels(usize{kRoundedSize} * kRoundedSize * 4U);
+    const f32 size = static_cast<f32>(kRoundedSize);
+    for (u32 y = 0; y < kRoundedSize; ++y) {
+        for (u32 x = 0; x < kRoundedSize; ++x) {
+            // How far the texel's middle is outside the rounded shape, in texels (negative inside).
+            const f32 px = static_cast<f32>(x) + 0.5F;
+            const f32 py = static_cast<f32>(y) + 0.5F;
+            const f32 cx = std::clamp(px, kRoundedRadius, size - kRoundedRadius);
+            const f32 cy = std::clamp(py, kRoundedRadius, size - kRoundedRadius);
+            const f32 outside = std::hypot(px - cx, py - cy) - kRoundedRadius;
+            const f32 coverage = std::clamp(0.5F - outside, 0.0F, 1.0F);
+            const usize at = (usize{y} * kRoundedSize + x) * 4U;
+            texels[at] = texels[at + 1U] = texels[at + 2U] = std::byte{0xFF};
+            texels[at + 3U] = static_cast<std::byte>(std::lround(coverage * 255.0F));
+        }
+    }
+    return texels;
+}
+
+Result<renderer::Font> embeddedFont(assets::AssetRegistry& registry, rhi::Device& device,
+                                    std::span<const std::byte> bytes, std::string_view path) {
+    TESERRA_TRY_ASSIGN(renderer::FontData data, renderer::FontData::read(bytes));
+    return renderer::Font::create(registry, device, std::move(data), path);
+}
+
 // The colors of the first design: dark grays, light text, an orange accent. A rect's sprite is the engine's
 // white texture, so its tint is its color.
 constexpr std::string_view kEditorTheme = R"({
   "version": 1,
+  "font": "editor://fonts/roboto.tfont",
   "colors": {
     "window": "#161616",
     "panel": "#2f2f2f",
@@ -41,26 +87,26 @@ constexpr std::string_view kEditorTheme = R"({
     "editor.window": { "tint": "$window" },
     "editor.bar": { "tint": "$bar" },
     "editor.bar.status": { "tint": "$bar", "text": "$textMuted" },
-    "editor.toolbar": { "tint": "$panel" },
-    "editor.panel": { "tint": "$panel" },
+    "editor.toolbar": { "tint": "$bar" },
+    "editor.panel": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] }, "tint": "$panel" },
     "editor.view": { "tint": "#ffffff" },
-    "editor.popup": { "tint": "$bar" },
-    "editor.dialog": { "tint": "$bar" },
+    "editor.popup": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] }, "tint": "$bar" },
+    "editor.dialog": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] }, "tint": "$bar" },
     "dock.split": { "sprite": { "path": "engine://textures/white" }, "tint": "$clear" },
     "dock.bar": {
       "sprite": { "path": "engine://textures/white" },
       "states": {
-        "normal": { "tint": "$border" },
+        "normal": { "tint": "$window" },
         "hovered": { "tint": "$accent" },
         "pressed": { "tint": "$accent" },
-        "focused": { "tint": "$border" },
-        "disabled": { "tint": "$border" }
+        "focused": { "tint": "$window" },
+        "disabled": { "tint": "$window" }
       }
     },
-    "dock.area": { "sprite": { "path": "engine://textures/white" }, "tint": "$panel" },
-    "dock.tabs": { "sprite": { "path": "engine://textures/white" }, "tint": "$bar" },
+    "dock.area": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] }, "tint": "$panel" },
+    "dock.tabs": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] }, "tint": "$bar" },
     "dock.tab": {
-      "sprite": { "path": "engine://textures/white" },
+      "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] },
       "states": {
         "normal": { "tint": "$bar", "text": "$textMuted" },
         "hovered": { "tint": "$frameHovered", "text": "$text" },
@@ -70,13 +116,54 @@ constexpr std::string_view kEditorTheme = R"({
         "on": { "tint": "$panel", "replace": true }
       }
     },
-    "dock.content": { "sprite": { "path": "engine://textures/white" }, "tint": "$panel" },
-    "dock.zone": { "sprite": { "path": "engine://textures/white" }, "tint": "$selection" },
-    "dock.ghost": { "sprite": { "path": "engine://textures/white" }, "tint": "$frameActive", "text": "$text" },
+    "dock.content": { "sprite": { "path": "engine://textures/white" }, "tint": "$clear" },
+    "dock.zone": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] }, "tint": "$selection" },
+    "dock.ghost": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] }, "tint": "$frameActive", "text": "$text" },
     "editor.text": { "text": "$text" },
+    "editor.label.tool": {
+      "text": "$text",
+      "states": {
+        "normal": { "text": "$text" },
+        "hovered": { "text": "$text" },
+        "pressed": { "text": "$text" },
+        "focused": { "text": "$text" },
+        "disabled": { "text": "$textMuted" }
+      }
+    },
     "editor.text.muted": { "text": "$textMuted" },
     "editor.text.warning": { "text": "$warning" },
     "editor.text.error": { "text": "$error" },
+    "editor.icon": {
+      "font": "editor://fonts/icons.tfont",
+      "text": "$text",
+      "states": {
+        "normal": { "text": "$text" },
+        "hovered": { "text": "$text" },
+        "pressed": { "text": "$text" },
+        "focused": { "text": "$text" },
+        "disabled": { "text": "$textMuted" }
+      }
+    },
+    "editor.icon.muted": {
+      "text": "$textMuted",
+      "states": {
+        "normal": { "text": "$textMuted" },
+        "hovered": { "text": "$textMuted" },
+        "pressed": { "text": "$textMuted" },
+        "focused": { "text": "$textMuted" },
+        "disabled": { "text": "$textMuted" }
+      }
+    },
+    "editor.icon.accent": {
+      "text": "$accent",
+      "states": {
+        "normal": { "text": "$accent" },
+        "hovered": { "text": "$accent" },
+        "pressed": { "text": "$accent" },
+        "focused": { "text": "$accent" },
+        "disabled": { "text": "$textMuted" }
+      }
+    },
     "editor.menu": {
       "states": {
         "normal": { "tint": "$clear" },
@@ -89,6 +176,7 @@ constexpr std::string_view kEditorTheme = R"({
       "text": "$text"
     },
     "editor.menu.item": {
+      "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] },
       "states": {
         "normal": { "tint": "$clear" },
         "hovered": { "tint": "$selection" },
@@ -99,6 +187,7 @@ constexpr std::string_view kEditorTheme = R"({
       "text": "$text"
     },
     "editor.button": {
+      "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] },
       "states": {
         "normal": { "tint": "$frame" },
         "hovered": { "tint": "$frameHovered" },
@@ -118,7 +207,9 @@ constexpr std::string_view kEditorTheme = R"({
       },
       "text": "#161616"
     },
+    "editor.button.icon": { "font": "editor://fonts/icons.tfont" },
     "editor.tool": {
+      "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] },
       "states": {
         "normal": { "tint": "$clear" },
         "hovered": { "tint": "$frameHovered" },
@@ -130,6 +221,7 @@ constexpr std::string_view kEditorTheme = R"({
       "text": "$text"
     },
     "editor.field": {
+      "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] },
       "states": {
         "normal": { "tint": "$field" },
         "hovered": { "tint": "$fieldHovered" },
@@ -140,6 +232,7 @@ constexpr std::string_view kEditorTheme = R"({
       "text": "$text"
     },
     "editor.check": {
+      "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] },
       "states": {
         "normal": { "tint": "$field" },
         "hovered": { "tint": "$fieldHovered" },
@@ -150,6 +243,7 @@ constexpr std::string_view kEditorTheme = R"({
       }
     },
     "editor.row": {
+      "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] },
       "states": {
         "normal": { "tint": "$clear" },
         "hovered": { "tint": "$frame" },
@@ -161,6 +255,7 @@ constexpr std::string_view kEditorTheme = R"({
       "text": "$text"
     },
     "editor.arrow": {
+      "font": "editor://fonts/icons.tfont",
       "states": {
         "normal": { "tint": "$clear" },
         "hovered": { "tint": "$frameHovered" },
@@ -172,6 +267,7 @@ constexpr std::string_view kEditorTheme = R"({
       "text": "$textMuted"
     },
     "editor.header": {
+      "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] },
       "tint": "$bar",
       "states": {
         "normal": { "tint": "$bar" },
@@ -186,6 +282,22 @@ constexpr std::string_view kEditorTheme = R"({
 })";
 
 } // namespace
+
+EditorAssets loadEditorAssets(assets::AssetRegistry& registry, rhi::Device& device) {
+    EditorAssets made{.white = renderer::whiteTexture(registry, device)};
+    made.rounded = registry.load<renderer::Texture>(kRoundedTexturePath, [&]() -> Result<renderer::Texture> {
+        const std::vector<std::byte> texels = roundedTexels();
+        return renderer::Texture::create(device, UVec2{kRoundedSize}, texels, rhi::Format::Rgba8Srgb,
+                                         kRoundedTexturePath);
+    });
+    made.font = registry.load<renderer::Font>(kEditorFontPath, [&] {
+        return embeddedFont(registry, device, fonts::kRobotoRegularTtf, kEditorFontPath);
+    });
+    made.icons = registry.load<renderer::Font>(kEditorIconFontPath, [&] {
+        return embeddedFont(registry, device, fonts::kLucideTtf, kEditorIconFontPath);
+    });
+    return made;
+}
 
 std::string_view editorThemeText() noexcept {
     return kEditorTheme;
@@ -203,70 +315,109 @@ assets::Asset<scene::UiTheme> loadEditorTheme(assets::AssetRegistry& registry) {
     });
 }
 
-std::string_view iconText(Icon icon) noexcept {
+char32_t iconCodepoint(Icon icon) noexcept {
+    // The codepoints of Lucide's font (Lucide 0.460.0, engine/editor/fonts/Lucide.ttf), as its info.json
+    // names them; the build compiles only these into the atlas (engine/editor/CMakeLists.txt).
     switch (icon) {
         case Icon::None:
-            return "";
+            return 0U;
         case Icon::NewFile:
-            return "New";
+            return U'\xE0CD';
         case Icon::Open:
-            return "Open";
+            return U'\xE247';
         case Icon::Save:
-            return "Save";
+            return U'\xE151';
         case Icon::Undo:
-            return "Undo";
+            return U'\xE2A1';
         case Icon::Redo:
-            return "Redo";
+            return U'\xE2A0';
         case Icon::Select:
-            return "Select";
+            return U'\xE1C3';
         case Icon::Move:
-            return "Move";
+            return U'\xE125';
         case Icon::Rotate:
-            return "Rotate";
+            return U'\xE14D';
         case Icon::Scale:
-            return "Scale";
+            return U'\xE2EC';
         case Icon::Grid:
-            return "Grid";
+            return U'\xE0EC';
         case Icon::Snap:
-            return "Snap";
+            return U'\xE2B5';
         case Icon::Play:
-            return "Play";
+            return U'\xE140';
         case Icon::Pause:
-            return "Pause";
+            return U'\xE132';
         case Icon::Step:
-            return "Step";
+            return U'\xE3EE';
         case Icon::Search:
-            return "Search";
+            return U'\xE155';
         case Icon::Add:
-            return "+";
+            return U'\xE141';
         case Icon::Folder:
-            return "Folder";
+            return U'\xE0DC';
         case Icon::Entity:
-            return "Entity";
+            return U'\xE065';
         case Icon::Camera:
-            return "Camera";
+            return U'\xE068';
         case Icon::Sprite:
-            return "Sprite";
+            return U'\xE0F9';
         case Icon::Tilemap:
-            return "Tilemap";
+            return U'\xE114';
         case Icon::Light:
-            return "Light";
+            return U'\xE1C2';
         case Icon::Sound:
-            return "Sound";
+            return U'\xE1AB';
         case Icon::Text:
-            return "Text";
+            return U'\xE198';
         case Icon::Prefab:
-            return "Prefab";
+            return U'\xE12D';
+        case Icon::Particles:
+            return U'\xE417';
+        case Icon::Interface:
+            return U'\xE207';
+        case Icon::Body:
+            return U'\xE349';
+        case Icon::Collider:
+            return U'\xE1CB';
+        case Icon::Component:
+            return U'\xE2AD';
         case Icon::Visible:
-            return "o";
+            return U'\xE0BE';
         case Icon::Hidden:
-            return "-";
+            return U'\xE0BF';
         case Icon::Warning:
-            return "!";
+            return U'\xE193';
         case Icon::Error:
-            return "x";
+            return U'\xE088';
+        case Icon::Close:
+            return U'\xE1B2';
+        case Icon::Collapsed:
+            return U'\xE073';
+        case Icon::Expanded:
+            return U'\xE071';
+        case Icon::Layout:
+            return U'\xE105';
     }
-    return "";
+    return 0U;
+}
+
+std::string_view iconText(Icon icon) noexcept {
+    // Each glyph as UTF-8: three bytes for a codepoint of the Private Use Area (U+E000 to U+F8FF).
+    static const auto kTexts = [] {
+        std::array<std::array<char, 4>, kIconCount> texts{};
+        for (usize index = 0; index < kIconCount; ++index) {
+            const char32_t codepoint = iconCodepoint(static_cast<Icon>(index));
+            if (codepoint != 0U) {
+                texts[index] = {static_cast<char>(0xE0U | (codepoint >> 12U)),
+                                static_cast<char>(0x80U | ((codepoint >> 6U) & 0x3FU)),
+                                static_cast<char>(0x80U | (codepoint & 0x3FU)), '\0'};
+            }
+        }
+        return texts;
+    }();
+    const auto index = static_cast<usize>(icon);
+    return index < kTexts.size() && kTexts[index][0] != '\0' ? std::string_view(kTexts[index].data(), 3)
+                                                             : std::string_view();
 }
 
 } // namespace teserra::editor

@@ -2,7 +2,7 @@ teserra_add_module(editor LAYER 8
     # The editor as a library (ADR-0050): documents of scenes with undo and redo, the edits every editor offers,
     # and its window of docked panels drawn with the engine's own UI (ADR-0051, #1022). The documents and the
     # edits need no window. A game links it into an editor of its own, never into the game.
-    DEPENDS core platform ecs assets renderer scene engine
+    DEPENDS core platform rhi ecs assets renderer scene engine
     PUBLIC_HEADERS
         include/teserra/editor/actions.hpp
         include/teserra/editor/document.hpp
@@ -38,6 +38,15 @@ teserra_add_module(editor LAYER 8
         src/theme.cpp
         src/ui_builder.cpp
         src/view_tools.cpp
+)
+
+# The editor's own fonts, compiled in (ADR-0031): Roboto for its text, and of Lucide's icons only those
+# iconCodepoint() names (src/theme.cpp), so the atlas holds what the window draws.
+teserra_add_fonts(teserra_editor EMBED
+    NAMESPACE teserra::editor::fonts
+    HEADER teserra_editor/fonts.hpp
+    RANGES "32-126,160-255,0x2026,0xFFFD,0xE065,0xE068,0xE071,0xE073,0xE088,0xE0BE,0xE0BF,0xE0CD,0xE0DC,0xE0EC,0xE0F9,0xE105,0xE114,0xE125,0xE12D,0xE132,0xE140,0xE141,0xE14D,0xE151,0xE155,0xE193,0xE198,0xE1AB,0xE1B2,0xE1C2,0xE1C3,0xE1CB,0xE207,0xE247,0xE2A0,0xE2A1,0xE2AD,0xE2B5,0xE2EC,0xE349,0xE3EE,0xE417"
+    SOURCES fonts/Roboto-Regular.ttf fonts/Lucide.ttf
 )
 
 if(TESERRA_BUILD_TESTS)

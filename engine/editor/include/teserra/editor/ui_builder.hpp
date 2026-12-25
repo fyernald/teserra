@@ -62,12 +62,23 @@ public:
     /// A button with `label` on it, centered.
     ecs::Entity button(ecs::Entity parent, std::string label, std::string_view style = styles::kButton,
                        Vec2 size = Vec2{0.0F});
+    /// An icon in a square of the metrics' row height (or `size`), centered, with no back of its own.
+    ecs::Entity icon(ecs::Entity parent, Icon icon, std::string_view style = styles::kIcon,
+                     Vec2 size = Vec2{0.0F});
+    /// A button with an icon on it, square, in the icon font (styles::kIconButton); `tip` shows while the
+    /// mouse is over it.
+    ecs::Entity iconButton(ecs::Entity parent, Icon icon, std::string tip, Vec2 size = Vec2{0.0F});
     /// A field that types a line of text, showing `value`.
     ecs::Entity textField(ecs::Entity parent, std::string value, std::string placeholder = {});
     /// A field of a number dragged sideways or typed (UiNumberField), showing `value` with `decimals`.
     ecs::Entity numberField(ecs::Entity parent, f32 value, u32 decimals = 3, f32 step = 0.0F);
     /// A box ticked on or off.
     ecs::Entity check(ecs::Entity parent, bool on);
+    /// Shows `words` in a tip over everything while the mouse rests on `entity` (scene::UiTooltip).
+    void tooltip(ecs::Entity entity, std::string words);
+
+    /// The UI layer of what opens over the window: menus and tips.
+    static constexpr i16 kPopupLayer = 100;
 
     /// Changes the text of `entity`'s Text, if it differs, so a retained panel touches only what changed.
     void setText(ecs::Entity entity, std::string_view text) const;

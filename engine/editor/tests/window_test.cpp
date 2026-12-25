@@ -11,6 +11,7 @@
 #include <teserra/editor/panels/viewport.hpp>
 #include <teserra/editor/scene_files.hpp>
 #include <teserra/editor/theme.hpp>
+#include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/ui.hpp>
@@ -102,6 +103,11 @@ TEST_CASE("loadEditorTheme: the built-in theme reads, with a style for every cla
                                          styles::kTextWarning,
                                          styles::kTextError,
                                          styles::kButton,
+                                         styles::kIconButton,
+                                         styles::kIcon,
+                                         styles::kIconMuted,
+                                         styles::kIconAccent,
+                                         styles::kToolLabel,
                                          styles::kButtonPrimary,
                                          styles::kField,
                                          styles::kCheck,
@@ -127,6 +133,118 @@ TEST_CASE("loadEditorTheme: the built-in theme reads, with a style for every cla
     const assets::Asset<scene::UiTheme> loaded = loadEditorTheme(registry);
     CHECK(loaded.isReady());
     CHECK_FALSE(loaded.isFallback());
+}
+
+TEST_CASE("loadEditorTheme: the text is Roboto, the icons Lucide's, and the shapes rounded",
+          "[editor][window][theme]") {
+    const Result<scene::UiTheme> theme = scene::UiTheme::parse(editorThemeText());
+    REQUIRE(theme.has_value());
+    CHECK(theme->style(styles::kText).fontPath == kEditorFontPath);
+    CHECK(theme->style(styles::kRow).fontPath == kEditorFontPath);
+    for (const std::string_view icons :
+         {styles::kIcon, styles::kIconMuted, styles::kIconAccent, styles::kIconButton, styles::kArrow}) {
+        INFO(icons);
+        CHECK(theme->style(icons).fontPath == kEditorIconFontPath);
+    }
+    for (const std::string_view rounded :
+         {styles::kButton, styles::kIconButton, styles::kToolButton, styles::kField, styles::kRow,
+          styles::kPanel, styles::kMenuList, std::string_view("dock.area"), std::string_view("dock.tab")}) {
+        INFO(rounded);
+        const std::optional<scene::UiStyleSprite> sprite = theme->style(rounded).sprite;
+        REQUIRE(sprite.has_value());
+        CHECK(sprite.value_or(scene::UiStyleSprite{}).path == kRoundedTexturePath);
+        CHECK(sprite.value_or(scene::UiStyleSprite{}).slice.has_value());
+    }
+    // A plain rect and the scene's picture stay square.
+    CHECK_FALSE(theme->style(styles::kView).sprite.has_value());
+}
+
+TEST_CASE("iconText: every icon is one glyph of the icon font, each its own", "[editor][window][theme]") {
+    CHECK(iconText(Icon::None).empty());
+    CHECK(iconCodepoint(Icon::None) == 0U);
+    std::vector<char32_t> seen;
+    for (u32 index = 1; index <= static_cast<u32>(Icon::Layout); ++index) {
+        const auto icon = static_cast<Icon>(index);
+        INFO(index);
+        const char32_t codepoint = iconCodepoint(icon);
+        CHECK(codepoint >= 0xE000U);
+        CHECK(codepoint <= 0xF8FFU); // the Private Use Area, where Lucide keeps its icons
+        CHECK(std::ranges::find(seen, codepoint) == seen.end());
+        seen.push_back(codepoint);
+        // Its UTF-8: three bytes that decode back to the codepoint.
+        const std::string_view text = iconText(icon);
+        REQUIRE(text.size() == 3);
+        const auto byte = [&](usize at) { return static_cast<u32>(static_cast<unsigned char>(text[at])); };
+        CHECK(((byte(0) & 0x0FU) << 12U | (byte(1) & 0x3FU) << 6U | (byte(2) & 0x3FU)) == codepoint);
+    }
+}
+
+TEST_CASE("EditorWindow: two toolbars, the commands as icons with tips, then the kind of scene with words",
+          "[editor][window]") {
+    RoomDocument room;
+    WindowFrames frames;
+    EditorWindow window;
+    addStandardActions(window, room.document);
+    addStandardPanels(window);
+    REQUIRE(window.toolbars().size() == 2);
+    CHECK_FALSE(window.toolbars()[0].labels);
+    CHECK(window.toolbars()[1].labels);
+    frames.build(window, room.document);
+    ecs::World& world = frames.scene.world();
+
+    // The first row shows the undo's icon alone, and its label as a tip; the second shows words.
+    const ecs::Entity undo = window.toolButton("edit.undo");
+    REQUIRE(world.has<scene::UiTooltip>(undo));
+    const ecs::Entity mode2d = window.toolButton("view.2d");
+    const ecs::Entity mode3d = window.toolButton("view.3d");
+    CHECK(frames.rectOf(mode2d).position.y < frames.rectOf(undo).position.y); // the row under it, y up
+    CHECK(world.get<scene::UiToggle>(mode2d).on);
+    CHECK(world.get<scene::UiButton>(mode3d).disabled); // no 3D editor yet
+    usize words = 0;
+    world.view<const scene::UiStyle, const scene::Text>().each([&](ecs::Entity, const scene::UiStyle& style,
+                                                                   const scene::Text& text) {
+        if (style.styleClass == styles::kToolLabel && (text.text == "2D" || text.text == "Reset layout")) {
+            ++words;
+        }
+    });
+    CHECK(words == 2);
+    // Reset layout sits at the right end of its row.
+    CHECK(frames.rectOf(window.toolButton("window.resetLayout")).position.x > 1200.0F);
+}
+
+TEST_CASE("OutlinerPanel: a row shows the icon of its kind, and a group a folder", "[editor][outliner]") {
+    CHECK(kindIcon("Camera") == Icon::Camera);
+    CHECK(kindIcon("Sprite") == Icon::Sprite);
+    CHECK(kindIcon("Prefab") == Icon::Prefab);
+    CHECK(kindIcon("Something new") == Icon::Entity);
+    CHECK(componentIcon("SpriteRenderer") == Icon::Sprite);
+    CHECK(componentIcon("Transform") == Icon::Move);
+    CHECK(componentIcon("CameraFollow") == Icon::Component);
+
+    RoomDocument room;
+    WindowFrames frames;
+    EditorWindow window;
+    addStandardActions(window, room.document);
+    addStandardPanels(window);
+    frames.build(window, room.document);
+    auto* outliner = dynamic_cast<OutlinerPanel*>(window.findPanel("Outliner"));
+    REQUIRE(outliner != nullptr);
+    // The icons a row shows: the Room is a group, the Camera (which only follows the Door) an entity.
+    const auto iconsOf = [&](u64 id) {
+        std::vector<std::string> icons;
+        const scene::Children* children =
+            frames.scene.world().tryGet<scene::Children>(outliner->rowEntity(id));
+        REQUIRE(children != nullptr);
+        for (const ecs::Entity child : children->entities) {
+            const scene::UiStyle* style = frames.scene.world().tryGet<scene::UiStyle>(child);
+            if (style != nullptr && style->styleClass == styles::kIconMuted) {
+                icons.push_back(frames.textOf(child));
+            }
+        }
+        return icons;
+    };
+    CHECK(iconsOf(0x10) == std::vector<std::string>{std::string(iconText(Icon::Folder))});
+    CHECK(iconsOf(0x13) == std::vector<std::string>{std::string(iconText(Icon::Entity))});
 }
 
 TEST_CASE("loadEditorTheme: the theme's colors are the colors the window shows", "[editor][window][theme]") {

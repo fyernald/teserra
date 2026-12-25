@@ -58,6 +58,9 @@ struct Toolbar {
     /// The ids of its actions, in order; an empty id is a separator. Actions after the id "|" are put at the
     /// right end of the row.
     std::vector<std::string> items;
+    /// Whether a button shows its label beside its icon, as the design's second row does; otherwise an
+    /// action with an icon shows the icon alone, and its label as a tip.
+    bool labels = false;
 };
 
 /// How the window is built.

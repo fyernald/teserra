@@ -101,6 +101,27 @@ ecs::Entity UiBuilder::button(ecs::Entity parent, std::string label, std::string
     return entity;
 }
 
+ecs::Entity UiBuilder::icon(ecs::Entity parent, Icon shown, std::string_view style, Vec2 size) {
+    const Vec2 square{m_metrics.rowHeight};
+    const ecs::Entity entity =
+        text(parent, std::string(iconText(shown)), style,
+             Vec2{size.x > 0.0F ? size.x : square.x, size.y > 0.0F ? size.y : square.y}, true);
+    m_window->world().get<scene::Text>(entity).size = m_metrics.iconSize;
+    return entity;
+}
+
+ecs::Entity UiBuilder::iconButton(ecs::Entity parent, Icon shown, std::string tip, Vec2 size) {
+    const Vec2 square{m_metrics.rowHeight};
+    const ecs::Entity entity =
+        button(parent, std::string(iconText(shown)), styles::kIconButton,
+               Vec2{size.x > 0.0F ? size.x : square.x, size.y > 0.0F ? size.y : square.y});
+    m_window->world().get<scene::Text>(entity).size = m_metrics.iconSize;
+    if (!tip.empty()) {
+        tooltip(entity, std::move(tip));
+    }
+    return entity;
+}
+
 ecs::Entity UiBuilder::textField(ecs::Entity parent, std::string value, std::string placeholder) {
     const ecs::Entity entity = box(parent, Vec2{0.0F, m_metrics.rowHeight}, styles::kField, 1.0F);
     m_window->add<scene::UiButton>(entity);
@@ -134,6 +155,19 @@ ecs::Entity UiBuilder::check(ecs::Entity parent, bool on) {
     m_window->add<scene::UiButton>(entity);
     m_window->add<scene::UiToggle>(entity, scene::UiToggle{.on = on});
     return entity;
+}
+
+void UiBuilder::tooltip(ecs::Entity entity, std::string words) {
+    const ecs::Entity tip = row({}, {0.0F, m_metrics.rowHeight}, styles::kMenuList);
+    scene::UiContainer& container = m_window->world().get<scene::UiContainer>(tip);
+    container.fitWidth = true;
+    container.padding = Vec4{8.0F, 0.0F, 8.0F, 0.0F};
+    scene::UiRect& rect = m_window->world().get<scene::UiRect>(tip);
+    rect.layer = kPopupLayer;
+    rect.visible = false;
+    const ecs::Entity shown = text(tip, std::move(words), styles::kText, {0.0F, m_metrics.rowHeight});
+    m_window->add<scene::UiTextFit>(shown);
+    m_window->add<scene::UiTooltip>(entity, scene::UiTooltip{.tip = tip});
 }
 
 void UiBuilder::setText(ecs::Entity entity, std::string_view text) const {

@@ -29,14 +29,15 @@ namespace {
 struct KindOf {
     std::string_view component;
     std::string_view kind;
+    Icon icon;
 };
 constexpr std::array kKinds{
-    KindOf{"Camera", "Camera"},         KindOf{"Tilemap", "Tilemap"},
-    KindOf{"SpriteRenderer", "Sprite"}, KindOf{"Text", "Text"},
-    KindOf{"PointLight2D", "Light"},    KindOf{"SpotLight2D", "Light"},
-    KindOf{"AudioSource", "Sound"},     KindOf{"ParticleEmitter", "Particles"},
-    KindOf{"UiRect", "Game UI"},        KindOf{"RigidBody2D", "Body"},
-    KindOf{"Collider2D", "Collider"},
+    KindOf{"Camera", "Camera", Icon::Camera},         KindOf{"Tilemap", "Tilemap", Icon::Tilemap},
+    KindOf{"SpriteRenderer", "Sprite", Icon::Sprite}, KindOf{"Text", "Text", Icon::Text},
+    KindOf{"PointLight2D", "Light", Icon::Light},     KindOf{"SpotLight2D", "Light", Icon::Light},
+    KindOf{"AudioSource", "Sound", Icon::Sound},      KindOf{"ParticleEmitter", "Particles", Icon::Particles},
+    KindOf{"UiRect", "Game UI", Icon::Interface},     KindOf{"RigidBody2D", "Body", Icon::Body},
+    KindOf{"Collider2D", "Collider", Icon::Collider},
 };
 
 // The components every entity may have, which say nothing about its kind.
@@ -122,6 +123,22 @@ std::string entityKind(Document& document, ecs::Entity entity) {
     return "Entity";
 }
 
+Icon kindIcon(std::string_view kind) noexcept {
+    if (kind == "Prefab") {
+        return Icon::Prefab;
+    }
+    const auto found = std::ranges::find(kKinds, kind, &KindOf::kind);
+    return found != kKinds.end() ? found->icon : Icon::Entity;
+}
+
+Icon componentIcon(std::string_view component) noexcept {
+    if (component == "Transform") {
+        return Icon::Move;
+    }
+    const auto found = std::ranges::find(kKinds, component, &KindOf::component);
+    return found != kKinds.end() ? found->icon : Icon::Component;
+}
+
 std::vector<OutlinerRow> outlinerRows(Document& document, std::string_view search,
                                       const std::unordered_set<u64>& collapsed) {
     ecs::World& world = document.world();
@@ -164,7 +181,7 @@ void OutlinerPanel::build(EditorContext& context, ecs::Entity root) {
     const ecs::Entity top = ui.row(root, {0.0F, metrics.rowHeight + (2.0F * padding)}, styles::kPanel, 0.0F,
                                    padding, Vec4{padding, padding, padding, padding});
     m_search = ui.textField(top, std::string(), "Search by name or type");
-    m_add = ui.button(top, "Add", styles::kButton, {48.0F, 0.0F});
+    m_add = ui.iconButton(top, Icon::Add, "Add an entity");
 
     m_tree = ui.scrolling(root, styles::kPanel);
     window.add<scene::UiTree>(m_tree, scene::UiTree{.indent = metrics.indent});
@@ -235,9 +252,14 @@ void OutlinerPanel::rebuild(EditorContext& context) {
         window.add<scene::UiDropTarget>(entity, scene::UiDropTarget{.accepts = scene::kUiTreeRowKind});
         window.add<scene::UiContextMenu>(entity, scene::UiContextMenu{.menu = m_menu});
         world.get<scene::UiRect>(entity).blocksInput = true;
-        const ecs::Entity arrow = ui.button(entity, ">", styles::kArrow, {18.0F, 0.0F});
+        const ecs::Entity arrow =
+            ui.button(entity, std::string(iconText(Icon::Collapsed)), styles::kArrow, {18.0F, 0.0F});
+        world.get<scene::Text>(arrow).size = metrics.iconSize;
         window.add<scene::UiToggle>(arrow);
         window.add<scene::UiTreeArrow>(arrow, scene::UiTreeArrow{.row = entity});
+        // An entity with children and nothing of its own is a group, shown as a folder.
+        const Icon icon = found.kind == "Entity" && found.hasChildren ? Icon::Folder : kindIcon(found.kind);
+        static_cast<void>(ui.icon(entity, icon, styles::kIconMuted, {18.0F, 0.0F}));
         const ecs::Entity name =
             ui.text(entity, found.name, found.context ? styles::kTextMuted : styles::kText);
         window.add<scene::UiLayoutItem>(name, scene::UiLayoutItem{.grow = 1.0F});
@@ -333,7 +355,7 @@ void OutlinerPanel::update(EditorContext& context) {
     // An open row's arrow points down.
     for (const Row& row : m_rows) {
         const bool open = world.get<scene::UiTreeRow>(row.entity).expanded;
-        context.ui.setText(row.arrow, open ? "v" : ">");
+        context.ui.setText(row.arrow, iconText(open ? Icon::Expanded : Icon::Collapsed));
     }
 }
 

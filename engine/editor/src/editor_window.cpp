@@ -38,7 +38,9 @@ std::string showPanelAction(std::string_view title) {
 }
 
 // A layer over the panels and their tabs, for the lists the menus open.
-constexpr i16 kMenuLayer = 100;
+constexpr i16 kMenuLayer = UiBuilder::kPopupLayer;
+// The room around the dock and between its panels, as in the design.
+constexpr f32 kPanelGap = 4.0F;
 
 // A container that takes the width of its children: a title of the menu bar, a button of a toolbar.
 void fitWidth(scene::Scene& window, ecs::Entity entity, f32 sidePadding) {
@@ -222,9 +224,13 @@ void EditorWindow::build(scene::Scene& window, Document& document, const WindowO
         buildToolbar(m_root, toolbar);
     }
 
-    m_dock = m_ui->box(m_root, Vec2{0.0F}, styles::kWindow, 1.0F);
+    // The panels sit a little in from the bars, with room between them (UiDock::barSize).
+    const ecs::Entity dockRoom = m_ui->column(m_root, Vec2{0.0F}, styles::kWindow, 1.0F, 0.0F,
+                                              Vec4{kPanelGap, kPanelGap, kPanelGap, kPanelGap});
+    m_dock = m_ui->box(dockRoom, Vec2{0.0F}, styles::kWindow, 1.0F);
     window.add<scene::UiDock>(
         m_dock, scene::UiDock{.layout = m_pendingLayout != nullptr ? *m_pendingLayout : defaultLayout(),
+                              .barSize = kPanelGap,
                               .textSize = metrics.fontSize});
     m_pendingLayout.reset();
 
@@ -323,28 +329,21 @@ void EditorWindow::buildToolbar(ecs::Entity root, const Toolbar& toolbar) {
         if (action == nullptr) {
             continue;
         }
-        const ecs::Entity button = m_ui->row(row, Vec2{0.0F}, styles::kToolButton);
-        fitWidth(window, button, 8.0F);
+        const f32 inner = metrics.toolbarHeight - 8.0F;
+        const ecs::Entity button = m_ui->row(row, Vec2{0.0F}, styles::kToolButton, 0.0F, 6.0F);
+        fitWidth(window, button, action->icon != Icon::None && !toolbar.labels ? 4.0F : 10.0F);
         window.add<scene::UiButton>(button);
         if (action->checked) {
             window.add<scene::UiToggle>(button);
         }
-        const std::string_view icon = iconText(action->icon);
-        const ecs::Entity label =
-            m_ui->text(button, std::string(icon.empty() ? std::string_view(action->label) : icon),
-                       styles::kText, {0.0F, metrics.toolbarHeight - 8.0F});
-        window.add<scene::UiTextFit>(label);
-        if (!icon.empty()) {
-            // The label, as a tip, when the button shows an icon.
-            const ecs::Entity tip = m_ui->row({}, {0.0F, metrics.rowHeight}, styles::kMenuList);
-            fitWidth(window, tip, 8.0F);
-            scene::UiRect& rect = window.world().get<scene::UiRect>(tip);
-            rect.layer = kMenuLayer;
-            rect.visible = false;
-            const ecs::Entity words =
-                m_ui->text(tip, action->label, styles::kText, {0.0F, metrics.rowHeight});
-            window.add<scene::UiTextFit>(words);
-            window.add<scene::UiTooltip>(button, scene::UiTooltip{.tip = tip});
+        if (action->icon != Icon::None) {
+            static_cast<void>(m_ui->icon(button, action->icon, styles::kIcon, {inner, inner}));
+        }
+        if (action->icon == Icon::None || toolbar.labels) {
+            const ecs::Entity label = m_ui->text(button, action->label, styles::kToolLabel, {0.0F, inner});
+            window.add<scene::UiTextFit>(label);
+        } else {
+            m_ui->tooltip(button, action->label); // the label, when the button shows only its icon
         }
         m_tools.push_back({.action = id, .entity = button});
     }
@@ -543,15 +542,28 @@ void addStandardActions(EditorWindow& window, Document& document) {
                      static_cast<void>(createEntity(document, "Entity",
                                                     selected.size() == 1 ? selected[0] : ecs::Entity{}));
                  }});
-    actions.add(
-        {.id = "window.resetLayout", .label = "Reset layout", .run = [&window] { window.resetLayout(); }});
+    actions.add({.id = "window.resetLayout", .label = "Reset layout", .icon = Icon::Layout, .run = [&window] {
+                     window.resetLayout();
+                 }});
+    // The kind of scene the views edit: 2D, until there is a 3D editor.
+    actions.add({.id = "view.2d", .label = "2D", .run = [] {}, .checked = [] { return true; }});
+    actions.add({.id = "view.3d",
+                 .label = "3D",
+                 .run = [] {},
+                 .enabled = [] { return false; },
+                 .checked = [] { return false; }});
 
     std::vector<Menu>& menus = window.menus();
     menus.push_back({.title = "Edit",
                      .items = {"edit.undo", "edit.redo", "", "edit.copy", "edit.paste", "edit.duplicate",
                                "edit.delete", "", "edit.selectAll"}});
     menus.push_back({.title = "Create", .items = {"create.entity"}});
-    window.toolbars().push_back({.id = "main", .items = {"edit.undo", "edit.redo", "", "create.entity"}});
+    // The two rows of the design: the commands as icons, then the kind of scene and what to make in it.
+    window.toolbars().push_back({.id = "main", .items = {"edit.undo", "edit.redo"}});
+    window.toolbars().push_back(
+        {.id = "mode",
+         .items = {"view.2d", "view.3d", "", "create.entity", "|", "window.resetLayout"},
+         .labels = true});
 }
 
 void addStandardPanels(EditorWindow& window) {

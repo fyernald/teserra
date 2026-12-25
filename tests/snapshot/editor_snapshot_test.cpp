@@ -9,6 +9,7 @@
 #include <teserra/platform/input.hpp>
 #include <teserra/renderer/assets.hpp>
 #include <teserra/renderer/camera.hpp>
+#include <teserra/renderer/font.hpp>
 #include <teserra/renderer/frame_packet.hpp>
 #include <teserra/renderer/renderer.hpp>
 #include <teserra/scene/render_extraction.hpp>
@@ -57,8 +58,11 @@ TEST_CASE("Snapshot: the editor's window", "[snapshot][gpu][editor]") {
     editor::EditorWindow editorWindow;
     editor::addStandardActions(editorWindow, document);
     editor::addStandardPanels(editorWindow);
-    const assets::Asset<renderer::Texture> white = renderer::whiteTexture(app.assets(), snapshot.device());
-    editorWindow.build(window, document, {.white = white, .theme = editor::loadEditorTheme(app.assets())});
+    const editor::EditorAssets look = editor::loadEditorAssets(app.assets(), snapshot.device());
+    REQUIRE(look.font.isReady());
+    REQUIRE(look.icons.isReady());
+    editorWindow.build(window, document,
+                       {.white = look.white, .theme = editor::loadEditorTheme(app.assets())});
 
     // The window's frames as the App runs them, until the dock, the panels and the theme have settled.
     const platform::Input input;

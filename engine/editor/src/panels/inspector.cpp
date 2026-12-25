@@ -3,6 +3,7 @@
 #include <teserra/core/assert.hpp>
 #include <teserra/editor/document.hpp>
 #include <teserra/editor/edits.hpp>
+#include <teserra/editor/panels/outliner.hpp>
 #include <teserra/editor/theme.hpp>
 #include <teserra/editor/ui_builder.hpp>
 #include <teserra/scene/name.hpp>
@@ -363,9 +364,10 @@ void InspectorPanel::rebuild(EditorContext& context, ecs::Entity entity) {
         const scene::SceneSchema::Entry* entry = document.schema().find(component);
         const ecs::Entity header = ui.row(m_body, {0.0F, metrics.rowHeight}, styles::kHeader, 0.0F, 4.0F,
                                           Vec4{metrics.padding, 0.0F, 4.0F, 0.0F});
+        static_cast<void>(ui.icon(header, componentIcon(component), styles::kIconAccent));
         const ecs::Entity title = ui.text(header, component, styles::kText);
         window.add<scene::UiLayoutItem>(title, scene::UiLayoutItem{.grow = 1.0F});
-        const ecs::Entity remove = ui.button(header, "x", styles::kButton, {20.0F, 0.0F});
+        const ecs::Entity remove = ui.iconButton(header, Icon::Close, "Remove " + component, {20.0F, 0.0F});
         m_sections.push_back({.component = component, .remove = remove});
         if (entry == nullptr || entry->meta == nullptr || entry->meta->fields.empty()) {
             static_cast<void>(

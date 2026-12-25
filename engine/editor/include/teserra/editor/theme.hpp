@@ -15,6 +15,15 @@ namespace teserra::assets {
 class AssetRegistry;
 } // namespace teserra::assets
 
+namespace teserra::rhi {
+class Device;
+} // namespace teserra::rhi
+
+namespace teserra::renderer {
+class Font;
+class Texture;
+} // namespace teserra::renderer
+
 namespace teserra::scene {
 class UiTheme;
 } // namespace teserra::scene
@@ -28,9 +37,32 @@ inline constexpr std::string_view kEditorThemePath = "editor://themes/dark.tuith
 [[nodiscard]] std::string_view editorThemeText() noexcept;
 
 /// The editor's built-in theme in `registry`, made from editorThemeText() the first time and shared at
-/// kEditorThemePath after that, so a theme file that "extends" that path starts from it. Its sprites are the
-/// white texture: make it with renderer::whiteTexture() first.
+/// kEditorThemePath after that, so a theme file that "extends" that path starts from it. Its fonts and
+/// pictures are those of loadEditorAssets(): call that first.
 [[nodiscard]] assets::Asset<scene::UiTheme> loadEditorTheme(assets::AssetRegistry& registry);
+
+/// Where the editor's text font is kept: Roboto, built into the editor.
+inline constexpr std::string_view kEditorFontPath = "editor://fonts/roboto.tfont";
+/// Where the editor's icon font is kept: the icons of Lucide, by iconText().
+inline constexpr std::string_view kEditorIconFontPath = "editor://fonts/icons.tfont";
+/// Where the editor's rounded rectangle is kept: white, with rounded corners, nine-sliced by the theme.
+inline constexpr std::string_view kRoundedTexturePath = "editor://textures/rounded";
+
+/// The fonts and pictures the editor's theme draws with, made on the device.
+struct EditorAssets {
+    /// The engine's white texture (renderer::whiteTexture()): the picture of a plain rect.
+    assets::Asset<renderer::Texture> white{};
+    /// A white rectangle with rounded corners, at kRoundedTexturePath.
+    assets::Asset<renderer::Texture> rounded{};
+    /// The text font, at kEditorFontPath.
+    assets::Asset<renderer::Font> font{};
+    /// The icon font, at kEditorIconFontPath.
+    assets::Asset<renderer::Font> icons{};
+};
+
+/// Makes the editor's fonts and pictures in `registry`, once, at the paths above, so that its theme finds
+/// them: call it before loadEditorTheme(). The fonts are compiled into the editor; nothing is read from disk.
+[[nodiscard]] EditorAssets loadEditorAssets(assets::AssetRegistry& registry, rhi::Device& device);
 
 /// The style classes of the editor's theme. A panel or a game's editor that adds a class of its own falls
 /// back to the part before its last dot (UiStyle), so "editor.button.primary" looks like "editor.button"
@@ -50,6 +82,8 @@ inline constexpr std::string_view kMenuItem = "editor.menu.item";
 inline constexpr std::string_view kToolbar = "editor.toolbar";
 /// A button of a toolbar; on (a tool or a setting) while its action is checked.
 inline constexpr std::string_view kToolButton = "editor.tool";
+/// The label of a toolbar button, dimmed with it when it cannot run.
+inline constexpr std::string_view kToolLabel = "editor.label.tool";
 /// The status bar along the bottom.
 inline constexpr std::string_view kStatusBar = "editor.bar.status";
 /// The back of a panel.
@@ -64,8 +98,16 @@ inline constexpr std::string_view kTextMuted = "editor.text.muted";
 inline constexpr std::string_view kTextWarning = "editor.text.warning";
 /// Text of an error.
 inline constexpr std::string_view kTextError = "editor.text.error";
+/// An icon (iconText()), in the icon font.
+inline constexpr std::string_view kIcon = "editor.icon";
+/// An icon that says less: the kind of a row, a hint.
+inline constexpr std::string_view kIconMuted = "editor.icon.muted";
+/// An icon in the accent color: the kind of a component in its header.
+inline constexpr std::string_view kIconAccent = "editor.icon.accent";
 /// A button with a word on it.
 inline constexpr std::string_view kButton = "editor.button";
+/// A button with an icon on it: an editor.button in the icon font.
+inline constexpr std::string_view kIconButton = "editor.button.icon";
 /// The button a dialog wants pressed: Save.
 inline constexpr std::string_view kButtonPrimary = "editor.button.primary";
 /// A field typed into or dragged: names, numbers, paths.
@@ -87,6 +129,8 @@ inline constexpr std::string_view kDialog = "editor.dialog";
 struct EditorMetrics {
     /// The height of text.
     f32 fontSize = 14.0F;
+    /// The height of an icon.
+    f32 iconSize = 16.0F;
     /// The height of the menu bar.
     f32 menuBarHeight = 26.0F;
     /// The height of a toolbar.
@@ -105,7 +149,7 @@ struct EditorMetrics {
     f32 menuWidth = 240.0F;
 };
 
-/// What a button or a menu item shows besides its text: a short word until the theme has an icon font.
+/// A picture of the editor's icon font (Lucide), drawn in styles::kIcon or on a styles::kIconButton.
 enum class Icon : u8 {
     None,
     NewFile,
@@ -133,13 +177,24 @@ enum class Icon : u8 {
     Sound,
     Text,
     Prefab,
+    Particles,
+    Interface,
+    Body,
+    Collider,
+    Component,
     Visible,
     Hidden,
     Warning,
     Error,
+    Close,
+    Collapsed,
+    Expanded,
+    Layout,
 };
 
-/// The text for `icon`: a few letters, or nothing for Icon::None.
+/// The glyph of `icon` in the icon font, as UTF-8; empty for Icon::None.
 [[nodiscard]] std::string_view iconText(Icon icon) noexcept;
+/// The codepoint of `icon` in the icon font (a character of the Private Use Area); 0 for Icon::None.
+[[nodiscard]] char32_t iconCodepoint(Icon icon) noexcept;
 
 } // namespace teserra::editor

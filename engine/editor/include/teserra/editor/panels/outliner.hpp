@@ -9,6 +9,7 @@
 #include <teserra/ecs/entity.hpp>
 #include <teserra/ecs/events.hpp>
 #include <teserra/editor/panel.hpp>
+#include <teserra/editor/theme.hpp>
 
 #include <string>
 #include <string_view>
@@ -45,6 +46,11 @@ struct OutlinerRow {
 /// sound, a text, a prefab instance; otherwise the first component of the schema that is not one of the
 /// common ones (Name, Transform, Parent), or "Entity".
 [[nodiscard]] std::string entityKind(Document& document, ecs::Entity entity);
+/// The icon of a kind of entity, as entityKind() names it: a camera, a sprite, a folder for a group.
+[[nodiscard]] Icon kindIcon(std::string_view kind) noexcept;
+/// The icon of a component, by its name in the scene schema: that of the kind it makes an entity, or a
+/// component's for the others.
+[[nodiscard]] Icon componentIcon(std::string_view component) noexcept;
 
 /// The rows of the outliner: the entities of the scene with a stable id, each parent before its children in
 /// the order they were attached, the top ones by id. The children of an id in `collapsed` are left out. With

@@ -12,7 +12,6 @@
 #include <teserra/engine/app.hpp>
 #include <teserra/platform/file_system.hpp>
 #include <teserra/platform/platform.hpp>
-#include <teserra/renderer/assets.hpp>
 
 #include <filesystem>
 #include <span>
@@ -59,8 +58,10 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
     // The panels open where the user left them, kept with the editor's settings.
     editor::LayoutFile layout(window, fileSystem, userData ? *userData + "/layout.json" : std::string{});
     layout.load();
-    const assets::Asset<renderer::Texture> white = renderer::whiteTexture(app.assets(), app.device());
-    window.build(windowScene, document, {.white = white, .theme = editor::loadEditorTheme(app.assets())});
+    // The editor's fonts and pictures first, which its theme draws with.
+    const editor::EditorAssets assets = editor::loadEditorAssets(app.assets(), app.device());
+    window.build(windowScene, document,
+                 {.white = assets.white, .theme = editor::loadEditorTheme(app.assets())});
     // `teserra_editor_app level.tscene` opens the scene, beside the engine's flags; otherwise the work of a
     // scene that never had a file is offered back if the editor stopped before it was saved.
     std::string_view opened;
