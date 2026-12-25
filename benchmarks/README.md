@@ -115,7 +115,18 @@ The 1,000,000-particle target of [ADR-0043](../docs/adr/0043-gpu-particle-simula
 | The whole frame | ≥ 60 FPS | `teserra_perf_baseline --scene gpu_particles --count 1000000`, or `run_perf_baseline.py`, which runs it with 100,000 and 1,000,000. |
 | Heap allocations in a steady frame | 0 | The tests: `teserra_renderer_tests "[particles][allocation]"` and `teserra_scene_tests "[particles][gpu][allocation]"`. |
 
-Not measured yet: the numbers need the reference desktops (#357). Until they are in, the CPU path stays the default; it is right for up to about 100,000 particles (about 1.2 ms of simulation and extraction on Desktop A), and past that extraction and the vertex upload, not the simulation, limit it.
+Measured on the reference machine at 2894ed6 (Release, MSVC 19.44, driver 621.47, high performance power plan), three runs of each command; "worst" is the worst of the three:
+
+| What | Budget | Mean of the runs | Worst run | Within budget |
+|---|---|---|---|---|
+| GPU simulation of 1,000,000 particles | ≤ 1.0 ms | **0.32 ms** | 0.32 ms | yes, 68 % under |
+| CPU cost of a GPU emitter (PostUpdate 5.64 µs and Extract 2.92 µs for 20) | ≤ 5 µs | **0.43 µs** | 0.43 µs | yes, 91 % under |
+| Whole frame, 1,000,000 particles | ≥ 60 FPS (16.7 ms) | **1.74 ms** (575 FPS) | 1.74 ms; slowest single frame 3.01 ms | yes, 90 % under |
+| Heap allocations in a steady frame | 0 | **0** | 0 | yes |
+
+Drawing the million particles (the "Sprites" group of the renderer benchmark) takes another 0.98 ms of GPU time. The whole frame of 100,000 particles takes 0.51 ms, its slowest 1.01 ms. The other desktop and the laptop (#357) are not measured yet.
+
+The CPU path stays the default; it is right for up to about 100,000 particles (about 1.2 ms of simulation and extraction on Desktop A), and past that extraction and the vertex upload, not the simulation, limit it.
 
 ## 2D lights (`renderer/lights_bench.cpp`)
 
