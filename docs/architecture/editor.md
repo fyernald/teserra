@@ -61,6 +61,19 @@ document.change("Move", touched, [&](ecs::World& world) -> Result<void> {
 | `rename()` | Sets or takes off the `Name` |
 | `addComponent()`, `removeComponent()` | A component of the schema by its name |
 
+`<teserra/editor/tile_edits.hpp>` has the edits of a tilemap tool (#1033), for the layer of a map that a `TileTarget` names and with a `scene::TileBrush`, which is a tile, a [terrain](renderer.md#terrains) or, empty, an eraser:
+
+| Edit | What it does |
+|---|---|
+| `addTileLayer()` | An empty layer on top of the others |
+| `paintTiles()` | The cells on the line between two positions of the mouse; with one gesture, a whole stroke is one step |
+| `paintTileRect()` | Every cell of a rectangle |
+| `fillTiles()` | The connected area that holds the same tile or the same terrain, up to a rectangle such as the cells in view |
+
+- A terrain picks each tile from its neighbors, as `paintTerrain()` does in code. With the tileset's terrains in `TileTarget::terrains`, a terrain that is painted over or erased closes its edges as well, and a fill takes an area of it as a whole although its tiles differ.
+- An edit that changes no tile is no step of the history.
+- An edit writes the whole map twice, as every edit writes what it touches. One move of the mouse in a stroke takes about 3 ms on a map of 256 x 256 tiles and 10 ms on one of 512 x 512 (Release, one layer), so split larger levels into several maps (#1056 is to make this cheaper).
+
 A tool's own edit is a `change()` of the same kind. Editing one field through the field tables comes with the inspector (#1026).
 
 ## Play

@@ -127,4 +127,18 @@ void eraseTerrainCorner(TilemapLayer& layer, const Terrain& terrain, IVec2 corne
 /// bulk. For a corners terrain, include the ring of cells round what was set: they take its edges.
 void retileTerrainArea(TilemapLayer& layer, const Terrain& terrain, IVec2 min, IVec2 max);
 
+/// What a cell is painted with: a tile, a terrain, or nothing.
+struct TileBrush {
+    /// The tile, with its flip flags; kNoTile erases.
+    TileId tile = kNoTile;
+    /// The terrain painted in place of `tile`, if not null.
+    const Terrain* terrain = nullptr;
+};
+
+/// Paints `cell` with `brush`, whatever it holds. `terrains` are those the layer may hold, such as all of its
+/// tileset: one that is painted over or erased closes its edges round the cell. A corners terrain stays whole
+/// beside a tile painted over it, as it ends in the middle of its tiles, and closes only when it is erased.
+void paintTile(TilemapLayer& layer, IVec2 cell, const TileBrush& brush,
+               std::span<const Terrain> terrains = {});
+
 } // namespace teserra::scene

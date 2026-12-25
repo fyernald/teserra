@@ -287,4 +287,22 @@ void retileTerrainArea(TilemapLayer& layer, const Terrain& terrain, IVec2 min, I
     }
 }
 
+void paintTile(TilemapLayer& layer, IVec2 cell, const TileBrush& brush, std::span<const Terrain> terrains) {
+    const TileId current = layer.tile(cell);
+    const bool keeps = brush.terrain != nullptr ? brush.terrain->contains(current) : brush.tile == current;
+    const auto replaced = std::ranges::find_if(
+        terrains, [current](const Terrain& terrain) { return terrain.contains(current); });
+    if (!keeps && replaced != terrains.end() && !replaced->contains(brush.tile)) {
+        const bool erases = brush.terrain == nullptr && brush.tile == kNoTile;
+        if (erases || replaced->kind() != TerrainKind::Corners) {
+            eraseTerrain(layer, *replaced, cell);
+        }
+    }
+    if (brush.terrain != nullptr) {
+        paintTerrain(layer, *brush.terrain, cell);
+    } else {
+        layer.setTile(cell, brush.tile);
+    }
+}
+
 } // namespace teserra::scene
