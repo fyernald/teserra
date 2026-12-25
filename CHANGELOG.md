@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- UI number fields (#1038, [ecs.md](docs/architecture/ecs.md#ui-containers)): a `UiNumberField` is a number dragged sideways with the mouse or typed, within limits and rounded to a step, sending `UiValueChanged`. `UiSettings::focusOnPress` gives the focus only to the button the mouse presses, as a tool's window wants. Saved in scene files.
 - `examples/physics_playground` (#982, part of #128): crates, a wrecking ball on a rope, a car on springs, a gate that counts and dragging with the mouse; and a first level step by step in [physics.md](docs/architecture/physics.md#a-first-level).
 - Physics debug drawing and a **Physics** window (#981, part of #128, [physics.md](docs/architecture/physics.md#seeing-it)): the `PhysicsDebug` resource draws the solver's shapes by state, contacts, joints and centers of mass, and the window has the counts, the time of the step and the switches. `physics::World2D::debugLines()`; `WorldStats` has `joints` and `stepMilliseconds`.
 - Characters among bodies (#980, part of #128, [physics.md](docs/architecture/physics.md#characters)): a `CharacterController2D` walks slopes and steps, jumps, rides moving platforms, goes up through one-way ground and pushes crates, with the game setting its velocity. `physics::moveCharacter()` does the same for a `physics::World2D`.

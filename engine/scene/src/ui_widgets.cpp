@@ -14,8 +14,12 @@
 #include "markup_layout.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
+#include <format>
 #include <limits>
+#include <optional>
+#include <system_error>
 
 namespace teserra::scene {
 
@@ -408,8 +412,13 @@ void uiWidgetSystem(ecs::SystemContext& context) {
         pointer.overUi = true;
         pointer.hovered = hovered;
     }
-    // The mouse takes the focus when it enters a button, not while it rests there.
-    if (!hovered.isNull() && hovered != state.hovered) {
+    // The mouse takes the focus when it enters a button, not while it rests there; or, in a tool's window,
+    // when it presses one.
+    if (context.resource<const UiSettings>().focusOnPress) {
+        if (screen.mousePressed) {
+            focus.focused = hovered;
+        }
+    } else if (!hovered.isNull() && hovered != state.hovered) {
         focus.focused = hovered;
     }
     state.hovered = hovered;
@@ -1109,6 +1118,114 @@ void uiScrollBarSystem(ecs::SystemContext& context) {
                 thumb->position = {place.start, 0.0F};
                 thumb->size.x = place.length;
             }
+        }
+    }
+}
+
+// ---- number fields (#1038) -------------------------------------------------------------------------------
+
+namespace {
+
+// `value` within the field's limits, rounded to its step.
+f32 limited(const UiNumberField& field, f32 value) {
+    if (field.step > 0.0F) {
+        value = std::round(value / field.step) * field.step;
+    }
+    return std::clamp(value, std::min(field.min, field.max), field.max);
+}
+
+// The number `text` holds, spaces around it allowed; nothing for any other text.
+std::optional<f32> parsedNumber(std::string_view text) {
+    const usize begin = text.find_first_not_of(" \t");
+    if (begin == std::string_view::npos) {
+        return std::nullopt;
+    }
+    text = text.substr(begin, text.find_last_not_of(" \t") - begin + 1);
+    if (text.starts_with('+')) {
+        text.remove_prefix(1);
+    }
+    f32 value = 0.0F;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (error != std::errc{} || end != text.data() + text.size() || !std::isfinite(value)) {
+        return std::nullopt;
+    }
+    return value;
+}
+
+void setNumber(ecs::SystemContext& context, ecs::Entity entity, UiNumberField& field, f32 value) {
+    const f32 next = limited(field, value);
+    if (next != field.value) {
+        field.value = next;
+        context.resource<ecs::Events<UiValueChanged>>().send({.entity = entity, .value = next});
+    }
+}
+
+} // namespace
+
+void uiNumberFieldSystem(ecs::SystemContext& context) {
+    const UiScreen& screen = context.resource<const UiScreen>();
+    const UiPointer& pointer = context.resource<const UiPointer>();
+    const UiWidgetState& state = context.resource<const UiWidgetState>();
+    const bool focusOnPress = context.resource<const UiSettings>().focusOnPress;
+    UiFocus& focus = context.resource<UiFocus>();
+    for (auto [entity, field, input] : context.view<UiNumberField, UiTextInput>()) {
+        // A press and a move sideways past the threshold drag the value; a press without one is a click.
+        if (screen.mousePressed && state.armed == entity && !field.editing) {
+            field.pressed = true;
+            field.dragging = false;
+            field.pressX = pointer.position.x;
+            field.startValue = field.value;
+        }
+        if (field.pressed && screen.mouseDown) {
+            const f32 moved = pointer.position.x - field.pressX;
+            if (!field.dragging && std::abs(moved) > field.threshold) {
+                field.dragging = true;
+            }
+            if (field.dragging) {
+                setNumber(context, entity, field, field.startValue + (moved * field.dragSpeed));
+            }
+        }
+        if (field.pressed && !screen.mouseDown) {
+            field.pressed = false;
+            // A drag leaves nothing to type: the keys go back to the window.
+            if (field.dragging && focus.focused == entity) {
+                focus.focused = {};
+            }
+            field.dragging = false;
+        }
+
+        // Typing starts when the field has the focus and no press is on it, with all of its text selected.
+        const bool focused = focus.focused == entity;
+        if (focused && !field.editing && !field.pressed) {
+            field.editing = true;
+            field.startValue = field.value;
+            input.text = std::format("{:.{}f}", field.value, field.decimals);
+            input.anchor = 0;
+            input.cursor = input.text.size();
+        } else if (field.editing) {
+            const bool cancel = focused && screen.cancel;
+            if (cancel || !focused || screen.confirm) {
+                field.editing = false;
+                if (!cancel) {
+                    if (const std::optional<f32> typed = parsedNumber(input.text)) {
+                        setNumber(context, entity, field, *typed);
+                    }
+                }
+                if (focused && focusOnPress) {
+                    focus.focused = {};
+                }
+            }
+        }
+        if (!field.editing) {
+            std::string shown = std::format("{:.{}f}", field.value, field.decimals);
+            if (input.text != shown) {
+                input.text = std::move(shown);
+            }
+            input.anchor = input.cursor = input.text.size();
+        }
+        // The text input system ran before this one: the Text shows the number this frame, not the next.
+        if (Text* text = context.tryGet<Text>(entity); text != nullptr && text->text != input.text) {
+            text->text = input.text;
         }
     }
 }
