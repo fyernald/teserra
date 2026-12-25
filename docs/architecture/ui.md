@@ -39,6 +39,15 @@ The App fills the `UiScreen` resource (output and window sizes, mouse position).
 
 **Focus:** `UiFocus` is the button the keyboard and gamepad act on. Arrows, the d-pad and the left stick (once per push) move it to the nearest button in that direction (straight ahead counts less than sideways); the first press focuses the top-left one. The mouse takes the focus when it enters a button, or only when it presses one with `UiSettings::focusOnPress`, as a tool wants. Enter or the gamepad's South confirms. The App fills these from input into `UiScreen`; `teserra.ui_widgets` (PreUpdate) applies them.
 
+## Docking
+
+`<teserra/scene/ui_dock.hpp>` (#1038, [ADR-0051](../adr/0051-editor-on-the-engine-ui.md)): how a window's panels share it, as the editor's do. A `DockLayout` is a tree: a split shares its room between two children, side by side or one above the other, by a fraction; a leaf is an area that holds panels as tabs, one of them shown. Panels are named by ids the program chooses.
+
+- **Moving a panel:** `dockTab(panel, area, index)` puts it in an area's tabs (or along its own) and shows it; `dockBeside(panel, area, side, fraction)` splits the area and puts a new area with the panel on that side, taking `fraction` of the room. So the inspector goes from the right to the left, and several panels share one area as tabs.
+- **Areas come and go with their panels:** an area that loses its last panel goes, and the other child of its split takes the split's place, so no split is left with one child. The root area alone may be empty. A panel never goes beside itself, and a move that cannot be done changes nothing.
+- **Saved as text:** `write()` gives JSON (`{"version": 1, "root": {...}}`, an area as `{"panels": [...], "active": 0}`, a split as `{"split": "horizontal", "fraction": 0.2, "first": ..., "second": ...}`), and `read()` reads it back. A broken file is refused with `InvalidData` naming where (deeper than 64 levels included), and an untidy one is tidied: a panel written twice keeps its first place, empty areas go, a fraction is kept between 0 and 1, an active tab out of range shows the first. `keepOnly(known, fallback)` fits a saved layout to the panels a program has now: unknown ones go, new ones join the tabs of `fallback`'s area.
+- **No entities:** the layout is plain data, tested on its own, a thousand random moves included; the UI's dock builds rects, splitters and tabs from it.
+
 ## Performance
 
 Layout of 1,000 nested rects (100 chains of 10, with clips) takes about 0.17 ms a frame in Release on the reference machine (`teserra_scene_bench "[ui]"`), without allocating after the first frames. A frame of 200 widgets, their systems and extraction takes about 0.06 ms.

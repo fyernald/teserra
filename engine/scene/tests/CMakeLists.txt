@@ -18,7 +18,7 @@ endif()
 
 set(scene_render_assets_tests "")
 if(TARGET teserra_renderer AND TARGET teserra_assets)
-    set(scene_render_assets_tests localized_text_test.cpp skinning_test.cpp ui_theme_test.cpp)
+    set(scene_render_assets_tests localized_text_test.cpp skinning_test.cpp ui_dock_test.cpp ui_theme_test.cpp)
 endif()
 
 teserra_add_test(scene

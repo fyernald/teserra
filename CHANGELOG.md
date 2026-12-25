@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- Dock layouts (#1038, [ui.md](docs/architecture/ui.md#docking)): `scene::DockLayout` is the tree of splits and areas of tabs that a window's panels share. A panel moves to another area's tabs or beside an area, an area goes with its last panel, and the layout is written as JSON and read back, fitted to the panels a program has.
 - UI splitters (#1038, [ecs.md](docs/architecture/ecs.md#ui-containers)): a `UiSplitter` bar between two panes of a row or a column shares the room between them by a fraction that dragging the bar changes, with a smallest size for each pane. Saved in scene files.
 - UI number fields (#1038, [ecs.md](docs/architecture/ecs.md#ui-containers)): a `UiNumberField` is a number dragged sideways with the mouse or typed, within limits and rounded to a step, sending `UiValueChanged`. `UiSettings::focusOnPress` gives the focus only to the button the mouse presses, as a tool's window wants. Saved in scene files.
 - A tool's window over the scene it edits (#1022, [renderer.md](docs/architecture/renderer.md#render-targets)): `GameView::scene` draws another scene than the active one into the game view's texture, with its own input, size, fixed steps and time (`GameView::running` false keeps it still while a tool edits it), and the active scene, the tool's window, gets the whole window and has only its UI drawn over it (`Renderer::renderUi()`).
