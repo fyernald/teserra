@@ -319,11 +319,11 @@ void ViewportPanel::drawGrid(Vec2 origin, Vec2 size, const Theme& theme) const {
     };
     // Counted in whole steps, so rounding does not add up along the lines.
     const auto first = [&](f32 value) { return static_cast<i64>(std::ceil(value / step)); };
-    for (i64 line = first(low.x); static_cast<f32>(line) * step <= high.x; ++line) {
-        vertical(static_cast<f32>(line) * step, lineColor);
+    for (i64 index = first(low.x); static_cast<f32>(index) * step <= high.x; ++index) {
+        vertical(static_cast<f32>(index) * step, lineColor);
     }
-    for (i64 line = first(low.y); static_cast<f32>(line) * step <= high.y; ++line) {
-        horizontal(static_cast<f32>(line) * step, lineColor);
+    for (i64 index = first(low.y); static_cast<f32>(index) * step <= high.y; ++index) {
+        horizontal(static_cast<f32>(index) * step, lineColor);
     }
     // The axes through the origin, in their colors.
     Color xAxis = theme.colors.axisX;
