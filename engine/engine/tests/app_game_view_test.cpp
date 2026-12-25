@@ -314,7 +314,8 @@ TEST_CASE("App: a tool runs a paused scene one fixed step at a time", "[engine][
     int frame = 0;
     REQUIRE(app.run(tool, {.update = [&](App& running, f32) {
                         // Paused, but for the frames after the second and the fourth.
-                        const bool step = ++frame == 2 || frame == 4;
+                        ++frame;
+                        const bool step = frame == 2 || frame == 4;
                         running.setGameView(
                             {.size = {320, 180}, .scene = &played, .running = step, .singleStep = step});
                     }}) == 0);
