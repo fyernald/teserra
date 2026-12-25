@@ -13,7 +13,9 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include <algorithm>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -146,6 +148,32 @@ TEST_CASE("EditorWindow: the standard actions edit the document and follow its s
     CHECK(EditorWindow::documentStatus(room.document) == "room.tscene, not saved");
     room.document.markSaved();
     CHECK(EditorWindow::documentStatus(room.document) == "room.tscene saved");
+}
+
+TEST_CASE("addViewportActions: the tools on Q, W, E and R, on the main toolbar", "[editor][window]") {
+    RoomDocument room;
+    Frames frames;
+    EditorWindow window;
+    addStandardActions(window, room.document);
+    addStandardPanels(window);
+    auto* viewport = dynamic_cast<ViewportPanel*>(window.findPanel("Viewport"));
+    REQUIRE(viewport != nullptr);
+    CHECK(viewport->tool() == ViewTool::Move);
+    CHECK(window.actions().run("tool.rotate"));
+    CHECK(viewport->tool() == ViewTool::Rotate);
+    CHECK(window.actions().find("tool.rotate")->checked());
+    CHECK(window.actions().run("view.snap"));
+    CHECK(viewport->snapping().enabled);
+    const Toolbar& main = window.toolbars().front();
+    CHECK(std::ranges::find(main.items, "tool.scale") != main.items.end());
+
+    // A selection is drawn with the rotate tool's ring, frame after frame.
+    const std::vector<u64> door{0x11};
+    room.document.select(std::span<const u64>(door));
+    for (int frame = 0; frame < 2; ++frame) {
+        frames.frame(window, room.document);
+    }
+    CHECK(room.document.selection().size() == 1);
 }
 
 TEST_CASE("ViewCamera: pixels and world points, panning and zooming around the mouse", "[editor][viewport]") {

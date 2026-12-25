@@ -97,7 +97,15 @@ The name of the selected entity and each of its components, with every described
 
 ### Viewport
 
-The scene, drawn by the App into a texture of the panel's size through the editor's own camera (`App::setGameView()`, [renderer.md](renderer.md#render-targets)), with a grid whose step follows the zoom (`gridStep()`) and the axes in their colors. The wheel zooms around the mouse, the middle or right button pans, and the corner shows the world point under the mouse. `ViewCamera` does the math without ImGui. Selecting, moving, rotating and scaling with snapping to whole pixels come next.
+The scene, drawn by the App into a texture of the panel's size through the editor's own camera (`App::setGameView()`, [renderer.md](renderer.md#render-targets)), with a grid whose step follows the zoom (`gridStep()`) and the axes in their colors. The wheel zooms around the mouse, the middle or right button pans, and the corner shows the world point under the mouse. `ViewCamera` does the math without ImGui.
+
+The left button selects (`view_tools.hpp`, which needs no ImGui either):
+
+- **A click** picks what is drawn on top under the mouse (`pickEntity()`): the higher sprite layer, then the higher sort depth, then the smaller box. An entity without a sprite is a small square around its position. Ctrl adds to the selection or takes out of it.
+- **A box** dragged from empty space selects the entities whose position is inside it (`entitiesInBox()`).
+- **The tools**, Select, Move, Rotate and Scale on Q, W, E and R (`addViewportActions()`, on the main toolbar and the Edit menu), draw their handles at the middle of the selection: arrows for x and y and a square for both, a ring, or arms with square ends. `handleAt()` finds the handle under the mouse.
+- **A drag** (`TransformDrag`) changes the Transform of every selected entity as one step of the history, whatever the number of frames. A child moves in the world, through the inverse of its parent's matrix. A turn or a scale goes around the middle of the selection, so the entities keep their places around each other.
+- **Snapping** (`Snapping`, the bar above the view, Shift+G) puts the first selected entity on a whole step and moves the others with it. With *Pixels* the step is one pixel of the art, `1 / PixelSnap::pixelsPerUnit` (16 per unit when the scene sets none), so a sprite lands on the same pixel grid that the renderer snaps to. Turns snap to an angle, scales to a factor.
 
 ### Console
 
