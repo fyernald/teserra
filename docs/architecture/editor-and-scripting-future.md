@@ -33,7 +33,7 @@ flowchart BT
 | Multiple worlds side by side | `World` is not a singleton; scenes own worlds |
 | Render into a panel | Offscreen render targets, composite pass optional |
 | Stable asset references in saved scenes | `AssetId` (GUIDs added with the editor) |
-| Undo/redo | Command pattern on editor operations (editor-side), plus deterministic `Commands` application |
+| Undo/redo | Snapshots of the entities each edit touches, read back by stable id ([ADR-0050](../adr/0050-editor-documents-and-undo.md), [editor](editor.md#undo)) |
 | Picking | Render extraction keeps entity IDs per draw item (debug builds) |
 
 ## Scripting future-proofing
