@@ -1690,6 +1690,286 @@ TEST_CASE("UI widgets: a slider or a draggable in a dragged list moves itself, n
 
 namespace {
 
+// A number field at (100, 100), 120 by 30, in a tool's window: the focus moves on presses only.
+struct NumberFixture : Fixture {
+    NumberFixture() {
+        level.world().resource<UiSettings>().focusOnPress = true;
+        field = button({100.0F, 100.0F}, {120.0F, 30.0F});
+        level.add<UiTextInput>(field);
+        level.add<Text>(field);
+        level.add<UiNumberField>(field,
+                                 UiNumberField{.value = 1.5F, .step = 0.5F, .min = -10.0F, .max = 10.0F});
+        layout();
+        frame();
+    }
+
+    UiNumberField& number() { return level.world().get<UiNumberField>(field); }
+    UiTextInput& input() { return level.world().get<UiTextInput>(field); }
+    void press() {
+        screen().mousePressed = true;
+        screen().mouseDown = true;
+        frame();
+    }
+    void release() {
+        screen().mouseDown = false;
+        screen().mouseReleased = true;
+        frame();
+    }
+    void type(std::string text) {
+        screen().edit.typed = std::move(text);
+        frame();
+        screen().edit.typed.clear();
+    }
+
+    ecs::Entity field{};
+};
+
+} // namespace
+
+TEST_CASE("UI number fields: the text shows the value, and a drag sideways changes it by steps",
+          "[scene][ui][number_field]") {
+    NumberFixture fixture;
+    CHECK(fixture.input().text == "1.50");
+    CHECK(fixture.level.world().get<Text>(fixture.field).text == "1.50");
+
+    fixture.mouse({150.0F, 110.0F});
+    fixture.frame();
+    fixture.press();
+    fixture.mouse({152.0F, 110.0F}); // within the threshold: still a press
+    fixture.frame();
+    CHECK_FALSE(fixture.number().dragging);
+    fixture.mouse({180.0F, 110.0F}); // 30 units at 0.1 a unit: +3
+    fixture.frame();
+    CHECK(fixture.number().dragging);
+    CHECK(fixture.number().value == Approx(4.5F));
+    fixture.mouse({163.0F, 110.0F}); // 13 units: +1.3, rounded to the step of 0.5
+    fixture.frame();
+    CHECK(fixture.number().value == Approx(3.0F));
+    fixture.mouse({1000.0F, 110.0F}); // far: the largest value
+    fixture.frame();
+    CHECK(fixture.number().value == Approx(10.0F));
+    CHECK(fixture.input().text == "10.00");
+    fixture.release();
+    // The drag leaves no field to type in, and every change was sent.
+    CHECK(fixture.focused().isNull());
+    CHECK_FALSE(fixture.number().editing);
+    CHECK(fixture.values == std::vector<f32>{4.5F, 3.0F, 10.0F});
+}
+
+TEST_CASE("UI number fields: a click types a new number, taken on Enter or when the focus leaves",
+          "[scene][ui][number_field]") {
+    NumberFixture fixture;
+    fixture.mouse({150.0F, 110.0F});
+    fixture.frame();
+    fixture.press();
+    fixture.release();
+    REQUIRE(fixture.focused() == fixture.field);
+    CHECK(fixture.number().editing);
+    CHECK(fixture.input().anchor == 0); // the text selected, so typing replaces it
+    CHECK(fixture.input().cursor == fixture.input().text.size());
+
+    fixture.type("-2.3");
+    CHECK(fixture.input().text == "-2.3");
+    CHECK(fixture.number().value == Approx(1.5F)); // not taken yet
+    fixture.screen().confirm = true;
+    fixture.frame();
+    CHECK(fixture.number().value == Approx(-2.5F)); // rounded to the step
+    CHECK(fixture.input().text == "-2.50");
+    CHECK(fixture.focused().isNull());
+
+    // A press elsewhere takes the focus away, and the typed number with it.
+    fixture.mouse({150.0F, 110.0F});
+    fixture.frame();
+    fixture.press();
+    fixture.release();
+    fixture.type("7");
+    fixture.mouse({600.0F, 600.0F});
+    fixture.frame();
+    fixture.press();
+    CHECK(fixture.number().value == Approx(7.0F));
+    CHECK(fixture.values == std::vector<f32>{-2.5F, 7.0F});
+}
+
+TEST_CASE("UI number fields: Escape and text that is not a number keep the value",
+          "[scene][ui][number_field]") {
+    NumberFixture fixture;
+    fixture.mouse({150.0F, 110.0F});
+    fixture.frame();
+    fixture.press();
+    fixture.release();
+    fixture.type("8");
+    fixture.screen().cancel = true;
+    fixture.frame();
+    fixture.screen().cancel = false;
+    CHECK(fixture.number().value == Approx(1.5F));
+    CHECK(fixture.input().text == "1.50");
+    CHECK(fixture.focused().isNull());
+
+    fixture.press();
+    fixture.release();
+    for (const char* text : {"abc", "", "1.5x", "inf"}) {
+        fixture.input().text = text;
+        fixture.screen().confirm = true;
+        fixture.frame();
+        CHECK(fixture.number().value == Approx(1.5F));
+        fixture.press();
+        fixture.release();
+    }
+    fixture.input().text = " +4 ";
+    fixture.screen().confirm = true;
+    fixture.frame();
+    CHECK(fixture.number().value == Approx(4.0F));
+}
+
+TEST_CASE("UI settings: with focusOnPress the mouse moves the focus only when it presses",
+          "[scene][ui][number_field]") {
+    Fixture fixture;
+    const ecs::Entity first = fixture.button({100.0F, 100.0F});
+    const ecs::Entity second = fixture.button({300.0F, 100.0F});
+    fixture.layout();
+    fixture.mouse({120.0F, 110.0F});
+    fixture.frame();
+    CHECK(fixture.focused() == first); // a game's menu: entering a button focuses it
+
+    fixture.level.world().resource<UiSettings>().focusOnPress = true;
+    fixture.mouse({320.0F, 110.0F});
+    fixture.frame();
+    CHECK(fixture.focused() == first); // only hovered
+    CHECK(fixture.stateOf(second) == UiButtonState::Hovered);
+    fixture.screen().mousePressed = true;
+    fixture.screen().mouseDown = true;
+    fixture.frame();
+    CHECK(fixture.focused() == second);
+    fixture.screen().mouseDown = false;
+    fixture.mouse({700.0F, 600.0F});
+    fixture.screen().mousePressed = true;
+    fixture.frame();
+    CHECK(fixture.focused().isNull()); // a press on nothing takes it away
+}
+
+namespace {
+
+// A row 600 wide at the origin, 10 units of padding left and right and 4 of spacing, split by a bar 8 wide
+// between a left pane and a right one: 600 - 20 - 8 - 8 = 564 units of room for the panes.
+struct SplitFixture : Fixture {
+    explicit SplitFixture(UiLayoutKind kind = UiLayoutKind::Horizontal) {
+        const bool horizontal = kind == UiLayoutKind::Horizontal;
+        row = level.spawn();
+        level.add<UiRect>(row, UiRect::anchored({0.0F, 0.0F}, {0.0F, 0.0F}, {600.0F, 600.0F}));
+        level.add<UiContainer>(row, UiContainer{.kind = kind,
+                                                .spacing = 4.0F,
+                                                .padding = horizontal ? Vec4{10.0F, 0.0F, 10.0F, 0.0F}
+                                                                      : Vec4{0.0F, 10.0F, 0.0F, 10.0F}});
+        left = pane(100.0F);
+        bar = level.spawn();
+        level.add<UiRect>(bar, UiRect{.size = horizontal ? Vec2{8.0F, 0.0F} : Vec2{0.0F, 8.0F}});
+        level.add<UiButton>(bar);
+        setParent(level.world(), bar, row);
+        right = pane(100.0F);
+        level.add<UiSplitter>(bar, UiSplitter{.first = left, .second = right, .fraction = 0.25F});
+        layout();
+        frame(); // the panes take their sizes from the fraction
+        layout();
+    }
+
+    ecs::Entity pane(f32 size) {
+        const ecs::Entity entity = level.spawn();
+        level.add<UiRect>(entity, UiRect{.size = {size, size}});
+        setParent(level.world(), entity, row);
+        return entity;
+    }
+
+    UiSplitter& splitter() { return level.world().get<UiSplitter>(bar); }
+    Rect rectOf(ecs::Entity entity) { return level.world().get<UiResolved>(entity).rect; }
+    void press() {
+        screen().mousePressed = true;
+        screen().mouseDown = true;
+        frame();
+    }
+    void release() {
+        screen().mouseDown = false;
+        screen().mouseReleased = true;
+        frame();
+    }
+
+    ecs::Entity row{};
+    ecs::Entity left{};
+    ecs::Entity bar{};
+    ecs::Entity right{};
+};
+
+} // namespace
+
+TEST_CASE("UI splitters: the panes share the room by the fraction, and keep it when it grows",
+          "[scene][ui][splitter]") {
+    SplitFixture fixture;
+    CHECK(fixture.rectOf(fixture.left).size.x == Approx(564.0F * 0.25F));
+    CHECK(fixture.rectOf(fixture.right).size.x == Approx(564.0F * 0.75F));
+    CHECK(fixture.rectOf(fixture.bar).position.x == Approx(10.0F + 141.0F + 4.0F));
+
+    // The container grows: the bar stays at a quarter of the room.
+    fixture.level.world().get<UiRect>(fixture.row).size.x = 1000.0F;
+    fixture.layout();
+    fixture.frame();
+    fixture.layout();
+    CHECK(fixture.rectOf(fixture.left).size.x == Approx(964.0F * 0.25F));
+    CHECK(fixture.rectOf(fixture.right).size.x == Approx(964.0F * 0.75F));
+}
+
+TEST_CASE("UI splitters: dragging the bar moves it, within the smallest sizes of the panes",
+          "[scene][ui][splitter]") {
+    SplitFixture fixture;
+    UiSplitter& splitter = fixture.splitter();
+    splitter.minFirst = 50.0F;
+    splitter.minSecond = 100.0F;
+    const f32 barX = fixture.rectOf(fixture.bar).position.x;
+    fixture.mouse({barX + 2.0F, 300.0F}); // on the bar, 2 units from its left edge
+    fixture.frame();
+    fixture.press();
+    CHECK(splitter.dragging);
+    fixture.mouse({barX + 2.0F + 141.0F, 300.0F}); // a quarter of the room to the right: half and half
+    fixture.frame();
+    fixture.layout();
+    CHECK(splitter.fraction == Approx(0.5F));
+    CHECK(fixture.rectOf(fixture.left).size.x == Approx(282.0F));
+    CHECK(fixture.rectOf(fixture.bar).position.x == Approx(barX + 141.0F));
+
+    fixture.mouse({590.0F, 300.0F}); // too far: the right pane keeps 100
+    fixture.frame();
+    fixture.layout();
+    CHECK(fixture.rectOf(fixture.right).size.x == Approx(100.0F));
+    fixture.mouse({0.0F, 300.0F}); // too far the other way: the left pane keeps 50
+    fixture.frame();
+    fixture.layout();
+    CHECK(fixture.rectOf(fixture.left).size.x == Approx(50.0F));
+
+    fixture.release();
+    CHECK_FALSE(splitter.dragging);
+    fixture.mouse({300.0F, 300.0F});
+    fixture.frame(); // the mouse moves on without the bar
+    fixture.layout();
+    CHECK(fixture.rectOf(fixture.left).size.x == Approx(50.0F));
+}
+
+TEST_CASE("UI splitters: a column splits its height, the first pane on top", "[scene][ui][splitter]") {
+    SplitFixture fixture(UiLayoutKind::Vertical);
+    CHECK(fixture.rectOf(fixture.left).size.y == Approx(564.0F * 0.25F));
+    // The first pane is the top one: its top is the container's, inside the padding.
+    const Rect top = fixture.rectOf(fixture.left);
+    CHECK(top.position.y + top.size.y == Approx(590.0F));
+    const f32 barTop = fixture.rectOf(fixture.bar).position.y + 8.0F;
+    fixture.mouse({300.0F, barTop - 1.0F});
+    fixture.frame();
+    fixture.press();
+    fixture.mouse({300.0F, barTop - 1.0F - 141.0F}); // down a quarter of the room
+    fixture.frame();
+    fixture.layout();
+    CHECK(fixture.splitter().fraction == Approx(0.5F));
+    fixture.release();
+}
+
+namespace {
+
 // A tree 300 by 400 at the origin, rows 20 high: Room (Door (Handle), Crate), then Lamp.
 struct TreeFixture : Fixture {
     TreeFixture() {

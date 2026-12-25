@@ -36,6 +36,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -626,8 +627,8 @@ TEST_CASE("The components of sprites, particles and the interface are in the bui
           "PolygonRenderer", "TrailRenderer",  "UiRect",           "UiContainer",     "UiLayoutItem",
           "UiScroll",        "UiButton",       "UiSlider",         "UiProgressBar",   "UiNineSlice",
           "UiDropdown",      "UiDropdownList", "UiDropdownOption", "UiTooltip",       "UiScrollBar",
-          "UiTextFit",       "UiModal",        "UiDraggable",      "UiDropTarget",    "UiLinks",
-          "TextImages"}) {
+          "UiNumberField",   "UiSplitter",     "UiTextFit",        "UiModal",         "UiDraggable",
+          "UiDropTarget",    "UiLinks",        "TextImages"}) {
         CHECK(schema.find(name) != nullptr);
     }
     // What a scene does not save, and why (docs/architecture/ecs.md#scene-files): derived or running state.
@@ -1284,6 +1285,92 @@ TEST_CASE("A scroll bar round trips pointing at its scroll and thumb, not its dr
     CHECK_FALSE(back.vertical);
     CHECK(back.minThumb == 24.0F);
     CHECK(back.hideWhenFits);
+    CHECK_FALSE(back.dragging);
+    CHECK(write(loaded) == saved);
+}
+
+TEST_CASE("Scene files: a number field keeps its value and limits, not its drag or typing",
+          "[scene][scene_file][render]") {
+    ecs::World world;
+    const ecs::Entity field = world.create();
+    world.add<UiRect>(field);
+    world.add<UiNumberField>(field, UiNumberField{.value = 2.5F,
+                                                  .step = 0.5F,
+                                                  .min = -1.0F,
+                                                  .max = 8.0F,
+                                                  .dragSpeed = 0.25F,
+                                                  .threshold = 5.0F,
+                                                  .decimals = 1,
+                                                  .pressed = true,
+                                                  .dragging = true,
+                                                  .editing = true});
+    const std::string saved = write(world);
+
+    ecs::World loaded;
+    CHECK(read(loaded, saved).skippedMembers == 0);
+    ecs::Entity back;
+    loaded.forEachEntity([&](ecs::Entity entity) {
+        if (loaded.has<UiNumberField>(entity)) {
+            back = entity;
+        }
+    });
+    REQUIRE_FALSE(back.isNull());
+    const UiNumberField& number = loaded.get<UiNumberField>(back);
+    CHECK(number.value == 2.5F);
+    CHECK(number.step == 0.5F);
+    CHECK(number.min == -1.0F);
+    CHECK(number.max == 8.0F);
+    CHECK(number.dragSpeed == 0.25F);
+    CHECK(number.threshold == 5.0F);
+    CHECK(number.decimals == 1);
+    CHECK_FALSE(number.pressed);
+    CHECK_FALSE(number.dragging);
+    CHECK_FALSE(number.editing);
+    CHECK(write(loaded) == saved);
+
+    // A field left at its limits, the largest numbers there are, reads back the same.
+    ecs::World plain;
+    plain.add<UiNumberField>(plain.create());
+    ecs::World plainBack;
+    CHECK(read(plainBack, write(plain)).skippedMembers == 0);
+    plainBack.forEachEntity([&](ecs::Entity entity) {
+        CHECK(plainBack.get<UiNumberField>(entity).max == std::numeric_limits<f32>::max());
+    });
+}
+
+TEST_CASE("Scene files: a splitter keeps its panes and its fraction, not its drag",
+          "[scene][scene_file][render]") {
+    ecs::World world;
+    const ecs::Entity left = world.create();
+    world.add<UiRect>(left);
+    const ecs::Entity right = world.create();
+    world.add<UiRect>(right);
+    const ecs::Entity bar = world.create();
+    world.add<UiRect>(bar, UiRect{.size = Vec2{8.0F, 0.0F}});
+    world.add<UiSplitter>(bar, UiSplitter{.first = left,
+                                          .second = right,
+                                          .fraction = 0.3F,
+                                          .minFirst = 40.0F,
+                                          .minSecond = 60.0F,
+                                          .dragging = true,
+                                          .grab = 3.0F});
+    const std::string saved = write(world);
+
+    ecs::World loaded;
+    CHECK(read(loaded, saved).skippedMembers == 0);
+    ecs::Entity barBack;
+    loaded.forEachEntity([&](ecs::Entity entity) {
+        if (loaded.has<UiSplitter>(entity)) {
+            barBack = entity;
+        }
+    });
+    REQUIRE_FALSE(barBack.isNull());
+    const UiSplitter& back = loaded.get<UiSplitter>(barBack);
+    CHECK(loaded.has<UiRect>(back.first));
+    CHECK(loaded.has<UiRect>(back.second));
+    CHECK(back.fraction == 0.3F);
+    CHECK(back.minFirst == 40.0F);
+    CHECK(back.minSecond == 60.0F);
     CHECK_FALSE(back.dragging);
     CHECK(write(loaded) == saved);
 }

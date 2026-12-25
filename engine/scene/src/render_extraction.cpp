@@ -1341,37 +1341,9 @@ void extractLights(ecs::SystemContext& context, RenderExtraction& extraction) {
     }
 }
 
-} // namespace
-
-void renderExtractionSystem(ecs::SystemContext& context) {
-    RenderExtraction& extraction = context.resource<RenderExtraction>();
-    extraction.packet.clear();
-    extraction.viewBounds.clear();
-    extraction.viewCameras.clear();
-    extraction.culledSprites = 0;
-    extraction.culledLights = 0;
-    extraction.culledMeshes = 0;
-    extraction.culledChunks = 0;
-    extraction.builtChunks = 0;
-    if (extraction.chunkMeshes != nullptr) {
-        extraction.chunkMeshes->beginFrame();
-    }
-    extractPostProcess(context, extraction); // it needs no camera
-    // Debug lines live for one frame: they are taken into the packet (when it is rendered) and cleared.
-    if (auto* debug = context.tryResource<renderer::DebugDrawList>()) {
-        if (extraction.targetSize.x != 0 && extraction.targetSize.y != 0) {
-            const std::span<const renderer::DebugVertex> lines = debug->vertices();
-            extraction.packet.debugLines.insert(extraction.packet.debugLines.end(), lines.begin(),
-                                                lines.end());
-        }
-        debug->clear();
-    }
-    const UVec2 targetSize = extraction.targetSize;
-    if (targetSize.x == 0 || targetSize.y == 0) {
-        return;
-    }
-
-    const auto time = static_cast<f32>(context.resource<const Time>().elapsedSeconds());
+// A view for each Camera with a GlobalTransform, into the main scene target of `targetSize` or the camera's
+// own.
+void extractCameras(ecs::SystemContext& context, RenderExtraction& extraction, UVec2 targetSize, f32 time) {
     const f32 pixelsPerUnit = snapPixelsPerUnit(context);
     const AccessibilitySettings access = accessibilityOf(context);
     for (const auto& [entity, camera, global] : context.view<const Camera, const GlobalTransform>()) {
@@ -1421,7 +1393,55 @@ void renderExtractionSystem(ecs::SystemContext& context) {
         extraction.viewBounds.push_back(viewBounds(extraction.packet.views.back().camera));
         extraction.viewCameras.push_back(entity);
     }
-    extractUi(context, extraction);
+}
+
+} // namespace
+
+void renderExtractionSystem(ecs::SystemContext& context) {
+    RenderExtraction& extraction = context.resource<RenderExtraction>();
+    extraction.packet.clear();
+    extraction.viewBounds.clear();
+    extraction.viewCameras.clear();
+    extraction.culledSprites = 0;
+    extraction.culledLights = 0;
+    extraction.culledMeshes = 0;
+    extraction.culledChunks = 0;
+    extraction.builtChunks = 0;
+    if (extraction.chunkMeshes != nullptr) {
+        extraction.chunkMeshes->beginFrame();
+    }
+    extractPostProcess(context, extraction); // it needs no camera
+    // Debug lines live for one frame: they are taken into the packet (when it is rendered) and cleared.
+    if (auto* debug = context.tryResource<renderer::DebugDrawList>()) {
+        if (extraction.targetSize.x != 0 && extraction.targetSize.y != 0) {
+            const std::span<const renderer::DebugVertex> lines = debug->vertices();
+            extraction.packet.debugLines.insert(extraction.packet.debugLines.end(), lines.begin(),
+                                                lines.end());
+        }
+        debug->clear();
+    }
+    const UVec2 targetSize = extraction.targetSize;
+    if (targetSize.x == 0 || targetSize.y == 0) {
+        return;
+    }
+
+    const auto time = static_cast<f32>(context.resource<const Time>().elapsedSeconds());
+    const f32 pixelsPerUnit = snapPixelsPerUnit(context);
+    const AccessibilitySettings access = accessibilityOf(context);
+    if (extraction.toolView) {
+        // A tool looks around in the scene: its view is the only one.
+        renderer::Camera camera = extraction.toolView->camera;
+        camera.target = {};
+        extraction.packet.views.push_back(
+            renderer::renderView(camera, extraction.toolView->world, targetSize, time));
+        extraction.viewBounds.push_back(viewBounds(extraction.packet.views.back().camera));
+        extraction.viewCameras.emplace_back();
+    } else {
+        extractCameras(context, extraction, targetSize, time);
+    }
+    if (!extraction.toolView || extraction.toolView->showUi) {
+        extractUi(context, extraction);
+    }
     if (extraction.viewBounds.empty()) {
         return;
     }

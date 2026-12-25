@@ -292,6 +292,11 @@ void Renderer::renderOverlays(const FrameTarget& output, rhi::CommandList& comma
     runOverlays(kEmptyPacket, output, commands);
 }
 
+void Renderer::renderUi(const FramePacket& packet, const FrameTarget& output, rhi::CommandList& commands) {
+    TESERRA_PROFILE_FUNCTION();
+    runOverlays(packet, output, commands);
+}
+
 void Renderer::render(const FramePacket& packet, const FrameTarget& output, rhi::CommandList& commands) {
     TESERRA_PROFILE_FUNCTION();
     m_uploads.beginFrame();
