@@ -10,6 +10,7 @@ teserra_add_module(editor LAYER 8
         include/teserra/editor/edits.hpp
         include/teserra/editor/file_prompts.hpp
         include/teserra/editor/history.hpp
+        include/teserra/editor/layout_file.hpp
         include/teserra/editor/panel.hpp
         include/teserra/editor/panels/console.hpp
         include/teserra/editor/panels/inspector.hpp
@@ -28,6 +29,7 @@ teserra_add_module(editor LAYER 8
         src/file_browser.hpp
         src/file_prompts.cpp
         src/history.cpp
+        src/layout_file.cpp
         src/panels/console.cpp
         src/panels/inspector.cpp
         src/panels/outliner.cpp

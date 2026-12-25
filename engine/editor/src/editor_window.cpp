@@ -140,6 +140,7 @@ const scene::DockLayout& EditorWindow::layout() const {
 
 void EditorWindow::resetLayout() {
     m_pendingLayout = std::make_unique<scene::DockLayout>(defaultLayout());
+    m_layoutChanged = true; // a layout of its own, saved as one the user made
 }
 
 std::string EditorWindow::saveLayout() const {

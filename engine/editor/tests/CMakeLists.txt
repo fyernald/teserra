@@ -4,6 +4,7 @@ teserra_add_test(editor
         edits_test.cpp
         history_test.cpp
         inspector_test.cpp
+        layout_file_test.cpp
         outliner_test.cpp
         panels_test.cpp
         scene_files_test.cpp

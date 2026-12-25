@@ -122,7 +122,8 @@ public:
     bool loadLayout(std::string_view layout);
     /// The layout the panels are docked in.
     [[nodiscard]] const scene::DockLayout& layout() const;
-    /// Whether the user changed the layout since the last call: a program saves it then.
+    /// Whether the user changed the layout since the last call (moved a tab or a bar, or reset it): a program
+    /// saves it then, as LayoutFile does.
     [[nodiscard]] bool takeLayoutChanged() noexcept;
 
     /// The text on the system clipboard, through the App of the last update(); without one, what
