@@ -18,6 +18,7 @@
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/ui.hpp>
+#include <teserra/test/allocation_counter.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -2141,6 +2142,21 @@ TEST_CASE("UI trees: a click selects one row, Control adds and takes out, Shift 
     CHECK(fixture.state().selected.empty());
 }
 
+TEST_CASE("UI trees: a steady frame of a tree, and of a scene without one, allocates nothing",
+          "[scene][ui][tree][allocation]") {
+    TreeFixture fixture;
+    fixture.click(fixture.rowOf(2)); // the lists have held the rows once
+    const test::AllocationCounter counter;
+    fixture.level.run(ecs::Phase::PreUpdate);
+    CHECK(counter.count() == 0);
+
+    Scene empty{"empty"};
+    empty.run(ecs::Phase::PreUpdate);
+    const test::AllocationCounter quiet;
+    empty.run(ecs::Phase::PreUpdate);
+    CHECK(quiet.count() == 0);
+}
+
 TEST_CASE("UI trees: a row dropped on another goes before, into or after it by where it lands",
           "[scene][ui][tree]") {
     TreeFixture fixture;
@@ -2349,6 +2365,22 @@ TEST_CASE("UI menus: on a bar, the mouse on another title and left and right mov
     fixture.step();
     CHECK_FALSE(fixture.open(fixture.file));
     CHECK_FALSE(fixture.open(fixture.context));
+}
+
+TEST_CASE("UI menus: a steady frame with a menu open, and with none, allocates nothing",
+          "[scene][ui][menu][allocation]") {
+    MenuFixture fixture;
+    fixture.press(fixture.middle(fixture.file));
+    REQUIRE(fixture.open(fixture.file));
+    fixture.level.run(ecs::Phase::PreUpdate); // the lists have held the titles once
+    const test::AllocationCounter open;
+    fixture.level.run(ecs::Phase::PreUpdate);
+    CHECK(open.count() == 0);
+    fixture.press(fixture.middle(fixture.file));
+    REQUIRE_FALSE(fixture.open(fixture.file));
+    const test::AllocationCounter closed;
+    fixture.level.run(ecs::Phase::PreUpdate);
+    CHECK(closed.count() == 0);
 }
 
 TEST_CASE("UI menus: a right press opens a context menu at the mouse, from the rect that holds it",

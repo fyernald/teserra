@@ -23,6 +23,7 @@
 #include <limits>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace teserra::ecs {
@@ -403,6 +404,17 @@ struct UiTreeDropped {
     UiTreePlace place = UiTreePlace::Into;
 };
 
+/// What the tree system keeps from frame to frame, a resource: its lists, so that a steady frame allocates
+/// nothing.
+struct UiTreeState {
+    /// The buttons clicked this frame.
+    std::vector<ecs::Entity> clicked;
+    /// The rows of the tree being updated, in the order they show.
+    std::vector<ecs::Entity> rows;
+    /// The row of each item of that tree, by id.
+    std::vector<std::pair<u64, ecs::Entity>> rowOf;
+};
+
 /// The bit of UiDraggable::kinds and UiDropTarget::accepts of a tree's rows.
 inline constexpr u32 kUiTreeRowKind = 1U << 29U;
 
@@ -454,6 +466,9 @@ struct UiContextMenu {
 struct UiMenuState {
     /// UiScreen::mousePosition last frame.
     Vec2 lastMouse{0.0F};
+    /// The titles of an open menu's bar, by where they are from the left, kept so that a frame with a menu
+    /// open allocates nothing.
+    std::vector<std::pair<f32, ecs::Entity>> titles;
 };
 
 /// Sent when the player chooses an item of a menu.
