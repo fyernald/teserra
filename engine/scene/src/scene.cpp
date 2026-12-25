@@ -568,6 +568,7 @@ Scene::Scene(std::string name)
 #endif
 #if TESERRA_HAS_RENDERER && TESERRA_HAS_ASSETS
     ecs::addEvents<UiDockChanged>(m_world);
+    m_world.insertResource<UiDockState>();
     // After the drags and the splitters of the frame, whose drops and fractions it applies to the layouts.
     m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiDockSystemName), uiDockSystem)
         .writes<UiDock>()
@@ -582,6 +583,7 @@ Scene::Scene(std::string name)
         .writes<UiToggle>()
         .writes<Text>()
         .readsResource<UiDragState>()
+        .writesResource<UiDockState>()
         .readsEvents<UiDropped>()
         .readsEvents<UiClicked>()
         .readsEvents<UiDragStarted>()

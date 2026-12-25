@@ -9,6 +9,7 @@
 #include <teserra/scene/ui.hpp>
 #include <teserra/scene/ui_theme.hpp>
 #include <teserra/scene/ui_widgets.hpp>
+#include <teserra/test/allocation_counter.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -564,4 +565,24 @@ TEST_CASE("UiDock: a layout set from code is built again, and the panels follow"
     usize tabs = 0;
     fixture.level.world().view<const UiDockTab>().each([&](ecs::Entity, const UiDockTab&) { ++tabs; });
     CHECK(tabs == 2);
+}
+
+TEST_CASE("UiDock: a steady frame of a dock, and of a scene without one, allocates nothing",
+          "[scene][ui][dock][allocation]") {
+    DockFixture fixture;
+    fixture.dragTab("console", fixture.middleOf(fixture.tab("viewport"))); // the lists have held a drop once
+    fixture.mouse(fixture.middleOf(fixture.tab("console")));
+    fixture.frame();
+    fixture.press();
+    fixture.release();
+    fixture.settle();
+    const test::AllocationCounter counter;
+    fixture.level.run(ecs::Phase::PreUpdate);
+    CHECK(counter.count() == 0);
+
+    Scene empty{"empty"};
+    empty.run(ecs::Phase::PreUpdate);
+    const test::AllocationCounter quiet;
+    empty.run(ecs::Phase::PreUpdate);
+    CHECK(quiet.count() == 0);
 }
