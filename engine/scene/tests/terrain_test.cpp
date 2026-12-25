@@ -370,3 +370,34 @@ TEST_CASE("paintTerrain: a corners terrain matches a grid of painted corners aft
         }
     }
 }
+
+TEST_CASE("Terrain: a tile painted over a terrain closes its edges, and whole beside a corners one",
+          "[scene][terrain]") {
+    const std::array terrains{edgeTerrain(), cornerTerrain()};
+    TilemapLayer layer("ground");
+    for (i32 x = 0; x < 3; ++x) {
+        paintTile(layer, {x, 0}, TileBrush{.terrain = &terrains[0]}, terrains);
+    }
+    CHECK(layer.tile({1, 0}) == 100 + 0b1010); // east and west
+    paintTile(layer, {1, 0}, TileBrush{.tile = 7}, terrains);
+    CHECK(layer.tile({0, 0}) == 100);
+    CHECK(layer.tile({1, 0}) == 7);
+    CHECK(layer.tile({2, 0}) == 100);
+    paintTile(layer, {1, 0}, TileBrush{.terrain = &terrains[0]}, terrains);
+    CHECK(layer.tile({0, 0}) == 100 + 0b0010);
+    paintTile(layer, {2, 0}, TileBrush{.tile = 100}, terrains); // one of its own, placed by hand
+    CHECK(layer.tile({1, 0}) == 100 + 0b1010);
+    // Without the terrain in the list its neighbors are left alone.
+    paintTile(layer, {0, 0}, TileBrush{});
+    CHECK(layer.tile({1, 0}) == 100 + 0b1010);
+
+    TilemapLayer corners("corners");
+    for (i32 x = 0; x < 3; ++x) {
+        paintTile(corners, {x, 0}, TileBrush{.terrain = &terrains[1]}, terrains);
+    }
+    paintTile(corners, {1, 0}, TileBrush{.tile = 7}, terrains);
+    CHECK(corners.tile({0, 0}) == cornerTile(kNe | kSe | kSw | kNw));
+    paintTile(corners, {0, 0}, TileBrush{}, terrains);
+    CHECK(corners.tile({0, 0}) == kNoTile);
+    CHECK(corners.tile({-1, 0}) == kNoTile);
+}

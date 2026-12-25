@@ -107,6 +107,10 @@ struct TileGrid {
     /// StaggerAxis::Y), in world units, from 0 to less than the tile size on that axis.
     f32 hexSideLength = 0.0F;
 
+    /// Whether the row (or column) of `cell` is one that a staggered or hexagonal grid moves by half a cell;
+    /// false for the other grids.
+    [[nodiscard]] bool isMoved(IVec2 cell) const noexcept;
+
     /// Whether the two grids lay their cells out the same way.
     friend bool operator==(const TileGrid&, const TileGrid&) = default;
 };

@@ -33,11 +33,6 @@ i32 toCoord(f32 value) noexcept {
     return static_cast<i32>(std::clamp(std::floor(value), -kCoordLimit, kCoordLimit));
 }
 
-// Whether row (or column) `index` of a staggered or hexagonal grid is moved.
-bool isStaggered(const TileGrid& grid, i32 index) noexcept {
-    return ((index & 1) != 0) == (grid.staggerIndex == StaggerIndex::Odd);
-}
-
 // The distance between neighboring cells of a staggered or hexagonal grid along x and y: on the stagger axis,
 // half a box plus half a hexagon's side, so that every other row (column) overlaps the one before it.
 Vec2 staggerStep(const TileGrid& grid, Vec2 tileSize) noexcept {
@@ -57,6 +52,14 @@ f32 distanceToCell(const Tilemap& map, IVec2 coord, Vec2 local) noexcept {
 }
 
 } // namespace
+
+bool TileGrid::isMoved(IVec2 cell) const noexcept {
+    if (orientation != TileOrientation::Staggered && orientation != TileOrientation::Hexagonal) {
+        return false;
+    }
+    const i32 index = staggerAxis == StaggerAxis::Y ? cell.y : cell.x;
+    return ((index & 1) != 0) == (staggerIndex == StaggerIndex::Odd);
+}
 
 IVec2 chunkOf(IVec2 tile) noexcept {
     return {floorDivChunk(tile.x), floorDivChunk(tile.y)};
@@ -146,10 +149,9 @@ TileBox Tilemap::tileBox(IVec2 coord) const noexcept {
         case TileOrientation::Staggered:
         case TileOrientation::Hexagonal: {
             Vec2 min = cell * staggerStep(grid, tileSize);
-            if (grid.staggerAxis == StaggerAxis::Y && isStaggered(grid, coord.y)) {
-                min.x += tileSize.x / 2.0F;
-            } else if (grid.staggerAxis == StaggerAxis::X && isStaggered(grid, coord.x)) {
-                min.y += tileSize.y / 2.0F;
+            if (grid.isMoved(coord)) {
+                min += grid.staggerAxis == StaggerAxis::Y ? Vec2{tileSize.x / 2.0F, 0.0F}
+                                                          : Vec2{0.0F, tileSize.y / 2.0F};
             }
             return {.min = min, .max = min + tileSize};
         }
@@ -190,10 +192,12 @@ IVec2 Tilemap::tileCoordAt(Vec2 local) const noexcept {
     // cells of neighboring rows overlap its box.
     const Vec2 step = staggerStep(grid, tileSize);
     IVec2 guess{toCoord(local.x / step.x), toCoord(local.y / step.y)};
-    if (grid.staggerAxis == StaggerAxis::Y && isStaggered(grid, guess.y)) {
-        guess.x = toCoord((local.x - (tileSize.x / 2.0F)) / step.x);
-    } else if (grid.staggerAxis == StaggerAxis::X && isStaggered(grid, guess.x)) {
-        guess.y = toCoord((local.y - (tileSize.y / 2.0F)) / step.y);
+    if (grid.isMoved(guess)) {
+        if (grid.staggerAxis == StaggerAxis::Y) {
+            guess.x = toCoord((local.x - (tileSize.x / 2.0F)) / step.x);
+        } else {
+            guess.y = toCoord((local.y - (tileSize.y / 2.0F)) / step.y);
+        }
     }
     IVec2 best = guess;
     f32 bestDistance = distanceToCell(*this, guess, local);
