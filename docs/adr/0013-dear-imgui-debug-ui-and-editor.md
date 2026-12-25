@@ -1,6 +1,6 @@
 # ADR-0013: Dear ImGui for debug UI and the future editor
 
-- **Status:** Accepted
+- **Status:** Replaced by [ADR-0051](0051-editor-on-the-engine-ui.md): the editor is built on the engine's own UI now, and the debug tools move to it (#1040)
 - **Date:** 2026-10-21
 - **Related:** [editor and scripting (future)](../architecture/editor-and-scripting-future.md), [ADR-0014](0014-scripting-deferred.md)
 

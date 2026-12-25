@@ -20,6 +20,7 @@
 #include <teserra/renderer/text_layout.hpp>
 #include <teserra/scene/text_markup.hpp>
 
+#include <limits>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -421,9 +422,44 @@ struct UiSlider {
     Color fill{.r = 1.0F, .g = 0.75F, .b = 0.3F, .a = 1.0F};
 };
 
-/// A slider's value changed.
+/// A number the player drags with the mouse or types (docs/architecture/ecs.md#ui-containers, #1038): the
+/// fields of an inspector, a setting with no fixed range. Needs a UiButton and a UiTextInput on the same
+/// entity, whose Text shows the number. A press and a move sideways of more than `threshold` UI units drags
+/// the value, by `dragSpeed` for each unit the mouse moves; a click without a drag leaves the field focused
+/// to type in, with its text selected. The typed number is taken when Enter is pressed or the focus leaves
+/// the field, and Escape puts the value back; text that is not a number is dropped. Either way the value is
+/// kept within `min` and `max`, rounded to `step`, and sends UiValueChanged when it changes. Use it with
+/// UiSettings::focusOnPress, so the mouse resting on a field does not give it the keys.
+struct UiNumberField {
+    /// The number.
+    f32 value = 0.0F;
+    /// The value is rounded to whole steps of this; 0 for no rounding.
+    f32 step = 0.0F;
+    /// The smallest value.
+    f32 min = std::numeric_limits<f32>::lowest();
+    /// The largest value.
+    f32 max = std::numeric_limits<f32>::max();
+    /// What the value changes by for each UI unit the mouse moves while it drags.
+    f32 dragSpeed = 0.1F;
+    /// UI units the mouse moves with the button held before the press becomes a drag.
+    f32 threshold = 3.0F;
+    /// Digits shown after the decimal point.
+    u32 decimals = 2;
+    /// Set by the system: the press that may become a drag, and the drag.
+    bool pressed = false;
+    /// Set by the system: the value is being dragged.
+    bool dragging = false;
+    /// Set by the system: the field has the focus and its text is being typed.
+    bool editing = false;
+    /// Set by the system: where the press was, in UI units along x, and the value then.
+    f32 pressX = 0.0F;
+    /// Set by the system: the value when the press or the typing started.
+    f32 startValue = 0.0F;
+};
+
+/// A slider's or a number field's value changed.
 struct UiValueChanged {
-    /// The slider.
+    /// The slider or the number field.
     ecs::Entity entity{};
     /// The new value.
     f32 value = 0.0F;
@@ -563,6 +599,8 @@ inline constexpr std::string_view kUiTextFitSystemName = "teserra.ui_text_fit";
 /// The name the scroll bar system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiScrollBarSystemName = "teserra.ui_scroll_bars";
 
+/// The name the number field system is registered under, to order a game's systems around it.
+inline constexpr std::string_view kUiNumberFieldSystemName = "teserra.ui_number_fields";
 /// The name the splitter system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiSplitterSystemName = "teserra.ui_splitters";
 
@@ -590,6 +628,9 @@ void uiDropdownSystem(ecs::SystemContext& context);
 /// track is pressed and dragged. Registered by Scene in PreUpdate, after the widget system.
 void uiScrollBarSystem(ecs::SystemContext& context);
 
+/// Drags, takes the typed text of and shows every UiNumberField. Registered by Scene in PreUpdate, after the
+/// text input system.
+void uiNumberFieldSystem(ecs::SystemContext& context);
 /// Sizes the two panes of every UiSplitter from its fraction, and moves the bar while it is pressed and
 /// dragged. Registered by Scene in PreUpdate, after the widget system.
 void uiSplitterSystem(ecs::SystemContext& context);
@@ -640,6 +681,7 @@ TESERRA_COMPONENT(teserra::scene::UiToggleGroup, "UiToggleGroup");
 TESERRA_COMPONENT(teserra::scene::UiTabIndex, "UiTabIndex");
 TESERRA_COMPONENT(teserra::scene::UiTabPanel, "UiTabPanel");
 TESERRA_COMPONENT(teserra::scene::UiScrollBar, "UiScrollBar");
+TESERRA_COMPONENT(teserra::scene::UiNumberField, "UiNumberField");
 TESERRA_COMPONENT(teserra::scene::UiSplitter, "UiSplitter");
 TESERRA_COMPONENT(teserra::scene::UiTextFit, "UiTextFit");
 TESERRA_COMPONENT(teserra::scene::UiLinks, "UiLinks");
@@ -688,6 +730,8 @@ TESERRA_FIELDS(teserra::scene::UiLinks, hoverColor);
 TESERRA_FIELDS(teserra::scene::UiTooltip, tip, delay, gap);
 // What a scene file saves of a scroll bar: not the drag.
 TESERRA_FIELDS(teserra::scene::UiScrollBar, scroll, thumb, vertical, minThumb, hideWhenFits);
+// What a scene file saves of a number field: not the drag or the typing.
+TESERRA_FIELDS(teserra::scene::UiNumberField, value, step, min, max, dragSpeed, threshold, decimals);
 // What a scene file saves of a splitter: not the drag.
 TESERRA_FIELDS(teserra::scene::UiSplitter, first, second, fraction, minFirst, minSecond);
 // What a scene file saves of a UiModal: not what the modal system writes.
