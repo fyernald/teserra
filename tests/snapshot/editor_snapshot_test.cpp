@@ -1,24 +1,27 @@
-// The editor's window (#1022): the panels of the first design docked in their places, drawn by the ImGui pass
-// over an empty scene, with a small scene in the outliner and one entity selected in the inspector. The
-// viewport is the window's color here, since no App draws the scene into it. Built with the editor only.
+// The editor's window (#1022), drawn with the engine's own UI (ADR-0051): the panels of the first design
+// docked in their places, the menu bar, the toolbar and the status bar, with a small scene in the outliner
+// and one entity selected in the inspector. The viewport is the window's color here, since no App draws the
+// scene into it. Built with the editor only.
 
-#include <teserra/debug_ui/debug_ui.hpp>
-#include <teserra/debug_ui/imgui_pass.hpp>
 #include <teserra/editor/document.hpp>
 #include <teserra/editor/editor_window.hpp>
+#include <teserra/editor/theme.hpp>
+#include <teserra/platform/input.hpp>
+#include <teserra/renderer/assets.hpp>
+#include <teserra/renderer/camera.hpp>
 #include <teserra/renderer/frame_packet.hpp>
 #include <teserra/renderer/renderer.hpp>
+#include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/scene.hpp>
+#include <teserra/scene/text.hpp>
+#include <teserra/scene/ui.hpp>
 
 #include "snapshot.hpp"
 #include <catch2/catch_test_macros.hpp>
-#include <imgui.h>
 
 #include <array>
-#include <memory>
 #include <span>
 #include <string_view>
-#include <utility>
 
 using namespace teserra;
 using namespace teserra::snapshot;
@@ -38,37 +41,47 @@ constexpr std::string_view kRoom = R"({
 } // namespace
 
 TEST_CASE("Snapshot: the editor's window", "[snapshot][gpu][editor]") {
-    constexpr UVec2 kSize{640, 360};
+    constexpr UVec2 kSize{1280, 720};
     SnapshotRenderer snapshot(kSize);
-    renderer::Renderer& renderer = snapshot.app().renderer();
-    auto created = debugui::ImGuiPass::create(snapshot.device());
-    REQUIRE(created.has_value());
-    debugui::ImGuiPass& pass = **created;
-    renderer.addOverlayPass(std::move(created).value());
-    const std::unique_ptr<debugui::DebugUi> debugUi = *debugui::DebugUi::create();
-    ImGui::SetCurrentContext(debugUi->context());
+    engine::App& app = snapshot.app();
 
     scene::Scene edited{"Edited"};
-    editor::Document document(edited, snapshot.app().sceneSchema());
+    editor::Document document(edited, app.sceneSchema());
     REQUIRE(document.open(kRoom, "room.tscene").has_value());
     const std::array<u64, 1> door{2};
     document.select(std::span<const u64>(door));
-    editor::EditorWindow window;
-    editor::addStandardActions(window, document);
-    editor::addStandardPanels(window);
-    // The font ImGui has built in, so the picture does not depend on a file next to the tests.
-    REQUIRE(window.prepare(nullptr).has_value());
-    // The docks settle in the first frames: the picture is of the third.
-    for (int frame = 0; frame < 3; ++frame) {
-        debugUi->beginFrame(Vec2{kSize}, Vec2{1.0F}, 1.0F / 60.0F);
-        window.draw(document);
-        debugUi->endFrame();
-    }
-    pass.setDrawData(debugUi->drawData());
 
-    renderer::FramePacket packet;
-    const Image image = snapshot.render(
-        [&](rhi::CommandList& commands) { renderer.render(packet, snapshot.output(), commands); });
+    scene::Scene window{"Editor"};
+    window.world().insertResource<scene::DefaultFont>(scene::DefaultFont{.font = app.defaultFont()});
+    window.world().resource<scene::UiScreen>() = {.outputSize = kSize, .windowSize = kSize};
+    editor::EditorWindow editorWindow;
+    editor::addStandardActions(editorWindow, document);
+    editor::addStandardPanels(editorWindow);
+    const assets::Asset<renderer::Texture> white = renderer::whiteTexture(app.assets(), snapshot.device());
+    editorWindow.build(window, document, {.white = white, .theme = editor::loadEditorTheme(app.assets())});
+
+    // The window's frames as the App runs them, until the dock, the panels and the theme have settled.
+    const platform::Input input;
+    for (int frame = 0; frame < 6; ++frame) {
+        window.run(ecs::Phase::PreUpdate);
+        window.run(ecs::Phase::Update);
+        editorWindow.update(document, input);
+        window.run(ecs::Phase::PostUpdate);
+        edited.run(ecs::Phase::PostUpdate);
+    }
+    auto& extraction = window.world().resource<scene::RenderExtraction>();
+    extraction.targetSize = kSize;
+    window.run(ecs::Phase::Extract);
+    REQUIRE(extraction.packet.sprites.size() > 50);
+    // A view of the window, cleared black: its UI covers all of it.
+    renderer::RenderView view = renderer::renderView(
+        renderer::Camera{.projection = renderer::Orthographic{.height = static_cast<f32>(kSize.y)}},
+        Mat4{1.0F}, kSize);
+    view.clearColor = Color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
+    extraction.packet.views.push_back(view);
+
+    const Image image = snapshot.render([&](rhi::CommandList& commands) {
+        app.renderer().render(extraction.packet, snapshot.output(), commands);
+    });
     checkSnapshot("editor_window", image, {.channel = 8, .maxDifferingRatio = 0.03});
-    ImGui::SetCurrentContext(nullptr);
 }
