@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- Dock layouts (#1038, [ui.md](docs/architecture/ui.md#docking)): `scene::DockLayout` is the tree of splits and areas of tabs that a window's panels share. A panel moves to another area's tabs or beside an area, an area goes with its last panel, and the layout is written as JSON and read back, fitted to the panels a program has.
 - `examples/physics_playground` (#982, part of #128): crates, a wrecking ball on a rope, a car on springs, a gate that counts and dragging with the mouse; and a first level step by step in [physics.md](docs/architecture/physics.md#a-first-level).
 - Physics debug drawing and a **Physics** window (#981, part of #128, [physics.md](docs/architecture/physics.md#seeing-it)): the `PhysicsDebug` resource draws the solver's shapes by state, contacts, joints and centers of mass, and the window has the counts, the time of the step and the switches. `physics::World2D::debugLines()`; `WorldStats` has `joints` and `stepMilliseconds`.
 - Characters among bodies (#980, part of #128, [physics.md](docs/architecture/physics.md#characters)): a `CharacterController2D` walks slopes and steps, jumps, rides moving platforms, goes up through one-way ground and pushes crates, with the game setting its velocity. `physics::moveCharacter()` does the same for a `physics::World2D`.

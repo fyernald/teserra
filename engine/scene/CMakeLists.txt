@@ -46,8 +46,8 @@ set(scene_render_assets_headers "")
 set(scene_render_assets_sources "")
 if(TARGET teserra_renderer AND TARGET teserra_assets)
     set(scene_render_assets_headers include/teserra/scene/localized_text.hpp include/teserra/scene/skinning.hpp
-                                    include/teserra/scene/ui_theme.hpp)
-    set(scene_render_assets_sources src/localized_text.cpp src/skinning.cpp src/ui_theme.cpp)
+                                    include/teserra/scene/ui_dock.hpp include/teserra/scene/ui_theme.hpp)
+    set(scene_render_assets_sources src/localized_text.cpp src/skinning.cpp src/ui_dock.cpp src/ui_theme.cpp)
 endif()
 
 # AudioSource and AudioListener need the audio module, which the portable build leaves out too.
