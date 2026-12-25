@@ -768,6 +768,10 @@ inline constexpr std::string_view kUiLinkSystemName = "teserra.ui_links";
 
 /// Button states, clicks, sliders and focus navigation. Registered by Scene in PreUpdate after the pointer.
 void uiWidgetSystem(ecs::SystemContext& context);
+
+/// The tint the sprite of `button` has in its state, with `toggle` (its UiToggle, or nullptr) on or off:
+/// what uiWidgetSystem() gives it each frame, and the theme as soon as it styles it.
+[[nodiscard]] Color uiButtonTint(const UiButton& button, const UiToggle* toggle) noexcept;
 /// Eases progress bars' trails on real time. Registered by Scene in PostUpdate.
 void uiProgressSystem(ecs::SystemContext& context);
 /// Edits the UiTextInput that has the focus with the keyboard of the frame (UiScreen::edit), and shows the

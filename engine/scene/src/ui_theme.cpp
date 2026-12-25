@@ -650,6 +650,13 @@ void applyStyle(ecs::SystemContext& context, ecs::Entity entity, const UiStyleDe
                 toggle->onReplaces = *style.onReplaces;
             }
         }
+        // A button styled after the widget system ran this frame, one made in Update, shows its colors
+        // already, not the white of a new sprite.
+        if (const UiButton* button = context.tryGet<const UiButton>(entity)) {
+            if (SpriteRenderer* sprite = context.tryGet<SpriteRenderer>(entity)) {
+                sprite->tint = uiButtonTint(*button, context.tryGet<const UiToggle>(entity));
+            }
+        }
         if (style.fill) {
             if (UiSlider* slider = context.tryGet<UiSlider>(entity)) {
                 slider->fill = *style.fill;

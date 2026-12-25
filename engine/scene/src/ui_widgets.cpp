@@ -372,6 +372,37 @@ UiNineSlice uiNineSliceOf(const renderer::SpriteRegion& region, f32 unitsPerTexe
             .unitsPerTexel = unitsPerTexel};
 }
 
+Color uiButtonTint(const UiButton& button, const UiToggle* toggle) noexcept {
+    const Color* state = &button.normal;
+    switch (button.state) {
+        case UiButtonState::Normal:
+            break;
+        case UiButtonState::Hovered:
+            state = &button.hovered;
+            break;
+        case UiButtonState::Pressed:
+            state = &button.pressed;
+            break;
+        case UiButtonState::Focused:
+            state = &button.focused;
+            break;
+        case UiButtonState::Disabled:
+            state = &button.disabledColor;
+            break;
+    }
+    if (toggle == nullptr || !toggle->on) {
+        return *state;
+    }
+    if (toggle->onReplaces) {
+        // The color of a selected item, whatever the mouse does; greyed out when disabled.
+        return button.state == UiButtonState::Disabled ? *state : toggle->onColor;
+    }
+    return Color{.r = state->r * toggle->onColor.r,
+                 .g = state->g * toggle->onColor.g,
+                 .b = state->b * toggle->onColor.b,
+                 .a = state->a * toggle->onColor.a};
+}
+
 void uiWidgetSystem(ecs::SystemContext& context) {
     TESERRA_PROFILE_FUNCTION();
     const UiScreen& screen = context.resource<const UiScreen>();
@@ -504,37 +535,7 @@ void uiWidgetSystem(ecs::SystemContext& context) {
             button.state = UiButtonState::Normal;
         }
         if (SpriteRenderer* sprite = context.tryGet<SpriteRenderer>(entity)) {
-            const UiToggle* toggle = context.tryGet<const UiToggle>(entity);
-            const auto tinted = [&](const Color& color) {
-                if (toggle == nullptr || !toggle->on) {
-                    return color;
-                }
-                if (toggle->onReplaces) {
-                    // The color of a selected item, whatever the mouse does; greyed out when disabled.
-                    return button.state == UiButtonState::Disabled ? color : toggle->onColor;
-                }
-                return Color{.r = color.r * toggle->onColor.r,
-                             .g = color.g * toggle->onColor.g,
-                             .b = color.b * toggle->onColor.b,
-                             .a = color.a * toggle->onColor.a};
-            };
-            switch (button.state) {
-                case UiButtonState::Normal:
-                    sprite->tint = tinted(button.normal);
-                    break;
-                case UiButtonState::Hovered:
-                    sprite->tint = tinted(button.hovered);
-                    break;
-                case UiButtonState::Pressed:
-                    sprite->tint = tinted(button.pressed);
-                    break;
-                case UiButtonState::Focused:
-                    sprite->tint = tinted(button.focused);
-                    break;
-                case UiButtonState::Disabled:
-                    sprite->tint = tinted(button.disabledColor);
-                    break;
-            }
+            sprite->tint = uiButtonTint(button, context.tryGet<const UiToggle>(entity));
         }
     }
     // A label takes the color of its button's state: the button on its entity, or the nearest one above it.

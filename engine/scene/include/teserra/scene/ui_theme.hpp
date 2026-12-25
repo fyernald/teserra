@@ -265,9 +265,12 @@ struct UiThemeSettings {
 
 /// The name of uiThemeSystem() in a scene's schedule.
 inline constexpr std::string_view kUiThemeSystemName = "teserra.ui_theme";
+/// The name of its second run, early in PostUpdate, which styles the widgets made during Update.
+inline constexpr std::string_view kUiThemeLateSystemName = "teserra.ui_theme.late";
 
 /// Writes the style of each UiStyle entity's class into its widget components when the class, the theme, the
-/// theme's file or AccessibilitySettings::highContrast changes (PreUpdate, before the widget system).
+/// theme's file or AccessibilitySettings::highContrast changes (PreUpdate, before the widget system, and
+/// again early in PostUpdate for what was made during Update).
 void uiThemeSystem(ecs::SystemContext& context);
 
 } // namespace teserra::scene

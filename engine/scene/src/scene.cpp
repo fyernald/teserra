@@ -667,6 +667,23 @@ Scene::Scene(std::string name)
         .readsResource<UiThemeSettings>()
         .readsResource<AccessibilitySettings>()
         .before(kUiWidgetSystemName);
+    // Once more before the layout, for the widgets the game made in Update: they show the theme's look in
+    // the frame they are made, not the default white for one frame.
+    m_schedule.add(ecs::Phase::PostUpdate, std::string(kUiThemeLateSystemName), uiThemeSystem)
+        .reads<UiStyle>()
+        .writes<UiStyleApplied>()
+        .writes<UiButton>()
+        .writes<UiToggle>()
+        .writes<UiSlider>()
+        .writes<UiProgressBar>()
+        .writes<UiNineSlice>()
+        .writes<UiTextStates>()
+        .writes<SpriteRenderer>()
+        .writes<Text>()
+        .readsResource<UiThemeSettings>()
+        .readsResource<AccessibilitySettings>()
+        .before(kUiTextFitSystemName) // a style's text size changes what a text fits
+        .before(kUiLayoutSystemName);
     // After the render extraction, which clears the packet and adds the views the models are culled against.
     m_schedule.add(ecs::Phase::Extract, std::string(kSkinningSystemName), skinningSystem)
         .reads<Skeleton>()

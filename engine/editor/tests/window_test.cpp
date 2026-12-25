@@ -207,6 +207,46 @@ TEST_CASE("loadEditorTheme: the theme's colors are the colors the window shows",
     CHECK(world.get<scene::UiTextPadding>(inspector->nameField()).padding.x > 0.0F);
 }
 
+TEST_CASE("loadEditorTheme: what the window makes while it is used has its look in the frame it is made",
+          "[editor][window][theme]") {
+    assets::AssetRegistry registry; // outlives the window's scene, which keeps the theme
+    const assets::Asset<scene::UiTheme> theme = loadEditorTheme(registry);
+    RoomDocument room;
+    WindowFrames frames;
+    EditorWindow window;
+    addStandardActions(window, room.document);
+    addStandardPanels(window);
+    frames.build(window, room.document, {.theme = theme});
+    auto* outliner = dynamic_cast<OutlinerPanel*>(window.findPanel("Outliner"));
+    auto* viewport = dynamic_cast<ViewportPanel*>(window.findPanel("Viewport"));
+    REQUIRE(outliner != nullptr);
+    REQUIRE(viewport != nullptr);
+
+    // The sprites of the window still white, the default of a new sprite; the scene's picture is meant to be.
+    const auto whites = [&] {
+        std::vector<std::string> found;
+        frames.scene.world().view<const scene::UiStyle, const scene::SpriteRenderer>().each(
+            [&](ecs::Entity entity, const scene::UiStyle& style, const scene::SpriteRenderer& sprite) {
+                const Color& tint = sprite.tint;
+                if (entity != viewport->view() && tint.r == 1.0F && tint.g == 1.0F && tint.b == 1.0F &&
+                    tint.a == 1.0F) {
+                    found.push_back(style.styleClass);
+                }
+            });
+        return found;
+    };
+    CHECK(whites().empty());
+    // A click on a row rebuilds the inspector in the window's update, after the theme's first pass: what it
+    // makes is styled before the frame is drawn, with no frame of white.
+    for (const u64 id : {u64{0x14}, u64{0x11}, u64{0x12}}) {
+        frames.hover(outliner->rowEntity(id));
+        frames.press();
+        REQUIRE(selected(room.document) == std::vector<u64>{id});
+        INFO(id);
+        CHECK(whites().empty());
+    }
+}
+
 TEST_CASE("EditorWindow: the default layout docks every panel where the design has it", "[editor][window]") {
     RoomDocument room;
     WindowFrames frames;
