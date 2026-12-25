@@ -69,6 +69,7 @@ document.change("Move", touched, [&](ecs::World& world) -> Result<void> {
 | `paintTiles()` | The cells on the line between two positions of the mouse; with one gesture, a whole stroke is one step |
 | `paintTileRect()` | Every cell of a rectangle |
 | `fillTiles()` | The connected area that holds the same tile or the same terrain, up to a rectangle such as the cells in view |
+| `paintLayout()` | An area made from rules and a seed ([generated maps](renderer.md#generated-maps)), each kind of ground with its own brush |
 
 - A terrain picks each tile from its neighbors, as `paintTerrain()` does in code. With the tileset's terrains in `TileTarget::terrains`, a terrain that is painted over or erased closes its edges as well, and a fill takes an area of it as a whole although its tiles differ.
 - An edit that changes no tile is no step of the history.

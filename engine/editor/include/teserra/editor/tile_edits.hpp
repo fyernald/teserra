@@ -2,7 +2,8 @@
 
 // The edits of a tilemap tool (docs/architecture/editor.md#edits, #1033): painting and erasing along a
 // stroke, in a rectangle and in a connected area, with a tile or with a terrain that picks each tile from its
-// neighbors. Each is one step of the document's history, and one that changes no tile is none.
+// neighbors, and painting an area made from rules. Each is one step of the document's history, and one that
+// changes no tile is none.
 //
 //   const TileTarget ground{.map = level, .layer = 0, .terrains = tilesetTerrains};
 //   paintTiles(document, ground, lastCell, cell, scene::TileBrush{.terrain = &tilesetTerrains[0]}, dragId);
@@ -13,6 +14,7 @@
 #include <teserra/ecs/entity.hpp>
 #include <teserra/editor/document.hpp>
 #include <teserra/scene/terrain.hpp>
+#include <teserra/scene/tile_generation.hpp>
 #include <teserra/scene/tile_regions.hpp>
 #include <teserra/scene/tilemap.hpp>
 
@@ -51,5 +53,10 @@ Result<void> paintTileRect(Document& document, const TileTarget& target, const s
 /// `within`, such as the cells in view, as the empty cells of a map go on without end.
 Result<void> fillTiles(Document& document, const TileTarget& target, IVec2 start,
                        const scene::TileRect& within, const scene::TileBrush& brush);
+
+/// Paints an area that rules and a seed made (scene::noiseLayout(), scene::roomLayout()): each cell of
+/// `layout` with the brush of its kind. A kind without a brush leaves the cells as they are.
+Result<void> paintLayout(Document& document, const TileTarget& target, const scene::TileLayout& layout,
+                         std::span<const scene::TileBrush> brushes);
 
 } // namespace teserra::editor
