@@ -68,7 +68,7 @@ using Saved = SavedComponents<
     UiLayoutItem, UiScroll, UiButton, UiSlider, UiProgressBar, UiNineSlice, UiToggle, UiToggleGroup,
     UiTextInput, UiTextStates, UiTabIndex, UiTabPanel, UiDropdown, UiDropdownList, UiDropdownOption, UiMenu,
     UiMenuList, UiMenuItem, UiContextMenu, UiTooltip, UiScrollBar, UiNumberField, UiSplitter, UiTextFit,
-    UiLinks, TextImages, UiModal, UiDraggable, UiDropTarget, UiStyle>;
+    UiLinks, TextImages, UiModal, UiDraggable, UiDropTarget, UiStyle, UiTextPadding>;
 
 } // namespace
 
