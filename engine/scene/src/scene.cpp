@@ -447,6 +447,16 @@ Scene::Scene(std::string name)
         .readsResource<UiPointer>()
         .readsResource<UiWidgetState>()
         .after(kUiWidgetSystemName);
+    m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiSplitterSystemName), uiSplitterSystem)
+        .writes<UiSplitter>()
+        .writes<UiRect>()
+        .reads<UiContainer>()
+        .reads<UiResolved>()
+        .reads<Parent>()
+        .readsResource<UiScreen>()
+        .readsResource<UiPointer>()
+        .readsResource<UiWidgetState>()
+        .after(kUiWidgetSystemName);
     m_world.insertResource<UiLinkState>();
     ecs::addEvents<UiLinkClicked>(m_world);
     m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiLinkSystemName), uiLinkSystem)

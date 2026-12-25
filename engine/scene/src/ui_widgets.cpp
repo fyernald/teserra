@@ -1230,6 +1230,69 @@ void uiNumberFieldSystem(ecs::SystemContext& context) {
     }
 }
 
+// ---- splitters (#1038) -----------------------------------------------------------------------------------
+
+void uiSplitterSystem(ecs::SystemContext& context) {
+    const UiScreen& screen = context.resource<const UiScreen>();
+    const UiPointer& pointer = context.resource<const UiPointer>();
+    const UiWidgetState& state = context.resource<const UiWidgetState>();
+    for (auto [entity, splitter] : context.view<UiSplitter>()) {
+        const Parent* parent = context.tryGet<const Parent>(entity);
+        const UiContainer* container =
+            parent != nullptr ? context.tryGet<const UiContainer>(parent->entity) : nullptr;
+        const UiResolved* box =
+            parent != nullptr ? context.tryGet<const UiResolved>(parent->entity) : nullptr;
+        const UiRect* barRect = context.tryGet<const UiRect>(entity);
+        UiRect* first = context.tryGet<UiRect>(splitter.first);
+        UiRect* second = context.tryGet<UiRect>(splitter.second);
+        if (container == nullptr || box == nullptr || barRect == nullptr || first == nullptr ||
+            second == nullptr) {
+            continue;
+        }
+        const bool horizontal = container->kind == UiLayoutKind::Horizontal;
+        if (!horizontal && container->kind != UiLayoutKind::Vertical) {
+            continue;
+        }
+        // The room along the container, inside its padding, less the bar and the spacing on both sides of it.
+        const Vec4& padding = container->padding;
+        const f32 inside =
+            horizontal ? box->rect.size.x - padding.x - padding.z : box->rect.size.y - padding.y - padding.w;
+        const f32 bar = horizontal ? barRect->size.x : barRect->size.y;
+        const f32 room = inside - bar - 2.0F * container->spacing;
+        if (room <= 0.0F) {
+            continue;
+        }
+
+        // Where the pointer is along the container, from the start of its room (its left, or its top).
+        const Vec2 local = Vec2{math::inverse(box->visual) * Vec4{pointer.position, 0.0F, 1.0F}};
+        const f32 along = horizontal ? local.x - (box->rect.position.x + padding.x)
+                                     : (box->rect.position.y + box->rect.size.y - padding.w) - local.y;
+        const f32 barStart = splitter.fraction * room + container->spacing;
+        if (screen.mousePressed && state.armed == entity) {
+            splitter.dragging = true;
+            splitter.grab = along - barStart;
+        }
+        if (!screen.mouseDown) {
+            splitter.dragging = false;
+        }
+        if (splitter.dragging) {
+            splitter.fraction = (along - splitter.grab - container->spacing) / room;
+        }
+        const f32 limit = std::max(room - splitter.minSecond, 0.0F);
+        const f32 firstSize =
+            std::max(std::min(std::clamp(splitter.fraction, 0.0F, 1.0F) * room, limit), splitter.minFirst);
+        splitter.fraction = std::clamp(firstSize / room, 0.0F, 1.0F);
+        const f32 secondSize = std::max(room - firstSize, 0.0F);
+        if (horizontal) {
+            first->size.x = firstSize;
+            second->size.x = secondSize;
+        } else {
+            first->size.y = firstSize;
+            second->size.y = secondSize;
+        }
+    }
+}
+
 // ---- text that sets its rect's size (#844) ---------------------------------------------------------------
 
 namespace {

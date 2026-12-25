@@ -1845,3 +1845,124 @@ TEST_CASE("UI settings: with focusOnPress the mouse moves the focus only when it
     fixture.frame();
     CHECK(fixture.focused().isNull()); // a press on nothing takes it away
 }
+
+namespace {
+
+// A row 600 wide at the origin, 10 units of padding left and right and 4 of spacing, split by a bar 8 wide
+// between a left pane and a right one: 600 - 20 - 8 - 8 = 564 units of room for the panes.
+struct SplitFixture : Fixture {
+    explicit SplitFixture(UiLayoutKind kind = UiLayoutKind::Horizontal) {
+        const bool horizontal = kind == UiLayoutKind::Horizontal;
+        row = level.spawn();
+        level.add<UiRect>(row, UiRect::anchored({0.0F, 0.0F}, {0.0F, 0.0F}, {600.0F, 600.0F}));
+        level.add<UiContainer>(row, UiContainer{.kind = kind,
+                                                .spacing = 4.0F,
+                                                .padding = horizontal ? Vec4{10.0F, 0.0F, 10.0F, 0.0F}
+                                                                      : Vec4{0.0F, 10.0F, 0.0F, 10.0F}});
+        left = pane(100.0F);
+        bar = level.spawn();
+        level.add<UiRect>(bar, UiRect{.size = horizontal ? Vec2{8.0F, 0.0F} : Vec2{0.0F, 8.0F}});
+        level.add<UiButton>(bar);
+        setParent(level.world(), bar, row);
+        right = pane(100.0F);
+        level.add<UiSplitter>(bar, UiSplitter{.first = left, .second = right, .fraction = 0.25F});
+        layout();
+        frame(); // the panes take their sizes from the fraction
+        layout();
+    }
+
+    ecs::Entity pane(f32 size) {
+        const ecs::Entity entity = level.spawn();
+        level.add<UiRect>(entity, UiRect{.size = {size, size}});
+        setParent(level.world(), entity, row);
+        return entity;
+    }
+
+    UiSplitter& splitter() { return level.world().get<UiSplitter>(bar); }
+    Rect rectOf(ecs::Entity entity) { return level.world().get<UiResolved>(entity).rect; }
+    void press() {
+        screen().mousePressed = true;
+        screen().mouseDown = true;
+        frame();
+    }
+    void release() {
+        screen().mouseDown = false;
+        screen().mouseReleased = true;
+        frame();
+    }
+
+    ecs::Entity row{};
+    ecs::Entity left{};
+    ecs::Entity bar{};
+    ecs::Entity right{};
+};
+
+} // namespace
+
+TEST_CASE("UI splitters: the panes share the room by the fraction, and keep it when it grows",
+          "[scene][ui][splitter]") {
+    SplitFixture fixture;
+    CHECK(fixture.rectOf(fixture.left).size.x == Approx(564.0F * 0.25F));
+    CHECK(fixture.rectOf(fixture.right).size.x == Approx(564.0F * 0.75F));
+    CHECK(fixture.rectOf(fixture.bar).position.x == Approx(10.0F + 141.0F + 4.0F));
+
+    // The container grows: the bar stays at a quarter of the room.
+    fixture.level.world().get<UiRect>(fixture.row).size.x = 1000.0F;
+    fixture.layout();
+    fixture.frame();
+    fixture.layout();
+    CHECK(fixture.rectOf(fixture.left).size.x == Approx(964.0F * 0.25F));
+    CHECK(fixture.rectOf(fixture.right).size.x == Approx(964.0F * 0.75F));
+}
+
+TEST_CASE("UI splitters: dragging the bar moves it, within the smallest sizes of the panes",
+          "[scene][ui][splitter]") {
+    SplitFixture fixture;
+    UiSplitter& splitter = fixture.splitter();
+    splitter.minFirst = 50.0F;
+    splitter.minSecond = 100.0F;
+    const f32 barX = fixture.rectOf(fixture.bar).position.x;
+    fixture.mouse({barX + 2.0F, 300.0F}); // on the bar, 2 units from its left edge
+    fixture.frame();
+    fixture.press();
+    CHECK(splitter.dragging);
+    fixture.mouse({barX + 2.0F + 141.0F, 300.0F}); // a quarter of the room to the right: half and half
+    fixture.frame();
+    fixture.layout();
+    CHECK(splitter.fraction == Approx(0.5F));
+    CHECK(fixture.rectOf(fixture.left).size.x == Approx(282.0F));
+    CHECK(fixture.rectOf(fixture.bar).position.x == Approx(barX + 141.0F));
+
+    fixture.mouse({590.0F, 300.0F}); // too far: the right pane keeps 100
+    fixture.frame();
+    fixture.layout();
+    CHECK(fixture.rectOf(fixture.right).size.x == Approx(100.0F));
+    fixture.mouse({0.0F, 300.0F}); // too far the other way: the left pane keeps 50
+    fixture.frame();
+    fixture.layout();
+    CHECK(fixture.rectOf(fixture.left).size.x == Approx(50.0F));
+
+    fixture.release();
+    CHECK_FALSE(splitter.dragging);
+    fixture.mouse({300.0F, 300.0F});
+    fixture.frame(); // the mouse moves on without the bar
+    fixture.layout();
+    CHECK(fixture.rectOf(fixture.left).size.x == Approx(50.0F));
+}
+
+TEST_CASE("UI splitters: a column splits its height, the first pane on top", "[scene][ui][splitter]") {
+    SplitFixture fixture(UiLayoutKind::Vertical);
+    CHECK(fixture.rectOf(fixture.left).size.y == Approx(564.0F * 0.25F));
+    // The first pane is the top one: its top is the container's, inside the padding.
+    const Rect top = fixture.rectOf(fixture.left);
+    CHECK(top.position.y + top.size.y == Approx(590.0F));
+    const f32 barTop = fixture.rectOf(fixture.bar).position.y + 8.0F;
+    fixture.mouse({300.0F, barTop - 1.0F});
+    fixture.frame();
+    fixture.press();
+    fixture.mouse({300.0F, barTop - 1.0F - 141.0F}); // down a quarter of the room
+    fixture.frame();
+    fixture.layout();
+    CHECK(fixture.splitter().fraction == Approx(0.5F));
+    fixture.release();
+}
