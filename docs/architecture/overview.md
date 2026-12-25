@@ -63,7 +63,7 @@ Arrows point from a module to what it depends on. A module may depend on any mod
 | 5 | `teserra_scene` | Scenes owning worlds, transforms, system scheduling, ECS-to-renderer extraction, tilemaps, rigid bodies as components | ecs, physics, renderer, assets | - |
 | 6 | `teserra_debug_ui` | The in-game debug tools: a Dear ImGui context and its renderer backend on the RHI, drawn as an overlay pass of the renderer ([ADR-0013](../adr/0013-dear-imgui-debug-ui-and-editor.md)); only with `TESERRA_WITH_DEBUG_UI` | scene, renderer, assets, audio, platform | Dear ImGui (PUBLIC: games write their own debug windows) |
 | 7 | `teserra_engine` | `App`, main loop, wiring of services, backend selection, umbrella header `<teserra/teserra.hpp>` | scene, debug_ui, rhi backends | - |
-| 8 | `teserra_editor` | The editor as a library: documents of scenes with undo and redo, and the edits every editor offers ([ADR-0050](../adr/0050-editor-documents-and-undo.md), [editor](editor.md)); a game builds its own editor on it | scene, assets | - (Dear ImGui with the window, #1022) |
+| 8 | `teserra_editor` | The editor as a library: documents of scenes with undo and redo, and the edits every editor offers ([ADR-0050](../adr/0050-editor-documents-and-undo.md), [editor](editor.md)); a game builds its own editor on it | scene, assets | - (its window uses the engine's UI, [ADR-0051](../adr/0051-editor-on-the-engine-ui.md)) |
 
 Notes:
 
