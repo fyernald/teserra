@@ -1686,3 +1686,162 @@ TEST_CASE("UI widgets: a slider or a draggable in a dragged list moves itself, n
     release(fixture);
     fixture.layout();
 }
+
+namespace {
+
+// A number field at (100, 100), 120 by 30, in a tool's window: the focus moves on presses only.
+struct NumberFixture : Fixture {
+    NumberFixture() {
+        level.world().resource<UiSettings>().focusOnPress = true;
+        field = button({100.0F, 100.0F}, {120.0F, 30.0F});
+        level.add<UiTextInput>(field);
+        level.add<Text>(field);
+        level.add<UiNumberField>(field,
+                                 UiNumberField{.value = 1.5F, .step = 0.5F, .min = -10.0F, .max = 10.0F});
+        layout();
+        frame();
+    }
+
+    UiNumberField& number() { return level.world().get<UiNumberField>(field); }
+    UiTextInput& input() { return level.world().get<UiTextInput>(field); }
+    void press() {
+        screen().mousePressed = true;
+        screen().mouseDown = true;
+        frame();
+    }
+    void release() {
+        screen().mouseDown = false;
+        screen().mouseReleased = true;
+        frame();
+    }
+    void type(std::string text) {
+        screen().edit.typed = std::move(text);
+        frame();
+        screen().edit.typed.clear();
+    }
+
+    ecs::Entity field{};
+};
+
+} // namespace
+
+TEST_CASE("UI number fields: the text shows the value, and a drag sideways changes it by steps",
+          "[scene][ui][number_field]") {
+    NumberFixture fixture;
+    CHECK(fixture.input().text == "1.50");
+    CHECK(fixture.level.world().get<Text>(fixture.field).text == "1.50");
+
+    fixture.mouse({150.0F, 110.0F});
+    fixture.frame();
+    fixture.press();
+    fixture.mouse({152.0F, 110.0F}); // within the threshold: still a press
+    fixture.frame();
+    CHECK_FALSE(fixture.number().dragging);
+    fixture.mouse({180.0F, 110.0F}); // 30 units at 0.1 a unit: +3
+    fixture.frame();
+    CHECK(fixture.number().dragging);
+    CHECK(fixture.number().value == Approx(4.5F));
+    fixture.mouse({163.0F, 110.0F}); // 13 units: +1.3, rounded to the step of 0.5
+    fixture.frame();
+    CHECK(fixture.number().value == Approx(3.0F));
+    fixture.mouse({1000.0F, 110.0F}); // far: the largest value
+    fixture.frame();
+    CHECK(fixture.number().value == Approx(10.0F));
+    CHECK(fixture.input().text == "10.00");
+    fixture.release();
+    // The drag leaves no field to type in, and every change was sent.
+    CHECK(fixture.focused().isNull());
+    CHECK_FALSE(fixture.number().editing);
+    CHECK(fixture.values == std::vector<f32>{4.5F, 3.0F, 10.0F});
+}
+
+TEST_CASE("UI number fields: a click types a new number, taken on Enter or when the focus leaves",
+          "[scene][ui][number_field]") {
+    NumberFixture fixture;
+    fixture.mouse({150.0F, 110.0F});
+    fixture.frame();
+    fixture.press();
+    fixture.release();
+    REQUIRE(fixture.focused() == fixture.field);
+    CHECK(fixture.number().editing);
+    CHECK(fixture.input().anchor == 0); // the text selected, so typing replaces it
+    CHECK(fixture.input().cursor == fixture.input().text.size());
+
+    fixture.type("-2.3");
+    CHECK(fixture.input().text == "-2.3");
+    CHECK(fixture.number().value == Approx(1.5F)); // not taken yet
+    fixture.screen().confirm = true;
+    fixture.frame();
+    CHECK(fixture.number().value == Approx(-2.5F)); // rounded to the step
+    CHECK(fixture.input().text == "-2.50");
+    CHECK(fixture.focused().isNull());
+
+    // A press elsewhere takes the focus away, and the typed number with it.
+    fixture.mouse({150.0F, 110.0F});
+    fixture.frame();
+    fixture.press();
+    fixture.release();
+    fixture.type("7");
+    fixture.mouse({600.0F, 600.0F});
+    fixture.frame();
+    fixture.press();
+    CHECK(fixture.number().value == Approx(7.0F));
+    CHECK(fixture.values == std::vector<f32>{-2.5F, 7.0F});
+}
+
+TEST_CASE("UI number fields: Escape and text that is not a number keep the value",
+          "[scene][ui][number_field]") {
+    NumberFixture fixture;
+    fixture.mouse({150.0F, 110.0F});
+    fixture.frame();
+    fixture.press();
+    fixture.release();
+    fixture.type("8");
+    fixture.screen().cancel = true;
+    fixture.frame();
+    fixture.screen().cancel = false;
+    CHECK(fixture.number().value == Approx(1.5F));
+    CHECK(fixture.input().text == "1.50");
+    CHECK(fixture.focused().isNull());
+
+    fixture.press();
+    fixture.release();
+    for (const char* text : {"abc", "", "1.5x", "inf"}) {
+        fixture.input().text = text;
+        fixture.screen().confirm = true;
+        fixture.frame();
+        CHECK(fixture.number().value == Approx(1.5F));
+        fixture.press();
+        fixture.release();
+    }
+    fixture.input().text = " +4 ";
+    fixture.screen().confirm = true;
+    fixture.frame();
+    CHECK(fixture.number().value == Approx(4.0F));
+}
+
+TEST_CASE("UI settings: with focusOnPress the mouse moves the focus only when it presses",
+          "[scene][ui][number_field]") {
+    Fixture fixture;
+    const ecs::Entity first = fixture.button({100.0F, 100.0F});
+    const ecs::Entity second = fixture.button({300.0F, 100.0F});
+    fixture.layout();
+    fixture.mouse({120.0F, 110.0F});
+    fixture.frame();
+    CHECK(fixture.focused() == first); // a game's menu: entering a button focuses it
+
+    fixture.level.world().resource<UiSettings>().focusOnPress = true;
+    fixture.mouse({320.0F, 110.0F});
+    fixture.frame();
+    CHECK(fixture.focused() == first); // only hovered
+    CHECK(fixture.stateOf(second) == UiButtonState::Hovered);
+    fixture.screen().mousePressed = true;
+    fixture.screen().mouseDown = true;
+    fixture.frame();
+    CHECK(fixture.focused() == second);
+    fixture.screen().mouseDown = false;
+    fixture.mouse({700.0F, 600.0F});
+    fixture.screen().mousePressed = true;
+    fixture.frame();
+    CHECK(fixture.focused().isNull()); // a press on nothing takes it away
+}
