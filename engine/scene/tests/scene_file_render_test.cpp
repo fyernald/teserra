@@ -628,7 +628,8 @@ TEST_CASE("The components of sprites, particles and the interface are in the bui
           "UiScroll",        "UiButton",       "UiSlider",         "UiProgressBar",   "UiNineSlice",
           "UiDropdown",      "UiDropdownList", "UiDropdownOption", "UiTooltip",       "UiScrollBar",
           "UiNumberField",   "UiSplitter",     "UiTextFit",        "UiModal",         "UiDraggable",
-          "UiDropTarget",    "UiLinks",        "TextImages"}) {
+          "UiDropTarget",    "UiLinks",        "TextImages",       "UiMenu",          "UiMenuList",
+          "UiMenuItem",      "UiContextMenu"}) {
         CHECK(schema.find(name) != nullptr);
     }
     // What a scene does not save, and why (docs/architecture/ecs.md#scene-files): derived or running state.
@@ -1372,5 +1373,53 @@ TEST_CASE("Scene files: a splitter keeps its panes and its fraction, not its dra
     CHECK(back.minFirst == 40.0F);
     CHECK(back.minSecond == 60.0F);
     CHECK_FALSE(back.dragging);
+    CHECK(write(loaded) == saved);
+}
+
+TEST_CASE("A menu round trips with its bar, list, items and context menu pointing at it, saved closed",
+          "[scene][scene_file][render]") {
+    ecs::World world;
+    const ecs::Entity bar = world.create();
+    world.add<UiRect>(bar);
+    const ecs::Entity title = world.create();
+    world.add<UiMenu>(title, UiMenu{.bar = bar, .open = true, .source = bar});
+    const ecs::Entity list = world.create();
+    world.add<UiMenuList>(list, UiMenuList{.menu = title});
+    const ecs::Entity item = world.create();
+    world.add<UiMenuItem>(item, UiMenuItem{.menu = title, .command = 7});
+    const ecs::Entity row = world.create();
+    world.add<UiContextMenu>(row, UiContextMenu{.menu = title});
+    const std::string saved = write(world);
+    CHECK(saved.find("\"open\"") == std::string::npos);
+    CHECK(saved.find("\"source\"") == std::string::npos);
+
+    ecs::World loaded;
+    CHECK(read(loaded, saved).skippedMembers == 0);
+    ecs::Entity titleBack;
+    loaded.forEachEntity([&](ecs::Entity entity) {
+        if (loaded.has<UiMenu>(entity)) {
+            titleBack = entity;
+        }
+    });
+    REQUIRE_FALSE(titleBack.isNull());
+    CHECK_FALSE(loaded.get<UiMenu>(titleBack).open);
+    CHECK(loaded.isAlive(loaded.get<UiMenu>(titleBack).bar));
+    usize references = 0;
+    loaded.forEachEntity([&](ecs::Entity entity) {
+        if (const UiMenuList* back = loaded.tryGet<UiMenuList>(entity)) {
+            CHECK(back->menu == titleBack);
+            ++references;
+        }
+        if (const UiMenuItem* back = loaded.tryGet<UiMenuItem>(entity)) {
+            CHECK(back->menu == titleBack);
+            CHECK(back->command == 7);
+            ++references;
+        }
+        if (const UiContextMenu* back = loaded.tryGet<UiContextMenu>(entity)) {
+            CHECK(back->menu == titleBack);
+            ++references;
+        }
+    });
+    CHECK(references == 3);
     CHECK(write(loaded) == saved);
 }

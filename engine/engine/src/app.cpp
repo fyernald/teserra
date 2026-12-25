@@ -1323,6 +1323,7 @@ void App::prepareScene(scene::Scene& scene, const SceneFrame& frame) {
         screen->mouseDown = input.isDown(platform::MouseButton::Left);
         screen->mousePressed = input.wasPressed(platform::MouseButton::Left);
         screen->mouseReleased = input.wasReleased(platform::MouseButton::Left);
+        screen->mouseSecondaryPressed = input.wasPressed(platform::MouseButton::Right);
         screen->scroll = input.scrollDelta();
         fillUiNavigation(*screen, input, *frame.ui);
         screen->edit.reset();
@@ -1803,6 +1804,8 @@ void App::fillUiNavigation(scene::UiScreen& screen, const platform::Input& input
                       (right && !memory.stickWas.right);
     screen.confirm = pressed(platform::Key::Enter, platform::GamepadButton::South);
     screen.cancel = pressed(platform::Key::Escape, platform::GamepadButton::East);
+    screen.shift = input.isDown(platform::Key::LeftShift) || input.isDown(platform::Key::RightShift);
+    screen.control = input.isDown(platform::Key::LeftControl) || input.isDown(platform::Key::RightControl);
     memory.stickWas = {.left = left, .up = up, .right = right, .down = down};
 }
 

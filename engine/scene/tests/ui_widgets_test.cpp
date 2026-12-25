@@ -1966,3 +1966,419 @@ TEST_CASE("UI splitters: a column splits its height, the first pane on top", "[s
     CHECK(fixture.splitter().fraction == Approx(0.5F));
     fixture.release();
 }
+
+namespace {
+
+// A tree 300 by 400 at the origin, rows 20 high: Room (Door (Handle), Crate), then Lamp.
+struct TreeFixture : Fixture {
+    TreeFixture() {
+        tree = level.spawn();
+        level.add<UiRect>(tree, UiRect::anchored({0.0F, 0.0F}, {0.0F, 0.0F}, {300.0F, 400.0F}));
+        level.add<UiContainer>(tree, UiContainer{.kind = UiLayoutKind::Vertical});
+        level.add<UiTree>(tree, UiTree{.indent = 10.0F});
+        level.add<UiDropTarget>(tree, UiDropTarget{.accepts = kUiTreeRowKind});
+        row(1, 0);
+        row(2, 1);
+        row(3, 2);
+        row(4, 1);
+        row(5, 0);
+        level.world().view<UiTreeRow>().each([&](ecs::Entity, UiTreeRow&) {});
+        settle();
+    }
+
+    void row(u64 id, u64 parent) {
+        const ecs::Entity entity = level.spawn();
+        level.add<UiRect>(entity, UiRect{.size = {0.0F, 20.0F}});
+        level.add<UiButton>(entity);
+        level.add<UiToggle>(entity);
+        level.add<UiContainer>(entity, UiContainer{.kind = UiLayoutKind::Horizontal});
+        level.add<UiTreeRow>(entity, UiTreeRow{.tree = tree, .id = id, .parent = parent});
+        level.add<UiDraggable>(entity, UiDraggable{.kinds = kUiTreeRowKind});
+        level.add<UiDropTarget>(entity, UiDropTarget{.accepts = kUiTreeRowKind});
+        setParent(level.world(), entity, tree);
+        const ecs::Entity arrow = level.spawn();
+        level.add<UiRect>(arrow, UiRect{.size = {16.0F, 20.0F}});
+        level.add<UiButton>(arrow);
+        level.add<UiToggle>(arrow);
+        level.add<UiTreeArrow>(arrow, UiTreeArrow{.row = entity});
+        setParent(level.world(), arrow, entity);
+        rows.emplace_back(id, entity);
+        arrows.emplace_back(id, arrow);
+    }
+
+    // A frame, and the tree's events of it.
+    void step() {
+        frame();
+        level.world().resource<ecs::Events<UiTreeDropped>>().read(
+            droppedCursor, [this](const UiTreeDropped& event) { dropped.push_back(event); });
+        level.world().resource<ecs::Events<UiTreeSelected>>().read(
+            selectedCursor, [this](const UiTreeSelected&) { ++selections; });
+    }
+    void settle() {
+        for (int round = 0; round < 2; ++round) {
+            step();
+            layout();
+        }
+    }
+    ecs::Entity rowOf(u64 id) {
+        return std::ranges::find(rows, id, &std::pair<u64, ecs::Entity>::first)->second;
+    }
+    ecs::Entity arrowOf(u64 id) {
+        return std::ranges::find(arrows, id, &std::pair<u64, ecs::Entity>::first)->second;
+    }
+    Rect rectOf(ecs::Entity entity) { return level.world().get<UiResolved>(entity).rect; }
+    bool shown(u64 id) { return level.world().get<UiResolved>(rowOf(id)).visible; }
+    UiTree& state() { return level.world().get<UiTree>(tree); }
+    // Clicks the middle of `entity`, with the keys of `control` and `shift` held.
+    void click(ecs::Entity entity, bool control = false, bool shift = false) {
+        const Rect rect = rectOf(entity);
+        mouse(rect.position + (rect.size * 0.5F));
+        step();
+        screen().control = control;
+        screen().shift = shift;
+        screen().mousePressed = true;
+        screen().mouseDown = true;
+        step();
+        screen().mouseDown = false;
+        screen().mouseReleased = true;
+        step();
+        screen().control = screen().shift = false;
+        settle();
+    }
+    // Drags row `id` and lets go at `to`.
+    void drag(u64 id, Vec2 to) {
+        const Rect rect = rectOf(rowOf(id));
+        const Vec2 from = rect.position + Vec2{200.0F, 10.0F};
+        mouse(from);
+        step();
+        screen().mousePressed = true;
+        screen().mouseDown = true;
+        step();
+        mouse(from + Vec2{0.0F, -8.0F});
+        step();
+        mouse(to);
+        step();
+        screen().mouseDown = false;
+        screen().mouseReleased = true;
+        step();
+        settle();
+    }
+
+    ecs::Entity tree{};
+    std::vector<std::pair<u64, ecs::Entity>> rows;
+    std::vector<std::pair<u64, ecs::Entity>> arrows;
+    ecs::EventCursor droppedCursor;
+    ecs::EventCursor selectedCursor;
+    std::vector<UiTreeDropped> dropped;
+    int selections = 0;
+};
+
+} // namespace
+
+TEST_CASE("UI trees: rows are indented by depth, and arrows show on rows with children",
+          "[scene][ui][tree]") {
+    TreeFixture fixture;
+    CHECK(fixture.level.world().get<UiTreeRow>(fixture.rowOf(3)).depth == 2);
+    CHECK(fixture.level.world().get<UiContainer>(fixture.rowOf(3)).padding.x == Approx(20.0F));
+    CHECK(fixture.level.world().get<UiContainer>(fixture.rowOf(5)).padding.x == Approx(0.0F));
+    CHECK(fixture.rectOf(fixture.arrowOf(2)).position.x == Approx(10.0F)); // the arrow of Door, indented
+    CHECK(fixture.level.world().get<UiTreeRow>(fixture.rowOf(1)).hasChildren);
+    CHECK_FALSE(fixture.level.world().get<UiTreeRow>(fixture.rowOf(4)).hasChildren);
+    CHECK(fixture.level.world().get<UiResolved>(fixture.arrowOf(1)).visible);
+    CHECK_FALSE(fixture.level.world().get<UiResolved>(fixture.arrowOf(3)).visible);
+    // Top to bottom in the order of the rows.
+    CHECK(fixture.rectOf(fixture.rowOf(1)).position.y == Approx(380.0F));
+    CHECK(fixture.rectOf(fixture.rowOf(5)).position.y == Approx(300.0F));
+}
+
+TEST_CASE("UI trees: an arrow closes a row, hiding everything under it, and opens it again",
+          "[scene][ui][tree]") {
+    TreeFixture fixture;
+    fixture.click(fixture.arrowOf(1));
+    CHECK_FALSE(fixture.level.world().get<UiTreeRow>(fixture.rowOf(1)).expanded);
+    CHECK_FALSE(fixture.level.world().get<UiToggle>(fixture.arrowOf(1)).on);
+    for (const u64 id : {2U, 3U, 4U}) {
+        CHECK_FALSE(fixture.shown(id));
+    }
+    CHECK(fixture.shown(5));
+    CHECK(fixture.rectOf(fixture.rowOf(5)).position.y == Approx(360.0F)); // right under Room now
+    CHECK(fixture.state().selected.empty());                              // the arrow does not select its row
+    fixture.click(fixture.arrowOf(1));
+    for (const u64 id : {2U, 3U, 4U}) {
+        CHECK(fixture.shown(id));
+    }
+    // A closed row inside an open one keeps its own children hidden.
+    fixture.click(fixture.arrowOf(2));
+    CHECK_FALSE(fixture.shown(3));
+    CHECK(fixture.shown(4));
+}
+
+TEST_CASE("UI trees: a click selects one row, Control adds and takes out, Shift selects a run",
+          "[scene][ui][tree]") {
+    TreeFixture fixture;
+    fixture.click(fixture.rowOf(2));
+    CHECK(fixture.state().selected == std::vector<u64>{2});
+    CHECK(fixture.level.world().get<UiToggle>(fixture.rowOf(2)).on);
+    CHECK(fixture.selections == 1);
+    fixture.click(fixture.rowOf(5), true);
+    CHECK(fixture.state().selected == std::vector<u64>{2, 5});
+    fixture.click(fixture.rowOf(2), true);
+    CHECK(fixture.state().selected == std::vector<u64>{5});
+    CHECK_FALSE(fixture.level.world().get<UiToggle>(fixture.rowOf(2)).on);
+    // From the last one clicked (Door, by Control) to Lamp, the hidden Handle left out.
+    fixture.click(fixture.arrowOf(2));
+    fixture.click(fixture.rowOf(5), false, true);
+    CHECK(fixture.state().selected == std::vector<u64>{2, 4, 5});
+    fixture.click(fixture.rowOf(4));
+    CHECK(fixture.state().selected == std::vector<u64>{4});
+    // A tree of single selection ignores the keys.
+    fixture.state().multiple = false;
+    fixture.click(fixture.rowOf(1), true);
+    CHECK(fixture.state().selected == std::vector<u64>{1});
+    // An item whose row goes is no longer selected.
+    fixture.level.world().destroy(fixture.rowOf(1));
+    fixture.settle();
+    CHECK(fixture.state().selected.empty());
+}
+
+TEST_CASE("UI trees: a row dropped on another goes before, into or after it by where it lands",
+          "[scene][ui][tree]") {
+    TreeFixture fixture;
+    const Rect lamp = fixture.rectOf(fixture.rowOf(5));
+    fixture.drag(4, lamp.position + Vec2{100.0F, 10.0F}); // the middle
+    REQUIRE(fixture.dropped.size() == 1);
+    CHECK(fixture.dropped[0].item == 4);
+    CHECK(fixture.dropped[0].target == 5);
+    CHECK(fixture.dropped[0].place == UiTreePlace::Into);
+    fixture.drag(4, lamp.position + Vec2{100.0F, 18.0F}); // its top quarter
+    CHECK(fixture.dropped.back().place == UiTreePlace::Before);
+    fixture.drag(4, lamp.position + Vec2{100.0F, 2.0F}); // its bottom quarter
+    CHECK(fixture.dropped.back().place == UiTreePlace::After);
+    fixture.drag(3, {150.0F, 100.0F}); // the empty part of the tree: to the top, last
+    CHECK(fixture.dropped.back().item == 3);
+    CHECK(fixture.dropped.back().target == 0);
+    // The tree itself changes nothing: the program moves the items and the rows.
+    CHECK(fixture.level.world().get<UiTreeRow>(fixture.rowOf(4)).parent == 1);
+}
+
+namespace {
+
+// A menu bar along the top, File (New, Open, Save disabled) and Edit (Undo, Redo), and a panel whose right
+// press opens a context menu (Rename, Delete), with a row inside it and a button outside it all.
+struct MenuFixture : Fixture {
+    MenuFixture() {
+        bar = level.spawn();
+        file = title({0.0F, 680.0F});
+        edit = title({100.0F, 680.0F});
+        fileList = list(file, {0.0F, 560.0F}, {{1, false}, {2, false}, {3, true}});
+        editList = list(edit, {100.0F, 600.0F}, {{10, false}, {11, false}});
+        context = level.spawn();
+        level.add<UiMenu>(context);
+        contextList = list(context, {0.0F, 0.0F}, {{20, false}, {21, false}});
+        panel = level.spawn();
+        UiRect panelRect = UiRect::anchored({0.0F, 0.0F}, {400.0F, 100.0F}, {200.0F, 200.0F});
+        panelRect.blocksInput = true;
+        level.add<UiRect>(panel, panelRect);
+        level.add<UiContextMenu>(panel, UiContextMenu{.menu = context});
+        row = level.spawn();
+        UiRect rowRect = UiRect::anchored({0.0F, 0.0F}, {10.0F, 10.0F}, {100.0F, 30.0F});
+        rowRect.blocksInput = true;
+        level.add<UiRect>(row, rowRect);
+        level.add<UiButton>(row);
+        setParent(level.world(), row, panel);
+        outside = button({900.0F, 100.0F});
+        layout();
+        step();
+    }
+
+    ecs::Entity title(Vec2 at) {
+        const ecs::Entity entity = button(at);
+        level.add<UiMenu>(entity, UiMenu{.bar = bar});
+        level.add<UiToggle>(entity);
+        return entity;
+    }
+    // A list of `menu` at `at`, its items 160 by 40 from the top, of commands `commands` (and whether each is
+    // disabled).
+    ecs::Entity list(ecs::Entity menu, Vec2 at, std::initializer_list<std::pair<u32, bool>> commands) {
+        const ecs::Entity entity = level.spawn();
+        UiRect rect = UiRect::anchored({0.0F, 0.0F}, at, {160.0F, 40.0F * static_cast<f32>(commands.size())});
+        rect.layer = 1;
+        level.add<UiRect>(entity, rect);
+        level.add<UiContainer>(entity, UiContainer{.kind = UiLayoutKind::Vertical});
+        level.add<UiMenuList>(entity, UiMenuList{.menu = menu});
+        for (const auto& [command, disabled] : commands) {
+            const ecs::Entity item = level.spawn();
+            level.add<UiRect>(item, UiRect{.size = {160.0F, 40.0F}});
+            level.add<UiButton>(item, UiButton{.disabled = disabled});
+            level.add<UiMenuItem>(item, UiMenuItem{.menu = menu, .command = command});
+            setParent(level.world(), item, entity);
+            items.emplace_back(command, item);
+        }
+        return entity;
+    }
+
+    // A frame and the menus' events of it; a frame's keys go up after it.
+    void step() {
+        frame();
+        screen().cancel = screen().mouseSecondaryPressed = false;
+        level.world().resource<ecs::Events<UiMenuChosen>>().read(
+            chosenCursor, [this](const UiMenuChosen& event) { chosen.push_back(event); });
+        layout();
+    }
+    void press(Vec2 at, bool secondary = false) {
+        mouse(at);
+        step();
+        if (secondary) {
+            screen().mouseSecondaryPressed = true;
+            step();
+            return;
+        }
+        screen().mousePressed = true;
+        screen().mouseDown = true;
+        step();
+        screen().mouseDown = false;
+        screen().mouseReleased = true;
+        step();
+    }
+    Vec2 middle(ecs::Entity entity) {
+        const Rect rect = level.world().get<UiResolved>(entity).rect;
+        return rect.position + (rect.size * 0.5F);
+    }
+    ecs::Entity item(u32 command) {
+        return std::ranges::find(items, command, &std::pair<u32, ecs::Entity>::first)->second;
+    }
+    bool open(ecs::Entity menu) { return level.world().get<UiMenu>(menu).open; }
+    bool shows(ecs::Entity list) { return level.world().get<UiResolved>(list).visible; }
+
+    ecs::Entity bar{};
+    ecs::Entity file{};
+    ecs::Entity edit{};
+    ecs::Entity context{};
+    ecs::Entity fileList{};
+    ecs::Entity editList{};
+    ecs::Entity contextList{};
+    ecs::Entity panel{};
+    ecs::Entity row{};
+    ecs::Entity outside{};
+    std::vector<std::pair<u32, ecs::Entity>> items;
+    ecs::EventCursor chosenCursor;
+    std::vector<UiMenuChosen> chosen;
+};
+
+} // namespace
+
+TEST_CASE("UI menus: a title opens its list, an item is chosen and closes it, and a second click closes it",
+          "[scene][ui][menu]") {
+    MenuFixture fixture;
+    CHECK_FALSE(fixture.shows(fixture.fileList));
+    fixture.press(fixture.middle(fixture.file));
+    CHECK(fixture.open(fixture.file));
+    CHECK(fixture.shows(fixture.fileList));
+    CHECK(fixture.level.world().get<UiToggle>(fixture.file).on);
+    CHECK(fixture.focused() == fixture.item(1));
+    fixture.press(fixture.middle(fixture.item(2)));
+    REQUIRE(fixture.chosen.size() == 1);
+    CHECK(fixture.chosen[0].menu == fixture.file);
+    CHECK(fixture.chosen[0].command == 2);
+    CHECK(fixture.chosen[0].source.isNull());
+    CHECK_FALSE(fixture.open(fixture.file));
+    CHECK_FALSE(fixture.shows(fixture.fileList));
+    CHECK_FALSE(fixture.level.world().get<UiToggle>(fixture.file).on);
+    CHECK(fixture.focused() == fixture.file);
+    // A disabled item is not chosen, and the menu stays open.
+    fixture.press(fixture.middle(fixture.file));
+    fixture.press(fixture.middle(fixture.item(3)));
+    CHECK(fixture.chosen.size() == 1);
+    CHECK(fixture.open(fixture.file));
+    // The title again closes it, choosing nothing.
+    fixture.press(fixture.middle(fixture.file));
+    CHECK_FALSE(fixture.open(fixture.file));
+    CHECK(fixture.chosen.size() == 1);
+}
+
+TEST_CASE("UI menus: cancel and a press outside close a menu, and the buttons under its list stay untouched",
+          "[scene][ui][menu]") {
+    MenuFixture fixture;
+    fixture.press(fixture.middle(fixture.file));
+    fixture.screen().cancel = true;
+    fixture.step();
+    CHECK_FALSE(fixture.open(fixture.file));
+    CHECK(fixture.focused() == fixture.file);
+    fixture.press(fixture.middle(fixture.file));
+    fixture.press(fixture.middle(fixture.outside));
+    CHECK_FALSE(fixture.open(fixture.file));
+    CHECK(fixture.chosen.empty());
+    // While a list is open, the keyboard moves the focus only among its items.
+    fixture.press(fixture.middle(fixture.file));
+    fixture.mouse({1200.0F, 20.0F});
+    fixture.step();
+    for (int move = 0; move < 4; ++move) {
+        fixture.screen().navDown = true;
+        fixture.step();
+        CHECK((fixture.focused() == fixture.item(1) || fixture.focused() == fixture.item(2)));
+    }
+    fixture.screen().confirm = true;
+    fixture.step();
+    fixture.step();
+    REQUIRE(fixture.chosen.size() == 1);
+    CHECK((fixture.chosen[0].command == 1 || fixture.chosen[0].command == 2));
+}
+
+TEST_CASE("UI menus: on a bar, the mouse on another title and left and right move to the menu beside",
+          "[scene][ui][menu]") {
+    MenuFixture fixture;
+    fixture.press(fixture.middle(fixture.file));
+    fixture.mouse(fixture.middle(fixture.edit));
+    fixture.step();
+    CHECK(fixture.open(fixture.edit));
+    CHECK_FALSE(fixture.open(fixture.file));
+    CHECK(fixture.focused() == fixture.item(10));
+    // The keys move on while the mouse rests on Edit, and wrap around.
+    fixture.screen().navRight = true;
+    fixture.step();
+    CHECK(fixture.open(fixture.file));
+    fixture.step();
+    CHECK(fixture.open(fixture.file)); // a mouse that did not move opens nothing
+    fixture.screen().navLeft = true;
+    fixture.step();
+    CHECK(fixture.open(fixture.edit));
+    // A menu of its own does not take part, and with all closed the mouse opens nothing.
+    fixture.screen().cancel = true;
+    fixture.step();
+    fixture.mouse(fixture.middle(fixture.file));
+    fixture.step();
+    CHECK_FALSE(fixture.open(fixture.file));
+    CHECK_FALSE(fixture.open(fixture.context));
+}
+
+TEST_CASE("UI menus: a right press opens a context menu at the mouse, from the rect that holds it",
+          "[scene][ui][menu]") {
+    MenuFixture fixture;
+    fixture.press(fixture.middle(fixture.file));
+    const Vec2 at = fixture.middle(fixture.row);
+    fixture.press(at, true);
+    CHECK_FALSE(fixture.open(fixture.file)); // it closes the other menus
+    REQUIRE(fixture.open(fixture.context));
+    CHECK(fixture.level.world().get<UiMenu>(fixture.context).source == fixture.panel);
+    const Rect list = fixture.level.world().get<UiResolved>(fixture.contextList).rect;
+    CHECK(list.position.x == Approx(at.x));
+    CHECK(list.position.y + list.size.y == Approx(at.y));
+    fixture.press(fixture.middle(fixture.item(21)));
+    REQUIRE(fixture.chosen.size() == 1);
+    CHECK(fixture.chosen[0].menu == fixture.context);
+    CHECK(fixture.chosen[0].command == 21);
+    CHECK(fixture.chosen[0].source == fixture.panel);
+    CHECK_FALSE(fixture.open(fixture.context));
+    // Near the bottom right corner it opens upward and leftward, inside the screen.
+    fixture.level.world().get<UiRect>(fixture.panel).position = {1180.0F, 0.0F};
+    fixture.layout();
+    fixture.press({1270.0F, 10.0F}, true);
+    REQUIRE(fixture.open(fixture.context));
+    const Rect moved = fixture.level.world().get<UiResolved>(fixture.contextList).rect;
+    CHECK(moved.position.x == Approx(1280.0F - 160.0F));
+    CHECK(moved.position.y == Approx(10.0F));
+    // A right press anywhere else closes it, and one where no rect has a context menu opens none.
+    fixture.press({900.0F, 600.0F}, true);
+    CHECK_FALSE(fixture.open(fixture.context));
+    CHECK(fixture.chosen.size() == 1);
+}

@@ -330,6 +330,142 @@ struct UiSplitter {
     f32 grab = 0.0F;
 };
 
+/// A list of rows that nest, as an outliner's entities or a project's folders (docs/architecture/ecs.md#ui-
+/// containers, #1038). Put it on a vertical UiContainer (inside a UiScroll for a long one) whose UI children
+/// are the rows, each a UiTreeRow, in the order they show: an item, then its children, then its next sibling.
+/// The tree system works out each row's depth from its parent, indents it by `indent` a level through the
+/// left padding of the row's own UiContainer, hides the rows under a closed one, and opens and closes a row
+/// when its UiTreeArrow is clicked. A click on a row selects it alone, with Control (UiScreen::control) adds
+/// it or takes it out, and with Shift selects every shown row from the last one clicked; each row's UiToggle
+/// shows whether it is selected. Rows that are UiDraggables of kind kUiTreeRowKind and UiDropTargets of that
+/// kind move by drag and drop: the tree sends UiTreeDropped and the program moves the item, then the rows. A
+/// tree is not saved in scene files: its program builds its rows from what it shows.
+struct UiTree {
+    /// UI units a level of depth indents a row.
+    f32 indent = 16.0F;
+    /// The ids of the selected items, in the order they were selected.
+    std::vector<u64> selected{};
+    /// The item a Shift click selects from: the last one clicked.
+    u64 anchor = 0;
+    /// Whether more than one item can be selected.
+    bool multiple = true;
+};
+
+/// A row of a UiTree. Needs a UiRect, a UiButton and a UiContainer (a row: the arrow, then the label).
+struct UiTreeRow {
+    /// The tree it belongs to.
+    ecs::Entity tree{};
+    /// The item it shows, as the program names it; not 0.
+    u64 id = 0;
+    /// The item's parent; 0 for one at the top.
+    u64 parent = 0;
+    /// Whether the item's children show.
+    bool expanded = true;
+    /// Written by the tree system: how deep the item is, 0 at the top.
+    u32 depth = 0;
+    /// Written by the tree system: whether any row's parent is this one.
+    bool hasChildren = false;
+};
+
+/// The button inside a row that opens and closes it: a UiButton, with a UiToggle that shows whether the row
+/// is open. The tree system hides it on a row without children.
+struct UiTreeArrow {
+    /// The row.
+    ecs::Entity row{};
+};
+
+/// Where a dragged row was dropped on another.
+enum class UiTreePlace : u8 {
+    /// Before the row, under the same parent: dropped on its top quarter.
+    Before,
+    /// Inside it, as its last child: dropped on its middle.
+    Into,
+    /// After the row, under the same parent: dropped on its bottom quarter.
+    After
+};
+
+/// Sent when the player changed which items of a tree are selected.
+struct UiTreeSelected {
+    /// The tree.
+    ecs::Entity tree{};
+};
+
+/// Sent when the player dropped a row of a tree on another row, or on the tree itself (target 0: at the top,
+/// last). The program moves the item if it can, never into itself or its own children.
+struct UiTreeDropped {
+    /// The tree.
+    ecs::Entity tree{};
+    /// The item dragged.
+    u64 item = 0;
+    /// The item it was dropped on; 0 for the tree itself.
+    u64 target = 0;
+    /// Where, next to or into the target.
+    UiTreePlace place = UiTreePlace::Into;
+};
+
+/// The bit of UiDraggable::kinds and UiDropTarget::accepts of a tree's rows.
+inline constexpr u32 kUiTreeRowKind = 1U << 29U;
+
+/// A menu of commands (docs/architecture/ecs.md#ui-containers, #1038): on a UiButton it is a title, on a menu
+/// bar or on its own, whose click or confirm opens its UiMenuList and moves the focus to the first item
+/// there, and closes it when it is open. Without a UiButton it opens only from a UiContextMenu or from the
+/// game. A click or confirm on an item sends UiMenuChosen and closes the menu; the cancel input, a press
+/// anywhere outside the title and the list, and the opening of another menu close it too. While a menu is
+/// open the keyboard and gamepad move the focus only among its items. A UiToggle on the title is on while it
+/// is open.
+struct UiMenu {
+    /// The menu bar it is on, any entity the menus of one bar share (usually their row): while one of them is
+    /// open, moving the mouse onto another's title opens that one, and left and right open the one beside it
+    /// (by where their titles were laid out), wrapping. Null for a menu of its own.
+    ecs::Entity bar{};
+    /// Whether its list shows. Set by the menu system; set it to open or close the menu from the game.
+    bool open = false;
+    /// The rect whose UiContextMenu opened it, or null when it opened from its title or the game. Set by the
+    /// menu system and passed on in UiMenuChosen, so one menu serves every row of a list.
+    ecs::Entity source{};
+};
+
+/// The list of a UiMenu: its UiRect is visible only while the menu is open, with its children. Needs a
+/// UiRect. The game places the list of a title (under it, usually); the menu system places the list of a menu
+/// opened from a UiContextMenu with its top left corner at the mouse, or as near as fits the screen. Give it
+/// a higher UiRect::layer than what it covers and no gaps between its items, as for a UiDropdownList.
+struct UiMenuList {
+    /// The menu whose list this is.
+    ecs::Entity menu{};
+};
+
+/// An item of a UiMenu, on a UiButton in its list, usually with a Text and a second Text for its keys. A
+/// disabled button cannot be chosen. The keys are the game's to read: the menu only shows them.
+struct UiMenuItem {
+    /// The menu it is an item of.
+    ecs::Entity menu{};
+    /// What UiMenuChosen::command is when it is chosen; the game picks the numbers.
+    u32 command = 0;
+};
+
+/// Opens a UiMenu at the mouse when this rect is pressed with the secondary mouse button (the right one) and
+/// is the topmost rect there, or holds that rect. Needs a UiRect.
+struct UiContextMenu {
+    /// The menu opened.
+    ecs::Entity menu{};
+};
+
+/// What the menu system keeps from frame to frame, a resource.
+struct UiMenuState {
+    /// UiScreen::mousePosition last frame.
+    Vec2 lastMouse{0.0F};
+};
+
+/// Sent when the player chooses an item of a menu.
+struct UiMenuChosen {
+    /// The menu.
+    ecs::Entity menu{};
+    /// The UiMenuItem::command chosen.
+    u32 command = 0;
+    /// The rect whose UiContextMenu opened the menu, or null.
+    ecs::Entity source{};
+};
+
 /// Makes a UI element take the size of its Text (docs/architecture/ecs.md#ui-containers, #844, part of
 /// #592): before the layout, the UiRect's size becomes the size of the laid-out text, in its font and the
 /// fonts it falls back to, so a container that fits its content, or a row that centers it, sees the size of
@@ -603,6 +739,10 @@ inline constexpr std::string_view kUiScrollBarSystemName = "teserra.ui_scroll_ba
 inline constexpr std::string_view kUiNumberFieldSystemName = "teserra.ui_number_fields";
 /// The name the splitter system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiSplitterSystemName = "teserra.ui_splitters";
+/// The name the tree system is registered under, to order a game's systems around it.
+inline constexpr std::string_view kUiTreeSystemName = "teserra.ui_trees";
+/// The name the menu system is registered under, to order a game's systems around it.
+inline constexpr std::string_view kUiMenuSystemName = "teserra.ui_menus";
 
 /// The name the link system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiLinkSystemName = "teserra.ui_links";
@@ -634,6 +774,14 @@ void uiNumberFieldSystem(ecs::SystemContext& context);
 /// Sizes the two panes of every UiSplitter from its fraction, and moves the bar while it is pressed and
 /// dragged. Registered by Scene in PreUpdate, after the widget system.
 void uiSplitterSystem(ecs::SystemContext& context);
+/// Indents, hides, opens and closes the rows of every UiTree, selects them on clicks, and sends UiTreeDropped
+/// for rows dropped. Registered by Scene in PreUpdate, after the drag system.
+void uiTreeSystem(ecs::SystemContext& context);
+
+/// Opens and closes every UiMenu on clicks, the mouse and the keys, shows its UiMenuList while it is open,
+/// places a context menu's list, and sends UiMenuChosen. Registered by Scene in PreUpdate, after the widget
+/// system.
+void uiMenuSystem(ecs::SystemContext& context);
 
 /// Sets the UiRect size of every UiTextFit to the size of its Text. Registered by Scene in PostUpdate,
 /// before the layout.
@@ -683,6 +831,16 @@ TESERRA_COMPONENT(teserra::scene::UiTabPanel, "UiTabPanel");
 TESERRA_COMPONENT(teserra::scene::UiScrollBar, "UiScrollBar");
 TESERRA_COMPONENT(teserra::scene::UiNumberField, "UiNumberField");
 TESERRA_COMPONENT(teserra::scene::UiSplitter, "UiSplitter");
+TESERRA_COMPONENT(teserra::scene::UiTree, "UiTree");
+TESERRA_COMPONENT(teserra::scene::UiTreeRow, "UiTreeRow");
+TESERRA_COMPONENT(teserra::scene::UiTreeArrow, "UiTreeArrow");
+TESERRA_COMPONENT(teserra::scene::UiTreeSelected, "UiTreeSelected");
+TESERRA_COMPONENT(teserra::scene::UiTreeDropped, "UiTreeDropped");
+TESERRA_COMPONENT(teserra::scene::UiMenu, "UiMenu");
+TESERRA_COMPONENT(teserra::scene::UiMenuList, "UiMenuList");
+TESERRA_COMPONENT(teserra::scene::UiMenuItem, "UiMenuItem");
+TESERRA_COMPONENT(teserra::scene::UiContextMenu, "UiContextMenu");
+TESERRA_COMPONENT(teserra::scene::UiMenuChosen, "UiMenuChosen");
 TESERRA_COMPONENT(teserra::scene::UiTextFit, "UiTextFit");
 TESERRA_COMPONENT(teserra::scene::UiLinks, "UiLinks");
 TESERRA_COMPONENT(teserra::scene::UiLinkClicked, "UiLinkClicked");
@@ -742,5 +900,10 @@ TESERRA_FIELDS(teserra::scene::UiDropTarget, accepts);
 TESERRA_FIELDS(teserra::scene::UiDropdown, selected);
 TESERRA_FIELDS(teserra::scene::UiDropdownList, dropdown);
 TESERRA_FIELDS(teserra::scene::UiDropdownOption, dropdown, index);
+// A menu is saved closed.
+TESERRA_FIELDS(teserra::scene::UiMenu, bar);
+TESERRA_FIELDS(teserra::scene::UiMenuList, menu);
+TESERRA_FIELDS(teserra::scene::UiMenuItem, menu, command);
+TESERRA_FIELDS(teserra::scene::UiContextMenu, menu);
 TESERRA_FIELDS(teserra::scene::UiProgressBar, value, fill, trailColor, direction, trailDelay, trailSpeed);
 TESERRA_FIELDS(teserra::scene::UiNineSlice, border, unitsPerTexel);

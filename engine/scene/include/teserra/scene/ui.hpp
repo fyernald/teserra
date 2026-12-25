@@ -228,6 +228,8 @@ struct UiScreen {
     bool mousePressed = false;
     /// The left button came up this frame.
     bool mouseReleased = false;
+    /// The right button went down this frame: it opens context menus (UiContextMenu).
+    bool mouseSecondaryPressed = false;
     /// Menu input of this frame: arrows, the d-pad and the left stick to move the focus (UiFocus), Enter and
     /// the gamepad's South button to confirm.
     bool navUp = false;
@@ -243,6 +245,10 @@ struct UiScreen {
     Vec2 scroll{0.0F};
     /// Escape and the gamepad's East button: closes an open UiDropdown.
     bool cancel = false;
+    /// A Shift key is held: a click extends a selection to it, as in a list of files.
+    bool shift = false;
+    /// A Control key is held: a click adds to a selection or takes out of it.
+    bool control = false;
     /// Text editing of this frame, for the focused UiTextInput.
     UiTextEdit edit{};
     /// What a copy or cut of a text field wants on the system clipboard this frame (the App writes it there);
