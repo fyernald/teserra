@@ -14,6 +14,7 @@
 #include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/lights.hpp>
 #include <teserra/scene/localized_text.hpp>
+#include <teserra/scene/name.hpp>
 #include <teserra/scene/parallax.hpp>
 #include <teserra/scene/particles.hpp>
 #include <teserra/scene/physics.hpp>
@@ -58,16 +59,16 @@ struct SavedComponents {
 };
 
 using Saved = SavedComponents<
-    Transform, Parent, Skeleton, BoneAttachment, SkeletalPlayer, AnimationPlayer, Animator, StateMachine,
-    StateMachineSource, renderer::Camera, CameraFollow, CameraLimits, CameraZoom, CameraShake,
+    Name, Transform, Parent, Skeleton, BoneAttachment, SkeletalPlayer, AnimationPlayer, Animator,
+    StateMachine, StateMachineSource, renderer::Camera, CameraFollow, CameraLimits, CameraZoom, CameraShake,
     CameraTransition, CameraBlend, ParallaxLayer, SpriteRenderer, SpriteDeform, SpriteAnimation, Collider,
     RigidBody2D, Collider2D, Joint2D, TilemapCollider2D, CharacterController2D, Tilemap, TilemapRenderer,
     YSort, RenderLayers, Text, TypedText, LocalizedText, ParticleEmitter, ParticleAttractor, LineRenderer,
     PolygonRenderer, TrailRenderer, PointLight2D, LightOccluder2D, ecs::Disabled, UiRect, UiContainer,
     UiLayoutItem, UiScroll, UiButton, UiSlider, UiProgressBar, UiNineSlice, UiToggle, UiToggleGroup,
     UiTextInput, UiTextStates, UiTabIndex, UiTabPanel, UiDropdown, UiDropdownList, UiDropdownOption, UiMenu,
-    UiMenuList, UiMenuItem, UiContextMenu, UiTooltip, UiScrollBar, UiTextFit, UiLinks, TextImages, UiModal,
-    UiDraggable, UiDropTarget, UiStyle>;
+    UiMenuList, UiMenuItem, UiContextMenu, UiTooltip, UiScrollBar, UiNumberField, UiSplitter, UiTextFit,
+    UiLinks, TextImages, UiModal, UiDraggable, UiDropTarget, UiStyle>;
 
 } // namespace
 

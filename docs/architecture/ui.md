@@ -34,10 +34,30 @@ The App fills the `UiScreen` resource (output and window sizes, mouse position).
 | `UiButton` | States normal, hovered, pressed, focused, disabled, shown as the sprite's tint; a click (press and release on it) or confirm while focused sends `UiClicked` once. Buttons take the mouse without `blocksInput` |
 | `UiSlider` | With a `UiButton`: a 0 to 1 value dragged with the mouse or stepped with left and right while focused; sends `UiValueChanged` |
 | `UiProgressBar` | A fill over the sprite, left, right or up, and a trail that holds and then eases down after the value drops (lost health) |
+| `UiNumberField` | With a `UiButton` and a `UiTextInput`: a number dragged sideways with the mouse or typed, kept within limits and rounded to a step; sends `UiValueChanged` ([ecs.md](ecs.md#ui-containers)) |
+| `UiSplitter` | With a `UiButton`, between two panes of a row or a column: shares the room between them by a fraction that dragging the bar changes, each pane kept at a smallest size ([ecs.md](ecs.md#ui-containers)) |
+
+**Focus:** `UiFocus` is the button the keyboard and gamepad act on. Arrows, the d-pad and the left stick (once per push) move it to the nearest button in that direction (straight ahead counts less than sideways); the first press focuses the top-left one. The mouse takes the focus when it enters a button, or only when it presses one with `UiSettings::focusOnPress`, as a tool wants. Enter or the gamepad's South confirms. The App fills these from input into `UiScreen`; `teserra.ui_widgets` (PreUpdate) applies them.
+
+## Docking
+
+`<teserra/scene/ui_dock.hpp>` (#1038, [ADR-0051](../adr/0051-editor-on-the-engine-ui.md)): how a window's panels share it, as the editor's do. A `DockLayout` is a tree: a split shares its room between two children, side by side or one above the other, by a fraction; a leaf is an area that holds panels as tabs, one of them shown. Panels are named by ids the program chooses.
+
+- **Moving a panel:** `dockTab(panel, area, index)` puts it in an area's tabs (or along its own) and shows it; `dockBeside(panel, area, side, fraction)` splits the area and puts a new area with the panel on that side, taking `fraction` of the room. So the inspector goes from the right to the left, and several panels share one area as tabs.
+- **Areas come and go with their panels:** an area that loses its last panel goes, and the other child of its split takes the split's place, so no split is left with one child. The root area alone may be empty. A panel never goes beside itself, and a move that cannot be done changes nothing.
+- **Saved as text:** `write()` gives JSON (`{"version": 1, "root": {...}}`, an area as `{"panels": [...], "active": 0}`, a split as `{"split": "horizontal", "fraction": 0.2, "first": ..., "second": ...}`), and `read()` reads it back. A broken file is refused with `InvalidData` naming where (deeper than 64 levels included), and an untidy one is tidied: a panel written twice keeps its first place, empty areas go, a fraction is kept between 0 and 1, an active tab out of range shows the first. `keepOnly(known, fallback)` fits a saved layout to the panels a program has now: unknown ones go, new ones join the tabs of `fallback`'s area.
+- **No entities:** the layout is plain data, tested on its own, a thousand random moves included; the UI's dock builds rects, splitters and tabs from it.
+
+A **`UiDock`** on a rect puts a layout on the screen. Each panel is an entity with a `UiRect` and a `UiDockPanel {id, title}`, made by the program; `uiDockSystem` (PreUpdate, after the drag and splitter systems) does the rest:
+
+- **Pieces:** when `revision` differs from what it built, it makes a container for each split with a `UiSplitter` bar between its children (`UiDockBar`), and for each area a row of tabs over a content rect. The panels of the area become children of the content rect, filled, and only the shown one is visible. Every piece has a theme class (`dock.split`, `dock.bar`, `dock.area`, `dock.tabs`, `dock.tab`, `dock.content`, `dock.zone`, `dock.ghost`), so the look is the theme's. A panel the new layout leaves out is let go of, alive and out of the dock.
+- **Tabs:** a tab is a button (`UiDockTab`) whose click shows its panel, and a `UiDraggable` of kind `kUiDockTabKind`. Dropped on another area's row of tabs or in the middle of an area, it joins those tabs; dropped in the band along an edge of an area (`edgeShare` of it, `UiDockZone`), it splits the area there and takes `dropShare` of it. The bands show only while a tab of the dock is dragged, and a ghost with the tab's title follows the mouse. A drop anywhere else changes nothing.
+- **Splitters:** the layout follows a splitter while it is dragged.
+- **Saving:** `UiDockChanged` is sent when the player moved or showed a tab or let go of a splitter, which is when a program writes `layout` to its settings. A dock is not saved in scene files: its program builds it.
+- **Order:** a container places its children in the order of their `Children`, so the dock gives its pieces their `Children` in the order it made them.
 | `UiTree` | On a column of `UiTreeRow`s: indents them by depth, opens and closes them by their arrows, selects with Control and Shift, and reports rows dropped before, into or after others ([ecs.md](ecs.md#ui-containers)) |
 | `UiMenu` | A title, on a menu bar or of its own, or a context menu opened by a right press (`UiContextMenu`), whose `UiMenuItem`s send `UiMenuChosen` ([ecs.md](ecs.md#ui-containers)) |
 
-**Focus:** `UiFocus` is the button the keyboard and gamepad act on. Arrows, the d-pad and the left stick (once per push) move it to the nearest button in that direction (straight ahead counts less than sideways); the first press focuses the top-left one. The mouse takes the focus when it enters a button. Enter or the gamepad's South confirms. The App fills these from input into `UiScreen`; `teserra.ui_widgets` (PreUpdate) applies them.
 
 ## Performance
 

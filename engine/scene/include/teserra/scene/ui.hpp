@@ -271,6 +271,11 @@ struct UiSettings {
     /// to 1 elsewhere (docs/architecture/platform-abstraction.md#platform-services). At least
     /// kMinUiUserScale, and the product with userScale at most kMaxUiUserScale.
     f32 deviceScale = 1.0F;
+    /// How the mouse moves the focus (UiFocus): false gives it to a button when the mouse enters it, as a
+    /// game's menu does, so the keyboard and gamepad carry on from there; true gives it only to the button
+    /// the mouse presses, and a press on no button takes it away, as a tool's window does, so keys reach a
+    /// text field only after a click on it.
+    bool focusOnPress = false;
 };
 
 /// The limits of UiSettings::userScale: small text stays readable and a layout still fits.

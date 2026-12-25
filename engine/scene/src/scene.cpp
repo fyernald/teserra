@@ -53,6 +53,7 @@
 #if TESERRA_HAS_RENDERER && TESERRA_HAS_ASSETS
 #include <teserra/scene/localized_text.hpp>
 #include <teserra/scene/skinning.hpp>
+#include <teserra/scene/ui_dock.hpp>
 #include <teserra/scene/ui_theme.hpp>
 #endif
 
@@ -334,6 +335,7 @@ Scene::Scene(std::string name)
         .readsResource<UiDragState>()
         .after(kUiPointerSystemName);
     m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiWidgetSystemName), uiWidgetSystem)
+        .readsResource<UiSettings>()
         .reads<UiResolved>()
         .reads<Parent>()
         .reads<UiContainer>()
@@ -372,6 +374,17 @@ Scene::Scene(std::string name)
         .sendsEvents<UiTextChanged>()
         .sendsEvents<UiTextSubmitted>()
         .after(kUiWidgetSystemName);
+    m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiNumberFieldSystemName), uiNumberFieldSystem)
+        .writes<UiNumberField>()
+        .writes<UiTextInput>()
+        .writes<Text>()
+        .readsResource<UiScreen>()
+        .readsResource<UiPointer>()
+        .readsResource<UiWidgetState>()
+        .readsResource<UiSettings>()
+        .writesResource<UiFocus>()
+        .sendsEvents<UiValueChanged>()
+        .after(kUiTextInputSystemName);
     m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiTabSystemName), uiTabSystem)
         .reads<UiTabPanel>()
         .reads<UiToggle>()
@@ -434,6 +447,16 @@ Scene::Scene(std::string name)
         .writes<UiScroll>()
         .writes<UiRect>()
         .reads<UiResolved>()
+        .readsResource<UiScreen>()
+        .readsResource<UiPointer>()
+        .readsResource<UiWidgetState>()
+        .after(kUiWidgetSystemName);
+    m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiSplitterSystemName), uiSplitterSystem)
+        .writes<UiSplitter>()
+        .writes<UiRect>()
+        .reads<UiContainer>()
+        .reads<UiResolved>()
+        .reads<Parent>()
         .readsResource<UiScreen>()
         .readsResource<UiPointer>()
         .readsResource<UiWidgetState>()
@@ -603,6 +626,29 @@ Scene::Scene(std::string name)
         .after(kRenderExtractionSystemName);
 #endif
 #if TESERRA_HAS_RENDERER && TESERRA_HAS_ASSETS
+    ecs::addEvents<UiDockChanged>(m_world);
+    m_world.insertResource<UiDockState>();
+    // After the drags and the splitters of the frame, whose drops and fractions it applies to the layouts.
+    m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiDockSystemName), uiDockSystem)
+        .writes<UiDock>()
+        .reads<UiDockPanel>()
+        .reads<UiDockTab>()
+        .reads<UiDockZone>()
+        .reads<UiDockBar>()
+        .reads<UiSplitter>()
+        .reads<Parent>()
+        .reads<UiContainer>()
+        .writes<UiRect>()
+        .writes<UiToggle>()
+        .writes<Text>()
+        .readsResource<UiDragState>()
+        .writesResource<UiDockState>()
+        .readsEvents<UiDropped>()
+        .readsEvents<UiClicked>()
+        .readsEvents<UiDragStarted>()
+        .sendsEvents<UiDockChanged>()
+        .after(kUiDragSystemName)
+        .after(kUiSplitterSystemName);
     m_world.insertResource<UiThemeSettings>(); // the App copies its theme into it
     // Before the widget system, which tints a button's sprite from the colors the theme writes.
     m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiThemeSystemName), uiThemeSystem)

@@ -298,12 +298,16 @@ platform::GraphicsApi graphicsApiFor(const std::optional<rhi::Backend>& backend)
 } // namespace
 
 App::App(AppConfig config)
-    : m_config(std::move(config)), m_fixedStep(m_config.fixedStep, m_config.maxFixedStepsPerFrame) {
+    : m_config(std::move(config)),
+      m_fixedStep(m_config.fixedStep, m_config.maxFixedStepsPerFrame),
+      m_viewFixedStep(m_config.fixedStep, m_config.maxFixedStepsPerFrame) {
     start(platform::Platform::create());
 }
 
 App::App(AppConfig config, std::unique_ptr<platform::Platform> platform)
-    : m_config(std::move(config)), m_fixedStep(m_config.fixedStep, m_config.maxFixedStepsPerFrame) {
+    : m_config(std::move(config)),
+      m_fixedStep(m_config.fixedStep, m_config.maxFixedStepsPerFrame),
+      m_viewFixedStep(m_config.fixedStep, m_config.maxFixedStepsPerFrame) {
     if (platform == nullptr) {
         start(fail(ErrorCode::InvalidArgument, Module::App, "No platform was given to the App"));
     } else {
@@ -1185,7 +1189,17 @@ void App::beginFrame() {
         }
         active->run(ecs::Phase::Startup); // only the first frame this scene runs
     }
+    // A scene a tool plays starts the first frame it runs, not while the tool only edits it.
+    if (scene::Scene* const view = m_gameView.scene; view != nullptr && view != m_scenes.active() &&
+                                                     m_gameView.running && m_gameView.size.x != 0 &&
+                                                     m_gameView.size.y != 0) {
+        if (!view->started()) {
+            view->world().resource<Random>().reseed(m_seed);
+        }
+        view->run(ecs::Phase::Startup);
+    }
     m_input.beginFrame();
+    m_windowInput.beginFrame();
     m_events.clear();
     m_frameOpen = true;
 }
@@ -1240,6 +1254,105 @@ void App::finishFrame(const AppCallbacks& callbacks) {
     }
 }
 
+void App::prepareScene(scene::Scene& scene, const SceneFrame& frame) {
+    ecs::World& world = scene.world();
+    if (platform::Input* input = world.tryResource<platform::Input>()) {
+        *input = *frame.input; // keeps the capacity of its text
+    } else {
+        world.insertResource<platform::Input>(*frame.input);
+    }
+    if (scene::AccessibilitySettings* settings = world.tryResource<scene::AccessibilitySettings>()) {
+        *settings = m_accessibility;
+    }
+    if (scene::UiSettings* ui = world.tryResource<scene::UiSettings>()) {
+        ui->userScale = m_accessibility.uiScale;
+        ui->deviceScale = m_services.deviceKind() == platform::DeviceKind::SteamDeck
+                              ? m_config.services.handheldUiScale
+                              : 1.0F;
+    }
+    if (scene::UiThemeSettings* theme = world.tryResource<scene::UiThemeSettings>()) {
+        theme->theme = m_uiTheme;
+    }
+    if (scene::SceneFade* fade = world.tryResource<scene::SceneFade>()) {
+        // The App owns it: the fade of a transition, or none (a scene that was left covered starts
+        // clear, and a scene a tool shows has none).
+        *fade = frame.active && m_transition.target != nullptr && !isShowingLoadingScreen()
+                    ? scene::SceneFade{.color = m_transition.options.color,
+                                       // The frame that asks for the switch still draws the old scene:
+                                       // it is all covered, however long the frame was.
+                                       .amount = m_scenes.hasPendingSwitch()
+                                                     ? 1.0F
+                                                     : scene::fadeAmount(m_transition.elapsed,
+                                                                         m_transition.options.seconds),
+                                       .shape = m_transition.options.shape,
+                                       .uncover = m_transition.switched,
+                                       .direction = m_transition.options.direction,
+                                       .center = m_transition.options.center,
+                                       .softness = m_transition.options.softness}
+                    : scene::SceneFade{};
+        if (fade->shape == scene::FadeShape::Picture) {
+            const renderer::Texture& picture = m_transition.options.picture.get();
+            fade->picture = picture.handle();
+            fade->pictureSrgb = rhi::formatInfo(picture.format()).isSrgb;
+        }
+    }
+    if (scene::AnimationContext* animation = world.tryResource<scene::AnimationContext>()) {
+        animation->schema = &m_sceneSchema; // the clips read fields through the App's schema
+    }
+    if (scene::LocalizationContext* localization = world.tryResource<scene::LocalizationContext>()) {
+        localization->localizer = &m_localizer;
+    }
+    if (platform::GameServices* services = world.tryResource<platform::GameServices>()) {
+        services->services = &m_services;
+        services->presence = &m_presenceValues;
+    } else {
+        world.insertResource<platform::GameServices>(
+            platform::GameServices{.services = &m_services, .presence = &m_presenceValues});
+    }
+    if (platform::InputActions* actions = world.tryResource<platform::InputActions>()) {
+        *actions = m_actions;
+    } else {
+        world.insertResource<platform::InputActions>(m_actions);
+    }
+    // What the UI lays out on and where the mouse is: the window, or the game view a tool shows.
+    if (scene::UiScreen* screen = world.tryResource<scene::UiScreen>()) {
+        const platform::Input& input = *frame.input;
+        screen->outputSize = frame.outputSize;
+        screen->windowSize = frame.windowSize;
+        screen->mousePosition = input.mousePosition();
+        screen->mouseDown = input.isDown(platform::MouseButton::Left);
+        screen->mousePressed = input.wasPressed(platform::MouseButton::Left);
+        screen->mouseReleased = input.wasReleased(platform::MouseButton::Left);
+        screen->mouseSecondaryPressed = input.wasPressed(platform::MouseButton::Right);
+        screen->scroll = input.scrollDelta();
+        fillUiNavigation(*screen, input, *frame.ui);
+        screen->edit.reset();
+        const scene::UiFocus* focus = world.tryResource<scene::UiFocus>();
+        ecs::Entity textField{};
+        if (focus != nullptr && !focus->focused.isNull() && world.isAlive(focus->focused) &&
+            world.has<scene::UiTextInput>(focus->focused)) {
+            fillUiTextEdit(*screen, input, *frame.ui);
+            textField = focus->focused;
+        }
+        if (frame.active && textField != m_keyboardField) {
+            m_keyboardField = textField;
+            if (!textField.isNull()) {
+                showOnScreenKeyboard(world, textField, *screen);
+            }
+        }
+    }
+    if (world.tryResource<audio::Audio>() == nullptr) {
+        world.insertResource<audio::Audio>(audio::Audio{.engine = m_audio.get()});
+    }
+    if (world.tryResource<scene::DefaultFont>() == nullptr) {
+        world.insertResource<scene::DefaultFont>(scene::DefaultFont{.font = m_defaultFont});
+    }
+    // Waves of parallel() systems run on the App's workers (threading.md); the Jobs window can turn
+    // it off.
+    scene.systems().setJobSystem(m_jobs.get());
+    scene.systems().setParallel(m_parallelSystems);
+}
+
 void App::updateAndRender(const AppCallbacks& callbacks) {
 #if TESERRA_WITH_DEBUG_UI
     // The Jobs window's worker count, applied between frames: no job runs now.
@@ -1262,9 +1375,15 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
     }
 #endif
     scene::Scene* const active = m_scenes.active();
-    const auto runPhase = [active](ecs::Phase phase) {
+    const auto runPhase = [this, active, &callbacks](ecs::Phase phase) {
         if (active != nullptr) {
             active->run(phase);
+        }
+        // A scene a tool edits runs only what keeps its UI and transforms up to date (GameView::running).
+        scene::Scene* const view = viewScene(callbacks, active);
+        if (view != nullptr &&
+            (m_gameView.running || (phase != ecs::Phase::FixedUpdate && phase != ecs::Phase::Update))) {
+            view->run(phase);
         }
     };
 
@@ -1293,7 +1412,8 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
                 continue;
             }
 #endif
-            m_input.processEvent(event);
+            m_windowInput.processEvent(event);
+            processGameEvent(event);
             if (callbacks.onEvent) {
                 callbacks.onEvent(*this, event);
             }
@@ -1378,116 +1498,46 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
     }
     m_appliedLanguage = m_localizer.language();
     updateTransition(m_frameTimer.deltaSeconds());
-    if (active != nullptr) {
+    // The scene a tool shows, when it is not the active one, takes the game's part: the game's input, the
+    // texture's size and the console's time and lighting; the active scene is then the tool's window.
+    scene::Scene* const view = viewScene(callbacks, active);
+    scene::Scene* const game = view != nullptr ? view : active;
+    if (game != nullptr) {
         if (m_consoleTimeScale != m_appliedTimeScale) {
-            active->time().setTimeScale(m_consoleTimeScale); // the console's `time.scale` changed
+            game->time().setTimeScale(m_consoleTimeScale); // the console's `time.scale` changed
             m_appliedTimeScale = m_consoleTimeScale;
         }
-        // Under a service's overlay game time stands still; the frame is still drawn under it.
-        active->time().advance(m_overlayPaused ? 0.0F : m_frameTimer.deltaSeconds(),
-                               m_fixedStep.stepSeconds());
-        ecs::World& world = active->world();
         if (m_consoleLighting != m_appliedLighting) {
-            if (auto* ambient = world.tryResource<scene::AmbientLight>()) {
+            if (auto* ambient = game->world().tryResource<scene::AmbientLight>()) {
                 ambient->enabled = m_consoleLighting; // the console's `render.lighting` changed
             }
             m_appliedLighting = m_consoleLighting;
         }
-        if (platform::Input* input = world.tryResource<platform::Input>()) {
-            *input = m_input; // keeps the capacity of its text
-        } else {
-            world.insertResource<platform::Input>(m_input);
-        }
-        if (scene::AccessibilitySettings* settings = world.tryResource<scene::AccessibilitySettings>()) {
-            *settings = m_accessibility;
-        }
-        if (scene::UiSettings* ui = world.tryResource<scene::UiSettings>()) {
-            ui->userScale = m_accessibility.uiScale;
-            ui->deviceScale = m_services.deviceKind() == platform::DeviceKind::SteamDeck
-                                  ? m_config.services.handheldUiScale
-                                  : 1.0F;
-        }
-        if (scene::UiThemeSettings* theme = world.tryResource<scene::UiThemeSettings>()) {
-            theme->theme = m_uiTheme;
-        }
-        if (scene::SceneFade* fade = world.tryResource<scene::SceneFade>()) {
-            // The App owns it: the fade of a transition, or none (a scene that was left covered starts
-            // clear).
-            *fade = m_transition.target != nullptr && !isShowingLoadingScreen()
-                        ? scene::SceneFade{.color = m_transition.options.color,
-                                           // The frame that asks for the switch still draws the old scene:
-                                           // it is all covered, however long the frame was.
-                                           .amount = m_scenes.hasPendingSwitch()
-                                                         ? 1.0F
-                                                         : scene::fadeAmount(m_transition.elapsed,
-                                                                             m_transition.options.seconds),
-                                           .shape = m_transition.options.shape,
-                                           .uncover = m_transition.switched,
-                                           .direction = m_transition.options.direction,
-                                           .center = m_transition.options.center,
-                                           .softness = m_transition.options.softness}
-                        : scene::SceneFade{};
-            if (fade->shape == scene::FadeShape::Picture) {
-                const renderer::Texture& picture = m_transition.options.picture.get();
-                fade->picture = picture.handle();
-                fade->pictureSrgb = rhi::formatInfo(picture.format()).isSrgb;
-            }
-        }
-        if (scene::AnimationContext* animation = world.tryResource<scene::AnimationContext>()) {
-            animation->schema = &m_sceneSchema; // the clips read fields through the App's schema
-        }
-        if (scene::LocalizationContext* localization = world.tryResource<scene::LocalizationContext>()) {
-            localization->localizer = &m_localizer;
-        }
-        if (platform::GameServices* services = world.tryResource<platform::GameServices>()) {
-            services->services = &m_services;
-            services->presence = &m_presenceValues;
-        } else {
-            world.insertResource<platform::GameServices>(
-                platform::GameServices{.services = &m_services, .presence = &m_presenceValues});
-        }
-        if (platform::InputActions* actions = world.tryResource<platform::InputActions>()) {
-            *actions = m_actions;
-        } else {
-            world.insertResource<platform::InputActions>(m_actions);
-        }
-        // What the UI lays out on and where the mouse is.
-        if (scene::UiScreen* screen = world.tryResource<scene::UiScreen>()) {
-            const rhi::Swapchain* swapchain = m_device ? m_device->swapchain() : nullptr;
-            screen->outputSize = swapchain != nullptr ? swapchain->size() : UVec2{0U};
-            screen->windowSize = m_window ? m_window->windowSize() : UVec2{0U};
-            screen->mousePosition = m_input.mousePosition();
-            screen->mouseDown = m_input.isDown(platform::MouseButton::Left);
-            screen->mousePressed = m_input.wasPressed(platform::MouseButton::Left);
-            screen->mouseReleased = m_input.wasReleased(platform::MouseButton::Left);
-            screen->mouseSecondaryPressed = m_input.wasPressed(platform::MouseButton::Right);
-            screen->scroll = m_input.scrollDelta();
-            fillUiNavigation(*screen);
-            screen->edit.reset();
-            const scene::UiFocus* focus = world.tryResource<scene::UiFocus>();
-            ecs::Entity textField{};
-            if (focus != nullptr && !focus->focused.isNull() && world.isAlive(focus->focused) &&
-                world.has<scene::UiTextInput>(focus->focused)) {
-                fillUiTextEdit(*screen);
-                textField = focus->focused;
-            }
-            if (textField != m_keyboardField) {
-                m_keyboardField = textField;
-                if (!textField.isNull()) {
-                    showOnScreenKeyboard(world, textField, *screen);
-                }
-            }
-        }
-        if (world.tryResource<audio::Audio>() == nullptr) {
-            world.insertResource<audio::Audio>(audio::Audio{.engine = m_audio.get()});
-        }
-        if (world.tryResource<scene::DefaultFont>() == nullptr) {
-            world.insertResource<scene::DefaultFont>(scene::DefaultFont{.font = m_defaultFont});
-        }
-        // Waves of parallel() systems run on the App's workers (threading.md); the Jobs window can turn
-        // it off.
-        active->systems().setJobSystem(m_jobs.get());
-        active->systems().setParallel(m_parallelSystems);
+    }
+    if (active != nullptr) {
+        // Under a service's overlay game time stands still; the frame is still drawn under it.
+        active->time().advance(m_overlayPaused ? 0.0F : m_frameTimer.deltaSeconds(),
+                               m_fixedStep.stepSeconds());
+        const UVec2 windowSize = m_window ? m_window->windowSize() : UVec2{0U};
+        prepareScene(*active, view != nullptr ? SceneFrame{.input = &m_windowInput,
+                                                           .outputSize = windowOutputSize(),
+                                                           .windowSize = windowSize,
+                                                           .ui = &m_toolUi}
+                                              : SceneFrame{.input = &m_input,
+                                                           .outputSize = gameOutputSize(callbacks),
+                                                           .windowSize = drawsGameView(callbacks)
+                                                                             ? UVec2(gameViewShownAt().size)
+                                                                             : windowSize,
+                                                           .ui = &m_gameUi});
+    }
+    if (view != nullptr) {
+        const bool running = m_gameView.running && !m_overlayPaused;
+        view->time().advance(running ? m_frameTimer.deltaSeconds() : 0.0F, m_viewFixedStep.stepSeconds());
+        prepareScene(*view, {.input = &m_input,
+                             .outputSize = m_gameView.size,
+                             .windowSize = UVec2(gameViewShownAt().size),
+                             .ui = &m_gameUi,
+                             .active = false});
     }
     runPhase(ecs::Phase::PreUpdate);
     if (active != nullptr && m_window) {
@@ -1520,9 +1570,20 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
                          m_fixedStep.lastDroppedSteps());
     }
     for (u32 step = 0; step < steps; ++step) {
-        runPhase(ecs::Phase::FixedUpdate);
+        if (active != nullptr) {
+            active->run(ecs::Phase::FixedUpdate);
+        }
         if (callbacks.fixedUpdate) {
             callbacks.fixedUpdate(*this, m_fixedStep.stepSeconds());
+        }
+    }
+    // The scene a tool plays steps on its own time, slowed or stopped like it.
+    if (view != nullptr && m_gameView.running) {
+        const u32 viewSteps = m_viewFixedStep.advance(std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::duration<f32>(view->time().deltaSeconds())));
+        view->time().setFixedStepFraction(m_viewFixedStep.fraction());
+        for (u32 step = 0; step < viewSteps; ++step) {
+            view->run(ecs::Phase::FixedUpdate);
         }
     }
 
@@ -1537,25 +1598,34 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
     }
     updatePresence();
     hashFrameState(active);
-    if (active != nullptr) {
-        if (auto* extraction = active->world().tryResource<scene::RenderExtraction>()) {
-            const rhi::Swapchain* swapchain = m_device ? m_device->swapchain() : nullptr;
-            const UVec2 outputSize = swapchain != nullptr ? swapchain->size() : UVec2{0U};
-            // The App's renderer draws the scene unless the game renders itself.
-            const renderer::Renderer* drawer = m_device && !callbacks.render ? &renderer() : nullptr;
+    // The App's renderer draws the scenes unless the game renders itself.
+    const renderer::Renderer* const drawer = m_device && !callbacks.render ? &renderer() : nullptr;
+    if (drawer != nullptr && !m_chunkMeshes) {
+        m_chunkMeshes = std::make_unique<renderer::ChunkMeshCache>(*m_device);
+    }
+    // GPU emitters run on the CPU in a scene the App does not render, or when GPU particles are off.
+    if (drawer != nullptr && m_drawsGpuParticles && !m_gpuParticlePools) {
+        m_gpuParticlePools = std::make_unique<renderer::GpuParticlePoolCache>(*m_device);
+    }
+    // What extraction needs to know of where a scene is drawn. The caches of chunk meshes and GPU particles
+    // belong to the game's scene: a tool's window shares none.
+    const auto prepareExtraction = [&](scene::Scene& drawn, UVec2 outputSize, bool isGame) {
+        if (auto* extraction = drawn.world().tryResource<scene::RenderExtraction>()) {
             extraction->targetSize = drawer != nullptr ? drawer->sceneSize(outputSize) : outputSize;
             extraction->renderer = drawer;
+            extraction->toolView = isGame ? m_gameView.camera : std::nullopt;
             extraction->postEffects = m_consolePost;
-            if (m_device && !m_chunkMeshes) {
-                m_chunkMeshes = std::make_unique<renderer::ChunkMeshCache>(*m_device);
-            }
-            extraction->chunkMeshes = m_chunkMeshes.get();
-            // GPU emitters run on the CPU in a scene the App does not render, or when GPU particles are off.
-            if (drawer != nullptr && m_drawsGpuParticles && !m_gpuParticlePools) {
-                m_gpuParticlePools = std::make_unique<renderer::GpuParticlePoolCache>(*m_device);
-            }
-            extraction->gpuParticles = drawer != nullptr ? m_gpuParticlePools.get() : nullptr;
+            extraction->chunkMeshes = isGame ? m_chunkMeshes.get() : nullptr;
+            extraction->gpuParticles = isGame && drawer != nullptr ? m_gpuParticlePools.get() : nullptr;
         }
+    };
+    if (view != nullptr) {
+        prepareExtraction(*view, m_gameView.size, true);
+        if (active != nullptr) {
+            prepareExtraction(*active, windowOutputSize(), false);
+        }
+    } else if (active != nullptr) {
+        prepareExtraction(*active, gameOutputSize(callbacks), true);
     }
     runPhase(ecs::Phase::Extract);
 #if TESERRA_WITH_DEBUG_UI
@@ -1584,24 +1654,35 @@ void App::render(const AppCallbacks& callbacks, scene::Scene* active) {
     // Without an image (minimized window), there is nothing to render into or present this frame.
     if (!m_backbuffer.isNull()) {
         rhi::CommandList& commands = device.acquireCommandList();
+        // The scene of the game view, or the active one, is the one drawn in full.
+        scene::Scene* const view = viewScene(callbacks, active);
+        scene::Scene* const drawn = view != nullptr ? view : active;
         const scene::RenderExtraction* extraction =
-            active != nullptr ? active->world().tryResource<scene::RenderExtraction>() : nullptr;
+            drawn != nullptr ? drawn->world().tryResource<scene::RenderExtraction>() : nullptr;
         renderer::Renderer* sceneDrawer = !callbacks.render && extraction != nullptr ? &renderer() : nullptr;
+        const renderer::FrameTarget window{
+            .texture = m_backbuffer, .format = swapchain->format(), .size = swapchain->size()};
+        const renderer::FrameTarget* gameView = drawsGameView(callbacks) ? updateGameViewTarget() : nullptr;
         if (callbacks.render) {
             callbacks.render(*this, commands);
         } else if (sceneDrawer != nullptr) {
-            sceneDrawer->render(
-                extraction->packet,
-                {.texture = m_backbuffer, .format = swapchain->format(), .size = swapchain->size()},
-                commands);
-        } else {
+            sceneDrawer->render(extraction->packet, gameView != nullptr ? *gameView : window, commands);
+        }
+        if (gameView != nullptr || (!callbacks.render && sceneDrawer == nullptr)) {
+            // Cleared: under a game view the window is the tool's, and a frame without a scene shows nothing.
             commands.beginRenderPass(
                 {.colorAttachments = {{.texture = m_backbuffer, .loadOp = rhi::LoadOp::Clear}}});
             commands.endRenderPass();
         }
+        // A tool's window over it all: the active scene's UI, with the game view's texture where it shows it.
+        if (const scene::RenderExtraction* tool =
+                view != nullptr && sceneDrawer != nullptr && active != nullptr
+                    ? active->world().tryResource<scene::RenderExtraction>()
+                    : nullptr) {
+            sceneDrawer->renderUi(tool->packet, window, commands);
+        }
 #if TESERRA_WITH_DEBUG_UI
-        renderDebugUi({.texture = m_backbuffer, .format = swapchain->format(), .size = swapchain->size()},
-                      commands);
+        renderDebugUi(window, commands);
 #endif
         device.submit(commands);
         // With vsync, presenting is what paces the loop.
@@ -1610,6 +1691,82 @@ void App::render(const AppCallbacks& callbacks, scene::Scene* active) {
     }
     m_backbuffer = {};
     device.endFrame();
+}
+
+void App::setGameView(const GameView& view) {
+    if (m_gameView.input && !view.input) {
+        // What the game saw held is let go, as when the window loses the focus.
+        m_input.processEvent(platform::FocusChanged{.focused = false});
+    }
+    if (view.size != m_gameView.size && !m_gameViewTarget.isNull()) {
+        renderer().destroyRenderTarget(m_gameViewTarget);
+        m_gameViewTarget = {};
+    }
+    m_gameView = view;
+}
+
+bool App::drawsGameView(const AppCallbacks& callbacks) const noexcept {
+    return m_device && !callbacks.render && m_gameView.size.x != 0 && m_gameView.size.y != 0;
+}
+
+scene::Scene* App::viewScene(const AppCallbacks& callbacks, const scene::Scene* active) const noexcept {
+    return drawsGameView(callbacks) && m_gameView.scene != active ? m_gameView.scene : nullptr;
+}
+
+UVec2 App::gameOutputSize(const AppCallbacks& callbacks) const noexcept {
+    return drawsGameView(callbacks) ? m_gameView.size : windowOutputSize();
+}
+
+UVec2 App::windowOutputSize() const noexcept {
+    const rhi::Swapchain* swapchain = m_device ? m_device->swapchain() : nullptr;
+    return swapchain != nullptr ? swapchain->size() : UVec2{0U};
+}
+
+Rect App::gameViewShownAt() const noexcept {
+    if (m_gameView.size.x == 0 || m_gameView.size.y == 0) {
+        return Rect{};
+    }
+    if (m_gameView.shownAt.size.x <= 0.0F || m_gameView.shownAt.size.y <= 0.0F) {
+        return Rect{.position = m_gameView.shownAt.position, .size = Vec2(m_gameView.size)};
+    }
+    return m_gameView.shownAt;
+}
+
+void App::processGameEvent(const platform::Event& event) {
+    if (!m_gameView.input) {
+        // A tool has the input; the game still learns which gamepads there are and when the window's focus
+        // goes.
+        if (std::holds_alternative<platform::GamepadConnectionChanged>(event) ||
+            std::holds_alternative<platform::FocusChanged>(event)) {
+            m_input.processEvent(event);
+        }
+        return;
+    }
+    if (const auto* moved = std::get_if<platform::MouseMoved>(&event)) {
+        // The game's mouse is measured from the corner of the part of the window it is shown in.
+        m_input.processEvent(platform::MouseMoved{.position = moved->position - gameViewShownAt().position});
+        return;
+    }
+    m_input.processEvent(event);
+}
+
+const renderer::FrameTarget* App::updateGameViewTarget() {
+    renderer::Renderer& drawer = renderer();
+    if (m_gameViewTarget.isNull()) {
+        const rhi::Swapchain* swapchain = m_device->swapchain();
+        Result<renderer::RenderTargetHandle> created = drawer.createRenderTarget(
+            {.size = m_gameView.size,
+             .colorFormat = swapchain != nullptr ? swapchain->format() : rhi::Format::Rgba8Srgb,
+             .depthFormat = rhi::Format::Undefined,
+             .debugName = "Game view"});
+        if (!created) {
+            TESERRA_LOG_ERROR(LogCategory::App, "Cannot create the game view: {}", created.error());
+            m_gameView.size = UVec2{0U}; // drawn into the window from now on
+            return nullptr;
+        }
+        m_gameViewTarget = *created;
+    }
+    return drawer.renderTarget(m_gameViewTarget);
 }
 
 bool App::hasNoImage() const noexcept {
@@ -1625,9 +1782,9 @@ renderer::Renderer& App::renderer() {
     return *m_renderer;
 }
 
-void App::fillUiNavigation(scene::UiScreen& screen) {
-    const std::optional<u32> pad = m_input.firstGamepad();
-    const Vec2 stick = pad ? m_input.stick(*pad, platform::GamepadStick::Left) : Vec2{0.0F};
+void App::fillUiNavigation(scene::UiScreen& screen, const platform::Input& input, UiInputMemory& memory) {
+    const std::optional<u32> pad = input.firstGamepad();
+    const Vec2 stick = pad ? input.stick(*pad, platform::GamepadStick::Left) : Vec2{0.0F};
     // The stick counts once when it goes past half way, until it comes back.
     const auto held = [](f32 value) { return value > 0.5F; };
     const bool up = held(stick.y);
@@ -1635,21 +1792,20 @@ void App::fillUiNavigation(scene::UiScreen& screen) {
     const bool left = held(-stick.x);
     const bool right = held(stick.x);
     const auto pressed = [&](platform::Key key, platform::GamepadButton button) {
-        return m_input.wasPressed(key) || (pad && m_input.wasPressed(*pad, button));
+        return input.wasPressed(key) || (pad && input.wasPressed(*pad, button));
     };
-    screen.navUp = pressed(platform::Key::Up, platform::GamepadButton::DpadUp) || (up && !m_uiStickWas.up);
+    screen.navUp = pressed(platform::Key::Up, platform::GamepadButton::DpadUp) || (up && !memory.stickWas.up);
     screen.navDown =
-        pressed(platform::Key::Down, platform::GamepadButton::DpadDown) || (down && !m_uiStickWas.down);
+        pressed(platform::Key::Down, platform::GamepadButton::DpadDown) || (down && !memory.stickWas.down);
     screen.navLeft =
-        pressed(platform::Key::Left, platform::GamepadButton::DpadLeft) || (left && !m_uiStickWas.left);
-    screen.navRight =
-        pressed(platform::Key::Right, platform::GamepadButton::DpadRight) || (right && !m_uiStickWas.right);
+        pressed(platform::Key::Left, platform::GamepadButton::DpadLeft) || (left && !memory.stickWas.left);
+    screen.navRight = pressed(platform::Key::Right, platform::GamepadButton::DpadRight) ||
+                      (right && !memory.stickWas.right);
     screen.confirm = pressed(platform::Key::Enter, platform::GamepadButton::South);
     screen.cancel = pressed(platform::Key::Escape, platform::GamepadButton::East);
-    screen.shift = m_input.isDown(platform::Key::LeftShift) || m_input.isDown(platform::Key::RightShift);
-    screen.control =
-        m_input.isDown(platform::Key::LeftControl) || m_input.isDown(platform::Key::RightControl);
-    m_uiStickWas = {.left = left, .up = up, .right = right, .down = down};
+    screen.shift = input.isDown(platform::Key::LeftShift) || input.isDown(platform::Key::RightShift);
+    screen.control = input.isDown(platform::Key::LeftControl) || input.isDown(platform::Key::RightControl);
+    memory.stickWas = {.left = left, .up = up, .right = right, .down = down};
 }
 
 void App::showOnScreenKeyboard(ecs::World& world, ecs::Entity field, const scene::UiScreen& screen) {
@@ -1674,25 +1830,25 @@ void App::showOnScreenKeyboard(ecs::World& world, ecs::Entity field, const scene
                               .height = static_cast<i32>(bottomRight.y - topLeft.y)});
 }
 
-void App::fillUiTextEdit(scene::UiScreen& screen) {
+void App::fillUiTextEdit(scene::UiScreen& screen, const platform::Input& input, UiInputMemory& memory) {
     scene::UiTextEdit& edit = screen.edit;
-    edit.typed = m_input.text();
+    edit.typed = input.text();
     const f32 dt = m_frameTimer.deltaSeconds();
     // A key counts when it goes down, and again every 0.03 s once it was held for 0.4 s.
     const auto repeating = [&](platform::Key key, usize slot) {
-        if (m_input.wasPressed(key)) {
-            m_uiKeyRepeat[slot] = 0.4F;
+        if (input.wasPressed(key)) {
+            memory.keyRepeat[slot] = 0.4F;
             return true;
         }
-        if (!m_input.isDown(key)) {
-            m_uiKeyRepeat[slot] = 0.0F;
+        if (!input.isDown(key)) {
+            memory.keyRepeat[slot] = 0.0F;
             return false;
         }
-        m_uiKeyRepeat[slot] -= dt;
-        if (m_uiKeyRepeat[slot] > 0.0F) {
+        memory.keyRepeat[slot] -= dt;
+        if (memory.keyRepeat[slot] > 0.0F) {
             return false;
         }
-        m_uiKeyRepeat[slot] += 0.03F;
+        memory.keyRepeat[slot] += 0.03F;
         return true;
     };
     edit.backspace = repeating(platform::Key::Backspace, 0);
@@ -1701,13 +1857,13 @@ void App::fillUiTextEdit(scene::UiScreen& screen) {
     edit.right = repeating(platform::Key::Right, 3);
     edit.home = repeating(platform::Key::Home, 4);
     edit.end = repeating(platform::Key::End, 5);
-    edit.shift = m_input.isDown(platform::Key::LeftShift) || m_input.isDown(platform::Key::RightShift);
+    edit.shift = input.isDown(platform::Key::LeftShift) || input.isDown(platform::Key::RightShift);
     const bool control =
-        m_input.isDown(platform::Key::LeftControl) || m_input.isDown(platform::Key::RightControl);
-    edit.selectAll = control && m_input.wasPressed(platform::Key::A);
-    edit.copy = control && m_input.wasPressed(platform::Key::C);
-    edit.cut = control && m_input.wasPressed(platform::Key::X);
-    edit.paste = control && m_input.wasPressed(platform::Key::V);
+        input.isDown(platform::Key::LeftControl) || input.isDown(platform::Key::RightControl);
+    edit.selectAll = control && input.wasPressed(platform::Key::A);
+    edit.copy = control && input.wasPressed(platform::Key::C);
+    edit.cut = control && input.wasPressed(platform::Key::X);
+    edit.paste = control && input.wasPressed(platform::Key::V);
     if (edit.paste && m_window) {
         edit.pasteText = m_window->clipboardText(); // read only when asked for
     }
