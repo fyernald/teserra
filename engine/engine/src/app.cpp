@@ -1186,6 +1186,7 @@ void App::beginFrame() {
         active->run(ecs::Phase::Startup); // only the first frame this scene runs
     }
     m_input.beginFrame();
+    m_windowInput.beginFrame();
     m_events.clear();
     m_frameOpen = true;
 }
@@ -1293,7 +1294,8 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
                 continue;
             }
 #endif
-            m_input.processEvent(event);
+            m_windowInput.processEvent(event);
+            processGameEvent(event);
             if (callbacks.onEvent) {
                 callbacks.onEvent(*this, event);
             }
@@ -1451,11 +1453,12 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
         } else {
             world.insertResource<platform::InputActions>(m_actions);
         }
-        // What the UI lays out on and where the mouse is.
+        // What the UI lays out on and where the mouse is: the window, or the game view a tool shows.
         if (scene::UiScreen* screen = world.tryResource<scene::UiScreen>()) {
-            const rhi::Swapchain* swapchain = m_device ? m_device->swapchain() : nullptr;
-            screen->outputSize = swapchain != nullptr ? swapchain->size() : UVec2{0U};
-            screen->windowSize = m_window ? m_window->windowSize() : UVec2{0U};
+            screen->outputSize = gameOutputSize(callbacks);
+            screen->windowSize = drawsGameView(callbacks) ? UVec2(gameViewShownAt().size)
+                                 : m_window               ? m_window->windowSize()
+                                                          : UVec2{0U};
             screen->mousePosition = m_input.mousePosition();
             screen->mouseDown = m_input.isDown(platform::MouseButton::Left);
             screen->mousePressed = m_input.wasPressed(platform::MouseButton::Left);
@@ -1538,12 +1541,12 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
     hashFrameState(active);
     if (active != nullptr) {
         if (auto* extraction = active->world().tryResource<scene::RenderExtraction>()) {
-            const rhi::Swapchain* swapchain = m_device ? m_device->swapchain() : nullptr;
-            const UVec2 outputSize = swapchain != nullptr ? swapchain->size() : UVec2{0U};
+            const UVec2 outputSize = gameOutputSize(callbacks);
             // The App's renderer draws the scene unless the game renders itself.
             const renderer::Renderer* drawer = m_device && !callbacks.render ? &renderer() : nullptr;
             extraction->targetSize = drawer != nullptr ? drawer->sceneSize(outputSize) : outputSize;
             extraction->renderer = drawer;
+            extraction->toolView = m_gameView.camera;
             extraction->postEffects = m_consolePost;
             if (m_device && !m_chunkMeshes) {
                 m_chunkMeshes = std::make_unique<renderer::ChunkMeshCache>(*m_device);
@@ -1586,21 +1589,22 @@ void App::render(const AppCallbacks& callbacks, scene::Scene* active) {
         const scene::RenderExtraction* extraction =
             active != nullptr ? active->world().tryResource<scene::RenderExtraction>() : nullptr;
         renderer::Renderer* sceneDrawer = !callbacks.render && extraction != nullptr ? &renderer() : nullptr;
+        const renderer::FrameTarget window{
+            .texture = m_backbuffer, .format = swapchain->format(), .size = swapchain->size()};
+        const renderer::FrameTarget* gameView = drawsGameView(callbacks) ? updateGameViewTarget() : nullptr;
         if (callbacks.render) {
             callbacks.render(*this, commands);
         } else if (sceneDrawer != nullptr) {
-            sceneDrawer->render(
-                extraction->packet,
-                {.texture = m_backbuffer, .format = swapchain->format(), .size = swapchain->size()},
-                commands);
-        } else {
+            sceneDrawer->render(extraction->packet, gameView != nullptr ? *gameView : window, commands);
+        }
+        if (gameView != nullptr || (!callbacks.render && sceneDrawer == nullptr)) {
+            // Cleared: under a game view the window is the tool's, and a frame without a scene shows nothing.
             commands.beginRenderPass(
                 {.colorAttachments = {{.texture = m_backbuffer, .loadOp = rhi::LoadOp::Clear}}});
             commands.endRenderPass();
         }
 #if TESERRA_WITH_DEBUG_UI
-        renderDebugUi({.texture = m_backbuffer, .format = swapchain->format(), .size = swapchain->size()},
-                      commands);
+        renderDebugUi(window, commands);
 #endif
         device.submit(commands);
         // With vsync, presenting is what paces the loop.
@@ -1609,6 +1613,77 @@ void App::render(const AppCallbacks& callbacks, scene::Scene* active) {
     }
     m_backbuffer = {};
     device.endFrame();
+}
+
+void App::setGameView(const GameView& view) {
+    if (m_gameView.input && !view.input) {
+        // What the game saw held is let go, as when the window loses the focus.
+        m_input.processEvent(platform::FocusChanged{.focused = false});
+    }
+    if (view.size != m_gameView.size && !m_gameViewTarget.isNull()) {
+        renderer().destroyRenderTarget(m_gameViewTarget);
+        m_gameViewTarget = {};
+    }
+    m_gameView = view;
+}
+
+bool App::drawsGameView(const AppCallbacks& callbacks) const noexcept {
+    return m_device && !callbacks.render && m_gameView.size.x != 0 && m_gameView.size.y != 0;
+}
+
+UVec2 App::gameOutputSize(const AppCallbacks& callbacks) const noexcept {
+    if (drawsGameView(callbacks)) {
+        return m_gameView.size;
+    }
+    const rhi::Swapchain* swapchain = m_device ? m_device->swapchain() : nullptr;
+    return swapchain != nullptr ? swapchain->size() : UVec2{0U};
+}
+
+Rect App::gameViewShownAt() const noexcept {
+    if (m_gameView.size.x == 0 || m_gameView.size.y == 0) {
+        return Rect{};
+    }
+    if (m_gameView.shownAt.size.x <= 0.0F || m_gameView.shownAt.size.y <= 0.0F) {
+        return Rect{.position = m_gameView.shownAt.position, .size = Vec2(m_gameView.size)};
+    }
+    return m_gameView.shownAt;
+}
+
+void App::processGameEvent(const platform::Event& event) {
+    if (!m_gameView.input) {
+        // A tool has the input; the game still learns which gamepads there are and when the window's focus
+        // goes.
+        if (std::holds_alternative<platform::GamepadConnectionChanged>(event) ||
+            std::holds_alternative<platform::FocusChanged>(event)) {
+            m_input.processEvent(event);
+        }
+        return;
+    }
+    if (const auto* moved = std::get_if<platform::MouseMoved>(&event)) {
+        // The game's mouse is measured from the corner of the part of the window it is shown in.
+        m_input.processEvent(platform::MouseMoved{.position = moved->position - gameViewShownAt().position});
+        return;
+    }
+    m_input.processEvent(event);
+}
+
+const renderer::FrameTarget* App::updateGameViewTarget() {
+    renderer::Renderer& drawer = renderer();
+    if (m_gameViewTarget.isNull()) {
+        const rhi::Swapchain* swapchain = m_device->swapchain();
+        Result<renderer::RenderTargetHandle> created = drawer.createRenderTarget(
+            {.size = m_gameView.size,
+             .colorFormat = swapchain != nullptr ? swapchain->format() : rhi::Format::Rgba8Srgb,
+             .depthFormat = rhi::Format::Undefined,
+             .debugName = "Game view"});
+        if (!created) {
+            TESERRA_LOG_ERROR(LogCategory::App, "Cannot create the game view: {}", created.error());
+            m_gameView.size = UVec2{0U}; // drawn into the window from now on
+            return nullptr;
+        }
+        m_gameViewTarget = *created;
+    }
+    return drawer.renderTarget(m_gameViewTarget);
 }
 
 bool App::hasNoImage() const noexcept {
