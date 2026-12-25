@@ -5,10 +5,15 @@
 #include <teserra/editor/editor_window.hpp>
 #include <teserra/editor/panel.hpp>
 #include <teserra/editor/scene_files.hpp>
+#include <teserra/editor/ui_builder.hpp>
 #include <teserra/engine/app.hpp>
+#include <teserra/scene/scene.hpp>
+#include <teserra/scene/text.hpp>
+#include <teserra/scene/time.hpp>
+#include <teserra/scene/ui.hpp>
+#include <teserra/scene/ui_widgets.hpp>
 
 #include "file_browser.hpp"
-#include <imgui.h>
 
 #include <format>
 #include <optional>
@@ -19,11 +24,11 @@ namespace teserra::editor {
 
 namespace {
 
-constexpr const char* kUnsavedTitle = "Unsaved changes";
-constexpr const char* kRecoverTitle = "Recover unsaved work";
-constexpr const char* kOpenTitle = "Open scene";
-constexpr const char* kSaveTitle = "Save scene as";
-constexpr const char* kErrorTitle = "Something went wrong";
+constexpr std::string_view kUnsavedTitle = "Unsaved changes";
+constexpr std::string_view kRecoverTitle = "Recover unsaved work";
+constexpr std::string_view kOpenTitle = "Open scene";
+constexpr std::string_view kSaveTitle = "Save scene as";
+constexpr std::string_view kErrorTitle = "Something went wrong";
 
 // The name a question uses for the document: its file's name, or "the new scene".
 std::string sceneName(const Document& document) {
@@ -35,14 +40,8 @@ std::string sceneName(const Document& document) {
     return std::string(slash == std::string_view::npos ? path : path.substr(slash + 1));
 }
 
-// Opens the modal `title` this frame if it is not open, and begins it; false while it is not shown.
-bool beginModal(const char* title) {
-    if (!ImGui::IsPopupOpen(title)) {
-        ImGui::OpenPopup(title);
-    }
-    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, {0.5F, 0.5F});
-    return ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_AlwaysAutoResize);
-}
+// A layer over everything else of the window, menus included.
+constexpr i16 kDialogLayer = 200;
 
 } // namespace
 
@@ -189,143 +188,264 @@ void FilePrompts::report(std::string_view action, std::string_view message) {
     m_asking = Asking::Error;
 }
 
-void FilePrompts::draw(EditorContext& context) {
-    if (context.app != nullptr) {
-        m_app = context.app;
+void FilePrompts::build(EditorContext& context, ecs::Entity root) {
+    static_cast<void>(root); // the dialog is centered in the whole window, over the panels
+    UiBuilder& ui = context.ui;
+    scene::Scene& window = ui.scene();
+    const f32 padding = 12.0F;
+    m_dialog =
+        ui.column({}, Vec2{0.0F}, styles::kDialog, 0.0F, 8.0F, Vec4{padding, padding, padding, padding});
+    scene::UiRect& rect = window.world().get<scene::UiRect>(m_dialog);
+    rect = scene::UiRect::anchored({0.5F, 0.5F}, {0.0F, 0.0F}, {480.0F, 0.0F});
+    rect.layer = kDialogLayer;
+    rect.visible = false;
+    rect.blocksInput = true;
+    window.world().get<scene::UiContainer>(m_dialog).fitHeight = true;
+    window.add<scene::UiModal>(m_dialog);
+    ecs::World& world = window.world();
+    m_clickCursor = world.resource<ecs::Events<scene::UiClicked>>().latest();
+    m_dismissCursor = world.resource<ecs::Events<scene::UiModalDismissed>>().latest();
+    m_submitCursor = world.resource<ecs::Events<scene::UiTextSubmitted>>().latest();
+}
+
+ecs::Entity FilePrompts::dialogButton(usize index) const noexcept {
+    return index < m_buttons.size() ? m_buttons[index] : ecs::Entity{};
+}
+
+void FilePrompts::show(EditorContext& context) {
+    UiBuilder& ui = context.ui;
+    scene::Scene& window = ui.scene();
+    ecs::World& world = window.world();
+    const EditorMetrics& metrics = ui.metrics();
+    if (!m_body.isNull()) {
+        world.destroy(m_body); // its rows go with it, in the transform system
     }
-    if (const Result<bool> saved = m_files.autosave(static_cast<f64>(ImGui::GetIO().DeltaTime)); !saved) {
-        TESERRA_LOG_WARN(LogCategory::App, "The editor could not autosave the scene: {}", saved.error());
+    m_body = {};
+    m_buttons.clear();
+    m_fileRows.clear();
+    m_nameField = {};
+    m_shown = m_asking;
+    m_shownDirectory = m_browser->directory();
+    world.get<scene::UiRect>(m_dialog).visible = m_asking != Asking::Nothing;
+    if (m_asking == Asking::Nothing) {
+        return;
     }
+    m_body = ui.column(m_dialog, Vec2{0.0F}, styles::kDialog, 0.0F, 8.0F);
+    world.get<scene::UiContainer>(m_body).fitHeight = true;
+    const auto line = [&](std::string text, std::string_view style) {
+        static_cast<void>(ui.text(m_body, std::move(text), style, {0.0F, metrics.rowHeight}));
+    };
+    std::vector<std::pair<std::string, std::string_view>> buttons;
     switch (m_asking) {
         case Asking::Nothing:
             return;
         case Asking::Unsaved:
-            drawUnsaved(context);
+            line(std::string(kUnsavedTitle), styles::kText);
+            line(std::format("Save the changes to {}?", sceneName(context.document)), styles::kText);
+            line("Without saving, they are lost.", styles::kTextMuted);
+            buttons = {{"Save", styles::kButtonPrimary},
+                       {"Don't save", styles::kButton},
+                       {"Cancel", styles::kButton}};
+            break;
+        case Asking::Recover:
+            line(std::string(kRecoverTitle), styles::kText);
+            line(std::format("Unsaved work on {} was kept from the last session.",
+                             m_thenPath.empty() ? std::string("a new scene") : m_thenPath),
+                 styles::kText);
+            buttons = {{"Recover it", styles::kButtonPrimary},
+                       {m_thenPath.empty() ? "Throw it away" : "Open the saved file", styles::kButton}};
+            break;
+        case Asking::OpenDialog:
+        case Asking::SaveDialog: {
+            const bool saving = m_asking == Asking::SaveDialog;
+            line(std::string(saving ? kSaveTitle : kOpenTitle), styles::kText);
+            const ecs::Entity where = ui.row(m_body, {0.0F, metrics.rowHeight}, styles::kDialog, 0.0F, 6.0F);
+            m_buttons.push_back(ui.button(where, "Up", styles::kButton, {48.0F, 0.0F}));
+            const ecs::Entity path = ui.text(where, m_browser->directory(), styles::kTextMuted);
+            window.add<scene::UiLayoutItem>(path, scene::UiLayoutItem{.grow = 1.0F});
+            // The folders, then the scene files: twelve rows show, the rest scroll.
+            const ecs::Entity files = ui.scrolling(m_body, styles::kPanel, 0.0F);
+            world.get<scene::UiRect>(files).size.y = 12.0F * metrics.rowHeight;
+            for (const std::string& folder : m_browser->folders()) {
+                m_fileRows.push_back(ui.button(files, folder + "/", styles::kRow, {0.0F, metrics.rowHeight}));
+            }
+            for (const std::string& scene : m_browser->scenes()) {
+                const ecs::Entity row = ui.button(files, scene, styles::kRow, {0.0F, metrics.rowHeight});
+                window.add<scene::UiToggle>(row, scene::UiToggle{.on = scene == m_browser->name()});
+                m_fileRows.push_back(row);
+            }
+            const ecs::Entity name = ui.row(m_body, {0.0F, metrics.rowHeight}, styles::kDialog);
+            m_nameField = ui.textField(name, m_browser->name(), "File name");
+            buttons = {{saving ? "Save" : "Open", styles::kButtonPrimary}, {"Cancel", styles::kButton}};
+            break;
+        }
+        case Asking::Error:
+            line(std::string(kErrorTitle), styles::kText);
+            const ecs::Entity message =
+                ui.text(m_body, m_error, styles::kTextError, {0.0F, 2.0F * metrics.rowHeight});
+            world.get<scene::Text>(message).wrapWidth = 456.0F;
+            buttons = {{"OK", styles::kButtonPrimary}};
+            break;
+    }
+    const ecs::Entity row = ui.row(m_body, {0.0F, metrics.rowHeight + 4.0F}, styles::kDialog, 0.0F, 6.0F);
+    static_cast<void>(ui.box(row, Vec2{0.0F}, styles::kDialog, 1.0F)); // the buttons at the right
+    for (const auto& [label, style] : buttons) {
+        m_buttons.push_back(ui.button(row, label, style, {112.0F, 0.0F}));
+    }
+    world.get<scene::UiModal>(m_dialog).firstFocus = m_buttons.back();
+}
+
+void FilePrompts::press(usize index) {
+    const bool dialog = m_asking == Asking::OpenDialog || m_asking == Asking::SaveDialog;
+    // A file dialog's first button goes up a folder; its others are Open or Save, then Cancel.
+    if (dialog && index == 0) {
+        m_browser->up();
+        return;
+    }
+    const usize choice = dialog ? index - 1 : index;
+    switch (m_asking) {
+        case Asking::Nothing:
+            return;
+        case Asking::Unsaved:
+            answer(choice == 0 ? Answer::Save : choice == 1 ? Answer::DontSave : Answer::Cancel);
             return;
         case Asking::Recover:
-            drawRecover();
+            m_asking = Asking::Nothing;
+            if (choice == 0) {
+                finishOpen(m_thenPath, true);
+            } else if (m_thenPath.empty()) {
+                m_files.discardRecovery({});
+            } else {
+                finishOpen(m_thenPath, false);
+            }
             return;
         case Asking::OpenDialog:
         case Asking::SaveDialog:
-            drawDialog(context);
+            if (choice == 0) {
+                if (m_browser->usable()) {
+                    finishDialog(m_browser->picked());
+                }
+            } else {
+                cancel();
+            }
             return;
         case Asking::Error:
-            drawError();
+            m_asking = Asking::Nothing;
             return;
     }
 }
 
-void FilePrompts::drawUnsaved(EditorContext& context) {
-    if (!beginModal(kUnsavedTitle)) {
-        return;
-    }
-    const std::string question = std::format("Save the changes to {}?", sceneName(context.document));
-    ImGui::TextUnformatted(question.c_str());
-    ImGui::TextDisabled("Without saving, they are lost.");
-    std::optional<Answer> chosen;
-    if (ImGui::Button("Save")) {
-        chosen = Answer::Save;
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Don't save")) {
-        chosen = Answer::DontSave;
-    }
-    ImGui::SameLine();
-    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-        chosen = Answer::Cancel;
-    }
-    if (chosen) {
-        ImGui::CloseCurrentPopup();
-    }
-    ImGui::EndPopup();
-    if (chosen) {
-        answer(*chosen);
+void FilePrompts::cancel() {
+    switch (m_asking) {
+        case Asking::Unsaved:
+            answer(Answer::Cancel);
+            return;
+        case Asking::OpenDialog:
+        case Asking::SaveDialog:
+            m_asking = Asking::Nothing;
+            m_saveThen = false;
+            m_then = Then::Nothing;
+            return;
+        case Asking::Nothing:
+        case Asking::Recover: // the work is kept until it is answered
+            return;
+        case Asking::Error:
+            m_asking = Asking::Nothing;
+            return;
     }
 }
 
-void FilePrompts::drawRecover() {
-    if (!beginModal(kRecoverTitle)) {
-        return;
-    }
-    const std::string where = m_thenPath.empty() ? std::string("a new scene") : m_thenPath;
-    const std::string text = std::format("Unsaved work on {} was kept from the last session.", where);
-    ImGui::TextUnformatted(text.c_str());
-    std::optional<bool> recover;
-    if (ImGui::Button("Recover it")) {
-        recover = true;
-    }
-    ImGui::SameLine();
-    if (ImGui::Button(m_thenPath.empty() ? "Throw it away" : "Open the saved file")) {
-        recover = false;
-    }
-    if (recover) {
-        ImGui::CloseCurrentPopup();
-    }
-    ImGui::EndPopup();
-    if (!recover) {
-        return;
-    }
-    m_asking = Asking::Nothing;
-    if (*recover) {
-        finishOpen(m_thenPath, true);
-    } else if (m_thenPath.empty()) {
-        m_files.discardRecovery({});
-    } else {
-        finishOpen(m_thenPath, false);
-    }
-}
-
-void FilePrompts::drawDialog(EditorContext& context) {
+void FilePrompts::finishDialog(const std::string& picked) {
     const bool saving = m_asking == Asking::SaveDialog;
-    ImGui::SetNextWindowSize({ImGui::GetFontSize() * 36.0F, 0.0F}, ImGuiCond_Appearing);
-    if (!beginModal(saving ? kSaveTitle : kOpenTitle)) {
-        return;
-    }
-    const std::optional<std::string> picked = m_browser->draw();
-    if (picked) {
-        ImGui::CloseCurrentPopup();
-    }
-    ImGui::EndPopup();
-    if (!picked) {
-        return;
-    }
     m_asking = Asking::Nothing;
     const bool thenProceed = std::exchange(m_saveThen, false);
-    if (picked->empty()) {
-        m_then = Then::Nothing; // cancelled
-        return;
-    }
     if (!saving) {
-        m_thenPath = *picked;
+        m_thenPath = picked;
         m_then = Then::OpenPath;
         proceed();
         return;
     }
-    if (const Result<void> saved = m_files.saveAs(*picked); !saved) {
+    if (const Result<void> saved = m_files.saveAs(picked); !saved) {
         m_then = Then::Nothing;
         report("save", std::format("{}", saved.error()));
         return;
     }
-    static_cast<void>(context);
     if (thenProceed) {
         proceed();
     }
 }
 
-void FilePrompts::drawError() {
-    if (!beginModal(kErrorTitle)) {
-        return;
+void FilePrompts::update(EditorContext& context) {
+    if (context.app != nullptr) {
+        m_app = context.app;
     }
-    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 32.0F);
-    ImGui::TextUnformatted(m_error.c_str());
-    ImGui::PopTextWrapPos();
-    const bool close = ImGui::Button("OK") || ImGui::IsKeyPressed(ImGuiKey_Escape);
-    if (close) {
-        ImGui::CloseCurrentPopup();
+    ecs::World& world = context.ui.scene().world();
+    const f32 seconds = world.resource<scene::Time>().unscaledDeltaSeconds();
+    if (const Result<bool> saved = m_files.autosave(static_cast<f64>(seconds)); !saved) {
+        TESERRA_LOG_WARN(LogCategory::App, "The editor could not autosave the scene: {}", saved.error());
     }
-    ImGui::EndPopup();
-    if (close) {
-        m_asking = Asking::Nothing;
+    // What the user did with the modal that shows: its buttons, a file's row, Enter in the name, Escape.
+    if (m_asking == m_shown && m_asking != Asking::Nothing) {
+        std::optional<usize> pressed;
+        world.resource<ecs::Events<scene::UiClicked>>().read(
+            m_clickCursor, [&](const scene::UiClicked& click) {
+                if (const auto button = std::ranges::find(m_buttons, click.entity);
+                    button != m_buttons.end()) {
+                    pressed = static_cast<usize>(button - m_buttons.begin());
+                }
+                const auto row = std::ranges::find(m_fileRows, click.entity);
+                if (row == m_fileRows.end()) {
+                    return;
+                }
+                const auto index = static_cast<usize>(row - m_fileRows.begin());
+                const std::vector<std::string>& folders = m_browser->folders();
+                if (index < folders.size()) {
+                    m_browser->enter(folders[index]);
+                } else if (index - folders.size() < m_browser->scenes().size()) {
+                    const std::string& scene = m_browser->scenes()[index - folders.size()];
+                    // A second click on the file picked opens it, or saves over it.
+                    if (m_browser->name() == scene) {
+                        finishDialog(m_browser->picked());
+                    } else {
+                        m_browser->name() = scene;
+                        world.get<scene::UiTextInput>(m_nameField).text = scene;
+                    }
+                }
+            });
+        if (!m_nameField.isNull() && world.isAlive(m_nameField)) {
+            m_browser->name() = world.get<scene::UiTextInput>(m_nameField).text;
+            world.resource<ecs::Events<scene::UiTextSubmitted>>().read(
+                m_submitCursor, [&](const scene::UiTextSubmitted& done) {
+                    if (done.entity == m_nameField && m_browser->usable()) {
+                        finishDialog(m_browser->picked());
+                    }
+                });
+        }
+        bool dismissed = false;
+        world.resource<ecs::Events<scene::UiModalDismissed>>().read(
+            m_dismissCursor,
+            [&](const scene::UiModalDismissed& event) { dismissed = dismissed || event.entity == m_dialog; });
+        if (pressed) {
+            press(*pressed);
+        } else if (dismissed) {
+            cancel();
+        }
+        // A dialog file's buttons show what can be done: Open needs a scene file, Save a name.
+        if (m_asking == m_shown && (m_asking == Asking::OpenDialog || m_asking == Asking::SaveDialog) &&
+            m_buttons.size() > 1) {
+            world.get<scene::UiButton>(m_buttons[1]).disabled = !m_browser->usable();
+        }
+    } else {
+        m_clickCursor = world.resource<ecs::Events<scene::UiClicked>>().latest();
+        m_dismissCursor = world.resource<ecs::Events<scene::UiModalDismissed>>().latest();
+        m_submitCursor = world.resource<ecs::Events<scene::UiTextSubmitted>>().latest();
+    }
+    // A modal that a cancel closed while a question is open shows again: the question waits for its answer.
+    if (m_asking != Asking::Nothing) {
+        world.get<scene::UiRect>(m_dialog).visible = true;
+    }
+    if (m_asking != m_shown || m_browser->directory() != m_shownDirectory) {
+        show(context);
     }
 }
 
@@ -334,27 +454,27 @@ void addFileActions(EditorWindow& window, FilePrompts& prompts) {
     actions.add({.id = "file.new",
                  .label = "New scene",
                  .icon = Icon::NewFile,
-                 .shortcut = {.key = ImGuiKey_N, .ctrl = true},
+                 .shortcut = {.key = platform::Key::N, .ctrl = true},
                  .run = [&prompts] { prompts.newScene(); }});
     actions.add({.id = "file.open",
                  .label = "Open...",
                  .icon = Icon::Open,
-                 .shortcut = {.key = ImGuiKey_O, .ctrl = true},
+                 .shortcut = {.key = platform::Key::O, .ctrl = true},
                  .run = [&prompts] { prompts.openScene(); }});
     actions.add({.id = "file.save",
                  .label = "Save",
                  .icon = Icon::Save,
-                 .shortcut = {.key = ImGuiKey_S, .ctrl = true},
+                 .shortcut = {.key = platform::Key::S, .ctrl = true},
                  .run = [&prompts] { prompts.save(); }});
     actions.add({.id = "file.saveAs",
                  .label = "Save as...",
                  .icon = Icon::Save,
-                 .shortcut = {.key = ImGuiKey_S, .ctrl = true, .shift = true},
+                 .shortcut = {.key = platform::Key::S, .ctrl = true, .shift = true},
                  .run = [&prompts] { prompts.saveAs(); }});
     actions.add({.id = "file.quit",
                  .label = "Quit",
                  .icon = Icon::None,
-                 .shortcut = {.key = ImGuiKey_Q, .ctrl = true},
+                 .shortcut = {.key = platform::Key::Q, .ctrl = true},
                  .run = [&prompts] { prompts.quit(); },
                  .enabled = [&prompts] { return prompts.canQuit(); }});
     window.menus().insert(window.menus().begin(), Menu{.title = "File",

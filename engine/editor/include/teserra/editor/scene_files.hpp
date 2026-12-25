@@ -2,7 +2,7 @@
 
 // The files of a document (docs/architecture/editor.md#files, #1022): opening a scene file, saving it and
 // saving it under another name, and an autosave that keeps the unsaved work of the last minute next to the
-// file, so a crash or a power cut loses at most that. No ImGui: the window's prompts (file_prompts.hpp) ask
+// file, so a crash or a power cut loses at most that. No UI: the window's prompts (file_prompts.hpp) ask
 // the questions and call this.
 //
 //   editor::SceneFiles files(document, platform.fileSystem(), {.untitledPath = userData +

@@ -2,7 +2,7 @@
 
 // An editor document: one scene being edited, its file, what is selected and the history of its edits
 // ([ADR-0050](docs/adr/0050-editor-documents-and-undo.md), docs/architecture/editor.md, #1021). Headless: no
-// window, no GPU and no ImGui, so the editor's window draws it and turns clicks into edits, and tests run it
+// window, no GPU and no UI, so the editor's window draws it and turns clicks into edits, and tests run it
 // without either.
 //
 //   scene::Scene& edited = app.scenes().create("Edited");  // a scene the App draws, or any other

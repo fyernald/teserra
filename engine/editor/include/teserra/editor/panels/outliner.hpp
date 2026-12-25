@@ -1,17 +1,23 @@
 #pragma once
 
-// The outliner (docs/architecture/editor.md#outliner, #1022): the entities of the scene as a tree, with their
-// names and kinds, a search, selection, and parents changed by dragging a row onto another. The rows come
-// from outlinerRows(), which needs no ImGui, so what the tree shows is tested without a window.
+// The outliner (docs/architecture/editor.md#outliner, #1022): the entities of the scene as a tree (UiTree),
+// with their names and kinds, a search, selection with Ctrl and Shift, parents changed by dragging a row onto
+// another, and a menu on a right click. The rows come from outlinerRows(), which needs no window, so what the
+// tree shows is tested on its own.
 
 #include <teserra/core/types.hpp>
 #include <teserra/ecs/entity.hpp>
+#include <teserra/ecs/events.hpp>
 #include <teserra/editor/panel.hpp>
 
 #include <string>
 #include <string_view>
 #include <unordered_set>
 #include <vector>
+
+namespace teserra::scene {
+class Scene;
+} // namespace teserra::scene
 
 namespace teserra::editor {
 
@@ -21,6 +27,8 @@ struct OutlinerRow {
     ecs::Entity entity{};
     /// Its stable id.
     u64 id = 0;
+    /// The stable id of its parent; 0 for an entity at the top of the scene.
+    u64 parent = 0;
     /// Its name, or "Entity" and its id for one without a Name.
     std::string name;
     /// What kind of entity it is, as the second column shows it: "Camera", "Sprite", "Tilemap".
@@ -50,13 +58,49 @@ class OutlinerPanel final : public Panel {
 public:
     [[nodiscard]] std::string_view title() const noexcept override { return "Outliner"; }
     [[nodiscard]] DockArea area() const noexcept override { return DockArea::LeftTop; }
-    void draw(EditorContext& context) override;
+    void build(EditorContext& context, ecs::Entity root) override;
+    void update(EditorContext& context) override;
+
+    /// The tree of rows, a UiTree.
+    [[nodiscard]] ecs::Entity tree() const noexcept { return m_tree; }
+    /// The search field.
+    [[nodiscard]] ecs::Entity searchField() const noexcept { return m_search; }
+    /// The menu a right click on a row opens.
+    [[nodiscard]] ecs::Entity rowMenu() const noexcept { return m_menu; }
+    /// The row of the entity `id`, or null when it is not shown.
+    [[nodiscard]] ecs::Entity rowEntity(u64 id) const noexcept;
+    /// The arrow that opens and closes the row of the entity `id`, or null when it is not shown.
+    [[nodiscard]] ecs::Entity rowArrow(u64 id) const noexcept;
+    /// Item `index` of a row's menu: Create child, Duplicate, Delete; null past the last one.
+    [[nodiscard]] ecs::Entity menuItem(usize index) const noexcept {
+        return index < m_menuItems.size() ? m_menuItems[index] : ecs::Entity{};
+    }
 
 private:
-    std::string m_search;
+    struct Row {
+        u64 id = 0;
+        u64 parent = 0;
+        ecs::Entity entity{};
+        ecs::Entity arrow{};
+    };
+
+    // Makes the rows again from the document and the search.
+    void rebuild(EditorContext& context);
+
+    scene::Scene* m_window = nullptr;
+    ecs::Entity m_search{};
+    ecs::Entity m_add{};
+    ecs::Entity m_tree{};
+    ecs::Entity m_menu{};
+    std::vector<ecs::Entity> m_menuItems;
+    std::vector<Row> m_rows;
     std::unordered_set<u64> m_collapsed;
-    u64 m_renaming = 0;
-    std::string m_rename;
+    u64 m_shownRevision = ~0ULL;
+    std::string m_shownSearch;
+    ecs::EventCursor m_selectedCursor;
+    ecs::EventCursor m_droppedCursor;
+    ecs::EventCursor m_chosenCursor;
+    ecs::EventCursor m_clickCursor;
 };
 
 } // namespace teserra::editor

@@ -1,6 +1,5 @@
 #include <teserra/editor/editor_window.hpp>
 
-#include <teserra/assets/mount_table.hpp>
 #include <teserra/core/assert.hpp>
 #include <teserra/editor/document.hpp>
 #include <teserra/editor/edits.hpp>
@@ -8,12 +7,17 @@
 #include <teserra/editor/panels/inspector.hpp>
 #include <teserra/editor/panels/outliner.hpp>
 #include <teserra/editor/panels/viewport.hpp>
-
-#include <imgui.h>
-#include <imgui_internal.h>
+#include <teserra/engine/app.hpp>
+#include <teserra/platform/input.hpp>
+#include <teserra/platform/window.hpp>
+#include <teserra/scene/scene.hpp>
+#include <teserra/scene/text.hpp>
+#include <teserra/scene/ui.hpp>
+#include <teserra/scene/ui_dock.hpp>
+#include <teserra/scene/ui_theme.hpp>
+#include <teserra/scene/ui_widgets.hpp>
 
 #include <algorithm>
-#include <cstring>
 #include <format>
 #include <string>
 #include <utility>
@@ -22,31 +26,42 @@ namespace teserra::editor {
 
 namespace {
 
-ImVec4 imgui(Color color) noexcept {
-    return {color.r, color.g, color.b, color.a};
-}
-
 // The file name of `path`: what follows its last '/'.
 std::string_view fileName(std::string_view path) noexcept {
     const usize slash = path.find_last_of('/');
     return slash == std::string_view::npos ? path : path.substr(slash + 1);
 }
 
-// The flags of the bars around the dock space: fixed, without a title, never in front of a panel.
-constexpr ImGuiWindowFlags kBarFlags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings |
-                                       ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
-                                       ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDocking;
+// The id of the Window menu's action that shows the panel `title`.
+std::string showPanelAction(std::string_view title) {
+    return std::format("window.show.{}", title);
+}
+
+// A layer over the panels and their tabs, for the lists the menus open.
+constexpr i16 kMenuLayer = 100;
+
+// A container that takes the width of its children: a title of the menu bar, a button of a toolbar.
+void fitWidth(scene::Scene& window, ecs::Entity entity, f32 sidePadding) {
+    scene::UiContainer& container = window.world().get<scene::UiContainer>(entity);
+    container.fitWidth = true;
+    container.padding = Vec4{sidePadding, 0.0F, sidePadding, 0.0F};
+}
 
 } // namespace
 
-EditorWindow::EditorWindow(Theme theme)
-    : m_theme(std::move(theme)) {
-}
+EditorWindow::EditorWindow() = default;
+EditorWindow::~EditorWindow() = default;
 
 void EditorWindow::addPanel(std::unique_ptr<Panel> panel) {
     TESERRA_ASSERT(panel != nullptr && findPanel(panel->title()) == nullptr,
                    "The editor has a panel '{}' already", panel != nullptr ? panel->title() : "");
+    TESERRA_ASSERT(!isBuilt(), "Panels are added before the window is built");
     m_panels.push_back(std::move(panel));
+}
+
+void EditorWindow::addOverlay(WindowPart& part) {
+    TESERRA_ASSERT(!isBuilt(), "Overlays are added before the window is built");
+    m_overlays.push_back(&part);
 }
 
 Panel* EditorWindow::findPanel(std::string_view title) noexcept {
@@ -55,270 +70,411 @@ Panel* EditorWindow::findPanel(std::string_view title) noexcept {
     return found != m_panels.end() ? found->get() : nullptr;
 }
 
-Result<void> EditorWindow::prepare(const assets::MountTable* mounts) {
-    ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
-    if (mounts == nullptr || m_theme.font.empty()) {
-        return {};
-    }
-    TESERRA_TRY_ASSIGN(const std::vector<std::byte> bytes, mounts->readFile(m_theme.font));
-    // The atlas keeps the font's bytes and frees them with ImGui's allocator.
-    void* owned = IM_ALLOC(bytes.size());
-    std::memcpy(owned, bytes.data(), bytes.size());
-    ImFontConfig config;
-    config.FontDataOwnedByAtlas = true;
-    ImFont* font = ImGui::GetIO().Fonts->AddFontFromMemoryTTF(owned, static_cast<int>(bytes.size()),
-                                                              m_theme.metrics.fontSize, &config);
-    if (font == nullptr) {
-        return fail(ErrorCode::InvalidData, Module::Editor, "'{}' is not a font ImGui can read",
-                    m_theme.font);
-    }
-    ImGui::GetIO().FontDefault = font;
-    return {};
-}
-
-void EditorWindow::setTheme(Theme theme) {
-    m_theme = std::move(theme);
-    m_themeApplied = false;
-}
-
-std::string EditorWindow::saveLayout() const {
-    usize size = 0;
-    const char* text = ImGui::SaveIniSettingsToMemory(&size);
-    return {text, size};
-}
-
-void EditorWindow::loadLayout(std::string_view layout) {
-    ImGui::LoadIniSettingsFromMemory(layout.data(), layout.size());
-    m_layoutBuilt = !layout.empty();
-}
-
 std::string EditorWindow::documentStatus(const Document& document) {
     const std::string_view name =
         document.path().empty() ? std::string_view("Untitled") : fileName(document.path());
     return document.modified() ? std::format("{}, not saved", name) : std::format("{} saved", name);
 }
 
-void EditorWindow::addOverlay(std::function<void(EditorContext&)> draw) {
-    m_overlays.push_back(std::move(draw));
+std::string EditorWindow::clipboardText() const {
+    if (m_app != nullptr && m_app->isInitialized()) {
+        return m_app->window().clipboardText();
+    }
+    return m_clipboard;
 }
 
-void EditorWindow::draw(Document& document, engine::App* app) {
-    ImGuiStyle& style = ImGui::GetStyle();
-    if (!m_themeApplied) {
-        applyTheme(m_theme, style, style.FontScaleDpi);
-        m_themeApplied = true;
+void EditorWindow::setClipboardText(std::string text) {
+    if (m_app != nullptr && m_app->isInitialized()) {
+        m_app->window().setClipboardText(text);
     }
-    EditorContext context{.document = document, .theme = m_theme, .actions = m_actions, .app = app};
-
-    drawMenuBar(context);
-    for (const Toolbar& toolbar : m_toolbars) {
-        drawToolbar(toolbar, context);
-    }
-    drawStatusBar(context);
-
-    ImGuiViewport* viewport = ImGui::GetMainViewport();
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, imgui(m_theme.colors.window));
-    const ImGuiID dockSpace = ImGui::GetID("EditorDockSpace");
-    if (!m_layoutBuilt) {
-        buildDefaultLayout(dockSpace);
-        m_layoutBuilt = true;
-    }
-    ImGui::DockSpaceOverViewport(dockSpace, viewport, ImGuiDockNodeFlags_None);
-    ImGui::PopStyleColor();
-
-    for (const std::unique_ptr<Panel>& panel : m_panels) {
-        if (!panel->isOpen()) {
-            continue;
-        }
-        const std::string title(panel->title());
-        // ImGui::End() goes with every Begin(), also when the window is hidden behind another tab.
-        if (ImGui::Begin(title.c_str(), panel->openFlag(), panel->windowFlags())) {
-            panel->draw(context);
-        }
-        ImGui::End();
-    }
-    for (const std::function<void(EditorContext&)>& overlay : m_overlays) {
-        overlay(context);
-    }
-    m_actions.runShortcuts();
-    // A drag of a value or in the viewport is one edit until the user lets go.
-    if (!ImGui::IsAnyItemActive() && !ImGui::IsAnyMouseDown()) {
-        document.closeGesture();
-    }
+    m_clipboard = std::move(text);
 }
 
-void EditorWindow::buildDefaultLayout(unsigned int dockSpace) {
-    const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    ImGui::DockBuilderRemoveNode(dockSpace);
-    ImGui::DockBuilderAddNode(dockSpace, ImGuiDockNodeFlags_DockSpace);
-    ImGui::DockBuilderSetNodeSize(dockSpace, viewport->WorkSize);
-    // As the first design has it: tall columns left and right, the bottom area under the viewport only.
-    ImGuiID center = dockSpace;
-    ImGuiID leftTop = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, 0.17F, nullptr, &center);
-    const ImGuiID right = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.24F, nullptr, &center);
-    const ImGuiID bottom = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.26F, nullptr, &center);
-    const ImGuiID leftBottom = ImGui::DockBuilderSplitNode(leftTop, ImGuiDir_Down, 0.24F, nullptr, &leftTop);
-    for (const std::unique_ptr<Panel>& panel : m_panels) {
-        ImGuiID node = center;
-        switch (panel->area()) {
-            case DockArea::LeftTop:
-                node = leftTop;
-                break;
-            case DockArea::LeftBottom:
-                node = leftBottom;
-                break;
-            case DockArea::Center:
-                node = center;
-                break;
-            case DockArea::Right:
-                node = right;
-                break;
-            case DockArea::Bottom:
-                node = bottom;
-                break;
-        }
-        ImGui::DockBuilderDockWindow(std::string(panel->title()).c_str(), node);
-    }
-    ImGui::DockBuilderFinish(dockSpace);
-}
+// ---- the layout -----------------------------------------------------------------------------------------
 
-void EditorWindow::drawMenuBar(EditorContext& context) {
-    if (!ImGui::BeginMainMenuBar()) {
-        return;
-    }
-    for (const Menu& menu : m_menus) {
-        if (!ImGui::BeginMenu(menu.title.c_str())) {
-            continue;
-        }
-        for (const std::string& id : menu.items) {
-            const Action* action = m_actions.find(id);
-            if (id.empty() || action == nullptr) {
-                ImGui::Separator();
-                continue;
-            }
-            const std::string keys = shortcutText(action->shortcut);
-            const bool checked = action->checked && action->checked();
-            if (ImGui::MenuItem(action->label.c_str(), keys.empty() ? nullptr : keys.c_str(), checked,
-                                context.actions.canRun(id))) {
-                static_cast<void>(context.actions.run(id));
-            }
-        }
-        ImGui::EndMenu();
-    }
-    if (ImGui::BeginMenu("Window")) {
+scene::DockLayout EditorWindow::defaultLayout() const {
+    const auto titlesIn = [this](DockArea area) {
+        std::vector<std::string> titles;
         for (const std::unique_ptr<Panel>& panel : m_panels) {
-            ImGui::MenuItem(std::string(panel->title()).c_str(), nullptr, panel->openFlag());
-        }
-        if (const Action* reset = m_actions.find("window.resetLayout")) {
-            ImGui::Separator();
-            if (ImGui::MenuItem(reset->label.c_str())) {
-                static_cast<void>(context.actions.run(reset->id));
+            if (panel->area() == area) {
+                titles.emplace_back(panel->title());
             }
         }
-        ImGui::EndMenu();
+        return titles;
+    };
+    // The middle first, then the sides split off it: left, its lower half, right, and below the middle only.
+    std::vector<std::string> center = titlesIn(DockArea::Center);
+    scene::DockLayout layout(center);
+    const scene::DockLayout::NodeId middle = layout.root();
+    const auto beside = [&](DockArea area, scene::DockLayout::NodeId next, scene::DockSide side, f32 share) {
+        std::optional<scene::DockLayout::NodeId> placed;
+        for (const std::string& title : titlesIn(area)) {
+            if (placed) {
+                layout.dockTab(title, *placed);
+            } else if (layout.panels().empty()) {
+                layout.dockTab(title, layout.root());
+                placed = layout.root();
+            } else if (layout.dockBeside(title, next, side, share)) {
+                placed = layout.areaOf(title);
+            }
+        }
+        return placed;
+    };
+    const std::optional<scene::DockLayout::NodeId> left =
+        beside(DockArea::LeftTop, middle, scene::DockSide::Left, 0.2F);
+    beside(DockArea::LeftBottom, left.value_or(middle),
+           left ? scene::DockSide::Bottom : scene::DockSide::Left, left ? 0.4F : 0.2F);
+    beside(DockArea::Right, middle, scene::DockSide::Right, 0.24F);
+    beside(DockArea::Bottom, middle, scene::DockSide::Bottom, 0.28F);
+    // The middle shows its first panel.
+    if (!center.empty()) {
+        layout.activate(center.front());
     }
-    // The name of the scene, in the middle of the bar, as the first design shows it.
-    const std::string status = documentStatus(context.document);
-    const f32 width = ImGui::CalcTextSize(status.c_str()).x;
-    const f32 middle = (ImGui::GetWindowWidth() - width) * 0.5F;
-    if (middle > ImGui::GetCursorPosX()) {
-        ImGui::SetCursorPosX(middle);
-        ImGui::TextDisabled("%s", status.c_str());
-    }
-    ImGui::EndMainMenuBar();
+    return layout;
 }
 
-void EditorWindow::drawButton(const Action& action) {
-    const std::string_view icon = iconText(action.icon);
-    const std::string text =
-        std::format("{}##{}", icon.empty() ? action.label : std::string(icon), action.id);
-    const bool checked = action.checked && action.checked();
-    const bool enabled = m_actions.canRun(action.id);
-    if (checked) {
-        ImGui::PushStyleColor(ImGuiCol_Button, imgui(m_theme.colors.accent));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, imgui(m_theme.colors.accentHovered));
-        ImGui::PushStyleColor(ImGuiCol_Text, imgui(m_theme.colors.window));
+const scene::DockLayout& EditorWindow::layout() const {
+    TESERRA_ASSERT(isBuilt(), "The window is not built");
+    return m_window->world().get<scene::UiDock>(m_dock).layout;
+}
+
+void EditorWindow::resetLayout() {
+    m_pendingLayout = std::make_unique<scene::DockLayout>(defaultLayout());
+}
+
+std::string EditorWindow::saveLayout() const {
+    if (m_pendingLayout != nullptr) {
+        return m_pendingLayout->write();
     }
-    ImGui::BeginDisabled(!enabled);
-    if (ImGui::Button(text.c_str())) {
-        static_cast<void>(m_actions.run(action.id));
+    return isBuilt() ? layout().write() : defaultLayout().write();
+}
+
+bool EditorWindow::loadLayout(std::string_view text) {
+    Result<scene::DockLayout> read = scene::DockLayout::read(text);
+    if (!read) {
+        return false;
     }
-    ImGui::EndDisabled();
-    if (checked) {
-        ImGui::PopStyleColor(3);
+    std::vector<std::string> known;
+    std::string fallback;
+    for (const std::unique_ptr<Panel>& panel : m_panels) {
+        known.emplace_back(panel->title());
+        if (fallback.empty() && panel->area() == DockArea::Center) {
+            fallback = std::string(panel->title());
+        }
     }
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        const std::string keys = shortcutText(action.shortcut);
-        ImGui::SetTooltip("%s", keys.empty() ? action.label.c_str()
-                                             : std::format("{} ({})", action.label, keys).c_str());
+    read->keepOnly(known, fallback);
+    m_pendingLayout = std::make_unique<scene::DockLayout>(std::move(*read));
+    return true;
+}
+
+bool EditorWindow::takeLayoutChanged() noexcept {
+    return std::exchange(m_layoutChanged, false);
+}
+
+// ---- building -------------------------------------------------------------------------------------------
+
+void EditorWindow::build(scene::Scene& window, Document& document, const WindowOptions& options) {
+    TESERRA_ASSERT(!isBuilt(), "The window is built once");
+    m_window = &window;
+    m_ui = std::make_unique<UiBuilder>(window, options.white, options.metrics);
+    // The App gives every scene its theme each frame; the window keeps its own.
+    if (!options.theme.isNull()) {
+        m_window->world().resource<scene::UiThemeSettings>() = {.theme = options.theme, .keep = true};
+    }
+    ecs::World& world = window.world();
+    world.resource<scene::UiSettings>().focusOnPress = true;
+    m_chosenCursor = world.resource<ecs::Events<scene::UiMenuChosen>>().latest();
+    m_clickCursor = world.resource<ecs::Events<scene::UiClicked>>().latest();
+    m_dockCursor = world.resource<ecs::Events<scene::UiDockChanged>>().latest();
+
+    // The Window menu: a panel's item shows its tab, then the layout's reset.
+    Menu windowMenu{.title = "Window", .items = {}};
+    for (const std::unique_ptr<Panel>& panel : m_panels) {
+        const std::string id = showPanelAction(panel->title());
+        const std::string title(panel->title());
+        if (m_actions.find(id) == nullptr) {
+            m_actions.add({.id = id, .label = title, .run = [this, title] {
+                               scene::UiDock& dock = m_window->world().get<scene::UiDock>(m_dock);
+                               if (dock.layout.activate(title)) {
+                                   ++dock.revision;
+                               }
+                           }});
+        }
+        windowMenu.items.push_back(id);
+    }
+    if (m_actions.find("window.resetLayout") != nullptr) {
+        windowMenu.items.emplace_back();
+        windowMenu.items.emplace_back("window.resetLayout");
+    }
+
+    const EditorMetrics& metrics = m_ui->metrics();
+    m_root = m_ui->rect({}, scene::UiRect::filled(), styles::kWindow);
+    window.add<scene::UiContainer>(m_root, scene::UiContainer{.kind = scene::UiLayoutKind::Vertical});
+
+    const ecs::Entity bar = m_ui->row(m_root, {0.0F, metrics.menuBarHeight}, styles::kMenuBar, 0.0F, 2.0F,
+                                      Vec4{4.0F, 0.0F, 4.0F, 0.0F});
+    for (const Menu& menu : m_menus) {
+        buildMenu(bar, menu);
+    }
+    buildMenu(bar, windowMenu);
+    for (const Toolbar& toolbar : m_toolbars) {
+        buildToolbar(m_root, toolbar);
+    }
+
+    m_dock = m_ui->box(m_root, Vec2{0.0F}, styles::kWindow, 1.0F);
+    window.add<scene::UiDock>(
+        m_dock, scene::UiDock{.layout = m_pendingLayout != nullptr ? *m_pendingLayout : defaultLayout(),
+                              .textSize = metrics.fontSize});
+    m_pendingLayout.reset();
+
+    const ecs::Entity status = m_ui->row(m_root, {0.0F, metrics.statusBarHeight}, styles::kStatusBar, 0.0F,
+                                         8.0F, Vec4{8.0F, 0.0F, 8.0F, 0.0F});
+    m_statusLeft = m_ui->text(status, std::string(), styles::kTextMuted);
+    world.add<scene::UiLayoutItem>(m_statusLeft, scene::UiLayoutItem{.grow = 1.0F});
+    m_statusRight = m_ui->text(status, std::string(), styles::kTextMuted, {240.0F, 0.0F});
+
+    const platform::Input noInput;
+    EditorContext context{.document = document, .actions = m_actions, .ui = *m_ui, .input = noInput};
+    for (const std::unique_ptr<Panel>& panel : m_panels) {
+        const ecs::Entity room = m_ui->column({}, Vec2{0.0F}, styles::kPanel);
+        window.world().get<scene::UiRect>(room) = scene::UiRect::filled();
+        window.add<scene::UiDockPanel>(room, scene::UiDockPanel{.id = std::string(panel->title()),
+                                                                .title = std::string(panel->title())});
+        m_panelRoots.emplace_back(panel->title(), room);
+        panel->build(context, room);
+    }
+    for (WindowPart* overlay : m_overlays) {
+        overlay->build(context, m_root);
     }
 }
 
-void EditorWindow::drawToolbar(const Toolbar& toolbar, EditorContext& context) {
-    static_cast<void>(context);
-    ImGuiViewport* viewport = ImGui::GetMainViewport();
-    const f32 height = m_theme.metrics.toolbarHeight * ImGui::GetStyle().FontScaleDpi;
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, imgui(m_theme.colors.bar));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0F);
-    if (ImGui::BeginViewportSideBar(std::format("##toolbar.{}", toolbar.id).c_str(), viewport, ImGuiDir_Up,
-                                    height, kBarFlags)) {
-        const f32 middle = (height - ImGui::GetFrameHeight()) * 0.5F;
-        ImGui::SetCursorPosY(middle);
-        const auto split = std::ranges::find(toolbar.items, std::string("|"));
-        const auto drawItems = [&](auto first, auto last) {
-            for (auto item = first; item != last; ++item) {
-                if (item != first) {
-                    ImGui::SameLine();
+void EditorWindow::buildMenu(ecs::Entity bar, const Menu& menu) {
+    const EditorMetrics& metrics = m_ui->metrics();
+    scene::Scene& window = *m_window;
+    BuiltMenu built;
+    built.title = m_ui->row(bar, Vec2{0.0F}, styles::kMenuTitle);
+    fitWidth(window, built.title, 10.0F);
+    window.add<scene::UiButton>(built.title);
+    window.add<scene::UiToggle>(built.title);
+    window.add<scene::UiMenu>(built.title, scene::UiMenu{.bar = bar});
+    static_cast<void>(m_ui->text(built.title, menu.title, styles::kText, {0.0F, metrics.menuBarHeight}));
+    window.add<scene::UiTextFit>(window.world().get<scene::Children>(built.title).entities.back());
+
+    // The list: under the title, over everything; placeMenus() moves it under the title.
+    usize rows = 0;
+    usize separators = 0;
+    for (const std::string& item : menu.items) {
+        (item.empty() ? separators : rows) += 1;
+    }
+    const f32 height =
+        (static_cast<f32>(rows) * metrics.rowHeight) + (static_cast<f32>(separators) * 9.0F) + 8.0F;
+    built.list = m_ui->column({}, Vec2{0.0F}, styles::kMenuList, 0.0F, 0.0F, Vec4{4.0F, 4.0F, 4.0F, 4.0F});
+    window.world().get<scene::UiRect>(built.list) = scene::UiRect{.anchorMin = Vec2{0.0F},
+                                                                  .anchorMax = Vec2{0.0F},
+                                                                  .pivot = Vec2{0.0F, 1.0F},
+                                                                  .size = Vec2{metrics.menuWidth, height},
+                                                                  .layer = kMenuLayer,
+                                                                  .visible = false,
+                                                                  .blocksInput = true};
+    window.add<scene::UiMenuList>(built.list, scene::UiMenuList{.menu = built.title});
+    u32 command = 0;
+    for (const std::string& id : menu.items) {
+        if (id.empty()) {
+            // A line between groups of items.
+            const ecs::Entity gap = m_ui->column(built.list, {0.0F, 9.0F}, styles::kMenuList, 0.0F, 0.0F,
+                                                 Vec4{6.0F, 4.0F, 6.0F, 4.0F});
+            static_cast<void>(m_ui->box(gap, {0.0F, 1.0F}, styles::kMenuBar));
+            built.items.push_back({});
+            ++command;
+            continue;
+        }
+        const Action* action = m_actions.find(id);
+        const ecs::Entity entity = m_ui->row(built.list, {0.0F, metrics.rowHeight}, styles::kMenuItem, 0.0F,
+                                             8.0F, Vec4{8.0F, 0.0F, 8.0F, 0.0F});
+        window.add<scene::UiButton>(entity);
+        window.add<scene::UiMenuItem>(entity, scene::UiMenuItem{.menu = built.title, .command = command});
+        const ecs::Entity label = m_ui->text(entity, action != nullptr ? action->label : id, styles::kText);
+        window.add<scene::UiLayoutItem>(label, scene::UiLayoutItem{.grow = 1.0F});
+        static_cast<void>(m_ui->text(entity,
+                                     action != nullptr ? shortcutText(action->shortcut) : std::string(),
+                                     styles::kTextMuted, {90.0F, 0.0F}));
+        built.items.push_back({.action = id, .entity = entity});
+        ++command;
+    }
+    m_builtMenus.push_back(std::move(built));
+}
+
+void EditorWindow::buildToolbar(ecs::Entity root, const Toolbar& toolbar) {
+    const EditorMetrics& metrics = m_ui->metrics();
+    scene::Scene& window = *m_window;
+    const ecs::Entity row = m_ui->row(root, {0.0F, metrics.toolbarHeight}, styles::kToolbar, 0.0F, 2.0F,
+                                      Vec4{6.0F, 4.0F, 6.0F, 4.0F});
+    for (const std::string& id : toolbar.items) {
+        if (id == "|") {
+            static_cast<void>(m_ui->box(row, Vec2{0.0F}, styles::kToolbar, 1.0F));
+            continue;
+        }
+        if (id.empty()) {
+            static_cast<void>(m_ui->box(row, {1.0F, 0.0F}, styles::kMenuBar));
+            continue;
+        }
+        const Action* action = m_actions.find(id);
+        if (action == nullptr) {
+            continue;
+        }
+        const ecs::Entity button = m_ui->row(row, Vec2{0.0F}, styles::kToolButton);
+        fitWidth(window, button, 8.0F);
+        window.add<scene::UiButton>(button);
+        if (action->checked) {
+            window.add<scene::UiToggle>(button);
+        }
+        const std::string_view icon = iconText(action->icon);
+        const ecs::Entity label =
+            m_ui->text(button, std::string(icon.empty() ? std::string_view(action->label) : icon),
+                       styles::kText, {0.0F, metrics.toolbarHeight - 8.0F});
+        window.add<scene::UiTextFit>(label);
+        if (!icon.empty()) {
+            // The label, as a tip, when the button shows an icon.
+            const ecs::Entity tip = m_ui->row({}, {0.0F, metrics.rowHeight}, styles::kMenuList);
+            fitWidth(window, tip, 8.0F);
+            scene::UiRect& rect = window.world().get<scene::UiRect>(tip);
+            rect.layer = kMenuLayer;
+            rect.visible = false;
+            const ecs::Entity words =
+                m_ui->text(tip, action->label, styles::kText, {0.0F, metrics.rowHeight});
+            window.add<scene::UiTextFit>(words);
+            window.add<scene::UiTooltip>(button, scene::UiTooltip{.tip = tip});
+        }
+        m_tools.push_back({.action = id, .entity = button});
+    }
+}
+
+// ---- every frame ----------------------------------------------------------------------------------------
+
+void EditorWindow::update(Document& document, const platform::Input& input, engine::App* app) {
+    TESERRA_ASSERT(isBuilt(), "The window is built before it is updated");
+    m_app = app;
+    ecs::World& world = m_window->world();
+    // One unit of the window's UI is one point of the window, whatever its size: a tool's window shows more
+    // as it grows, where a game's UI grows with it.
+    if (const scene::UiScreen& screen = world.resource<scene::UiScreen>(); screen.windowSize.y > 0) {
+        world.resource<scene::UiSettings>().referenceHeight = static_cast<f32>(screen.windowSize.y);
+    }
+    if (m_pendingLayout != nullptr) {
+        scene::UiDock& dock = world.get<scene::UiDock>(m_dock);
+        dock.layout = std::move(*m_pendingLayout);
+        ++dock.revision;
+        m_pendingLayout.reset();
+    }
+    world.resource<ecs::Events<scene::UiDockChanged>>().read(
+        m_dockCursor, [this](const scene::UiDockChanged&) { m_layoutChanged = true; });
+
+    runChosen();
+    // A text field that has the keyboard takes the keys, shortcuts or not.
+    const ecs::Entity focused = world.resource<scene::UiFocus>().focused;
+    if (focused.isNull() || !world.isAlive(focused) || !world.has<scene::UiTextInput>(focused)) {
+        m_actions.runShortcuts(input);
+    }
+
+    EditorContext context{
+        .document = document, .actions = m_actions, .ui = *m_ui, .input = input, .app = app};
+    for (const std::unique_ptr<Panel>& panel : m_panels) {
+        panel->update(context);
+    }
+    for (WindowPart* overlay : m_overlays) {
+        overlay->update(context);
+    }
+
+    refreshStates();
+    placeMenus();
+    m_ui->setText(m_statusLeft, documentStatus(document));
+    const usize selected = document.selection().size();
+    m_ui->setText(m_statusRight, selected == 0   ? std::string()
+                                 : selected == 1 ? std::string("1 entity selected")
+                                                 : std::format("{} entities selected", selected));
+}
+
+void EditorWindow::runChosen() {
+    ecs::World& world = m_window->world();
+    world.resource<ecs::Events<scene::UiMenuChosen>>().read(
+        m_chosenCursor, [this](const scene::UiMenuChosen& chosen) {
+            for (const BuiltMenu& menu : m_builtMenus) {
+                if (menu.title == chosen.menu && chosen.command < menu.items.size() &&
+                    !menu.items[chosen.command].action.empty()) {
+                    static_cast<void>(m_actions.run(menu.items[chosen.command].action));
                 }
-                const Action* action = m_actions.find(*item);
-                if (item->empty() || action == nullptr) {
-                    ImGui::TextDisabled("|");
-                    continue;
-                }
-                drawButton(*action);
             }
-        };
-        drawItems(toolbar.items.begin(), split);
-        if (split != toolbar.items.end()) {
-            // The rest at the right end: measured from their labels.
-            f32 width = 0.0F;
-            for (auto item = std::next(split); item != toolbar.items.end(); ++item) {
-                const Action* action = m_actions.find(*item);
-                const std::string_view icon =
-                    action != nullptr ? iconText(action->icon) : std::string_view("|");
-                const std::string text =
-                    action != nullptr && icon.empty() ? action->label : std::string(icon);
-                width += ImGui::CalcTextSize(text.c_str()).x + ImGui::GetStyle().FramePadding.x * 2.0F +
-                         ImGui::GetStyle().ItemSpacing.x;
+        });
+    world.resource<ecs::Events<scene::UiClicked>>().read(
+        m_clickCursor, [this](const scene::UiClicked& click) {
+            const auto tool = std::ranges::find(m_tools, click.entity, &Item::entity);
+            if (tool != m_tools.end()) {
+                static_cast<void>(m_actions.run(tool->action));
             }
-            ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - width));
-            ImGui::SetCursorPosY(middle);
-            drawItems(std::next(split), toolbar.items.end());
-        }
-    }
-    ImGui::End();
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor();
+        });
 }
 
-void EditorWindow::drawStatusBar(EditorContext& context) {
-    ImGuiViewport* viewport = ImGui::GetMainViewport();
-    const f32 height = m_theme.metrics.statusBarHeight * ImGui::GetStyle().FontScaleDpi;
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, imgui(m_theme.colors.window));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0F);
-    if (ImGui::BeginViewportSideBar("##statusbar", viewport, ImGuiDir_Down, height, kBarFlags)) {
-        ImGui::SetCursorPosY((height - ImGui::GetTextLineHeight()) * 0.5F);
-        ImGui::TextUnformatted(documentStatus(context.document).c_str());
-        const usize selected = context.document.selection().size();
-        if (selected > 0) {
-            ImGui::SameLine();
-            ImGui::TextDisabled("%s", std::format("{} selected", selected).c_str());
+void EditorWindow::refreshStates() {
+    ecs::World& world = m_window->world();
+    const auto show = [&](const Item& item) {
+        const Action* action = m_actions.find(item.action);
+        if (action == nullptr || item.entity.isNull()) {
+            return;
+        }
+        if (scene::UiButton* button = world.tryGet<scene::UiButton>(item.entity)) {
+            button->disabled = action->enabled && !action->enabled();
+        }
+        if (scene::UiToggle* toggle = world.tryGet<scene::UiToggle>(item.entity);
+            toggle != nullptr && action->checked) {
+            toggle->on = action->checked();
+        }
+    };
+    for (const BuiltMenu& menu : m_builtMenus) {
+        for (const Item& item : menu.items) {
+            show(item);
         }
     }
-    ImGui::End();
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor();
+    for (const Item& item : m_tools) {
+        show(item);
+    }
 }
+
+void EditorWindow::placeMenus() {
+    ecs::World& world = m_window->world();
+    for (const BuiltMenu& menu : m_builtMenus) {
+        const scene::UiResolved* title = world.tryGet<scene::UiResolved>(menu.title);
+        if (title != nullptr) {
+            // Its top left corner at the title's bottom left one; the list hangs down from there.
+            world.get<scene::UiRect>(menu.list).position = title->rect.position;
+        }
+    }
+}
+
+// ---- for tests and tools --------------------------------------------------------------------------------
+
+ecs::Entity EditorWindow::menuTitle(usize index) const noexcept {
+    return index < m_builtMenus.size() ? m_builtMenus[index].title : ecs::Entity{};
+}
+
+ecs::Entity EditorWindow::menuItem(usize menu, std::string_view action) const noexcept {
+    if (menu >= m_builtMenus.size()) {
+        return {};
+    }
+    const auto found = std::ranges::find(m_builtMenus[menu].items, action, &Item::action);
+    return found != m_builtMenus[menu].items.end() ? found->entity : ecs::Entity{};
+}
+
+ecs::Entity EditorWindow::toolButton(std::string_view action) const noexcept {
+    const auto found = std::ranges::find(m_tools, action, &Item::action);
+    return found != m_tools.end() ? found->entity : ecs::Entity{};
+}
+
+ecs::Entity EditorWindow::panelRoot(std::string_view title) const noexcept {
+    const auto found = std::ranges::find(m_panelRoots, title, &std::pair<std::string, ecs::Entity>::first);
+    return found != m_panelRoots.end() ? found->second : ecs::Entity{};
+}
+
+// ---- the standard actions and panels --------------------------------------------------------------------
 
 void addStandardActions(EditorWindow& window, Document& document) {
     Actions& actions = window.actions();
@@ -326,50 +482,50 @@ void addStandardActions(EditorWindow& window, Document& document) {
     actions.add({.id = "edit.undo",
                  .label = "Undo",
                  .icon = Icon::Undo,
-                 .shortcut = {.key = ImGuiKey_Z, .ctrl = true},
+                 .shortcut = {.key = platform::Key::Z, .ctrl = true},
                  .run = [&document] { static_cast<void>(document.undo()); },
                  .enabled = [&document] { return document.canUndo(); }});
     actions.add({.id = "edit.redo",
                  .label = "Redo",
                  .icon = Icon::Redo,
-                 .shortcut = {.key = ImGuiKey_Y, .ctrl = true},
+                 .shortcut = {.key = platform::Key::Y, .ctrl = true},
                  .run = [&document] { static_cast<void>(document.redo()); },
                  .enabled = [&document] { return document.canRedo(); }});
     actions.add({.id = "edit.copy",
                  .label = "Copy",
-                 .shortcut = {.key = ImGuiKey_C, .ctrl = true},
+                 .shortcut = {.key = platform::Key::C, .ctrl = true},
                  .run =
-                     [&document] {
-                         const Result<std::string> text = copyEntities(document, document.selectedEntities());
+                     [&document, &window] {
+                         Result<std::string> text = copyEntities(document, document.selectedEntities());
                          if (text) {
-                             ImGui::SetClipboardText(text->c_str());
+                             window.setClipboardText(std::move(*text));
                          }
                      },
                  .enabled = hasSelection});
     actions.add({.id = "edit.paste",
                  .label = "Paste",
-                 .shortcut = {.key = ImGuiKey_V, .ctrl = true},
-                 .run = [&document] {
-                     const char* text = ImGui::GetClipboardText();
-                     if (text != nullptr) {
+                 .shortcut = {.key = platform::Key::V, .ctrl = true},
+                 .run = [&document, &window] {
+                     const std::string text = window.clipboardText();
+                     if (!text.empty()) {
                          static_cast<void>(pasteEntities(document, text));
                      }
                  }});
     actions.add(
         {.id = "edit.duplicate",
          .label = "Duplicate",
-         .shortcut = {.key = ImGuiKey_D, .ctrl = true},
+         .shortcut = {.key = platform::Key::D, .ctrl = true},
          .run = [&document] { static_cast<void>(duplicateEntities(document, document.selectedEntities())); },
          .enabled = hasSelection});
     actions.add(
         {.id = "edit.delete",
          .label = "Delete",
-         .shortcut = {.key = ImGuiKey_Delete},
+         .shortcut = {.key = platform::Key::Delete},
          .run = [&document] { static_cast<void>(deleteEntities(document, document.selectedEntities())); },
          .enabled = hasSelection});
     actions.add({.id = "edit.selectAll",
                  .label = "Select all",
-                 .shortcut = {.key = ImGuiKey_A, .ctrl = true},
+                 .shortcut = {.key = platform::Key::A, .ctrl = true},
                  .run = [&document] {
                      std::vector<u64> ids;
                      for (const OutlinerRow& row : outlinerRows(document)) {
@@ -380,7 +536,7 @@ void addStandardActions(EditorWindow& window, Document& document) {
     actions.add({.id = "create.entity",
                  .label = "Entity",
                  .icon = Icon::Add,
-                 .shortcut = {.key = ImGuiKey_N, .ctrl = true, .shift = true},
+                 .shortcut = {.key = platform::Key::N, .ctrl = true, .shift = true},
                  .run = [&document] {
                      const std::vector<ecs::Entity> selected = document.selectedEntities();
                      static_cast<void>(createEntity(document, "Entity",

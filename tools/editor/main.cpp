@@ -6,12 +6,11 @@
 #include <teserra/editor/editor_window.hpp>
 #include <teserra/editor/file_prompts.hpp>
 #include <teserra/editor/scene_files.hpp>
+#include <teserra/editor/theme.hpp>
 #include <teserra/engine/app.hpp>
 #include <teserra/platform/file_system.hpp>
-#include <teserra/platform/key.hpp>
 #include <teserra/platform/platform.hpp>
-
-#include <imgui.h>
+#include <teserra/renderer/assets.hpp>
 
 #include <filesystem>
 #include <span>
@@ -25,8 +24,6 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
     engine::AppConfig config{
         .title = "Teserra Editor",
         .windowSize = {1600, 900},
-        // The editor's window is ImGui, so the debug UI is always open, and its key goes to the editor.
-        .debugUi = {.toggleKey = platform::Key::Unknown, .startOpen = true},
         .mounts = {{.scheme = "editor", .directory = "editor"}},
         .args = {.argc = argc, .argv = argv},
     };
@@ -34,7 +31,10 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
     if (!app.isInitialized()) {
         return 1;
     }
-    // While it is edited the scene stands still: its game time does not run (#1026 runs only what shows it).
+    // The editor's window is a scene of its own, drawn with the engine's UI (ADR-0051); the scene being
+    // edited shows in its viewport, standing still: its game time does not run (#1026 runs only what shows
+    // it).
+    scene::Scene& windowScene = app.scenes().create("Editor");
     scene::Scene& edited = app.scenes().create("Edited");
     edited.time().setTimeScale(0.0F);
     editor::Document document(edited, app.sceneSchema(), {.assets = &app.assets()});
@@ -53,7 +53,9 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
     editor::addStandardActions(window, document);
     editor::addFileActions(window, prompts);
     editor::addStandardPanels(window);
-    window.addOverlay([&prompts](editor::EditorContext& context) { prompts.draw(context); });
+    window.addOverlay(prompts);
+    const assets::Asset<renderer::Texture> white = renderer::whiteTexture(app.assets(), app.device());
+    window.build(windowScene, document, {.white = white, .theme = editor::loadEditorTheme(app.assets())});
     // `teserra_editor_app level.tscene` opens the scene, beside the engine's flags; otherwise the work of a
     // scene that never had a file is offered back if the editor stopped before it was saved.
     std::string_view opened;
@@ -67,12 +69,10 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
     } else {
         prompts.offerUntitledRecovery();
     }
-    ImGui::SetCurrentContext(app.debugUi().context());
-    if (const Result<void> prepared = window.prepare(&app.mounts()); !prepared) {
-        TESERRA_LOG_WARN(LogCategory::App, "The editor's font is not loaded: {}", prepared.error());
-    }
 
-    return app.run(edited, {.update = [&](engine::App& running, f32) { window.draw(document, &running); },
-                            .onCloseRequest =
-                                [&prompts](engine::App& running) { return prompts.requestQuit(running); }});
+    return app.run(
+        windowScene,
+        {.update = [&](engine::App& running,
+                       f32) { window.update(document, running.windowInput(), &running); },
+         .onCloseRequest = [&prompts](engine::App& running) { return prompts.requestQuit(running); }});
 }

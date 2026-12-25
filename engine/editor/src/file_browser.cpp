@@ -1,8 +1,5 @@
 #include "file_browser.hpp"
 
-#include "widgets.hpp"
-#include <imgui.h>
-
 #include <algorithm>
 #include <filesystem>
 #include <system_error>
@@ -68,58 +65,21 @@ std::string FileBrowser::picked() const {
     return utf8(fromUtf8(m_directory) / fromUtf8(name));
 }
 
-std::optional<std::string> FileBrowser::draw() {
-    std::optional<std::string> result;
-    if (ImGui::Button("Up")) {
-        const std::filesystem::path parent = fromUtf8(m_directory).parent_path();
-        if (!parent.empty()) {
-            m_directory = utf8(parent);
-            list();
-        }
-    }
-    ImGui::SameLine();
-    ImGui::TextUnformatted(m_directory.c_str());
+void FileBrowser::enter(const std::string& folder) {
+    m_directory = utf8(fromUtf8(m_directory) / fromUtf8(folder));
+    list();
+}
 
-    const f32 rows = ImGui::GetTextLineHeightWithSpacing() * 12.0F;
-    if (ImGui::BeginChild("##files", {ImGui::GetContentRegionAvail().x, rows}, ImGuiChildFlags_Borders)) {
-        std::optional<std::string> into;
-        for (const std::string& folder : m_folders) {
-            const std::string label = folder + "/";
-            if (ImGui::Selectable(label.c_str(), false, ImGuiSelectableFlags_AllowDoubleClick) &&
-                ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-                into = folder;
-            }
-        }
-        for (const std::string& scene : m_scenes) {
-            if (ImGui::Selectable(scene.c_str(), scene == m_name, ImGuiSelectableFlags_AllowDoubleClick)) {
-                m_name = scene;
-                if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-                    result = picked();
-                }
-            }
-        }
-        if (into) {
-            m_directory = utf8(fromUtf8(m_directory) / fromUtf8(*into));
-            list();
-        }
+void FileBrowser::up() {
+    const std::filesystem::path parent = fromUtf8(m_directory).parent_path();
+    if (!parent.empty() && parent != fromUtf8(m_directory)) {
+        m_directory = utf8(parent);
+        list();
     }
-    ImGui::EndChild();
+}
 
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-    const bool entered =
-        detail::inputText("##name", m_name, "File name", ImGuiInputTextFlags_EnterReturnsTrue);
-    const bool exists = std::ranges::find(m_scenes, m_name) != m_scenes.end();
-    const bool usable = m_save ? !m_name.empty() : exists;
-    ImGui::BeginDisabled(!usable);
-    if (ImGui::Button(m_save ? "Save" : "Open") || (entered && usable)) {
-        result = picked();
-    }
-    ImGui::EndDisabled();
-    ImGui::SameLine();
-    if (ImGui::Button("Cancel")) {
-        result = std::string{};
-    }
-    return result;
+bool FileBrowser::usable() const {
+    return m_save ? !m_name.empty() : std::ranges::find(m_scenes, m_name) != m_scenes.end();
 }
 
 } // namespace teserra::editor::detail

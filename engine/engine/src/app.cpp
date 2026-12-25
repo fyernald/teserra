@@ -1270,7 +1270,8 @@ void App::prepareScene(scene::Scene& scene, const SceneFrame& frame) {
                               ? m_config.services.handheldUiScale
                               : 1.0F;
     }
-    if (scene::UiThemeSettings* theme = world.tryResource<scene::UiThemeSettings>()) {
+    if (scene::UiThemeSettings* theme = world.tryResource<scene::UiThemeSettings>();
+        theme != nullptr && !theme->keep) {
         theme->theme = m_uiTheme;
     }
     if (scene::SceneFade* fade = world.tryResource<scene::SceneFade>()) {

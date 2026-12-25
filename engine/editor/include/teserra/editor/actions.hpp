@@ -6,19 +6,24 @@
 
 #include <teserra/core/types.hpp>
 #include <teserra/editor/theme.hpp>
+#include <teserra/platform/key.hpp>
 
 #include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+namespace teserra::platform {
+class Input;
+} // namespace teserra::platform
+
 namespace teserra::editor {
 
-/// A key with the modifiers held, as a shortcut. The key is an ImGuiKey; 0 is none.
+/// A key with the modifiers held, as a shortcut.
 struct Shortcut {
-    /// The ImGuiKey, such as ImGuiKey_S; 0 for an action without a shortcut.
-    int key = 0;
-    /// Ctrl (Cmd on macOS, as ImGui maps it).
+    /// The key, such as platform::Key::S; Unknown for an action without a shortcut.
+    platform::Key key = platform::Key::Unknown;
+    /// Ctrl, either one (or the Super key, Cmd on macOS).
     bool ctrl = false;
     /// Shift.
     bool shift = false;
@@ -58,8 +63,9 @@ public:
     /// Every action, in the order they were added.
     [[nodiscard]] const std::vector<Action>& all() const noexcept { return m_actions; }
 
-    /// Runs the actions whose shortcut was pressed this ImGui frame. Call it once a frame, inside a frame.
-    void runShortcuts() const;
+    /// Runs the actions whose shortcut went down in `input` this frame, with exactly its modifiers held. Call
+    /// it once a frame, and not while a text field has the keyboard, whose keys are its own.
+    void runShortcuts(const platform::Input& input) const;
 
 private:
     std::vector<Action> m_actions;

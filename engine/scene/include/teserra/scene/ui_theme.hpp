@@ -250,11 +250,13 @@ struct UiStyleApplied {
     u64 themeKey = 0;
 };
 
-/// The theme of a scene, a resource of every scene. The App sets it in every scene from App::uiTheme(); a
-/// scene that wants another look sets its own after that each frame. A null theme styles nothing.
+/// The theme of a scene, a resource of every scene. The App sets it in every scene from App::uiTheme(), but
+/// for a scene that keeps a look of its own, as an editor's window does. A null theme styles nothing.
 struct UiThemeSettings {
     /// The theme; a theme that is not ready styles nothing until it is.
     assets::Asset<UiTheme> theme{};
+    /// Whether the scene keeps `theme`: the App leaves it as the scene set it.
+    bool keep = false;
 };
 
 /// The name of uiThemeSystem() in a scene's schedule.

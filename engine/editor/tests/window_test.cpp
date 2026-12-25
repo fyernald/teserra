@@ -1,23 +1,24 @@
-// The editor's window (#1022), drawn in an ImGui context without a window or a GPU: the actions that menus
-// and toolbars run, the theme in ImGui's style, the default layout that docks every panel where the design
-// has it, and the camera of the viewport.
+// The editor's window (#1022), on the engine's own UI in a scene without a window or a GPU, used as a person
+// uses it: the menus and toolbars that run actions, the shortcuts, the docked panels where the design has
+// them, the questions about unsaved work, and the camera of the viewport.
 
-#include <teserra/debug_ui/debug_ui.hpp>
 #include <teserra/editor/document.hpp>
 #include <teserra/editor/editor_window.hpp>
 #include <teserra/editor/file_prompts.hpp>
+#include <teserra/editor/panels/inspector.hpp>
 #include <teserra/editor/panels/viewport.hpp>
 #include <teserra/editor/scene_files.hpp>
+#include <teserra/scene/ui_dock.hpp>
+#include <teserra/scene/ui_widgets.hpp>
 #include <teserra/test/memory_file_system.hpp>
 
 #include "editor_test_scene.hpp"
+#include "window_frames.hpp"
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
-#include <imgui.h>
-#include <imgui_internal.h>
 
 #include <algorithm>
-#include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -25,36 +26,9 @@
 using namespace teserra;
 using namespace teserra::editor;
 using teserra::editor::test::RoomDocument;
+using teserra::editor::test::WindowFrames;
 
 namespace {
-
-// An ImGui context of the debug UI, current while the fixture lives, that draws `window` a frame at a time.
-struct Frames {
-    Frames() {
-        Result<std::unique_ptr<debugui::DebugUi>> created = debugui::DebugUi::create();
-        REQUIRE(created.has_value());
-        ui = std::move(*created);
-        ImGui::SetCurrentContext(ui->context());
-    }
-    ~Frames() { ImGui::SetCurrentContext(nullptr); }
-    Frames(const Frames&) = delete;
-    Frames& operator=(const Frames&) = delete;
-    Frames(Frames&&) = delete;
-    Frames& operator=(Frames&&) = delete;
-
-    void frame(EditorWindow& window, Document& document) {
-        if (!prepared) {
-            REQUIRE(window.prepare(nullptr).has_value());
-            prepared = true;
-        }
-        ui->beginFrame({1600.0F, 900.0F}, {1.0F, 1.0F}, 1.0F / 60.0F);
-        window.draw(document);
-        ui->endFrame();
-    }
-
-    std::unique_ptr<debugui::DebugUi> ui;
-    bool prepared = false;
-};
 
 std::string textOf(teserra::test::MemoryFileSystem& files, const std::string& path) {
     const Result<std::vector<std::byte>> bytes = files.readFile(path);
@@ -66,10 +40,16 @@ std::string textOf(teserra::test::MemoryFileSystem& files, const std::string& pa
     return text;
 }
 
-// Whether the window `title` was drawn in the last frame.
-bool drawn(const char* title) {
-    const ImGuiWindow* window = ImGui::FindWindowByName(title);
-    return window != nullptr && window->Active;
+// The index of the menu `title` in the window's menu bar.
+usize menuIndex(EditorWindow& window, std::string_view title) {
+    const auto found = std::ranges::find(window.menus(), title, &Menu::title);
+    REQUIRE(found != window.menus().end());
+    return static_cast<usize>(found - window.menus().begin());
+}
+
+// Whether `button` is greyed out.
+bool disabled(WindowFrames& frames, ecs::Entity button) {
+    return frames.scene.world().get<scene::UiButton>(button).disabled;
 }
 
 } // namespace
@@ -80,7 +60,7 @@ TEST_CASE("Actions: found by id, run only while enabled, with their shortcut's t
     bool enabled = false;
     actions.add({.id = "test.run",
                  .label = "Run",
-                 .shortcut = {.key = ImGuiKey_S, .ctrl = true, .shift = true},
+                 .shortcut = {.key = platform::Key::S, .ctrl = true, .shift = true},
                  .run = [&] { ++runs; },
                  .enabled = [&] { return enabled; }});
     REQUIRE(actions.find("test.run") != nullptr);
@@ -90,114 +70,132 @@ TEST_CASE("Actions: found by id, run only while enabled, with their shortcut's t
     CHECK(actions.run("test.run"));
     CHECK_FALSE(actions.run("test.none"));
     CHECK(runs == 1);
-    Frames frames; // key names come from ImGui
     CHECK(shortcutText(actions.find("test.run")->shortcut) == "Ctrl+Shift+S");
     CHECK(shortcutText({}).empty());
 }
 
 TEST_CASE("EditorWindow: the default layout docks every panel where the design has it", "[editor][window]") {
     RoomDocument room;
-    Frames frames;
+    WindowFrames frames;
     EditorWindow window;
     addStandardActions(window, room.document);
     addStandardPanels(window);
-    for (int frame = 0; frame < 3; ++frame) {
-        frames.frame(window, room.document);
-    }
-    for (const char* title : {"Outliner", "Viewport", "Inspector", "Console"}) {
-        const ImGuiWindow* panel = ImGui::FindWindowByName(title);
-        REQUIRE(panel != nullptr);
-        CHECK(panel->DockNode != nullptr);
-    }
-    const ImGuiWindow* outliner = ImGui::FindWindowByName("Outliner");
-    const ImGuiWindow* viewport = ImGui::FindWindowByName("Viewport");
-    const ImGuiWindow* inspector = ImGui::FindWindowByName("Inspector");
-    const ImGuiWindow* console = ImGui::FindWindowByName("Console");
-    CHECK(outliner->Pos.x < viewport->Pos.x);
-    CHECK(viewport->Pos.x < inspector->Pos.x);
-    CHECK(console->Pos.y > viewport->Pos.y);
-    CHECK(console->Pos.x == Catch::Approx(viewport->Pos.x));
+    frames.build(window, room.document);
 
-    // Closed in the Window menu, a panel is drawn no more; the layout as text brings it back where it was.
-    const std::string layout = window.saveLayout();
-    CHECK(layout.find("[Docking]") != std::string::npos);
-    window.findPanel("Console")->setOpen(false);
-    frames.frame(window, room.document);
-    CHECK_FALSE(ImGui::FindWindowByName("Console")->Active);
+    // The menu bar on top, then the toolbar, the dock, and the status bar at the bottom.
+    const Rect file = frames.rectOf(window.menuTitle(0));
+    CHECK(file.position.y + file.size.y == Catch::Approx(900.0F));
+    const Rect undo = frames.rectOf(window.toolButton("edit.undo"));
+    CHECK(undo.position.y + undo.size.y <= file.position.y);
+    CHECK(frames.rectOf(window.statusText()).position.y < 30.0F);
+
+    const Rect outliner = frames.rectOf(window.panelRoot("Outliner"));
+    const Rect viewport = frames.rectOf(window.panelRoot("Viewport"));
+    const Rect inspector = frames.rectOf(window.panelRoot("Inspector"));
+    const Rect console = frames.rectOf(window.panelRoot("Console"));
+    CHECK(outliner.position.x < viewport.position.x);
+    CHECK(viewport.position.x < inspector.position.x);
+    CHECK(console.position.y < viewport.position.y); // under it, y up
+    CHECK(console.position.x == Catch::Approx(viewport.position.x).margin(2.0F));
+    CHECK(viewport.size.x > outliner.size.x);
+    CHECK(frames.textOf(window.statusText()) == "room.tscene saved");
+
+    // The layout as text brings the panels back where they were after a change.
+    const std::string saved = window.saveLayout();
+    scene::DockLayout moved = window.layout();
+    const std::optional<scene::DockLayout::NodeId> left = moved.areaOf("Outliner");
+    REQUIRE(left.has_value());
+    REQUIRE(moved.dockTab("Inspector", *left));
+    REQUIRE(moved.activate("Inspector"));
+    REQUIRE(window.loadLayout(moved.write()));
+    frames.settle();
+    CHECK(frames.rectOf(window.panelRoot("Inspector")).position.x == Catch::Approx(outliner.position.x));
+    CHECK_FALSE(window.loadLayout("not a layout"));
+    REQUIRE(window.loadLayout(saved));
+    frames.settle();
+    CHECK(frames.rectOf(window.panelRoot("Inspector")).position.x == Catch::Approx(inspector.position.x));
 }
 
-TEST_CASE("EditorWindow: the theme fills ImGui's style", "[editor][window]") {
+TEST_CASE("EditorWindow: menus and toolbar buttons run their actions, greyed out when they cannot",
+          "[editor][window]") {
     RoomDocument room;
-    Frames frames;
-    Theme theme = Theme::dark();
-    theme.colors.accent = Color{.r = 0.1F, .g = 0.2F, .b = 0.3F, .a = 1.0F};
-    theme.metrics.rounding = 7.0F;
-    EditorWindow window(theme);
-    frames.frame(window, room.document);
-    const ImGuiStyle& style = ImGui::GetStyle();
-    CHECK(style.Colors[ImGuiCol_CheckMark].x == Catch::Approx(0.1F));
-    CHECK(style.Colors[ImGuiCol_CheckMark].z == Catch::Approx(0.3F));
-    CHECK(style.FrameRounding == Catch::Approx(7.0F));
-    CHECK(window.theme().name == "Dark");
-
-    theme.metrics.rounding = 2.0F;
-    window.setTheme(theme);
-    frames.frame(window, room.document);
-    CHECK(ImGui::GetStyle().FrameRounding == Catch::Approx(2.0F));
-}
-
-TEST_CASE("EditorWindow: the standard actions edit the document and follow its state", "[editor][window]") {
-    RoomDocument room;
-    Frames frames;
+    WindowFrames frames;
     EditorWindow window;
     addStandardActions(window, room.document);
-    Actions& actions = window.actions();
-    CHECK_FALSE(actions.canRun("edit.undo"));
-    CHECK_FALSE(actions.canRun("edit.delete")); // nothing selected
-    CHECK(actions.run("create.entity"));
+    addStandardPanels(window);
+    frames.build(window, room.document);
+    const ecs::Entity undo = window.toolButton("edit.undo");
+    CHECK(disabled(frames, undo));
+
+    // Create > Entity, from the menu bar: a click on the title opens its list, a click on the item runs it.
+    const usize create = menuIndex(window, "Create");
+    frames.click(window.menuTitle(create));
+    const ecs::Entity entity = window.menuItem(create, "create.entity");
+    REQUIRE(frames.shows(entity));
+    frames.click(entity);
+    CHECK_FALSE(frames.shows(entity)); // the menu closed
     REQUIRE(room.document.selection().size() == 1);
-    CHECK(actions.canRun("edit.undo"));
-    CHECK(actions.run("edit.duplicate"));
-    CHECK(actions.run("edit.delete"));
-    CHECK(room.document.history().size() == 3);
-    CHECK(actions.run("edit.undo"));
-    CHECK(actions.canRun("edit.redo"));
-    CHECK(actions.run("edit.selectAll"));
-    CHECK(room.document.selection().size() == 8); // the six of the room, the new entity and its copy
-    CHECK(EditorWindow::documentStatus(room.document) == "room.tscene, not saved");
-    room.document.markSaved();
-    CHECK(EditorWindow::documentStatus(room.document) == "room.tscene saved");
-}
+    CHECK(room.document.history().size() == 1);
+    CHECK_FALSE(disabled(frames, undo));
+    CHECK(frames.textOf(window.statusText()) == "room.tscene, not saved");
 
-TEST_CASE("addViewportActions: the tools on Q, W, E and R, on the main toolbar", "[editor][window]") {
-    RoomDocument room;
-    Frames frames;
-    EditorWindow window;
-    addStandardActions(window, room.document);
-    addStandardPanels(window);
+    // The toolbar's Undo takes it back, and is greyed out again.
+    frames.click(undo);
+    CHECK(room.document.selection().empty());
+    CHECK(disabled(frames, undo));
+
+    // A disabled item runs nothing: Edit > Delete without a selection.
+    const usize edit = menuIndex(window, "Edit");
+    frames.click(window.menuTitle(edit));
+    frames.click(window.menuItem(edit, "edit.delete"));
+    CHECK(room.document.history().size() == 1);
+
+    // The tools are buttons that show which one is on.
     auto* viewport = dynamic_cast<ViewportPanel*>(window.findPanel("Viewport"));
     REQUIRE(viewport != nullptr);
     CHECK(viewport->tool() == ViewTool::Move);
-    CHECK(window.actions().run("tool.rotate"));
+    const ecs::Entity rotate = window.toolButton("tool.rotate");
+    frames.click(rotate);
     CHECK(viewport->tool() == ViewTool::Rotate);
-    CHECK(window.actions().find("tool.rotate")->checked());
-    CHECK(window.actions().run("view.snap"));
-    CHECK(viewport->snapping().enabled);
-    const Toolbar& main = window.toolbars().front();
-    CHECK(std::ranges::find(main.items, "tool.scale") != main.items.end());
+    CHECK(frames.scene.world().get<scene::UiToggle>(rotate).on);
+    CHECK_FALSE(frames.scene.world().get<scene::UiToggle>(window.toolButton("tool.move")).on);
+}
 
-    // A selection is drawn with the rotate tool's ring, frame after frame.
+TEST_CASE("EditorWindow: shortcuts run actions, but not while a text field has the keyboard",
+          "[editor][window]") {
+    RoomDocument room;
+    WindowFrames frames;
+    EditorWindow window;
+    addStandardActions(window, room.document);
+    addStandardPanels(window);
+    frames.build(window, room.document);
+    frames.holding(platform::Key::LeftControl,
+                   [&] { frames.holding(platform::Key::LeftShift, [&] { frames.key(platform::Key::N); }); });
+    CHECK(room.document.history().size() == 1);
+    frames.key(platform::Key::E);
+    auto* viewport = dynamic_cast<ViewportPanel*>(window.findPanel("Viewport"));
+    REQUIRE(viewport != nullptr);
+    CHECK(viewport->tool() == ViewTool::Rotate);
+    // Ctrl+Z needs the Ctrl: a plain Z does nothing, nor does Ctrl+Shift+Z.
+    frames.key(platform::Key::Z);
+    CHECK(room.document.canUndo());
+    frames.holding(platform::Key::LeftControl, [&] { frames.key(platform::Key::Z); });
+    CHECK_FALSE(room.document.canUndo());
+
+    // Typing a W in the inspector's name field types it, and does not pick the move tool.
     const std::vector<u64> door{0x11};
     room.document.select(std::span<const u64>(door));
-    for (int frame = 0; frame < 2; ++frame) {
-        frames.frame(window, room.document);
-    }
-    CHECK(room.document.selection().size() == 1);
+    frames.settle();
+    auto* inspector = window.findPanel("Inspector");
+    REQUIRE(inspector != nullptr);
+    frames.click(dynamic_cast<InspectorPanel*>(inspector)->nameField());
+    frames.key(platform::Key::W);
+    CHECK(viewport->tool() == ViewTool::Rotate);
 }
 
 TEST_CASE("FilePrompts: unsaved changes are asked about before they are lost", "[editor][window][files]") {
     RoomDocument room;
-    Frames frames;
+    WindowFrames frames;
     teserra::test::MemoryFileSystem disk;
     disk.addTextFile("/game/room.tscene", teserra::editor::test::kRoom);
     SceneFiles files(room.document, disk);
@@ -206,55 +204,80 @@ TEST_CASE("FilePrompts: unsaved changes are asked about before they are lost", "
     EditorWindow window;
     addStandardActions(window, room.document);
     addFileActions(window, prompts);
-    window.addOverlay([&prompts](EditorContext& context) { prompts.draw(context); });
+    window.addOverlay(prompts);
     CHECK(window.menus().front().title == "File");
-    CHECK_FALSE(window.actions().canRun("file.quit")); // no App draws this window
+    CHECK_FALSE(window.actions().canRun("file.quit")); // no App updates this window
+    frames.build(window, room.document);
+    CHECK_FALSE(frames.shows(prompts.dialog()));
 
     // Nothing to lose: a new scene at once.
     CHECK(window.actions().run("file.new"));
+    frames.settle();
     CHECK_FALSE(prompts.isAsking());
+    CHECK_FALSE(frames.shows(prompts.dialog()));
     CHECK(room.document.path().empty());
 
-    // Changes: the question, drawn until it is answered; Cancel keeps everything.
+    // Changes: the question, shown until it is answered; Cancel keeps everything.
     REQUIRE(files.open("/game/room.tscene").has_value());
     CHECK(window.actions().run("create.entity"));
     CHECK(window.actions().run("file.new"));
+    frames.settle();
     CHECK(prompts.isAsking());
-    frames.frame(window, room.document);
-    CHECK(drawn("Unsaved changes"));
-    prompts.answer(FilePrompts::Answer::Cancel);
+    REQUIRE(frames.shows(prompts.dialog()));
+    frames.click(prompts.dialogButton(2)); // Cancel
     CHECK_FALSE(prompts.isAsking());
+    CHECK_FALSE(frames.shows(prompts.dialog()));
     CHECK(room.document.path() == "/game/room.tscene");
+
+    // While it asks, the window behind it takes no clicks; Escape is Cancel too.
+    CHECK(window.actions().run("file.new"));
+    frames.settle();
+    frames.key(platform::Key::Escape);
+    frames.settle();
+    CHECK_FALSE(prompts.isAsking());
 
     // Save writes the file, then the new scene comes.
     CHECK(window.actions().run("file.new"));
-    prompts.answer(FilePrompts::Answer::Save);
+    frames.settle();
+    frames.click(prompts.dialogButton(0)); // Save
     CHECK_FALSE(room.document.modified());
     CHECK(room.document.path().empty());
     CHECK(textOf(disk, "/game/room.tscene").find("Entity") != std::string::npos);
 
     // Don't save drops the work; the scene opens as it was saved.
     prompts.openScene("/game/room.tscene");
+    frames.settle();
     CHECK_FALSE(prompts.isAsking());
     CHECK(window.actions().run("create.entity"));
     const usize withNew = room.document.world().entityCount();
     prompts.openScene("/game/room.tscene");
-    prompts.answer(FilePrompts::Answer::DontSave);
+    frames.settle();
+    frames.click(prompts.dialogButton(1)); // Don't save
     CHECK(room.document.world().entityCount() == withNew - 1);
     CHECK_FALSE(room.document.modified());
 
-    // A scene without a file asks for a name first: the dialog.
+    // A scene without a file asks for a name first: the dialog, whose Save needs a name.
     files.newScene();
     CHECK(window.actions().run("create.entity"));
     CHECK(window.actions().run("file.save"));
+    frames.settle();
     CHECK(prompts.isAsking());
-    frames.frame(window, room.document);
-    CHECK(drawn("Save scene as"));
+    REQUIRE_FALSE(prompts.nameField().isNull());
+    CHECK(disabled(frames, prompts.dialogButton(1)));
+    frames.click(prompts.nameField());
+    frames.type("hall");
+    frames.settle();
+    CHECK_FALSE(disabled(frames, prompts.dialogButton(1)));
+    frames.key(platform::Key::Enter);
+    frames.settle();
+    CHECK_FALSE(prompts.isAsking());
+    CHECK(room.document.path() == "/game/hall.tscene");
+    CHECK(textOf(disk, "/game/hall.tscene").find("Entity") != std::string::npos);
 }
 
 TEST_CASE("FilePrompts: an autosave newer than its file is offered back on open", "[editor][window][files]") {
     RoomDocument room;
-    Frames frames;
+    WindowFrames frames;
     teserra::test::MemoryFileSystem disk;
     disk.addTextFile("/game/room.tscene", teserra::editor::test::kRoom);
     disk.addTextFile("/game/room.tscene.autosave", teserra::editor::test::kRoom);
@@ -262,11 +285,21 @@ TEST_CASE("FilePrompts: an autosave newer than its file is offered back on open"
     files.newScene();
     FilePrompts prompts(files, "/game");
     EditorWindow window;
-    window.addOverlay([&prompts](EditorContext& context) { prompts.draw(context); });
+    window.addOverlay(prompts);
+    frames.build(window, room.document);
     prompts.openScene("/game/room.tscene");
+    frames.settle();
     CHECK(prompts.isAsking());
-    frames.frame(window, room.document);
-    CHECK(drawn("Recover unsaved work"));
+    REQUIRE(frames.shows(prompts.dialog()));
+    // Escape does not throw the work away: only one of the two buttons answers.
+    frames.key(platform::Key::Escape);
+    frames.settle();
+    CHECK(prompts.isAsking());
+    CHECK(frames.shows(prompts.dialog()));
+    frames.click(prompts.dialogButton(0)); // Recover it
+    CHECK_FALSE(prompts.isAsking());
+    CHECK(room.document.path() == "/game/room.tscene");
+    CHECK(room.document.modified()); // the recovered work is not saved yet
 }
 
 TEST_CASE("ViewCamera: pixels and world points, panning and zooming around the mouse", "[editor][viewport]") {

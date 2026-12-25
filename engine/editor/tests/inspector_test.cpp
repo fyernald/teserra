@@ -1,14 +1,17 @@
 // The fields the inspector edits (#1022): a copy of a field read from a component and written back, for every
-// kind of value, and an edit of one through the document that undoes.
+// kind of value, and an edit of one through the document that undoes; and the panel used with the mouse and
+// the keyboard.
 
 #include <teserra/editor/panels/inspector.hpp>
 
 #include <teserra/editor/document.hpp>
+#include <teserra/editor/editor_window.hpp>
 #include <teserra/scene/name.hpp>
 #include <teserra/scene/physics.hpp>
 #include <teserra/scene/transform.hpp>
 
 #include "editor_test_scene.hpp"
+#include "window_frames.hpp"
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -21,6 +24,7 @@ using namespace teserra;
 using namespace teserra::editor;
 using teserra::editor::test::RoomDocument;
 using teserra::editor::test::undo;
+using teserra::editor::test::WindowFrames;
 
 namespace {
 
@@ -86,4 +90,118 @@ TEST_CASE("FieldValue: an edit of a field through the document undoes to the sam
     CHECK(room.document.world().get<scene::Transform>(crate).position == moved);
     REQUIRE(undo(room.document));
     CHECK(room.file() == original);
+}
+
+namespace {
+
+// The editor's window with the standard panels over the room, and its inspector, showing `id`.
+struct InspectorWindow {
+    explicit InspectorWindow(u64 id) {
+        addStandardActions(window, room.document);
+        addStandardPanels(window);
+        frames.build(window, room.document);
+        inspector = dynamic_cast<InspectorPanel*>(window.findPanel("Inspector"));
+        REQUIRE(inspector != nullptr);
+        const std::array one{id};
+        room.document.select(std::span<const u64>(one));
+        frames.settle();
+    }
+    // The number that the field `part` of `component`'s `field` shows.
+    f32 shown(std::string_view component, std::string_view field, usize part = 0) {
+        const ecs::Entity entity = inspector->widget(component, field, part);
+        REQUIRE_FALSE(entity.isNull());
+        return frames.scene.world().get<scene::UiNumberField>(entity).value;
+    }
+
+    RoomDocument room;
+    WindowFrames frames;
+    EditorWindow window;
+    InspectorPanel* inspector = nullptr;
+};
+
+} // namespace
+
+TEST_CASE("InspectorPanel: the name and the fields of the selected entity, edited as one step each",
+          "[editor][inspector][window]") {
+    InspectorWindow fixture(0x14);
+    WindowFrames& frames = fixture.frames;
+    Document& document = fixture.room.document;
+    const ecs::Entity crate = fixture.room.at(0x14);
+    REQUIRE(frames.shows(fixture.inspector->nameField()));
+    CHECK(frames.scene.world().get<scene::UiTextInput>(fixture.inspector->nameField()).text == "Crate");
+    CHECK(fixture.shown("Transform", "position", 0) == 4.0F);
+
+    // A new name, typed and taken with Enter.
+    frames.click(fixture.inspector->nameField());
+    frames.retype("Box");
+    CHECK(document.world().get<scene::Name>(crate).value == "Box");
+    CHECK(document.history().size() == 1);
+
+    // A number typed in a field: the position's x.
+    frames.click(fixture.inspector->widget("Transform", "position", 0));
+    frames.retype("7");
+    CHECK(document.world().get<scene::Transform>(crate).position.x == 7.0F);
+    CHECK(document.history().size() == 2);
+
+    // A drag of the y sideways changes it frame after frame, and is one step to undo.
+    const ecs::Entity y = fixture.inspector->widget("Transform", "position", 1);
+    const Rect field = frames.rectOf(y);
+    frames.drag(y, field.position + Vec2{field.size.x * 0.5F + 80.0F, field.size.y * 0.5F});
+    CHECK(document.world().get<scene::Transform>(crate).position.y > 0.0F);
+    CHECK(document.history().size() == 3);
+    REQUIRE(undo(document));
+    frames.settle();
+    CHECK(document.world().get<scene::Transform>(crate).position.y == 0.0F);
+    CHECK(fixture.shown("Transform", "position", 1) == 0.0F); // the field follows the undo
+
+    // An undo of the name shows the old one in the field.
+    REQUIRE(undo(document));
+    REQUIRE(undo(document));
+    frames.settle();
+    CHECK(frames.scene.world().get<scene::UiTextInput>(fixture.inspector->nameField()).text == "Crate");
+}
+
+TEST_CASE("InspectorPanel: components are added from its menu and removed with their button",
+          "[editor][inspector][window]") {
+    InspectorWindow fixture(0x14);
+    WindowFrames& frames = fixture.frames;
+    Document& document = fixture.room.document;
+    const ecs::Entity crate = fixture.room.at(0x14);
+
+    // The menu lists what the entity lacks.
+    frames.click(fixture.inspector->addMenu());
+    CHECK(fixture.inspector->addItem("Transform").isNull());
+    const ecs::Entity collider = fixture.inspector->addItem("Collider2D");
+    REQUIRE(frames.shows(collider));
+    frames.click(collider);
+    REQUIRE(document.world().has<scene::Collider2D>(crate));
+    CHECK(fixture.shown("Collider2D", "size", 0) == document.world().get<scene::Collider2D>(crate).size.x);
+    CHECK(fixture.inspector->addItem("Collider2D").isNull());
+
+    // Its button takes it off again; each is a step to undo.
+    frames.click(fixture.inspector->removeButton("Collider2D"));
+    CHECK_FALSE(document.world().has<scene::Collider2D>(crate));
+    CHECK(fixture.inspector->widget("Collider2D", "size").isNull());
+    REQUIRE(undo(document));
+    frames.settle();
+    CHECK(document.world().has<scene::Collider2D>(crate));
+    CHECK_FALSE(fixture.inspector->widget("Collider2D", "size").isNull());
+    REQUIRE(undo(document));
+    frames.settle();
+    CHECK_FALSE(document.world().has<scene::Collider2D>(crate));
+}
+
+TEST_CASE("InspectorPanel: more than one entity selected shows how many, and no fields",
+          "[editor][inspector][window]") {
+    InspectorWindow fixture(0x15); // the lamp, with a component this build does not know
+    WindowFrames& frames = fixture.frames;
+    CHECK(frames.shows(fixture.inspector->nameField()));
+    const std::array two{u64{0x11}, u64{0x14}};
+    fixture.room.document.select(std::span<const u64>(two));
+    frames.settle();
+    CHECK(fixture.inspector->nameField().isNull());
+    CHECK(fixture.inspector->widget("Transform", "position").isNull());
+    fixture.room.document.select(std::span<const u64>{});
+    frames.settle();
+    CHECK(fixture.inspector->nameField().isNull());
 }

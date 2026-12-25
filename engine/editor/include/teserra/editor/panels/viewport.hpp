@@ -1,13 +1,15 @@
 #pragma once
 
 // The viewport (docs/architecture/editor.md#viewport, #1022): the scene drawn in a part of the window through
-// the editor's own camera (the App's GameView, #1020), panned with the middle or right mouse button, zoomed
-// with the wheel around the mouse, with a grid. Clicks and boxes select; the handles of the move, rotate and
-// scale tools change the selection, snapping to steps or to the art's pixels. The math is in ViewCamera and
-// view_tools.hpp, which need no ImGui.
+// the editor's own camera (the App's GameView with the edited scene, #1020), panned with the middle or right
+// mouse button, zoomed with the wheel around the mouse, with a grid. Clicks and boxes select; the handles of
+// the move, rotate and scale tools change the selection, snapping to steps or to the art's pixels. The grid,
+// the selection and the handles are debug lines of the edited scene, so they move with it. The math is in
+// ViewCamera and view_tools.hpp, which need no window.
 
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
+#include <teserra/ecs/events.hpp>
 #include <teserra/editor/panel.hpp>
 #include <teserra/editor/view_tools.hpp>
 #include <teserra/scene/render_extraction.hpp>
@@ -48,8 +50,8 @@ class ViewportPanel final : public Panel {
 public:
     [[nodiscard]] std::string_view title() const noexcept override { return "Viewport"; }
     [[nodiscard]] DockArea area() const noexcept override { return DockArea::Center; }
-    void draw(EditorContext& context) override;
-    [[nodiscard]] int windowFlags() const noexcept override;
+    void build(EditorContext& context, ecs::Entity root) override;
+    void update(EditorContext& context) override;
 
     /// The editor's camera.
     [[nodiscard]] ViewCamera& camera() noexcept { return m_camera; }
@@ -61,12 +63,19 @@ public:
     void setTool(ViewTool tool) noexcept { m_tool = tool; }
     /// What drags snap to.
     [[nodiscard]] Snapping& snapping() noexcept { return m_snapping; }
+    /// The rect that shows the scene: the picture of the App's game view, and what the mouse uses.
+    [[nodiscard]] ecs::Entity view() const noexcept { return m_view; }
+    /// Where the view is in the window last frame, in window coordinates (those of the mouse).
+    [[nodiscard]] Rect viewRect() const noexcept { return m_viewRect; }
 
 private:
-    void drawBar(EditorContext& context);
-    void drawGrid(Vec2 origin, Vec2 size, const Theme& theme) const;
-    void drawSelection(EditorContext& context, Vec2 origin, Vec2 size, ToolHandle hovered) const;
-    void handleMouse(EditorContext& context, Vec2 origin, Vec2 size);
+    void buildBar(EditorContext& context, ecs::Entity root);
+    void updateBar(EditorContext& context);
+    // The mouse in the view: the wheel zooms, the middle or right button drags the view, the left one selects
+    // and drags the tool's handles.
+    void handleMouse(EditorContext& context);
+    // The grid, the selection and the tool's handles, as debug lines of the edited scene.
+    void drawOverlay(EditorContext& context, ToolHandle hovered) const;
 
     ViewCamera m_camera{};
     bool m_showGrid = true;
@@ -74,8 +83,24 @@ private:
     Snapping m_snapping{};
     HandleSizes m_handles{};
     TransformDrag m_drag;
+    ecs::Entity m_view{};
+    ecs::Entity m_snap{};
+    ecs::Entity m_pixels{};
+    ecs::Entity m_step{};
+    ecs::Entity m_angle{};
+    ecs::Entity m_scale{};
+    ecs::Entity m_grid{};
+    ecs::Entity m_zoom{};
+    ecs::Entity m_where{};
+    Rect m_viewRect{};
+    Vec2 m_lastMouse{0.0F};
     bool m_pressed = false; // the left button went down on the view, outside a handle
+    bool m_panning = false; // the middle or right button went down on the view
+    bool m_boxing = false;  // the left button drags a box of selection
     Vec2 m_pressedAt{0.0F};
+    ToolHandle m_hovered = ToolHandle::None;
+    ecs::EventCursor m_toggleCursor;
+    ecs::EventCursor m_valueCursor;
 };
 
 class EditorWindow;

@@ -1,8 +1,8 @@
 teserra_add_module(editor LAYER 8
     # The editor as a library (ADR-0050): documents of scenes with undo and redo, the edits every editor offers,
-    # and its window of docked panels drawn with the debug UI's ImGui (#1022). The documents and the edits need
-    # no window. A game links it into an editor of its own, never into the game.
-    DEPENDS core platform ecs assets renderer scene debug_ui engine
+    # and its window of docked panels drawn with the engine's own UI (ADR-0051, #1022). The documents and the
+    # edits need no window. A game links it into an editor of its own, never into the game.
+    DEPENDS core platform ecs assets renderer scene engine
     PUBLIC_HEADERS
         include/teserra/editor/actions.hpp
         include/teserra/editor/document.hpp
@@ -17,6 +17,7 @@ teserra_add_module(editor LAYER 8
         include/teserra/editor/panels/viewport.hpp
         include/teserra/editor/scene_files.hpp
         include/teserra/editor/theme.hpp
+        include/teserra/editor/ui_builder.hpp
         include/teserra/editor/view_tools.hpp
     SOURCES
         src/actions.cpp
@@ -33,8 +34,8 @@ teserra_add_module(editor LAYER 8
         src/panels/viewport.cpp
         src/scene_files.cpp
         src/theme.cpp
+        src/ui_builder.cpp
         src/view_tools.cpp
-        src/widgets.cpp
 )
 
 if(TESERRA_BUILD_TESTS)

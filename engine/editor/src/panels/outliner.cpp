@@ -4,14 +4,16 @@
 #include <teserra/editor/document.hpp>
 #include <teserra/editor/edits.hpp>
 #include <teserra/editor/theme.hpp>
+#include <teserra/editor/ui_builder.hpp>
+#include <teserra/platform/input.hpp>
 #include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/name.hpp>
 #include <teserra/scene/prefab.hpp>
+#include <teserra/scene/scene.hpp>
 #include <teserra/scene/scene_file.hpp>
-
-#include "widgets.hpp"
-#include <imgui.h>
-#include <imgui_internal.h>
+#include <teserra/scene/text.hpp>
+#include <teserra/scene/ui.hpp>
+#include <teserra/scene/ui_widgets.hpp>
 
 #include <algorithm>
 #include <array>
@@ -67,11 +69,12 @@ std::vector<ecs::Entity> childrenOf(Document& document, ecs::Entity entity) {
 }
 
 // Adds the rows of `entity` and below it, as outlinerRows() lists them; whether any of them matches.
-bool addRows(Document& document, ecs::Entity entity, u32 depth, std::string_view search,
+bool addRows(Document& document, ecs::Entity entity, u64 parent, u32 depth, std::string_view search,
              const std::unordered_set<u64>& collapsed, std::vector<OutlinerRow>& rows) {
     const u64 id = document.idOf(entity);
     OutlinerRow row{.entity = entity,
                     .id = id,
+                    .parent = parent,
                     .name = nameOf(document, entity, id),
                     .kind = entityKind(document, entity),
                     .depth = depth};
@@ -84,7 +87,7 @@ bool addRows(Document& document, ecs::Entity entity, u32 depth, std::string_view
     bool below = false;
     if (!search.empty() || !collapsed.contains(id)) {
         for (const ecs::Entity child : children) {
-            below = addRows(document, child, depth + 1, search, collapsed, rows) || below;
+            below = addRows(document, child, id, depth + 1, search, collapsed, rows) || below;
         }
     }
     if (!search.empty() && !matches) {
@@ -134,126 +137,203 @@ std::vector<OutlinerRow> outlinerRows(Document& document, std::string_view searc
     std::ranges::sort(roots, {}, &std::pair<u64, ecs::Entity>::first);
     std::vector<OutlinerRow> rows;
     for (const auto& [id, entity] : roots) {
-        addRows(document, entity, 0, search, collapsed, rows);
+        addRows(document, entity, 0, 0, search, collapsed, rows);
     }
     return rows;
 }
 
-void OutlinerPanel::draw(EditorContext& context) {
-    Document& document = context.document;
-    const ThemeColors& colors = context.theme.colors;
-    ImGui::SetNextItemWidth(-ImGui::CalcTextSize("Add").x - ImGui::GetStyle().FramePadding.x * 2.0F -
-                            ImGui::GetStyle().ItemSpacing.x);
-    detail::inputText("##search", m_search, "Search by name or type");
-    ImGui::SameLine();
-    if (ImGui::Button("Add")) {
-        static_cast<void>(context.actions.run("create.entity"));
+// ---- the panel ------------------------------------------------------------------------------------------
+
+namespace {
+
+// The commands of a row's menu, in its order.
+enum class RowCommand : u8 {
+    CreateChild,
+    Duplicate,
+    Delete,
+};
+
+} // namespace
+
+void OutlinerPanel::build(EditorContext& context, ecs::Entity root) {
+    UiBuilder& ui = context.ui;
+    scene::Scene& window = ui.scene();
+    const EditorMetrics& metrics = ui.metrics();
+    m_window = &window;
+    const f32 padding = metrics.padding;
+    const ecs::Entity top = ui.row(root, {0.0F, metrics.rowHeight + (2.0F * padding)}, styles::kPanel, 0.0F,
+                                   padding, Vec4{padding, padding, padding, padding});
+    m_search = ui.textField(top, std::string(), "Search by name or type");
+    m_add = ui.button(top, "Add", styles::kButton, {48.0F, 0.0F});
+
+    m_tree = ui.scrolling(root, styles::kPanel);
+    window.add<scene::UiTree>(m_tree, scene::UiTree{.indent = metrics.indent});
+    window.add<scene::UiDropTarget>(m_tree, scene::UiDropTarget{.accepts = scene::kUiTreeRowKind});
+
+    // The menu of a row, opened by a right click on it.
+    m_menu = window.spawn();
+    window.add<scene::UiMenu>(m_menu);
+    const ecs::Entity list =
+        ui.column({}, Vec2{0.0F}, styles::kMenuList, 0.0F, 0.0F, Vec4{4.0F, 4.0F, 4.0F, 4.0F});
+    window.world().get<scene::UiRect>(list) =
+        scene::UiRect{.anchorMin = Vec2{0.0F},
+                      .anchorMax = Vec2{0.0F},
+                      .pivot = Vec2{0.0F, 1.0F},
+                      .size = Vec2{metrics.menuWidth * 0.75F, (3.0F * metrics.rowHeight) + 8.0F},
+                      .layer = 100,
+                      .visible = false,
+                      .blocksInput = true};
+    window.add<scene::UiMenuList>(list, scene::UiMenuList{.menu = m_menu});
+    for (const auto& [command, label] :
+         {std::pair{RowCommand::CreateChild, "Create child"}, std::pair{RowCommand::Duplicate, "Duplicate"},
+          std::pair{RowCommand::Delete, "Delete"}}) {
+        const ecs::Entity item = ui.row(list, {0.0F, metrics.rowHeight}, styles::kMenuItem, 0.0F, 0.0F,
+                                        Vec4{8.0F, 0.0F, 8.0F, 0.0F});
+        window.add<scene::UiButton>(item);
+        window.add<scene::UiMenuItem>(
+            item, scene::UiMenuItem{.menu = m_menu, .command = static_cast<u32>(command)});
+        m_menuItems.push_back(item);
+        const ecs::Entity words = ui.text(item, label);
+        window.add<scene::UiLayoutItem>(words, scene::UiLayoutItem{.grow = 1.0F});
     }
 
-    const std::vector<OutlinerRow> rows = outlinerRows(document, m_search, m_collapsed);
-    constexpr ImGuiTableFlags kTable =
-        ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV;
-    if (!ImGui::BeginTable("##outliner", 2, kTable)) {
-        return;
-    }
-    ImGui::TableSetupScrollFreeze(0, 1);
-    ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch);
-    ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("Tile layer   ").x);
-    ImGui::TableHeadersRow();
-    u64 reparentId = 0;
-    u64 newParentId = 0;
-    for (const OutlinerRow& row : rows) {
-        ImGui::TableNextRow();
-        ImGui::TableNextColumn();
-        ImGui::PushID(static_cast<int>(row.id ^ (row.id >> 32U)));
-        ImGui::Indent(static_cast<f32>(row.depth) * ImGui::GetStyle().IndentSpacing);
-        if (row.hasChildren) {
-            const bool open = !m_collapsed.contains(row.id) || !m_search.empty();
-            if (ImGui::ArrowButton("##open", open ? ImGuiDir_Down : ImGuiDir_Right) && m_search.empty()) {
-                if (open) {
-                    m_collapsed.insert(row.id);
-                } else {
-                    m_collapsed.erase(row.id);
-                }
-            }
-            ImGui::SameLine();
-        } else {
-            ImGui::Dummy({ImGui::GetFrameHeight(), ImGui::GetFrameHeight()});
-            ImGui::SameLine();
-        }
-        if (m_renaming == row.id) {
-            if (ImGui::IsWindowAppearing() || !ImGui::IsAnyItemActive()) {
-                ImGui::SetKeyboardFocusHere();
-            }
-            ImGui::SetNextItemWidth(-1.0F);
-            if (detail::inputText("##rename", m_rename, nullptr, ImGuiInputTextFlags_EnterReturnsTrue)) {
-                static_cast<void>(rename(document, row.entity, m_rename));
-                m_renaming = 0;
-            } else if (ImGui::IsItemDeactivated()) {
-                m_renaming = 0; // Escape or a click elsewhere: the name stays
-            }
-        } else {
-            if (row.context) {
-                ImGui::PushStyleColor(ImGuiCol_Text, detail::toImGui(colors.textMuted));
-            }
-            const bool selected = document.isSelected(row.id);
-            if (ImGui::Selectable(row.name.c_str(), selected,
-                                  ImGuiSelectableFlags_SpanAllColumns |
-                                      ImGuiSelectableFlags_AllowDoubleClick)) {
-                if (ImGui::GetIO().KeyCtrl) {
-                    std::vector<u64> ids(document.selection().begin(), document.selection().end());
-                    if (selected) {
-                        std::erase(ids, row.id);
-                    } else {
-                        ids.push_back(row.id);
-                    }
-                    document.select(std::span<const u64>(ids));
-                } else {
-                    const std::array one{row.id};
-                    document.select(std::span<const u64>(one));
-                }
-                if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-                    m_renaming = row.id;
-                    m_rename = row.name;
-                }
-            }
-            if (row.context) {
-                ImGui::PopStyleColor();
-            }
-            // A row dragged onto another becomes its child.
-            if (ImGui::BeginDragDropSource()) {
-                ImGui::SetDragDropPayload("teserra.entity", &row.id, sizeof(row.id));
-                ImGui::TextUnformatted(row.name.c_str());
-                ImGui::EndDragDropSource();
-            }
-            if (ImGui::BeginDragDropTarget()) {
-                if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("teserra.entity")) {
-                    std::copy_n(static_cast<const std::byte*>(payload->Data), sizeof(reparentId),
-                                reinterpret_cast<std::byte*>(&reparentId));
-                    newParentId = row.id;
-                }
-                ImGui::EndDragDropTarget();
+    ecs::World& world = window.world();
+    m_selectedCursor = world.resource<ecs::Events<scene::UiTreeSelected>>().latest();
+    m_droppedCursor = world.resource<ecs::Events<scene::UiTreeDropped>>().latest();
+    m_chosenCursor = world.resource<ecs::Events<scene::UiMenuChosen>>().latest();
+    m_clickCursor = world.resource<ecs::Events<scene::UiClicked>>().latest();
+}
+
+void OutlinerPanel::rebuild(EditorContext& context) {
+    UiBuilder& ui = context.ui;
+    scene::Scene& window = ui.scene();
+    ecs::World& world = window.world();
+    const EditorMetrics& metrics = ui.metrics();
+    // The open and closed rows stay as the user left them.
+    for (const Row& row : m_rows) {
+        if (const scene::UiTreeRow* tree = world.tryGet<scene::UiTreeRow>(row.entity)) {
+            if (tree->expanded) {
+                m_collapsed.erase(row.id);
+            } else {
+                m_collapsed.insert(row.id);
             }
         }
-        ImGui::Unindent(static_cast<f32>(row.depth) * ImGui::GetStyle().IndentSpacing);
-        ImGui::TableNextColumn();
-        ImGui::TextDisabled("%s", row.kind.c_str());
-        ImGui::PopID();
+        world.destroy(row.entity); // its children go with it, in the transform system
     }
-    ImGui::EndTable();
-    // A row dropped below the rows goes to the top of the scene.
-    if (ImGui::BeginDragDropTargetCustom(ImGui::GetCurrentWindow()->InnerRect,
-                                         ImGui::GetID("##outliner.top"))) {
-        if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("teserra.entity")) {
-            std::copy_n(static_cast<const std::byte*>(payload->Data), sizeof(reparentId),
-                        reinterpret_cast<std::byte*>(&reparentId));
-            newParentId = 0;
+    m_rows.clear();
+    const std::string& search = world.get<scene::UiTextInput>(m_search).text;
+    for (const OutlinerRow& found : outlinerRows(context.document, search)) {
+        const ecs::Entity entity = ui.row(m_tree, {0.0F, metrics.rowHeight}, styles::kRow, 0.0F, 4.0F);
+        window.add<scene::UiButton>(entity);
+        window.add<scene::UiToggle>(entity);
+        window.add<scene::UiTreeRow>(
+            entity, scene::UiTreeRow{.tree = m_tree,
+                                     .id = found.id,
+                                     .parent = found.parent,
+                                     .expanded = !m_collapsed.contains(found.id) || !search.empty()});
+        window.add<scene::UiDraggable>(entity, scene::UiDraggable{.kinds = scene::kUiTreeRowKind});
+        window.add<scene::UiDropTarget>(entity, scene::UiDropTarget{.accepts = scene::kUiTreeRowKind});
+        window.add<scene::UiContextMenu>(entity, scene::UiContextMenu{.menu = m_menu});
+        world.get<scene::UiRect>(entity).blocksInput = true;
+        const ecs::Entity arrow = ui.button(entity, ">", styles::kArrow, {18.0F, 0.0F});
+        window.add<scene::UiToggle>(arrow);
+        window.add<scene::UiTreeArrow>(arrow, scene::UiTreeArrow{.row = entity});
+        const ecs::Entity name =
+            ui.text(entity, found.name, found.context ? styles::kTextMuted : styles::kText);
+        window.add<scene::UiLayoutItem>(name, scene::UiLayoutItem{.grow = 1.0F});
+        static_cast<void>(ui.text(entity, found.kind, styles::kTextMuted, {84.0F, 0.0F}));
+        m_rows.push_back({.id = found.id, .parent = found.parent, .entity = entity, .arrow = arrow});
+    }
+    m_shownRevision = context.document.revision();
+    m_shownSearch = search;
+}
+
+ecs::Entity OutlinerPanel::rowEntity(u64 id) const noexcept {
+    const auto found = std::ranges::find(m_rows, id, &Row::id);
+    return found != m_rows.end() ? found->entity : ecs::Entity{};
+}
+
+ecs::Entity OutlinerPanel::rowArrow(u64 id) const noexcept {
+    const auto found = std::ranges::find(m_rows, id, &Row::id);
+    return found != m_rows.end() ? found->arrow : ecs::Entity{};
+}
+
+void OutlinerPanel::update(EditorContext& context) {
+    Document& document = context.document;
+    ecs::World& world = context.ui.scene().world();
+
+    world.resource<ecs::Events<scene::UiClicked>>().read(m_clickCursor, [&](const scene::UiClicked& click) {
+        if (click.entity == m_add) {
+            static_cast<void>(context.actions.run("create.entity"));
         }
-        ImGui::EndDragDropTarget();
+    });
+    // What the user did with the rows: a selection, a row dropped on another, a command of a row's menu.
+    world.resource<ecs::Events<scene::UiTreeSelected>>().read(
+        m_selectedCursor, [&](const scene::UiTreeSelected& event) {
+            if (event.tree == m_tree) {
+                document.select(std::span<const u64>(world.get<scene::UiTree>(m_tree).selected));
+            }
+        });
+    world.resource<ecs::Events<scene::UiTreeDropped>>().read(
+        m_droppedCursor, [&](const scene::UiTreeDropped& drop) {
+            if (drop.tree != m_tree || drop.item == drop.target) {
+                return;
+            }
+            // Into a row makes it the parent; before or after it gives the row's parent; the tree, the top.
+            u64 parent = 0;
+            if (drop.target != 0) {
+                const auto target = std::ranges::find(m_rows, drop.target, &Row::id);
+                parent = drop.place == scene::UiTreePlace::Into ? drop.target
+                         : target != m_rows.end()               ? target->parent
+                                                                : 0;
+            }
+            const std::array children{document.entity(drop.item)};
+            static_cast<void>(
+                setParent(document, children, parent != 0 ? document.entity(parent) : ecs::Entity{}));
+        });
+    world.resource<ecs::Events<scene::UiMenuChosen>>().read(
+        m_chosenCursor, [&](const scene::UiMenuChosen& chosen) {
+            if (chosen.menu != m_menu) {
+                return;
+            }
+            switch (static_cast<RowCommand>(chosen.command)) {
+                case RowCommand::CreateChild:
+                    static_cast<void>(context.actions.run("create.entity"));
+                    break;
+                case RowCommand::Duplicate:
+                    static_cast<void>(context.actions.run("edit.duplicate"));
+                    break;
+                case RowCommand::Delete:
+                    static_cast<void>(context.actions.run("edit.delete"));
+                    break;
+            }
+        });
+    // A right click on a row that is not selected selects it alone, so its menu acts on it.
+    if (const scene::UiMenu& menu = world.get<scene::UiMenu>(m_menu); menu.open && !menu.source.isNull()) {
+        const auto row = std::ranges::find(m_rows, menu.source, &Row::entity);
+        if (row != m_rows.end() && !document.isSelected(row->id)) {
+            const std::array one{row->id};
+            document.select(std::span<const u64>(one));
+        }
     }
-    if (reparentId != 0 && reparentId != newParentId) {
-        const std::array children{document.entity(reparentId)};
-        static_cast<void>(setParent(document, children, document.entity(newParentId)));
+
+    // The rows follow the scene: built again when it changed or the search did.
+    if (document.revision() != m_shownRevision ||
+        world.get<scene::UiTextInput>(m_search).text != m_shownSearch) {
+        rebuild(context);
+    }
+    // The tree shows the document's selection, whoever changed it.
+    std::vector<u64>& selected = world.get<scene::UiTree>(m_tree).selected;
+    if (!std::ranges::equal(selected, document.selection())) {
+        selected.assign(document.selection().begin(), document.selection().end());
+        for (const Row& row : m_rows) {
+            world.get<scene::UiToggle>(row.entity).on = document.isSelected(row.id);
+        }
+    }
+    // An open row's arrow points down.
+    for (const Row& row : m_rows) {
+        const bool open = world.get<scene::UiTreeRow>(row.entity).expanded;
+        context.ui.setText(row.arrow, open ? "v" : ">");
     }
 }
 

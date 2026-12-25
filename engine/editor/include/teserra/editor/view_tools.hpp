@@ -2,7 +2,7 @@
 
 // The tools of the viewport (docs/architecture/editor.md#viewport, #1022): picking an entity under the mouse
 // or in a box, the handles of moving, rotating and scaling, and dragging them with snapping to steps or to
-// the art's pixels. All of it is math on the document's scene and on pixels of the view, without ImGui, so
+// the art's pixels. All of it is math on the document's scene and on pixels of the view, without UI, so
 // the viewport only draws it and passes the mouse on.
 
 #include <teserra/core/math.hpp>

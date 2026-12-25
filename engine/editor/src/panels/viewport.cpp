@@ -1,14 +1,18 @@
 #include <teserra/editor/panels/viewport.hpp>
 
-#include <teserra/debug_ui/debug_ui.hpp>
 #include <teserra/editor/document.hpp>
 #include <teserra/editor/editor_window.hpp>
 #include <teserra/editor/theme.hpp>
+#include <teserra/editor/ui_builder.hpp>
 #include <teserra/engine/app.hpp>
+#include <teserra/platform/input.hpp>
+#include <teserra/renderer/debug_draw.hpp>
+#include <teserra/scene/render_components.hpp>
+#include <teserra/scene/scene.hpp>
+#include <teserra/scene/text.hpp>
 #include <teserra/scene/transform.hpp>
-
-#include "widgets.hpp"
-#include <imgui.h>
+#include <teserra/scene/ui.hpp>
+#include <teserra/scene/ui_widgets.hpp>
 
 #include <algorithm>
 #include <array>
@@ -79,110 +83,186 @@ f32 gridStep(f32 height, f32 pixels, f32 minPixels) noexcept {
     return decade * 10.0F;
 }
 
-int ViewportPanel::windowFlags() const noexcept {
-    return ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
+// ---- the panel ------------------------------------------------------------------------------------------
+
+namespace {
+
+// A color from 0xRRGGBB, for the lines of the view when the theme has none.
+constexpr Color rgb(u32 hex, f32 alpha = 1.0F) noexcept {
+    return Color{.r = static_cast<f32>((hex >> 16U) & 0xFFU) / 255.0F,
+                 .g = static_cast<f32>((hex >> 8U) & 0xFFU) / 255.0F,
+                 .b = static_cast<f32>(hex & 0xFFU) / 255.0F,
+                 .a = alpha};
 }
 
-void ViewportPanel::draw(EditorContext& context) {
-    drawBar(context);
-    const ImVec2 available = ImGui::GetContentRegionAvail();
-    const Vec2 size{std::floor(available.x), std::floor(available.y)};
-    if (size.x < 1.0F || size.y < 1.0F) {
+Color withAlpha(Color color, f32 alpha) noexcept {
+    color.a = alpha;
+    return color;
+}
+
+bool held(const platform::Input& input, platform::Key left, platform::Key right) {
+    return input.isDown(left) || input.isDown(right);
+}
+
+} // namespace
+
+void ViewportPanel::build(EditorContext& context, ecs::Entity root) {
+    buildBar(context, root);
+    UiBuilder& ui = context.ui;
+    // The scene's picture: the App's game view texture, which the mouse works on.
+    m_view = ui.box(root, Vec2{0.0F}, styles::kWindow, 1.0F);
+    ui.scene().world().get<scene::UiRect>(m_view).blocksInput = true;
+    m_where = ui.text(m_view, std::string(), styles::kTextMuted, {200.0F, ui.metrics().rowHeight});
+    scene::UiRect& where = ui.scene().world().get<scene::UiRect>(m_where);
+    where = scene::UiRect::anchored({1.0F, 0.0F}, {-8.0F, 4.0F}, {200.0F, ui.metrics().rowHeight});
+    ecs::World& world = ui.scene().world();
+    m_toggleCursor = world.resource<ecs::Events<scene::UiToggled>>().latest();
+    m_valueCursor = world.resource<ecs::Events<scene::UiValueChanged>>().latest();
+}
+
+void ViewportPanel::buildBar(EditorContext& context, ecs::Entity root) {
+    // What drags snap to, the grid and the zoom, as the bar above the view in the design.
+    UiBuilder& ui = context.ui;
+    const EditorMetrics& metrics = ui.metrics();
+    scene::Scene& window = ui.scene();
+    const f32 padding = metrics.padding;
+    const ecs::Entity bar = ui.row(root, {0.0F, metrics.rowHeight + (2.0F * padding)}, styles::kToolbar, 0.0F,
+                                   padding, Vec4{padding, padding, padding, padding});
+    const auto labeled = [&](std::string label, bool on) {
+        const ecs::Entity check = ui.check(bar, on);
+        static_cast<void>(ui.text(bar, std::move(label), styles::kText, {48.0F, 0.0F}));
+        return check;
+    };
+    const auto number = [&](f32 value, f32 width) {
+        const ecs::Entity field = ui.numberField(bar, value, 2);
+        window.world().get<scene::UiLayoutItem>(field).grow = 0.0F;
+        window.world().get<scene::UiRect>(field).size.x = width;
+        return field;
+    };
+    m_snap = labeled("Snap", m_snapping.enabled);
+    m_pixels = labeled("Pixels", m_snapping.pixels);
+    m_step = number(m_snapping.step, 64.0F);
+    m_angle = number(m_snapping.angle, 56.0F);
+    m_scale = number(m_snapping.scale, 56.0F);
+    window.world().get<scene::UiNumberField>(m_step).min = 0.01F;
+    window.world().get<scene::UiNumberField>(m_angle).min = 1.0F;
+    window.world().get<scene::UiNumberField>(m_angle).max = 180.0F;
+    window.world().get<scene::UiNumberField>(m_scale).min = 0.01F;
+    m_grid = labeled("Grid", m_showGrid);
+    m_zoom = ui.text(bar, std::string(), styles::kTextMuted);
+    window.add<scene::UiLayoutItem>(m_zoom, scene::UiLayoutItem{.grow = 1.0F});
+}
+
+void ViewportPanel::updateBar(EditorContext& context) {
+    ecs::World& world = context.ui.scene().world();
+    world.resource<ecs::Events<scene::UiToggled>>().read(m_toggleCursor,
+                                                         [&](const scene::UiToggled& toggled) {
+                                                             if (toggled.entity == m_snap) {
+                                                                 m_snapping.enabled = toggled.on;
+                                                             } else if (toggled.entity == m_pixels) {
+                                                                 m_snapping.pixels = toggled.on;
+                                                             } else if (toggled.entity == m_grid) {
+                                                                 m_showGrid = toggled.on;
+                                                             }
+                                                         });
+    world.resource<ecs::Events<scene::UiValueChanged>>().read(m_valueCursor,
+                                                              [&](const scene::UiValueChanged& changed) {
+                                                                  if (changed.entity == m_step) {
+                                                                      m_snapping.step = changed.value;
+                                                                  } else if (changed.entity == m_angle) {
+                                                                      m_snapping.angle = changed.value;
+                                                                  } else if (changed.entity == m_scale) {
+                                                                      m_snapping.scale = changed.value;
+                                                                  }
+                                                              });
+    // The actions change them too: the bar shows what is.
+    world.get<scene::UiToggle>(m_snap).on = m_snapping.enabled;
+    world.get<scene::UiToggle>(m_pixels).on = m_snapping.pixels;
+    world.get<scene::UiToggle>(m_grid).on = m_showGrid;
+    for (const ecs::Entity field : {m_pixels, m_step, m_angle, m_scale}) {
+        world.get<scene::UiButton>(field).disabled = !m_snapping.enabled;
+    }
+    world.get<scene::UiRect>(m_step).visible = !m_snapping.pixels;
+    context.ui.setText(m_zoom, std::format("{:.3g} units high", m_camera.height));
+}
+
+void ViewportPanel::update(EditorContext& context) {
+    updateBar(context);
+    scene::Scene& window = context.ui.scene();
+    ecs::World& world = window.world();
+    // Where the view is in the window, from the last layout: the App draws the scene there, at its pixels.
+    const scene::UiResolved* resolved = world.tryGet<scene::UiResolved>(m_view);
+    const scene::UiScreen& screen = world.resource<scene::UiScreen>();
+    const scene::UiSettings& settings = world.resource<scene::UiSettings>();
+    if (resolved == nullptr || !resolved->visible) {
+        m_viewRect = Rect{};
         return;
     }
-    const ImVec2 corner = ImGui::GetCursorScreenPos();
-    const Vec2 origin{corner.x, corner.y};
-    ImDrawList* drawList = ImGui::GetWindowDrawList();
-    const ImVec2 farCorner{origin.x + size.x, origin.y + size.y};
-
-    // The App draws the scene through this camera into a texture of the panel's size, from the next frame.
+    const Rect ui = resolved->rect;
+    const Vec2 topLeft = scene::uiToWindow(settings, screen, ui.position + Vec2{0.0F, ui.size.y});
+    const Vec2 bottomRight = scene::uiToWindow(settings, screen, ui.position + Vec2{ui.size.x, 0.0F});
+    m_viewRect = Rect{.position = topLeft, .size = bottomRight - topLeft};
     engine::App* app = context.app;
-    bool drawn = false;
-    if (app != nullptr && app->config().backend.has_value()) {
-        const ImVec2 scale = ImGui::GetIO().DisplayFramebufferScale;
-        app->setGameView(
-            {.size = UVec2{static_cast<u32>(size.x * scale.x), static_cast<u32>(size.y * scale.y)},
-             .shownAt = Rect{.position = origin, .size = size},
-             .input = false,
-             .camera = m_camera.toolView()});
-        if (const renderer::FrameTarget* target = app->renderer().renderTarget(app->gameViewTarget())) {
-            drawList->AddImage(debugui::textureId(target->texture), corner, farCorner);
-            drawn = true;
-        }
+    if (app != nullptr && app->config().backend.has_value() && m_viewRect.size.x >= 1.0F &&
+        m_viewRect.size.y >= 1.0F) {
+        // The window's pixels may be smaller than the framebuffer's (a high density display).
+        const Vec2 density = screen.windowSize.x > 0 && screen.windowSize.y > 0
+                                 ? Vec2(screen.outputSize) / Vec2(screen.windowSize)
+                                 : Vec2{1.0F};
+        const Vec2 scaled = m_viewRect.size * density;
+        const Vec2 pixels{std::max(1.0F, std::floor(scaled.x)), std::max(1.0F, std::floor(scaled.y))};
+        app->setGameView({.size = UVec2(pixels),
+                          .shownAt = m_viewRect,
+                          .input = false,
+                          .camera = m_camera.toolView(),
+                          .scene = &context.document.scene(),
+                          .running = false});
+        world.get<scene::SpriteRenderer>(m_view).renderTarget = app->gameViewTarget();
     }
-    if (!drawn) {
-        drawList->AddRectFilled(corner, farCorner, detail::packed(context.theme.colors.window));
-    }
-    drawList->PushClipRect(corner, farCorner, true);
-    if (m_showGrid) {
-        drawGrid(origin, size, context.theme);
-    }
-    handleMouse(context, origin, size);
-    drawList->PopClipRect();
+    handleMouse(context);
+    drawOverlay(context, m_drag.active() ? m_drag.handle() : m_hovered);
 }
 
-void ViewportPanel::drawBar(EditorContext& context) {
-    // What drags snap to, and the zoom, as the bar above the view in the design.
-    ImGui::Checkbox("Snap", &m_snapping.enabled);
-    ImGui::SameLine();
-    ImGui::BeginDisabled(!m_snapping.enabled);
-    ImGui::Checkbox("Pixels", &m_snapping.pixels);
-    const f32 field = ImGui::CalcTextSize("0000.00").x + ImGui::GetStyle().FramePadding.x * 2.0F;
-    if (!m_snapping.pixels) {
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(field);
-        ImGui::DragFloat("##step", &m_snapping.step, 0.05F, 0.01F, 1000.0F, "%.2f u");
-    }
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(field);
-    ImGui::DragFloat("##angle", &m_snapping.angle, 0.5F, 1.0F, 180.0F, "%.0f deg");
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(field);
-    ImGui::DragFloat("##scale", &m_snapping.scale, 0.01F, 0.01F, 10.0F, "x%.2f");
-    ImGui::EndDisabled();
-    ImGui::SameLine();
-    ImGui::Checkbox("Grid", &m_showGrid);
-    ImGui::SameLine();
-    const std::string zoom = std::format("{:.3g} units high", m_camera.height);
-    ImGui::TextDisabled("%s", zoom.c_str());
-    static_cast<void>(context);
-}
-
-void ViewportPanel::handleMouse(EditorContext& context, Vec2 origin, Vec2 size) {
+void ViewportPanel::handleMouse(EditorContext& context) {
     Document& document = context.document;
-    ImDrawList* drawList = ImGui::GetWindowDrawList();
-    // The view takes the mouse: the wheel zooms around it, the middle or right button drags the view, the
-    // left one selects and drags handles.
-    ImGui::SetCursorScreenPos({origin.x, origin.y});
-    ImGui::InvisibleButton("##view", {size.x, size.y},
-                           ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight |
-                               ImGuiButtonFlags_MouseButtonMiddle);
-    const ImGuiIO& io = ImGui::GetIO();
-    const Vec2 mouse = Vec2{io.MousePos.x, io.MousePos.y} - origin;
+    const platform::Input& input = context.input;
+    ecs::World& window = context.ui.scene().world();
+    const Vec2 size = m_viewRect.size;
+    const Vec2 mouse = input.mousePosition() - m_viewRect.position;
+    const Vec2 moved = input.mousePosition() - m_lastMouse;
+    m_lastMouse = input.mousePosition();
     const Vec2 world = m_camera.toWorld(mouse, size);
-    const bool hovered = ImGui::IsItemHovered();
-    if (hovered && io.MouseWheel != 0.0F) {
-        m_camera.zoom(io.MouseWheel, mouse, size);
+    // The view has the mouse when it is the topmost rect under it: an open menu or list above takes it.
+    const bool hovered = window.resource<scene::UiPointer>().hovered == m_view;
+    if (hovered && input.scrollDelta().y != 0.0F) {
+        m_camera.zoom(input.scrollDelta().y, mouse, size);
     }
-    if (ImGui::IsItemActive() && (ImGui::IsMouseDragging(ImGuiMouseButton_Middle, 0.0F) ||
-                                  ImGui::IsMouseDragging(ImGuiMouseButton_Right, 0.0F))) {
-        m_camera.pan({io.MouseDelta.x, io.MouseDelta.y}, size);
+    const bool panButton =
+        input.isDown(platform::MouseButton::Middle) || input.isDown(platform::MouseButton::Right);
+    if (hovered &&
+        (input.wasPressed(platform::MouseButton::Middle) || input.wasPressed(platform::MouseButton::Right))) {
+        m_panning = true;
+    }
+    if (m_panning && panButton) {
+        m_camera.pan(moved, size);
+    } else {
+        m_panning = false;
     }
 
     const bool hasSelection = !document.selection().empty();
     const Vec2 center = m_camera.toPixel(selectionCenter(document), size);
-    const ToolHandle under =
-        hasSelection && !m_drag.active() ? handleAt(m_tool, center, mouse, m_handles) : ToolHandle::None;
-    if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-        if (under != ToolHandle::None) {
-            m_drag.begin(document, under, world);
+    m_hovered = hasSelection && !m_drag.active() && hovered ? handleAt(m_tool, center, mouse, m_handles)
+                                                            : ToolHandle::None;
+    if (hovered && input.wasPressed(platform::MouseButton::Left)) {
+        if (m_hovered != ToolHandle::None) {
+            m_drag.begin(document, m_hovered, world);
         } else {
             m_pressed = true;
             m_pressedAt = mouse;
         }
     }
     if (m_drag.active()) {
-        if (ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+        if (input.isDown(platform::MouseButton::Left)) {
             m_drag.update(document, world, m_snapping);
         } else {
             m_drag.end(document);
@@ -190,15 +270,16 @@ void ViewportPanel::handleMouse(EditorContext& context, Vec2 origin, Vec2 size) 
     }
     constexpr f32 kClick = 4.0F; // pixels the mouse may move for a press to still be a click
     const bool boxing = m_pressed && math::length(mouse - m_pressedAt) > kClick;
-    if (m_pressed && ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
+    if (m_pressed && !input.isDown(platform::MouseButton::Left)) {
         m_pressed = false;
+        const bool add = held(input, platform::Key::LeftControl, platform::Key::RightControl);
         std::vector<u64> ids;
-        if (io.KeyCtrl) {
+        if (add) {
             ids.assign(document.selection().begin(), document.selection().end());
         }
         const auto toggle = [&](u64 id) {
             if (const auto found = std::ranges::find(ids, id); found != ids.end()) {
-                if (io.KeyCtrl) {
+                if (add) {
                     ids.erase(found);
                 }
             } else {
@@ -218,129 +299,101 @@ void ViewportPanel::handleMouse(EditorContext& context, Vec2 origin, Vec2 size) 
         }
         document.select(std::span<const u64>(ids));
     }
-    drawSelection(context, origin, size, m_drag.active() ? m_drag.handle() : under);
-    if (boxing && m_pressed) {
-        const ImVec2 a{std::min(origin.x + m_pressedAt.x, io.MousePos.x),
-                       std::min(origin.y + m_pressedAt.y, io.MousePos.y)};
-        const ImVec2 b{std::max(origin.x + m_pressedAt.x, io.MousePos.x),
-                       std::max(origin.y + m_pressedAt.y, io.MousePos.y)};
-        Color fill = context.theme.colors.accent;
-        fill.a = 0.12F;
-        drawList->AddRectFilled(a, b, detail::packed(fill));
-        drawList->AddRect(a, b, detail::packed(context.theme.colors.accent));
-    }
-    if (hovered) {
-        const std::string where = std::format("{:.2f}, {:.2f}", world.x, world.y);
-        const ImVec2 text = ImGui::CalcTextSize(where.c_str());
-        const f32 pad = ImGui::GetStyle().FramePadding.x;
-        drawList->AddText({origin.x + size.x - text.x - pad, origin.y + size.y - text.y - pad},
-                          detail::packed(context.theme.colors.textMuted), where.c_str());
-    }
+    m_boxing = boxing && m_pressed;
+    context.ui.setText(m_where, hovered ? std::format("{:.2f}, {:.2f}", world.x, world.y) : std::string());
 }
 
-void ViewportPanel::drawSelection(EditorContext& context, Vec2 origin, Vec2 size, ToolHandle hovered) const {
+void ViewportPanel::drawOverlay(EditorContext& context, ToolHandle hovered) const {
     Document& document = context.document;
-    const ThemeColors& colors = context.theme.colors;
-    ImDrawList* drawList = ImGui::GetWindowDrawList();
+    auto* lines = document.world().tryResource<renderer::DebugDrawList>();
+    const Vec2 size = m_viewRect.size;
+    if (lines == nullptr || size.x < 1.0F || size.y < 1.0F) {
+        return;
+    }
+    const UiBuilder& ui = context.ui;
+    const Color muted = ui.color("textMuted", rgb(0x8E8E94));
+    const Color accent = ui.color("accent", rgb(0xF2921D));
+    const Color accentHovered = ui.color("accentHovered", rgb(0xFFA940));
+    const Color axisX = ui.color("axisX", rgb(0xE5483C));
+    const Color axisY = ui.color("axisY", rgb(0x52BF59));
+    const Color axisZ = ui.color("axisZ", rgb(0x4381E5));
+    // World units of one window unit, for sizes kept in pixels.
+    const f32 unit = m_camera.height / size.y;
+    const auto line = [&](Vec2 a, Vec2 b, Color color) { lines->line({a, 0.0F}, {b, 0.0F}, color); };
+
+    if (m_showGrid) {
+        const f32 step = gridStep(m_camera.height, size.y);
+        const Vec2 low = m_camera.toWorld({0.0F, size.y}, size);
+        const Vec2 high = m_camera.toWorld({size.x, 0.0F}, size);
+        const Color gridLine = withAlpha(muted, 0.18F);
+        // Counted in whole steps, so rounding does not add up along the lines.
+        const auto first = [&](f32 value) { return static_cast<i64>(std::ceil(value / step)); };
+        for (i64 index = first(low.x); static_cast<f32>(index) * step <= high.x; ++index) {
+            const f32 x = static_cast<f32>(index) * step;
+            line({x, low.y}, {x, high.y}, index == 0 ? withAlpha(axisY, 0.6F) : gridLine);
+        }
+        for (i64 index = first(low.y); static_cast<f32>(index) * step <= high.y; ++index) {
+            const f32 y = static_cast<f32>(index) * step;
+            line({low.x, y}, {high.x, y}, index == 0 ? withAlpha(axisX, 0.6F) : gridLine);
+        }
+    }
+    if (m_boxing) {
+        const Vec2 a = m_camera.toWorld(m_pressedAt, size);
+        const Vec2 b = m_camera.toWorld(context.input.mousePosition() - m_viewRect.position, size);
+        const Vec2 low{std::min(a.x, b.x), std::min(a.y, b.y)};
+        lines->rect(Rect{.position = low, .size = Vec2{std::abs(b.x - a.x), std::abs(b.y - a.y)}}, accent);
+    }
     const std::vector<ecs::Entity> selected = document.selectedEntities();
     if (selected.empty()) {
         return;
     }
-    const f32 marker = m_handles.square * 2.0F * m_camera.height / size.y;
-    const auto pixel = [&](Vec2 world) {
-        const Vec2 at = origin + m_camera.toPixel(world, size);
-        return ImVec2{at.x, at.y};
-    };
+    const f32 marker = m_handles.square * 2.0F * unit;
     for (const ecs::Entity entity : selected) {
         const Aabb box = entityBounds(document, entity, marker);
-        const ImVec2 a = pixel({box.min.x, box.max.y});
-        const ImVec2 b = pixel({box.max.x, box.min.y});
-        drawList->AddRect(a, b, detail::packed(colors.accent), 0.0F, 0, 1.5F);
+        lines->rect(Rect{.position = Vec2{box.min}, .size = Vec2{box.max - box.min}}, accent);
     }
-    const Vec2 centerWorld = selectionCenter(document);
-    const ImVec2 center = pixel(centerWorld);
+    const Vec2 center = selectionCenter(document);
     const auto color = [&](ToolHandle handle, Color base) {
-        return detail::packed(handle == hovered ? colors.accentHovered : base);
+        return handle == hovered ? accentHovered : base;
     };
-    const f32 length = m_handles.length;
-    const f32 square = m_handles.square;
-    constexpr f32 kThickness = 2.5F;
+    const f32 length = m_handles.length * unit;
+    const f32 square = m_handles.square * unit;
     switch (m_tool) {
         case ViewTool::Select:
             break;
         case ViewTool::Move:
         case ViewTool::Scale: {
             const bool move = m_tool == ViewTool::Move;
-            const ImVec2 xEnd{center.x + length, center.y};
-            const ImVec2 yEnd{center.x, center.y - length};
-            drawList->AddLine(center, xEnd,
-                              color(move ? ToolHandle::MoveX : ToolHandle::ScaleX, colors.axisX), kThickness);
-            drawList->AddLine(center, yEnd,
-                              color(move ? ToolHandle::MoveY : ToolHandle::ScaleY, colors.axisY), kThickness);
+            const Vec2 xEnd = center + Vec2{length, 0.0F};
+            const Vec2 yEnd = center + Vec2{0.0F, length};
+            const Color xColor = color(move ? ToolHandle::MoveX : ToolHandle::ScaleX, axisX);
+            const Color yColor = color(move ? ToolHandle::MoveY : ToolHandle::ScaleY, axisY);
+            line(center, xEnd, xColor);
+            line(center, yEnd, yColor);
+            const f32 tip = 5.0F * unit;
             if (move) {
-                drawList->AddTriangleFilled({xEnd.x + 10.0F, xEnd.y}, {xEnd.x, xEnd.y - 5.0F},
-                                            {xEnd.x, xEnd.y + 5.0F}, color(ToolHandle::MoveX, colors.axisX));
-                drawList->AddTriangleFilled({yEnd.x, yEnd.y - 10.0F}, {yEnd.x - 5.0F, yEnd.y},
-                                            {yEnd.x + 5.0F, yEnd.y}, color(ToolHandle::MoveY, colors.axisY));
+                line(xEnd + Vec2{2.0F * tip, 0.0F}, xEnd + Vec2{0.0F, tip}, xColor);
+                line(xEnd + Vec2{2.0F * tip, 0.0F}, xEnd - Vec2{0.0F, tip}, xColor);
+                line(yEnd + Vec2{0.0F, 2.0F * tip}, yEnd + Vec2{tip, 0.0F}, yColor);
+                line(yEnd + Vec2{0.0F, 2.0F * tip}, yEnd - Vec2{tip, 0.0F}, yColor);
             } else {
-                drawList->AddRectFilled({xEnd.x - 4.0F, xEnd.y - 4.0F}, {xEnd.x + 4.0F, xEnd.y + 4.0F},
-                                        color(ToolHandle::ScaleX, colors.axisX));
-                drawList->AddRectFilled({yEnd.x - 4.0F, yEnd.y - 4.0F}, {yEnd.x + 4.0F, yEnd.y + 4.0F},
-                                        color(ToolHandle::ScaleY, colors.axisY));
+                lines->rect(Rect{.position = xEnd - Vec2{tip * 0.8F}, .size = Vec2{tip * 1.6F}}, xColor);
+                lines->rect(Rect{.position = yEnd - Vec2{tip * 0.8F}, .size = Vec2{tip * 1.6F}}, yColor);
             }
-            Color middle = colors.accent;
-            middle.a = 0.5F;
-            drawList->AddRectFilled({center.x - square, center.y - square},
-                                    {center.x + square, center.y + square},
-                                    color(move ? ToolHandle::MoveXY : ToolHandle::ScaleXY, middle));
+            lines->rect(Rect{.position = center - Vec2{square}, .size = Vec2{2.0F * square}},
+                        color(move ? ToolHandle::MoveXY : ToolHandle::ScaleXY, accent));
             break;
         }
         case ViewTool::Rotate:
-            drawList->AddCircle(center, length, color(ToolHandle::Rotate, colors.axisZ), 64, kThickness);
+            lines->circle({center, 0.0F}, length, color(ToolHandle::Rotate, axisZ), 64);
             break;
-    }
-}
-
-void ViewportPanel::drawGrid(Vec2 origin, Vec2 size, const Theme& theme) const {
-    ImDrawList* drawList = ImGui::GetWindowDrawList();
-    const f32 step = gridStep(m_camera.height, size.y);
-    const Vec2 low = m_camera.toWorld({0.0F, size.y}, size);
-    const Vec2 high = m_camera.toWorld({size.x, 0.0F}, size);
-    Color line = theme.colors.textMuted;
-    line.a = 0.18F;
-    const ImU32 lineColor = detail::packed(line);
-    const auto vertical = [&](f32 x, ImU32 color) {
-        const f32 pixel = origin.x + m_camera.toPixel({x, 0.0F}, size).x;
-        drawList->AddLine({pixel, origin.y}, {pixel, origin.y + size.y}, color);
-    };
-    const auto horizontal = [&](f32 y, ImU32 color) {
-        const f32 pixel = origin.y + m_camera.toPixel({0.0F, y}, size).y;
-        drawList->AddLine({origin.x, pixel}, {origin.x + size.x, pixel}, color);
-    };
-    // Counted in whole steps, so rounding does not add up along the lines.
-    const auto first = [&](f32 value) { return static_cast<i64>(std::ceil(value / step)); };
-    for (i64 index = first(low.x); static_cast<f32>(index) * step <= high.x; ++index) {
-        vertical(static_cast<f32>(index) * step, lineColor);
-    }
-    for (i64 index = first(low.y); static_cast<f32>(index) * step <= high.y; ++index) {
-        horizontal(static_cast<f32>(index) * step, lineColor);
-    }
-    // The axes through the origin, in their colors.
-    Color xAxis = theme.colors.axisX;
-    Color yAxis = theme.colors.axisY;
-    xAxis.a = 0.6F;
-    yAxis.a = 0.6F;
-    if (low.y <= 0.0F && high.y >= 0.0F) {
-        horizontal(0.0F, detail::packed(xAxis));
-    }
-    if (low.x <= 0.0F && high.x >= 0.0F) {
-        vertical(0.0F, detail::packed(yAxis));
     }
 }
 
 void addViewportActions(EditorWindow& window, ViewportPanel& viewport) {
     Actions& actions = window.actions();
-    const auto tool = [&viewport](std::string id, std::string label, Icon icon, int key, ViewTool which) {
+    const auto tool = [&viewport](std::string id, std::string label, Icon icon, platform::Key key,
+                                  ViewTool which) {
         return Action{.id = std::move(id),
                       .label = std::move(label),
                       .icon = icon,
@@ -348,20 +401,20 @@ void addViewportActions(EditorWindow& window, ViewportPanel& viewport) {
                       .run = [&viewport, which] { viewport.setTool(which); },
                       .checked = [&viewport, which] { return viewport.tool() == which; }};
     };
-    actions.add(tool("tool.select", "Select", Icon::Select, ImGuiKey_Q, ViewTool::Select));
-    actions.add(tool("tool.move", "Move", Icon::Move, ImGuiKey_W, ViewTool::Move));
-    actions.add(tool("tool.rotate", "Rotate", Icon::Rotate, ImGuiKey_E, ViewTool::Rotate));
-    actions.add(tool("tool.scale", "Scale", Icon::Scale, ImGuiKey_R, ViewTool::Scale));
+    actions.add(tool("tool.select", "Select", Icon::Select, platform::Key::Q, ViewTool::Select));
+    actions.add(tool("tool.move", "Move", Icon::Move, platform::Key::W, ViewTool::Move));
+    actions.add(tool("tool.rotate", "Rotate", Icon::Rotate, platform::Key::E, ViewTool::Rotate));
+    actions.add(tool("tool.scale", "Scale", Icon::Scale, platform::Key::R, ViewTool::Scale));
     actions.add({.id = "view.snap",
                  .label = "Snap",
                  .icon = Icon::Snap,
-                 .shortcut = {.key = ImGuiKey_G, .shift = true},
+                 .shortcut = {.key = platform::Key::G, .shift = true},
                  .run = [&viewport] { viewport.snapping().enabled = !viewport.snapping().enabled; },
                  .checked = [&viewport] { return viewport.snapping().enabled; }});
     actions.add({.id = "view.grid",
                  .label = "Grid",
                  .icon = Icon::Grid,
-                 .shortcut = {.key = ImGuiKey_G},
+                 .shortcut = {.key = platform::Key::G},
                  .run = [&viewport] { viewport.showGrid() = !viewport.showGrid(); },
                  .checked = [&viewport] { return viewport.showGrid(); }});
     for (Toolbar& toolbar : window.toolbars()) {

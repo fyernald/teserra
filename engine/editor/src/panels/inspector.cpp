@@ -4,11 +4,13 @@
 #include <teserra/editor/document.hpp>
 #include <teserra/editor/edits.hpp>
 #include <teserra/editor/theme.hpp>
+#include <teserra/editor/ui_builder.hpp>
 #include <teserra/scene/name.hpp>
+#include <teserra/scene/scene.hpp>
 #include <teserra/scene/scene_file.hpp>
-
-#include "widgets.hpp"
-#include <imgui.h>
+#include <teserra/scene/text.hpp>
+#include <teserra/scene/ui.hpp>
+#include <teserra/scene/ui_widgets.hpp>
 
 #include <algorithm>
 #include <array>
@@ -16,6 +18,7 @@
 #include <cstring>
 #include <format>
 #include <functional>
+#include <limits>
 #include <numbers>
 
 namespace teserra::editor {
@@ -58,7 +61,50 @@ T& as(FieldValue& value) noexcept {
     return *std::launder(reinterpret_cast<T*>(value.bytes.data()));
 }
 
-// The value of an enumeration field, widened to i64 as its size and sign say.
+template <typename T>
+const T& as(const FieldValue& value) noexcept {
+    static_assert(sizeof(T) <= sizeof(FieldValue::bytes) && alignof(T) <= alignof(FieldValue));
+    return *std::launder(reinterpret_cast<const T*>(value.bytes.data()));
+}
+
+// A name for the gesture of editing one field of one entity, so its drag is one step of the history.
+u64 gestureKey(u64 entity, std::string_view component, std::string_view field) noexcept {
+    const usize hash = std::hash<std::string_view>{}(component) * 31U + std::hash<std::string_view>{}(field);
+    return (entity * 0x9E3779B97F4A7C15ULL) ^ static_cast<u64>(hash) ^ 1U;
+}
+
+// The components the inspector leaves out: the name is above, the parent is set in the outliner, and the
+// stable id is the file's.
+bool hidden(std::string_view component) noexcept {
+    return component == "Name" || component == "StableId" || component == "Parent";
+}
+
+// The components of `entity` the inspector shows, in the schema's order.
+std::vector<std::string> shownComponents(Document& document, ecs::Entity entity) {
+    std::vector<std::string> names;
+    for (const scene::SceneSchema::Entry& entry : document.schema().entries()) {
+        if (!hidden(entry.name) && entry.has(document.world(), entity)) {
+            names.emplace_back(entry.name);
+        }
+    }
+    return names;
+}
+
+// The bounds of a field of whole numbers of `type`.
+template <typename T>
+f32 clampedWhole(f32 number) noexcept {
+    const f64 low = static_cast<f64>(std::numeric_limits<T>::lowest());
+    const f64 high = static_cast<f64>(std::numeric_limits<T>::max());
+    return static_cast<f32>(std::clamp(std::round(static_cast<f64>(number)), low, high));
+}
+
+constexpr f32 kDegrees = 180.0F / std::numbers::pi_v<f32>;
+
+// A layer over the panels, for the list of a dropdown.
+constexpr i16 kPopupLayer = 100;
+
+} // namespace
+
 i64 enumValue(const ecs::FieldDescriptor& field, const FieldValue& value) noexcept {
     const std::byte* bytes = value.bytes.data();
     switch (field.enumSize) {
@@ -90,52 +136,127 @@ void setEnumValue(const ecs::FieldDescriptor& field, FieldValue& value, i64 numb
     std::memcpy(value.bytes.data(), &number, field.enumSize);
 }
 
-// One box of a vector, with the axis's color on its left edge.
-bool axisBox(const char* id, f32& component, Color axis, f32 width, f32 speed) {
-    ImGui::SetNextItemWidth(width);
-    const ImVec2 start = ImGui::GetCursorScreenPos();
-    const bool changed = ImGui::DragFloat(id, &component, speed, 0.0F, 0.0F, "%.3g");
-    const f32 bar = std::max(2.0F, ImGui::GetStyle().FrameRounding);
-    ImGui::GetWindowDrawList()->AddRectFilled(start, {start.x + bar, start.y + ImGui::GetFrameHeight()},
-                                              detail::packed(axis), ImGui::GetStyle().FrameRounding,
-                                              ImDrawFlags_RoundCornersLeft);
-    return changed;
-}
-
-bool vectorWidget(f32* components, int count, const Theme& theme, f32 speed = 0.05F) {
-    const std::array<Color, 4> axes{theme.colors.axisX, theme.colors.axisY, theme.colors.axisZ,
-                                    theme.colors.textMuted};
-    const f32 spacing = ImGui::GetStyle().ItemInnerSpacing.x;
-    const f32 width =
-        (ImGui::GetContentRegionAvail().x - spacing * static_cast<f32>(count - 1)) / static_cast<f32>(count);
-    bool changed = false;
-    for (int axis = 0; axis < count; ++axis) {
-        if (axis > 0) {
-            ImGui::SameLine(0.0F, spacing);
-        }
-        changed = axisBox(std::format("##{}", axis).c_str(), components[axis], axes[static_cast<usize>(axis)],
-                          width, speed) ||
-                  changed;
+usize numberParts(ecs::FieldType type) noexcept {
+    switch (type) {
+        case ecs::FieldType::I32:
+        case ecs::FieldType::U32:
+        case ecs::FieldType::I16:
+        case ecs::FieldType::U8:
+        case ecs::FieldType::F32:
+            return 1;
+        case ecs::FieldType::Vec2:
+            return 2;
+        case ecs::FieldType::Vec3:
+        case ecs::FieldType::Quat:
+            return 3;
+        case ecs::FieldType::Vec4:
+        case ecs::FieldType::Rect:
+        case ecs::FieldType::Color:
+            return 4;
+        case ecs::FieldType::Bool:
+        case ecs::FieldType::String:
+        case ecs::FieldType::Enum:
+        case ecs::FieldType::Entity:
+            return 0;
     }
-    return changed;
+    return 0;
 }
 
-// The label column of a row of the inspector, then the cursor at the value column.
-void label(std::string_view text, const Theme& theme) {
-    const f32 width = ImGui::GetContentRegionAvail().x * theme.metrics.labelWidth;
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("%.*s", static_cast<int>(text.size()), text.data());
-    ImGui::SameLine(width);
-    ImGui::SetNextItemWidth(-1.0F);
+f32 numberPart(const ecs::FieldDescriptor& field, const FieldValue& value, usize part) noexcept {
+    const FieldValue& copy = value;
+    switch (field.type) {
+        case ecs::FieldType::I32:
+            return static_cast<f32>(as<i32>(copy));
+        case ecs::FieldType::U32:
+            return static_cast<f32>(as<u32>(copy));
+        case ecs::FieldType::I16:
+            return static_cast<f32>(as<i16>(copy));
+        case ecs::FieldType::U8:
+            return static_cast<f32>(as<u8>(copy));
+        case ecs::FieldType::F32:
+            return as<f32>(copy);
+        case ecs::FieldType::Vec2:
+            return as<Vec2>(copy)[static_cast<Vec2::length_type>(part)];
+        case ecs::FieldType::Vec3:
+            return as<Vec3>(copy)[static_cast<Vec3::length_type>(part)];
+        case ecs::FieldType::Vec4:
+            return as<Vec4>(copy)[static_cast<Vec4::length_type>(part)];
+        case ecs::FieldType::Quat:
+            return (math::eulerAngles(as<Quat>(copy)) * kDegrees)[static_cast<Vec3::length_type>(part)];
+        case ecs::FieldType::Rect: {
+            const Rect& rect = as<Rect>(copy);
+            const std::array parts{rect.position.x, rect.position.y, rect.size.x, rect.size.y};
+            return parts[std::min<usize>(part, 3)];
+        }
+        case ecs::FieldType::Color: {
+            const Color& color = as<Color>(copy);
+            const std::array parts{color.r, color.g, color.b, color.a};
+            return parts[std::min<usize>(part, 3)];
+        }
+        case ecs::FieldType::Bool:
+        case ecs::FieldType::String:
+        case ecs::FieldType::Enum:
+        case ecs::FieldType::Entity:
+            return 0.0F;
+    }
+    return 0.0F;
 }
 
-// A name for the gesture of editing one field of one entity, so its drag is one step of the history.
-u64 gestureKey(u64 entity, std::string_view component, std::string_view field) noexcept {
-    const usize hash = std::hash<std::string_view>{}(component) * 31U + std::hash<std::string_view>{}(field);
-    return (entity * 0x9E3779B97F4A7C15ULL) ^ static_cast<u64>(hash) ^ 1U;
+void setNumberPart(const ecs::FieldDescriptor& field, FieldValue& value, usize part, f32 number) noexcept {
+    switch (field.type) {
+        case ecs::FieldType::I32:
+            as<i32>(value) = static_cast<i32>(clampedWhole<i32>(number));
+            break;
+        case ecs::FieldType::U32:
+            as<u32>(value) = static_cast<u32>(clampedWhole<u32>(number));
+            break;
+        case ecs::FieldType::I16:
+            as<i16>(value) = static_cast<i16>(clampedWhole<i16>(number));
+            break;
+        case ecs::FieldType::U8:
+            as<u8>(value) = static_cast<u8>(clampedWhole<u8>(number));
+            break;
+        case ecs::FieldType::F32:
+            as<f32>(value) = number;
+            break;
+        case ecs::FieldType::Vec2:
+            as<Vec2>(value)[static_cast<Vec2::length_type>(std::min<usize>(part, 1))] = number;
+            break;
+        case ecs::FieldType::Vec3:
+            as<Vec3>(value)[static_cast<Vec3::length_type>(std::min<usize>(part, 2))] = number;
+            break;
+        case ecs::FieldType::Vec4:
+            as<Vec4>(value)[static_cast<Vec4::length_type>(std::min<usize>(part, 3))] = number;
+            break;
+        case ecs::FieldType::Quat: {
+            // In degrees, as people think of rotations; the quaternion is built again from them.
+            Quat& rotation = as<Quat>(value);
+            Vec3 angles = math::eulerAngles(rotation) * kDegrees;
+            angles[static_cast<Vec3::length_type>(std::min<usize>(part, 2))] = number;
+            rotation = math::normalize(Quat(angles / kDegrees));
+            break;
+        }
+        case ecs::FieldType::Rect: {
+            Rect& rect = as<Rect>(value);
+            std::array parts{rect.position.x, rect.position.y, rect.size.x, rect.size.y};
+            parts[std::min<usize>(part, 3)] = number;
+            rect = Rect{.position = {parts[0], parts[1]}, .size = {parts[2], parts[3]}};
+            break;
+        }
+        case ecs::FieldType::Color: {
+            Color& color = as<Color>(value);
+            std::array parts{color.r, color.g, color.b, color.a};
+            parts[std::min<usize>(part, 3)] = number;
+            color = Color{.r = parts[0], .g = parts[1], .b = parts[2], .a = parts[3]};
+            break;
+        }
+        case ecs::FieldType::Bool:
+        case ecs::FieldType::String:
+        case ecs::FieldType::Enum:
+        case ecs::FieldType::Entity:
+            break;
+    }
 }
-
-} // namespace
 
 void FieldValue::read(const ecs::FieldDescriptor& field, const void* component) {
     const auto* source = static_cast<const std::byte*>(component) + field.offset;
@@ -155,197 +276,403 @@ void FieldValue::write(const ecs::FieldDescriptor& field, void* component) const
     std::memcpy(target, bytes.data(), fieldSize(field));
 }
 
-bool fieldWidget(const ecs::FieldDescriptor& field, std::string_view name, FieldValue& value,
-                 const Theme& theme) {
-    ImGui::PushID(name.data(), name.data() + name.size());
-    label(name, theme);
-    bool changed = false;
-    switch (field.type) {
-        case ecs::FieldType::Bool:
-            changed = ImGui::Checkbox("##value", &as<bool>(value));
-            break;
-        case ecs::FieldType::I32:
-            changed = ImGui::DragScalar("##value", ImGuiDataType_S32, &as<i32>(value), 0.2F);
-            break;
-        case ecs::FieldType::U32:
-            changed = ImGui::DragScalar("##value", ImGuiDataType_U32, &as<u32>(value), 0.2F);
-            break;
-        case ecs::FieldType::I16:
-            changed = ImGui::DragScalar("##value", ImGuiDataType_S16, &as<i16>(value), 0.2F);
-            break;
-        case ecs::FieldType::U8:
-            changed = ImGui::DragScalar("##value", ImGuiDataType_U8, &as<u8>(value), 0.2F);
-            break;
-        case ecs::FieldType::F32:
-            changed = ImGui::DragFloat("##value", &as<f32>(value), 0.01F, 0.0F, 0.0F, "%.3g");
-            break;
-        case ecs::FieldType::Vec2:
-            changed = vectorWidget(&as<Vec2>(value).x, 2, theme);
-            break;
-        case ecs::FieldType::Vec3:
-            changed = vectorWidget(&as<Vec3>(value).x, 3, theme);
-            break;
-        case ecs::FieldType::Vec4:
-            changed = vectorWidget(&as<Vec4>(value).x, 4, theme);
-            break;
-        case ecs::FieldType::Rect: {
-            Rect& rect = as<Rect>(value);
-            std::array<f32, 4> parts{rect.position.x, rect.position.y, rect.size.x, rect.size.y};
-            if (vectorWidget(parts.data(), 4, theme)) {
-                rect = Rect{.position = {parts[0], parts[1]}, .size = {parts[2], parts[3]}};
-                changed = true;
-            }
-            break;
-        }
-        case ecs::FieldType::Quat: {
-            // In degrees, as people think of rotations; the quaternion is built again from them.
-            Quat& rotation = as<Quat>(value);
-            constexpr f32 kDegrees = 180.0F / std::numbers::pi_v<f32>;
-            Vec3 angles = math::eulerAngles(rotation) * kDegrees;
-            if (vectorWidget(&angles.x, 3, theme, 0.5F)) {
-                rotation = math::normalize(Quat(angles / kDegrees));
-                changed = true;
-            }
-            break;
-        }
-        case ecs::FieldType::Color:
-            changed = ImGui::ColorEdit4("##value", &as<Color>(value).r, ImGuiColorEditFlags_Float);
-            break;
-        case ecs::FieldType::String:
-            changed = detail::inputText("##value", value.text);
-            break;
-        case ecs::FieldType::Enum: {
-            const i64 current = enumValue(field, value);
-            const auto found = std::ranges::find(field.enumValues, current, &ecs::EnumValue::value);
-            const std::string preview =
-                found != field.enumValues.end() ? std::string(found->name) : std::format("{}", current);
-            if (ImGui::BeginCombo("##value", preview.c_str())) {
-                for (const ecs::EnumValue& option : field.enumValues) {
-                    if (ImGui::Selectable(std::string(option.name).c_str(), option.value == current)) {
-                        setEnumValue(field, value, option.value);
-                        changed = true;
-                    }
-                }
-                ImGui::EndCombo();
-            }
-            break;
-        }
-        case ecs::FieldType::Entity: {
-            const ecs::Entity entity = as<ecs::Entity>(value);
-            ImGui::TextUnformatted(entity.isNull() ? "None" : std::format("{}", entity).c_str());
-            break;
-        }
-    }
-    ImGui::PopID();
-    return changed;
+// ---- the panel ------------------------------------------------------------------------------------------
+
+void InspectorPanel::build(EditorContext& context, ecs::Entity root) {
+    UiBuilder& ui = context.ui;
+    m_root = ui.scrolling(root, styles::kPanel);
+    ui.scene().world().get<scene::UiContainer>(m_root).spacing = 4.0F;
+    m_message = ui.text(m_root, "Nothing is selected.", styles::kTextMuted, {0.0F, ui.metrics().rowHeight});
+    ecs::World& world = ui.scene().world();
+    m_valueCursor = world.resource<ecs::Events<scene::UiValueChanged>>().latest();
+    m_toggleCursor = world.resource<ecs::Events<scene::UiToggled>>().latest();
+    m_submitCursor = world.resource<ecs::Events<scene::UiTextSubmitted>>().latest();
+    m_dropdownCursor = world.resource<ecs::Events<scene::UiDropdownChanged>>().latest();
+    m_clickCursor = world.resource<ecs::Events<scene::UiClicked>>().latest();
+    m_chosenCursor = world.resource<ecs::Events<scene::UiMenuChosen>>().latest();
 }
 
-void InspectorPanel::draw(EditorContext& context) {
+const InspectorPanel::Widget* InspectorPanel::find(ecs::Entity entity) const noexcept {
+    const auto found = std::ranges::find(m_widgets, entity, &Widget::entity);
+    return found != m_widgets.end() ? &*found : nullptr;
+}
+
+ecs::Entity InspectorPanel::widget(std::string_view component, std::string_view field, usize part) const {
+    for (const Widget& each : m_widgets) {
+        if (each.component == component && each.field->name == field && each.part == part) {
+            return each.entity;
+        }
+    }
+    return {};
+}
+
+ecs::Entity InspectorPanel::removeButton(std::string_view component) const {
+    const auto found = std::ranges::find(m_sections, component, &Section::component);
+    return found != m_sections.end() ? found->remove : ecs::Entity{};
+}
+
+ecs::Entity InspectorPanel::addItem(std::string_view component) const {
+    const auto found = std::ranges::find(m_addItems, component, &std::pair<std::string, ecs::Entity>::first);
+    return found != m_addItems.end() ? found->second : ecs::Entity{};
+}
+
+void InspectorPanel::rebuild(EditorContext& context, ecs::Entity entity) {
+    UiBuilder& ui = context.ui;
+    scene::Scene& window = ui.scene();
+    ecs::World& world = window.world();
+    const EditorMetrics& metrics = ui.metrics();
+    if (!m_body.isNull()) {
+        world.destroy(m_body); // its rows go with it, in the transform system
+    }
+    // The lists that open over the panels are at the top of the window, so they go one by one.
+    if (!m_addList.isNull()) {
+        world.destroy(m_addList);
+    }
+    for (const auto& [dropdown, list] : m_popups) {
+        world.destroy(list);
+    }
+    m_popups.clear();
+    m_body = {};
+    m_addList = {};
+    m_addTitle = {};
+    m_name = {};
+    m_addItems.clear();
+    m_widgets.clear();
+    m_sections.clear();
     Document& document = context.document;
     const std::vector<ecs::Entity> selected = document.selectedEntities();
-    if (selected.empty()) {
-        ImGui::TextDisabled("Nothing is selected.");
+    m_shownSelection = selected.size();
+    m_shownId = selected.size() == 1 ? document.idOf(selected.front()) : 0;
+    m_shownComponents =
+        selected.size() == 1 ? shownComponents(document, selected.front()) : std::vector<std::string>{};
+    scene::UiRect& message = world.get<scene::UiRect>(m_message);
+    message.visible = selected.size() != 1;
+    ui.setText(m_message, selected.empty() ? std::string("Nothing is selected.")
+                                           : std::format("{} entities are selected.", selected.size()));
+    if (selected.size() != 1) {
         return;
     }
-    if (selected.size() > 1) {
-        ImGui::TextDisabled("%s", std::format("{} entities are selected.", selected.size()).c_str());
-        return;
+
+    m_body = ui.column(m_root, Vec2{0.0F}, styles::kPanel, 0.0F, 4.0F);
+    world.get<scene::UiContainer>(m_body).fitHeight = true;
+    const scene::Name* name = document.world().tryGet<scene::Name>(entity);
+    m_name = ui.textField(m_body, name != nullptr ? name->value : std::string(), "Name");
+    rebuildAddMenu(context, entity);
+
+    for (const std::string& component : m_shownComponents) {
+        const scene::SceneSchema::Entry* entry = document.schema().find(component);
+        const ecs::Entity header = ui.row(m_body, {0.0F, metrics.rowHeight}, styles::kHeader, 0.0F, 4.0F,
+                                          Vec4{metrics.padding, 0.0F, 4.0F, 0.0F});
+        const ecs::Entity title = ui.text(header, component, styles::kText);
+        window.add<scene::UiLayoutItem>(title, scene::UiLayoutItem{.grow = 1.0F});
+        const ecs::Entity remove = ui.button(header, "x", styles::kButton, {20.0F, 0.0F});
+        m_sections.push_back({.component = component, .remove = remove});
+        if (entry == nullptr || entry->meta == nullptr || entry->meta->fields.empty()) {
+            static_cast<void>(
+                ui.text(m_body, "No fields to edit here.", styles::kTextMuted, {0.0F, metrics.rowHeight}));
+            continue;
+        }
+        for (const ecs::FieldDescriptor& field : entry->meta->fields) {
+            buildField(context, m_body, component, field);
+        }
     }
-    const ecs::Entity entity = selected.front();
-    const u64 id = document.idOf(entity);
-    if (m_nameOf != id || !ImGui::IsAnyItemActive()) {
-        const scene::Name* name = document.world().tryGet<scene::Name>(entity);
-        m_name = name != nullptr ? name->value : std::string();
-        m_nameOf = id;
-    }
-    ImGui::SetNextItemWidth(-1.0F);
-    if (detail::inputText("##name", m_name, "Name", ImGuiInputTextFlags_EnterReturnsTrue) ||
-        ImGui::IsItemDeactivatedAfterEdit()) {
-        static_cast<void>(rename(document, entity, m_name));
-    }
-    drawAddComponent(context, entity);
-    ImGui::Separator();
-    drawComponents(context, entity);
+    refresh(context);
 }
 
-void InspectorPanel::drawAddComponent(EditorContext& context, ecs::Entity entity) {
+void InspectorPanel::rebuildAddMenu(EditorContext& context, ecs::Entity entity) {
+    UiBuilder& ui = context.ui;
+    scene::Scene& window = ui.scene();
+    const EditorMetrics& metrics = ui.metrics();
     Document& document = context.document;
-    if (ImGui::Button("Add component", {-1.0F, 0.0F})) {
-        m_componentSearch.clear();
-        ImGui::OpenPopup("##add");
-    }
-    if (!ImGui::BeginPopup("##add")) {
-        return;
-    }
-    if (ImGui::IsWindowAppearing()) {
-        ImGui::SetKeyboardFocusHere();
-    }
-    detail::inputText("##search", m_componentSearch, "Search components");
+    m_addTitle = ui.button(m_body, "Add component", styles::kButton, {0.0F, metrics.rowHeight});
+    window.add<scene::UiMenu>(m_addTitle);
+    std::vector<std::string> offered;
     for (const scene::SceneSchema::Entry& entry : document.schema().entries()) {
-        if (entry.has(document.world(), entity) || entry.name == "StableId" || entry.name == "Parent") {
-            continue;
-        }
-        const std::string name(entry.name);
-        if (!m_componentSearch.empty() && name.find(m_componentSearch) == std::string::npos) {
-            continue;
-        }
-        if (ImGui::Selectable(name.c_str())) {
-            static_cast<void>(addComponent(document, entity, entry.name));
-            ImGui::CloseCurrentPopup();
+        if (!hidden(entry.name) && !entry.has(document.world(), entity)) {
+            offered.emplace_back(entry.name);
         }
     }
-    ImGui::EndPopup();
+    // A long list scrolls: at most twelve rows show.
+    const f32 shown = static_cast<f32>(std::min<usize>(offered.size(), 12));
+    m_addList = ui.scrolling({}, styles::kMenuList, 0.0F);
+    window.world().get<scene::UiRect>(m_addList) =
+        scene::UiRect{.anchorMin = Vec2{0.0F},
+                      .anchorMax = Vec2{0.0F},
+                      .pivot = Vec2{0.0F, 1.0F},
+                      .size = Vec2{metrics.menuWidth, (shown * metrics.rowHeight) + 12.0F},
+                      .layer = kPopupLayer,
+                      .visible = false,
+                      .blocksInput = true};
+    window.add<scene::UiMenuList>(m_addList, scene::UiMenuList{.menu = m_addTitle});
+    u32 command = 0;
+    for (const std::string& component : offered) {
+        const ecs::Entity item = ui.row(m_addList, {0.0F, metrics.rowHeight}, styles::kMenuItem, 0.0F, 0.0F,
+                                        Vec4{8.0F, 0.0F, 8.0F, 0.0F});
+        window.add<scene::UiButton>(item);
+        window.add<scene::UiMenuItem>(item, scene::UiMenuItem{.menu = m_addTitle, .command = command++});
+        const ecs::Entity words = ui.text(item, component);
+        window.add<scene::UiLayoutItem>(words, scene::UiLayoutItem{.grow = 1.0F});
+        m_addItems.emplace_back(component, item);
+    }
 }
 
-void InspectorPanel::drawComponents(EditorContext& context, ecs::Entity entity) {
-    Document& document = context.document;
-    ecs::World& world = document.world();
-    const u64 id = document.idOf(entity);
-    for (const scene::SceneSchema::Entry& entry : document.schema().entries()) {
-        // The name is above, the parent is set in the outliner, and the stable id is the file's.
-        if (!entry.has(world, entity) || entry.name == "Name" || entry.name == "StableId" ||
-            entry.name == "Parent") {
-            continue;
+void InspectorPanel::buildField(EditorContext& context, ecs::Entity parent, const std::string& component,
+                                const ecs::FieldDescriptor& field) {
+    UiBuilder& ui = context.ui;
+    scene::Scene& window = ui.scene();
+    const EditorMetrics& metrics = ui.metrics();
+    const ecs::Entity row = ui.row(parent, {0.0F, metrics.rowHeight}, styles::kPanel, 0.0F, 4.0F,
+                                   Vec4{metrics.padding, 0.0F, 0.0F, 0.0F});
+    const ecs::Entity label = ui.text(row, std::string(field.name), styles::kTextMuted);
+    window.add<scene::UiLayoutItem>(label, scene::UiLayoutItem{.grow = metrics.labelWidth});
+    const ecs::Entity value = ui.row(row, Vec2{0.0F}, styles::kPanel, 1.0F - metrics.labelWidth, 2.0F);
+    const auto add = [&](ecs::Entity entity, usize part) {
+        m_widgets.push_back({.entity = entity, .component = component, .field = &field, .part = part});
+    };
+    const bool whole = field.type == ecs::FieldType::I32 || field.type == ecs::FieldType::U32 ||
+                       field.type == ecs::FieldType::I16 || field.type == ecs::FieldType::U8;
+    if (const usize parts = numberParts(field.type); parts > 0) {
+        for (usize part = 0; part < parts; ++part) {
+            add(ui.numberField(value, 0.0F, whole ? 0U : 3U, whole ? 1.0F : 0.0F), part);
         }
-        const std::string name(entry.name);
-        ImGui::PushID(name.c_str());
-        ImGui::PushStyleColor(ImGuiCol_Header, detail::toImGui(context.theme.colors.bar));
-        const bool open = ImGui::CollapsingHeader(name.c_str(), ImGuiTreeNodeFlags_DefaultOpen |
-                                                                    ImGuiTreeNodeFlags_AllowOverlap);
-        ImGui::PopStyleColor();
-        ImGui::SameLine(ImGui::GetContentRegionMax().x - ImGui::GetFrameHeight());
-        if (ImGui::SmallButton("x")) {
-            static_cast<void>(removeComponent(document, entity, entry.name));
-            ImGui::PopID();
-            return; // the components changed under the loop
-        }
-        if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("%s", std::format("Remove {}", name).c_str());
-        }
-        if (open) {
-            const void* memory = entry.get(world, entity);
-            if (memory == nullptr || entry.meta == nullptr || entry.meta->fields.empty()) {
-                ImGui::TextDisabled("No fields to edit here.");
-            } else {
-                for (const ecs::FieldDescriptor& field : entry.meta->fields) {
-                    FieldValue value;
-                    value.read(field, memory);
-                    if (fieldWidget(field, field.name, value, context.theme)) {
-                        const std::array touched{entity};
-                        const auto write = [&](ecs::World& edited) -> Result<void> {
-                            void* target = entry.get(edited, entity);
-                            TESERRA_ASSERT(target != nullptr, "Editing {} of an entity without it", name);
-                            value.write(field, target);
-                            return {};
-                        };
-                        static_cast<void>(
-                            document.change(std::format("Edit {} {}", name, field.name), touched, write,
-                                            ChangeOptions{.mergeKey = gestureKey(id, name, field.name)}));
-                    }
-                }
+        return;
+    }
+    switch (field.type) {
+        case ecs::FieldType::Bool:
+            add(ui.check(value, false), 0);
+            break;
+        case ecs::FieldType::String:
+            add(ui.textField(value, std::string()), 0);
+            break;
+        case ecs::FieldType::Enum: {
+            // A field that opens the list of the enumeration's names, over the panels.
+            const ecs::Entity dropdown =
+                ui.button(value, std::string(), styles::kField, {0.0F, metrics.rowHeight});
+            window.add<scene::UiLayoutItem>(dropdown, scene::UiLayoutItem{.grow = 1.0F});
+            window.add<scene::UiDropdown>(dropdown);
+            const ecs::Entity list = ui.column({}, Vec2{0.0F}, styles::kMenuList, 0.0F, 0.0F, Vec4{2.0F});
+            window.world().get<scene::UiRect>(list) = scene::UiRect{
+                .anchorMin = Vec2{0.0F},
+                .anchorMax = Vec2{0.0F},
+                .pivot = Vec2{0.0F, 1.0F},
+                .size = Vec2{metrics.menuWidth * 0.75F,
+                             (static_cast<f32>(field.enumValues.size()) * metrics.rowHeight) + 4.0F},
+                .layer = kPopupLayer,
+                .visible = false,
+                .blocksInput = true};
+            window.add<scene::UiDropdownList>(list, scene::UiDropdownList{.dropdown = dropdown});
+            u32 index = 0;
+            for (const ecs::EnumValue& option : field.enumValues) {
+                const ecs::Entity item =
+                    ui.button(list, std::string(option.name), styles::kMenuItem, {0.0F, metrics.rowHeight});
+                window.add<scene::UiDropdownOption>(
+                    item, scene::UiDropdownOption{.dropdown = dropdown, .index = index++});
             }
+            m_popups.emplace_back(dropdown, list);
+            add(dropdown, 0);
+            break;
         }
-        ImGui::PopID();
+        case ecs::FieldType::Entity:
+            add(ui.text(value, std::string(), styles::kTextMuted), 0);
+            break;
+        default:
+            break;
+    }
+}
+
+void InspectorPanel::edit(EditorContext& context, const Widget& widget, const FieldValue& value, bool merge) {
+    Document& document = context.document;
+    const ecs::Entity entity = document.entity(m_shownId);
+    const scene::SceneSchema::Entry* entry = document.schema().find(widget.component);
+    if (entity.isNull() || entry == nullptr) {
+        return;
+    }
+    const std::array touched{entity};
+    const ecs::FieldDescriptor& field = *widget.field;
+    const std::string& component = widget.component;
+    static_cast<void>(document.change(
+        std::format("Edit {} {}", component, field.name), touched,
+        [&](ecs::World& edited) -> Result<void> {
+            void* target = entry->get(edited, entity);
+            TESERRA_ASSERT(target != nullptr, "Editing {} of an entity without it", component);
+            value.write(field, target);
+            return {};
+        },
+        ChangeOptions{.mergeKey = merge ? gestureKey(m_shownId, component, field.name) : 0}));
+    if (!merge) {
+        document.closeGesture();
+    }
+}
+
+void InspectorPanel::refresh(EditorContext& context) {
+    Document& document = context.document;
+    ecs::World& world = context.ui.scene().world();
+    const ecs::Entity entity = document.entity(m_shownId);
+    if (entity.isNull()) {
+        return;
+    }
+    const ecs::Entity focused = world.resource<scene::UiFocus>().focused;
+    if (m_name != focused) {
+        const scene::Name* name = document.world().tryGet<scene::Name>(entity);
+        const std::string_view shown = name != nullptr ? std::string_view(name->value) : std::string_view();
+        if (scene::UiTextInput& input = world.get<scene::UiTextInput>(m_name); input.text != shown) {
+            input.text = std::string(shown);
+        }
+    }
+    for (const Widget& widget : m_widgets) {
+        const scene::SceneSchema::Entry* entry = document.schema().find(widget.component);
+        const void* memory = entry != nullptr ? entry->get(document.world(), entity) : nullptr;
+        if (memory == nullptr || widget.entity == focused) {
+            continue;
+        }
+        const ecs::FieldDescriptor& field = *widget.field;
+        FieldValue value;
+        value.read(field, memory);
+        if (scene::UiNumberField* number = world.tryGet<scene::UiNumberField>(widget.entity)) {
+            if (!number->dragging && !number->editing) {
+                number->value = numberPart(field, value, widget.part);
+            }
+        } else if (scene::UiToggle* toggle = world.tryGet<scene::UiToggle>(widget.entity)) {
+            toggle->on = as<bool>(value);
+        } else if (scene::UiTextInput* input = world.tryGet<scene::UiTextInput>(widget.entity)) {
+            if (input->text != value.text) {
+                input->text = value.text;
+            }
+        } else if (scene::UiDropdown* dropdown = world.tryGet<scene::UiDropdown>(widget.entity)) {
+            const i64 current = enumValue(field, value);
+            const auto option = std::ranges::find(field.enumValues, current, &ecs::EnumValue::value);
+            dropdown->selected = static_cast<u32>(option - field.enumValues.begin());
+        } else {
+            const ecs::Entity reference = as<ecs::Entity>(value);
+            context.ui.setText(widget.entity,
+                               reference.isNull() ? std::string("None") : std::format("{}", reference));
+        }
+    }
+    // The lists of the dropdowns hang under their fields.
+    for (const auto& [dropdown, list] : m_popups) {
+        if (const scene::UiResolved* field = world.tryGet<scene::UiResolved>(dropdown)) {
+            world.get<scene::UiRect>(list).position = field->rect.position;
+        }
+    }
+    if (const scene::UiResolved* title = world.tryGet<scene::UiResolved>(m_addTitle); title != nullptr) {
+        world.get<scene::UiRect>(m_addList).position = title->rect.position;
+    }
+}
+
+void InspectorPanel::update(EditorContext& context) {
+    Document& document = context.document;
+    ecs::World& world = context.ui.scene().world();
+    const std::vector<ecs::Entity> selected = document.selectedEntities();
+    const u64 id = selected.size() == 1 ? document.idOf(selected.front()) : 0;
+    const bool same = selected.size() == m_shownSelection && id == m_shownId &&
+                      (id == 0 || shownComponents(document, selected.front()) == m_shownComponents);
+
+    if (same && id != 0) {
+        // What the user did with the rows of the shown entity.
+        world.resource<ecs::Events<scene::UiValueChanged>>().read(
+            m_valueCursor, [&](const scene::UiValueChanged& changed) {
+                const Widget* widget = find(changed.entity);
+                const scene::UiNumberField* number = world.tryGet<scene::UiNumberField>(changed.entity);
+                if (widget == nullptr || number == nullptr) {
+                    return;
+                }
+                const scene::SceneSchema::Entry* entry = document.schema().find(widget->component);
+                const void* memory =
+                    entry != nullptr ? entry->get(document.world(), selected.front()) : nullptr;
+                if (memory == nullptr) {
+                    return;
+                }
+                FieldValue value;
+                value.read(*widget->field, memory);
+                setNumberPart(*widget->field, value, widget->part, changed.value);
+                edit(context, *widget, value, number->dragging);
+                m_dragging = m_dragging || number->dragging;
+            });
+        world.resource<ecs::Events<scene::UiToggled>>().read(
+            m_toggleCursor, [&](const scene::UiToggled& toggled) {
+                if (const Widget* widget = find(toggled.entity);
+                    widget != nullptr && widget->field->type == ecs::FieldType::Bool) {
+                    FieldValue value;
+                    as<bool>(value) = toggled.on;
+                    edit(context, *widget, value, false);
+                }
+            });
+        world.resource<ecs::Events<scene::UiDropdownChanged>>().read(
+            m_dropdownCursor, [&](const scene::UiDropdownChanged& changed) {
+                const Widget* widget = find(changed.entity);
+                if (widget == nullptr || changed.selected >= widget->field->enumValues.size()) {
+                    return;
+                }
+                FieldValue value;
+                setEnumValue(*widget->field, value, widget->field->enumValues[changed.selected].value);
+                edit(context, *widget, value, false);
+            });
+        // Text is taken when Enter is pressed or the field loses the keys.
+        const auto commitText = [&](ecs::Entity field) {
+            const scene::UiTextInput* input = world.tryGet<scene::UiTextInput>(field);
+            if (input == nullptr) {
+                return;
+            }
+            if (field == m_name) {
+                const scene::Name* name = document.world().tryGet<scene::Name>(selected.front());
+                if (name == nullptr || name->value != input->text) {
+                    static_cast<void>(rename(document, selected.front(), input->text));
+                }
+            } else if (const Widget* widget = find(field);
+                       widget != nullptr && widget->field->type == ecs::FieldType::String) {
+                FieldValue value;
+                value.text = input->text;
+                edit(context, *widget, value, false);
+            }
+        };
+        world.resource<ecs::Events<scene::UiTextSubmitted>>().read(
+            m_submitCursor, [&](const scene::UiTextSubmitted& submitted) { commitText(submitted.entity); });
+        const ecs::Entity focused = world.resource<scene::UiFocus>().focused;
+        if (focused != m_focused && !m_focused.isNull() && world.isAlive(m_focused) &&
+            world.has<scene::UiTextInput>(m_focused) && !world.has<scene::UiNumberField>(m_focused)) {
+            commitText(m_focused);
+        }
+        m_focused = focused;
+        world.resource<ecs::Events<scene::UiClicked>>().read(
+            m_clickCursor, [&](const scene::UiClicked& click) {
+                const auto section = std::ranges::find(m_sections, click.entity, &Section::remove);
+                if (section != m_sections.end()) {
+                    static_cast<void>(removeComponent(document, selected.front(), section->component));
+                }
+            });
+        world.resource<ecs::Events<scene::UiMenuChosen>>().read(
+            m_chosenCursor, [&](const scene::UiMenuChosen& chosen) {
+                if (chosen.menu == m_addTitle && chosen.command < m_addItems.size()) {
+                    static_cast<void>(
+                        addComponent(document, selected.front(), m_addItems[chosen.command].first));
+                }
+            });
+    } else {
+        // A new entity or new components: what was sent for the old rows is not theirs.
+        m_valueCursor = world.resource<ecs::Events<scene::UiValueChanged>>().latest();
+        m_toggleCursor = world.resource<ecs::Events<scene::UiToggled>>().latest();
+        m_submitCursor = world.resource<ecs::Events<scene::UiTextSubmitted>>().latest();
+        m_dropdownCursor = world.resource<ecs::Events<scene::UiDropdownChanged>>().latest();
+        m_clickCursor = world.resource<ecs::Events<scene::UiClicked>>().latest();
+        m_chosenCursor = world.resource<ecs::Events<scene::UiMenuChosen>>().latest();
+        m_focused = {};
+    }
+    // A drag is one step of the history until no field is dragged any more.
+    if (m_dragging && std::ranges::none_of(m_widgets, [&](const Widget& widget) {
+            const scene::UiNumberField* number = world.tryGet<scene::UiNumberField>(widget.entity);
+            return number != nullptr && number->dragging;
+        })) {
+        document.closeGesture();
+        m_dragging = false;
+    }
+
+    const std::vector<ecs::Entity> now = document.selectedEntities();
+    const u64 nowId = now.size() == 1 ? document.idOf(now.front()) : 0;
+    if (now.size() != m_shownSelection || nowId != m_shownId ||
+        (nowId != 0 && shownComponents(document, now.front()) != m_shownComponents)) {
+        rebuild(context, now.size() == 1 ? now.front() : ecs::Entity{});
+    } else {
+        refresh(context);
     }
 }
 

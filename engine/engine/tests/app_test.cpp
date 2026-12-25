@@ -238,6 +238,28 @@ TEST_CASE("App: the engine's own UI theme is loaded at start and left for the ga
           fixture.app.defaultUiTheme().id());
 }
 
+TEST_CASE("App: a scene gets the App's UI theme each frame, but a scene that keeps its own",
+          "[engine][app][ui]") {
+    AppConfig config = headlessConfig();
+    config.maxFrames = 3;
+    const auto themeAfterRun = [&config](bool keep) {
+        HeadlessApp fixture{config};
+        REQUIRE(fixture.app.isInitialized());
+        fixture.app.uiTheme() = fixture.app.defaultUiTheme();
+        scene::Scene& level = fixture.app.scenes().create("Level");
+        const assets::Asset<scene::UiTheme> own = fixture.app.assets().load<scene::UiTheme>(
+            "game://themes/tool.tuitheme", [] { return scene::UiTheme::parse(R"({"version": 1})"); });
+        level.world().resource<scene::UiThemeSettings>() = {.theme = own, .keep = keep};
+        CHECK(fixture.app.run(level) == 0);
+        const assets::AssetId shown = level.world().resource<scene::UiThemeSettings>().theme.id();
+        return shown == own.id()                            ? std::string("own")
+               : shown == fixture.app.defaultUiTheme().id() ? "app"
+                                                            : "";
+    };
+    CHECK(themeAfterRun(false) == "app");
+    CHECK(themeAfterRun(true) == "own"); // a tool's window, such as the editor's
+}
+
 TEST_CASE("App: the console has the engine's commands and variables, and a game's own",
           "[engine][app][console]") {
     AppConfig config = headlessConfig();
