@@ -4,7 +4,6 @@
 #include <array>
 #include <functional>
 #include <utility>
-#include <vector>
 
 namespace teserra::editor {
 
@@ -21,12 +20,10 @@ std::string paintLabel(const scene::TileBrush& brush) {
     return brush.terrain == nullptr && brush.tile == scene::kNoTile ? "Erase tiles" : "Paint tiles";
 }
 
-// Paints the cells that `cells` gives for the map and the layer as they are: one edit of the map's entity, or
-// none if every tile stays what it is.
-Result<void> paintCells(
-    Document& document, const TileTarget& target, const scene::TileBrush& brush, std::string label,
-    u64 gesture,
-    const std::function<std::vector<IVec2>(const scene::Tilemap&, const scene::TilemapLayer&)>& cells) {
+// Changes the layer of `target` with `paint`, which gets the map as it is and the layer to change: one edit
+// of the map's entity, or none if every tile stays what it is.
+Result<void> editLayer(Document& document, const TileTarget& target, std::string label, u64 gesture,
+                       const std::function<void(const scene::Tilemap&, scene::TilemapLayer&)>& paint) {
     ecs::World& world = document.world();
     const scene::Tilemap* map =
         world.isAlive(target.map) ? world.tryGet<scene::Tilemap>(target.map) : nullptr;
@@ -39,9 +36,7 @@ Result<void> paintCells(
     }
     const scene::TilemapLayer& layer = map->layers[target.layer];
     scene::TilemapLayer painted = layer;
-    for (const IVec2 cell : cells(*map, layer)) {
-        scene::paintTile(painted, cell, brush, target.terrains);
-    }
+    paint(*map, painted);
     if (painted.revision() == layer.revision()) {
         return {};
     }
@@ -71,38 +66,50 @@ Result<void> addTileLayer(Document& document, ecs::Entity map, std::string name)
 
 Result<void> paintTiles(Document& document, const TileTarget& target, IVec2 from, IVec2 to,
                         const scene::TileBrush& brush, u64 gesture) {
-    return paintCells(document, target, brush, paintLabel(brush), gesture,
-                      [&](const scene::Tilemap& map, const scene::TilemapLayer&) {
-                          return scene::tilesOnLine(map, from, to);
-                      });
+    return editLayer(document, target, paintLabel(brush), gesture,
+                     [&](const scene::Tilemap& map, scene::TilemapLayer& layer) {
+                         for (const IVec2 cell : scene::tilesOnLine(map, from, to)) {
+                             scene::paintTile(layer, cell, brush, target.terrains);
+                         }
+                     });
 }
 
 Result<void> paintTileRect(Document& document, const TileTarget& target, const scene::TileRect& area,
                            const scene::TileBrush& brush) {
-    return paintCells(document, target, brush, paintLabel(brush), 0,
-                      [&](const scene::Tilemap&, const scene::TilemapLayer&) {
-                          std::vector<IVec2> cells;
-                          for (i32 y = area.min.y; y <= area.max.y; ++y) {
-                              for (i32 x = area.min.x; x <= area.max.x; ++x) {
-                                  cells.emplace_back(x, y);
-                              }
-                          }
-                          return cells;
-                      });
+    return editLayer(document, target, paintLabel(brush), 0,
+                     [&](const scene::Tilemap&, scene::TilemapLayer& layer) {
+                         for (i32 y = area.min.y; y <= area.max.y; ++y) {
+                             for (i32 x = area.min.x; x <= area.max.x; ++x) {
+                                 scene::paintTile(layer, {x, y}, brush, target.terrains);
+                             }
+                         }
+                     });
 }
 
 Result<void> fillTiles(Document& document, const TileTarget& target, IVec2 start,
                        const scene::TileRect& within, const scene::TileBrush& brush) {
-    return paintCells(document, target, brush, "Fill tiles", 0,
-                      [&](const scene::Tilemap& map, const scene::TilemapLayer& layer) {
-                          const scene::TileId first = layer.tile(start);
-                          const scene::Terrain* terrain = terrainOf(target, first);
-                          return scene::connectedTiles(map, start, within, [&](IVec2 cell) {
-                              const scene::TileId tile = layer.tile(cell);
-                              return terrain != nullptr ? terrain->contains(tile)
-                                                        : scene::tileIndex(tile) == scene::tileIndex(first);
-                          });
-                      });
+    return editLayer(document, target, "Fill tiles", 0,
+                     [&](const scene::Tilemap& map, scene::TilemapLayer& layer) {
+                         const scene::TileId first = layer.tile(start);
+                         const scene::Terrain* terrain = terrainOf(target, first);
+                         const auto same = [&](IVec2 cell) {
+                             const scene::TileId tile = layer.tile(cell);
+                             return terrain != nullptr ? terrain->contains(tile)
+                                                       : scene::tileIndex(tile) == scene::tileIndex(first);
+                         };
+                         // The whole area first: painting changes what the cells hold.
+                         for (const IVec2 cell : scene::connectedTiles(map, start, within, same)) {
+                             scene::paintTile(layer, cell, brush, target.terrains);
+                         }
+                     });
+}
+
+Result<void> paintLayout(Document& document, const TileTarget& target, const scene::TileLayout& layout,
+                         std::span<const scene::TileBrush> brushes) {
+    return editLayer(document, target, "Generate tiles", 0,
+                     [&](const scene::Tilemap&, scene::TilemapLayer& layer) {
+                         scene::paintTileLayout(layer, layout, brushes, target.terrains);
+                     });
 }
 
 } // namespace teserra::editor

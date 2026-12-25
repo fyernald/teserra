@@ -268,6 +268,37 @@ TEST_CASE("Tile edits: a fill takes the area that holds the same, and stops at t
     CHECK(level.ground().tile({9, 9}) == kNoTile);
 }
 
+TEST_CASE("Tile edits: a generated area is one step, and the same for the same seed", "[editor][tiles]") {
+    const std::array terrains{blob(100), edges(200)};
+    const std::array brushes{TileBrush{.terrain = &terrains[0]}, TileBrush{.terrain = &terrains[1]},
+                             TileBrush{.tile = 9}};
+    const TileRect area{.min = {-8, -8}, .max = {55, 55}};
+    std::array<std::string, 2> files;
+    for (std::string& file : files) {
+        MapDocument level;
+        level.target.terrains = terrains;
+        const std::string empty = level.file();
+        const scene::TileLayout land = scene::noiseLayout(area, {.limits = {0.4F, 0.6F}}, 33);
+        REQUIRE(paintLayout(level.document, level.target, land, brushes).has_value());
+        CHECK(level.document.undoLabel() == "Generate tiles");
+        file = level.file();
+        CHECK(file != empty);
+        REQUIRE(undo(level.document));
+        CHECK(level.file() == empty);
+        CHECK_FALSE(level.document.modified());
+        REQUIRE(redo(level.document));
+        CHECK(level.file() == file);
+
+        // Rooms dug into it are a step of their own.
+        const std::array digs{TileBrush{.tile = 9}, TileBrush{}};
+        REQUIRE(paintLayout(level.document, level.target, scene::roomLayout(area, {}, 33).layout, digs)
+                    .has_value());
+        REQUIRE(undo(level.document));
+        CHECK(level.file() == file);
+    }
+    CHECK(files[0] == files[1]);
+}
+
 TEST_CASE("Tile edits: no map or no layer is an error that leaves no step", "[editor][tiles]") {
     MapDocument level;
     const TileBrush brush{.tile = 1};

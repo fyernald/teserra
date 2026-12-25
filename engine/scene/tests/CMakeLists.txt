@@ -51,6 +51,7 @@ teserra_add_test(scene
         state_hash_test.cpp
         state_machine_test.cpp
         terrain_test.cpp
+        tile_generation_test.cpp
         tile_outlines_test.cpp
         tile_queries_test.cpp
         tile_regions_test.cpp
