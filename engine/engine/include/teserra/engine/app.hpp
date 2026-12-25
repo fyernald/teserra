@@ -40,6 +40,7 @@
 #include <teserra/scene/accessibility.hpp>
 #include <teserra/scene/localization.hpp>
 #include <teserra/scene/prefab.hpp>
+#include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/scene_fade.hpp>
 #include <teserra/scene/scene_file.hpp>
@@ -365,6 +366,25 @@ struct AppConfig {
     CommandLine args{};
 };
 
+/// Where the App draws the active scene and whether the game gets the input (#1020): the whole window, as a
+/// game runs, or a texture that a tool such as the editor shows in a part of the window, with the scene seen
+/// through the tool's own camera if it likes.
+struct GameView {
+    /// Pixels of the texture that the scene is drawn into in place of the window (App::gameViewTarget());
+    /// zero draws into the window. The scene's cameras, its UI and the mouse take the texture for the window.
+    UVec2 size{0U};
+    /// Where the tool shows the texture in the window, in window coordinates (those of the mouse): the game's
+    /// mouse is measured from its top-left corner, and its size is the window size the game's UI sees. An
+    /// empty one is the window's top-left corner and the texture's size.
+    Rect shownAt{};
+    /// Whether the keyboard, the mouse and gamepads reach the game: false while a tool uses them, and the
+    /// keys and buttons the game saw held are let go. App::windowInput() has them either way.
+    bool input = true;
+    /// A view of the tool that replaces the active scene's cameras, which stay as the game set them
+    /// (scene::RenderExtraction::toolView).
+    std::optional<scene::ToolView> camera{};
+};
+
 class App;
 
 /// Where a played replay first left its recording (App::replayDrift(), #605).
@@ -502,8 +522,22 @@ public:
     /// The swapchain image of the current frame, to render into during AppCallbacks::render; a null handle
     /// outside it.
     [[nodiscard]] rhi::TextureHandle backbuffer() const noexcept { return m_backbuffer; }
-    /// The keyboard, mouse and gamepad state of the current frame.
+    /// The keyboard, mouse and gamepad state of the current frame, as the game sees it: nothing while
+    /// GameView::input is false, and the mouse measured from GameView::shownAt.
     [[nodiscard]] const platform::Input& input() const noexcept { return m_input; }
+    /// The keyboard, mouse and gamepad state of the current frame in the whole window, whatever the game
+    /// sees: what a tool reads. The events the debug UI takes are not in it either.
+    [[nodiscard]] const platform::Input& windowInput() const noexcept { return m_windowInput; }
+    /// Draws the active scene into a texture in place of the window, and gives the game the input or not,
+    /// from the next frame (#1020). The default GameView draws into the window, as a game runs. A scene that
+    /// the game renders itself (AppCallbacks::render) is still drawn into the window.
+    void setGameView(const GameView& view);
+    /// Where the active scene is drawn and whether the game gets the input.
+    [[nodiscard]] const GameView& gameView() const noexcept { return m_gameView; }
+    /// The render target that the active scene is drawn into while GameView::size is not zero, for a tool to
+    /// show (its color texture, e.g. with ImGui::Image()); null before the first frame drawn at that size,
+    /// and while the scene is drawn into the window. A new size gives a new target.
+    [[nodiscard]] renderer::RenderTargetHandle gameViewTarget() const noexcept { return m_gameViewTarget; }
     /// The console (#624): the engine's own commands and variables (`quit`, `time.scale`, ...) are in it, and
     /// a game adds its own before run(). With the debug UI, the Console window types into it; `--set
     /// name=value` on the command line runs on it before the first frame.
@@ -701,6 +735,17 @@ private:
     void render(const AppCallbacks& callbacks, scene::Scene* active);
     // Whether the window has no image to render into: a device with a swapchain of zero size.
     [[nodiscard]] bool hasNoImage() const noexcept;
+    // Whether the active scene is drawn into the game view's texture this frame.
+    [[nodiscard]] bool drawsGameView(const AppCallbacks& callbacks) const noexcept;
+    // The size the game takes for its output: the game view's, or the window's.
+    [[nodiscard]] UVec2 gameOutputSize(const AppCallbacks& callbacks) const noexcept;
+    // Where the game view shows in the window; empty while the scene is drawn into the window.
+    [[nodiscard]] Rect gameViewShownAt() const noexcept;
+    // Gives `event` to the game's input, with the mouse measured from the game view, while the game has the
+    // input.
+    void processGameEvent(const platform::Event& event);
+    // The game view's target, created at its size if it has none; nullptr if it cannot be.
+    [[nodiscard]] const renderer::FrameTarget* updateGameViewTarget();
 #if TESERRA_WITH_DEBUG_UI
     // Whether `event` is the debug UI's (its toggle key, or input its windows use), so the game does not
     // see it. Feeds it to the debug UI while open.
@@ -774,7 +819,10 @@ private:
     // After the device: scenes are destroyed first, so GPU resources they hold go before the device.
     scene::SceneManager m_scenes;
     rhi::TextureHandle m_backbuffer;
-    platform::Input m_input;
+    platform::Input m_input;       // what the game sees (GameView)
+    platform::Input m_windowInput; // the whole window's
+    GameView m_gameView;
+    renderer::RenderTargetHandle m_gameViewTarget;
     u64 m_seed = 1;
     std::optional<platform::ReplayRecorder> m_recorder;
     // The run's input, written as it goes for a crash bundle (AppConfig::crashReplay).
