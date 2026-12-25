@@ -6,10 +6,11 @@ What exists so far is the part without a window: a document of a scene, its hist
 
 ## Documents
 
-An `editor::Document` is one scene being edited: its own `scene::Scene`, the `SceneSchema` it is read and written with, the path of its file, the history of its edits and the selection.
+An `editor::Document` is one scene being edited: a `scene::Scene` that the caller makes, the `SceneSchema` it is read and written with, the path of its file, the history of its edits and the selection. The scene can be one of the App's (`App::scenes()`), so the editor's window shows it in a game view.
 
 ```cpp
-editor::Document document(schema);
+scene::Scene& edited = app.scenes().create("Edited");
+editor::Document document(edited, schema);
 document.open(text, "assets://levels/cave.tscene");   // the text of the file
 // ... edits ...
 if (document.modified()) {
@@ -21,7 +22,7 @@ if (document.modified()) {
 
 - The document does not read or write files: the caller does, so saving can fail without the document believing it is saved.
 - `modified()` is true while the history is not where it was at the last save. Undoing back to the save makes the document clean again.
-- The scene's systems do not run on a document's scene. Play in the editor (#1024) runs a copy.
+- While a scene is edited, the systems that run on it should only show it (#1026). Play in the editor (#1024) runs a copy.
 
 ## Selection
 
