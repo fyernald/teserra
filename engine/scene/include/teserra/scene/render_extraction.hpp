@@ -19,6 +19,7 @@
 #include <teserra/scene/text_markup.hpp>
 #include <teserra/scene/tilemap.hpp>
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -45,6 +46,18 @@ struct TileRun {
     u16 count = 0;
 };
 
+/// A view of a tool that replaces the cameras of a scene (RenderExtraction::toolView, #1020): an editor looks
+/// around in a scene through it while the scene's own cameras stay as the game set them.
+struct ToolView {
+    /// What the view shows: its projection, clear color and viewport. Its target is not used: the view draws
+    /// into the main scene target.
+    renderer::Camera camera{};
+    /// Where the view is in the world: the camera's model matrix, as a GlobalTransform has it.
+    Mat4 world{1.0F};
+    /// Whether the scene's UI is drawn over the view, as the game would show it.
+    bool showUi = false;
+};
+
 /// The render data of a scene's frame; a resource of every scene's World. The App sets targetSize before
 /// Extract and renders `packet` after it. The vectors keep their capacity, so a steady-state frame allocates
 /// nothing.
@@ -55,6 +68,10 @@ struct RenderExtraction {
     /// Where the render targets of cameras (Camera::target) come from, set by the App: their sizes give the
     /// views' aspect ratios. Cameras with a target are left out without it, or when their target is gone.
     const renderer::Renderer* renderer = nullptr;
+    /// A view that replaces every Camera of the scene when set, by a tool (the App's GameView::camera): it is
+    /// the frame's only view, its entity in `viewCameras` is null, and the cameras and their targets are left
+    /// as they are. Cleared by nothing: the one who set it resets it.
+    std::optional<ToolView> toolView;
     /// Whether the scene's own effects (PostProcess: bloom, color grade, vignette, chromatic aberration and
     /// distortion) are drawn, set by the App from its console variable `render.post` (#611). Fades and color
     /// vision are drawn either way.
