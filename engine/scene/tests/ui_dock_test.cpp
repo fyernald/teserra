@@ -3,12 +3,22 @@
 
 #include <teserra/scene/ui_dock.hpp>
 
+#include <teserra/scene/hierarchy.hpp>
+#include <teserra/scene/scene.hpp>
+#include <teserra/scene/text.hpp>
+#include <teserra/scene/ui.hpp>
+#include <teserra/scene/ui_theme.hpp>
+#include <teserra/scene/ui_widgets.hpp>
+
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
 #include <limits>
+#include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace teserra;
@@ -307,4 +317,250 @@ TEST_CASE("DockLayout: a thousand moves of every kind keep the tree whole and ev
     std::vector<std::string> sorted = all;
     std::ranges::sort(sorted);
     CHECK(now == sorted);
+}
+
+// ---- the dock on the screen
+// ---------------------------------------------------------------------------------
+
+namespace {
+
+// A dock 1000 by 600 at the origin of a 1280 by 720 screen, with the editor's panels in its default layout.
+struct DockFixture {
+    DockFixture() {
+        level.world().resource<UiScreen>() = {.outputSize = {1280, 720}, .windowSize = {1280, 720}};
+        dock = level.spawn();
+        level.add<UiRect>(dock, UiRect::anchored({0.0F, 0.0F}, {0.0F, 0.0F}, {1000.0F, 600.0F}));
+        level.add<UiDock>(dock, UiDock{.layout = editorLayout()});
+        for (const char* id : {"viewport", "outliner", "inspector", "console", "assets"}) {
+            const ecs::Entity panel = level.spawn();
+            level.add<UiRect>(panel, UiRect::filled());
+            level.add<UiDockPanel>(panel, UiDockPanel{.id = id, .title = std::string("Title of ") + id});
+            panels.emplace_back(id, panel);
+        }
+        settle();
+    }
+
+    // Frames until the pieces are built and laid out: the input of the frame, then the layout.
+    void frame() {
+        level.run(ecs::Phase::PreUpdate);
+        level.world().resource<ecs::Events<UiDockChanged>>().read(
+            cursor, [this](const UiDockChanged&) { ++changes; });
+        UiScreen& screen = level.world().resource<UiScreen>();
+        screen.mousePressed = screen.mouseReleased = false;
+        level.run(ecs::Phase::PostUpdate);
+        level.run(ecs::Phase::PostUpdate);
+    }
+    void settle() {
+        for (int step = 0; step < 3; ++step) {
+            frame();
+        }
+    }
+
+    UiDock& state() { return level.world().get<UiDock>(dock); }
+    ecs::Entity panel(std::string_view id) {
+        for (const auto& [name, entity] : panels) {
+            if (name == id) {
+                return entity;
+            }
+        }
+        FAIL("no panel " << id);
+        return {};
+    }
+    Rect rectOf(ecs::Entity entity) { return level.world().get<UiResolved>(entity).rect; }
+    bool shows(std::string_view id) {
+        const UiResolved& resolved = level.world().get<UiResolved>(panel(id));
+        return resolved.visible;
+    }
+    ecs::Entity tab(std::string_view id) {
+        ecs::Entity found;
+        level.world().view<const UiDockTab>().each([&](ecs::Entity entity, const UiDockTab& tab) {
+            if (tab.panel == id) {
+                found = entity;
+            }
+        });
+        REQUIRE_FALSE(found.isNull());
+        return found;
+    }
+    // The zone of the area that holds `panel`, on `side` (nothing: the middle).
+    ecs::Entity zone(std::string_view panel, std::optional<DockSide> side) {
+        const DockLayout::NodeId area = areaOf(state().layout, panel);
+        ecs::Entity found;
+        level.world().view<const UiDockZone>().each([&](ecs::Entity entity, const UiDockZone& zone) {
+            if (zone.area == area && zone.side == side && !level.world().has<UiContainer>(entity)) {
+                found = entity;
+            }
+        });
+        REQUIRE_FALSE(found.isNull());
+        return found;
+    }
+    Vec2 middleOf(ecs::Entity entity) {
+        const Rect rect = rectOf(entity);
+        return rect.position + (rect.size * 0.5F);
+    }
+    void mouse(Vec2 ui) { level.world().resource<UiScreen>().mousePosition = {ui.x, 720.0F - ui.y}; }
+    void press() {
+        UiScreen& screen = level.world().resource<UiScreen>();
+        screen.mousePressed = true;
+        screen.mouseDown = true;
+        frame();
+    }
+    void release() {
+        UiScreen& screen = level.world().resource<UiScreen>();
+        screen.mouseDown = false;
+        screen.mouseReleased = true;
+        frame();
+    }
+    // Drags the tab of `panel` and lets go at `to`, as the player does.
+    void dragTab(std::string_view panelId, Vec2 to) {
+        const Vec2 from = middleOf(tab(panelId));
+        mouse(from);
+        frame();
+        press();
+        mouse(from + Vec2{20.0F, -20.0F}); // past the drag threshold
+        frame();
+        mouse(to);
+        frame();
+        release();
+        settle();
+    }
+
+    Scene level{"dock"};
+    ecs::Entity dock{};
+    std::vector<std::pair<std::string, ecs::Entity>> panels;
+    ecs::EventCursor cursor;
+    int changes = 0;
+};
+
+} // namespace
+
+TEST_CASE("UiDock: the panels fill their areas as the layout shares the dock", "[scene][ui][dock]") {
+    DockFixture fixture;
+    // The outliner takes a fifth of the width, under its row of tabs.
+    const Rect outliner = fixture.rectOf(fixture.panel("outliner"));
+    CHECK(outliner.position.x == Approx(0.0F).margin(0.01F));
+    CHECK(outliner.size.x == Approx((1000.0F - 4.0F) * 0.2F).margin(0.5F));
+    CHECK(outliner.size.y == Approx(600.0F - 26.0F).margin(0.5F));
+    // The inspector is on the right, the console under the viewport.
+    const Rect inspector = fixture.rectOf(fixture.panel("inspector"));
+    CHECK(inspector.position.x + inspector.size.x == Approx(1000.0F).margin(0.5F));
+    const Rect viewport = fixture.rectOf(fixture.panel("viewport"));
+    const Rect console = fixture.rectOf(fixture.panel("console"));
+    CHECK(console.position.y + console.size.y < viewport.position.y);
+    CHECK(viewport.position.x > outliner.position.x + outliner.size.x);
+    CHECK(viewport.position.x + viewport.size.x < inspector.position.x);
+    for (const char* id : {"viewport", "outliner", "inspector", "console"}) {
+        CHECK(fixture.shows(id));
+    }
+    // A panel the layout does not hold is left alone.
+    CHECK(fixture.level.world().tryGet<Parent>(fixture.panel("assets")) == nullptr);
+    CHECK(fixture.level.world().get<Text>(fixture.tab("console")).text == "Title of console");
+}
+
+TEST_CASE("UiDock: a tab dropped in the middle of an area joins its tabs, and a click shows it",
+          "[scene][ui][dock]") {
+    DockFixture fixture;
+    fixture.dragTab("inspector", fixture.middleOf(fixture.zone("console", std::nullopt)));
+    const DockLayout& layout = fixture.state().layout;
+    CHECK(layout.areaOf("inspector") == layout.areaOf("console"));
+    CHECK(fixture.changes == 1);
+    // The right column went: the viewport and the console now reach the right edge of the dock.
+    const Rect viewport = fixture.rectOf(fixture.panel("viewport"));
+    CHECK(viewport.position.x + viewport.size.x == Approx(1000.0F).margin(0.5F));
+    CHECK(fixture.shows("inspector")); // a dropped tab is shown
+    CHECK_FALSE(fixture.shows("console"));
+    CHECK(fixture.level.world().get<UiToggle>(fixture.tab("inspector")).on);
+    CHECK_FALSE(fixture.level.world().get<UiToggle>(fixture.tab("console")).on);
+
+    // A click on the console's tab shows it again.
+    fixture.mouse(fixture.middleOf(fixture.tab("console")));
+    fixture.frame();
+    fixture.press();
+    fixture.release();
+    fixture.settle();
+    CHECK(fixture.shows("console"));
+    CHECK_FALSE(fixture.shows("inspector"));
+    CHECK(fixture.changes == 2);
+}
+
+TEST_CASE("UiDock: a tab dropped near an edge splits that area, and the inspector moves to the left",
+          "[scene][ui][dock]") {
+    DockFixture fixture;
+    fixture.dragTab("inspector", fixture.middleOf(fixture.zone("outliner", DockSide::Bottom)));
+    const DockLayout& layout = fixture.state().layout;
+    REQUIRE(layout.areaOf("inspector") != layout.areaOf("outliner"));
+    const Rect outliner = fixture.rectOf(fixture.panel("outliner"));
+    const Rect inspector = fixture.rectOf(fixture.panel("inspector"));
+    CHECK(inspector.position.x == Approx(outliner.position.x).margin(0.5F)); // the left column
+    CHECK(inspector.position.y + inspector.size.y < outliner.position.y);    // under the outliner
+    CHECK(fixture.shows("inspector"));
+    CHECK(fixture.shows("outliner"));
+    const Rect viewport = fixture.rectOf(fixture.panel("viewport"));
+    CHECK(viewport.position.x + viewport.size.x == Approx(1000.0F).margin(0.5F));
+}
+
+TEST_CASE("UiDock: the drop zones show only while a tab is dragged, and a drop elsewhere changes nothing",
+          "[scene][ui][dock]") {
+    DockFixture fixture;
+    const ecs::Entity left = fixture.zone("viewport", DockSide::Left);
+    CHECK_FALSE(fixture.level.world().get<UiRect>(left).visible);
+    const std::string before = fixture.state().layout.write();
+    const Vec2 from = fixture.middleOf(fixture.tab("console"));
+    fixture.mouse(from);
+    fixture.frame();
+    fixture.press();
+    fixture.mouse(from + Vec2{20.0F, -20.0F});
+    fixture.frame();
+    CHECK(fixture.level.world().get<UiRect>(left).visible);
+    CHECK(fixture.level.world().get<UiRect>(fixture.state().ghost).visible);
+    CHECK(fixture.level.world().get<Text>(fixture.state().ghost).text == "Title of console");
+    fixture.mouse({1200.0F, 700.0F}); // outside the dock
+    fixture.frame();
+    fixture.release();
+    fixture.settle();
+    CHECK(fixture.state().layout.write() == before);
+    CHECK(fixture.changes == 0);
+    CHECK_FALSE(fixture.level.world().get<UiRect>(fixture.zone("viewport", DockSide::Left)).visible);
+}
+
+TEST_CASE("UiDock: dragging a splitter changes the layout, and letting go of it is a change",
+          "[scene][ui][dock]") {
+    DockFixture fixture;
+    ecs::Entity bar;
+    fixture.level.world().view<const UiDockBar>().each([&](ecs::Entity entity, const UiDockBar& part) {
+        if (part.split == fixture.state().layout.root()) {
+            bar = entity;
+        }
+    });
+    REQUIRE_FALSE(bar.isNull());
+    const Vec2 from = fixture.middleOf(bar);
+    fixture.mouse(from);
+    fixture.frame();
+    fixture.press();
+    fixture.mouse(from + Vec2{100.0F, 0.0F});
+    fixture.frame();
+    const f32 fraction = fixture.state().layout.node(fixture.state().layout.root())->fraction;
+    CHECK(fraction == Approx(0.2F + (100.0F / 996.0F)).margin(0.01F));
+    CHECK(fixture.changes == 0);
+    fixture.release();
+    CHECK(fixture.changes == 1);
+    fixture.settle();
+    CHECK(fixture.rectOf(fixture.panel("outliner")).size.x == Approx(996.0F * fraction).margin(1.0F));
+}
+
+TEST_CASE("UiDock: a layout set from code is built again, and the panels follow", "[scene][ui][dock]") {
+    DockFixture fixture;
+    UiDock& dock = fixture.state();
+    dock.layout = DockLayout({"assets", "viewport"});
+    ++dock.revision;
+    fixture.settle();
+    CHECK(fixture.shows("assets"));
+    CHECK_FALSE(fixture.shows("viewport"));
+    const Rect assets = fixture.rectOf(fixture.panel("assets"));
+    CHECK(assets.size.x == Approx(1000.0F).margin(0.5F));
+    // The panels the new layout leaves out stay alive, out of the dock, and the old pieces are gone.
+    CHECK(fixture.level.world().isAlive(fixture.panel("outliner")));
+    CHECK(fixture.level.world().tryGet<Parent>(fixture.panel("outliner")) == nullptr);
+    usize tabs = 0;
+    fixture.level.world().view<const UiDockTab>().each([&](ecs::Entity, const UiDockTab&) { ++tabs; });
+    CHECK(tabs == 2);
 }
