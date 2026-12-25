@@ -3,7 +3,7 @@
 Teserra is a layered C++20 engine. v1 ships a 2D engine; every layer is designed so that 3D rendering, a Vulkan backend and a Linux port are **additions**, not rewrites.
 
 This page is the map. Each layer has its own document:
-[RHI](rhi.md) · [renderer](renderer.md) · [game UI](ui.md) · [platform](platform-abstraction.md) · [ECS](ecs.md) · [assets](assets.md) · [audio](audio.md) · [physics](physics.md) · [memory and performance](memory-and-performance.md) · [editor and scripting (future)](editor-and-scripting-future.md).
+[RHI](rhi.md) · [renderer](renderer.md) · [game UI](ui.md) · [platform](platform-abstraction.md) · [ECS](ecs.md) · [assets](assets.md) · [audio](audio.md) · [physics](physics.md) · [memory and performance](memory-and-performance.md) · [editor](editor.md) · [editor and scripting (future)](editor-and-scripting-future.md).
 
 ## Design goals
 
@@ -29,7 +29,7 @@ flowchart BT
     physics["<b>physics</b> (L4)<br/>World2D, bodies, shapes<br/>(Box2D)"]
     scene["<b>scene</b> (L5)<br/>Scene, Transform, systems,<br/>render extraction, tilemaps"]
     engine["<b>engine</b> (L6)<br/>App, main loop, services"]
-    editor["<b>editor</b> (L7, future)"]
+    editor["<b>editor</b> (L8)<br/>documents, undo, edits"]
 
     platform --> core
     rhi --> platform
@@ -43,7 +43,7 @@ flowchart BT
     scene --> renderer
     scene --> physics
     engine --> scene
-    editor -.-> engine
+    editor --> scene
 ```
 
 Arrows point from a module to what it depends on. A module may depend on any module in a **strictly lower** layer; same-layer and upward dependencies are forbidden.
@@ -63,7 +63,7 @@ Arrows point from a module to what it depends on. A module may depend on any mod
 | 5 | `teserra_scene` | Scenes owning worlds, transforms, system scheduling, ECS-to-renderer extraction, tilemaps, rigid bodies as components | ecs, physics, renderer, assets | - |
 | 6 | `teserra_debug_ui` | The in-game debug tools: a Dear ImGui context and its renderer backend on the RHI, drawn as an overlay pass of the renderer ([ADR-0013](../adr/0013-dear-imgui-debug-ui-and-editor.md)); only with `TESERRA_WITH_DEBUG_UI` | scene, renderer, assets, audio, platform | Dear ImGui (PUBLIC: games write their own debug windows) |
 | 7 | `teserra_engine` | `App`, main loop, wiring of services, backend selection, umbrella header `<teserra/teserra.hpp>` | scene, debug_ui, rhi backends | - |
-| 8 | `teserra_editor` (future) | Editor executable | engine | Dear ImGui |
+| 8 | `teserra_editor` | The editor as a library: documents of scenes with undo and redo, and the edits every editor offers ([ADR-0050](../adr/0050-editor-documents-and-undo.md), [editor](editor.md)); a game builds its own editor on it | scene, assets | - (Dear ImGui with the window, #1022) |
 
 Notes:
 

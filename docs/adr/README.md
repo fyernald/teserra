@@ -71,3 +71,4 @@ Small, reversible decisions belong in the issue's design note instead. A larger 
 | [0049](0049-texture-atlases.md) | Texture atlases packed by the engine when an atlas file loads | Proposed |
 | [0047](0047-2d-light-shadows.md) | 2D light shadows as visibility polygons built on the CPU at extraction | Proposed |
 | [0048](0048-normal-mapped-sprites.md) | Normal-mapped sprites through a normal buffer that the lights read | Proposed |
+| [0050](0050-editor-documents-and-undo.md) | Editor documents, undo by entity snapshots, and editors that games build | Proposed |
