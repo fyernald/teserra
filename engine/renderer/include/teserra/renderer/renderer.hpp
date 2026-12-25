@@ -86,6 +86,11 @@ public:
     /// was drawn some other way (an App render callback) or by another renderer. Starts the frame's upload
     /// memory like render(): call one of the two per frame, not both. Passes see an empty FramePacket.
     void renderOverlays(const FrameTarget& output, rhi::CommandList& commands);
+    /// Records the overlay passes with `packet` (its UI) into `output`, over what it holds, after render()
+    /// drew another packet in the same frame: a tool's window over the window while its scene is drawn into a
+    /// render target (the App's GameView::scene, #1022). It goes on with that frame's upload memory, so call
+    /// it after render() and before the frame is submitted; the scene target is not touched.
+    void renderUi(const FramePacket& packet, const FrameTarget& output, rhi::CommandList& commands);
 
     /// What the last frame drew, for counters and tests.
     [[nodiscard]] const RendererStats& stats() const noexcept { return m_stats; }

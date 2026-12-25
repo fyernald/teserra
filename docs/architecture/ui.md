@@ -34,8 +34,10 @@ The App fills the `UiScreen` resource (output and window sizes, mouse position).
 | `UiButton` | States normal, hovered, pressed, focused, disabled, shown as the sprite's tint; a click (press and release on it) or confirm while focused sends `UiClicked` once. Buttons take the mouse without `blocksInput` |
 | `UiSlider` | With a `UiButton`: a 0 to 1 value dragged with the mouse or stepped with left and right while focused; sends `UiValueChanged` |
 | `UiProgressBar` | A fill over the sprite, left, right or up, and a trail that holds and then eases down after the value drops (lost health) |
+| `UiNumberField` | With a `UiButton` and a `UiTextInput`: a number dragged sideways with the mouse or typed, kept within limits and rounded to a step; sends `UiValueChanged` ([ecs.md](ecs.md#ui-containers)) |
+| `UiSplitter` | With a `UiButton`, between two panes of a row or a column: shares the room between them by a fraction that dragging the bar changes, each pane kept at a smallest size ([ecs.md](ecs.md#ui-containers)) |
 
-**Focus:** `UiFocus` is the button the keyboard and gamepad act on. Arrows, the d-pad and the left stick (once per push) move it to the nearest button in that direction (straight ahead counts less than sideways); the first press focuses the top-left one. The mouse takes the focus when it enters a button. Enter or the gamepad's South confirms. The App fills these from input into `UiScreen`; `teserra.ui_widgets` (PreUpdate) applies them.
+**Focus:** `UiFocus` is the button the keyboard and gamepad act on. Arrows, the d-pad and the left stick (once per push) move it to the nearest button in that direction (straight ahead counts less than sideways); the first press focuses the top-left one. The mouse takes the focus when it enters a button, or only when it presses one with `UiSettings::focusOnPress`, as a tool wants. Enter or the gamepad's South confirms. The App fills these from input into `UiScreen`; `teserra.ui_widgets` (PreUpdate) applies them.
 
 ## Docking
 

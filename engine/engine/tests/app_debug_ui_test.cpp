@@ -47,7 +47,7 @@ struct HeadlessApp {
 };
 
 // What the game saw: every event onEvent got, and per frame whether the debug UI was open and in a frame.
-struct GameView {
+struct WhatTheGameSaw {
     std::vector<platform::Event> events;
     std::vector<bool> open;
     std::vector<bool> inFrame;
@@ -98,7 +98,7 @@ TEST_CASE("App debug UI: the backtick opens and closes it, and the game sees nei
     pressKey(fixture.headless, 2, platform::Key::GraveAccent, U'`');
     pressKey(fixture.headless, 4, platform::Key::GraveAccent, U'`');
     pressKey(fixture.headless, 4, platform::Key::A, U'a');
-    GameView game;
+    WhatTheGameSaw game;
 
     REQUIRE(fixture.app.run(game.callbacks()) == 0);
 
@@ -117,7 +117,7 @@ TEST_CASE("App debug UI: --debug-ui and startOpen open it from the first frame; 
         AppConfig config = headlessConfig(2);
         config.args = {.argc = 2, .argv = argv.data()};
         HeadlessApp fixture(std::move(config));
-        GameView game;
+        WhatTheGameSaw game;
         REQUIRE(fixture.app.run(game.callbacks()) == 0);
         CHECK(game.open == std::vector<bool>{true, true});
     }
@@ -127,7 +127,7 @@ TEST_CASE("App debug UI: --debug-ui and startOpen open it from the first frame; 
         HeadlessApp fixture(std::move(config));
         fixture.headless.queueEvent(2, key(platform::Key::GraveAccent, true)); // an ordinary key now
         fixture.headless.queueEvent(3, key(platform::Key::F12, true));
-        GameView game;
+        WhatTheGameSaw game;
         REQUIRE(fixture.app.run(game.callbacks()) == 0);
         CHECK(game.open == std::vector<bool>{true, true, false});
         CHECK(game.seen<platform::KeyChanged>() ==
@@ -203,7 +203,7 @@ TEST_CASE("App debug UI: a click on one of its windows does not reach the game, 
     fixture.headless.queueEvent(7, platform::MouseMoved{.position = {1200.0F, 650.0F}});
     fixture.headless.queueEvent(10, down);
     fixture.headless.queueEvent(10, up);
-    GameView game;
+    WhatTheGameSaw game;
 
     REQUIRE(fixture.app.run(game.callbacks()) == 0);
 
@@ -224,7 +224,7 @@ TEST_CASE("App debug UI: text typed into one of its text fields does not reach t
         ImGui::InputText("##input", text.data(), text.size());
     });
     pressKey(fixture.headless, 4, platform::Key::H, U'h');
-    GameView game;
+    WhatTheGameSaw game;
 
     REQUIRE(fixture.app.run(game.callbacks()) == 0);
 

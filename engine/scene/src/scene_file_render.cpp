@@ -1081,6 +1081,8 @@ void registerRenderSceneComponents(SceneSchema& schema) {
     schema.add<UiDropdownOption>();
     schema.add<UiTooltip>();
     schema.add<UiScrollBar>();
+    schema.add<UiNumberField>();
+    schema.add<UiSplitter>();
     schema.add<UiTextFit>();
     schema.add<UiLinks>();
     schema.add<UiModal>();
