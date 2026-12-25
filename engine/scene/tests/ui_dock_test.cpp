@@ -358,13 +358,14 @@ struct DockFixture {
 
     UiDock& state() { return level.world().get<UiDock>(dock); }
     ecs::Entity panel(std::string_view id) {
+        ecs::Entity found;
         for (const auto& [name, entity] : panels) {
             if (name == id) {
-                return entity;
+                found = entity;
             }
         }
-        FAIL("no panel " << id);
-        return {};
+        REQUIRE_FALSE(found.isNull());
+        return found;
     }
     Rect rectOf(ecs::Entity entity) { return level.world().get<UiResolved>(entity).rect; }
     bool shows(std::string_view id) {
