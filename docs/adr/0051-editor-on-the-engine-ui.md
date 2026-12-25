@@ -26,14 +26,15 @@ What the engine's UI lacks for an editor: panels that split the window and can b
 - **Panels are retained, not redrawn.** A panel builds its entities once and updates them when the document changes (a revision number that every edit, undo and redo moves on), not every frame: the outliner adds, removes and renames rows; the inspector rebuilds its rows when the selection changes and updates the values of its fields otherwise. A click on a widget becomes an edit of the document, as before, so undo stays as ADR-0050 has it.
 - **The look comes from a theme asset** (ADR-0044), `editor://themes/dark.tuitheme`, with the editor's classes (panel, tab, row, field, button, toolbar button, menu). Its colors and metrics are those of the mockup, and changing them means editing the asset, while the editor runs. The `editor::Theme` struct of the first pull request is replaced by it.
 - **The missing parts are added to the engine's UI, for games too**, each tested without a GPU like the rest of the UI:
-  - `UiSplit`: two children side by side or one above the other, with a bar between them that the mouse drags; the editor's layout is a tree of splits whose leaves hold panels, in tabs where an area has several (`UiTabPanel`). Moving a panel to another area by dragging its tab comes later; until then the layout is the design's, resizable and saved.
+  - `UiSplitter`: a bar between two panes of a row or a column that the mouse drags to share the room between them.
+  - **Docking** (`UiDock`): the editor's layout is a tree of splits whose leaves are dock areas, each holding one or more panels as tabs. Dragging a panel's tab onto another area's tabs puts it there as a tab; dropping it on an edge of an area splits that area and puts the panel beside it; dragging the last panel out of an area removes the area and gives its room to its neighbor. So the inspector can go from the right to the left, and several panels can share one area as tabs. The layout is data (the tree, the shares of the splits, the tabs and which is open), saved with the editor's settings and loaded back, with a reset to the design's layout. Panels stay inside the main window; windows of their own come later if needed.
   - `UiTree`: rows with indentation, an arrow that opens and closes a row's children, selection with Ctrl and Shift, and drag and drop between rows (the outliner's reparenting), on top of `UiScroll` and `UiDraggable`.
   - `UiNumberField`: a number that the mouse drags or the keyboard types, with a step and limits, which vector and color fields are rows of; a field of a reference is a dropdown.
   - `UiMenuBar` and menus, from dropdowns, which show each action's shortcut.
   - A picture of a render target on a UI rect, so the viewport shows the scene and later the game.
 - **Commands stay actions.** `editor::Actions` keeps its ids, labels, icons and enabled and checked states; a shortcut becomes a `platform::Key` with modifiers, read from the App's input, so no ImGui key remains.
 - **What has no UI in it stays as it is**: the document, the history and the edits (ADR-0050), the scene files and the autosave, the math of the view's camera and its tools (picking, boxes, handles, drags with snapping), and the rows that the outliner shows. Only the drawing and the clicks are written again.
-- **The debug tools move to the engine's UI too, and ImGui leaves the engine.** Once the widgets above are in, the debug tools (the stats overlay, the profiler window, the log console, the entity inspector) are rebuilt on the engine's UI, sharing the editor's panels where they are the same (the console, the inspector). A game writes its own debug windows with the engine's UI. `teserra_debug_ui`, its ImGui renderer pass and the ImGui dependency are then removed, with `TESERRA_WITH_DEBUG_UI` kept as the switch that leaves the debug tools out of a game. Until then the debug tools stay on ImGui, and nothing new is built on it. ADR-0013 is replaced in full.
+- **The debug tools move to the engine's UI too, and ImGui leaves the engine, last.** It is not urgent: the editor comes first, and the games and examples keep their ImGui debug tools until then. Once the editor is done, the debug tools (the stats overlay, the profiler window, the log console, the entity inspector) are rebuilt on the engine's UI, sharing the editor's panels where they are the same (the console, the inspector). A game writes its own debug windows with the engine's UI. `teserra_debug_ui`, its ImGui renderer pass and the ImGui dependency are then removed, with `TESERRA_WITH_DEBUG_UI` kept as the switch that leaves the debug tools out of a game. Until then the debug tools stay on ImGui, and nothing new is built on it. ADR-0013 is replaced in full.
 
 ## Alternatives considered
 
@@ -43,7 +44,8 @@ What the engine's UI lacks for an editor: panels that split the window and can b
 | **Keep ImGui for the debug tools only** | Less work now, but two UI systems in the engine for good, and a game's developers would learn both. |
 | **A separate immediate-mode UI of the engine's own, for tools** | A second UI system next to the game UI, with its own text, input and themes to keep up, and nothing of it shared with games. |
 | **Qt, or a web view** | A large dependency and another way of building UI, far from the engine; the editor would no longer show the engine's own rendering in its panels. |
-| **Docking with free floating windows from the start** | Most of the work of a docking system for a feature the design does not need yet; splits with tabs cover the design, and dragging tabs between areas can follow. |
+| **Fixed splits with tabs, docking later** | Less work at first, but the owner wants panels moved anywhere and tabs merged from the start, and a fixed layout would be rewritten when docking came. |
+| **Floating windows of their own from the start** | Windows outside the main window need the platform to make more windows and the renderer to draw into them; docking inside the main window covers what the editor needs now. |
 
 ## Consequences
 
@@ -54,6 +56,7 @@ What the engine's UI lacks for an editor: panels that split the window and can b
 - The editor tests the UI, text and input of the engine every time it is used.
 
 **Negative / costs**
+- Docking is the largest of the new widgets, and the one most likely to have bugs: every move of a panel is tested (to a tab, to each edge, out of the last tab, and the layout saved and loaded back).
 - More work before the editor is usable than with ImGui: the missing widgets come first. The debug tools are rebuilt too, and a game that wrote its own ImGui debug windows moves them to the engine's UI (a breaking change, noted when ImGui is removed).
 - The first two window pull requests of #1022 are redone (their drawing), and their parts without UI are kept.
 - An editor with thousands of rows asks more of the UI's layout than games have so far (about 0.17 ms for 1,000 rects today). The outliner and the inspector make rows only for what is shown, if it shows.
@@ -63,7 +66,7 @@ What the engine's UI lacks for an editor: panels that split the window and can b
 - The UI widgets above, one pull request each with tests and docs, before the panels that need them.
 - #1022 again on them: the window, the outliner, the inspector, the viewport with its tools, the console and the file dialogs.
 - The App's game view names the scene it draws, so the editor scene is active while the edited scene is drawn into the viewport.
-- The debug tools on the engine's UI, then the removal of `teserra_debug_ui` and ImGui (#1040).
+- Last, after the editor: the debug tools on the engine's UI, then the removal of `teserra_debug_ui` and ImGui (#1040).
 
 ## Revisit if
 
