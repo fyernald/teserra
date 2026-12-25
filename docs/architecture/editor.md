@@ -2,7 +2,7 @@
 
 The editor is the `teserra_editor` library (layer 8, above the engine) and the programs built on it. This page grows with the editor (#129); the decisions are in [ADR-0050](../adr/0050-editor-documents-and-undo.md), and the plan before it in [editor and scripting (future)](editor-and-scripting-future.md).
 
-What exists so far is the part without a window: a document of a scene, its history and the edits every editor offers (#1021). The window (#1022) draws a document and turns clicks into edits; everything on this page runs in tests without a window or a GPU.
+What exists so far is the part without a window: a document of a scene, its history and the edits every editor offers (#1021), and playing the scene (#1024). The window (#1022) draws a document and turns clicks into edits; everything on this page runs in tests without a window or a GPU.
 
 ## Documents
 
@@ -22,7 +22,7 @@ if (document.modified()) {
 
 - The document does not read or write files: the caller does, so saving can fail without the document believing it is saved.
 - `modified()` is true while the history is not where it was at the last save. Undoing back to the save makes the document clean again.
-- While a scene is edited, the systems that run on it should only show it (#1026). Play in the editor (#1024) runs a copy.
+- While a scene is edited, the systems that run on it should only show it (#1026). [Play](#play) runs a copy.
 
 ## Selection
 
@@ -62,6 +62,31 @@ document.change("Move", touched, [&](ecs::World& world) -> Result<void> {
 | `addComponent()`, `removeComponent()` | A component of the schema by its name |
 
 A tool's own edit is a `change()` of the same kind. Editing one field through the field tables comes with the inspector (#1026).
+
+## Play
+
+An `editor::PlaySession` (#1024) plays the scene of a document in the editor. It runs a copy, so the document, its history and its selection stay what they were whatever the game does:
+
+```cpp
+editor::PlaySession session(document, addGameSystems);   // void addGameSystems(scene::Scene&)
+
+// In the App's update callback, once per frame:
+session.update();
+app.setGameView({.size = pixels,
+                 .shownAt = viewport,
+                 .input = session.running(),
+                 .scene = &session.shown().scene(),
+                 .running = session.running(),
+                 .singleStep = session.stepping()});
+```
+
+- **`play()`** writes the document as text, as a save does but not to a file, and reads it into a new scene, so unsaved edits play too. The function given to the session adds the systems, events and resources of the game to that scene first, for each play; without one, only the engine's systems run. Its Startup systems run in the first frame.
+- **`pause()`** holds the copy, and `play()` goes on with it. **`step()`** runs one frame and holds it again. The frame of a step takes one fixed step (`GameView::singleStep`) however fast the window draws, so each one moves the physics.
+- **`stop()`** empties the copy, which stops its sounds, and throws it away. The App may still be in a frame with that scene, so the session destroys it an `update()` later.
+- **`shown()`** is the document that panels show: the copy while it plays or is paused, and the edited one otherwise. The copy has the same stable ids and starts with the same selection, so the hierarchy and the inspector work on the running game. Edits made there have a history of their own and are lost with the copy.
+- What a game keeps outside the scene, such as files it saves or statics, is not copied.
+
+The buttons and the frame around the viewport that shows a game is playing come with the window (#1022).
 
 ## A game's own editor
 
