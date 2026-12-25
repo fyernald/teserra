@@ -22,6 +22,7 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace teserra::ecs {
@@ -375,6 +376,17 @@ struct UiTreeDropped {
     u64 target = 0;
     /// Where, next to or into the target.
     UiTreePlace place = UiTreePlace::Into;
+};
+
+/// What the tree system keeps from frame to frame, a resource: its lists, so that a steady frame allocates
+/// nothing.
+struct UiTreeState {
+    /// The buttons clicked this frame.
+    std::vector<ecs::Entity> clicked;
+    /// The rows of the tree being updated, in the order they show.
+    std::vector<ecs::Entity> rows;
+    /// The row of each item of that tree, by id.
+    std::vector<std::pair<u64, ecs::Entity>> rowOf;
 };
 
 /// The bit of UiDraggable::kinds and UiDropTarget::accepts of a tree's rows.
