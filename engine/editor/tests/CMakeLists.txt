@@ -3,6 +3,9 @@ teserra_add_test(editor
         document_test.cpp
         edits_test.cpp
         history_test.cpp
+        inspector_test.cpp
+        outliner_test.cpp
+        window_test.cpp
     DEPENDS editor
 )
 

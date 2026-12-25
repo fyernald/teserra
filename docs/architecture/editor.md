@@ -2,7 +2,7 @@
 
 The editor is the `teserra_editor` library (layer 8, above the engine) and the programs built on it. This page grows with the editor (#129); the decisions are in [ADR-0050](../adr/0050-editor-documents-and-undo.md), and the plan before it in [editor and scripting (future)](editor-and-scripting-future.md).
 
-What exists so far is the part without a window: a document of a scene, its history and the edits every editor offers (#1021). The window (#1022) draws a document and turns clicks into edits; everything on this page runs in tests without a window or a GPU.
+Two parts: a document of a scene, its history and the edits every editor offers (#1021), which need no window; and the window (#1022), which draws a document and turns clicks into edits. Both run in tests without a window or a GPU: the window's tests draw it in an ImGui context of their own.
 
 ## Documents
 
@@ -66,3 +66,44 @@ A tool's own edit is a `change()` of the same kind. Editing one field through th
 ## A game's own editor
 
 The editor is a library so that a game can build its own editor with its components and systems compiled in ([ADR-0050](../adr/0050-editor-documents-and-undo.md)): the editor program gets the game's `SceneSchema` entries and the function that adds its systems, and the engine ships one built the same way with the engine's components only. A game never links the editor. This comes with the window and projects (#1022, #1025).
+
+## The window
+
+`editor::EditorWindow` is the window of the editor, drawn with the ImGui of the App's debug UI (the stock editor keeps it open). Around a dock space it has a menu bar, toolbars and a status bar; in the dock space, docked panels.
+
+```cpp
+editor::EditorWindow window;                 // the dark theme
+editor::addStandardActions(window, document);
+editor::addStandardPanels(window);
+window.prepare(&app.mounts());               // docking and the theme's font, before the first frame
+app.run(edited, {.update = [&](engine::App& running, f32) { window.draw(document, &running); }});
+```
+
+The look will change as the design is polished, so the window keeps what it shows apart from how it shows it:
+
+- **The look** is a `Theme`: its colors (`ThemeColors`: window, panel, bars, fields, text, the orange accent, the colors of the axes, warnings and errors), its sizes (`ThemeMetrics`: font size, spacing, padding, rounding, the heights of the bars, the width of the inspector's labels) and its fonts. `applyTheme()` fills ImGui's style from it, and the panels draw with those and with theme colors only, never one of their own. `Theme::dark()` is the first design; `setTheme()` changes the look of the running editor. Icons are an `Icon` enum: with an icon font a theme draws glyphs, without one `iconText()` gives short words.
+- **Actions** are the commands (`Actions`, `Action {id, label, icon, shortcut, run, enabled, checked}`): undo, delete, a new entity. Menus (`Menu`) and toolbars (`Toolbar`) are lists of action ids, so a command is written once and can be put in a menu, on a toolbar and on a key; a game's editor adds its own. A toolbar puts the ids after `"|"` at its right end.
+- **Panels** are objects of their own (`Panel`: a title, the `DockArea` where the default layout puts it, and `draw()`), and see the editor only through an `EditorContext` (the document, the theme, the actions and the App). A panel can be changed, replaced or left out without touching the others.
+- **The layout**: the first frame docks each panel in its area, as the design has it (the outliner left above, the viewport in the middle, the inspector right, the console below the viewport). Panels can be dragged to other places; `saveLayout()` and `loadLayout()` keep where they are as ImGui's settings text, and Window > Reset layout brings the default back. The Window menu opens and closes panels.
+- **Gestures**: a value dragged in the inspector is one step of the history until the user lets go of the mouse (the window closes the document's gesture then).
+
+### Outliner
+
+The entities of the scene as a tree, each with its name and its kind (`entityKind()`: Camera, Sprite, Tilemap, Light, or the first component that is not a common one). `outlinerRows(document, search, collapsed)` makes the rows without ImGui: top entities by stable id, children in the order they were attached, and with a search only what matches, any case, with the parents that lead to it shown greyed. A click selects, Ctrl+click adds to the selection, a double click renames, and dragging a row onto another makes it a child of it (onto the empty space below the rows, a top entity), each an edit.
+
+### Inspector
+
+The name of the selected entity and each of its components, with every described field edited by its type (`fieldWidget()`): numbers dragged or typed, vectors with one box an axis in the axis colors, rotations in degrees, colors with a picker, enumerations by name, text. Each change is an edit of the document; Add component lists the components of the schema the entity does not have, and the x of a component takes it off. Components keep some members in their scene codec rather than in a field table; those come into the inspector with #1026.
+
+### Viewport
+
+The scene, drawn by the App into a texture of the panel's size through the editor's own camera (`App::setGameView()`, [renderer.md](renderer.md#render-targets)), with a grid whose step follows the zoom (`gridStep()`) and the axes in their colors. The wheel zooms around the mouse, the middle or right button pans, and the corner shows the world point under the mouse. `ViewCamera` does the math without ImGui. Selecting, moving, rotating and scaling with snapping to whole pixels come next.
+
+### Console
+
+The App's log, filtered by level and text, as the debug UI's log console draws it.
+
+## The stock editor
+
+`tools/editor` builds `teserra_editor_app`: the window with the standard actions and panels, and the engine's own components. It mounts the files next to it as `editor://` (the font of the window), and stops the game time of the scene it edits, so nothing moves while it is edited until only the systems that show a scene run on it (#1026).
+
