@@ -727,29 +727,30 @@ private:
     Result<void> mountAssets();
     // Creates m_renderer with its sprite and debug passes on the device.
     Result<void> createRenderer();
-    // What a scene's UI remembers of the input from frame to frame: one for the game, one for a tool's
-    // window.
+    /// What a scene's UI remembers of the input from frame to frame: one for the game, one for a tool's
+    /// window.
     struct UiInputMemory {
-        // Which ways the left stick pointed last frame, so the UI's focus moves once per push.
+        /// Which ways the left stick pointed last frame, so the UI's focus moves once per push.
         struct StickDirections {
-            bool left = false;
-            bool up = false;
-            bool right = false;
-            bool down = false;
+            bool left = false;  ///< pointed left
+            bool up = false;    ///< pointed up
+            bool right = false; ///< pointed right
+            bool down = false;  ///< pointed down
         };
+        /// The left stick last frame.
         StickDirections stickWas{};
-        // Seconds until a held editing key repeats, for backspace, delete, left, right, home and end.
+        /// Seconds until a held editing key repeats: backspace, delete, left, right, home and end.
         std::array<f32, 6> keyRepeat{};
     };
-    // What the App hands a scene for a frame: the input it reads, the size it is drawn at and the size of the
-    // window it takes for its own.
+    /// What the App hands a scene for a frame: the input it reads, the size it is drawn at and the size of
+    /// the window it takes for its own.
     struct SceneFrame {
-        const platform::Input* input = nullptr;
-        UVec2 outputSize{0U};
-        UVec2 windowSize{0U};
-        UiInputMemory* ui = nullptr;
-        // Whether it is the active scene, which a transition fades and whose text fields open the on-screen
-        // keyboard.
+        const platform::Input* input = nullptr; ///< what it reads of the keyboard, mouse and gamepads
+        UVec2 outputSize{0U};                   ///< pixels it is drawn at
+        UVec2 windowSize{0U};                   ///< the window it takes for its own, in window coordinates
+        UiInputMemory* ui = nullptr;            ///< what its UI remembers of the input
+        /// Whether it is the active scene, which a transition fades and whose text fields open the on-screen
+        /// keyboard.
         bool active = true;
     };
     // Gives `scene` the App's resources for the frame (input, sizes, settings, services, the UI's screen).
