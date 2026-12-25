@@ -2087,6 +2087,22 @@ TEST_CASE("UI menus: on a bar, the mouse on another title and left and right mov
     CHECK_FALSE(fixture.open(fixture.context));
 }
 
+TEST_CASE("UI menus: a steady frame with a menu open, and with none, allocates nothing",
+          "[scene][ui][menu][allocation]") {
+    MenuFixture fixture;
+    fixture.press(fixture.middle(fixture.file));
+    REQUIRE(fixture.open(fixture.file));
+    fixture.level.run(ecs::Phase::PreUpdate); // the lists have held the titles once
+    const test::AllocationCounter open;
+    fixture.level.run(ecs::Phase::PreUpdate);
+    CHECK(open.count() == 0);
+    fixture.press(fixture.middle(fixture.file));
+    REQUIRE_FALSE(fixture.open(fixture.file));
+    const test::AllocationCounter closed;
+    fixture.level.run(ecs::Phase::PreUpdate);
+    CHECK(closed.count() == 0);
+}
+
 TEST_CASE("UI menus: a right press opens a context menu at the mouse, from the rect that holds it",
           "[scene][ui][menu]") {
     MenuFixture fixture;

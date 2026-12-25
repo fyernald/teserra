@@ -440,6 +440,9 @@ struct UiContextMenu {
 struct UiMenuState {
     /// UiScreen::mousePosition last frame.
     Vec2 lastMouse{0.0F};
+    /// The titles of an open menu's bar, by where they are from the left, kept so that a frame with a menu
+    /// open allocates nothing.
+    std::vector<std::pair<f32, ecs::Entity>> titles;
 };
 
 /// Sent when the player chooses an item of a menu.

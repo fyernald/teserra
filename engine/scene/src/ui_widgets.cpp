@@ -1454,8 +1454,9 @@ void uiMenuSystem(ecs::SystemContext& context) {
         if (menu.bar.isNull()) {
             continue;
         }
-        // The titles of the bar, left to right.
-        std::vector<std::pair<f32, ecs::Entity>> titles;
+        // The titles of the bar, left to right, in a list kept from frame to frame.
+        std::vector<std::pair<f32, ecs::Entity>>& titles = state.titles;
+        titles.clear();
         for (const auto& [other, each, resolved] : context.view<const UiMenu, const UiResolved>()) {
             if (each.bar == menu.bar && resolved.visible && context.has<UiButton>(other)) {
                 titles.emplace_back(resolved.rect.position.x, other);
