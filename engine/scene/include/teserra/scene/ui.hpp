@@ -228,6 +228,8 @@ struct UiScreen {
     bool mousePressed = false;
     /// The left button came up this frame.
     bool mouseReleased = false;
+    /// The right button went down this frame: it opens context menus (UiContextMenu).
+    bool mouseSecondaryPressed = false;
     /// Menu input of this frame: arrows, the d-pad and the left stick to move the focus (UiFocus), Enter and
     /// the gamepad's South button to confirm.
     bool navUp = false;

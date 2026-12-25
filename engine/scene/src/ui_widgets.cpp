@@ -103,16 +103,23 @@ void flipToggle(ecs::SystemContext& context, ecs::Entity entity) {
     }
 }
 
-// Whether `entity` is an option of `dropdown`.
-bool isOptionOf(ecs::SystemContext& context, ecs::Entity entity, ecs::Entity dropdown) {
+// Whether `entity` is an option of the dropdown or an item of the menu `popup`.
+bool isOptionOf(ecs::SystemContext& context, ecs::Entity entity, ecs::Entity popup) {
     const UiDropdownOption* option = context.tryGet<const UiDropdownOption>(entity);
-    return option != nullptr && option->dropdown == dropdown;
+    const UiMenuItem* item = context.tryGet<const UiMenuItem>(entity);
+    return (option != nullptr && option->dropdown == popup) || (item != nullptr && item->menu == popup);
 }
 
-// The dropdown whose list is open, or null: while one is, the keyboard and gamepad stay among its options.
-ecs::Entity openDropdown(ecs::SystemContext& context) {
+// The dropdown or menu whose list is open, or null: while one is, the keyboard and gamepad stay among its
+// options, and its presses and cancel are its own.
+ecs::Entity openPopup(ecs::SystemContext& context) {
     for (const auto& [entity, dropdown] : context.view<const UiDropdown>()) {
         if (dropdown.open) {
+            return entity;
+        }
+    }
+    for (const auto& [entity, menu] : context.view<const UiMenu>()) {
+        if (menu.open) {
             return entity;
         }
     }
@@ -374,9 +381,9 @@ void uiWidgetSystem(ecs::SystemContext& context) {
     auto& clicks = context.resource<ecs::Events<UiClicked>>();
 
     // The buttons that can be used, and the one under the mouse: buttons take the mouse by themselves. Only
-    // the options of an open dropdown can take the focus from the keyboard and gamepad, and only the buttons
-    // of an open modal are used at all, with the options of a dropdown open in it.
-    const ecs::Entity dropdown = openDropdown(context);
+    // the options of an open dropdown or menu can take the focus from the keyboard and gamepad, and only the
+    // buttons of an open modal are used at all, with the options of a dropdown or menu open in it.
+    const ecs::Entity dropdown = openPopup(context);
     const ecs::Entity modal = activeModal(context);
     state.candidates.clear();
     ecs::Entity hovered{};
@@ -827,12 +834,12 @@ void uiModalSystem(ecs::SystemContext& context) {
     UiPointer& pointer = context.resource<UiPointer>();
 
     // A modal the player dismisses closes before the others are looked at, and gives back the focus below.
-    // While a dropdown is open, cancel and presses belong to it, and while a drag is on, cancel puts back
-    // what is dragged.
+    // While a dropdown or menu is open, cancel and presses belong to it, and while a drag is on, cancel puts
+    // back what is dragged.
     const ecs::Entity active = activeModal(context);
     const UiModal* modal = active.isNull() ? nullptr : context.tryGet<const UiModal>(active);
     UiRect* rect = active.isNull() ? nullptr : context.tryGet<UiRect>(active);
-    if (modal != nullptr && rect != nullptr && openDropdown(context).isNull() &&
+    if (modal != nullptr && rect != nullptr && openPopup(context).isNull() &&
         context.resource<const UiDragState>().source.isNull()) {
         const bool cancelled = screen.cancel && modal->closeOnCancel;
         const bool pressedOutside =
@@ -1472,6 +1479,194 @@ void uiTreeSystem(ecs::SystemContext& context) {
     }
 }
 
+// ---- menus (#1038)
+
+namespace {
+
+// The first item of `menu`'s list that can take the focus, in the order the list holds its items, or null.
+ecs::Entity firstItem(ecs::SystemContext& context, ecs::Entity menu) {
+    for (const auto& [list, of] : context.view<const UiMenuList>()) {
+        const Children* children = of.menu == menu ? context.tryGet<const Children>(list) : nullptr;
+        if (children == nullptr) {
+            continue;
+        }
+        for (const ecs::Entity child : children->entities) {
+            const UiButton* button = context.tryGet<const UiButton>(child);
+            const UiMenuItem* item = context.tryGet<const UiMenuItem>(child);
+            if (item != nullptr && item->menu == menu && button != nullptr && !button->disabled) {
+                return child;
+            }
+        }
+    }
+    return {};
+}
+
+// Opens `entity` from `source` (null for its title or the game) and closes every other menu; the focus goes
+// to its first item.
+void openMenu(ecs::SystemContext& context, ecs::Entity entity, ecs::Entity source, UiFocus& focus) {
+    for (auto [other, menu] : context.view<UiMenu>()) {
+        menu.open = other == entity;
+        if (other == entity) {
+            menu.source = source;
+        }
+    }
+    focus.focused = firstItem(context, entity);
+}
+
+// Closes `entity` and gives the focus back to its title, or to the button that opened it as a context menu.
+void closeMenu(ecs::SystemContext& context, ecs::Entity entity, UiMenu& menu, UiFocus& focus) {
+    menu.open = false;
+    if (context.has<UiButton>(entity)) {
+        focus.focused = entity;
+    } else if (!menu.source.isNull() && context.has<UiButton>(menu.source)) {
+        focus.focused = menu.source;
+    } else {
+        focus.focused = {};
+    }
+}
+
+// Whether `point` is on `entity`'s title or on its list.
+bool onMenu(ecs::SystemContext& context, ecs::Entity entity, Vec2 point) {
+    bool on = context.has<UiButton>(entity) && isOn(context, entity, point);
+    for (const auto& [list, of] : context.view<const UiMenuList>()) {
+        on = on || (of.menu == entity && isOn(context, list, point));
+    }
+    return on;
+}
+
+// The rect under `point` whose UiContextMenu takes a right press there: the topmost rect, or the nearest of
+// its ancestors with one. Null if there is none, or it is out of the open modal's reach.
+ecs::Entity contextTarget(ecs::SystemContext& context, ecs::Entity under, ecs::Entity modal) {
+    ecs::Entity current = under;
+    for (u32 level = 0; !current.isNull() && level <= kMaxHierarchyDepth; ++level) {
+        if (context.has<UiContextMenu>(current)) {
+            return reachable(context, current, modal) ? current : ecs::Entity{};
+        }
+        const Parent* parent = context.tryGet<const Parent>(current);
+        current = parent != nullptr ? parent->entity : ecs::Entity{};
+    }
+    return {};
+}
+
+} // namespace
+
+void uiMenuSystem(ecs::SystemContext& context) {
+    TESERRA_PROFILE_FUNCTION();
+    const UiScreen& screen = context.resource<const UiScreen>();
+    const UiPointer& pointer = context.resource<const UiPointer>();
+    UiFocus& focus = context.resource<UiFocus>();
+    const Vec2 screenSize = uiScreenSize(context.resource<const UiSettings>(), screen.outputSize);
+    // Only a mouse that moves opens a title under it, so left and right can leave the one it rests on.
+    UiMenuState& state = context.resource<UiMenuState>();
+    const bool moved = screen.mousePosition != state.lastMouse;
+    state.lastMouse = screen.mousePosition;
+
+    // A right press opens the context menu of the rect under the mouse, at the mouse, and closes any other;
+    // on an open list it does nothing.
+    if (screen.mouseSecondaryPressed) {
+        bool onOpenList = false;
+        for (const auto& [list, of] : context.view<const UiMenuList>()) {
+            const UiMenu* menu = context.tryGet<const UiMenu>(of.menu);
+            onOpenList =
+                onOpenList || (menu != nullptr && menu->open && isOn(context, list, pointer.position));
+        }
+        const ecs::Entity target =
+            onOpenList ? ecs::Entity{} : contextTarget(context, pointer.hovered, activeModal(context));
+        const UiContextMenu* opener = target.isNull() ? nullptr : context.tryGet<const UiContextMenu>(target);
+        if (!onOpenList) {
+            for (auto [entity, menu] : context.view<UiMenu>()) {
+                menu.open = false;
+            }
+        }
+        if (opener != nullptr && context.has<UiMenu>(opener->menu)) {
+            openMenu(context, opener->menu, target, focus);
+            for (auto [list, of, rect] : context.view<const UiMenuList, UiRect>()) {
+                if (of.menu != opener->menu) {
+                    continue;
+                }
+                // Its top left corner at the mouse, flipped up or moved in where the screen ends.
+                Vec2 corner{pointer.position.x, pointer.position.y - rect.size.y};
+                if (corner.y < 0.0F) {
+                    corner.y = pointer.position.y;
+                }
+                corner.x = std::clamp(corner.x, 0.0F, std::max(screenSize.x - rect.size.x, 0.0F));
+                corner.y = std::clamp(corner.y, 0.0F, std::max(screenSize.y - rect.size.y, 0.0F));
+                placeCorner(context, list, rect, corner, screenSize);
+            }
+        }
+    }
+
+    // A click on a title opens or closes its menu; a click on an item of an open menu chooses it.
+    context.readEvents<UiClicked>([&](const UiClicked& click) {
+        if (UiMenu* menu = context.tryGet<UiMenu>(click.entity)) {
+            if (menu->open) {
+                closeMenu(context, click.entity, *menu, focus);
+            } else {
+                openMenu(context, click.entity, {}, focus);
+            }
+            return;
+        }
+        const UiMenuItem* item = context.tryGet<const UiMenuItem>(click.entity);
+        UiMenu* owner = item != nullptr ? context.tryGet<UiMenu>(item->menu) : nullptr;
+        if (owner == nullptr || !owner->open) {
+            return;
+        }
+        context.sendEvent(
+            UiMenuChosen{.menu = item->menu, .command = item->command, .source = owner->source});
+        closeMenu(context, item->menu, *owner, focus);
+    });
+
+    // Cancel and a press outside the title and the list close an open menu. On a bar, the mouse on another
+    // title, or left and right, open the menu beside it.
+    ecs::Entity next{};
+    for (auto [entity, menu] : context.view<UiMenu>()) {
+        if (!menu.open) {
+            continue;
+        }
+        if (screen.cancel) {
+            closeMenu(context, entity, menu, focus);
+            continue;
+        }
+        if (screen.mousePressed && !onMenu(context, entity, pointer.position)) {
+            menu.open = false;
+            continue;
+        }
+        if (menu.bar.isNull()) {
+            continue;
+        }
+        // The titles of the bar, left to right, in a list kept from frame to frame.
+        std::vector<std::pair<f32, ecs::Entity>>& titles = state.titles;
+        titles.clear();
+        for (const auto& [other, each, resolved] : context.view<const UiMenu, const UiResolved>()) {
+            if (each.bar == menu.bar && resolved.visible && context.has<UiButton>(other)) {
+                titles.emplace_back(resolved.rect.position.x, other);
+                if (other != entity && moved && isOn(context, other, pointer.position)) {
+                    next = other;
+                }
+            }
+        }
+        std::ranges::sort(titles);
+        const auto at = std::ranges::find(titles, entity, &std::pair<f32, ecs::Entity>::second);
+        if (next.isNull() && at != titles.end() && (screen.navLeft || screen.navRight) && titles.size() > 1) {
+            const auto index = static_cast<usize>(at - titles.begin());
+            const usize count = titles.size();
+            next = titles[screen.navRight ? (index + 1) % count : (index + count - 1) % count].second;
+        }
+    }
+    if (!next.isNull()) {
+        openMenu(context, next, {}, focus);
+    }
+
+    // What shows: each list while its menu is open, and a title's toggle while its menu is.
+    for (auto [entity, list, rect] : context.view<const UiMenuList, UiRect>()) {
+        const UiMenu* menu = context.tryGet<const UiMenu>(list.menu);
+        rect.visible = menu != nullptr && menu->open;
+    }
+    for (auto [entity, menu, toggle] : context.view<const UiMenu, UiToggle>()) {
+        toggle.on = menu.open;
+    }
+}
+
 // ---- text that sets its rect's size (#844) ---------------------------------------------------------------
 
 namespace {
@@ -1534,8 +1729,7 @@ void uiLinkSystem(ecs::SystemContext& context) {
     UiPointer& pointer = context.resource<UiPointer>();
     UiLinkState& state = context.resource<UiLinkState>();
     // An open list and a drag, of an item or of a list's content, keep the mouse.
-    const bool free = openDropdown(context).isNull() &&
-                      context.resource<const UiDragState>().source.isNull() &&
+    const bool free = openPopup(context).isNull() && context.resource<const UiDragState>().source.isNull() &&
                       !context.resource<const UiScrollDrag>().dragging;
     const ecs::Entity modal = activeModal(context);
     ecs::Entity found{};

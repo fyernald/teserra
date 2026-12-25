@@ -1323,6 +1323,7 @@ void App::prepareScene(scene::Scene& scene, const SceneFrame& frame) {
         screen->mouseDown = input.isDown(platform::MouseButton::Left);
         screen->mousePressed = input.wasPressed(platform::MouseButton::Left);
         screen->mouseReleased = input.wasReleased(platform::MouseButton::Left);
+        screen->mouseSecondaryPressed = input.wasPressed(platform::MouseButton::Right);
         screen->scroll = input.scrollDelta();
         fillUiNavigation(*screen, input, *frame.ui);
         screen->edit.reset();

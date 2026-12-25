@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- UI menus (#1038, [ecs.md](docs/architecture/ecs.md#ui-containers)): a `UiMenu` title opens its `UiMenuList`, whose `UiMenuItem`s send `UiMenuChosen`; titles sharing a bar open one another as the mouse or left and right move across them, and a `UiContextMenu` opens a menu at the mouse on a right press. `UiScreen::mouseSecondaryPressed` holds the right button.
 - UI trees (#1038, [ecs.md](docs/architecture/ecs.md#ui-containers)): a `UiTree` of `UiTreeRow`s indents them by depth, opens and closes rows by their arrows, selects with a click, Control and Shift, and sends `UiTreeDropped` for a row dropped before, into or after another. `UiScreen::shift` and `UiScreen::control` hold the modifier keys.
 - Docks (#1038, [ui.md](docs/architecture/ui.md#docking)): a `UiDock` shows a `DockLayout` of panels with splitters and rows of tabs. A tab clicked shows its panel; dragged onto another area's tabs it joins them, and dropped near an edge of an area it splits the area there. `UiDockChanged` tells the program when to save the layout.
 - Dock layouts (#1038, [ui.md](docs/architecture/ui.md#docking)): `scene::DockLayout` is the tree of splits and areas of tabs that a window's panels share. A panel moves to another area's tabs or beside an area, an area goes with its last panel, and the layout is written as JSON and read back, fitted to the panels a program has.

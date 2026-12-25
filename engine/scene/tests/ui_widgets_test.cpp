@@ -2176,3 +2176,241 @@ TEST_CASE("UI trees: a row dropped on another goes before, into or after it by w
     // The tree itself changes nothing: the program moves the items and the rows.
     CHECK(fixture.level.world().get<UiTreeRow>(fixture.rowOf(4)).parent == 1);
 }
+
+namespace {
+
+// A menu bar along the top, File (New, Open, Save disabled) and Edit (Undo, Redo), and a panel whose right
+// press opens a context menu (Rename, Delete), with a row inside it and a button outside it all.
+struct MenuFixture : Fixture {
+    MenuFixture() {
+        bar = level.spawn();
+        file = title({0.0F, 680.0F});
+        edit = title({100.0F, 680.0F});
+        fileList = list(file, {0.0F, 560.0F}, {{1, false}, {2, false}, {3, true}});
+        editList = list(edit, {100.0F, 600.0F}, {{10, false}, {11, false}});
+        context = level.spawn();
+        level.add<UiMenu>(context);
+        contextList = list(context, {0.0F, 0.0F}, {{20, false}, {21, false}});
+        panel = level.spawn();
+        UiRect panelRect = UiRect::anchored({0.0F, 0.0F}, {400.0F, 100.0F}, {200.0F, 200.0F});
+        panelRect.blocksInput = true;
+        level.add<UiRect>(panel, panelRect);
+        level.add<UiContextMenu>(panel, UiContextMenu{.menu = context});
+        row = level.spawn();
+        UiRect rowRect = UiRect::anchored({0.0F, 0.0F}, {10.0F, 10.0F}, {100.0F, 30.0F});
+        rowRect.blocksInput = true;
+        level.add<UiRect>(row, rowRect);
+        level.add<UiButton>(row);
+        setParent(level.world(), row, panel);
+        outside = button({900.0F, 100.0F});
+        layout();
+        step();
+    }
+
+    ecs::Entity title(Vec2 at) {
+        const ecs::Entity entity = button(at);
+        level.add<UiMenu>(entity, UiMenu{.bar = bar});
+        level.add<UiToggle>(entity);
+        return entity;
+    }
+    // A list of `menu` at `at`, its items 160 by 40 from the top, of commands `commands` (and whether each is
+    // disabled).
+    ecs::Entity list(ecs::Entity menu, Vec2 at, std::initializer_list<std::pair<u32, bool>> commands) {
+        const ecs::Entity entity = level.spawn();
+        UiRect rect = UiRect::anchored({0.0F, 0.0F}, at, {160.0F, 40.0F * static_cast<f32>(commands.size())});
+        rect.layer = 1;
+        level.add<UiRect>(entity, rect);
+        level.add<UiContainer>(entity, UiContainer{.kind = UiLayoutKind::Vertical});
+        level.add<UiMenuList>(entity, UiMenuList{.menu = menu});
+        for (const auto& [command, disabled] : commands) {
+            const ecs::Entity item = level.spawn();
+            level.add<UiRect>(item, UiRect{.size = {160.0F, 40.0F}});
+            level.add<UiButton>(item, UiButton{.disabled = disabled});
+            level.add<UiMenuItem>(item, UiMenuItem{.menu = menu, .command = command});
+            setParent(level.world(), item, entity);
+            items.emplace_back(command, item);
+        }
+        return entity;
+    }
+
+    // A frame and the menus' events of it; a frame's keys go up after it.
+    void step() {
+        frame();
+        screen().cancel = screen().mouseSecondaryPressed = false;
+        level.world().resource<ecs::Events<UiMenuChosen>>().read(
+            chosenCursor, [this](const UiMenuChosen& event) { chosen.push_back(event); });
+        layout();
+    }
+    void press(Vec2 at, bool secondary = false) {
+        mouse(at);
+        step();
+        if (secondary) {
+            screen().mouseSecondaryPressed = true;
+            step();
+            return;
+        }
+        screen().mousePressed = true;
+        screen().mouseDown = true;
+        step();
+        screen().mouseDown = false;
+        screen().mouseReleased = true;
+        step();
+    }
+    Vec2 middle(ecs::Entity entity) {
+        const Rect rect = level.world().get<UiResolved>(entity).rect;
+        return rect.position + (rect.size * 0.5F);
+    }
+    ecs::Entity item(u32 command) {
+        return std::ranges::find(items, command, &std::pair<u32, ecs::Entity>::first)->second;
+    }
+    bool open(ecs::Entity menu) { return level.world().get<UiMenu>(menu).open; }
+    bool shows(ecs::Entity list) { return level.world().get<UiResolved>(list).visible; }
+
+    ecs::Entity bar{};
+    ecs::Entity file{};
+    ecs::Entity edit{};
+    ecs::Entity context{};
+    ecs::Entity fileList{};
+    ecs::Entity editList{};
+    ecs::Entity contextList{};
+    ecs::Entity panel{};
+    ecs::Entity row{};
+    ecs::Entity outside{};
+    std::vector<std::pair<u32, ecs::Entity>> items;
+    ecs::EventCursor chosenCursor;
+    std::vector<UiMenuChosen> chosen;
+};
+
+} // namespace
+
+TEST_CASE("UI menus: a title opens its list, an item is chosen and closes it, and a second click closes it",
+          "[scene][ui][menu]") {
+    MenuFixture fixture;
+    CHECK_FALSE(fixture.shows(fixture.fileList));
+    fixture.press(fixture.middle(fixture.file));
+    CHECK(fixture.open(fixture.file));
+    CHECK(fixture.shows(fixture.fileList));
+    CHECK(fixture.level.world().get<UiToggle>(fixture.file).on);
+    CHECK(fixture.focused() == fixture.item(1));
+    fixture.press(fixture.middle(fixture.item(2)));
+    REQUIRE(fixture.chosen.size() == 1);
+    CHECK(fixture.chosen[0].menu == fixture.file);
+    CHECK(fixture.chosen[0].command == 2);
+    CHECK(fixture.chosen[0].source.isNull());
+    CHECK_FALSE(fixture.open(fixture.file));
+    CHECK_FALSE(fixture.shows(fixture.fileList));
+    CHECK_FALSE(fixture.level.world().get<UiToggle>(fixture.file).on);
+    CHECK(fixture.focused() == fixture.file);
+    // A disabled item is not chosen, and the menu stays open.
+    fixture.press(fixture.middle(fixture.file));
+    fixture.press(fixture.middle(fixture.item(3)));
+    CHECK(fixture.chosen.size() == 1);
+    CHECK(fixture.open(fixture.file));
+    // The title again closes it, choosing nothing.
+    fixture.press(fixture.middle(fixture.file));
+    CHECK_FALSE(fixture.open(fixture.file));
+    CHECK(fixture.chosen.size() == 1);
+}
+
+TEST_CASE("UI menus: cancel and a press outside close a menu, and the buttons under its list stay untouched",
+          "[scene][ui][menu]") {
+    MenuFixture fixture;
+    fixture.press(fixture.middle(fixture.file));
+    fixture.screen().cancel = true;
+    fixture.step();
+    CHECK_FALSE(fixture.open(fixture.file));
+    CHECK(fixture.focused() == fixture.file);
+    fixture.press(fixture.middle(fixture.file));
+    fixture.press(fixture.middle(fixture.outside));
+    CHECK_FALSE(fixture.open(fixture.file));
+    CHECK(fixture.chosen.empty());
+    // While a list is open, the keyboard moves the focus only among its items.
+    fixture.press(fixture.middle(fixture.file));
+    fixture.mouse({1200.0F, 20.0F});
+    fixture.step();
+    for (int move = 0; move < 4; ++move) {
+        fixture.screen().navDown = true;
+        fixture.step();
+        CHECK((fixture.focused() == fixture.item(1) || fixture.focused() == fixture.item(2)));
+    }
+    fixture.screen().confirm = true;
+    fixture.step();
+    fixture.step();
+    REQUIRE(fixture.chosen.size() == 1);
+    CHECK((fixture.chosen[0].command == 1 || fixture.chosen[0].command == 2));
+}
+
+TEST_CASE("UI menus: on a bar, the mouse on another title and left and right move to the menu beside",
+          "[scene][ui][menu]") {
+    MenuFixture fixture;
+    fixture.press(fixture.middle(fixture.file));
+    fixture.mouse(fixture.middle(fixture.edit));
+    fixture.step();
+    CHECK(fixture.open(fixture.edit));
+    CHECK_FALSE(fixture.open(fixture.file));
+    CHECK(fixture.focused() == fixture.item(10));
+    // The keys move on while the mouse rests on Edit, and wrap around.
+    fixture.screen().navRight = true;
+    fixture.step();
+    CHECK(fixture.open(fixture.file));
+    fixture.step();
+    CHECK(fixture.open(fixture.file)); // a mouse that did not move opens nothing
+    fixture.screen().navLeft = true;
+    fixture.step();
+    CHECK(fixture.open(fixture.edit));
+    // A menu of its own does not take part, and with all closed the mouse opens nothing.
+    fixture.screen().cancel = true;
+    fixture.step();
+    fixture.mouse(fixture.middle(fixture.file));
+    fixture.step();
+    CHECK_FALSE(fixture.open(fixture.file));
+    CHECK_FALSE(fixture.open(fixture.context));
+}
+
+TEST_CASE("UI menus: a steady frame with a menu open, and with none, allocates nothing",
+          "[scene][ui][menu][allocation]") {
+    MenuFixture fixture;
+    fixture.press(fixture.middle(fixture.file));
+    REQUIRE(fixture.open(fixture.file));
+    fixture.level.run(ecs::Phase::PreUpdate); // the lists have held the titles once
+    const test::AllocationCounter open;
+    fixture.level.run(ecs::Phase::PreUpdate);
+    CHECK(open.count() == 0);
+    fixture.press(fixture.middle(fixture.file));
+    REQUIRE_FALSE(fixture.open(fixture.file));
+    const test::AllocationCounter closed;
+    fixture.level.run(ecs::Phase::PreUpdate);
+    CHECK(closed.count() == 0);
+}
+
+TEST_CASE("UI menus: a right press opens a context menu at the mouse, from the rect that holds it",
+          "[scene][ui][menu]") {
+    MenuFixture fixture;
+    fixture.press(fixture.middle(fixture.file));
+    const Vec2 at = fixture.middle(fixture.row);
+    fixture.press(at, true);
+    CHECK_FALSE(fixture.open(fixture.file)); // it closes the other menus
+    REQUIRE(fixture.open(fixture.context));
+    CHECK(fixture.level.world().get<UiMenu>(fixture.context).source == fixture.panel);
+    const Rect list = fixture.level.world().get<UiResolved>(fixture.contextList).rect;
+    CHECK(list.position.x == Approx(at.x));
+    CHECK(list.position.y + list.size.y == Approx(at.y));
+    fixture.press(fixture.middle(fixture.item(21)));
+    REQUIRE(fixture.chosen.size() == 1);
+    CHECK(fixture.chosen[0].menu == fixture.context);
+    CHECK(fixture.chosen[0].command == 21);
+    CHECK(fixture.chosen[0].source == fixture.panel);
+    CHECK_FALSE(fixture.open(fixture.context));
+    // Near the bottom right corner it opens upward and leftward, inside the screen.
+    fixture.level.world().get<UiRect>(fixture.panel).position = {1180.0F, 0.0F};
+    fixture.layout();
+    fixture.press({1270.0F, 10.0F}, true);
+    REQUIRE(fixture.open(fixture.context));
+    const Rect moved = fixture.level.world().get<UiResolved>(fixture.contextList).rect;
+    CHECK(moved.position.x == Approx(1280.0F - 160.0F));
+    CHECK(moved.position.y == Approx(10.0F));
+    // A right press anywhere else closes it, and one where no rect has a context menu opens none.
+    fixture.press({900.0F, 600.0F}, true);
+    CHECK_FALSE(fixture.open(fixture.context));
+    CHECK(fixture.chosen.size() == 1);
+}
