@@ -1079,6 +1079,10 @@ void registerRenderSceneComponents(SceneSchema& schema) {
     schema.add<UiDropdown>();
     schema.add<UiDropdownList>();
     schema.add<UiDropdownOption>();
+    schema.add<UiMenu>();
+    schema.add<UiMenuList>();
+    schema.add<UiMenuItem>();
+    schema.add<UiContextMenu>();
     schema.add<UiTooltip>();
     schema.add<UiScrollBar>();
     schema.add<UiTextFit>();

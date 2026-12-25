@@ -1460,6 +1460,7 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
             screen->mouseDown = m_input.isDown(platform::MouseButton::Left);
             screen->mousePressed = m_input.wasPressed(platform::MouseButton::Left);
             screen->mouseReleased = m_input.wasReleased(platform::MouseButton::Left);
+            screen->mouseSecondaryPressed = m_input.wasPressed(platform::MouseButton::Right);
             screen->scroll = m_input.scrollDelta();
             fillUiNavigation(*screen);
             screen->edit.reset();

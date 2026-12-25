@@ -35,6 +35,7 @@ The App fills the `UiScreen` resource (output and window sizes, mouse position).
 | `UiSlider` | With a `UiButton`: a 0 to 1 value dragged with the mouse or stepped with left and right while focused; sends `UiValueChanged` |
 | `UiProgressBar` | A fill over the sprite, left, right or up, and a trail that holds and then eases down after the value drops (lost health) |
 | `UiTree` | On a column of `UiTreeRow`s: indents them by depth, opens and closes them by their arrows, selects with Control and Shift, and reports rows dropped before, into or after others ([ecs.md](ecs.md#ui-containers)) |
+| `UiMenu` | A title, on a menu bar or of its own, or a context menu opened by a right press (`UiContextMenu`), whose `UiMenuItem`s send `UiMenuChosen` ([ecs.md](ecs.md#ui-containers)) |
 
 **Focus:** `UiFocus` is the button the keyboard and gamepad act on. Arrows, the d-pad and the left stick (once per push) move it to the nearest button in that direction (straight ahead counts less than sideways); the first press focuses the top-left one. The mouse takes the focus when it enters a button. Enter or the gamepad's South confirms. The App fills these from input into `UiScreen`; `teserra.ui_widgets` (PreUpdate) applies them.
 

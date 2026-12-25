@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- UI menus (#1038, [ecs.md](docs/architecture/ecs.md#ui-containers)): a `UiMenu` title opens its `UiMenuList`, whose `UiMenuItem`s send `UiMenuChosen`; titles sharing a bar open one another as the mouse or left and right move across them, and a `UiContextMenu` opens a menu at the mouse on a right press. `UiScreen::mouseSecondaryPressed` holds the right button.
 - UI trees (#1038, [ecs.md](docs/architecture/ecs.md#ui-containers)): a `UiTree` of `UiTreeRow`s indents them by depth, opens and closes rows by their arrows, selects with a click, Control and Shift, and sends `UiTreeDropped` for a row dropped before, into or after another. `UiScreen::shift` and `UiScreen::control` hold the modifier keys.
 - `examples/physics_playground` (#982, part of #128): crates, a wrecking ball on a rope, a car on springs, a gate that counts and dragging with the mouse; and a first level step by step in [physics.md](docs/architecture/physics.md#a-first-level).
 - Physics debug drawing and a **Physics** window (#981, part of #128, [physics.md](docs/architecture/physics.md#seeing-it)): the `PhysicsDebug` resource draws the solver's shapes by state, contacts, joints and centers of mass, and the window has the counts, the time of the step and the switches. `physics::World2D::debugLines()`; `WorldStats` has `joints` and `stepMilliseconds`.
