@@ -21,6 +21,8 @@
 #include <teserra/scene/scene_fade.hpp>
 #include <teserra/scene/skinning.hpp>
 #include <teserra/scene/transform.hpp>
+#include <teserra/scene/ui.hpp>
+#include <teserra/scene/view_queries.hpp>
 #include <teserra/test/allocation_counter.hpp>
 
 #include <catch2/catch_approx.hpp>
@@ -30,6 +32,7 @@
 #include <array>
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -315,6 +318,55 @@ TEST_CASE("Render extraction: cameras become views and visible sprites draw item
     CHECK(next.packet.views.size() == 1);
     CHECK(next.packet.sprites.size() == 1);
     CHECK(next.culledSprites == 1);
+}
+
+TEST_CASE("Render extraction: a tool's view replaces the cameras and leaves them as they are",
+          "[scene][render][tool_view]") {
+    Scene level("level");
+    const ecs::Entity camera = addCamera(level, Vec3{0.0F}, 3);
+    const renderer::RenderTargetHandle minimap{1, 1};
+    const ecs::Entity mapCamera = level.spawn();
+    level.add<Transform>(mapCamera);
+    level.add<Camera>(mapCamera, Camera{.target = minimap});
+    addSprite(level, {0.0F, 0.0F, 0.0F});   // seen by the scene's camera only
+    addSprite(level, {100.0F, 0.0F, 0.0F}); // seen by the tool's only
+    const ecs::Entity button = level.spawn();
+    level.add<UiRect>(button, UiRect::anchored({0.0F, 0.0F}, {10.0F, 10.0F}, {50.0F, 20.0F}));
+    level.add<SpriteRenderer>(button, SpriteRenderer{.texture = testTexture()});
+    level.world().resource<UiScreen>().outputSize = {200U, 100U};
+    const Camera before = level.world().get<Camera>(camera);
+
+    RenderExtraction& extraction = level.world().resource<RenderExtraction>();
+    extraction.toolView =
+        ToolView{.camera = Camera{.projection = Orthographic{.height = 4.0F}, .order = 7, .target = minimap},
+                 .world = Transform{.position = {100.0F, 0.0F, 0.0F}}.matrix()};
+    extract(level);
+    REQUIRE(extraction.packet.views.size() == 1);
+    CHECK(extraction.packet.views[0].order == 7);
+    CHECK(extraction.packet.views[0].target.isNull()); // into the main scene target
+    CHECK(extraction.packet.views[0].camera.viewportSize == Vec2{200.0F, 100.0F});
+    CHECK(extraction.viewCameras == std::vector<ecs::Entity>{ecs::Entity{}});
+    REQUIRE(extraction.packet.sprites.size() == 1);
+    CHECK(extraction.packet.sprites[0].world[3].x == 100.0F);
+    CHECK(extraction.packet.uiSprites.empty()); // the game's UI is not over the tool's view
+    CHECK(std::get<Orthographic>(level.world().get<Camera>(camera).projection).height == 10.0F);
+    CHECK(level.world().get<Camera>(camera).order == before.order);
+
+    // A point of the view is in the tool's world, with no camera entity.
+    const std::optional<ViewPoint> found = viewPointToWorld(extraction, {100.0F, 50.0F});
+    REQUIRE(found.has_value());
+    const ViewPoint point = found.value_or(ViewPoint{.camera = camera});
+    CHECK(point.camera == ecs::Entity{});
+    CHECK(point.world.x == Catch::Approx(100.0F));
+
+    extraction.toolView->showUi = true;
+    extract(level);
+    CHECK_FALSE(extraction.packet.uiSprites.empty());
+
+    extraction.toolView.reset();
+    extract(level);
+    CHECK(extraction.packet.views.size() == 1); // the map camera has no target here: left out
+    CHECK(extraction.viewCameras == std::vector<ecs::Entity>{camera});
 }
 
 TEST_CASE("Render extraction: RenderLayers and a camera's layer mask reach the frame packet",

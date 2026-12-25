@@ -131,6 +131,7 @@ if(TESERRA_WITH_DEBUG_UI)
 endif()
 if(NOT TESERRA_PORTABLE_ONLY)
     add_subdirectory(engine/engine)
+    add_subdirectory(engine/editor)
 endif()
 
 if(TESERRA_INSTALL)

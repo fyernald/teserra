@@ -468,7 +468,7 @@ TEST_CASE("SceneSchema: components are found by name, in the order they were add
     CHECK(full.find("Transform")->meta->name == "Transform");
     CHECK(full.find("Gear")->meta->fields.size() == 16);
     CHECK(full.find("Nothing") == nullptr);
-    CHECK(full.entries().front().name == "Transform");
+    CHECK(full.entries().front().name == "Name");
     CHECK(full.entries().back().name == "Marker");
     CHECK(SceneSchema::builtIn().find("Parent")->finish != nullptr);
 }

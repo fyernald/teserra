@@ -239,7 +239,7 @@ public:
     /// The migration of version `from`, or an empty function.
     [[nodiscard]] const Migration& migration(i64 from) const noexcept;
 
-    /// The engine's own components that a file can hold: Transform, Parent, the camera components,
+    /// The engine's own components that a file can hold: Name, Transform, Parent, the camera components,
     /// ParallaxLayer, Collider, RigidBody2D, Collider2D, PointLight2D and Disabled, and with the renderer
     /// Camera, SpriteRenderer, TilemapRenderer, Tilemap and Text.
     [[nodiscard]] static SceneSchema builtIn();

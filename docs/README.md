@@ -15,6 +15,7 @@ Start with the [architecture overview](architecture/overview.md). The backlog an
 | [physics.md](architecture/physics.md) | 2D rigid bodies: worlds, shapes, determinism, cost |
 | [memory-and-performance.md](architecture/memory-and-performance.md) | Allocation rules, profiling, benchmarking policy, v1 performance budget |
 | [assets.md](architecture/assets.md) | Asset IDs, handles, loaders, mount points, future cooker/hot reload |
+| [editor.md](architecture/editor.md) | The editor library: documents, selection, undo and the built-in edits |
 | [editor-and-scripting-future.md](architecture/editor-and-scripting-future.md) | How v1 keeps the editor and scripting possible |
 
 ## Decisions

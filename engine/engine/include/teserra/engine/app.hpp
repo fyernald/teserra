@@ -40,6 +40,7 @@
 #include <teserra/scene/accessibility.hpp>
 #include <teserra/scene/localization.hpp>
 #include <teserra/scene/prefab.hpp>
+#include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/scene_fade.hpp>
 #include <teserra/scene/scene_file.hpp>
@@ -365,6 +366,37 @@ struct AppConfig {
     CommandLine args{};
 };
 
+/// Where the App draws the active scene and whether the game gets the input (#1020): the whole window, as a
+/// game runs, or a texture that a tool such as the editor shows in a part of the window, with the scene seen
+/// through the tool's own camera if it likes.
+struct GameView {
+    /// Pixels of the texture that the scene is drawn into in place of the window (App::gameViewTarget());
+    /// zero draws into the window. The scene's cameras, its UI and the mouse take the texture for the window.
+    UVec2 size{0U};
+    /// Where the tool shows the texture in the window, in window coordinates (those of the mouse): the game's
+    /// mouse is measured from its top-left corner, and its size is the window size the game's UI sees. An
+    /// empty one is the window's top-left corner and the texture's size.
+    Rect shownAt{};
+    /// Whether the keyboard, the mouse and gamepads reach the game: false while a tool uses them, and the
+    /// keys and buttons the game saw held are let go. App::windowInput() has them either way.
+    bool input = true;
+    /// A view of the tool that replaces the drawn scene's cameras, which stay as the game set them
+    /// (scene::RenderExtraction::toolView).
+    std::optional<scene::ToolView> camera{};
+    /// The scene drawn into the texture (#1022), which the App's scene list or the tool keeps alive: null is
+    /// the active scene, a game shown in a part of a tool's window. Another scene is the one a tool edits or
+    /// plays while the active scene is the tool's own window (the editor's): the active scene then gets the
+    /// whole window, its input (App::windowInput()) and its size, and only its UI is drawn, over the window
+    /// where the tool shows the texture; the scene named here gets the game's input, the texture's size, its
+    /// own fixed steps and the console's `time.scale` and `render.lighting`.
+    scene::Scene* scene = nullptr;
+    /// Whether the systems of a `scene` that is not the active one run. While false (a tool edits it) its
+    /// time stands still and only its PreUpdate, PostUpdate, Extract and Last phases run, so its UI and
+    /// transforms follow what the tool changes and its game does not move; its Startup runs the first frame
+    /// it runs.
+    bool running = true;
+};
+
 class App;
 
 /// Where a played replay first left its recording (App::replayDrift(), #605).
@@ -502,8 +534,22 @@ public:
     /// The swapchain image of the current frame, to render into during AppCallbacks::render; a null handle
     /// outside it.
     [[nodiscard]] rhi::TextureHandle backbuffer() const noexcept { return m_backbuffer; }
-    /// The keyboard, mouse and gamepad state of the current frame.
+    /// The keyboard, mouse and gamepad state of the current frame, as the game sees it: nothing while
+    /// GameView::input is false, and the mouse measured from GameView::shownAt.
     [[nodiscard]] const platform::Input& input() const noexcept { return m_input; }
+    /// The keyboard, mouse and gamepad state of the current frame in the whole window, whatever the game
+    /// sees: what a tool reads. The events the debug UI takes are not in it either.
+    [[nodiscard]] const platform::Input& windowInput() const noexcept { return m_windowInput; }
+    /// Draws the active scene, or GameView::scene, into a texture in place of the window, and gives the game
+    /// the input or not, from the next frame (#1020). The default GameView draws into the window, as a game
+    /// runs. A scene that the game renders itself (AppCallbacks::render) is still drawn into the window.
+    void setGameView(const GameView& view);
+    /// Where the active scene is drawn and whether the game gets the input.
+    [[nodiscard]] const GameView& gameView() const noexcept { return m_gameView; }
+    /// The render target that the game view's scene is drawn into while GameView::size is not zero, for a
+    /// tool to show (a SpriteRenderer::renderTarget on a UI rect of its window); null before the first frame
+    /// drawn at that size, and while the scene is drawn into the window. A new size gives a new target.
+    [[nodiscard]] renderer::RenderTargetHandle gameViewTarget() const noexcept { return m_gameViewTarget; }
     /// The console (#624): the engine's own commands and variables (`quit`, `time.scale`, ...) are in it, and
     /// a game adds its own before run(). With the debug UI, the Console window types into it; `--set
     /// name=value` on the command line runs on it before the first frame.
@@ -681,11 +727,39 @@ private:
     Result<void> mountAssets();
     // Creates m_renderer with its sprite and debug passes on the device.
     Result<void> createRenderer();
-    // Menu input for the UI: arrows, d-pad and left stick edges, Enter and South.
-    void fillUiNavigation(scene::UiScreen& screen);
+    /// What a scene's UI remembers of the input from frame to frame: one for the game, one for a tool's
+    /// window.
+    struct UiInputMemory {
+        /// Which ways the left stick pointed last frame, so the UI's focus moves once per push.
+        struct StickDirections {
+            bool left = false;  ///< pointed left
+            bool up = false;    ///< pointed up
+            bool right = false; ///< pointed right
+            bool down = false;  ///< pointed down
+        };
+        /// The left stick last frame.
+        StickDirections stickWas{};
+        /// Seconds until a held editing key repeats: backspace, delete, left, right, home and end.
+        std::array<f32, 6> keyRepeat{};
+    };
+    /// What the App hands a scene for a frame: the input it reads, the size it is drawn at and the size of
+    /// the window it takes for its own.
+    struct SceneFrame {
+        const platform::Input* input = nullptr; ///< what it reads of the keyboard, mouse and gamepads
+        UVec2 outputSize{0U};                   ///< pixels it is drawn at
+        UVec2 windowSize{0U};                   ///< the window it takes for its own, in window coordinates
+        UiInputMemory* ui = nullptr;            ///< what its UI remembers of the input
+        /// Whether it is the active scene, which a transition fades and whose text fields open the on-screen
+        /// keyboard.
+        bool active = true;
+    };
+    // Gives `scene` the App's resources for the frame (input, sizes, settings, services, the UI's screen).
+    void prepareScene(scene::Scene& scene, const SceneFrame& frame);
+    // Menu input for the UI from `input`: arrows, d-pad and left stick edges, Enter and South.
+    void fillUiNavigation(scene::UiScreen& screen, const platform::Input& input, UiInputMemory& memory);
     // The keyboard's editing of the frame for a focused UiTextInput (#714): typed text, the editing keys with
     // repeat while held, and the clipboard.
-    void fillUiTextEdit(scene::UiScreen& screen);
+    void fillUiTextEdit(scene::UiScreen& screen, const platform::Input& input, UiInputMemory& memory);
     // One frame of the main loop: beginFrame(), the poll, finishFrame().
     void runFrame(const AppCallbacks& callbacks);
     // The frame boundary (scene switch, Startup) and a fresh input state and event queue.
@@ -701,6 +775,22 @@ private:
     void render(const AppCallbacks& callbacks, scene::Scene* active);
     // Whether the window has no image to render into: a device with a swapchain of zero size.
     [[nodiscard]] bool hasNoImage() const noexcept;
+    // Whether the active scene is drawn into the game view's texture this frame.
+    [[nodiscard]] bool drawsGameView(const AppCallbacks& callbacks) const noexcept;
+    // GameView::scene while it is drawn this frame and is not the active scene, or null.
+    [[nodiscard]] scene::Scene* viewScene(const AppCallbacks& callbacks,
+                                          const scene::Scene* active) const noexcept;
+    // The size the game takes for its output: the game view's, or the window's.
+    [[nodiscard]] UVec2 gameOutputSize(const AppCallbacks& callbacks) const noexcept;
+    // The swapchain's size, or zero without one.
+    [[nodiscard]] UVec2 windowOutputSize() const noexcept;
+    // Where the game view shows in the window; empty while the scene is drawn into the window.
+    [[nodiscard]] Rect gameViewShownAt() const noexcept;
+    // Gives `event` to the game's input, with the mouse measured from the game view, while the game has the
+    // input.
+    void processGameEvent(const platform::Event& event);
+    // The game view's target, created at its size if it has none; nullptr if it cannot be.
+    [[nodiscard]] const renderer::FrameTarget* updateGameViewTarget();
 #if TESERRA_WITH_DEBUG_UI
     // Whether `event` is the debug UI's (its toggle key, or input its windows use), so the game does not
     // see it. Feeds it to the debug UI while open.
@@ -774,7 +864,10 @@ private:
     // After the device: scenes are destroyed first, so GPU resources they hold go before the device.
     scene::SceneManager m_scenes;
     rhi::TextureHandle m_backbuffer;
-    platform::Input m_input;
+    platform::Input m_input;       // what the game sees (GameView)
+    platform::Input m_windowInput; // the whole window's
+    GameView m_gameView;
+    renderer::RenderTargetHandle m_gameViewTarget;
     u64 m_seed = 1;
     std::optional<platform::ReplayRecorder> m_recorder;
     // The run's input, written as it goes for a crash bundle (AppConfig::crashReplay).
@@ -864,17 +957,12 @@ private:
         platform::FileStamp stamp{};
     };
     std::vector<LanguageFile> m_languageFiles;
-    // Which ways the left stick pointed last frame, so the UI's focus moves once per push.
-    struct StickDirections {
-        bool left = false;
-        bool up = false;
-        bool right = false;
-        bool down = false;
-    };
-    StickDirections m_uiStickWas{};
-    // Seconds until a held editing key repeats, for backspace, delete, left, right, home and end.
-    std::array<f32, 6> m_uiKeyRepeat{};
+    // What the game's UI and a tool's window remember of the input (SceneFrame::ui).
+    UiInputMemory m_gameUi{};
+    UiInputMemory m_toolUi{};
     platform::FixedStepAccumulator m_fixedStep;
+    // The fixed steps of GameView::scene, on its own time, while it is not the active scene.
+    platform::FixedStepAccumulator m_viewFixedStep;
     u64 m_frameCount = 0;
     bool m_frameOpen = false; // between beginFrame() and finishFrame()
     bool m_paused = false;
