@@ -1802,6 +1802,8 @@ void App::fillUiNavigation(scene::UiScreen& screen, const platform::Input& input
                       (right && !memory.stickWas.right);
     screen.confirm = pressed(platform::Key::Enter, platform::GamepadButton::South);
     screen.cancel = pressed(platform::Key::Escape, platform::GamepadButton::East);
+    screen.shift = input.isDown(platform::Key::LeftShift) || input.isDown(platform::Key::RightShift);
+    screen.control = input.isDown(platform::Key::LeftControl) || input.isDown(platform::Key::RightControl);
     memory.stickWas = {.left = left, .up = up, .right = right, .down = down};
 }
 

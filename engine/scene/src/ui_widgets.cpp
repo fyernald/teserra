@@ -1293,6 +1293,185 @@ void uiSplitterSystem(ecs::SystemContext& context) {
     }
 }
 
+// ---- trees (#1038) ---------------------------------------------------------------------------------------
+
+void uiTreeSystem(ecs::SystemContext& context) {
+    const UiScreen& screen = context.resource<const UiScreen>();
+    const UiPointer& pointer = context.resource<const UiPointer>();
+    auto& selectedEvents = context.resource<ecs::Events<UiTreeSelected>>();
+    auto& droppedEvents = context.resource<ecs::Events<UiTreeDropped>>();
+    // Lists kept from frame to frame, so a steady frame allocates nothing.
+    UiTreeState& state = context.resource<UiTreeState>();
+    std::vector<ecs::Entity>& clicked = state.clicked;
+    std::vector<ecs::Entity>& rows = state.rows;
+    std::vector<std::pair<u64, ecs::Entity>>& rowOf = state.rowOf;
+
+    // The clicks and drops of the frame on rows and arrows.
+    clicked.clear();
+    context.readEvents<UiClicked>([&](const UiClicked& click) { clicked.push_back(click.entity); });
+    context.readEvents<UiDropped>([&](const UiDropped& drop) {
+        const UiTreeRow* row = context.tryGet<const UiTreeRow>(drop.entity);
+        if (row == nullptr) {
+            return;
+        }
+        if (drop.target == row->tree) {
+            droppedEvents.send({.tree = row->tree, .item = row->id, .target = 0, .place = UiTreePlace::Into});
+            return;
+        }
+        const UiTreeRow* onto = context.tryGet<const UiTreeRow>(drop.target);
+        const UiResolved* rect = context.tryGet<const UiResolved>(drop.target);
+        if (onto == nullptr || onto->tree != row->tree || onto->id == row->id || rect == nullptr) {
+            return;
+        }
+        // Its top quarter puts it before the row, its bottom quarter after, its middle into it.
+        const Vec2 local = Vec2{math::inverse(rect->visual) * Vec4{pointer.position, 0.0F, 1.0F}};
+        const f32 fromTop = rect->rect.position.y + rect->rect.size.y - local.y;
+        const f32 quarter = rect->rect.size.y * 0.25F;
+        const UiTreePlace place = fromTop < quarter                       ? UiTreePlace::Before
+                                  : fromTop > rect->rect.size.y - quarter ? UiTreePlace::After
+                                                                          : UiTreePlace::Into;
+        droppedEvents.send({.tree = row->tree, .item = row->id, .target = onto->id, .place = place});
+    });
+
+    // Every row the system walks has a UiTreeRow: it found them by it.
+    const auto rowAt = [&context](ecs::Entity entity) -> UiTreeRow& {
+        return *context.tryGet<UiTreeRow>(entity);
+    };
+    const auto shows = [&context](ecs::Entity entity) {
+        const UiRect* rect = context.tryGet<const UiRect>(entity);
+        return rect == nullptr || rect->visible;
+    };
+    // The row of item `id`, or null; `rowOf` is sorted by id.
+    const auto findRow = [&rowOf](u64 id) {
+        const auto found = std::ranges::lower_bound(rowOf, id, {}, &std::pair<u64, ecs::Entity>::first);
+        return found != rowOf.end() && found->first == id ? found->second : ecs::Entity{};
+    };
+    for (auto [treeEntity, tree] : context.view<UiTree>()) {
+        const Children* children = context.tryGet<const Children>(treeEntity);
+        if (children == nullptr) {
+            continue;
+        }
+        // The rows in the order they show, and each item's row.
+        rows.clear();
+        rowOf.clear();
+        for (const ecs::Entity child : children->entities) {
+            if (const UiTreeRow* row = context.tryGet<const UiTreeRow>(child);
+                row != nullptr && row->tree == treeEntity) {
+                rows.push_back(child);
+                rowOf.emplace_back(row->id, child);
+            }
+        }
+        // Sorted in place, as a stable sort takes a buffer; of two rows of one item, the entity of the lower
+        // index is its row.
+        std::ranges::sort(
+            rowOf, [](const std::pair<u64, ecs::Entity>& a, const std::pair<u64, ecs::Entity>& b) {
+                return a.first != b.first ? a.first < b.first : a.second.index() < b.second.index();
+            });
+        const auto [duplicates, end] = std::ranges::unique(rowOf, {}, &std::pair<u64, ecs::Entity>::first);
+        rowOf.erase(duplicates, end);
+        for (const ecs::Entity entity : rows) {
+            rowAt(entity).hasChildren = false;
+        }
+        for (const ecs::Entity entity : rows) {
+            const u64 parent = rowAt(entity).parent;
+            if (const ecs::Entity above = findRow(parent); !above.isNull()) {
+                rowAt(above).hasChildren = true;
+            }
+        }
+
+        // Arrows open and close their rows; a click on a row selects.
+        bool changed = false;
+        for (const ecs::Entity entity : clicked) {
+            if (const UiTreeArrow* arrow = context.tryGet<const UiTreeArrow>(entity)) {
+                if (UiTreeRow* row = context.tryGet<UiTreeRow>(arrow->row);
+                    row != nullptr && row->tree == treeEntity) {
+                    row->expanded = !row->expanded;
+                }
+                continue;
+            }
+            const UiTreeRow* row = context.tryGet<const UiTreeRow>(entity);
+            if (row == nullptr || row->tree != treeEntity) {
+                continue;
+            }
+            const usize countBefore = tree.selected.size();
+            const u64 firstBefore = countBefore == 1 ? tree.selected.front() : 0;
+            bool edited = true;
+            if (tree.multiple && screen.control) {
+                if (const auto found = std::ranges::find(tree.selected, row->id);
+                    found != tree.selected.end()) {
+                    tree.selected.erase(found);
+                } else {
+                    tree.selected.push_back(row->id);
+                }
+                tree.anchor = row->id;
+            } else if (tree.multiple && screen.shift && !findRow(tree.anchor).isNull()) {
+                // Every shown row from the anchor to this one, both included.
+                const auto indexOf = [&](u64 id) {
+                    return static_cast<usize>(std::ranges::find(rows, findRow(id)) - rows.begin());
+                };
+                const usize from = std::min(indexOf(tree.anchor), indexOf(row->id));
+                const usize to = std::max(indexOf(tree.anchor), indexOf(row->id));
+                tree.selected.clear();
+                for (usize index = from; index <= to; ++index) {
+                    if (index == from || index == to || shows(rows[index])) {
+                        tree.selected.push_back(rowAt(rows[index]).id);
+                    }
+                }
+            } else {
+                // A click on the one row selected changes nothing.
+                edited = countBefore != 1 || firstBefore != row->id;
+                tree.selected.assign(1, row->id);
+                tree.anchor = row->id;
+            }
+            changed = changed || edited;
+        }
+        // Items that have no row any more are no longer selected.
+        const usize was = tree.selected.size();
+        std::erase_if(tree.selected, [&](u64 id) { return findRow(id).isNull(); });
+        changed = changed || tree.selected.size() != was;
+        if (changed) {
+            selectedEvents.send({.tree = treeEntity});
+        }
+
+        // Depth, indent and whether each row shows: a row under a closed one is hidden.
+        for (const ecs::Entity entity : rows) {
+            UiTreeRow& row = rowAt(entity);
+            u32 depth = 0;
+            bool shown = true;
+            u64 parent = row.parent;
+            while (parent != 0 && depth < rows.size()) { // a loop of parents ends after as many steps as rows
+                const ecs::Entity aboveRow = findRow(parent);
+                if (aboveRow.isNull()) {
+                    break;
+                }
+                const UiTreeRow& above = rowAt(aboveRow);
+                shown = shown && above.expanded;
+                parent = above.parent;
+                ++depth;
+            }
+            row.depth = depth;
+            if (UiRect* rect = context.tryGet<UiRect>(entity)) {
+                rect->visible = shown;
+            }
+            if (UiContainer* container = context.tryGet<UiContainer>(entity)) {
+                container->padding.x = static_cast<f32>(depth) * tree.indent;
+            }
+            if (UiToggle* toggle = context.tryGet<UiToggle>(entity)) {
+                toggle->on = std::ranges::find(tree.selected, row.id) != tree.selected.end();
+            }
+        }
+    }
+    // Each arrow shows on a row with children, on when the row is open.
+    for (auto [entity, arrow, rect] : context.view<const UiTreeArrow, UiRect>()) {
+        if (const UiTreeRow* row = context.tryGet<const UiTreeRow>(arrow.row)) {
+            rect.visible = row->hasChildren;
+            if (UiToggle* toggle = context.tryGet<UiToggle>(entity)) {
+                toggle->on = row->expanded;
+            }
+        }
+    }
+}
+
 // ---- text that sets its rect's size (#844) ---------------------------------------------------------------
 
 namespace {

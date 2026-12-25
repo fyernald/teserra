@@ -23,6 +23,7 @@
 #include <limits>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace teserra::ecs {
@@ -330,6 +331,93 @@ struct UiSplitter {
     f32 grab = 0.0F;
 };
 
+/// A list of rows that nest, as an outliner's entities or a project's folders (docs/architecture/ecs.md#ui-
+/// containers, #1038). Put it on a vertical UiContainer (inside a UiScroll for a long one) whose UI children
+/// are the rows, each a UiTreeRow, in the order they show: an item, then its children, then its next sibling.
+/// The tree system works out each row's depth from its parent, indents it by `indent` a level through the
+/// left padding of the row's own UiContainer, hides the rows under a closed one, and opens and closes a row
+/// when its UiTreeArrow is clicked. A click on a row selects it alone, with Control (UiScreen::control) adds
+/// it or takes it out, and with Shift selects every shown row from the last one clicked; each row's UiToggle
+/// shows whether it is selected. Rows that are UiDraggables of kind kUiTreeRowKind and UiDropTargets of that
+/// kind move by drag and drop: the tree sends UiTreeDropped and the program moves the item, then the rows. A
+/// tree is not saved in scene files: its program builds its rows from what it shows.
+struct UiTree {
+    /// UI units a level of depth indents a row.
+    f32 indent = 16.0F;
+    /// The ids of the selected items, in the order they were selected.
+    std::vector<u64> selected{};
+    /// The item a Shift click selects from: the last one clicked.
+    u64 anchor = 0;
+    /// Whether more than one item can be selected.
+    bool multiple = true;
+};
+
+/// A row of a UiTree. Needs a UiRect, a UiButton and a UiContainer (a row: the arrow, then the label).
+struct UiTreeRow {
+    /// The tree it belongs to.
+    ecs::Entity tree{};
+    /// The item it shows, as the program names it; not 0.
+    u64 id = 0;
+    /// The item's parent; 0 for one at the top.
+    u64 parent = 0;
+    /// Whether the item's children show.
+    bool expanded = true;
+    /// Written by the tree system: how deep the item is, 0 at the top.
+    u32 depth = 0;
+    /// Written by the tree system: whether any row's parent is this one.
+    bool hasChildren = false;
+};
+
+/// The button inside a row that opens and closes it: a UiButton, with a UiToggle that shows whether the row
+/// is open. The tree system hides it on a row without children.
+struct UiTreeArrow {
+    /// The row.
+    ecs::Entity row{};
+};
+
+/// Where a dragged row was dropped on another.
+enum class UiTreePlace : u8 {
+    /// Before the row, under the same parent: dropped on its top quarter.
+    Before,
+    /// Inside it, as its last child: dropped on its middle.
+    Into,
+    /// After the row, under the same parent: dropped on its bottom quarter.
+    After
+};
+
+/// Sent when the player changed which items of a tree are selected.
+struct UiTreeSelected {
+    /// The tree.
+    ecs::Entity tree{};
+};
+
+/// Sent when the player dropped a row of a tree on another row, or on the tree itself (target 0: at the top,
+/// last). The program moves the item if it can, never into itself or its own children.
+struct UiTreeDropped {
+    /// The tree.
+    ecs::Entity tree{};
+    /// The item dragged.
+    u64 item = 0;
+    /// The item it was dropped on; 0 for the tree itself.
+    u64 target = 0;
+    /// Where, next to or into the target.
+    UiTreePlace place = UiTreePlace::Into;
+};
+
+/// What the tree system keeps from frame to frame, a resource: its lists, so that a steady frame allocates
+/// nothing.
+struct UiTreeState {
+    /// The buttons clicked this frame.
+    std::vector<ecs::Entity> clicked;
+    /// The rows of the tree being updated, in the order they show.
+    std::vector<ecs::Entity> rows;
+    /// The row of each item of that tree, by id.
+    std::vector<std::pair<u64, ecs::Entity>> rowOf;
+};
+
+/// The bit of UiDraggable::kinds and UiDropTarget::accepts of a tree's rows.
+inline constexpr u32 kUiTreeRowKind = 1U << 29U;
+
 /// Makes a UI element take the size of its Text (docs/architecture/ecs.md#ui-containers, #844, part of
 /// #592): before the layout, the UiRect's size becomes the size of the laid-out text, in its font and the
 /// fonts it falls back to, so a container that fits its content, or a row that centers it, sees the size of
@@ -603,6 +691,8 @@ inline constexpr std::string_view kUiScrollBarSystemName = "teserra.ui_scroll_ba
 inline constexpr std::string_view kUiNumberFieldSystemName = "teserra.ui_number_fields";
 /// The name the splitter system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiSplitterSystemName = "teserra.ui_splitters";
+/// The name the tree system is registered under, to order a game's systems around it.
+inline constexpr std::string_view kUiTreeSystemName = "teserra.ui_trees";
 
 /// The name the link system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiLinkSystemName = "teserra.ui_links";
@@ -634,6 +724,9 @@ void uiNumberFieldSystem(ecs::SystemContext& context);
 /// Sizes the two panes of every UiSplitter from its fraction, and moves the bar while it is pressed and
 /// dragged. Registered by Scene in PreUpdate, after the widget system.
 void uiSplitterSystem(ecs::SystemContext& context);
+/// Indents, hides, opens and closes the rows of every UiTree, selects them on clicks, and sends UiTreeDropped
+/// for rows dropped. Registered by Scene in PreUpdate, after the drag system.
+void uiTreeSystem(ecs::SystemContext& context);
 
 /// Sets the UiRect size of every UiTextFit to the size of its Text. Registered by Scene in PostUpdate,
 /// before the layout.
@@ -683,6 +776,11 @@ TESERRA_COMPONENT(teserra::scene::UiTabPanel, "UiTabPanel");
 TESERRA_COMPONENT(teserra::scene::UiScrollBar, "UiScrollBar");
 TESERRA_COMPONENT(teserra::scene::UiNumberField, "UiNumberField");
 TESERRA_COMPONENT(teserra::scene::UiSplitter, "UiSplitter");
+TESERRA_COMPONENT(teserra::scene::UiTree, "UiTree");
+TESERRA_COMPONENT(teserra::scene::UiTreeRow, "UiTreeRow");
+TESERRA_COMPONENT(teserra::scene::UiTreeArrow, "UiTreeArrow");
+TESERRA_COMPONENT(teserra::scene::UiTreeSelected, "UiTreeSelected");
+TESERRA_COMPONENT(teserra::scene::UiTreeDropped, "UiTreeDropped");
 TESERRA_COMPONENT(teserra::scene::UiTextFit, "UiTextFit");
 TESERRA_COMPONENT(teserra::scene::UiLinks, "UiLinks");
 TESERRA_COMPONENT(teserra::scene::UiLinkClicked, "UiLinkClicked");

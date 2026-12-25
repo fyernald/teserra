@@ -18,6 +18,7 @@
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/ui.hpp>
+#include <teserra/test/allocation_counter.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -1965,4 +1966,213 @@ TEST_CASE("UI splitters: a column splits its height, the first pane on top", "[s
     fixture.layout();
     CHECK(fixture.splitter().fraction == Approx(0.5F));
     fixture.release();
+}
+
+namespace {
+
+// A tree 300 by 400 at the origin, rows 20 high: Room (Door (Handle), Crate), then Lamp.
+struct TreeFixture : Fixture {
+    TreeFixture() {
+        tree = level.spawn();
+        level.add<UiRect>(tree, UiRect::anchored({0.0F, 0.0F}, {0.0F, 0.0F}, {300.0F, 400.0F}));
+        level.add<UiContainer>(tree, UiContainer{.kind = UiLayoutKind::Vertical});
+        level.add<UiTree>(tree, UiTree{.indent = 10.0F});
+        level.add<UiDropTarget>(tree, UiDropTarget{.accepts = kUiTreeRowKind});
+        row(1, 0);
+        row(2, 1);
+        row(3, 2);
+        row(4, 1);
+        row(5, 0);
+        level.world().view<UiTreeRow>().each([&](ecs::Entity, UiTreeRow&) {});
+        settle();
+    }
+
+    void row(u64 id, u64 parent) {
+        const ecs::Entity entity = level.spawn();
+        level.add<UiRect>(entity, UiRect{.size = {0.0F, 20.0F}});
+        level.add<UiButton>(entity);
+        level.add<UiToggle>(entity);
+        level.add<UiContainer>(entity, UiContainer{.kind = UiLayoutKind::Horizontal});
+        level.add<UiTreeRow>(entity, UiTreeRow{.tree = tree, .id = id, .parent = parent});
+        level.add<UiDraggable>(entity, UiDraggable{.kinds = kUiTreeRowKind});
+        level.add<UiDropTarget>(entity, UiDropTarget{.accepts = kUiTreeRowKind});
+        setParent(level.world(), entity, tree);
+        const ecs::Entity arrow = level.spawn();
+        level.add<UiRect>(arrow, UiRect{.size = {16.0F, 20.0F}});
+        level.add<UiButton>(arrow);
+        level.add<UiToggle>(arrow);
+        level.add<UiTreeArrow>(arrow, UiTreeArrow{.row = entity});
+        setParent(level.world(), arrow, entity);
+        rows.emplace_back(id, entity);
+        arrows.emplace_back(id, arrow);
+    }
+
+    // A frame, and the tree's events of it.
+    void step() {
+        frame();
+        level.world().resource<ecs::Events<UiTreeDropped>>().read(
+            droppedCursor, [this](const UiTreeDropped& event) { dropped.push_back(event); });
+        level.world().resource<ecs::Events<UiTreeSelected>>().read(
+            selectedCursor, [this](const UiTreeSelected&) { ++selections; });
+    }
+    void settle() {
+        for (int round = 0; round < 2; ++round) {
+            step();
+            layout();
+        }
+    }
+    ecs::Entity rowOf(u64 id) {
+        return std::ranges::find(rows, id, &std::pair<u64, ecs::Entity>::first)->second;
+    }
+    ecs::Entity arrowOf(u64 id) {
+        return std::ranges::find(arrows, id, &std::pair<u64, ecs::Entity>::first)->second;
+    }
+    Rect rectOf(ecs::Entity entity) { return level.world().get<UiResolved>(entity).rect; }
+    bool shown(u64 id) { return level.world().get<UiResolved>(rowOf(id)).visible; }
+    UiTree& state() { return level.world().get<UiTree>(tree); }
+    // Clicks the middle of `entity`, with the keys of `control` and `shift` held.
+    void click(ecs::Entity entity, bool control = false, bool shift = false) {
+        const Rect rect = rectOf(entity);
+        mouse(rect.position + (rect.size * 0.5F));
+        step();
+        screen().control = control;
+        screen().shift = shift;
+        screen().mousePressed = true;
+        screen().mouseDown = true;
+        step();
+        screen().mouseDown = false;
+        screen().mouseReleased = true;
+        step();
+        screen().control = screen().shift = false;
+        settle();
+    }
+    // Drags row `id` and lets go at `to`.
+    void drag(u64 id, Vec2 to) {
+        const Rect rect = rectOf(rowOf(id));
+        const Vec2 from = rect.position + Vec2{200.0F, 10.0F};
+        mouse(from);
+        step();
+        screen().mousePressed = true;
+        screen().mouseDown = true;
+        step();
+        mouse(from + Vec2{0.0F, -8.0F});
+        step();
+        mouse(to);
+        step();
+        screen().mouseDown = false;
+        screen().mouseReleased = true;
+        step();
+        settle();
+    }
+
+    ecs::Entity tree{};
+    std::vector<std::pair<u64, ecs::Entity>> rows;
+    std::vector<std::pair<u64, ecs::Entity>> arrows;
+    ecs::EventCursor droppedCursor;
+    ecs::EventCursor selectedCursor;
+    std::vector<UiTreeDropped> dropped;
+    int selections = 0;
+};
+
+} // namespace
+
+TEST_CASE("UI trees: rows are indented by depth, and arrows show on rows with children",
+          "[scene][ui][tree]") {
+    TreeFixture fixture;
+    CHECK(fixture.level.world().get<UiTreeRow>(fixture.rowOf(3)).depth == 2);
+    CHECK(fixture.level.world().get<UiContainer>(fixture.rowOf(3)).padding.x == Approx(20.0F));
+    CHECK(fixture.level.world().get<UiContainer>(fixture.rowOf(5)).padding.x == Approx(0.0F));
+    CHECK(fixture.rectOf(fixture.arrowOf(2)).position.x == Approx(10.0F)); // the arrow of Door, indented
+    CHECK(fixture.level.world().get<UiTreeRow>(fixture.rowOf(1)).hasChildren);
+    CHECK_FALSE(fixture.level.world().get<UiTreeRow>(fixture.rowOf(4)).hasChildren);
+    CHECK(fixture.level.world().get<UiResolved>(fixture.arrowOf(1)).visible);
+    CHECK_FALSE(fixture.level.world().get<UiResolved>(fixture.arrowOf(3)).visible);
+    // Top to bottom in the order of the rows.
+    CHECK(fixture.rectOf(fixture.rowOf(1)).position.y == Approx(380.0F));
+    CHECK(fixture.rectOf(fixture.rowOf(5)).position.y == Approx(300.0F));
+}
+
+TEST_CASE("UI trees: an arrow closes a row, hiding everything under it, and opens it again",
+          "[scene][ui][tree]") {
+    TreeFixture fixture;
+    fixture.click(fixture.arrowOf(1));
+    CHECK_FALSE(fixture.level.world().get<UiTreeRow>(fixture.rowOf(1)).expanded);
+    CHECK_FALSE(fixture.level.world().get<UiToggle>(fixture.arrowOf(1)).on);
+    for (const u64 id : {2U, 3U, 4U}) {
+        CHECK_FALSE(fixture.shown(id));
+    }
+    CHECK(fixture.shown(5));
+    CHECK(fixture.rectOf(fixture.rowOf(5)).position.y == Approx(360.0F)); // right under Room now
+    CHECK(fixture.state().selected.empty());                              // the arrow does not select its row
+    fixture.click(fixture.arrowOf(1));
+    for (const u64 id : {2U, 3U, 4U}) {
+        CHECK(fixture.shown(id));
+    }
+    // A closed row inside an open one keeps its own children hidden.
+    fixture.click(fixture.arrowOf(2));
+    CHECK_FALSE(fixture.shown(3));
+    CHECK(fixture.shown(4));
+}
+
+TEST_CASE("UI trees: a click selects one row, Control adds and takes out, Shift selects a run",
+          "[scene][ui][tree]") {
+    TreeFixture fixture;
+    fixture.click(fixture.rowOf(2));
+    CHECK(fixture.state().selected == std::vector<u64>{2});
+    CHECK(fixture.level.world().get<UiToggle>(fixture.rowOf(2)).on);
+    CHECK(fixture.selections == 1);
+    fixture.click(fixture.rowOf(5), true);
+    CHECK(fixture.state().selected == std::vector<u64>{2, 5});
+    fixture.click(fixture.rowOf(2), true);
+    CHECK(fixture.state().selected == std::vector<u64>{5});
+    CHECK_FALSE(fixture.level.world().get<UiToggle>(fixture.rowOf(2)).on);
+    // From the last one clicked (Door, by Control) to Lamp, the hidden Handle left out.
+    fixture.click(fixture.arrowOf(2));
+    fixture.click(fixture.rowOf(5), false, true);
+    CHECK(fixture.state().selected == std::vector<u64>{2, 4, 5});
+    fixture.click(fixture.rowOf(4));
+    CHECK(fixture.state().selected == std::vector<u64>{4});
+    // A tree of single selection ignores the keys.
+    fixture.state().multiple = false;
+    fixture.click(fixture.rowOf(1), true);
+    CHECK(fixture.state().selected == std::vector<u64>{1});
+    // An item whose row goes is no longer selected.
+    fixture.level.world().destroy(fixture.rowOf(1));
+    fixture.settle();
+    CHECK(fixture.state().selected.empty());
+}
+
+TEST_CASE("UI trees: a steady frame of a tree, and of a scene without one, allocates nothing",
+          "[scene][ui][tree][allocation]") {
+    TreeFixture fixture;
+    fixture.click(fixture.rowOf(2)); // the lists have held the rows once
+    const test::AllocationCounter counter;
+    fixture.level.run(ecs::Phase::PreUpdate);
+    CHECK(counter.count() == 0);
+
+    Scene empty{"empty"};
+    empty.run(ecs::Phase::PreUpdate);
+    const test::AllocationCounter quiet;
+    empty.run(ecs::Phase::PreUpdate);
+    CHECK(quiet.count() == 0);
+}
+
+TEST_CASE("UI trees: a row dropped on another goes before, into or after it by where it lands",
+          "[scene][ui][tree]") {
+    TreeFixture fixture;
+    const Rect lamp = fixture.rectOf(fixture.rowOf(5));
+    fixture.drag(4, lamp.position + Vec2{100.0F, 10.0F}); // the middle
+    REQUIRE(fixture.dropped.size() == 1);
+    CHECK(fixture.dropped[0].item == 4);
+    CHECK(fixture.dropped[0].target == 5);
+    CHECK(fixture.dropped[0].place == UiTreePlace::Into);
+    fixture.drag(4, lamp.position + Vec2{100.0F, 18.0F}); // its top quarter
+    CHECK(fixture.dropped.back().place == UiTreePlace::Before);
+    fixture.drag(4, lamp.position + Vec2{100.0F, 2.0F}); // its bottom quarter
+    CHECK(fixture.dropped.back().place == UiTreePlace::After);
+    fixture.drag(3, {150.0F, 100.0F}); // the empty part of the tree: to the top, last
+    CHECK(fixture.dropped.back().item == 3);
+    CHECK(fixture.dropped.back().target == 0);
+    // The tree itself changes nothing: the program moves the items and the rows.
+    CHECK(fixture.level.world().get<UiTreeRow>(fixture.rowOf(4)).parent == 1);
 }

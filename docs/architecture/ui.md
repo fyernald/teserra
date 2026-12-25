@@ -55,6 +55,7 @@ A **`UiDock`** on a rect puts a layout on the screen. Each panel is an entity wi
 - **Splitters:** the layout follows a splitter while it is dragged.
 - **Saving:** `UiDockChanged` is sent when the player moved or showed a tab or let go of a splitter, which is when a program writes `layout` to its settings. A dock is not saved in scene files: its program builds it.
 - **Order:** a container places its children in the order of their `Children`, so the dock gives its pieces their `Children` in the order it made them.
+| `UiTree` | On a column of `UiTreeRow`s: indents them by depth, opens and closes them by their arrows, selects with Control and Shift, and reports rows dropped before, into or after others ([ecs.md](ecs.md#ui-containers)) |
 
 
 ## Performance
