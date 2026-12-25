@@ -13,6 +13,15 @@
 
 namespace teserra::editor {
 
+namespace {
+
+// The room between a field's edges and its words: the metrics' padding on the left and the right.
+scene::UiTextPadding fieldPadding(const EditorMetrics& metrics) noexcept {
+    return {.padding = {metrics.padding, 0.0F, metrics.padding, 0.0F}};
+}
+
+} // namespace
+
 UiBuilder::UiBuilder(scene::Scene& window, assets::Asset<renderer::Texture> white, EditorMetrics metrics)
     : m_window(&window), m_white(std::move(white)), m_metrics(metrics) {
 }
@@ -97,6 +106,7 @@ ecs::Entity UiBuilder::textField(ecs::Entity parent, std::string value, std::str
     m_window->add<scene::UiButton>(entity);
     m_window->add<scene::Text>(entity,
                                scene::Text{.text = value, .size = m_metrics.fontSize, .pivot = {0.0F, 0.5F}});
+    m_window->add<scene::UiTextPadding>(entity, fieldPadding(m_metrics));
     m_window->add<scene::UiTextInput>(
         entity, scene::UiTextInput{.text = std::move(value), .placeholder = std::move(placeholder)});
     return entity;
@@ -107,6 +117,7 @@ ecs::Entity UiBuilder::numberField(ecs::Entity parent, f32 value, u32 decimals, 
     m_window->add<scene::UiButton>(entity);
     m_window->add<scene::Text>(entity,
                                scene::Text{.text = {}, .size = m_metrics.fontSize, .pivot = {0.0F, 0.5F}});
+    m_window->add<scene::UiTextPadding>(entity, fieldPadding(m_metrics));
     m_window->add<scene::UiTextInput>(entity);
     m_window->add<scene::UiNumberField>(entity, scene::UiNumberField{.value = value,
                                                                      .step = step,

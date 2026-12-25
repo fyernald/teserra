@@ -15,18 +15,20 @@ namespace {
 constexpr std::string_view kEditorTheme = R"({
   "version": 1,
   "colors": {
-    "window": "#1b1b1d",
-    "panel": "#232326",
-    "bar": "#2a2a2d",
-    "frame": "#333337",
-    "frameHovered": "#3d3d42",
-    "frameActive": "#47474d",
-    "border": "#131315",
+    "window": "#161616",
+    "panel": "#2f2f2f",
+    "bar": "#292929",
+    "field": "#1f1f1f",
+    "fieldHovered": "#262626",
+    "frame": "#3a3a3a",
+    "frameHovered": "#454545",
+    "frameActive": "#505050",
+    "border": "#121212",
     "text": "#e2e2e4",
     "textMuted": "#8e8e94",
-    "accent": "#f2921d",
+    "accent": "#f29220",
     "accentHovered": "#ffa940",
-    "selection": "#8a5216",
+    "selection": "#5e3f16",
     "warning": "#e8b52a",
     "error": "#e5484d",
     "clear": "#00000000",
@@ -41,6 +43,7 @@ constexpr std::string_view kEditorTheme = R"({
     "editor.bar.status": { "tint": "$bar", "text": "$textMuted" },
     "editor.toolbar": { "tint": "$panel" },
     "editor.panel": { "tint": "$panel" },
+    "editor.view": { "tint": "#ffffff" },
     "editor.popup": { "tint": "$bar" },
     "editor.dialog": { "tint": "$bar" },
     "dock.split": { "sprite": { "path": "engine://textures/white" }, "tint": "$clear" },
@@ -64,7 +67,7 @@ constexpr std::string_view kEditorTheme = R"({
         "pressed": { "tint": "$frameActive", "text": "$text" },
         "focused": { "tint": "$frameHovered", "text": "$text" },
         "disabled": { "tint": "$bar", "text": "$textMuted" },
-        "on": { "tint": "$panel" }
+        "on": { "tint": "$panel", "replace": true }
       }
     },
     "dock.content": { "sprite": { "path": "engine://textures/white" }, "tint": "$panel" },
@@ -81,7 +84,7 @@ constexpr std::string_view kEditorTheme = R"({
         "pressed": { "tint": "$frameActive" },
         "focused": { "tint": "$frameHovered" },
         "disabled": { "tint": "$clear" },
-        "on": { "tint": "$frameActive" }
+        "on": { "tint": "$frameActive", "replace": true }
       },
       "text": "$text"
     },
@@ -113,7 +116,7 @@ constexpr std::string_view kEditorTheme = R"({
         "focused": { "tint": "$accentHovered" },
         "disabled": { "tint": "$frame", "text": "$textMuted" }
       },
-      "text": "#1b1b1d"
+      "text": "#161616"
     },
     "editor.tool": {
       "states": {
@@ -122,28 +125,28 @@ constexpr std::string_view kEditorTheme = R"({
         "pressed": { "tint": "$frameActive" },
         "focused": { "tint": "$frameHovered" },
         "disabled": { "tint": "$clear", "text": "$textMuted" },
-        "on": { "tint": "$selection" }
+        "on": { "tint": "$selection", "replace": true }
       },
       "text": "$text"
     },
     "editor.field": {
       "states": {
-        "normal": { "tint": "$frame" },
-        "hovered": { "tint": "$frameHovered" },
-        "pressed": { "tint": "$frameActive" },
-        "focused": { "tint": "$frameActive" },
-        "disabled": { "tint": "$frame", "text": "$textMuted" }
+        "normal": { "tint": "$field" },
+        "hovered": { "tint": "$fieldHovered" },
+        "pressed": { "tint": "$fieldHovered" },
+        "focused": { "tint": "$field" },
+        "disabled": { "tint": "$field", "text": "$textMuted" }
       },
       "text": "$text"
     },
     "editor.check": {
       "states": {
-        "normal": { "tint": "$frame" },
-        "hovered": { "tint": "$frameHovered" },
+        "normal": { "tint": "$field" },
+        "hovered": { "tint": "$fieldHovered" },
         "pressed": { "tint": "$frameActive" },
-        "focused": { "tint": "$frameHovered" },
-        "disabled": { "tint": "$frame" },
-        "on": { "tint": "$accent" }
+        "focused": { "tint": "$fieldHovered" },
+        "disabled": { "tint": "$field" },
+        "on": { "tint": "$accent", "replace": true }
       }
     },
     "editor.row": {
@@ -153,7 +156,7 @@ constexpr std::string_view kEditorTheme = R"({
         "pressed": { "tint": "$frameActive" },
         "focused": { "tint": "$frame" },
         "disabled": { "tint": "$clear", "text": "$textMuted" },
-        "on": { "tint": "$selection" }
+        "on": { "tint": "$selection", "replace": true }
       },
       "text": "$text"
     },
@@ -164,11 +167,12 @@ constexpr std::string_view kEditorTheme = R"({
         "pressed": { "tint": "$frameActive" },
         "focused": { "tint": "$clear" },
         "disabled": { "tint": "$clear" },
-        "on": { "tint": "$clear" }
+        "on": { "tint": "#ffffff" }
       },
       "text": "$textMuted"
     },
     "editor.header": {
+      "tint": "$bar",
       "states": {
         "normal": { "tint": "$bar" },
         "hovered": { "tint": "$frame" },

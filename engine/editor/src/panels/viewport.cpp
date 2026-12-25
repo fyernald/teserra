@@ -110,7 +110,7 @@ void ViewportPanel::build(EditorContext& context, ecs::Entity root) {
     buildBar(context, root);
     UiBuilder& ui = context.ui;
     // The scene's picture: the App's game view texture, which the mouse works on.
-    m_view = ui.box(root, Vec2{0.0F}, styles::kWindow, 1.0F);
+    m_view = ui.box(root, Vec2{0.0F}, styles::kView, 1.0F);
     ui.scene().world().get<scene::UiRect>(m_view).blocksInput = true;
     m_where = ui.text(m_view, std::string(), styles::kTextMuted, {200.0F, ui.metrics().rowHeight});
     scene::UiRect& where = ui.scene().world().get<scene::UiRect>(m_where);

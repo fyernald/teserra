@@ -992,7 +992,9 @@ void extractUi(ecs::SystemContext& context, RenderExtraction& extraction) {
         const TextImages* const images = context.tryGet<const TextImages>(entity);
         layoutTextInChain(extraction, font, *text, images);
         const renderer::TextLayout& layout = extraction.textLayout;
-        const Vec2 origin = uiTextOrigin(resolved.rect, *text, layout.size);
+        const UiTextPadding* const padding = context.tryGet<const UiTextPadding>(entity);
+        const Vec2 origin = uiTextOrigin(resolved.rect, *text, layout.size,
+                                         padding != nullptr ? padding->padding : Vec4{0.0F});
         const f64 seconds = context.resource<const Time>().elapsedSeconds();
         // High contrast draws a color with under 7 : 1 against what is behind the text black or white.
         GlyphLooks looks(extraction, *text, images, seconds, accessibilityOf(context).shake,

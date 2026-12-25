@@ -97,12 +97,16 @@ struct UiTextStates {
 
 /// A switch that each click or confirm of its button flips (#710, docs/architecture/ecs.md#ui-toggles): a
 /// checkbox, a toggle, an option of a group. Needs a UiButton on the same entity. While on, its sprite is
-/// also tinted by `onColor` (multiplied with the button's state color), which a checkbox shows as a mark.
+/// also tinted by `onColor` (multiplied with the button's state color), which a checkbox shows as a mark, or,
+/// with `onReplaces`, tinted `onColor` itself: a selected tab, row or tool in a color of its own.
 struct UiToggle {
     /// Whether the switch is on.
     bool on = false;
-    /// The tint the sprite is multiplied with while the switch is on.
+    /// The tint the sprite is multiplied with while the switch is on, or its tint with `onReplaces`.
     Color onColor{.r = 0.6F, .g = 1.0F, .b = 0.6F, .a = 1.0F};
+    /// Whether `onColor` is the sprite's tint while the switch is on and its button is not disabled, in place
+    /// of the button's state color, rather than multiplied with it.
+    bool onReplaces = false;
 };
 
 /// Toggles of the same non-zero group id act as radio buttons: turning one on turns the others of the group
@@ -892,7 +896,7 @@ TESERRA_ENUM(teserra::scene::UiFillDirection, LeftToRight, RightToLeft, BottomTo
 TESERRA_FIELDS(teserra::scene::UiButton, disabled, normal, hovered, pressed, focused, disabledColor);
 TESERRA_FIELDS(teserra::scene::UiTextStates, normal, hovered, pressed, focused, disabledColor);
 TESERRA_FIELDS(teserra::scene::UiSlider, value, step, fill);
-TESERRA_FIELDS(teserra::scene::UiToggle, on, onColor);
+TESERRA_FIELDS(teserra::scene::UiToggle, on, onColor, onReplaces);
 TESERRA_FIELDS(teserra::scene::UiToggleGroup, group);
 TESERRA_FIELDS(teserra::scene::UiTextInput, text, maxChars, placeholder);
 TESERRA_FIELDS(teserra::scene::UiTabIndex, index);

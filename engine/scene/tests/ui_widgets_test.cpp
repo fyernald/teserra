@@ -543,6 +543,32 @@ TEST_CASE("UI toggles: a toggle is tinted by its button state and by its on colo
     CHECK(on.a == Approx(off.a));
 }
 
+TEST_CASE("UI toggles: with onReplaces, a toggle that is on is its on color, greyed out when disabled",
+          "[scene][ui]") {
+    Fixture fixture;
+    const ecs::Entity tab = fixture.button({100.0F, 100.0F});
+    fixture.level.add<SpriteRenderer>(tab);
+    const Color selected{.r = 0.9F, .g = 0.5F, .b = 0.1F, .a = 1.0F};
+    fixture.level.add<UiToggle>(tab, UiToggle{.on = true, .onColor = selected, .onReplaces = true});
+    fixture.layout();
+    fixture.mouse({0.0F, 0.0F});
+    fixture.frame();
+    CHECK(fixture.level.world().get<SpriteRenderer>(tab).tint == selected);
+    fixture.mouse({110.0F, 110.0F}); // hovered, it stays the color of what is selected
+    fixture.frame();
+    CHECK(fixture.level.world().get<SpriteRenderer>(tab).tint == selected);
+    fixture.level.world().get<UiButton>(tab).disabled = true;
+    fixture.frame();
+    CHECK(fixture.level.world().get<SpriteRenderer>(tab).tint ==
+          fixture.level.world().get<UiButton>(tab).disabledColor);
+    fixture.level.world().get<UiToggle>(tab).on = false;
+    fixture.level.world().get<UiButton>(tab).disabled = false;
+    fixture.mouse({0.0F, 0.0F});
+    fixture.frame();
+    CHECK(fixture.level.world().get<SpriteRenderer>(tab).tint ==
+          fixture.level.world().get<UiButton>(tab).normal);
+}
+
 TEST_CASE("UI toggles: toggles of a group are radio buttons, exactly one on", "[scene][ui]") {
     Fixture fixture;
     std::array<ecs::Entity, 3> options{};

@@ -92,6 +92,9 @@ struct UiStyleDef {
     std::optional<Color> tint{};
     /// The color of each state, by UiStyleState: a UiButton's five colors, and UiToggle::onColor for On.
     std::array<std::optional<Color>, kUiStyleStateCount> states{};
+    /// UiToggle::onReplaces: whether the On color is the tint of a toggle that is on, rather than multiplied
+    /// with its state's color (`"on": {"tint": ..., "replace": true}`).
+    std::optional<bool> onReplaces{};
     /// A Text's color.
     std::optional<Color> text{};
     /// A Text's color in each of a button's five states, by UiStyleState (the On entry is always empty): the
@@ -152,6 +155,7 @@ private:
         std::optional<UiStyleSprite> sprite;
         std::optional<ColorEntry> tint;
         std::array<std::optional<ColorEntry>, kUiStyleStateCount> states{};
+        std::optional<bool> onReplaces;
         std::optional<ColorEntry> text;
         std::array<std::optional<ColorEntry>, kUiStyleStateCount> stateText{};
         std::optional<f32> size;

@@ -7,9 +7,13 @@
 #include <teserra/editor/editor_window.hpp>
 #include <teserra/editor/file_prompts.hpp>
 #include <teserra/editor/panels/inspector.hpp>
+#include <teserra/editor/panels/outliner.hpp>
 #include <teserra/editor/panels/viewport.hpp>
 #include <teserra/editor/scene_files.hpp>
 #include <teserra/editor/theme.hpp>
+#include <teserra/scene/render_components.hpp>
+#include <teserra/scene/text.hpp>
+#include <teserra/scene/ui.hpp>
 #include <teserra/scene/ui_dock.hpp>
 #include <teserra/scene/ui_theme.hpp>
 #include <teserra/scene/ui_widgets.hpp>
@@ -30,6 +34,7 @@
 using namespace teserra;
 using namespace teserra::editor;
 using teserra::editor::test::RoomDocument;
+using teserra::editor::test::selected;
 using teserra::editor::test::WindowFrames;
 
 namespace {
@@ -91,6 +96,7 @@ TEST_CASE("loadEditorTheme: the built-in theme reads, with a style for every cla
                                          styles::kToolButton,
                                          styles::kStatusBar,
                                          styles::kPanel,
+                                         styles::kView,
                                          styles::kText,
                                          styles::kTextMuted,
                                          styles::kTextWarning,
@@ -121,6 +127,84 @@ TEST_CASE("loadEditorTheme: the built-in theme reads, with a style for every cla
     const assets::Asset<scene::UiTheme> loaded = loadEditorTheme(registry);
     CHECK(loaded.isReady());
     CHECK_FALSE(loaded.isFallback());
+}
+
+TEST_CASE("loadEditorTheme: the theme's colors are the colors the window shows", "[editor][window][theme]") {
+    assets::AssetRegistry registry; // outlives the window's scene, which keeps the theme
+    const assets::Asset<scene::UiTheme> theme = loadEditorTheme(registry);
+    RoomDocument room;
+    WindowFrames frames;
+    EditorWindow window;
+    addStandardActions(window, room.document);
+    addStandardPanels(window);
+    REQUIRE(theme.isReady());
+    frames.build(window, room.document, {.theme = theme});
+    auto* outliner = dynamic_cast<OutlinerPanel*>(window.findPanel("Outliner"));
+    auto* viewport = dynamic_cast<ViewportPanel*>(window.findPanel("Viewport"));
+    REQUIRE(outliner != nullptr);
+    REQUIRE(viewport != nullptr);
+    frames.click(outliner->rowEntity(0x11));
+    REQUIRE(selected(room.document) == std::vector<u64>{0x11});
+    frames.hover(window.statusText()); // the mouse over nothing that changes color
+    frames.settle();
+
+    ecs::World& world = frames.scene.world();
+    const auto token = [&](std::string_view name) {
+        const std::optional<Color> color = theme.get().color(name);
+        REQUIRE(color.has_value());
+        return color.value_or(Color{});
+    };
+    const auto tintOf = [&](ecs::Entity entity) {
+        REQUIRE(world.has<scene::SpriteRenderer>(entity));
+        return world.get<scene::SpriteRenderer>(entity).tint;
+    };
+    const auto same = [](Color a, Color b) {
+        return a.r == Catch::Approx(b.r).margin(1e-4) && a.g == Catch::Approx(b.g).margin(1e-4) &&
+               a.b == Catch::Approx(b.b).margin(1e-4) && a.a == Catch::Approx(b.a).margin(1e-4);
+    };
+
+    // The scene shows in its own colors.
+    CHECK(same(tintOf(viewport->view()), Color{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F}));
+    // What is on shows the theme's color for it, not that color multiplied by the state's.
+    CHECK(same(tintOf(outliner->rowEntity(0x11)), token("selection")));
+    CHECK(same(tintOf(window.toolButton("tool.move")),
+               token("selection"))); // the tool the viewport starts with
+    usize checksOn = 0;
+    usize tabsShown = 0;
+    world.view<const scene::UiStyle, const scene::UiToggle>().each(
+        [&](ecs::Entity entity, const scene::UiStyle& style, const scene::UiToggle& toggle) {
+            if (!toggle.on || world.get<scene::UiButton>(entity).disabled) {
+                return; // a disabled one is greyed out, on or not
+            }
+            INFO(style.styleClass);
+            if (style.styleClass == styles::kCheck) {
+                CHECK(same(tintOf(entity), token("accent")));
+                ++checksOn;
+            } else if (style.styleClass == "dock.tab") {
+                CHECK(same(tintOf(entity), token("panel")));
+                ++tabsShown;
+            }
+        });
+    CHECK(checksOn > 0);  // the viewport's Pixels
+    CHECK(tabsShown > 0); // one tab of each area
+    // A component's header is a plain row, tinted, with its words on it.
+    usize headers = 0;
+    world.view<const scene::UiStyle>().each([&](ecs::Entity entity, const scene::UiStyle& style) {
+        if (style.styleClass == styles::kHeader) {
+            CHECK(same(tintOf(entity), token("bar")));
+            ++headers;
+        }
+    });
+    CHECK(headers > 0); // the Door's Transform
+    // The words of a tab sit in its middle, and a field's start in from its edge.
+    world.view<const scene::UiDockTab, const scene::Text>().each(
+        [&](ecs::Entity, const scene::UiDockTab&, const scene::Text& text) {
+            CHECK(text.pivot == Vec2{0.5F});
+        });
+    auto* inspector = dynamic_cast<InspectorPanel*>(window.findPanel("Inspector"));
+    REQUIRE(inspector != nullptr);
+    REQUIRE(world.has<scene::UiTextPadding>(inspector->nameField()));
+    CHECK(world.get<scene::UiTextPadding>(inspector->nameField()).padding.x > 0.0F);
 }
 
 TEST_CASE("EditorWindow: the default layout docks every panel where the design has it", "[editor][window]") {

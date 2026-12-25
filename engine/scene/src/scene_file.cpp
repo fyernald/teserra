@@ -499,6 +499,7 @@ SceneSchema SceneSchema::builtIn() {
     schema.add<PointLight2D>();
     schema.add<UiRect>();
     schema.add<UiContainer>();
+    schema.add<UiTextPadding>();
     schema.add<UiLayoutItem>();
     schema.add<UiScroll>();
     registerAnimationSceneComponents(schema);

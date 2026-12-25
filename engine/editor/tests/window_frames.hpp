@@ -27,11 +27,11 @@ namespace teserra::editor::test {
 struct WindowFrames {
     static constexpr UVec2 kSize{1600U, 900U};
 
-    /// Builds `window` for `document` and runs frames until its UI is laid out.
-    void build(EditorWindow& built, Document& edited) {
+    /// Builds `window` for `document` with `options` and runs frames until its UI is laid out.
+    void build(EditorWindow& built, Document& edited, const WindowOptions& options = {}) {
         window = &built;
         document = &edited;
-        built.build(scene, edited);
+        built.build(scene, edited, options);
         settle();
     }
 

@@ -509,6 +509,10 @@ void uiWidgetSystem(ecs::SystemContext& context) {
                 if (toggle == nullptr || !toggle->on) {
                     return color;
                 }
+                if (toggle->onReplaces) {
+                    // The color of a selected item, whatever the mouse does; greyed out when disabled.
+                    return button.state == UiButtonState::Disabled ? color : toggle->onColor;
+                }
                 return Color{.r = color.r * toggle->onColor.r,
                              .g = color.g * toggle->onColor.g,
                              .b = color.b * toggle->onColor.b,
@@ -1709,7 +1713,7 @@ bool covers(ecs::SystemContext& context, ecs::Entity above, ecs::Entity entity, 
 
 // The link of `text`, laid out in `state`, at the UI point `point`; 0 for none.
 u32 linkUnder(const renderer::Font& font, const Text& text, const TextImages* images,
-              const UiResolved& resolved, Vec2 point, UiLinkState& state) {
+              const UiTextPadding* padding, const UiResolved& resolved, Vec2 point, UiLinkState& state) {
     const std::string_view shown = prepareText(font, text, images, state.scratch);
     if (state.scratch.markup.links.empty()) {
         return 0;
@@ -1717,7 +1721,8 @@ u32 linkUnder(const renderer::Font& font, const Text& text, const TextImages* im
     renderer::layoutText(state.scratch.data, shown, layoutOptions(text), state.scratch.runs, state.layout);
     const Vec2 local{math::inverse(resolved.visual) * Vec4{point, 0.0F, 1.0F}};
     return linkAt(state.layout, state.scratch.markup.runs,
-                  local - uiTextOrigin(resolved.rect, text, state.layout.size));
+                  local - uiTextOrigin(resolved.rect, text, state.layout.size,
+                                       padding != nullptr ? padding->padding : Vec4{0.0F}));
 }
 
 } // namespace
@@ -1745,7 +1750,8 @@ void uiLinkSystem(ecs::SystemContext& context) {
         }
         const renderer::Font* const font = fontOf(text, fallback);
         const u32 link = font != nullptr ? linkUnder(*font, text, context.tryGet<const TextImages>(entity),
-                                                     resolved, pointer.position, state)
+                                                     context.tryGet<const UiTextPadding>(entity), resolved,
+                                                     pointer.position, state)
                                          : 0;
         if (link != 0) {
             found = entity;

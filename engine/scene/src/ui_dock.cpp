@@ -471,7 +471,11 @@ private:
                 piece(tabs, UiRect{.size = {m_dock.tabWidth, m_dock.tabHeight}}, "dock.tab");
             m_commands.add<UiButton>(tab);
             m_commands.add<UiToggle>(tab);
-            m_commands.add<Text>(tab, Text{.text = title, .size = m_dock.textSize});
+            // The title in the middle of its tab.
+            m_commands.add<Text>(tab, Text{.text = title,
+                                           .size = m_dock.textSize,
+                                           .align = renderer::TextAlign::Center,
+                                           .pivot = Vec2{0.5F}});
             m_commands.add<UiDraggable>(tab, UiDraggable{.kinds = kUiDockTabKind, .ghost = m_dock.ghost});
             m_commands.add<UiDockTab>(tab, UiDockTab{.dock = m_dockEntity, .panel = panel});
         }

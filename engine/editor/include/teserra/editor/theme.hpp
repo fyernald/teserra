@@ -54,6 +54,8 @@ inline constexpr std::string_view kToolButton = "editor.tool";
 inline constexpr std::string_view kStatusBar = "editor.bar.status";
 /// The back of a panel.
 inline constexpr std::string_view kPanel = "editor.panel";
+/// The picture of the edited scene in the viewport: untinted, so the scene shows in its own colors.
+inline constexpr std::string_view kView = "editor.view";
 /// Text.
 inline constexpr std::string_view kText = "editor.text";
 /// Text that says less: a label of the inspector, a hint, a shortcut in a menu.

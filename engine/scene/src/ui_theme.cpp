@@ -197,11 +197,15 @@ Result<UiTheme> UiTheme::parse(std::string_view json, const BaseLookup& base) {
                 const bool on = index == static_cast<usize>(UiStyleState::On);
                 const JsonValue tint = entry["tint"];
                 const JsonValue text = entry["text"];
+                const JsonValue replace = entry["replace"];
                 if (!entry.isObject() || (!tint.exists() && !text.exists()) ||
-                    unknownMember(entry, {"tint", "text"}) || (on && text.exists())) {
+                    unknownMember(entry, on ? std::initializer_list<std::string_view>{"tint", "replace"}
+                                            : std::initializer_list<std::string_view>{"tint", "text"}) ||
+                    (replace.exists() && !replace.isBool())) {
                     reader.fail(
-                        on ? std::format("{}: the state \"on\" is an object with a \"tint\" (a toggle "
-                                         "that is on has no text color of its own)",
+                        on ? std::format("{}: the state \"on\" is an object with a \"tint\" and an optional "
+                                         "\"replace\", true or false (a toggle that is on has no text color "
+                                         "of its own)",
                                          where)
                            : std::format("{}: the state \"{}\" is an object with a \"tint\", a "
                                          "\"text\" or both",
@@ -211,6 +215,9 @@ Result<UiTheme> UiTheme::parse(std::string_view json, const BaseLookup& base) {
                 if (tint.exists()) {
                     style.states[index] =
                         reader.color(tint, std::format("{}: the tint of \"{}\"", where, state));
+                }
+                if (replace.exists()) {
+                    style.onReplaces = replace.asBool();
                 }
                 if (text.exists() && !reader.error) {
                     style.stateText[index] =
@@ -342,6 +349,7 @@ void UiTheme::merge(StyleEntries& into, const StyleEntries& over) {
         take(into.states[state], over.states[state]);
         take(into.stateText[state], over.stateText[state]);
     }
+    take(into.onReplaces, over.onReplaces);
     take(into.text, over.text);
     take(into.size, over.size);
     if (!over.fontPath.empty()) {
@@ -387,6 +395,7 @@ UiStyleDef UiTheme::resolve(const StyleEntries& entries, const Layer& layer) {
     UiStyleDef style{.sprite = entries.sprite,
                      .tint = resolved(entries.tint),
                      .states = {},
+                     .onReplaces = entries.onReplaces,
                      .text = resolved(entries.text),
                      .stateText = {},
                      .size = entries.size,
@@ -637,6 +646,9 @@ void applyStyle(ecs::SystemContext& context, ecs::Entity entity, const UiStyleDe
         }
         if (UiToggle* toggle = context.tryGet<UiToggle>(entity)) {
             state(UiStyleState::On, toggle->onColor);
+            if (style.onReplaces) {
+                toggle->onReplaces = *style.onReplaces;
+            }
         }
         if (style.fill) {
             if (UiSlider* slider = context.tryGet<UiSlider>(entity)) {

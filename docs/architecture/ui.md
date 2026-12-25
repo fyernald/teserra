@@ -16,7 +16,7 @@ A UI element is an entity with a `scene::UiRect` (`<teserra/scene/ui.hpp>`). Its
 Render extraction puts UI items in `FramePacket::uiSprites` with a `uiView` in UI units, and the renderer's `UiPass` (an overlay pass the App adds) draws them **after** the composite pass into the output at the output's resolution. Camera shake, zoom and a fixed-resolution scene target never affect the UI.
 
 - A `SpriteRenderer` on a UI element **fills its rect** (its `size`, `pivot` and `layer` are not used); tint, flash, UVs, blend and material work as in the world.
-- A `Text` is laid out inside the rect: its `pivot` (top-left origin, as for world text) maps that point of the text block onto the same point of the rect. `size` is in UI units.
+- A `Text` is laid out inside the rect: its `pivot` (top-left origin, as for world text) maps that point of the text block onto the same point of the rect. `size` is in UI units. A `UiTextPadding {padding}` (left, bottom, right, top, as a container's) keeps room free inside the rect, so the words of a field start in from its edge; it is saved in scene files.
 - **Order:** the rect's `layer` (children add theirs to their parent's), then depth in the hierarchy, then text over images. Siblings at one depth that overlap should use different layers.
 - **Clipping** (`clipChildren`) cuts axis-aligned quads on the CPU, so batches need no scissor state; rotated children are left whole.
 
