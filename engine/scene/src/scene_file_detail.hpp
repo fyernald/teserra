@@ -18,9 +18,11 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -105,6 +107,7 @@ inline bool readNumbers(const JsonValue& value, usize count, f32* out) {
 // ----------------------------------------------------------------------
 
 using IdEntities = std::unordered_map<u64, ecs::Entity>;
+using EntityIds = std::unordered_map<ecs::Entity, u64>;
 
 struct LoadStats {
     u32 unknownComponents = 0;
@@ -143,9 +146,48 @@ struct EntryPlan {
 };
 [[nodiscard]] Result<std::vector<EntryPlan>> planEntries(const JsonValue& list, std::string_view what);
 
+// A scene-format text, parsed and migrated, with its entries checked: what reading it needs before an entity
+// is made. The plans point into the document, which stays where it is when this moves.
+struct PlannedScene {
+    ParsedScene parsed;
+    std::vector<EntryPlan> plans;
+};
+[[nodiscard]] Result<PlannedScene> planScene(std::string_view json, const SceneSchema& schema,
+                                             std::string_view what);
+
 // Makes the content of `entry` on `entity`: a prefab instance's entities, its components, its overrides.
 void loadEntry(const LoadEnv& env, Finishing& finishing, ecs::Entity entity, const JsonValue& entry,
                std::string_view idText);
+
+// Loads each plan into the entity of `load.entities` at the same index (made already, with its StableId),
+// with `entities` naming what the ids of the text refer to, then finishes the components that need it and
+// counts what was left out into `load`.
+void loadPlans(ecs::World& world, const SceneSchema& schema, const SceneReadOptions& options,
+               std::span<const EntryPlan> plans, const IdEntities& entities, SceneLoad& load);
+
+// ---- writing, for scene files and parts of them
+// --------------------------------------------------------------
+
+// An id from `newId` that is not 0 and not in `used`, which it is added to; asks up to 64 times.
+[[nodiscard]] Result<u64> unusedId(const std::function<u64()>& newId, std::unordered_set<u64>& used);
+// The entities that a scene file of `world` holds: those with a component of the schema, a StableId, kept
+// unknown components or a prefab instance, but not the entities inside instances.
+[[nodiscard]] std::vector<ecs::Entity> savedEntities(ecs::World& world, const SceneSchema& schema);
+// Gives each of `saved` that has no StableId, or the one of another, a new one, and returns all their ids.
+[[nodiscard]] Result<EntityIds> giveStableIds(ecs::World& world, std::span<const ecs::Entity> saved,
+                                              const SceneWriteOptions& options);
+// The text of a scene file with the entities `written`, in the order of their ids. `ids` names every entity
+// that a reference may be written as; a reference to any other is written as null, and logged unless
+// `warnDangling` is false.
+[[nodiscard]] std::string writeDocument(ecs::World& world, const SceneSchema& schema, const EntityIds& ids,
+                                        std::span<const ecs::Entity> written,
+                                        const assets::AssetRegistry* registry, bool warnDangling = true);
+
+// Takes the file's part off `entity`: its instance parts, its place in the hierarchy and its components of
+// the schema. What a game added that the schema does not know stays.
+void clearSceneEntity(ecs::World& world, const SceneSchema& schema, ecs::Entity entity);
+// Destroys an entity of a scene, with its instance parts, and sets its children free.
+void destroySceneEntity(ecs::World& world, ecs::Entity entity);
 
 // Reads `value` into the member `member` of a component (a field, or a member of its codec); false if it
 // cannot.
