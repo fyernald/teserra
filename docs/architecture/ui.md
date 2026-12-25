@@ -48,6 +48,15 @@ The App fills the `UiScreen` resource (output and window sizes, mouse position).
 - **Saved as text:** `write()` gives JSON (`{"version": 1, "root": {...}}`, an area as `{"panels": [...], "active": 0}`, a split as `{"split": "horizontal", "fraction": 0.2, "first": ..., "second": ...}`), and `read()` reads it back. A broken file is refused with `InvalidData` naming where (deeper than 64 levels included), and an untidy one is tidied: a panel written twice keeps its first place, empty areas go, a fraction is kept between 0 and 1, an active tab out of range shows the first. `keepOnly(known, fallback)` fits a saved layout to the panels a program has now: unknown ones go, new ones join the tabs of `fallback`'s area.
 - **No entities:** the layout is plain data, tested on its own, a thousand random moves included; the UI's dock builds rects, splitters and tabs from it.
 
+A **`UiDock`** on a rect puts a layout on the screen. Each panel is an entity with a `UiRect` and a `UiDockPanel {id, title}`, made by the program; `uiDockSystem` (PreUpdate, after the drag and splitter systems) does the rest:
+
+- **Pieces:** when `revision` differs from what it built, it makes a container for each split with a `UiSplitter` bar between its children (`UiDockBar`), and for each area a row of tabs over a content rect. The panels of the area become children of the content rect, filled, and only the shown one is visible. Every piece has a theme class (`dock.split`, `dock.bar`, `dock.area`, `dock.tabs`, `dock.tab`, `dock.content`, `dock.zone`, `dock.ghost`), so the look is the theme's. A panel the new layout leaves out is let go of, alive and out of the dock.
+- **Tabs:** a tab is a button (`UiDockTab`) whose click shows its panel, and a `UiDraggable` of kind `kUiDockTabKind`. Dropped on another area's row of tabs or in the middle of an area, it joins those tabs; dropped in the band along an edge of an area (`edgeShare` of it, `UiDockZone`), it splits the area there and takes `dropShare` of it. The bands show only while a tab of the dock is dragged, and a ghost with the tab's title follows the mouse. A drop anywhere else changes nothing.
+- **Splitters:** the layout follows a splitter while it is dragged.
+- **Saving:** `UiDockChanged` is sent when the player moved or showed a tab or let go of a splitter, which is when a program writes `layout` to its settings. A dock is not saved in scene files: its program builds it.
+- **Order:** a container places its children in the order of their `Children`, so the dock gives its pieces their `Children` in the order it made them.
+
+
 ## Performance
 
 Layout of 1,000 nested rects (100 chains of 10, with clips) takes about 0.17 ms a frame in Release on the reference machine (`teserra_scene_bench "[ui]"`), without allocating after the first frames. A frame of 200 widgets, their systems and extraction takes about 0.06 ms.

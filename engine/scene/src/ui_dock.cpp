@@ -2,10 +2,19 @@
 
 #include <teserra/assets/json.hpp>
 #include <teserra/assets/json_writer.hpp>
+#include <teserra/ecs/events.hpp>
+#include <teserra/ecs/system_context.hpp>
+#include <teserra/scene/hierarchy.hpp>
+#include <teserra/scene/render_components.hpp>
+#include <teserra/scene/text.hpp>
+#include <teserra/scene/ui.hpp>
+#include <teserra/scene/ui_theme.hpp>
+#include <teserra/scene/ui_widgets.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <unordered_map>
 #include <utility>
 
 namespace teserra::scene {
@@ -359,6 +368,260 @@ bool DockLayout::sameAs(const DockLayout& other) const {
                same(a.first, b.first) && same(a.second, b.second);
     };
     return same(m_root, other.m_root);
+}
+
+// ---- the dock's pieces ------------------------------------------------------------------------------------
+
+namespace {
+
+// The layers of the pieces over the dock: the tabs' ghost over everything, the drop zones over the panels.
+constexpr i16 kZoneLayer = 100;
+constexpr i16 kGhostLayer = 200;
+
+// Builds the pieces of `dockEntity` from its layout through `commands`: every piece goes into
+// `dock.pieces`, and each panel becomes a child of its area's content.
+class DockBuilder {
+public:
+    DockBuilder(ecs::Commands& commands, ecs::Entity dockEntity, UiDock& dock,
+                const std::unordered_map<std::string, std::pair<ecs::Entity, std::string>>& panels)
+        : m_commands(commands), m_dockEntity(dockEntity), m_dock(dock), m_panels(panels) {}
+
+    // `owners` holds the parent of each panel entity, to let go of the panels the new layout leaves out.
+    void build(const std::unordered_map<std::string, ecs::Entity>& owners) {
+        // A panel whose area goes would go with it (the transform system destroys the children of destroyed
+        // entities): the panels the new layout leaves out are let go of first, the others move to new areas.
+        for (const auto& [panel, entity] : m_panels) {
+            const auto owner = owners.find(panel);
+            if (owner != owners.end() &&
+                std::ranges::find(m_dock.pieces, owner->second) != m_dock.pieces.end() &&
+                !m_dock.layout.contains(panel)) {
+                m_commands.remove<Parent>(entity.first);
+            }
+        }
+        for (const ecs::Entity piece : m_dock.pieces) {
+            m_commands.destroy(piece);
+        }
+        m_dock.pieces.clear();
+        // The ghost first: the tabs name it.
+        m_dock.ghost =
+            piece(ecs::Entity{},
+                  UiRect{.size = {m_dock.tabWidth, m_dock.tabHeight}, .layer = kGhostLayer, .visible = false},
+                  "dock.ghost");
+        m_commands.add<Text>(m_dock.ghost, Text{.text = {}, .size = m_dock.textSize});
+        static_cast<void>(node(m_dock.layout.root(), m_dockEntity, UiRect::filled()));
+        // A container places its children in the order of its Children, which the transform system would
+        // otherwise make in the order it finds them: the pieces get theirs in the order they were made.
+        for (auto& [parent, children] : m_children) {
+            m_commands.add<Children>(parent, Children{.entities = std::move(children)});
+        }
+    }
+
+private:
+    // A piece with `rect` and the theme class `style`, a child of `parent` (none for a null one).
+    ecs::Entity piece(ecs::Entity parent, const UiRect& rect, std::string style) {
+        const ecs::Entity entity = m_commands.create();
+        m_commands.add<UiRect>(entity, rect);
+        m_commands.add<UiStyle>(entity, UiStyle{.styleClass = std::move(style)});
+        m_commands.add<SpriteRenderer>(entity);
+        if (!parent.isNull()) {
+            attach(entity, parent);
+        }
+        m_dock.pieces.push_back(entity);
+        return entity;
+    }
+
+    void attach(ecs::Entity child, ecs::Entity parent) {
+        m_commands.set<Parent>(child, Parent{.entity = parent}); // a panel has one already
+        if (parent != m_dockEntity) {
+            m_children[parent].push_back(child); // the dock's own entity keeps the Children it has
+        }
+    }
+
+    ecs::Entity node(DockLayout::NodeId id, ecs::Entity parent, const UiRect& rect) {
+        const DockLayout::Node& current = *m_dock.layout.node(id);
+        if (current.kind == DockLayout::Kind::Split) {
+            const ecs::Entity entity = piece(parent, rect, "dock.split");
+            m_commands.add<UiContainer>(
+                entity,
+                UiContainer{.kind = current.horizontal ? UiLayoutKind::Horizontal : UiLayoutKind::Vertical});
+            const ecs::Entity first = node(current.first, entity, UiRect{.size = Vec2{0.0F}});
+            const Vec2 barSize = current.horizontal ? Vec2{m_dock.barSize, 0.0F} : Vec2{0.0F, m_dock.barSize};
+            const ecs::Entity bar = piece(entity, UiRect{.size = barSize}, "dock.bar");
+            const ecs::Entity second = node(current.second, entity, UiRect{.size = Vec2{0.0F}});
+            m_commands.add<UiButton>(bar);
+            m_commands.add<UiSplitter>(bar, UiSplitter{.first = first,
+                                                       .second = second,
+                                                       .fraction = current.fraction,
+                                                       .minFirst = m_dock.minPane,
+                                                       .minSecond = m_dock.minPane});
+            m_commands.add<UiDockBar>(bar, UiDockBar{.dock = m_dockEntity, .split = id});
+            return entity;
+        }
+        const ecs::Entity area = piece(parent, rect, "dock.area");
+        m_commands.add<UiContainer>(area, UiContainer{.kind = UiLayoutKind::Vertical});
+        // The row of tabs, which is also where a tab dropped joins them.
+        const ecs::Entity tabs =
+            piece(area, UiRect{.size = {0.0F, m_dock.tabHeight}, .blocksInput = true}, "dock.tabs");
+        m_commands.add<UiContainer>(tabs, UiContainer{.kind = UiLayoutKind::Horizontal, .spacing = 1.0F});
+        zone(tabs, id, std::nullopt);
+        for (const std::string& panel : current.panels) {
+            const auto found = m_panels.find(panel);
+            const std::string& title = found != m_panels.end() ? found->second.second : panel;
+            const ecs::Entity tab =
+                piece(tabs, UiRect{.size = {m_dock.tabWidth, m_dock.tabHeight}}, "dock.tab");
+            m_commands.add<UiButton>(tab);
+            m_commands.add<UiToggle>(tab);
+            m_commands.add<Text>(tab, Text{.text = title, .size = m_dock.textSize});
+            m_commands.add<UiDraggable>(tab, UiDraggable{.kinds = kUiDockTabKind, .ghost = m_dock.ghost});
+            m_commands.add<UiDockTab>(tab, UiDockTab{.dock = m_dockEntity, .panel = panel});
+        }
+        // The panels fill the room under the tabs, the shown one visible.
+        const ecs::Entity content = piece(area, UiRect{.size = Vec2{0.0F}}, "dock.content");
+        m_commands.add<UiLayoutItem>(content, UiLayoutItem{.grow = 1.0F});
+        for (const std::string& panel : current.panels) {
+            if (const auto found = m_panels.find(panel); found != m_panels.end()) {
+                attach(found->second.first, content);
+            }
+        }
+        // The middle joins the tabs; the bands along the edges split the area there.
+        const f32 edge = std::clamp(m_dock.edgeShare, 0.0F, 0.5F);
+        const auto band = [&](Vec2 low, Vec2 high, std::optional<DockSide> side) {
+            const ecs::Entity entity = piece(content,
+                                             UiRect{.anchorMin = low,
+                                                    .anchorMax = high,
+                                                    .size = Vec2{0.0F},
+                                                    .layer = kZoneLayer,
+                                                    .visible = false},
+                                             "dock.zone");
+            zone(entity, id, side);
+        };
+        band({edge, edge}, {1.0F - edge, 1.0F - edge}, std::nullopt);
+        band({0.0F, 0.0F}, {edge, 1.0F}, DockSide::Left);
+        band({1.0F - edge, 0.0F}, {1.0F, 1.0F}, DockSide::Right);
+        band({edge, 1.0F - edge}, {1.0F - edge, 1.0F}, DockSide::Top);
+        band({edge, 0.0F}, {1.0F - edge, edge}, DockSide::Bottom);
+        return area;
+    }
+
+    void zone(ecs::Entity entity, DockLayout::NodeId area, std::optional<DockSide> side) {
+        m_commands.add<UiDropTarget>(entity, UiDropTarget{.accepts = kUiDockTabKind});
+        m_commands.add<UiDockZone>(entity, UiDockZone{.dock = m_dockEntity, .area = area, .side = side});
+    }
+
+    ecs::Commands& m_commands;
+    ecs::Entity m_dockEntity;
+    UiDock& m_dock;
+    const std::unordered_map<std::string, std::pair<ecs::Entity, std::string>>& m_panels;
+    std::unordered_map<ecs::Entity, std::vector<ecs::Entity>> m_children;
+};
+
+} // namespace
+
+void uiDockSystem(ecs::SystemContext& context) {
+    // What the player did since the last frame: tabs dropped and clicked. The lists are kept from frame to
+    // frame, so a steady frame allocates nothing.
+    UiDockState& state = context.resource<UiDockState>();
+    std::vector<UiDockState::Drop>& drops = state.drops;
+    std::vector<std::pair<ecs::Entity, std::string>>& shown = state.shown;
+    drops.clear();
+    shown.clear();
+    context.readEvents<UiDropped>([&](const UiDropped& dropped) {
+        const UiDockTab* tab = context.tryGet<const UiDockTab>(dropped.entity);
+        const UiDockZone* zone = context.tryGet<const UiDockZone>(dropped.target);
+        if (tab != nullptr && zone != nullptr && tab->dock == zone->dock) {
+            drops.push_back({.dock = tab->dock, .panel = tab->panel, .area = zone->area, .side = zone->side});
+        }
+    });
+    context.readEvents<UiClicked>([&](const UiClicked& clicked) {
+        if (const UiDockTab* tab = context.tryGet<const UiDockTab>(clicked.entity)) {
+            shown.emplace_back(tab->dock, tab->panel);
+        }
+    });
+    context.readEvents<UiDragStarted>([&](const UiDragStarted& started) {
+        const UiDockTab* tab = context.tryGet<const UiDockTab>(started.entity);
+        const UiDock* dock = tab != nullptr ? context.tryGet<const UiDock>(tab->dock) : nullptr;
+        const Text* title = context.tryGet<const Text>(started.entity);
+        if (Text* ghost = dock != nullptr ? context.tryGet<Text>(dock->ghost) : nullptr;
+            ghost != nullptr && title != nullptr) {
+            ghost->text = title->text;
+        }
+    });
+    const UiDragState& drag = context.resource<const UiDragState>();
+    const UiDockTab* dragged = drag.source.isNull() ? nullptr : context.tryGet<const UiDockTab>(drag.source);
+    auto& changed = context.resource<ecs::Events<UiDockChanged>>();
+
+    for (auto [entity, dock] : context.view<UiDock>()) {
+        bool moved = false;
+        for (const UiDockState::Drop& drop : drops) {
+            if (drop.dock != entity) {
+                continue;
+            }
+            const f32 share = std::clamp(dock.dropShare, 0.05F, 0.95F);
+            moved = (drop.side ? dock.layout.dockBeside(drop.panel, drop.area, *drop.side, share)
+                               : dock.layout.dockTab(drop.panel, drop.area)) ||
+                    moved;
+        }
+        bool activated = false;
+        for (const auto& [owner, panel] : shown) {
+            activated = (owner == entity && dock.layout.activate(panel)) || activated;
+        }
+        // While a splitter is dragged the layout follows it; letting go of it is a change of the layout to
+        // save.
+        bool resizing = false;
+        if (dock.built == dock.revision) {
+            for (auto [bar, part, splitter] : context.view<const UiDockBar, const UiSplitter>()) {
+                if (part.dock == entity) {
+                    static_cast<void>(dock.layout.setFraction(part.split, splitter.fraction));
+                    resizing = resizing || splitter.dragging;
+                }
+            }
+        }
+        const bool released = dock.resizing && !resizing;
+        dock.resizing = resizing;
+        if (moved) {
+            ++dock.revision;
+        }
+        if (moved || activated || released) {
+            changed.send({.dock = entity});
+        }
+        if (dock.built != dock.revision) {
+            // The panels by id, with their titles and parents, only for a new layout's pieces.
+            std::unordered_map<std::string, std::pair<ecs::Entity, std::string>> panels;
+            std::unordered_map<std::string, ecs::Entity> owners;
+            for (auto [panelEntity, panel] : context.view<const UiDockPanel>()) {
+                panels.insert_or_assign(panel.id, std::pair{panelEntity, panel.title});
+                if (const Parent* parent = context.tryGet<const Parent>(panelEntity)) {
+                    owners.insert_or_assign(panel.id, parent->entity);
+                }
+            }
+            DockBuilder(context.commands(), entity, dock, panels).build(owners);
+            dock.built = dock.revision;
+        }
+
+        // Each area shows its shown panel; the zones show while one of this dock's tabs is dragged.
+        for (auto [panelEntity, panel, rect] : context.view<const UiDockPanel, UiRect>()) {
+            const std::optional<DockLayout::NodeId> area = dock.layout.areaOf(panel.id);
+            if (!area) {
+                continue; // another dock's panel, or none's
+            }
+            const DockLayout::Node& holder = *dock.layout.node(*area);
+            rect.visible = holder.panels[holder.active] == panel.id;
+        }
+        for (auto [tab, part, toggle] : context.view<const UiDockTab, UiToggle>()) {
+            if (part.dock == entity) {
+                const std::optional<DockLayout::NodeId> area = dock.layout.areaOf(part.panel);
+                const DockLayout::Node* holder = area ? dock.layout.node(*area) : nullptr;
+                toggle.on = holder != nullptr && holder->panels[holder->active] == part.panel;
+            }
+        }
+        const bool showZones = dragged != nullptr && dragged->dock == entity;
+        for (auto [zoneEntity, zone, rect] : context.view<const UiDockZone, UiRect>()) {
+            // The row of tabs is always there; the bands over the content only while a tab is dragged.
+            if (zone.dock == entity && !context.has<UiContainer>(zoneEntity)) {
+                rect.visible = showZones;
+            }
+        }
+    }
 }
 
 } // namespace teserra::scene
