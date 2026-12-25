@@ -435,6 +435,24 @@ Scene::Scene(std::string name)
         .readsResource<UiPointer>()
         .readsResource<UiWidgetState>()
         .after(kUiWidgetSystemName);
+    ecs::addEvents<UiTreeSelected>(m_world);
+    ecs::addEvents<UiTreeDropped>(m_world);
+    m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiTreeSystemName), uiTreeSystem)
+        .writes<UiTree>()
+        .writes<UiTreeRow>()
+        .reads<UiTreeArrow>()
+        .reads<Children>()
+        .reads<UiResolved>()
+        .writes<UiRect>()
+        .writes<UiContainer>()
+        .writes<UiToggle>()
+        .readsResource<UiScreen>()
+        .readsResource<UiPointer>()
+        .readsEvents<UiClicked>()
+        .readsEvents<UiDropped>()
+        .sendsEvents<UiTreeSelected>()
+        .sendsEvents<UiTreeDropped>()
+        .after(kUiDragSystemName);
     m_world.insertResource<UiLinkState>();
     ecs::addEvents<UiLinkClicked>(m_world);
     m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiLinkSystemName), uiLinkSystem)
