@@ -1299,7 +1299,8 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
             if (callbacks.onEvent) {
                 callbacks.onEvent(*this, event);
             }
-            if (std::holds_alternative<platform::WindowCloseRequested>(event) && !m_quitting) {
+            if (std::holds_alternative<platform::WindowCloseRequested>(event) && !m_quitting &&
+                (!callbacks.onCloseRequest || callbacks.onCloseRequest(*this))) {
                 quit();
             }
             if (const auto* resized = std::get_if<platform::WindowResized>(&event)) {

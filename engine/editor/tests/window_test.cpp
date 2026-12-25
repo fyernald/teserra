@@ -5,7 +5,10 @@
 #include <teserra/debug_ui/debug_ui.hpp>
 #include <teserra/editor/document.hpp>
 #include <teserra/editor/editor_window.hpp>
+#include <teserra/editor/file_prompts.hpp>
 #include <teserra/editor/panels/viewport.hpp>
+#include <teserra/editor/scene_files.hpp>
+#include <teserra/test/memory_file_system.hpp>
 
 #include "editor_test_scene.hpp"
 #include <catch2/catch_approx.hpp>
@@ -52,6 +55,22 @@ struct Frames {
     std::unique_ptr<debugui::DebugUi> ui;
     bool prepared = false;
 };
+
+std::string textOf(teserra::test::MemoryFileSystem& files, const std::string& path) {
+    const Result<std::vector<std::byte>> bytes = files.readFile(path);
+    REQUIRE(bytes.has_value());
+    std::string text;
+    for (const std::byte byte : *bytes) {
+        text.push_back(static_cast<char>(byte));
+    }
+    return text;
+}
+
+// Whether the window `title` was drawn in the last frame.
+bool drawn(const char* title) {
+    const ImGuiWindow* window = ImGui::FindWindowByName(title);
+    return window != nullptr && window->Active;
+}
 
 } // namespace
 
@@ -174,6 +193,80 @@ TEST_CASE("addViewportActions: the tools on Q, W, E and R, on the main toolbar",
         frames.frame(window, room.document);
     }
     CHECK(room.document.selection().size() == 1);
+}
+
+TEST_CASE("FilePrompts: unsaved changes are asked about before they are lost", "[editor][window][files]") {
+    RoomDocument room;
+    Frames frames;
+    teserra::test::MemoryFileSystem disk;
+    disk.addTextFile("/game/room.tscene", teserra::editor::test::kRoom);
+    SceneFiles files(room.document, disk);
+    REQUIRE(files.open("/game/room.tscene").has_value());
+    FilePrompts prompts(files, "/game");
+    EditorWindow window;
+    addStandardActions(window, room.document);
+    addFileActions(window, prompts);
+    window.addOverlay([&prompts](EditorContext& context) { prompts.draw(context); });
+    CHECK(window.menus().front().title == "File");
+    CHECK_FALSE(window.actions().canRun("file.quit")); // no App draws this window
+
+    // Nothing to lose: a new scene at once.
+    CHECK(window.actions().run("file.new"));
+    CHECK_FALSE(prompts.isAsking());
+    CHECK(room.document.path().empty());
+
+    // Changes: the question, drawn until it is answered; Cancel keeps everything.
+    REQUIRE(files.open("/game/room.tscene").has_value());
+    CHECK(window.actions().run("create.entity"));
+    CHECK(window.actions().run("file.new"));
+    CHECK(prompts.isAsking());
+    frames.frame(window, room.document);
+    CHECK(drawn("Unsaved changes"));
+    prompts.answer(FilePrompts::Answer::Cancel);
+    CHECK_FALSE(prompts.isAsking());
+    CHECK(room.document.path() == "/game/room.tscene");
+
+    // Save writes the file, then the new scene comes.
+    CHECK(window.actions().run("file.new"));
+    prompts.answer(FilePrompts::Answer::Save);
+    CHECK_FALSE(room.document.modified());
+    CHECK(room.document.path().empty());
+    CHECK(textOf(disk, "/game/room.tscene").find("Entity") != std::string::npos);
+
+    // Don't save drops the work; the scene opens as it was saved.
+    prompts.openScene("/game/room.tscene");
+    CHECK_FALSE(prompts.isAsking());
+    CHECK(window.actions().run("create.entity"));
+    const usize withNew = room.document.world().entityCount();
+    prompts.openScene("/game/room.tscene");
+    prompts.answer(FilePrompts::Answer::DontSave);
+    CHECK(room.document.world().entityCount() == withNew - 1);
+    CHECK_FALSE(room.document.modified());
+
+    // A scene without a file asks for a name first: the dialog.
+    files.newScene();
+    CHECK(window.actions().run("create.entity"));
+    CHECK(window.actions().run("file.save"));
+    CHECK(prompts.isAsking());
+    frames.frame(window, room.document);
+    CHECK(drawn("Save scene as"));
+}
+
+TEST_CASE("FilePrompts: an autosave newer than its file is offered back on open", "[editor][window][files]") {
+    RoomDocument room;
+    Frames frames;
+    teserra::test::MemoryFileSystem disk;
+    disk.addTextFile("/game/room.tscene", teserra::editor::test::kRoom);
+    disk.addTextFile("/game/room.tscene.autosave", teserra::editor::test::kRoom);
+    SceneFiles files(room.document, disk);
+    files.newScene();
+    FilePrompts prompts(files, "/game");
+    EditorWindow window;
+    window.addOverlay([&prompts](EditorContext& context) { prompts.draw(context); });
+    prompts.openScene("/game/room.tscene");
+    CHECK(prompts.isAsking());
+    frames.frame(window, room.document);
+    CHECK(drawn("Recover unsaved work"));
 }
 
 TEST_CASE("ViewCamera: pixels and world points, panning and zooming around the mouse", "[editor][viewport]") {

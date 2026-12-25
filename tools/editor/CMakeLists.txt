@@ -17,3 +17,11 @@ add_custom_command(TARGET teserra_editor_program POST_BUILD
         "$<TARGET_FILE_DIR:teserra_editor_program>/editor/fonts/OFL.txt"
     VERBATIM
 )
+
+# Smoke runs (docs/guides/testing-strategy.md#example-smoke-runs): the editor with an empty scene, and with a
+# small scene file opened from its command line.
+if(TESERRA_BUILD_TESTS)
+    teserra_add_smoke_run(editor TARGET teserra_editor_program FRAMES 120)
+    teserra_add_smoke_run(editor.open TARGET teserra_editor_program FRAMES 120
+        ARGS "${CMAKE_CURRENT_SOURCE_DIR}/smoke/room.tscene")
+endif()

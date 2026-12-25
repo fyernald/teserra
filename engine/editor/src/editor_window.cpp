@@ -98,6 +98,10 @@ std::string EditorWindow::documentStatus(const Document& document) {
     return document.modified() ? std::format("{}, not saved", name) : std::format("{} saved", name);
 }
 
+void EditorWindow::addOverlay(std::function<void(EditorContext&)> draw) {
+    m_overlays.push_back(std::move(draw));
+}
+
 void EditorWindow::draw(Document& document, engine::App* app) {
     ImGuiStyle& style = ImGui::GetStyle();
     if (!m_themeApplied) {
@@ -132,6 +136,9 @@ void EditorWindow::draw(Document& document, engine::App* app) {
             panel->draw(context);
         }
         ImGui::End();
+    }
+    for (const std::function<void(EditorContext&)>& overlay : m_overlays) {
+        overlay(context);
     }
     m_actions.runShortcuts();
     // A drag of a value or in the viewport is one edit until the user lets go.

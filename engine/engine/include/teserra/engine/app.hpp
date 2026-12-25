@@ -413,6 +413,10 @@ struct AppCallbacks {
     /// Not called while the window has no image (minimized). Without it, the App renders the active scene
     /// (what its Extract phase put in its scene::RenderExtraction), or clears the image to black without one.
     std::function<void(App& app, rhi::CommandList& commands)> render{};
+    /// Called when the window is asked to close (its close button, Alt+F4), after onEvent(). Returning false
+    /// keeps the App running, so a program can ask about unsaved work first and call App::quit() itself.
+    /// Without it, a close request quits.
+    std::function<bool(App& app)> onCloseRequest{};
 };
 
 /// Owns the platform, the window and the per-frame services, and runs the main loop. Not a singleton:
@@ -473,7 +477,8 @@ public:
     }
 
     /// Ends run() after the current frame, which returns `exitCode`; the last call wins. A close
-    /// request or reaching maxFrames calls quit(0) unless the game already quit.
+    /// request (unless AppCallbacks::onCloseRequest returns false) or reaching maxFrames calls quit(0) unless
+    /// the game already quit.
     void quit(int exitCode = 0) noexcept;
     /// Whether quit() was called or the window was asked to close.
     [[nodiscard]] bool isQuitting() const noexcept { return m_quitting; }

@@ -5,6 +5,7 @@ teserra_add_test(editor
         history_test.cpp
         inspector_test.cpp
         outliner_test.cpp
+        scene_files_test.cpp
         view_tools_test.cpp
         window_test.cpp
     DEPENDS editor

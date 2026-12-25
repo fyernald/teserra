@@ -19,6 +19,7 @@
 #include <teserra/editor/theme.hpp>
 
 #include <cstddef>
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -56,6 +57,9 @@ public:
 
     /// Adds `panel`, whose title must be new (asserted). The Window menu lists it.
     void addPanel(std::unique_ptr<Panel> panel);
+    /// Adds something drawn over the whole window after the panels every frame, such as the questions and
+    /// dialogs of FilePrompts. It must outlive the window's frames.
+    void addOverlay(std::function<void(EditorContext&)> draw);
     /// The panel titled `title`, or nullptr.
     [[nodiscard]] Panel* findPanel(std::string_view title) noexcept;
     /// Every panel, in the order they were added.
@@ -111,6 +115,7 @@ private:
     std::vector<Menu> m_menus;
     std::vector<Toolbar> m_toolbars;
     std::vector<std::unique_ptr<Panel>> m_panels;
+    std::vector<std::function<void(EditorContext&)>> m_overlays;
 };
 
 /// Adds the actions every editor has to `window`, and puts them in its menus and its main toolbar: undo and

@@ -4,14 +4,24 @@
 
 #include <teserra/editor/document.hpp>
 #include <teserra/editor/editor_window.hpp>
+#include <teserra/editor/file_prompts.hpp>
+#include <teserra/editor/scene_files.hpp>
 #include <teserra/engine/app.hpp>
+#include <teserra/platform/file_system.hpp>
 #include <teserra/platform/key.hpp>
+#include <teserra/platform/platform.hpp>
 
 #include <imgui.h>
 
+#include <filesystem>
+#include <span>
+#include <string>
+#include <string_view>
+#include <system_error>
+
 using namespace teserra;
 
-int main(int argc, char** argv) {
+int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
     engine::AppConfig config{
         .title = "Teserra Editor",
         .windowSize = {1600, 900},
@@ -29,13 +39,40 @@ int main(int argc, char** argv) {
     edited.time().setTimeScale(0.0F);
     editor::Document document(edited, app.sceneSchema(), {.assets = &app.assets()});
 
+    // A scene without a file is autosaved with the editor's settings; one with a file, next to it.
+    platform::FileSystem& fileSystem = app.platform().fileSystem();
+    const Result<std::string> userData = fileSystem.userDataDirectory("Teserra Editor");
+    editor::SceneFiles files(
+        document, fileSystem,
+        {.untitledPath = userData ? *userData + "/untitled.tscene.autosave" : std::string{}});
+    std::error_code noDirectory;
+    const std::u8string here = std::filesystem::current_path(noDirectory).generic_u8string();
+    editor::FilePrompts prompts(files, std::string(here.begin(), here.end()));
+
     editor::EditorWindow window;
     editor::addStandardActions(window, document);
+    editor::addFileActions(window, prompts);
     editor::addStandardPanels(window);
+    window.addOverlay([&prompts](editor::EditorContext& context) { prompts.draw(context); });
+    // `teserra_editor_app level.tscene` opens the scene, beside the engine's flags; otherwise the work of a
+    // scene that never had a file is offered back if the editor stopped before it was saved.
+    std::string_view opened;
+    for (const std::string_view argument : std::span(argv, static_cast<usize>(argc)).subspan(1)) {
+        if (argument.ends_with(".tscene")) {
+            opened = argument;
+        }
+    }
+    if (!opened.empty()) {
+        prompts.openScene(std::string(opened));
+    } else {
+        prompts.offerUntitledRecovery();
+    }
     ImGui::SetCurrentContext(app.debugUi().context());
     if (const Result<void> prepared = window.prepare(&app.mounts()); !prepared) {
         TESERRA_LOG_WARN(LogCategory::App, "The editor's font is not loaded: {}", prepared.error());
     }
 
-    return app.run(edited, {.update = [&](engine::App& running, f32) { window.draw(document, &running); }});
+    return app.run(edited, {.update = [&](engine::App& running, f32) { window.draw(document, &running); },
+                            .onCloseRequest =
+                                [&prompts](engine::App& running) { return prompts.requestQuit(running); }});
 }

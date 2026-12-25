@@ -55,6 +55,8 @@ void checkSnapshot(std::string_view name, const Image& actual, const Tolerance& 
     }
     const Result<Image> expected = readPng(golden);
     if (!expected) {
+        // The picture goes where a failed comparison puts it, so CI's artifacts hold it for review.
+        static_cast<void>(writePng(goldenDirectory() / "_actual" / fileName(name), actual));
         FAIL("No golden for '" << name << "' (" << std::format("{}", expected.error())
                                << "). Run teserra_snapshot_tests --update-goldens and review the image.");
     }
@@ -76,10 +78,11 @@ void checkSnapshot(std::string_view name, const Image& actual, const Tolerance& 
     CHECK(result.passed);
 }
 
-SnapshotRenderer::SnapshotRenderer() {
+SnapshotRenderer::SnapshotRenderer(UVec2 size)
+    : m_size(size) {
     m_app = std::make_unique<engine::App>(engine::AppConfig{
         .title = "Teserra snapshot tests",
-        .windowSize = kSnapshotSize,
+        .windowSize = m_size,
         .windowVisible = false,
         .backend = backendForTests(),
         .spritePass = {.filter = rhi::Filter::Nearest},
@@ -91,13 +94,13 @@ SnapshotRenderer::SnapshotRenderer() {
     rhi::Device& gpu = m_app->device();
     m_output = {.texture =
                     *gpu.createTexture({.format = rhi::Format::Rgba8Unorm,
-                                        .width = kSnapshotSize.x,
-                                        .height = kSnapshotSize.y,
+                                        .width = m_size.x,
+                                        .height = m_size.y,
                                         .usage = rhi::TextureUsage::RenderTarget | rhi::TextureUsage::CopySrc,
                                         .debugName = "Snapshot"}),
                 .format = rhi::Format::Rgba8Unorm,
-                .size = kSnapshotSize};
-    m_readback = *gpu.createBuffer({.sizeInBytes = u64{kSnapshotSize.x} * kSnapshotSize.y * 4,
+                .size = m_size};
+    m_readback = *gpu.createBuffer({.sizeInBytes = u64{m_size.x} * m_size.y * 4,
                                     .usage = rhi::BufferUsage::CopyDst,
                                     .memory = rhi::MemoryLocation::Readback,
                                     .debugName = "Snapshot readback"});
@@ -116,17 +119,14 @@ Image SnapshotRenderer::render(const std::function<void(rhi::CommandList&)>& rec
     gpu.beginFrame();
     rhi::CommandList& commands = gpu.acquireCommandList();
     record(commands);
-    commands.copyTextureToBuffer({.buffer = m_readback,
-                                  .texture = m_output.texture,
-                                  .width = kSnapshotSize.x,
-                                  .height = kSnapshotSize.y});
+    commands.copyTextureToBuffer(
+        {.buffer = m_readback, .texture = m_output.texture, .width = m_size.x, .height = m_size.y});
     gpu.submit(commands);
     gpu.endFrame();
     gpu.waitIdle();
 
-    Image image{.width = kSnapshotSize.x,
-                .height = kSnapshotSize.y,
-                .rgba = std::vector<u8>(usize{kSnapshotSize.x} * kSnapshotSize.y * 4)};
+    Image image{
+        .width = m_size.x, .height = m_size.y, .rgba = std::vector<u8>(usize{m_size.x} * m_size.y * 4)};
     const std::span<std::byte> bytes = gpu.map(m_readback);
     REQUIRE(bytes.size() >= image.rgba.size());
     std::memcpy(image.rgba.data(), bytes.data(), image.rgba.size());

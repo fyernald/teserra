@@ -489,6 +489,29 @@ TEST_CASE("App: a close request ends the loop after that frame", "[engine][app]"
     CHECK(fixture.app.frameCount() == 2);
 }
 
+TEST_CASE("App: onCloseRequest can keep the App running", "[engine][app]") {
+    HeadlessApp fixture;
+    fixture.headless.queueEvent(1, platform::WindowCloseRequested{});
+    int asked = 0;
+
+    // The first request is turned down, as an editor does to ask about unsaved work, which quits later.
+    const int exitCode = fixture.app.run({.update =
+                                              [](App& app, f32) {
+                                                  if (app.frameCount() == 3) {
+                                                      app.quit(4);
+                                                  }
+                                              },
+                                          .onCloseRequest =
+                                              [&](App&) {
+                                                  ++asked;
+                                                  return false;
+                                              }});
+
+    CHECK(asked == 1);
+    CHECK(exitCode == 4);
+    CHECK(fixture.app.frameCount() == 4);
+}
+
 TEST_CASE("App: quit(exitCode) ends the loop and sets the exit code", "[engine][app]") {
     HeadlessApp fixture;
 
