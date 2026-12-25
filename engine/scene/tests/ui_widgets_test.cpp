@@ -18,6 +18,7 @@
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/ui.hpp>
+#include <teserra/test/allocation_counter.hpp>
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -1859,6 +1860,21 @@ TEST_CASE("UI trees: a click selects one row, Control adds and takes out, Shift 
     fixture.level.world().destroy(fixture.rowOf(1));
     fixture.settle();
     CHECK(fixture.state().selected.empty());
+}
+
+TEST_CASE("UI trees: a steady frame of a tree, and of a scene without one, allocates nothing",
+          "[scene][ui][tree][allocation]") {
+    TreeFixture fixture;
+    fixture.click(fixture.rowOf(2)); // the lists have held the rows once
+    const test::AllocationCounter counter;
+    fixture.level.run(ecs::Phase::PreUpdate);
+    CHECK(counter.count() == 0);
+
+    Scene empty{"empty"};
+    empty.run(ecs::Phase::PreUpdate);
+    const test::AllocationCounter quiet;
+    empty.run(ecs::Phase::PreUpdate);
+    CHECK(quiet.count() == 0);
 }
 
 TEST_CASE("UI trees: a row dropped on another goes before, into or after it by where it lands",

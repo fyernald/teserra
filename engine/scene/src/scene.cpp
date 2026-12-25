@@ -437,6 +437,7 @@ Scene::Scene(std::string name)
         .after(kUiWidgetSystemName);
     ecs::addEvents<UiTreeSelected>(m_world);
     ecs::addEvents<UiTreeDropped>(m_world);
+    m_world.insertResource<UiTreeState>();
     m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiTreeSystemName), uiTreeSystem)
         .writes<UiTree>()
         .writes<UiTreeRow>()
@@ -448,6 +449,7 @@ Scene::Scene(std::string name)
         .writes<UiToggle>()
         .readsResource<UiScreen>()
         .readsResource<UiPointer>()
+        .writesResource<UiTreeState>()
         .readsEvents<UiClicked>()
         .readsEvents<UiDropped>()
         .sendsEvents<UiTreeSelected>()
