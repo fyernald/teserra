@@ -10,6 +10,7 @@
 #include <teserra/engine/app.hpp>
 #include <teserra/renderer/render_pass.hpp>
 #include <teserra/rhi/command_list.hpp>
+#include <teserra/rhi/format.hpp>
 #include <teserra/rhi/handles.hpp>
 
 #include "image_compare.hpp"
@@ -32,12 +33,13 @@ void setUpdateGoldens(bool update) noexcept;
 void checkSnapshot(std::string_view name, const Image& actual, const Tolerance& tolerance = {});
 
 /// A hidden-window App on the GPU backend of the tests (TESERRA_GPU_BACKEND), with nearest sprite
-/// filtering, and an offscreen Rgba8Unorm output of `size` (kSnapshotSize unless a picture needs more room,
-/// as a whole window does) that render() reads back. Skips the test, or fails it when GPU tests are required,
-/// without a driver.
+/// filtering, and an offscreen output of `size` (kSnapshotSize unless a picture needs more room, as a whole
+/// window does) that render() reads back. The output is Rgba8Unorm, the linear values as they are; Rgba8Srgb
+/// encodes them as a window shows them, for a picture to be compared with a design by eye. Skips the test,
+/// or fails it when GPU tests are required, without a driver.
 class SnapshotRenderer {
 public:
-    explicit SnapshotRenderer(UVec2 size = kSnapshotSize);
+    explicit SnapshotRenderer(UVec2 size = kSnapshotSize, rhi::Format format = rhi::Format::Rgba8Unorm);
     ~SnapshotRenderer();
 
     SnapshotRenderer(const SnapshotRenderer&) = delete;

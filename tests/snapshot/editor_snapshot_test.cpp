@@ -43,7 +43,7 @@ constexpr std::string_view kRoom = R"({
 
 TEST_CASE("Snapshot: the editor's window", "[snapshot][gpu][editor]") {
     constexpr UVec2 kSize{1280, 720};
-    SnapshotRenderer snapshot(kSize);
+    SnapshotRenderer snapshot(kSize, rhi::Format::Rgba8Srgb); // the colors as the window shows them
     engine::App& app = snapshot.app();
 
     scene::Scene edited{"Edited"};

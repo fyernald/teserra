@@ -1172,6 +1172,15 @@ void setNumber(ecs::SystemContext& context, ecs::Entity entity, UiNumberField& f
     }
 }
 
+// A number field's text: `value` with `decimals`, without the minus of a value that rounds to zero.
+std::string numberText(f32 value, u32 decimals) {
+    std::string text = std::format("{:.{}f}", value, decimals);
+    if (text.starts_with('-') && text.find_first_not_of("0.", 1) == std::string::npos) {
+        text.erase(0, 1);
+    }
+    return text;
+}
+
 } // namespace
 
 void uiNumberFieldSystem(ecs::SystemContext& context) {
@@ -1211,7 +1220,7 @@ void uiNumberFieldSystem(ecs::SystemContext& context) {
         if (focused && !field.editing && !field.pressed) {
             field.editing = true;
             field.startValue = field.value;
-            input.text = std::format("{:.{}f}", field.value, field.decimals);
+            input.text = numberText(field.value, field.decimals);
             input.anchor = 0;
             input.cursor = input.text.size();
         } else if (field.editing) {
@@ -1229,7 +1238,7 @@ void uiNumberFieldSystem(ecs::SystemContext& context) {
             }
         }
         if (!field.editing) {
-            std::string shown = std::format("{:.{}f}", field.value, field.decimals);
+            std::string shown = numberText(field.value, field.decimals);
             if (input.text != shown) {
                 input.text = std::move(shown);
             }

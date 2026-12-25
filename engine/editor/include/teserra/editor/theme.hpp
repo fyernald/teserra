@@ -130,7 +130,7 @@ struct EditorMetrics {
     /// The height of text.
     f32 fontSize = 14.0F;
     /// The height of an icon.
-    f32 iconSize = 16.0F;
+    f32 iconSize = 18.0F;
     /// The height of the menu bar.
     f32 menuBarHeight = 26.0F;
     /// The height of a toolbar.

@@ -1782,6 +1782,16 @@ TEST_CASE("UI number fields: the text shows the value, and a drag sideways chang
     CHECK(fixture.values == std::vector<f32>{4.5F, 3.0F, 10.0F});
 }
 
+TEST_CASE("UI number fields: a value that rounds to zero shows no minus", "[scene][ui][number_field]") {
+    NumberFixture fixture;
+    fixture.number().value = -0.001F; // a turn of -0.06 degrees, shown with two decimals
+    fixture.frame();
+    CHECK(fixture.input().text == "0.00");
+    fixture.number().value = -0.25F;
+    fixture.frame();
+    CHECK(fixture.input().text == "-0.25");
+}
+
 TEST_CASE("UI number fields: a click types a new number, taken on Enter or when the focus leaves",
           "[scene][ui][number_field]") {
     NumberFixture fixture;

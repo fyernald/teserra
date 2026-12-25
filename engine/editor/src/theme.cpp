@@ -104,15 +104,15 @@ constexpr std::string_view kEditorTheme = R"({
       }
     },
     "dock.area": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] }, "tint": "$panel" },
-    "dock.tabs": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] }, "tint": "$bar" },
+    "dock.tabs": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] }, "tint": "$field" },
     "dock.tab": {
       "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] },
       "states": {
-        "normal": { "tint": "$bar", "text": "$textMuted" },
+        "normal": { "tint": "$field", "text": "$text" },
         "hovered": { "tint": "$frameHovered", "text": "$text" },
         "pressed": { "tint": "$frameActive", "text": "$text" },
         "focused": { "tint": "$frameHovered", "text": "$text" },
-        "disabled": { "tint": "$bar", "text": "$textMuted" },
+        "disabled": { "tint": "$field", "text": "$textMuted" },
         "on": { "tint": "$panel", "replace": true }
       }
     },
@@ -234,10 +234,10 @@ constexpr std::string_view kEditorTheme = R"({
     "editor.check": {
       "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] },
       "states": {
-        "normal": { "tint": "$field" },
-        "hovered": { "tint": "$fieldHovered" },
+        "normal": { "tint": "$frame" },
+        "hovered": { "tint": "$frameHovered" },
         "pressed": { "tint": "$frameActive" },
-        "focused": { "tint": "$fieldHovered" },
+        "focused": { "tint": "$frameHovered" },
         "disabled": { "tint": "$field" },
         "on": { "tint": "$accent", "replace": true }
       }

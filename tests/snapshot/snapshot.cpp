@@ -78,7 +78,7 @@ void checkSnapshot(std::string_view name, const Image& actual, const Tolerance& 
     CHECK(result.passed);
 }
 
-SnapshotRenderer::SnapshotRenderer(UVec2 size)
+SnapshotRenderer::SnapshotRenderer(UVec2 size, rhi::Format format)
     : m_size(size) {
     m_app = std::make_unique<engine::App>(engine::AppConfig{
         .title = "Teserra snapshot tests",
@@ -93,12 +93,12 @@ SnapshotRenderer::SnapshotRenderer(UVec2 size)
     }
     rhi::Device& gpu = m_app->device();
     m_output = {.texture =
-                    *gpu.createTexture({.format = rhi::Format::Rgba8Unorm,
+                    *gpu.createTexture({.format = format,
                                         .width = m_size.x,
                                         .height = m_size.y,
                                         .usage = rhi::TextureUsage::RenderTarget | rhi::TextureUsage::CopySrc,
                                         .debugName = "Snapshot"}),
-                .format = rhi::Format::Rgba8Unorm,
+                .format = format,
                 .size = m_size};
     m_readback = *gpu.createBuffer({.sizeInBytes = u64{m_size.x} * m_size.y * 4,
                                     .usage = rhi::BufferUsage::CopyDst,

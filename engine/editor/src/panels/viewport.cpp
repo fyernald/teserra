@@ -219,6 +219,10 @@ void ViewportPanel::update(EditorContext& context) {
                           .running = false});
         world.get<scene::SpriteRenderer>(m_view).renderTarget = app->gameViewTarget();
     }
+    // The view shows the scene's picture once there is one, and the panel behind it until then, not the
+    // white of its sprite.
+    scene::SpriteRenderer& view = world.get<scene::SpriteRenderer>(m_view);
+    view.visible = !view.renderTarget.isNull();
     handleMouse(context);
     drawOverlay(context, m_drag.active() ? m_drag.handle() : m_hovered);
 }
