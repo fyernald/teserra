@@ -34,7 +34,7 @@ Small, reversible decisions belong in the issue's design note instead. A larger 
 | [0010](0010-stb-image-decoding.md) | stb_image for image decoding | Accepted |
 | [0011](0011-logging-spdlog-facade.md) | Logging through an engine facade over spdlog | Accepted |
 | [0012](0012-testing-framework-catch2.md) | Catch2 v3 as the test and micro-benchmark framework | Accepted |
-| [0013](0013-dear-imgui-debug-ui-and-editor.md) | Dear ImGui for debug UI and the future editor | Accepted |
+| [0013](0013-dear-imgui-debug-ui-and-editor.md) | Dear ImGui for debug UI and the future editor | Replaced by 0051 |
 | [0014](0014-scripting-deferred.md) | Scripting deferred to v3-v4 | Accepted |
 | [0015](0015-windows-first-platform-abstraction.md) | Windows first, behind a platform abstraction layer | Accepted |
 | [0016](0016-error-handling-policy.md) | Error handling: results, assertions, no exceptions in engine code | Accepted |
@@ -71,3 +71,5 @@ Small, reversible decisions belong in the issue's design note instead. A larger 
 | [0049](0049-texture-atlases.md) | Texture atlases packed by the engine when an atlas file loads | Proposed |
 | [0047](0047-2d-light-shadows.md) | 2D light shadows as visibility polygons built on the CPU at extraction | Proposed |
 | [0048](0048-normal-mapped-sprites.md) | Normal-mapped sprites through a normal buffer that the lights read | Proposed |
+| [0050](0050-editor-documents-and-undo.md) | Editor documents, undo by entity snapshots, and editors that games build | Proposed |
+| [0051](0051-editor-on-the-engine-ui.md) | The editor and the debug tools are built with the engine's own UI, and Dear ImGui leaves the engine | Proposed |
