@@ -119,7 +119,9 @@ TEST_CASE("DockLayout: the inspector moves from the right to the left", "[scene]
     CHECK(layout.panels() == Panels{"outliner", "inspector", "viewport", "console"});
     usize splits = 0;
     for (const DockLayout::NodeId id : layout.nodes()) {
-        splits += nodeOf(layout, id).kind == DockLayout::Kind::Split ? 1 : 0;
+        if (nodeOf(layout, id).kind == DockLayout::Kind::Split) {
+            ++splits;
+        }
     }
     CHECK(splits == 3); // four areas, three splits: none left over
 }
