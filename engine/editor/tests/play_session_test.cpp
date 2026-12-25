@@ -76,7 +76,7 @@ struct Game : RoomDocument {
                  [](ecs::SystemContext& context) {
                      ++context.resource<GameState>().frames;
                      const f32 seconds = context.resource<const scene::Time>().deltaSeconds();
-                     for (auto [entity, walk, transform] : context.view<Walk, scene::Transform>()) {
+                     for (auto [entity, walk, transform] : context.view<const Walk, scene::Transform>()) {
                          transform.position.x += walk.speed * seconds;
                      }
                  })
