@@ -22,6 +22,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace teserra::ecs {
@@ -220,6 +221,26 @@ struct UiDockBar {
 struct UiDockChanged {
     /// The dock.
     ecs::Entity dock{};
+};
+
+/// What the dock system keeps from frame to frame, a resource: its lists, so that a steady frame allocates
+/// nothing.
+struct UiDockState {
+    /// A tab dropped on a zone.
+    struct Drop {
+        /// The dock.
+        ecs::Entity dock{};
+        /// The tab's panel.
+        std::string panel;
+        /// The area of the zone.
+        DockLayout::NodeId area = 0;
+        /// The side of the area, or none for its row of tabs.
+        std::optional<DockSide> side;
+    };
+    /// The tabs dropped this frame.
+    std::vector<Drop> drops;
+    /// The tabs clicked this frame, with their docks.
+    std::vector<std::pair<ecs::Entity, std::string>> shown;
 };
 
 /// The bit of UiDraggable::kinds that a dock's tabs carry and its zones accept.

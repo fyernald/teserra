@@ -518,14 +518,13 @@ private:
 } // namespace
 
 void uiDockSystem(ecs::SystemContext& context) {
-    // What the player did since the last frame: tabs dropped and clicked.
-    struct Drop {
-        ecs::Entity dock;
-        std::string panel;
-        DockLayout::NodeId area = 0;
-        std::optional<DockSide> side;
-    };
-    std::vector<Drop> drops;
+    // What the player did since the last frame: tabs dropped and clicked. The lists are kept from frame to
+    // frame, so a steady frame allocates nothing.
+    UiDockState& state = context.resource<UiDockState>();
+    std::vector<UiDockState::Drop>& drops = state.drops;
+    std::vector<std::pair<ecs::Entity, std::string>>& shown = state.shown;
+    drops.clear();
+    shown.clear();
     context.readEvents<UiDropped>([&](const UiDropped& dropped) {
         const UiDockTab* tab = context.tryGet<const UiDockTab>(dropped.entity);
         const UiDockZone* zone = context.tryGet<const UiDockZone>(dropped.target);
@@ -533,7 +532,6 @@ void uiDockSystem(ecs::SystemContext& context) {
             drops.push_back({.dock = tab->dock, .panel = tab->panel, .area = zone->area, .side = zone->side});
         }
     });
-    std::vector<std::pair<ecs::Entity, std::string>> shown;
     context.readEvents<UiClicked>([&](const UiClicked& clicked) {
         if (const UiDockTab* tab = context.tryGet<const UiDockTab>(clicked.entity)) {
             shown.emplace_back(tab->dock, tab->panel);
@@ -552,18 +550,9 @@ void uiDockSystem(ecs::SystemContext& context) {
     const UiDockTab* dragged = drag.source.isNull() ? nullptr : context.tryGet<const UiDockTab>(drag.source);
     auto& changed = context.resource<ecs::Events<UiDockChanged>>();
 
-    std::unordered_map<std::string, std::pair<ecs::Entity, std::string>> panels;
-    std::unordered_map<std::string, ecs::Entity> owners;
-    for (auto [entity, panel] : context.view<const UiDockPanel>()) {
-        panels.insert_or_assign(panel.id, std::pair{entity, panel.title});
-        if (const Parent* parent = context.tryGet<const Parent>(entity)) {
-            owners.insert_or_assign(panel.id, parent->entity);
-        }
-    }
-
     for (auto [entity, dock] : context.view<UiDock>()) {
         bool moved = false;
-        for (const Drop& drop : drops) {
+        for (const UiDockState::Drop& drop : drops) {
             if (drop.dock != entity) {
                 continue;
             }
@@ -596,19 +585,27 @@ void uiDockSystem(ecs::SystemContext& context) {
             changed.send({.dock = entity});
         }
         if (dock.built != dock.revision) {
+            // The panels by id, with their titles and parents, only for a new layout's pieces.
+            std::unordered_map<std::string, std::pair<ecs::Entity, std::string>> panels;
+            std::unordered_map<std::string, ecs::Entity> owners;
+            for (auto [panelEntity, panel] : context.view<const UiDockPanel>()) {
+                panels.insert_or_assign(panel.id, std::pair{panelEntity, panel.title});
+                if (const Parent* parent = context.tryGet<const Parent>(panelEntity)) {
+                    owners.insert_or_assign(panel.id, parent->entity);
+                }
+            }
             DockBuilder(context.commands(), entity, dock, panels).build(owners);
             dock.built = dock.revision;
         }
 
         // Each area shows its shown panel; the zones show while one of this dock's tabs is dragged.
-        for (const auto& [id, panel] : panels) {
-            const std::optional<DockLayout::NodeId> area = dock.layout.areaOf(id);
-            UiRect* rect = context.tryGet<UiRect>(panel.first);
-            if (rect == nullptr || !area) {
+        for (auto [panelEntity, panel, rect] : context.view<const UiDockPanel, UiRect>()) {
+            const std::optional<DockLayout::NodeId> area = dock.layout.areaOf(panel.id);
+            if (!area) {
                 continue; // another dock's panel, or none's
             }
             const DockLayout::Node& holder = *dock.layout.node(*area);
-            rect->visible = holder.panels[holder.active] == id;
+            rect.visible = holder.panels[holder.active] == panel.id;
         }
         for (auto [tab, part, toggle] : context.view<const UiDockTab, UiToggle>()) {
             if (part.dock == entity) {
