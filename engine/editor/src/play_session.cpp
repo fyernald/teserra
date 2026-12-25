@@ -29,7 +29,9 @@ PlaySession::PlaySession(Document& document, std::function<void(scene::Scene&)> 
 }
 
 PlaySession::~PlaySession() {
-    stop();
+    if (m_copy) {
+        m_copy->document.clear(); // stops its sounds
+    }
 }
 
 Result<void> PlaySession::play() {
