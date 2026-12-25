@@ -13,6 +13,7 @@
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/lights.hpp>
+#include <teserra/scene/name.hpp>
 #include <teserra/scene/parallax.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/scene/ui.hpp>
@@ -43,14 +44,14 @@ namespace {
 
 using assets::JsonValue;
 using assets::JsonWriter;
+using detail::EntityIds;
+using detail::IdEntities;
 using detail::idFromText;
 using detail::idToText;
 using detail::randomIds;
 using detail::readNumbers;
 using detail::writeF32;
 using detail::writeNumbers;
-using EntityIds = std::unordered_map<ecs::Entity, u64>;
-using detail::IdEntities;
 
 // ---- fields ----------------------------------------------------------------------------------------------
 
@@ -483,6 +484,7 @@ const SceneSchema::Migration& SceneSchema::migration(i64 from) const noexcept {
 
 SceneSchema SceneSchema::builtIn() {
     SceneSchema schema;
+    schema.add<Name>();
     schema.add<Transform>();
     schema.add<Parent>(&finishParent);
     schema.add<ecs::Disabled>();
@@ -513,9 +515,21 @@ SceneSchema SceneSchema::builtIn() {
 
 // ---- writeScene ------------------------------------------------------------------------------------------
 
-Result<std::string> writeScene(ecs::World& world, const SceneSchema& schema,
-                               const SceneWriteOptions& options) {
-    // The entities that belong in the file.
+namespace detail {
+
+Result<u64> unusedId(const std::function<u64()>& newId, std::unordered_set<u64>& used) {
+    u64 id = 0;
+    for (int attempt = 0; attempt < 64 && (id == 0 || used.contains(id)); ++attempt) {
+        id = newId();
+    }
+    if (id == 0 || used.contains(id)) {
+        return fail(ErrorCode::Internal, Module::Scene, "Could not find an unused id for an entity");
+    }
+    used.insert(id);
+    return id;
+}
+
+std::vector<ecs::Entity> savedEntities(ecs::World& world, const SceneSchema& schema) {
     std::vector<ecs::Entity> saved;
     world.forEachEntity([&](ecs::Entity entity) {
         if (world.has<PrefabPart>(entity)) {
@@ -528,7 +542,11 @@ Result<std::string> writeScene(ecs::World& world, const SceneSchema& schema,
             saved.push_back(entity);
         }
     });
+    return saved;
+}
 
+Result<EntityIds> giveStableIds(ecs::World& world, std::span<const ecs::Entity> saved,
+                                const SceneWriteOptions& options) {
     // Every one has an id of its own; those that have none, or the one of another, get a new one.
     const std::function<u64()> newId = options.newId ? options.newId : randomIds();
     std::unordered_set<u64> used;
@@ -540,33 +558,36 @@ Result<std::string> writeScene(ecs::World& world, const SceneSchema& schema,
         }
     }
     for (const ecs::Entity entity : needId) {
-        u64 id = 0;
-        for (int attempt = 0; attempt < 64 && (id == 0 || used.contains(id)); ++attempt) {
-            id = newId();
+        const Result<u64> id = unusedId(newId, used);
+        if (!id) {
+            return Unexpected(id.error());
         }
-        if (id == 0 || used.contains(id)) {
-            return fail(ErrorCode::Internal, Module::Scene, "Could not find an unused id for an entity");
-        }
-        used.insert(id);
         if (StableId* existing = world.tryGet<StableId>(entity)) {
-            existing->value = id;
+            existing->value = *id;
         } else {
-            world.add<StableId>(entity, StableId{.value = id});
+            world.add<StableId>(entity, StableId{.value = *id});
         }
     }
-
     EntityIds ids;
-    std::vector<std::pair<u64, ecs::Entity>> ordered;
     for (const ecs::Entity entity : saved) {
-        const u64 id = world.get<StableId>(entity).value;
-        ids.emplace(entity, id);
-        ordered.emplace_back(id, entity);
+        ids.emplace(entity, world.get<StableId>(entity).value);
+    }
+    return ids;
+}
+
+std::string writeDocument(ecs::World& world, const SceneSchema& schema, const EntityIds& ids,
+                          std::span<const ecs::Entity> written, const assets::AssetRegistry* registry,
+                          bool warnDangling) {
+    std::vector<std::pair<u64, ecs::Entity>> ordered;
+    ordered.reserve(written.size());
+    for (const ecs::Entity entity : written) {
+        ordered.emplace_back(ids.at(entity), entity);
     }
     std::ranges::sort(ordered, {}, &std::pair<u64, ecs::Entity>::first);
 
     JsonWriter json(2);
     WriteContext context{.ids = ids};
-    const SceneWriteContext codecContext(ids, options.assets);
+    const SceneWriteContext codecContext(ids, registry);
     json.beginObject();
     json.key("version").integer(kSceneFileVersion);
     json.key("entities").beginArray(JsonWriter::Layout::Expanded);
@@ -638,12 +659,24 @@ Result<std::string> writeScene(ecs::World& world, const SceneSchema& schema,
     }
     json.endArray();
     json.endObject();
-    if (context.dangling > 0) {
+    if (warnDangling && context.dangling > 0) {
         TESERRA_LOG_WARN(LogCategory::Scene,
                          "{} references to entities that are not in the scene were written as null",
                          context.dangling);
     }
     return json.text() + "\n";
+}
+
+} // namespace detail
+
+Result<std::string> writeScene(ecs::World& world, const SceneSchema& schema,
+                               const SceneWriteOptions& options) {
+    const std::vector<ecs::Entity> saved = detail::savedEntities(world, schema);
+    const Result<EntityIds> ids = detail::giveStableIds(world, saved, options);
+    if (!ids) {
+        return Unexpected(ids.error());
+    }
+    return detail::writeDocument(world, schema, *ids, saved, options.assets);
 }
 
 // ---- reading: what scene files and prefabs share
@@ -828,6 +861,34 @@ void loadEntry(const LoadEnv& env, Finishing& finishing, ecs::Entity entity, con
     }
 }
 
+Result<PlannedScene> planScene(std::string_view json, const SceneSchema& schema, std::string_view what) {
+    Result<ParsedScene> parsed = parseSceneDocument(json, schema, what);
+    if (!parsed) {
+        return Unexpected(parsed.error());
+    }
+    Result<std::vector<EntryPlan>> plans = planEntries(parsed->root()["entities"], what);
+    if (!plans) {
+        return Unexpected(plans.error());
+    }
+    return PlannedScene{.parsed = std::move(*parsed), .plans = std::move(*plans)};
+}
+
+void loadPlans(ecs::World& world, const SceneSchema& schema, const SceneReadOptions& options,
+               std::span<const EntryPlan> plans, const IdEntities& entities, SceneLoad& load) {
+    LoadStats stats;
+    const LoadEnv env{
+        .world = world, .schema = schema, .options = options, .entities = entities, .stats = stats};
+    Finishing finishing;
+    for (usize index = 0; index < plans.size(); ++index) {
+        loadEntry(env, finishing, load.entities[index], plans[index].entry, idToText(plans[index].id));
+    }
+    for (const auto& [entry, entity] : finishing) {
+        entry->finish(world, entity);
+    }
+    load.unknownComponents = stats.unknownComponents;
+    load.skippedMembers = stats.skippedMembers;
+}
+
 } // namespace detail
 
 // ---- readScene -------------------------------------------------------------------------------------------
@@ -836,20 +897,15 @@ Result<SceneLoad> readScene(ecs::World& world, const SceneSchema& schema, std::s
                             const SceneReadOptions& options) {
     // The document, migrated to the version this engine writes, and everything that can make it unusable
     // checked before anything is made.
-    Result<detail::ParsedScene> parsed = detail::parseSceneDocument(json, schema, "scene file");
-    if (!parsed) {
-        return Unexpected(parsed.error());
-    }
-    const Result<std::vector<detail::EntryPlan>> planned =
-        detail::planEntries(parsed->root()["entities"], "scene file");
+    const Result<detail::PlannedScene> planned = detail::planScene(json, schema, "scene file");
     if (!planned) {
         return Unexpected(planned.error());
     }
-    const std::vector<detail::EntryPlan>& plans = *planned;
+    const std::vector<detail::EntryPlan>& plans = planned->plans;
 
     // The entities first, so that a reference can point to one that comes later in the file.
     SceneLoad load;
-    load.fileVersion = parsed->fileVersion;
+    load.fileVersion = planned->parsed.fileVersion;
     detail::IdEntities entities;
     load.entities.reserve(plans.size());
     for (const detail::EntryPlan& plan : plans) {
@@ -859,28 +915,14 @@ Result<SceneLoad> readScene(ecs::World& world, const SceneSchema& schema, std::s
         load.entities.push_back(entity);
     }
 
-    detail::LoadStats stats;
-    const detail::LoadEnv env{
-        .world = world, .schema = schema, .options = options, .entities = entities, .stats = stats};
-    detail::Finishing finishing;
-    for (usize index = 0; index < plans.size(); ++index) {
-        detail::loadEntry(env, finishing, load.entities[index], plans[index].entry,
-                          idToText(plans[index].id));
-    }
-    for (const auto& [entry, entity] : finishing) {
-        entry->finish(world, entity);
-    }
-    load.unknownComponents = stats.unknownComponents;
-    load.skippedMembers = stats.skippedMembers;
+    detail::loadPlans(world, schema, options, plans, entities, load);
     return load;
 }
 
 // ---- reloadScene -----------------------------------------------------------------------------------------
 
-namespace {
+namespace detail {
 
-// Takes the file's part off `entity`: its instance parts, its place in the hierarchy and its components of
-// the schema. What a game added that the schema does not know stays.
 void clearSceneEntity(ecs::World& world, const SceneSchema& schema, ecs::Entity entity) {
     if (world.has<PrefabInstance>(entity)) {
         destroyPrefabParts(world, entity);
@@ -899,7 +941,6 @@ void clearSceneEntity(ecs::World& world, const SceneSchema& schema, ecs::Entity 
     }
 }
 
-// Destroys an entity of an old file, with its instance parts, and sets its children free.
 void destroySceneEntity(ecs::World& world, ecs::Entity entity) {
     if (world.has<PrefabInstance>(entity)) {
         destroyPrefabParts(world, entity);
@@ -918,20 +959,15 @@ void destroySceneEntity(ecs::World& world, ecs::Entity entity) {
     world.destroy(entity);
 }
 
-} // namespace
+} // namespace detail
 
 Result<SceneLoad> reloadScene(ecs::World& world, const SceneSchema& schema, std::string_view json,
                               const SceneLoad& previous, const SceneReadOptions& options) {
-    Result<detail::ParsedScene> parsed = detail::parseSceneDocument(json, schema, "scene file");
-    if (!parsed) {
-        return Unexpected(parsed.error());
-    }
-    const Result<std::vector<detail::EntryPlan>> planned =
-        detail::planEntries(parsed->root()["entities"], "scene file");
+    const Result<detail::PlannedScene> planned = detail::planScene(json, schema, "scene file");
     if (!planned) {
         return Unexpected(planned.error());
     }
-    const std::vector<detail::EntryPlan>& plans = *planned;
+    const std::vector<detail::EntryPlan>& plans = planned->plans;
 
     // The entities of the old file by their id, then the ones the new file keeps and the ones it makes.
     std::unordered_map<u64, ecs::Entity> old;
@@ -941,7 +977,7 @@ Result<SceneLoad> reloadScene(ecs::World& world, const SceneSchema& schema, std:
         }
     }
     SceneLoad load;
-    load.fileVersion = parsed->fileVersion;
+    load.fileVersion = planned->parsed.fileVersion;
     detail::IdEntities entities;
     load.entities.reserve(plans.size());
     for (const detail::EntryPlan& plan : plans) {
@@ -949,7 +985,7 @@ Result<SceneLoad> reloadScene(ecs::World& world, const SceneSchema& schema, std:
         if (const auto found = old.find(plan.id); found != old.end()) {
             entity = found->second;
             old.erase(found);
-            clearSceneEntity(world, schema, entity);
+            detail::clearSceneEntity(world, schema, entity);
         } else {
             entity = world.create();
             world.add<StableId>(entity, StableId{.value = plan.id});
@@ -958,22 +994,10 @@ Result<SceneLoad> reloadScene(ecs::World& world, const SceneSchema& schema, std:
         load.entities.push_back(entity);
     }
     for (const auto& [id, entity] : old) {
-        destroySceneEntity(world, entity); // the file no longer has it
+        detail::destroySceneEntity(world, entity); // the file no longer has it
     }
 
-    detail::LoadStats stats;
-    const detail::LoadEnv env{
-        .world = world, .schema = schema, .options = options, .entities = entities, .stats = stats};
-    detail::Finishing finishing;
-    for (usize index = 0; index < plans.size(); ++index) {
-        detail::loadEntry(env, finishing, load.entities[index], plans[index].entry,
-                          idToText(plans[index].id));
-    }
-    for (const auto& [entry, entity] : finishing) {
-        entry->finish(world, entity);
-    }
-    load.unknownComponents = stats.unknownComponents;
-    load.skippedMembers = stats.skippedMembers;
+    detail::loadPlans(world, schema, options, plans, entities, load);
     return load;
 }
 

@@ -6,6 +6,7 @@ All notable user-visible changes to Teserra are documented here. The format foll
 
 ### Added
 
+- Names and some entities of a scene (#1019, part of the editor #129, [ecs.md](docs/architecture/ecs.md#some-entities-of-a-scene)): a `Name` component that scene files save; `writeEntities()` writes some entities as a scene file with references to the others by id, `updateEntities()` reads that text back onto the same entities (an entity that is gone is made again with its id), `copyEntities()` makes copies with ids of their own, and `destroyTree()` destroys an entity with everything below it at once.
 - `examples/physics_playground` (#982, part of #128): crates, a wrecking ball on a rope, a car on springs, a gate that counts and dragging with the mouse; and a first level step by step in [physics.md](docs/architecture/physics.md#a-first-level).
 - Physics debug drawing and a **Physics** window (#981, part of #128, [physics.md](docs/architecture/physics.md#seeing-it)): the `PhysicsDebug` resource draws the solver's shapes by state, contacts, joints and centers of mass, and the window has the counts, the time of the step and the switches. `physics::World2D::debugLines()`; `WorldStats` has `joints` and `stepMilliseconds`.
 - Characters among bodies (#980, part of #128, [physics.md](docs/architecture/physics.md#characters)): a `CharacterController2D` walks slopes and steps, jumps, rides moving platforms, goes up through one-way ground and pushes crates, with the game setting its velocity. `physics::moveCharacter()` does the same for a `physics::World2D`.
