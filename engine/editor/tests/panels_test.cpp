@@ -9,6 +9,7 @@
 #include <teserra/editor/panels/game.hpp>
 #include <teserra/editor/panels/viewport.hpp>
 #include <teserra/renderer/debug_draw.hpp>
+#include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/scene/ui_dock.hpp>
 
@@ -292,4 +293,26 @@ TEST_CASE("GamePanel: a tab beside the viewport; one of the two views draws the 
     frames.settle();
     CHECK(game->drawsScene());
     CHECK(frames.shows(viewport.elsewhereText()));
+}
+
+TEST_CASE("ViewportPanel: the corner of the view shows what the scene's last frame drew, while Stats is on",
+          "[editor][viewport][window]") {
+    RoomWindow fixture;
+    WindowFrames& frames = fixture.frames;
+    ViewportPanel& viewport = *fixture.viewport;
+    const ecs::Entity stats = viewport.statsText();
+    frames.settle();
+    CHECK(frames.shows(stats));
+    CHECK(frames.textOf(stats) == "Sprites 0\nLights 0"); // no App here, so no frame rate
+
+    // The packet the App extracted last from the scene.
+    renderer::FramePacket& packet = fixture.room.document.world().resource<scene::RenderExtraction>().packet;
+    packet.sprites.resize(3);
+    packet.lights.resize(1);
+    frames.frame();
+    CHECK(frames.textOf(stats) == "Sprites 3\nLights 1");
+
+    viewport.showStats() = false;
+    frames.settle();
+    CHECK_FALSE(frames.shows(stats));
 }

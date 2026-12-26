@@ -147,6 +147,8 @@ inline constexpr std::string_view kAxisW = "editor.axis.w";
             return kAxisW;
     }
 }
+/// The box of the numbers of the last frame over the viewport's picture.
+inline constexpr std::string_view kStats = "editor.stats";
 /// A color field's patch of its color: the field sets the tint, the theme only the shape.
 inline constexpr std::string_view kSwatch = "editor.swatch";
 /// A row of the outliner or of a list, on while it is selected.

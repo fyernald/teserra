@@ -57,6 +57,10 @@ public:
     [[nodiscard]] ViewCamera& camera() noexcept { return m_camera; }
     /// Whether the grid is drawn.
     [[nodiscard]] bool& showGrid() noexcept { return m_showGrid; }
+    /// Whether the corner of the view shows what the last frame drew: the frame rate, sprites and lights.
+    [[nodiscard]] bool& showStats() noexcept { return m_showStats; }
+    /// The text of those numbers in the corner of the view.
+    [[nodiscard]] ecs::Entity statsText() const noexcept { return m_statsText; }
     /// The tool that drags in the view.
     [[nodiscard]] ViewTool tool() const noexcept { return m_tool; }
     /// Changes the tool; a drag underway goes on with the old one.
@@ -81,6 +85,8 @@ private:
     void updateBar(EditorContext& context);
     // The bar and the frame that say the game plays, while it does.
     void showPlaying(EditorContext& context);
+    // Shows the numbers of the last frame in the corner of the view, while they are on.
+    void showStats(EditorContext& context);
     // The mouse in the view: the wheel zooms, the middle or right button drags the view, the left one selects
     // and drags the tool's handles.
     void handleMouse(EditorContext& context);
@@ -89,6 +95,7 @@ private:
 
     ViewCamera m_camera{};
     bool m_showGrid = true;
+    bool m_showStats = true;
     ViewTool m_tool = ViewTool::Move;
     Snapping m_snapping{};
     HandleSizes m_handles{};
@@ -104,6 +111,9 @@ private:
     ecs::Entity m_angle{};
     ecs::Entity m_scale{};
     ecs::Entity m_grid{};
+    ecs::Entity m_statsCheck{};
+    ecs::Entity m_stats{};
+    ecs::Entity m_statsText{};
     ecs::Entity m_zoom{};
     ecs::Entity m_where{};
     ecs::Entity m_elsewhere{}; // the words over the view while another view draws the scene

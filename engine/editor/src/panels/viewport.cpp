@@ -9,6 +9,7 @@
 #include <teserra/platform/input.hpp>
 #include <teserra/renderer/debug_draw.hpp>
 #include <teserra/scene/render_components.hpp>
+#include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/transform.hpp>
@@ -123,6 +124,17 @@ void ViewportPanel::build(EditorContext& context, ecs::Entity root) {
     // The scene's picture: the App's game view texture, which the mouse works on.
     m_view = ui.box(root, Vec2{0.0F}, styles::kView, 1.0F);
     m_elsewhere = buildElsewhere(ui, m_view, "The scene shows in another view. Point here to show it.");
+    // In the top right corner of the view, what the last frame drew.
+    m_stats = ui.box(m_view, Vec2{0.0F}, styles::kStats);
+    ui.scene().world().get<scene::UiRect>(m_stats) =
+        scene::UiRect::anchored({1.0F, 1.0F}, {-8.0F, -8.0F}, {132.0F, 4.0F * metrics.rowHeight * 0.8F});
+    m_statsText = ui.text(m_stats, std::string(), styles::kTextMuted);
+    scene::UiRect& statsText = ui.scene().world().get<scene::UiRect>(m_statsText);
+    statsText = scene::UiRect::filled(6.0F);
+    scene::Text& lines = ui.scene().world().get<scene::Text>(m_statsText);
+    lines.align = scene::TextAlign::Right;
+    lines.pivot = Vec2{1.0F, 0.5F};
+    lines.size = metrics.fontSize * 0.85F;
     m_playingFrame = ui.rect(m_view, scene::UiRect::filled(), styles::kPlayingFrame);
     ui.scene().world().get<scene::UiRect>(m_playingFrame).visible = false;
     ui.scene().world().get<scene::UiRect>(m_view).blocksInput = true;
@@ -172,6 +184,7 @@ void ViewportPanel::buildBar(EditorContext& context, ecs::Entity root) {
     window.world().get<scene::UiNumberField>(m_angle).max = 180.0F;
     window.world().get<scene::UiNumberField>(m_scale).min = 0.01F;
     m_grid = labeled("Grid", m_showGrid);
+    m_statsCheck = labeled("Stats", m_showStats);
     m_zoom = ui.text(bar, std::string(), styles::kTextMuted);
     window.add<scene::UiLayoutItem>(m_zoom, scene::UiLayoutItem{.grow = 1.0F});
 }
@@ -196,6 +209,8 @@ void ViewportPanel::updateBar(EditorContext& context) {
                                                                  m_snapping.pixels = toggled.on;
                                                              } else if (toggled.entity == m_grid) {
                                                                  m_showGrid = toggled.on;
+                                                             } else if (toggled.entity == m_statsCheck) {
+                                                                 m_showStats = toggled.on;
                                                              }
                                                          });
     world.resource<ecs::Events<scene::UiValueChanged>>().read(m_valueCursor,
@@ -212,6 +227,7 @@ void ViewportPanel::updateBar(EditorContext& context) {
     world.get<scene::UiToggle>(m_snap).on = m_snapping.enabled;
     world.get<scene::UiToggle>(m_pixels).on = m_snapping.pixels;
     world.get<scene::UiToggle>(m_grid).on = m_showGrid;
+    world.get<scene::UiToggle>(m_statsCheck).on = m_showStats;
     for (const ecs::Entity field : {m_pixels, m_step, m_angle, m_scale}) {
         world.get<scene::UiButton>(field).disabled = !m_snapping.enabled;
     }
@@ -251,8 +267,30 @@ void ViewportPanel::update(EditorContext& context) {
         world.get<scene::SpriteRenderer>(m_view).renderTarget = app->gameViewTarget();
     }
     showElsewhere(world, m_view, m_elsewhere, area.shown(), draws);
+    showStats(context);
     handleMouse(context);
     drawOverlay(context, m_drag.active() ? m_drag.handle() : m_hovered);
+}
+
+void ViewportPanel::showStats(EditorContext& context) {
+    ecs::World& world = context.ui.scene().world();
+    world.get<scene::UiRect>(m_stats).visible = m_showStats;
+    if (!m_showStats) {
+        return;
+    }
+    // The packet of the scene's last frame, as the App extracted it, and the App's frame rate.
+    const scene::RenderExtraction* drawn = context.document.world().tryResource<scene::RenderExtraction>();
+    const usize sprites = drawn != nullptr ? drawn->packet.sprites.size() : 0;
+    const usize lights = drawn != nullptr ? drawn->packet.lights.size() : 0;
+    std::string text;
+    if (context.app != nullptr && context.app->isInitialized()) {
+        const f32 fps = context.app->frameTimer().fps();
+        text = std::format("{:.0f} FPS  {:.1f} ms\n", fps, fps > 0.0F ? 1000.0F / fps : 0.0F);
+    }
+    text += std::format("Sprites {}\nLights {}", sprites, lights);
+    if (world.get<scene::Text>(m_statsText).text != text) {
+        context.ui.setText(m_statsText, std::move(text));
+    }
 }
 
 void ViewportPanel::handleMouse(EditorContext& context) {

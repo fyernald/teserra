@@ -144,7 +144,7 @@ The name of the selected entity and each of its components, titled in words (`co
 
 ### Viewport
 
-The scene, drawn by the App into a texture of the panel's size through the editor's own camera (`App::setGameView()`, [renderer.md](renderer.md#render-targets)), with a grid whose step follows the zoom (`gridStep()`) and the axes in their colors. The wheel zooms around the mouse, the middle or right button pans, and a strip under the picture shows the world point under the mouse. `ViewCamera` does the math without any UI. The grid and its axes are lines of the edited scene's `DebugUnderlay`, drawn under its sprites, and the selection and its handles lines of its `DebugDrawList`, over them, so all of them are drawn in the view only.
+The scene, drawn by the App into a texture of the panel's size through the editor's own camera (`App::setGameView()`, [renderer.md](renderer.md#render-targets)), with a grid whose step follows the zoom (`gridStep()`) and the axes in their colors. The wheel zooms around the mouse, the middle or right button pans, and a strip under the picture shows the world point under the mouse. While Stats is ticked in its bar, the top right corner of the picture shows the frame rate and the sprites and lights of the scene's last frame, as the App extracted it. `ViewCamera` does the math without any UI. The grid and its axes are lines of the edited scene's `DebugUnderlay`, drawn under its sprites, and the selection and its handles lines of its `DebugDrawList`, over them, so all of them are drawn in the view only.
 
 The left button selects (`view_tools.hpp`, which needs no UI either):
 
