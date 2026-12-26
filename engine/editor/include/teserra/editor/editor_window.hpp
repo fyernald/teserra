@@ -21,9 +21,11 @@
 #include <teserra/ecs/events.hpp>
 #include <teserra/editor/actions.hpp>
 #include <teserra/editor/panel.hpp>
+#include <teserra/editor/play_session.hpp>
 #include <teserra/editor/theme.hpp>
 #include <teserra/editor/ui_builder.hpp>
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -72,6 +74,9 @@ struct WindowOptions {
     assets::Asset<scene::UiTheme> theme{};
     /// The sizes.
     EditorMetrics metrics{};
+    /// Adds a game's systems, events and resources to each copy of the scene that plays
+    /// (PlaySession); empty plays with the engine's systems only.
+    std::function<void(scene::Scene&)> play{};
 };
 
 /// The window of the editor.
@@ -114,6 +119,17 @@ public:
     void update(Document& document, const platform::Input& input, engine::App* app = nullptr);
     /// Whether build() ran.
     [[nodiscard]] bool isBuilt() const noexcept { return m_window != nullptr; }
+
+    /// The game played in the window: Play, Pause, Step and Stop run it. Null before build().
+    [[nodiscard]] PlaySession* playSession() noexcept { return m_play.get(); }
+    /// Whether a copy of the scene plays or is paused, so the panels show it.
+    [[nodiscard]] bool isPlaying() const noexcept {
+        return m_play != nullptr && m_play->state() != PlayState::Stopped;
+    }
+    /// The document the panels show and the edits change: the copy while the game plays, `edited` otherwise.
+    [[nodiscard]] Document& shownDocument(Document& edited) noexcept {
+        return m_play != nullptr ? m_play->shown() : edited;
+    }
 
     /// Docks every panel where the default layout places it, from the next frame.
     void resetLayout();
@@ -170,6 +186,7 @@ private:
 
     scene::Scene* m_window = nullptr;
     std::unique_ptr<UiBuilder> m_ui;
+    std::unique_ptr<PlaySession> m_play;
     Actions m_actions;
     std::vector<Menu> m_menus;
     std::vector<Toolbar> m_toolbars;

@@ -5,13 +5,16 @@
 #include <teserra/assets/asset_registry.hpp>
 #include <teserra/editor/document.hpp>
 #include <teserra/editor/editor_window.hpp>
+#include <teserra/editor/edits.hpp>
 #include <teserra/editor/file_prompts.hpp>
 #include <teserra/editor/panels/inspector.hpp>
 #include <teserra/editor/panels/outliner.hpp>
 #include <teserra/editor/panels/viewport.hpp>
+#include <teserra/editor/play_session.hpp>
 #include <teserra/editor/scene_files.hpp>
 #include <teserra/editor/theme.hpp>
 #include <teserra/scene/hierarchy.hpp>
+#include <teserra/scene/name.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/ui.hpp>
@@ -163,7 +166,7 @@ TEST_CASE("iconText: every icon is one glyph of the icon font, each its own", "[
     CHECK(iconText(Icon::None).empty());
     CHECK(iconCodepoint(Icon::None) == 0U);
     std::vector<char32_t> seen;
-    for (u32 index = 1; index <= static_cast<u32>(Icon::Check); ++index) {
+    for (u32 index = 1; index <= static_cast<u32>(Icon::Stop); ++index) {
         const auto icon = static_cast<Icon>(index);
         INFO(index);
         const char32_t codepoint = iconCodepoint(icon);
@@ -707,4 +710,62 @@ TEST_CASE("gridStep: one, two or five of a power of ten, lines far enough apart"
     CHECK(gridStep(1000.0F, 1000.0F) == Catch::Approx(20.0F));
     CHECK(gridStep(4.0F, 1000.0F) == Catch::Approx(0.05F));
     CHECK(gridStep(0.0F, 1000.0F) == 1.0F);
+}
+
+TEST_CASE("EditorWindow: Play runs a copy that the panels show and edit, and Stop brings the scene back",
+          "[editor][window][play]") {
+    RoomDocument room;
+    WindowFrames frames;
+    EditorWindow window;
+    addStandardActions(window, room.document);
+    addStandardPanels(window);
+    frames.build(window, room.document);
+    auto* viewport = dynamic_cast<ViewportPanel*>(window.findPanel("Viewport"));
+    auto* outliner = dynamic_cast<OutlinerPanel*>(window.findPanel("Outliner"));
+    REQUIRE(viewport != nullptr);
+    REQUIRE(outliner != nullptr);
+    REQUIRE(window.playSession() != nullptr);
+    const auto nameShown = [&](u64 id) {
+        for (const ecs::Entity child :
+             frames.scene.world().get<scene::Children>(outliner->rowEntity(id)).entities) {
+            if (frames.scene.world().has<scene::Text>(child) && frames.textOf(child) == "Box") {
+                return std::string("Box");
+            }
+        }
+        return std::string("Crate");
+    };
+    CHECK_FALSE(frames.shows(viewport->playingFrame()));
+    CHECK(frames.scene.world().get<scene::UiButton>(window.toolButton("play.stop")).disabled);
+
+    // Play: the copy plays, the frame and the bar say so, and the panels show the copy.
+    frames.click(window.toolButton("play.play"));
+    CHECK(window.isPlaying());
+    CHECK(window.playSession()->running());
+    CHECK(frames.shows(viewport->playingFrame()));
+    REQUIRE(frames.shows(viewport->playingBar()));
+    Document& copy = window.shownDocument(room.document);
+    REQUIRE(&copy != &room.document);
+    REQUIRE(rename(copy, copy.entity(0x14), "Box").has_value());
+    frames.settle();
+    CHECK(nameShown(0x14) == "Box");
+    // The edits go to the copy, with its own history: Undo takes the copy's name back.
+    REQUIRE(window.actions().run("edit.undo"));
+    frames.settle();
+    CHECK(copy.world().get<scene::Name>(copy.entity(0x14)).value == "Crate");
+    REQUIRE(rename(copy, copy.entity(0x14), "Box").has_value());
+
+    // Pause holds it, and the bar says so.
+    frames.click(window.toolButton("play.pause"));
+    CHECK(window.playSession()->state() == PlayState::Paused);
+    CHECK(frames.shows(viewport->playingFrame()));
+
+    // Stop: the scene is what it was, with no history, and the panels show it again.
+    frames.click(window.toolButton("play.stop"));
+    CHECK_FALSE(window.isPlaying());
+    CHECK(&window.shownDocument(room.document) == &room.document);
+    CHECK(room.document.world().get<scene::Name>(room.at(0x14)).value == "Crate");
+    CHECK_FALSE(room.document.canUndo());
+    CHECK(nameShown(0x14) == "Crate");
+    CHECK_FALSE(frames.shows(viewport->playingFrame()));
+    CHECK_FALSE(frames.shows(viewport->playingBar()));
 }

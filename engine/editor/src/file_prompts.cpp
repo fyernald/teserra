@@ -455,12 +455,14 @@ void addFileActions(EditorWindow& window, FilePrompts& prompts) {
                  .label = "New scene",
                  .icon = Icon::NewFile,
                  .shortcut = {.key = platform::Key::N, .ctrl = true},
-                 .run = [&prompts] { prompts.newScene(); }});
+                 .run = [&prompts] { prompts.newScene(); },
+                 .enabled = [&window] { return !window.isPlaying(); }});
     actions.add({.id = "file.open",
                  .label = "Open...",
                  .icon = Icon::Open,
                  .shortcut = {.key = platform::Key::O, .ctrl = true},
-                 .run = [&prompts] { prompts.openScene(); }});
+                 .run = [&prompts] { prompts.openScene(); },
+                 .enabled = [&window] { return !window.isPlaying(); }});
     actions.add({.id = "file.save",
                  .label = "Save",
                  .icon = Icon::Save,

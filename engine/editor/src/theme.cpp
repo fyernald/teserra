@@ -22,14 +22,17 @@ namespace teserra::editor {
 
 namespace {
 
-constexpr usize kIconCount = static_cast<usize>(Icon::Check) + 1U;
+constexpr usize kIconCount = static_cast<usize>(Icon::Stop) + 1U;
 
 // The rounded rectangle: kRoundedSize texels a side, its corners a quarter circle of kRoundedRadius texels,
-// edged over one texel so that it stays smooth when the theme stretches its middle.
+// edged over one texel so that it stays smooth when the theme stretches its middle. Its outline is
+// kFrameWidth texels of it.
 constexpr u32 kRoundedSize = 16U;
 constexpr f32 kRoundedRadius = 5.0F;
+constexpr f32 kFrameWidth = 2.0F;
 
-std::vector<std::byte> roundedTexels() {
+// The texels of the rounded rectangle, or, with an `outline` width, of the band that far inside its edge.
+std::vector<std::byte> roundedTexels(f32 outline = 0.0F) {
     std::vector<std::byte> texels(usize{kRoundedSize} * kRoundedSize * 4U);
     const f32 size = static_cast<f32>(kRoundedSize);
     for (u32 y = 0; y < kRoundedSize; ++y) {
@@ -40,7 +43,8 @@ std::vector<std::byte> roundedTexels() {
             const f32 cx = std::clamp(px, kRoundedRadius, size - kRoundedRadius);
             const f32 cy = std::clamp(py, kRoundedRadius, size - kRoundedRadius);
             const f32 outside = std::hypot(px - cx, py - cy) - kRoundedRadius;
-            const f32 coverage = std::clamp(0.5F - outside, 0.0F, 1.0F);
+            const f32 inside = outline > 0.0F ? std::clamp(0.5F - (outside + outline), 0.0F, 1.0F) : 0.0F;
+            const f32 coverage = std::clamp(0.5F - outside, 0.0F, 1.0F) - inside;
             const usize at = (usize{y} * kRoundedSize + x) * 4U;
             texels[at] = texels[at + 1U] = texels[at + 2U] = std::byte{0xFF};
             texels[at + 3U] = static_cast<std::byte>(std::lround(coverage * 255.0F));
@@ -80,7 +84,8 @@ constexpr std::string_view kEditorTheme = R"({
     "clear": "#00000000",
     "axisX": "#e5483c",
     "axisY": "#52bf59",
-    "axisZ": "#4381e5"
+    "axisZ": "#4381e5",
+    "playing": "#4cb050"
   },
   "styles": {
     "editor": { "text": "$text" },
@@ -90,6 +95,9 @@ constexpr std::string_view kEditorTheme = R"({
     "editor.toolbar": { "tint": "$bar" },
     "editor.panel": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] }, "tint": "$panel" },
     "editor.view": { "tint": "#ffffff" },
+    "editor.playing": { "sprite": { "path": "editor://textures/frame", "slice": [6, 6, 6, 6] }, "tint": "$playing" },
+    "editor.playing.bar": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] }, "tint": "$playing" },
+    "editor.text.playing": { "text": "$window" },
     "editor.popup": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] }, "tint": "$bar" },
     "editor.dialog": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] }, "tint": "$bar" },
     "dock.split": { "sprite": { "path": "engine://textures/white" }, "tint": "$clear" },
@@ -291,6 +299,11 @@ EditorAssets loadEditorAssets(assets::AssetRegistry& registry, rhi::Device& devi
         return renderer::Texture::create(device, UVec2{kRoundedSize}, texels, rhi::Format::Rgba8Srgb,
                                          kRoundedTexturePath);
     });
+    made.frame = registry.load<renderer::Texture>(kFrameTexturePath, [&]() -> Result<renderer::Texture> {
+        const std::vector<std::byte> texels = roundedTexels(kFrameWidth);
+        return renderer::Texture::create(device, UVec2{kRoundedSize}, texels, rhi::Format::Rgba8Srgb,
+                                         kFrameTexturePath);
+    });
     made.font = registry.load<renderer::Font>(kEditorFontPath, [&] {
         return embeddedFont(registry, device, fonts::kRobotoRegularTtf, kEditorFontPath);
     });
@@ -400,6 +413,8 @@ char32_t iconCodepoint(Icon icon) noexcept {
             return U'\xE105';
         case Icon::Check:
             return U'\xE070';
+        case Icon::Stop:
+            return U'\xE16B';
     }
     return 0U;
 }

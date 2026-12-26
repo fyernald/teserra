@@ -47,6 +47,8 @@ inline constexpr std::string_view kEditorFontPath = "editor://fonts/roboto.tfont
 inline constexpr std::string_view kEditorIconFontPath = "editor://fonts/icons.tfont";
 /// Where the editor's rounded rectangle is kept: white, with rounded corners, nine-sliced by the theme.
 inline constexpr std::string_view kRoundedTexturePath = "editor://textures/rounded";
+/// The outline of that rectangle, two texels wide: a frame drawn around something.
+inline constexpr std::string_view kFrameTexturePath = "editor://textures/frame";
 
 /// The fonts and pictures the editor's theme draws with, made on the device.
 struct EditorAssets {
@@ -54,6 +56,8 @@ struct EditorAssets {
     assets::Asset<renderer::Texture> white{};
     /// A white rectangle with rounded corners, at kRoundedTexturePath.
     assets::Asset<renderer::Texture> rounded{};
+    /// Its outline, at kFrameTexturePath.
+    assets::Asset<renderer::Texture> frame{};
     /// The text font, at kEditorFontPath.
     assets::Asset<renderer::Font> font{};
     /// The icon font, at kEditorIconFontPath.
@@ -84,6 +88,12 @@ inline constexpr std::string_view kToolbar = "editor.toolbar";
 inline constexpr std::string_view kToolButton = "editor.tool";
 /// The label of a toolbar button, dimmed with it when it cannot run.
 inline constexpr std::string_view kToolLabel = "editor.label.tool";
+/// The frame around the viewport while the game plays.
+inline constexpr std::string_view kPlayingFrame = "editor.playing";
+/// The bar over the viewport that says the game plays.
+inline constexpr std::string_view kPlayingBar = "editor.playing.bar";
+/// The words on that bar.
+inline constexpr std::string_view kPlayingText = "editor.text.playing";
 /// The status bar along the bottom.
 inline constexpr std::string_view kStatusBar = "editor.bar.status";
 /// The back of a panel.
@@ -193,6 +203,7 @@ enum class Icon : u8 {
     Expanded,
     Layout,
     Check,
+    Stop,
 };
 
 /// The glyph of `icon` in the icon font, as UTF-8; empty for Icon::None.

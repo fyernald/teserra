@@ -25,6 +25,7 @@ class Scene;
 namespace teserra::editor {
 
 class Document;
+class PlaySession;
 class Actions;
 class UiBuilder;
 
@@ -54,6 +55,9 @@ struct EditorContext {
     const platform::Input& input;
     /// The App the editor runs in; nullptr in tests that run the window without one.
     engine::App* app = nullptr;
+    /// The game played in the editor, whose copy `document` is while it plays; nullptr in a window that
+    /// has none.
+    PlaySession* play = nullptr;
 };
 
 /// Something of the window that builds its entities once and updates them every frame: a panel, or what is

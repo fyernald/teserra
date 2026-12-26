@@ -2,6 +2,7 @@
 
 #include <teserra/editor/document.hpp>
 #include <teserra/editor/editor_window.hpp>
+#include <teserra/editor/play_session.hpp>
 #include <teserra/editor/theme.hpp>
 #include <teserra/editor/ui_builder.hpp>
 #include <teserra/engine/app.hpp>
@@ -110,8 +111,17 @@ bool held(const platform::Input& input, platform::Key left, platform::Key right)
 void ViewportPanel::build(EditorContext& context, ecs::Entity root) {
     buildBar(context, root);
     UiBuilder& ui = context.ui;
+    const EditorMetrics& metrics = ui.metrics();
+    // While the game plays: a bar that says so over the view, and a frame around it.
+    m_playingBar = ui.row(root, {0.0F, metrics.rowHeight}, styles::kPlayingBar, 0.0F, 0.0F,
+                          Vec4{metrics.padding, 0.0F, metrics.padding, 0.0F});
+    m_playingText = ui.text(m_playingBar, std::string(), styles::kPlayingText);
+    ui.scene().add<scene::UiLayoutItem>(m_playingText, scene::UiLayoutItem{.grow = 1.0F});
+    ui.scene().world().get<scene::UiRect>(m_playingBar).visible = false;
     // The scene's picture: the App's game view texture, which the mouse works on.
     m_view = ui.box(root, Vec2{0.0F}, styles::kView, 1.0F);
+    m_playingFrame = ui.rect(m_view, scene::UiRect::filled(), styles::kPlayingFrame);
+    ui.scene().world().get<scene::UiRect>(m_playingFrame).visible = false;
     ui.scene().world().get<scene::UiRect>(m_view).blocksInput = true;
     m_where = ui.text(m_view, std::string(), styles::kTextMuted, {200.0F, ui.metrics().rowHeight});
     scene::UiRect& where = ui.scene().world().get<scene::UiRect>(m_where);
@@ -161,6 +171,16 @@ void ViewportPanel::buildBar(EditorContext& context, ecs::Entity root) {
     window.add<scene::UiLayoutItem>(m_zoom, scene::UiLayoutItem{.grow = 1.0F});
 }
 
+void ViewportPanel::showPlaying(EditorContext& context) {
+    const PlayState state = context.play != nullptr ? context.play->state() : PlayState::Stopped;
+    ecs::World& world = context.ui.scene().world();
+    world.get<scene::UiRect>(m_playingBar).visible = state != PlayState::Stopped;
+    world.get<scene::UiRect>(m_playingFrame).visible = state != PlayState::Stopped;
+    context.ui.setText(m_playingText, state == PlayState::Paused
+                                          ? "Paused. Changes are discarded when you stop."
+                                          : "Playing. Changes are discarded when you stop.");
+}
+
 void ViewportPanel::updateBar(EditorContext& context) {
     ecs::World& world = context.ui.scene().world();
     world.resource<ecs::Events<scene::UiToggled>>().read(m_toggleCursor,
@@ -196,6 +216,7 @@ void ViewportPanel::updateBar(EditorContext& context) {
 
 void ViewportPanel::update(EditorContext& context) {
     updateBar(context);
+    showPlaying(context);
     scene::Scene& window = context.ui.scene();
     ecs::World& world = window.world();
     // Where the view is in the window, from the last layout: the App draws the scene there, at its pixels.
@@ -219,12 +240,15 @@ void ViewportPanel::update(EditorContext& context) {
                                  : Vec2{1.0F};
         const Vec2 scaled = m_viewRect.size * density;
         const Vec2 pixels{std::max(1.0F, std::floor(scaled.x)), std::max(1.0F, std::floor(scaled.y))};
+        // The copy of a game that plays runs, with the keys and the mouse, seen through the editor's camera.
+        const bool running = context.play != nullptr && context.play->running();
         app->setGameView({.size = UVec2(pixels),
                           .shownAt = m_viewRect,
-                          .input = false,
+                          .input = running,
                           .camera = m_camera.toolView(),
                           .scene = &context.document.scene(),
-                          .running = false});
+                          .running = running,
+                          .singleStep = context.play != nullptr && context.play->stepping()});
         world.get<scene::SpriteRenderer>(m_view).renderTarget = app->gameViewTarget();
     }
     // The view shows the scene's picture once there is one, and the panel behind it until then, not the

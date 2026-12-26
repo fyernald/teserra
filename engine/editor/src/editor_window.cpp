@@ -1,6 +1,7 @@
 #include <teserra/editor/editor_window.hpp>
 
 #include <teserra/core/assert.hpp>
+#include <teserra/core/log.hpp>
 #include <teserra/editor/document.hpp>
 #include <teserra/editor/edits.hpp>
 #include <teserra/editor/panels/console.hpp>
@@ -180,6 +181,7 @@ void EditorWindow::build(scene::Scene& window, Document& document, const WindowO
     TESERRA_ASSERT(!isBuilt(), "The window is built once");
     m_window = &window;
     m_ui = std::make_unique<UiBuilder>(window, options.white, options.metrics);
+    m_play = std::make_unique<PlaySession>(document, options.play);
     // The App gives every scene its theme each frame; the window keeps its own.
     if (!options.theme.isNull()) {
         m_window->world().resource<scene::UiThemeSettings>() = {.theme = options.theme, .keep = true};
@@ -376,8 +378,15 @@ void EditorWindow::update(Document& document, const platform::Input& input, engi
         m_actions.runShortcuts(input);
     }
 
-    EditorContext context{
-        .document = document, .actions = m_actions, .ui = *m_ui, .input = input, .app = app};
+    // While the game plays, the panels show its copy: the hierarchy and the inspector work on the running
+    // game.
+    m_play->update();
+    EditorContext context{.document = m_play->shown(),
+                          .actions = m_actions,
+                          .ui = *m_ui,
+                          .input = input,
+                          .app = app,
+                          .play = m_play.get()};
     for (const std::unique_ptr<Panel>& panel : m_panels) {
         panel->update(context);
     }
@@ -388,7 +397,7 @@ void EditorWindow::update(Document& document, const platform::Input& input, engi
     refreshStates();
     placeMenus();
     m_ui->setText(m_statusLeft, documentStatus(document));
-    const usize selected = document.selection().size();
+    const usize selected = context.document.selection().size();
     m_ui->setText(m_statusRight, selected == 0   ? std::string()
                                  : selected == 1 ? std::string("1 entity selected")
                                                  : std::format("{} entities selected", selected));
@@ -478,25 +487,27 @@ ecs::Entity EditorWindow::panelRoot(std::string_view title) const noexcept {
 
 void addStandardActions(EditorWindow& window, Document& document) {
     Actions& actions = window.actions();
-    const auto hasSelection = [&document] { return !document.selection().empty(); };
+    // While the game plays, the edits change its copy, with a history of its own that goes with it.
+    const auto shown = [&window, &document]() -> Document& { return window.shownDocument(document); };
+    const auto hasSelection = [shown] { return !shown().selection().empty(); };
     actions.add({.id = "edit.undo",
                  .label = "Undo",
                  .icon = Icon::Undo,
                  .shortcut = {.key = platform::Key::Z, .ctrl = true},
-                 .run = [&document] { static_cast<void>(document.undo()); },
-                 .enabled = [&document] { return document.canUndo(); }});
+                 .run = [shown] { static_cast<void>(shown().undo()); },
+                 .enabled = [shown] { return shown().canUndo(); }});
     actions.add({.id = "edit.redo",
                  .label = "Redo",
                  .icon = Icon::Redo,
                  .shortcut = {.key = platform::Key::Y, .ctrl = true},
-                 .run = [&document] { static_cast<void>(document.redo()); },
-                 .enabled = [&document] { return document.canRedo(); }});
+                 .run = [shown] { static_cast<void>(shown().redo()); },
+                 .enabled = [shown] { return shown().canRedo(); }});
     actions.add({.id = "edit.copy",
                  .label = "Copy",
                  .shortcut = {.key = platform::Key::C, .ctrl = true},
                  .run =
-                     [&document, &window] {
-                         Result<std::string> text = copyEntities(document, document.selectedEntities());
+                     [shown, &window] {
+                         Result<std::string> text = copyEntities(shown(), shown().selectedEntities());
                          if (text) {
                              window.setClipboardText(std::move(*text));
                          }
@@ -505,46 +516,98 @@ void addStandardActions(EditorWindow& window, Document& document) {
     actions.add({.id = "edit.paste",
                  .label = "Paste",
                  .shortcut = {.key = platform::Key::V, .ctrl = true},
-                 .run = [&document, &window] {
+                 .run = [shown, &window] {
                      const std::string text = window.clipboardText();
                      if (!text.empty()) {
-                         static_cast<void>(pasteEntities(document, text));
+                         static_cast<void>(pasteEntities(shown(), text));
                      }
                  }});
     actions.add(
         {.id = "edit.duplicate",
          .label = "Duplicate",
          .shortcut = {.key = platform::Key::D, .ctrl = true},
-         .run = [&document] { static_cast<void>(duplicateEntities(document, document.selectedEntities())); },
+         .run = [shown] { static_cast<void>(duplicateEntities(shown(), shown().selectedEntities())); },
          .enabled = hasSelection});
-    actions.add(
-        {.id = "edit.delete",
-         .label = "Delete",
-         .shortcut = {.key = platform::Key::Delete},
-         .run = [&document] { static_cast<void>(deleteEntities(document, document.selectedEntities())); },
-         .enabled = hasSelection});
+    actions.add({.id = "edit.delete",
+                 .label = "Delete",
+                 .shortcut = {.key = platform::Key::Delete},
+                 .run = [shown] { static_cast<void>(deleteEntities(shown(), shown().selectedEntities())); },
+                 .enabled = hasSelection});
     actions.add({.id = "edit.selectAll",
                  .label = "Select all",
                  .shortcut = {.key = platform::Key::A, .ctrl = true},
-                 .run = [&document] {
+                 .run = [shown] {
                      std::vector<u64> ids;
-                     for (const OutlinerRow& row : outlinerRows(document)) {
+                     for (const OutlinerRow& row : outlinerRows(shown())) {
                          ids.push_back(row.id);
                      }
-                     document.select(std::span<const u64>(ids));
+                     shown().select(std::span<const u64>(ids));
                  }});
     actions.add({.id = "create.entity",
                  .label = "Entity",
                  .icon = Icon::Add,
                  .shortcut = {.key = platform::Key::N, .ctrl = true, .shift = true},
-                 .run = [&document] {
-                     const std::vector<ecs::Entity> selected = document.selectedEntities();
-                     static_cast<void>(createEntity(document, "Entity",
-                                                    selected.size() == 1 ? selected[0] : ecs::Entity{}));
+                 .run = [shown] {
+                     const std::vector<ecs::Entity> selected = shown().selectedEntities();
+                     static_cast<void>(
+                         createEntity(shown(), "Entity", selected.size() == 1 ? selected[0] : ecs::Entity{}));
                  }});
     actions.add({.id = "window.resetLayout", .label = "Reset layout", .icon = Icon::Layout, .run = [&window] {
                      window.resetLayout();
                  }});
+    // The game, played in a copy of the scene that the panels show until it stops.
+    const auto state = [&window] {
+        const PlaySession* play = window.playSession();
+        return play != nullptr ? play->state() : PlayState::Stopped;
+    };
+    actions.add({.id = "play.play",
+                 .label = "Play",
+                 .icon = Icon::Play,
+                 .shortcut = {.key = platform::Key::P, .ctrl = true},
+                 .run =
+                     [&window] {
+                         if (PlaySession* play = window.playSession()) {
+                             if (const Result<void> played = play->play(); !played) {
+                                 TESERRA_LOG_ERROR(LogCategory::App,
+                                                   "The editor could not play the scene: {}", played.error());
+                             }
+                         }
+                     },
+                 .enabled = [state] { return state() != PlayState::Playing; },
+                 .checked = [state] { return state() == PlayState::Playing; }});
+    actions.add({.id = "play.pause",
+                 .label = "Pause",
+                 .icon = Icon::Pause,
+                 .shortcut = {.key = platform::Key::P, .ctrl = true, .shift = true},
+                 .run =
+                     [&window] {
+                         if (PlaySession* play = window.playSession()) {
+                             play->pause();
+                         }
+                     },
+                 .enabled = [state] { return state() == PlayState::Playing; },
+                 .checked = [state] { return state() == PlayState::Paused; }});
+    actions.add({.id = "play.step",
+                 .label = "Step one frame",
+                 .icon = Icon::Step,
+                 .shortcut = {.key = platform::Key::P, .ctrl = true, .alt = true},
+                 .run =
+                     [&window] {
+                         if (PlaySession* play = window.playSession()) {
+                             play->step();
+                         }
+                     },
+                 .enabled = [state] { return state() != PlayState::Stopped; }});
+    actions.add({.id = "play.stop",
+                 .label = "Stop",
+                 .icon = Icon::Stop,
+                 .run =
+                     [&window] {
+                         if (PlaySession* play = window.playSession()) {
+                             play->stop();
+                         }
+                     },
+                 .enabled = [state] { return state() != PlayState::Stopped; }});
     // The kind of scene the views edit: 2D, until there is a 3D editor.
     actions.add({.id = "view.2d", .label = "2D", .run = [] {}, .checked = [] { return true; }});
     actions.add({.id = "view.3d",
@@ -559,7 +622,9 @@ void addStandardActions(EditorWindow& window, Document& document) {
                                "edit.delete", "", "edit.selectAll"}});
     menus.push_back({.title = "Create", .items = {"create.entity"}});
     // The two rows of the design: the commands as icons, then the kind of scene and what to make in it.
-    window.toolbars().push_back({.id = "main", .items = {"edit.undo", "edit.redo"}});
+    window.toolbars().push_back(
+        {.id = "main",
+         .items = {"edit.undo", "edit.redo", "|", "play.play", "play.pause", "play.step", "play.stop"}});
     window.toolbars().push_back(
         {.id = "mode",
          .items = {"view.2d", "view.3d", "", "create.entity", "|", "window.resetLayout"},

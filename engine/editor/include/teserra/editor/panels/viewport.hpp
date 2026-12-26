@@ -65,12 +65,18 @@ public:
     [[nodiscard]] Snapping& snapping() noexcept { return m_snapping; }
     /// The rect that shows the scene: the picture of the App's game view, and what the mouse uses.
     [[nodiscard]] ecs::Entity view() const noexcept { return m_view; }
+    /// The frame around the view while the game plays or is paused; hidden otherwise.
+    [[nodiscard]] ecs::Entity playingFrame() const noexcept { return m_playingFrame; }
+    /// The bar over the view that says the game plays or is paused, and that changes go when it stops.
+    [[nodiscard]] ecs::Entity playingBar() const noexcept { return m_playingBar; }
     /// Where the view is in the window last frame, in window coordinates (those of the mouse).
     [[nodiscard]] Rect viewRect() const noexcept { return m_viewRect; }
 
 private:
     void buildBar(EditorContext& context, ecs::Entity root);
     void updateBar(EditorContext& context);
+    // The bar and the frame that say the game plays, while it does.
+    void showPlaying(EditorContext& context);
     // The mouse in the view: the wheel zooms, the middle or right button drags the view, the left one selects
     // and drags the tool's handles.
     void handleMouse(EditorContext& context);
@@ -84,6 +90,9 @@ private:
     HandleSizes m_handles{};
     TransformDrag m_drag;
     ecs::Entity m_view{};
+    ecs::Entity m_playingBar{}; // over the view while the game plays, with its words
+    ecs::Entity m_playingText{};
+    ecs::Entity m_playingFrame{}; // around the view while the game plays
     ecs::Entity m_snap{};
     ecs::Entity m_pixels{};
     ecs::Entity m_step{};
