@@ -693,6 +693,29 @@ Scene::Scene(std::string name)
         .readsResource<AccessibilitySettings>()
         .before(kUiTextFitSystemName) // a style's text size changes what a text fits
         .before(kUiLayoutSystemName);
+    // Then what Update changed in the widgets, so it shows in this frame: the rows of a tree, the number of a
+    // field, the tint of a toggle set by the game.
+    m_schedule.add(ecs::Phase::PostUpdate, std::string(kUiWidgetLateSystemName), uiWidgetLateSystem)
+        .reads<UiTree>()
+        .writes<UiTreeRow>()
+        .reads<UiTreeArrow>()
+        .reads<Children>()
+        .reads<Parent>()
+        .writes<UiRect>()
+        .writes<UiContainer>()
+        .writes<UiToggle>()
+        .reads<UiToggleMark>()
+        .reads<UiButton>()
+        .reads<UiNumberField>()
+        .writes<UiTextInput>()
+        .reads<UiTextStates>()
+        .writes<SpriteRenderer>()
+        .writes<Text>()
+        .readsResource<UiFocus>()
+        .writesResource<UiTreeState>()
+        .after(kUiThemeLateSystemName)
+        .before(kUiTextFitSystemName)
+        .before(kUiLayoutSystemName);
     // After the render extraction, which clears the packet and adds the views the models are culled against.
     m_schedule.add(ecs::Phase::Extract, std::string(kSkinningSystemName), skinningSystem)
         .display()

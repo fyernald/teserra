@@ -83,15 +83,27 @@ public:
     }
 
 private:
+    // A row shown, with the parts that change and what they show.
     struct Row {
         u64 id = 0;
-        u64 parent = 0;
         ecs::Entity entity{};
         ecs::Entity arrow{};
+        ecs::Entity icon{};
+        ecs::Entity name{};
+        ecs::Entity kind{};
+        Icon shownIcon = Icon::None;
+        std::string shownName;
+        std::string shownKind;
+        bool shownContext = false;
     };
 
-    // Makes the rows again from the document and the search.
-    void rebuild(EditorContext& context);
+    // Brings the rows in line with the document and the search: a row for each entity listed, kept from one
+    // change to the next, made for a new entity and destroyed for one that went; only what changed is set.
+    void syncRows(EditorContext& context);
+    // A new row for `found`, at the end of the tree.
+    [[nodiscard]] Row makeRow(EditorContext& context, const OutlinerRow& found);
+    // Sets what `row` shows to `found`.
+    void showRow(EditorContext& context, Row& row, const OutlinerRow& found) const;
 
     scene::Scene* m_window = nullptr;
     ecs::Entity m_search{};

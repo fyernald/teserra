@@ -2155,6 +2155,42 @@ TEST_CASE("UI trees: rows are indented by depth, and arrows show on rows with ch
     CHECK(fixture.rectOf(fixture.rowOf(5)).position.y == Approx(300.0F));
 }
 
+TEST_CASE("UI widgets: what a game changes in Update shows in that frame, before the layout",
+          "[scene][ui][tree]") {
+    TreeFixture fixture;
+    ecs::World& world = fixture.level.world();
+    // A row made in Update under a row with no children, the selection set, a toggle turned on and a number
+    // set: one PostUpdate shows them all as the next PreUpdate would.
+    fixture.row(6, 4);
+    fixture.state().selected.assign(1, 6);
+    const ecs::Entity box = fixture.button({600.0F, 600.0F});
+    fixture.level.add<UiToggle>(box, UiToggle{.on = true,
+                                              .onColor = Color{.r = 1.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F},
+                                              .onReplaces = true});
+    fixture.level.add<SpriteRenderer>(box);
+    const ecs::Entity mark = fixture.level.spawn();
+    fixture.level.add<UiRect>(mark, UiRect{.visible = false});
+    fixture.level.add<UiToggleMark>(mark, UiToggleMark{.toggle = box});
+    const ecs::Entity field = fixture.level.spawn();
+    fixture.level.add<UiRect>(field, UiRect::anchored({0.0F, 0.0F}, {600.0F, 500.0F}, {80.0F, 20.0F}));
+    fixture.level.add<UiButton>(field);
+    fixture.level.add<UiTextInput>(field);
+    fixture.level.add<Text>(field);
+    fixture.level.add<UiNumberField>(field, UiNumberField{.value = 2.5F, .decimals = 1});
+    fixture.level.run(ecs::Phase::PostUpdate);
+
+    const ecs::Entity row = fixture.rowOf(6);
+    CHECK(world.get<UiContainer>(row).padding.x == Approx(20.0F));
+    CHECK(world.get<UiToggle>(row).on);
+    CHECK_FALSE(world.get<UiRect>(fixture.arrowOf(6)).visible);
+    CHECK(world.get<UiRect>(fixture.arrowOf(4)).visible); // row 4 has a child now
+    CHECK(world.get<UiResolved>(row).rect.position.y <
+          world.get<UiResolved>(fixture.rowOf(4)).rect.position.y);
+    CHECK(world.get<SpriteRenderer>(box).tint.g == Approx(0.0F));
+    CHECK(world.get<UiRect>(mark).visible);
+    CHECK(world.get<Text>(field).text == "2.5");
+}
+
 TEST_CASE("UI trees: an arrow closes a row, hiding everything under it, and opens it again",
           "[scene][ui][tree]") {
     TreeFixture fixture;

@@ -768,6 +768,8 @@ inline constexpr std::string_view kUiNumberFieldSystemName = "teserra.ui_number_
 inline constexpr std::string_view kUiSplitterSystemName = "teserra.ui_splitters";
 /// The name the tree system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiTreeSystemName = "teserra.ui_trees";
+/// The name the late widget system is registered under, to order a game's systems around it.
+inline constexpr std::string_view kUiWidgetLateSystemName = "teserra.ui_widgets.late";
 /// The name the menu system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiMenuSystemName = "teserra.ui_menus";
 
@@ -808,6 +810,12 @@ void uiSplitterSystem(ecs::SystemContext& context);
 /// Indents, hides, opens and closes the rows of every UiTree, selects them on clicks, and sends UiTreeDropped
 /// for rows dropped. Registered by Scene in PreUpdate, after the drag system.
 void uiTreeSystem(ecs::SystemContext& context);
+/// Shows in the frame what the program changed in Update, which the systems of PreUpdate showed only in the
+/// next one: the indent, the arrows, the hidden rows and the selection of every UiTree, the number of every
+/// UiNumberField and the text of every UiTextInput not being typed in, every UiToggleMark, and the tint of
+/// every button and the color of its labels by its state and toggle. It takes no input. Registered by Scene
+/// in PostUpdate, after the theme's second pass and before the text fit and the layout.
+void uiWidgetLateSystem(ecs::SystemContext& context);
 
 /// Opens and closes every UiMenu on clicks, the mouse and the keys, shows its UiMenuList while it is open,
 /// places a context menu's list, and sends UiMenuChosen. Registered by Scene in PreUpdate, after the widget

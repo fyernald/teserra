@@ -5,14 +5,21 @@
 
 #include <teserra/editor/document.hpp>
 #include <teserra/editor/edits.hpp>
+#include <teserra/editor/panels/inspector.hpp>
+#include <teserra/platform/input.hpp>
 #include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/name.hpp>
+#include <teserra/scene/text.hpp>
 #include <teserra/scene/transform.hpp>
+#include <teserra/scene/ui.hpp>
+#include <teserra/scene/ui_widgets.hpp>
 
 #include "editor_test_scene.hpp"
 #include "window_frames.hpp"
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -190,4 +197,98 @@ TEST_CASE("OutlinerPanel: a right click opens the menu of the row under it, for 
     const u64 created = fixture.room.document.selection().front();
     CHECK(fixture.parentIs(created, 0x11));
     CHECK(frames.shows(fixture.row(created)));
+}
+
+namespace {
+
+// What a row shows that a frame could get wrong: its entity, its indent, its arrow and whether it is
+// selected.
+struct RowLook {
+    ecs::Entity entity{};
+    f32 indent = 0.0F;
+    bool arrow = false;
+    bool selected = false;
+
+    bool operator==(const RowLook&) const = default;
+};
+
+std::vector<RowLook> rowLooks(OutlinerWindow& fixture) {
+    std::vector<RowLook> looks;
+    ecs::World& world = fixture.frames.scene.world();
+    for (const u64 id : {0x10U, 0x11U, 0x12U, 0x13U, 0x14U, 0x15U}) {
+        const ecs::Entity row = fixture.row(id);
+        looks.push_back({.entity = row,
+                         .indent = world.get<scene::UiContainer>(row).padding.x,
+                         .arrow = world.get<scene::UiRect>(fixture.outliner->rowArrow(id)).visible,
+                         .selected = world.get<scene::UiToggle>(row).on});
+    }
+    return looks;
+}
+
+} // namespace
+
+TEST_CASE("OutlinerPanel: a drag of a value changes no row, in any frame of it",
+          "[editor][outliner][window]") {
+    OutlinerWindow fixture;
+    WindowFrames& frames = fixture.frames;
+    const std::array handle{u64{0x12}};
+    fixture.room.document.select(std::span<const u64>(handle));
+    frames.settle();
+    auto* inspector = dynamic_cast<InspectorPanel*>(fixture.window.findPanel("Inspector"));
+    REQUIRE(inspector != nullptr);
+    const std::vector<RowLook> settled = rowLooks(fixture);
+    CHECK(settled[2].selected);
+
+    // The handle's x dragged sideways a step a frame: each step is an edit, and no row changes.
+    const ecs::Entity x = inspector->widget("Transform", "position", 0);
+    frames.hover(x);
+    frames.input.processEvent(
+        platform::MouseButtonChanged{.button = platform::MouseButton::Left, .down = true});
+    frames.frame();
+    const Rect field = frames.rectOf(x);
+    for (int step = 1; step <= 6; ++step) {
+        frames.mouse(field.position + (field.size * 0.5F) + Vec2{12.0F * static_cast<f32>(step), 0.0F});
+        CHECK(rowLooks(fixture) == settled);
+    }
+    frames.input.processEvent(
+        platform::MouseButtonChanged{.button = platform::MouseButton::Left, .down = false});
+    frames.frame();
+    CHECK(rowLooks(fixture) == settled);
+    CHECK(fixture.room.document.world().get<scene::Transform>(fixture.room.at(0x12)).position.x > 0.5F);
+}
+
+TEST_CASE(
+    "OutlinerPanel: a new or renamed entity changes its own row, shown right in the frame of the change",
+    "[editor][outliner][window]") {
+    OutlinerWindow fixture;
+    WindowFrames& frames = fixture.frames;
+    const std::vector<RowLook> before = rowLooks(fixture);
+    const scene::UiTree& tree = frames.scene.world().get<scene::UiTree>(fixture.outliner->tree());
+
+    // A child of the crate, which had none: one row more, under it, and the crate's arrow shows at once.
+    const Result<ecs::Entity> made = createEntity(fixture.room.document, "Lid", fixture.room.at(0x14));
+    REQUIRE(made.has_value());
+    const u64 lid = fixture.room.document.idOf(*made);
+    frames.frame();
+    const ecs::Entity row = fixture.row(lid);
+    REQUIRE_FALSE(row.isNull());
+    ecs::World& world = frames.scene.world();
+    CHECK(world.get<scene::UiContainer>(row).padding.x == 2.0F * tree.indent);
+    CHECK_FALSE(world.get<scene::UiRect>(fixture.outliner->rowArrow(lid)).visible);
+    CHECK(world.get<scene::UiRect>(fixture.outliner->rowArrow(0x14)).visible);
+    CHECK(frames.rectOf(row).position.y < frames.rectOf(fixture.row(0x14)).position.y); // under the crate
+    CHECK(frames.rectOf(row).position.y > frames.rectOf(fixture.row(0x15)).position.y); // above the lamp
+    std::vector<RowLook> after = rowLooks(fixture);
+    after[4].arrow = false; // the crate's arrow is the change
+    CHECK(after == before);
+
+    // A new name is the text of the same row.
+    REQUIRE(rename(fixture.room.document, fixture.room.at(0x11), "Gate").has_value());
+    frames.frame();
+    CHECK(fixture.row(0x11) == before[1].entity);
+    bool named = false;
+    for (const ecs::Entity child : world.get<scene::Children>(fixture.row(0x11)).entities) {
+        named = named || (world.has<scene::Text>(child) && world.get<scene::Text>(child).text == "Gate");
+    }
+    CHECK(named);
 }

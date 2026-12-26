@@ -205,3 +205,33 @@ TEST_CASE("InspectorPanel: more than one entity selected shows how many, and no 
     frames.settle();
     CHECK(fixture.inspector->nameField().isNull());
 }
+
+TEST_CASE(
+    "InspectorPanel: another entity with the same components keeps the rows and shows its values at once",
+    "[editor][inspector][window]") {
+    InspectorWindow fixture(0x12); // the handle: a Transform and a Collider, as the crate
+    WindowFrames& frames = fixture.frames;
+    Document& document = fixture.room.document;
+    const ecs::Entity x = fixture.inspector->widget("Transform", "position", 0);
+    const ecs::Entity name = fixture.inspector->nameField();
+    const usize widgets = frames.scene.world().entityCount();
+    CHECK(frames.textOf(x) == "0.500");
+
+    const std::array crate{u64{0x14}};
+    document.select(std::span<const u64>(crate));
+    frames.frame(); // one frame: what it draws is what the next ones draw
+    CHECK(fixture.inspector->widget("Transform", "position", 0) == x);
+    CHECK(fixture.inspector->nameField() == name);
+    CHECK(frames.scene.world().entityCount() == widgets); // nothing made, nothing destroyed
+    CHECK(frames.textOf(x) == "4.000");
+    CHECK(frames.textOf(name) == "Crate");
+
+    // Other components make the rows again, whose numbers show in the frame they are made.
+    const std::array camera{u64{0x13}};
+    document.select(std::span<const u64>(camera));
+    frames.frame();
+    const ecs::Entity cameraX = fixture.inspector->widget("Transform", "position", 0);
+    REQUIRE_FALSE(cameraX.isNull());
+    CHECK(frames.textOf(cameraX) == "0.000");
+    CHECK(frames.textOf(fixture.inspector->nameField()) == "Camera");
+}

@@ -64,7 +64,7 @@ TEST_CASE("App: a scene in a game view looks as in a window of that size", "[eng
     REQUIRE(app.isInitialized());
     app.setGameView(
         {.size = {320, 180}, .shownAt = {.position = {400.0F, 200.0F}, .size = {320.0F, 180.0F}}});
-    CHECK(app.gameViewTarget().isNull()); // made with the first frame
+    CHECK_FALSE(app.gameViewTarget().isNull()); // made at once, for a tool to show this frame
     scene::Scene& level = app.scenes().create("level");
     buildScene(app, level);
     REQUIRE(app.run(level) == 0);
@@ -106,6 +106,10 @@ TEST_CASE("App: a new game view size makes a new target, and none draws into the
             first = app.gameViewTarget();
             app.setGameView({.size = {300, 150}});
             CHECK(app.renderer().renderTarget(first) == nullptr);
+            // The new size has its target in the same frame.
+            const renderer::FrameTarget* resized = app.renderer().renderTarget(app.gameViewTarget());
+            REQUIRE(resized != nullptr);
+            CHECK(resized->size == UVec2{300, 150});
         } else if (app.frameCount() == 1) {
             CHECK(app.gameViewTarget() != first);
             app.setGameView({});

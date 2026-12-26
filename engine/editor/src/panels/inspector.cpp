@@ -690,12 +690,35 @@ void InspectorPanel::update(EditorContext& context) {
 
     const std::vector<ecs::Entity> now = document.selectedEntities();
     const u64 nowId = now.size() == 1 ? document.idOf(now.front()) : 0;
-    if (now.size() != m_shownSelection || nowId != m_shownId ||
-        (nowId != 0 && shownComponents(document, now.front()) != m_shownComponents)) {
+    const bool sameComponents = nowId != 0 && shownComponents(document, now.front()) == m_shownComponents;
+    if (nowId != m_shownId && m_shownId != 0 && sameComponents) {
+        // Another entity with the same components: the rows stay and show its values.
+        showEntity(context, nowId);
+    } else if (now.size() != m_shownSelection || nowId != m_shownId || (nowId != 0 && !sameComponents)) {
         rebuild(context, now.size() == 1 ? now.front() : ecs::Entity{});
     } else {
         refresh(context);
     }
+}
+
+void InspectorPanel::showEntity(EditorContext& context, u64 id) {
+    ecs::World& world = context.ui.scene().world();
+    // What was being typed belonged to the entity shown before: it is dropped, as when the rows were made
+    // again.
+    ecs::Entity& focused = world.resource<scene::UiFocus>().focused;
+    if (focused == m_name || find(focused) != nullptr) {
+        focused = {};
+    }
+    for (const Widget& widget : m_widgets) {
+        if (scene::UiNumberField* number = world.tryGet<scene::UiNumberField>(widget.entity)) {
+            number->editing = false;
+            number->dragging = false;
+            number->pressed = false;
+        }
+    }
+    m_shownId = id;
+    m_valueCursor = world.resource<ecs::Events<scene::UiValueChanged>>().latest();
+    refresh(context);
 }
 
 } // namespace teserra::editor

@@ -94,6 +94,8 @@ private:
     void edit(EditorContext& context, const Widget& widget, const FieldValue& value, bool merge);
     // Shows the document's values in the widgets that the user is not using.
     void refresh(EditorContext& context);
+    // Shows the entity `id`, whose components are those shown, in the rows there are.
+    void showEntity(EditorContext& context, u64 id);
     [[nodiscard]] const Widget* find(ecs::Entity entity) const noexcept;
 
     ecs::Entity m_root{};

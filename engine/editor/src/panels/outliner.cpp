@@ -13,12 +13,14 @@
 #include <teserra/scene/scene_file.hpp>
 #include <teserra/scene/text.hpp>
 #include <teserra/scene/ui.hpp>
+#include <teserra/scene/ui_theme.hpp>
 #include <teserra/scene/ui_widgets.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cctype>
 #include <format>
+#include <unordered_map>
 #include <utility>
 
 namespace teserra::editor {
@@ -221,56 +223,132 @@ void OutlinerPanel::build(EditorContext& context, ecs::Entity root) {
     m_clickCursor = world.resource<ecs::Events<scene::UiClicked>>().latest();
 }
 
-void OutlinerPanel::rebuild(EditorContext& context) {
-    UiBuilder& ui = context.ui;
-    scene::Scene& window = ui.scene();
+void OutlinerPanel::syncRows(EditorContext& context) {
+    scene::Scene& window = context.ui.scene();
     ecs::World& world = window.world();
-    const EditorMetrics& metrics = ui.metrics();
-    // The open and closed rows stay as the user left them.
-    for (const Row& row : m_rows) {
-        if (const scene::UiTreeRow* tree = world.tryGet<scene::UiTreeRow>(row.entity)) {
-            if (tree->expanded) {
+    const std::string& search = world.get<scene::UiTextInput>(m_search).text;
+    // While nothing is searched, which rows are open is the user's, and comes back when a search ends.
+    if (m_shownSearch.empty()) {
+        for (const Row& row : m_rows) {
+            if (world.get<scene::UiTreeRow>(row.entity).expanded) {
                 m_collapsed.erase(row.id);
             } else {
                 m_collapsed.insert(row.id);
             }
         }
-        world.destroy(row.entity); // its children go with it, in the transform system
     }
-    m_rows.clear();
+    const bool searchChanged = search != m_shownSearch;
+    const std::vector<OutlinerRow> listed = outlinerRows(context.document, search);
+
+    std::unordered_map<u64, usize> shown;
+    shown.reserve(m_rows.size());
+    for (usize index = 0; index < m_rows.size(); ++index) {
+        shown.emplace(m_rows[index].id, index);
+    }
+    std::vector<Row> rows;
+    rows.reserve(listed.size());
+    for (const OutlinerRow& found : listed) {
+        const auto kept = shown.find(found.id);
+        if (kept == shown.end()) {
+            rows.push_back(makeRow(context, found));
+            continue;
+        }
+        Row row = std::move(m_rows[kept->second]);
+        m_rows[kept->second].entity = {}; // taken
+        scene::UiTreeRow& tree = world.get<scene::UiTreeRow>(row.entity);
+        tree.parent = found.parent;
+        if (searchChanged) {
+            tree.expanded = !search.empty() || !m_collapsed.contains(found.id);
+        }
+        showRow(context, row, found);
+        rows.push_back(std::move(row));
+    }
+    // The rows of entities no longer listed go, with their children (in the transform system).
+    for (const Row& row : m_rows) {
+        if (!row.entity.isNull()) {
+            world.destroy(row.entity);
+        }
+    }
+    // The tree lists its rows in the order of its children: from the first row out of place, they are
+    // attached again in the order of the list, so a new row lands where its entity is.
+    usize inPlace = 0;
+    if (const scene::Children* children = world.tryGet<scene::Children>(m_tree)) {
+        for (const ecs::Entity child : children->entities) {
+            if (!world.isAlive(child) || !world.has<scene::UiTreeRow>(child)) {
+                continue;
+            }
+            if (inPlace == rows.size() || rows[inPlace].entity != child) {
+                break;
+            }
+            ++inPlace;
+        }
+    }
+    for (usize index = inPlace; index < rows.size(); ++index) {
+        scene::removeParent(world, rows[index].entity);
+        scene::setParent(world, rows[index].entity, m_tree);
+    }
+    m_rows = std::move(rows);
+    m_shownRevision = context.document.revision();
+    m_shownSearch = search;
+}
+
+OutlinerPanel::Row OutlinerPanel::makeRow(EditorContext& context, const OutlinerRow& found) {
+    UiBuilder& ui = context.ui;
+    scene::Scene& window = ui.scene();
+    ecs::World& world = window.world();
+    const EditorMetrics& metrics = ui.metrics();
     const std::string& search = world.get<scene::UiTextInput>(m_search).text;
-    for (const OutlinerRow& found : outlinerRows(context.document, search)) {
-        const ecs::Entity entity = ui.row(m_tree, {0.0F, metrics.rowHeight}, styles::kRow, 0.0F, 4.0F);
-        window.add<scene::UiButton>(entity);
-        window.add<scene::UiToggle>(entity);
-        window.add<scene::UiTreeRow>(
-            entity, scene::UiTreeRow{.tree = m_tree,
+    Row row;
+    row.id = found.id;
+    row.entity = ui.row(m_tree, {0.0F, metrics.rowHeight}, styles::kRow, 0.0F, 4.0F);
+    window.add<scene::UiButton>(row.entity);
+    window.add<scene::UiToggle>(row.entity);
+    window.add<scene::UiTreeRow>(
+        row.entity, scene::UiTreeRow{.tree = m_tree,
                                      .id = found.id,
                                      .parent = found.parent,
                                      .expanded = !m_collapsed.contains(found.id) || !search.empty()});
-        window.add<scene::UiDraggable>(entity, scene::UiDraggable{.kinds = scene::kUiTreeRowKind});
-        window.add<scene::UiDropTarget>(entity, scene::UiDropTarget{.accepts = scene::kUiTreeRowKind});
-        window.add<scene::UiContextMenu>(entity, scene::UiContextMenu{.menu = m_menu});
-        world.get<scene::UiRect>(entity).blocksInput = true;
-        // The arrow hides on a row without children, and its place stays, so the rows of one depth line up.
-        const ecs::Entity arrowPlace = ui.space(entity, {18.0F, 0.0F});
-        const ecs::Entity arrow =
-            ui.button(arrowPlace, std::string(iconText(Icon::Collapsed)), styles::kArrow);
-        world.get<scene::UiRect>(arrow) = scene::UiRect::filled();
-        world.get<scene::Text>(arrow).size = metrics.iconSize;
-        window.add<scene::UiToggle>(arrow);
-        window.add<scene::UiTreeArrow>(arrow, scene::UiTreeArrow{.row = entity});
-        // An entity with children and nothing of its own is a group, shown as a folder.
-        const Icon icon = found.kind == "Entity" && found.hasChildren ? Icon::Folder : kindIcon(found.kind);
-        static_cast<void>(ui.icon(entity, icon, styles::kIconMuted, {18.0F, 0.0F}));
-        const ecs::Entity name =
-            ui.text(entity, found.name, found.context ? styles::kTextMuted : styles::kText);
-        window.add<scene::UiLayoutItem>(name, scene::UiLayoutItem{.grow = 1.0F});
-        static_cast<void>(ui.text(entity, found.kind, styles::kTextMuted, {84.0F, 0.0F}));
-        m_rows.push_back({.id = found.id, .parent = found.parent, .entity = entity, .arrow = arrow});
+    window.add<scene::UiDraggable>(row.entity, scene::UiDraggable{.kinds = scene::kUiTreeRowKind});
+    window.add<scene::UiDropTarget>(row.entity, scene::UiDropTarget{.accepts = scene::kUiTreeRowKind});
+    window.add<scene::UiContextMenu>(row.entity, scene::UiContextMenu{.menu = m_menu});
+    world.get<scene::UiRect>(row.entity).blocksInput = true;
+    // The arrow hides on a row without children, and its place stays, so the rows of one depth line up.
+    const ecs::Entity arrowPlace = ui.space(row.entity, {18.0F, 0.0F});
+    row.arrow = ui.button(arrowPlace, std::string(iconText(Icon::Collapsed)), styles::kArrow);
+    world.get<scene::UiRect>(row.arrow) = scene::UiRect::filled();
+    world.get<scene::Text>(row.arrow).size = metrics.iconSize;
+    window.add<scene::UiToggle>(row.arrow);
+    window.add<scene::UiTreeArrow>(row.arrow, scene::UiTreeArrow{.row = row.entity});
+    row.icon = ui.icon(row.entity, Icon::None, styles::kIconMuted, {18.0F, 0.0F});
+    row.name = ui.text(row.entity, std::string(), styles::kText);
+    window.add<scene::UiLayoutItem>(row.name, scene::UiLayoutItem{.grow = 1.0F});
+    row.kind = ui.text(row.entity, std::string(), styles::kTextMuted, {84.0F, 0.0F});
+    showRow(context, row, found);
+    return row;
+}
+
+void OutlinerPanel::showRow(EditorContext& context, Row& row, const OutlinerRow& found) const {
+    const UiBuilder& ui = context.ui;
+    ecs::World& world = ui.scene().world();
+    // An entity with children and nothing of its own is a group, shown as a folder.
+    const Icon icon = found.kind == "Entity" && found.hasChildren ? Icon::Folder : kindIcon(found.kind);
+    if (icon != row.shownIcon) {
+        ui.setText(row.icon, iconText(icon));
+        row.shownIcon = icon;
     }
-    m_shownRevision = context.document.revision();
-    m_shownSearch = search;
+    if (found.name != row.shownName) {
+        ui.setText(row.name, found.name);
+        row.shownName = found.name;
+    }
+    if (found.kind != row.shownKind) {
+        ui.setText(row.kind, found.kind);
+        row.shownKind = found.kind;
+    }
+    if (found.context != row.shownContext) {
+        world.get<scene::UiStyle>(row.name).styleClass =
+            std::string(found.context ? styles::kTextMuted : styles::kText);
+        row.shownContext = found.context;
+    }
 }
 
 ecs::Entity OutlinerPanel::rowEntity(u64 id) const noexcept {
@@ -309,8 +387,8 @@ void OutlinerPanel::update(EditorContext& context) {
             if (drop.target != 0) {
                 const auto target = std::ranges::find(m_rows, drop.target, &Row::id);
                 parent = drop.place == scene::UiTreePlace::Into ? drop.target
-                         : target != m_rows.end()               ? target->parent
-                                                                : 0;
+                         : target != m_rows.end() ? world.get<scene::UiTreeRow>(target->entity).parent
+                                                  : 0;
             }
             const std::array children{document.entity(drop.item)};
             static_cast<void>(
@@ -345,7 +423,7 @@ void OutlinerPanel::update(EditorContext& context) {
     // The rows follow the scene: built again when it changed or the search did.
     if (document.revision() != m_shownRevision ||
         world.get<scene::UiTextInput>(m_search).text != m_shownSearch) {
-        rebuild(context);
+        syncRows(context);
     }
     // The tree shows the document's selection, whoever changed it.
     std::vector<u64>& selected = world.get<scene::UiTree>(m_tree).selected;

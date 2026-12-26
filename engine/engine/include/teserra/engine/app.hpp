@@ -555,8 +555,9 @@ public:
     /// Where the active scene is drawn and whether the game gets the input.
     [[nodiscard]] const GameView& gameView() const noexcept { return m_gameView; }
     /// The render target that the game view's scene is drawn into while GameView::size is not zero, for a
-    /// tool to show (a SpriteRenderer::renderTarget on a UI rect of its window); null before the first frame
-    /// drawn at that size, and while the scene is drawn into the window. A new size gives a new target.
+    /// tool to show (a SpriteRenderer::renderTarget on a UI rect of its window); null while the scene is
+    /// drawn into the window. A new size gives a new target, made by setGameView() itself, so it can be shown
+    /// in the frame the size changed.
     [[nodiscard]] renderer::RenderTargetHandle gameViewTarget() const noexcept { return m_gameViewTarget; }
     /// The console (#624): the engine's own commands and variables (`quit`, `time.scale`, ...) are in it, and
     /// a game adds its own before run(). With the debug UI, the Console window types into it; `--set

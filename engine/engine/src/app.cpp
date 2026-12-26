@@ -1706,11 +1706,17 @@ void App::setGameView(const GameView& view) {
         // What the game saw held is let go, as when the window loses the focus.
         m_input.processEvent(platform::FocusChanged{.focused = false});
     }
-    if (view.size != m_gameView.size && !m_gameViewTarget.isNull()) {
+    const bool resized = view.size != m_gameView.size;
+    if (resized && !m_gameViewTarget.isNull()) {
         renderer().destroyRenderTarget(m_gameViewTarget);
         m_gameViewTarget = {};
     }
     m_gameView = view;
+    // The target of the new size is there at once, so a tool that shows it has it this frame, not an empty
+    // view for as long as a splitter or the window is dragged.
+    if (resized && m_device && view.size.x != 0 && view.size.y != 0) {
+        static_cast<void>(updateGameViewTarget());
+    }
 }
 
 bool App::drawsGameView(const AppCallbacks& callbacks) const noexcept {
