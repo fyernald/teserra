@@ -23,8 +23,15 @@ namespace {
 constexpr Color kRed{.r = 1.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
 
 struct Scene {
-    Scene() {
+    // With `underlay`, a debug pass of DebugLayer::Under goes before the one over the scene.
+    explicit Scene(bool underlay = false) {
         renderer = *Renderer::create(*device);
+        if (underlay) {
+            auto under = DebugPass::create(*device, renderer->frameGroupLayout(), DebugLayer::Under);
+            REQUIRE(under.has_value());
+            CHECK((*under)->name() == "Debug underlay");
+            renderer->addPass(std::move(under).value());
+        }
         auto created = DebugPass::create(*device, renderer->frameGroupLayout());
         REQUIRE(created.has_value());
         debug = created->get();
@@ -133,6 +140,37 @@ TEST_CASE("Debug draw: the debug pass draws the lines of every view over the sce
     CHECK(countOf(commands, "Draw vertexCount=8") == 2);
     CHECK(scene.debug->stats().lines == 4);
     CHECK(scene.debug->stats().drawCalls == 2);
+}
+
+TEST_CASE("Debug draw: lines under the scene clear the target first, and the passes after them draw over",
+          "[renderer][debug]") {
+    if (!kDebugDrawCompiled) {
+        SKIP("debug draw is compiled out");
+    }
+    Scene scene(true);
+    scene.packet.views.front().clearColor = Color{.r = 0.25F, .g = 0.5F, .b = 0.75F, .a = 1.0F};
+    CHECK(countOf(scene.render(), "BeginRenderPass") == 0); // no lines under or over: nothing recorded
+
+    DebugDrawList grid;
+    grid.line({0.0F, 0.0F, 0.0F}, {1.0F, 0.0F, 0.0F}, kRed);
+    scene.packet.debugUnderlay.assign(grid.vertices().begin(), grid.vertices().end());
+    DebugDrawList over;
+    over.rect({.position = {0.0F, 0.0F}, .size = {1.0F, 1.0F}}, kRed);
+    scene.packet.debugLines.assign(over.vertices().begin(), over.vertices().end());
+
+    const std::string commands = scene.render();
+    const usize underlay = commands.find("PushDebugGroup \"Debug underlay\"");
+    const usize debug = commands.find("PushDebugGroup \"Debug\"");
+    REQUIRE(underlay != std::string::npos);
+    REQUIRE(debug != std::string::npos);
+    CHECK(underlay < debug);
+    const std::string under = commands.substr(underlay, debug - underlay);
+    // The first pass into the target clears it to the view's color, color and depth; the one after keeps it.
+    CHECK(countOf(under, "load=Clear store=Store clear=(0.25, 0.5, 0.75, 1)") == 1);
+    CHECK(countOf(under, "Draw vertexCount=2") == 1);
+    const std::string after = commands.substr(debug);
+    CHECK(countOf(after, "load=Clear") == 0);
+    CHECK(countOf(after, "Draw vertexCount=8") == 1);
 }
 
 TEST_CASE("Debug draw: steady-state frames create nothing and allocate nothing",

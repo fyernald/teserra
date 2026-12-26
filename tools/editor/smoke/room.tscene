@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "entities": [
+    {"id": "1", "components": {"Name": {"value": "Room"}, "Transform": {}}},
+    {"id": "2", "components": {"Name": {"value": "Door"}, "Transform": {"position": [2, 0, 0]}, "Parent": {"entity": "1"}}},
+    {"id": "3", "components": {"Name": {"value": "Camera"}, "Transform": {}, "Camera": {}}}
+  ]
+}

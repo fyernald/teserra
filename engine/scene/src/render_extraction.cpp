@@ -992,7 +992,9 @@ void extractUi(ecs::SystemContext& context, RenderExtraction& extraction) {
         const TextImages* const images = context.tryGet<const TextImages>(entity);
         layoutTextInChain(extraction, font, *text, images);
         const renderer::TextLayout& layout = extraction.textLayout;
-        const Vec2 origin = uiTextOrigin(resolved.rect, *text, layout.size);
+        const UiTextPadding* const padding = context.tryGet<const UiTextPadding>(entity);
+        const Vec2 origin = uiTextOrigin(resolved.rect, *text, layout.size,
+                                         padding != nullptr ? padding->padding : Vec4{0.0F});
         const f64 seconds = context.resource<const Time>().elapsedSeconds();
         // High contrast draws a color with under 7 : 1 against what is behind the text black or white.
         GlyphLooks looks(extraction, *text, images, seconds, accessibilityOf(context).shake,
@@ -1290,6 +1292,9 @@ bool addShadowedLight(RenderExtraction& extraction, const renderer::LightDrawIte
 // The ambient light, and every visible PointLight2D that reaches a view, flickered and scaled, a light with
 // shadows as the part of its square it reaches. Nothing when the ambient light is switched off.
 void extractLights(ecs::SystemContext& context, RenderExtraction& extraction) {
+    if (extraction.toolView && !extraction.toolView->lit) {
+        return; // a tool looks at the scene unlit
+    }
     u32 shadowSamples = AmbientLight{}.shadowSamples;
     if (const AmbientLight* const ambient = context.tryResource<const AmbientLight>()) {
         if (!ambient->enabled) {
@@ -1411,14 +1416,20 @@ void renderExtractionSystem(ecs::SystemContext& context) {
         extraction.chunkMeshes->beginFrame();
     }
     extractPostProcess(context, extraction); // it needs no camera
-    // Debug lines live for one frame: they are taken into the packet (when it is rendered) and cleared.
-    if (auto* debug = context.tryResource<renderer::DebugDrawList>()) {
+    // Debug lines live for one frame: they are taken into the packet (when it is rendered) and cleared, those
+    // over the scene and those under it.
+    const auto takeLines = [&](renderer::DebugDrawList& debug, std::vector<renderer::DebugVertex>& into) {
         if (extraction.targetSize.x != 0 && extraction.targetSize.y != 0) {
-            const std::span<const renderer::DebugVertex> lines = debug->vertices();
-            extraction.packet.debugLines.insert(extraction.packet.debugLines.end(), lines.begin(),
-                                                lines.end());
+            const std::span<const renderer::DebugVertex> lines = debug.vertices();
+            into.insert(into.end(), lines.begin(), lines.end());
         }
-        debug->clear();
+        debug.clear();
+    };
+    if (auto* debug = context.tryResource<renderer::DebugDrawList>()) {
+        takeLines(*debug, extraction.packet.debugLines);
+    }
+    if (auto* underlay = context.tryResource<renderer::DebugUnderlay>()) {
+        takeLines(underlay->lines, extraction.packet.debugUnderlay);
     }
     const UVec2 targetSize = extraction.targetSize;
     if (targetSize.x == 0 || targetSize.y == 0) {

@@ -1,6 +1,7 @@
 teserra_add_module(core LAYER 0
     PUBLIC_HEADERS
         include/teserra/core/assert.hpp
+        include/teserra/core/color.hpp
         include/teserra/core/config.hpp
         include/teserra/core/console.hpp
         include/teserra/core/curve.hpp
@@ -11,6 +12,7 @@ teserra_add_module(core LAYER 0
         include/teserra/core/job_system.hpp
         include/teserra/core/linear_arena.hpp
         include/teserra/core/log.hpp
+        include/teserra/core/log_buffer.hpp
         include/teserra/core/math.hpp
         include/teserra/core/profile.hpp
         include/teserra/core/profiler.hpp
@@ -19,11 +21,13 @@ teserra_add_module(core LAYER 0
         include/teserra/core/types.hpp
     SOURCES
         src/assert.cpp
+        src/color.cpp
         src/console.cpp
         src/easing.cpp
         src/job_system.cpp
         src/linear_arena.cpp
         src/log.cpp
+        src/log_buffer.cpp
         src/profiler.cpp
         src/random.cpp
         src/version.cpp

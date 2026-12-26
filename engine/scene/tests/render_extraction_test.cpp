@@ -622,6 +622,22 @@ TEST_CASE("Render extraction: debug lines drawn by systems go into the packet fo
     CHECK(level.world().resource<renderer::DebugDrawList>().vertices().empty());
 }
 
+TEST_CASE("Render extraction: lines under the scene go into their own list of the packet for one frame",
+          "[scene][render][debug]") {
+    Scene level("level");
+    addCamera(level);
+    const Color green{.r = 0.0F, .g = 1.0F, .b = 0.0F, .a = 1.0F};
+    level.world().resource<renderer::DebugUnderlay>().lines.line({0.0F, 0.0F, 0.0F}, {1.0F, 0.0F, 0.0F},
+                                                                 green);
+    level.world().resource<renderer::DebugDrawList>().cross({0.0F, 0.0F, 0.0F}, 1.0F, green);
+
+    const RenderExtraction& extraction = extract(level);
+    CHECK(extraction.packet.debugUnderlay.size() == (renderer::kDebugDrawCompiled ? 2U : 0U));
+    CHECK(extraction.packet.debugLines.size() == (renderer::kDebugDrawCompiled ? 6U : 0U)); // kept apart
+    CHECK(level.world().resource<renderer::DebugUnderlay>().lines.vertices().empty());
+    CHECK(extract(level).packet.debugUnderlay.empty()); // nothing drawn this frame
+}
+
 TEST_CASE("Render extraction: collider outlines are drawn while collision debug is on",
           "[scene][render][debug]") {
     Scene level("level");

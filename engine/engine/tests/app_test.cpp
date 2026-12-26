@@ -238,6 +238,28 @@ TEST_CASE("App: the engine's own UI theme is loaded at start and left for the ga
           fixture.app.defaultUiTheme().id());
 }
 
+TEST_CASE("App: a scene gets the App's UI theme each frame, but a scene that keeps its own",
+          "[engine][app][ui]") {
+    AppConfig config = headlessConfig();
+    config.maxFrames = 3;
+    const auto themeAfterRun = [&config](bool keep) {
+        HeadlessApp fixture{config};
+        REQUIRE(fixture.app.isInitialized());
+        fixture.app.uiTheme() = fixture.app.defaultUiTheme();
+        scene::Scene& level = fixture.app.scenes().create("Level");
+        const assets::Asset<scene::UiTheme> own = fixture.app.assets().load<scene::UiTheme>(
+            "game://themes/tool.tuitheme", [] { return scene::UiTheme::parse(R"({"version": 1})"); });
+        level.world().resource<scene::UiThemeSettings>() = {.theme = own, .keep = keep};
+        CHECK(fixture.app.run(level) == 0);
+        const assets::AssetId shown = level.world().resource<scene::UiThemeSettings>().theme.id();
+        return shown == own.id()                            ? std::string("own")
+               : shown == fixture.app.defaultUiTheme().id() ? "app"
+                                                            : "";
+    };
+    CHECK(themeAfterRun(false) == "app");
+    CHECK(themeAfterRun(true) == "own"); // a tool's window, such as the editor's
+}
+
 TEST_CASE("App: the console has the engine's commands and variables, and a game's own",
           "[engine][app][console]") {
     AppConfig config = headlessConfig();
@@ -487,6 +509,29 @@ TEST_CASE("App: a close request ends the loop after that frame", "[engine][app]"
     CHECK(exitCode == 0);
     CHECK(updates == 2); // the frame that saw the request still runs
     CHECK(fixture.app.frameCount() == 2);
+}
+
+TEST_CASE("App: onCloseRequest can keep the App running", "[engine][app]") {
+    HeadlessApp fixture;
+    fixture.headless.queueEvent(1, platform::WindowCloseRequested{});
+    int asked = 0;
+
+    // The first request is turned down, as an editor does to ask about unsaved work, which quits later.
+    const int exitCode = fixture.app.run({.update =
+                                              [](App& app, f32) {
+                                                  if (app.frameCount() == 3) {
+                                                      app.quit(4);
+                                                  }
+                                              },
+                                          .onCloseRequest =
+                                              [&](App&) {
+                                                  ++asked;
+                                                  return false;
+                                              }});
+
+    CHECK(asked == 1);
+    CHECK(exitCode == 4);
+    CHECK(fixture.app.frameCount() == 4);
 }
 
 TEST_CASE("App: quit(exitCode) ends the loop and sets the exit code", "[engine][app]") {

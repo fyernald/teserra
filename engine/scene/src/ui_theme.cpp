@@ -1,6 +1,7 @@
 #include <teserra/scene/ui_theme.hpp>
 
 #include <teserra/assets/json.hpp>
+#include <teserra/core/color.hpp>
 #include <teserra/core/profile.hpp>
 #include <teserra/ecs/system_context.hpp>
 #include <teserra/scene/accessibility.hpp>
@@ -9,14 +10,12 @@
 #include <teserra/scene/ui_widgets.hpp>
 
 #include <algorithm>
-#include <charconv>
 #include <cstddef>
 #include <format>
 #include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -52,22 +51,9 @@ std::optional<std::string> unknownMember(const JsonValue& object,
     return unknown;
 }
 
-// "#rrggbb" or "#rrggbbaa" in sRGB, as a linear color.
+// "#rrggbb" or "#rrggbbaa" in sRGB, as a linear color; the '#' is required here.
 std::optional<Color> hexColor(std::string_view text) {
-    if (!text.starts_with('#') || (text.size() != 7 && text.size() != 9)) {
-        return std::nullopt;
-    }
-    const std::string_view digits = text.substr(1);
-    u32 value = 0;
-    const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), value, 16);
-    if (error != std::errc{} || end != digits.data() + digits.size()) {
-        return std::nullopt;
-    }
-    const u32 rgba = digits.size() == 6 ? (value << 8U) | 0xFFU : value;
-    return Color{.r = linearFromSrgb((rgba >> 24U) & 0xFFU),
-                 .g = linearFromSrgb((rgba >> 16U) & 0xFFU),
-                 .b = linearFromSrgb((rgba >> 8U) & 0xFFU),
-                 .a = static_cast<f32>(rgba & 0xFFU) / 255.0F};
+    return text.starts_with('#') ? colorFromHex(text) : std::nullopt;
 }
 
 // The key of the theme a widget was styled with, so a change of theme, file or look is seen.
@@ -197,11 +183,15 @@ Result<UiTheme> UiTheme::parse(std::string_view json, const BaseLookup& base) {
                 const bool on = index == static_cast<usize>(UiStyleState::On);
                 const JsonValue tint = entry["tint"];
                 const JsonValue text = entry["text"];
+                const JsonValue replace = entry["replace"];
                 if (!entry.isObject() || (!tint.exists() && !text.exists()) ||
-                    unknownMember(entry, {"tint", "text"}) || (on && text.exists())) {
+                    unknownMember(entry, on ? std::initializer_list<std::string_view>{"tint", "replace"}
+                                            : std::initializer_list<std::string_view>{"tint", "text"}) ||
+                    (replace.exists() && !replace.isBool())) {
                     reader.fail(
-                        on ? std::format("{}: the state \"on\" is an object with a \"tint\" (a toggle "
-                                         "that is on has no text color of its own)",
+                        on ? std::format("{}: the state \"on\" is an object with a \"tint\" and an optional "
+                                         "\"replace\", true or false (a toggle that is on has no text color "
+                                         "of its own)",
                                          where)
                            : std::format("{}: the state \"{}\" is an object with a \"tint\", a "
                                          "\"text\" or both",
@@ -211,6 +201,9 @@ Result<UiTheme> UiTheme::parse(std::string_view json, const BaseLookup& base) {
                 if (tint.exists()) {
                     style.states[index] =
                         reader.color(tint, std::format("{}: the tint of \"{}\"", where, state));
+                }
+                if (replace.exists()) {
+                    style.onReplaces = replace.asBool();
                 }
                 if (text.exists() && !reader.error) {
                     style.stateText[index] =
@@ -342,6 +335,7 @@ void UiTheme::merge(StyleEntries& into, const StyleEntries& over) {
         take(into.states[state], over.states[state]);
         take(into.stateText[state], over.stateText[state]);
     }
+    take(into.onReplaces, over.onReplaces);
     take(into.text, over.text);
     take(into.size, over.size);
     if (!over.fontPath.empty()) {
@@ -387,6 +381,7 @@ UiStyleDef UiTheme::resolve(const StyleEntries& entries, const Layer& layer) {
     UiStyleDef style{.sprite = entries.sprite,
                      .tint = resolved(entries.tint),
                      .states = {},
+                     .onReplaces = entries.onReplaces,
                      .text = resolved(entries.text),
                      .stateText = {},
                      .size = entries.size,
@@ -637,6 +632,16 @@ void applyStyle(ecs::SystemContext& context, ecs::Entity entity, const UiStyleDe
         }
         if (UiToggle* toggle = context.tryGet<UiToggle>(entity)) {
             state(UiStyleState::On, toggle->onColor);
+            if (style.onReplaces) {
+                toggle->onReplaces = *style.onReplaces;
+            }
+        }
+        // A button styled after the widget system ran this frame, one made in Update, shows its colors
+        // already, not the white of a new sprite.
+        if (const UiButton* button = context.tryGet<const UiButton>(entity)) {
+            if (SpriteRenderer* sprite = context.tryGet<SpriteRenderer>(entity)) {
+                sprite->tint = uiButtonTint(*button, context.tryGet<const UiToggle>(entity));
+            }
         }
         if (style.fill) {
             if (UiSlider* slider = context.tryGet<UiSlider>(entity)) {

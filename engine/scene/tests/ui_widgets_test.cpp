@@ -17,6 +17,7 @@
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/text.hpp>
+#include <teserra/scene/time.hpp>
 #include <teserra/scene/ui.hpp>
 #include <teserra/test/allocation_counter.hpp>
 
@@ -495,6 +496,43 @@ std::vector<UiToggled> drain(Fixture& fixture, ecs::EventCursor& cursor) {
 
 } // namespace
 
+TEST_CASE("UI buttons: a second click soon after on the same button is a double click", "[scene][ui]") {
+    Fixture fixture;
+    const ecs::Entity one = fixture.button({100.0F, 100.0F});
+    const ecs::Entity other = fixture.button({300.0F, 100.0F});
+    fixture.layout();
+    ecs::EventCursor cursor = fixture.level.world().resource<ecs::Events<UiClicked>>().latest();
+    const auto counts = [&] {
+        std::vector<std::pair<ecs::Entity, u32>> seen;
+        fixture.level.world().resource<ecs::Events<UiClicked>>().read(
+            cursor, [&](const UiClicked& event) { seen.emplace_back(event.entity, event.count); });
+        return seen;
+    };
+    const auto wait = [&](f32 seconds) {
+        Time& time = fixture.level.world().resource<Time>();
+        time.advance(seconds, 1.0F / 60.0F);
+        fixture.frame();
+        time.advance(0.0F, 1.0F / 60.0F); // the frames of a click take no time
+    };
+
+    click(fixture, {120.0F, 110.0F});
+    CHECK(counts() == std::vector<std::pair<ecs::Entity, u32>>{{one, 1U}});
+    wait(0.1F);
+    click(fixture, {120.0F, 110.0F});
+    CHECK(counts() == std::vector<std::pair<ecs::Entity, u32>>{{one, 2U}});
+    // Too late for a double click: a click of its own.
+    wait(0.5F);
+    click(fixture, {120.0F, 110.0F});
+    CHECK(counts() == std::vector<std::pair<ecs::Entity, u32>>{{one, 1U}});
+    // Another button starts a run of its own, and a confirm is never a second click.
+    click(fixture, {320.0F, 110.0F});
+    CHECK(counts() == std::vector<std::pair<ecs::Entity, u32>>{{other, 1U}});
+    fixture.level.world().resource<UiFocus>().focused = other;
+    fixture.screen().confirm = true;
+    fixture.frame();
+    CHECK(counts() == std::vector<std::pair<ecs::Entity, u32>>{{other, 1U}});
+}
+
 TEST_CASE("UI toggles: a click or confirm flips it and sends the new state once", "[scene][ui]") {
     Fixture fixture;
     const ecs::Entity box = fixture.button({100.0F, 100.0F});
@@ -541,6 +579,59 @@ TEST_CASE("UI toggles: a toggle is tinted by its button state and by its on colo
     CHECK(on.r == Approx(off.r * 0.5F));
     CHECK(on.g == Approx(off.g));
     CHECK(on.a == Approx(off.a));
+}
+
+TEST_CASE("UI toggles: with onReplaces, a toggle that is on is its on color, greyed out when disabled",
+          "[scene][ui]") {
+    Fixture fixture;
+    const ecs::Entity tab = fixture.button({100.0F, 100.0F});
+    fixture.level.add<SpriteRenderer>(tab);
+    const Color selected{.r = 0.9F, .g = 0.5F, .b = 0.1F, .a = 1.0F};
+    fixture.level.add<UiToggle>(tab, UiToggle{.on = true, .onColor = selected, .onReplaces = true});
+    fixture.layout();
+    fixture.mouse({0.0F, 0.0F});
+    fixture.frame();
+    CHECK(fixture.level.world().get<SpriteRenderer>(tab).tint == selected);
+    fixture.mouse({110.0F, 110.0F}); // hovered, it stays the color of what is selected
+    fixture.frame();
+    CHECK(fixture.level.world().get<SpriteRenderer>(tab).tint == selected);
+    fixture.level.world().get<UiButton>(tab).disabled = true;
+    fixture.frame();
+    CHECK(fixture.level.world().get<SpriteRenderer>(tab).tint ==
+          fixture.level.world().get<UiButton>(tab).disabledColor);
+    fixture.level.world().get<UiToggle>(tab).on = false;
+    fixture.level.world().get<UiButton>(tab).disabled = false;
+    fixture.mouse({0.0F, 0.0F});
+    fixture.frame();
+    CHECK(fixture.level.world().get<SpriteRenderer>(tab).tint ==
+          fixture.level.world().get<UiButton>(tab).normal);
+}
+
+TEST_CASE("UI toggles: a mark shows while its toggle is on, in the frame of the click", "[scene][ui]") {
+    Fixture fixture;
+    const ecs::Entity box = fixture.button({100.0F, 100.0F}, {20.0F, 20.0F});
+    fixture.level.add<UiToggle>(box);
+    const ecs::Entity mark = fixture.level.spawn();
+    fixture.level.add<UiRect>(mark, UiRect::filled(2.0F));
+    fixture.level.add<UiToggleMark>(mark, UiToggleMark{.toggle = box});
+    fixture.layout();
+    fixture.frame();
+    const auto shown = [&] { return fixture.level.world().get<UiRect>(mark).visible; };
+    CHECK_FALSE(shown());
+
+    click(fixture, {110.0F, 110.0F});
+    CHECK(fixture.level.world().get<UiToggle>(box).on);
+    CHECK(shown());
+    click(fixture, {110.0F, 110.0F});
+    CHECK_FALSE(shown());
+
+    // A toggle set by the program shows by the next frame; a mark whose toggle is gone hides.
+    fixture.level.world().get<UiToggle>(box).on = true;
+    fixture.frame();
+    CHECK(shown());
+    fixture.level.world().destroy(box);
+    fixture.frame();
+    CHECK_FALSE(shown());
 }
 
 TEST_CASE("UI toggles: toggles of a group are radio buttons, exactly one on", "[scene][ui]") {
@@ -1756,6 +1847,16 @@ TEST_CASE("UI number fields: the text shows the value, and a drag sideways chang
     CHECK(fixture.values == std::vector<f32>{4.5F, 3.0F, 10.0F});
 }
 
+TEST_CASE("UI number fields: a value that rounds to zero shows no minus", "[scene][ui][number_field]") {
+    NumberFixture fixture;
+    fixture.number().value = -0.001F; // a turn of -0.06 degrees, shown with two decimals
+    fixture.frame();
+    CHECK(fixture.input().text == "0.00");
+    fixture.number().value = -0.25F;
+    fixture.frame();
+    CHECK(fixture.input().text == "-0.25");
+}
+
 TEST_CASE("UI number fields: a click types a new number, taken on Enter or when the focus leaves",
           "[scene][ui][number_field]") {
     NumberFixture fixture;
@@ -2090,6 +2191,59 @@ TEST_CASE("UI trees: rows are indented by depth, and arrows show on rows with ch
     // Top to bottom in the order of the rows.
     CHECK(fixture.rectOf(fixture.rowOf(1)).position.y == Approx(380.0F));
     CHECK(fixture.rectOf(fixture.rowOf(5)).position.y == Approx(300.0F));
+}
+
+TEST_CASE("UI widgets: what a game changes in Update shows in that frame, before the layout",
+          "[scene][ui][tree]") {
+    TreeFixture fixture;
+    ecs::World& world = fixture.level.world();
+    // A row made in Update under a row with no children, the selection set, a toggle turned on and a number
+    // set: one PostUpdate shows them all as the next PreUpdate would.
+    fixture.row(6, 4);
+    fixture.state().selected.assign(1, 6);
+    const ecs::Entity box = fixture.button({600.0F, 600.0F});
+    fixture.level.add<UiToggle>(box, UiToggle{.on = true,
+                                              .onColor = Color{.r = 1.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F},
+                                              .onReplaces = true});
+    fixture.level.add<SpriteRenderer>(box);
+    const ecs::Entity mark = fixture.level.spawn();
+    fixture.level.add<UiRect>(mark, UiRect{.visible = false});
+    fixture.level.add<UiToggleMark>(mark, UiToggleMark{.toggle = box});
+    const ecs::Entity field = fixture.level.spawn();
+    fixture.level.add<UiRect>(field, UiRect::anchored({0.0F, 0.0F}, {600.0F, 500.0F}, {80.0F, 20.0F}));
+    fixture.level.add<UiButton>(field);
+    fixture.level.add<UiTextInput>(field);
+    fixture.level.add<Text>(field);
+    fixture.level.add<UiNumberField>(field, UiNumberField{.value = 2.5F, .decimals = 1});
+    // A dropdown with another option chosen, and a button greyed out.
+    const ecs::Entity dropdown = fixture.button({600.0F, 400.0F});
+    fixture.level.add<UiDropdown>(dropdown, UiDropdown{.selected = 1});
+    fixture.level.add<Text>(dropdown, Text{.text = "First"});
+    for (const auto& [index, words] : {std::pair{0U, "First"}, std::pair{1U, "Second"}}) {
+        const ecs::Entity option = fixture.level.spawn();
+        fixture.level.add<UiRect>(option, UiRect{.visible = false});
+        fixture.level.add<Text>(option, Text{.text = words});
+        fixture.level.add<UiDropdownOption>(option, UiDropdownOption{.dropdown = dropdown, .index = index});
+    }
+    const ecs::Entity greyed = fixture.button({600.0F, 300.0F});
+    fixture.level.add<SpriteRenderer>(greyed);
+    fixture.level.run(ecs::Phase::PreUpdate);
+    world.get<UiButton>(greyed).disabled = true;
+    fixture.level.run(ecs::Phase::PostUpdate);
+
+    const ecs::Entity row = fixture.rowOf(6);
+    CHECK(world.get<UiContainer>(row).padding.x == Approx(20.0F));
+    CHECK(world.get<UiToggle>(row).on);
+    CHECK_FALSE(world.get<UiRect>(fixture.arrowOf(6)).visible);
+    CHECK(world.get<UiRect>(fixture.arrowOf(4)).visible); // row 4 has a child now
+    CHECK(world.get<UiResolved>(row).rect.position.y <
+          world.get<UiResolved>(fixture.rowOf(4)).rect.position.y);
+    CHECK(world.get<SpriteRenderer>(box).tint.g == Approx(0.0F));
+    CHECK(world.get<UiRect>(mark).visible);
+    CHECK(world.get<Text>(field).text == "2.5");
+    CHECK(world.get<Text>(dropdown).text == "Second");
+    CHECK(world.get<UiButton>(greyed).state == UiButtonState::Disabled);
+    CHECK(world.get<SpriteRenderer>(greyed).tint == uiButtonTint(world.get<UiButton>(greyed), nullptr));
 }
 
 TEST_CASE("UI trees: an arrow closes a row, hiding everything under it, and opens it again",

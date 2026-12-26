@@ -273,6 +273,28 @@ void placeTip(ecs::SystemContext& context, ecs::Entity tip, const Rect& target, 
 }
 
 // Opens `entity`'s list and puts the focus on its selected option; any other open dropdown closes.
+// What shows of the dropdowns: each list while its dropdown is open, and on each field the label of its
+// selected option.
+void showDropdowns(ecs::SystemContext& context) {
+    for (auto [entity, list, rect] : context.view<const UiDropdownList, UiRect>()) {
+        const UiDropdown* dropdown = context.tryGet<const UiDropdown>(list.dropdown);
+        rect.visible = dropdown != nullptr && dropdown->open;
+    }
+    for (auto [entity, dropdown, label] : context.view<const UiDropdown, Text>()) {
+        for (const auto& [option, choice] : context.view<const UiDropdownOption>()) {
+            const Text* shown = choice.dropdown == entity && choice.index == dropdown.selected
+                                    ? context.tryGet<const Text>(option)
+                                    : nullptr;
+            if (shown != nullptr) {
+                if (label.text != shown->text) {
+                    label.text = shown->text;
+                }
+                break;
+            }
+        }
+    }
+}
+
 void openList(ecs::SystemContext& context, ecs::Entity entity, UiDropdown& dropdown, UiFocus& focus) {
     for (auto [other, otherDropdown] : context.view<UiDropdown>()) {
         otherDropdown.open = other == entity;
@@ -372,6 +394,74 @@ UiNineSlice uiNineSliceOf(const renderer::SpriteRegion& region, f32 unitsPerTexe
             .unitsPerTexel = unitsPerTexel};
 }
 
+Color uiButtonTint(const UiButton& button, const UiToggle* toggle) noexcept {
+    const Color* state = &button.normal;
+    switch (button.state) {
+        case UiButtonState::Normal:
+            break;
+        case UiButtonState::Hovered:
+            state = &button.hovered;
+            break;
+        case UiButtonState::Pressed:
+            state = &button.pressed;
+            break;
+        case UiButtonState::Focused:
+            state = &button.focused;
+            break;
+        case UiButtonState::Disabled:
+            state = &button.disabledColor;
+            break;
+    }
+    if (toggle == nullptr || !toggle->on) {
+        return *state;
+    }
+    if (toggle->onReplaces) {
+        // The color of a selected item, whatever the mouse does; greyed out when disabled.
+        return button.state == UiButtonState::Disabled ? *state : toggle->onColor;
+    }
+    return Color{.r = state->r * toggle->onColor.r,
+                 .g = state->g * toggle->onColor.g,
+                 .b = state->b * toggle->onColor.b,
+                 .a = state->a * toggle->onColor.a};
+}
+
+namespace {
+
+// Every button's sprite in the color of its state and toggle, and every label in that of its button's state:
+// the button on its entity, or the nearest one above it.
+void showButtonStates(ecs::SystemContext& context) {
+    for (auto [entity, button] : context.view<UiButton>()) {
+        // A button greyed out or back during Update is in its new state in this frame; the mouse's states
+        // come with the next one.
+        if (button.disabled) {
+            button.state = UiButtonState::Disabled;
+        } else if (button.state == UiButtonState::Disabled) {
+            button.state = UiButtonState::Normal;
+        }
+        if (SpriteRenderer* sprite = context.tryGet<SpriteRenderer>(entity)) {
+            sprite->tint = uiButtonTint(button, context.tryGet<const UiToggle>(entity));
+        }
+    }
+    for (auto [entity, states, text] : context.view<const UiTextStates, Text>()) {
+        const ecs::Entity owner = selfOrAncestorWith<UiButton>(context, entity);
+        const UiButton* button = owner.isNull() ? nullptr : context.tryGet<const UiButton>(owner);
+        if (button != nullptr) {
+            text.color = states.color(button->state);
+        }
+    }
+}
+
+// The mark of a checkbox shows while its toggle is on.
+void showToggleMarks(ecs::SystemContext& context) {
+    for (auto [entity, mark, rect] : context.view<const UiToggleMark, UiRect>()) {
+        const UiToggle* toggle =
+            context.isAlive(mark.toggle) ? context.tryGet<const UiToggle>(mark.toggle) : nullptr;
+        rect.visible = toggle != nullptr && toggle->on;
+    }
+}
+
+} // namespace
+
 void uiWidgetSystem(ecs::SystemContext& context) {
     TESERRA_PROFILE_FUNCTION();
     const UiScreen& screen = context.resource<const UiScreen>();
@@ -467,8 +557,10 @@ void uiWidgetSystem(ecs::SystemContext& context) {
         state.armed = hovered;
     }
     ecs::Entity clicked{};
+    bool mouseClick = false;
     if (!state.armed.isNull() && !hovered.isNull() && screen.mouseReleased && hovered == state.armed) {
         clicked = hovered;
+        mouseClick = true;
     }
     if (screen.mouseDown && !state.armed.isNull()) {
         if (UiSlider* slider = context.tryGet<UiSlider>(state.armed)) {
@@ -486,8 +578,17 @@ void uiWidgetSystem(ecs::SystemContext& context) {
         context.resource<const UiDragState>().source.isNull() && !context.has<UiDraggable>(focus.focused)) {
         clicked = focus.focused;
     }
+    // A click of the mouse on the button it clicked a moment ago is the next of a run: a double click is two.
+    if (const Time* time = context.tryResource<const Time>()) {
+        state.sinceClick += time->unscaledDeltaSeconds();
+    }
     if (!clicked.isNull()) {
-        clicks.send({.entity = clicked});
+        const bool again = mouseClick && clicked == state.lastClicked &&
+                           state.sinceClick <= context.resource<const UiSettings>().doubleClickSeconds;
+        state.clickCount = again ? state.clickCount + 1U : 1U;
+        state.lastClicked = mouseClick ? clicked : ecs::Entity{};
+        state.sinceClick = 0.0F;
+        clicks.send({.entity = clicked, .count = state.clickCount});
         flipToggle(context, clicked);
     }
 
@@ -503,44 +604,8 @@ void uiWidgetSystem(ecs::SystemContext& context) {
         } else {
             button.state = UiButtonState::Normal;
         }
-        if (SpriteRenderer* sprite = context.tryGet<SpriteRenderer>(entity)) {
-            const UiToggle* toggle = context.tryGet<const UiToggle>(entity);
-            const auto tinted = [&](const Color& color) {
-                if (toggle == nullptr || !toggle->on) {
-                    return color;
-                }
-                return Color{.r = color.r * toggle->onColor.r,
-                             .g = color.g * toggle->onColor.g,
-                             .b = color.b * toggle->onColor.b,
-                             .a = color.a * toggle->onColor.a};
-            };
-            switch (button.state) {
-                case UiButtonState::Normal:
-                    sprite->tint = tinted(button.normal);
-                    break;
-                case UiButtonState::Hovered:
-                    sprite->tint = tinted(button.hovered);
-                    break;
-                case UiButtonState::Pressed:
-                    sprite->tint = tinted(button.pressed);
-                    break;
-                case UiButtonState::Focused:
-                    sprite->tint = tinted(button.focused);
-                    break;
-                case UiButtonState::Disabled:
-                    sprite->tint = tinted(button.disabledColor);
-                    break;
-            }
-        }
     }
-    // A label takes the color of its button's state: the button on its entity, or the nearest one above it.
-    for (auto [entity, states, text] : context.view<const UiTextStates, Text>()) {
-        const ecs::Entity owner = selfOrAncestorWith<UiButton>(context, entity);
-        const UiButton* button = owner.isNull() ? nullptr : context.tryGet<const UiButton>(owner);
-        if (button != nullptr) {
-            text.color = states.color(button->state);
-        }
-    }
+    showButtonStates(context);
     if (screen.mouseReleased) {
         state.armed = {};
     }
@@ -705,6 +770,7 @@ void uiTabSystem(ecs::SystemContext& context) {
         }
         rect.visible = shown;
     }
+    showToggleMarks(context);
 }
 
 void uiDropdownSystem(ecs::SystemContext& context) {
@@ -756,24 +822,7 @@ void uiDropdownSystem(ecs::SystemContext& context) {
         }
     }
 
-    // What shows: each list while its dropdown is open, and on each field the label of its selected option.
-    for (auto [entity, list, rect] : context.view<const UiDropdownList, UiRect>()) {
-        const UiDropdown* dropdown = context.tryGet<const UiDropdown>(list.dropdown);
-        rect.visible = dropdown != nullptr && dropdown->open;
-    }
-    for (auto [entity, dropdown, label] : context.view<const UiDropdown, Text>()) {
-        for (const auto& [option, choice] : context.view<const UiDropdownOption>()) {
-            const Text* shown = choice.dropdown == entity && choice.index == dropdown.selected
-                                    ? context.tryGet<const Text>(option)
-                                    : nullptr;
-            if (shown != nullptr) {
-                if (label.text != shown->text) {
-                    label.text = shown->text;
-                }
-                break;
-            }
-        }
-    }
+    showDropdowns(context);
 }
 
 void uiTooltipSystem(ecs::SystemContext& context) {
@@ -1005,6 +1054,20 @@ void uiScrollDragSystem(ecs::SystemContext& context) {
     pointer.overUi = true;
 }
 
+namespace {
+
+// What each input shows: its text, or its placeholder while it is empty and not `focused`.
+void showTextInputs(ecs::SystemContext& context, ecs::Entity focused) {
+    for (auto [entity, input, text] : context.view<const UiTextInput, Text>()) {
+        const std::string& shown = input.text.empty() && entity != focused ? input.placeholder : input.text;
+        if (text.text != shown) {
+            text.text = shown;
+        }
+    }
+}
+
+} // namespace
+
 void uiTextInputSystem(ecs::SystemContext& context) {
     TESERRA_PROFILE_FUNCTION();
     UiScreen& screen = context.resource<UiScreen>();
@@ -1022,13 +1085,7 @@ void uiTextInputSystem(ecs::SystemContext& context) {
             }
         }
     }
-    // What each input shows: its text, or its placeholder while it is empty and not focused.
-    for (auto [entity, input, text] : context.view<const UiTextInput, Text>()) {
-        const std::string& shown = input.text.empty() && entity != focused ? input.placeholder : input.text;
-        if (text.text != shown) {
-            text.text = shown;
-        }
-    }
+    showTextInputs(context, focused);
 }
 
 void uiProgressSystem(ecs::SystemContext& context) {
@@ -1134,15 +1191,15 @@ void uiScrollBarSystem(ecs::SystemContext& context) {
 namespace {
 
 // `value` within the field's limits, rounded to its step.
-f32 limited(const UiNumberField& field, f32 value) {
-    if (field.step > 0.0F) {
+f64 limited(const UiNumberField& field, f64 value) {
+    if (field.step > 0.0) {
         value = std::round(value / field.step) * field.step;
     }
     return std::clamp(value, std::min(field.min, field.max), field.max);
 }
 
 // The number `text` holds, spaces around it allowed; nothing for any other text.
-std::optional<f32> parsedNumber(std::string_view text) {
+std::optional<f64> parsedNumber(std::string_view text) {
     const usize begin = text.find_first_not_of(" \t");
     if (begin == std::string_view::npos) {
         return std::nullopt;
@@ -1151,7 +1208,7 @@ std::optional<f32> parsedNumber(std::string_view text) {
     if (text.starts_with('+')) {
         text.remove_prefix(1);
     }
-    f32 value = 0.0F;
+    f64 value = 0.0;
     const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
     if (error != std::errc{} || end != text.data() + text.size() || !std::isfinite(value)) {
         return std::nullopt;
@@ -1159,11 +1216,39 @@ std::optional<f32> parsedNumber(std::string_view text) {
     return value;
 }
 
-void setNumber(ecs::SystemContext& context, ecs::Entity entity, UiNumberField& field, f32 value) {
-    const f32 next = limited(field, value);
+void setNumber(ecs::SystemContext& context, ecs::Entity entity, UiNumberField& field, f64 value) {
+    const f64 next = limited(field, value);
     if (next != field.value) {
         field.value = next;
-        context.resource<ecs::Events<UiValueChanged>>().send({.entity = entity, .value = next});
+        context.resource<ecs::Events<UiValueChanged>>().send(
+            {.entity = entity, .value = static_cast<f32>(next)});
+    }
+}
+
+// A number field's text: `value` with `decimals`, without the minus of a value that rounds to zero.
+std::string numberText(f64 value, u32 decimals) {
+    std::string text = std::format("{:.{}f}", value, decimals);
+    if (text.starts_with('-') && text.find_first_not_of("0.", 1) == std::string::npos) {
+        text.erase(0, 1);
+    }
+    return text;
+}
+
+} // namespace
+
+namespace {
+
+// The number of `field` in its input and on its Text, unless it is being typed in, which shows what is typed.
+void showNumber(const UiNumberField& field, UiTextInput& input, Text* text) {
+    if (!field.editing) {
+        std::string shown = numberText(field.value, field.decimals);
+        if (input.text != shown) {
+            input.text = std::move(shown);
+        }
+        input.anchor = input.cursor = input.text.size();
+    }
+    if (text != nullptr && text->text != input.text) {
+        text->text = input.text;
     }
 }
 
@@ -1206,7 +1291,7 @@ void uiNumberFieldSystem(ecs::SystemContext& context) {
         if (focused && !field.editing && !field.pressed) {
             field.editing = true;
             field.startValue = field.value;
-            input.text = std::format("{:.{}f}", field.value, field.decimals);
+            input.text = numberText(field.value, field.decimals);
             input.anchor = 0;
             input.cursor = input.text.size();
         } else if (field.editing) {
@@ -1214,7 +1299,7 @@ void uiNumberFieldSystem(ecs::SystemContext& context) {
             if (cancel || !focused || screen.confirm) {
                 field.editing = false;
                 if (!cancel) {
-                    if (const std::optional<f32> typed = parsedNumber(input.text)) {
+                    if (const std::optional<f64> typed = parsedNumber(input.text)) {
                         setNumber(context, entity, field, *typed);
                     }
                 }
@@ -1223,17 +1308,8 @@ void uiNumberFieldSystem(ecs::SystemContext& context) {
                 }
             }
         }
-        if (!field.editing) {
-            std::string shown = std::format("{:.{}f}", field.value, field.decimals);
-            if (input.text != shown) {
-                input.text = std::move(shown);
-            }
-            input.anchor = input.cursor = input.text.size();
-        }
         // The text input system ran before this one: the Text shows the number this frame, not the next.
-        if (Text* text = context.tryGet<Text>(entity); text != nullptr && text->text != input.text) {
-            text->text = input.text;
-        }
+        showNumber(field, input, context.tryGet<Text>(entity));
     }
 }
 
@@ -1302,6 +1378,113 @@ void uiSplitterSystem(ecs::SystemContext& context) {
 
 // ---- trees (#1038) ---------------------------------------------------------------------------------------
 
+namespace {
+
+// Every row the tree systems walk has a UiTreeRow: they found them by it.
+UiTreeRow& rowAt(ecs::SystemContext& context, ecs::Entity entity) {
+    return *context.tryGet<UiTreeRow>(entity);
+}
+
+// The row of item `id` among `state.rowOf`, sorted by id, or null.
+ecs::Entity findRow(const UiTreeState& state, u64 id) {
+    const auto found = std::ranges::lower_bound(state.rowOf, id, {}, &std::pair<u64, ecs::Entity>::first);
+    return found != state.rowOf.end() && found->first == id ? found->second : ecs::Entity{};
+}
+
+// The rows of the tree `treeEntity` in `state.rows`, in the order they show, and the row of each item in
+// `state.rowOf`, with whether each row has children. False for a tree without children.
+bool gatherRows(ecs::SystemContext& context, ecs::Entity treeEntity, UiTreeState& state) {
+    const Children* children = context.tryGet<const Children>(treeEntity);
+    if (children == nullptr) {
+        return false;
+    }
+    std::vector<ecs::Entity>& rows = state.rows;
+    std::vector<std::pair<u64, ecs::Entity>>& rowOf = state.rowOf;
+    rows.clear();
+    rowOf.clear();
+    for (const ecs::Entity child : children->entities) {
+        if (const UiTreeRow* row = context.tryGet<const UiTreeRow>(child);
+            row != nullptr && row->tree == treeEntity) {
+            rows.push_back(child);
+            rowOf.emplace_back(row->id, child);
+        }
+    }
+    // Sorted in place, as a stable sort takes a buffer; of two rows of one item, the entity of the lower
+    // index is its row.
+    std::ranges::sort(rowOf, [](const std::pair<u64, ecs::Entity>& a, const std::pair<u64, ecs::Entity>& b) {
+        return a.first != b.first ? a.first < b.first : a.second.index() < b.second.index();
+    });
+    const auto [duplicates, end] = std::ranges::unique(rowOf, {}, &std::pair<u64, ecs::Entity>::first);
+    rowOf.erase(duplicates, end);
+    for (const ecs::Entity entity : rows) {
+        rowAt(context, entity).hasChildren = false;
+    }
+    for (const ecs::Entity entity : rows) {
+        const u64 parent = rowAt(context, entity).parent;
+        if (const ecs::Entity above = findRow(state, parent); !above.isNull()) {
+            rowAt(context, above).hasChildren = true;
+        }
+    }
+    return true;
+}
+
+// The depth and indent of each row gathered in `state`, whether it shows (a row under a closed one is hidden)
+// and whether it is selected in `tree`.
+void showRows(ecs::SystemContext& context, const UiTree& tree, const UiTreeState& state) {
+    for (const ecs::Entity entity : state.rows) {
+        UiTreeRow& row = rowAt(context, entity);
+        u32 depth = 0;
+        bool shown = true;
+        u64 parent = row.parent;
+        while (parent != 0 &&
+               depth < state.rows.size()) { // a loop of parents ends after as many steps as rows
+            const ecs::Entity aboveRow = findRow(state, parent);
+            if (aboveRow.isNull()) {
+                break;
+            }
+            const UiTreeRow& above = rowAt(context, aboveRow);
+            shown = shown && above.expanded;
+            parent = above.parent;
+            ++depth;
+        }
+        row.depth = depth;
+        if (UiRect* rect = context.tryGet<UiRect>(entity)) {
+            rect->visible = shown;
+        }
+        if (UiContainer* container = context.tryGet<UiContainer>(entity)) {
+            container->padding.x = static_cast<f32>(depth) * tree.indent;
+        }
+        if (UiToggle* toggle = context.tryGet<UiToggle>(entity)) {
+            toggle->on = std::ranges::find(tree.selected, row.id) != tree.selected.end();
+        }
+    }
+}
+
+// Each arrow shows on a row with children, on when the row is open.
+void showArrows(ecs::SystemContext& context) {
+    for (auto [entity, arrow, rect] : context.view<const UiTreeArrow, UiRect>()) {
+        if (const UiTreeRow* row = context.tryGet<const UiTreeRow>(arrow.row)) {
+            rect.visible = row->hasChildren;
+            if (UiToggle* toggle = context.tryGet<UiToggle>(entity)) {
+                toggle->on = row->expanded;
+            }
+        }
+    }
+}
+
+// The rows and arrows of every tree as the trees say, with no input: for rows made after the tree system ran.
+void showTrees(ecs::SystemContext& context) {
+    UiTreeState& state = context.resource<UiTreeState>();
+    for (auto [treeEntity, tree] : context.view<const UiTree>()) {
+        if (gatherRows(context, treeEntity, state)) {
+            showRows(context, tree, state);
+        }
+    }
+    showArrows(context);
+}
+
+} // namespace
+
 void uiTreeSystem(ecs::SystemContext& context) {
     const UiScreen& screen = context.resource<const UiScreen>();
     const UiPointer& pointer = context.resource<const UiPointer>();
@@ -1310,8 +1493,7 @@ void uiTreeSystem(ecs::SystemContext& context) {
     // Lists kept from frame to frame, so a steady frame allocates nothing.
     UiTreeState& state = context.resource<UiTreeState>();
     std::vector<ecs::Entity>& clicked = state.clicked;
-    std::vector<ecs::Entity>& rows = state.rows;
-    std::vector<std::pair<u64, ecs::Entity>>& rowOf = state.rowOf;
+    const std::vector<ecs::Entity>& rows = state.rows;
 
     // The clicks and drops of the frame on rows and arrows.
     clicked.clear();
@@ -1340,50 +1522,13 @@ void uiTreeSystem(ecs::SystemContext& context) {
         droppedEvents.send({.tree = row->tree, .item = row->id, .target = onto->id, .place = place});
     });
 
-    // Every row the system walks has a UiTreeRow: it found them by it.
-    const auto rowAt = [&context](ecs::Entity entity) -> UiTreeRow& {
-        return *context.tryGet<UiTreeRow>(entity);
-    };
     const auto shows = [&context](ecs::Entity entity) {
         const UiRect* rect = context.tryGet<const UiRect>(entity);
         return rect == nullptr || rect->visible;
     };
-    // The row of item `id`, or null; `rowOf` is sorted by id.
-    const auto findRow = [&rowOf](u64 id) {
-        const auto found = std::ranges::lower_bound(rowOf, id, {}, &std::pair<u64, ecs::Entity>::first);
-        return found != rowOf.end() && found->first == id ? found->second : ecs::Entity{};
-    };
     for (auto [treeEntity, tree] : context.view<UiTree>()) {
-        const Children* children = context.tryGet<const Children>(treeEntity);
-        if (children == nullptr) {
+        if (!gatherRows(context, treeEntity, state)) {
             continue;
-        }
-        // The rows in the order they show, and each item's row.
-        rows.clear();
-        rowOf.clear();
-        for (const ecs::Entity child : children->entities) {
-            if (const UiTreeRow* row = context.tryGet<const UiTreeRow>(child);
-                row != nullptr && row->tree == treeEntity) {
-                rows.push_back(child);
-                rowOf.emplace_back(row->id, child);
-            }
-        }
-        // Sorted in place, as a stable sort takes a buffer; of two rows of one item, the entity of the lower
-        // index is its row.
-        std::ranges::sort(
-            rowOf, [](const std::pair<u64, ecs::Entity>& a, const std::pair<u64, ecs::Entity>& b) {
-                return a.first != b.first ? a.first < b.first : a.second.index() < b.second.index();
-            });
-        const auto [duplicates, end] = std::ranges::unique(rowOf, {}, &std::pair<u64, ecs::Entity>::first);
-        rowOf.erase(duplicates, end);
-        for (const ecs::Entity entity : rows) {
-            rowAt(entity).hasChildren = false;
-        }
-        for (const ecs::Entity entity : rows) {
-            const u64 parent = rowAt(entity).parent;
-            if (const ecs::Entity above = findRow(parent); !above.isNull()) {
-                rowAt(above).hasChildren = true;
-            }
         }
 
         // Arrows open and close their rows; a click on a row selects.
@@ -1411,17 +1556,17 @@ void uiTreeSystem(ecs::SystemContext& context) {
                     tree.selected.push_back(row->id);
                 }
                 tree.anchor = row->id;
-            } else if (tree.multiple && screen.shift && !findRow(tree.anchor).isNull()) {
+            } else if (tree.multiple && screen.shift && !findRow(state, tree.anchor).isNull()) {
                 // Every shown row from the anchor to this one, both included.
                 const auto indexOf = [&](u64 id) {
-                    return static_cast<usize>(std::ranges::find(rows, findRow(id)) - rows.begin());
+                    return static_cast<usize>(std::ranges::find(rows, findRow(state, id)) - rows.begin());
                 };
                 const usize from = std::min(indexOf(tree.anchor), indexOf(row->id));
                 const usize to = std::max(indexOf(tree.anchor), indexOf(row->id));
                 tree.selected.clear();
                 for (usize index = from; index <= to; ++index) {
                     if (index == from || index == to || shows(rows[index])) {
-                        tree.selected.push_back(rowAt(rows[index]).id);
+                        tree.selected.push_back(rowAt(context, rows[index]).id);
                     }
                 }
             } else {
@@ -1434,49 +1579,29 @@ void uiTreeSystem(ecs::SystemContext& context) {
         }
         // Items that have no row any more are no longer selected.
         const usize was = tree.selected.size();
-        std::erase_if(tree.selected, [&](u64 id) { return findRow(id).isNull(); });
+        std::erase_if(tree.selected, [&](u64 id) { return findRow(state, id).isNull(); });
         changed = changed || tree.selected.size() != was;
         if (changed) {
             selectedEvents.send({.tree = treeEntity});
         }
 
-        // Depth, indent and whether each row shows: a row under a closed one is hidden.
-        for (const ecs::Entity entity : rows) {
-            UiTreeRow& row = rowAt(entity);
-            u32 depth = 0;
-            bool shown = true;
-            u64 parent = row.parent;
-            while (parent != 0 && depth < rows.size()) { // a loop of parents ends after as many steps as rows
-                const ecs::Entity aboveRow = findRow(parent);
-                if (aboveRow.isNull()) {
-                    break;
-                }
-                const UiTreeRow& above = rowAt(aboveRow);
-                shown = shown && above.expanded;
-                parent = above.parent;
-                ++depth;
-            }
-            row.depth = depth;
-            if (UiRect* rect = context.tryGet<UiRect>(entity)) {
-                rect->visible = shown;
-            }
-            if (UiContainer* container = context.tryGet<UiContainer>(entity)) {
-                container->padding.x = static_cast<f32>(depth) * tree.indent;
-            }
-            if (UiToggle* toggle = context.tryGet<UiToggle>(entity)) {
-                toggle->on = std::ranges::find(tree.selected, row.id) != tree.selected.end();
-            }
-        }
+        showRows(context, tree, state);
     }
-    // Each arrow shows on a row with children, on when the row is open.
-    for (auto [entity, arrow, rect] : context.view<const UiTreeArrow, UiRect>()) {
-        if (const UiTreeRow* row = context.tryGet<const UiTreeRow>(arrow.row)) {
-            rect.visible = row->hasChildren;
-            if (UiToggle* toggle = context.tryGet<UiToggle>(entity)) {
-                toggle->on = row->expanded;
-            }
-        }
+    showArrows(context);
+}
+
+// ---- what Update changed ---------------------------------------------------------------------------------
+
+void uiWidgetLateSystem(ecs::SystemContext& context) {
+    TESERRA_PROFILE_FUNCTION();
+    showTrees(context); // first: it turns the toggles of rows on and off
+    for (auto [entity, field, input] : context.view<const UiNumberField, UiTextInput>()) {
+        showNumber(field, input, context.tryGet<Text>(entity));
     }
+    showTextInputs(context, context.resource<const UiFocus>().focused);
+    showToggleMarks(context);
+    showDropdowns(context);
+    showButtonStates(context);
 }
 
 // ---- menus (#1038)
@@ -1709,7 +1834,7 @@ bool covers(ecs::SystemContext& context, ecs::Entity above, ecs::Entity entity, 
 
 // The link of `text`, laid out in `state`, at the UI point `point`; 0 for none.
 u32 linkUnder(const renderer::Font& font, const Text& text, const TextImages* images,
-              const UiResolved& resolved, Vec2 point, UiLinkState& state) {
+              const UiTextPadding* padding, const UiResolved& resolved, Vec2 point, UiLinkState& state) {
     const std::string_view shown = prepareText(font, text, images, state.scratch);
     if (state.scratch.markup.links.empty()) {
         return 0;
@@ -1717,7 +1842,8 @@ u32 linkUnder(const renderer::Font& font, const Text& text, const TextImages* im
     renderer::layoutText(state.scratch.data, shown, layoutOptions(text), state.scratch.runs, state.layout);
     const Vec2 local{math::inverse(resolved.visual) * Vec4{point, 0.0F, 1.0F}};
     return linkAt(state.layout, state.scratch.markup.runs,
-                  local - uiTextOrigin(resolved.rect, text, state.layout.size));
+                  local - uiTextOrigin(resolved.rect, text, state.layout.size,
+                                       padding != nullptr ? padding->padding : Vec4{0.0F}));
 }
 
 } // namespace
@@ -1745,7 +1871,8 @@ void uiLinkSystem(ecs::SystemContext& context) {
         }
         const renderer::Font* const font = fontOf(text, fallback);
         const u32 link = font != nullptr ? linkUnder(*font, text, context.tryGet<const TextImages>(entity),
-                                                     resolved, pointer.position, state)
+                                                     context.tryGet<const UiTextPadding>(entity), resolved,
+                                                     pointer.position, state)
                                          : 0;
         if (link != 0) {
             found = entity;

@@ -203,6 +203,14 @@ TEST_CASE("UI theme: what is wrong is named", "[scene][ui][theme]") {
         ContainsSubstring("\"tint\", a \"text\" or both"));
     CHECK_THAT(errorOf(R"({"version": 1, "styles": {"toggle": {"states": {"on": {"text": "#ffffff"}}}}})"),
                ContainsSubstring("no text color of its own"));
+    CHECK_THAT(
+        errorOf(
+            R"({"version": 1, "styles": {"toggle": {"states": {"on": {"tint": "#ffffff", "replace": 1}}}}})"),
+        ContainsSubstring("\"replace\", true or false"));
+    CHECK_THAT(
+        errorOf(
+            R"({"version": 1, "styles": {"button": {"states": {"hovered": {"tint": "#ffffff", "replace": true}}}}})"),
+        ContainsSubstring("\"tint\", a \"text\" or both"));
     CHECK_THAT(errorOf(R"({"version": 1, "styles": {"button": {"states": {"hovered": {"text": "$glow"}}}}})"),
                ContainsSubstring("hovered.text"));
     CHECK_THAT(
@@ -274,6 +282,37 @@ TEST_CASE("UI theme system: a style reaches the components the widgets read", "[
     CHECK(scene.get<UiSlider>(scene.slider).fill.b == Approx(1.0F));
     CHECK(scene.get<Text>(scene.title).color == kRed);
     CHECK(scene.get<Text>(scene.title).size == 28.0F);
+}
+
+TEST_CASE("UI theme system: an \"on\" that replaces gives a toggle that is on that color itself",
+          "[scene][ui][theme]") {
+    constexpr std::string_view kTabs = R"({
+      "version": 1,
+      "styles": {
+        "tab": { "states": { "normal": { "tint": "#202020" }, "on": { "tint": "#ff0000", "replace": true } } },
+        "tab.plain": { "states": { "normal": { "tint": "#404040" } } }
+      }
+    })";
+    const UiTheme theme = parsed(kTabs);
+    CHECK(theme.style("tab").onReplaces == true);
+    CHECK(theme.style("tab.plain").onReplaces == true); // from the class it falls back to
+    CHECK_FALSE(parsed(kDark).style("button").onReplaces.has_value());
+
+    assets::AssetRegistry registry;
+    Scene level{"tabs"};
+    level.world().resource<UiThemeSettings>().theme =
+        registry.load<UiTheme>("game://tabs.tuitheme", [&] { return UiTheme::parse(kTabs); });
+    const ecs::Entity tab = level.spawn();
+    level.add<UiRect>(tab, UiRect::anchored({0.5F, 0.5F}, {}, {100.0F, 40.0F}));
+    level.add<UiStyle>(tab, UiStyle{.styleClass = "tab"});
+    level.add<UiButton>(tab);
+    level.add<SpriteRenderer>(tab);
+    level.add<UiToggle>(tab, UiToggle{.on = true});
+    level.run(ecs::Phase::PreUpdate);
+    const UiToggle& toggle = level.world().get<UiToggle>(tab);
+    CHECK(toggle.onReplaces);
+    CHECK(toggle.onColor == kRed);
+    CHECK(level.world().get<SpriteRenderer>(tab).tint == kRed); // not red times the gray
 }
 
 TEST_CASE("UI theme system: a label's colors in its button's states", "[scene][ui][theme]") {

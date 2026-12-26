@@ -471,9 +471,40 @@ private:
                 piece(tabs, UiRect{.size = {m_dock.tabWidth, m_dock.tabHeight}}, "dock.tab");
             m_commands.add<UiButton>(tab);
             m_commands.add<UiToggle>(tab);
-            m_commands.add<Text>(tab, Text{.text = title, .size = m_dock.textSize});
+            // The title in the middle of its tab.
+            m_commands.add<Text>(tab, Text{.text = title,
+                                           .size = m_dock.textSize,
+                                           .align = renderer::TextAlign::Center,
+                                           .pivot = Vec2{0.5F}});
             m_commands.add<UiDraggable>(tab, UiDraggable{.kinds = kUiDockTabKind, .ghost = m_dock.ghost});
             m_commands.add<UiDockTab>(tab, UiDockTab{.dock = m_dockEntity, .panel = panel});
+            // A line along the top of the shown tab, which a theme colors (none draws nothing of its own).
+            const ecs::Entity mark = piece(tab,
+                                           UiRect{.anchorMin = Vec2{0.0F, 1.0F},
+                                                  .anchorMax = Vec2{1.0F, 1.0F},
+                                                  .pivot = Vec2{0.5F, 1.0F},
+                                                  .size = Vec2{-2.0F * m_dock.markInset, m_dock.markHeight},
+                                                  .visible = false},
+                                           "dock.tab.mark");
+            m_commands.add<UiToggleMark>(mark, UiToggleMark{.toggle = tab});
+            if (m_dock.closableTabs) {
+                // Its x at the right end, a button of its own over the tab, which takes the click.
+                const f32 side = m_dock.tabHeight - 6.0F;
+                const ecs::Entity close = piece(tab,
+                                                UiRect{.anchorMin = Vec2{1.0F, 0.5F},
+                                                       .anchorMax = Vec2{1.0F, 0.5F},
+                                                       .pivot = Vec2{1.0F, 0.5F},
+                                                       .position = Vec2{-3.0F, 0.0F},
+                                                       .size = Vec2{side, side},
+                                                       .blocksInput = true},
+                                                "dock.tab.close");
+                m_commands.add<UiButton>(close);
+                m_commands.add<Text>(close, Text{.text = m_dock.closeText,
+                                                 .size = m_dock.textSize,
+                                                 .align = renderer::TextAlign::Center,
+                                                 .pivot = Vec2{0.5F}});
+                m_commands.add<UiDockClose>(close, UiDockClose{.dock = m_dockEntity, .panel = panel});
+            }
         }
         // The panels fill the room under the tabs, the shown one visible.
         const ecs::Entity content = piece(area, UiRect{.size = Vec2{0.0F}}, "dock.content");
@@ -523,8 +554,10 @@ void uiDockSystem(ecs::SystemContext& context) {
     UiDockState& state = context.resource<UiDockState>();
     std::vector<UiDockState::Drop>& drops = state.drops;
     std::vector<std::pair<ecs::Entity, std::string>>& shown = state.shown;
+    std::vector<std::pair<ecs::Entity, std::string>>& closed = state.closed;
     drops.clear();
     shown.clear();
+    closed.clear();
     context.readEvents<UiDropped>([&](const UiDropped& dropped) {
         const UiDockTab* tab = context.tryGet<const UiDockTab>(dropped.entity);
         const UiDockZone* zone = context.tryGet<const UiDockZone>(dropped.target);
@@ -535,6 +568,8 @@ void uiDockSystem(ecs::SystemContext& context) {
     context.readEvents<UiClicked>([&](const UiClicked& clicked) {
         if (const UiDockTab* tab = context.tryGet<const UiDockTab>(clicked.entity)) {
             shown.emplace_back(tab->dock, tab->panel);
+        } else if (const UiDockClose* close = context.tryGet<const UiDockClose>(clicked.entity)) {
+            closed.emplace_back(close->dock, close->panel);
         }
     });
     context.readEvents<UiDragStarted>([&](const UiDragStarted& started) {
@@ -565,6 +600,9 @@ void uiDockSystem(ecs::SystemContext& context) {
         for (const auto& [owner, panel] : shown) {
             activated = (owner == entity && dock.layout.activate(panel)) || activated;
         }
+        for (const auto& [owner, panel] : closed) {
+            moved = (owner == entity && dock.layout.remove(panel)) || moved;
+        }
         // While a splitter is dragged the layout follows it; letting go of it is a change of the layout to
         // save.
         bool resizing = false;
@@ -592,6 +630,15 @@ void uiDockSystem(ecs::SystemContext& context) {
                 panels.insert_or_assign(panel.id, std::pair{panelEntity, panel.title});
                 if (const Parent* parent = context.tryGet<const Parent>(panelEntity)) {
                     owners.insert_or_assign(panel.id, parent->entity);
+                }
+            }
+            // A panel the new layout leaves out is hidden as it is let go of, so it never shows loose.
+            for (auto [panelEntity, panel, rect] : context.view<const UiDockPanel, UiRect>()) {
+                const auto owner = owners.find(panel.id);
+                if (owner != owners.end() &&
+                    std::ranges::find(dock.pieces, owner->second) != dock.pieces.end() &&
+                    !dock.layout.contains(panel.id)) {
+                    rect.visible = false;
                 }
             }
             DockBuilder(context.commands(), entity, dock, panels).build(owners);

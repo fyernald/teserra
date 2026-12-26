@@ -287,6 +287,9 @@ struct FramePacket {
     /// Debug lines in world space, two vertices each (DebugDrawList), drawn over everything by the debug
     /// pass.
     std::vector<DebugVertex> debugLines;
+    /// Debug lines drawn under the scene, before its sprites (DebugUnderlay), by the debug pass of
+    /// DebugLayer::Under.
+    std::vector<DebugVertex> debugUnderlay;
     /// Game UI (docs/adr/0032-game-ui.md): drawn into the output after the scene is composited, through
     /// uiView, sorted like sprites. Neither is affected by the scene target or the cameras.
     std::vector<SpriteDrawItem> uiSprites;
@@ -335,6 +338,7 @@ struct FramePacket {
         meshIndices.clear();
         gpuParticles.clear();
         debugLines.clear();
+        debugUnderlay.clear();
         uiSprites.clear();
         uiView.reset();
         lights.clear();

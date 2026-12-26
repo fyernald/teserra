@@ -97,12 +97,16 @@ struct UiTextStates {
 
 /// A switch that each click or confirm of its button flips (#710, docs/architecture/ecs.md#ui-toggles): a
 /// checkbox, a toggle, an option of a group. Needs a UiButton on the same entity. While on, its sprite is
-/// also tinted by `onColor` (multiplied with the button's state color), which a checkbox shows as a mark.
+/// also tinted by `onColor` (multiplied with the button's state color), which a checkbox shows as a mark, or,
+/// with `onReplaces`, tinted `onColor` itself: a selected tab, row or tool in a color of its own.
 struct UiToggle {
     /// Whether the switch is on.
     bool on = false;
-    /// The tint the sprite is multiplied with while the switch is on.
+    /// The tint the sprite is multiplied with while the switch is on, or its tint with `onReplaces`.
     Color onColor{.r = 0.6F, .g = 1.0F, .b = 0.6F, .a = 1.0F};
+    /// Whether `onColor` is the sprite's tint while the switch is on and its button is not disabled, in place
+    /// of the button's state color, rather than multiplied with it.
+    bool onReplaces = false;
 };
 
 /// Toggles of the same non-zero group id act as radio buttons: turning one on turns the others of the group
@@ -110,6 +114,14 @@ struct UiToggle {
 struct UiToggleGroup {
     /// The group id; 0 is no group.
     u32 group = 0;
+};
+
+/// A part shown only while a toggle is on (docs/architecture/ecs.md#ui-containers): the mark inside a
+/// checkbox. Its UiRect is visible while the UiToggle of `toggle` is on and hidden otherwise, with its
+/// children; a mark whose toggle is gone is hidden. Needs a UiRect.
+struct UiToggleMark {
+    /// The entity with the UiToggle.
+    ecs::Entity toggle{};
 };
 
 /// The index of a tab, on the toggle that is its button (with a UiToggle and a UiToggleGroup: the group id is
@@ -560,6 +572,9 @@ struct UiToggled {
 struct UiClicked {
     /// The button.
     ecs::Entity entity{};
+    /// Which click of a run it is: 1, or 2 for a double click, when the mouse clicks the same button again
+    /// within UiSettings::doubleClickSeconds of real time; a confirm is always 1.
+    u32 count = 1;
 };
 
 /// A value from 0 to 1 set with the mouse (drag) or, while focused, with left and right. Needs a UiButton on
@@ -580,16 +595,18 @@ struct UiSlider {
 /// to type in, with its text selected. The typed number is taken when Enter is pressed or the focus leaves
 /// the field, and Escape puts the value back; text that is not a number is dropped. Either way the value is
 /// kept within `min` and `max`, rounded to `step`, and sends UiValueChanged when it changes. Use it with
-/// UiSettings::focusOnPress, so the mouse resting on a field does not give it the keys.
+/// UiSettings::focusOnPress, so the mouse resting on a field does not give it the keys. Its numbers are f64,
+/// so every 32-bit whole number, a mask or a seed, is shown and kept exactly; UiValueChanged::value is an
+/// f32, so read `value` for the exact number.
 struct UiNumberField {
     /// The number.
-    f32 value = 0.0F;
+    f64 value = 0.0;
     /// The value is rounded to whole steps of this; 0 for no rounding.
-    f32 step = 0.0F;
+    f64 step = 0.0;
     /// The smallest value.
-    f32 min = std::numeric_limits<f32>::lowest();
+    f64 min = std::numeric_limits<f64>::lowest();
     /// The largest value.
-    f32 max = std::numeric_limits<f32>::max();
+    f64 max = std::numeric_limits<f64>::max();
     /// What the value changes by for each UI unit the mouse moves while it drags.
     f32 dragSpeed = 0.1F;
     /// UI units the mouse moves with the button held before the press becomes a drag.
@@ -605,7 +622,7 @@ struct UiNumberField {
     /// Set by the system: where the press was, in UI units along x, and the value then.
     f32 pressX = 0.0F;
     /// Set by the system: the value when the press or the typing started.
-    f32 startValue = 0.0F;
+    f64 startValue = 0.0;
 };
 
 /// A slider's or a number field's value changed.
@@ -714,8 +731,11 @@ struct UiFocus {
 
 /// What the widget system remembers between frames, a resource.
 struct UiWidgetState {
-    ecs::Entity armed{};   ///< pressed with the mouse and not yet released
-    ecs::Entity hovered{}; ///< what the mouse was over last frame
+    ecs::Entity armed{};       ///< pressed with the mouse and not yet released
+    ecs::Entity hovered{};     ///< what the mouse was over last frame
+    ecs::Entity lastClicked{}; ///< the button the mouse clicked last, for a double click
+    f32 sinceClick = 0.0F;     ///< seconds of real time since that click
+    u32 clickCount = 0;        ///< which click of a run that was
     /// This frame's buttons that can take the focus, for navigation.
     struct Candidate {
         /// The button.
@@ -756,6 +776,8 @@ inline constexpr std::string_view kUiNumberFieldSystemName = "teserra.ui_number_
 inline constexpr std::string_view kUiSplitterSystemName = "teserra.ui_splitters";
 /// The name the tree system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiTreeSystemName = "teserra.ui_trees";
+/// The name the late widget system is registered under, to order a game's systems around it.
+inline constexpr std::string_view kUiWidgetLateSystemName = "teserra.ui_widgets.late";
 /// The name the menu system is registered under, to order a game's systems around it.
 inline constexpr std::string_view kUiMenuSystemName = "teserra.ui_menus";
 
@@ -764,14 +786,18 @@ inline constexpr std::string_view kUiLinkSystemName = "teserra.ui_links";
 
 /// Button states, clicks, sliders and focus navigation. Registered by Scene in PreUpdate after the pointer.
 void uiWidgetSystem(ecs::SystemContext& context);
+
+/// The tint the sprite of `button` has in its state, with `toggle` (its UiToggle, or nullptr) on or off:
+/// what uiWidgetSystem() gives it each frame, and the theme as soon as it styles it.
+[[nodiscard]] Color uiButtonTint(const UiButton& button, const UiToggle* toggle) noexcept;
 /// Eases progress bars' trails on real time. Registered by Scene in PostUpdate.
 void uiProgressSystem(ecs::SystemContext& context);
 /// Edits the UiTextInput that has the focus with the keyboard of the frame (UiScreen::edit), and shows the
 /// text of every input on its Text. Registered by Scene in PreUpdate, after the widget system.
 void uiTextInputSystem(ecs::SystemContext& context);
 
-/// Shows the UiTabPanel whose tab is on and hides the others. Registered by Scene in PreUpdate, after the
-/// widget system.
+/// Shows the UiTabPanel whose tab is on and hides the others, and every UiToggleMark while its toggle is on.
+/// Registered by Scene in PreUpdate, after the widget system.
 void uiTabSystem(ecs::SystemContext& context);
 
 /// Opens and closes dropdowns, selects the option picked and sends UiDropdownChanged, shows each list while
@@ -792,6 +818,12 @@ void uiSplitterSystem(ecs::SystemContext& context);
 /// Indents, hides, opens and closes the rows of every UiTree, selects them on clicks, and sends UiTreeDropped
 /// for rows dropped. Registered by Scene in PreUpdate, after the drag system.
 void uiTreeSystem(ecs::SystemContext& context);
+/// Shows in the frame what the program changed in Update, which the systems of PreUpdate showed only in the
+/// next one: the indent, the arrows, the hidden rows and the selection of every UiTree, the number of every
+/// UiNumberField and the text of every UiTextInput not being typed in, every UiToggleMark, and the tint of
+/// every button and the color of its labels by its state and toggle. It takes no input. Registered by Scene
+/// in PostUpdate, after the theme's second pass and before the text fit and the layout.
+void uiWidgetLateSystem(ecs::SystemContext& context);
 
 /// Opens and closes every UiMenu on clicks, the mouse and the keys, shows its UiMenuList while it is open,
 /// places a context menu's list, and sends UiMenuChosen. Registered by Scene in PreUpdate, after the widget
@@ -843,6 +875,7 @@ TESERRA_COMPONENT(teserra::scene::UiToggle, "UiToggle");
 TESERRA_COMPONENT(teserra::scene::UiToggleGroup, "UiToggleGroup");
 TESERRA_COMPONENT(teserra::scene::UiTabIndex, "UiTabIndex");
 TESERRA_COMPONENT(teserra::scene::UiTabPanel, "UiTabPanel");
+TESERRA_COMPONENT(teserra::scene::UiToggleMark, "UiToggleMark");
 TESERRA_COMPONENT(teserra::scene::UiScrollBar, "UiScrollBar");
 TESERRA_COMPONENT(teserra::scene::UiNumberField, "UiNumberField");
 TESERRA_COMPONENT(teserra::scene::UiSplitter, "UiSplitter");
@@ -892,11 +925,12 @@ TESERRA_ENUM(teserra::scene::UiFillDirection, LeftToRight, RightToLeft, BottomTo
 TESERRA_FIELDS(teserra::scene::UiButton, disabled, normal, hovered, pressed, focused, disabledColor);
 TESERRA_FIELDS(teserra::scene::UiTextStates, normal, hovered, pressed, focused, disabledColor);
 TESERRA_FIELDS(teserra::scene::UiSlider, value, step, fill);
-TESERRA_FIELDS(teserra::scene::UiToggle, on, onColor);
+TESERRA_FIELDS(teserra::scene::UiToggle, on, onColor, onReplaces);
 TESERRA_FIELDS(teserra::scene::UiToggleGroup, group);
 TESERRA_FIELDS(teserra::scene::UiTextInput, text, maxChars, placeholder);
 TESERRA_FIELDS(teserra::scene::UiTabIndex, index);
 TESERRA_FIELDS(teserra::scene::UiTabPanel, group, index);
+TESERRA_FIELDS(teserra::scene::UiToggleMark, toggle);
 TESERRA_FIELDS(teserra::scene::UiTextFit, maxWidth);
 // What a scene file saves of a UiLinks: not the link under the mouse.
 TESERRA_FIELDS(teserra::scene::UiLinks, hoverColor);

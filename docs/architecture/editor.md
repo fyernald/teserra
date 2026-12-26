@@ -2,7 +2,7 @@
 
 The editor is the `teserra_editor` library (layer 8, above the engine) and the programs built on it. This page grows with the editor (#129); the decisions are in [ADR-0050](../adr/0050-editor-documents-and-undo.md), and the plan before it in [editor and scripting (future)](editor-and-scripting-future.md).
 
-What exists so far is the part without a window: a document of a scene, its history and the edits every editor offers (#1021), and playing the scene (#1024). The window (#1022) draws a document and turns clicks into edits; everything on this page runs in tests without a window or a GPU.
+Two parts: a document of a scene, its history, the edits every editor offers (#1021) and playing the scene (#1024), which need no window; and the window (#1022), which draws a document and turns clicks into edits. Both run in tests without a window or a GPU: the window's tests build it in a scene of their own and use it with the mouse and the keyboard, as a person does.
 
 ## Documents
 
@@ -100,8 +100,70 @@ app.setGameView({.size = pixels,
 - **`shown()`** is the document that panels show: the copy while it plays or is paused, and the edited one otherwise. The copy has the same stable ids and starts with the same selection, so the hierarchy and the inspector work on the running game. Edits made there have a history of their own and are lost with the copy.
 - What a game keeps outside the scene, such as files it saves or statics, is not copied.
 
-The buttons and the frame around the viewport that shows a game is playing come with the window (#1022).
+The window has one (`EditorWindow::playSession()`), made in `build()` with `WindowOptions::play`, the function that adds a game's systems to each copy. Play, Pause, Step one frame and Stop are actions (`play.*`, on Ctrl+P, Ctrl+Shift+P and Ctrl+Alt+P) at the right end of the main toolbar. While the copy plays or is paused, `EditorWindow::shownDocument()` is the copy: the outliner, the inspector, the viewport and the edit actions work on it, the viewport runs it with the keys and the mouse (through the editor's camera), a green frame goes around the view and a bar over it says "Playing. Changes are discarded when you stop." (or Paused), and New and Open wait until it stops. The Game tab shows it through its own cameras ([Game](#game)).
 
 ## A game's own editor
 
 The editor is a library so that a game can build its own editor with its components and systems compiled in ([ADR-0050](../adr/0050-editor-documents-and-undo.md)): the editor program gets the game's `SceneSchema` entries and the function that adds its systems, and the engine ships one built the same way with the engine's components only. A game never links the editor. This comes with the window and projects (#1022, #1025).
+
+## The window
+
+`editor::EditorWindow` is the window of the editor, drawn with the engine's own UI ([ADR-0051](../adr/0051-editor-on-the-engine-ui.md)): a scene of its own, apart from the scene being edited, filled with the UI's widgets. A menu bar, toolbars and a status bar go around a dock (`UiDock`, [ecs.md](ecs.md#ui-containers)) of panels.
+
+```cpp
+scene::Scene& windowScene = app.scenes().create("Editor");    // the window
+scene::Scene& edited = app.scenes().create("Edited");         // what it edits
+editor::EditorWindow window;
+editor::addStandardActions(window, document);
+editor::addStandardPanels(window);
+window.build(windowScene, document, {.white = renderer::whiteTexture(app.assets(), app.device()),
+                                     .theme = editor::loadEditorTheme(app.assets())});
+app.run(windowScene, {.update = [&](engine::App& running, f32) {
+    window.update(document, running.windowInput(), &running);
+}});
+```
+
+`build()` makes the window's entities once; `update()`, each frame after the window scene's PreUpdate, acts on what the user did (the items and buttons pressed, the shortcuts, which do nothing while a text field has the keyboard), greys out what cannot run and updates the panels. The window's UI is one unit to a point of the window, so it shows more as the window grows instead of growing with it, and a widget takes the keys only when it is clicked (`UiSettings::focusOnPress`).
+
+The look will change as the design is polished, so the window keeps what it shows apart from how it shows it:
+
+- **The look** is a UI theme ([ADR-0044](../adr/0044-ui-themes.md)): every rect of the window carries a `UiStyle` of one of the classes in `editor::styles` (`editor.panel`, `editor.button`, `editor.menu.item` and the rest, and the dock's `dock.*`), so its colors and text come from the theme, never from the panels. `loadEditorTheme()` gives the built-in dark theme of the first design (its grays, fields darker than the panels, an orange accent), kept at `editor://themes/dark.tuitheme`, in which what is on, a shown tab, the selected row, the active tool, shows the theme's color for it (`"replace": true`), a ticked box keeps its dark box and shows a check in the accent color (a `UiToggleMark`), and the viewport's picture is untinted (`editor.view`); an editor that wants another look gives the window another theme (`WindowOptions::theme`), which can extend that path, and a theme file is reloaded while the editor runs. The window's scene keeps that theme (`UiThemeSettings::keep`) while the App gives the edited scene the game's. The sizes the layout needs and a theme does not hold (font size, the heights of the bars and rows, the width of the inspector's labels) are `EditorMetrics`. Its text is Roboto and its icons are Lucide's, both compiled into the editor (`loadEditorAssets()`, which also makes the rounded rectangle that buttons, fields, rows, tabs and panels are nine-sliced from; call it before `loadEditorTheme()`). An icon is an `Icon`: `iconText()` gives its glyph, drawn in `editor.icon` or on an `editor.button.icon`, and only the icons the enum names are compiled into the atlas (`engine/editor/CMakeLists.txt`). The panels sit apart, with the window's color between them.
+- **Actions** are the commands (`Actions`, `Action {id, label, icon, shortcut, run, enabled, checked}`): undo, delete, a new entity. Menus (`Menu`) and toolbars (`Toolbar`) are lists of action ids, so a command is written once and can be put in a menu, on a toolbar and on a key; a game's editor adds its own. A toolbar puts the ids after `"|"` at its right end.
+- **Tabs** show a line in the accent color on the shown one and an x that closes its panel; Window > the panel's name brings it back, shown, into the tabs of a panel of its place in the default layout (`EditorWindow::showPanel()`).
+- **The toolbars** are the two rows of the design: the first holds the commands as icons, each with its label as a tip (file, undo and redo, the viewport's tools, the grid and snapping, and Play, Pause, Step and Stop at its right end); the second, whose buttons show their words (`Toolbar::labels`), holds the kind of scene (2D; 3D is greyed out until there is a 3D editor), what to create, and Reset layout at its right end. Outliner rows show the icon of their kind (`kindIcon()`, a folder for a group), after the place of the arrow, which a row without children keeps empty so that the rows of one depth line up; inspector headers show the icon of their component (`componentIcon()`) and its name in the accent color. The viewport's bar puts the icon of each tool before the step it snaps to, with what the number means as a tip.
+- **Panels** are objects of their own (`Panel`: a title and the `DockArea` where the default layout puts it, with `build()` and `update()` of a `WindowPart`), and see the editor only through an `EditorContext` (the document, the actions, a `UiBuilder` that makes the window's widgets in its styles, the input and the App). A panel can be changed, replaced or left out without touching the others. Overlays, such as the file dialogs, are window parts over everything.
+- **The layout**: each panel starts in its area, as the design has it (the outliner left, the viewport in the middle, the inspector right, the console below the viewport). Its tab can be dragged onto another area's tabs, to join them, or onto an edge of an area, to split it there, and the bars between areas move. `saveLayout()` and `loadLayout()` keep where the panels are as text, and Window > Reset layout brings the default back; the Window menu shows each panel's tab. A `LayoutFile` keeps that text in a file of the editor's settings: the stock editor reads `layout.json` from its user data directory before it builds the window, writes it each time the user moves a tab or a bar or resets the layout (`takeLayoutChanged()`), and once more when it closes, so the window opens as it was left; a missing file, or one that holds no layout, leaves the default.
+- **Gestures**: a value dragged in the inspector is one step of the history until the user lets go of the mouse (the window closes the document's gesture then).
+
+### Outliner
+
+The entities of the scene as a tree, each with its name and its kind (`entityKind()`: Camera, Sprite, Tilemap, Light, or the first component that is not a common one). `outlinerRows(document, search, collapsed)` makes the rows without any UI: top entities by stable id, children in the order they were attached, and with a search only what matches, any case, with the parents that lead to it shown greyed. The panel shows them as a tree (`UiTree`) under a search field, an Add button and the names of its columns (Name, Type), with how many entities there are and how many are selected under it (`outlinerEntityCount()`), and keeps a row for each entity from one change to the next: a change brings in a row for a new entity, takes out that of one gone, and changes the words or the icon of a row whose entity changed, so dragging a value or an object changes no row and nothing flickers. In it, a click selects, Ctrl+click adds to the selection and Shift+click a range, an arrow opens and closes a parent, dragging a row onto another makes it a child of it (between rows, a child of their parent; onto the empty space below them, a top entity), and a right click opens the row's menu (Create child, Duplicate, Rename, Delete), each an edit. A name is typed in its row, in a field over it with all of the old name selected, after a double click on the row, F2 with one entity selected, or Rename: Enter or a click elsewhere keeps it, as one edit, and Escape the old one.
+
+### Inspector
+
+The name of the selected entity and each of its components, titled in words (`componentLabel()`: `PointLight2D` shows as "Point Light 2D") under a header that a click folds and unfolds, for every entity shown until it is unfolded, with every described field labeled in words (`fieldLabel()`: `flickerRate` shows as "Flicker rate") and edited by its type: numbers dragged sideways or typed (`UiNumberField`), whole numbers exactly and within what their type holds, vectors with one field an axis, each after a tag of its letter in the axis's color, rotations in degrees, colors as a patch of the color, its sRGB code to type (`#e8c170`, `colorFromHex()`) and its alpha from 0 to 1, booleans as a check, enumerations in a list by name, text in a field. A field the user is not using follows the document, so an undo shows in it. Another entity with the same components keeps the rows, which show its values; other components make them again, complete in the frame they are made. Each change is an edit of the document; Add component lists the components of the schema the entity does not have, and the x of a component takes it off. Components keep some members in their scene codec rather than in a field table; those come into the inspector with #1026.
+
+### Viewport
+
+The scene, drawn by the App into a texture of the panel's size through the editor's own camera (`App::setGameView()`, [renderer.md](renderer.md#render-targets)), with a grid whose step follows the zoom (`gridStep()`) and the axes in their colors. The wheel zooms around the mouse, the middle or right button pans, and a strip under the picture shows the world point under the mouse. With Lit unticked in its bar the view shows every sprite in its own colors, without the scene's lights and darkness (`ToolView::lit`), which stay as they are. While Stats is ticked, the top right corner of the picture shows the frame rate and the sprites and lights of the scene's last frame, as the App extracted it. `ViewCamera` does the math without any UI. The grid and its axes are lines of the edited scene's `DebugUnderlay`, drawn under its sprites, and the selection and its handles lines of its `DebugDrawList`, over them, so all of them are drawn in the view only.
+
+The left button selects (`view_tools.hpp`, which needs no UI either):
+
+- **A click** picks what is drawn on top under the mouse (`pickEntity()`): the higher sprite layer, then the higher sort depth, then the smaller box. An entity without a sprite is a small square around its position. Ctrl adds to the selection or takes out of it.
+- **A box** dragged from empty space selects the entities whose position is inside it (`entitiesInBox()`).
+- **The tools**, Select, Move, Rotate and Scale on Q, W, E and R (`addViewportActions()`, on the main toolbar and the Edit menu), draw their handles at the middle of the selection: arrows for x and y and a square for both, a ring, or arms with square ends. `handleAt()` finds the handle under the mouse.
+- **A drag** (`TransformDrag`) changes the Transform of every selected entity as one step of the history, whatever the number of frames. A child moves in the world, through the inverse of its parent's matrix. A turn or a scale goes around the middle of the selection, so the entities keep their places around each other.
+- **Snapping** (`Snapping`, the bar above the view, Shift+G) puts the first selected entity on a whole step and moves the others with it. With *Pixels* the step is one pixel of the art, `1 / PixelSnap::pixelsPerUnit` (16 per unit when the scene sets none), so a sprite lands on the same pixel grid that the renderer snaps to. Turns snap to an angle, scales to a factor.
+
+### Game
+
+The scene, or the copy that plays, through its own cameras and with its UI, as the player sees it (`GamePanel`), a tab beside the viewport. While the game plays, the keyboard and the mouse are the game's here. The App draws the scene into one texture (`App::setGameView()`), so the views of the window share it through `SceneViews`: the shown view draws it, and when the viewport and the game are both shown, the one the mouse was over last; the other says that the scene shows in another view. A scene without a camera says so.
+
+### Console
+
+The App's log as it comes, the newest 500 lines, each in the color of its level, filtered by the text typed in its field (`log::LogFilter`, shared with the debug UI's console); Clear empties it.
+
+## The stock editor
+
+`tools/editor` builds `teserra_editor_app`: the window with the standard actions and panels, and the engine's own components. It mounts the folder next to it as `editor://`, and stops the game time of the scene it edits, so nothing moves while it is edited until only the systems that show a scene run on it (#1026).
+

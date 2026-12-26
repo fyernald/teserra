@@ -64,6 +64,8 @@ std::string formatField(const ecs::FieldDescriptor& field, const void* data) {
             return std::format("{}", readField<u32>(field, data));
         case ecs::FieldType::F32:
             return std::format("{:g}", readField<f32>(field, data));
+        case ecs::FieldType::F64:
+            return std::format("{:g}", readField<f64>(field, data));
         case ecs::FieldType::Vec2: {
             const auto v = readField<Vec2>(field, data);
             return std::format("{:g}, {:g}", v.x, v.y);
