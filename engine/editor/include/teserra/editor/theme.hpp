@@ -94,6 +94,8 @@ inline constexpr std::string_view kView = "editor.view";
 inline constexpr std::string_view kText = "editor.text";
 /// Text that says less: a label of the inspector, a hint, a shortcut in a menu.
 inline constexpr std::string_view kTextMuted = "editor.text.muted";
+/// A text in the accent color: the title of a component.
+inline constexpr std::string_view kTextAccent = "editor.text.accent";
 /// Text of a warning.
 inline constexpr std::string_view kTextWarning = "editor.text.warning";
 /// Text of an error.
@@ -190,6 +192,7 @@ enum class Icon : u8 {
     Collapsed,
     Expanded,
     Layout,
+    Check,
 };
 
 /// The glyph of `icon` in the icon font, as UTF-8; empty for Icon::None.

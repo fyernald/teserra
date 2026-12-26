@@ -252,8 +252,11 @@ void OutlinerPanel::rebuild(EditorContext& context) {
         window.add<scene::UiDropTarget>(entity, scene::UiDropTarget{.accepts = scene::kUiTreeRowKind});
         window.add<scene::UiContextMenu>(entity, scene::UiContextMenu{.menu = m_menu});
         world.get<scene::UiRect>(entity).blocksInput = true;
+        // The arrow hides on a row without children, and its place stays, so the rows of one depth line up.
+        const ecs::Entity arrowPlace = ui.space(entity, {18.0F, 0.0F});
         const ecs::Entity arrow =
-            ui.button(entity, std::string(iconText(Icon::Collapsed)), styles::kArrow, {18.0F, 0.0F});
+            ui.button(arrowPlace, std::string(iconText(Icon::Collapsed)), styles::kArrow);
+        world.get<scene::UiRect>(arrow) = scene::UiRect::filled();
         world.get<scene::Text>(arrow).size = metrics.iconSize;
         window.add<scene::UiToggle>(arrow);
         window.add<scene::UiTreeArrow>(arrow, scene::UiTreeArrow{.row = entity});

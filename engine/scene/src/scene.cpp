@@ -392,6 +392,7 @@ Scene::Scene(std::string name)
         .after(kUiTextInputSystemName);
     m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiTabSystemName), uiTabSystem)
         .reads<UiTabPanel>()
+        .reads<UiToggleMark>()
         .reads<UiToggle>()
         .reads<UiToggleGroup>()
         .reads<UiTabIndex>()

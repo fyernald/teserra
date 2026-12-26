@@ -22,7 +22,7 @@ namespace teserra::editor {
 
 namespace {
 
-constexpr usize kIconCount = static_cast<usize>(Icon::Layout) + 1U;
+constexpr usize kIconCount = static_cast<usize>(Icon::Check) + 1U;
 
 // The rounded rectangle: kRoundedSize texels a side, its corners a quarter circle of kRoundedRadius texels,
 // edged over one texel so that it stays smooth when the theme stretches its middle.
@@ -131,6 +131,7 @@ constexpr std::string_view kEditorTheme = R"({
       }
     },
     "editor.text.muted": { "text": "$textMuted" },
+    "editor.text.accent": { "text": "$accent" },
     "editor.text.warning": { "text": "$warning" },
     "editor.text.error": { "text": "$error" },
     "editor.icon": {
@@ -234,12 +235,12 @@ constexpr std::string_view kEditorTheme = R"({
     "editor.check": {
       "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] },
       "states": {
-        "normal": { "tint": "$frame" },
-        "hovered": { "tint": "$frameHovered" },
+        "normal": { "tint": "$field" },
+        "hovered": { "tint": "$fieldHovered" },
         "pressed": { "tint": "$frameActive" },
-        "focused": { "tint": "$frameHovered" },
+        "focused": { "tint": "$fieldHovered" },
         "disabled": { "tint": "$field" },
-        "on": { "tint": "$accent", "replace": true }
+        "on": { "tint": "#ffffff" }
       }
     },
     "editor.row": {
@@ -397,6 +398,8 @@ char32_t iconCodepoint(Icon icon) noexcept {
             return U'\xE071';
         case Icon::Layout:
             return U'\xE105';
+        case Icon::Check:
+            return U'\xE070';
     }
     return 0U;
 }

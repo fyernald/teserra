@@ -47,6 +47,10 @@ void setNumberPart(const ecs::FieldDescriptor& field, FieldValue& value, usize p
 /// Sets the value of an enumeration field.
 void setEnumValue(const ecs::FieldDescriptor& field, FieldValue& value, i64 number) noexcept;
 
+/// The words a field is labeled with for the name of its member: the first letter big and a space before each
+/// word inside, so "flickerRate" shows as "Flicker rate" and "ySortLayers" as "Y sort layers".
+[[nodiscard]] std::string fieldLabel(std::string_view member);
+
 /// The inspector panel.
 class InspectorPanel final : public Panel {
 public:

@@ -710,6 +710,12 @@ void uiTabSystem(ecs::SystemContext& context) {
         }
         rect.visible = shown;
     }
+    // The mark of a checkbox shows while its toggle is on.
+    for (auto [entity, mark, rect] : context.view<const UiToggleMark, UiRect>()) {
+        const UiToggle* toggle =
+            context.isAlive(mark.toggle) ? context.tryGet<const UiToggle>(mark.toggle) : nullptr;
+        rect.visible = toggle != nullptr && toggle->on;
+    }
 }
 
 void uiDropdownSystem(ecs::SystemContext& context) {

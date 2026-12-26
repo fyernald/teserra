@@ -49,6 +49,15 @@ ecs::Entity UiBuilder::box(ecs::Entity parent, Vec2 size, std::string_view style
     return entity;
 }
 
+ecs::Entity UiBuilder::space(ecs::Entity parent, Vec2 size) {
+    const ecs::Entity entity = m_window->spawn();
+    m_window->add<scene::UiRect>(entity, scene::UiRect{.size = size});
+    if (!parent.isNull()) {
+        scene::setParent(m_window->world(), entity, parent);
+    }
+    return entity;
+}
+
 ecs::Entity UiBuilder::column(ecs::Entity parent, Vec2 size, std::string_view style, f32 grow, f32 spacing,
                               Vec4 padding) {
     const ecs::Entity entity = box(parent, size, style, grow);
@@ -151,9 +160,17 @@ ecs::Entity UiBuilder::numberField(ecs::Entity parent, f32 value, u32 decimals, 
 
 ecs::Entity UiBuilder::check(ecs::Entity parent, bool on) {
     const f32 side = m_metrics.rowHeight - 6.0F;
-    const ecs::Entity entity = box(parent, Vec2{side, side}, styles::kCheck);
+    // The box keeps its square in the middle of the place a row or a column stretches.
+    const ecs::Entity place = space(parent, Vec2{side, 0.0F});
+    const ecs::Entity entity = rect(place, scene::UiRect{.size = Vec2{side, side}}, styles::kCheck);
     m_window->add<scene::UiButton>(entity);
     m_window->add<scene::UiToggle>(entity, scene::UiToggle{.on = on});
+    const ecs::Entity mark = icon(entity, Icon::Check, styles::kIconAccent);
+    scene::UiRect& markRect = m_window->world().get<scene::UiRect>(mark);
+    markRect = scene::UiRect::filled();
+    markRect.visible = on; // shown from the first frame, then by the toggle
+    m_window->world().get<scene::Text>(mark).size = side - 2.0F;
+    m_window->add<scene::UiToggleMark>(mark, scene::UiToggleMark{.toggle = entity});
     return entity;
 }
 

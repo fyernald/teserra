@@ -87,6 +87,7 @@ private:
     ecs::Entity m_snap{};
     ecs::Entity m_pixels{};
     ecs::Entity m_step{};
+    ecs::Entity m_stepPlace{}; // the step with its icon, hidden while drags snap to pixels
     ecs::Entity m_angle{};
     ecs::Entity m_scale{};
     ecs::Entity m_grid{};

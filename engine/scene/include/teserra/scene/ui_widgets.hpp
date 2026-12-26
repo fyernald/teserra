@@ -116,6 +116,14 @@ struct UiToggleGroup {
     u32 group = 0;
 };
 
+/// A part shown only while a toggle is on (docs/architecture/ecs.md#ui-containers): the mark inside a
+/// checkbox. Its UiRect is visible while the UiToggle of `toggle` is on and hidden otherwise, with its
+/// children; a mark whose toggle is gone is hidden. Needs a UiRect.
+struct UiToggleMark {
+    /// The entity with the UiToggle.
+    ecs::Entity toggle{};
+};
+
 /// The index of a tab, on the toggle that is its button (with a UiToggle and a UiToggleGroup: the group id is
 /// the tab bar's, so exactly one tab is on).
 struct UiTabIndex {
@@ -778,8 +786,8 @@ void uiProgressSystem(ecs::SystemContext& context);
 /// text of every input on its Text. Registered by Scene in PreUpdate, after the widget system.
 void uiTextInputSystem(ecs::SystemContext& context);
 
-/// Shows the UiTabPanel whose tab is on and hides the others. Registered by Scene in PreUpdate, after the
-/// widget system.
+/// Shows the UiTabPanel whose tab is on and hides the others, and every UiToggleMark while its toggle is on.
+/// Registered by Scene in PreUpdate, after the widget system.
 void uiTabSystem(ecs::SystemContext& context);
 
 /// Opens and closes dropdowns, selects the option picked and sends UiDropdownChanged, shows each list while
@@ -851,6 +859,7 @@ TESERRA_COMPONENT(teserra::scene::UiToggle, "UiToggle");
 TESERRA_COMPONENT(teserra::scene::UiToggleGroup, "UiToggleGroup");
 TESERRA_COMPONENT(teserra::scene::UiTabIndex, "UiTabIndex");
 TESERRA_COMPONENT(teserra::scene::UiTabPanel, "UiTabPanel");
+TESERRA_COMPONENT(teserra::scene::UiToggleMark, "UiToggleMark");
 TESERRA_COMPONENT(teserra::scene::UiScrollBar, "UiScrollBar");
 TESERRA_COMPONENT(teserra::scene::UiNumberField, "UiNumberField");
 TESERRA_COMPONENT(teserra::scene::UiSplitter, "UiSplitter");
@@ -905,6 +914,7 @@ TESERRA_FIELDS(teserra::scene::UiToggleGroup, group);
 TESERRA_FIELDS(teserra::scene::UiTextInput, text, maxChars, placeholder);
 TESERRA_FIELDS(teserra::scene::UiTabIndex, index);
 TESERRA_FIELDS(teserra::scene::UiTabPanel, group, index);
+TESERRA_FIELDS(teserra::scene::UiToggleMark, toggle);
 TESERRA_FIELDS(teserra::scene::UiTextFit, maxWidth);
 // What a scene file saves of a UiLinks: not the link under the mouse.
 TESERRA_FIELDS(teserra::scene::UiLinks, hoverColor);

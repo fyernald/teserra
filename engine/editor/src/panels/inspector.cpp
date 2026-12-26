@@ -137,6 +137,26 @@ void setEnumValue(const ecs::FieldDescriptor& field, FieldValue& value, i64 numb
     std::memcpy(value.bytes.data(), &number, field.enumSize);
 }
 
+std::string fieldLabel(std::string_view member) {
+    std::string label;
+    label.reserve(member.size() + 4);
+    for (usize index = 0; index < member.size(); ++index) {
+        const char letter = member[index];
+        const bool big = letter >= 'A' && letter <= 'Z';
+        if (index == 0) {
+            label += big || letter < 'a' || letter > 'z' ? letter : static_cast<char>(letter - 'a' + 'A');
+            continue;
+        }
+        if (big) {
+            label += ' ';
+            label += static_cast<char>(letter - 'A' + 'a');
+        } else {
+            label += letter;
+        }
+    }
+    return label;
+}
+
 usize numberParts(ecs::FieldType type) noexcept {
     switch (type) {
         case ecs::FieldType::I32:
@@ -365,7 +385,7 @@ void InspectorPanel::rebuild(EditorContext& context, ecs::Entity entity) {
         const ecs::Entity header = ui.row(m_body, {0.0F, metrics.rowHeight}, styles::kHeader, 0.0F, 4.0F,
                                           Vec4{metrics.padding, 0.0F, 4.0F, 0.0F});
         static_cast<void>(ui.icon(header, componentIcon(component), styles::kIconAccent));
-        const ecs::Entity title = ui.text(header, component, styles::kText);
+        const ecs::Entity title = ui.text(header, component, styles::kTextAccent);
         window.add<scene::UiLayoutItem>(title, scene::UiLayoutItem{.grow = 1.0F});
         const ecs::Entity remove = ui.iconButton(header, Icon::Close, "Remove " + component, {20.0F, 0.0F});
         m_sections.push_back({.component = component, .remove = remove});
@@ -425,7 +445,7 @@ void InspectorPanel::buildField(EditorContext& context, ecs::Entity parent, cons
     const EditorMetrics& metrics = ui.metrics();
     const ecs::Entity row = ui.row(parent, {0.0F, metrics.rowHeight}, styles::kPanel, 0.0F, 4.0F,
                                    Vec4{metrics.padding, 0.0F, 0.0F, 0.0F});
-    const ecs::Entity label = ui.text(row, std::string(field.name), styles::kTextMuted);
+    const ecs::Entity label = ui.text(row, fieldLabel(field.name), styles::kTextMuted);
     window.add<scene::UiLayoutItem>(label, scene::UiLayoutItem{.grow = metrics.labelWidth});
     const ecs::Entity value = ui.row(row, Vec2{0.0F}, styles::kPanel, 1.0F - metrics.labelWidth, 2.0F);
     const auto add = [&](ecs::Entity entity, usize part) {

@@ -569,6 +569,33 @@ TEST_CASE("UI toggles: with onReplaces, a toggle that is on is its on color, gre
           fixture.level.world().get<UiButton>(tab).normal);
 }
 
+TEST_CASE("UI toggles: a mark shows while its toggle is on, in the frame of the click", "[scene][ui]") {
+    Fixture fixture;
+    const ecs::Entity box = fixture.button({100.0F, 100.0F}, {20.0F, 20.0F});
+    fixture.level.add<UiToggle>(box);
+    const ecs::Entity mark = fixture.level.spawn();
+    fixture.level.add<UiRect>(mark, UiRect::filled(2.0F));
+    fixture.level.add<UiToggleMark>(mark, UiToggleMark{.toggle = box});
+    fixture.layout();
+    fixture.frame();
+    const auto shown = [&] { return fixture.level.world().get<UiRect>(mark).visible; };
+    CHECK_FALSE(shown());
+
+    click(fixture, {110.0F, 110.0F});
+    CHECK(fixture.level.world().get<UiToggle>(box).on);
+    CHECK(shown());
+    click(fixture, {110.0F, 110.0F});
+    CHECK_FALSE(shown());
+
+    // A toggle set by the program shows by the next frame; a mark whose toggle is gone hides.
+    fixture.level.world().get<UiToggle>(box).on = true;
+    fixture.frame();
+    CHECK(shown());
+    fixture.level.world().destroy(box);
+    fixture.frame();
+    CHECK_FALSE(shown());
+}
+
 TEST_CASE("UI toggles: toggles of a group are radio buttons, exactly one on", "[scene][ui]") {
     Fixture fixture;
     std::array<ecs::Entity, 3> options{};

@@ -21,6 +21,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -133,17 +134,24 @@ void ViewportPanel::buildBar(EditorContext& context, ecs::Entity root) {
         static_cast<void>(ui.text(bar, std::move(label), styles::kText, {48.0F, 0.0F}));
         return check;
     };
-    const auto number = [&](f32 value, f32 width) {
-        const ecs::Entity field = ui.numberField(bar, value, 2);
+    // Each number after the icon of the tool it snaps, in a place of its own that hides with it.
+    const auto number = [&](f32 value, f32 width, Icon icon, std::string tip) {
+        const f32 iconWidth = metrics.iconSize + 4.0F;
+        const ecs::Entity place = ui.space(bar, {iconWidth + 2.0F + width, 0.0F});
+        window.add<scene::UiContainer>(
+            place, scene::UiContainer{.kind = scene::UiLayoutKind::Horizontal, .spacing = 2.0F});
+        static_cast<void>(ui.icon(place, icon, styles::kIconMuted, {iconWidth, 0.0F}));
+        const ecs::Entity field = ui.numberField(place, value, 2);
         window.world().get<scene::UiLayoutItem>(field).grow = 0.0F;
         window.world().get<scene::UiRect>(field).size.x = width;
-        return field;
+        ui.tooltip(field, std::move(tip));
+        return std::pair{place, field};
     };
     m_snap = labeled("Snap", m_snapping.enabled);
     m_pixels = labeled("Pixels", m_snapping.pixels);
-    m_step = number(m_snapping.step, 64.0F);
-    m_angle = number(m_snapping.angle, 56.0F);
-    m_scale = number(m_snapping.scale, 56.0F);
+    std::tie(m_stepPlace, m_step) = number(m_snapping.step, 64.0F, Icon::Move, "Move step, in world units");
+    m_angle = number(m_snapping.angle, 56.0F, Icon::Rotate, "Rotate step, in degrees").second;
+    m_scale = number(m_snapping.scale, 56.0F, Icon::Scale, "Scale step").second;
     window.world().get<scene::UiNumberField>(m_step).min = 0.01F;
     window.world().get<scene::UiNumberField>(m_angle).min = 1.0F;
     window.world().get<scene::UiNumberField>(m_angle).max = 180.0F;
@@ -182,7 +190,7 @@ void ViewportPanel::updateBar(EditorContext& context) {
     for (const ecs::Entity field : {m_pixels, m_step, m_angle, m_scale}) {
         world.get<scene::UiButton>(field).disabled = !m_snapping.enabled;
     }
-    world.get<scene::UiRect>(m_step).visible = !m_snapping.pixels;
+    world.get<scene::UiRect>(m_stepPlace).visible = !m_snapping.pixels;
     context.ui.setText(m_zoom, std::format("{:.3g} units high", m_camera.height));
 }
 

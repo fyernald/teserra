@@ -163,7 +163,7 @@ TEST_CASE("iconText: every icon is one glyph of the icon font, each its own", "[
     CHECK(iconText(Icon::None).empty());
     CHECK(iconCodepoint(Icon::None) == 0U);
     std::vector<char32_t> seen;
-    for (u32 index = 1; index <= static_cast<u32>(Icon::Layout); ++index) {
+    for (u32 index = 1; index <= static_cast<u32>(Icon::Check); ++index) {
         const auto icon = static_cast<Icon>(index);
         INFO(index);
         const char32_t codepoint = iconCodepoint(icon);
@@ -247,6 +247,77 @@ TEST_CASE("OutlinerPanel: a row shows the icon of its kind, and a group a folder
     CHECK(iconsOf(0x13) == std::vector<std::string>{std::string(iconText(Icon::Entity))});
 }
 
+TEST_CASE("OutlinerPanel: the rows of one depth line up, with children or not", "[editor][outliner]") {
+    RoomDocument room;
+    WindowFrames frames;
+    EditorWindow window;
+    addStandardActions(window, room.document);
+    addStandardPanels(window);
+    frames.build(window, room.document);
+    auto* outliner = dynamic_cast<OutlinerPanel*>(window.findPanel("Outliner"));
+    REQUIRE(outliner != nullptr);
+    // Where the kind icon of a row starts.
+    const auto iconLeft = [&](u64 id) {
+        const scene::Children* children =
+            frames.scene.world().tryGet<scene::Children>(outliner->rowEntity(id));
+        REQUIRE(children != nullptr);
+        for (const ecs::Entity child : children->entities) {
+            const scene::UiStyle* style = frames.scene.world().tryGet<scene::UiStyle>(child);
+            if (style != nullptr && style->styleClass == styles::kIconMuted) {
+                return frames.rectOf(child).position.x;
+            }
+        }
+        FAIL("the row has no icon");
+        return 0.0F;
+    };
+    // The Room has children and the Camera none; the Door has the Handle under it and the Crate nothing.
+    CHECK(iconLeft(0x10) == Catch::Approx(iconLeft(0x13)));
+    CHECK(iconLeft(0x11) == Catch::Approx(iconLeft(0x14)));
+    CHECK(iconLeft(0x11) > iconLeft(0x10)); // a child is further in than its parent
+    CHECK(iconLeft(0x12) > iconLeft(0x11));
+}
+
+TEST_CASE("UiBuilder: a check is a square in the middle of its place, its mark shown while it is on",
+          "[editor][window]") {
+    WindowFrames frames;
+    EditorWindow window;
+    RoomDocument room;
+    addStandardActions(window, room.document);
+    addStandardPanels(window);
+    frames.build(window, room.document);
+    ecs::World& world = frames.scene.world();
+    usize checks = 0;
+    world.view<const scene::UiStyle, const scene::UiToggle>().each(
+        [&](ecs::Entity entity, const scene::UiStyle& style, const scene::UiToggle& toggle) {
+            if (style.styleClass != styles::kCheck || frames.rectOf(entity).size.x <= 0.0F) {
+                return;
+            }
+            const Rect box = frames.rectOf(entity);
+            CHECK(box.size.x == Catch::Approx(box.size.y));
+            // Centered in the height of the row it is in.
+            const Rect place = frames.rectOf(world.get<scene::Parent>(entity).entity);
+            CHECK(box.position.y - place.position.y ==
+                  Catch::Approx(place.position.y + place.size.y - (box.position.y + box.size.y)));
+            world.view<const scene::UiToggleMark, const scene::UiRect>().each(
+                [&](ecs::Entity, const scene::UiToggleMark& mark, const scene::UiRect& rect) {
+                    if (mark.toggle == entity) {
+                        CHECK(rect.visible == toggle.on);
+                    }
+                });
+            ++checks;
+        });
+    CHECK(checks >= 3); // the viewport's Snap, Pixels and Grid
+}
+
+TEST_CASE("fieldLabel: a member's name in words", "[editor][inspector]") {
+    CHECK(fieldLabel("position") == "Position");
+    CHECK(fieldLabel("flickerRate") == "Flicker rate");
+    CHECK(fieldLabel("shadowSoftness") == "Shadow softness");
+    CHECK(fieldLabel("ySortLayers") == "Y sort layers");
+    CHECK(fieldLabel("Visible") == "Visible");
+    CHECK(fieldLabel("").empty());
+}
+
 TEST_CASE("loadEditorTheme: the theme's colors are the colors the window shows", "[editor][window][theme]") {
     assets::AssetRegistry registry; // outlives the window's scene, which keeps the theme
     const assets::Asset<scene::UiTheme> theme = loadEditorTheme(registry);
@@ -296,7 +367,17 @@ TEST_CASE("loadEditorTheme: the theme's colors are the colors the window shows",
             }
             INFO(style.styleClass);
             if (style.styleClass == styles::kCheck) {
-                CHECK(same(tintOf(entity), token("accent")));
+                // A ticked box keeps the box's color and shows its check in the accent color.
+                CHECK(same(tintOf(entity), token("field")));
+                bool marked = false;
+                world.view<const scene::UiToggleMark, const scene::UiRect, const scene::Text>().each(
+                    [&](ecs::Entity, const scene::UiToggleMark& mark, const scene::UiRect& rect,
+                        const scene::Text& text) {
+                        if (mark.toggle == entity) {
+                            marked = rect.visible && same(text.color, token("accent"));
+                        }
+                    });
+                CHECK(marked);
                 ++checksOn;
             } else if (style.styleClass == "dock.tab") {
                 CHECK(same(tintOf(entity), token("panel")));
