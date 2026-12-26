@@ -261,14 +261,15 @@ TEST_CASE("OutlinerPanel: the rows of one depth line up, with children or not", 
         const scene::Children* children =
             frames.scene.world().tryGet<scene::Children>(outliner->rowEntity(id));
         REQUIRE(children != nullptr);
+        ecs::Entity icon{};
         for (const ecs::Entity child : children->entities) {
             const scene::UiStyle* style = frames.scene.world().tryGet<scene::UiStyle>(child);
             if (style != nullptr && style->styleClass == styles::kIconMuted) {
-                return frames.rectOf(child).position.x;
+                icon = child;
             }
         }
-        FAIL("the row has no icon");
-        return 0.0F;
+        REQUIRE_FALSE(icon.isNull()); // the row has its icon
+        return frames.rectOf(icon).position.x;
     };
     // The Room has children and the Camera none; the Door has the Handle under it and the Crate nothing.
     CHECK(iconLeft(0x10) == Catch::Approx(iconLeft(0x13)));
