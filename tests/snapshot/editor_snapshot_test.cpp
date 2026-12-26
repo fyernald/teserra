@@ -1,17 +1,20 @@
 // The editor's window (#1022), drawn with the engine's own UI (ADR-0051): the panels of the first design
 // docked in their places, the menu bar, the toolbar and the status bar, with a small scene in the outliner
-// and one entity selected in the inspector. The viewport is the window's color here, since no App draws the
-// scene into it. Built with the editor only.
+// and one entity selected in the inspector. The viewport shows the edited scene as the App draws it, through
+// the editor's camera into the game view's target: the grid, the axes and the selected entity's tool.
+// Built with the editor only.
 
 #include <teserra/editor/document.hpp>
 #include <teserra/editor/editor_window.hpp>
 #include <teserra/editor/theme.hpp>
+#include <teserra/engine/app.hpp>
 #include <teserra/platform/input.hpp>
 #include <teserra/renderer/assets.hpp>
-#include <teserra/renderer/camera.hpp>
 #include <teserra/renderer/font.hpp>
 #include <teserra/renderer/frame_packet.hpp>
 #include <teserra/renderer/renderer.hpp>
+#include <teserra/rhi/command_list.hpp>
+#include <teserra/rhi/render_pass.hpp>
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/text.hpp>
@@ -64,28 +67,38 @@ TEST_CASE("Snapshot: the editor's window", "[snapshot][gpu][editor]") {
     editorWindow.build(window, document,
                        {.white = look.white, .theme = editor::loadEditorTheme(app.assets())});
 
-    // The window's frames as the App runs them, until the dock, the panels and the theme have settled.
+    // The window's frames as the App runs them, until the dock, the panels and the theme have settled. The
+    // viewport asks the App for a view of the edited scene (App::setGameView()), extracted each frame as the
+    // App extracts it, through the editor's camera.
     const platform::Input input;
+    auto& edits = edited.world().resource<scene::RenderExtraction>();
     for (int frame = 0; frame < 6; ++frame) {
         window.run(ecs::Phase::PreUpdate);
         window.run(ecs::Phase::Update);
-        editorWindow.update(document, input);
+        editorWindow.update(document, input, &app);
         window.run(ecs::Phase::PostUpdate);
         edited.run(ecs::Phase::PostUpdate);
+        const engine::GameView& shown = app.gameView();
+        edits.targetSize = app.renderer().sceneSize(shown.size);
+        edits.renderer = &app.renderer();
+        edits.toolView = shown.camera;
+        edited.run(ecs::Phase::Extract);
     }
+    const renderer::FrameTarget* viewport = app.renderer().renderTarget(app.gameViewTarget());
+    REQUIRE(viewport != nullptr);
+    REQUIRE_FALSE(edits.packet.debugLines.empty()); // the grid and the tool
     auto& extraction = window.world().resource<scene::RenderExtraction>();
     extraction.targetSize = kSize;
     window.run(ecs::Phase::Extract);
     REQUIRE(extraction.packet.uiSprites.size() > 50);
-    // A view of the window, cleared black: its UI covers all of it.
-    renderer::RenderView view = renderer::renderView(
-        renderer::Camera{.projection = renderer::Orthographic{.height = static_cast<f32>(kSize.y)}},
-        Mat4{1.0F}, kSize);
-    view.clearColor = Color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F};
-    extraction.packet.views.push_back(view);
 
+    // The edited scene into the viewport's texture, then the window over a cleared output, as the App does.
     const Image image = snapshot.render([&](rhi::CommandList& commands) {
-        app.renderer().render(extraction.packet, snapshot.output(), commands);
+        app.renderer().render(edits.packet, *viewport, commands);
+        commands.beginRenderPass(
+            {.colorAttachments = {{.texture = snapshot.output().texture, .loadOp = rhi::LoadOp::Clear}}});
+        commands.endRenderPass();
+        app.renderer().renderUi(extraction.packet, snapshot.output(), commands);
     });
     checkSnapshot("editor_window", image, {.channel = 8, .maxDifferingRatio = 0.03});
 }
