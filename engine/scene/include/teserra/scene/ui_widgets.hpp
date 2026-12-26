@@ -595,16 +595,18 @@ struct UiSlider {
 /// to type in, with its text selected. The typed number is taken when Enter is pressed or the focus leaves
 /// the field, and Escape puts the value back; text that is not a number is dropped. Either way the value is
 /// kept within `min` and `max`, rounded to `step`, and sends UiValueChanged when it changes. Use it with
-/// UiSettings::focusOnPress, so the mouse resting on a field does not give it the keys.
+/// UiSettings::focusOnPress, so the mouse resting on a field does not give it the keys. Its numbers are f64,
+/// so every 32-bit whole number, a mask or a seed, is shown and kept exactly; UiValueChanged::value is an
+/// f32, so read `value` for the exact number.
 struct UiNumberField {
     /// The number.
-    f32 value = 0.0F;
+    f64 value = 0.0;
     /// The value is rounded to whole steps of this; 0 for no rounding.
-    f32 step = 0.0F;
+    f64 step = 0.0;
     /// The smallest value.
-    f32 min = std::numeric_limits<f32>::lowest();
+    f64 min = std::numeric_limits<f64>::lowest();
     /// The largest value.
-    f32 max = std::numeric_limits<f32>::max();
+    f64 max = std::numeric_limits<f64>::max();
     /// What the value changes by for each UI unit the mouse moves while it drags.
     f32 dragSpeed = 0.1F;
     /// UI units the mouse moves with the button held before the press becomes a drag.
@@ -620,7 +622,7 @@ struct UiNumberField {
     /// Set by the system: where the press was, in UI units along x, and the value then.
     f32 pressX = 0.0F;
     /// Set by the system: the value when the press or the typing started.
-    f32 startValue = 0.0F;
+    f64 startValue = 0.0;
 };
 
 /// A slider's or a number field's value changed.

@@ -151,8 +151,6 @@ ecs::Entity UiBuilder::numberField(ecs::Entity parent, f32 value, u32 decimals, 
     m_window->add<scene::UiTextInput>(entity);
     m_window->add<scene::UiNumberField>(entity, scene::UiNumberField{.value = value,
                                                                      .step = step,
-                                                                     .min = -1.0e9F,
-                                                                     .max = 1.0e9F,
                                                                      .dragSpeed = step > 0.0F ? step : 0.01F,
                                                                      .decimals = decimals});
     return entity;

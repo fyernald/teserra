@@ -39,9 +39,9 @@ struct FieldValue {
 /// field that is not a number (a bool, a string, an enumeration, an entity).
 [[nodiscard]] usize numberParts(ecs::FieldType type) noexcept;
 /// Number `part` of `value`, a field of `field`'s type, as numberParts() counts them.
-[[nodiscard]] f32 numberPart(const ecs::FieldDescriptor& field, const FieldValue& value, usize part) noexcept;
+[[nodiscard]] f64 numberPart(const ecs::FieldDescriptor& field, const FieldValue& value, usize part) noexcept;
 /// Sets number `part` of `value` to `number`, rounded for a field of whole numbers and kept in its range.
-void setNumberPart(const ecs::FieldDescriptor& field, FieldValue& value, usize part, f32 number) noexcept;
+void setNumberPart(const ecs::FieldDescriptor& field, FieldValue& value, usize part, f64 number) noexcept;
 /// The value of an enumeration field, widened as its size and sign say.
 [[nodiscard]] i64 enumValue(const ecs::FieldDescriptor& field, const FieldValue& value) noexcept;
 /// Sets the value of an enumeration field.

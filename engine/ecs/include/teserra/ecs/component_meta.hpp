@@ -53,6 +53,8 @@ enum class FieldType : u8 {
     Rect,
     /// An enumeration, with the names of its values (FieldDescriptor::enumValues).
     Enum,
+    /// An f64: a number that holds every 32-bit whole number exactly, as a number field of a tool does.
+    F64,
 };
 #if defined(__GNUC__) && !defined(__clang__)
 #pragma GCC diagnostic pop
@@ -139,6 +141,8 @@ template <typename T>
         field.type = FieldType::U8;
     } else if constexpr (std::is_same_v<T, f32>) {
         field.type = FieldType::F32;
+    } else if constexpr (std::is_same_v<T, f64>) {
+        field.type = FieldType::F64;
     } else if constexpr (std::is_same_v<T, Vec2>) {
         field.type = FieldType::Vec2;
     } else if constexpr (std::is_same_v<T, Vec3>) {

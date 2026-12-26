@@ -1179,15 +1179,15 @@ void uiScrollBarSystem(ecs::SystemContext& context) {
 namespace {
 
 // `value` within the field's limits, rounded to its step.
-f32 limited(const UiNumberField& field, f32 value) {
-    if (field.step > 0.0F) {
+f64 limited(const UiNumberField& field, f64 value) {
+    if (field.step > 0.0) {
         value = std::round(value / field.step) * field.step;
     }
     return std::clamp(value, std::min(field.min, field.max), field.max);
 }
 
 // The number `text` holds, spaces around it allowed; nothing for any other text.
-std::optional<f32> parsedNumber(std::string_view text) {
+std::optional<f64> parsedNumber(std::string_view text) {
     const usize begin = text.find_first_not_of(" \t");
     if (begin == std::string_view::npos) {
         return std::nullopt;
@@ -1196,7 +1196,7 @@ std::optional<f32> parsedNumber(std::string_view text) {
     if (text.starts_with('+')) {
         text.remove_prefix(1);
     }
-    f32 value = 0.0F;
+    f64 value = 0.0;
     const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
     if (error != std::errc{} || end != text.data() + text.size() || !std::isfinite(value)) {
         return std::nullopt;
@@ -1204,16 +1204,17 @@ std::optional<f32> parsedNumber(std::string_view text) {
     return value;
 }
 
-void setNumber(ecs::SystemContext& context, ecs::Entity entity, UiNumberField& field, f32 value) {
-    const f32 next = limited(field, value);
+void setNumber(ecs::SystemContext& context, ecs::Entity entity, UiNumberField& field, f64 value) {
+    const f64 next = limited(field, value);
     if (next != field.value) {
         field.value = next;
-        context.resource<ecs::Events<UiValueChanged>>().send({.entity = entity, .value = next});
+        context.resource<ecs::Events<UiValueChanged>>().send(
+            {.entity = entity, .value = static_cast<f32>(next)});
     }
 }
 
 // A number field's text: `value` with `decimals`, without the minus of a value that rounds to zero.
-std::string numberText(f32 value, u32 decimals) {
+std::string numberText(f64 value, u32 decimals) {
     std::string text = std::format("{:.{}f}", value, decimals);
     if (text.starts_with('-') && text.find_first_not_of("0.", 1) == std::string::npos) {
         text.erase(0, 1);
@@ -1286,7 +1287,7 @@ void uiNumberFieldSystem(ecs::SystemContext& context) {
             if (cancel || !focused || screen.confirm) {
                 field.editing = false;
                 if (!cancel) {
-                    if (const std::optional<f32> typed = parsedNumber(input.text)) {
+                    if (const std::optional<f64> typed = parsedNumber(input.text)) {
                         setNumber(context, entity, field, *typed);
                     }
                 }

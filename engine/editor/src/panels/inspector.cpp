@@ -38,6 +38,7 @@ usize fieldSize(const ecs::FieldDescriptor& field) noexcept {
         case ecs::FieldType::U32:
         case ecs::FieldType::F32:
             return 4;
+        case ecs::FieldType::F64:
         case ecs::FieldType::Vec2:
         case ecs::FieldType::Entity:
             return 8;
@@ -93,10 +94,30 @@ std::vector<std::string> shownComponents(Document& document, ecs::Entity entity)
 
 // The bounds of a field of whole numbers of `type`.
 template <typename T>
-f32 clampedWhole(f32 number) noexcept {
+T clampedWhole(f64 number) noexcept {
     const f64 low = static_cast<f64>(std::numeric_limits<T>::lowest());
     const f64 high = static_cast<f64>(std::numeric_limits<T>::max());
-    return static_cast<f32>(std::clamp(std::round(static_cast<f64>(number)), low, high));
+    return static_cast<T>(std::clamp(std::round(number), low, high));
+}
+
+// The smallest and the largest value of a field of whole numbers of `type`.
+std::pair<f64, f64> wholeRange(ecs::FieldType type) noexcept {
+    const auto range = []<typename T>(T /*unused*/) {
+        return std::pair{static_cast<f64>(std::numeric_limits<T>::lowest()),
+                         static_cast<f64>(std::numeric_limits<T>::max())};
+    };
+    switch (type) {
+        case ecs::FieldType::I32:
+            return range(i32{});
+        case ecs::FieldType::U32:
+            return range(u32{});
+        case ecs::FieldType::I16:
+            return range(i16{});
+        case ecs::FieldType::U8:
+            return range(u8{});
+        default:
+            return {std::numeric_limits<f64>::lowest(), std::numeric_limits<f64>::max()};
+    }
 }
 
 constexpr f32 kDegrees = 180.0F / std::numbers::pi_v<f32>;
@@ -164,6 +185,7 @@ usize numberParts(ecs::FieldType type) noexcept {
         case ecs::FieldType::I16:
         case ecs::FieldType::U8:
         case ecs::FieldType::F32:
+        case ecs::FieldType::F64:
             return 1;
         case ecs::FieldType::Vec2:
             return 2;
@@ -183,19 +205,21 @@ usize numberParts(ecs::FieldType type) noexcept {
     return 0;
 }
 
-f32 numberPart(const ecs::FieldDescriptor& field, const FieldValue& value, usize part) noexcept {
+f64 numberPart(const ecs::FieldDescriptor& field, const FieldValue& value, usize part) noexcept {
     const FieldValue& copy = value;
     switch (field.type) {
         case ecs::FieldType::I32:
-            return static_cast<f32>(as<i32>(copy));
+            return as<i32>(copy);
         case ecs::FieldType::U32:
-            return static_cast<f32>(as<u32>(copy));
+            return as<u32>(copy);
         case ecs::FieldType::I16:
-            return static_cast<f32>(as<i16>(copy));
+            return as<i16>(copy);
         case ecs::FieldType::U8:
-            return static_cast<f32>(as<u8>(copy));
+            return as<u8>(copy);
         case ecs::FieldType::F32:
             return as<f32>(copy);
+        case ecs::FieldType::F64:
+            return as<f64>(copy);
         case ecs::FieldType::Vec2:
             return as<Vec2>(copy)[static_cast<Vec2::length_type>(part)];
         case ecs::FieldType::Vec3:
@@ -218,27 +242,31 @@ f32 numberPart(const ecs::FieldDescriptor& field, const FieldValue& value, usize
         case ecs::FieldType::String:
         case ecs::FieldType::Enum:
         case ecs::FieldType::Entity:
-            return 0.0F;
+            return 0.0;
     }
-    return 0.0F;
+    return 0.0;
 }
 
-void setNumberPart(const ecs::FieldDescriptor& field, FieldValue& value, usize part, f32 number) noexcept {
+void setNumberPart(const ecs::FieldDescriptor& field, FieldValue& value, usize part, f64 wide) noexcept {
+    const auto number = static_cast<f32>(wide); // the parts of the vectors, the rotation, a rect and a color
     switch (field.type) {
         case ecs::FieldType::I32:
-            as<i32>(value) = static_cast<i32>(clampedWhole<i32>(number));
+            as<i32>(value) = clampedWhole<i32>(wide);
             break;
         case ecs::FieldType::U32:
-            as<u32>(value) = static_cast<u32>(clampedWhole<u32>(number));
+            as<u32>(value) = clampedWhole<u32>(wide);
             break;
         case ecs::FieldType::I16:
-            as<i16>(value) = static_cast<i16>(clampedWhole<i16>(number));
+            as<i16>(value) = clampedWhole<i16>(wide);
             break;
         case ecs::FieldType::U8:
-            as<u8>(value) = static_cast<u8>(clampedWhole<u8>(number));
+            as<u8>(value) = clampedWhole<u8>(wide);
             break;
         case ecs::FieldType::F32:
             as<f32>(value) = number;
+            break;
+        case ecs::FieldType::F64:
+            as<f64>(value) = wide;
             break;
         case ecs::FieldType::Vec2:
             as<Vec2>(value)[static_cast<Vec2::length_type>(std::min<usize>(part, 1))] = number;
@@ -455,7 +483,15 @@ void InspectorPanel::buildField(EditorContext& context, ecs::Entity parent, cons
                        field.type == ecs::FieldType::I16 || field.type == ecs::FieldType::U8;
     if (const usize parts = numberParts(field.type); parts > 0) {
         for (usize part = 0; part < parts; ++part) {
-            add(ui.numberField(value, 0.0F, whole ? 0U : 3U, whole ? 1.0F : 0.0F), part);
+            const ecs::Entity number = ui.numberField(value, 0.0F, whole ? 0U : 3U, whole ? 1.0F : 0.0F);
+            if (whole) {
+                // A whole number is kept in what its type holds, as it is typed or dragged.
+                const auto [low, high] = wholeRange(field.type);
+                scene::UiNumberField& limits = window.world().get<scene::UiNumberField>(number);
+                limits.min = low;
+                limits.max = high;
+            }
+            add(number, part);
         }
         return;
     }
@@ -606,7 +642,8 @@ void InspectorPanel::update(EditorContext& context) {
                 }
                 FieldValue value;
                 value.read(*widget->field, memory);
-                setNumberPart(*widget->field, value, widget->part, changed.value);
+                setNumberPart(*widget->field, value, widget->part,
+                              number->value); // exact, not the event's f32
                 edit(context, *widget, value, number->dragging);
                 m_dragging = m_dragging || number->dragging;
             });

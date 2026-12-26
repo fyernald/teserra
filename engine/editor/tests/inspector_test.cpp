@@ -6,6 +6,7 @@
 
 #include <teserra/editor/document.hpp>
 #include <teserra/editor/editor_window.hpp>
+#include <teserra/scene/collision.hpp>
 #include <teserra/scene/name.hpp>
 #include <teserra/scene/physics.hpp>
 #include <teserra/scene/transform.hpp>
@@ -107,7 +108,7 @@ struct InspectorWindow {
         frames.settle();
     }
     // The number that the field `part` of `component`'s `field` shows.
-    f32 shown(std::string_view component, std::string_view field, usize part = 0) {
+    f64 shown(std::string_view component, std::string_view field, usize part = 0) {
         const ecs::Entity entity = inspector->widget(component, field, part);
         REQUIRE_FALSE(entity.isNull());
         return frames.scene.world().get<scene::UiNumberField>(entity).value;
@@ -234,4 +235,19 @@ TEST_CASE(
     REQUIRE_FALSE(cameraX.isNull());
     CHECK(frames.textOf(cameraX) == "0.000");
     CHECK(frames.textOf(fixture.inspector->nameField()) == "Camera");
+}
+
+TEST_CASE("InspectorPanel: a 32-bit whole number shows and is typed exactly", "[editor][inspector][window]") {
+    InspectorWindow fixture(0x14);
+    WindowFrames& frames = fixture.frames;
+    Document& document = fixture.room.document;
+    const ecs::Entity mask = fixture.inspector->widget("Collider", "mask");
+    REQUIRE_FALSE(mask.isNull());
+    CHECK(frames.textOf(mask) == "4294967295"); // all of its bits, not one more
+
+    frames.scrollTo(mask);
+    frames.click(mask);
+    frames.retype("4294967294");
+    CHECK(document.world().get<scene::Collider>(fixture.room.at(0x14)).mask == 0xFFFFFFFEU);
+    CHECK(frames.textOf(mask) == "4294967294");
 }
