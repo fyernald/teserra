@@ -29,6 +29,10 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
+#include <format>
+#include <functional>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -778,4 +782,103 @@ TEST_CASE("EditorWindow: Play runs a copy that the panels show and edit, and Sto
     CHECK(nameShown(0x14) == "Crate");
     CHECK_FALSE(frames.shows(viewport->playingFrame()));
     CHECK_FALSE(frames.shows(viewport->playingBar()));
+}
+
+namespace {
+
+// What the window shows of each of its rects: where it is, whether it shows, its text and its tint.
+struct Shown {
+    Rect rect{};
+    bool visible = false;
+    std::string text;
+    Color tint{};
+    std::string style;
+    bool operator==(const Shown&) const = default;
+};
+
+std::map<u32, Shown> shownOf(scene::Scene& window) {
+    std::map<u32, Shown> shown;
+    ecs::World& world = window.world();
+    world.view<const scene::UiResolved>().each([&](ecs::Entity entity, const scene::UiResolved& resolved) {
+        Shown& each = shown[entity.index()];
+        each.rect = resolved.rect;
+        each.visible = resolved.visible;
+        if (const scene::Text* text = world.tryGet<scene::Text>(entity)) {
+            each.text = text->text;
+        }
+        if (const scene::SpriteRenderer* sprite = world.tryGet<scene::SpriteRenderer>(entity)) {
+            each.tint = sprite->tint;
+        }
+        if (const scene::UiStyle* style = world.tryGet<scene::UiStyle>(entity)) {
+            each.style = style->styleClass;
+        }
+    });
+    return shown;
+}
+
+// The rects whose look differs between `first` and `settled`, by what each shows, for a message.
+std::vector<std::string> differences(const std::map<u32, Shown>& first, const std::map<u32, Shown>& settled) {
+    std::vector<std::string> found;
+    for (const auto& [index, look] : settled) {
+        const auto before = first.find(index);
+        if (!look.visible && (before == first.end() || !before->second.visible)) {
+            continue; // hidden in both, such as a list that opens over the panels: nothing of it shows
+        }
+        if (before == first.end()) {
+            found.push_back("new in a later frame: '" + look.text + "'");
+        } else if (!(before->second == look)) {
+            const Shown& was = before->second;
+            found.push_back(
+                std::format("changed in a later frame: {} '{}' rect ({}, {}, {}, {}) -> ({}, {}, {}, {}), "
+                            "visible {} -> {}, text '{}', tint ({}, {}, {}) -> ({}, {}, {})",
+                            look.style, look.text, was.rect.position.x, was.rect.position.y, was.rect.size.x,
+                            was.rect.size.y, look.rect.position.x, look.rect.position.y, look.rect.size.x,
+                            look.rect.size.y, was.visible, look.visible, was.text, was.tint.r, was.tint.g,
+                            was.tint.b, look.tint.r, look.tint.g, look.tint.b));
+        }
+    }
+    return found;
+}
+
+} // namespace
+
+TEST_CASE("EditorWindow: the first frame after a change shows what the frames after it show",
+          "[editor][window]") {
+    RoomDocument room;
+    WindowFrames frames;
+    EditorWindow window;
+    addStandardActions(window, room.document);
+    addStandardPanels(window);
+    frames.build(window, room.document);
+    auto* outliner = dynamic_cast<OutlinerPanel*>(window.findPanel("Outliner"));
+    REQUIRE(outliner != nullptr);
+    frames.settle();
+    // One frame of `change`, then the window seen in that frame and once it has settled.
+    const auto sameAfter = [&](std::string_view what, const std::function<void()>& change) {
+        INFO(what);
+        change();
+        frames.frame();
+        const std::map<u32, Shown> first = shownOf(frames.scene);
+        frames.settle();
+        const std::vector<std::string> changed = differences(first, shownOf(frames.scene));
+        for (usize index = 0; index < std::min<usize>(changed.size(), 6); ++index) {
+            UNSCOPED_INFO(changed[index]);
+        }
+        UNSCOPED_INFO(changed.size() << " rects changed");
+        CHECK(changed.empty());
+    };
+    sameAfter("selecting the crate", [&] {
+        const std::array crate{u64{0x14}};
+        room.document.select(std::span<const u64>(crate));
+    });
+    sameAfter("selecting the door, with other components", [&] {
+        const std::array door{u64{0x11}};
+        room.document.select(std::span<const u64>(door));
+    });
+    sameAfter("renaming the door",
+              [&] { REQUIRE(rename(room.document, room.at(0x11), "Front door").has_value()); });
+    sameAfter("a component added",
+              [&] { REQUIRE(addComponent(room.document, room.at(0x11), "SpriteRenderer").has_value()); });
+    sameAfter("an entity made", [&] { REQUIRE(window.actions().run("create.entity")); });
+    sameAfter("an undo", [&] { REQUIRE(teserra::editor::test::undo(room.document)); });
 }

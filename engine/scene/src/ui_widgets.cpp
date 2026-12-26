@@ -273,6 +273,28 @@ void placeTip(ecs::SystemContext& context, ecs::Entity tip, const Rect& target, 
 }
 
 // Opens `entity`'s list and puts the focus on its selected option; any other open dropdown closes.
+// What shows of the dropdowns: each list while its dropdown is open, and on each field the label of its
+// selected option.
+void showDropdowns(ecs::SystemContext& context) {
+    for (auto [entity, list, rect] : context.view<const UiDropdownList, UiRect>()) {
+        const UiDropdown* dropdown = context.tryGet<const UiDropdown>(list.dropdown);
+        rect.visible = dropdown != nullptr && dropdown->open;
+    }
+    for (auto [entity, dropdown, label] : context.view<const UiDropdown, Text>()) {
+        for (const auto& [option, choice] : context.view<const UiDropdownOption>()) {
+            const Text* shown = choice.dropdown == entity && choice.index == dropdown.selected
+                                    ? context.tryGet<const Text>(option)
+                                    : nullptr;
+            if (shown != nullptr) {
+                if (label.text != shown->text) {
+                    label.text = shown->text;
+                }
+                break;
+            }
+        }
+    }
+}
+
 void openList(ecs::SystemContext& context, ecs::Entity entity, UiDropdown& dropdown, UiFocus& focus) {
     for (auto [other, otherDropdown] : context.view<UiDropdown>()) {
         otherDropdown.open = other == entity;
@@ -408,7 +430,14 @@ namespace {
 // Every button's sprite in the color of its state and toggle, and every label in that of its button's state:
 // the button on its entity, or the nearest one above it.
 void showButtonStates(ecs::SystemContext& context) {
-    for (auto [entity, button] : context.view<const UiButton>()) {
+    for (auto [entity, button] : context.view<UiButton>()) {
+        // A button greyed out or back during Update is in its new state in this frame; the mouse's states
+        // come with the next one.
+        if (button.disabled) {
+            button.state = UiButtonState::Disabled;
+        } else if (button.state == UiButtonState::Disabled) {
+            button.state = UiButtonState::Normal;
+        }
         if (SpriteRenderer* sprite = context.tryGet<SpriteRenderer>(entity)) {
             sprite->tint = uiButtonTint(button, context.tryGet<const UiToggle>(entity));
         }
@@ -793,24 +822,7 @@ void uiDropdownSystem(ecs::SystemContext& context) {
         }
     }
 
-    // What shows: each list while its dropdown is open, and on each field the label of its selected option.
-    for (auto [entity, list, rect] : context.view<const UiDropdownList, UiRect>()) {
-        const UiDropdown* dropdown = context.tryGet<const UiDropdown>(list.dropdown);
-        rect.visible = dropdown != nullptr && dropdown->open;
-    }
-    for (auto [entity, dropdown, label] : context.view<const UiDropdown, Text>()) {
-        for (const auto& [option, choice] : context.view<const UiDropdownOption>()) {
-            const Text* shown = choice.dropdown == entity && choice.index == dropdown.selected
-                                    ? context.tryGet<const Text>(option)
-                                    : nullptr;
-            if (shown != nullptr) {
-                if (label.text != shown->text) {
-                    label.text = shown->text;
-                }
-                break;
-            }
-        }
-    }
+    showDropdowns(context);
 }
 
 void uiTooltipSystem(ecs::SystemContext& context) {
@@ -1588,6 +1600,7 @@ void uiWidgetLateSystem(ecs::SystemContext& context) {
     }
     showTextInputs(context, context.resource<const UiFocus>().focused);
     showToggleMarks(context);
+    showDropdowns(context);
     showButtonStates(context);
 }
 

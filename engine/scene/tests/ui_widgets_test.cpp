@@ -2215,6 +2215,20 @@ TEST_CASE("UI widgets: what a game changes in Update shows in that frame, before
     fixture.level.add<UiTextInput>(field);
     fixture.level.add<Text>(field);
     fixture.level.add<UiNumberField>(field, UiNumberField{.value = 2.5F, .decimals = 1});
+    // A dropdown with another option chosen, and a button greyed out.
+    const ecs::Entity dropdown = fixture.button({600.0F, 400.0F});
+    fixture.level.add<UiDropdown>(dropdown, UiDropdown{.selected = 1});
+    fixture.level.add<Text>(dropdown, Text{.text = "First"});
+    for (const auto& [index, words] : {std::pair{0U, "First"}, std::pair{1U, "Second"}}) {
+        const ecs::Entity option = fixture.level.spawn();
+        fixture.level.add<UiRect>(option, UiRect{.visible = false});
+        fixture.level.add<Text>(option, Text{.text = words});
+        fixture.level.add<UiDropdownOption>(option, UiDropdownOption{.dropdown = dropdown, .index = index});
+    }
+    const ecs::Entity greyed = fixture.button({600.0F, 300.0F});
+    fixture.level.add<SpriteRenderer>(greyed);
+    fixture.level.run(ecs::Phase::PreUpdate);
+    world.get<UiButton>(greyed).disabled = true;
     fixture.level.run(ecs::Phase::PostUpdate);
 
     const ecs::Entity row = fixture.rowOf(6);
@@ -2227,6 +2241,9 @@ TEST_CASE("UI widgets: what a game changes in Update shows in that frame, before
     CHECK(world.get<SpriteRenderer>(box).tint.g == Approx(0.0F));
     CHECK(world.get<UiRect>(mark).visible);
     CHECK(world.get<Text>(field).text == "2.5");
+    CHECK(world.get<Text>(dropdown).text == "Second");
+    CHECK(world.get<UiButton>(greyed).state == UiButtonState::Disabled);
+    CHECK(world.get<SpriteRenderer>(greyed).tint == uiButtonTint(world.get<UiButton>(greyed), nullptr));
 }
 
 TEST_CASE("UI trees: an arrow closes a row, hiding everything under it, and opens it again",
