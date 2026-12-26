@@ -184,6 +184,7 @@ void ViewportPanel::buildBar(EditorContext& context, ecs::Entity root) {
     window.world().get<scene::UiNumberField>(m_angle).max = 180.0F;
     window.world().get<scene::UiNumberField>(m_scale).min = 0.01F;
     m_grid = labeled("Grid", m_showGrid);
+    m_litCheck = labeled("Lit", m_lit);
     m_statsCheck = labeled("Stats", m_showStats);
     m_zoom = ui.text(bar, std::string(), styles::kTextMuted);
     window.add<scene::UiLayoutItem>(m_zoom, scene::UiLayoutItem{.grow = 1.0F});
@@ -211,6 +212,8 @@ void ViewportPanel::updateBar(EditorContext& context) {
                                                                  m_showGrid = toggled.on;
                                                              } else if (toggled.entity == m_statsCheck) {
                                                                  m_showStats = toggled.on;
+                                                             } else if (toggled.entity == m_litCheck) {
+                                                                 m_lit = toggled.on;
                                                              }
                                                          });
     world.resource<ecs::Events<scene::UiValueChanged>>().read(m_valueCursor,
@@ -228,6 +231,7 @@ void ViewportPanel::updateBar(EditorContext& context) {
     world.get<scene::UiToggle>(m_pixels).on = m_snapping.pixels;
     world.get<scene::UiToggle>(m_grid).on = m_showGrid;
     world.get<scene::UiToggle>(m_statsCheck).on = m_showStats;
+    world.get<scene::UiToggle>(m_litCheck).on = m_lit;
     for (const ecs::Entity field : {m_pixels, m_step, m_angle, m_scale}) {
         world.get<scene::UiButton>(field).disabled = !m_snapping.enabled;
     }
@@ -260,7 +264,7 @@ void ViewportPanel::update(EditorContext& context) {
         app->setGameView({.size = area.pixels,
                           .shownAt = m_viewRect,
                           .input = running,
-                          .camera = m_camera.toolView(),
+                          .camera = litView(),
                           .scene = &context.document.scene(),
                           .running = running,
                           .singleStep = context.play != nullptr && context.play->stepping()});
@@ -270,6 +274,12 @@ void ViewportPanel::update(EditorContext& context) {
     showStats(context);
     handleMouse(context);
     drawOverlay(context, m_drag.active() ? m_drag.handle() : m_hovered);
+}
+
+scene::ToolView ViewportPanel::litView() const {
+    scene::ToolView view = m_camera.toolView();
+    view.lit = m_lit;
+    return view;
 }
 
 void ViewportPanel::showStats(EditorContext& context) {

@@ -1292,6 +1292,9 @@ bool addShadowedLight(RenderExtraction& extraction, const renderer::LightDrawIte
 // The ambient light, and every visible PointLight2D that reaches a view, flickered and scaled, a light with
 // shadows as the part of its square it reaches. Nothing when the ambient light is switched off.
 void extractLights(ecs::SystemContext& context, RenderExtraction& extraction) {
+    if (extraction.toolView && !extraction.toolView->lit) {
+        return; // a tool looks at the scene unlit
+    }
     u32 shadowSamples = AmbientLight{}.shadowSamples;
     if (const AmbientLight* const ambient = context.tryResource<const AmbientLight>()) {
         if (!ambient->enabled) {

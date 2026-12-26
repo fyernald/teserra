@@ -57,6 +57,11 @@ public:
     [[nodiscard]] ViewCamera& camera() noexcept { return m_camera; }
     /// Whether the grid is drawn.
     [[nodiscard]] bool& showGrid() noexcept { return m_showGrid; }
+    /// Whether the view shows the scene with its lights and darkness, as the game does, or every sprite in
+    /// its own colors (Lit in the bar); the scene's lights stay as they are either way.
+    [[nodiscard]] bool& lit() noexcept { return m_lit; }
+    /// The view the App draws the scene through: the editor's camera, lit or not.
+    [[nodiscard]] scene::ToolView litView() const;
     /// Whether the corner of the view shows what the last frame drew: the frame rate, sprites and lights.
     [[nodiscard]] bool& showStats() noexcept { return m_showStats; }
     /// The text of those numbers in the corner of the view.
@@ -96,6 +101,7 @@ private:
     ViewCamera m_camera{};
     bool m_showGrid = true;
     bool m_showStats = true;
+    bool m_lit = true;
     ViewTool m_tool = ViewTool::Move;
     Snapping m_snapping{};
     HandleSizes m_handles{};
@@ -112,6 +118,7 @@ private:
     ecs::Entity m_scale{};
     ecs::Entity m_grid{};
     ecs::Entity m_statsCheck{};
+    ecs::Entity m_litCheck{};
     ecs::Entity m_stats{};
     ecs::Entity m_statsText{};
     ecs::Entity m_zoom{};

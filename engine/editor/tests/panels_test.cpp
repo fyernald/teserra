@@ -341,3 +341,15 @@ TEST_CASE("EditorWindow: a tab's x closes its panel, and the Window menu brings 
     CHECK(window.layout().areaOf("Game") == window.layout().areaOf("Viewport")); // its place in the design
     CHECK(frames.shows(window.panelRoot("Game")));
 }
+
+TEST_CASE("ViewportPanel: Lit in the bar shows the scene with its lights or in its own colors",
+          "[editor][viewport][window]") {
+    RoomWindow fixture;
+    WindowFrames& frames = fixture.frames;
+    ViewportPanel& viewport = *fixture.viewport;
+    CHECK(viewport.litView().lit);
+    viewport.lit() = false;
+    frames.frame();
+    CHECK_FALSE(viewport.litView().lit);
+    CHECK(viewport.litView().world == viewport.camera().toolView().world); // the same camera
+}
