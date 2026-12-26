@@ -151,8 +151,8 @@ private:
 /// middle of an area it joins its tabs, dropped near an edge of an area it splits the area there. Each panel
 /// is an entity with a UiRect and a UiDockPanel; the dock makes it a child of its area and shows only the
 /// shown tab's panel. Needs a UiRect, which the dock fills. The pieces it makes take their look from the
-/// theme classes "dock.area", "dock.tabs", "dock.tab", "dock.tab.mark", "dock.bar", "dock.zone" and
-/// "dock.ghost".
+/// theme classes "dock.area", "dock.tabs", "dock.tab", "dock.tab.mark", "dock.tab.close", "dock.bar",
+/// "dock.zone" and "dock.ghost".
 struct UiDock {
     /// Where the panels are. Change it from code and add 1 to `revision` for the dock to build it again.
     DockLayout layout{};
@@ -177,6 +177,12 @@ struct UiDock {
     f32 markHeight = 2.0F;
     /// How far that line stays from each side of its tab.
     f32 markInset = 4.0F;
+    /// Whether each tab has a button at its right end ("dock.tab.close", a UiDockClose) that takes its panel
+    /// out of the layout, as a change of it (UiDockChanged): the panel is hidden, alive, until the program
+    /// docks it again.
+    bool closableTabs = false;
+    /// What that button shows, such as a glyph of an icon font that its theme class sets.
+    std::string closeText = "x";
     /// Written by the dock system: the revision that its pieces show.
     u32 built = ~0U;
     /// Written by the dock system: the pieces it made, destroyed when it builds again.
@@ -200,6 +206,14 @@ struct UiDockTab {
     /// The dock.
     ecs::Entity dock{};
     /// The panel it shows.
+    std::string panel;
+};
+
+/// The button that closes a tab of a UiDock (UiDock::closableTabs), made by the dock system.
+struct UiDockClose {
+    /// The dock.
+    ecs::Entity dock{};
+    /// The panel it takes out of the layout.
     std::string panel;
 };
 
@@ -247,6 +261,8 @@ struct UiDockState {
     std::vector<Drop> drops;
     /// The tabs clicked this frame, with their docks.
     std::vector<std::pair<ecs::Entity, std::string>> shown;
+    /// The tabs closed this frame, with their docks.
+    std::vector<std::pair<ecs::Entity, std::string>> closed;
 };
 
 /// The bit of UiDraggable::kinds that a dock's tabs carry and its zones accept.
@@ -265,6 +281,7 @@ void uiDockSystem(ecs::SystemContext& context);
 TESERRA_COMPONENT(teserra::scene::UiDock, "UiDock");
 TESERRA_COMPONENT(teserra::scene::UiDockPanel, "UiDockPanel");
 TESERRA_COMPONENT(teserra::scene::UiDockTab, "UiDockTab");
+TESERRA_COMPONENT(teserra::scene::UiDockClose, "UiDockClose");
 TESERRA_COMPONENT(teserra::scene::UiDockZone, "UiDockZone");
 TESERRA_COMPONENT(teserra::scene::UiDockBar, "UiDockBar");
 TESERRA_COMPONENT(teserra::scene::UiDockChanged, "UiDockChanged");

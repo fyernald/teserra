@@ -139,6 +139,9 @@ public:
     /// go where the default layout puts the viewport. Returns false, keeping the layout, for text that is no
     /// layout.
     bool loadLayout(std::string_view layout);
+    /// Shows the panel `title` in its area, as the Window menu does: a closed panel goes back into the tabs
+    /// of a panel of its place in the default layout. Does nothing before build().
+    void showPanel(std::string_view title);
     /// The layout the panels are docked in.
     [[nodiscard]] const scene::DockLayout& layout() const;
     /// Whether the user changed the layout since the last call (moved a tab or a bar, or reset it): a program

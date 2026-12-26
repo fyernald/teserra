@@ -137,6 +137,39 @@ scene::DockLayout EditorWindow::defaultLayout() const {
     return layout;
 }
 
+void EditorWindow::showPanel(std::string_view title) {
+    if (!isBuilt()) {
+        return;
+    }
+    scene::UiDock& dock = m_window->world().get<scene::UiDock>(m_dock);
+    scene::DockLayout& layout = dock.layout;
+    if (!layout.contains(title)) {
+        // A closed panel goes back to the tabs of a panel of its own place in the default layout, or of the
+        // first area there is.
+        const Panel* panel = findPanel(title);
+        std::optional<scene::DockLayout::NodeId> area;
+        for (const std::unique_ptr<Panel>& other : m_panels) {
+            if (panel != nullptr && other->area() == panel->area() && layout.contains(other->title())) {
+                area = layout.areaOf(other->title());
+                break;
+            }
+        }
+        if (!area) {
+            for (const scene::DockLayout::NodeId node : layout.nodes()) {
+                if (const scene::DockLayout::Node* found = layout.node(node);
+                    found != nullptr && found->kind == scene::DockLayout::Kind::Area) {
+                    area = node;
+                    break;
+                }
+            }
+        }
+        static_cast<void>(layout.dockTab(title, area.value_or(layout.root())));
+        m_layoutChanged = true;
+    }
+    layout.activate(title);
+    ++dock.revision;
+}
+
 const scene::DockLayout& EditorWindow::layout() const {
     TESERRA_ASSERT(isBuilt(), "The window is not built");
     return m_window->world().get<scene::UiDock>(m_dock).layout;
@@ -199,12 +232,7 @@ void EditorWindow::build(scene::Scene& window, Document& document, const WindowO
         const std::string id = showPanelAction(panel->title());
         const std::string title(panel->title());
         if (m_actions.find(id) == nullptr) {
-            m_actions.add({.id = id, .label = title, .run = [this, title] {
-                               scene::UiDock& dock = m_window->world().get<scene::UiDock>(m_dock);
-                               if (dock.layout.activate(title)) {
-                                   ++dock.revision;
-                               }
-                           }});
+            m_actions.add({.id = id, .label = title, .run = [this, title] { showPanel(title); }});
         }
         windowMenu.items.push_back(id);
     }
@@ -234,7 +262,9 @@ void EditorWindow::build(scene::Scene& window, Document& document, const WindowO
     window.add<scene::UiDock>(
         m_dock, scene::UiDock{.layout = m_pendingLayout != nullptr ? *m_pendingLayout : defaultLayout(),
                               .barSize = kPanelGap,
-                              .textSize = metrics.fontSize});
+                              .textSize = metrics.fontSize,
+                              .closableTabs = true, // the Window menu brings a closed panel back
+                              .closeText = std::string(iconText(Icon::Close))});
     m_pendingLayout.reset();
 
     const ecs::Entity status = m_ui->row(m_root, {0.0F, metrics.statusBarHeight}, styles::kStatusBar, 0.0F,

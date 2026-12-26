@@ -513,6 +513,42 @@ TEST_CASE("UiDock: a line along the top of the shown tab of each area, and of no
     CHECK(line.position.y + line.size.y == Approx(tab.position.y + tab.size.y)); // at its top, y up
 }
 
+TEST_CASE("UiDock: with closable tabs, a tab's x takes its panel out of the layout and hides it",
+          "[scene][ui][dock]") {
+    DockFixture fixture;
+    ecs::World& world = fixture.level.world();
+    const auto closeOf = [&](std::string_view panel) {
+        ecs::Entity found;
+        world.view<const UiDockClose>().each([&](ecs::Entity entity, const UiDockClose& close) {
+            if (close.panel == panel) {
+                found = entity;
+            }
+        });
+        return found;
+    };
+    CHECK(closeOf("console").isNull()); // not closable by default
+
+    world.get<UiDock>(fixture.dock).closableTabs = true;
+    ++world.get<UiDock>(fixture.dock).revision;
+    fixture.settle();
+    const ecs::Entity close = closeOf("console");
+    REQUIRE_FALSE(close.isNull());
+    CHECK(world.get<UiStyle>(close).styleClass == "dock.tab.close");
+    CHECK(world.get<Text>(close).text == "x");
+    const int before = fixture.changes;
+    fixture.mouse(fixture.middleOf(close));
+    fixture.frame();
+    fixture.press();
+    fixture.release();
+    fixture.settle();
+    CHECK_FALSE(fixture.state().layout.contains("console"));
+    CHECK(fixture.changes == before + 1);
+    CHECK(fixture.state().layout.contains("inspector")); // the others stay
+    CHECK(world.isAlive(fixture.panel("console")));
+    CHECK_FALSE(world.get<UiResolved>(fixture.panel("console")).visible);
+    CHECK(fixture.shows("viewport"));
+}
+
 TEST_CASE("UiDock: a tab dropped near an edge splits that area, and the inspector moves to the left",
           "[scene][ui][dock]") {
     DockFixture fixture;

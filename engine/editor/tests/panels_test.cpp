@@ -316,3 +316,28 @@ TEST_CASE("ViewportPanel: the corner of the view shows what the scene's last fra
     frames.settle();
     CHECK_FALSE(frames.shows(stats));
 }
+
+TEST_CASE("EditorWindow: a tab's x closes its panel, and the Window menu brings it back where it was",
+          "[editor][game][window]") {
+    RoomWindow fixture;
+    WindowFrames& frames = fixture.frames;
+    EditorWindow& window = fixture.window;
+    ecs::World& world = frames.scene.world();
+    ecs::Entity close;
+    world.view<const scene::UiDockClose>().each([&](ecs::Entity entity, const scene::UiDockClose& tab) {
+        if (tab.panel == "Game") {
+            close = entity;
+        }
+    });
+    REQUIRE_FALSE(close.isNull());
+    frames.click(close);
+    frames.settle();
+    CHECK_FALSE(window.layout().contains("Game"));
+    CHECK(window.takeLayoutChanged()); // saved as the user's layout
+
+    REQUIRE(window.actions().run("window.show.Game"));
+    frames.settle();
+    REQUIRE(window.layout().contains("Game"));
+    CHECK(window.layout().areaOf("Game") == window.layout().areaOf("Viewport")); // its place in the design
+    CHECK(frames.shows(window.panelRoot("Game")));
+}

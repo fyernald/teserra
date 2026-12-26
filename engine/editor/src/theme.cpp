@@ -130,6 +130,17 @@ constexpr std::string_view kEditorTheme = R"({
         "on": { "tint": "$panel", "replace": true }
       }
     },
+    "dock.tab.close": {
+      "font": "editor://fonts/icons.tfont",
+      "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] },
+      "states": {
+        "normal": { "tint": "$clear", "text": "$textMuted" },
+        "hovered": { "tint": "$frameHovered", "text": "$text" },
+        "pressed": { "tint": "$frameActive", "text": "$text" },
+        "focused": { "tint": "$frameHovered", "text": "$text" },
+        "disabled": { "tint": "$clear", "text": "$textMuted" }
+      }
+    },
     "dock.tab.mark": { "sprite": { "path": "engine://textures/white" }, "tint": "$accent" },
     "dock.content": { "sprite": { "path": "engine://textures/white" }, "tint": "$clear" },
     "dock.zone": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] }, "tint": "$selection" },
