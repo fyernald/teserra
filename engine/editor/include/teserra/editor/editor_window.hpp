@@ -187,6 +187,7 @@ private:
     scene::Scene* m_window = nullptr;
     std::unique_ptr<UiBuilder> m_ui;
     std::unique_ptr<PlaySession> m_play;
+    SceneViews m_views;
     Actions m_actions;
     std::vector<Menu> m_menus;
     std::vector<Toolbar> m_toolbars;
@@ -214,9 +215,9 @@ private:
 /// clipboard through the App the window is updated with.
 void addStandardActions(EditorWindow& window, Document& document);
 
-/// Adds the panels every editor has to `window`: the outliner, the inspector, the viewport and the console,
-/// with the actions of the viewport's tools (addViewportActions()). Call it after addStandardActions(), whose
-/// toolbar and menus the tools join.
+/// Adds the panels every editor has to `window`: the outliner, the inspector, the viewport, the game and the
+/// console, with the actions of the viewport's tools (addViewportActions()). Call it after
+/// addStandardActions(), whose toolbar and menus the tools join.
 void addStandardPanels(EditorWindow& window);
 
 } // namespace teserra::editor

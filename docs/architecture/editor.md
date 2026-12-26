@@ -100,7 +100,7 @@ app.setGameView({.size = pixels,
 - **`shown()`** is the document that panels show: the copy while it plays or is paused, and the edited one otherwise. The copy has the same stable ids and starts with the same selection, so the hierarchy and the inspector work on the running game. Edits made there have a history of their own and are lost with the copy.
 - What a game keeps outside the scene, such as files it saves or statics, is not copied.
 
-The window has one (`EditorWindow::playSession()`), made in `build()` with `WindowOptions::play`, the function that adds a game's systems to each copy. Play, Pause, Step one frame and Stop are actions (`play.*`, on Ctrl+P, Ctrl+Shift+P and Ctrl+Alt+P) at the right end of the main toolbar. While the copy plays or is paused, `EditorWindow::shownDocument()` is the copy: the outliner, the inspector, the viewport and the edit actions work on it, the viewport runs it with the keys and the mouse (through the editor's camera), a green frame goes around the view and a bar over it says "Playing. Changes are discarded when you stop." (or Paused), and New and Open wait until it stops. A view of the game through its own camera comes with #1024.
+The window has one (`EditorWindow::playSession()`), made in `build()` with `WindowOptions::play`, the function that adds a game's systems to each copy. Play, Pause, Step one frame and Stop are actions (`play.*`, on Ctrl+P, Ctrl+Shift+P and Ctrl+Alt+P) at the right end of the main toolbar. While the copy plays or is paused, `EditorWindow::shownDocument()` is the copy: the outliner, the inspector, the viewport and the edit actions work on it, the viewport runs it with the keys and the mouse (through the editor's camera), a green frame goes around the view and a bar over it says "Playing. Changes are discarded when you stop." (or Paused), and New and Open wait until it stops. The Game tab shows it through its own cameras ([Game](#game)).
 
 ## A game's own editor
 
@@ -153,6 +153,10 @@ The left button selects (`view_tools.hpp`, which needs no UI either):
 - **The tools**, Select, Move, Rotate and Scale on Q, W, E and R (`addViewportActions()`, on the main toolbar and the Edit menu), draw their handles at the middle of the selection: arrows for x and y and a square for both, a ring, or arms with square ends. `handleAt()` finds the handle under the mouse.
 - **A drag** (`TransformDrag`) changes the Transform of every selected entity as one step of the history, whatever the number of frames. A child moves in the world, through the inverse of its parent's matrix. A turn or a scale goes around the middle of the selection, so the entities keep their places around each other.
 - **Snapping** (`Snapping`, the bar above the view, Shift+G) puts the first selected entity on a whole step and moves the others with it. With *Pixels* the step is one pixel of the art, `1 / PixelSnap::pixelsPerUnit` (16 per unit when the scene sets none), so a sprite lands on the same pixel grid that the renderer snaps to. Turns snap to an angle, scales to a factor.
+
+### Game
+
+The scene, or the copy that plays, through its own cameras and with its UI, as the player sees it (`GamePanel`), a tab beside the viewport. While the game plays, the keyboard and the mouse are the game's here. The App draws the scene into one texture (`App::setGameView()`), so the views of the window share it through `SceneViews`: the shown view draws it, and when the viewport and the game are both shown, the one the mouse was over last; the other says that the scene shows in another view. A scene without a camera says so.
 
 ### Console
 

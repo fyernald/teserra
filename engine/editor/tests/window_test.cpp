@@ -425,13 +425,14 @@ TEST_CASE("loadEditorTheme: what the window makes while it is used has its look 
     REQUIRE(outliner != nullptr);
     REQUIRE(viewport != nullptr);
 
-    // The sprites of the window still white, the default of a new sprite; the scene's picture is meant to be.
+    // The sprites of the window still white, the default of a new sprite; the scene's pictures (the
+    // viewport's and the game's) are meant to be.
     const auto whites = [&] {
         std::vector<std::string> found;
         frames.scene.world().view<const scene::UiStyle, const scene::SpriteRenderer>().each(
-            [&](ecs::Entity entity, const scene::UiStyle& style, const scene::SpriteRenderer& sprite) {
+            [&](ecs::Entity, const scene::UiStyle& style, const scene::SpriteRenderer& sprite) {
                 const Color& tint = sprite.tint;
-                if (entity != viewport->view() && tint.r == 1.0F && tint.g == 1.0F && tint.b == 1.0F &&
+                if (style.styleClass != styles::kView && tint.r == 1.0F && tint.g == 1.0F && tint.b == 1.0F &&
                     tint.a == 1.0F) {
                     found.push_back(style.styleClass);
                 }

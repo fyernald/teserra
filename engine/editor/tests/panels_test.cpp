@@ -6,9 +6,11 @@
 #include <teserra/editor/document.hpp>
 #include <teserra/editor/editor_window.hpp>
 #include <teserra/editor/panels/console.hpp>
+#include <teserra/editor/panels/game.hpp>
 #include <teserra/editor/panels/viewport.hpp>
 #include <teserra/renderer/debug_draw.hpp>
 #include <teserra/scene/transform.hpp>
+#include <teserra/scene/ui_dock.hpp>
 
 #include "editor_test_scene.hpp"
 #include "window_frames.hpp"
@@ -17,6 +19,7 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -230,4 +233,63 @@ TEST_CASE("ViewportPanel: the grid is drawn under the scene's sprites and the to
     oneFrame();
     CHECK(under.vertices().empty());
     CHECK_FALSE(over.vertices().empty());
+}
+
+TEST_CASE("GamePanel: a tab beside the viewport; one of the two views draws the scene, the shown one or the "
+          "one the mouse is over",
+          "[editor][game][window]") {
+    RoomWindow fixture;
+    WindowFrames& frames = fixture.frames;
+    EditorWindow& window = fixture.window;
+    auto* game = dynamic_cast<GamePanel*>(window.findPanel("Game"));
+    REQUIRE(game != nullptr);
+    ViewportPanel& viewport = *fixture.viewport;
+    renderer::DebugDrawList& grid = fixture.room.document.world().resource<renderer::DebugUnderlay>().lines;
+    // A layout docked, and the frames until the views it shows have been laid out and updated.
+    const auto dock = [&](const scene::DockLayout& layout) {
+        REQUIRE(window.loadLayout(layout.write()));
+        for (int frame = 0; frame < 12; ++frame) {
+            frames.frame();
+        }
+    };
+
+    // By default a tab of the viewport's area, behind it: the viewport draws the scene.
+    CHECK(window.layout().areaOf("Game") == window.layout().areaOf("Viewport"));
+    frames.settle();
+    CHECK_FALSE(game->drawsScene());
+    CHECK_FALSE(frames.shows(game->elsewhereText()));
+    CHECK_FALSE(frames.shows(viewport.elsewhereText()));
+
+    // Its tab shown: it draws the scene through the scene's cameras, and the viewport draws no grid or tool.
+    scene::DockLayout layout = window.layout();
+    REQUIRE(layout.activate("Game"));
+    dock(layout);
+    CHECK_FALSE(frames.shows(viewport.view()));
+    CHECK(game->drawsScene());
+    CHECK_FALSE(frames.shows(game->elsewhereText()));
+    CHECK(frames.shows(game->noCameraText())); // the room has no Camera
+    grid.clear();
+    frames.frame();
+    CHECK(grid.vertices().empty());
+
+    // Side by side: one of the two draws it and the other says so; the mouse over a view gives it to that
+    // one.
+    const std::optional<scene::DockLayout::NodeId> middle = layout.areaOf("Viewport");
+    REQUIRE(middle.has_value());
+    REQUIRE(layout.dockBeside("Game", middle.value_or(layout.root()), scene::DockSide::Right));
+    dock(layout);
+    REQUIRE(frames.shows(viewport.view()));
+    REQUIRE(frames.shows(game->view()));
+    CHECK(game->drawsScene() == frames.shows(viewport.elsewhereText()));
+    CHECK(game->drawsScene() != frames.shows(game->elsewhereText()));
+    frames.hover(viewport.view());
+    frames.settle();
+    CHECK_FALSE(game->drawsScene());
+    CHECK(frames.shows(game->elsewhereText()));
+    CHECK_FALSE(frames.shows(viewport.elsewhereText()));
+    CHECK_FALSE(frames.shows(game->noCameraText()));
+    frames.hover(game->view());
+    frames.settle();
+    CHECK(game->drawsScene());
+    CHECK(frames.shows(viewport.elsewhereText()));
 }

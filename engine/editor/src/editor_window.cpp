@@ -5,6 +5,7 @@
 #include <teserra/editor/document.hpp>
 #include <teserra/editor/edits.hpp>
 #include <teserra/editor/panels/console.hpp>
+#include <teserra/editor/panels/game.hpp>
 #include <teserra/editor/panels/inspector.hpp>
 #include <teserra/editor/panels/outliner.hpp>
 #include <teserra/editor/panels/viewport.hpp>
@@ -243,7 +244,8 @@ void EditorWindow::build(scene::Scene& window, Document& document, const WindowO
     m_statusRight = m_ui->text(status, std::string(), styles::kTextMuted, {240.0F, 0.0F});
 
     const platform::Input noInput;
-    EditorContext context{.document = document, .actions = m_actions, .ui = *m_ui, .input = noInput};
+    EditorContext context{
+        .document = document, .actions = m_actions, .ui = *m_ui, .input = noInput, .views = &m_views};
     for (const std::unique_ptr<Panel>& panel : m_panels) {
         const ecs::Entity room = m_ui->column({}, Vec2{0.0F}, styles::kPanel);
         window.world().get<scene::UiRect>(room) = scene::UiRect::filled();
@@ -386,7 +388,8 @@ void EditorWindow::update(Document& document, const platform::Input& input, engi
                           .ui = *m_ui,
                           .input = input,
                           .app = app,
-                          .play = m_play.get()};
+                          .play = m_play.get(),
+                          .views = &m_views};
     for (const std::unique_ptr<Panel>& panel : m_panels) {
         panel->update(context);
     }
@@ -636,6 +639,7 @@ void addStandardPanels(EditorWindow& window) {
     auto viewport = std::make_unique<ViewportPanel>();
     addViewportActions(window, *viewport);
     window.addPanel(std::move(viewport));
+    window.addPanel(std::make_unique<GamePanel>()); // a tab beside the viewport
     window.addPanel(std::make_unique<InspectorPanel>());
     window.addPanel(std::make_unique<ConsolePanel>());
 }

@@ -69,6 +69,8 @@ public:
     [[nodiscard]] ecs::Entity playingFrame() const noexcept { return m_playingFrame; }
     /// The bar over the view that says the game plays or is paused, and that changes go when it stops.
     [[nodiscard]] ecs::Entity playingBar() const noexcept { return m_playingBar; }
+    /// The words over the view while another view of the window draws the scene (SceneViews).
+    [[nodiscard]] ecs::Entity elsewhereText() const noexcept { return m_elsewhere; }
     /// The text under the view that shows where the mouse is in the world.
     [[nodiscard]] ecs::Entity pointerText() const noexcept { return m_where; }
     /// Where the view is in the window last frame, in window coordinates (those of the mouse).
@@ -104,6 +106,7 @@ private:
     ecs::Entity m_grid{};
     ecs::Entity m_zoom{};
     ecs::Entity m_where{};
+    ecs::Entity m_elsewhere{}; // the words over the view while another view draws the scene
     Rect m_viewRect{};
     Vec2 m_lastMouse{0.0F};
     bool m_pressed = false; // the left button went down on the view, outside a handle

@@ -15,6 +15,8 @@
 #include <teserra/scene/ui.hpp>
 #include <teserra/scene/ui_widgets.hpp>
 
+#include "scene_view.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -120,6 +122,7 @@ void ViewportPanel::build(EditorContext& context, ecs::Entity root) {
     ui.scene().world().get<scene::UiRect>(m_playingBar).visible = false;
     // The scene's picture: the App's game view texture, which the mouse works on.
     m_view = ui.box(root, Vec2{0.0F}, styles::kView, 1.0F);
+    m_elsewhere = buildElsewhere(ui, m_view, "The scene shows in another view. Point here to show it.");
     m_playingFrame = ui.rect(m_view, scene::UiRect::filled(), styles::kPlayingFrame);
     ui.scene().world().get<scene::UiRect>(m_playingFrame).visible = false;
     ui.scene().world().get<scene::UiRect>(m_view).blocksInput = true;
@@ -222,29 +225,23 @@ void ViewportPanel::update(EditorContext& context) {
     scene::Scene& window = context.ui.scene();
     ecs::World& world = window.world();
     // Where the view is in the window, from the last layout: the App draws the scene there, at its pixels.
-    const scene::UiResolved* resolved = world.tryGet<scene::UiResolved>(m_view);
-    const scene::UiScreen& screen = world.resource<scene::UiScreen>();
-    const scene::UiSettings& settings = world.resource<scene::UiSettings>();
-    if (resolved == nullptr || !resolved->visible) {
-        m_viewRect = Rect{};
+    const SceneViewArea area = sceneViewArea(world, m_view);
+    m_viewRect = area.window;
+    const bool hovered = world.resource<scene::UiPointer>().hovered == m_view;
+    const bool draws = context.views == nullptr || context.views->draws(this, area.shown(), hovered);
+    if (!draws) {
+        showElsewhere(world, m_view, m_elsewhere, area.shown(), draws);
+        m_hovered = ToolHandle::None; // another view has the scene: no tool, no grid, no box here
+        m_pressed = false;
+        m_boxing = false;
+        context.ui.setText(m_where, std::string());
         return;
     }
-    const Rect ui = resolved->rect;
-    const Vec2 topLeft = scene::uiToWindow(settings, screen, ui.position + Vec2{0.0F, ui.size.y});
-    const Vec2 bottomRight = scene::uiToWindow(settings, screen, ui.position + Vec2{ui.size.x, 0.0F});
-    m_viewRect = Rect{.position = topLeft, .size = bottomRight - topLeft};
     engine::App* app = context.app;
-    if (app != nullptr && app->config().backend.has_value() && m_viewRect.size.x >= 1.0F &&
-        m_viewRect.size.y >= 1.0F) {
-        // The window's pixels may be smaller than the framebuffer's (a high density display).
-        const Vec2 density = screen.windowSize.x > 0 && screen.windowSize.y > 0
-                                 ? Vec2(screen.outputSize) / Vec2(screen.windowSize)
-                                 : Vec2{1.0F};
-        const Vec2 scaled = m_viewRect.size * density;
-        const Vec2 pixels{std::max(1.0F, std::floor(scaled.x)), std::max(1.0F, std::floor(scaled.y))};
+    if (app != nullptr && app->config().backend.has_value()) {
         // The copy of a game that plays runs, with the keys and the mouse, seen through the editor's camera.
         const bool running = context.play != nullptr && context.play->running();
-        app->setGameView({.size = UVec2(pixels),
+        app->setGameView({.size = area.pixels,
                           .shownAt = m_viewRect,
                           .input = running,
                           .camera = m_camera.toolView(),
@@ -253,10 +250,7 @@ void ViewportPanel::update(EditorContext& context) {
                           .singleStep = context.play != nullptr && context.play->stepping()});
         world.get<scene::SpriteRenderer>(m_view).renderTarget = app->gameViewTarget();
     }
-    // The view shows the scene's picture once there is one, and the panel behind it until then, not the
-    // white of its sprite.
-    scene::SpriteRenderer& view = world.get<scene::SpriteRenderer>(m_view);
-    view.visible = !view.renderTarget.isNull();
+    showElsewhere(world, m_view, m_elsewhere, area.shown(), draws);
     handleMouse(context);
     drawOverlay(context, m_drag.active() ? m_drag.handle() : m_hovered);
 }
