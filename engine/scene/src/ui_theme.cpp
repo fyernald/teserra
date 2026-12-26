@@ -1,6 +1,7 @@
 #include <teserra/scene/ui_theme.hpp>
 
 #include <teserra/assets/json.hpp>
+#include <teserra/core/color.hpp>
 #include <teserra/core/profile.hpp>
 #include <teserra/ecs/system_context.hpp>
 #include <teserra/scene/accessibility.hpp>
@@ -9,14 +10,12 @@
 #include <teserra/scene/ui_widgets.hpp>
 
 #include <algorithm>
-#include <charconv>
 #include <cstddef>
 #include <format>
 #include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -52,22 +51,9 @@ std::optional<std::string> unknownMember(const JsonValue& object,
     return unknown;
 }
 
-// "#rrggbb" or "#rrggbbaa" in sRGB, as a linear color.
+// "#rrggbb" or "#rrggbbaa" in sRGB, as a linear color; the '#' is required here.
 std::optional<Color> hexColor(std::string_view text) {
-    if (!text.starts_with('#') || (text.size() != 7 && text.size() != 9)) {
-        return std::nullopt;
-    }
-    const std::string_view digits = text.substr(1);
-    u32 value = 0;
-    const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), value, 16);
-    if (error != std::errc{} || end != digits.data() + digits.size()) {
-        return std::nullopt;
-    }
-    const u32 rgba = digits.size() == 6 ? (value << 8U) | 0xFFU : value;
-    return Color{.r = linearFromSrgb((rgba >> 24U) & 0xFFU),
-                 .g = linearFromSrgb((rgba >> 16U) & 0xFFU),
-                 .b = linearFromSrgb((rgba >> 8U) & 0xFFU),
-                 .a = static_cast<f32>(rgba & 0xFFU) / 255.0F};
+    return text.starts_with('#') ? colorFromHex(text) : std::nullopt;
 }
 
 // The key of the theme a widget was styled with, so a change of theme, file or look is seen.

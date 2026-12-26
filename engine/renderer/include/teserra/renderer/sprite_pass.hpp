@@ -244,8 +244,6 @@ private:
     std::vector<OrderedDraw> m_meshOrder;
     // The packet's GPU particle items with a stepped pool, ordered by layer; reused every frame.
     std::vector<u32> m_gpuParticleOrder;
-    // The targets cleared this frame; reused every frame.
-    std::vector<rhi::TextureHandle> m_clearedTargets;
     SpritePassStats m_stats;
 };
 

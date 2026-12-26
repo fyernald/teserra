@@ -1895,6 +1895,11 @@ Result<void> App::createRenderer() {
 #endif
     // The game UI draws with the sprite pass's pipelines, after the scene is composited.
     auto ui = std::make_unique<renderer::UiPass>(*sprites);
+    // Lines under the scene (a tool's grid) before its sprites, which draw over them.
+    TESERRA_TRY_ASSIGN(
+        std::unique_ptr<renderer::DebugPass> underlay,
+        renderer::DebugPass::create(*m_device, created->frameGroupLayout(), renderer::DebugLayer::Under));
+    created->addPass(std::move(underlay));
     created->addPass(std::move(sprites));
     created->addOverlayPass(std::move(ui));
     TESERRA_TRY_ASSIGN(std::unique_ptr<renderer::DebugPass> debug,

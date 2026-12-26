@@ -7,6 +7,7 @@
 #include <teserra/editor/editor_window.hpp>
 #include <teserra/editor/panels/console.hpp>
 #include <teserra/editor/panels/viewport.hpp>
+#include <teserra/renderer/debug_draw.hpp>
 #include <teserra/scene/transform.hpp>
 
 #include "editor_test_scene.hpp"
@@ -15,6 +16,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <span>
 #include <string>
 #include <vector>
@@ -186,4 +188,46 @@ TEST_CASE("ViewportPanel: the move tool drags the selection, snapped, as one ste
     CHECK(fixture.room.document.history().size() == 1);
     REQUIRE(teserra::editor::test::undo(fixture.room.document));
     CHECK(fixture.room.document.world().get<scene::Transform>(box).position.x == Catch::Approx(4.0F));
+}
+
+TEST_CASE("ViewportPanel: where the mouse is shows in a strip under the view, not over the picture",
+          "[editor][viewport][window]") {
+    RoomWindow fixture;
+    WindowFrames& frames = fixture.frames;
+    frames.mouse(fixture.uiOf({1.0F, 1.0F}));
+    frames.settle();
+    const ecs::Entity pointer = fixture.viewport->pointerText();
+    CHECK(frames.textOf(pointer) == "1.00, 1.00");
+    const Rect text = frames.rectOf(pointer);
+    const Rect view = frames.rectOf(fixture.viewport->view());
+    CHECK(text.position.y + text.size.y <= view.position.y + 0.5F); // y up: below the view
+}
+
+TEST_CASE("ViewportPanel: the grid is drawn under the scene's sprites and the tool over them",
+          "[editor][viewport][window]") {
+    if (!renderer::kDebugDrawCompiled) {
+        SKIP("debug draw is compiled out");
+    }
+    RoomWindow fixture;
+    WindowFrames& frames = fixture.frames;
+    ecs::World& edited = fixture.room.document.world();
+    renderer::DebugDrawList& under = edited.resource<renderer::DebugUnderlay>().lines;
+    renderer::DebugDrawList& over = edited.resource<renderer::DebugDrawList>();
+    const auto oneFrame = [&] {
+        under.clear(); // as the App's extraction takes them each frame
+        over.clear();
+        frames.frame();
+    };
+    oneFrame();
+    CHECK_FALSE(under.vertices().empty()); // the grid and its axes
+    CHECK(over.vertices().empty());        // nothing selected: no tool
+
+    const std::array door{u64{0x11}};
+    fixture.room.document.select(std::span<const u64>(door));
+    oneFrame();
+    CHECK_FALSE(over.vertices().empty()); // the move tool of the door
+    fixture.viewport->showGrid() = false;
+    oneFrame();
+    CHECK(under.vertices().empty());
+    CHECK_FALSE(over.vertices().empty());
 }

@@ -126,6 +126,8 @@ inline constexpr std::string_view kButtonPrimary = "editor.button.primary";
 inline constexpr std::string_view kField = "editor.field";
 /// A box ticked on or off.
 inline constexpr std::string_view kCheck = "editor.check";
+/// A color field's patch of its color: the field sets the tint, the theme only the shape.
+inline constexpr std::string_view kSwatch = "editor.swatch";
 /// A row of the outliner or of a list, on while it is selected.
 inline constexpr std::string_view kRow = "editor.row";
 /// The arrow of a row that opens and closes it.

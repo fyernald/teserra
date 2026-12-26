@@ -298,6 +298,7 @@ Scene::Scene(std::string name)
         .before(kUiLayoutSystemName);
     m_world.insertResource<RenderExtraction>();
     m_world.insertResource<renderer::DebugDrawList>();
+    m_world.insertResource<renderer::DebugUnderlay>();
     m_world.insertResource<CollisionDebug>();
     m_schedule.add(ecs::Phase::PostUpdate, std::string(kCollisionDebugSystemName), collisionDebugSystem)
         .display()
@@ -625,7 +626,8 @@ Scene::Scene(std::string name)
         .readsResource<PixelSnap>()
         .readsResource<DefaultFont>()
         .writesResource<RenderExtraction>()
-        .writesResource<renderer::DebugDrawList>();
+        .writesResource<renderer::DebugDrawList>()
+        .writesResource<renderer::DebugUnderlay>();
     // After the render extraction, which clears the packet and adds the views the shapes are culled against.
     m_schedule.add(ecs::Phase::Extract, std::string(kShapeExtractionSystemName), shapeExtractionSystem)
         .display()

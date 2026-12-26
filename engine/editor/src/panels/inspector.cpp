@@ -1,12 +1,14 @@
 #include <teserra/editor/panels/inspector.hpp>
 
 #include <teserra/core/assert.hpp>
+#include <teserra/core/color.hpp>
 #include <teserra/editor/document.hpp>
 #include <teserra/editor/edits.hpp>
 #include <teserra/editor/panels/outliner.hpp>
 #include <teserra/editor/theme.hpp>
 #include <teserra/editor/ui_builder.hpp>
 #include <teserra/scene/name.hpp>
+#include <teserra/scene/render_components.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/scene_file.hpp>
 #include <teserra/scene/text.hpp>
@@ -124,6 +126,11 @@ constexpr f32 kDegrees = 180.0F / std::numbers::pi_v<f32>;
 
 // A layer over the panels, for the list of a dropdown.
 constexpr i16 kPopupLayer = 100;
+// The widgets of a color field, by their part: the patch, the code and the alpha, which is the color's
+// fourth number part (numberPart()).
+constexpr usize kSwatchPart = 0;
+constexpr usize kHexPart = 1;
+constexpr usize kAlphaPart = 3;
 
 } // namespace
 
@@ -194,8 +201,8 @@ usize numberParts(ecs::FieldType type) noexcept {
             return 3;
         case ecs::FieldType::Vec4:
         case ecs::FieldType::Rect:
-        case ecs::FieldType::Color:
             return 4;
+        case ecs::FieldType::Color: // a patch, its hex code and its alpha (buildField())
         case ecs::FieldType::Bool:
         case ecs::FieldType::String:
         case ecs::FieldType::Enum:
@@ -533,6 +540,23 @@ void InspectorPanel::buildField(EditorContext& context, ecs::Entity parent, cons
         case ecs::FieldType::Entity:
             add(ui.text(value, std::string(), styles::kTextMuted), 0);
             break;
+        case ecs::FieldType::Color: {
+            // A patch of the color, its sRGB code to type, and its alpha from 0 to 1.
+            const f32 side = metrics.rowHeight - 4.0F;
+            const ecs::Entity place = ui.space(value, Vec2{side, 0.0F});
+            const ecs::Entity swatch =
+                ui.rect(place, scene::UiRect{.size = Vec2{side, side}}, styles::kSwatch);
+            add(swatch, kSwatchPart);
+            const ecs::Entity code = ui.textField(value, std::string(), "#rrggbb");
+            window.world().get<scene::UiLayoutItem>(code).grow = 2.0F; // the code is wider than the alpha
+            add(code, kHexPart);
+            const ecs::Entity alpha = ui.numberField(value, 1.0F, 3U, 0.0F);
+            scene::UiNumberField& limits = window.world().get<scene::UiNumberField>(alpha);
+            limits.min = 0.0;
+            limits.max = 1.0;
+            add(alpha, kAlphaPart);
+            break;
+        }
         default:
             break;
     }
@@ -586,7 +610,16 @@ void InspectorPanel::refresh(EditorContext& context) {
         const ecs::FieldDescriptor& field = *widget.field;
         FieldValue value;
         value.read(field, memory);
-        if (scene::UiNumberField* number = world.tryGet<scene::UiNumberField>(widget.entity)) {
+        if (field.type == ecs::FieldType::Color && widget.part != kAlphaPart) {
+            const Color& color = as<Color>(value);
+            if (widget.part == kSwatchPart) {
+                world.get<scene::SpriteRenderer>(widget.entity).tint =
+                    Color{.r = color.r, .g = color.g, .b = color.b, .a = 1.0F};
+            } else if (scene::UiTextInput& input = world.get<scene::UiTextInput>(widget.entity);
+                       input.text != hexFromColor(color)) {
+                input.text = hexFromColor(color);
+            }
+        } else if (scene::UiNumberField* number = world.tryGet<scene::UiNumberField>(widget.entity)) {
             if (!number->dragging && !number->editing) {
                 number->value = numberPart(field, value, widget.part);
             }
@@ -682,6 +715,25 @@ void InspectorPanel::update(EditorContext& context) {
                 FieldValue value;
                 value.text = input->text;
                 edit(context, *widget, value, false);
+            } else if (widget != nullptr && widget->field->type == ecs::FieldType::Color) {
+                // A code that reads as a color takes the place of red, green and blue; alpha stays.
+                const scene::SceneSchema::Entry* entry = document.schema().find(widget->component);
+                const void* memory =
+                    entry != nullptr ? entry->get(document.world(), selected.front()) : nullptr;
+                if (memory == nullptr) {
+                    return;
+                }
+                FieldValue value;
+                value.read(*widget->field, memory);
+                Color& color = as<Color>(value);
+                if (const std::optional<Color> typed = colorFromHex(input->text);
+                    typed && hexFromColor(color) != hexFromColor(*typed)) {
+                    color = Color{.r = typed->r, .g = typed->g, .b = typed->b, .a = color.a};
+                    edit(context, *widget, value, false);
+                }
+                // The field shows the color's code as it is written, also while it keeps the keys: what was
+                // typed, in lower case, or the code from before when what was typed is not one.
+                world.get<scene::UiTextInput>(field).text = hexFromColor(color);
             }
         };
         world.resource<ecs::Events<scene::UiTextSubmitted>>().read(

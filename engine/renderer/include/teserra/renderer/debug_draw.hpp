@@ -1,7 +1,8 @@
 #pragma once
 
 // Debug draw (docs/architecture/renderer.md#debug-draw): immediate-mode lines, rectangles, circles, crosses
-// and boxes in 3D world space, drawn over the frame by the debug pass and gone the frame after.
+// and boxes in 3D world space, drawn over the frame by the debug pass and gone the frame after. The lines of
+// a DebugUnderlay are drawn under the scene instead.
 //
 //   auto& debug = ctx.resource<renderer::DebugDrawList>();   // .writesResource<renderer::DebugDrawList>()
 //   debug.line(a, b, Color{1, 0, 0, 1});
@@ -125,6 +126,13 @@ private:
 
     std::vector<DebugVertex> m_vertices;
     bool m_enabled = true;
+};
+
+/// Debug lines drawn under the scene instead of over it, before its sprites, such as a tool's grid: a
+/// scene resource of its own, taken into FramePacket::debugUnderlay and cleared like DebugDrawList.
+struct DebugUnderlay {
+    /// The lines of this frame.
+    DebugDrawList lines;
 };
 
 } // namespace teserra::renderer

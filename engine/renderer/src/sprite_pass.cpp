@@ -547,14 +547,9 @@ void SpritePass::execute(PassContext& context, rhi::CommandList& commands) {
     const bool anything = !draws.batches.empty() || !m_chunkOrder.empty() || !m_meshOrder.empty() ||
                           !m_gpuParticleOrder.empty();
 
-    // Begins a render pass into `target`; the frame's first pass into it clears it.
-    m_clearedTargets.clear();
+    // Begins a render pass into `target`; the frame's first pass into it clears it, whichever pass that is.
     const auto beginTarget = [&](const FrameTarget& target, const Color& clear) {
-        const bool first = std::ranges::find(m_clearedTargets, target.texture) == m_clearedTargets.end();
-        if (first) {
-            m_clearedTargets.push_back(target.texture);
-        }
-        const rhi::LoadOp load = first ? rhi::LoadOp::Clear : rhi::LoadOp::Load;
+        const rhi::LoadOp load = context.firstLoad(target.texture);
         commands.beginRenderPass({.colorAttachments = {{
                                       .texture = target.texture,
                                       .loadOp = load,
@@ -624,7 +619,7 @@ void SpritePass::execute(PassContext& context, rhi::CommandList& commands) {
     }
     // The composite pass shows the scene target, so it is cleared even when no view renders into it.
     const FrameTarget& scene = context.target(PassResource::SceneColor);
-    if (std::ranges::find(m_clearedTargets, scene.texture) == m_clearedTargets.end()) {
+    if (!context.isCleared(scene.texture)) {
         beginTarget(scene, Color{});
         commands.endRenderPass();
     }

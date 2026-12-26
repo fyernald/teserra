@@ -13,10 +13,12 @@
 #include <teserra/rhi/format.hpp>
 #include <teserra/rhi/handles.hpp>
 #include <teserra/rhi/pipeline.hpp>
+#include <teserra/rhi/render_pass.hpp>
 
 #include <cstddef>
 #include <span>
 #include <string_view>
+#include <vector>
 
 namespace teserra::renderer {
 
@@ -105,6 +107,12 @@ public:
     /// Binds `camera` at set 0 like bindView(), for a pass that draws through a camera of its own, such as
     /// the UI. It is uploaded now. Call it inside a render pass.
     void bindCamera(rhi::CommandList& commands, const CameraData& camera) const;
+    /// How the pass's render pass into `texture` starts: Clear for the frame's first render pass into it,
+    /// whichever pass records it, and Load for every later one, so a pass can draw under another one's
+    /// picture. Marks `texture` as cleared.
+    [[nodiscard]] rhi::LoadOp firstLoad(rhi::TextureHandle texture);
+    /// Whether a render pass of the frame has begun with `texture` already (firstLoad()).
+    [[nodiscard]] bool isCleared(rhi::TextureHandle texture) const noexcept;
 
 private:
     friend class Renderer;
@@ -120,6 +128,7 @@ private:
     const FrameTarget* m_scene = nullptr;
     const FrameTarget* m_output = nullptr;
     std::span<const FrameTarget> m_viewTargets{};
+    std::vector<rhi::TextureHandle>* m_cleared = nullptr;
     const PassBuilder* m_declared = nullptr;
     std::string_view m_passName{};
 };

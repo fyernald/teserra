@@ -69,6 +69,8 @@ public:
     [[nodiscard]] ecs::Entity playingFrame() const noexcept { return m_playingFrame; }
     /// The bar over the view that says the game plays or is paused, and that changes go when it stops.
     [[nodiscard]] ecs::Entity playingBar() const noexcept { return m_playingBar; }
+    /// The text under the view that shows where the mouse is in the world.
+    [[nodiscard]] ecs::Entity pointerText() const noexcept { return m_where; }
     /// Where the view is in the window last frame, in window coordinates (those of the mouse).
     [[nodiscard]] Rect viewRect() const noexcept { return m_viewRect; }
 

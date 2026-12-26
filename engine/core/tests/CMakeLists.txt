@@ -3,6 +3,7 @@ teserra_add_test(core
         allocation_counter_test.cpp
         assert_disabled_test.cpp
         assert_test.cpp
+        color_test.cpp
         config_test.cpp
         console_test.cpp
         curve_test.cpp

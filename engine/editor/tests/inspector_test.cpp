@@ -4,11 +4,14 @@
 
 #include <teserra/editor/panels/inspector.hpp>
 
+#include <teserra/core/color.hpp>
 #include <teserra/editor/document.hpp>
 #include <teserra/editor/editor_window.hpp>
+#include <teserra/editor/edits.hpp>
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/name.hpp>
 #include <teserra/scene/physics.hpp>
+#include <teserra/scene/render_components.hpp>
 #include <teserra/scene/transform.hpp>
 
 #include "editor_test_scene.hpp"
@@ -250,4 +253,51 @@ TEST_CASE("InspectorPanel: a 32-bit whole number shows and is typed exactly", "[
     frames.retype("4294967294");
     CHECK(document.world().get<scene::Collider>(fixture.room.at(0x14)).mask == 0xFFFFFFFEU);
     CHECK(frames.textOf(mask) == "4294967294");
+}
+
+TEST_CASE("InspectorPanel: a color is a patch of it, its sRGB code and its alpha, each kept in range",
+          "[editor][inspector][window]") {
+    InspectorWindow fixture(0x14);
+    WindowFrames& frames = fixture.frames;
+    Document& document = fixture.room.document;
+    const ecs::Entity crate = fixture.room.at(0x14);
+    REQUIRE(addComponent(document, crate, "SpriteRenderer").has_value());
+    frames.settle();
+    const ecs::Entity swatch = fixture.inspector->widget("SpriteRenderer", "tint", 0);
+    const ecs::Entity code = fixture.inspector->widget("SpriteRenderer", "tint", 1);
+    const ecs::Entity alpha = fixture.inspector->widget("SpriteRenderer", "tint", 3);
+    REQUIRE_FALSE(swatch.isNull());
+    REQUIRE_FALSE(code.isNull());
+    REQUIRE_FALSE(alpha.isNull());
+    CHECK(fixture.inspector->widget("SpriteRenderer", "tint", 2).isNull()); // no number per channel
+    CHECK(frames.textOf(code) == "#ffffff");
+    const auto tint = [&] { return document.world().get<scene::SpriteRenderer>(crate).tint; };
+
+    frames.scrollTo(code);
+    frames.click(code);
+    frames.retype("#E8C170");
+    const Color wood = colorFromHex("#e8c170").value_or(Color{});
+    CHECK(tint() == Color{.r = wood.r, .g = wood.g, .b = wood.b, .a = 1.0F});
+    CHECK(frames.textOf(code) == "#e8c170");
+    CHECK(frames.scene.world().get<scene::SpriteRenderer>(swatch).tint == wood); // the patch shows it
+    frames.click(swatch); // the code field lets go of the keys
+    REQUIRE(undo(document));
+    frames.settle();
+    CHECK(frames.textOf(code) == "#ffffff");
+    CHECK(tint().r == 1.0F);
+
+    // A code that is not a color changes nothing, and the field shows the color again.
+    frames.click(code);
+    frames.retype("#zz");
+    CHECK(tint().r == 1.0F);
+    CHECK(frames.textOf(code) == "#ffffff");
+
+    // Alpha is a number from 0 to 1: more than 1 is 1.
+    frames.click(alpha);
+    frames.retype("0.5");
+    CHECK(tint().a == 0.5F);
+    frames.click(alpha);
+    frames.retype("1.45");
+    CHECK(tint().a == 1.0F);
+    CHECK(tint().r == 1.0F); // red, green and blue as they were
 }

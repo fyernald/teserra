@@ -123,9 +123,11 @@ void ViewportPanel::build(EditorContext& context, ecs::Entity root) {
     m_playingFrame = ui.rect(m_view, scene::UiRect::filled(), styles::kPlayingFrame);
     ui.scene().world().get<scene::UiRect>(m_playingFrame).visible = false;
     ui.scene().world().get<scene::UiRect>(m_view).blocksInput = true;
-    m_where = ui.text(m_view, std::string(), styles::kTextMuted, {200.0F, ui.metrics().rowHeight});
-    scene::UiRect& where = ui.scene().world().get<scene::UiRect>(m_where);
-    where = scene::UiRect::anchored({1.0F, 0.0F}, {-8.0F, 4.0F}, {200.0F, ui.metrics().rowHeight});
+    // Under the view, a strip with where the mouse is in the world, off the picture so it stays readable.
+    const ecs::Entity strip = ui.row(root, {0.0F, metrics.rowHeight}, styles::kToolbar, 0.0F, metrics.padding,
+                                     Vec4{metrics.padding, 0.0F, metrics.padding, 0.0F});
+    m_where = ui.text(strip, std::string(), styles::kTextMuted);
+    ui.scene().add<scene::UiLayoutItem>(m_where, scene::UiLayoutItem{.grow = 1.0F});
     ecs::World& world = ui.scene().world();
     m_toggleCursor = world.resource<ecs::Events<scene::UiToggled>>().latest();
     m_valueCursor = world.resource<ecs::Events<scene::UiValueChanged>>().latest();
@@ -357,20 +359,25 @@ void ViewportPanel::drawOverlay(EditorContext& context, ToolHandle hovered) cons
     const f32 unit = m_camera.height / size.y;
     const auto line = [&](Vec2 a, Vec2 b, Color color) { lines->line({a, 0.0F}, {b, 0.0F}, color); };
 
-    if (m_showGrid) {
+    // The grid and its axes under the scene's sprites, the rest over them.
+    auto* underlay = document.world().tryResource<renderer::DebugUnderlay>();
+    if (m_showGrid && underlay != nullptr) {
+        const auto gridLine = [&](Vec2 a, Vec2 b, Color color) {
+            underlay->lines.line({a, 0.0F}, {b, 0.0F}, color);
+        };
         const f32 step = gridStep(m_camera.height, size.y);
         const Vec2 low = m_camera.toWorld({0.0F, size.y}, size);
         const Vec2 high = m_camera.toWorld({size.x, 0.0F}, size);
-        const Color gridLine = withAlpha(muted, 0.18F);
+        const Color lineColor = withAlpha(muted, 0.18F);
         // Counted in whole steps, so rounding does not add up along the lines.
         const auto first = [&](f32 value) { return static_cast<i64>(std::ceil(value / step)); };
         for (i64 index = first(low.x); static_cast<f32>(index) * step <= high.x; ++index) {
             const f32 x = static_cast<f32>(index) * step;
-            line({x, low.y}, {x, high.y}, index == 0 ? withAlpha(axisY, 0.6F) : gridLine);
+            gridLine({x, low.y}, {x, high.y}, index == 0 ? withAlpha(axisY, 0.6F) : lineColor);
         }
         for (i64 index = first(low.y); static_cast<f32>(index) * step <= high.y; ++index) {
             const f32 y = static_cast<f32>(index) * step;
-            line({low.x, y}, {high.x, y}, index == 0 ? withAlpha(axisX, 0.6F) : gridLine);
+            gridLine({low.x, y}, {high.x, y}, index == 0 ? withAlpha(axisX, 0.6F) : lineColor);
         }
     }
     if (m_boxing) {

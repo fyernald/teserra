@@ -1413,14 +1413,20 @@ void renderExtractionSystem(ecs::SystemContext& context) {
         extraction.chunkMeshes->beginFrame();
     }
     extractPostProcess(context, extraction); // it needs no camera
-    // Debug lines live for one frame: they are taken into the packet (when it is rendered) and cleared.
-    if (auto* debug = context.tryResource<renderer::DebugDrawList>()) {
+    // Debug lines live for one frame: they are taken into the packet (when it is rendered) and cleared, those
+    // over the scene and those under it.
+    const auto takeLines = [&](renderer::DebugDrawList& debug, std::vector<renderer::DebugVertex>& into) {
         if (extraction.targetSize.x != 0 && extraction.targetSize.y != 0) {
-            const std::span<const renderer::DebugVertex> lines = debug->vertices();
-            extraction.packet.debugLines.insert(extraction.packet.debugLines.end(), lines.begin(),
-                                                lines.end());
+            const std::span<const renderer::DebugVertex> lines = debug.vertices();
+            into.insert(into.end(), lines.begin(), lines.end());
         }
-        debug->clear();
+        debug.clear();
+    };
+    if (auto* debug = context.tryResource<renderer::DebugDrawList>()) {
+        takeLines(*debug, extraction.packet.debugLines);
+    }
+    if (auto* underlay = context.tryResource<renderer::DebugUnderlay>()) {
+        takeLines(underlay->lines, extraction.packet.debugUnderlay);
     }
     const UVec2 targetSize = extraction.targetSize;
     if (targetSize.x == 0 || targetSize.y == 0) {
