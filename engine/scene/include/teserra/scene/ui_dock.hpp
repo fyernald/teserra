@@ -151,7 +151,8 @@ private:
 /// middle of an area it joins its tabs, dropped near an edge of an area it splits the area there. Each panel
 /// is an entity with a UiRect and a UiDockPanel; the dock makes it a child of its area and shows only the
 /// shown tab's panel. Needs a UiRect, which the dock fills. The pieces it makes take their look from the
-/// theme classes "dock.area", "dock.tabs", "dock.tab", "dock.bar", "dock.zone" and "dock.ghost".
+/// theme classes "dock.area", "dock.tabs", "dock.tab", "dock.tab.mark", "dock.bar", "dock.zone" and
+/// "dock.ghost".
 struct UiDock {
     /// Where the panels are. Change it from code and add 1 to `revision` for the dock to build it again.
     DockLayout layout{};
@@ -171,6 +172,11 @@ struct UiDock {
     f32 dropShare = 0.5F;
     /// The size of the text of a tab.
     f32 textSize = 14.0F;
+    /// The thickness of the line along the top of the shown tab ("dock.tab.mark", a UiToggleMark of its
+    /// tab), in UI units.
+    f32 markHeight = 2.0F;
+    /// How far that line stays from each side of its tab.
+    f32 markInset = 4.0F;
     /// Written by the dock system: the revision that its pieces show.
     u32 built = ~0U;
     /// Written by the dock system: the pieces it made, destroyed when it builds again.

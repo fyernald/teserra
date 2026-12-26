@@ -322,6 +322,15 @@ TEST_CASE("fieldLabel: a member's name in words", "[editor][inspector]") {
     CHECK(fieldLabel("").empty());
 }
 
+TEST_CASE("componentLabel: a component's name in words, its letters as they are", "[editor][inspector]") {
+    CHECK(componentLabel("Transform") == "Transform");
+    CHECK(componentLabel("SpriteRenderer") == "Sprite Renderer");
+    CHECK(componentLabel("PointLight2D") == "Point Light 2D");
+    CHECK(componentLabel("UIText") == "UI Text");
+    CHECK(componentLabel("Tilemap3D") == "Tilemap 3D");
+    CHECK(componentLabel("").empty());
+}
+
 TEST_CASE("loadEditorTheme: the theme's colors are the colors the window shows", "[editor][window][theme]") {
     assets::AssetRegistry registry; // outlives the window's scene, which keeps the theme
     const assets::Asset<scene::UiTheme> theme = loadEditorTheme(registry);

@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace teserra::scene {
@@ -52,6 +53,10 @@ struct OutlinerRow {
 /// component's for the others.
 [[nodiscard]] Icon componentIcon(std::string_view component) noexcept;
 
+/// How many entities the outliner lists without a search: those with a stable id that are not parts of a
+/// prefab, as outlinerRows() lists them.
+[[nodiscard]] usize outlinerEntityCount(Document& document);
+
 /// The rows of the outliner: the entities of the scene with a stable id, each parent before its children in
 /// the order they were attached, the top ones by id. The children of an id in `collapsed` are left out. With
 /// a `search`, only the entities whose name or kind contains it (any case) are listed, with the parents that
@@ -69,6 +74,8 @@ public:
 
     /// The tree of rows, a UiTree.
     [[nodiscard]] ecs::Entity tree() const noexcept { return m_tree; }
+    /// The text under the rows that says how many entities there are and how many are selected.
+    [[nodiscard]] ecs::Entity countText() const noexcept { return m_count; }
     /// The search field.
     [[nodiscard]] ecs::Entity searchField() const noexcept { return m_search; }
     /// The menu a right click on a row opens.
@@ -119,6 +126,9 @@ private:
     ecs::Entity m_search{};
     ecs::Entity m_add{};
     ecs::Entity m_tree{};
+    ecs::Entity m_count{};
+    usize m_entityCount = 0;
+    std::pair<usize, usize> m_shownCount{~usize{0}, ~usize{0}}; // the entities and the selected shown
     ecs::Entity m_menu{};
     std::vector<ecs::Entity> m_menuItems;
     std::vector<Row> m_rows;

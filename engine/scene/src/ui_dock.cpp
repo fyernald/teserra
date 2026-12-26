@@ -478,6 +478,15 @@ private:
                                            .pivot = Vec2{0.5F}});
             m_commands.add<UiDraggable>(tab, UiDraggable{.kinds = kUiDockTabKind, .ghost = m_dock.ghost});
             m_commands.add<UiDockTab>(tab, UiDockTab{.dock = m_dockEntity, .panel = panel});
+            // A line along the top of the shown tab, which a theme colors (none draws nothing of its own).
+            const ecs::Entity mark = piece(tab,
+                                           UiRect{.anchorMin = Vec2{0.0F, 1.0F},
+                                                  .anchorMax = Vec2{1.0F, 1.0F},
+                                                  .pivot = Vec2{0.5F, 1.0F},
+                                                  .size = Vec2{-2.0F * m_dock.markInset, m_dock.markHeight},
+                                                  .visible = false},
+                                           "dock.tab.mark");
+            m_commands.add<UiToggleMark>(mark, UiToggleMark{.toggle = tab});
         }
         // The panels fill the room under the tabs, the shown one visible.
         const ecs::Entity content = piece(area, UiRect{.size = Vec2{0.0F}}, "dock.content");

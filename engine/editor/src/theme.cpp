@@ -95,6 +95,10 @@ constexpr std::string_view kEditorTheme = R"({
     "editor.toolbar": { "tint": "$bar" },
     "editor.panel": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] }, "tint": "$panel" },
     "editor.view": { "tint": "#ffffff" },
+    "editor.axis.x": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] }, "tint": "$axisX" },
+    "editor.axis.y": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] }, "tint": "$axisY" },
+    "editor.axis.z": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] }, "tint": "$axisZ" },
+    "editor.axis.w": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] }, "tint": "$frame" },
     "editor.swatch": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] } },
     "editor.playing": { "sprite": { "path": "editor://textures/frame", "slice": [6, 6, 6, 6] }, "tint": "$playing" },
     "editor.playing.bar": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] }, "tint": "$playing" },
@@ -125,6 +129,7 @@ constexpr std::string_view kEditorTheme = R"({
         "on": { "tint": "$panel", "replace": true }
       }
     },
+    "dock.tab.mark": { "sprite": { "path": "engine://textures/white" }, "tint": "$accent" },
     "dock.content": { "sprite": { "path": "engine://textures/white" }, "tint": "$clear" },
     "dock.zone": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] }, "tint": "$selection" },
     "dock.ghost": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] }, "tint": "$frameActive", "text": "$text" },

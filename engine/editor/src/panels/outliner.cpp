@@ -141,6 +141,18 @@ Icon componentIcon(std::string_view component) noexcept {
     return found != kKinds.end() ? found->icon : Icon::Component;
 }
 
+usize outlinerEntityCount(Document& document) {
+    ecs::World& world = document.world();
+    usize count = 0;
+    world.forEachEntity([&](ecs::Entity entity) {
+        const scene::StableId* id = world.tryGet<scene::StableId>(entity);
+        if (id != nullptr && id->value != 0 && !world.has<scene::PrefabPart>(entity)) {
+            ++count;
+        }
+    });
+    return count;
+}
+
 std::vector<OutlinerRow> outlinerRows(Document& document, std::string_view search,
                                       const std::unordered_set<u64>& collapsed) {
     ecs::World& world = document.world();
@@ -186,9 +198,22 @@ void OutlinerPanel::build(EditorContext& context, ecs::Entity root) {
     m_search = ui.textField(top, std::string(), "Search by name or type");
     m_add = ui.iconButton(top, Icon::Add, "Add an entity");
 
+    // The names of the columns over the rows: the name after the arrow and the icon, the kind at the end.
+    const ecs::Entity heading = ui.row(root, {0.0F, metrics.rowHeight}, styles::kPanel, 0.0F, 4.0F,
+                                       Vec4{padding + 40.0F, 0.0F, padding, 0.0F});
+    const ecs::Entity name = ui.text(heading, "Name", styles::kTextMuted);
+    window.add<scene::UiLayoutItem>(name, scene::UiLayoutItem{.grow = 1.0F});
+    static_cast<void>(ui.text(heading, "Type", styles::kTextMuted, {84.0F, 0.0F}));
+
     m_tree = ui.scrolling(root, styles::kPanel);
     window.add<scene::UiTree>(m_tree, scene::UiTree{.indent = metrics.indent});
     window.add<scene::UiDropTarget>(m_tree, scene::UiDropTarget{.accepts = scene::kUiTreeRowKind});
+
+    // Under the rows, how many entities the scene has and how many are selected.
+    const ecs::Entity footer = ui.row(root, {0.0F, metrics.rowHeight}, styles::kPanel, 0.0F, 4.0F,
+                                      Vec4{padding, 0.0F, padding, 0.0F});
+    m_count = ui.text(footer, std::string(), styles::kTextMuted);
+    window.add<scene::UiLayoutItem>(m_count, scene::UiLayoutItem{.grow = 1.0F});
 
     // The menu of a row, opened by a right click on it.
     m_menu = window.spawn();
@@ -241,6 +266,7 @@ void OutlinerPanel::syncRows(EditorContext& context) {
     }
     const bool searchChanged = search != m_shownSearch;
     const std::vector<OutlinerRow> listed = outlinerRows(context.document, search);
+    m_entityCount = search.empty() ? listed.size() : outlinerEntityCount(context.document);
 
     std::unordered_map<u64, usize> shown;
     shown.reserve(m_rows.size());
@@ -512,6 +538,12 @@ void OutlinerPanel::update(EditorContext& context) {
     updateRename(context);
     if (rename != 0) {
         startRename(context, rename);
+    }
+    const usize selectedCount = document.selection().size();
+    if (m_entityCount != m_shownCount.first || selectedCount != m_shownCount.second) {
+        context.ui.setText(m_count, std::format("{} {}, {} selected", m_entityCount,
+                                                m_entityCount == 1 ? "entity" : "entities", selectedCount));
+        m_shownCount = {m_entityCount, selectedCount};
     }
     // The tree shows the document's selection, whoever changed it.
     std::vector<u64>& selected = world.get<scene::UiTree>(m_tree).selected;

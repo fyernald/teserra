@@ -126,6 +126,27 @@ inline constexpr std::string_view kButtonPrimary = "editor.button.primary";
 inline constexpr std::string_view kField = "editor.field";
 /// A box ticked on or off.
 inline constexpr std::string_view kCheck = "editor.check";
+/// The tag of an axis of a vector in the inspector, in the axis's color: X red, Y green, Z blue, W gray.
+inline constexpr std::string_view kAxisX = "editor.axis.x";
+/// The tag of the Y axis.
+inline constexpr std::string_view kAxisY = "editor.axis.y";
+/// The tag of the Z axis.
+inline constexpr std::string_view kAxisZ = "editor.axis.z";
+/// The tag of the W part of a four-part vector.
+inline constexpr std::string_view kAxisW = "editor.axis.w";
+/// The style of the tag of axis `axis` (0 is X).
+[[nodiscard]] constexpr std::string_view axisStyle(usize axis) noexcept {
+    switch (axis) {
+        case 0:
+            return kAxisX;
+        case 1:
+            return kAxisY;
+        case 2:
+            return kAxisZ;
+        default:
+            return kAxisW;
+    }
+}
 /// A color field's patch of its color: the field sets the tint, the theme only the shape.
 inline constexpr std::string_view kSwatch = "editor.swatch";
 /// A row of the outliner or of a list, on while it is selected.

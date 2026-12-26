@@ -185,6 +185,32 @@ std::string fieldLabel(std::string_view member) {
     return label;
 }
 
+std::string componentLabel(std::string_view component) {
+    std::string label;
+    label.reserve(component.size() + 4);
+    const auto isUpper = [](char letter) { return letter >= 'A' && letter <= 'Z'; };
+    const auto isLower = [](char letter) { return letter >= 'a' && letter <= 'z'; };
+    const auto isDigit = [](char letter) { return letter >= '0' && letter <= '9'; };
+    for (usize index = 0; index < component.size(); ++index) {
+        const char letter = component[index];
+        if (index > 0) {
+            const char before = component[index - 1];
+            const bool after = index + 1 < component.size();
+            // A word starts at a capital after a small letter, at the last capital of a run that a small
+            // letter follows ("UIText": "UI Text"), and a number after a letter, with its capitals ("2D").
+            const bool word =
+                (isUpper(letter) &&
+                 (isLower(before) || (isUpper(before) && after && isLower(component[index + 1])))) ||
+                (isDigit(letter) && !isDigit(before));
+            if (word) {
+                label += ' ';
+            }
+        }
+        label += letter;
+    }
+    return label;
+}
+
 usize numberParts(ecs::FieldType type) noexcept {
     switch (type) {
         case ecs::FieldType::I32:
@@ -362,6 +388,28 @@ ecs::Entity InspectorPanel::widget(std::string_view component, std::string_view 
     return {};
 }
 
+ecs::Entity InspectorPanel::header(std::string_view component) const {
+    const auto found = std::ranges::find(m_sections, component, &Section::component);
+    return found != m_sections.end() ? found->header : ecs::Entity{};
+}
+
+ecs::Entity InspectorPanel::fieldsOf(std::string_view component) const {
+    const auto found = std::ranges::find(m_sections, component, &Section::component);
+    return found != m_sections.end() ? found->fields : ecs::Entity{};
+}
+
+void InspectorPanel::fold(EditorContext& context, const Section& section, bool folded) {
+    ecs::World& world = context.ui.scene().world();
+    world.get<scene::UiRect>(section.fields).visible = !folded;
+    context.ui.setText(section.arrow, std::string(iconText(folded ? Icon::Collapsed : Icon::Expanded)));
+    const auto kept = std::ranges::find(m_folded, section.component);
+    if (folded && kept == m_folded.end()) {
+        m_folded.push_back(section.component);
+    } else if (!folded && kept != m_folded.end()) {
+        m_folded.erase(kept);
+    }
+}
+
 ecs::Entity InspectorPanel::removeButton(std::string_view component) const {
     const auto found = std::ranges::find(m_sections, component, &Section::component);
     return found != m_sections.end() ? found->remove : ecs::Entity{};
@@ -417,20 +465,28 @@ void InspectorPanel::rebuild(EditorContext& context, ecs::Entity entity) {
 
     for (const std::string& component : m_shownComponents) {
         const scene::SceneSchema::Entry* entry = document.schema().find(component);
+        // The header, which a click folds and unfolds: its arrow, its icon, its name in words, its x.
         const ecs::Entity header = ui.row(m_body, {0.0F, metrics.rowHeight}, styles::kHeader, 0.0F, 4.0F,
-                                          Vec4{metrics.padding, 0.0F, 4.0F, 0.0F});
+                                          Vec4{2.0F, 0.0F, 4.0F, 0.0F});
+        window.add<scene::UiButton>(header);
+        const ecs::Entity arrow = ui.icon(header, Icon::Expanded, styles::kIconMuted);
         static_cast<void>(ui.icon(header, componentIcon(component), styles::kIconAccent));
-        const ecs::Entity title = ui.text(header, component, styles::kTextAccent);
+        const ecs::Entity title = ui.text(header, componentLabel(component), styles::kTextAccent);
         window.add<scene::UiLayoutItem>(title, scene::UiLayoutItem{.grow = 1.0F});
-        const ecs::Entity remove = ui.iconButton(header, Icon::Close, "Remove " + component, {20.0F, 0.0F});
-        m_sections.push_back({.component = component, .remove = remove});
+        const ecs::Entity remove =
+            ui.iconButton(header, Icon::Close, "Remove " + componentLabel(component), {20.0F, 0.0F});
+        const ecs::Entity fields = ui.column(m_body, Vec2{0.0F}, styles::kPanel, 0.0F, 4.0F);
+        world.get<scene::UiContainer>(fields).fitHeight = true;
+        const Section& section = m_sections.emplace_back(Section{
+            .component = component, .header = header, .arrow = arrow, .fields = fields, .remove = remove});
+        fold(context, section, std::ranges::find(m_folded, component) != m_folded.end());
         if (entry == nullptr || entry->meta == nullptr || entry->meta->fields.empty()) {
             static_cast<void>(
-                ui.text(m_body, "No fields to edit here.", styles::kTextMuted, {0.0F, metrics.rowHeight}));
+                ui.text(fields, "No fields to edit here.", styles::kTextMuted, {0.0F, metrics.rowHeight}));
             continue;
         }
         for (const ecs::FieldDescriptor& field : entry->meta->fields) {
-            buildField(context, m_body, component, field);
+            buildField(context, fields, component, field);
         }
     }
     refresh(context);
@@ -488,8 +544,19 @@ void InspectorPanel::buildField(EditorContext& context, ecs::Entity parent, cons
     };
     const bool whole = field.type == ecs::FieldType::I32 || field.type == ecs::FieldType::U32 ||
                        field.type == ecs::FieldType::I16 || field.type == ecs::FieldType::U8;
+    // The axes of a vector or a rotation are tagged with their letter in their color.
+    const bool axes = field.type == ecs::FieldType::Vec2 || field.type == ecs::FieldType::Vec3 ||
+                      field.type == ecs::FieldType::Vec4 || field.type == ecs::FieldType::Quat;
     if (const usize parts = numberParts(field.type); parts > 0) {
         for (usize part = 0; part < parts; ++part) {
+            if (axes) {
+                static constexpr std::array<std::string_view, 4> kLetters{"X", "Y", "Z", "W"};
+                const ecs::Entity tag =
+                    ui.box(value, Vec2{metrics.rowHeight - 6.0F, metrics.rowHeight}, styles::axisStyle(part));
+                const ecs::Entity letter = ui.text(tag, std::string(kLetters[std::min<usize>(part, 3)]),
+                                                   styles::kText, Vec2{0.0F}, true);
+                window.world().get<scene::UiRect>(letter) = scene::UiRect::filled();
+            }
             const ecs::Entity number = ui.numberField(value, 0.0F, whole ? 0U : 3U, whole ? 1.0F : 0.0F);
             if (whole) {
                 // A whole number is kept in what its type holds, as it is typed or dragged.
@@ -746,9 +813,12 @@ void InspectorPanel::update(EditorContext& context) {
         m_focused = focused;
         world.resource<ecs::Events<scene::UiClicked>>().read(
             m_clickCursor, [&](const scene::UiClicked& click) {
-                const auto section = std::ranges::find(m_sections, click.entity, &Section::remove);
-                if (section != m_sections.end()) {
-                    static_cast<void>(removeComponent(document, selected.front(), section->component));
+                if (const auto removed = std::ranges::find(m_sections, click.entity, &Section::remove);
+                    removed != m_sections.end()) {
+                    static_cast<void>(removeComponent(document, selected.front(), removed->component));
+                } else if (const auto folded = std::ranges::find(m_sections, click.entity, &Section::header);
+                           folded != m_sections.end()) {
+                    fold(context, *folded, world.get<scene::UiRect>(folded->fields).visible);
                 }
             });
         world.resource<ecs::Events<scene::UiMenuChosen>>().read(

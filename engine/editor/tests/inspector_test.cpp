@@ -8,11 +8,13 @@
 #include <teserra/editor/document.hpp>
 #include <teserra/editor/editor_window.hpp>
 #include <teserra/editor/edits.hpp>
+#include <teserra/editor/theme.hpp>
 #include <teserra/scene/collision.hpp>
 #include <teserra/scene/name.hpp>
 #include <teserra/scene/physics.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/transform.hpp>
+#include <teserra/scene/ui_theme.hpp>
 
 #include "editor_test_scene.hpp"
 #include "window_frames.hpp"
@@ -300,4 +302,42 @@ TEST_CASE("InspectorPanel: a color is a patch of it, its sRGB code and its alpha
     frames.retype("1.45");
     CHECK(tint().a == 1.0F);
     CHECK(tint().r == 1.0F); // red, green and blue as they were
+}
+
+TEST_CASE("InspectorPanel: a component's header folds its fields, for every entity until it is unfolded; "
+          "the axes of a vector are tagged",
+          "[editor][inspector][window]") {
+    InspectorWindow fixture(0x14);
+    WindowFrames& frames = fixture.frames;
+    InspectorPanel& inspector = *fixture.inspector;
+    const ecs::Entity header = inspector.header("Collider");
+    REQUIRE_FALSE(header.isNull());
+    CHECK(frames.shows(inspector.fieldsOf("Collider")));
+    const ecs::Entity mask = inspector.widget("Collider", "mask");
+    frames.scrollTo(mask);
+    CHECK(frames.shows(mask));
+
+    frames.click(header);
+    CHECK_FALSE(frames.shows(inspector.fieldsOf("Collider")));
+    CHECK_FALSE(frames.shows(mask));
+    CHECK(frames.shows(inspector.fieldsOf("Transform"))); // the others stay as they were
+
+    // Another entity with a collider shows it folded too.
+    const std::array handle{u64{0x12}};
+    fixture.room.document.select(std::span<const u64>(handle));
+    frames.settle();
+    REQUIRE_FALSE(inspector.header("Collider").isNull());
+    CHECK_FALSE(frames.shows(inspector.fieldsOf("Collider")));
+    frames.click(inspector.header("Collider"));
+    CHECK(frames.shows(inspector.fieldsOf("Collider")));
+
+    // The position's three numbers each follow a tag of its axis.
+    usize tags = 0;
+    frames.scene.world().view<const scene::UiStyle>().each([&](ecs::Entity, const scene::UiStyle& style) {
+        if (style.styleClass == styles::kAxisX || style.styleClass == styles::kAxisY ||
+            style.styleClass == styles::kAxisZ) {
+            ++tags;
+        }
+    });
+    CHECK(tags >= 9); // position, rotation and scale
 }

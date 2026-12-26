@@ -343,3 +343,24 @@ TEST_CASE("OutlinerPanel: a name is typed in its row after a double click, F2 or
     CHECK(nameOf(0x15) == "Torch");
     CHECK(fixture.outliner->renameField().isNull());
 }
+
+TEST_CASE("OutlinerPanel: under the rows, how many entities there are and how many are selected, also while "
+          "a search shows fewer",
+          "[editor][outliner][window]") {
+    OutlinerWindow fixture;
+    WindowFrames& frames = fixture.frames;
+    const ecs::Entity count = fixture.outliner->countText();
+    CHECK(frames.textOf(count) == "6 entities, 0 selected");
+    const std::vector<u64> two{0x11, 0x14};
+    fixture.room.document.select(std::span<const u64>(two));
+    frames.settle();
+    CHECK(frames.textOf(count) == "6 entities, 2 selected");
+    const Rect rows = frames.rectOf(fixture.outliner->tree());
+    CHECK(frames.rectOf(count).position.y < rows.position.y); // under the rows, y up
+
+    frames.click(fixture.outliner->searchField());
+    frames.type("crate");
+    frames.settle();
+    CHECK(frames.textOf(count).starts_with("6 entities, ")); // all of them, not the rows that match
+    CHECK(outlinerEntityCount(fixture.room.document) == 6);
+}

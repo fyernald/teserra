@@ -50,6 +50,10 @@ void setEnumValue(const ecs::FieldDescriptor& field, FieldValue& value, i64 numb
 /// The words a field is labeled with for the name of its member: the first letter big and a space before each
 /// word inside, so "flickerRate" shows as "Flicker rate" and "ySortLayers" as "Y sort layers".
 [[nodiscard]] std::string fieldLabel(std::string_view member);
+/// The words a component is titled with for its name: a space before each word and each number inside, the
+/// letters as they are, so "SpriteRenderer" shows as "Sprite Renderer" and "PointLight2D" as "Point Light
+/// 2D".
+[[nodiscard]] std::string componentLabel(std::string_view component);
 
 /// The inspector panel.
 class InspectorPanel final : public Panel {
@@ -65,6 +69,11 @@ public:
     /// field or a dropdown. Null when it is not shown.
     [[nodiscard]] ecs::Entity widget(std::string_view component, std::string_view field,
                                      usize part = 0) const;
+    /// The header of component `component`, which a click folds and unfolds; null when it is not shown.
+    [[nodiscard]] ecs::Entity header(std::string_view component) const;
+    /// The column of the fields of component `component`, hidden while the component is folded; null when it
+    /// is not shown.
+    [[nodiscard]] ecs::Entity fieldsOf(std::string_view component) const;
     /// The button that takes component `component` off; null when it is not shown.
     [[nodiscard]] ecs::Entity removeButton(std::string_view component) const;
     /// The menu of the components that can be added, a UiMenu.
@@ -82,6 +91,9 @@ private:
     };
     struct Section {
         std::string component;
+        ecs::Entity header{};
+        ecs::Entity arrow{};
+        ecs::Entity fields{};
         ecs::Entity remove{};
     };
 
@@ -97,6 +109,8 @@ private:
     // Shows the entity `id`, whose components are those shown, in the rows there are.
     void showEntity(EditorContext& context, u64 id);
     [[nodiscard]] const Widget* find(ecs::Entity entity) const noexcept;
+    // Folds or unfolds `section`, which stays so for the next entity shown.
+    void fold(EditorContext& context, const Section& section, bool folded);
 
     ecs::Entity m_root{};
     ecs::Entity m_body{};
@@ -111,6 +125,7 @@ private:
     std::vector<std::pair<ecs::Entity, ecs::Entity>> m_popups;
     u64 m_shownId = 0;
     std::vector<std::string> m_shownComponents;
+    std::vector<std::string> m_folded; // the components the user folded, kept for every entity
     usize m_shownSelection = 0;
     bool m_dragging = false;
     ecs::Entity m_focused{};

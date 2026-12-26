@@ -486,6 +486,33 @@ TEST_CASE("UiDock: a tab dropped in the middle of an area joins its tabs, and a 
     CHECK(fixture.changes == 2);
 }
 
+TEST_CASE("UiDock: a line along the top of the shown tab of each area, and of no other tab",
+          "[scene][ui][dock]") {
+    DockFixture fixture;
+    ecs::World& world = fixture.level.world();
+    // The line of a tab, a UiToggleMark of it, with its theme class.
+    const auto markOf = [&](ecs::Entity tab) {
+        ecs::Entity found;
+        world.view<const UiToggleMark>().each([&](ecs::Entity entity, const UiToggleMark& mark) {
+            if (mark.toggle == tab) {
+                found = entity;
+            }
+        });
+        REQUIRE_FALSE(found.isNull());
+        CHECK(world.get<UiStyle>(found).styleClass == "dock.tab.mark");
+        return found;
+    };
+    fixture.dragTab("inspector", fixture.middleOf(fixture.zone("console", std::nullopt)));
+    const ecs::Entity shown = markOf(fixture.tab("inspector"));
+    const ecs::Entity hidden = markOf(fixture.tab("console"));
+    CHECK(world.get<UiResolved>(shown).visible);
+    CHECK_FALSE(world.get<UiResolved>(hidden).visible);
+    const Rect line = fixture.rectOf(shown);
+    const Rect tab = fixture.rectOf(fixture.tab("inspector"));
+    CHECK(line.size.y == Approx(2.0F));
+    CHECK(line.position.y + line.size.y == Approx(tab.position.y + tab.size.y)); // at its top, y up
+}
+
 TEST_CASE("UiDock: a tab dropped near an edge splits that area, and the inspector moves to the left",
           "[scene][ui][dock]") {
     DockFixture fixture;
