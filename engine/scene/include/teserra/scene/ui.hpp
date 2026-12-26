@@ -283,6 +283,9 @@ struct UiSettings {
     /// the mouse presses, and a press on no button takes it away, as a tool's window does, so keys reach a
     /// text field only after a click on it.
     bool focusOnPress = false;
+    /// How long after a click of the mouse a second one on the same button makes a double click
+    /// (UiClicked::count), in seconds of real time.
+    f32 doubleClickSeconds = 0.4F;
 };
 
 /// The limits of UiSettings::userScale: small text stays readable and a layout still fits.

@@ -77,7 +77,11 @@ public:
     [[nodiscard]] ecs::Entity rowEntity(u64 id) const noexcept;
     /// The arrow that opens and closes the row of the entity `id`, or null when it is not shown.
     [[nodiscard]] ecs::Entity rowArrow(u64 id) const noexcept;
-    /// Item `index` of a row's menu: Create child, Duplicate, Delete; null past the last one.
+    /// The field over a row's name while its new name is typed in it: after a double click on the row, F2
+    /// with one entity selected, or Rename in its menu. Enter or a click elsewhere keeps the name, Escape the
+    /// old one. Null while no name is typed.
+    [[nodiscard]] ecs::Entity renameField() const noexcept { return m_renameField; }
+    /// Item `index` of a row's menu: Create child, Duplicate, Rename, Delete; null past the last one.
     [[nodiscard]] ecs::Entity menuItem(usize index) const noexcept {
         return index < m_menuItems.size() ? m_menuItems[index] : ecs::Entity{};
     }
@@ -104,6 +108,12 @@ private:
     [[nodiscard]] Row makeRow(EditorContext& context, const OutlinerRow& found);
     // Sets what `row` shows to `found`.
     void showRow(EditorContext& context, Row& row, const OutlinerRow& found) const;
+    // Puts a field over the name of the entity `id`'s row, to type its new name in.
+    void startRename(EditorContext& context, u64 id);
+    // Ends the typing of a name on Enter, Escape or a click elsewhere.
+    void updateRename(EditorContext& context);
+    // Takes the field away; with `keep`, the name typed is an edit of the document.
+    void finishRename(EditorContext& context, bool keep);
 
     scene::Scene* m_window = nullptr;
     ecs::Entity m_search{};
@@ -119,6 +129,9 @@ private:
     ecs::EventCursor m_droppedCursor;
     ecs::EventCursor m_chosenCursor;
     ecs::EventCursor m_clickCursor;
+    ecs::EventCursor m_submittedCursor;
+    u64 m_renaming = 0;
+    ecs::Entity m_renameField{};
 };
 
 } // namespace teserra::editor

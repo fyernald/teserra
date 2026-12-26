@@ -7,6 +7,7 @@
 #include <teserra/editor/edits.hpp>
 #include <teserra/editor/panels/inspector.hpp>
 #include <teserra/platform/input.hpp>
+#include <teserra/platform/key.hpp>
 #include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/name.hpp>
 #include <teserra/scene/text.hpp>
@@ -184,11 +185,11 @@ TEST_CASE("OutlinerPanel: a right click opens the menu of the row under it, for 
     const usize before = fixture.room.document.world().entityCount();
     frames.click(fixture.row(0x15), platform::MouseButton::Right);
     CHECK(teserra::editor::test::selected(fixture.room.document) == std::vector<u64>{0x15});
-    REQUIRE(frames.shows(fixture.outliner->menuItem(2)));
-    frames.click(fixture.outliner->menuItem(2)); // Delete
+    REQUIRE(frames.shows(fixture.outliner->menuItem(3)));
+    frames.click(fixture.outliner->menuItem(3)); // Delete
     CHECK(fixture.room.document.world().entityCount() == before - 1);
     CHECK(fixture.row(0x15).isNull());
-    CHECK_FALSE(frames.shows(fixture.outliner->menuItem(2)));
+    CHECK_FALSE(frames.shows(fixture.outliner->menuItem(3)));
 
     // Create child, from the menu of the door: a new entity in the door.
     frames.click(fixture.row(0x11), platform::MouseButton::Right);
@@ -291,4 +292,54 @@ TEST_CASE(
         named = named || (world.has<scene::Text>(child) && world.get<scene::Text>(child).text == "Gate");
     }
     CHECK(named);
+}
+
+TEST_CASE("OutlinerPanel: a name is typed in its row after a double click, F2 or Rename in the menu",
+          "[editor][outliner][window]") {
+    OutlinerWindow fixture;
+    WindowFrames& frames = fixture.frames;
+    Document& document = fixture.room.document;
+    ecs::World& world = frames.scene.world();
+    const auto nameOf = [&](u64 id) { return document.world().get<scene::Name>(fixture.room.at(id)).value; };
+
+    // A double click on the crate's row: its name in a field, all of it selected, and Enter keeps a new one.
+    frames.click(fixture.row(0x14));
+    CHECK(fixture.outliner->renameField().isNull());
+    frames.click(fixture.row(0x14));
+    const ecs::Entity field = fixture.outliner->renameField();
+    REQUIRE_FALSE(field.isNull());
+    CHECK(frames.shows(field));
+    CHECK(world.resource<scene::UiFocus>().focused == field);
+    const scene::UiTextInput& typing = world.get<scene::UiTextInput>(field);
+    CHECK(typing.text == "Crate");
+    CHECK(typing.anchor == 0);
+    CHECK(typing.cursor == 5);
+    frames.type("Box");
+    frames.key(platform::Key::Enter);
+    frames.settle();
+    CHECK(nameOf(0x14) == "Box");
+    CHECK(document.history().size() == 1);
+    CHECK(fixture.outliner->renameField().isNull());
+
+    // F2 on the selected door, and Escape keeps the old name.
+    const std::array door{u64{0x11}};
+    document.select(std::span<const u64>(door));
+    frames.settle();
+    frames.key(platform::Key::F2);
+    REQUIRE_FALSE(fixture.outliner->renameField().isNull());
+    frames.type("Gate");
+    frames.key(platform::Key::Escape);
+    frames.settle();
+    CHECK(nameOf(0x11) == "Door");
+    CHECK(document.history().size() == 1);
+    CHECK(fixture.outliner->renameField().isNull());
+
+    // Rename in the lamp's menu, and a click elsewhere keeps what was typed.
+    frames.click(fixture.row(0x15), platform::MouseButton::Right);
+    frames.click(fixture.outliner->menuItem(2));
+    REQUIRE_FALSE(fixture.outliner->renameField().isNull());
+    frames.type("Torch");
+    frames.click(fixture.row(0x13));
+    CHECK(nameOf(0x15) == "Torch");
+    CHECK(fixture.outliner->renameField().isNull());
 }

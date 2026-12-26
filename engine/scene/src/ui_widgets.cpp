@@ -528,8 +528,10 @@ void uiWidgetSystem(ecs::SystemContext& context) {
         state.armed = hovered;
     }
     ecs::Entity clicked{};
+    bool mouseClick = false;
     if (!state.armed.isNull() && !hovered.isNull() && screen.mouseReleased && hovered == state.armed) {
         clicked = hovered;
+        mouseClick = true;
     }
     if (screen.mouseDown && !state.armed.isNull()) {
         if (UiSlider* slider = context.tryGet<UiSlider>(state.armed)) {
@@ -547,8 +549,17 @@ void uiWidgetSystem(ecs::SystemContext& context) {
         context.resource<const UiDragState>().source.isNull() && !context.has<UiDraggable>(focus.focused)) {
         clicked = focus.focused;
     }
+    // A click of the mouse on the button it clicked a moment ago is the next of a run: a double click is two.
+    if (const Time* time = context.tryResource<const Time>()) {
+        state.sinceClick += time->unscaledDeltaSeconds();
+    }
     if (!clicked.isNull()) {
-        clicks.send({.entity = clicked});
+        const bool again = mouseClick && clicked == state.lastClicked &&
+                           state.sinceClick <= context.resource<const UiSettings>().doubleClickSeconds;
+        state.clickCount = again ? state.clickCount + 1U : 1U;
+        state.lastClicked = mouseClick ? clicked : ecs::Entity{};
+        state.sinceClick = 0.0F;
+        clicks.send({.entity = clicked, .count = state.clickCount});
         flipToggle(context, clicked);
     }
 

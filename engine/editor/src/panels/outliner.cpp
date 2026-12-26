@@ -169,6 +169,7 @@ namespace {
 enum class RowCommand : u8 {
     CreateChild,
     Duplicate,
+    Rename,
     Delete,
 };
 
@@ -198,14 +199,14 @@ void OutlinerPanel::build(EditorContext& context, ecs::Entity root) {
         scene::UiRect{.anchorMin = Vec2{0.0F},
                       .anchorMax = Vec2{0.0F},
                       .pivot = Vec2{0.0F, 1.0F},
-                      .size = Vec2{metrics.menuWidth * 0.75F, (3.0F * metrics.rowHeight) + 8.0F},
+                      .size = Vec2{metrics.menuWidth * 0.75F, (4.0F * metrics.rowHeight) + 8.0F},
                       .layer = 100,
                       .visible = false,
                       .blocksInput = true};
     window.add<scene::UiMenuList>(list, scene::UiMenuList{.menu = m_menu});
     for (const auto& [command, label] :
          {std::pair{RowCommand::CreateChild, "Create child"}, std::pair{RowCommand::Duplicate, "Duplicate"},
-          std::pair{RowCommand::Delete, "Delete"}}) {
+          std::pair{RowCommand::Rename, "Rename"}, std::pair{RowCommand::Delete, "Delete"}}) {
         const ecs::Entity item = ui.row(list, {0.0F, metrics.rowHeight}, styles::kMenuItem, 0.0F, 0.0F,
                                         Vec4{8.0F, 0.0F, 8.0F, 0.0F});
         window.add<scene::UiButton>(item);
@@ -221,6 +222,7 @@ void OutlinerPanel::build(EditorContext& context, ecs::Entity root) {
     m_droppedCursor = world.resource<ecs::Events<scene::UiTreeDropped>>().latest();
     m_chosenCursor = world.resource<ecs::Events<scene::UiMenuChosen>>().latest();
     m_clickCursor = world.resource<ecs::Events<scene::UiClicked>>().latest();
+    m_submittedCursor = world.resource<ecs::Events<scene::UiTextSubmitted>>().latest();
 }
 
 void OutlinerPanel::syncRows(EditorContext& context) {
@@ -351,6 +353,72 @@ void OutlinerPanel::showRow(EditorContext& context, Row& row, const OutlinerRow&
     }
 }
 
+void OutlinerPanel::startRename(EditorContext& context, u64 id) {
+    finishRename(context, true);
+    const auto row = std::ranges::find(m_rows, id, &Row::id);
+    if (row == m_rows.end()) {
+        return;
+    }
+    UiBuilder& ui = context.ui;
+    ecs::World& world = ui.scene().world();
+    // A field over the name, which hides under it, with all of the name selected to type over.
+    m_renameField = ui.textField(row->name, row->shownName);
+    world.get<scene::UiRect>(m_renameField) = scene::UiRect::filled();
+    ui.setText(row->name, std::string_view());
+    scene::UiTextInput& input = world.get<scene::UiTextInput>(m_renameField);
+    input.anchor = 0;
+    input.cursor = input.text.size();
+    world.resource<scene::UiFocus>().focused = m_renameField;
+    m_renaming = id;
+    m_submittedCursor = world.resource<ecs::Events<scene::UiTextSubmitted>>().latest();
+}
+
+void OutlinerPanel::updateRename(EditorContext& context) {
+    if (m_renaming == 0) {
+        return;
+    }
+    ecs::World& world = context.ui.scene().world();
+    // Enter or a click elsewhere keeps the name typed, Escape the old one.
+    bool submitted = false;
+    world.resource<ecs::Events<scene::UiTextSubmitted>>().read(
+        m_submittedCursor,
+        [&](const scene::UiTextSubmitted& event) { submitted = submitted || event.entity == m_renameField; });
+    if (context.input.wasPressed(platform::Key::Escape)) {
+        finishRename(context, false);
+    } else if (submitted || world.resource<scene::UiFocus>().focused != m_renameField) {
+        finishRename(context, true);
+    }
+}
+
+void OutlinerPanel::finishRename(EditorContext& context, bool keep) {
+    if (m_renaming == 0) {
+        return;
+    }
+    UiBuilder& ui = context.ui;
+    ecs::World& world = ui.scene().world();
+    if (!world.isAlive(m_renameField)) { // gone with its row
+        m_renaming = 0;
+        m_renameField = {};
+        return;
+    }
+    const std::string typed = world.get<scene::UiTextInput>(m_renameField).text;
+    if (ecs::Entity& focused = world.resource<scene::UiFocus>().focused; focused == m_renameField) {
+        focused = {};
+    }
+    world.destroy(m_renameField);
+    m_renameField = {};
+    const u64 id = std::exchange(m_renaming, 0);
+    const auto row = std::ranges::find(m_rows, id, &Row::id);
+    if (row == m_rows.end()) {
+        return;
+    }
+    ui.setText(row->name, row->shownName);
+    const ecs::Entity entity = context.document.entity(id);
+    if (keep && !typed.empty() && typed != row->shownName && !entity.isNull()) {
+        static_cast<void>(editor::rename(context.document, entity, typed));
+    }
+}
+
 ecs::Entity OutlinerPanel::rowEntity(u64 id) const noexcept {
     const auto found = std::ranges::find(m_rows, id, &Row::id);
     return found != m_rows.end() ? found->entity : ecs::Entity{};
@@ -365,9 +433,14 @@ void OutlinerPanel::update(EditorContext& context) {
     Document& document = context.document;
     ecs::World& world = context.ui.scene().world();
 
+    u64 rename = 0; // the entity whose name is to be typed in its row, after a double click, F2 or the menu
     world.resource<ecs::Events<scene::UiClicked>>().read(m_clickCursor, [&](const scene::UiClicked& click) {
         if (click.entity == m_add) {
             static_cast<void>(context.actions.run("create.entity"));
+        } else if (click.count >= 2) {
+            if (const auto row = std::ranges::find(m_rows, click.entity, &Row::entity); row != m_rows.end()) {
+                rename = row->id;
+            }
         }
     });
     // What the user did with the rows: a selection, a row dropped on another, a command of a row's menu.
@@ -406,6 +479,11 @@ void OutlinerPanel::update(EditorContext& context) {
                 case RowCommand::Duplicate:
                     static_cast<void>(context.actions.run("edit.duplicate"));
                     break;
+                case RowCommand::Rename:
+                    if (document.selection().size() == 1) {
+                        rename = document.selection().front();
+                    }
+                    break;
                 case RowCommand::Delete:
                     static_cast<void>(context.actions.run("edit.delete"));
                     break;
@@ -420,10 +498,20 @@ void OutlinerPanel::update(EditorContext& context) {
         }
     }
 
-    // The rows follow the scene: built again when it changed or the search did.
+    // The rows follow the scene: changed where it changed or the search did.
     if (document.revision() != m_shownRevision ||
         world.get<scene::UiTextInput>(m_search).text != m_shownSearch) {
         syncRows(context);
+    }
+    // F2 renames the one selected entity, unless a text field has the keyboard.
+    const ecs::Entity focused = world.resource<scene::UiFocus>().focused;
+    if (context.input.wasPressed(platform::Key::F2) && document.selection().size() == 1 &&
+        (focused.isNull() || !world.has<scene::UiTextInput>(focused))) {
+        rename = document.selection().front();
+    }
+    updateRename(context);
+    if (rename != 0) {
+        startRename(context, rename);
     }
     // The tree shows the document's selection, whoever changed it.
     std::vector<u64>& selected = world.get<scene::UiTree>(m_tree).selected;

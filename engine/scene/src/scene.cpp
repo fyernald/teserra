@@ -341,6 +341,7 @@ Scene::Scene(std::string name)
         .after(kUiPointerSystemName);
     m_schedule.add(ecs::Phase::PreUpdate, std::string(kUiWidgetSystemName), uiWidgetSystem)
         .readsResource<UiSettings>()
+        .readsResource<Time>()
         .reads<UiResolved>()
         .reads<Parent>()
         .reads<UiContainer>()

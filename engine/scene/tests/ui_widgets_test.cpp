@@ -17,6 +17,7 @@
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/scene.hpp>
 #include <teserra/scene/text.hpp>
+#include <teserra/scene/time.hpp>
 #include <teserra/scene/ui.hpp>
 #include <teserra/test/allocation_counter.hpp>
 
@@ -494,6 +495,43 @@ std::vector<UiToggled> drain(Fixture& fixture, ecs::EventCursor& cursor) {
 }
 
 } // namespace
+
+TEST_CASE("UI buttons: a second click soon after on the same button is a double click", "[scene][ui]") {
+    Fixture fixture;
+    const ecs::Entity one = fixture.button({100.0F, 100.0F});
+    const ecs::Entity other = fixture.button({300.0F, 100.0F});
+    fixture.layout();
+    ecs::EventCursor cursor = fixture.level.world().resource<ecs::Events<UiClicked>>().latest();
+    const auto counts = [&] {
+        std::vector<std::pair<ecs::Entity, u32>> seen;
+        fixture.level.world().resource<ecs::Events<UiClicked>>().read(
+            cursor, [&](const UiClicked& event) { seen.emplace_back(event.entity, event.count); });
+        return seen;
+    };
+    const auto wait = [&](f32 seconds) {
+        Time& time = fixture.level.world().resource<Time>();
+        time.advance(seconds, 1.0F / 60.0F);
+        fixture.frame();
+        time.advance(0.0F, 1.0F / 60.0F); // the frames of a click take no time
+    };
+
+    click(fixture, {120.0F, 110.0F});
+    CHECK(counts() == std::vector<std::pair<ecs::Entity, u32>>{{one, 1U}});
+    wait(0.1F);
+    click(fixture, {120.0F, 110.0F});
+    CHECK(counts() == std::vector<std::pair<ecs::Entity, u32>>{{one, 2U}});
+    // Too late for a double click: a click of its own.
+    wait(0.5F);
+    click(fixture, {120.0F, 110.0F});
+    CHECK(counts() == std::vector<std::pair<ecs::Entity, u32>>{{one, 1U}});
+    // Another button starts a run of its own, and a confirm is never a second click.
+    click(fixture, {320.0F, 110.0F});
+    CHECK(counts() == std::vector<std::pair<ecs::Entity, u32>>{{other, 1U}});
+    fixture.level.world().resource<UiFocus>().focused = other;
+    fixture.screen().confirm = true;
+    fixture.frame();
+    CHECK(counts() == std::vector<std::pair<ecs::Entity, u32>>{{other, 1U}});
+}
 
 TEST_CASE("UI toggles: a click or confirm flips it and sends the new state once", "[scene][ui]") {
     Fixture fixture;

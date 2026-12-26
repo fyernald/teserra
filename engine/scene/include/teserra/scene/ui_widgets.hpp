@@ -572,6 +572,9 @@ struct UiToggled {
 struct UiClicked {
     /// The button.
     ecs::Entity entity{};
+    /// Which click of a run it is: 1, or 2 for a double click, when the mouse clicks the same button again
+    /// within UiSettings::doubleClickSeconds of real time; a confirm is always 1.
+    u32 count = 1;
 };
 
 /// A value from 0 to 1 set with the mouse (drag) or, while focused, with left and right. Needs a UiButton on
@@ -726,8 +729,11 @@ struct UiFocus {
 
 /// What the widget system remembers between frames, a resource.
 struct UiWidgetState {
-    ecs::Entity armed{};   ///< pressed with the mouse and not yet released
-    ecs::Entity hovered{}; ///< what the mouse was over last frame
+    ecs::Entity armed{};       ///< pressed with the mouse and not yet released
+    ecs::Entity hovered{};     ///< what the mouse was over last frame
+    ecs::Entity lastClicked{}; ///< the button the mouse clicked last, for a double click
+    f32 sinceClick = 0.0F;     ///< seconds of real time since that click
+    u32 clickCount = 0;        ///< which click of a run that was
     /// This frame's buttons that can take the focus, for navigation.
     struct Candidate {
         /// The button.

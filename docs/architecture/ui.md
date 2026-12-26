@@ -31,7 +31,7 @@ The App fills the `UiScreen` resource (output and window sizes, mouse position).
 | Component | What it does |
 |---|---|
 | `UiNineSlice` | Draws the sprite as nine pieces, so borders (in texels, from a sheet region's `"border"` with `uiNineSliceOf()`) keep their size at any rect size |
-| `UiButton` | States normal, hovered, pressed, focused, disabled, shown as the sprite's tint; a click (press and release on it) or confirm while focused sends `UiClicked` once. Buttons take the mouse without `blocksInput` |
+| `UiButton` | States normal, hovered, pressed, focused, disabled, shown as the sprite's tint; a click (press and release on it) or confirm while focused sends `UiClicked` once, whose `count` is 2 for a double click (the mouse clicking it again within `UiSettings::doubleClickSeconds`, 0.4 s of real time, by default) and 1 otherwise. Buttons take the mouse without `blocksInput` |
 | `UiSlider` | With a `UiButton`: a 0 to 1 value dragged with the mouse or stepped with left and right while focused; sends `UiValueChanged` |
 | `UiProgressBar` | A fill over the sprite, left, right or up, and a trail that holds and then eases down after the value drops (lost health) |
 | `UiNumberField` | With a `UiButton` and a `UiTextInput`: a number dragged sideways with the mouse or typed, kept within limits and rounded to a step; sends `UiValueChanged` ([ecs.md](ecs.md#ui-containers)) |
