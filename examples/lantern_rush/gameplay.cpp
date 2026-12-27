@@ -39,10 +39,7 @@ namespace {
 
 constexpr f32 kBoltSpeed = 14.0F;
 constexpr f32 kAimRange = 11.0F;
-constexpr u32 kMaxFloating = 48;
-constexpr u32 kMaxRemains = 60;
-/// The felled goblins still falling apart, and how long each takes.
-constexpr u32 kMaxHusks = 40;
+/// How long a felled goblin takes to fall apart.
 constexpr f32 kCrumbleSeconds = 0.45F;
 
 constexpr f32 kEmberOrbit = 2.0F;
@@ -368,18 +365,37 @@ bool canSpawnKind(const Island& island, Vec2 at, EnemyKind kind) {
 
 namespace {
 
-// The shield of a shield goblin: its own sprite, drawn over the goblin and held toward the bearer.
-void addShield(ecs::SystemContext& ctx, const Art& art, ecs::Entity owner) {
+// The shield of a shield goblin: its own sprite, drawn over the goblin and held toward the bearer. The null
+// entity if there are more shield goblins than shields.
+ecs::Entity addShield(ecs::SystemContext& ctx, const Art& art, ecs::Entity owner) {
     ecs::Commands& commands = ctx.commands();
-    const ecs::Entity shield = commands.create();
-    commands.add<scene::Transform>(shield, scene::Transform{.position = {0.5F, 0.0F, 0.0F}});
-    commands.add<scene::SpriteRenderer>(
+    const ecs::Entity shield = ctx.resource<Pools>().take(commands, Pooled::Shield);
+    if (shield.isNull()) {
+        return shield;
+    }
+    commands.set<scene::Transform>(shield, scene::Transform{.position = {0.5F, 0.0F, 0.0F}});
+    commands.set<scene::SpriteRenderer>(
         shield, scene::SpriteRenderer{.texture = art.icons[static_cast<usize>(Upgrade::Shield)],
                                       .size = Vec2{0.8F},
                                       .layer = layer::kBar,
                                       .sortDepth = -1.0F});
-    commands.add<scene::Parent>(shield, scene::Parent{owner});
-    commands.add<GuardShield>(shield, GuardShield{.owner = owner});
+    commands.set<scene::Parent>(shield, scene::Parent{owner});
+    commands.set<GuardShield>(shield, GuardShield{.owner = owner});
+    return shield;
+}
+
+// Takes a goblin from its pool and what its last life left off it.
+ecs::Entity takeGoblin(ecs::SystemContext& ctx) {
+    ecs::Commands& commands = ctx.commands();
+    const ecs::Entity goblin = ctx.resource<Pools>().take(commands, Pooled::Goblin);
+    if (!goblin.isNull()) {
+        commands.removeIfPresent<Poisoned>(goblin);
+        commands.removeIfPresent<Burning>(goblin);
+        commands.removeIfPresent<Chilled>(goblin);
+        commands.removeIfPresent<Bolting>(goblin);
+        removeNightLight(commands, goblin);
+    }
+    return goblin;
 }
 
 } // namespace
@@ -387,6 +403,13 @@ void addShield(ecs::SystemContext& ctx, const Art& art, ecs::Entity owner) {
 ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, Vec2 at, EnemyKind kind,
                        f32 toughness, Elite elite) {
     const EnemySpec spec = specOf(kind);
+    ecs::Commands& commands = ctx.commands();
+    // A chief and its clones are few, and other things hang on them: they are made and destroyed.
+    const bool single = kind == EnemyKind::Lord || kind == EnemyKind::Decoy;
+    const ecs::Entity enemy = single ? commands.create() : takeGoblin(ctx);
+    if (enemy.isNull()) {
+        return enemy;
+    }
     // The crowd keeps up with the bearer (#508). A chief has its own growth and speed, and its strength goes
     // by which one of the round it is (#483) and, past the first two, by the bearer's damage (#509).
     const bool chief = kind == EnemyKind::Lord;
@@ -409,11 +432,9 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
     health *= traits.health;
     speed *= traits.speed;
     const f32 drawn = spec.scale * (elite != Elite::None ? balance::kEliteScale : 1.0F);
-    ecs::Commands& commands = ctx.commands();
-    const ecs::Entity enemy = commands.create();
-    commands.add<scene::Transform>(enemy,
+    commands.set<scene::Transform>(enemy,
                                    scene::Transform{.position = {at, 0.0F}, .scale = {drawn, drawn, 1.0F}});
-    commands.add<scene::SpriteRenderer>(
+    commands.set<scene::SpriteRenderer>(
         enemy,
         scene::SpriteRenderer{.tint = elite != Elite::None
                                           ? Color{.r = traits.r, .g = traits.g, .b = traits.b, .a = 1.0F}
@@ -428,22 +449,22 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
                                                         : Color{.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F})),
                               .layer = layer::kActor,
                               .sortDepth = -(at.y - spec.feet())});
-    commands.add<scene::Collider>(enemy,
+    commands.set<scene::Collider>(enemy,
                                   scene::Collider{.size = Vec2{spec.body}, .layer = kEnemyLayer, .mask = 0});
-    commands.add<Enemy>(enemy, Enemy{.kind = kind,
-                                     .health = health,
-                                     .maxHealth = health,
-                                     .speed = speed,
-                                     .xp = spec.stats.xp,
-                                     .held = kind == EnemyKind::Decoy,
-                                     .shield = kind == EnemyKind::Guard ? balance::kGuardHits : 0,
-                                     .spitIn = spitDelay(state.random()),
-                                     .elite = elite});
-    if (kind == EnemyKind::Guard) {
-        addShield(ctx, art, enemy);
-    }
+    commands.set<Enemy>(
+        enemy, Enemy{.kind = kind,
+                     .health = health,
+                     .maxHealth = health,
+                     .speed = speed,
+                     .xp = spec.stats.xp,
+                     .held = kind == EnemyKind::Decoy,
+                     .shield = kind == EnemyKind::Guard ? balance::kGuardHits : 0,
+                     .spitIn = spitDelay(state.random()),
+                     .elite = elite,
+                     .serial = ++state.spawned,
+                     .guardShield = kind == EnemyKind::Guard ? addShield(ctx, art, enemy) : ecs::Entity{}});
     // Each starts somewhere in its run, so a crowd does not move in step.
-    commands.add<scene::SpriteAnimation>(
+    commands.set<scene::SpriteAnimation>(
         enemy, scene::SpriteAnimation{.clip = enemyClip(art, kind, EnemyAction::Run, Facing::Right),
                                       .time = state.random()});
     if (state.stressEnemies > 0) {
@@ -454,7 +475,7 @@ ecs::Entity spawnEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art
                                                Vec3{spec.scale * 1.15F, spec.scale * 1.15F, 1.0F},
                                                0.4F + (0.4F * state.random()), teserra::Ease::SineInOut)
                           .repeating(scene::TweenMode::PingPong)));
-        commands.add<scene::Tween>(enemy, tween);
+        commands.set<scene::Tween>(enemy, tween);
     }
     ++state.enemies;
     return enemy;
@@ -499,10 +520,9 @@ void spawnWaves(ecs::SystemContext& ctx) {
             // Some are spitters, so that blobs from the crowd fly too (#441).
             const EnemyKind kind = stressSpitter(state.enemies) ? EnemyKind::Spitter : EnemyKind::Shade;
             const std::optional<Vec2> at = stressPoint(state, island, around, specOf(kind));
-            if (!at) {
+            if (!at || spawnEnemy(ctx, state, art, *at, kind).isNull()) {
                 break;
             }
-            spawnEnemy(ctx, state, art, *at, kind);
         }
         return;
     }
@@ -685,8 +705,10 @@ std::optional<Vec2> nearestGoblin(ecs::SystemContext& ctx, Vec2 from) {
     scene::queryRadius(ctx.resource<const scene::CollisionState>(), from, kAimRange, kEnemyLayer, inRange);
     std::optional<Vec2> nearest;
     f32 best = kAimRange * kAimRange;
-    for (const ecs::Entity enemy : inRange) {
-        if (const scene::Transform* transform = ctx.tryGet<const scene::Transform>(enemy)) {
+    for (const ecs::Entity entity : inRange) {
+        const Enemy* enemy = ctx.tryGet<const Enemy>(entity);
+        const scene::Transform* transform = ctx.tryGet<const scene::Transform>(entity);
+        if (enemy != nullptr && transform != nullptr && enemy->health > 0.0F) {
             const Vec2 offset = transform->position2D() - from;
             const f32 distance = teserra::math::dot(offset, offset);
             if (distance < best) {
@@ -715,11 +737,11 @@ void loose(ecs::SystemContext& ctx, GameState& state, const Art& art, Vec2 from,
     for (u32 i = 0; i < state.bolts; ++i) {
         // Extra bolts fan out around the aim.
         const f32 angle = aim + ((static_cast<f32>(i) - (static_cast<f32>(state.bolts - 1) * 0.5F)) * 0.18F);
-        const ecs::Entity bolt = commands.create();
+        const ecs::Entity bolt = ctx.resource<Pools>().take(commands, Pooled::Arrow);
         scene::Transform transform{.position = {from, 0.0F}};
         transform.setRotation2D(angle);
-        commands.add<scene::Transform>(bolt, transform);
-        commands.add<scene::SpriteRenderer>(
+        commands.set<scene::Transform>(bolt, transform);
+        commands.set<scene::SpriteRenderer>(
             bolt,
             scene::SpriteRenderer{.texture = art.arrow.texture,
                                   .uv = art.arrow.uv,
@@ -733,7 +755,7 @@ void loose(ecs::SystemContext& ctx, GameState& state, const Art& art, Vec2 from,
                                    : Color{.r = 1.0F, .g = 0.82F, .b = 0.55F, .a = 1.0F},
                       0.55F);
         const u32 ricochet = state.taken(Upgrade::Ricochet);
-        commands.add<Bolt>(bolt, Bolt{.velocity = Vec2{std::cos(angle), std::sin(angle)} * kBoltSpeed,
+        commands.set<Bolt>(bolt, Bolt{.velocity = Vec2{std::cos(angle), std::sin(angle)} * kBoltSpeed,
                                       .life = balance::arrowSeconds(ricochet) *
                                               (state.sky.is(Weather::Night) ? balance::kNightArrows : 1.0F),
                                       .damage = damage,
@@ -789,16 +811,16 @@ void spawnNumber(ecs::SystemContext& ctx, GameState& state, Vec2 at, f32 damage,
     }
     ++state.floating;
     ecs::Commands& commands = ctx.commands();
-    const ecs::Entity number = commands.create();
-    commands.add<scene::Transform>(number, scene::Transform{.position = {at + Vec2{0.0F, 0.4F}, 0.0F}});
-    commands.add<scene::Text>(number, scene::Text{.text = std::format("{:.0f}", damage),
+    const ecs::Entity number = ctx.resource<Pools>().take(commands, Pooled::Number);
+    commands.set<scene::Transform>(number, scene::Transform{.position = {at + Vec2{0.0F, 0.4F}, 0.0F}});
+    commands.set<scene::Text>(number, scene::Text{.text = std::format("{:.0f}", damage),
                                                   .size = 0.45F,
                                                   .color = color,
                                                   .align = scene::TextAlign::Center,
                                                   .pivot = {0.5F, 0.0F},
                                                   .layer = layer::kNumber,
                                                   .emissive = true});
-    commands.add<Floating>(number);
+    commands.set<Floating>(number);
     // A pop out of the hit, then a drift upward that slows.
     const Vec3 from{at + Vec2{0.0F, 0.4F}, 0.0F};
     scene::Tween tween;
@@ -806,34 +828,41 @@ void spawnNumber(ecs::SystemContext& ctx, GameState& state, Vec2 at, f32 damage,
         scene::TweenTrack::scale(Vec3{1.9F, 1.9F, 1.0F}, Vec3{1.0F}, 0.18F, teserra::Ease::BackOut)));
     static_cast<void>(tween.add(
         scene::TweenTrack::position(from, from + Vec3{0.0F, 1.1F, 0.0F}, 0.6F, teserra::Ease::ExpoOut)));
-    commands.add<scene::Tween>(number, tween);
+    commands.set<scene::Tween>(number, tween);
 }
 
-// A thin health bar over an enemy, children of it so they follow, scale and go with it.
-void addHealthBar(ecs::SystemContext& ctx, const Art& art, ecs::Entity owner) {
+// A thin health bar over an enemy, children of it so they follow and scale with it; removeEnemy() takes them
+// off.
+void addHealthBar(ecs::SystemContext& ctx, const Art& art, ecs::Entity owner, Enemy& enemy) {
     ecs::Commands& commands = ctx.commands();
+    Pools& pools = ctx.resource<Pools>();
+    if (pools.full(Pooled::BarBack) || pools.full(Pooled::BarFill)) {
+        return;
+    }
     constexpr f32 kWidth = 0.8F;
     const Vec3 above{0.0F, 0.8F, 0.0F};
-    const ecs::Entity back = commands.create();
-    commands.add<scene::Transform>(back, scene::Transform{.position = above});
-    commands.add<scene::SpriteRenderer>(
+    const ecs::Entity back = pools.take(commands, Pooled::BarBack);
+    enemy.barBack = back;
+    commands.set<scene::Transform>(back, scene::Transform{.position = above});
+    commands.set<scene::SpriteRenderer>(
         back, scene::SpriteRenderer{.texture = art.white,
                                     .size = Vec2{kWidth + 0.06F, 0.14F},
                                     .tint = {.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 0.8F},
                                     .layer = layer::kBar});
-    commands.add<scene::Parent>(back, scene::Parent{owner});
-    const ecs::Entity fill = commands.create();
-    commands.add<scene::Transform>(fill,
+    commands.set<scene::Parent>(back, scene::Parent{owner});
+    const ecs::Entity fill = pools.take(commands, Pooled::BarFill);
+    enemy.barFill = fill;
+    commands.set<scene::Transform>(fill,
                                    scene::Transform{.position = above - Vec3{kWidth * 0.5F, 0.0F, 0.0F}});
-    commands.add<scene::SpriteRenderer>(
+    commands.set<scene::SpriteRenderer>(
         fill, scene::SpriteRenderer{.texture = art.white,
                                     .size = Vec2{kWidth, 0.08F},
                                     .pivot = {0.0F, 0.5F},
                                     .tint = {.r = 0.9F, .g = 0.12F, .b = 0.1F, .a = 1.0F},
                                     .layer = layer::kBar,
                                     .sortDepth = 1.0F});
-    commands.add<scene::Parent>(fill, scene::Parent{owner});
-    commands.add<EnemyBar>(fill, EnemyBar{.owner = owner});
+    commands.set<scene::Parent>(fill, scene::Parent{owner});
+    commands.set<EnemyBar>(fill, EnemyBar{.owner = owner});
 }
 
 } // namespace
@@ -846,18 +875,20 @@ void spawnRemains(ecs::SystemContext& ctx, GameState& state, const Art::Clip& cl
     }
     ++state.remains;
     ecs::Commands& commands = ctx.commands();
-    const ecs::Entity remains = commands.create();
-    commands.add<scene::Transform>(remains,
+    const ecs::Entity remains = ctx.resource<Pools>().take(commands, Pooled::Remains);
+    commands.set<scene::Transform>(remains,
                                    scene::Transform{.position = {at, 0.0F}, .scale = {scale, scale, 1.0F}});
     // Blasts light themselves, even at night.
-    commands.add<scene::SpriteRenderer>(
+    commands.set<scene::SpriteRenderer>(
         remains, scene::SpriteRenderer{
                      .emissive = on == layer::kBurst, .layer = on, .sortDepth = -(at.y - (kFeet * scale))});
-    commands.add<scene::SpriteAnimation>(remains, scene::SpriteAnimation{.clip = clip});
-    commands.add<Remains>(remains);
+    commands.set<scene::SpriteAnimation>(remains, scene::SpriteAnimation{.clip = clip});
+    commands.set<Remains>(remains);
     if (on == layer::kBurst) {
         // The blast lights the island for a moment.
         addNightLight(commands, remains, 3.2F, {.r = 1.0F, .g = 0.62F, .b = 0.2F, .a = 1.0F}, 1.4F, 2.4F);
+    } else {
+        removeNightLight(commands, remains);
     }
 }
 
@@ -947,17 +978,17 @@ void spawnHusk(ecs::SystemContext& ctx, GameState& state, const Art& art, const 
     ++state.husks;
     const EnemySpec& spec = specOf(enemy.kind);
     ecs::Commands& commands = ctx.commands();
-    const ecs::Entity husk = commands.create();
-    commands.add<scene::Transform>(
+    const ecs::Entity husk = ctx.resource<Pools>().take(commands, Pooled::Husk);
+    commands.set<scene::Transform>(
         husk, scene::Transform{.position = {at, 0.0F}, .scale = {spec.scale, spec.scale, 1.0F}});
-    commands.add<scene::SpriteRenderer>(husk,
+    commands.set<scene::SpriteRenderer>(husk,
                                         scene::SpriteRenderer{.material = art.crumble,
                                                               .layer = layer::kActor,
                                                               .sortDepth = -(at.y - spec.feet()) + 0.01F});
-    commands.add<scene::SpriteAnimation>(
+    commands.set<scene::SpriteAnimation>(
         husk, scene::SpriteAnimation{.clip = enemyClip(art, enemy.kind, enemy.action, enemy.facing),
                                      .playing = false});
-    commands.add<Remains>(husk, Remains{.husk = true});
+    commands.set<Remains>(husk, Remains{.husk = true});
 }
 
 } // namespace
@@ -997,6 +1028,25 @@ void vanishDecoy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
     playSound(ctx, state, art.death, 0.4F, 1.5F);
     ctx.commands().destroy(decoy);
     --state.enemies;
+}
+
+void removeEnemy(ecs::SystemContext& ctx, ecs::Entity entity, Enemy& enemy) {
+    ecs::Commands& commands = ctx.commands();
+    Pools& pools = ctx.resource<Pools>();
+    const auto drop = [&](Pooled kind, ecs::Entity& part) {
+        if (!part.isNull()) {
+            pools.give(commands, kind, part);
+            part = {};
+        }
+    };
+    drop(Pooled::Shield, enemy.guardShield);
+    drop(Pooled::BarBack, enemy.barBack);
+    drop(Pooled::BarFill, enemy.barFill);
+    if (pools.owns(Pooled::Goblin, entity)) {
+        pools.give(commands, Pooled::Goblin, entity);
+    } else {
+        commands.destroy(entity);
+    }
 }
 
 void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs::Entity target, Enemy& enemy,
@@ -1046,7 +1096,7 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
         // horde.
         if (!enemy.bar && enemy.kind == EnemyKind::Brute) {
             enemy.bar = true;
-            addHealthBar(ctx, art, target);
+            addHealthBar(ctx, art, target, enemy);
         }
         return;
     }
@@ -1073,8 +1123,7 @@ void damageEnemy(ecs::SystemContext& ctx, GameState& state, const Art& art, ecs:
     spawnHusk(ctx, state, art, enemy, where);
     spawnRemains(ctx, state, art.skull, where, size, layer::kActor);
     playSound(ctx, state, art.death);
-    ecs::Commands& commands = ctx.commands();
-    commands.destroy(target);
+    removeEnemy(ctx, target, enemy);
     --state.enemies;
     ++state.kills;
     if (blow.source) {
@@ -1177,6 +1226,7 @@ void hitEnemies(ecs::SystemContext& ctx) {
     std::vector<ecs::Entity> touched;
     std::vector<ecs::Entity> others;
     ArrowHits& arrows = ctx.resource<ArrowHits>();
+    Pools& pools = ctx.resource<Pools>();
     // The view the arrows fly in: arrows that leave it by a margin are removed (#482).
     const scene::Transform* camera = ctx.tryGet<const scene::Transform>(state.camera);
     const Vec2 viewCenter = camera != nullptr ? camera->position2D() : Vec2{};
@@ -1196,7 +1246,7 @@ void hitEnemies(ecs::SystemContext& ctx) {
         scene::queryRadius(grid, at, 0.4F, kEnemyLayer, touched);
         for (const ecs::Entity target : touched) {
             Enemy* enemy = ctx.tryGet<Enemy>(target);
-            if (spent || enemy == nullptr || enemy->health <= 0.0F || bolt.went(target)) {
+            if (spent || enemy == nullptr || enemy->health <= 0.0F || bolt.went(*enemy)) {
                 continue; // dead already this frame, or a goblin this arrow went through
             }
             damageEnemy(
@@ -1205,12 +1255,12 @@ void hitEnemies(ecs::SystemContext& ctx) {
             if (enemy->blocked) {
                 // The shield took it: spent, with no pierce, no bounce and no element (#517).
                 enemy->blocked = false;
-                bolt.remember(target);
+                bolt.remember(*enemy);
                 spent = true;
                 continue;
             }
             arrows.struck.push_back({.enemy = target, .damage = bolt.damage});
-            bolt.remember(target);
+            bolt.remember(*enemy);
             hit = true;
             if (bolt.pierce > 0) {
                 --bolt.pierce;
@@ -1228,7 +1278,7 @@ void hitEnemies(ecs::SystemContext& ctx) {
             for (const ecs::Entity other : others) {
                 const Enemy* next = ctx.tryGet<const Enemy>(other);
                 const scene::Transform* where = ctx.tryGet<const scene::Transform>(other);
-                if (next == nullptr || where == nullptr || next->health <= 0.0F || bolt.went(other)) {
+                if (next == nullptr || where == nullptr || next->health <= 0.0F || bolt.went(*next)) {
                     continue;
                 }
                 const Vec2 offset = where->position2D() - at;
@@ -1248,7 +1298,7 @@ void hitEnemies(ecs::SystemContext& ctx) {
             }
         }
         if (spent) {
-            commands.destroy(entity);
+            pools.give(commands, Pooled::Arrow, entity);
         }
     }
     if (hit) {
@@ -1310,19 +1360,20 @@ void pulse(ecs::SystemContext& ctx) {
     const f32 dt = ctx.resource<const scene::Time>().deltaSeconds();
     const Art& art = ctx.resource<const Art>();
     ecs::Commands& commands = ctx.commands();
+    Pools& pools = ctx.resource<Pools>();
     if (state.pulseLevel > 0) {
         state.pulseTimer -= dt;
         if (state.pulseTimer <= 0.0F) {
             state.pulseTimer = balance::pulseInterval(state.pulseLevel);
             const auto ringAt = [&](Vec2 center, f32 damage) {
-                const ecs::Entity ring = commands.create();
-                commands.add<scene::Transform>(ring, scene::Transform{.position = {center, 0.0F}});
-                commands.add<scene::SpriteRenderer>(
+                const ecs::Entity ring = pools.take(commands, Pooled::Ring);
+                commands.set<scene::Transform>(ring, scene::Transform{.position = {center, 0.0F}});
+                commands.set<scene::SpriteRenderer>(
                     ring, scene::SpriteRenderer{.texture = art.ring,
                                                 .size = Vec2{0.1F},
                                                 .tint = {.r = 1.0F, .g = 0.96F, .b = 0.8F, .a = 0.9F},
                                                 .layer = layer::kRing});
-                commands.add<Pulse>(
+                commands.set<Pulse>(
                     ring, Pulse{.maxRadius = balance::pulseRadius(state.pulseLevel), .damage = damage});
                 addNightLight(commands, ring, 0.6F, {.r = 1.0F, .g = 0.93F, .b = 0.7F, .a = 1.0F}, 0.7F,
                               1.0F);
@@ -1361,7 +1412,7 @@ void pulse(ecs::SystemContext& ctx) {
                         {.damage = ring.damage, .away = at->position2D() - center, .source = Upgrade::Pulse});
         }
         if (ring.radius >= ring.maxRadius) {
-            commands.destroy(entity);
+            pools.give(commands, Pooled::Ring, entity);
         }
     }
 }
@@ -1374,10 +1425,10 @@ void hurtPlayer(ecs::SystemContext& ctx) {
     std::vector<ecs::Entity> touching;
     scene::queryRadius(ctx.resource<const scene::CollisionState>(), playerPosition(ctx, state), 0.5F,
                        kEnemyLayer, touching);
-    // A chief's clone hurts nobody (#516).
+    // A chief's clone hurts nobody (#516), and neither does one that has fallen.
     std::erase_if(touching, [&](ecs::Entity each) {
         const Enemy* enemy = ctx.tryGet<const Enemy>(each);
-        return enemy == nullptr || enemy->kind == EnemyKind::Decoy;
+        return enemy == nullptr || enemy->health <= 0.0F || enemy->kind == EnemyKind::Decoy;
     });
     if (!touching.empty()) {
         hurtBearer(ctx, state,
@@ -1519,7 +1570,7 @@ void floatNumbers(ecs::SystemContext& ctx) {
         floating.life -= dt;
         text.color.a = std::clamp(floating.life / 0.3F, 0.0F, 1.0F);
         if (floating.life <= 0.0F) {
-            ctx.commands().destroy(entity);
+            ctx.resource<Pools>().give(ctx.commands(), Pooled::Number, entity);
             --state.floating;
         }
     }
@@ -1549,10 +1600,14 @@ void hitLooks(ecs::SystemContext& ctx) {
     // A shield is held toward the bearer, and goes when it has broken.
     const scene::Transform* bearer = ctx.tryGet<const scene::Transform>(state.player);
     for (auto [entity, transform, held] : ctx.view<scene::Transform, const GuardShield>()) {
-        const Enemy* owner = ctx.tryGet<const Enemy>(held.owner);
+        Enemy* owner = ctx.tryGet<Enemy>(held.owner);
         const scene::Transform* at = ctx.tryGet<const scene::Transform>(held.owner);
-        if (owner == nullptr || at == nullptr || owner->shield == 0) {
-            ctx.commands().destroy(entity);
+        if (owner == nullptr || at == nullptr || owner->guardShield != entity) {
+            continue; // its goblin fell this frame and took it along
+        }
+        if (owner->shield == 0) {
+            owner->guardShield = {};
+            ctx.resource<Pools>().give(ctx.commands(), Pooled::Shield, entity);
             continue;
         }
         const Vec2 toward = bearer != nullptr
@@ -1702,11 +1757,11 @@ void clearRemains(ecs::SystemContext& ctx) {
                 sprite->tint.a = std::max(0.02F, 1.0F - (remains.seconds / kCrumbleSeconds));
             }
             if (remains.seconds >= kCrumbleSeconds) {
-                ctx.commands().destroy(entity);
+                ctx.resource<Pools>().give(ctx.commands(), Pooled::Husk, entity);
                 --state.husks;
             }
         } else if (animation.finished || remains.seconds > 3.0F) {
-            ctx.commands().destroy(entity);
+            ctx.resource<Pools>().give(ctx.commands(), Pooled::Remains, entity);
             --state.remains;
         }
     }
@@ -1716,10 +1771,7 @@ void clearRemains(ecs::SystemContext& ctx) {
 
 bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool autoplay) {
     ecs::World& world = level.world();
-    // A demo and a stress run start at once; a player starts on the title screen.
-    GameState state{.phase = autoplay || stressEnemies > 0 ? RoundPhase::Playing : RoundPhase::Title,
-                    .stressEnemies = stressEnemies,
-                    .autoplay = autoplay};
+    GameState state{.phase = RoundPhase::Loading, .stressEnemies = stressEnemies, .autoplay = autoplay};
     Island island;
     if (!buildIsland(level, art, island)) {
         return false;
@@ -1848,6 +1900,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
                    .clip = art.music, .bus = teserra::audio::Bus::Music, .volume = 0.5F, .loop = true});
     level.add<MusicTrack>(music);
     world.insertResource<GameState>(state);
+    world.insertResource<Pools>(poolSizes(stressEnemies));
     world.insertResource<Art>(art);
     world.insertResource<Island>(std::move(island));
     if (autoplay) {
@@ -1888,6 +1941,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .writes<scene::SpriteRenderer>()
         .after("lantern_follow_player");
     systems.add(Phase::Update, "lantern_spawn_waves", spawnWaves)
+        .writesResource<Pools>()
         .writesResource<GameState>()
         .readsResource<Island>()
         .readsResource<teserra::audio::Audio>()
@@ -1909,15 +1963,18 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .writes<Enemy>()
         .after("lantern_spawn_waves");
     systems.add(Phase::Update, "lantern_fire", fire)
+        .writesResource<Pools>()
         .writesResource<GameState>()
         .readsResource<Art>()
         .readsResource<scene::Time>()
         .readsResource<scene::CollisionState>()
         .readsResource<teserra::audio::Audio>()
         .reads<scene::Transform>()
+        .reads<Enemy>()
         .reads<Clone>()
         .after("lantern_chase");
     systems.add(Phase::Update, "lantern_hit_enemies", hitEnemies)
+        .writesResource<Pools>()
         .writes<Spark>()
         .writesResource<GameState>()
         .readsResource<Island>()
@@ -1943,6 +2000,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .writes<scene::SpriteAnimation>()
         .after("lantern_hit_enemies");
     systems.add(Phase::Update, "lantern_embers", burnWithEmbers)
+        .writesResource<Pools>()
         .writes<Spark>()
         .writesResource<GameState>()
         .readsResource<Island>()
@@ -1955,6 +2013,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .reads<Ember>()
         .after("lantern_hit_enemies");
     systems.add(Phase::Update, "lantern_pulse", pulse)
+        .writesResource<Pools>()
         .writes<Spark>()
         .writesResource<GameState>()
         .readsResource<Island>()
@@ -1989,12 +2048,14 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .reads<Puff>()
         .after("lantern_hurt_player");
     systems.add(Phase::Update, "lantern_float_numbers", floatNumbers)
+        .writesResource<Pools>()
         .writesResource<GameState>()
         .readsResource<scene::Time>()
         .writes<scene::Text>()
         .writes<Floating>()
         .after("lantern_puff_smoke");
     systems.add(Phase::Update, "lantern_hit_looks", hitLooks)
+        .writesResource<Pools>()
         .readsResource<GameState>()
         .readsResource<scene::Time>()
         .writes<Enemy>()
@@ -2023,6 +2084,7 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
         .writes<scene::SpriteAnimation>()
         .after("lantern_hit_looks");
     systems.add(Phase::Update, "lantern_clear_remains", clearRemains)
+        .writesResource<Pools>()
         .writesResource<GameState>()
         .readsResource<scene::Time>()
         .reads<scene::SpriteAnimation>()
@@ -2049,6 +2111,14 @@ bool buildArena(scene::Scene& level, const Art& art, u32 stressEnemies, bool aut
     addTrials(level);
     addRelics(level);
     return true;
+}
+
+void buildPools(ecs::World& world) {
+    GameState& state = world.resource<GameState>();
+    if (state.phase == RoundPhase::Loading && !world.resource<Pools>().buildNext(world)) {
+        // A demo and a stress run start at once; a player starts on the title screen.
+        state.phase = state.autoplay || state.stressEnemies > 0 ? RoundPhase::Playing : RoundPhase::Title;
+    }
 }
 
 void applyUpgrade(ecs::World& world, GameState& state, Upgrade upgrade) {
@@ -2220,7 +2290,15 @@ void scoreRound(ecs::World& world) {
 
 void restart(ecs::World& world) {
     std::vector<ecs::Entity> doomed;
-    for (const auto& [entity, enemy] : world.view<const Enemy>()) {
+    for (auto [entity, enemy] : world.view<Enemy>()) {
+        // The collision grid still has it for a frame, in which nothing may find it alive.
+        enemy.health = 0.0F;
+        if (!enemy.barBack.isNull()) {
+            doomed.push_back(enemy.barBack);
+        }
+        enemy.guardShield = {};
+        enemy.barBack = {};
+        enemy.barFill = {};
         doomed.push_back(entity);
     }
     for (const auto& [entity, bar] : world.view<const EnemyBar>()) {
@@ -2247,8 +2325,9 @@ void restart(ecs::World& world) {
     for (const auto& [entity, remains] : world.view<const Remains>()) {
         doomed.push_back(entity);
     }
+    Pools& pools = world.resource<Pools>();
     for (const ecs::Entity entity : doomed) {
-        world.destroy(entity);
+        pools.discard(world, entity);
     }
     clearPowers(world);
     clearSpits(world);

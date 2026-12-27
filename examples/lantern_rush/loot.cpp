@@ -68,23 +68,23 @@ void spawnChest(ecs::SystemContext& ctx, const Art& art, Vec2 at, bool boss) {
 
 // Words that float up.
 void announce(ecs::SystemContext& ctx, GameState& state, Vec2 at, std::string_view words) {
-    ++state.floating;
+    state.floating += ctx.resource<Pools>().full(Pooled::Number) ? 0U : 1U;
     ecs::Commands& commands = ctx.commands();
-    const ecs::Entity text = commands.create();
+    const ecs::Entity text = ctx.resource<Pools>().take(commands, Pooled::Number);
     const Vec3 from{at + Vec2{0.0F, 0.9F}, 0.0F};
-    commands.add<scene::Transform>(text, scene::Transform{.position = from});
-    commands.add<scene::Text>(text, scene::Text{.text = std::string(words),
+    commands.set<scene::Transform>(text, scene::Transform{.position = from});
+    commands.set<scene::Text>(text, scene::Text{.text = std::string(words),
                                                 .size = 0.5F,
                                                 .color = {.r = 1.0F, .g = 1.0F, .b = 1.0F, .a = 1.0F},
                                                 .align = scene::TextAlign::Center,
                                                 .pivot = {0.5F, 0.0F},
                                                 .layer = layer::kNumber,
                                                 .emissive = true});
-    commands.add<Floating>(text, Floating{.life = 1.2F});
+    commands.set<Floating>(text, Floating{.life = 1.2F});
     scene::Tween tween;
     static_cast<void>(tween.add(
         scene::TweenTrack::position(from, from + Vec3{0.0F, 1.0F, 0.0F}, 1.2F, teserra::Ease::ExpoOut)));
-    commands.add<scene::Tween>(text, tween);
+    commands.set<scene::Tween>(text, tween);
 }
 
 bool leaveItem(ecs::SystemContext& ctx, GameState& state, const Art& art, Item item, Vec2 at) {
@@ -224,6 +224,7 @@ void addLoot(scene::Scene& level) {
     using ecs::Phase;
     level.systems()
         .add(Phase::Update, "lantern_loot", loot)
+        .writesResource<Pools>()
         .writesResource<GameState>()
         .readsResource<Island>()
         .readsResource<Art>()

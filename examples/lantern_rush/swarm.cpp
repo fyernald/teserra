@@ -10,13 +10,6 @@ namespace lantern {
 namespace ecs = teserra::ecs;
 namespace scene = teserra::scene;
 
-/// A spark in flight.
-struct Swarmling {
-    Vec2 velocity{};
-    /// Seconds it still flies.
-    f32 life = balance::kSwarmSeconds;
-};
-
 /// When the next swarm leaves, how many sparks fly, and scratch reused every frame.
 struct SwarmState {
     f32 timer = 1.0F;
@@ -43,14 +36,14 @@ void launch(ecs::SystemContext& ctx, GameState& state, SwarmState& swarm, const 
     for (u32 i = 0; i < size && swarm.flying < balance::kMaxSwarm; ++i) {
         const f32 angle = 6.2831853F * ((static_cast<f32>(i) / static_cast<f32>(size)) + turn);
         const Vec2 way{std::cos(angle), std::sin(angle)};
-        const ecs::Entity spark = commands.create();
-        commands.add<scene::Transform>(spark, scene::Transform{.position = {center + (way * 0.5F), 0.0F}});
-        commands.add<scene::SpriteRenderer>(spark, scene::SpriteRenderer{.texture = art.glow,
+        const ecs::Entity spark = ctx.resource<Pools>().take(commands, Pooled::Swarmling);
+        commands.set<scene::Transform>(spark, scene::Transform{.position = {center + (way * 0.5F), 0.0F}});
+        commands.set<scene::SpriteRenderer>(spark, scene::SpriteRenderer{.texture = art.glow,
                                                                          .size = Vec2{0.4F},
                                                                          .tint = kSwarmColor,
                                                                          .emissive = true,
                                                                          .layer = layer::kShot});
-        commands.add<Swarmling>(spark, Swarmling{.velocity = way * balance::kSwarmSpeed});
+        commands.set<Swarmling>(spark, Swarmling{.velocity = way * balance::kSwarmSpeed});
         addNightLight(commands, spark, 0.9F, kSwarmColor, 0.4F);
         ++swarm.flying;
     }
@@ -133,7 +126,7 @@ void fly(ecs::SystemContext& ctx) {
             }
         }
         if (spent) {
-            commands.destroy(entity);
+            ctx.resource<Pools>().give(commands, Pooled::Swarmling, entity);
             swarm.flying = swarm.flying > 0 ? swarm.flying - 1 : 0;
         }
     }
@@ -145,6 +138,7 @@ void addSwarm(scene::Scene& level) {
     level.world().insertResource<SwarmState>();
     level.systems()
         .add(ecs::Phase::Update, "lantern_swarm", fly)
+        .writesResource<Pools>()
         .writesResource<GameState>()
         .writesResource<SwarmState>()
         .readsResource<Island>()
@@ -165,12 +159,11 @@ void clearSwarm(ecs::World& world) {
         doomed.push_back(entity);
     }
     for (const ecs::Entity entity : doomed) {
-        world.destroy(entity);
+        world.resource<Pools>().discard(world, entity);
     }
     world.resource<SwarmState>() = SwarmState{};
 }
 
 } // namespace lantern
 
-TESERRA_COMPONENT(lantern::Swarmling, "LanternSwarmling");
 TESERRA_COMPONENT(lantern::SwarmState, "LanternSwarmState");

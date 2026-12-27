@@ -99,6 +99,13 @@ struct Enemy {
     f32 spitIn = 0.0F;
     /// Whether it is an elite, which leaves a chest (#441).
     Elite elite = Elite::None;
+    /// Which goblin of the round it is. Its entity is used again (pools.hpp), so what remembers a goblin for
+    /// longer than a frame remembers this too.
+    u32 serial = 0;
+    /// Its shield and the two parts of its health bar, while it has them.
+    teserra::ecs::Entity guardShield{};
+    teserra::ecs::Entity barBack{};
+    teserra::ecs::Entity barFill{};
 };
 
 /// The shield a shield goblin holds, a child of it that faces the bearer; gone when the shield is.
@@ -179,14 +186,14 @@ struct Bolt {
     f32 damage = 10.0F;
     u32 pierce = 0;  ///< enemies it passes through before it fades
     u32 bounces = 0; ///< times it then turns for another one (ricochet)
-    /// The last goblins it went through, so it hurts each once while it is inside them.
-    std::array<teserra::ecs::Entity, 4> struck{};
+    /// The last goblins it went through (Enemy::serial), so it hurts each once while it is inside them.
+    std::array<u32, 4> struck{};
     u32 strikes = 0;
 
-    [[nodiscard]] bool went(teserra::ecs::Entity enemy) const noexcept {
-        return std::ranges::find(struck, enemy) != struck.end();
+    [[nodiscard]] bool went(const Enemy& enemy) const noexcept {
+        return std::ranges::find(struck, enemy.serial) != struck.end();
     }
-    void remember(teserra::ecs::Entity enemy) noexcept { struck[strikes++ % struck.size()] = enemy; }
+    void remember(const Enemy& enemy) noexcept { struck[strikes++ % struck.size()] = enemy.serial; }
 };
 
 /// A copy of the bearer that fights along (#487); `side` is -1 on the left and 1 on the right.
@@ -234,6 +241,7 @@ enum class RoundPhase : teserra::u8 {
     LevelUp,
     GameOver,
     Entrance, ///< a Goblin Chief has just come: the round stands still while the camera shows it (#511)
+    Loading,  ///< the pools are being built, before the title (#506)
 };
 
 /// What a card screen offers.
@@ -374,6 +382,8 @@ struct GameState {
     u32 weathers = 0;
     f32 spawnBudget = 0.0F;
     u32 enemies = 0;
+    /// Goblins that have come this round, which numbers them (Enemy::serial, from 1).
+    u32 spawned = 0;
     /// Blobs in flight (#441).
     u32 spits = 0;
     u32 floating = 0;
@@ -471,9 +481,14 @@ struct GameState {
 };
 
 /// Builds the island, the player and the camera in `level`, and adds the rules' systems (hud.hpp builds the
-/// screens). False if the island could not be built (logged).
+/// screens). False if the island could not be built (logged). The game starts in RoundPhase::Loading: call
+/// buildPools() every frame until it is over.
 [[nodiscard]] bool buildArena(teserra::scene::Scene& level, const Art& art, teserra::u32 stressEnemies,
                               bool autoplay);
+
+/// Builds the next of the pools behind the loading screen (pools.hpp), and goes on to the title, or in a demo
+/// or a stress run to the round, once all are there.
+void buildPools(teserra::ecs::World& world);
 
 /// Applies card `index` (below GameState::offer.count) of the screen on offer and resumes the round.
 void chooseCard(teserra::ecs::World& world, teserra::usize index);

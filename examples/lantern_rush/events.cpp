@@ -351,6 +351,7 @@ void addEvents(scene::Scene& level, const Art& art) {
 
     level.systems()
         .add(ecs::Phase::Update, "lantern_events", happen)
+        .writesResource<Pools>()
         .writesResource<GameState>()
         .writesResource<Happenings>()
         .readsResource<Island>()
