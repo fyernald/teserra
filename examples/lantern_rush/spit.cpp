@@ -40,20 +40,20 @@ void spitAtBearer(ecs::SystemContext& ctx) {
         const Vec2 at = transform.position2D();
         const Vec2 toBearer = target - at;
         const f32 distance = teserra::math::length(toBearer);
-        if (!spitterMaySpit(distance) || state.spits >= balance::kMaxSpits || distance < 0.01F) {
+        if (!spitterMaySpit(distance) || ctx.resource<Pools>().full(Pooled::Blob) || distance < 0.01F) {
             continue; // it waits, ready, until the bearer is in range
         }
         enemy.spitIn = spitDelay(state.random());
         ++state.spits;
         const Vec2 way = toBearer / distance;
-        const ecs::Entity blob = commands.create();
-        commands.add<scene::Transform>(blob, scene::Transform{.position = {at + (way * 0.4F), 0.0F}});
-        commands.add<scene::SpriteRenderer>(blob, scene::SpriteRenderer{.texture = art.glow,
+        const ecs::Entity blob = ctx.resource<Pools>().take(commands, Pooled::Blob);
+        commands.set<scene::Transform>(blob, scene::Transform{.position = {at + (way * 0.4F), 0.0F}});
+        commands.set<scene::SpriteRenderer>(blob, scene::SpriteRenderer{.texture = art.glow,
                                                                         .size = Vec2{0.55F},
                                                                         .tint = kSpitColor,
                                                                         .emissive = true,
                                                                         .layer = layer::kShot});
-        commands.add<Spit>(blob, Spit{.vx = way.x * balance::kSpitSpeed, .vy = way.y * balance::kSpitSpeed});
+        commands.set<Spit>(blob, Spit{.vx = way.x * balance::kSpitSpeed, .vy = way.y * balance::kSpitSpeed});
         addNightLight(commands, blob, 1.0F, kSpitColor, 0.5F);
     }
 }
@@ -85,7 +85,7 @@ void flySpits(ecs::SystemContext& ctx) {
             hurtBearer(ctx, state, spit.damage);
         }
         if (hit || stopped || spit.life <= 0.0F) {
-            commands.destroy(entity);
+            ctx.resource<Pools>().give(commands, Pooled::Blob, entity);
             state.spits = state.spits > 0 ? state.spits - 1 : 0;
         }
     }
@@ -96,6 +96,7 @@ void flySpits(ecs::SystemContext& ctx) {
 void addSpitters(scene::Scene& level) {
     auto& systems = level.systems();
     systems.add(ecs::Phase::Update, "lantern_spit", spitAtBearer)
+        .writesResource<Pools>()
         .writesResource<GameState>()
         .readsResource<Art>()
         .readsResource<scene::Time>()
@@ -103,6 +104,7 @@ void addSpitters(scene::Scene& level) {
         .writes<Enemy>()
         .after("lantern_chase");
     systems.add(ecs::Phase::Update, "lantern_fly_spits", flySpits)
+        .writesResource<Pools>()
         .writesResource<GameState>()
         .readsResource<Art>()
         .readsResource<scene::Time>()
@@ -118,7 +120,7 @@ void clearSpits(ecs::World& world) {
         doomed.push_back(entity);
     }
     for (const ecs::Entity entity : doomed) {
-        world.destroy(entity);
+        world.resource<Pools>().discard(world, entity);
     }
 }
 
