@@ -454,7 +454,8 @@ public:
     [[nodiscard]] Result<T> load(assets::AssetLoadContext& context,
                                  std::span<const std::byte> /*bytes*/) override {
         m_asked->emplace_back(context.path());
-        return Unexpected(Error{.code = ErrorCode::InvalidData, .message = "no device"});
+        return Unexpected(
+            Error{.code = ErrorCode::InvalidData, .module = Module::Scene, .message = "no device"});
     }
 
 private:
