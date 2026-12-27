@@ -170,7 +170,7 @@ TEST_CASE("iconText: every icon is one glyph of the icon font, each its own", "[
     CHECK(iconText(Icon::None).empty());
     CHECK(iconCodepoint(Icon::None) == 0U);
     std::vector<char32_t> seen;
-    for (u32 index = 1; index <= static_cast<u32>(Icon::Stop); ++index) {
+    for (u32 index = 1; index <= static_cast<u32>(Icon::Focus); ++index) {
         const auto icon = static_cast<Icon>(index);
         INFO(index);
         const char32_t codepoint = iconCodepoint(icon);
@@ -782,6 +782,99 @@ TEST_CASE("EditorWindow: Play runs a copy that the panels show and edit, and Sto
     CHECK(nameShown(0x14) == "Crate");
     CHECK_FALSE(frames.shows(viewport->playingFrame()));
     CHECK_FALSE(frames.shows(viewport->playingBar()));
+}
+
+TEST_CASE(
+    "EditorWindow: the speed of the game from the toolbar, shown on its button, and tabs that leave the "
+    "game playing",
+    "[editor][window][play]") {
+    RoomDocument room;
+    WindowFrames frames;
+    EditorWindow window;
+    addStandardActions(window, room.document);
+    addStandardPanels(window);
+    frames.build(window, room.document);
+    PlaySession& play = *window.playSession();
+    const ecs::Entity speed = window.toolButton("play.speed");
+    REQUIRE_FALSE(speed.isNull());
+    const auto shownSpeed = [&] {
+        for (const ecs::Entity child : frames.scene.world().get<scene::Children>(speed).entities) {
+            if (frames.scene.world().has<scene::Text>(child)) {
+                return frames.textOf(child);
+            }
+        }
+        return std::string();
+    };
+    frames.settle();
+    CHECK(shownSpeed() == "1x");
+
+    frames.click(window.toolButton("play.faster"));
+    frames.click(window.toolButton("play.faster"));
+    CHECK(play.speed() == 3.0F);
+    CHECK(shownSpeed() == "3x");
+    frames.click(window.toolButton("play.faster"));
+    CHECK(play.speed() == 4.0F);
+    CHECK(frames.scene.world().get<scene::UiButton>(window.toolButton("play.faster")).disabled);
+    frames.click(speed); // back to real time in one click
+    CHECK(play.speed() == 1.0F);
+    frames.click(window.toolButton("play.slower"));
+    CHECK(shownSpeed() == "0.5x");
+
+    // Played at that speed; the window's own scene keeps real time.
+    frames.click(window.toolButton("play.play"));
+    REQUIRE(window.isPlaying());
+    CHECK(window.shownDocument(room.document).scene().time().timeScale() == 0.5F);
+    CHECK(frames.scene.time().timeScale() == 1.0F);
+
+    // The Game tab shown and the viewport shown again: the game goes on playing all the while.
+    scene::DockLayout layout = window.layout();
+    REQUIRE(layout.activate("Game"));
+    REQUIRE(window.loadLayout(layout.write()));
+    frames.settle();
+    CHECK(play.state() == PlayState::Playing);
+    REQUIRE(layout.activate("Viewport"));
+    REQUIRE(window.loadLayout(layout.write()));
+    frames.settle();
+    CHECK(play.state() == PlayState::Playing);
+    CHECK(window.shownDocument(room.document).scene().time().timeScale() == 0.5F);
+}
+
+TEST_CASE("ViewCamera::frame and framedBounds: the selection fills the view, or the whole scene without one",
+          "[editor][viewport]") {
+    ViewCamera camera{};
+    const Vec2 view{200.0F, 100.0F}; // twice as wide as high
+    camera.frame(Aabb{.min = {0.0F, 0.0F, 0.0F}, .max = {4.0F, 1.0F, 0.0F}}, view, 1.0F);
+    CHECK(camera.center == Vec2{2.0F, 0.5F});
+    CHECK(camera.height == Catch::Approx(2.0F)); // 4 wide in a view twice as wide as high
+    camera.frame(Aabb{.min = {0.0F, 0.0F, 0.0F}, .max = {1.0F, 3.0F, 0.0F}}, view);
+    CHECK(camera.height == Catch::Approx(3.75F)); // the height, with the margin around it
+    camera.frame(Aabb{.min = {5.0F, 5.0F, 0.0F}, .max = {5.0F, 5.0F, 0.0F}}, view);
+    CHECK(camera.center == Vec2{5.0F, 5.0F});
+    CHECK(camera.height == Catch::Approx(3.75F)); // a point keeps the height
+
+    RoomDocument room;
+    room.document.scene().run(ecs::Phase::PostUpdate); // the world transforms
+    const std::optional<Aabb> all = framedBounds(room.document, 0.0F);
+    REQUIRE(all.has_value());
+    CHECK(all.value_or(Aabb{}).max.x == Catch::Approx(4.0F)); // the crate, the farthest right
+    const std::array crate{room.at(0x14)};
+    room.document.select(crate);
+    const std::optional<Aabb> selected = framedBounds(room.document, 1.0F);
+    REQUIRE(selected.has_value());
+    CHECK(selected.value_or(Aabb{}).min.x == Catch::Approx(3.5F));
+    CHECK(selected.value_or(Aabb{}).max.x == Catch::Approx(4.5F));
+
+    WindowFrames frames;
+    EditorWindow window;
+    addStandardActions(window, room.document);
+    addStandardPanels(window);
+    frames.build(window, room.document);
+    frames.settle();
+    auto* viewport = dynamic_cast<ViewportPanel*>(window.findPanel("Viewport"));
+    REQUIRE(viewport != nullptr);
+    REQUIRE(window.actions().run("view.frame"));
+    CHECK(viewport->camera().center.x == Catch::Approx(4.0F));
+    CHECK(viewport->camera().height < 10.0F);
 }
 
 namespace {

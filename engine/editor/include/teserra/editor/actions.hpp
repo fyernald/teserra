@@ -47,6 +47,10 @@ struct Action {
     std::function<bool()> enabled{};
     /// For an action that is on or off, such as a tool or a setting: whether it is on. Empty for a command.
     std::function<bool()> checked{};
+    /// For an action that shows a value that changes, such as the game's speed: what its toolbar button shows
+    /// beside its icon, read every frame. Its label stays the tip and what a menu shows. Empty shows the
+    /// label, or the icon alone.
+    std::function<std::string()> text{};
 };
 
 /// The editor's actions, in the order they were added.

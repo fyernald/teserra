@@ -365,7 +365,8 @@ void EditorWindow::buildToolbar(ecs::Entity root, const Toolbar& toolbar) {
         }
         const f32 inner = metrics.toolbarHeight - 8.0F;
         const ecs::Entity button = m_ui->row(row, Vec2{0.0F}, styles::kToolButton, 0.0F, 6.0F);
-        fitWidth(window, button, action->icon != Icon::None && !toolbar.labels ? 4.0F : 10.0F);
+        fitWidth(window, button,
+                 action->icon != Icon::None && !toolbar.labels && !action->text ? 4.0F : 10.0F);
         window.add<scene::UiButton>(button);
         if (action->checked) {
             window.add<scene::UiToggle>(button);
@@ -373,13 +374,16 @@ void EditorWindow::buildToolbar(ecs::Entity root, const Toolbar& toolbar) {
         if (action->icon != Icon::None) {
             static_cast<void>(m_ui->icon(button, action->icon, styles::kIcon, {inner, inner}));
         }
-        if (action->icon == Icon::None || toolbar.labels) {
-            const ecs::Entity label = m_ui->text(button, action->label, styles::kToolLabel, {0.0F, inner});
-            window.add<scene::UiTextFit>(label);
-        } else {
-            m_ui->tooltip(button, action->label); // the label, when the button shows only its icon
+        ecs::Entity text{};
+        if (action->icon == Icon::None || toolbar.labels || action->text) {
+            text = m_ui->text(button, action->text ? action->text() : action->label, styles::kToolLabel,
+                              {0.0F, inner});
+            window.add<scene::UiTextFit>(text);
         }
-        m_tools.push_back({.action = id, .entity = button});
+        if (action->text || (action->icon != Icon::None && !toolbar.labels)) {
+            m_ui->tooltip(button, action->label); // the label, when the button does not show it
+        }
+        m_tools.push_back({.action = id, .entity = button, .text = action->text ? text : ecs::Entity{}});
     }
 }
 
@@ -469,6 +473,9 @@ void EditorWindow::refreshStates() {
         if (scene::UiToggle* toggle = world.tryGet<scene::UiToggle>(item.entity);
             toggle != nullptr && action->checked) {
             toggle->on = action->checked();
+        }
+        if (action->text && !item.text.isNull()) {
+            m_ui->setText(item.text, action->text());
         }
     };
     for (const BuiltMenu& menu : m_builtMenus) {
@@ -641,6 +648,33 @@ void addStandardActions(EditorWindow& window, Document& document) {
                          }
                      },
                  .enabled = [state] { return state() != PlayState::Stopped; }});
+    // How fast the game runs, in the steps of slowerSpeed() and fasterSpeed(), and back to real time.
+    const auto setSpeed = [&window](f32 (*next)(f32)) {
+        if (PlaySession* play = window.playSession()) {
+            play->setSpeed(next(play->speed()));
+        }
+    };
+    const auto speed = [&window] {
+        const PlaySession* play = window.playSession();
+        return play != nullptr ? play->speed() : 1.0F;
+    };
+    actions.add({.id = "play.slower",
+                 .label = "Slower",
+                 .icon = Icon::Slower,
+                 .shortcut = {.key = platform::Key::Minus, .ctrl = true, .alt = true},
+                 .run = [setSpeed] { setSpeed(slowerSpeed); },
+                 .enabled = [speed] { return speed() > PlaySession::kMinSpeed; }});
+    actions.add({.id = "play.speed",
+                 .label = "Speed of the game: back to 1x",
+                 .shortcut = {.key = platform::Key::Digit0, .ctrl = true, .alt = true},
+                 .run = [setSpeed] { setSpeed([](f32) { return 1.0F; }); },
+                 .text = [speed] { return speedText(speed()); }});
+    actions.add({.id = "play.faster",
+                 .label = "Faster",
+                 .icon = Icon::Faster,
+                 .shortcut = {.key = platform::Key::Equal, .ctrl = true, .alt = true},
+                 .run = [setSpeed] { setSpeed(fasterSpeed); },
+                 .enabled = [speed] { return speed() < PlaySession::kMaxSpeed; }});
     // The kind of scene the views edit: 2D, until there is a 3D editor.
     actions.add({.id = "view.2d", .label = "2D", .run = [] {}, .checked = [] { return true; }});
     actions.add({.id = "view.3d",
@@ -657,7 +691,8 @@ void addStandardActions(EditorWindow& window, Document& document) {
     // The two rows of the design: the commands as icons, then the kind of scene and what to make in it.
     window.toolbars().push_back(
         {.id = "main",
-         .items = {"edit.undo", "edit.redo", "|", "play.play", "play.pause", "play.step", "play.stop"}});
+         .items = {"edit.undo", "edit.redo", "|", "play.play", "play.pause", "play.step", "play.stop", "",
+                   "play.slower", "play.speed", "play.faster"}});
     window.toolbars().push_back(
         {.id = "mode",
          .items = {"view.2d", "view.3d", "", "create.entity", "|", "window.resetLayout"},

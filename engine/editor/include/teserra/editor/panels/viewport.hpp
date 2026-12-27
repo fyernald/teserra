@@ -37,6 +37,9 @@ struct ViewCamera {
     void pan(Vec2 pixels, Vec2 viewSize) noexcept;
     /// Zooms by `notches` of the wheel (positive: closer), keeping the world point under `pixel` where it is.
     void zoom(f32 notches, Vec2 pixel, Vec2 viewSize) noexcept;
+    /// Looks at the middle of `box` from far enough that all of it shows in a view of `viewSize` pixels, with
+    /// a margin of `margin` times its size around it; a box of no size keeps the height.
+    void frame(const Aabb& box, Vec2 viewSize, f32 margin = 1.25F) noexcept;
     /// The view as the App's tool view: an orthographic camera at the center.
     [[nodiscard]] scene::ToolView toolView() const;
 };
@@ -66,6 +69,9 @@ public:
     [[nodiscard]] bool& showStats() noexcept { return m_showStats; }
     /// The text of those numbers in the corner of the view.
     [[nodiscard]] ecs::Entity statsText() const noexcept { return m_statsText; }
+    /// Moves the camera so that the selection fills the view, or every entity when nothing is selected
+    /// (framedBounds()); nothing when the scene is empty.
+    void frameSelection(Document& document);
     /// The tool that drags in the view.
     [[nodiscard]] ViewTool tool() const noexcept { return m_tool; }
     /// Changes the tool; a drag underway goes on with the old one.
@@ -138,7 +144,8 @@ private:
 class EditorWindow;
 
 /// Adds the actions of `viewport`'s tools to `window` (the select, move, rotate and scale tools on Q, W, E
-/// and R, snapping and the grid) and puts them on its main toolbar. Both must outlive the actions.
+/// and R, snapping, the grid, and framing the selection on F) and puts them on its main toolbar. Both must
+/// outlive the actions.
 void addViewportActions(EditorWindow& window, ViewportPanel& viewport);
 
 } // namespace teserra::editor

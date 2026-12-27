@@ -229,6 +229,9 @@ enum class Icon : u8 {
     Layout,
     Check,
     Stop,
+    Slower,
+    Faster,
+    Focus,
 };
 
 /// The glyph of `icon` in the icon font, as UTF-8; empty for Icon::None.
