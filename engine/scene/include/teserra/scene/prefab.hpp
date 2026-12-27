@@ -60,7 +60,8 @@ private:
     static constexpr std::array<std::string_view, 2> kExtensions{"tprefab", "json"};
 };
 
-/// Registers the loaders of the scene module with `registry`: Prefab. The App does it for its own registry.
+/// Registers the loaders of the scene module with `registry`: prefabs, scenes, clips, animators, state
+/// machines, dialogues and, with the renderer, tilesets (`.ttileset`). The App does it for its own registry.
 void registerSceneAssetLoaders(assets::AssetRegistry& registry);
 
 /// One change that an instance makes to its prefab: the field at `path`, `"<entity id>/<Component>/<field>"`
