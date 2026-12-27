@@ -624,6 +624,12 @@ public:
     [[nodiscard]] const platform::InputActions& actions() const noexcept { return m_actions; }
     /// The timer that measures the frames.
     [[nodiscard]] const platform::FrameTimer& frameTimer() const noexcept { return m_frameTimer; }
+    /// What the App's sprite pass drew in the last frame: sprites, batches, draw calls, lights and the UI's
+    /// sprites, as the debug UI's Renderer window shows them. nullptr without the App's scene renderer (a
+    /// game that renders with its own callback, or no device).
+    [[nodiscard]] const renderer::SpritePassStats* spriteStats() const noexcept {
+        return m_spritePass != nullptr ? &m_spritePass->stats() : nullptr;
+    }
     /// The accumulator that decides how many fixed steps run each frame.
     [[nodiscard]] const platform::FixedStepAccumulator& fixedStep() const noexcept { return m_fixedStep; }
     /// Whether the last frame was paused because the window had no image (minimized).
@@ -977,6 +983,8 @@ private:
     bool m_paused = false;
     bool m_quitting = false;
     int m_exitCode = 0;
+    // The sprite pass of m_renderer, for spriteStats() and the Renderer window; owned by m_renderer.
+    const renderer::SpritePass* m_spritePass = nullptr;
 #if TESERRA_WITH_DEBUG_UI
     // Frame times in milliseconds for the Stats window, a ring of the last kFrameTimeCount frames.
     static constexpr usize kFrameTimeCount = 120;
@@ -994,8 +1002,7 @@ private:
     debugui::AudioWindow m_audioWindow;
     debugui::BehaviorTreeWindow m_behaviorTreeWindow;
     debugui::UiContrastWindow m_uiContrastWindow;
-    // The passes of m_renderer, for the Renderer window; owned by m_renderer.
-    const renderer::SpritePass* m_spritePass = nullptr;
+    // The debug pass of m_renderer, for the Renderer window; owned by m_renderer.
     const renderer::DebugPass* m_debugPass = nullptr;
     // An overlay-only renderer that draws the debug UI over the frame, whoever drew the frame; after the
     // device, created the first time the debug UI is drawn.

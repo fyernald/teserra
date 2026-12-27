@@ -1,4 +1,5 @@
-// The Linux part of systemInfo() (#575): the files /etc/os-release, /proc/cpuinfo and /proc/meminfo.
+// The Linux part of systemInfo() (#575): the files /etc/os-release, /proc/cpuinfo and /proc/meminfo; and of
+// processMemoryBytes(), /proc/self/statm.
 
 #include "common/system_info_os.hpp"
 #include <unistd.h>
@@ -34,6 +35,11 @@ SystemInfo readSystemInfo() {
     const long cores = sysconf(_SC_NPROCESSORS_ONLN);
     info.logicalCores = cores > 0 ? static_cast<u32>(cores) : 0;
     return info;
+}
+
+u64 readProcessMemoryBytes() {
+    const long page = sysconf(_SC_PAGESIZE);
+    return page > 0 ? parseStatmResidentBytes(readText("/proc/self/statm"), static_cast<u64>(page)) : 0;
 }
 
 } // namespace teserra::platform::detail

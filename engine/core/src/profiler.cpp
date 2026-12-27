@@ -93,6 +93,7 @@ void Profiler::reset() {
 
 void Profiler::endFrame() {
     const u64 end = now();
+    const u16 mainThread = currentThread().index; // before the lock, which a new thread takes
     const std::lock_guard threadsLock(m_threadsMutex);
     if (m_paused) {
         for (const std::unique_ptr<ThreadState>& state : m_threads) {
@@ -132,6 +133,7 @@ void Profiler::endFrame() {
     current.endNs = end;
     current.firstZone = first;
     current.zoneCount = 0;
+    current.mainThread = mainThread;
     current.gpuZones.clear();
     ProfileZone* const out = m_zones.data() + (first % capacity);
     for (const std::unique_ptr<ThreadState>& state : m_threads) {

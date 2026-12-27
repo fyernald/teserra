@@ -1890,9 +1890,7 @@ Result<void> App::createRenderer() {
         std::unique_ptr<renderer::SpritePass> sprites,
         renderer::SpritePass::create(*m_device, created->frameGroupLayout(), m_config.spritePass));
     m_drawsGpuParticles = sprites->drawsGpuParticles();
-#if TESERRA_WITH_DEBUG_UI
     m_spritePass = sprites.get();
-#endif
     // The game UI draws with the sprite pass's pipelines, after the scene is composited.
     auto ui = std::make_unique<renderer::UiPass>(*sprites);
     // Lines under the scene (a tool's grid) before its sprites, which draw over them.

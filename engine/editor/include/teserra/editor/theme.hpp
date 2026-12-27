@@ -149,6 +149,10 @@ inline constexpr std::string_view kAxisW = "editor.axis.w";
 }
 /// The box of the numbers of the last frame over the viewport's picture.
 inline constexpr std::string_view kStats = "editor.stats";
+/// The filled part of a bar that shows a share, such as a part of the frame in the profiler.
+inline constexpr std::string_view kMeter = "editor.meter";
+/// The whole length of such a bar, behind its filled part.
+inline constexpr std::string_view kMeterTrack = "editor.meter.track";
 /// A color field's patch of its color: the field sets the tint, the theme only the shape.
 inline constexpr std::string_view kSwatch = "editor.swatch";
 /// A row of the outliner or of a list, on while it is selected.

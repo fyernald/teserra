@@ -63,3 +63,12 @@ TEST_CASE("parseMemTotalBytes: MemTotal in kibibytes made bytes", "[platform][sy
     CHECK(parseMemTotalBytes("MemTotal: 100 MB\n") == 0);
     CHECK(parseMemTotalBytes("") == 0);
 }
+
+TEST_CASE("parseStatmResidentBytes: the second number of /proc/self/statm, in pages",
+          "[platform][system_info]") {
+    CHECK(parseStatmResidentBytes("10950 3021 1024 34 0 2810 0\n", 4096) == u64{3021} * 4096);
+    CHECK(parseStatmResidentBytes("  7  2 ", 16384) == u64{2} * 16384);
+    CHECK(parseStatmResidentBytes("10950", 4096) == 0);
+    CHECK(parseStatmResidentBytes("10950 x", 4096) == 0);
+    CHECK(parseStatmResidentBytes("", 4096) == 0);
+}

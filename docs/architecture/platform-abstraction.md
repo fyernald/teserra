@@ -185,8 +185,9 @@ The bundle is plain files on purpose: the upload, a bug report attachment or a l
 | CPU | `ProcessorNameString` of the registry | `model name` of `/proc/cpuinfo` (`Hardware`, then `Model`, on ARM boards) |
 | Cores | `GetActiveProcessorCount(ALL_PROCESSOR_GROUPS)`, which also counts the groups of machines with more than 64 | `sysconf(_SC_NPROCESSORS_ONLN)` |
 | Memory | `GlobalMemoryStatusEx` | `MemTotal` of `/proc/meminfo` |
+| Memory the program uses (`processMemoryBytes()`, read on each call) | the working set of `K32GetProcessMemoryInfo` | the resident pages of `/proc/self/statm` |
 
-The parsers of the Linux files are portable functions (`src/common/system_info.cpp`) with tests on sample text that run on every OS; only the OS calls are in `src/windows/system_info_windows.cpp` and `src/linux/system_info_linux.cpp`. The GPU and its driver come from the RHI device, not from here.
+`processMemoryBytes()` is read again on each call, for counters such as the editor's (#1030), which ask a few times a second. The parsers of the Linux files are portable functions (`src/common/system_info.cpp`) with tests on sample text that run on every OS; only the OS calls are in `src/windows/system_info_windows.cpp` and `src/linux/system_info_linux.cpp`. The GPU and its driver come from the RHI device, not from here.
 
 ## Platform services
 

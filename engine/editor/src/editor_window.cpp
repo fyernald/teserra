@@ -8,6 +8,7 @@
 #include <teserra/editor/panels/game.hpp>
 #include <teserra/editor/panels/inspector.hpp>
 #include <teserra/editor/panels/outliner.hpp>
+#include <teserra/editor/panels/profiler.hpp>
 #include <teserra/editor/panels/viewport.hpp>
 #include <teserra/engine/app.hpp>
 #include <teserra/platform/input.hpp>
@@ -112,7 +113,8 @@ scene::DockLayout EditorWindow::defaultLayout() const {
     const scene::DockLayout::NodeId middle = layout.root();
     const auto beside = [&](DockArea area, scene::DockLayout::NodeId next, scene::DockSide side, f32 share) {
         std::optional<scene::DockLayout::NodeId> placed;
-        for (const std::string& title : titlesIn(area)) {
+        const std::vector<std::string> titles = titlesIn(area);
+        for (const std::string& title : titles) {
             if (placed) {
                 layout.dockTab(title, *placed);
             } else if (layout.panels().empty()) {
@@ -122,6 +124,9 @@ scene::DockLayout EditorWindow::defaultLayout() const {
                 placed = layout.areaOf(title);
             }
         }
+        if (placed) {
+            layout.activate(titles.front()); // each area shows its first panel, as the middle does
+        }
         return placed;
     };
     const std::optional<scene::DockLayout::NodeId> left =
@@ -130,7 +135,7 @@ scene::DockLayout EditorWindow::defaultLayout() const {
            left ? scene::DockSide::Bottom : scene::DockSide::Left, left ? 0.4F : 0.2F);
     beside(DockArea::Right, middle, scene::DockSide::Right, 0.24F);
     beside(DockArea::Bottom, middle, scene::DockSide::Bottom, 0.28F);
-    // The middle shows its first panel.
+    // The middle shows its first panel too.
     if (!center.empty()) {
         layout.activate(center.front());
     }
@@ -707,6 +712,7 @@ void addStandardPanels(EditorWindow& window) {
     window.addPanel(std::make_unique<GamePanel>()); // a tab beside the viewport
     window.addPanel(std::make_unique<InspectorPanel>());
     window.addPanel(std::make_unique<ConsolePanel>());
+    window.addPanel(std::make_unique<ProfilerPanel>()); // a tab beside the console
 }
 
 } // namespace teserra::editor

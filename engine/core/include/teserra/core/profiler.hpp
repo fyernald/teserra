@@ -68,6 +68,9 @@ struct ProfileFrame {
     u64 firstZone = 0;
     /// How many CPU zones the frame has, from `firstZone` on.
     u32 zoneCount = 0;
+    /// The thread that ended the frame (Profiler::endFrame()): the App's main thread, whose zones make up its
+    /// frame time.
+    u16 mainThread = 0;
     /// GPU zones of this frame, added later when their timestamps are read (#371); at most kMaxGpuZones.
     std::vector<ProfileZone> gpuZones;
 

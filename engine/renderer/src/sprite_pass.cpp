@@ -2,6 +2,7 @@
 
 #include <teserra/core/assert.hpp>
 #include <teserra/core/log.hpp>
+#include <teserra/core/profile.hpp>
 #include <teserra/renderer/upload_ring.hpp>
 #include <teserra/rhi/binding.hpp>
 #include <teserra/rhi/buffer.hpp>
@@ -564,6 +565,7 @@ void SpritePass::execute(PassContext& context, rhi::CommandList& commands) {
     // The light buffers of the scene target's views, before their render pass.
     const FrameTarget& sceneColor = context.target(PassResource::SceneColor);
     if (lit) {
+        TESERRA_PROFILE_SCOPE("Lights"); // its part of the frame in the editor's profiler (#1030)
         commands.pushDebugGroup("Lights");
         const FramePacket& lights = context.packet();
         m_stats.lights = static_cast<u32>(lights.lights.size() + lights.lightAreas.size());

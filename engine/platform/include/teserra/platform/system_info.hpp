@@ -1,7 +1,8 @@
 #pragma once
 
 // The machine the program runs on (docs/architecture/platform-abstraction.md#system-information, #575): the
-// OS, the CPU and the memory, for the log header, crash reports and bug reports.
+// OS, the CPU and the memory, for the log header, crash reports and bug reports; and the memory the program
+// uses now, for the editor's counters.
 //
 //   TESERRA_LOG_INFO(LogCategory::App, "Machine: {}", platform::describeSystem(platform::systemInfo()));
 
@@ -25,6 +26,11 @@ struct SystemInfo {
 
 /// The facts of this machine, read from the OS on the first call. Thread-safe.
 [[nodiscard]] const SystemInfo& systemInfo();
+
+/// The memory the program uses now, in bytes: its resident set on Linux (the pages of /proc/self/statm in
+/// memory), its working set on Windows. 0 where the OS does not tell. Reads the OS on each call (a file on
+/// Linux), so a counter calls it a few times a second rather than every frame. Thread-safe.
+[[nodiscard]] u64 processMemoryBytes();
 
 /// One line for logs: "<OS>, <CPU>, <n> logical cores, <n> GB RAM", leaving out what is unknown.
 [[nodiscard]] std::string describeSystem(const SystemInfo& info);
