@@ -11,6 +11,7 @@
 #include <teserra/editor/panels/outliner.hpp>
 #include <teserra/editor/panels/profiler.hpp>
 #include <teserra/editor/panels/tiles.hpp>
+#include <teserra/editor/panels/timeline.hpp>
 #include <teserra/editor/panels/viewport.hpp>
 #include <teserra/engine/app.hpp>
 #include <teserra/platform/input.hpp>
@@ -716,7 +717,8 @@ void addStandardPanels(EditorWindow& window) {
     window.addPanel(std::make_unique<ConsolePanel>());
     window.addPanel(std::make_unique<ProfilerPanel>()); // a tab beside the console
     window.addPanel(std::make_unique<AssetsPanel>());
-    window.addPanel(std::make_unique<TilesPanel>()); // the brush of the selected tilemap
+    window.addPanel(std::make_unique<TilesPanel>());    // the brush of the selected tilemap
+    window.addPanel(std::make_unique<TimelinePanel>()); // the clip of the selected entity
 }
 
 } // namespace teserra::editor

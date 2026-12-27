@@ -5,6 +5,7 @@ teserra_add_test(editor
         edits_test.cpp
         tile_edits_test.cpp
         tiles_test.cpp
+        timeline_test.cpp
         history_test.cpp
         inspector_test.cpp
         layout_file_test.cpp

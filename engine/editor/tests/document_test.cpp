@@ -3,13 +3,17 @@
 
 #include <teserra/editor/document.hpp>
 
+#include <teserra/assets/mount_table.hpp>
 #include <teserra/scene/name.hpp>
 #include <teserra/scene/transform.hpp>
+#include <teserra/test/memory_file_system.hpp>
 
 #include "editor_test_scene.hpp"
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
+#include <cstddef>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -190,4 +194,56 @@ TEST_CASE("Document: the selection is kept by stable ids, across undo and redo",
     REQUIRE(selected.size() == 2);
     CHECK(room.document.idOf(selected[0]) == 0x14); // the crate made again, with its id
     CHECK(room.document.idOf(selected[1]) == 0x11);
+}
+
+TEST_CASE("Document: an edit of a project's file undoes and redoes the file, and merges in its gesture",
+          "[editor][document]") {
+    teserra::test::MemoryFileSystem files{"/game"};
+    files.addTextFile("/game/assets/door.tclip", "one");
+    assets::MountTable mounts{files};
+    REQUIRE(mounts.mount("assets", "/game/assets"));
+    scene::Scene edited{"Edited"};
+    const scene::SceneSchema schema = scene::SceneSchema::builtIn();
+    Document document(edited, schema, {.files = &mounts});
+    const auto text = [&] {
+        const Result<std::vector<std::byte>> bytes = mounts.readFile("assets://door.tclip");
+        REQUIRE(bytes.has_value());
+        return std::string(reinterpret_cast<const char*>(bytes->data()), bytes->size()); // NOLINT
+    };
+
+    REQUIRE(document.changeFile("Key", "assets://door.tclip", "two").has_value());
+    CHECK(text() == "two");
+    CHECK(document.history().size() == 1);
+    CHECK(document.undoLabel() == "Key");
+    REQUIRE(document.changeFile("Same", "assets://door.tclip", "two").has_value()); // no change, no edit
+    CHECK(document.history().size() == 1);
+
+    // A drag: one step, then an entity edit with the same key is a step of its own.
+    REQUIRE(document.changeFile("Move key", "assets://door.tclip", "three", 7).has_value());
+    REQUIRE(document.changeFile("Move key", "assets://door.tclip", "four", 7).has_value());
+    CHECK(document.history().size() == 2);
+    REQUIRE(document
+                .change(
+                    "Make", {},
+                    [](ecs::World& world) -> Result<void> {
+                        static_cast<void>(world.create());
+                        return {};
+                    },
+                    ChangeOptions{.mergeKey = 7})
+                .has_value());
+    CHECK(document.history().size() == 3);
+    document.closeGesture();
+
+    CHECK(undo(document));
+    CHECK(undo(document));
+    CHECK(text() == "two");
+    CHECK(undo(document));
+    CHECK(text() == "one");
+    CHECK(redo(document));
+    CHECK(text() == "two");
+
+    // A file that does not exist is not made by an edit, and a document without files edits none.
+    CHECK_FALSE(document.changeFile("New", "assets://missing.tclip", "x").has_value());
+    Document without(edited, schema);
+    CHECK_FALSE(without.changeFile("Key", "assets://door.tclip", "five").has_value());
 }

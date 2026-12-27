@@ -31,6 +31,7 @@
 
 namespace teserra::assets {
 class AssetRegistry;
+class MountTable;
 } // namespace teserra::assets
 
 namespace teserra::editor {
@@ -43,6 +44,9 @@ struct DocumentOptions {
     /// Loads the assets the scene's components refer to, and knows their paths when it is written. Without
     /// one the components keep no asset, and the log says so.
     assets::AssetRegistry* assets = nullptr;
+    /// Where changeFile() reads and writes the project's files (the App's mounts); without one, files are not
+    /// edited.
+    const assets::MountTable* files = nullptr;
     /// How many edits undo can go back over.
     usize historyLimit = History::kDefaultLimit;
 };
@@ -138,6 +142,12 @@ public:
     Result<void> change(std::string label, std::span<const ecs::Entity> touched,
                         const std::function<Result<void>(ecs::World&)>& edit,
                         const ChangeOptions& options = {});
+    /// Writes `text` to the project's file `path` (DocumentOptions::files) as an edit that undo takes back,
+    /// and loads the asset of the file again when it is loaded (ADR-0053): how a timeline changes a clip
+    /// file. Edits of the same file with the same `mergeKey`, not 0, are one step while the gesture is open.
+    /// Fails without files, when the file cannot be read (it must exist: making a file is not an edit) or
+    /// written; text equal to the file's is no edit.
+    Result<void> changeFile(std::string label, std::string_view path, std::string text, u64 mergeKey = 0);
     /// Ends the gesture that edits with a merge key make, so the next one is a step of its own: the mouse was
     /// let go.
     void closeGesture() noexcept { m_history.closeGesture(); }
@@ -161,6 +171,8 @@ public:
 
 private:
     void restoreSelection(std::span<const u64> ids);
+    // Writes `text` to the file `path` and loads its asset again.
+    Result<void> writeFile(std::string_view path, std::string_view text);
 
     const scene::SceneSchema& m_schema;
     DocumentOptions m_options;

@@ -74,3 +74,4 @@ Small, reversible decisions belong in the issue's design note instead. A larger 
 | [0050](0050-editor-documents-and-undo.md) | Editor documents, undo by entity snapshots, and editors that games build | Accepted |
 | [0051](0051-editor-on-the-engine-ui.md) | The editor and the debug tools are built with the engine's own UI, and Dear ImGui leaves the engine | Proposed |
 | [0052](0052-tileset-files.md) | Tileset files, and tilesets that hold their terrains | Proposed |
+| [0053](0053-edits-of-files-in-the-history.md) | The editor's edits of project files are steps of the document's history | Proposed |

@@ -20,6 +20,7 @@ teserra_add_module(editor LAYER 8
         include/teserra/editor/panels/outliner.hpp
         include/teserra/editor/panels/profiler.hpp
         include/teserra/editor/panels/tiles.hpp
+        include/teserra/editor/panels/timeline.hpp
         include/teserra/editor/panels/viewport.hpp
         include/teserra/editor/play_session.hpp
         include/teserra/editor/scene_files.hpp
@@ -49,6 +50,7 @@ teserra_add_module(editor LAYER 8
         src/panels/scene_view.cpp
         src/panels/scene_view.hpp
         src/panels/tiles.cpp
+        src/panels/timeline.cpp
         src/panels/viewport.cpp
         src/play_session.cpp
         src/scene_files.cpp

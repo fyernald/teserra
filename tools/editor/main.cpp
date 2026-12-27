@@ -38,7 +38,7 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
     scene::Scene& windowScene = app.scenes().create("Editor");
     scene::Scene& edited = app.scenes().create("Edited");
     edited.time().setTimeScale(0.0F);
-    editor::Document document(edited, app.sceneSchema(), {.assets = &app.assets()});
+    editor::Document document(edited, app.sceneSchema(), {.assets = &app.assets(), .files = &app.mounts()});
 
     // A scene without a file is autosaved with the editor's settings; one with a file, next to it.
     platform::FileSystem& fileSystem = app.platform().fileSystem();
