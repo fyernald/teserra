@@ -13,6 +13,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <memory>
@@ -121,4 +122,28 @@ TEST_CASE("Aseprite files: a saved file reloads in place, and a broken save keep
     static_cast<void>(fixture.registry.reloadChanged());
     CHECK(fixture.registry.reloadChanged() == 0);
     CHECK(sheet.get().find("knight3") == 3U);
+}
+
+TEST_CASE("Aseprite files: a file in the background is the same sheet as with load()",
+          "[renderer][sprite_sheet][aseprite][async]") {
+    Fixture now;
+    Fixture later;
+    for (Fixture* fixture : {&now, &later}) {
+        fixture->files.addFile("/game/assets/knight.ase", test::writeAseprite(knight(3)));
+    }
+    const assets::Asset<SpriteSheet> expected = now.registry.load<SpriteSheet>("assets://knight.ase");
+    const assets::Asset<SpriteSheet> sheet = later.registry.loadAsync<SpriteSheet>("assets://knight.ase");
+    later.registry.waitForLoads();
+    REQUIRE(expected.isLoaded());
+    REQUIRE(sheet.isLoaded());
+    REQUIRE(sheet.get().regions().size() == expected.get().regions().size());
+    for (usize i = 0; i < sheet.get().regions().size(); ++i) {
+        CHECK(sheet.get().regions()[i].name == expected.get().regions()[i].name);
+        CHECK(sheet.get().regions()[i].position == expected.get().regions()[i].position);
+        CHECK(sheet.get().regions()[i].border == expected.get().regions()[i].border);
+    }
+    REQUIRE(sheet.get().findClip("walk") != nullptr);
+    CHECK(sheet.get().findClip("walk")->durations == expected.get().findClip("walk")->durations);
+    CHECK(std::ranges::equal(later.device->textureData(sheet.get().texture().get().handle()),
+                             now.device->textureData(expected.get().texture().get().handle())));
 }

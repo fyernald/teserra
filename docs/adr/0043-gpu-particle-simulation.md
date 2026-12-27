@@ -1,6 +1,6 @@
 # ADR-0043: GPU particles on RHI compute pipelines, the CPU path as the default and fallback
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-18
 - **Related:** [#595](https://github.com/fyernald/teserra/issues/595), [ADR-0004](0004-opengl-45-dsa-first-backend.md), [ADR-0005](0005-explicit-rhi-design.md), [ADR-0017](0017-shader-pipeline.md), [RHI scope](../architecture/rhi.md#scope), [renderer: particles](../architecture/renderer.md#particles), [v1 performance budget](../architecture/memory-and-performance.md#v1-performance-budget), [benchmarks](../../benchmarks/README.md)
 

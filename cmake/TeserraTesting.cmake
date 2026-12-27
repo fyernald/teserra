@@ -292,9 +292,10 @@ function(teserra_add_smoke_run name)
         FIXTURES_REQUIRED examples.${name}.log_cleared
         FIXTURES_SETUP examples.${name}.log_written)
     # A run that skipped for want of a window system wrote no log, so the check skips too; CI fails on a skip.
+    # The message names the log, because the log itself may tell of another file that does not exist.
     set_tests_properties(examples.${name}.log_file PROPERTIES
         FIXTURES_REQUIRED examples.${name}.log_written
-        SKIP_REGULAR_EXPRESSION "no such file or directory")
+        SKIP_REGULAR_EXPRESSION "teserra[.]log: no such file or directory")
     # Every run of the example writes the same file, so none of them runs while it is deleted or checked.
     set_tests_properties(${runs} examples.${name}.log_file.clear examples.${name}.log_file PROPERTIES
         RESOURCE_LOCK examples.${name}.log
