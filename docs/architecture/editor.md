@@ -46,6 +46,7 @@ document.change("Move", touched, [&](ecs::World& world) -> Result<void> {
 - A change that fails returns its error and is not recorded; it must leave the world as it was.
 - **Gestures.** Changes with the same `mergeKey` are one step while the gesture is open: a drag of a hundred mouse moves undoes in one go. `closeGesture()`, when the mouse is let go, or any other edit, undo or redo ends it.
 - The history keeps the last 256 edits (`DocumentOptions::historyLimit`).
+- **Files** ([ADR-0053](../adr/0053-edits-of-files-in-the-history.md)). An editor that changes a file of the project rather than the scene, such as the [timeline](#timeline) a clip or the [tileset editor](#tiles) a tileset, calls `Document::changeFile(label, path, text, mergeKey)`: the document writes the file through `DocumentOptions::files` (the App's mounts), loads its asset again, and keeps the file's text before and after as a step of the same history, which undo and redo write back. The file must exist; a document without files edits none.
 
 ## Edits
 
@@ -173,11 +174,22 @@ A tile is dragged (`UiDraggable`, the window's `AssetDrag` resource while it las
 
 The brush of the selected tilemap (`TilesPanel`, a tab beside the console; `TileTool`, which needs no window). The first tilemap of the selection is the one painted, and stays it while nothing else is selected. The bar picks what a press in the viewport does: Paint (the cells the mouse goes over, the cells between two of its positions too), Rectangle (from the press to where it is let go, drawn as it goes), Fill (the connected area of the same tile, or of one terrain, up to the edge of the view), Erase and Pick (takes the tile under the mouse, or its terrain, and goes back to painting); a click on the chosen one gives the mouse back to selecting. Beside them the layer painted (a click goes to the next), Add layer, and New tilemap (an entity with a Tilemap of one layer and a Tilemap Renderer, selected). Every stroke, rectangle, fill and generation is one step of the history (the [tile edits](#edits)).
 
-The palette shows the tiles of the map's tileset, each drawn from its texture, and its terrains by name: a tile paints itself, a terrain picks each tile from its neighbors as `paintTerrain()` does, which a test checks over 64 x 64 cells. Beside it, when the tileset is a [tileset file](renderer.md#tileset-files) (`.ttileset`, [ADR-0052](../adr/0052-tileset-files.md)), the picked tile's collision (solid, its shape, one way), the cell size, and the sides of the chosen terrain the tile is drawn for: a 3 x 3 grid of the neighbors the terrain's kind is chosen by (the four sides, all eight, or the four corners), whose middle takes the tile in or out of the terrain, as Godot marks a terrain's sides. Each change writes the file (`writeTilesetDef()`) and loads the tileset again at once, so the map shows it.
+The palette shows the tiles of the map's tileset, each drawn from its texture, and its terrains by name: a tile paints itself, a terrain picks each tile from its neighbors as `paintTerrain()` does, which a test checks over 64 x 64 cells. Beside it, when the tileset is a [tileset file](renderer.md#tileset-files) (`.ttileset`, [ADR-0052](../adr/0052-tileset-files.md)), the picked tile's collision (solid, its shape, one way), the cell size, and the sides of the chosen terrain the tile is drawn for: a 3 x 3 grid of the neighbors the terrain's kind is chosen by (the four sides, all eight, or the four corners), whose middle takes the tile in or out of the terrain, as Godot marks a terrain's sides. Each change writes the file (`writeTilesetDef()`) as a step of the history (`Document::changeFile()`), which loads the tileset again at once, so the map shows it and undo takes it back.
 
 Generate fills an area (from a cell, a width and a height) with land (2 to 4 kinds of ground, `noiseLayout()`) or rooms and corridors (`roomLayout()`) from a seed, the same area for the same seed and rules. Each kind is painted with the brush given to it (a click on its button gives it the brush's tile or terrain); a kind not given one takes the tileset's terrain of its number, else its tile (`TileGeneration::brushFor()`).
 
 Tiles sit on their cells; sprites placed and moved in the viewport snap to the art's pixels while drags snap (*Pixels*), as above.
+
+### Timeline
+
+The clip that the selected entity's AnimationPlayer plays (`TimelinePanel`, a tab beside the console), a `.tclip` file ([ecs.md](ecs.md#property-animation)): a ruler of seconds, and one row for each field the clip animates with its keys on it. A press on the ruler or a row scrubs: the playhead moves there and the entity shows the clip at that time in the viewport. Play plays it at the speed of the frames, looping if the clip loops (the Loop check); Stop goes back to the start and gives the entity the values it had before, so showing a clip is never an edit of the scene. The game does not play meanwhile.
+
+- **Key** writes a key on the selected row at the playhead with the value the entity has now: set the value in the Inspector, then key it (a key at that time is replaced). Add track adds a row for another field of the entity that a clip can animate (f32, Vec2, Vec3, Vec4 and Color fields, `scene::clipTargets()`), with a key at the playhead.
+- A key is selected with a click, moved by dragging it (in steps of 0.01 s, one step of the history however long the drag), deleted, copied and pasted at the playhead on a row of a field as wide, and given its easing to the next key from the list of curves (a click on the easing button goes to the next). A row whose last key goes goes too; a clip keeps one key.
+- New clip makes `assets://<name>.tclip` for an entity that plays none, with a key of its position at 0, and makes its AnimationPlayer play it.
+- Every change writes the clip file as a step of the history (`Document::changeFile()`, `scene::PropertyClipDef` and `writePropertyClip()`), so undo takes it back and the game plays the file as the timeline showed it, which a test checks by saving the scene, loading it again and playing the clip there.
+
+Sprite clips (`.tanim`, frames of a sheet) do not show in the timeline yet.
 
 ### Profiler
 

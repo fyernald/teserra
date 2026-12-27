@@ -13,15 +13,19 @@
 
 namespace teserra::editor {
 
-/// One change to a document that can be undone and redone.
+/// One change to a document that can be undone and redone: of entities of its scene, or of one file of the
+/// project that the document's editors write, such as a clip a timeline edits (`file`, ADR-0053).
 struct Edit {
     /// What people call it in a menu: "Move", "Delete 3 entities".
     std::string label;
-    /// The entities the edit touched that existed before it, as scene::writeEntities() writes them.
+    /// The entities the edit touched that existed before it, as scene::writeEntities() writes them; for an
+    /// edit of a file, the file's text before it.
     std::string before;
     /// The entities the edit touched that exist after it, and those it made, as scene::writeEntities() writes
-    /// them.
+    /// them; for an edit of a file, the file's text after it.
     std::string after;
+    /// The virtual path of the file the edit changed; empty for an edit of entities.
+    std::string file;
     /// The stable ids of the entities the edit made: undo destroys them.
     std::vector<u64> made;
     /// The stable ids of the entities the edit destroyed: redo destroys them again.

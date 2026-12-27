@@ -149,6 +149,7 @@ private:
     scene::TileId m_inspected = scene::kNoTile;
     std::optional<scene::TilesetDef> m_def;
     std::string m_defPath;                // the virtual path of the tileset file read into m_def
+    u32 m_defVersion = 0;                 // the version of the tileset's asset it was read at
     const void* m_shownTileset = nullptr; // the tileset the palette was made for
     u64 m_shownVersion = ~u64{0};
     usize m_shownTerrains = 0;

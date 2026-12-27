@@ -1,10 +1,14 @@
 #include <teserra/editor/document.hpp>
 
+#include <teserra/assets/asset_id.hpp>
+#include <teserra/assets/asset_registry.hpp>
+#include <teserra/assets/mount_table.hpp>
 #include <teserra/core/assert.hpp>
 #include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/scene_entities.hpp>
 
 #include <algorithm>
+#include <span>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -206,9 +210,9 @@ Result<void> Document::change(std::string label, std::span<const ecs::Entity> to
         std::erase_if(m_selection, [&](u64 id) { return !idsAfter.contains(id); });
     }
 
-    if (Edit* open = m_history.mergeTarget(options.mergeKey); open != nullptr && open->made.empty() &&
-                                                              open->destroyed.empty() && step.made.empty() &&
-                                                              step.destroyed.empty()) {
+    if (Edit* open = m_history.mergeTarget(options.mergeKey); open != nullptr && open->file.empty() &&
+                                                              open->made.empty() && open->destroyed.empty() &&
+                                                              step.made.empty() && step.destroyed.empty()) {
         open->after = std::move(*after);
         open->selectionAfter = m_selection;
         ++m_revision;
@@ -235,12 +239,63 @@ std::string_view Document::redoLabel() const noexcept {
     return edit != nullptr ? std::string_view(edit->label) : std::string_view{};
 }
 
+Result<void> Document::writeFile(std::string_view path, std::string_view text) {
+    if (m_options.files == nullptr) {
+        return fail(ErrorCode::InvalidArgument, Module::Editor,
+                    "Cannot write '{}': the document has no files", path);
+    }
+    const auto bytes = std::as_bytes(std::span(text));
+    TESERRA_TRY(m_options.files->writeFile(path, bytes));
+    if (m_options.assets != nullptr) {
+        // An asset that is not loaded has nothing to load again.
+        if (const Result<void> reloaded = m_options.assets->reload(assets::AssetId::fromPath(path));
+            !reloaded && reloaded.error().code != ErrorCode::NotFound) {
+            return reloaded;
+        }
+    }
+    return {};
+}
+
+Result<void> Document::changeFile(std::string label, std::string_view path, std::string text, u64 mergeKey) {
+    if (m_options.files == nullptr) {
+        return fail(ErrorCode::InvalidArgument, Module::Editor,
+                    "Cannot change '{}': the document has no files", path);
+    }
+    TESERRA_TRY_ASSIGN(const std::vector<std::byte> bytes, m_options.files->readFile(path));
+    std::string before(reinterpret_cast<const char*>(bytes.data()), bytes.size()); // NOLINT
+    if (before == text) {
+        return {};
+    }
+    TESERRA_TRY(writeFile(path, text));
+    if (Edit* open = m_history.mergeTarget(mergeKey); open != nullptr && open->file == path) {
+        open->after = std::move(text);
+        ++m_revision;
+        return {};
+    }
+    Edit step;
+    step.label = std::move(label);
+    step.before = std::move(before);
+    step.after = std::move(text);
+    step.file = std::string(path);
+    step.selectionBefore = m_selection;
+    step.selectionAfter = m_selection;
+    step.mergeKey = mergeKey;
+    m_history.push(std::move(step));
+    ++m_revision;
+    return {};
+}
+
 Result<bool> Document::undo() {
     const Edit* edit = m_history.undo();
     if (edit == nullptr) {
         return false;
     }
     ++m_revision;
+    if (!edit->file.empty()) {
+        TESERRA_TRY(writeFile(edit->file, edit->before));
+        restoreSelection(edit->selectionBefore);
+        return true;
+    }
     destroyIds(world(), edit->made);
     const Result<scene::SceneLoad> read = scene::updateEntities(
         world(), m_schema, edit->before, scene::SceneReadOptions{.assets = m_options.assets});
@@ -257,6 +312,11 @@ Result<bool> Document::redo() {
         return false;
     }
     ++m_revision;
+    if (!edit->file.empty()) {
+        TESERRA_TRY(writeFile(edit->file, edit->after));
+        restoreSelection(edit->selectionAfter);
+        return true;
+    }
     destroyIds(world(), edit->destroyed);
     const Result<scene::SceneLoad> read = scene::updateEntities(
         world(), m_schema, edit->after, scene::SceneReadOptions{.assets = m_options.assets});

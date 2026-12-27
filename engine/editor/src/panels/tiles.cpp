@@ -277,10 +277,12 @@ void TilesPanel::readTilesetFile(EditorContext& context) {
         m_defPath.clear();
         return;
     }
-    if (path == m_defPath && m_def) {
+    const u32 version = renderer->tileset.version();
+    if (path == m_defPath && m_def && version == m_defVersion) {
         return;
     }
     m_defPath = path;
+    m_defVersion = version;
     m_def.reset();
     const Result<std::vector<std::byte>> bytes = m_mounts->readFile(path);
     if (!bytes) {
@@ -301,6 +303,16 @@ void TilesPanel::writeTilesetFile(EditorContext& context) {
         return;
     }
     const std::string text = scene::writeTilesetDef(*m_def);
+    Document& document = context.document;
+    // Through the document's history when it edits files, so undo takes the change back; written directly
+    // otherwise.
+    if (document.options().files != nullptr) {
+        if (const Result<void> changed = document.changeFile("Edit tileset", m_defPath, text); !changed) {
+            TESERRA_LOG_WARN(LogCategory::App, "The tileset '{}' cannot be changed: {}", m_defPath,
+                             changed.error());
+        }
+        return;
+    }
     const std::span<const std::byte> bytes(reinterpret_cast<const std::byte*>(text.data()),
                                            text.size()); // NOLINT
     if (const Result<void> written = m_mounts->writeFile(m_defPath, bytes); !written) {
@@ -309,7 +321,6 @@ void TilesPanel::writeTilesetFile(EditorContext& context) {
         return;
     }
     // The tilemap shows the change at once, without waiting for hot reload.
-    Document& document = context.document;
     const std::optional<ecs::Entity> map = m_tool.mapEntity(document);
     const auto* renderer = map ? document.world().tryGet<scene::TilemapRenderer>(*map) : nullptr;
     if (assets::AssetRegistry* registry = document.options().assets;

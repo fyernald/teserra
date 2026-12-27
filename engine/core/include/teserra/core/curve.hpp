@@ -28,6 +28,9 @@ struct CurveKey {
     T value{};
     /// The easing curve from this key to the next.
     Ease ease = Ease::Linear;
+
+    /// Whether the two keys are at the same time with the same value and curve.
+    friend bool operator==(const CurveKey&, const CurveKey&) = default;
 };
 
 /// The value of `keys` at `time`: the first key's value before it, the last key's after it, and between two

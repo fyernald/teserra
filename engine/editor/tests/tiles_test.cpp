@@ -97,7 +97,7 @@ struct Project {
     assets::Asset<renderer::Texture> texture;
     scene::Scene edited{"Edited"};
     scene::SceneSchema schema = scene::SceneSchema::builtIn();
-    Document document{edited, schema, {.assets = &registry}};
+    Document document{edited, schema, {.assets = &registry, .files = &mounts}};
     ecs::Entity map{};
     TileTool tool;
 };
@@ -272,6 +272,12 @@ TEST_CASE(
     CHECK(fixture.fileOnDisk().properties(2).shape == scene::TileShape::HalfBottom);
     CHECK(fixture.fileOnDisk().properties(2).oneWay);
     CHECK(fixture.fileOnDisk().properties(2).solid); // kept
+    // Each change of the file is a step that undo takes back from the file.
+    CHECK(fixture.project.document.undoLabel() == "Edit tileset");
+    CHECK(undo(fixture.project.document));
+    CHECK_FALSE(fixture.fileOnDisk().properties(2).oneWay);
+    CHECK(teserra::editor::test::redo(fixture.project.document));
+    frames.settle();
     // The map's tileset has it at once.
     const scene::Tileset* tileset = panel.tool().tileset(document);
     REQUIRE(tileset != nullptr);

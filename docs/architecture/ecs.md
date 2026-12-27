@@ -412,6 +412,8 @@ Hits land with three small primitives (#429):
 - **Blending between clips** comes with the [animator](#animator): `AnimationPlayer::crossfadeTo(clip, seconds)` mixes a new clip in over the one that plays.
 - **In scene files** (#866, part of #589). `AnimationPlayer` saves its `source` (the clip file, by its asset path), `time`, `speed` and `playing`; a clip given in code has no file and is not saved, so such a player is only its clock. The clip the system read from the file is not saved.
 
+- **Editing a clip** (`<teserra/scene/property_clip_def.hpp>`, #1034). `PropertyClipDef::of(clip)` gives what a parsed clip holds as plain data (duration, loop, tracks of `Component.field` with their keys, events); `setKey()` puts a key in a track in the order of time, replacing one at the same time, `moveKey()` moves one, and `writePropertyClip()` writes the file, which `parsePropertyClip()` reads to the same clip. `findClipField()`, `clipTargets()`, `readClipField()` and `writeClipField()` find and read the fields an entity has that a clip can animate. The editor's timeline is built on them.
+
 ## Animator
 
 `<teserra/scene/animator.hpp>` (#697, part of #589). An animation state machine switches a character between clips by parameters the game sets, with a blend between them. The states and transitions are an `AnimatorDef` shared by the characters that have it (built in code, like `StateMachineDef`, or read from a file); an entity has an `Animator {def, parameters, state}` and an `AnimationPlayer` that plays what the animator picks.
