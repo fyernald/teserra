@@ -191,6 +191,9 @@ public:
     /// Reads a theme and loads what it names; an error names the class and the entry that is wrong.
     [[nodiscard]] Result<UiTheme> load(assets::AssetLoadContext& context,
                                        std::span<const std::byte> bytes) override;
+    /// Names the theme it extends, its textures and its fonts as dependencies, for a load in the background.
+    [[nodiscard]] Result<assets::PreparedAsset> prepare(const assets::AssetPrepareContext& context,
+                                                        std::span<const std::byte> bytes) const override;
     /// Hot reload: a changed file replaces the theme, and every styled widget follows it the next frame; a
     /// file that is not a good theme leaves the old one. A theme copies the one it extends when it is read,
     /// so a change to the base shows in a theme that extends it once that theme's own file is read again.
