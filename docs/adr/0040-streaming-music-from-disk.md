@@ -1,6 +1,6 @@
 # ADR-0040: Streaming music from disk, on a thread of the audio engine
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-17
 - **Related:** #593 (audio: mixer, music and debug views), #311 (clip files), [ADR-0027 audio with miniaudio](0027-audio-miniaudio.md), [ADR-0035 pack files](0035-pack-files-and-mods.md), [audio](../architecture/audio.md#clips), [assets](../architecture/assets.md#import-settings)
 
