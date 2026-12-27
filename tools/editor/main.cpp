@@ -8,6 +8,7 @@
 #include <teserra/editor/file_prompts.hpp>
 #include <teserra/editor/layout_file.hpp>
 #include <teserra/editor/project_export.hpp>
+#include <teserra/editor/project_settings.hpp>
 #include <teserra/editor/scene_files.hpp>
 #include <teserra/editor/theme.hpp>
 #include <teserra/engine/app.hpp>
@@ -65,8 +66,13 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
         .mounts = {{.scheme = "editor", .directory = "editor"}},
         .args = {.argc = argc, .argv = argv},
     };
+    // The project file is edited through "project://" as one of its files, so its edits are steps of the
+    // history (ADR-0053).
+    std::string projectFile;
     if (project) {
         config.mounts.push_back({.scheme = "assets", .directory = projectFolder + "/" + project->assets});
+        config.mounts.push_back({.scheme = "project", .directory = projectFolder});
+        projectFile = "project://" + projectPath.substr(projectPath.find_last_of("/\\") + 1);
     }
     engine::App app(config);
     if (!app.isInitialized()) {
@@ -93,6 +99,8 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
     editor::EditorWindow window;
     editor::addStandardActions(window, document);
     editor::addFileActions(window, prompts);
+    editor::ProjectSettingsWindow projectSettings(projectFile);
+    editor::addProjectSettingsAction(window, projectSettings);
     // The game's export goes to `export/` beside the project, with the player and the notices the editor
     // ships with (ADR-0054).
     const Result<std::string> editorFolder = fileSystem.executableDirectory();
@@ -109,6 +117,7 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
                              .notices = {shipped + "/LICENSE", shipped + "/THIRD_PARTY_NOTICES.md"}});
     editor::addStandardPanels(window);
     window.addOverlay(prompts);
+    window.addOverlay(projectSettings);
     // The panels open where the user left them, kept with the editor's settings.
     editor::LayoutFile layout(window, fileSystem, userData ? *userData + "/layout.json" : std::string{});
     layout.load();
