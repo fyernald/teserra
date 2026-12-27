@@ -101,6 +101,33 @@ Aabb entityBounds(Document& document, ecs::Entity entity, f32 markerSize) {
     return Aabb{.min = {at.x - half, at.y - half, 0.0F}, .max = {at.x + half, at.y + half, 0.0F}};
 }
 
+std::optional<Aabb> framedBounds(Document& document, f32 markerSize) {
+    std::optional<Aabb> framed;
+    const auto add = [&](ecs::Entity entity) {
+        if (!document.world().has<scene::Transform>(entity)) {
+            return;
+        }
+        const Aabb box = entityBounds(document, entity, markerSize);
+        if (!framed) {
+            framed = box;
+            return;
+        }
+        for (int axis = 0; axis < 3; ++axis) {
+            framed->min[axis] = std::min(framed->min[axis], box.min[axis]);
+            framed->max[axis] = std::max(framed->max[axis], box.max[axis]);
+        }
+    };
+    const std::vector<ecs::Entity> selected = document.selectedEntities();
+    if (!selected.empty()) {
+        std::ranges::for_each(selected, add);
+    } else {
+        for (const OutlinerRow& row : outlinerRows(document)) {
+            add(row.entity);
+        }
+    }
+    return framed;
+}
+
 std::optional<ecs::Entity> pickEntity(Document& document, Vec2 world, f32 markerSize) {
     ecs::World& entities = document.world();
     std::optional<ecs::Entity> best;

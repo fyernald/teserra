@@ -14,6 +14,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
+#include <chrono>
+#include <format>
 #include <memory>
 #include <string>
 #include <vector>
@@ -260,4 +262,77 @@ TEST_CASE("PlaySession: pause, step and stop do nothing while nothing plays", "[
     session.shown().scene().run(ecs::Phase::PostUpdate);
     session.stop();
     CHECK(room.file() == before);
+}
+
+TEST_CASE("PlaySession: the speed of the game scales its time, kept from one play to the next",
+          "[editor][play]") {
+    Game game;
+    CHECK(game.session.speed() == 1.0F);
+    game.session.setSpeed(2.0F);
+    REQUIRE(game.session.play().has_value());
+    game.frame();
+    CHECK(game.crate() == 6.0F); // two seconds of the game in half a second
+    CHECK(game.session.shown().scene().time().timeScale() == 2.0F);
+    CHECK(game.edited.time().timeScale() == 1.0F); // the document's scene keeps real time
+
+    game.session.setSpeed(0.5F); // while it plays, from its next frame
+    game.frame();
+    CHECK(game.crate() == 6.5F);
+
+    game.session.stop();
+    REQUIRE(game.session.play().has_value()); // a new copy, at the same speed
+    CHECK(game.session.shown().scene().time().timeScale() == 0.5F);
+
+    game.session.setSpeed(100.0F);
+    CHECK(game.session.speed() == PlaySession::kMaxSpeed);
+    game.session.setSpeed(0.0F);
+    CHECK(game.session.speed() == PlaySession::kMinSpeed);
+}
+
+TEST_CASE("fasterSpeed and slowerSpeed: the steps of the toolbar, and how it shows them", "[editor][play]") {
+    CHECK(fasterSpeed(1.0F) == 2.0F);
+    CHECK(fasterSpeed(0.1F) == 0.25F);
+    CHECK(fasterSpeed(3.0F) == 4.0F);
+    CHECK(fasterSpeed(4.0F) == 4.0F);
+    CHECK(fasterSpeed(1.5F) == 2.0F); // a speed between steps goes to the next one
+    CHECK(slowerSpeed(1.0F) == 0.5F);
+    CHECK(slowerSpeed(0.25F) == 0.1F);
+    CHECK(slowerSpeed(0.1F) == 0.1F);
+    CHECK(slowerSpeed(1.5F) == 1.0F);
+    CHECK(speedText(1.0F) == "1x");
+    CHECK(speedText(0.25F) == "0.25x");
+    CHECK(speedText(0.1F) == "0.1x");
+    CHECK(speedText(4.0F) == "4x");
+}
+
+TEST_CASE("PlaySession: a scene larger than the examples plays its first frame within a second",
+          "[editor][play]") {
+    // A thousand entities with sprites, children and colliders: the example scenes have far fewer.
+    std::string file = R"({"version": 1, "entities": [)";
+    for (int index = 0; index < 1000; ++index) {
+        file += std::format(
+            R"({}{{"id": "{}", "components": {{"Name": {{"value": "Thing {}"}}, "Transform": {{"position": [{}, {}, 0]}},)"
+            R"( "SpriteRenderer": {{}}, "Collider": {{"size": [1, 1]}}{}}}}})",
+            index == 0 ? "" : ",", index + 1, index, index % 40, index / 40,
+            index > 0 ? std::format(R"(, "Parent": {{"entity": "{}"}})", (index / 10) + 1) : std::string());
+    }
+    file += "]}";
+    RoomDocument room;
+    REQUIRE(room.document.open(file, "assets://levels/many.tscene").has_value());
+    PlaySession session(room.document);
+
+    const auto start = std::chrono::steady_clock::now();
+    REQUIRE(session.play().has_value());
+    scene::Scene& played = session.shown().scene();
+    played.run(ecs::Phase::Startup);
+    played.time().advance(1.0F / 60.0F, 1.0F / 60.0F);
+    played.run(ecs::Phase::PreUpdate);
+    played.run(ecs::Phase::FixedUpdate);
+    played.run(ecs::Phase::Update);
+    played.run(ecs::Phase::PostUpdate);
+    played.run(ecs::Phase::Last);
+    const auto seconds = std::chrono::duration<f64>(std::chrono::steady_clock::now() - start).count();
+    CHECK(session.shown().world().entityCount() >= 1000);
+    INFO(seconds);
+    CHECK(seconds < 1.0);
 }

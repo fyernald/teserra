@@ -18,6 +18,7 @@
 
 #include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace teserra::editor {
@@ -64,6 +65,17 @@ public:
     /// step() whose frame has run, and lets go of the copies stopped before this frame.
     void update();
 
+    /// The slowest and the fastest speed of setSpeed().
+    static constexpr f32 kMinSpeed = 0.1F;
+    /// The fastest speed of setSpeed().
+    static constexpr f32 kMaxSpeed = 4.0F;
+    /// How fast the game runs: its time scale (scene::Time::timeScale()), 1 for real time. Kept from one play
+    /// to the next; the document's scene and the editor's window always run in real time.
+    [[nodiscard]] f32 speed() const noexcept { return m_speed; }
+    /// Sets speed(), kept between kMinSpeed and kMaxSpeed; a game that plays changes speed from its next
+    /// frame.
+    void setSpeed(f32 speed) noexcept;
+
     /// Whether the scene is stopped, playing or paused.
     [[nodiscard]] PlayState state() const noexcept { return m_state; }
     /// Whether the systems of the copy run in the next frame: it plays, or a step is to be made. For
@@ -88,9 +100,18 @@ private:
     std::unique_ptr<Copy> m_copy;
     std::vector<std::unique_ptr<Copy>> m_stopped;
     PlayState m_state = PlayState::Stopped;
+    f32 m_speed = 1.0F;
     bool m_stepping = false;
     // The frame of the copy in which step() was called: the step has run once the copy is past it.
     u64 m_stepFrame = 0;
 };
+
+/// The speed after `speed` in the toolbar's steps (0.1, 0.25, 0.5, 1, 2, 3 and 4 times): the next faster one,
+/// or kMaxSpeed.
+[[nodiscard]] f32 fasterSpeed(f32 speed) noexcept;
+/// The next slower speed of those steps, or kMinSpeed.
+[[nodiscard]] f32 slowerSpeed(f32 speed) noexcept;
+/// "0.5x": how the toolbar shows `speed`.
+[[nodiscard]] std::string speedText(f32 speed);
 
 } // namespace teserra::editor

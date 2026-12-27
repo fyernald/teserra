@@ -70,6 +70,10 @@ struct Snapping {
 /// the outliner's top entities and then their children.
 [[nodiscard]] std::vector<ecs::Entity> entitiesInBox(Document& document, Vec2 a, Vec2 b);
 
+/// The world box that holds the bounds of the selected entities (entityBounds()), or of every entity with a
+/// stable id and a Transform when nothing is selected; nullopt when there are none.
+[[nodiscard]] std::optional<Aabb> framedBounds(Document& document, f32 markerSize);
+
 /// The middle of the selected entities' positions; the origin when nothing is selected.
 [[nodiscard]] Vec2 selectionCenter(Document& document);
 

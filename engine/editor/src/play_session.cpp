@@ -1,5 +1,9 @@
 #include <teserra/editor/play_session.hpp>
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <format>
 #include <string>
 #include <utility>
 
@@ -49,9 +53,17 @@ Result<void> PlaySession::play() {
         return Unexpected(opened.error());
     }
     copy->document.select(m_document.selection());
+    copy->scene.time().setTimeScale(m_speed);
     m_copy = std::move(copy);
     m_state = PlayState::Playing;
     return {};
+}
+
+void PlaySession::setSpeed(f32 speed) noexcept {
+    m_speed = std::clamp(speed, kMinSpeed, kMaxSpeed);
+    if (m_copy) {
+        m_copy->scene.time().setTimeScale(m_speed);
+    }
 }
 
 void PlaySession::pause() noexcept {
@@ -90,6 +102,26 @@ void PlaySession::update() {
 
 Document& PlaySession::shown() noexcept {
     return m_copy ? m_copy->document : m_document;
+}
+
+namespace {
+
+constexpr std::array kSpeeds{PlaySession::kMinSpeed, 0.25F, 0.5F, 1.0F, 2.0F, 3.0F, PlaySession::kMaxSpeed};
+
+} // namespace
+
+f32 fasterSpeed(f32 speed) noexcept {
+    const auto next = std::ranges::upper_bound(kSpeeds, speed + 0.001F);
+    return next != kSpeeds.end() ? *next : PlaySession::kMaxSpeed;
+}
+
+f32 slowerSpeed(f32 speed) noexcept {
+    const auto next = std::ranges::lower_bound(kSpeeds, speed - 0.001F);
+    return next != kSpeeds.begin() ? *(next - 1) : PlaySession::kMinSpeed;
+}
+
+std::string speedText(f32 speed) {
+    return std::format("{:g}x", static_cast<f64>(std::round(speed * 100.0F) / 100.0F));
 }
 
 } // namespace teserra::editor
