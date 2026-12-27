@@ -445,6 +445,35 @@ void UiTheme::loadAssets(const std::function<assets::Asset<renderer::Texture>(st
 
 // ---- the loader ------------------------------------------------------------------------------------------
 
+Result<assets::PreparedAsset> UiThemeLoader::prepare(const assets::AssetPrepareContext& context,
+                                                     std::span<const std::byte> bytes) const {
+    const Result<assets::JsonDocument> document = assets::JsonDocument::parse(bytes);
+    if (!document) {
+        return assets::PreparedAsset{}; // load() reports what is wrong with a file
+    }
+    const JsonValue root = document->root();
+    const auto font = [&](const JsonValue& path) {
+        if (const std::string_view text = path.asString().value_or(""); !text.empty()) {
+            context.dependsOn<renderer::Font>(text);
+        }
+    };
+    if (const std::string_view base = root["extends"].asString().value_or(""); !base.empty()) {
+        context.dependsOn<UiTheme>(base);
+    }
+    font(root["font"]);
+    for (const JsonValue& layer : {root, root["highContrast"]}) {
+        layer["styles"].forEachMember([&](std::string_view /*name*/, const JsonValue& style) {
+            const std::string_view sprite = style["sprite"]["path"].asString().value_or("");
+            if (!sprite.empty()) {
+                context.dependsOn<renderer::Texture>(sprite);
+            }
+            font(style["font"]);
+            return true;
+        });
+    }
+    return assets::PreparedAsset{};
+}
+
 Result<UiTheme> UiThemeLoader::load(assets::AssetLoadContext& context, std::span<const std::byte> bytes) {
     const std::string_view text(reinterpret_cast<const char*>(bytes.data()), // NOLINT
                                 bytes.size());

@@ -213,6 +213,40 @@ TEST_CASE("Materials: materials and instances load from JSON files", "[renderer]
     CHECK(floatAt(instanceBuffer(*fixture.device, instance), 24) == 3.0F);
 }
 
+TEST_CASE("Materials: an instance in the background brings its material, shaders and texture with it",
+          "[renderer][material][assets][async]") {
+    Fixture fixture;
+    const assets::Asset<MaterialInstance> red =
+        fixture.registry.loadAsync<MaterialInstance>("assets://red.tmatinst");
+    fixture.registry.waitForLoads();
+    REQUIRE(red.isLoaded());
+    CHECK(floatAt(red.get().block(), 4) == 0.0F);
+    CHECK(red.get().material().defaultTextures().size() == 1);
+    // The instance, the material, two shaders and a texture, each of them a load in the background.
+    CHECK(fixture.registry.loadProgress().total == 5);
+    CHECK(fixture.registry.loadProgress().finished == 5);
+}
+
+TEST_CASE("Materials: a wrong file fails in the background as it does in load()",
+          "[renderer][material][assets][async]") {
+    Fixture fixture;
+    fixture.files.addTextFile("/game/assets/bad.tmat",
+                              R"({"vertex": 3, "fragment": "shaders/glow.frag.tshader", "textures": [1]})");
+    fixture.files.addTextFile("/game/assets/broken.tmat", "{");
+    const test::LogCapture logs;
+    const assets::Asset<Material> bad = fixture.registry.loadAsync<Material>("assets://bad.tmat");
+    const assets::Asset<Material> broken = fixture.registry.loadAsync<Material>("assets://broken.tmat");
+    fixture.registry.waitForLoads();
+    CHECK_FALSE(bad.isReady());
+    CHECK_FALSE(broken.isReady());
+    std::string messages;
+    for (const test::CapturedLog& record : logs.records()) {
+        messages += record.message;
+    }
+    CHECK(messages.find("'vertex' must be a path") != std::string::npos);
+    CHECK(messages.find("Cannot load 'assets://broken.tmat'") != std::string::npos);
+}
+
 TEST_CASE("Materials: JSON errors name the field", "[renderer][material][assets]") {
     Fixture fixture;
     // The logged failure of loading `json` as a material.
