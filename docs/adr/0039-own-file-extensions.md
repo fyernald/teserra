@@ -1,6 +1,6 @@
 # ADR-0039: Own file extensions for the engine's file formats
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-17
 - **Related:** #607 (asset pipeline), #129 (editor), [ADR-0017 shader pipeline](0017-shader-pipeline.md) (`.tshader`), [ADR-0025 JSON](0025-json-yyjson.md), [ADR-0031 fonts](0031-text-msdf-fonts.md) (`.tfont`), [ADR-0034 scene files](0034-scene-file-format.md), [ADR-0035 packs](0035-pack-files-and-mods.md) (`.tpak`), [assets.md](../architecture/assets.md#file-extensions)
 

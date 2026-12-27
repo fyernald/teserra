@@ -1,6 +1,6 @@
 # ADR-0036: Terrains from Tiled Wang sets, and tile shapes in the tile sweep
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-15
 - **Related:** #587 (tilemap authoring features), #588 (Tiled import), #712 (terrains), #729 (Wang sets), #750 (tile flips), #128 (2D physics), [ADR-0033 2D physics](0033-2d-physics-library.md), [ADR-0034 scene files](0034-scene-file-format.md), [renderer.md](../architecture/renderer.md), [ecs.md](../architecture/ecs.md#collision)
 
