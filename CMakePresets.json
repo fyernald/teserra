@@ -87,7 +87,7 @@
     {
       "name": "windows-msvc-bench",
       "displayName": "Windows MSVC Benchmarks",
-      "description": "Release with the micro-benchmarks (TESERRA_BUILD_BENCHMARKS), without tests or examples",
+      "description": "Release with the micro-benchmarks (TESERRA_BUILD_BENCHMARKS) and the frame-time baseline, without tests or other examples",
       "inherits": "windows-msvc-release",
       "cacheVariables": {
         "TESERRA_BUILD_BENCHMARKS": "ON",
