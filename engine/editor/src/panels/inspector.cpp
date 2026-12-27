@@ -534,11 +534,17 @@ void InspectorPanel::buildField(EditorContext& context, ecs::Entity parent, cons
     UiBuilder& ui = context.ui;
     scene::Scene& window = ui.scene();
     const EditorMetrics& metrics = ui.metrics();
-    const ecs::Entity row = ui.row(parent, {0.0F, metrics.rowHeight}, styles::kPanel, 0.0F, 4.0F,
-                                   Vec4{metrics.padding, 0.0F, 0.0F, 0.0F});
+    // Three numbers and their tags do not fit beside the label: they have a line of their own below it.
+    const usize parts = numberParts(field.type);
+    const bool ownLine = parts > 2;
+    const Vec4 indent{metrics.padding, 0.0F, 0.0F, 0.0F};
+    const ecs::Entity row =
+        ownLine ? ui.column(parent, {0.0F, 2.0F * metrics.rowHeight}, styles::kPanel, 0.0F, 0.0F, indent)
+                : ui.row(parent, {0.0F, metrics.rowHeight}, styles::kPanel, 0.0F, 4.0F, indent);
     const ecs::Entity label = ui.text(row, fieldLabel(field.name), styles::kTextMuted);
-    window.add<scene::UiLayoutItem>(label, scene::UiLayoutItem{.grow = metrics.labelWidth});
-    const ecs::Entity value = ui.row(row, Vec2{0.0F}, styles::kPanel, 1.0F - metrics.labelWidth, 2.0F);
+    window.add<scene::UiLayoutItem>(label, scene::UiLayoutItem{.grow = ownLine ? 1.0F : metrics.labelWidth});
+    const ecs::Entity value =
+        ui.row(row, Vec2{0.0F}, styles::kPanel, ownLine ? 1.0F : 1.0F - metrics.labelWidth, 2.0F);
     const auto add = [&](ecs::Entity entity, usize part) {
         m_widgets.push_back({.entity = entity, .component = component, .field = &field, .part = part});
     };
@@ -547,7 +553,7 @@ void InspectorPanel::buildField(EditorContext& context, ecs::Entity parent, cons
     // The axes of a vector or a rotation are tagged with their letter in their color.
     const bool axes = field.type == ecs::FieldType::Vec2 || field.type == ecs::FieldType::Vec3 ||
                       field.type == ecs::FieldType::Vec4 || field.type == ecs::FieldType::Quat;
-    if (const usize parts = numberParts(field.type); parts > 0) {
+    if (parts > 0) {
         for (usize part = 0; part < parts; ++part) {
             if (axes) {
                 static constexpr std::array<std::string_view, 4> kLetters{"X", "Y", "Z", "W"};
@@ -557,7 +563,12 @@ void InspectorPanel::buildField(EditorContext& context, ecs::Entity parent, cons
                                                    styles::kText, Vec2{0.0F}, true);
                 window.world().get<scene::UiRect>(letter) = scene::UiRect::filled();
             }
-            const ecs::Entity number = ui.numberField(value, 0.0F, whole ? 0U : 3U, whole ? 1.0F : 0.0F);
+            // A number longer than its field is cut at the field's edge, not drawn over the next one.
+            const ecs::Entity place = ui.space(value, Vec2{0.0F});
+            window.add<scene::UiLayoutItem>(place, scene::UiLayoutItem{.grow = 1.0F});
+            window.world().get<scene::UiRect>(place).clipChildren = true;
+            const ecs::Entity number = ui.numberField(place, 0.0F, whole ? 0U : 3U, whole ? 1.0F : 0.0F);
+            window.world().get<scene::UiRect>(number) = scene::UiRect::filled();
             if (whole) {
                 // A whole number is kept in what its type holds, as it is typed or dragged.
                 const auto [low, high] = wholeRange(field.type);

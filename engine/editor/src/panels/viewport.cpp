@@ -167,6 +167,7 @@ void ViewportPanel::buildBar(EditorContext& context, ecs::Entity root) {
     const f32 padding = metrics.padding;
     const ecs::Entity bar = ui.row(root, {0.0F, metrics.rowHeight + (2.0F * padding)}, styles::kToolbar, 0.0F,
                                    padding, Vec4{padding, padding, padding, padding});
+    window.world().get<scene::UiRect>(bar).clipChildren = true; // a narrow view cuts its bar
     const auto labeled = [&](std::string label, bool on) {
         const ecs::Entity check = ui.check(bar, on);
         static_cast<void>(ui.text(bar, std::move(label), styles::kText, {48.0F, 0.0F}));

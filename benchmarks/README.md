@@ -43,6 +43,8 @@ The micro-benchmarks above time one piece in a loop. The frame-time baseline (#5
 | `lights` | N flickering point lights over a dark ground of sprites |
 | `combined` | A busy game frame: N sprites and N particles, N/4 bodies, N/20 lights and N/50 widgets over a 128 x 128 map |
 
+The benchmark preset builds `teserra_perf_baseline` without the other examples (`TESERRA_BUILD_BENCHMARKS` builds `examples/perf_baseline` when `TESERRA_BUILD_EXAMPLES` is off):
+
 ```sh
 cmake --preset windows-msvc-bench && cmake --build --preset windows-msvc-bench
 python tools/scripts/run_perf_baseline.py --out perf-<machine>.md      # every scene, one Markdown report
