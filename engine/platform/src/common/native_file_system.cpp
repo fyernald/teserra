@@ -6,6 +6,7 @@
 
 #include "common/file_system_paths.hpp"
 
+#include <algorithm>
 #include <cerrno>
 #include <chrono>
 #include <cstdint>
@@ -294,6 +295,50 @@ Result<FileStamp> NativeFileSystem::stamp(std::string_view path) {
         .modified = std::chrono::duration_cast<std::chrono::nanoseconds>(modified.time_since_epoch()).count(),
         .size = static_cast<u64>(size),
     };
+}
+
+Result<std::vector<DirectoryEntry>> NativeFileSystem::listDirectory(std::string_view path) {
+    TESERRA_TRY_ASSIGN(const std::filesystem::path directory, toPath(path));
+    std::error_code error;
+    const std::filesystem::file_status status = std::filesystem::status(directory, error);
+    if (error) {
+        return fileError(error, "list", path);
+    }
+    if (!std::filesystem::exists(status)) {
+        return fileError(std::make_error_code(std::errc::no_such_file_or_directory), "list", path);
+    }
+    if (!std::filesystem::is_directory(status)) {
+        return fail(ErrorCode::InvalidArgument, Module::Platform, "Cannot list '{}': it is a file", path);
+    }
+    std::vector<DirectoryEntry> entries;
+    std::filesystem::directory_iterator each(directory, error);
+    if (error) {
+        return fileError(error, "list", path);
+    }
+    for (; each != std::filesystem::directory_iterator(); each.increment(error)) {
+        if (error) {
+            return fileError(error, "list", path);
+        }
+        std::error_code entryError;
+        DirectoryEntry entry{.name = toUtf8(each->path().filename()),
+                             .directory = each->is_directory(entryError)};
+        if (!entry.directory) {
+            const std::filesystem::file_time_type modified = each->last_write_time(entryError);
+            const std::uintmax_t size = each->file_size(entryError);
+            if (entryError) {
+                continue; // gone since it was listed, or a link to nothing
+            }
+            entry.stamp = FileStamp{
+                .modified =
+                    std::chrono::duration_cast<std::chrono::nanoseconds>(modified.time_since_epoch()).count(),
+                .size = static_cast<u64>(size)};
+        }
+        entries.push_back(std::move(entry));
+    }
+    std::ranges::sort(entries, [](const DirectoryEntry& a, const DirectoryEntry& b) {
+        return a.directory != b.directory ? a.directory : a.name < b.name;
+    });
+    return entries;
 }
 
 } // namespace teserra::platform

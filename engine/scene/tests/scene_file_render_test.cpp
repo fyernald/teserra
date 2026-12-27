@@ -1452,3 +1452,25 @@ TEST_CASE("A menu round trips with its bar, list, items and context menu pointin
     CHECK(references == 3);
     CHECK(write(loaded) == saved);
 }
+
+TEST_CASE(
+    "codecMemberJson and setCodecMember: a member of a codec as the file has it, read in as a file does",
+    "[scene][scene_file]") {
+    Registry registry;
+    const SceneSchema schema = SceneSchema::builtIn();
+    const SceneSchema::Entry* entry = schema.find("SpriteRenderer");
+    REQUIRE(entry != nullptr);
+    SpriteRenderer sprite{.texture = registry.texture};
+    CHECK(codecMemberJson(*entry, &sprite, "texture", &registry.assets) ==
+          std::optional<std::string>("\"game://hero\""));
+    SpriteRenderer plain;
+    CHECK_FALSE(codecMemberJson(*entry, &plain, "texture", &registry.assets).has_value()); // nothing written
+
+    REQUIRE(setCodecMember(*entry, &plain, "texture", "\"game://hero\"", &registry.assets).has_value());
+    CHECK(plain.texture.id() == registry.texture.id());
+    CHECK_FALSE(setCodecMember(*entry, &plain, "texture", "\"game://hero", &registry.assets).has_value());
+    CHECK_FALSE(setCodecMember(*entry, &plain, "nothing", "1", &registry.assets).has_value());
+    const SceneSchema::Entry* name = schema.find("Name");
+    REQUIRE(name != nullptr);
+    CHECK_FALSE(codecMemberJson(*name, &plain, "value", nullptr).has_value()); // no codec
+}

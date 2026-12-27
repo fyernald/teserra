@@ -11,6 +11,7 @@
 #include <teserra/ecs/entity.hpp>
 #include <teserra/ecs/events.hpp>
 #include <teserra/editor/panel.hpp>
+#include <teserra/scene/scene_file.hpp>
 
 #include <array>
 #include <cstddef>
@@ -69,6 +70,10 @@ public:
     /// field or a dropdown. Null when it is not shown.
     [[nodiscard]] ecs::Entity widget(std::string_view component, std::string_view field,
                                      usize part = 0) const;
+    /// The field of the asset member `member` of component `component` (a member that its codec holds, such
+    /// as a sprite's texture): the asset's path, where a tile of the assets is dropped to set it. Null when
+    /// it is not shown.
+    [[nodiscard]] ecs::Entity assetField(std::string_view component, std::string_view member) const;
     /// The header of component `component`, which a click folds and unfolds; null when it is not shown.
     [[nodiscard]] ecs::Entity header(std::string_view component) const;
     /// The column of the fields of component `component`, hidden while the component is folded; null when it
@@ -89,6 +94,14 @@ private:
         const ecs::FieldDescriptor* field = nullptr;
         usize part = 0;
     };
+    // A member that a codec holds as an asset, where a dragged asset is dropped.
+    struct AssetField {
+        ecs::Entity entity{};
+        ecs::Entity path{}; // the words of the path, in the field
+        std::string component;
+        std::string member;
+        std::string files; // the extensions it takes, "png tsheet"
+    };
     struct Section {
         std::string component;
         ecs::Entity header{};
@@ -101,6 +114,10 @@ private:
     void rebuild(EditorContext& context, ecs::Entity entity);
     void buildField(EditorContext& context, ecs::Entity parent, const std::string& component,
                     const ecs::FieldDescriptor& field);
+    void buildAssetField(EditorContext& context, ecs::Entity parent, const std::string& component,
+                         const scene::SceneMemberInfo& member);
+    // Sets the asset field under a tile of the assets that was dropped on it.
+    void dropAsset(EditorContext& context);
     void rebuildAddMenu(EditorContext& context, ecs::Entity entity);
     // Writes `value` to the field of `widget` on the shown entity, as an edit of the document.
     void edit(EditorContext& context, const Widget& widget, const FieldValue& value, bool merge);
@@ -120,6 +137,7 @@ private:
     ecs::Entity m_addList{};
     std::vector<std::pair<std::string, ecs::Entity>> m_addItems;
     std::vector<Widget> m_widgets;
+    std::vector<AssetField> m_assetFields;
     std::vector<Section> m_sections;
     // Each enumeration's field and the list it opens, which hangs under it.
     std::vector<std::pair<ecs::Entity, ecs::Entity>> m_popups;
@@ -135,6 +153,7 @@ private:
     ecs::EventCursor m_dropdownCursor;
     ecs::EventCursor m_clickCursor;
     ecs::EventCursor m_chosenCursor;
+    ecs::EventCursor m_dropCursor;
 };
 
 } // namespace teserra::editor

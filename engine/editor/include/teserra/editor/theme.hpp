@@ -236,6 +236,10 @@ enum class Icon : u8 {
     Slower,
     Faster,
     Focus,
+    Scene,
+    Animation,
+    File,
+    Up,
 };
 
 /// The glyph of `icon` in the icon font, as UTF-8; empty for Icon::None.

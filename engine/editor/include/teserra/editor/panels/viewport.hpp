@@ -115,6 +115,8 @@ private:
     void drawOverlay(EditorContext& context, ToolHandle hovered) const;
     // The outlines of colliders and of what cameras see, while they are on.
     void drawShapes(EditorContext& context) const;
+    // A picture or a prefab dragged from the assets and dropped on the view: placed where it was dropped.
+    void placeDropped(EditorContext& context);
 
     ViewCamera m_camera{};
     bool m_showGrid = true;
@@ -158,6 +160,7 @@ private:
     ToolHandle m_hovered = ToolHandle::None;
     ecs::EventCursor m_toggleCursor;
     ecs::EventCursor m_valueCursor;
+    ecs::EventCursor m_dropCursor;
 };
 
 class EditorWindow;

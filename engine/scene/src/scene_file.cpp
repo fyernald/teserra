@@ -684,6 +684,47 @@ std::string writeDocument(ecs::World& world, const SceneSchema& schema, const En
 
 } // namespace detail
 
+std::optional<std::string> codecMemberJson(const SceneSchema::Entry& entry, const void* component,
+                                           std::string_view member, const assets::AssetRegistry* assets) {
+    if (entry.writeExtra == nullptr || component == nullptr) {
+        return std::nullopt;
+    }
+    const std::unordered_map<ecs::Entity, u64> noIds;
+    assets::JsonWriter json;
+    json.beginObject(assets::JsonWriter::Layout::Inline);
+    entry.writeExtra(json, component, entry.defaults.get(), SceneWriteContext(noIds, assets));
+    json.endObject();
+    const Result<assets::JsonDocument> written = assets::JsonDocument::parse(json.text());
+    if (!written) {
+        return std::nullopt;
+    }
+    const assets::JsonValue value = written->root()[member];
+    if (!value.exists()) {
+        return std::nullopt;
+    }
+    return compactText(value);
+}
+
+Result<void> setCodecMember(const SceneSchema::Entry& entry, void* component, std::string_view member,
+                            std::string_view valueJson, assets::AssetRegistry* assets) {
+    if (entry.readExtra == nullptr || component == nullptr) {
+        return fail(ErrorCode::NotFound, Module::Scene, "{} has no member '{}' outside its fields",
+                    entry.name, member);
+    }
+    TESERRA_TRY_ASSIGN(const assets::JsonDocument document, assets::JsonDocument::parse(valueJson));
+    const std::unordered_map<u64, ecs::Entity> noEntities;
+    switch (entry.readExtra(member, document.root(), component, SceneReadContext(noEntities, assets))) {
+        case SceneMember::Read:
+            return {};
+        case SceneMember::Unknown:
+            return fail(ErrorCode::NotFound, Module::Scene, "{} has no member '{}'", entry.name, member);
+        case SceneMember::Bad:
+            break;
+    }
+    return fail(ErrorCode::InvalidData, Module::Scene, "{} cannot take {} as '{}'", entry.name, valueJson,
+                member);
+}
+
 Result<std::string> writeScene(ecs::World& world, const SceneSchema& schema,
                                const SceneWriteOptions& options) {
     const std::vector<ecs::Entity> saved = detail::savedEntities(world, schema);
