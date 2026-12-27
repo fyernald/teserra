@@ -34,10 +34,13 @@
 #include "deals.hpp"
 #include "gameplay.hpp"
 #include "hud.hpp"
+#include "pools.hpp"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <string_view>
+#include <vector>
 
 using namespace teserra::prelude;
 
@@ -154,6 +157,8 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
     // Frame times for --stress: the mean over 5 seconds.
     f64 stressSeconds = 0.0;
     u32 stressFrames = 0;
+    // The demo's frame times in play, for its report.
+    std::vector<f32> frameMs;
     // The buses follow the menus' settings.
     const auto applyVolumes = [](App& running, const lantern::GameState& state) {
         const f32 on = state.muted ? 0.0F : 1.0F;
@@ -165,6 +170,7 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
         level, {.update = [&](App& running, f32 dt) {
             const Input& input = running.input();
             World& world = level.world();
+            lantern::buildPools(world);
             lantern::GameState& state = world.resource<lantern::GameState>();
             lantern::MenuRequests requests = world.resource<lantern::MenuRequests>();
             world.resource<lantern::MenuRequests>() = {};
@@ -276,7 +282,10 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
             if (saving && progress.dirty) {
                 writeProgress(progress);
             }
-            if (stress > 0) {
+            if (autoplay && state.seconds > 0.0F) {
+                frameMs.push_back(dt * 1000.0F);
+            }
+            if (stress > 0 && state.phase != RoundPhase::Loading) {
                 stressSeconds += dt;
                 ++stressFrames;
                 if (stressSeconds >= 5.0) {
@@ -302,6 +311,21 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
         TESERRA_LOG_INFO(LogCategory::App,
                          "Lantern Rush demo: {} barrels burst, {} blessings, {} sheep meals",
                          state.barrelsBlown, state.blessings, state.sheepGifts);
+        const lantern::Pools& pools = level.world().resource<lantern::Pools>();
+        const usize strays = pools.ready() ? pools.strays(level.world()) : 0;
+        TESERRA_LOG_INFO(LogCategory::App, "Lantern Rush demo: {} pooled entities made or destroyed in play",
+                         strays);
+        TESERRA_ASSERT(strays == 0, "a pooled entity was made or destroyed while a round ran");
+        if (!frameMs.empty()) {
+            std::ranges::sort(frameMs);
+            const auto at = [&](f64 share) {
+                return frameMs[static_cast<usize>(share * static_cast<f64>(frameMs.size() - 1))];
+            };
+            TESERRA_LOG_INFO(LogCategory::App,
+                             "Lantern Rush demo: {} frames, median {:.2f} ms, 99th percentile {:.2f} ms, "
+                             "worst {:.2f} ms",
+                             frameMs.size(), at(0.5), at(0.99), frameMs.back());
+        }
     }
     log::flush();
     return exitCode;

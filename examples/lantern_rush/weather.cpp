@@ -170,8 +170,14 @@ void addNightLight(ecs::World& world, ecs::Entity entity, f32 radius, Color colo
 
 void addNightLight(ecs::Commands& commands, ecs::Entity entity, f32 radius, Color color, f32 intensity,
                    f32 fade) {
-    commands.add<scene::PointLight2D>(entity, lanternLight(radius, color));
-    commands.add<NightLight>(entity, NightLight{.intensity = intensity, .fade = fade});
+    // A pooled entity has the light of its last life.
+    commands.set<scene::PointLight2D>(entity, lanternLight(radius, color));
+    commands.set<NightLight>(entity, NightLight{.intensity = intensity, .fade = fade});
+}
+
+void removeNightLight(ecs::Commands& commands, ecs::Entity entity) {
+    commands.removeIfPresent<scene::PointLight2D>(entity);
+    commands.removeIfPresent<NightLight>(entity);
 }
 
 void addNightShade(ecs::Commands& commands, ecs::Entity owner, const Art& art, f32 size) {
