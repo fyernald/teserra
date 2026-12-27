@@ -83,12 +83,13 @@ TEST_CASE("PropertyClipDef: the fields of an entity a clip can animate, read and
     CHECK(std::ranges::find(targets, "Transform.position") != targets.end());
     CHECK(std::ranges::find(targets, "Name.value") == targets.end()); // text is not animated
 
-    const std::optional<ClipField> field = findClipField(schema, "Transform.position");
-    REQUIRE(field.has_value());
-    CHECK(field->width == 3);
-    CHECK(readClipField(world, schema, entity, *field) ==
+    const std::optional<ClipField> found = findClipField(schema, "Transform.position");
+    REQUIRE(found.has_value());
+    const ClipField field = found.value_or(ClipField{});
+    CHECK(field.width == 3);
+    CHECK(readClipField(world, schema, entity, field) ==
           std::optional(std::array<f32, 4>{1.0F, 2.0F, 3.0F, 0.0F}));
-    writeClipField(world, schema, entity, *field, {5.0F, 6.0F, 7.0F, 0.0F});
+    writeClipField(world, schema, entity, field, {5.0F, 6.0F, 7.0F, 0.0F});
     CHECK(world.get<Transform>(entity).position == Vec3{5.0F, 6.0F, 7.0F});
     CHECK_FALSE(findClipField(schema, "Name.value").has_value());
     CHECK_FALSE(findClipField(schema, "Missing.field").has_value());
