@@ -62,7 +62,9 @@ enum class SelectAfter : u8 {
 /// How Document::change() records an edit.
 struct ChangeOptions {
     /// Not 0: the gesture the edit belongs to. Edits with the same key while the gesture is open are one step
-    /// of the history (a drag), until closeGesture() or another kind of edit.
+    /// of the history (a drag), until closeGesture() or another kind of edit. An edit that joins the gesture
+    /// touches the same entities as its first and makes and destroys none (asserted): its text is not written
+    /// until the gesture ends, so a stroke on a large map costs only the edit (#1056).
     u64 mergeKey = 0;
     /// What the edit does with the selection.
     SelectAfter select = SelectAfter::Keep;
@@ -149,8 +151,8 @@ public:
     /// written; text equal to the file's is no edit.
     Result<void> changeFile(std::string label, std::string_view path, std::string text, u64 mergeKey = 0);
     /// Ends the gesture that edits with a merge key make, so the next one is a step of its own: the mouse was
-    /// let go.
-    void closeGesture() noexcept { m_history.closeGesture(); }
+    /// let go. The gesture's text is written now, and the step keeps only what changed.
+    void closeGesture();
 
     /// Whether there is an edit to undo.
     [[nodiscard]] bool canUndo() const noexcept { return m_history.nextUndo() != nullptr; }
@@ -166,11 +168,20 @@ public:
     /// Makes the newest undone edit again. False when there is nothing to redo.
     Result<bool> redo();
 
-    /// The history of the edits.
+    /// The history of the edits. The newest one's `after` can still be pending while its gesture is open
+    /// (Edit::afterPending), and kept edits hold only what differs (Edit::trimmed).
     [[nodiscard]] const History& history() const noexcept { return m_history; }
 
 private:
     void restoreSelection(std::span<const u64> ids);
+    // Writes the pending text of the newest edit and trims it, if it is an edit of entities not trimmed yet.
+    // The world must be as that edit left it.
+    Result<void> finishNewest();
+    // The text of the entities with `ids` as they are now.
+    Result<std::string> writeIds(std::span<const u64> ids);
+    // The whole text of one side of `edit` (`before`, else `after`), made from the entities of the other side
+    // as they are now: the world must be in the state of that other side.
+    Result<std::string> wholeText(const Edit& edit, bool before);
     // Writes `text` to the file `path` and loads its asset again.
     Result<void> writeFile(std::string_view path, std::string_view text);
 

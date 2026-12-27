@@ -40,6 +40,10 @@ const Edit* History::nextUndo() const noexcept {
     return m_done > 0 ? &m_edits[m_done - 1] : nullptr;
 }
 
+Edit* History::newest() noexcept {
+    return m_done > 0 ? &m_edits[m_done - 1] : nullptr;
+}
+
 const Edit* History::nextRedo() const noexcept {
     return m_done < m_edits.size() ? &m_edits[m_done] : nullptr;
 }
@@ -59,6 +63,14 @@ const Edit* History::redo() noexcept {
         return nullptr;
     }
     return &m_edits[m_done++];
+}
+
+usize History::keptCharacters() const noexcept {
+    usize characters = 0;
+    for (const Edit& edit : m_edits) {
+        characters += edit.label.size() + edit.before.size() + edit.after.size() + edit.file.size();
+    }
+    return characters;
 }
 
 void History::clear() noexcept {

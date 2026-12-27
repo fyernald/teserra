@@ -8,7 +8,10 @@
 #include <teserra/scene/scene_entities.hpp>
 
 #include <algorithm>
+#include <functional>
 #include <span>
+#include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -37,6 +40,27 @@ void destroyIds(ecs::World& world, std::span<const u64> ids) {
             scene::destroyTree(world, found->second); // nothing if a tree destroyed before took it
         }
     }
+}
+
+// Keeps of `edit`'s whole texts only the part that differs: the start and the end they share are left out
+// and counted.
+void trim(Edit& edit) {
+    const std::string_view before = edit.before;
+    const std::string_view after = edit.after;
+    const usize shortest = std::min(before.size(), after.size());
+    usize head = 0;
+    while (head < shortest && before[head] == after[head]) {
+        ++head;
+    }
+    usize tail = 0;
+    while (tail < shortest - head && before[before.size() - 1 - tail] == after[after.size() - 1 - tail]) {
+        ++tail;
+    }
+    edit.before = std::string(before.substr(head, before.size() - head - tail));
+    edit.after = std::string(after.substr(head, after.size() - head - tail));
+    edit.sharedHead = head;
+    edit.sharedTail = tail;
+    edit.trimmed = true;
 }
 
 } // namespace
@@ -134,6 +158,34 @@ Result<void> Document::change(std::string label, std::span<const ecs::Entity> to
     ecs::World& entities = world();
     const scene::SceneWriteOptions writeOptions{.newId = m_options.newId, .assets = m_options.assets};
 
+    // An edit that joins the open gesture of the same entities writes no text: the gesture's text from before
+    // is its first edit's, and the text from after is written when the gesture ends.
+    std::vector<u64> touchedIds;
+    for (const ecs::Entity entity : touched) {
+        touchedIds.push_back(idOf(entity));
+    }
+    if (Edit* open = m_history.mergeTarget(options.mergeKey); open != nullptr && open->file.empty() &&
+                                                              open->made.empty() && open->destroyed.empty() &&
+                                                              touchedIds == open->beforeIds) {
+        const std::unordered_map<u64, ecs::Entity> was = entitiesById(entities);
+        if (Result<void> edited = edit(entities); !edited) {
+            return edited;
+        }
+        const std::unordered_map<u64, ecs::Entity> now = entitiesById(entities);
+        TESERRA_ASSERT(
+            now.size() == was.size() &&
+                std::ranges::all_of(now, [&](const auto& entry) { return was.contains(entry.first); }),
+            "Edit '{}' joined a gesture and made or destroyed entities", label);
+        std::erase_if(m_selection, [&](u64 id) { return !now.contains(id); });
+        open->afterPending = true;
+        open->selectionAfter = m_selection;
+        ++m_revision;
+        return {};
+    }
+    if (Result<void> finished = finishNewest(); !finished) {
+        return finished;
+    }
+
     // Writing gives every saved entity an id first, so the entities the edit makes are those with new ids.
     Result<std::string> before = scene::writeEntities(entities, m_schema, touched, writeOptions);
     if (!before) {
@@ -143,11 +195,9 @@ Result<void> Document::change(std::string label, std::span<const ecs::Entity> to
     for (const auto& [id, entity] : entitiesById(entities)) {
         idsBefore.insert(id);
     }
-    std::vector<u64> touchedIds;
+    touchedIds.clear();
     for (const ecs::Entity entity : touched) {
-        if (const u64 id = idOf(entity); id != 0) {
-            touchedIds.push_back(id);
-        }
+        touchedIds.push_back(idOf(entity)); // each has an id now
     }
     std::vector<u64> selectionBefore = m_selection;
 
@@ -210,20 +260,20 @@ Result<void> Document::change(std::string label, std::span<const ecs::Entity> to
         std::erase_if(m_selection, [&](u64 id) { return !idsAfter.contains(id); });
     }
 
-    if (Edit* open = m_history.mergeTarget(options.mergeKey); open != nullptr && open->file.empty() &&
-                                                              open->made.empty() && open->destroyed.empty() &&
-                                                              step.made.empty() && step.destroyed.empty()) {
-        open->after = std::move(*after);
-        open->selectionAfter = m_selection;
-        ++m_revision;
-        return {};
-    }
     step.label = std::move(label);
     step.before = std::move(*before);
     step.after = std::move(*after);
+    step.beforeIds = std::move(touchedIds);
+    for (const ecs::Entity entity : written) {
+        step.afterIds.push_back(idOf(entity));
+    }
     step.selectionBefore = std::move(selectionBefore);
     step.selectionAfter = m_selection;
     step.mergeKey = options.mergeKey;
+    // A step of a gesture keeps its whole texts while the gesture is open; the others are trimmed at once.
+    if (options.mergeKey == 0) {
+        trim(step);
+    }
     m_history.push(std::move(step));
     ++m_revision;
     return {};
@@ -266,6 +316,7 @@ Result<void> Document::changeFile(std::string label, std::string_view path, std:
     if (before == text) {
         return {};
     }
+    TESERRA_TRY(finishNewest());
     TESERRA_TRY(writeFile(path, text));
     if (Edit* open = m_history.mergeTarget(mergeKey); open != nullptr && open->file == path) {
         open->after = std::move(text);
@@ -286,10 +337,17 @@ Result<void> Document::changeFile(std::string label, std::string_view path, std:
 }
 
 Result<bool> Document::undo() {
-    const Edit* edit = m_history.undo();
-    if (edit == nullptr) {
+    TESERRA_TRY(finishNewest());
+    const Edit* next = m_history.nextUndo();
+    if (next == nullptr) {
         return false;
     }
+    // The text from before is made from the entities as the edit left them, before anything changes.
+    std::string before;
+    if (next->file.empty()) {
+        TESERRA_TRY_ASSIGN(before, wholeText(*next, true));
+    }
+    const Edit* edit = m_history.undo();
     ++m_revision;
     if (!edit->file.empty()) {
         TESERRA_TRY(writeFile(edit->file, edit->before));
@@ -297,8 +355,8 @@ Result<bool> Document::undo() {
         return true;
     }
     destroyIds(world(), edit->made);
-    const Result<scene::SceneLoad> read = scene::updateEntities(
-        world(), m_schema, edit->before, scene::SceneReadOptions{.assets = m_options.assets});
+    const Result<scene::SceneLoad> read =
+        scene::updateEntities(world(), m_schema, before, scene::SceneReadOptions{.assets = m_options.assets});
     if (!read) {
         return Unexpected(read.error());
     }
@@ -307,10 +365,15 @@ Result<bool> Document::undo() {
 }
 
 Result<bool> Document::redo() {
-    const Edit* edit = m_history.redo();
-    if (edit == nullptr) {
+    const Edit* next = m_history.nextRedo();
+    if (next == nullptr) {
         return false;
     }
+    std::string after;
+    if (next->file.empty()) {
+        TESERRA_TRY_ASSIGN(after, wholeText(*next, false));
+    }
+    const Edit* edit = m_history.redo();
     ++m_revision;
     if (!edit->file.empty()) {
         TESERRA_TRY(writeFile(edit->file, edit->after));
@@ -318,13 +381,73 @@ Result<bool> Document::redo() {
         return true;
     }
     destroyIds(world(), edit->destroyed);
-    const Result<scene::SceneLoad> read = scene::updateEntities(
-        world(), m_schema, edit->after, scene::SceneReadOptions{.assets = m_options.assets});
+    const Result<scene::SceneLoad> read =
+        scene::updateEntities(world(), m_schema, after, scene::SceneReadOptions{.assets = m_options.assets});
     if (!read) {
         return Unexpected(read.error());
     }
     restoreSelection(edit->selectionAfter);
     return true;
+}
+
+void Document::closeGesture() {
+    // A text that cannot be written now is written when the edit is undone, so the gesture still ends.
+    static_cast<void>(finishNewest());
+    m_history.closeGesture();
+}
+
+Result<std::string> Document::writeIds(std::span<const u64> ids) {
+    const std::unordered_map<u64, ecs::Entity> entities = entitiesById(world());
+    std::vector<ecs::Entity> written;
+    written.reserve(ids.size());
+    for (const u64 id : ids) {
+        const auto found = entities.find(id);
+        if (found == entities.end()) {
+            return fail(ErrorCode::InvalidData, Module::Editor,
+                        "The history names entity {:x}, which the scene no longer has", id);
+        }
+        written.push_back(found->second);
+    }
+    return scene::writeEntities(
+        world(), m_schema, written,
+        scene::SceneWriteOptions{.newId = m_options.newId, .assets = m_options.assets});
+}
+
+Result<void> Document::finishNewest() {
+    Edit* edit = m_history.newest();
+    if (edit == nullptr || edit->trimmed || !edit->file.empty()) {
+        return {};
+    }
+    if (edit->afterPending) {
+        TESERRA_TRY_ASSIGN(edit->after, writeIds(edit->afterIds));
+        edit->afterPending = false;
+    }
+    trim(*edit);
+    return {};
+}
+
+Result<std::string> Document::wholeText(const Edit& edit, bool before) {
+    if (!edit.trimmed) {
+        return before ? edit.before : edit.after;
+    }
+    // The other side as the entities are now, which shares the start and the end with this one. Its middle
+    // must be as the edit left it, so the shared parts are where they were; what changed outside it (a value
+    // a system set) stays as it is now.
+    TESERRA_TRY_ASSIGN(const std::string other, writeIds(before ? edit.afterIds : edit.beforeIds));
+    const std::string_view otherMiddle = before ? edit.after : edit.before;
+    if (other.size() != edit.sharedHead + otherMiddle.size() + edit.sharedTail ||
+        std::string_view(other).substr(edit.sharedHead, otherMiddle.size()) != otherMiddle) {
+        return fail(ErrorCode::InvalidData, Module::Editor,
+                    "The entities of '{}' changed outside the history, so it cannot be taken back",
+                    edit.label);
+    }
+    std::string whole;
+    const std::string_view middle = before ? edit.before : edit.after;
+    whole.reserve(edit.sharedHead + middle.size() + edit.sharedTail);
+    whole.append(other, 0, edit.sharedHead);
+    whole.append(middle);
+    whole.append(other, other.size() - edit.sharedTail, edit.sharedTail);
+    return whole;
 }
 
 void Document::restoreSelection(std::span<const u64> ids) {

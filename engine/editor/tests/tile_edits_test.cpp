@@ -316,3 +316,70 @@ TEST_CASE("Tile edits: no map or no layer is an error that leaves no step", "[ed
     CHECK_FALSE(addTileLayer(level.document, ecs::Entity{}, "none").has_value());
     CHECK_FALSE(level.document.modified());
 }
+
+TEST_CASE(
+    "Tile edits: strokes on a large map keep only what they changed, and write it when they end (#1056)",
+    "[editor][tiles][history]") {
+    MapDocument level;
+    const TileRect area{.min = {0, 0}, .max = {255, 255}}; // 256 x 256, every cell a tile
+    REQUIRE(paintTileRect(level.document, level.target, area, TileBrush{.tile = 1}).has_value());
+    const std::string full = level.file();
+    const usize kept = level.document.history().keptCharacters();
+
+    // 32 strokes of a few moves each: while one is open, its text is not written at every move.
+    constexpr i32 kStrokes = 32;
+    for (i32 stroke = 0; stroke < kStrokes; ++stroke) {
+        const u64 gesture = 100 + static_cast<u64>(stroke);
+        const IVec2 start{(stroke * 7) % 240, (stroke * 13) % 240};
+        for (i32 move = 0; move < 4; ++move) {
+            const TileBrush brush{.tile = static_cast<TileId>(2 + stroke)};
+            REQUIRE(paintTiles(level.document, level.target, start + IVec2{move, 0},
+                               start + IVec2{move + 1, 0}, brush, gesture)
+                        .has_value());
+            const Edit* open = level.document.history().nextUndo();
+            REQUIRE(open != nullptr);
+            CHECK(open->afterPending == (move > 0));
+            CHECK_FALSE(open->trimmed);
+        }
+        level.document.closeGesture();
+        const Edit* closed = level.document.history().nextUndo();
+        REQUIRE(closed != nullptr);
+        CHECK(closed->trimmed);
+        CHECK_FALSE(closed->afterPending);
+    }
+    const std::string painted = level.file();
+    CHECK(level.document.history().size() == 3 + kStrokes); // the map, its layer, the fill, the strokes
+    // Each stroke keeps a few lines of tiles at most, not the map twice.
+    CHECK(level.document.history().keptCharacters() - kept < static_cast<usize>(kStrokes) * full.size() / 20);
+
+    for (i32 stroke = 0; stroke < kStrokes; ++stroke) {
+        REQUIRE(undo(level.document));
+    }
+    CHECK(level.file() == full);
+    for (i32 stroke = 0; stroke < kStrokes; ++stroke) {
+        REQUIRE(redo(level.document));
+    }
+    CHECK(level.file() == painted);
+}
+
+TEST_CASE("Document: an open gesture's text is written before an undo, and a step of another kind",
+          "[editor][document][history]") {
+    MapDocument level;
+    REQUIRE(paintTiles(level.document, level.target, {0, 0}, {3, 0}, TileBrush{.tile = 4}, 9).has_value());
+    REQUIRE(paintTiles(level.document, level.target, {3, 0}, {3, 3}, TileBrush{.tile = 4}, 9).has_value());
+    const std::string stroke = level.file();
+    // No closeGesture(): the undo writes the gesture's text first, and takes back the whole stroke.
+    REQUIRE(undo(level.document));
+    CHECK(level.ground().tile({3, 3}) == kNoTile);
+    CHECK(level.ground().tile({0, 0}) == kNoTile);
+    REQUIRE(redo(level.document));
+    CHECK(level.file() == stroke);
+
+    // A stroke still open when an edit of another kind comes is one step, and so is that edit.
+    REQUIRE(paintTiles(level.document, level.target, {5, 5}, {6, 5}, TileBrush{.tile = 7}, 10).has_value());
+    REQUIRE(paintTiles(level.document, level.target, {6, 5}, {7, 5}, TileBrush{.tile = 7}, 10).has_value());
+    REQUIRE(addTileLayer(level.document, level.map, "above").has_value());
+    REQUIRE(undo(level.document));
+    REQUIRE(undo(level.document));
+    CHECK(level.file() == stroke);
+}
