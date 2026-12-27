@@ -14,6 +14,7 @@ teserra_add_module(editor LAYER 8
         include/teserra/editor/layout_file.hpp
         include/teserra/editor/panel.hpp
         include/teserra/editor/panels/assets.hpp
+        include/teserra/editor/panels/camera.hpp
         include/teserra/editor/panels/console.hpp
         include/teserra/editor/panels/game.hpp
         include/teserra/editor/panels/inspector.hpp
@@ -24,6 +25,7 @@ teserra_add_module(editor LAYER 8
         include/teserra/editor/panels/viewport.hpp
         include/teserra/editor/play_session.hpp
         include/teserra/editor/project_export.hpp
+        include/teserra/editor/project_settings.hpp
         include/teserra/editor/scene_files.hpp
         include/teserra/editor/theme.hpp
         include/teserra/editor/tile_edits.hpp
@@ -43,6 +45,7 @@ teserra_add_module(editor LAYER 8
         src/history.cpp
         src/layout_file.cpp
         src/panels/assets.cpp
+        src/panels/camera.cpp
         src/panels/console.cpp
         src/panels/game.cpp
         src/panels/inspector.cpp
@@ -55,6 +58,7 @@ teserra_add_module(editor LAYER 8
         src/panels/viewport.cpp
         src/play_session.cpp
         src/project_export.cpp
+        src/project_settings.cpp
         src/scene_files.cpp
         src/theme.cpp
         src/tile_edits.cpp

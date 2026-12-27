@@ -93,6 +93,15 @@ scene::ToolView ViewCamera::toolView() const {
     };
 }
 
+ViewCamera ViewCamera::onWholePixels(Vec2 viewSize) const noexcept {
+    ViewCamera snapped = *this;
+    if (viewSize.y > 0.0F) {
+        const f32 pixel = height / viewSize.y; // world units of one pixel of the view
+        snapped.center = Vec2{std::round(center.x / pixel) * pixel, std::round(center.y / pixel) * pixel};
+    }
+    return snapped;
+}
+
 f32 gridStep(f32 height, f32 pixels, f32 minPixels) noexcept {
     if (height <= 0.0F || pixels <= 0.0F) {
         return 1.0F;
@@ -168,6 +177,9 @@ void ViewportPanel::build(EditorContext& context, ecs::Entity root) {
     m_toggleCursor = world.resource<ecs::Events<scene::UiToggled>>().latest();
     m_valueCursor = world.resource<ecs::Events<scene::UiValueChanged>>().latest();
     m_dropCursor = world.resource<ecs::Events<scene::UiDropped>>().latest();
+    if (!world.hasResource<ViewSettings>()) {
+        world.insertResource<ViewSettings>(ViewSettings{});
+    }
 }
 
 void ViewportPanel::buildBar(EditorContext& context, ecs::Entity root) {
@@ -382,7 +394,7 @@ void ViewportPanel::drawShapes(EditorContext& context) const {
 }
 
 scene::ToolView ViewportPanel::litView() const {
-    scene::ToolView view = m_camera.toolView();
+    scene::ToolView view = (m_wholePixels ? m_camera.onWholePixels(m_viewRect.size) : m_camera).toolView();
     view.lit = m_lit;
     return view;
 }
@@ -445,8 +457,10 @@ void ViewportPanel::handleMouse(EditorContext& context) {
     const Vec2 world = m_camera.toWorld(mouse, size);
     // The view has the mouse when it is the topmost rect under it: an open menu or list above takes it.
     const bool hovered = window.resource<scene::UiPointer>().hovered == m_view;
+    const ViewSettings& settings = window.resource<ViewSettings>();
+    m_wholePixels = settings.wholePixels;
     if (hovered && input.scrollDelta().y != 0.0F) {
-        m_camera.zoom(input.scrollDelta().y, mouse, size);
+        m_camera.zoom(input.scrollDelta().y * settings.zoomSpeed, mouse, size);
     }
     const bool panButton =
         input.isDown(platform::MouseButton::Middle) || input.isDown(platform::MouseButton::Right);
@@ -455,7 +469,7 @@ void ViewportPanel::handleMouse(EditorContext& context) {
         m_panning = true;
     }
     if (m_panning && panButton) {
-        m_camera.pan(moved, size);
+        m_camera.pan(moved * settings.panSpeed, size);
     } else {
         m_panning = false;
     }

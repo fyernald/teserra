@@ -87,17 +87,6 @@ bool hidden(std::string_view component) noexcept {
     return component == "Name" || component == "StableId" || component == "Parent";
 }
 
-// The components of `entity` the inspector shows, in the schema's order.
-std::vector<std::string> shownComponents(Document& document, ecs::Entity entity) {
-    std::vector<std::string> names;
-    for (const scene::SceneSchema::Entry& entry : document.schema().entries()) {
-        if (!hidden(entry.name) && entry.has(document.world(), entity)) {
-            names.emplace_back(entry.name);
-        }
-    }
-    return names;
-}
-
 // The bounds of a field of whole numbers of `type`.
 template <typename T>
 T clampedWhole(f64 number) noexcept {
@@ -368,7 +357,7 @@ void InspectorPanel::build(EditorContext& context, ecs::Entity root) {
     UiBuilder& ui = context.ui;
     m_root = ui.scrolling(root, styles::kPanel);
     ui.scene().world().get<scene::UiContainer>(m_root).spacing = 4.0F;
-    m_message = ui.text(m_root, "Nothing is selected.", styles::kTextMuted, {0.0F, ui.metrics().rowHeight});
+    m_message = ui.text(m_root, m_options.nothing, styles::kTextMuted, {0.0F, ui.metrics().rowHeight});
     ecs::World& world = ui.scene().world();
     m_valueCursor = world.resource<ecs::Events<scene::UiValueChanged>>().latest();
     m_toggleCursor = world.resource<ecs::Events<scene::UiToggled>>().latest();
@@ -377,6 +366,26 @@ void InspectorPanel::build(EditorContext& context, ecs::Entity root) {
     m_clickCursor = world.resource<ecs::Events<scene::UiClicked>>().latest();
     m_chosenCursor = world.resource<ecs::Events<scene::UiMenuChosen>>().latest();
     m_dropCursor = world.resource<ecs::Events<scene::UiDropped>>().latest();
+}
+
+std::vector<ecs::Entity> InspectorPanel::shownEntities(Document& document) const {
+    return m_options.entities ? m_options.entities(document) : document.selectedEntities();
+}
+
+bool InspectorPanel::shows(std::string_view component) const noexcept {
+    return !hidden(component) &&
+           (m_options.components.empty() ||
+            std::ranges::find(m_options.components, component) != m_options.components.end());
+}
+
+std::vector<std::string> InspectorPanel::componentsOf(Document& document, ecs::Entity entity) const {
+    std::vector<std::string> names;
+    for (const scene::SceneSchema::Entry& entry : document.schema().entries()) {
+        if (shows(entry.name) && entry.has(document.world(), entity)) {
+            names.emplace_back(entry.name);
+        }
+    }
+    return names;
 }
 
 const InspectorPanel::Widget* InspectorPanel::find(ecs::Entity entity) const noexcept {
@@ -450,14 +459,14 @@ void InspectorPanel::rebuild(EditorContext& context, ecs::Entity entity) {
     m_assetFields.clear();
     m_sections.clear();
     Document& document = context.document;
-    const std::vector<ecs::Entity> selected = document.selectedEntities();
+    const std::vector<ecs::Entity> selected = shownEntities(document);
     m_shownSelection = selected.size();
     m_shownId = selected.size() == 1 ? document.idOf(selected.front()) : 0;
     m_shownComponents =
-        selected.size() == 1 ? shownComponents(document, selected.front()) : std::vector<std::string>{};
+        selected.size() == 1 ? componentsOf(document, selected.front()) : std::vector<std::string>{};
     scene::UiRect& message = world.get<scene::UiRect>(m_message);
     message.visible = selected.size() != 1;
-    ui.setText(m_message, selected.empty() ? std::string("Nothing is selected.")
+    ui.setText(m_message, selected.empty() ? m_options.nothing
                                            : std::format("{} entities are selected.", selected.size()));
     if (selected.size() != 1) {
         return;
@@ -465,8 +474,10 @@ void InspectorPanel::rebuild(EditorContext& context, ecs::Entity entity) {
 
     m_body = ui.column(m_root, Vec2{0.0F}, styles::kPanel, 0.0F, 4.0F);
     world.get<scene::UiContainer>(m_body).fitHeight = true;
-    const scene::Name* name = document.world().tryGet<scene::Name>(entity);
-    m_name = ui.textField(m_body, name != nullptr ? name->value : std::string(), "Name");
+    if (m_options.showName) {
+        const scene::Name* name = document.world().tryGet<scene::Name>(entity);
+        m_name = ui.textField(m_body, name != nullptr ? name->value : std::string(), "Name");
+    }
     rebuildAddMenu(context, entity);
 
     for (const std::string& component : m_shownComponents) {
@@ -519,7 +530,7 @@ void InspectorPanel::rebuildAddMenu(EditorContext& context, ecs::Entity entity) 
     window.add<scene::UiMenu>(m_addTitle);
     std::vector<std::string> offered;
     for (const scene::SceneSchema::Entry& entry : document.schema().entries()) {
-        if (!hidden(entry.name) && !entry.has(document.world(), entity)) {
+        if (shows(entry.name) && !entry.has(document.world(), entity)) {
             offered.emplace_back(entry.name);
         }
     }
@@ -751,7 +762,7 @@ void InspectorPanel::refresh(EditorContext& context) {
         return;
     }
     const ecs::Entity focused = world.resource<scene::UiFocus>().focused;
-    if (m_name != focused) {
+    if (!m_name.isNull() && m_name != focused) {
         const scene::Name* name = document.world().tryGet<scene::Name>(entity);
         const std::string_view shown = name != nullptr ? std::string_view(name->value) : std::string_view();
         if (scene::UiTextInput& input = world.get<scene::UiTextInput>(m_name); input.text != shown) {
@@ -826,10 +837,10 @@ void InspectorPanel::refresh(EditorContext& context) {
 void InspectorPanel::update(EditorContext& context) {
     Document& document = context.document;
     ecs::World& world = context.ui.scene().world();
-    const std::vector<ecs::Entity> selected = document.selectedEntities();
+    const std::vector<ecs::Entity> selected = shownEntities(document);
     const u64 id = selected.size() == 1 ? document.idOf(selected.front()) : 0;
     const bool same = selected.size() == m_shownSelection && id == m_shownId &&
-                      (id == 0 || shownComponents(document, selected.front()) == m_shownComponents);
+                      (id == 0 || componentsOf(document, selected.front()) == m_shownComponents);
     if (same && id != 0) {
         dropAsset(context);
         // What the user did with the rows of the shown entity.
@@ -878,7 +889,7 @@ void InspectorPanel::update(EditorContext& context) {
             if (input == nullptr) {
                 return;
             }
-            if (field == m_name) {
+            if (!m_name.isNull() && field == m_name) {
                 const scene::Name* name = document.world().tryGet<scene::Name>(selected.front());
                 if (name == nullptr || name->value != input->text) {
                     static_cast<void>(rename(document, selected.front(), input->text));
@@ -954,9 +965,9 @@ void InspectorPanel::update(EditorContext& context) {
         m_dragging = false;
     }
 
-    const std::vector<ecs::Entity> now = document.selectedEntities();
+    const std::vector<ecs::Entity> now = shownEntities(document);
     const u64 nowId = now.size() == 1 ? document.idOf(now.front()) : 0;
-    const bool sameComponents = nowId != 0 && shownComponents(document, now.front()) == m_shownComponents;
+    const bool sameComponents = nowId != 0 && componentsOf(document, now.front()) == m_shownComponents;
     if (nowId != m_shownId && m_shownId != 0 && sameComponents) {
         // Another entity with the same components: the rows stay and show its values.
         showEntity(context, nowId);

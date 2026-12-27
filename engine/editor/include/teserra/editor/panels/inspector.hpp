@@ -15,6 +15,7 @@
 
 #include <array>
 #include <cstddef>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -56,11 +57,35 @@ void setEnumValue(const ecs::FieldDescriptor& field, FieldValue& value, i64 numb
 /// 2D".
 [[nodiscard]] std::string componentLabel(std::string_view component);
 
+/// What an inspector shows: the selection's components, as the Inspector tab does, or those of another
+/// entity, as the Camera tab shows the scene's camera.
+struct InspectorOptions {
+    /// The title of its tab.
+    std::string title = "Inspector";
+    /// Where the default layout docks it.
+    DockArea area = DockArea::Right;
+    /// The entities it shows, of the document: one is edited, several are counted. Empty shows the selection.
+    std::function<std::vector<ecs::Entity>(Document&)> entities{};
+    /// The components it shows and offers to add, by name; empty is every component of the schema but the
+    /// name, the parent and the stable id.
+    std::vector<std::string> components{};
+    /// Whether the entity's name is shown and edited above its components.
+    bool showName = true;
+    /// What it says when there is no entity to show.
+    std::string nothing = "Nothing is selected.";
+};
+
 /// The inspector panel.
 class InspectorPanel final : public Panel {
 public:
-    [[nodiscard]] std::string_view title() const noexcept override { return "Inspector"; }
-    [[nodiscard]] DockArea area() const noexcept override { return DockArea::Right; }
+    /// The Inspector tab: the selected entity.
+    InspectorPanel() = default;
+    /// An inspector of what `options` say.
+    explicit InspectorPanel(InspectorOptions options)
+        : m_options(std::move(options)) {}
+
+    [[nodiscard]] std::string_view title() const noexcept override { return m_options.title; }
+    [[nodiscard]] DockArea area() const noexcept override { return m_options.area; }
     void build(EditorContext& context, ecs::Entity root) override;
     void update(EditorContext& context) override;
 
@@ -126,9 +151,16 @@ private:
     // Shows the entity `id`, whose components are those shown, in the rows there are.
     void showEntity(EditorContext& context, u64 id);
     [[nodiscard]] const Widget* find(ecs::Entity entity) const noexcept;
+    // The entities to show this frame: InspectorOptions::entities, else the selection.
+    [[nodiscard]] std::vector<ecs::Entity> shownEntities(Document& document) const;
+    // Whether `component` is shown and offered by this inspector.
+    [[nodiscard]] bool shows(std::string_view component) const noexcept;
+    // The components of `entity` this inspector shows, in the schema's order.
+    [[nodiscard]] std::vector<std::string> componentsOf(Document& document, ecs::Entity entity) const;
     // Folds or unfolds `section`, which stays so for the next entity shown.
     void fold(EditorContext& context, const Section& section, bool folded);
 
+    InspectorOptions m_options{};
     ecs::Entity m_root{};
     ecs::Entity m_body{};
     ecs::Entity m_message{};

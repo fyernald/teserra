@@ -1,6 +1,7 @@
 teserra_add_test(editor
     SOURCES
         assets_test.cpp
+        camera_test.cpp
         document_test.cpp
         edits_test.cpp
         tile_edits_test.cpp
@@ -13,6 +14,7 @@ teserra_add_test(editor
         panels_test.cpp
         play_session_test.cpp
         project_export_test.cpp
+        project_settings_test.cpp
         scene_files_test.cpp
         view_tools_test.cpp
         window_test.cpp

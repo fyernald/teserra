@@ -5,6 +5,7 @@
 #include <teserra/editor/document.hpp>
 #include <teserra/editor/edits.hpp>
 #include <teserra/editor/panels/assets.hpp>
+#include <teserra/editor/panels/camera.hpp>
 #include <teserra/editor/panels/console.hpp>
 #include <teserra/editor/panels/game.hpp>
 #include <teserra/editor/panels/inspector.hpp>
@@ -714,6 +715,7 @@ void addStandardPanels(EditorWindow& window) {
     window.addPanel(std::move(viewport));
     window.addPanel(std::make_unique<GamePanel>()); // a tab beside the viewport
     window.addPanel(std::make_unique<InspectorPanel>());
+    window.addPanel(std::make_unique<CameraPanel>()); // a tab beside the inspector
     window.addPanel(std::make_unique<ConsolePanel>());
     window.addPanel(std::make_unique<ProfilerPanel>()); // a tab beside the console
     window.addPanel(std::make_unique<AssetsPanel>());

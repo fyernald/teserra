@@ -44,6 +44,26 @@ struct ViewCamera {
     void frame(const Aabb& box, Vec2 viewSize, f32 margin = 1.25F) noexcept;
     /// The view as the App's tool view: an orthographic camera at the center.
     [[nodiscard]] scene::ToolView toolView() const;
+    /// The same camera with its center moved to the nearest whole pixel of a view of `viewSize` pixels, so
+    /// that pixel art drawn through it does not shimmer as the view pans. A view of no size keeps the center.
+    [[nodiscard]] ViewCamera onWholePixels(Vec2 viewSize) const noexcept;
+};
+
+/// How the viewport's camera moves: a resource of the editor's window, which the viewport reads every frame
+/// and the Camera tab edits (docs/architecture/editor.md#camera). They are the editor's, not the scene's, so
+/// they are not in the scene's history.
+struct ViewSettings {
+    /// How fast a drag pans the view: 1 keeps the world under the mouse, 2 moves it twice as far.
+    f32 panSpeed = 1.0F;
+    /// How much a notch of the wheel zooms: the shown height is multiplied by 0.85 to this power.
+    f32 zoomSpeed = 1.0F;
+    /// Whether the view's center stays on whole pixels of the view (ViewCamera::onWholePixels()).
+    bool wholePixels = false;
+
+    /// The slowest and fastest speeds the Camera tab offers.
+    static constexpr f32 kMinSpeed = 0.1F;
+    /// The fastest speed the Camera tab offers.
+    static constexpr f32 kMaxSpeed = 10.0F;
 };
 
 /// The step of the grid for a view that shows `height` world units in `pixels` pixels: a power of ten, or two
@@ -65,7 +85,8 @@ public:
     /// Whether the view shows the scene with its lights and darkness, as the game does, or every sprite in
     /// its own colors (Lit in the bar); the scene's lights stay as they are either way.
     [[nodiscard]] bool& lit() noexcept { return m_lit; }
-    /// The view the App draws the scene through: the editor's camera, lit or not.
+    /// The view the App draws the scene through: the editor's camera, lit or not, on whole pixels when the
+    /// window's ViewSettings say so.
     [[nodiscard]] scene::ToolView litView() const;
     /// Whether the corner of the view shows what the last frame drew: the frame rate, the entities, the draw
     /// calls, sprites and lights, and the memory the editor uses.
@@ -132,6 +153,7 @@ private:
     u32 m_memoryAge = 0;   // frames since it was read, of the frames between two reads
     ViewTool m_tool = ViewTool::Move;
     Snapping m_snapping{};
+    bool m_wholePixels = false; // ViewSettings::wholePixels, read every frame
     HandleSizes m_handles{};
     TransformDrag m_drag;
     ViewPointer m_toolPointer{}; // what the active viewport tool was given this frame
