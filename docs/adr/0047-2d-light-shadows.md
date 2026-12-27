@@ -1,6 +1,6 @@
 # ADR-0047: 2D light shadows as visibility polygons built on the CPU at extraction
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-23
 - **Related:** #591 (2D rendering extras: shadows, normal maps, shapes and instancing), #581 (2D performance baseline), #460 (pixel-art lights), [renderer.md](../architecture/renderer.md#2d-lighting), [ecs.md](../architecture/ecs.md#shapes)
 

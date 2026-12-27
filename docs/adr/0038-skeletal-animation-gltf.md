@@ -1,6 +1,6 @@
 # ADR-0038: 2D skeletal animation imported from glTF 2.0, skinned on the CPU
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-16
 - **Related:** #589 (animation tracks, events and state machines), #695, #696, #697 (property clips, clip files, the Animator), [ADR-0024 coordinate conventions](0024-coordinate-conventions.md), [ADR-0025 JSON](0025-json-yyjson.md), [ecs.md](../architecture/ecs.md#property-animation), [renderer.md](../architecture/renderer.md#3d-readiness-checklist)
 

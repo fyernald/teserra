@@ -20,6 +20,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 using namespace teserra;
@@ -196,4 +197,61 @@ TEST_CASE("Atlas files: malformed atlases fail with the image or the field",
     CHECK_THAT(failure(R"({"images": ["coin.png"], "padding": -1})"),
                ContainsSubstring("'padding' must be an integer from 0 to 64"));
     CHECK_THAT(failure(R"({"images": ["coin.png"], "maxSize": 4})"), ContainsSubstring("larger than 4"));
+}
+
+TEST_CASE("Atlas files: an atlas in the background is packed there, and is the same sheet",
+          "[renderer][sprite_sheet][atlas][async]") {
+    constexpr std::string_view kAtlas =
+        R"({"images": ["coin.png", {"path": "walk.png", "grid": {"cellSize": [8, 8]}}], "pixelsPerUnit": 8})";
+    const auto fill = [&](Fixture& fixture) {
+        fixture.addImage("ui/coin.png", 8, 8, 10);
+        fixture.addImage("ui/walk.png", 16, 8, 20);
+        fixture.addAtlas(kAtlas);
+    };
+    Fixture now;
+    fill(now);
+    const assets::Asset<SpriteSheet> expected = now.atlas();
+    REQUIRE(expected.isLoaded());
+
+    Fixture later;
+    fill(later);
+    const assets::Asset<SpriteSheet> atlas =
+        later.registry.loadAsync<SpriteSheet>("assets://ui/icons.tatlas");
+    // The loading thread reads the images by itself: the main thread has done nothing for the load yet.
+    const auto readsImages = [&] {
+        return std::ranges::count_if(later.files.readsSoFar(),
+                                     [](const std::string& path) { return path.ends_with(".png"); });
+    };
+    while (readsImages() < 2) {
+        std::this_thread::yield();
+    }
+    CHECK_FALSE(atlas.isReady());
+    later.registry.waitForLoads();
+    REQUIRE(atlas.isLoaded());
+    CHECK(readsImages() == 2); // load() read none of them again
+
+    const SpriteSheet& sheet = atlas.get();
+    REQUIRE(sheet.regions().size() == expected.get().regions().size());
+    CHECK(sheet.pixelsPerUnit() == expected.get().pixelsPerUnit());
+    for (usize i = 0; i < sheet.regions().size(); ++i) {
+        CHECK(sheet.regions()[i].name == expected.get().regions()[i].name);
+        CHECK(sheet.regions()[i].position == expected.get().regions()[i].position);
+        CHECK(sheet.regions()[i].size == expected.get().regions()[i].size);
+    }
+    CHECK(std::ranges::equal(later.device->textureData(sheet.texture().get().handle()),
+                             now.device->textureData(expected.get().texture().get().handle())));
+}
+
+TEST_CASE("Atlas files: a wrong atlas in the background fails with the message of load()",
+          "[renderer][sprite_sheet][atlas][async]") {
+    Fixture fixture;
+    fixture.addImage("ui/coin.png", 8, 8, 10);
+    fixture.addAtlas(R"({"images": ["coin.png", "gone.png"]})");
+    const test::LogCapture logs;
+    const assets::Asset<SpriteSheet> atlas =
+        fixture.registry.loadAsync<SpriteSheet>("assets://ui/icons.tatlas");
+    fixture.registry.waitForLoads();
+    CHECK_FALSE(atlas.isReady());
+    REQUIRE_FALSE(logs.records().empty());
+    CHECK_THAT(logs.records().back().message, ContainsSubstring("image 1: cannot read"));
 }

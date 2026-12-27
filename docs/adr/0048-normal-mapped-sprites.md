@@ -1,6 +1,6 @@
 # ADR-0048: Normal-mapped sprites through a normal buffer that the lights read
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-23
 - **Related:** #591 (2D rendering extras: shadows, normal maps, shapes and instancing), #434 (2D lighting), #460 (pixel-art lights), [ADR-0047 light shadows](0047-2d-light-shadows.md), [renderer.md](../architecture/renderer.md#2d-lighting)
 

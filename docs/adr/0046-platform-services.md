@@ -1,6 +1,6 @@
 # ADR-0046: Platform services behind one interface, with Steam loaded at run time
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-20
 - **Related:** #608 (Steam integration through a platform services layer), #609 (Discord Rich Presence), #583 (input actions), #585 (packaging and export), #129 (editor), [ADR-0035 packs](0035-pack-files-and-mods.md), [ADR-0039 own file extensions](0039-own-file-extensions.md), [platform-abstraction.md](../architecture/platform-abstraction.md)
 

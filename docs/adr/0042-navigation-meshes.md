@@ -1,6 +1,6 @@
 # ADR-0042: Navigation meshes of convex polygons, with the agent's radius applied when the mesh is built
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-17
 - **Related:** #586 (navigation), #634 (grid path finding), [ecs.md](../architecture/ecs.md#navigation-meshes), [ADR-0008 math aliases](0008-glm-math-behind-aliases.md)
 
