@@ -96,12 +96,15 @@ TEST_CASE("exportProject: the program, the project, the packed assets and the no
         engine::readProjectFile(fileSystem, output.at("game/game.tproject"));
     REQUIRE(shipped.has_value());
     CHECK(shipped->name == "Hunt the Wumpus");
-    assets::MountTable mounts(fileSystem);
-    REQUIRE(mounts.mountPack("assets", output.at("game/assets.tpak")).has_value());
-    const Result<std::vector<std::byte>> scene = mounts.readFile(shipped->firstScene);
-    REQUIRE(scene.has_value());
-    CHECK_FALSE(mounts.readFile("assets://.hidden").has_value());
-    CHECK_FALSE(mounts.readFile("assets://levels/cave.tscene.autosave").has_value());
+    {
+        // The pack stays open while it is mounted, which Windows does not let a new export replace.
+        assets::MountTable mounts(fileSystem);
+        REQUIRE(mounts.mountPack("assets", output.at("game/assets.tpak")).has_value());
+        const Result<std::vector<std::byte>> scene = mounts.readFile(shipped->firstScene);
+        REQUIRE(scene.has_value());
+        CHECK_FALSE(mounts.readFile("assets://.hidden").has_value());
+        CHECK_FALSE(mounts.readFile("assets://levels/cave.tscene.autosave").has_value());
+    }
 
     // Exported again: the files are replaced.
     REQUIRE(exportProject(fileSystem, {.project = project.at("hunt.tproject"),
