@@ -7,7 +7,9 @@
 #include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/property_animation.hpp>
 #include <teserra/scene/state_machine_file.hpp>
+#if TESERRA_HAS_RENDERER
 #include <teserra/scene/tileset_file.hpp>
+#endif
 #include <teserra/scene/transform.hpp>
 
 #include "scene_file_detail.hpp"
@@ -59,7 +61,9 @@ void registerSceneAssetLoaders(assets::AssetRegistry& registry) {
     registry.registerLoader<AnimatorFile>(std::make_unique<AnimatorFileLoader>());
     registry.registerLoader<StateMachineFile>(std::make_unique<StateMachineFileLoader>());
     registry.registerLoader<DialogueFile>(std::make_unique<DialogueFileLoader>());
+#if TESERRA_HAS_RENDERER
     registry.registerLoader<Tileset>(std::make_unique<TilesetLoader>());
+#endif
 }
 
 namespace detail {
