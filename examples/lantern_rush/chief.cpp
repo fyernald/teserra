@@ -734,6 +734,7 @@ void chiefs(ecs::SystemContext& ctx) {
 void addChiefs(scene::Scene& level) {
     level.systems()
         .add(ecs::Phase::Update, "lantern_chiefs", chiefs)
+        .writesResource<Pools>()
         .writesResource<GameState>()
         .readsResource<Island>()
         .readsResource<Art>()
