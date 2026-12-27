@@ -171,6 +171,24 @@ Result<assets::JsonDocument> parseObject(std::span<const std::byte> bytes, std::
     return document;
 }
 
+// Names the T at `path`, as a file at context.path() has it, for a load in the background. What is wrong with
+// a file is left to load(), which reports it.
+template <typename T>
+void dependOnPath(const assets::AssetPrepareContext& context, const assets::JsonValue& path) {
+    if (const std::optional<std::string_view> text = path.asString()) {
+        if (const Result<std::string> resolved = assets::resolveRelativePath(context.path(), *text)) {
+            context.dependsOn<T>(*resolved);
+        }
+    }
+}
+
+void dependOnTextures(const assets::AssetPrepareContext& context, const assets::JsonValue& root) {
+    root["textures"].forEachMember([&](std::string_view /*name*/, const assets::JsonValue& path) {
+        dependOnPath<Texture>(context, path);
+        return true;
+    });
+}
+
 } // namespace
 
 rhi::BlendState blendState(BlendMode mode) noexcept {
@@ -457,6 +475,17 @@ std::span<const std::string_view> MaterialLoader::extensions() const {
     return kExtensions;
 }
 
+Result<assets::PreparedAsset> MaterialLoader::prepare(const assets::AssetPrepareContext& context,
+                                                      std::span<const std::byte> bytes) const {
+    if (const Result<assets::JsonDocument> document = assets::JsonDocument::parse(bytes)) {
+        const assets::JsonValue root = document->root();
+        dependOnPath<Shader>(context, root["vertex"]);
+        dependOnPath<Shader>(context, root["fragment"]);
+        dependOnTextures(context, root);
+    }
+    return assets::PreparedAsset{};
+}
+
 Result<Material> MaterialLoader::load(assets::AssetLoadContext& context, std::span<const std::byte> bytes) {
     TESERRA_TRY_ASSIGN(const assets::JsonDocument document, parseObject(bytes, "material"));
     const assets::JsonValue root = document.root();
@@ -535,6 +564,16 @@ Result<Material> MaterialLoader::load(assets::AssetLoadContext& context, std::sp
 std::span<const std::string_view> MaterialInstanceLoader::extensions() const {
     static constexpr std::array<std::string_view, 2> kExtensions{"tmatinst", "json"};
     return kExtensions;
+}
+
+Result<assets::PreparedAsset> MaterialInstanceLoader::prepare(const assets::AssetPrepareContext& context,
+                                                              std::span<const std::byte> bytes) const {
+    if (const Result<assets::JsonDocument> document = assets::JsonDocument::parse(bytes)) {
+        const assets::JsonValue root = document->root();
+        dependOnPath<Material>(context, root["material"]);
+        dependOnTextures(context, root);
+    }
+    return assets::PreparedAsset{};
 }
 
 Result<MaterialInstance> MaterialInstanceLoader::load(assets::AssetLoadContext& context,
