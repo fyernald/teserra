@@ -1,9 +1,13 @@
 #include <teserra/editor/panels/inspector.hpp>
 
+#include <teserra/assets/json.hpp>
+#include <teserra/assets/json_writer.hpp>
 #include <teserra/core/assert.hpp>
 #include <teserra/core/color.hpp>
+#include <teserra/core/log.hpp>
 #include <teserra/editor/document.hpp>
 #include <teserra/editor/edits.hpp>
+#include <teserra/editor/panels/assets.hpp>
 #include <teserra/editor/panels/outliner.hpp>
 #include <teserra/editor/theme.hpp>
 #include <teserra/editor/ui_builder.hpp>
@@ -372,6 +376,7 @@ void InspectorPanel::build(EditorContext& context, ecs::Entity root) {
     m_dropdownCursor = world.resource<ecs::Events<scene::UiDropdownChanged>>().latest();
     m_clickCursor = world.resource<ecs::Events<scene::UiClicked>>().latest();
     m_chosenCursor = world.resource<ecs::Events<scene::UiMenuChosen>>().latest();
+    m_dropCursor = world.resource<ecs::Events<scene::UiDropped>>().latest();
 }
 
 const InspectorPanel::Widget* InspectorPanel::find(ecs::Entity entity) const noexcept {
@@ -442,6 +447,7 @@ void InspectorPanel::rebuild(EditorContext& context, ecs::Entity entity) {
     m_name = {};
     m_addItems.clear();
     m_widgets.clear();
+    m_assetFields.clear();
     m_sections.clear();
     Document& document = context.document;
     const std::vector<ecs::Entity> selected = document.selectedEntities();
@@ -480,13 +486,25 @@ void InspectorPanel::rebuild(EditorContext& context, ecs::Entity entity) {
         const Section& section = m_sections.emplace_back(Section{
             .component = component, .header = header, .arrow = arrow, .fields = fields, .remove = remove});
         fold(context, section, std::ranges::find(m_folded, component) != m_folded.end());
-        if (entry == nullptr || entry->meta == nullptr || entry->meta->fields.empty()) {
+        const bool hasAssets =
+            entry != nullptr && std::ranges::any_of(entry->members, [](const scene::SceneMemberInfo& member) {
+                return !member.files.empty();
+            });
+        if (!hasAssets && (entry == nullptr || entry->meta == nullptr || entry->meta->fields.empty())) {
             static_cast<void>(
                 ui.text(fields, "No fields to edit here.", styles::kTextMuted, {0.0F, metrics.rowHeight}));
             continue;
         }
-        for (const ecs::FieldDescriptor& field : entry->meta->fields) {
-            buildField(context, fields, component, field);
+        // The assets first, as the design shows a sprite's picture before its numbers.
+        for (const scene::SceneMemberInfo& member : entry->members) {
+            if (!member.files.empty()) {
+                buildAssetField(context, fields, component, member);
+            }
+        }
+        if (entry->meta != nullptr) {
+            for (const ecs::FieldDescriptor& field : entry->meta->fields) {
+                buildField(context, fields, component, field);
+            }
         }
     }
     refresh(context);
@@ -629,6 +647,78 @@ void InspectorPanel::buildField(EditorContext& context, ecs::Entity parent, cons
     }
 }
 
+void InspectorPanel::buildAssetField(EditorContext& context, ecs::Entity parent, const std::string& component,
+                                     const scene::SceneMemberInfo& member) {
+    UiBuilder& ui = context.ui;
+    scene::Scene& window = ui.scene();
+    const EditorMetrics& metrics = ui.metrics();
+    const ecs::Entity row = ui.row(parent, {0.0F, metrics.rowHeight}, styles::kPanel, 0.0F, 4.0F,
+                                   Vec4{metrics.padding, 0.0F, 0.0F, 0.0F});
+    const ecs::Entity label = ui.text(row, fieldLabel(member.name), styles::kTextMuted);
+    window.add<scene::UiLayoutItem>(label, scene::UiLayoutItem{.grow = metrics.labelWidth});
+    // The path in a field-like box, where a tile of the assets is dropped.
+    const ecs::Entity field = ui.box(row, Vec2{0.0F}, styles::kField, 1.0F - metrics.labelWidth);
+    window.add<scene::UiDropTarget>(field, scene::UiDropTarget{.accepts = kAssetDragKind});
+    window.world().get<scene::UiRect>(field).blocksInput = true;
+    const ecs::Entity path = ui.text(field, std::string(), styles::kText);
+    window.world().get<scene::UiRect>(path) = scene::UiRect::filled(4.0F);
+    window.add<scene::UiTextFit>(path);
+    ui.tooltip(field, std::format("Drop a file here from the assets ({})", member.files));
+    m_assetFields.push_back({.entity = field,
+                             .path = path,
+                             .component = component,
+                             .member = std::string(member.name),
+                             .files = std::string(member.files)});
+}
+
+void InspectorPanel::dropAsset(EditorContext& context) {
+    ecs::World& world = context.ui.scene().world();
+    const AssetDrag* drag = world.tryResource<AssetDrag>();
+    world.resource<ecs::Events<scene::UiDropped>>().read(m_dropCursor, [&](const scene::UiDropped& dropped) {
+        const auto field = std::ranges::find(m_assetFields, dropped.target, &AssetField::entity);
+        if (field == m_assetFields.end() || drag == nullptr || dropped.entity != drag->tile) {
+            return;
+        }
+        // Only a file of an extension that the member takes.
+        const usize dot = drag->path.rfind('.');
+        const std::string_view extension =
+            dot == std::string::npos ? std::string_view() : std::string_view(drag->path).substr(dot + 1);
+        bool takes = false;
+        for (usize start = 0; start < field->files.size();) {
+            const usize end = std::min(field->files.find(' ', start), field->files.size());
+            takes = takes || std::string_view(field->files).substr(start, end - start) == extension;
+            start = end + 1;
+        }
+        Document& document = context.document;
+        const ecs::Entity entity = document.entity(m_shownId);
+        const scene::SceneSchema::Entry* entry = document.schema().find(field->component);
+        if (!takes || entity.isNull() || entry == nullptr) {
+            return;
+        }
+        assets::JsonWriter json;
+        json.string(drag->path);
+        const std::array touched{entity};
+        const Result<void> changed = document.change(
+            std::format("Set {} {}", field->component, field->member), touched,
+            [&](ecs::World& edited) -> Result<void> {
+                return scene::setCodecMember(*entry, entry->get(edited, entity), field->member, json.text(),
+                                             document.options().assets);
+            });
+        if (!changed) {
+            TESERRA_LOG_WARN(LogCategory::App, "'{}' was not set: {}", drag->path, changed.error());
+        }
+    });
+}
+
+ecs::Entity InspectorPanel::assetField(std::string_view component, std::string_view member) const {
+    for (const AssetField& field : m_assetFields) {
+        if (field.component == component && field.member == member) {
+            return field.entity;
+        }
+    }
+    return {};
+}
+
 void InspectorPanel::edit(EditorContext& context, const Widget& widget, const FieldValue& value, bool merge) {
     Document& document = context.document;
     const ecs::Entity entity = document.entity(m_shownId);
@@ -706,6 +796,22 @@ void InspectorPanel::refresh(EditorContext& context) {
                                reference.isNull() ? std::string("None") : std::format("{}", reference));
         }
     }
+    // The paths of the asset members, or None.
+    for (const AssetField& field : m_assetFields) {
+        const scene::SceneSchema::Entry* entry = document.schema().find(field.component);
+        const void* memory = entry != nullptr ? entry->get(document.world(), entity) : nullptr;
+        std::string shown = "None";
+        if (memory != nullptr) {
+            if (const std::optional<std::string> json =
+                    scene::codecMemberJson(*entry, memory, field.member, document.options().assets)) {
+                const Result<assets::JsonDocument> parsed = assets::JsonDocument::parse(*json);
+                if (parsed) {
+                    shown = std::string(parsed->root().asString().value_or(*json));
+                }
+            }
+        }
+        context.ui.setText(field.path, shown);
+    }
     // The lists of the dropdowns hang under their fields.
     for (const auto& [dropdown, list] : m_popups) {
         if (const scene::UiResolved* field = world.tryGet<scene::UiResolved>(dropdown)) {
@@ -724,8 +830,8 @@ void InspectorPanel::update(EditorContext& context) {
     const u64 id = selected.size() == 1 ? document.idOf(selected.front()) : 0;
     const bool same = selected.size() == m_shownSelection && id == m_shownId &&
                       (id == 0 || shownComponents(document, selected.front()) == m_shownComponents);
-
     if (same && id != 0) {
+        dropAsset(context);
         // What the user did with the rows of the shown entity.
         world.resource<ecs::Events<scene::UiValueChanged>>().read(
             m_valueCursor, [&](const scene::UiValueChanged& changed) {
@@ -836,6 +942,7 @@ void InspectorPanel::update(EditorContext& context) {
         m_dropdownCursor = world.resource<ecs::Events<scene::UiDropdownChanged>>().latest();
         m_clickCursor = world.resource<ecs::Events<scene::UiClicked>>().latest();
         m_chosenCursor = world.resource<ecs::Events<scene::UiMenuChosen>>().latest();
+        m_dropCursor = world.resource<ecs::Events<scene::UiDropped>>().latest();
         m_focused = {};
     }
     // A drag is one step of the history until no field is dragged any more.

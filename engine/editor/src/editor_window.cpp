@@ -4,6 +4,7 @@
 #include <teserra/core/log.hpp>
 #include <teserra/editor/document.hpp>
 #include <teserra/editor/edits.hpp>
+#include <teserra/editor/panels/assets.hpp>
 #include <teserra/editor/panels/console.hpp>
 #include <teserra/editor/panels/game.hpp>
 #include <teserra/editor/panels/inspector.hpp>
@@ -713,6 +714,7 @@ void addStandardPanels(EditorWindow& window) {
     window.addPanel(std::make_unique<InspectorPanel>());
     window.addPanel(std::make_unique<ConsolePanel>());
     window.addPanel(std::make_unique<ProfilerPanel>()); // a tab beside the console
+    window.addPanel(std::make_unique<AssetsPanel>());
 }
 
 } // namespace teserra::editor

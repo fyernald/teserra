@@ -1,5 +1,6 @@
 teserra_add_test(editor
     SOURCES
+        assets_test.cpp
         document_test.cpp
         edits_test.cpp
         tile_edits_test.cpp

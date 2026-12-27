@@ -107,6 +107,38 @@ public:
         return platform::FileStamp{.modified = m_stamps.find(path)->second, .size = found->second.size()};
     }
 
+    /// The files and directories directly under `path`, directories first, each sorted by name.
+    [[nodiscard]] Result<std::vector<platform::DirectoryEntry>>
+    listDirectory(std::string_view path) override {
+        if (!m_directories.contains(path)) {
+            return fail(ErrorCode::NotFound, Module::Platform, "Directory '{}' not found", path);
+        }
+        const std::string prefix = std::string(path) + "/";
+        // The direct children of `path` among `paths`: past the prefix, with no other '/'.
+        const auto children = [&](const auto& paths, auto&& add) {
+            for (auto found = paths.lower_bound(prefix); found != paths.end(); ++found) {
+                const std::string_view name = keyOf(*found);
+                if (!name.starts_with(prefix)) {
+                    break;
+                }
+                const std::string_view rest = name.substr(prefix.size());
+                if (!rest.empty() && rest.find('/') == std::string_view::npos) {
+                    add(rest, *found);
+                }
+            }
+        };
+        std::vector<platform::DirectoryEntry> entries;
+        children(m_directories, [&](std::string_view name, const std::string&) {
+            entries.push_back({.name = std::string(name), .directory = true});
+        });
+        children(m_files, [&](std::string_view name, const auto& file) {
+            entries.push_back(
+                {.name = std::string(name),
+                 .stamp = {.modified = m_stamps.find(file.first)->second, .size = file.second.size()}});
+        });
+        return entries;
+    }
+
     [[nodiscard]] Result<std::string> executableDirectory() override { return m_executableDirectory; }
 
     [[nodiscard]] Result<std::string> userDataDirectory(std::string_view appName) override {
@@ -138,6 +170,12 @@ private:
         std::vector<std::byte> m_bytes;
         std::string m_path;
     };
+
+    static std::string_view keyOf(const std::string& path) noexcept { return path; }
+    template <typename Value>
+    static std::string_view keyOf(const std::pair<const std::string, Value>& file) noexcept {
+        return file.first;
+    }
 
     void addParents(const std::string& path) {
         for (std::size_t slash = path.find('/', 1); slash != std::string::npos;

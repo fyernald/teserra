@@ -5,6 +5,7 @@
 // Document::change() with the entities it touches, so none has undo code of its own; a tool's own edit is
 // written the same way.
 
+#include <teserra/core/math.hpp>
 #include <teserra/core/result.hpp>
 #include <teserra/ecs/entity.hpp>
 #include <teserra/editor/document.hpp>
@@ -19,6 +20,16 @@ namespace teserra::editor {
 /// Makes an entity called `name` with a Transform, below `parent` if it is not null, and selects it. Returns
 /// the entity.
 Result<ecs::Entity> createEntity(Document& document, std::string name, ecs::Entity parent = {});
+
+/// Makes an entity that shows the picture at `texturePath` (a virtual path, such as "assets://hero.png"),
+/// named after the file, at the world point `position`, and selects it: what dropping a picture in the
+/// viewport does (#1023). Errors: the document has no asset registry (DocumentOptions::assets).
+Result<ecs::Entity> placeSprite(Document& document, std::string_view texturePath, Vec2 position);
+
+/// Makes an instance of the prefab at `prefabPath` at the world point `position` and selects it: what
+/// dropping a prefab in the viewport does (#1023). Errors: no asset registry, and those of
+/// scene::spawnPrefab().
+Result<ecs::Entity> placePrefab(Document& document, std::string_view prefabPath, Vec2 position);
 
 /// Destroys `entities` and everything below them. The entities that refer to them are written with the edit,
 /// so undoing it points them at the entities again (a camera at the door it followed).

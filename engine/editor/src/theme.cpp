@@ -22,7 +22,7 @@ namespace teserra::editor {
 
 namespace {
 
-constexpr usize kIconCount = static_cast<usize>(Icon::Focus) + 1U;
+constexpr usize kIconCount = static_cast<usize>(Icon::Up) + 1U;
 
 // The rounded rectangle: kRoundedSize texels a side, its corners a quarter circle of kRoundedRadius texels,
 // edged over one texel so that it stays smooth when the theme stretches its middle. Its outline is
@@ -441,6 +441,14 @@ char32_t iconCodepoint(Icon icon) noexcept {
             return U'\xE0C1';
         case Icon::Focus:
             return U'\xE29E';
+        case Icon::Scene:
+            return U'\xE29B';
+        case Icon::Animation:
+            return U'\xE0D4';
+        case Icon::File:
+            return U'\xE0C4';
+        case Icon::Up:
+            return U'\xE04E';
     }
     return 0U;
 }

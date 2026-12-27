@@ -206,6 +206,37 @@ TEST_CASE("NativeFileSystem: removeFile removes a file, not a directory", "[plat
     CHECK(std::filesystem::exists(directory.path()));
 }
 
+TEST_CASE(
+    "NativeFileSystem: listDirectory gives the folders first, then the files with their stamps, by name",
+    "[platform][file_system]") {
+    const TemporaryDirectory directory;
+    NativeFileSystem fileSystem;
+    REQUIRE(fileSystem.writeFile(directory.file(u8"b.png"), bytesOf("bb")));
+    REQUIRE(fileSystem.writeFile(directory.file(u8"a.tscene"), bytesOf("a")));
+    std::filesystem::create_directories(directory.path() / "zones");
+    std::filesystem::create_directories(directory.path() / "art");
+    REQUIRE(fileSystem.writeFile(directory.file(u8"art/inside.png"), bytesOf("x")));
+
+    const Result<std::vector<DirectoryEntry>> listed = fileSystem.listDirectory(pathUtf8(directory.path()));
+    REQUIRE(listed.has_value());
+    const std::vector<DirectoryEntry> entries = listed.value_or(std::vector<DirectoryEntry>{});
+    REQUIRE(entries.size() == 4); // not what is inside art
+    CHECK(entries[0].name == "art");
+    CHECK(entries[0].directory);
+    CHECK(entries[1].name == "zones");
+    CHECK(entries[2].name == "a.tscene");
+    CHECK_FALSE(entries[2].directory);
+    CHECK(entries[3].name == "b.png");
+    CHECK(entries[3].stamp.size == 2);
+    const Result<FileStamp> stamp = fileSystem.stamp(directory.file(u8"b.png"));
+    REQUIRE(stamp.has_value());
+    CHECK(entries[3].stamp == stamp.value_or(FileStamp{}));
+
+    requireError(fileSystem.listDirectory(directory.file(u8"missing")), ErrorCode::NotFound, "missing");
+    requireError(fileSystem.listDirectory(directory.file(u8"b.png")), ErrorCode::InvalidArgument, "b.png");
+    requireError(fileSystem.listDirectory(""), ErrorCode::InvalidArgument, "empty");
+}
+
 TEST_CASE("NativeFileSystem: non-ASCII paths round-trip", "[platform][file_system]") {
     const TemporaryDirectory directory;
     NativeFileSystem fileSystem;

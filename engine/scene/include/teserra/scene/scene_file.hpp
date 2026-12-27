@@ -292,6 +292,22 @@ struct SceneReadOptions {
     bool background = false;
 };
 
+/// The value of the codec member `member` of `component` (an object of `entry`'s type) as compact JSON, such
+/// as
+/// "\"assets://hero.png\"" for an asset, as a scene file writes it; std::nullopt when the codec writes
+/// nothing for it (a default value, such as no asset) or `entry` has no codec. Assets are written as `assets`
+/// knows them. For tools that show a member the field table cannot hold (#1023).
+[[nodiscard]] std::optional<std::string> codecMemberJson(const SceneSchema::Entry& entry,
+                                                         const void* component, std::string_view member,
+                                                         const assets::AssetRegistry* assets);
+
+/// Reads `valueJson` into the codec member `member` of `component` (an object of `entry`'s type), as a scene
+/// file is read, loading an asset through `assets`. Errors: InvalidData (the JSON does not parse, or the
+/// codec cannot use the value), NotFound (`entry` has no codec, or its codec has no such member).
+[[nodiscard]] Result<void> setCodecMember(const SceneSchema::Entry& entry, void* component,
+                                          std::string_view member, std::string_view valueJson,
+                                          assets::AssetRegistry* assets);
+
 /// The scene as JSON text: every entity of `world` that has a component of the schema (or a StableId, or
 /// components kept from a file), ordered by id, each with its id and its components in the schema's order,
 /// then the ones kept from a file. An entity without a StableId is given one, so the world changes: that is

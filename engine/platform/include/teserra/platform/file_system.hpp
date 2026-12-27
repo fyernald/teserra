@@ -28,6 +28,19 @@ struct FileStamp {
     friend bool operator==(const FileStamp&, const FileStamp&) = default;
 };
 
+/// What is in a directory, from FileSystem::listDirectory().
+struct DirectoryEntry {
+    /// The name of the file or directory, without the directory's path.
+    std::string name;
+    /// Whether it is a directory.
+    bool directory = false;
+    /// When a file was last written and its size; zero for a directory.
+    FileStamp stamp{};
+
+    /// Whether every member is equal.
+    friend bool operator==(const DirectoryEntry&, const DirectoryEntry&) = default;
+};
+
 /// A file opened for reading at any offset, from FileSystem::openRead(): reads part of a file without reading
 /// the whole of it, as a pack file reads one of its entries (ADR-0035). The file stays open until the object
 /// is destroyed. Not thread-safe: one thread reads it at a time.
@@ -101,6 +114,13 @@ public:
     /// UTF-8 or a directory), IoFailure.
     [[nodiscard]] virtual Result<FileStamp> stamp(std::string_view path) = 0;
 
+    /// The files and directories in the directory at `path`, the directories first, each part sorted by
+    /// name (byte by byte). Links count as what they point to; entries that cannot be read are left out.
+    ///
+    /// Errors: NotFound (the directory does not exist), AccessDenied, InvalidArgument (`path` is empty, not
+    /// valid UTF-8 or a file), IoFailure.
+    [[nodiscard]] virtual Result<std::vector<DirectoryEntry>> listDirectory(std::string_view path) = 0;
+
     /// The absolute directory of the running executable, with `/` separators and no trailing separator.
     [[nodiscard]] virtual Result<std::string> executableDirectory() = 0;
 
@@ -134,6 +154,7 @@ public:
     [[nodiscard]] Result<void> removeFile(std::string_view path) override;
     [[nodiscard]] bool exists(std::string_view path) override;
     [[nodiscard]] Result<FileStamp> stamp(std::string_view path) override;
+    [[nodiscard]] Result<std::vector<DirectoryEntry>> listDirectory(std::string_view path) override;
     [[nodiscard]] Result<std::string> executableDirectory() override;
     [[nodiscard]] Result<std::string> userDataDirectory(std::string_view appName) override;
 };

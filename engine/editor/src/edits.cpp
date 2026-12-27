@@ -1,7 +1,11 @@
 #include <teserra/editor/edits.hpp>
 
+#include <teserra/assets/asset_registry.hpp>
+#include <teserra/renderer/assets.hpp>
 #include <teserra/scene/hierarchy.hpp>
 #include <teserra/scene/name.hpp>
+#include <teserra/scene/prefab.hpp>
+#include <teserra/scene/render_components.hpp>
 #include <teserra/scene/scene_entities.hpp>
 #include <teserra/scene/transform.hpp>
 
@@ -56,6 +60,73 @@ Result<ecs::Entity> createEntity(Document& document, std::string name, ecs::Enti
             entities.add<scene::Name>(made, scene::Name{.value = std::move(name)});
             if (hasParent) {
                 scene::setParent(entities, made, parent);
+            }
+            return {};
+        },
+        ChangeOptions{.select = SelectAfter::Made});
+    if (!changed) {
+        return Unexpected(changed.error());
+    }
+    return made;
+}
+
+namespace {
+
+// "hero" of "assets://art/hero.png": the name of a file without its folder and extension.
+std::string fileStem(std::string_view path) {
+    const usize slash = path.find_last_of('/');
+    std::string_view name = slash == std::string_view::npos ? path : path.substr(slash + 1);
+    if (const usize dot = name.rfind('.'); dot != std::string_view::npos && dot > 0) {
+        name = name.substr(0, dot);
+    }
+    return std::string(name);
+}
+
+} // namespace
+
+Result<ecs::Entity> placeSprite(Document& document, std::string_view texturePath, Vec2 position) {
+    assets::AssetRegistry* registry = document.options().assets;
+    if (registry == nullptr) {
+        return fail(ErrorCode::InvalidArgument, Module::Editor,
+                    "Cannot place '{}': the document has no asset registry", texturePath);
+    }
+    assets::Asset<renderer::Texture> texture = registry->load<renderer::Texture>(texturePath);
+    ecs::Entity made{};
+    const Result<void> changed = document.change(
+        "Place sprite", {},
+        [&](ecs::World& entities) -> Result<void> {
+            made = entities.create();
+            entities.add<scene::Transform>(made,
+                                           scene::Transform{.position = {position.x, position.y, 0.0F}});
+            entities.add<scene::Name>(made, scene::Name{.value = fileStem(texturePath)});
+            entities.add<scene::SpriteRenderer>(made, scene::SpriteRenderer{.texture = std::move(texture)});
+            return {};
+        },
+        ChangeOptions{.select = SelectAfter::Made});
+    if (!changed) {
+        return Unexpected(changed.error());
+    }
+    return made;
+}
+
+Result<ecs::Entity> placePrefab(Document& document, std::string_view prefabPath, Vec2 position) {
+    assets::AssetRegistry* registry = document.options().assets;
+    if (registry == nullptr) {
+        return fail(ErrorCode::InvalidArgument, Module::Editor,
+                    "Cannot place '{}': the document has no asset registry", prefabPath);
+    }
+    ecs::Entity made{};
+    const Result<void> changed = document.change(
+        "Place prefab", {},
+        [&](ecs::World& entities) -> Result<void> {
+            TESERRA_TRY_ASSIGN(made, scene::spawnPrefab(entities, document.schema(), prefabPath,
+                                                        scene::SceneReadOptions{.assets = registry}));
+            if (scene::Transform* transform = entities.tryGet<scene::Transform>(made)) {
+                transform->position.x = position.x;
+                transform->position.y = position.y;
+            } else {
+                entities.add<scene::Transform>(made,
+                                               scene::Transform{.position = {position.x, position.y, 0.0F}});
             }
             return {};
         },

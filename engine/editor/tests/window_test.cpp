@@ -172,7 +172,7 @@ TEST_CASE("iconText: every icon is one glyph of the icon font, each its own", "[
     CHECK(iconText(Icon::None).empty());
     CHECK(iconCodepoint(Icon::None) == 0U);
     std::vector<char32_t> seen;
-    for (u32 index = 1; index <= static_cast<u32>(Icon::Focus); ++index) {
+    for (u32 index = 1; index <= static_cast<u32>(Icon::Up); ++index) {
         const auto icon = static_cast<Icon>(index);
         INFO(index);
         const char32_t codepoint = iconCodepoint(icon);

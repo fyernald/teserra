@@ -1,7 +1,10 @@
 #include <teserra/editor/panels/viewport.hpp>
 
+#include <teserra/core/log.hpp>
 #include <teserra/editor/document.hpp>
 #include <teserra/editor/editor_window.hpp>
+#include <teserra/editor/edits.hpp>
+#include <teserra/editor/panels/assets.hpp>
 #include <teserra/editor/play_session.hpp>
 #include <teserra/editor/theme.hpp>
 #include <teserra/editor/ui_builder.hpp>
@@ -154,6 +157,8 @@ void ViewportPanel::build(EditorContext& context, ecs::Entity root) {
     m_playingFrame = ui.rect(m_view, scene::UiRect::filled(), styles::kPlayingFrame);
     ui.scene().world().get<scene::UiRect>(m_playingFrame).visible = false;
     ui.scene().world().get<scene::UiRect>(m_view).blocksInput = true;
+    // Pictures and prefabs are dropped here from the assets.
+    ui.scene().add<scene::UiDropTarget>(m_view, scene::UiDropTarget{.accepts = kAssetDragKind});
     // Under the view, a strip with where the mouse is in the world, off the picture so it stays readable.
     const ecs::Entity strip = ui.row(root, {0.0F, metrics.rowHeight}, styles::kToolbar, 0.0F, metrics.padding,
                                      Vec4{metrics.padding, 0.0F, metrics.padding, 0.0F});
@@ -162,6 +167,7 @@ void ViewportPanel::build(EditorContext& context, ecs::Entity root) {
     ecs::World& world = ui.scene().world();
     m_toggleCursor = world.resource<ecs::Events<scene::UiToggled>>().latest();
     m_valueCursor = world.resource<ecs::Events<scene::UiValueChanged>>().latest();
+    m_dropCursor = world.resource<ecs::Events<scene::UiDropped>>().latest();
 }
 
 void ViewportPanel::buildBar(EditorContext& context, ecs::Entity root) {
@@ -303,9 +309,35 @@ void ViewportPanel::update(EditorContext& context) {
     }
     showElsewhere(world, m_view, m_elsewhere, area.shown(), draws);
     showStats(context);
+    placeDropped(context);
     handleMouse(context);
     drawShapes(context);
     drawOverlay(context, m_drag.active() ? m_drag.handle() : m_hovered);
+}
+
+void ViewportPanel::placeDropped(EditorContext& context) {
+    ecs::World& window = context.ui.scene().world();
+    const AssetDrag* drag = window.tryResource<AssetDrag>();
+    window.resource<ecs::Events<scene::UiDropped>>().read(m_dropCursor, [&](const scene::UiDropped& dropped) {
+        if (dropped.target != m_view || drag == nullptr || dropped.entity != drag->tile) {
+            return;
+        }
+        // Where the mouse let it go, on the grid's step or the art's pixels while drags snap.
+        Vec2 at = m_camera.toWorld(context.input.mousePosition() - m_viewRect.position, m_viewRect.size);
+        if (m_snapping.enabled) {
+            const f32 step = positionStep(context.document, m_snapping);
+            at = {snapTo(at.x, step), snapTo(at.y, step)};
+        }
+        if (drag->kind != AssetKind::Picture && drag->kind != AssetKind::Prefab) {
+            return; // only pictures and prefabs have a place in the scene
+        }
+        const Result<ecs::Entity> placed = drag->kind == AssetKind::Picture
+                                               ? placeSprite(context.document, drag->path, at)
+                                               : placePrefab(context.document, drag->path, at);
+        if (!placed) {
+            TESERRA_LOG_WARN(LogCategory::App, "'{}' was not placed: {}", drag->path, placed.error());
+        }
+    });
 }
 
 void ViewportPanel::drawShapes(EditorContext& context) const {
