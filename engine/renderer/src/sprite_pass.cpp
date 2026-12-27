@@ -19,9 +19,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <format>
 #include <limits>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -265,17 +267,57 @@ void SpritePass::drawNormals(rhi::CommandList& commands, const FrameDraws& draws
     }
 }
 
+std::string SpritePass::misfit(const Material& material) {
+    const rhi::ShaderReflection& vertex = material.m_vertex.get().reflection();
+    const rhi::ShaderReflection& fragment = material.m_fragment.get().reflection();
+    for (const rhi::ShaderVertexInput& input : vertex.vertexInputs) {
+        const auto found =
+            std::ranges::find(kSpriteVertexAttributes, input.location, &rhi::VertexAttribute::location);
+        if (found == kSpriteVertexAttributes.end() || input.scalarType != rhi::ShaderScalarType::Float ||
+            input.components > rhi::vertexFormatInfo(found->format).componentCount) {
+            return std::format("the vertex shader reads '{}' at location {}, which sprites do not have",
+                               input.name, input.location);
+        }
+    }
+    for (const auto& [reflection, stage] :
+         {std::pair{&vertex, rhi::ShaderStage::Vertex}, std::pair{&fragment, rhi::ShaderStage::Fragment}}) {
+        if (reflection->pushConstantSize > 0) {
+            return "it reads push constants, which sprites do not have";
+        }
+        for (const rhi::ShaderBinding& used : reflection->bindings) {
+            const bool camera = used.group == rhi::kFrameGroup && used.binding == 0 &&
+                                used.type == rhi::BindingType::UniformBuffer;
+            const bool spriteTexture = used.group == rhi::kDrawGroup && used.binding == 0 &&
+                                       used.type == rhi::BindingType::SampledTexture &&
+                                       stage == rhi::ShaderStage::Fragment;
+            if (used.group != rhi::kMaterialGroup && !camera && !spriteTexture) {
+                return std::format("it uses '{}' at set {}, binding {}, which sprites do not have", used.name,
+                                   used.group, used.binding);
+            }
+        }
+    }
+    return {};
+}
+
 void SpritePass::forgetMaterial(const Material& material) {
     m_materialPipelines.forget(material.vertexShader());
     m_materialPipelines.forget(material.fragmentShader());
 }
 
-rhi::PipelineLayoutHandle SpritePass::materialPipelineLayout(rhi::BindGroupLayoutHandle materialLayout) {
+rhi::PipelineLayoutHandle SpritePass::materialPipelineLayout(const Material& material) {
+    const rhi::BindGroupLayoutHandle materialLayout = material.groupLayout();
     const auto found =
         std::ranges::find(m_materialPipelineLayouts, materialLayout, &MaterialPipelineLayout::materialLayout);
     if (found != m_materialPipelineLayouts.end()) {
         return found->layout;
     }
+    std::erase_if(m_materialPipelineLayouts, [&](const MaterialPipelineLayout& kept) {
+        if (kept.materialLayout.isNull() || !kept.owner.expired()) {
+            return false;
+        }
+        m_device.destroy(kept.layout);
+        return true;
+    });
     const std::array groups{m_frameLayout, rhi::BindGroupLayoutHandle{}, materialLayout, m_drawLayout};
     Result<rhi::PipelineLayoutHandle> created =
         m_device.createPipelineLayout({.groups = groups, .debugName = "Sprite material"});
@@ -284,32 +326,55 @@ rhi::PipelineLayoutHandle SpritePass::materialPipelineLayout(rhi::BindGroupLayou
                           created.error());
     }
     const rhi::PipelineLayoutHandle handle = created.value_or(rhi::PipelineLayoutHandle{});
-    m_materialPipelineLayouts.push_back({.materialLayout = materialLayout, .layout = handle});
+    m_materialPipelineLayouts.push_back(
+        {.materialLayout = materialLayout, .owner = material.m_groupLayout, .layout = handle});
     return handle;
+}
+
+rhi::GraphicsPipelineHandle SpritePass::materialPipeline(const FrameTarget& target,
+                                                         const Material& material) {
+    const rhi::PipelineLayoutHandle layout = materialPipelineLayout(material);
+    if (layout.isNull()) {
+        return {};
+    }
+    return m_materialPipelines.get({.vertexShader = material.vertexShader(),
+                                    .fragmentShader = material.fragmentShader(),
+                                    .layout = layout,
+                                    .state = material.state(),
+                                    .vertexLayout = {.buffers = std::span(&kSpriteVertexBuffer, 1),
+                                                     .attributes = kSpriteVertexAttributes},
+                                    .colorFormat = target.format,
+                                    .depthFormat = target.depthFormat},
+                                   material);
 }
 
 bool SpritePass::bindMaterialDraw(rhi::CommandList& commands, Bound& bound, const FrameTarget& target,
                                   const MaterialInstance& instance, rhi::TextureHandle texture,
                                   const assets::TextureSampling& sampling, rhi::BufferHandle vertices,
                                   u64 vertexOffset) {
-    const Material& material = instance.material();
+    // Reloaded shaders are drawn with once a pipeline of them was made; until then the material can go back.
+    Material& material = instance.materialAsset().edit();
+    material.followShaders();
+    if (material.isUnproven()) {
+        // Checked first: a device that validates asserts on what a pipeline cannot have.
+        std::string wrong = misfit(material);
+        if (wrong.empty() && materialPipeline(target, material).isNull()) {
+            wrong = "its pipeline could not be created";
+        }
+        if (wrong.empty()) {
+            material.confirm();
+        } else {
+            TESERRA_LOG_ERROR(LogCategory::Renderer,
+                              "The changed '{}' cannot draw sprites and stays as it was: {}", material.name(),
+                              wrong);
+            material.restorePrevious();
+        }
+    }
+    const rhi::GraphicsPipelineHandle drawPipeline = materialPipeline(target, material);
+    instance.sync();
     if (!material.layout().empty() && instance.group().isNull()) {
         return false; // a texture slot without a texture
     }
-    const rhi::PipelineLayoutHandle layout = materialPipelineLayout(material.groupLayout());
-    if (layout.isNull()) {
-        return false;
-    }
-    const rhi::GraphicsPipelineHandle drawPipeline =
-        m_materialPipelines.get({.vertexShader = material.vertexShader(),
-                                 .fragmentShader = material.fragmentShader(),
-                                 .layout = layout,
-                                 .state = material.state(),
-                                 .vertexLayout = {.buffers = std::span(&kSpriteVertexBuffer, 1),
-                                                  .attributes = kSpriteVertexAttributes},
-                                 .colorFormat = target.format,
-                                 .depthFormat = target.depthFormat},
-                                material.name());
     const rhi::BindGroupHandle drawGroup = textureGroup(texture, GroupKind::Draw, sampling);
     if (drawPipeline.isNull() || drawGroup.isNull()) {
         return false; // logged when creation failed

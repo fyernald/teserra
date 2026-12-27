@@ -20,6 +20,7 @@
 #include <teserra/rhi/shader_blob.hpp>
 
 #include <cstddef>
+#include <memory>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -123,17 +124,27 @@ public:
     /// Takes ownership of `handle`, a shader module of `device` for `stage`.
     Shader(rhi::Device& device, rhi::ShaderModuleHandle handle, rhi::ShaderStage stage,
            rhi::ShaderReflection reflection = {}) noexcept
-        : m_module(device, handle), m_stage(stage), m_reflection(std::move(reflection)) {}
+        : m_module(std::make_shared<const Module>(device, handle)),
+          m_stage(stage),
+          m_reflection(std::move(reflection)) {}
 
     /// The shader module.
-    [[nodiscard]] rhi::ShaderModuleHandle handle() const noexcept { return m_module.handle(); }
+    [[nodiscard]] rhi::ShaderModuleHandle handle() const noexcept { return m_module->handle(); }
+    /// The shader module to keep: it stays on the device while anyone has it, also after a hot reload gave
+    /// the shader another one.
+    [[nodiscard]] const std::shared_ptr<const detail::OwnedGpuObject<rhi::ShaderModuleHandle>>&
+    module() const noexcept {
+        return m_module;
+    }
     /// The stage the shader runs in.
     [[nodiscard]] rhi::ShaderStage stage() const noexcept { return m_stage; }
     /// What the shader uses: bindings with their block members, and vertex inputs.
     [[nodiscard]] const rhi::ShaderReflection& reflection() const noexcept { return m_reflection; }
 
 private:
-    detail::OwnedGpuObject<rhi::ShaderModuleHandle> m_module;
+    using Module = detail::OwnedGpuObject<rhi::ShaderModuleHandle>;
+
+    std::shared_ptr<const Module> m_module;
     rhi::ShaderStage m_stage;
     rhi::ShaderReflection m_reflection;
 };
@@ -173,6 +184,10 @@ private:
 
 /// Loads Shader assets from .tshader blobs (ADR-0017): a shader module of the blob's stage, named after the
 /// path.
+///
+/// Hot reload gives the shader a new module and reflection in place; the materials made of it follow
+/// (Material::followShaders()). A blob that does not load, or one of another stage, leaves the shader as it
+/// is.
 class ShaderLoader final : public assets::AssetLoader<Shader> {
 public:
     /// `device` must outlive the loader and the shaders it loads.
@@ -186,6 +201,9 @@ public:
     [[nodiscard]] std::span<const std::string_view> extensions() const override;
     [[nodiscard]] Result<Shader> load(assets::AssetLoadContext& context,
                                       std::span<const std::byte> bytes) override;
+    /// Gives `asset` the changed blob's module and reflection. InvalidData if the stage changed.
+    [[nodiscard]] Result<void> reload(assets::AssetLoadContext& context, std::span<const std::byte> bytes,
+                                      Shader& asset) override;
 
 private:
     rhi::Device* m_device;

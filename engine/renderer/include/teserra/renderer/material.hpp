@@ -24,6 +24,7 @@
 #include <teserra/rhi/shader_blob.hpp>
 
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -103,7 +104,7 @@ struct MaterialLayout {
 
     /// The layout of set 2 of `stages` (the reflection of each shader): their bindings at set 2 merged.
     /// Fails (InvalidData) if set 2 holds a storage buffer or more than one uniform block, or if two stages
-    /// disagree about a binding.
+    /// disagree about a binding or about where a member of the block is.
     [[nodiscard]] static Result<MaterialLayout>
     fromReflection(std::span<const rhi::ShaderReflection* const> stages);
 
@@ -132,8 +133,23 @@ struct MaterialDesc {
     std::string_view debugName{};
 };
 
+/// Where a parameter's value or a slot's texture comes from. When a material or its shaders are reloaded, a
+/// value that a file or the game set is kept by name, and one that nobody set takes the new default.
+enum class MaterialValueSource : u8 {
+    /// Nobody set it: zero, or the material's default.
+    Default,
+    /// A `.tmat` or `.tmatinst` file.
+    File,
+    /// The game, in code; a file that is reloaded does not change it.
+    Code,
+};
+
 /// A shader pair with its state and parameter layout. Created from Shader assets, which it keeps loaded,
 /// or loaded from a `.tmat` file (MaterialLoader).
+///
+/// Hot reload: when a shader was reloaded, the material is built again from it (followShaders(), which the
+/// sprite pass calls before it draws), and its revision() goes up. The build before is kept until a pipeline
+/// of the new one was made, so shaders that do not fit together leave what is on the screen as it is.
 class Material {
 public:
     /// Builds the parameter layout from the shaders' reflection, and creates the bind group layout of set 2
@@ -151,15 +167,17 @@ public:
     ~Material() = default;
 
     /// The shader modules and state pipelines of this material are made of.
-    [[nodiscard]] rhi::ShaderModuleHandle vertexShader() const { return m_vertex.get().handle(); }
+    [[nodiscard]] rhi::ShaderModuleHandle vertexShader() const { return m_vertexModule->handle(); }
     /// The fragment shader module.
-    [[nodiscard]] rhi::ShaderModuleHandle fragmentShader() const { return m_fragment.get().handle(); }
+    [[nodiscard]] rhi::ShaderModuleHandle fragmentShader() const { return m_fragmentModule->handle(); }
     /// The pipeline state the material draws with.
     [[nodiscard]] const MaterialState& state() const noexcept { return m_state; }
     /// Set 2 of the shaders: the parameter block and the texture slots.
     [[nodiscard]] const MaterialLayout& layout() const noexcept { return m_layout; }
     /// The layout of set 2; null for a material without parameters or textures.
-    [[nodiscard]] rhi::BindGroupLayoutHandle groupLayout() const noexcept { return m_groupLayout.handle(); }
+    [[nodiscard]] rhi::BindGroupLayoutHandle groupLayout() const noexcept {
+        return m_groupLayout != nullptr ? m_groupLayout->handle() : rhi::BindGroupLayoutHandle{};
+    }
     /// The sampler of the material's textures.
     [[nodiscard]] rhi::SamplerHandle sampler() const noexcept { return m_sampler.handle(); }
     /// The parameter block that instances start with.
@@ -174,6 +192,19 @@ public:
     /// The name the material was given.
     [[nodiscard]] const std::string& name() const noexcept { return m_name; }
 
+    /// Goes up each time the material is built again, by a hot reload of its file or of its shaders.
+    [[nodiscard]] u32 revision() const noexcept { return m_revision; }
+    /// Builds the material again if one of its shaders was reloaded since: a new layout, with the defaults
+    /// and textures that were set kept by name and type. Shaders that do not fit together are logged once,
+    /// and the material stays as it is. Whether the material changed.
+    bool followShaders();
+    /// Whether no pipeline of the last build was made yet, so that restorePrevious() can take it back.
+    [[nodiscard]] bool isUnproven() const noexcept { return m_previous != nullptr; }
+    /// The last build draws: lets go of the one before.
+    void confirm() noexcept { m_previous.reset(); }
+    /// The last build does not draw: back to the one before, until a shader or the file changes again.
+    void restorePrevious();
+
     /// Sets the default of parameter `name` (see MaterialInstance::set()); false if there is no such
     /// parameter or its type differs.
     template <typename T>
@@ -181,16 +212,34 @@ public:
 
 private:
     friend class MaterialLoader; // sets the defaults from JSON
+    friend class PipelineCache;  // knows by the modules when a pipeline is of no use any more
+    friend class SpritePass;     // as above, by the group layout
+
+    using ShaderModule = detail::OwnedGpuObject<rhi::ShaderModuleHandle>;
+    using GroupLayout = detail::OwnedGpuObject<rhi::BindGroupLayoutHandle>;
 
     Material() = default;
 
+    // Makes this material `next`, with the ID it has, and keeps what it was as the previous build.
+    void adopt(Material next);
+
+    rhi::Device* m_device = nullptr;
     assets::Asset<Shader> m_vertex;
     assets::Asset<Shader> m_fragment;
+    // The modules it was built from, which a reloaded shader has let go of.
+    std::shared_ptr<const ShaderModule> m_vertexModule;
+    std::shared_ptr<const ShaderModule> m_fragmentModule;
+    u32 m_vertexVersion = 0;
+    u32 m_fragmentVersion = 0;
+    u32 m_revision = 0;
+    std::unique_ptr<Material> m_previous;
     MaterialState m_state;
     MaterialLayout m_layout;
-    detail::OwnedGpuObject<rhi::BindGroupLayoutHandle> m_groupLayout;
+    std::shared_ptr<const GroupLayout> m_groupLayout; // null without parameters and textures
+    rhi::Filter m_filter = rhi::Filter::Linear;
     detail::OwnedGpuObject<rhi::SamplerHandle> m_sampler;
     std::vector<std::byte> m_defaults;
+    std::vector<MaterialValueSource> m_defaultSources; // of each parameter of the layout
     std::vector<assets::Asset<Texture>> m_defaultTextures;
     std::vector<rhi::TextureHandle> m_defaultTextureHandles;
     u32 m_id = 0;
@@ -223,8 +272,9 @@ private:
 
 /// A material with parameter values and textures: the uniform buffer of its parameter block and the bind
 /// group of set 2. Changing a parameter marks the block dirty; flush() writes it before a draw uses the
-/// instance. Created in code, where the game can change it, or loaded from a `.tmatinst` file
-/// (MaterialInstanceLoader).
+/// instance. When its material was built again (Material::revision()), the instance takes the new layout
+/// before it draws (sync()), with the values and textures that were set kept by name and type. Created in
+/// code, where the game can change it, or loaded from a `.tmatinst` file (MaterialInstanceLoader).
 class MaterialInstance {
 public:
     /// Starts with the material's defaults. `material` must be ready and stay alive with the instance.
@@ -241,15 +291,22 @@ public:
 
     /// The material this instance gives values to.
     [[nodiscard]] const Material& material() const { return m_material.get(); }
+    /// The asset of that material.
+    [[nodiscard]] const assets::Asset<Material>& materialAsset() const noexcept { return m_material; }
+
+    /// Takes the layout of the material if it was built again since. The sprite pass calls it before it draws
+    /// with the instance; until then set() and block() have the layout from before.
+    void sync() const;
 
     /// Sets parameter `name`: f32, i32, u32, Vec2, Vec3, Vec4, Color or Mat4, matching the shader's type.
     /// False (and nothing changes) if there is no such parameter or its type differs.
     template <typename T>
     bool set(std::string_view name, const T& value) {
-        const MaterialParameter* parameter = material().layout().parameter(name);
+        const MaterialParameter* parameter = m_layout.parameter(name);
         if (parameter == nullptr || !writeParameter(*parameter, m_block, value)) {
             return false;
         }
+        m_sources[static_cast<usize>(parameter - m_layout.parameters.data())] = MaterialValueSource::Code;
         m_dirty = true;
         return true;
     }
@@ -270,16 +327,27 @@ private:
 
     MaterialInstance() = default;
 
-    [[nodiscard]] Result<void> createGroup();
+    // The layout, defaults and buffer of the material as it is now, with nothing set.
+    [[nodiscard]] Result<void> start() const;
+    // Takes from `other` what was set by `source` or a stronger one and still has a place of its name and
+    // type.
+    void carry(const MaterialInstance& other, MaterialValueSource source) const;
+    [[nodiscard]] Result<void> createGroup() const;
+    bool setTexture(std::string_view name, assets::Asset<Texture> texture, MaterialValueSource source);
 
     rhi::Device* m_device = nullptr;
     assets::Asset<Material> m_material;
-    std::vector<std::byte> m_block;
+    // What follows the material is changed by sync(), which a draw with a const instance calls.
+    mutable MaterialLayout m_layout; // the material's, of m_revision
+    mutable u32 m_revision = 0;
+    mutable std::vector<std::byte> m_block;
+    mutable std::vector<MaterialValueSource> m_sources; // of each parameter
     mutable bool m_dirty = false;
-    detail::OwnedGpuObject<rhi::BufferHandle> m_buffer;
-    std::vector<assets::Asset<Texture>> m_textureAssets;
-    std::vector<rhi::TextureHandle> m_textures;
-    detail::OwnedGpuObject<rhi::BindGroupHandle> m_group;
+    mutable detail::OwnedGpuObject<rhi::BufferHandle> m_buffer;
+    mutable std::vector<assets::Asset<Texture>> m_textureAssets;
+    mutable std::vector<rhi::TextureHandle> m_textures;
+    mutable std::vector<MaterialValueSource> m_textureSources; // of each slot
+    mutable detail::OwnedGpuObject<rhi::BindGroupHandle> m_group;
 };
 
 /// Loads Material assets from material files (`.tmat`; `.json` too, the name of files made before
@@ -298,6 +366,8 @@ private:
 ///
 /// Shaders and textures load as dependencies. Numbers fill scalars, arrays of 2 to 4 numbers vectors and
 /// arrays of 16 numbers (column by column) matrices. Errors (InvalidData) name the field.
+///
+/// Hot reload builds the material again from the changed file; defaults that the game set in code are kept.
 class MaterialLoader final : public assets::AssetLoader<Material> {
 public:
     /// A loader that makes the materials' GPU objects on `device`, which must outlive it.
@@ -311,6 +381,9 @@ public:
     [[nodiscard]] std::span<const std::string_view> extensions() const override;
     [[nodiscard]] Result<Material> load(assets::AssetLoadContext& context,
                                         std::span<const std::byte> bytes) override;
+    /// Builds `asset` again from the changed file; on failure it keeps what it had.
+    [[nodiscard]] Result<void> reload(assets::AssetLoadContext& context, std::span<const std::byte> bytes,
+                                      Material& asset) override;
     /// Names the shaders and textures as dependencies, for a load in the background.
     [[nodiscard]] Result<assets::PreparedAsset> prepare(const assets::AssetPrepareContext& context,
                                                         std::span<const std::byte> bytes) const override;
@@ -321,7 +394,8 @@ private:
 
 /// Loads MaterialInstance assets from material instance files (`.tmatinst`; `.json` too, the name of files
 /// made before docs/adr/0039): {"material": "<path>", "parameters": {...}, "textures": {...}}, with
-/// parameters and textures as in MaterialLoader, over the material's defaults.
+/// parameters and textures as in MaterialLoader, over the material's defaults. Hot reload takes the changed
+/// file's values, except for those that the game set in code.
 class MaterialInstanceLoader final : public assets::AssetLoader<MaterialInstance> {
 public:
     /// A loader that makes the instances' GPU objects on `device`, which must outlive it.
@@ -334,6 +408,9 @@ public:
     [[nodiscard]] std::span<const std::string_view> extensions() const override;
     [[nodiscard]] Result<MaterialInstance> load(assets::AssetLoadContext& context,
                                                 std::span<const std::byte> bytes) override;
+    /// Gives `asset` the values of the changed file; on failure it keeps what it had.
+    [[nodiscard]] Result<void> reload(assets::AssetLoadContext& context, std::span<const std::byte> bytes,
+                                      MaterialInstance& asset) override;
     /// Names the material and textures as dependencies, for a load in the background.
     [[nodiscard]] Result<assets::PreparedAsset> prepare(const assets::AssetPrepareContext& context,
                                                         std::span<const std::byte> bytes) const override;
@@ -345,7 +422,11 @@ private:
 template <typename T>
 bool Material::setDefault(std::string_view name, const T& value) {
     const MaterialParameter* parameter = m_layout.parameter(name);
-    return parameter != nullptr && writeParameter(*parameter, m_defaults, value);
+    if (parameter == nullptr || !writeParameter(*parameter, m_defaults, value)) {
+        return false;
+    }
+    m_defaultSources[static_cast<usize>(parameter - m_layout.parameters.data())] = MaterialValueSource::Code;
+    return true;
 }
 
 } // namespace teserra::renderer

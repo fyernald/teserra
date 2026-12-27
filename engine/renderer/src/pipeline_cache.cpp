@@ -23,12 +23,36 @@ PipelineCache::~PipelineCache() {
     }
 }
 
-rhi::GraphicsPipelineHandle PipelineCache::get(const PipelineKey& key, std::string_view debugName) {
+const PipelineCache::Entry* PipelineCache::find(const PipelineKey& key) const noexcept {
     const auto found =
         std::ranges::find_if(m_entries, [&](const Entry& entry) { return sameKey(entry.key, key); });
-    if (found != m_entries.end()) {
+    return found != m_entries.end() ? &*found : nullptr;
+}
+
+rhi::GraphicsPipelineHandle PipelineCache::get(const PipelineKey& key, std::string_view debugName) {
+    const Entry* const found = find(key);
+    return found != nullptr ? found->pipeline : create(key, debugName).pipeline;
+}
+
+rhi::GraphicsPipelineHandle PipelineCache::get(const PipelineKey& key, const Material& material) {
+    if (const Entry* const found = find(key)) {
         return found->pipeline;
     }
+    std::erase_if(m_entries, [&](const Entry& entry) {
+        if (!entry.ofMaterial || (!entry.vertexModule.expired() && !entry.fragmentModule.expired())) {
+            return false;
+        }
+        m_device.destroy(entry.pipeline);
+        return true;
+    });
+    Entry& made = create(key, material.name());
+    made.ofMaterial = true;
+    made.vertexModule = material.m_vertexModule;
+    made.fragmentModule = material.m_fragmentModule;
+    return made.pipeline;
+}
+
+PipelineCache::Entry& PipelineCache::create(const PipelineKey& key, std::string_view debugName) {
     Result<rhi::GraphicsPipelineHandle> created = m_device.createGraphicsPipeline({
         .vertexShader = key.vertexShader,
         .fragmentShader = key.fragmentShader,
@@ -51,8 +75,7 @@ rhi::GraphicsPipelineHandle PipelineCache::get(const PipelineKey& key, std::stri
         TESERRA_LOG_DEBUG(LogCategory::Renderer, "Created the pipeline of '{}'", debugName);
     }
     const rhi::GraphicsPipelineHandle handle = created.value_or(rhi::GraphicsPipelineHandle{});
-    m_entries.push_back({.key = key, .pipeline = handle});
-    return handle;
+    return m_entries.emplace_back(Entry{.key = key, .pipeline = handle});
 }
 
 void PipelineCache::forget(rhi::ShaderModuleHandle shader) {

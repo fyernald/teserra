@@ -19,6 +19,7 @@
 
 #include <memory>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -138,6 +139,7 @@ private:
     };
     struct MaterialPipelineLayout {
         rhi::BindGroupLayoutHandle materialLayout; // may be null
+        std::weak_ptr<const void> owner;           // the material's; empty if it is null
         rhi::PipelineLayoutHandle layout;
     };
     // What is bound in the current view, so draws rebind only what changes.
@@ -191,8 +193,14 @@ private:
     // The group of `texture` of `kind` sampled as `sampling`, created on first use; null if creation failed.
     [[nodiscard]] rhi::BindGroupHandle textureGroup(rhi::TextureHandle texture, GroupKind kind,
                                                     const assets::TextureSampling& sampling);
-    // The pipeline layout of sprite materials with `materialLayout` at set 2, created on first use.
-    [[nodiscard]] rhi::PipelineLayoutHandle materialPipelineLayout(rhi::BindGroupLayoutHandle materialLayout);
+    // The pipeline layout of sprite materials with the set 2 of `material`, created on first use.
+    // Those whose material was built again with another one are destroyed then.
+    [[nodiscard]] rhi::PipelineLayoutHandle materialPipelineLayout(const Material& material);
+    // What keeps the shaders of `material` from drawing sprites; empty if they can.
+    [[nodiscard]] static std::string misfit(const Material& material);
+    // The pipeline that draws `material` into `target`; null if it cannot be made.
+    [[nodiscard]] rhi::GraphicsPipelineHandle materialPipeline(const FrameTarget& target,
+                                                               const Material& material);
     // Binds what a draw with `material` needs; false if it cannot draw.
     [[nodiscard]] bool bindMaterialDraw(rhi::CommandList& commands, Bound& bound, const FrameTarget& target,
                                         const MaterialInstance& material, rhi::TextureHandle texture,

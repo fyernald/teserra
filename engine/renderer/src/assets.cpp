@@ -151,6 +151,16 @@ Result<Shader> ShaderLoader::load(assets::AssetLoadContext& context, std::span<c
     return Shader(*m_device, module, blob.stage, std::move(blob.reflection));
 }
 
+Result<void> ShaderLoader::reload(assets::AssetLoadContext& context, std::span<const std::byte> bytes,
+                                  Shader& asset) {
+    TESERRA_TRY_ASSIGN(Shader next, load(context, bytes));
+    if (next.stage() != asset.stage()) {
+        return fail(ErrorCode::InvalidData, Module::Renderer, "The shader is for another stage than before");
+    }
+    asset = std::move(next);
+    return {};
+}
+
 Result<void> registerAssetLoaders(assets::AssetRegistry& registry, rhi::Device& device) {
     // Every fallback first, so that a failure registers nothing.
     TESERRA_TRY_ASSIGN(Texture texture, createFallbackTexture(device));

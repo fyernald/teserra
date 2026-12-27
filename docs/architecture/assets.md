@@ -373,7 +373,9 @@ An asset file edited while the game runs shows up in the game within half a seco
 | `Texture` | The new texels are written into the same GPU texture, and its mips are generated again, so every copy of its handle (`SpriteRenderer::texture`, materials, tilesets) shows the change. A new size, color space or mip setting cannot be made in place: it is refused with a message until the game restarts. |
 | `ImageData` | Decoded again into the same object. |
 | `SpriteSheet`, `AnimationClip` | Parsed again into the same object (#437): sprites animating them show the new regions, frames and timing on the next frame. Sprites that copied a sheet region by hand keep their UVs. |
-| `Shader`, `Material`, `MaterialInstance`, `TiledMap`, `GltfModel`, `AudioClip` | Not yet. Pipelines and bind groups built from shaders and materials would need rebuilding, and a sound may be playing while it changes. |
+| `Shader` | A new module and reflection from the changed `.tshader` (#1016). The materials made of it build themselves again before they are drawn ([renderer](renderer.md#hot-reload-of-shaders-and-materials)). |
+| `Material`, `MaterialInstance` | Built again from the changed file (#1016), with the values that the game set in code kept. |
+| `TiledMap`, `GltfModel`, `AudioClip` | Not yet: a sound may be playing while it changes. |
 
 - **Why polling, not change notifications:** comparing stamps of the files that are loaded needs no OS API (ReadDirectoryChangesW, inotify), handles editors that save by replacing the file, and costs two `stat`s per asset every 250 ms. The editor will need notifications for new and renamed files in whole directories. They can feed the same `reload()` path later.
 
@@ -396,7 +398,7 @@ stateDiagram-v2
 
 ## Future
 
-- **Hot reload of more types:** shaders and materials rebuilding their pipelines when a dependency's version changes, Tiled maps; directory-wide change notifications for the editor.
+- **Hot reload of more types:** Tiled maps, models and sounds; directory-wide change notifications for the editor.
 - **Atlases in the background:** reading and packing their images on the loading thread.
 - **GUIDs and `.meta` files:** needed once the editor can rename/move assets.
 - **Cooker:** offline conversion, texture compression, baked atlases (calling `packAtlas()`), binary tilemaps, archive packing.
