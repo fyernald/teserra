@@ -1,6 +1,6 @@
 # ADR-0037: A fixed flash-rate limit for the engine's full-screen effects
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-15
 - **Related:** #610 (accessibility options), #637 (accessibility settings), #752 (scene fade), #612 (transitions), [accessibility guide](../guides/accessibility.md), [ecs.md](../architecture/ecs.md#accessibility)
 

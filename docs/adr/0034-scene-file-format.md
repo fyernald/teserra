@@ -1,6 +1,6 @@
 # ADR-0034: Scenes and prefabs as versioned JSON with stable entity ids
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-12
 - **Related:** #582 (scene serialization and prefabs), #129 (editor), #597 (the 1.0 epic), [ADR-0020 generational handles](0020-generational-handles.md), [ADR-0025 JSON](0025-json-yyjson.md), [ecs.md](../architecture/ecs.md#component-types-and-metadata), [assets.md](../architecture/assets.md)
 
