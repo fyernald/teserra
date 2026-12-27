@@ -151,6 +151,10 @@ endif()
 
 if(TESERRA_BUILD_EXAMPLES)
     add_subdirectory(examples)
+elseif(TESERRA_BUILD_BENCHMARKS AND NOT TESERRA_PORTABLE_ONLY)
+    # The frame-time baseline (benchmarks/README.md#frame-times-of-whole-scenes) is an example program, so a
+    # benchmark build without the examples builds that one, in the same folder, for run_perf_baseline.py.
+    add_subdirectory(examples/perf_baseline)
 endif()
 
 if(TESERRA_BUILD_TESTS)

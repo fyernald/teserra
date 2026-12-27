@@ -89,6 +89,7 @@ TEST_CASE("Snapshot: the editor's window", "[snapshot][gpu][editor]") {
     REQUIRE_FALSE(edits.packet.debugLines.empty()); // the grid and the tool
     auto& extraction = window.world().resource<scene::RenderExtraction>();
     extraction.targetSize = kSize;
+    extraction.renderer = &app.renderer(); // for the viewport's picture, a render target
     window.run(ecs::Phase::Extract);
     REQUIRE(extraction.packet.uiSprites.size() > 50);
 
