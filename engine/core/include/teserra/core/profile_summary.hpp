@@ -24,8 +24,8 @@ struct ProfileGroup {
     /// What the summary calls it, such as "Physics".
     std::string_view name;
     /// The zone names it takes: a name as it is, such as `Lights`, or the beginning of names followed by a
-    /// star, such as `teserra.physics*`; a star alone takes every zone. A zone goes to the first group, in the
-    /// order given, that names it.
+    /// star, such as `teserra.physics*`; a star alone takes every zone. A zone goes to the first group, in
+    /// the order given, that names it.
     std::span<const std::string_view> zones;
 };
 
