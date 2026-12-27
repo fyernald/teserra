@@ -1,6 +1,6 @@
 # ADR-0033: 2D physics on Box2D v3, behind engine-owned components
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-12
 - **Related:** #128 (2D physics epic), #597 (the 1.0 epic), #605 (determinism), [ADR-0007 custom ECS](0007-custom-ecs.md), [ADR-0029 job system](0029-job-system.md), [ecs.md](../architecture/ecs.md#collision)
 

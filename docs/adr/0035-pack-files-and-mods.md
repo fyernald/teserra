@@ -1,6 +1,6 @@
 # ADR-0035: Assets shipped in own pack files, with mods as an opt-in folder
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-15
 - **Related:** #585 (packaging and export), #607 (asset pipeline), #612 (async loading), #556 (release symbols), [ADR-0015 platform abstraction](0015-windows-first-platform-abstraction.md), [ADR-0016 error handling](0016-error-handling-policy.md), [ADR-0027 audio](0027-audio-miniaudio.md), [assets.md](../architecture/assets.md#mount-points-and-files)
 

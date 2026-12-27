@@ -485,8 +485,10 @@ struct AtlasSources {
     std::vector<SpriteRegion> regions; // positions are filled once packed
 };
 
-// Reads image `entry` of the atlas at `atlasPath` and adds its regions to `sources`.
-Result<void> addAtlasImage(assets::AssetLoadContext& context, assets::JsonValue entry, usize index,
+// Reads image `entry` of the atlas at context.path() and adds its regions to `sources`. The context is that
+// of a load or of a load's prepare(), on the loading thread.
+template <typename Context>
+Result<void> addAtlasImage(const Context& context, assets::JsonValue entry, usize index,
                            AtlasSources& sources) {
     const std::string where = std::format("image {}: ", index);
     const assets::JsonValue pathValue = entry.isString() ? entry : entry["path"];
@@ -540,32 +542,51 @@ Result<void> addAtlasImage(assets::AssetLoadContext& context, assets::JsonValue 
     return {};
 }
 
-// A sheet of `sources` packed into one texture by `settings`, the texture made on `device` and named after
-// its texels, so a reload that packs other texels makes a new texture while sprites made before keep the old
-// one, and one that packs the same texels shares it.
-Result<SpriteSheet> packedSheet(assets::AssetLoadContext& context, rhi::Device& device, AtlasSources& sources,
-                                const assets::AtlasSettings& settings, f32 pixelsPerUnit,
-                                std::vector<SheetClip> clips) {
-    TESERRA_TRY_ASSIGN(const assets::PackedAtlas packed, assets::packAtlas(sources.images, settings));
+// A sheet that needs only its texture: all of a load that the loading thread can do (prepare()).
+struct PackedSheet {
+    assets::ImageData image;
+    std::string texturePath;
+    std::vector<SpriteRegion> regions;
+    f32 pixelsPerUnit = kDefaultPixelsPerUnit;
+    std::vector<SheetClip> clips;
+};
+
+// `sources` packed into one image by `settings`, for the sheet at `path`. The texture is named after its
+// texels, so a reload that packs other texels makes a new texture while sprites made before keep the old one,
+// and one that packs the same texels shares it.
+Result<PackedSheet> packSheet(std::string_view path, AtlasSources sources,
+                              const assets::AtlasSettings& settings, f32 pixelsPerUnit,
+                              std::vector<SheetClip> clips) {
+    TESERRA_TRY_ASSIGN(assets::PackedAtlas packed, assets::packAtlas(sources.images, settings));
     for (usize i = 0; i < sources.regions.size(); ++i) {
         sources.regions[i].position = packed.positions[i];
     }
     const auto texels = std::string_view(reinterpret_cast<const char*>(packed.image.pixels.data()),
                                          packed.image.pixels.size());
-    const std::string texturePath = std::format("{}#atlas-{:016x}", context.path(),
-                                                std::hash<std::string_view>{}(texels) ^ packed.image.width);
-    assets::Asset<Texture> texture = context.load<Texture>(texturePath, [&]() -> Result<Texture> {
-        return Texture::fromImage(device, packed.image, context.settings(), texturePath);
+    std::string texturePath =
+        std::format("{}#atlas-{:016x}", path, std::hash<std::string_view>{}(texels) ^ packed.image.width);
+    return PackedSheet{.image = std::move(packed.image),
+                       .texturePath = std::move(texturePath),
+                       .regions = std::move(sources.regions),
+                       .pixelsPerUnit = pixelsPerUnit,
+                       .clips = std::move(clips)};
+}
+
+// The sheet of `packed`, its texture made on `device`.
+Result<SpriteSheet> makeSheet(assets::AssetLoadContext& context, rhi::Device& device, PackedSheet& packed) {
+    assets::Asset<Texture> texture = context.load<Texture>(packed.texturePath, [&]() -> Result<Texture> {
+        return Texture::fromImage(device, packed.image, context.settings(), packed.texturePath);
     });
     if (!texture.isLoaded()) {
         return fail(ErrorCode::DeviceFailure, Module::Renderer, "Cannot create the texture of the atlas");
     }
-    return SpriteSheet(std::move(texture), std::move(sources.regions), pixelsPerUnit, std::move(clips));
+    return SpriteSheet(std::move(texture), std::move(packed.regions), packed.pixelsPerUnit,
+                       std::move(packed.clips));
 }
 
-} // namespace
-
-Result<SpriteSheet> AtlasLoader::load(assets::AssetLoadContext& context, std::span<const std::byte> bytes) {
+// Reads and packs the atlas file `bytes`, with the images it names.
+template <typename Context>
+Result<PackedSheet> packAtlasFile(const Context& context, std::span<const std::byte> bytes) {
     Result<assets::JsonDocument> document = assets::JsonDocument::parse(bytes);
     if (!document) {
         return Unexpected(Error{
@@ -595,25 +616,18 @@ Result<SpriteSheet> AtlasLoader::load(assets::AssetLoadContext& context, std::sp
     });
     TESERRA_TRY(result);
 
-    return packedSheet(context, *m_device, sources,
-                       {.padding = padding, .extrude = extrude, .maxSize = maxSize}, pixelsPerUnit, {});
+    return packSheet(context.path(), std::move(sources),
+                     {.padding = padding, .extrude = extrude, .maxSize = maxSize}, pixelsPerUnit, {});
 }
 
-Result<void> AtlasLoader::reload(assets::AssetLoadContext& context, std::span<const std::byte> bytes,
-                                 SpriteSheet& asset) {
-    TESERRA_TRY_ASSIGN(SpriteSheet next, load(context, bytes));
-    asset = std::move(next);
-    return {};
-}
-
-Result<SpriteSheet> AsepriteLoader::load(assets::AssetLoadContext& context,
-                                         std::span<const std::byte> bytes) {
+// Reads and packs the Aseprite file `bytes` at `path`.
+Result<PackedSheet> packAsepriteFile(std::string_view path, std::span<const std::byte> bytes) {
     Result<assets::AsepriteFile> file = assets::readAseprite(bytes);
     if (!file) {
         return Unexpected(
             Error{.code = file.error().code, .module = Module::Renderer, .message = file.error().message});
     }
-    const std::string_view stem = stemOf(context.path());
+    const std::string_view stem = stemOf(path);
     AtlasSources sources;
     std::vector<f32> durations;
     for (usize index = 0; index < file->frames.size(); ++index) {
@@ -644,8 +658,48 @@ Result<SpriteSheet> AsepriteLoader::load(assets::AssetLoadContext& context,
     for (const assets::AsepriteTag& tag : file->tags) {
         clips.push_back(clipOfTag(tag, durations));
     }
-    return packedSheet(context, *m_device, sources, {.padding = 1, .extrude = 0, .maxSize = 8192},
-                       kDefaultPixelsPerUnit, std::move(clips));
+    return packSheet(path, std::move(sources), {.padding = 1, .extrude = 0, .maxSize = 8192},
+                     kDefaultPixelsPerUnit, std::move(clips));
+}
+
+// What the loading thread packed, or else `pack()` now.
+template <typename Pack>
+Result<SpriteSheet> loadPacked(assets::AssetLoadContext& context, rhi::Device& device, const Pack& pack) {
+    if (PackedSheet* const packed = context.prepared<PackedSheet>()) {
+        return makeSheet(context, device, *packed);
+    }
+    TESERRA_TRY_ASSIGN(PackedSheet packed, pack());
+    return makeSheet(context, device, packed);
+}
+
+} // namespace
+
+Result<assets::PreparedAsset> AtlasLoader::prepare(const assets::AssetPrepareContext& context,
+                                                   std::span<const std::byte> bytes) const {
+    TESERRA_TRY_ASSIGN(PackedSheet packed, packAtlasFile(context, bytes));
+    return assets::PreparedAsset::make(std::move(packed));
+}
+
+Result<SpriteSheet> AtlasLoader::load(assets::AssetLoadContext& context, std::span<const std::byte> bytes) {
+    return loadPacked(context, *m_device, [&] { return packAtlasFile(context, bytes); });
+}
+
+Result<void> AtlasLoader::reload(assets::AssetLoadContext& context, std::span<const std::byte> bytes,
+                                 SpriteSheet& asset) {
+    TESERRA_TRY_ASSIGN(SpriteSheet next, load(context, bytes));
+    asset = std::move(next);
+    return {};
+}
+
+Result<assets::PreparedAsset> AsepriteLoader::prepare(const assets::AssetPrepareContext& context,
+                                                      std::span<const std::byte> bytes) const {
+    TESERRA_TRY_ASSIGN(PackedSheet packed, packAsepriteFile(context.path(), bytes));
+    return assets::PreparedAsset::make(std::move(packed));
+}
+
+Result<SpriteSheet> AsepriteLoader::load(assets::AssetLoadContext& context,
+                                         std::span<const std::byte> bytes) {
+    return loadPacked(context, *m_device, [&] { return packAsepriteFile(context.path(), bytes); });
 }
 
 Result<void> AsepriteLoader::reload(assets::AssetLoadContext& context, std::span<const std::byte> bytes,
