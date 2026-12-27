@@ -19,16 +19,6 @@ using teserra::u8;
 using teserra::usize;
 using teserra::Vec3;
 
-/// A piece of a lightning bolt, gone in a moment.
-struct Zap {
-    f32 left = 0.12F;
-};
-
-/// A patch of the burning trail (#490).
-struct FirePatch {
-    f32 left = 0.0F;
-};
-
 /// The aura's circle around the bearer.
 struct AuraCircle {};
 
@@ -71,17 +61,14 @@ struct Powers {
 
 } // namespace lantern
 
-TESERRA_COMPONENT(lantern::Zap, "LanternZap");
 TESERRA_COMPONENT(lantern::AuraCircle, "LanternAuraCircle");
 TESERRA_COMPONENT(lantern::ShieldRing, "LanternShieldRing");
-TESERRA_COMPONENT(lantern::FirePatch, "LanternFirePatch");
 TESERRA_COMPONENT(lantern::Sparks, "LanternSparks");
 TESERRA_COMPONENT(lantern::Powers, "LanternPowers");
 
 namespace lantern {
 namespace {
 
-constexpr u32 kMaxZaps = 160;
 /// Lightning that jumps starts from at most this many hits a frame.
 constexpr u32 kMaxChains = 12;
 constexpr u32 kSparkEmitters = 8;
@@ -114,16 +101,16 @@ void spawnZap(ecs::SystemContext& ctx, Powers& powers, const Art& art, Vec2 from
     for (u32 i = 0; i < pieces && powers.zaps < kMaxZaps; ++i) {
         ++powers.zaps;
         const Vec2 at = from + (along * ((static_cast<f32>(i) + 0.5F) / static_cast<f32>(pieces)));
-        const ecs::Entity piece = commands.create();
+        const ecs::Entity piece = ctx.resource<Pools>().take(commands, Pooled::Zap);
         scene::Transform transform{.position = {at, 0.0F}};
         transform.setRotation2D(angle);
-        commands.add<scene::Transform>(piece, transform);
-        commands.add<scene::SpriteRenderer>(
+        commands.set<scene::Transform>(piece, transform);
+        commands.set<scene::SpriteRenderer>(
             piece, scene::SpriteRenderer{.texture = art.zap[i % art.zap.size()],
                                          .size = Vec2{length / static_cast<f32>(pieces), kZapPiece},
                                          .emissive = true,
                                          .layer = layer::kBurst});
-        commands.add<Zap>(piece);
+        commands.set<Zap>(piece);
     }
     powers.spots[static_cast<usize>(SparkElement::Storm)].push_back(to);
 }
@@ -360,26 +347,26 @@ void trail(ecs::SystemContext& ctx, GameState& state, Powers& powers, const Art&
         powers.patchAt = feet;
         ++powers.patches;
         ecs::Commands& commands = ctx.commands();
-        const ecs::Entity patch = commands.create();
+        const ecs::Entity patch = ctx.resource<Pools>().take(commands, Pooled::FirePatch);
         // Its clip decides the sprite's size, so it is the scale that keeps it small enough to see past.
         const Vec3 size{0.55F, 0.55F, 1.0F};
-        commands.add<scene::Transform>(
+        commands.set<scene::Transform>(
             patch, scene::Transform{.position = {feet + Vec2{0.0F, 0.2F}, 0.0F}, .scale = size});
-        commands.add<scene::SpriteRenderer>(
+        commands.set<scene::SpriteRenderer>(
             patch, scene::SpriteRenderer{.tint = {.r = 1.0F, .g = 0.9F, .b = 0.8F, .a = 0.7F},
                                          .emissive = true,
                                          .layer = layer::kRing});
         // Each starts somewhere in its flicker, so the trail does not burn in step.
-        commands.add<scene::SpriteAnimation>(
+        commands.set<scene::SpriteAnimation>(
             patch, scene::SpriteAnimation{.clip = art.fire, .time = state.random()});
         const f32 life = balance::patchSeconds(level);
         constexpr f32 kOut = 0.4F;
         scene::Tween tween;
         static_cast<void>(tween.add(
             scene::TweenTrack::scale(size, Vec3{0.0F}, kOut, teserra::Ease::QuadIn).delayed(life - kOut)));
-        commands.add<scene::Tween>(patch, tween);
-        commands.add<FirePatch>(patch, FirePatch{.left = life});
-        commands.add<HeatSource>(patch, HeatSource{.reach = 0.8F, .push = 1.5F});
+        commands.set<scene::Tween>(patch, tween);
+        commands.set<FirePatch>(patch, FirePatch{.left = life});
+        commands.set<HeatSource>(patch, HeatSource{.reach = 0.8F, .push = 1.5F});
         // The patch's scale sizes it, so it shrinks as the fire burns out.
         addNightLight(commands, patch, 2.8F, {.r = 1.0F, .g = 0.55F, .b = 0.15F, .a = 1.0F}, 0.65F);
     }
@@ -393,7 +380,7 @@ void trail(ecs::SystemContext& ctx, GameState& state, Powers& powers, const Art&
         patch.left -= dt;
         if (patch.left <= 0.0F) {
             --powers.patches;
-            ctx.commands().destroy(entity);
+            ctx.resource<Pools>().give(ctx.commands(), Pooled::FirePatch, entity);
             continue;
         }
         if (!lights) {
@@ -583,7 +570,7 @@ void sparks(ecs::SystemContext& ctx) {
     for (auto [entity, zap] : ctx.view<Zap>()) {
         zap.left -= dt;
         if (zap.left <= 0.0F) {
-            ctx.commands().destroy(entity);
+            ctx.resource<Pools>().give(ctx.commands(), Pooled::Zap, entity);
             --powers.zaps;
         }
     }
@@ -693,6 +680,7 @@ void addPowers(scene::Scene& level, const Art& art) {
     using ecs::Phase;
     auto& systems = level.systems();
     systems.add(Phase::Update, "lantern_elements", elements)
+        .writesResource<Pools>()
         .writesResource<GameState>()
         .writesResource<ArrowHits>()
         .writesResource<Powers>()
@@ -711,6 +699,7 @@ void addPowers(scene::Scene& level, const Art& art) {
         .writes<FirePatch>()
         .after("lantern_hit_enemies");
     systems.add(Phase::Update, "lantern_powers", cards)
+        .writesResource<Pools>()
         .writesResource<GameState>()
         .writesResource<Powers>()
         .readsResource<Island>()
@@ -726,6 +715,7 @@ void addPowers(scene::Scene& level, const Art& art) {
         .reads<ShieldRing>()
         .after("lantern_elements");
     systems.add(Phase::Update, "lantern_blasts", blasts)
+        .writesResource<Pools>()
         .writesResource<GameState>()
         .writesResource<Powers>()
         .readsResource<Island>()
@@ -738,6 +728,7 @@ void addPowers(scene::Scene& level, const Art& art) {
         .writes<Spark>()
         .after("lantern_powers");
     systems.add(Phase::Update, "lantern_sparks", sparks)
+        .writesResource<Pools>()
         .writesResource<Powers>()
         .readsResource<scene::Time>()
         .writes<scene::Transform>()
@@ -756,7 +747,7 @@ void clearPowers(ecs::World& world) {
         doomed.push_back(entity);
     }
     for (const ecs::Entity entity : doomed) {
-        world.destroy(entity);
+        world.resource<Pools>().discard(world, entity);
     }
     for (auto [entity, sprite, circle] : world.view<scene::SpriteRenderer, const AuraCircle>()) {
         sprite.visible = false;

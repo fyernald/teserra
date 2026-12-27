@@ -6,6 +6,7 @@
 #include <teserra/teserra.hpp>
 
 #include "gameplay.hpp"
+#include "pools.hpp"
 #include "status.hpp"
 
 #include <optional>
@@ -86,6 +87,9 @@ void addNightLight(teserra::ecs::World& world, teserra::ecs::Entity entity, f32 
 void addNightLight(teserra::ecs::Commands& commands, teserra::ecs::Entity entity, f32 radius,
                    teserra::Color color, f32 intensity, f32 fade = 0.0F);
 
+/// Takes off the light that addNightLight() gave `entity`, if it has one.
+void removeNightLight(teserra::ecs::Commands& commands, teserra::ecs::Entity entity);
+
 /// A pool of dark, `size` across, that follows `owner` at night (weather.cpp).
 void addNightShade(teserra::ecs::Commands& commands, teserra::ecs::Entity owner, const Art& art, f32 size);
 
@@ -124,6 +128,28 @@ void clearWalls(teserra::ecs::World& world);
 
 /// The most goblins the waves and the omens keep alive at once.
 inline constexpr teserra::u32 kMaxEnemies = 2000;
+/// The most floating numbers, one-shot effects, felled goblins falling apart and pieces of lightning.
+inline constexpr teserra::u32 kMaxFloating = 48;
+inline constexpr teserra::u32 kMaxRemains = 60;
+inline constexpr teserra::u32 kMaxHusks = 40;
+inline constexpr teserra::u32 kMaxZaps = 160;
+
+/// A piece of a lightning bolt, gone in a moment.
+struct Zap {
+    f32 left = 0.12F;
+};
+
+/// A patch of the burning trail (#490).
+struct FirePatch {
+    f32 left = 0.0F;
+};
+
+/// A spark of the Swarm card in flight.
+struct Swarmling {
+    Vec2 velocity{};
+    /// Seconds it still flies.
+    f32 life = balance::kSwarmSeconds;
+};
 
 /// The island's omens (omens.cpp).
 void addOmens(teserra::scene::Scene& level);
@@ -136,10 +162,13 @@ void clearTrials(teserra::ecs::World& world);
 /// Whether a goblin of `kind` may stand at `at`: free ground there, and a way to the bearer.
 [[nodiscard]] bool canSpawnKind(const Island& island, teserra::Vec2 at, EnemyKind kind);
 /// A goblin of `kind` at `at`, `toughness` times as hard to fell as its kind is now; an elite is bigger,
-/// tinted and either quick or tough, and leaves a chest.
+/// tinted and either quick or tough, and leaves a chest. The null entity when every pooled goblin is alive.
 teserra::ecs::Entity spawnEnemy(teserra::ecs::SystemContext& ctx, GameState& state, const Art& art,
                                 teserra::Vec2 at, EnemyKind kind, teserra::f32 toughness = 1.0F,
                                 Elite elite = Elite::None);
+/// Takes a goblin off the island, with its shield and its health bar: back to the pools (pools.hpp), or
+/// destroyed if it is a chief.
+void removeEnemy(teserra::ecs::SystemContext& ctx, teserra::ecs::Entity entity, Enemy& enemy);
 /// A chest on the ground at `at` (loot.cpp).
 void spawnChest(teserra::ecs::SystemContext& ctx, const Art& art, teserra::Vec2 at, bool boss);
 
@@ -176,6 +205,9 @@ void clearPowers(teserra::ecs::World& world);
 } // namespace lantern
 
 TESERRA_COMPONENT(lantern::ArrowHits, "LanternArrowHits");
+TESERRA_COMPONENT(lantern::Zap, "LanternZap");
+TESERRA_COMPONENT(lantern::FirePatch, "LanternFirePatch");
+TESERRA_COMPONENT(lantern::Swarmling, "LanternSwarmling");
 TESERRA_COMPONENT(lantern::Poisoned, "LanternPoisoned");
 TESERRA_COMPONENT(lantern::Burning, "LanternBurning");
 TESERRA_COMPONENT(lantern::Chilled, "LanternChilled");

@@ -67,6 +67,17 @@ void ViewCamera::zoom(f32 notches, Vec2 pixel, Vec2 viewSize) noexcept {
     center += before - toWorld(pixel, viewSize);
 }
 
+void ViewCamera::frame(const Aabb& box, Vec2 viewSize, f32 margin) noexcept {
+    center = Vec2{box.min.x + box.max.x, box.min.y + box.max.y} * 0.5F;
+    const Vec2 size{box.max.x - box.min.x, box.max.y - box.min.y};
+    const f32 aspect = viewSize.y > 0.0F ? viewSize.x / viewSize.y : 1.0F;
+    // The height that shows the box's height, and the one that shows its width.
+    const f32 needed = std::max(size.y, aspect > 0.0F ? size.x / aspect : 0.0F) * margin;
+    if (needed > 0.0F) {
+        height = std::clamp(needed, kMinHeight, kMaxHeight);
+    }
+}
+
 scene::ToolView ViewCamera::toolView() const {
     return scene::ToolView{
         .camera = renderer::Camera{.projection = renderer::Orthographic{.height = height}},
@@ -304,6 +315,18 @@ void ViewportPanel::showStats(EditorContext& context) {
     }
 }
 
+void ViewportPanel::frameSelection(Document& document) {
+    const Vec2 size = m_viewRect.size;
+    if (size.y < 1.0F) {
+        return;
+    }
+    // Entities without a sprite take the size of the marker the view draws for them.
+    const f32 marker = m_handles.square * 2.0F * m_camera.height / size.y;
+    if (const std::optional<Aabb> box = framedBounds(document, marker)) {
+        m_camera.frame(*box, size);
+    }
+}
+
 void ViewportPanel::handleMouse(EditorContext& context) {
     Document& document = context.document;
     const platform::Input& input = context.input;
@@ -503,12 +526,21 @@ void addViewportActions(EditorWindow& window, ViewportPanel& viewport) {
                  .shortcut = {.key = platform::Key::G},
                  .run = [&viewport] { viewport.showGrid() = !viewport.showGrid(); },
                  .checked = [&viewport] { return viewport.showGrid(); }});
+    actions.add({.id = "view.frame",
+                 .label = "Frame selection",
+                 .icon = Icon::Focus,
+                 .shortcut = {.key = platform::Key::F},
+                 .run = [&window, &viewport] {
+                     if (PlaySession* play = window.playSession()) {
+                         viewport.frameSelection(play->shown());
+                     }
+                 }});
     for (Toolbar& toolbar : window.toolbars()) {
         if (toolbar.id == "main") {
             // Before the items at the right end, if the toolbar has any.
             const auto right = std::ranges::find(toolbar.items, "|");
             toolbar.items.insert(right, {"", "tool.select", "tool.move", "tool.rotate", "tool.scale", "",
-                                         "view.grid", "view.snap"});
+                                         "view.grid", "view.snap", "view.frame"});
         }
     }
     for (Menu& menu : window.menus()) {

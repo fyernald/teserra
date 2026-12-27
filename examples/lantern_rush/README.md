@@ -30,6 +30,7 @@ What you keep between rounds (#443): every round pays embers, one for 6 seconds,
 |---|---|
 | `main.cpp` | The App, the input and the flow between title, round, level-up and game over |
 | `gameplay.cpp` | Components and systems: the rules, the crowd (the engine's `CrowdGrid` and flow fields) and the game feel |
+| `pools.cpp`, `pools.hpp` | The pools of goblins, gold, arrows and effects: made once behind the loading screen, and switched on and off in a round |
 | `powers.cpp` | The elements and cards: venom, frost, blaze, storm, sky strike, aura, leech and their effects |
 | `loot.cpp` | Chests, items and the buffs they give |
 | `allies.cpp` | Who fights beside the bearer: the clones and the ghost friends |

@@ -172,6 +172,7 @@ private:
     struct Item {
         std::string action; // empty for a separator
         ecs::Entity entity{};
+        ecs::Entity text{}; // the words of a toolbar button whose action has a text()
     };
     struct BuiltMenu {
         ecs::Entity title{};

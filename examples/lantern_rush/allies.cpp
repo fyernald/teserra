@@ -213,6 +213,7 @@ void haunt(ecs::SystemContext& ctx) {
 void addAllies(scene::Scene& level) {
     level.systems()
         .add(ecs::Phase::Update, "lantern_ghosts", haunt)
+        .writesResource<Pools>()
         .writesResource<GameState>()
         .readsResource<Island>()
         .readsResource<Art>()

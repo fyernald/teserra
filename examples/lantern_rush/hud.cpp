@@ -73,6 +73,9 @@ struct Card {
 struct Hud {
     ecs::Entity play;
     ecs::Entity hud;
+    /// The loading screen (#506).
+    ecs::Entity loading;
+    ecs::Entity loadingBar;
     ecs::Entity title;
     ecs::Entity pause;
     ecs::Entity levelUp;
@@ -402,6 +405,13 @@ void buildScreens(Builder& build, Hud& hud) {
     build.button(menu, centered({150.0F, -75.0F}, {280.0F, 64.0F}), "Quit", MenuAction::Quit);
     hud.embersText = build.label(hud.title, centered({0.0F, -343.0F}, {400.0F, 30.0F}), "", 24.0F, kWhite);
 
+    // Loading, while the pools are built.
+    hud.loading = build.screen(0.5F, 10);
+    build.ribbon(hud.loading, centered({0.0F, 40.0F}, {420.0F, 92.0F}), build.art.ribbonBlue, "Loading",
+                 44.0F);
+    hud.loadingBar = build.bar(hud.loading, centered({0.0F, -50.0F}, {420.0F, 26.0F}),
+                               {.r = 0.8F, .g = 0.55F, .b = 0.05F, .a = 1.0F});
+
     // Pause.
     hud.pause = build.screen(0.5F, 10);
     build.ribbon(hud.pause, centered({0.0F, 175.0F}, {420.0F, 92.0F}), build.art.ribbonBlue, "Paused", 44.0F);
@@ -598,7 +608,8 @@ void showScreens(ecs::SystemContext& ctx) {
     const bool shop = state.shopOpen && state.phase == RoundPhase::Title;
     const bool records = state.recordsOpen && state.phase == RoundPhase::Title;
     const bool over = settings || shop || records;
-    setVisible(ctx, hud.hud, state.phase != RoundPhase::Title);
+    setVisible(ctx, hud.hud, state.phase != RoundPhase::Title && state.phase != RoundPhase::Loading);
+    setVisible(ctx, hud.loading, state.phase == RoundPhase::Loading);
     setVisible(ctx, hud.title, state.phase == RoundPhase::Title && !over);
     setVisible(ctx, hud.pause, state.phase == RoundPhase::Paused && !settings);
     setVisible(ctx, hud.gameOver, state.phase == RoundPhase::GameOver);
@@ -696,6 +707,9 @@ std::string overText(const GameState& state) {
 void updateHud(ecs::SystemContext& ctx) {
     const GameState& state = ctx.resource<const GameState>();
     const Hud& hud = ctx.resource<const Hud>();
+    if (scene::UiProgressBar* loading = ctx.tryGet<scene::UiProgressBar>(hud.loadingBar)) {
+        loading->value = ctx.resource<const Pools>().progress();
+    }
     if (scene::UiProgressBar* health = ctx.tryGet<scene::UiProgressBar>(hud.healthBar)) {
         health->value = state.health / state.maxHealth;
     }
@@ -1066,6 +1080,7 @@ void buildHud(scene::Scene& level, const Art& art) {
         .writes<scene::UiRect>()
         .after("lantern_menu_actions");
     systems.add(Phase::Update, "lantern_hud", updateHud)
+        .readsResource<Pools>()
         .readsResource<GameState>()
         .readsResource<Progress>()
         .readsResource<Hud>()
