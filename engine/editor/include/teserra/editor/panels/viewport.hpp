@@ -13,6 +13,7 @@
 #include <teserra/ecs/events.hpp>
 #include <teserra/editor/panel.hpp>
 #include <teserra/editor/view_tools.hpp>
+#include <teserra/editor/viewport_tool.hpp>
 #include <teserra/scene/render_extraction.hpp>
 
 namespace teserra::editor {
@@ -109,8 +110,10 @@ private:
     // Shows the numbers of the last frame in the corner of the view, while they are on.
     void showStats(EditorContext& context);
     // The mouse in the view: the wheel zooms, the middle or right button drags the view, the left one selects
-    // and drags the tool's handles.
+    // and drags the tool's handles, or goes to the ActiveViewportTool that wants it.
     void handleMouse(EditorContext& context);
+    // The tool of the window's ActiveViewportTool, when it wants the left button now; nullptr otherwise.
+    [[nodiscard]] ViewportTool* activeTool(EditorContext& context) const;
     // The grid, the selection and the tool's handles, as debug lines of the edited scene.
     void drawOverlay(EditorContext& context, ToolHandle hovered) const;
     // The outlines of colliders and of what cameras see, while they are on.
@@ -131,6 +134,9 @@ private:
     Snapping m_snapping{};
     HandleSizes m_handles{};
     TransformDrag m_drag;
+    ViewPointer m_toolPointer{}; // what the active viewport tool was given this frame
+    bool m_toolPressed = false;  // the left button went down over the view for the active viewport tool
+    bool m_toolShown = false;    // whether a viewport tool had the mouse this frame
     ecs::Entity m_view{};
     ecs::Entity m_playingBar{}; // over the view while the game plays, with its words
     ecs::Entity m_playingText{};

@@ -4,6 +4,7 @@ teserra_add_test(editor
         document_test.cpp
         edits_test.cpp
         tile_edits_test.cpp
+        tiles_test.cpp
         history_test.cpp
         inspector_test.cpp
         layout_file_test.cpp
@@ -13,7 +14,7 @@ teserra_add_test(editor
         scene_files_test.cpp
         view_tools_test.cpp
         window_test.cpp
-    DEPENDS editor
+    DEPENDS editor rhi_null
 )
 
 teserra_add_header_check(editor)

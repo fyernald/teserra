@@ -171,7 +171,7 @@ struct SceneCodec<SpriteRenderer> {
 
 template <>
 struct SceneCodec<TilemapRenderer> {
-    static constexpr std::array kMembers{SceneMemberInfo{.name = "tileset"}};
+    static constexpr std::array kMembers{SceneMemberInfo{.name = "tileset", .files = "ttileset"}};
 
     static void write(JsonWriter& json, const TilemapRenderer& value, const TilemapRenderer& /*defaults*/,
                       const SceneWriteContext& context) {

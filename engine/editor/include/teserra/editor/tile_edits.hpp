@@ -20,6 +20,7 @@
 
 #include <span>
 #include <string>
+#include <string_view>
 
 namespace teserra::editor {
 
@@ -35,6 +36,10 @@ struct TileTarget {
     std::span<const scene::Terrain> terrains{};
 };
 
+/// Makes a tilemap at the origin: an entity called `name` with a Tilemap of one empty layer, "Ground", and a
+/// TilemapRenderer with the tileset of the file `tilesetPath` (none for an empty path), selected. Fails
+/// without an asset registry when a tileset is named.
+Result<ecs::Entity> newTilemap(Document& document, std::string name, std::string_view tilesetPath = {});
 /// Adds an empty layer called `name` on top of the Tilemap of `map`.
 Result<void> addTileLayer(Document& document, ecs::Entity map, std::string name);
 

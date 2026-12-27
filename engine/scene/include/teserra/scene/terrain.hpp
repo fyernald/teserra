@@ -88,6 +88,8 @@ public:
     [[nodiscard]] TerrainKind kind() const noexcept { return m_kind; }
     /// Whether this is a blob terrain.
     [[nodiscard]] bool isBlob() const noexcept { return m_kind == TerrainKind::Blob; }
+    /// The tiles it was made from, in the order of its kind's table (terrainSlot()).
+    [[nodiscard]] std::span<const TileId> tiles() const noexcept { return m_tiles; }
 
 private:
     TerrainKind m_kind = TerrainKind::Edges;
@@ -99,6 +101,18 @@ private:
 [[nodiscard]] const std::array<u8, kBlobTileCount>& blobMasks() noexcept;
 /// The mask with the corners that lack a side removed: the canonical form that tiles are chosen by.
 [[nodiscard]] u8 canonicalBlobMask(u8 neighbors) noexcept;
+
+/// How many tiles a terrain of `kind` has: kEdgeTileCount, kBlobTileCount or kCornerTileCount.
+[[nodiscard]] usize terrainTileCount(TerrainKind kind) noexcept;
+/// Where the tile for the neighbors (or, for a corners terrain, the corners) `neighbors` is in the table of a
+/// terrain of `kind`, as Terrain::edges(), blob() and corners() take it: what a tool that assigns a tile to
+/// the neighbors it is drawn for writes. Bits the kind ignores do not count.
+[[nodiscard]] usize terrainSlot(TerrainKind kind, u8 neighbors) noexcept;
+/// The neighbors (or corners) of slot `slot` of the table of a terrain of `kind`, as `neighbor::` bits: the
+/// smallest mask whose terrainSlot() it is. Asserts that the slot is below terrainTileCount().
+[[nodiscard]] u8 terrainSlotMask(TerrainKind kind, usize slot);
+/// The terrain of `kind` with `tiles`, in the order of its table: terrainTileCount() of them (asserted).
+[[nodiscard]] Terrain makeTerrain(TerrainKind kind, std::span<const TileId> tiles);
 
 /// Which neighbors of `cell` are tiles of `terrain` in `layer`, as `neighbor::` bits.
 [[nodiscard]] u8 terrainNeighbors(const TilemapLayer& layer, const Terrain& terrain, IVec2 cell) noexcept;

@@ -35,6 +35,7 @@ Every file format the engine defines gets its own extension, `t` followed by the
 | Animator | `.tanimator` | (any) | text for `scene::parseAnimatorDef()` |
 | Dialogue | `.tdialogue` | (any) | text for `scene::DialogueDef::parse()` |
 | Language table | `.tlang` | `.json` | `AppConfig::languageFiles` |
+| Tileset ([ADR-0052](0052-tileset-files.md)) | `.ttileset` | (new) | `scene::Tileset` |
 
 - **The content does not change.** Each is still versioned JSON (ADR-0025, ADR-0034), written by the engine with `assets::JsonWriter` and readable in any text editor. Only the name says what it is.
 - **The extension names the format, not the encoding.** If a format later gets a binary form (a cooked scene), it gets its own extension (`.tscenec`), so a name never needs looking inside to know how to read it.

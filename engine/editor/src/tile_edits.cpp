@@ -1,5 +1,11 @@
 #include <teserra/editor/tile_edits.hpp>
 
+#include <teserra/assets/asset_registry.hpp>
+#include <teserra/scene/name.hpp>
+#include <teserra/scene/render_components.hpp>
+#include <teserra/scene/tileset.hpp>
+#include <teserra/scene/transform.hpp>
+
 #include <algorithm>
 #include <array>
 #include <functional>
@@ -51,6 +57,37 @@ Result<void> editLayer(Document& document, const TileTarget& target, std::string
 }
 
 } // namespace
+
+Result<ecs::Entity> newTilemap(Document& document, std::string name, std::string_view tilesetPath) {
+    assets::Asset<scene::Tileset> tileset;
+    if (!tilesetPath.empty()) {
+        assets::AssetRegistry* registry = document.options().assets;
+        if (registry == nullptr) {
+            return fail(ErrorCode::InvalidArgument, Module::Editor,
+                        "Cannot give a tilemap the tileset '{}': the document has no asset registry",
+                        tilesetPath);
+        }
+        tileset = registry->load<scene::Tileset>(tilesetPath);
+    }
+    ecs::Entity made{};
+    const Result<void> changed = document.change(
+        "New tilemap", {},
+        [&](ecs::World& entities) -> Result<void> {
+            made = entities.create();
+            entities.add<scene::Transform>(made);
+            entities.add<scene::Name>(made, scene::Name{.value = std::move(name)});
+            scene::Tilemap map;
+            map.addLayer("Ground");
+            entities.add<scene::Tilemap>(made, std::move(map));
+            entities.add<scene::TilemapRenderer>(made, scene::TilemapRenderer{.tileset = std::move(tileset)});
+            return {};
+        },
+        ChangeOptions{.select = SelectAfter::Made});
+    if (!changed) {
+        return Unexpected(changed.error());
+    }
+    return made;
+}
 
 Result<void> addTileLayer(Document& document, ecs::Entity map, std::string name) {
     ecs::World& world = document.world();

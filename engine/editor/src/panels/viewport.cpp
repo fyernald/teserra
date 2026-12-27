@@ -461,6 +461,37 @@ void ViewportPanel::handleMouse(EditorContext& context) {
         m_panning = false;
     }
 
+    m_toolShown = false;
+    if (ViewportTool* tool = activeTool(context)) {
+        if (m_drag.active()) {
+            m_drag.end(document);
+        }
+        m_hovered = ToolHandle::None;
+        m_pressed = false;
+        m_boxing = false;
+        const bool down = input.isDown(platform::MouseButton::Left);
+        const bool pressed = hovered && input.wasPressed(platform::MouseButton::Left);
+        m_toolPressed = m_toolPressed || pressed;
+        const Vec2 low = m_camera.toWorld({0.0F, size.y}, size);
+        const Vec2 high = m_camera.toWorld({size.x, 0.0F}, size);
+        m_toolPointer = ViewPointer{.world = world,
+                                    .visible = Aabb{.min = {low, 0.0F}, .max = {high, 0.0F}},
+                                    .unit = m_camera.height / std::max(size.y, 1.0F),
+                                    .over = hovered,
+                                    .pressed = pressed,
+                                    .down = m_toolPressed && down,
+                                    .released = m_toolPressed && !down};
+        if (!down) {
+            m_toolPressed = false;
+        }
+        tool->pointer(document, m_toolPointer);
+        m_toolShown = true;
+        context.ui.setText(m_where,
+                           hovered ? std::format("{:.2f}, {:.2f}", world.x, world.y) : std::string());
+        return;
+    }
+    m_toolPressed = false;
+
     const bool hasSelection = !document.selection().empty();
     const Vec2 center = m_camera.toPixel(selectionCenter(document), size);
     m_hovered = hasSelection && !m_drag.active() && hovered ? handleAt(m_tool, center, mouse, m_handles)
@@ -515,6 +546,12 @@ void ViewportPanel::handleMouse(EditorContext& context) {
     context.ui.setText(m_where, hovered ? std::format("{:.2f}, {:.2f}", world.x, world.y) : std::string());
 }
 
+ViewportTool* ViewportPanel::activeTool(EditorContext& context) const {
+    const auto* active = context.ui.scene().world().tryResource<ActiveViewportTool>();
+    ViewportTool* tool = active != nullptr ? active->tool : nullptr;
+    return tool != nullptr && tool->takesPointer(context.document) ? tool : nullptr;
+}
+
 void ViewportPanel::drawOverlay(EditorContext& context, ToolHandle hovered) const {
     Document& document = context.document;
     auto* lines = document.world().tryResource<renderer::DebugDrawList>();
@@ -553,6 +590,13 @@ void ViewportPanel::drawOverlay(EditorContext& context, ToolHandle hovered) cons
             const f32 y = static_cast<f32>(index) * step;
             gridLine({low.x, y}, {high.x, y}, index == 0 ? withAlpha(axisX, 0.6F) : lineColor);
         }
+    }
+    if (m_toolShown) {
+        // A viewport tool has the mouse: what it shows, and no handles to drag.
+        if (ViewportTool* tool = activeTool(context)) {
+            tool->draw(document, *lines, m_toolPointer);
+        }
+        return;
     }
     if (m_boxing) {
         const Vec2 a = m_camera.toWorld(m_pressedAt, size);
