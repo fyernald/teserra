@@ -1,6 +1,7 @@
 #include <teserra/renderer/material.hpp>
 
 #include <teserra/assets/json.hpp>
+#include <teserra/core/assert.hpp>
 #include <teserra/core/log.hpp>
 #include <teserra/rhi/buffer.hpp>
 
@@ -171,6 +172,28 @@ Result<assets::JsonDocument> parseObject(std::span<const std::byte> bytes, std::
     return document;
 }
 
+// Copies the values of `from` that `source` or a stronger one set to the parameters of the same name and type
+// in `to`, and where they came from.
+void carryValues(const MaterialLayout& from, std::span<const std::byte> fromBlock,
+                 std::span<const MaterialValueSource> fromSources, MaterialValueSource source,
+                 const MaterialLayout& to, std::span<std::byte> toBlock,
+                 std::span<MaterialValueSource> toSources) {
+    for (usize index = 0; index < to.parameters.size(); ++index) {
+        const MaterialParameter& next = to.parameters[index];
+        const MaterialParameter* const old = from.parameter(next.name);
+        if (old == nullptr || old->scalarType != next.scalarType || old->rows != next.rows ||
+            old->columns != next.columns || old->arraySize != next.arraySize || old->size != next.size) {
+            continue;
+        }
+        const MaterialValueSource setBy = fromSources[static_cast<usize>(old - from.parameters.data())];
+        if (setBy < source) {
+            continue;
+        }
+        std::ranges::copy(fromBlock.subspan(old->offset, old->size), toBlock.begin() + next.offset);
+        toSources[index] = setBy;
+    }
+}
+
 // Names the T at `path`, as a file at context.path() has it, for a load in the background. What is wrong with
 // a file is left to load(), which reports it.
 template <typename T>
@@ -237,6 +260,19 @@ Result<MaterialLayout> MaterialLayout::fromReflection(std::span<const rhi::Shade
                     return Unexpected(invalidData(
                         std::format("The shaders disagree about set 2, binding {} ('{}' and '{}')",
                                     binding.binding, other->name, binding.name)));
+                }
+                // Blocks of one size may still be two: one of a pair of files that changed, the other not
+                // yet.
+                for (const rhi::ShaderBlockMember& member : binding.members) {
+                    const auto same =
+                        std::ranges::find(other->members, member.name, &rhi::ShaderBlockMember::name);
+                    if (same != other->members.end() &&
+                        (same->offset != member.offset || same->size != member.size ||
+                         same->scalarType != member.scalarType)) {
+                        return Unexpected(invalidData(std::format(
+                            "The shaders disagree about '{}' of set 2, binding {}: it is at {} and at {}",
+                            member.name, binding.binding, same->offset, member.offset)));
+                    }
                 }
                 continue;
             }
@@ -345,12 +381,19 @@ Result<Material> Material::create(rhi::Device& device, MaterialDesc desc) {
     }
 
     Material material;
+    material.m_device = &device;
     material.m_name = std::string(desc.debugName);
+    material.m_vertexModule = desc.vertex.get().module();
+    material.m_fragmentModule = desc.fragment.get().module();
+    material.m_vertexVersion = desc.vertex.version();
+    material.m_fragmentVersion = desc.fragment.version();
+    material.m_filter = desc.filter;
     material.m_vertex = std::move(desc.vertex);
     material.m_fragment = std::move(desc.fragment);
     material.m_state = desc.state;
     material.m_layout = std::move(*layout);
     material.m_defaults.assign(material.m_layout.blockSize, std::byte{0});
+    material.m_defaultSources.assign(material.m_layout.parameters.size(), MaterialValueSource::Default);
     material.m_defaultTextures.resize(material.m_layout.textures.size());
     material.m_defaultTextureHandles.resize(material.m_layout.textures.size());
     material.m_id = nextMaterialId();
@@ -380,7 +423,7 @@ Result<Material> Material::create(rhi::Device& device, MaterialDesc desc) {
         }
         TESERRA_TRY_ASSIGN(const rhi::BindGroupLayoutHandle groupLayout,
                            device.createBindGroupLayout({.entries = entries, .debugName = desc.debugName}));
-        material.m_groupLayout = detail::OwnedGpuObject(device, groupLayout);
+        material.m_groupLayout = std::make_shared<const GroupLayout>(device, groupLayout);
     }
     if (!material.m_layout.textures.empty()) {
         TESERRA_TRY_ASSIGN(const rhi::SamplerHandle sampler,
@@ -393,6 +436,59 @@ Result<Material> Material::create(rhi::Device& device, MaterialDesc desc) {
     return material;
 }
 
+void Material::adopt(Material next) {
+    next.m_id = m_id;
+    next.m_revision = m_revision + 1;
+    // The last build that is known to draw: not one that is still unproven itself.
+    std::unique_ptr<Material> previous =
+        m_previous != nullptr ? std::move(m_previous) : std::make_unique<Material>(std::move(*this));
+    *this = std::move(next);
+    m_previous = std::move(previous);
+}
+
+bool Material::followShaders() {
+    const u32 vertexVersion = m_vertex.version();
+    const u32 fragmentVersion = m_fragment.version();
+    if (vertexVersion == m_vertexVersion && fragmentVersion == m_fragmentVersion) {
+        return false;
+    }
+    Result<Material> built = create(*m_device, {.vertex = m_vertex,
+                                                .fragment = m_fragment,
+                                                .state = m_state,
+                                                .filter = m_filter,
+                                                .debugName = m_name});
+    if (!built) {
+        // Not tried again before a shader changes again.
+        m_vertexVersion = vertexVersion;
+        m_fragmentVersion = fragmentVersion;
+        TESERRA_LOG_ERROR(LogCategory::Renderer,
+                          "The changed shaders do not fit, '{}' keeps those it has: {}", m_name,
+                          built.error());
+        return false;
+    }
+    Material next = std::move(*built);
+    carryValues(m_layout, m_defaults, m_defaultSources, MaterialValueSource::File, next.m_layout,
+                next.m_defaults, next.m_defaultSources);
+    for (usize slot = 0; slot < next.m_layout.textures.size(); ++slot) {
+        if (const MaterialTextureSlot* const old = m_layout.texture(next.m_layout.textures[slot].name)) {
+            const auto from = static_cast<usize>(old - m_layout.textures.data());
+            next.m_defaultTextures[slot] = m_defaultTextures[from];
+            next.m_defaultTextureHandles[slot] = m_defaultTextureHandles[from];
+        }
+    }
+    adopt(std::move(next));
+    return true;
+}
+
+void Material::restorePrevious() {
+    TESERRA_ASSERT(m_previous != nullptr, "there is no previous build of the material");
+    Material previous = std::move(*m_previous);
+    previous.m_vertexVersion = m_vertexVersion; // not tried again before they change again
+    previous.m_fragmentVersion = m_fragmentVersion;
+    previous.m_revision = m_revision + 1;
+    *this = std::move(previous);
+}
+
 // MaterialInstance
 
 Result<MaterialInstance> MaterialInstance::create(rhi::Device& device, assets::Asset<Material> material) {
@@ -402,24 +498,76 @@ Result<MaterialInstance> MaterialInstance::create(rhi::Device& device, assets::A
     MaterialInstance instance;
     instance.m_device = &device;
     instance.m_material = std::move(material);
-    const Material& base = instance.m_material.get();
-    instance.m_block.assign(base.defaults().begin(), base.defaults().end());
-    instance.m_textureAssets.resize(base.layout().textures.size());
-    instance.m_textures.assign(base.defaultTextures().begin(), base.defaultTextures().end());
-    if (base.layout().blockBinding) {
-        TESERRA_TRY_ASSIGN(
-            const rhi::BufferHandle buffer,
-            device.createBuffer({.sizeInBytes = base.layout().blockSize,
-                                 .usage = rhi::BufferUsage::Uniform | rhi::BufferUsage::CopyDst,
-                                 .debugName = base.name()}));
-        instance.m_buffer = detail::OwnedGpuObject(device, buffer);
-        instance.m_dirty = true;
-    }
+    TESERRA_TRY(instance.start());
     TESERRA_TRY(instance.createGroup());
     return instance;
 }
 
-Result<void> MaterialInstance::createGroup() {
+Result<void> MaterialInstance::start() const {
+    const Material& base = material();
+    m_layout = base.layout();
+    m_revision = base.revision();
+    m_block.assign(base.defaults().begin(), base.defaults().end());
+    m_sources.assign(m_layout.parameters.size(), MaterialValueSource::Default);
+    m_textureAssets.assign(m_layout.textures.size(), {});
+    m_textures.assign(base.defaultTextures().begin(), base.defaultTextures().end());
+    m_textureSources.assign(m_layout.textures.size(), MaterialValueSource::Default);
+    m_group = {};
+    m_buffer = {};
+    if (m_layout.blockBinding) {
+        TESERRA_TRY_ASSIGN(
+            const rhi::BufferHandle buffer,
+            m_device->createBuffer({.sizeInBytes = m_layout.blockSize,
+                                    .usage = rhi::BufferUsage::Uniform | rhi::BufferUsage::CopyDst,
+                                    .debugName = base.name()}));
+        m_buffer = detail::OwnedGpuObject(*m_device, buffer);
+        m_dirty = true;
+    }
+    return {};
+}
+
+void MaterialInstance::carry(const MaterialInstance& other, MaterialValueSource source) const {
+    carryValues(other.m_layout, other.m_block, other.m_sources, source, m_layout, m_block, m_sources);
+    for (usize slot = 0; slot < m_layout.textures.size(); ++slot) {
+        const MaterialTextureSlot* const old = other.m_layout.texture(m_layout.textures[slot].name);
+        if (old == nullptr) {
+            continue;
+        }
+        const auto from = static_cast<usize>(old - other.m_layout.textures.data());
+        if (other.m_textureSources[from] >= source) {
+            m_textures[slot] = other.m_textures[from];
+            m_textureAssets[slot] = other.m_textureAssets[from];
+            m_textureSources[slot] = other.m_textureSources[from];
+        }
+    }
+    m_dirty = true;
+}
+
+void MaterialInstance::sync() const {
+    if (material().revision() == m_revision) {
+        return;
+    }
+    // What it had, without the GPU objects, which are made again.
+    MaterialInstance old;
+    old.m_layout = std::move(m_layout);
+    old.m_block = std::move(m_block);
+    old.m_sources = std::move(m_sources);
+    old.m_textureAssets = std::move(m_textureAssets);
+    old.m_textures = std::move(m_textures);
+    old.m_textureSources = std::move(m_textureSources);
+    Result<void> made = start();
+    carry(old, MaterialValueSource::File);
+    if (made) {
+        made = createGroup();
+    }
+    if (!made) {
+        TESERRA_LOG_ERROR(LogCategory::Renderer,
+                          "Could not make an instance of the changed material '{}': {}", material().name(),
+                          made.error());
+    }
+}
+
+Result<void> MaterialInstance::createGroup() const {
     const Material& base = material();
     // A slot without a texture leaves the instance without a group until setTexture() fills it.
     if (base.layout().empty() || std::ranges::find(m_textures, rhi::TextureHandle{}) != m_textures.end()) {
@@ -445,7 +593,12 @@ Result<void> MaterialInstance::createGroup() {
 }
 
 bool MaterialInstance::setTexture(std::string_view name, assets::Asset<Texture> texture) {
-    const std::vector<MaterialTextureSlot>& slots = material().layout().textures;
+    return setTexture(name, std::move(texture), MaterialValueSource::Code);
+}
+
+bool MaterialInstance::setTexture(std::string_view name, assets::Asset<Texture> texture,
+                                  MaterialValueSource source) {
+    const std::vector<MaterialTextureSlot>& slots = m_layout.textures;
     const auto slot = std::ranges::find(slots, name, &MaterialTextureSlot::name);
     if (slot == slots.end() || !texture.isReady()) {
         return false;
@@ -453,6 +606,10 @@ bool MaterialInstance::setTexture(std::string_view name, assets::Asset<Texture> 
     const auto index = static_cast<usize>(slot - slots.begin());
     m_textures[index] = texture.get().handle();
     m_textureAssets[index] = std::move(texture);
+    m_textureSources[index] = source;
+    if (material().revision() != m_revision) {
+        return true; // sync() makes the group, for the material as it is then
+    }
     if (Result<void> created = createGroup(); !created) {
         TESERRA_LOG_ERROR(LogCategory::Renderer, "Could not recreate the bind group of material '{}': {}",
                           material().name(), created.error());
@@ -557,8 +714,19 @@ Result<Material> MaterialLoader::load(assets::AssetLoadContext& context, std::sp
             return Unexpected(invalidData(std::format("The material has no parameter '{}'", name)));
         }
         TESERRA_TRY(writeJsonParameter(*parameter, material.m_defaults, name, value));
+        material.m_defaultSources[static_cast<usize>(parameter - material.layout().parameters.data())] =
+            MaterialValueSource::File;
     }
     return material;
+}
+
+Result<void> MaterialLoader::reload(assets::AssetLoadContext& context, std::span<const std::byte> bytes,
+                                    Material& asset) {
+    TESERRA_TRY_ASSIGN(Material next, load(context, bytes));
+    carryValues(asset.m_layout, asset.m_defaults, asset.m_defaultSources, MaterialValueSource::Code,
+                next.m_layout, next.m_defaults, next.m_defaultSources);
+    asset.adopt(std::move(next));
+    return {};
 }
 
 std::span<const std::string_view> MaterialInstanceLoader::extensions() const {
@@ -594,20 +762,31 @@ Result<MaterialInstance> MaterialInstanceLoader::load(assets::AssetLoadContext& 
     TESERRA_TRY(applyOverrides(
         context, root,
         [&](std::string_view name, const assets::JsonValue& value) -> Result<void> {
-            const MaterialParameter* parameter = instance.material().layout().parameter(name);
+            const MaterialParameter* parameter = instance.m_layout.parameter(name);
             if (parameter == nullptr) {
                 return Unexpected(invalidData(std::format("The material has no parameter '{}'", name)));
             }
             instance.m_dirty = true;
+            instance.m_sources[static_cast<usize>(parameter - instance.m_layout.parameters.data())] =
+                MaterialValueSource::File;
             return writeJsonParameter(*parameter, instance.m_block, name, value);
         },
         [&](std::string_view name, assets::Asset<Texture> texture) -> Result<void> {
-            if (!instance.setTexture(name, std::move(texture))) {
+            if (!instance.setTexture(name, std::move(texture), MaterialValueSource::File)) {
                 return Unexpected(invalidData(std::format("The material has no texture slot '{}'", name)));
             }
             return {};
         }));
     return instance;
+}
+
+Result<void> MaterialInstanceLoader::reload(assets::AssetLoadContext& context,
+                                            std::span<const std::byte> bytes, MaterialInstance& asset) {
+    TESERRA_TRY_ASSIGN(MaterialInstance next, load(context, bytes));
+    next.carry(asset, MaterialValueSource::Code);
+    TESERRA_TRY(next.createGroup());
+    asset = std::move(next);
+    return {};
 }
 
 } // namespace teserra::renderer

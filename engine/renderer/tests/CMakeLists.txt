@@ -27,8 +27,8 @@ target_compile_definitions(teserra_renderer_tests PRIVATE
     TESERRA_RENDERER_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data")
 
 # Shaders of the tests, compiled and embedded: <renderer_tests/shaders.hpp> declares
-# teserra::test::shaders::kCameraBlockVert, kGlowVert and kGlowFrag (a sprite material). ../shaders holds the
-# engine's shader includes (teserra/camera.glsl).
+# teserra::test::shaders::kCameraBlockVert, kGlowVert and kGlowFrag (a sprite material), and the changed ones of
+# the hot reload tests. ../shaders holds the engine's shader includes (teserra/camera.glsl).
 teserra_add_shaders(teserra_renderer_tests EMBED
     NAMESPACE teserra::test::shaders
     HEADER renderer_tests/shaders.hpp
@@ -37,6 +37,9 @@ teserra_add_shaders(teserra_renderer_tests EMBED
         shaders/camera_block.vert
         shaders/glow.vert
         shaders/glow.frag
+        shaders/glow_changed.vert
+        shaders/glow_changed.frag
+        shaders/glow_input.vert
 )
 
 # Every public header compiles on its own.

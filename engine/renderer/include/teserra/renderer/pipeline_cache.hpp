@@ -10,6 +10,7 @@
 #include <teserra/rhi/handles.hpp>
 #include <teserra/rhi/pipeline.hpp>
 
+#include <memory>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -60,6 +61,10 @@ public:
     /// The pipeline of `key`, created now if needed (logged at Debug with `debugName`); null if creation
     /// failed, which is logged once and remembered.
     [[nodiscard]] rhi::GraphicsPipelineHandle get(const PipelineKey& key, std::string_view debugName);
+    /// As above for the pipeline `key` of `material`, named after it. Once the material was built again from
+    /// other shaders (a hot reload) and nothing has the old modules any more, the pipeline is destroyed when
+    /// the cache makes its next one.
+    [[nodiscard]] rhi::GraphicsPipelineHandle get(const PipelineKey& key, const Material& material);
     /// Destroys the pipelines that use `shader`, e.g. before a material's shaders unload.
     void forget(rhi::ShaderModuleHandle shader);
 
@@ -70,7 +75,13 @@ private:
     struct Entry {
         PipelineKey key;
         rhi::GraphicsPipelineHandle pipeline;
+        bool ofMaterial = false; // whether the modules say when the pipeline is of no use
+        std::weak_ptr<const void> vertexModule{};
+        std::weak_ptr<const void> fragmentModule{};
     };
+
+    [[nodiscard]] const Entry* find(const PipelineKey& key) const noexcept;
+    Entry& create(const PipelineKey& key, std::string_view debugName);
 
     rhi::Device& m_device;
     std::vector<Entry> m_entries;

@@ -19,6 +19,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <renderer_tests/shaders.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstring>
@@ -390,4 +391,207 @@ TEST_CASE("Materials: sprites draw with a material instance", "[renderer][materi
     renderer.reset();
     fixture.device->destroy(texture);
     fixture.device->destroy(output);
+}
+
+namespace {
+
+// The files of the fixture, drawn by a sprite pass, and changed while they are.
+struct ReloadFixture : Fixture {
+    ReloadFixture() {
+        renderer = *Renderer::create(*device);
+        auto created = SpritePass::create(*device, renderer->frameGroupLayout());
+        REQUIRE(created.has_value());
+        sprites = created->get();
+        renderer->addPass(std::move(created).value());
+        output = *device->createTexture({.format = rhi::Format::Rgba8Srgb,
+                                         .width = 64,
+                                         .height = 64,
+                                         .usage = rhi::TextureUsage::RenderTarget});
+        texture = *device->createTexture({.width = 4, .height = 4});
+        packet.views.emplace_back();
+    }
+    ReloadFixture(const ReloadFixture&) = delete;
+    ReloadFixture& operator=(const ReloadFixture&) = delete;
+    ReloadFixture(ReloadFixture&&) = delete;
+    ReloadFixture& operator=(ReloadFixture&&) = delete;
+    ~ReloadFixture() {
+        renderer.reset();
+        device->destroy(texture);
+        device->destroy(output);
+    }
+
+    // Draws one sprite with `instance`; how many draw calls it took.
+    u32 draw(const MaterialInstance& instance) {
+        packet.sprites = {{.texture = texture, .material = &instance}};
+        device->beginFrame();
+        rhi::CommandList& commands = device->acquireCommandList();
+        renderer->render(packet, {.texture = output, .format = rhi::Format::Rgba8Srgb, .size = {64, 64}},
+                         commands);
+        device->submit(commands);
+        device->endFrame();
+        return sprites->stats().drawCalls;
+    }
+
+    // Reads the files that changed, as the App does: once they have settled.
+    usize reload() {
+        static_cast<void>(registry.reloadChanged());
+        return registry.reloadChanged();
+    }
+
+    void changeShaders(std::span<const std::byte> vertex, std::span<const std::byte> fragment) {
+        files.addFile("/game/assets/shaders/glow.vert.tshader", blob(vertex));
+        files.addFile("/game/assets/shaders/glow.frag.tshader", blob(fragment));
+    }
+
+    std::unique_ptr<Renderer> renderer;
+    SpritePass* sprites = nullptr;
+    rhi::TextureHandle output;
+    rhi::TextureHandle texture;
+    FramePacket packet;
+};
+
+} // namespace
+
+TEST_CASE("Materials: changed shaders are drawn with, and what was set is kept by name",
+          "[renderer][material][hot_reload]") {
+    ReloadFixture fixture;
+    const assets::Asset<MaterialInstance> red =
+        fixture.registry.load<MaterialInstance>("assets://red.tmatinst");
+    const assets::Asset<Material> glow = fixture.registry.load<Material>("assets://glow.tmat");
+    MaterialInstance made = *MaterialInstance::create(*fixture.device, glow); // in code
+    REQUIRE(made.set("strength", 5.0F));
+    REQUIRE(fixture.draw(made) == 1);
+    const rhi::ShaderModuleHandle before = glow.get().vertexShader();
+    const u32 id = glow.get().id();
+
+    fixture.changeShaders(test::shaders::kGlowChangedVert, test::shaders::kGlowChangedFrag);
+    CHECK(fixture.reload() == 2);
+    // The new texture slot has no texture yet, so the instance waits for one.
+    CHECK(fixture.draw(made) == 0);
+    REQUIRE(made.setTexture("mask", fixture.registry.load<Texture>("assets://noise.png")));
+    CHECK(fixture.draw(made) == 1);
+
+    CHECK(glow.get().vertexShader() != before);
+    CHECK(glow.get().id() == id);
+    CHECK_FALSE(glow.get().isUnproven());
+    const MaterialLayout& layout = glow.get().layout();
+    REQUIRE(layout.parameter("tint") != nullptr);
+    CHECK(layout.parameter("tint")->offset == 16);
+    CHECK(floatAt(made.block(), 0) == 5.0F);      // strength, set in code
+    CHECK(floatAt(made.block(), 4) == 0.0F);      // speed is new
+    CHECK(floatAt(made.block(), 16 + 4) == 0.5F); // tint, the material file's default
+    CHECK(floatAt(instanceBuffer(*fixture.device, made), 0) == 5.0F);
+    CHECK(made.set("speed", 3.0F));
+
+    // The instance from a file follows too, with the file's values.
+    static_cast<void>(fixture.draw(red.get()));
+    CHECK(floatAt(red.get().block(), 0) == 2.0F);      // strength, the material file's
+    CHECK(floatAt(red.get().block(), 8) == 3.0F);      // offset, the instance file's
+    CHECK(floatAt(red.get().block(), 16 + 4) == 0.0F); // tint, the instance file's
+}
+
+TEST_CASE("Materials: changed material and instance files, with the values set in code kept",
+          "[renderer][material][hot_reload]") {
+    ReloadFixture fixture;
+    const assets::Asset<MaterialInstance> red =
+        fixture.registry.load<MaterialInstance>("assets://red.tmatinst");
+    const assets::Asset<Material> glow = fixture.registry.load<Material>("assets://glow.tmat");
+    REQUIRE(red.edit().set("offset", Vec2{7.0F, 8.0F}));
+    const MaterialInstance* const address = &red.get();
+    REQUIRE(fixture.draw(red.get()) == 1);
+
+    fixture.files.addTextFile("/game/assets/glow.tmat", R"({
+        "vertex": "shaders/glow.vert.tshader", "fragment": "shaders/glow.frag.tshader", "blend": "alpha",
+        "parameters": {"tint": [0, 1, 0, 1], "strength": 9}, "textures": {"noise": "noise.png"}})");
+    CHECK(fixture.reload() == 1);
+    CHECK(fixture.draw(red.get()) == 1);
+    CHECK(glow.get().state().blend == BlendMode::Alpha);
+    CHECK(floatAt(red.get().block(), 16) == 9.0F); // strength follows the material
+    CHECK(floatAt(red.get().block(), 0) == 1.0F);  // tint is the instance's own
+
+    fixture.files.addTextFile("/game/assets/red.tmatinst", R"({
+        "material": "glow.tmat", "parameters": {"tint": [0.5, 0, 0, 1], "offset": [1, 1], "strength": 4}})");
+    CHECK(fixture.reload() == 1);
+    CHECK(fixture.draw(red.get()) == 1);
+    CHECK(&red.get() == address);
+    CHECK(floatAt(red.get().block(), 0) == 0.5F);
+    CHECK(floatAt(red.get().block(), 16) == 4.0F);
+    CHECK(floatAt(red.get().block(), 24) == 7.0F); // offset was set in code
+    CHECK(floatAt(instanceBuffer(*fixture.device, red.get()), 16) == 4.0F);
+}
+
+TEST_CASE("Materials: what is broken changes nothing and is logged", "[renderer][material][hot_reload]") {
+    ReloadFixture fixture;
+    const assets::Asset<MaterialInstance> red =
+        fixture.registry.load<MaterialInstance>("assets://red.tmatinst");
+    REQUIRE(fixture.draw(red.get()) == 1);
+    const Material& material = red.get().material();
+    const rhi::ShaderModuleHandle vertex = material.vertexShader();
+    const std::vector<std::byte> block(red.get().block().begin(), red.get().block().end());
+    const test::LogCapture logs;
+
+    SECTION("a blob that does not load") {
+        fixture.files.addTextFile("/game/assets/shaders/glow.vert.tshader", "no shader");
+        CHECK(fixture.reload() == 0);
+    }
+    SECTION("a shader of the other stage") {
+        fixture.files.addFile("/game/assets/shaders/glow.vert.tshader", blob(test::shaders::kGlowFrag));
+        CHECK(fixture.reload() == 0);
+    }
+    SECTION("a material file with an error") {
+        fixture.files.addTextFile("/game/assets/glow.tmat", R"({"vertex": 1})");
+        CHECK(fixture.reload() == 0);
+    }
+    SECTION("an instance file with an error") {
+        fixture.files.addTextFile("/game/assets/red.tmatinst",
+                                  R"({"material": "glow.tmat", "parameters": {"missing": 1}})");
+        CHECK(fixture.reload() == 0);
+    }
+    SECTION("shaders that disagree about the block") {
+        fixture.files.addFile("/game/assets/shaders/glow.frag.tshader",
+                              blob(test::shaders::kGlowChangedFrag));
+        CHECK(fixture.reload() == 1);
+    }
+    SECTION("shaders that make no pipeline") {
+        fixture.files.addFile("/game/assets/shaders/glow.vert.tshader", blob(test::shaders::kGlowInputVert));
+        CHECK(fixture.reload() == 1);
+    }
+    CHECK(fixture.draw(red.get()) == 1);
+    CHECK_FALSE(logs.records().empty());
+    const usize logged = logs.records().size();
+    CHECK(fixture.draw(red.get()) == 1);
+    CHECK(logs.records().size() == logged); // once, not every frame
+    CHECK(material.vertexShader() == vertex);
+    CHECK(std::ranges::equal(red.get().block(), block));
+
+    // Shaders that are right again are drawn with.
+    fixture.changeShaders(test::shaders::kGlowVert, test::shaders::kGlowFrag);
+    CHECK(fixture.reload() == 2);
+    CHECK(fixture.draw(red.get()) == 1);
+    CHECK(material.vertexShader() != vertex);
+}
+
+TEST_CASE("Materials: reloading again and again leaves no GPU objects behind",
+          "[renderer][material][hot_reload]") {
+    ReloadFixture fixture;
+    const assets::Asset<MaterialInstance> red =
+        fixture.registry.load<MaterialInstance>("assets://red.tmatinst");
+    REQUIRE(fixture.draw(red.get()) == 1);
+    const auto settled = [&] {
+        for (int frame = 0; frame < 4; ++frame) {
+            CHECK(fixture.draw(red.get()) == 1);
+        }
+        return fixture.device->liveObjectCount();
+    };
+    const auto again = [&] {
+        fixture.changeShaders(test::shaders::kGlowVert, test::shaders::kGlowFrag);
+        CHECK(fixture.reload() == 2);
+        return settled();
+    };
+    static_cast<void>(settled());
+    const usize objects = again();
+    for (int round = 0; round < 10; ++round) {
+        CHECK(again() == objects);
+    }
+    CHECK(fixture.sprites->materialPipelineCount() <= 2);
 }
