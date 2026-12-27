@@ -311,6 +311,9 @@ public:
     [[nodiscard]] std::span<const std::string_view> extensions() const override;
     [[nodiscard]] Result<Material> load(assets::AssetLoadContext& context,
                                         std::span<const std::byte> bytes) override;
+    /// Names the shaders and textures as dependencies, for a load in the background.
+    [[nodiscard]] Result<assets::PreparedAsset> prepare(const assets::AssetPrepareContext& context,
+                                                        std::span<const std::byte> bytes) const override;
 
 private:
     rhi::Device* m_device;
@@ -331,6 +334,9 @@ public:
     [[nodiscard]] std::span<const std::string_view> extensions() const override;
     [[nodiscard]] Result<MaterialInstance> load(assets::AssetLoadContext& context,
                                                 std::span<const std::byte> bytes) override;
+    /// Names the material and textures as dependencies, for a load in the background.
+    [[nodiscard]] Result<assets::PreparedAsset> prepare(const assets::AssetPrepareContext& context,
+                                                        std::span<const std::byte> bytes) const override;
 
 private:
     rhi::Device* m_device;
