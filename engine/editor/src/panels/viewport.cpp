@@ -172,6 +172,7 @@ void ViewportPanel::buildBar(EditorContext& context, ecs::Entity root) {
     const f32 padding = metrics.padding;
     const ecs::Entity bar = ui.row(root, {0.0F, metrics.rowHeight + (2.0F * padding)}, styles::kToolbar, 0.0F,
                                    padding, Vec4{padding, padding, padding, padding});
+    window.world().get<scene::UiRect>(bar).clipChildren = true; // a narrow view cuts its bar
     const auto labeled = [&](std::string label, bool on, f32 width = 48.0F) {
         const ecs::Entity check = ui.check(bar, on);
         static_cast<void>(ui.text(bar, std::move(label), styles::kText, {width, 0.0F}));
@@ -190,7 +191,7 @@ void ViewportPanel::buildBar(EditorContext& context, ecs::Entity root) {
         ui.tooltip(field, std::move(tip));
         return std::pair{place, field};
     };
-    m_snap = labeled("Snap", m_snapping.enabled);
+    m_snap = labeled("Snap", m_snapping.enabled, 34.0F);
     m_pixels = labeled("Pixels", m_snapping.pixels);
     std::tie(m_stepPlace, m_step) = number(m_snapping.step, 64.0F, Icon::Move, "Move step, in world units");
     m_angle = number(m_snapping.angle, 56.0F, Icon::Rotate, "Rotate step, in degrees").second;
@@ -200,11 +201,11 @@ void ViewportPanel::buildBar(EditorContext& context, ecs::Entity root) {
     window.world().get<scene::UiNumberField>(m_angle).max = 180.0F;
     window.world().get<scene::UiNumberField>(m_scale).min = 0.01F;
     // What the view shows over the scene, and how.
-    m_grid = labeled("Grid", m_showGrid);
+    m_grid = labeled("Grid", m_showGrid, 30.0F);
     m_collidersCheck = labeled("Colliders", m_showColliders, 62.0F);
     m_camerasCheck = labeled("Cameras", m_showCameras, 58.0F);
-    m_litCheck = labeled("Lit", m_lit);
-    m_statsCheck = labeled("Stats", m_showStats);
+    m_litCheck = labeled("Lit", m_lit, 20.0F);
+    m_statsCheck = labeled("Stats", m_showStats, 36.0F);
     m_zoom = ui.text(bar, std::string(), styles::kTextMuted);
     window.add<scene::UiLayoutItem>(m_zoom, scene::UiLayoutItem{.grow = 1.0F});
 }

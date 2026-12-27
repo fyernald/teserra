@@ -242,6 +242,24 @@ TEST_CASE(
     CHECK(frames.textOf(fixture.inspector->nameField()) == "Camera");
 }
 
+TEST_CASE("InspectorPanel: the numbers of a vector lie apart, inside the panel, and are cut at their field",
+          "[editor][inspector][window]") {
+    InspectorWindow fixture(0x14);
+    ecs::World& world = fixture.frames.scene.world();
+    const Rect panel = world.get<scene::UiResolved>(fixture.inspector->nameField()).rect;
+    f32 end = panel.position.x;
+    for (usize part = 0; part < 3; ++part) {
+        const ecs::Entity number = fixture.inspector->widget("Transform", "position", part);
+        const scene::UiResolved& place = world.get<scene::UiResolved>(number);
+        CHECK(place.rect.position.x >= end);
+        CHECK(place.rect.size.x >= 48.0F); // room for "-0.000" and the padding
+        CHECK(place.clipped);
+        CHECK(place.clip.size.x <= place.rect.size.x);
+        end = place.rect.position.x + place.rect.size.x;
+    }
+    CHECK(end <= panel.position.x + panel.size.x + 0.5F);
+}
+
 TEST_CASE("InspectorPanel: a 32-bit whole number shows and is typed exactly", "[editor][inspector][window]") {
     InspectorWindow fixture(0x14);
     WindowFrames& frames = fixture.frames;
