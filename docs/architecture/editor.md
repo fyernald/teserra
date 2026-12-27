@@ -203,3 +203,18 @@ The App's log as it comes, the newest 500 lines, each in the color of its level,
 
 `tools/editor` builds `teserra_editor_app`: the window with the standard actions and panels, and the engine's own components. It mounts the folder next to it as `editor://`, and stops the game time of the scene it edits, so nothing moves while it is edited until only the systems that show a scene run on it (#1026).
 
+## Projects
+
+A project is a folder with a `.tproject` file beside its assets folder ([ADR-0054](../adr/0054-projects-and-the-player.md)): the game's name, its window, the scene it starts with, the assets folder and the name of its save folder (`engine::ProjectSettings`, `parseProject()`, `writeProject()`).
+
+```json
+{"version": 1, "name": "Hunt the Wumpus", "window": {"size": [1280, 720]},
+ "firstScene": "assets://levels/cave.tscene", "assets": "assets", "userDataName": "hunt"}
+```
+
+- **Open:** `teserra_editor_app hunt.tproject` mounts the project's assets folder as `assets://`, opens the first scene (`projectFilePath()` gives its file) and names the window after the game. A scene named on the command line opens instead.
+- **Play outside the editor:** `teserra_player hunt.tproject` runs the project from its folder with the engine alone, as the export will (`projectAppConfig()`).
+- **Export:** File > Export game (`addExportAction()`, `exportProject()`) writes `export/` beside the project: the player named after the game (`programName()`) with the libraries beside it, `game.tproject`, every file of the assets folder packed into `assets.tpak` by the pack tool's rules (`assets::packFiles()`), and the licence and third-party notices. Hidden files and autosaves stay out, and no editor code goes in. The console says where the game went, or why it did not. The export is for the system the editor runs on.
+
+Not yet: the start screen with recent projects and new projects from templates, and a window for the project settings (#1032).
+

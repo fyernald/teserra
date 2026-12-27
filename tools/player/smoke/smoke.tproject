@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "name": "Player smoke",
+  "window": {"size": [640, 360]},
+  "firstScene": "assets://room.tscene",
+  "assets": "assets"
+}

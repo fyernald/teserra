@@ -366,6 +366,10 @@ teserra_pack verify <pack.tpak>
 - **`list`** prints one line per entry (size, stored size, codec, content hash, path) and the totals; **`extract`** writes the entries back below a directory; **`verify`** reads every entry and checks its content hash.
 - **Exit codes:** 0 success, 1 a pack that could not be written or is damaged (the reason on stderr), 2 bad arguments or a file that could not be written. A failed `create` removes its output, so the build never sees a stale pack.
 
+## Player
+
+`teserra_player` (`tools/player/`, #1025, [ADR-0054](../adr/0054-projects-and-the-player.md)) runs a project made in the editor with the engine alone: `teserra_player path/to/game.tproject`, or with no argument the `game.tproject` beside it, which is how an export starts. The editor's build builds it and copies it, `LICENSE` and `THIRD_PARTY_NOTICES.md` next to `teserra_editor_app`, where File > Export game takes them from ([projects](../architecture/editor.md#projects)).
+
 ## Layer and leak checks
 
 Run locally with `cmake --build --preset <preset> --target check` (or one of `layer-check`, `leak-check`, `format-check`), or run the scripts directly with Python 3; CI runs the scripts in the `checks` job. CMake looks for Python when it configures; if the interpreter in its cache was removed (a deleted virtual environment), it warns and finds another one, so the check targets and the `tools.scripts` test do not silently disappear. They print `path:line:col: error: message [rule]`, which CI turns into annotations on the pull request.

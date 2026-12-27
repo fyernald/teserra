@@ -1,5 +1,6 @@
 #include <teserra/assets/pack_file.hpp>
 
+#include <teserra/assets/asset_registry.hpp>
 #include <teserra/core/assert.hpp>
 #include <teserra/core/config.hpp>
 
@@ -8,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <format>
 #include <limits>
 #include <string>
@@ -387,6 +389,56 @@ Result<std::vector<std::byte>> PackFile::readUnchecked(const PackEntry& entry) {
                     entry.path, m_name, entry.size);
     }
     return bytes;
+}
+
+namespace {
+
+constexpr std::array<std::string_view, 11> kCompressedExtensions{
+    ".png", ".jpg", ".jpeg", ".ogg", ".mp3", ".flac", ".ttf", ".otf", ".woff", ".woff2", ".zip"};
+
+// The names of a file's sidecar, in the order AssetRegistry reads them: "<file>.tmeta", then the name it had
+// before ADR-0039.
+constexpr std::array<std::string_view, 2> kSidecarSuffixes{".tmeta", ".asset.json"};
+
+bool endsWithIgnoringCase(std::string_view text, std::string_view suffix) noexcept {
+    return text.size() >= suffix.size() &&
+           std::ranges::equal(text.substr(text.size() - suffix.size()), suffix, [](char left, char right) {
+               return std::tolower(static_cast<unsigned char>(left)) == right;
+           });
+}
+
+// Whether the sidecar of `name` among `files` marks the file as streamed.
+Result<bool> isStreamed(std::span<const PackSource> files, const std::string& name) {
+    for (const std::string_view suffix : kSidecarSuffixes) {
+        const std::string sidecar = name + std::string(suffix);
+        const auto found = std::ranges::find(files, sidecar, &PackSource::path);
+        if (found == files.end()) {
+            continue;
+        }
+        TESERRA_TRY_ASSIGN(const AssetImportSettings settings, parseImportSettings(found->bytes, sidecar));
+        return settings.stream;
+    }
+    return false;
+}
+
+} // namespace
+
+bool isCompressedFormat(std::string_view path) noexcept {
+    return std::ranges::any_of(kCompressedExtensions, [&](std::string_view extension) {
+        return endsWithIgnoringCase(path, extension);
+    });
+}
+
+Result<std::vector<std::byte>> packFiles(std::span<const PackSource> files) {
+    std::vector<PackInput> inputs;
+    inputs.reserve(files.size());
+    for (const PackSource& file : files) {
+        TESERRA_TRY_ASSIGN(const bool streamed, isStreamed(files, file.path));
+        inputs.push_back({.path = file.path,
+                          .bytes = file.bytes,
+                          .compress = !streamed && !isCompressedFormat(file.path)});
+    }
+    return writePack(inputs);
 }
 
 } // namespace teserra::assets

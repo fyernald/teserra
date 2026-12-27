@@ -23,6 +23,7 @@ teserra_add_module(editor LAYER 8
         include/teserra/editor/panels/timeline.hpp
         include/teserra/editor/panels/viewport.hpp
         include/teserra/editor/play_session.hpp
+        include/teserra/editor/project_export.hpp
         include/teserra/editor/scene_files.hpp
         include/teserra/editor/theme.hpp
         include/teserra/editor/tile_edits.hpp
@@ -53,6 +54,7 @@ teserra_add_module(editor LAYER 8
         src/panels/timeline.cpp
         src/panels/viewport.cpp
         src/play_session.cpp
+        src/project_export.cpp
         src/scene_files.cpp
         src/theme.cpp
         src/tile_edits.cpp

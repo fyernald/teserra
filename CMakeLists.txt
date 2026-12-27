@@ -136,6 +136,8 @@ endif()
 # built on it.
 if(TARGET teserra_engine)
     add_subdirectory(engine/editor)
+    # The player runs the games made in the editor (ADR-0054); the editor exports it with them.
+    add_subdirectory(tools/player)
     add_subdirectory(tools/editor)
 endif()
 

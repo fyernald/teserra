@@ -9,12 +9,14 @@ teserra_add_module(engine LAYER 7
         include/teserra/engine/default_font.hpp
         include/teserra/engine/display_settings.hpp
         include/teserra/engine/input_bindings.hpp
+        include/teserra/engine/project.hpp
         include/teserra/teserra.hpp
     SOURCES
         src/app.cpp
         src/default_font.cpp
         src/display_settings.cpp
         src/input_bindings.cpp
+        src/project.cpp
 )
 
 # The default font (ADR-0031): Atkinson Hyperlegible (SIL OFL 1.1, fonts/OFL.txt), compiled to an MSDF atlas and

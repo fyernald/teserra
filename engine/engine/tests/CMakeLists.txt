@@ -22,6 +22,7 @@ teserra_add_test(engine
         scene_reload_test.cpp
         input_bindings_test.cpp
         prelude_test.cpp
+        project_test.cpp
     DEPENDS engine
 )
 if(TESERRA_WITH_DEBUG_UI)

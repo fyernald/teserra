@@ -1,8 +1,12 @@
 # Exporting a game
 
-An export is the folder you give to players: your executable, one pack file with all the assets, and what the executable needs to run. This guide shows how to make it from the game template and what a game decides about mods. The design is in [ADR-0035](../adr/0035-pack-files-and-mods.md); [getting started](getting-started.md#shipping-your-game) lists the files that ship with every Windows game.
+An export is the folder you give to players: your executable, one pack file with all the assets, and what the executable needs to run. This guide shows how to make it from the editor or from the game template, and what a game decides about mods. The design is in [ADR-0035](../adr/0035-pack-files-and-mods.md); [getting started](getting-started.md#shipping-your-game) lists the files that ship with every Windows game.
 
-## Make the export
+## From the editor
+
+A game made in the editor without code is a project folder with a `.tproject` file ([projects](../architecture/editor.md#projects)). Open it with `teserra_editor_app hunt.tproject` and choose File > Export game: `export/` beside the project holds the game's program (the player, named after the game), `game.tproject`, `assets.tpak` and the notices. Give that folder to players; the program runs the first scene from the pack. Try it before an export with `teserra_player hunt.tproject`.
+
+## Make the export with CMake
 
 In a project made from the [template](../../templates/minimal_game), with a Teserra release that has `teserra_pack_assets()` (or a clone of Teserra, see the template's README):
 
