@@ -2,7 +2,9 @@
 
 // The undo history of an editor document ([ADR-0050](docs/adr/0050-editor-documents-and-undo.md),
 // docs/architecture/editor.md#undo, #1021): edits as the text of the entities they touched, before and after,
-// so that undoing one reads the text from before back onto the world. No code per kind of edit.
+// so that undoing one reads the text from before back onto the world. No code per kind of edit. A kept edit
+// holds only the part of the two texts that differs (#1056); the document makes the whole text again from the
+// entities as they are when it is undone or redone.
 
 #include <teserra/core/types.hpp>
 
@@ -19,11 +21,26 @@ struct Edit {
     /// What people call it in a menu: "Move", "Delete 3 entities".
     std::string label;
     /// The entities the edit touched that existed before it, as scene::writeEntities() writes them; for an
-    /// edit of a file, the file's text before it.
+    /// edit of a file, the file's text before it. Once `trimmed`, only the part that differs from `after`.
     std::string before;
     /// The entities the edit touched that exist after it, and those it made, as scene::writeEntities() writes
-    /// them; for an edit of a file, the file's text after it.
+    /// them; for an edit of a file, the file's text after it. Once `trimmed`, only the part that differs from
+    /// `before`.
     std::string after;
+    /// Whether `before` and `after` are only the parts that differ: the whole texts share their first
+    /// `sharedHead` and last `sharedTail` characters, which are left out.
+    bool trimmed = false;
+    /// The length of the start the whole texts share, left out of a trimmed edit.
+    usize sharedHead = 0;
+    /// The length of the end the whole texts share, left out of a trimmed edit.
+    usize sharedTail = 0;
+    /// For an edit of entities: the stable ids of the entities `before` writes, in its order.
+    std::vector<u64> beforeIds;
+    /// For an edit of entities: the stable ids of the entities `after` writes, in its order.
+    std::vector<u64> afterIds;
+    /// Whether `after` is still to be written: the edit is the newest of an open gesture, which merged edits
+    /// into it without writing the text each time. The document writes it when the gesture ends.
+    bool afterPending = false;
     /// The virtual path of the file the edit changed; empty for an edit of entities.
     std::string file;
     /// The stable ids of the entities the edit made: undo destroys them.
@@ -61,6 +78,8 @@ public:
 
     /// The edit that undo() would take back, or nullptr.
     [[nodiscard]] const Edit* nextUndo() const noexcept;
+    /// The same edit, for its document to finish writing it (Edit::afterPending), or nullptr.
+    [[nodiscard]] Edit* newest() noexcept;
     /// The edit that redo() would make again, or nullptr.
     [[nodiscard]] const Edit* nextRedo() const noexcept;
     /// Moves the cursor back over one edit and returns it, for the caller to take it back; nullptr if none.
@@ -79,6 +98,8 @@ public:
 
     /// How many edits are kept, done and undone.
     [[nodiscard]] usize size() const noexcept { return m_edits.size(); }
+    /// The characters its edits keep of text, labels included: what the history costs in memory, near enough.
+    [[nodiscard]] usize keptCharacters() const noexcept;
     /// How many edits are done (the cursor).
     [[nodiscard]] usize doneCount() const noexcept { return m_done; }
     /// Forgets every edit and makes the empty state the save point.

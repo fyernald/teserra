@@ -53,7 +53,7 @@ What already exists: scene files with stable ids that never change (ADR-0034), a
 - The window can be redesigned without touching how scenes change.
 
 **Negative / costs**
-- An edit writes its entities twice, as text. For a drag of a few entities this is small; an edit over thousands of entities (select all, move) is slower than commands would be. If it shows in the editor, an edit can keep the parsed text, or write only the touched components.
+- An edit writes its entities twice, as text. For a drag of a few entities this is small; an edit over thousands of entities (select all, move) is slower than commands would be. If it shows in the editor, an edit can keep the parsed text, or write only the touched components. Since #1056 a change that joins an open gesture writes no text until the gesture ends, and a step keeps only the part of its texts that differs, made whole again from the entities when it is undone or redone, so large tilemaps stay fast and small in the history.
 - An edit must name everything it changes; one that forgets an entity cannot be undone fully. The built-in edits are tested for it.
 - A game rebuilds its editor when its components change, as it rebuilds itself.
 
