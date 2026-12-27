@@ -105,6 +105,13 @@ struct UiContainer {
     bool fitHeight = false;
 };
 
+/// Room kept free around the Text of a UI entity, inside its rect: the text is laid out in the rect inside
+/// the padding, so the words of a field or a tab start a little in from its edges.
+struct UiTextPadding {
+    /// Left, bottom, right, top, in UI units, as UiContainer::padding.
+    Vec4 padding{0.0F};
+};
+
 /// What a child of a container asks for.
 struct UiLayoutItem {
     /// Takes this share of the room the children leave free along the layout direction (a child with 2 gets
@@ -276,6 +283,9 @@ struct UiSettings {
     /// the mouse presses, and a press on no button takes it away, as a tool's window does, so keys reach a
     /// text field only after a click on it.
     bool focusOnPress = false;
+    /// How long after a click of the mouse a second one on the same button makes a double click
+    /// (UiClicked::count), in seconds of real time.
+    f32 doubleClickSeconds = 0.4F;
 };
 
 /// The limits of UiSettings::userScale: small text stays readable and a layout still fits.
@@ -389,6 +399,7 @@ void uiScrollIntoView(ecs::SystemContext& context, ecs::Entity entity);
 TESERRA_COMPONENT(teserra::scene::UiRect, "UiRect");
 TESERRA_COMPONENT(teserra::scene::UiContainer, "UiContainer");
 TESERRA_COMPONENT(teserra::scene::UiLayoutItem, "UiLayoutItem");
+TESERRA_COMPONENT(teserra::scene::UiTextPadding, "UiTextPadding");
 TESERRA_COMPONENT(teserra::scene::UiScroll, "UiScroll");
 TESERRA_COMPONENT(teserra::scene::UiResolved, "UiResolved");
 TESERRA_COMPONENT(teserra::scene::UiScreen, "UiScreen");
@@ -401,6 +412,7 @@ TESERRA_ENUM(teserra::scene::UiAlign, Start, Center, End, Stretch);
 TESERRA_FIELDS(teserra::scene::UiContainer, kind, spacing, padding, main, cross, columns, fitWidth,
                fitHeight);
 TESERRA_FIELDS(teserra::scene::UiLayoutItem, grow, minSize, maxSize);
+TESERRA_FIELDS(teserra::scene::UiTextPadding, padding);
 // What a scene file saves of a UiScroll: not the sizes, which the layout writes.
 TESERRA_FIELDS(teserra::scene::UiScroll, offset, horizontal, vertical, wheelStep, dragContent, dragThreshold);
 

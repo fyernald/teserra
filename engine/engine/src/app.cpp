@@ -1270,7 +1270,8 @@ void App::prepareScene(scene::Scene& scene, const SceneFrame& frame) {
                               ? m_config.services.handheldUiScale
                               : 1.0F;
     }
-    if (scene::UiThemeSettings* theme = world.tryResource<scene::UiThemeSettings>()) {
+    if (scene::UiThemeSettings* theme = world.tryResource<scene::UiThemeSettings>();
+        theme != nullptr && !theme->keep) {
         theme->theme = m_uiTheme;
     }
     if (scene::SceneFade* fade = world.tryResource<scene::SceneFade>()) {
@@ -1417,7 +1418,8 @@ void App::updateAndRender(const AppCallbacks& callbacks) {
             if (callbacks.onEvent) {
                 callbacks.onEvent(*this, event);
             }
-            if (std::holds_alternative<platform::WindowCloseRequested>(event) && !m_quitting) {
+            if (std::holds_alternative<platform::WindowCloseRequested>(event) && !m_quitting &&
+                (!callbacks.onCloseRequest || callbacks.onCloseRequest(*this))) {
                 quit();
             }
             if (const auto* resized = std::get_if<platform::WindowResized>(&event)) {
@@ -1704,11 +1706,17 @@ void App::setGameView(const GameView& view) {
         // What the game saw held is let go, as when the window loses the focus.
         m_input.processEvent(platform::FocusChanged{.focused = false});
     }
-    if (view.size != m_gameView.size && !m_gameViewTarget.isNull()) {
+    const bool resized = view.size != m_gameView.size;
+    if (resized && !m_gameViewTarget.isNull()) {
         renderer().destroyRenderTarget(m_gameViewTarget);
         m_gameViewTarget = {};
     }
     m_gameView = view;
+    // The target of the new size is there at once, so a tool that shows it has it this frame, not an empty
+    // view for as long as a splitter or the window is dragged.
+    if (resized && m_device && view.size.x != 0 && view.size.y != 0) {
+        static_cast<void>(updateGameViewTarget());
+    }
 }
 
 bool App::drawsGameView(const AppCallbacks& callbacks) const noexcept {
@@ -1887,6 +1895,11 @@ Result<void> App::createRenderer() {
 #endif
     // The game UI draws with the sprite pass's pipelines, after the scene is composited.
     auto ui = std::make_unique<renderer::UiPass>(*sprites);
+    // Lines under the scene (a tool's grid) before its sprites, which draw over them.
+    TESERRA_TRY_ASSIGN(
+        std::unique_ptr<renderer::DebugPass> underlay,
+        renderer::DebugPass::create(*m_device, created->frameGroupLayout(), renderer::DebugLayer::Under));
+    created->addPass(std::move(underlay));
     created->addPass(std::move(sprites));
     created->addOverlayPass(std::move(ui));
     TESERRA_TRY_ASSIGN(std::unique_ptr<renderer::DebugPass> debug,

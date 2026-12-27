@@ -48,7 +48,10 @@ void prepareTextLayout(const renderer::Font& font, const MarkupResult* markup, s
     }
 }
 
-Vec2 uiTextOrigin(const Rect& rect, const Text& text, Vec2 size) noexcept {
+Vec2 uiTextOrigin(const Rect& outer, const Text& text, Vec2 size, const Vec4& padding) noexcept {
+    const Rect rect{.position = {outer.position.x + padding.x, outer.position.y + padding.y},
+                    .size = {std::max(outer.size.x - padding.x - padding.z, 0.0F),
+                             std::max(outer.size.y - padding.y - padding.w, 0.0F)}};
     // Text::pivot (top-left origin) maps that point of the block onto the same point of the rect.
     const Vec2 anchor{rect.position.x + (text.pivot.x * rect.size.x),
                       rect.position.y + rect.size.y - (text.pivot.y * rect.size.y)};

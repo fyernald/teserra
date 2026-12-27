@@ -56,6 +56,9 @@ struct ToolView {
     Mat4 world{1.0F};
     /// Whether the scene's UI is drawn over the view, as the game would show it.
     bool showUi = false;
+    /// Whether the scene is drawn with its lights and darkness (AmbientLight, PointLight2D), as the game
+    /// shows it; false shows every sprite in its own colors, without touching the scene's lights.
+    bool lit = true;
 };
 
 /// The render data of a scene's frame; a resource of every scene's World. The App sets targetSize before

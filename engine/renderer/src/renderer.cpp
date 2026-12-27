@@ -13,6 +13,7 @@
 #include "composite_pass.hpp"
 #include "post_chain.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <format>
@@ -99,6 +100,19 @@ void PassContext::bindView(rhi::CommandList& commands, usize view) const {
     if (view < m_viewOffsets.size()) {
         commands.bindGroup(rhi::kFrameGroup, m_frameGroup, m_viewOffsets.subspan(view, 1));
     }
+}
+
+rhi::LoadOp PassContext::firstLoad(rhi::TextureHandle texture) {
+    TESERRA_ASSERT(m_cleared != nullptr, "PassContext::firstLoad outside a frame");
+    if (isCleared(texture)) {
+        return rhi::LoadOp::Load;
+    }
+    m_cleared->push_back(texture);
+    return rhi::LoadOp::Clear;
+}
+
+bool PassContext::isCleared(rhi::TextureHandle texture) const noexcept {
+    return m_cleared != nullptr && std::ranges::find(*m_cleared, texture) != m_cleared->end();
 }
 
 void PassContext::bindCamera(rhi::CommandList& commands, const CameraData& camera) const {
@@ -354,6 +368,8 @@ void Renderer::render(const FramePacket& packet, const FrameTarget& output, rhi:
     context.m_scene = &m_scene;
     context.m_output = &output;
     context.m_viewTargets = m_viewTargets;
+    m_clearedTargets.clear();
+    context.m_cleared = &m_clearedTargets;
     for (const Pass& pass : m_passes) {
         runPass(context, *pass.pass, pass.declared, commands);
     }

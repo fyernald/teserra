@@ -29,9 +29,9 @@ void prepareTextLayout(const renderer::Font& font, const MarkupResult* markup, s
 [[nodiscard]] const TextImage* textImageOf(const MarkupRun& run, const MarkupResult& markup,
                                            std::string_view source, const TextImages* images) noexcept;
 
-/// Where the block of a laid-out text of `size` begins in the UI rect `rect`: its top-left corner, in UI
-/// units.
-[[nodiscard]] Vec2 uiTextOrigin(const Rect& rect, const Text& text, Vec2 size) noexcept;
+/// Where the block of a laid-out text of `size` begins in the UI rect `rect`, inside `padding` (left, bottom,
+/// right, top; UiTextPadding): its top-left corner, in UI units.
+[[nodiscard]] Vec2 uiTextOrigin(const Rect& rect, const Text& text, Vec2 size, const Vec4& padding) noexcept;
 
 /// The link (MarkupRun::link) at `point` of a laid-out text, from the block's top-left corner with y up; 0
 /// for none. A link covers the height of its lines and the spaces between its words.

@@ -131,7 +131,12 @@ if(TESERRA_WITH_DEBUG_UI)
 endif()
 if(NOT TESERRA_PORTABLE_ONLY)
     add_subdirectory(engine/engine)
+endif()
+# The editor (ADR-0050) draws its window with the engine's own UI (ADR-0051), and the stock editor program is
+# built on it.
+if(TARGET teserra_engine)
     add_subdirectory(engine/editor)
+    add_subdirectory(tools/editor)
 endif()
 
 if(TESERRA_INSTALL)

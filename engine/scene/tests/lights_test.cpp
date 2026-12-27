@@ -120,6 +120,24 @@ TEST_CASE("2D lights: the ambient light goes into the packet", "[scene][lights]"
     CHECK_FALSE(extraction.packet.lit());
 }
 
+TEST_CASE("2D lights: a tool's unlit view leaves lights and darkness out, and the scene's light as it is",
+          "[scene][lights]") {
+    Scene level("level");
+    addCamera(level);
+    addLight(level, Vec3{0.0F}, {.radius = 2.0F});
+    level.world().resource<AmbientLight>() = {.color = {.r = 0.1F, .g = 0.1F, .b = 0.2F, .a = 1.0F}};
+    RenderExtraction& extraction = level.world().resource<RenderExtraction>();
+    extraction.toolView = ToolView{.camera = Camera{.projection = Orthographic{.height = 4.0F}}};
+    extract(level);
+    CHECK(extraction.packet.lights.size() == 1); // lit by default, as the game shows it
+
+    extraction.toolView->lit = false;
+    extract(level);
+    CHECK(extraction.packet.lights.empty());
+    CHECK_FALSE(extraction.packet.lit());
+    CHECK(level.world().resource<AmbientLight>().enabled);
+}
+
 TEST_CASE("2D lights: switching the ambient light off leaves lights and darkness out", "[scene][lights]") {
     Scene level("level");
     addCamera(level);

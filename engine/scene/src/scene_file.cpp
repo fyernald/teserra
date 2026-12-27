@@ -51,6 +51,7 @@ using detail::idToText;
 using detail::randomIds;
 using detail::readNumbers;
 using detail::writeF32;
+using detail::writeF64;
 using detail::writeNumbers;
 
 // ---- fields ----------------------------------------------------------------------------------------------
@@ -119,6 +120,8 @@ void storeEnum(const ecs::FieldDescriptor& field, std::byte* base, i64 value) {
             return sizeof(u32);
         case ecs::FieldType::F32:
             return sizeof(f32);
+        case ecs::FieldType::F64:
+            return sizeof(f64);
         case ecs::FieldType::Vec2:
             return sizeof(Vec2);
         case ecs::FieldType::Vec3:
@@ -186,6 +189,9 @@ void writeField(JsonWriter& json, const ecs::FieldDescriptor& field, const std::
             break;
         case ecs::FieldType::F32:
             writeF32(json, load<f32>(base, field.offset));
+            break;
+        case ecs::FieldType::F64:
+            writeF64(json, load<f64>(base, field.offset));
             break;
         case ecs::FieldType::Vec2: {
             const auto v = load<Vec2>(base, field.offset);
@@ -293,6 +299,14 @@ bool readField(const JsonValue& value, const ecs::FieldDescriptor& field, std::b
             const std::optional<f64> number = value.asNumber();
             if (number && std::isfinite(*number)) {
                 store(base, field.offset, static_cast<f32>(*number));
+                return true;
+            }
+            return false;
+        }
+        case ecs::FieldType::F64: {
+            const std::optional<f64> number = value.asNumber();
+            if (number && std::isfinite(*number)) {
+                store(base, field.offset, *number);
                 return true;
             }
             return false;
@@ -499,6 +513,7 @@ SceneSchema SceneSchema::builtIn() {
     schema.add<PointLight2D>();
     schema.add<UiRect>();
     schema.add<UiContainer>();
+    schema.add<UiTextPadding>();
     schema.add<UiLayoutItem>();
     schema.add<UiScroll>();
     registerAnimationSceneComponents(schema);

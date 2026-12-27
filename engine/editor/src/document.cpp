@@ -55,6 +55,7 @@ Result<void> Document::open(std::string_view text, std::string path) {
 }
 
 void Document::clear() {
+    ++m_revision;
     m_scene.reset();
     m_path.clear();
     m_history.clear();
@@ -210,6 +211,7 @@ Result<void> Document::change(std::string label, std::span<const ecs::Entity> to
                                                               step.destroyed.empty()) {
         open->after = std::move(*after);
         open->selectionAfter = m_selection;
+        ++m_revision;
         return {};
     }
     step.label = std::move(label);
@@ -219,6 +221,7 @@ Result<void> Document::change(std::string label, std::span<const ecs::Entity> to
     step.selectionAfter = m_selection;
     step.mergeKey = options.mergeKey;
     m_history.push(std::move(step));
+    ++m_revision;
     return {};
 }
 
@@ -237,6 +240,7 @@ Result<bool> Document::undo() {
     if (edit == nullptr) {
         return false;
     }
+    ++m_revision;
     destroyIds(world(), edit->made);
     const Result<scene::SceneLoad> read = scene::updateEntities(
         world(), m_schema, edit->before, scene::SceneReadOptions{.assets = m_options.assets});
@@ -252,6 +256,7 @@ Result<bool> Document::redo() {
     if (edit == nullptr) {
         return false;
     }
+    ++m_revision;
     destroyIds(world(), edit->destroyed);
     const Result<scene::SceneLoad> read = scene::updateEntities(
         world(), m_schema, edit->after, scene::SceneReadOptions{.assets = m_options.assets});
