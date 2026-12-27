@@ -83,7 +83,7 @@ tools/langcheck/               # teserra_langcheck, the build-time language tabl
 |---|---|---|
 | `TESERRA_BUILD_TESTS` | `ON` (top-level project) | Unit, integration and GPU test executables |
 | `TESERRA_BUILD_EXAMPLES` | `ON` (top-level project) | `examples/*` |
-| `TESERRA_BUILD_BENCHMARKS` | `OFF` | `benchmarks/*` |
+| `TESERRA_BUILD_BENCHMARKS` | `OFF` | `benchmarks/*`, and `examples/perf_baseline` when the examples are off |
 | `TESERRA_INSTALL` | `ON` (top-level project) | Install rules and the CMake package, `find_package(Teserra)` ([installing Teserra](#installing-teserra)) |
 | `TESERRA_WARNINGS_AS_ERRORS` | `OFF` locally, `ON` in CI presets | `/WX` / `-Werror` |
 | `TESERRA_WINDOW_BACKEND` | `GLFW` | Window backend of `teserra_platform` (GLFW is the only one in v1) |
