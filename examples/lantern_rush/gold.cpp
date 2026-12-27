@@ -6,14 +6,12 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
-#include <utility>
 #include <vector>
 
 namespace lantern {
 
 namespace ecs = teserra::ecs;
 namespace scene = teserra::scene;
-using teserra::usize;
 using teserra::Vec3;
 
 namespace {
@@ -21,21 +19,6 @@ namespace {
 constexpr f32 kPopSeconds = 0.14F;
 /// How near the bearer a drawn bag has to come.
 constexpr f32 kTaken = 0.4F;
-
-// The lying bags past the most there may be shrink away now, the oldest first.
-void retire(ecs::SystemContext& ctx, std::vector<std::pair<f32, ecs::Entity>>& lying) {
-    if (lying.size() <= balance::kMaxGold) {
-        return;
-    }
-    const usize excess = lying.size() - balance::kMaxGold;
-    std::nth_element(lying.begin(), lying.begin() + static_cast<std::ptrdiff_t>(excess), lying.end(),
-                     [](const auto& a, const auto& b) { return a.first < b.first; });
-    for (usize i = 0; i < excess; ++i) {
-        if (Spark* bag = ctx.tryGet<Spark>(lying[i].second)) {
-            bag->left = std::min(bag->left, balance::kGoldShrinkSeconds);
-        }
-    }
-}
 
 void collectGold(ecs::SystemContext& ctx) {
     GameState& state = ctx.resource<GameState>();
@@ -63,15 +46,14 @@ void collectGold(ecs::SystemContext& ctx) {
             spark.to.isNull() ? nullptr : ctx.tryGet<const scene::Transform>(spark.to);
         return ghost != nullptr ? ghost->position2D() : player;
     };
-    // The bags that are not shrinking yet, with the seconds they have left.
-    std::vector<std::pair<f32, ecs::Entity>> lying;
+    Pools& pools = ctx.resource<Pools>();
     for (auto [entity, transform, spark] : ctx.view<scene::Transform, Spark>()) {
         if (spark.popping >= 0.0F) {
             // Squashing on whoever drew it in.
             transform.setPosition2D(drawnTo(spark));
             spark.popping -= dt;
             if (spark.popping < 0.0F) {
-                ctx.commands().destroy(entity);
+                pools.give(ctx.commands(), Pooled::Gold, entity);
                 --state.gold;
             }
             continue;
@@ -79,12 +61,9 @@ void collectGold(ecs::SystemContext& ctx) {
         if (!spark.homing) {
             spark.left -= dt;
             if (spark.left <= 0.0F) {
-                ctx.commands().destroy(entity);
+                pools.give(ctx.commands(), Pooled::Gold, entity);
                 --state.gold;
                 continue;
-            }
-            if (spark.left > balance::kGoldShrinkSeconds) {
-                lying.emplace_back(spark.left, entity);
             }
             const f32 tremble = goldTremble(spark.left);
             if (tremble > 0.0F) {
@@ -117,7 +96,6 @@ void collectGold(ecs::SystemContext& ctx) {
         transform.setPosition2D(transform.position2D() +
                                 (offset / distance * std::min(distance, goldSpeed(spark.flight) * dt)));
     }
-    retire(ctx, lying);
     if (collected) {
         playSound(ctx, state, ctx.resource<const Art>().pickup, 1.0F, state.goldClimb.next());
     }
@@ -132,25 +110,28 @@ void collectGold(ecs::SystemContext& ctx) {
 
 void dropGold(ecs::SystemContext& ctx, GameState& state, const Art& art, Vec2 at, u32 xp) {
     xp = trialGold(state.trial, xp, state.goldCarry); // a night's gold is richer (#519)
-    ++state.gold;
+    // When all the bags are out, the one that has been out the longest is used again.
+    state.gold += ctx.resource<Pools>().full(Pooled::Gold) ? 0U : 1U;
     const f32 width = xp > 1 ? 0.75F : 0.5F;
     ecs::Commands& commands = ctx.commands();
-    const ecs::Entity gold = commands.create();
-    commands.add<scene::Transform>(gold, scene::Transform{.position = {at, 0.0F}});
-    commands.add<scene::SpriteRenderer>(
+    const ecs::Entity gold = ctx.resource<Pools>().take(commands, Pooled::Gold);
+    commands.removeIfPresent<scene::Tween>(gold); // the squash of its last end
+    commands.set<scene::Transform>(gold, scene::Transform{.position = {at, 0.0F}});
+    commands.set<scene::SpriteRenderer>(
         gold, scene::SpriteRenderer{.texture = art.gold.texture,
                                     .uv = art.gold.uv,
                                     .size = {width, width * art.gold.size.y / art.gold.size.x},
                                     .layer = layer::kLoot});
-    commands.add<scene::Collider>(gold, scene::Collider{.size = Vec2{0.4F}, .layer = kSparkLayer, .mask = 0});
+    commands.set<scene::Collider>(gold, scene::Collider{.size = Vec2{0.4F}, .layer = kSparkLayer, .mask = 0});
     // Each trembles out of step with its neighbors.
-    commands.add<Spark>(gold, Spark{.xp = xp, .rest = at, .phase = state.random()});
+    commands.set<Spark>(gold, Spark{.xp = xp, .rest = at, .phase = state.random()});
     addNightLight(commands, gold, xp > 1 ? 1.1F : 0.8F, {.r = 1.0F, .g = 0.78F, .b = 0.3F, .a = 1.0F}, 0.35F);
 }
 
 void addGold(scene::Scene& level) {
     level.systems()
         .add(ecs::Phase::Update, "lantern_collect_sparks", collectGold)
+        .writesResource<Pools>()
         .writesResource<GameState>()
         .readsResource<Art>()
         .readsResource<scene::Time>()
