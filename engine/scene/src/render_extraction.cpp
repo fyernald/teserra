@@ -301,6 +301,7 @@ f32 snapPixelsPerUnit(ecs::SystemContext& context) {
 }
 
 void extractTilemaps(ecs::SystemContext& context, RenderExtraction& extraction, f32 pixelsPerUnit) {
+    TESERRA_PROFILE_SCOPE("Tilemaps");
     renderer::ChunkMeshCache& cache = *extraction.chunkMeshes;
     for (auto [entity, map, tilemap, globalTransform] :
          context.view<Tilemap, const TilemapRenderer, const GlobalTransform>()) {
@@ -725,6 +726,7 @@ AccessibilitySettings accessibilityOf(ecs::SystemContext& context) {
 
 // Every visible Text becomes one sprite per glyph, drawn with its font's material (#381).
 void extractTexts(ecs::SystemContext& context, RenderExtraction& extraction) {
+    TESERRA_PROFILE_SCOPE("Texts");
     const DefaultFont* const fallback = context.tryResource<const DefaultFont>();
     const f64 seconds = context.resource<const Time>().elapsedSeconds();
     const f32 motion = accessibilityOf(context).shake;
@@ -1024,6 +1026,7 @@ void extractUi(ecs::SystemContext& context, RenderExtraction& extraction) {
 
 // Every live particle as a sprite item: one culling test per emitter, on the box around its particles.
 void extractParticles(ecs::SystemContext& context, RenderExtraction& extraction) {
+    TESERRA_PROFILE_SCOPE("Particles");
     const f32 pixelsPerUnit = snapPixelsPerUnit(context);
     for (const auto& [entity, emitter, global] :
          context.view<const ParticleEmitter, const GlobalTransform>()) {
@@ -1125,6 +1128,7 @@ u64 gpuCurvesTag(const ParticleEmitter& emitter) noexcept {
 // update spawned and stepped; a frame without one only draws. They are not culled, since only the GPU knows
 // where their particles are; what is left of their particles on the CPU is drawn by extractParticles().
 void extractGpuParticles(ecs::SystemContext& context, RenderExtraction& extraction) {
+    TESERRA_PROFILE_SCOPE("Particles");
     renderer::GpuParticlePoolCache* const pools = extraction.gpuParticles;
     if (pools == nullptr) {
         return;
@@ -1292,6 +1296,7 @@ bool addShadowedLight(RenderExtraction& extraction, const renderer::LightDrawIte
 // The ambient light, and every visible PointLight2D that reaches a view, flickered and scaled, a light with
 // shadows as the part of its square it reaches. Nothing when the ambient light is switched off.
 void extractLights(ecs::SystemContext& context, RenderExtraction& extraction) {
+    TESERRA_PROFILE_SCOPE("Lights");
     if (extraction.toolView && !extraction.toolView->lit) {
         return; // a tool looks at the scene unlit
     }

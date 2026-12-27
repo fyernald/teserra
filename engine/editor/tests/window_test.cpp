@@ -122,6 +122,8 @@ TEST_CASE("loadEditorTheme: the built-in theme reads, with a style for every cla
                                          styles::kArrow,
                                          styles::kHeader,
                                          styles::kDialog,
+                                         styles::kMeter,
+                                         styles::kMeterTrack,
                                          std::string_view("dock.area"),
                                          std::string_view("dock.tabs"),
                                          std::string_view("dock.tab"),

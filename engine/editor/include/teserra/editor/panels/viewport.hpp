@@ -2,10 +2,11 @@
 
 // The viewport (docs/architecture/editor.md#viewport, #1022): the scene drawn in a part of the window through
 // the editor's own camera (the App's GameView with the edited scene, #1020), panned with the middle or right
-// mouse button, zoomed with the wheel around the mouse, with a grid. Clicks and boxes select; the handles of
-// the move, rotate and scale tools change the selection, snapping to steps or to the art's pixels. The grid,
-// the selection and the handles are debug lines of the edited scene, so they move with it. The math is in
-// ViewCamera and view_tools.hpp, which need no window.
+// mouse button, zoomed with the wheel around the mouse, with a grid, and the outlines of colliders and of
+// what cameras see (#1030). Clicks and boxes select; the handles of the move, rotate and scale tools change
+// the selection, snapping to steps or to the art's pixels. The grid, the selection and the handles are debug
+// lines of the edited scene, so they move with it. The math is in ViewCamera and view_tools.hpp, which need
+// no window.
 
 #include <teserra/core/math.hpp>
 #include <teserra/core/types.hpp>
@@ -65,8 +66,17 @@ public:
     [[nodiscard]] bool& lit() noexcept { return m_lit; }
     /// The view the App draws the scene through: the editor's camera, lit or not.
     [[nodiscard]] scene::ToolView litView() const;
-    /// Whether the corner of the view shows what the last frame drew: the frame rate, sprites and lights.
+    /// Whether the corner of the view shows what the last frame drew: the frame rate, the entities, the draw
+    /// calls, sprites and lights, and the memory the editor uses.
     [[nodiscard]] bool& showStats() noexcept { return m_showStats; }
+    /// Whether the view draws the outlines of colliders: the boxes of Collider and the shapes of Collider2D.
+    [[nodiscard]] bool& showColliders() noexcept { return m_showColliders; }
+    /// Whether the view draws what each orthographic camera of the scene sees, and the rectangle of its
+    /// CameraLimits.
+    [[nodiscard]] bool& showCameras() noexcept { return m_showCameras; }
+    /// The width / height of what a camera of the game sees, for the camera outlines: the App's fixed scene
+    /// resolution, else 16:9.
+    [[nodiscard]] f32 gameAspect() const noexcept { return m_gameAspect; }
     /// The text of those numbers in the corner of the view.
     [[nodiscard]] ecs::Entity statsText() const noexcept { return m_statsText; }
     /// Moves the camera so that the selection fills the view, or every entity when nothing is selected
@@ -103,11 +113,18 @@ private:
     void handleMouse(EditorContext& context);
     // The grid, the selection and the tool's handles, as debug lines of the edited scene.
     void drawOverlay(EditorContext& context, ToolHandle hovered) const;
+    // The outlines of colliders and of what cameras see, while they are on.
+    void drawShapes(EditorContext& context) const;
 
     ViewCamera m_camera{};
     bool m_showGrid = true;
     bool m_showStats = true;
+    bool m_showColliders = false;
+    bool m_showCameras = true;
     bool m_lit = true;
+    f32 m_gameAspect = 16.0F / 9.0F;
+    u64 m_memoryBytes = 0; // the editor's memory, read a few times a second
+    u32 m_memoryAge = 0;   // frames since it was read, of the frames between two reads
     ViewTool m_tool = ViewTool::Move;
     Snapping m_snapping{};
     HandleSizes m_handles{};
@@ -125,6 +142,8 @@ private:
     ecs::Entity m_grid{};
     ecs::Entity m_statsCheck{};
     ecs::Entity m_litCheck{};
+    ecs::Entity m_collidersCheck{};
+    ecs::Entity m_camerasCheck{};
     ecs::Entity m_stats{};
     ecs::Entity m_statsText{};
     ecs::Entity m_zoom{};

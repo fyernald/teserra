@@ -16,6 +16,7 @@ teserra_add_module(editor LAYER 8
         include/teserra/editor/panels/game.hpp
         include/teserra/editor/panels/inspector.hpp
         include/teserra/editor/panels/outliner.hpp
+        include/teserra/editor/panels/profiler.hpp
         include/teserra/editor/panels/viewport.hpp
         include/teserra/editor/play_session.hpp
         include/teserra/editor/scene_files.hpp
@@ -37,6 +38,7 @@ teserra_add_module(editor LAYER 8
         src/panels/game.cpp
         src/panels/inspector.cpp
         src/panels/outliner.cpp
+        src/panels/profiler.cpp
         src/panels/scene_view.cpp
         src/panels/scene_view.hpp
         src/panels/viewport.cpp

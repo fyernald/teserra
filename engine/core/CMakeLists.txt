@@ -15,6 +15,7 @@ teserra_add_module(core LAYER 0
         include/teserra/core/log_buffer.hpp
         include/teserra/core/math.hpp
         include/teserra/core/profile.hpp
+        include/teserra/core/profile_summary.hpp
         include/teserra/core/profiler.hpp
         include/teserra/core/random.hpp
         include/teserra/core/result.hpp
@@ -28,6 +29,7 @@ teserra_add_module(core LAYER 0
         src/linear_arena.cpp
         src/log.cpp
         src/log_buffer.cpp
+        src/profile_summary.cpp
         src/profiler.cpp
         src/random.cpp
         src/version.cpp

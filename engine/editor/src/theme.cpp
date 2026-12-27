@@ -100,6 +100,8 @@ constexpr std::string_view kEditorTheme = R"({
     "editor.axis.z": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] }, "tint": "$axisZ" },
     "editor.axis.w": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] }, "tint": "$frame" },
     "editor.stats": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] }, "tint": "#121212cc" },
+    "editor.meter": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] }, "tint": "$accent" },
+    "editor.meter.track": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] }, "tint": "$field" },
     "editor.swatch": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] } },
     "editor.playing": { "sprite": { "path": "editor://textures/frame", "slice": [6, 6, 6, 6] }, "tint": "$playing" },
     "editor.playing.bar": { "sprite": { "path": "editor://textures/rounded", "slice": [6, 6, 6, 6] }, "tint": "$playing" },

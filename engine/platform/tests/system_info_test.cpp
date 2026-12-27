@@ -57,3 +57,12 @@ TEST_CASE("describeSystem: one line, leaving out what is unknown", "[platform][s
         CHECK(describeSystem(SystemInfo{}).empty());
     }
 }
+
+TEST_CASE("processMemoryBytes: the program's memory, some megabytes and less than the machine's",
+          "[platform][system_info]") {
+    const u64 used = processMemoryBytes();
+    CHECK(used > u64{1} << 20);
+    if (systemInfo().memoryBytes != 0) {
+        CHECK(used < systemInfo().memoryBytes);
+    }
+}

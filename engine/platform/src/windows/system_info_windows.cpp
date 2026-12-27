@@ -1,11 +1,14 @@
 // The Windows part of systemInfo() (#575): the version from RtlGetVersion, the names from the registry, the
-// memory from GlobalMemoryStatusEx. Wide strings stay in this file; the API sees UTF-8 (ADR-0015).
+// memory from GlobalMemoryStatusEx; processMemoryBytes() from K32GetProcessMemoryInfo. Wide strings stay in
+// this file; the API sees UTF-8 (ADR-0015).
 
 #include "common/system_info_os.hpp"
 
 #define WIN32_LEAN_AND_MEAN // NOLINT(readability-identifier-naming): Windows SDK configuration macro
 #define NOMINMAX            // NOLINT(readability-identifier-naming): Windows SDK configuration macro
 #include <windows.h>
+// After windows.h, which it needs.
+#include <psapi.h>
 
 #include <cwchar>
 #include <format>
@@ -99,6 +102,16 @@ SystemInfo readSystemInfo() {
         info.memoryBytes = memory.ullTotalPhys;
     }
     return info;
+}
+
+u64 readProcessMemoryBytes() {
+    PROCESS_MEMORY_COUNTERS counters{};
+    counters.cb = sizeof(counters);
+    // K32GetProcessMemoryInfo is in kernel32, so nothing more is linked.
+    if (K32GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters)) == FALSE) {
+        return 0;
+    }
+    return counters.WorkingSetSize;
 }
 
 } // namespace teserra::platform::detail

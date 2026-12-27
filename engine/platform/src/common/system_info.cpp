@@ -114,6 +114,26 @@ u64 parseMemTotalBytes(std::string_view text) {
     return kibibytes * 1024;
 }
 
+u64 parseStatmResidentBytes(std::string_view text, u64 pageBytes) {
+    // "size resident shared text lib data dt", counted in pages.
+    const usize first = text.find_first_not_of(kWhitespace);
+    if (first == std::string_view::npos) {
+        return 0;
+    }
+    const usize gap = text.find_first_of(kWhitespace, first);
+    if (gap == std::string_view::npos) {
+        return 0;
+    }
+    const usize second = text.find_first_not_of(kWhitespace, gap);
+    if (second == std::string_view::npos) {
+        return 0;
+    }
+    u64 pages = 0;
+    const auto [end, error] = std::from_chars(text.data() + second, text.data() + text.size(), pages);
+    static_cast<void>(end);
+    return error == std::errc{} ? pages * pageBytes : 0;
+}
+
 } // namespace detail
 
 const SystemInfo& systemInfo() {
@@ -125,6 +145,10 @@ const SystemInfo& systemInfo() {
         return read;
     }();
     return kInfo;
+}
+
+u64 processMemoryBytes() {
+    return detail::readProcessMemoryBytes();
 }
 
 std::string describeSystem(const SystemInfo& info) {

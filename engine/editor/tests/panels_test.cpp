@@ -3,12 +3,17 @@
 // dragged to move what is selected.
 
 #include <teserra/core/log.hpp>
+#include <teserra/core/profile_summary.hpp>
+#include <teserra/core/profiler.hpp>
 #include <teserra/editor/document.hpp>
 #include <teserra/editor/editor_window.hpp>
 #include <teserra/editor/panels/console.hpp>
 #include <teserra/editor/panels/game.hpp>
+#include <teserra/editor/panels/profiler.hpp>
 #include <teserra/editor/panels/viewport.hpp>
 #include <teserra/renderer/debug_draw.hpp>
+#include <teserra/scene/physics.hpp>
+#include <teserra/scene/render_components.hpp>
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/transform.hpp>
 #include <teserra/scene/ui_dock.hpp>
@@ -20,9 +25,12 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
+#include <format>
 #include <optional>
 #include <span>
 #include <string>
+#include <thread>
 #include <vector>
 
 using namespace teserra;
@@ -303,14 +311,18 @@ TEST_CASE("ViewportPanel: the corner of the view shows what the scene's last fra
     const ecs::Entity stats = viewport.statsText();
     frames.settle();
     CHECK(frames.shows(stats));
-    CHECK(frames.textOf(stats) == "Sprites 0\nLights 0"); // no App here, so no frame rate
+    // No App here, so no frame rate or draw calls; the entities are the world's, the memory the program's.
+    const ecs::World& scene = fixture.room.document.world();
+    const std::string text = frames.textOf(stats);
+    CHECK(text.starts_with(std::format("Entities {}\nSprites 0\nLights 0\nMemory ", scene.entityCount())));
+    CHECK(text.ends_with(" MB"));
 
     // The packet the App extracted last from the scene.
     renderer::FramePacket& packet = fixture.room.document.world().resource<scene::RenderExtraction>().packet;
     packet.sprites.resize(3);
     packet.lights.resize(1);
     frames.frame();
-    CHECK(frames.textOf(stats) == "Sprites 3\nLights 1");
+    CHECK(frames.textOf(stats).find("Sprites 3\nLights 1\n") != std::string::npos);
 
     viewport.showStats() = false;
     frames.settle();
@@ -340,6 +352,106 @@ TEST_CASE("EditorWindow: a tab's x closes its panel, and the Window menu brings 
     REQUIRE(window.layout().contains("Game"));
     CHECK(window.layout().areaOf("Game") == window.layout().areaOf("Viewport")); // its place in the design
     CHECK(frames.shows(window.panelRoot("Game")));
+}
+
+TEST_CASE(
+    "ViewportPanel: Colliders and Cameras in the bar draw their outlines, and change nothing of the scene",
+    "[editor][viewport][window]") {
+    if (!renderer::kDebugDrawCompiled) {
+        SKIP("debug draw is compiled out");
+    }
+    RoomWindow fixture;
+    WindowFrames& frames = fixture.frames;
+    ViewportPanel& viewport = *fixture.viewport;
+    Document& document = fixture.room.document;
+    // A camera that sees 4 units high, and a body's circle on the crate, beside the room's two boxes.
+    const std::array crate{fixture.room.at(0x14)};
+    REQUIRE(document
+                .change("Shapes", crate,
+                        [&](ecs::World& world) -> Result<void> {
+                            world.add<scene::Collider2D>(
+                                crate[0], scene::Collider2D{.shape = scene::ColliderShape::Circle});
+                            world.add<renderer::Camera>(
+                                fixture.room.at(0x13),
+                                renderer::Camera{.projection = renderer::Orthographic{.height = 4.0F}});
+                            return {};
+                        })
+                .has_value());
+    const std::string before = fixture.room.file();
+    renderer::DebugDrawList& lines = document.world().resource<renderer::DebugDrawList>();
+    const auto linesDrawn = [&] {
+        document.select(std::span<const u64>{}); // no selection or handles
+        lines.clear();
+        frames.frame();
+        return lines.lineCount();
+    };
+    CHECK_FALSE(viewport.showColliders());
+    REQUIRE(viewport.showCameras());
+    const usize cameras = linesDrawn();
+    CHECK(cameras == 4); // the camera's view, at the game's aspect
+    CHECK(viewport.gameAspect() == Catch::Approx(16.0F / 9.0F));
+
+    viewport.showColliders() = true;
+    const usize both = linesDrawn();
+    CHECK(both > cameras + 8); // the two boxes and the circle
+    viewport.showCameras() = false;
+    CHECK(linesDrawn() == both - cameras);
+    viewport.showColliders() = false;
+    CHECK(linesDrawn() == 0);
+    CHECK(fixture.room.file() == before);
+}
+
+TEST_CASE("ProfilerPanel: the parts of the last frame as bars, largest first, adding up to its time",
+          "[editor][profiler][window]") {
+    Profiler& profiler = Profiler::instance();
+    profiler.setRecording(true);
+    profiler.setPaused(false);
+    profiler.configure({.historyFrames = 8});
+    RoomWindow fixture;
+    WindowFrames& frames = fixture.frames;
+    auto* panel = dynamic_cast<ProfilerPanel*>(fixture.window.findPanel("Profiler"));
+    REQUIRE(panel != nullptr);
+    CHECK(fixture.window.layout().areaOf("Profiler") == fixture.window.layout().areaOf("Console"));
+    scene::DockLayout layout = fixture.window.layout();
+    REQUIRE(layout.activate("Profiler"));
+    REQUIRE(fixture.window.loadLayout(layout.write()));
+    frames.settle();
+
+    // A frame with a system of the game and the physics, measured as the engine's zones are.
+    profiler.endFrame();
+    const auto zone = [&](std::string_view name, int waitMs) {
+        Profiler::ThreadState* state = profiler.beginZone();
+        REQUIRE(state != nullptr);
+        const u64 start = Profiler::now();
+        std::this_thread::sleep_for(std::chrono::milliseconds(waitMs));
+        profiler.endZone(*state, profiler.intern(name), start);
+    };
+    zone("game.walk", 4);
+    zone("teserra.physics", 2);
+    profiler.endFrame();
+    for (u32 frame = 0; frame <= ProfilerPanel::kRefreshFrames; ++frame) {
+        frames.frame();
+    }
+    const std::vector<ProfileShare>& shares = panel->cpuShares();
+    REQUIRE_FALSE(shares.empty());
+    u64 total = 0;
+    for (const ProfileShare& share : shares) {
+        total += share.ns;
+    }
+    // The newest frame now holds the window's own frames too; whatever it is, its parts add up to it.
+    REQUIRE(profiler.frame(0) != nullptr);
+    CHECK(total == profiler.frame(0)->durationNs());
+    CHECK(frames.textOf(panel->cpuHeading()).starts_with("CPU, main thread: "));
+    usize shown = 0;
+    for (const ProfilerPanel::Bar& bar : panel->cpuBars()) {
+        if (frames.shows(bar.row)) {
+            ++shown;
+            CHECK_FALSE(frames.textOf(bar.name).empty());
+            CHECK(frames.textOf(bar.time).ends_with("%"));
+        }
+    }
+    CHECK(shown == std::min(shares.size(), ProfilerPanel::kCpuBars));
+    profiler.configure({});
 }
 
 TEST_CASE("ViewportPanel: Lit in the bar shows the scene with its lights or in its own colors",

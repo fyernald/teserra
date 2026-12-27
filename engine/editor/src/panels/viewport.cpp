@@ -7,7 +7,12 @@
 #include <teserra/editor/ui_builder.hpp>
 #include <teserra/engine/app.hpp>
 #include <teserra/platform/input.hpp>
+#include <teserra/platform/system_info.hpp>
 #include <teserra/renderer/debug_draw.hpp>
+#include <teserra/scene/camera_follow.hpp>
+#include <teserra/scene/collision.hpp>
+#include <teserra/scene/physics.hpp>
+#include <teserra/scene/physics_debug.hpp>
 #include <teserra/scene/render_components.hpp>
 #include <teserra/scene/render_extraction.hpp>
 #include <teserra/scene/scene.hpp>
@@ -138,7 +143,7 @@ void ViewportPanel::build(EditorContext& context, ecs::Entity root) {
     // In the top right corner of the view, what the last frame drew.
     m_stats = ui.box(m_view, Vec2{0.0F}, styles::kStats);
     ui.scene().world().get<scene::UiRect>(m_stats) =
-        scene::UiRect::anchored({1.0F, 1.0F}, {-8.0F, -8.0F}, {132.0F, 4.0F * metrics.rowHeight * 0.8F});
+        scene::UiRect::anchored({1.0F, 1.0F}, {-8.0F, -8.0F}, {148.0F, 7.0F * metrics.rowHeight * 0.8F});
     m_statsText = ui.text(m_stats, std::string(), styles::kTextMuted);
     scene::UiRect& statsText = ui.scene().world().get<scene::UiRect>(m_statsText);
     statsText = scene::UiRect::filled(6.0F);
@@ -167,9 +172,9 @@ void ViewportPanel::buildBar(EditorContext& context, ecs::Entity root) {
     const f32 padding = metrics.padding;
     const ecs::Entity bar = ui.row(root, {0.0F, metrics.rowHeight + (2.0F * padding)}, styles::kToolbar, 0.0F,
                                    padding, Vec4{padding, padding, padding, padding});
-    const auto labeled = [&](std::string label, bool on) {
+    const auto labeled = [&](std::string label, bool on, f32 width = 48.0F) {
         const ecs::Entity check = ui.check(bar, on);
-        static_cast<void>(ui.text(bar, std::move(label), styles::kText, {48.0F, 0.0F}));
+        static_cast<void>(ui.text(bar, std::move(label), styles::kText, {width, 0.0F}));
         return check;
     };
     // Each number after the icon of the tool it snaps, in a place of its own that hides with it.
@@ -194,7 +199,10 @@ void ViewportPanel::buildBar(EditorContext& context, ecs::Entity root) {
     window.world().get<scene::UiNumberField>(m_angle).min = 1.0F;
     window.world().get<scene::UiNumberField>(m_angle).max = 180.0F;
     window.world().get<scene::UiNumberField>(m_scale).min = 0.01F;
+    // What the view shows over the scene, and how.
     m_grid = labeled("Grid", m_showGrid);
+    m_collidersCheck = labeled("Colliders", m_showColliders, 62.0F);
+    m_camerasCheck = labeled("Cameras", m_showCameras, 58.0F);
     m_litCheck = labeled("Lit", m_lit);
     m_statsCheck = labeled("Stats", m_showStats);
     m_zoom = ui.text(bar, std::string(), styles::kTextMuted);
@@ -225,6 +233,10 @@ void ViewportPanel::updateBar(EditorContext& context) {
                                                                  m_showStats = toggled.on;
                                                              } else if (toggled.entity == m_litCheck) {
                                                                  m_lit = toggled.on;
+                                                             } else if (toggled.entity == m_collidersCheck) {
+                                                                 m_showColliders = toggled.on;
+                                                             } else if (toggled.entity == m_camerasCheck) {
+                                                                 m_showCameras = toggled.on;
                                                              }
                                                          });
     world.resource<ecs::Events<scene::UiValueChanged>>().read(m_valueCursor,
@@ -243,6 +255,8 @@ void ViewportPanel::updateBar(EditorContext& context) {
     world.get<scene::UiToggle>(m_grid).on = m_showGrid;
     world.get<scene::UiToggle>(m_statsCheck).on = m_showStats;
     world.get<scene::UiToggle>(m_litCheck).on = m_lit;
+    world.get<scene::UiToggle>(m_collidersCheck).on = m_showColliders;
+    world.get<scene::UiToggle>(m_camerasCheck).on = m_showCameras;
     for (const ecs::Entity field : {m_pixels, m_step, m_angle, m_scale}) {
         world.get<scene::UiButton>(field).disabled = !m_snapping.enabled;
     }
@@ -269,6 +283,12 @@ void ViewportPanel::update(EditorContext& context) {
         return;
     }
     engine::App* app = context.app;
+    if (app != nullptr) {
+        const UVec2 resolution = app->config().sceneTarget.resolution;
+        m_gameAspect = resolution.x != 0 && resolution.y != 0
+                           ? static_cast<f32>(resolution.x) / static_cast<f32>(resolution.y)
+                           : 16.0F / 9.0F;
+    }
     if (app != nullptr && app->config().backend.has_value()) {
         // The copy of a game that plays runs, with the keys and the mouse, seen through the editor's camera.
         const bool running = context.play != nullptr && context.play->running();
@@ -284,7 +304,49 @@ void ViewportPanel::update(EditorContext& context) {
     showElsewhere(world, m_view, m_elsewhere, area.shown(), draws);
     showStats(context);
     handleMouse(context);
+    drawShapes(context);
     drawOverlay(context, m_drag.active() ? m_drag.handle() : m_hovered);
+}
+
+void ViewportPanel::drawShapes(EditorContext& context) const {
+    ecs::World& world = context.document.world();
+    auto* lines = world.tryResource<renderer::DebugDrawList>();
+    if (lines == nullptr || (!m_showColliders && !m_showCameras)) {
+        return;
+    }
+    const UiBuilder& ui = context.ui;
+    if (m_showColliders) {
+        // The boxes that report overlaps, and the shapes of bodies, as the physics debug draws them.
+        const Color overlap = ui.color("colliderBox", rgb(0x52BF59, 0.9F));
+        const Color body = ui.color("colliderShape", rgb(0x4DD0E1, 0.9F));
+        world.view<const scene::Collider, const scene::GlobalTransform>().each(
+            [&](ecs::Entity, const scene::Collider& collider, const scene::GlobalTransform& global) {
+                const Aabb box = scene::colliderBounds(collider, Vec3{global.matrix[3]});
+                lines->rect(Rect{.position = Vec2{box.min}, .size = Vec2{box.max - box.min}}, overlap);
+            });
+        world.view<const scene::Collider2D, const scene::GlobalTransform>().each(
+            [&](ecs::Entity, const scene::Collider2D& collider, const scene::GlobalTransform& global) {
+                scene::drawColliderOutline(collider, global.matrix, *lines, body);
+            });
+    }
+    if (m_showCameras) {
+        // What each orthographic camera sees at the game's aspect, and where its view is kept.
+        const Color seen = ui.color("cameraView", rgb(0xB18CFF, 0.9F));
+        const Color kept = withAlpha(seen, 0.45F);
+        world.view<const scene::Camera, const scene::GlobalTransform>().each(
+            [&](ecs::Entity entity, const scene::Camera& camera, const scene::GlobalTransform& global) {
+                const auto* ortho = std::get_if<renderer::Orthographic>(&camera.projection);
+                if (ortho == nullptr) {
+                    return;
+                }
+                const Vec2 half{ortho->height * 0.5F * m_gameAspect, ortho->height * 0.5F};
+                const Vec2 at{global.matrix[3].x, global.matrix[3].y};
+                lines->rect(Rect{.position = at - half, .size = half * 2.0F}, seen);
+                if (const auto* limits = world.tryGet<scene::CameraLimits>(entity)) {
+                    lines->rect(Rect{.position = limits->min, .size = limits->max - limits->min}, kept);
+                }
+            });
+    }
 }
 
 scene::ToolView ViewportPanel::litView() const {
@@ -299,16 +361,30 @@ void ViewportPanel::showStats(EditorContext& context) {
     if (!m_showStats) {
         return;
     }
-    // The packet of the scene's last frame, as the App extracted it, and the App's frame rate.
+    // The packet of the scene's last frame, as the App extracted it, the App's frame rate and draw calls, and
+    // the memory of the editor, read every half a second or so.
     const scene::RenderExtraction* drawn = context.document.world().tryResource<scene::RenderExtraction>();
     const usize sprites = drawn != nullptr ? drawn->packet.sprites.size() : 0;
     const usize lights = drawn != nullptr ? drawn->packet.lights.size() : 0;
+    constexpr u32 kMemoryFrames = 30;
+    if (m_memoryAge == 0) {
+        m_memoryBytes = platform::processMemoryBytes();
+    }
+    m_memoryAge = (m_memoryAge + 1) % kMemoryFrames;
     std::string text;
-    if (context.app != nullptr && context.app->isInitialized()) {
-        const f32 fps = context.app->frameTimer().fps();
+    const engine::App* app = context.app;
+    if (app != nullptr && app->isInitialized()) {
+        const f32 fps = app->frameTimer().fps();
         text = std::format("{:.0f} FPS  {:.1f} ms\n", fps, fps > 0.0F ? 1000.0F / fps : 0.0F);
     }
+    text += std::format("Entities {}\n", context.document.world().entityCount());
+    if (const renderer::SpritePassStats* pass = app != nullptr ? app->spriteStats() : nullptr) {
+        text += std::format("Draw calls {}\n", pass->drawCalls);
+    }
     text += std::format("Sprites {}\nLights {}", sprites, lights);
+    if (m_memoryBytes != 0) {
+        text += std::format("\nMemory {:.0f} MB", static_cast<f64>(m_memoryBytes) / (1024.0 * 1024.0));
+    }
     if (world.get<scene::Text>(m_statsText).text != text) {
         context.ui.setText(m_statsText, std::move(text));
     }

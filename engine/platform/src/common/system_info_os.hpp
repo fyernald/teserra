@@ -15,6 +15,13 @@ namespace teserra::platform::detail {
 /// systemInfo() then fills from std::thread::hardware_concurrency().
 [[nodiscard]] SystemInfo readSystemInfo();
 
+/// The memory the program uses now, in bytes, implemented in src/windows and src/linux; 0 if unknown.
+[[nodiscard]] u64 readProcessMemoryBytes();
+
+/// The resident pages of the text of /proc/self/statm (its second number) times `pageBytes`; 0 if the text
+/// has no second number.
+[[nodiscard]] u64 parseStatmResidentBytes(std::string_view text, u64 pageBytes);
+
 /// `text` with every run of whitespace turned into one space and no whitespace at the ends.
 [[nodiscard]] std::string collapseSpaces(std::string_view text);
 
