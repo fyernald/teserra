@@ -295,8 +295,15 @@ function(teserra_add_smoke_run name)
     set_tests_properties(examples.${name}.log_file PROPERTIES
         FIXTURES_REQUIRED examples.${name}.log_written
         SKIP_REGULAR_EXPRESSION "no such file or directory")
-    # Every run of the example writes the same file, so none of them runs while it is deleted or checked.
+    # Every run of the program writes the same file, also the runs of its other smoke runs (the editor has
+    # several), so none of them runs while another writes it, deletes it or checks it.
     set_tests_properties(${runs} examples.${name}.log_file.clear examples.${name}.log_file PROPERTIES
-        RESOURCE_LOCK examples.${name}.log
+        RESOURCE_LOCK teserra_smoke_log.${arg_TARGET}
         LABELS "examples")
+    # A later smoke run of the same program deletes the file only once the earlier one has checked it.
+    get_property(previous GLOBAL PROPERTY TESERRA_SMOKE_LAST_${arg_TARGET})
+    if(previous)
+        set_tests_properties(examples.${name}.log_file.clear PROPERTIES DEPENDS examples.${previous}.log_file)
+    endif()
+    set_property(GLOBAL PROPERTY TESERRA_SMOKE_LAST_${arg_TARGET} ${name})
 endfunction()
