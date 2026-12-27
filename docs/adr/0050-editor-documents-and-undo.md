@@ -1,6 +1,6 @@
 # ADR-0050: Editor documents, undo by entity snapshots, and editors that games build
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-25
 - **Related:** #129 (the editor), #1021 (this slice), #1019 (some entities of a scene), #1024 (play in the editor), #1026 (components for tools), [ADR-0013](0013-dear-imgui-debug-ui-and-editor.md), [ADR-0034](0034-scene-file-format.md), [editor and scripting](../architecture/editor-and-scripting-future.md), [editor](../architecture/editor.md)
 

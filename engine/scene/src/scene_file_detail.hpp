@@ -80,6 +80,15 @@ inline void writeF32(JsonWriter& json, f32 value) {
     json.number(widened);
 }
 
+// An f64 as a number: a whole one, up to 2^53, as an integer, so a 32-bit whole number reads back as itself.
+inline void writeF64(JsonWriter& json, f64 value) {
+    if (std::abs(value) < 9.0e15 && value == std::floor(value) && !(value == 0.0 && std::signbit(value))) {
+        json.integer(static_cast<i64>(value));
+        return;
+    }
+    json.number(value);
+}
+
 inline void writeNumbers(JsonWriter& json, std::span<const f32> values) {
     json.beginArray(JsonWriter::Layout::Inline);
     for (const f32 value : values) {

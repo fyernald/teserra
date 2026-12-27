@@ -247,6 +247,21 @@ Result<void> NativeFileSystem::writeFile(std::string_view path, std::span<const 
     return {};
 }
 
+Result<void> NativeFileSystem::removeFile(std::string_view path) {
+    TESERRA_TRY_ASSIGN(const std::filesystem::path file, toPath(path));
+    std::error_code error;
+    const std::filesystem::file_status status = std::filesystem::status(file, error);
+    if (std::filesystem::is_directory(status)) {
+        return fail(ErrorCode::InvalidArgument, Module::Platform, "Cannot remove '{}': it is a directory",
+                    path);
+    }
+    if (!std::filesystem::remove(file, error)) {
+        return fileError(error ? error : std::make_error_code(std::errc::no_such_file_or_directory), "remove",
+                         path);
+    }
+    return {};
+}
+
 bool NativeFileSystem::exists(std::string_view path) {
     const Result<std::filesystem::path> file = toPath(path);
     std::error_code error;

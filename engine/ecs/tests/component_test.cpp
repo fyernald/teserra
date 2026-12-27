@@ -69,10 +69,11 @@ struct Everything {
     std::string label;
     Faction faction = Faction::Player;
     Mood mood = Mood::Calm;
+    teserra::f64 exact = 0.0;
 };
 TESERRA_COMPONENT(Everything, "Everything");
 TESERRA_FIELDS(Everything, alive, count, flags, layer, level, speed, offset, position, tint, rotation, color,
-               area, target, label, faction, mood);
+               area, target, label, faction, mood, exact);
 
 struct Single {
     teserra::f32 value = 0.0F;
@@ -449,6 +450,7 @@ TEST_CASE("TESERRA_FIELDS describes the fields of a component from their member 
         std::pair{"color", FieldType::Color},   std::pair{"area", FieldType::Rect},
         std::pair{"target", FieldType::Entity}, std::pair{"label", FieldType::String},
         std::pair{"faction", FieldType::Enum},  std::pair{"mood", FieldType::Enum},
+        std::pair{"exact", FieldType::F64},
     };
     REQUIRE(meta.fields.size() == kExpected.size());
     for (usize i = 0; i < kExpected.size(); ++i) {

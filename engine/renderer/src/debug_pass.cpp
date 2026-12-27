@@ -29,10 +29,10 @@ constexpr u64 kVertexAlignment = 16;
 
 } // namespace
 
-Result<std::unique_ptr<DebugPass>> DebugPass::create(rhi::Device& device,
-                                                     rhi::BindGroupLayoutHandle frameLayout) {
+Result<std::unique_ptr<DebugPass>>
+DebugPass::create(rhi::Device& device, rhi::BindGroupLayoutHandle frameLayout, DebugLayer layer) {
     // The constructor is private, so make_unique cannot reach it.
-    std::unique_ptr<DebugPass> pass(new DebugPass(device)); // NOLINT(cppcoreguidelines-owning-memory)
+    std::unique_ptr<DebugPass> pass(new DebugPass(device, layer)); // NOLINT(cppcoreguidelines-owning-memory)
     TESERRA_TRY_ASSIGN(pass->m_vertexShader, device.createShaderModule({.stage = rhi::ShaderStage::Vertex,
                                                                         .blob = shaders::kDebugLinesVert,
                                                                         .debugName = "debug_lines vertex"}));
@@ -95,7 +95,9 @@ rhi::GraphicsPipelineHandle DebugPass::pipeline(const FrameTarget& target) {
 }
 
 void DebugPass::execute(PassContext& context, rhi::CommandList& commands) {
-    const std::span<const DebugVertex> vertices = context.packet().debugLines;
+    const bool under = m_layer == DebugLayer::Under;
+    const std::span<const DebugVertex> vertices =
+        under ? context.packet().debugUnderlay : context.packet().debugLines;
     m_stats = {.lines = static_cast<u32>(vertices.size() / 2)};
     if (vertices.size() < 2 || context.views().empty()) {
         return;
@@ -122,11 +124,16 @@ void DebugPass::execute(PassContext& context, rhi::CommandList& commands) {
             view = runEnd; // logged when creation failed
             continue;
         }
+        // Over the scene, what the passes before drew is kept. Under it, the first pass into the target
+        // clears it to its first view's color, as the scene's passes would have.
+        const rhi::LoadOp load = under ? context.firstLoad(target.texture) : rhi::LoadOp::Load;
+        const Color clear = views[view].clearColor;
         commands.beginRenderPass({.colorAttachments = {{.texture = target.texture,
-                                                        .loadOp = rhi::LoadOp::Load,
-                                                        .storeOp = rhi::StoreOp::Store}},
+                                                        .loadOp = load,
+                                                        .storeOp = rhi::StoreOp::Store,
+                                                        .clearColor = {clear.r, clear.g, clear.b, clear.a}}},
                                   .depthStencil = {.texture = target.depthTexture,
-                                                   .depthLoadOp = rhi::LoadOp::Load,
+                                                   .depthLoadOp = load,
                                                    .depthStoreOp = rhi::StoreOp::Store}});
         for (; view < runEnd; ++view) {
             const Vec2 size{static_cast<f32>(target.size.x), static_cast<f32>(target.size.y)};

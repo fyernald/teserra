@@ -161,6 +161,8 @@ private:
     std::vector<u32> m_viewOffsets;
     // The target of each view in m_views.
     std::vector<FrameTarget> m_viewTargets;
+    // The textures a render pass of the frame has cleared already (PassContext::firstLoad()).
+    std::vector<rhi::TextureHandle> m_clearedTargets;
     RendererStats m_stats;
 };
 

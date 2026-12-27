@@ -92,6 +92,9 @@ struct UiStyleDef {
     std::optional<Color> tint{};
     /// The color of each state, by UiStyleState: a UiButton's five colors, and UiToggle::onColor for On.
     std::array<std::optional<Color>, kUiStyleStateCount> states{};
+    /// UiToggle::onReplaces: whether the On color is the tint of a toggle that is on, rather than multiplied
+    /// with its state's color (`"on": {"tint": ..., "replace": true}`).
+    std::optional<bool> onReplaces{};
     /// A Text's color.
     std::optional<Color> text{};
     /// A Text's color in each of a button's five states, by UiStyleState (the On entry is always empty): the
@@ -152,6 +155,7 @@ private:
         std::optional<UiStyleSprite> sprite;
         std::optional<ColorEntry> tint;
         std::array<std::optional<ColorEntry>, kUiStyleStateCount> states{};
+        std::optional<bool> onReplaces;
         std::optional<ColorEntry> text;
         std::array<std::optional<ColorEntry>, kUiStyleStateCount> stateText{};
         std::optional<f32> size;
@@ -191,6 +195,9 @@ public:
     /// Reads a theme and loads what it names; an error names the class and the entry that is wrong.
     [[nodiscard]] Result<UiTheme> load(assets::AssetLoadContext& context,
                                        std::span<const std::byte> bytes) override;
+    /// Names the theme it extends, its textures and its fonts as dependencies, for a load in the background.
+    [[nodiscard]] Result<assets::PreparedAsset> prepare(const assets::AssetPrepareContext& context,
+                                                        std::span<const std::byte> bytes) const override;
     /// Hot reload: a changed file replaces the theme, and every styled widget follows it the next frame; a
     /// file that is not a good theme leaves the old one. A theme copies the one it extends when it is read,
     /// so a change to the base shows in a theme that extends it once that theme's own file is read again.
@@ -250,18 +257,23 @@ struct UiStyleApplied {
     u64 themeKey = 0;
 };
 
-/// The theme of a scene, a resource of every scene. The App sets it in every scene from App::uiTheme(); a
-/// scene that wants another look sets its own after that each frame. A null theme styles nothing.
+/// The theme of a scene, a resource of every scene. The App sets it in every scene from App::uiTheme(), but
+/// for a scene that keeps a look of its own, as an editor's window does. A null theme styles nothing.
 struct UiThemeSettings {
     /// The theme; a theme that is not ready styles nothing until it is.
     assets::Asset<UiTheme> theme{};
+    /// Whether the scene keeps `theme`: the App leaves it as the scene set it.
+    bool keep = false;
 };
 
 /// The name of uiThemeSystem() in a scene's schedule.
 inline constexpr std::string_view kUiThemeSystemName = "teserra.ui_theme";
+/// The name of its second run, early in PostUpdate, which styles the widgets made during Update.
+inline constexpr std::string_view kUiThemeLateSystemName = "teserra.ui_theme.late";
 
 /// Writes the style of each UiStyle entity's class into its widget components when the class, the theme, the
-/// theme's file or AccessibilitySettings::highContrast changes (PreUpdate, before the widget system).
+/// theme's file or AccessibilitySettings::highContrast changes (PreUpdate, before the widget system, and
+/// again early in PostUpdate for what was made during Update).
 void uiThemeSystem(ecs::SystemContext& context);
 
 } // namespace teserra::scene

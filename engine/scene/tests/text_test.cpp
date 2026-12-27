@@ -242,6 +242,33 @@ TEST_CASE("Text: a fallback chain skips fonts that are not ready and does not lo
     fixture.font.edit().setFallbacks({});
 }
 
+TEST_CASE("Text: a UI text is laid out inside its UiTextPadding", "[scene][text][ui]") {
+    // Where the first glyph of "A" in a field 50 by 20 starts, left and middle, with `padding`.
+    const auto glyphAt = [](const UiTextPadding* padding) {
+        Fixture fixture;
+        fixture.level.world().resource<UiScreen>() = {.outputSize = {200, 100}, .windowSize = {200, 100}};
+        const ecs::Entity field = fixture.level.spawn();
+        fixture.level.add<UiRect>(field, UiRect::anchored({0.0F, 0.0F}, {0.0F, 0.0F}, {50.0F, 20.0F}));
+        fixture.level.add<Text>(
+            field, Text{.font = fixture.font, .text = "A", .size = 10.0F, .pivot = {0.0F, 0.5F}});
+        if (padding != nullptr) {
+            fixture.level.add<UiTextPadding>(field, *padding);
+        }
+        fixture.level.run(ecs::Phase::PostUpdate);
+        const RenderExtraction& extraction = fixture.extract();
+        REQUIRE(extraction.packet.uiSprites.size() == 1);
+        return Vec2{extraction.packet.uiSprites[0].world[3]};
+    };
+    const Vec2 flush = glyphAt(nullptr);
+    const UiTextPadding inset{.padding = {8.0F, 0.0F, 8.0F, 0.0F}};
+    const Vec2 padded = glyphAt(&inset);
+    CHECK(padded.x == Approx(flush.x + 8.0F));
+    CHECK(padded.y == Approx(flush.y));
+    // The bottom and the top move a text that is not in the middle; equal ones leave it there.
+    const UiTextPadding lifted{.padding = {0.0F, 6.0F, 0.0F, 2.0F}};
+    CHECK(glyphAt(&lifted).y == Approx(flush.y + 2.0F));
+}
+
 TEST_CASE("Text: high contrast draws faint UI text black or white and leaves readable text alone",
           "[scene][text][ui][accessibility]") {
     // The tint of the first glyph of a UI text of `color` on a panel of `panel`, in a scene with the setting

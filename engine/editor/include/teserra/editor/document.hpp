@@ -2,7 +2,7 @@
 
 // An editor document: one scene being edited, its file, what is selected and the history of its edits
 // ([ADR-0050](docs/adr/0050-editor-documents-and-undo.md), docs/architecture/editor.md, #1021). Headless: no
-// window, no GPU and no ImGui, so the editor's window draws it and turns clicks into edits, and tests run it
+// window, no GPU and no UI, so the editor's window draws it and turns clicks into edits, and tests run it
 // without either.
 //
 //   scene::Scene& edited = app.scenes().create("Edited");  // a scene the App draws, or any other
@@ -90,6 +90,9 @@ public:
     [[nodiscard]] Result<std::string> save();
     /// Remembers the current state as saved, once the text of save() is written to the file.
     void markSaved() noexcept { m_history.markSaved(); }
+    /// Makes the document modified until the next save, whatever its edits: a scene recovered from an
+    /// autosave differs from its file without an edit.
+    void markUnsaved() noexcept { m_history.forgetSavePoint(); }
     /// Whether the scene differs from its file: edits since the save, or undone edits it had. A document that
     /// was never saved is modified once it has an edit.
     [[nodiscard]] bool modified() const noexcept { return !m_history.atSavePoint(); }
@@ -98,6 +101,9 @@ public:
     [[nodiscard]] std::string_view path() const noexcept { return m_path; }
     /// Saves to `path` from now on: File > Save As, before the text is written.
     void setPath(std::string path) { m_path = std::move(path); }
+    /// Grows with every change of the scene: an edit, an undo, a redo, an open or a clear. Equal numbers
+    /// mean the same scene, so an autosave knows whether there is anything new to write.
+    [[nodiscard]] u64 revision() const noexcept { return m_revision; }
 
     /// The scene being edited. Read it freely; change it through change(), or undo misses the change.
     [[nodiscard]] scene::Scene& scene() noexcept { return m_scene; }
@@ -162,6 +168,7 @@ private:
     std::string m_path;
     History m_history;
     std::vector<u64> m_selection;
+    u64 m_revision = 0;
 };
 
 } // namespace teserra::editor

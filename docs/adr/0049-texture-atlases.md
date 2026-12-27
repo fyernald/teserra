@@ -1,6 +1,6 @@
 # ADR-0049: Texture atlases packed by the engine when an atlas file loads
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-23
 - **Related:** #607 (asset pipeline, atlases, import settings and Aseprite files), #585 (packaging), #138 (2D performance baseline), [ADR-0024 coordinates](0024-coordinate-conventions.md), [ADR-0039 own file extensions](0039-own-file-extensions.md), [assets.md](../architecture/assets.md#texture-atlases)
 

@@ -174,7 +174,7 @@ TEST_CASE("Hot reload: a missing file is waited for", "[assets][hot_reload]") {
     const Asset<Note> note = fixture.registry.load<Note>("assets://hello.note");
 
     // Editors may delete a file before writing it again.
-    fixture.files.removeFile("/game/assets/hello.note");
+    REQUIRE(fixture.files.removeFile("/game/assets/hello.note").has_value());
     CHECK(fixture.registry.reloadChanged() == 0);
     CHECK(fixture.registry.reloadChanged() == 0);
     CHECK(note.get().text == "hello");

@@ -46,7 +46,7 @@ Small, reversible decisions belong in the issue's design note instead. A larger 
 | [0022](0022-iteration-and-process-model.md) | Two-week iterations with one headline feature | Accepted |
 | [0023](0023-profiling-tracy.md) | Profiling through Tracy behind engine macros | Accepted |
 | [0024](0024-coordinate-conventions.md) | Coordinate system and clip-space conventions | Accepted |
-| [0025](0025-json-yyjson.md) | yyjson for JSON parsing, behind an engine JSON view | Proposed |
+| [0025](0025-json-yyjson.md) | yyjson for JSON parsing, behind an engine JSON view | Accepted |
 | [0026](0026-linux-support-targets.md) | Linux support targets: Ubuntu 24.04 and 26.04 LTS, GCC 14.3+ or Clang 18+, X11 and Wayland | Accepted |
 | [0027](0027-audio-miniaudio.md) | Audio with miniaudio, decoded or streamed clips | Accepted |
 | [0028](0028-public-api-conventions-v0-3.md) | Public API conventions from the v0.2 review | Accepted |
@@ -54,22 +54,22 @@ Small, reversible decisions belong in the issue's design note instead. A larger 
 | [0030](0030-engine-profiler.md) | An engine profiler behind the existing profile macros, next to Tracy | Accepted |
 | [0031](0031-text-msdf-fonts.md) | Text with MSDF glyph atlases, generated at build time | Accepted |
 | [0032](0032-game-ui.md) | Game UI as entities, anchored rects in a UI view after the scene | Accepted |
-| [0033](0033-2d-physics-library.md) | 2D physics on Box2D v3, behind engine-owned components | Proposed |
-| [0034](0034-scene-file-format.md) | Scenes and prefabs as versioned JSON with stable entity ids | Proposed |
-| [0035](0035-pack-files-and-mods.md) | Assets shipped in own pack files, with mods as an opt-in folder | Proposed |
-| [0036](0036-tile-terrains-and-shapes.md) | Terrains from Tiled Wang sets, and tile shapes in the tile sweep | Proposed |
-| [0037](0037-flash-rate-limit.md) | A fixed flash-rate limit for the engine's full-screen effects | Proposed |
-| [0038](0038-skeletal-animation-gltf.md) | 2D skeletal animation imported from glTF 2.0, skinned on the CPU | Proposed |
-| [0039](0039-own-file-extensions.md) | Own file extensions for the engine's file formats, JSON inside | Proposed |
-| [0040](0040-streaming-music-from-disk.md) | Streaming music from disk, on a thread of the audio engine | Proposed |
-| [0041](0041-tilemap-orientations.md) | Isometric, staggered and hexagonal tilemaps in one grid description | Proposed |
-| [0042](0042-navigation-meshes.md) | Navigation meshes of convex polygons, with the agent's radius applied when the mesh is built | Proposed |
-| [0043](0043-gpu-particle-simulation.md) | GPU particles on RHI compute pipelines, the CPU path as the default and fallback | Proposed |
+| [0033](0033-2d-physics-library.md) | 2D physics on Box2D v3, behind engine-owned components | Accepted |
+| [0034](0034-scene-file-format.md) | Scenes and prefabs as versioned JSON with stable entity ids | Accepted |
+| [0035](0035-pack-files-and-mods.md) | Assets shipped in own pack files, with mods as an opt-in folder | Accepted |
+| [0036](0036-tile-terrains-and-shapes.md) | Terrains from Tiled Wang sets, and tile shapes in the tile sweep | Accepted |
+| [0037](0037-flash-rate-limit.md) | A fixed flash-rate limit for the engine's full-screen effects | Accepted |
+| [0038](0038-skeletal-animation-gltf.md) | 2D skeletal animation imported from glTF 2.0, skinned on the CPU | Accepted |
+| [0039](0039-own-file-extensions.md) | Own file extensions for the engine's file formats, JSON inside | Accepted |
+| [0040](0040-streaming-music-from-disk.md) | Streaming music from disk, on a thread of the audio engine | Accepted |
+| [0041](0041-tilemap-orientations.md) | Isometric, staggered and hexagonal tilemaps in one grid description | Accepted |
+| [0042](0042-navigation-meshes.md) | Navigation meshes of convex polygons, with the agent's radius applied when the mesh is built | Accepted |
+| [0043](0043-gpu-particle-simulation.md) | GPU particles on RHI compute pipelines, the CPU path as the default and fallback | Accepted |
 | [0044](0044-ui-themes.md) | UI themes, a style asset that widgets are given by class name | Accepted |
 | [0045](0045-rich-text.md) | Rich text, a bracket markup parsed into runs that the layout and the extraction share | Accepted |
-| [0046](0046-platform-services.md) | Platform services behind one interface, with Steam loaded at run time | Proposed |
-| [0049](0049-texture-atlases.md) | Texture atlases packed by the engine when an atlas file loads | Proposed |
-| [0047](0047-2d-light-shadows.md) | 2D light shadows as visibility polygons built on the CPU at extraction | Proposed |
-| [0048](0048-normal-mapped-sprites.md) | Normal-mapped sprites through a normal buffer that the lights read | Proposed |
-| [0050](0050-editor-documents-and-undo.md) | Editor documents, undo by entity snapshots, and editors that games build | Proposed |
+| [0046](0046-platform-services.md) | Platform services behind one interface, with Steam loaded at run time | Accepted |
+| [0047](0047-2d-light-shadows.md) | 2D light shadows as visibility polygons built on the CPU at extraction | Accepted |
+| [0048](0048-normal-mapped-sprites.md) | Normal-mapped sprites through a normal buffer that the lights read | Accepted |
+| [0049](0049-texture-atlases.md) | Texture atlases packed by the engine when an atlas file loads | Accepted |
+| [0050](0050-editor-documents-and-undo.md) | Editor documents, undo by entity snapshots, and editors that games build | Accepted |
 | [0051](0051-editor-on-the-engine-ui.md) | The editor and the debug tools are built with the engine's own UI, and Dear ImGui leaves the engine | Proposed |

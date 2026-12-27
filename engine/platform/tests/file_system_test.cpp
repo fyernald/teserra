@@ -190,6 +190,22 @@ TEST_CASE("NativeFileSystem: stamp changes when a file is written", "[platform][
     CHECK(*second != *first);
 }
 
+TEST_CASE("NativeFileSystem: removeFile removes a file, not a directory", "[platform][file_system]") {
+    const TemporaryDirectory directory;
+    NativeFileSystem fileSystem;
+    const std::string path = directory.file(u8"removed.bin");
+
+    requireError(fileSystem.removeFile(path), ErrorCode::NotFound, "removed.bin");
+    requireError(fileSystem.removeFile(pathUtf8(directory.path())), ErrorCode::InvalidArgument, "directory");
+    requireError(fileSystem.removeFile(""), ErrorCode::InvalidArgument, "empty");
+
+    REQUIRE(fileSystem.writeFile(path, bytesOf("gone")));
+    REQUIRE(fileSystem.exists(path));
+    REQUIRE(fileSystem.removeFile(path));
+    CHECK_FALSE(fileSystem.exists(path));
+    CHECK(std::filesystem::exists(directory.path()));
+}
+
 TEST_CASE("NativeFileSystem: non-ASCII paths round-trip", "[platform][file_system]") {
     const TemporaryDirectory directory;
     NativeFileSystem fileSystem;

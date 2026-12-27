@@ -19,6 +19,11 @@ if(TESERRA_WITH_DEBUG_UI)
     target_sources(teserra_snapshot_tests PRIVATE debug_ui_snapshot_test.cpp)
     target_link_libraries(teserra_snapshot_tests PRIVATE teserra_debug_ui)
 endif()
+# The editor's window (#1022), with the module that draws it.
+if(TARGET teserra_editor)
+    target_sources(teserra_snapshot_tests PRIVATE editor_snapshot_test.cpp)
+    target_link_libraries(teserra_snapshot_tests PRIVATE teserra_editor)
+endif()
 # stb_image_write writes the PNGs (stb is already a dependency of the assets module, ADR-0010).
 target_include_directories(teserra_snapshot_tests SYSTEM PRIVATE "${TESERRA_STB_INCLUDE_DIR}")
 

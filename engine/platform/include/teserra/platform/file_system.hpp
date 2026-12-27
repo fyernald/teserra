@@ -85,6 +85,12 @@ public:
     /// empty, not valid UTF-8 or a directory), IoFailure (writing failed, e.g. the disk is full).
     [[nodiscard]] virtual Result<void> writeFile(std::string_view path, std::span<const std::byte> bytes) = 0;
 
+    /// Removes the file at `path`.
+    ///
+    /// Errors: NotFound (the file does not exist), AccessDenied, InvalidArgument (`path` is empty, not valid
+    /// UTF-8 or a directory), IoFailure.
+    [[nodiscard]] virtual Result<void> removeFile(std::string_view path) = 0;
+
     /// Whether a file or directory exists at `path`. False for paths that cannot be checked, such as an
     /// empty path or invalid UTF-8.
     [[nodiscard]] virtual bool exists(std::string_view path) = 0;
@@ -125,6 +131,7 @@ public:
     [[nodiscard]] Result<std::vector<std::byte>> readFile(std::string_view path) override;
     [[nodiscard]] Result<std::unique_ptr<FileReader>> openRead(std::string_view path) override;
     [[nodiscard]] Result<void> writeFile(std::string_view path, std::span<const std::byte> bytes) override;
+    [[nodiscard]] Result<void> removeFile(std::string_view path) override;
     [[nodiscard]] bool exists(std::string_view path) override;
     [[nodiscard]] Result<FileStamp> stamp(std::string_view path) override;
     [[nodiscard]] Result<std::string> executableDirectory() override;

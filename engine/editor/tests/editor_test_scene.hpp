@@ -10,6 +10,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace teserra::editor::test {
 
@@ -44,6 +45,11 @@ inline bool redo(Document& document) {
     const Result<bool> redone = document.redo();
     REQUIRE(redone.has_value());
     return *redone;
+}
+
+/// The ids `document` has selected, in its order.
+inline std::vector<u64> selected(const Document& document) {
+    return {document.selection().begin(), document.selection().end()};
 }
 
 /// A document of kRoom, whose new ids count up from 0x100.

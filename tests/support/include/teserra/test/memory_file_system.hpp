@@ -55,11 +55,6 @@ public:
         m_directories.insert(path);
     }
 
-    bool removeFile(const std::string& path) {
-        m_stamps.erase(path);
-        return m_files.erase(path) != 0;
-    }
-
     /// Paths readFile() was called with, in order.
     [[nodiscard]] const std::vector<std::string>& reads() const noexcept { return m_reads; }
 
@@ -86,6 +81,16 @@ public:
 
     [[nodiscard]] Result<void> writeFile(std::string_view path, std::span<const std::byte> bytes) override {
         addFile(std::string(path), {bytes.begin(), bytes.end()});
+        return {};
+    }
+
+    [[nodiscard]] Result<void> removeFile(std::string_view path) override {
+        const auto found = m_files.find(path);
+        if (found == m_files.end()) {
+            return fail(ErrorCode::NotFound, Module::Platform, "File '{}' not found", path);
+        }
+        m_stamps.erase(m_stamps.find(path));
+        m_files.erase(found);
         return {};
     }
 

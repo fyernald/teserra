@@ -1299,6 +1299,26 @@ TEST_CASE("A scroll bar round trips pointing at its scroll and thumb, not its dr
     CHECK(write(loaded) == saved);
 }
 
+TEST_CASE("Scene files: a number field keeps a 32-bit whole number exactly", "[scene][scene_file][render]") {
+    ecs::World world;
+    const ecs::Entity field = world.create();
+    world.add<UiRect>(field);
+    world.add<UiNumberField>(field, UiNumberField{.value = 4294967295.0, .step = 1.0});
+    const std::string saved = write(world);
+    CHECK(saved.find("4294967295") != std::string::npos); // a whole number, not 4.29497e+09
+
+    ecs::World loaded;
+    CHECK(read(loaded, saved).skippedMembers == 0);
+    bool found = false;
+    loaded.forEachEntity([&](ecs::Entity entity) {
+        if (const UiNumberField* number = loaded.tryGet<UiNumberField>(entity)) {
+            found = true;
+            CHECK(number->value == 4294967295.0);
+        }
+    });
+    CHECK(found);
+}
+
 TEST_CASE("Scene files: a number field keeps its value and limits, not its drag or typing",
           "[scene][scene_file][render]") {
     ecs::World world;
@@ -1344,7 +1364,7 @@ TEST_CASE("Scene files: a number field keeps its value and limits, not its drag 
     ecs::World plainBack;
     CHECK(read(plainBack, write(plain)).skippedMembers == 0);
     plainBack.forEachEntity([&](ecs::Entity entity) {
-        CHECK(plainBack.get<UiNumberField>(entity).max == std::numeric_limits<f32>::max());
+        CHECK(plainBack.get<UiNumberField>(entity).max == std::numeric_limits<f64>::max());
     });
 }
 

@@ -67,6 +67,8 @@ public:
 
     /// Remembers the cursor as the state the document was saved in.
     void markSaved() noexcept { m_saved = m_done; }
+    /// Forgets the save point: no state of the history is the saved one until markSaved().
+    void forgetSavePoint() noexcept { m_saved.reset(); }
     /// Whether the edits that are done are those of the last save. False for good once the save point's edits
     /// were dropped, by the limit or by a new edit after undoing past the save.
     [[nodiscard]] bool atSavePoint() const noexcept { return m_saved == m_done; }

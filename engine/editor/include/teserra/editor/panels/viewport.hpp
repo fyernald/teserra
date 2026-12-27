@@ -1,0 +1,144 @@
+#pragma once
+
+// The viewport (docs/architecture/editor.md#viewport, #1022): the scene drawn in a part of the window through
+// the editor's own camera (the App's GameView with the edited scene, #1020), panned with the middle or right
+// mouse button, zoomed with the wheel around the mouse, with a grid. Clicks and boxes select; the handles of
+// the move, rotate and scale tools change the selection, snapping to steps or to the art's pixels. The grid,
+// the selection and the handles are debug lines of the edited scene, so they move with it. The math is in
+// ViewCamera and view_tools.hpp, which need no window.
+
+#include <teserra/core/math.hpp>
+#include <teserra/core/types.hpp>
+#include <teserra/ecs/events.hpp>
+#include <teserra/editor/panel.hpp>
+#include <teserra/editor/view_tools.hpp>
+#include <teserra/scene/render_extraction.hpp>
+
+namespace teserra::editor {
+
+/// The editor's camera of a 2D view: where it looks and how much it shows.
+struct ViewCamera {
+    /// The world point at the middle of the view.
+    Vec2 center{0.0F};
+    /// How many world units the view shows from top to bottom.
+    f32 height = 10.0F;
+
+    /// The smallest and largest heights zoom() goes to.
+    static constexpr f32 kMinHeight = 0.05F;
+    /// The largest height zoom() goes to.
+    static constexpr f32 kMaxHeight = 100000.0F;
+
+    /// The world point under `pixel` of a view of `viewSize` pixels, with y up in the world and down in the
+    /// view.
+    [[nodiscard]] Vec2 toWorld(Vec2 pixel, Vec2 viewSize) const noexcept;
+    /// The pixel of the view where the world point `world` is.
+    [[nodiscard]] Vec2 toPixel(Vec2 world, Vec2 viewSize) const noexcept;
+    /// Moves the view by `pixels`, as the mouse dragged it: the world under the mouse stays under it.
+    void pan(Vec2 pixels, Vec2 viewSize) noexcept;
+    /// Zooms by `notches` of the wheel (positive: closer), keeping the world point under `pixel` where it is.
+    void zoom(f32 notches, Vec2 pixel, Vec2 viewSize) noexcept;
+    /// The view as the App's tool view: an orthographic camera at the center.
+    [[nodiscard]] scene::ToolView toolView() const;
+};
+
+/// The step of the grid for a view that shows `height` world units in `pixels` pixels: a power of ten, or two
+/// or five of one, so the lines are at least `minPixels` apart.
+[[nodiscard]] f32 gridStep(f32 height, f32 pixels, f32 minPixels = 12.0F) noexcept;
+
+/// The viewport panel.
+class ViewportPanel final : public Panel {
+public:
+    [[nodiscard]] std::string_view title() const noexcept override { return "Viewport"; }
+    [[nodiscard]] DockArea area() const noexcept override { return DockArea::Center; }
+    void build(EditorContext& context, ecs::Entity root) override;
+    void update(EditorContext& context) override;
+
+    /// The editor's camera.
+    [[nodiscard]] ViewCamera& camera() noexcept { return m_camera; }
+    /// Whether the grid is drawn.
+    [[nodiscard]] bool& showGrid() noexcept { return m_showGrid; }
+    /// Whether the view shows the scene with its lights and darkness, as the game does, or every sprite in
+    /// its own colors (Lit in the bar); the scene's lights stay as they are either way.
+    [[nodiscard]] bool& lit() noexcept { return m_lit; }
+    /// The view the App draws the scene through: the editor's camera, lit or not.
+    [[nodiscard]] scene::ToolView litView() const;
+    /// Whether the corner of the view shows what the last frame drew: the frame rate, sprites and lights.
+    [[nodiscard]] bool& showStats() noexcept { return m_showStats; }
+    /// The text of those numbers in the corner of the view.
+    [[nodiscard]] ecs::Entity statsText() const noexcept { return m_statsText; }
+    /// The tool that drags in the view.
+    [[nodiscard]] ViewTool tool() const noexcept { return m_tool; }
+    /// Changes the tool; a drag underway goes on with the old one.
+    void setTool(ViewTool tool) noexcept { m_tool = tool; }
+    /// What drags snap to.
+    [[nodiscard]] Snapping& snapping() noexcept { return m_snapping; }
+    /// The rect that shows the scene: the picture of the App's game view, and what the mouse uses.
+    [[nodiscard]] ecs::Entity view() const noexcept { return m_view; }
+    /// The frame around the view while the game plays or is paused; hidden otherwise.
+    [[nodiscard]] ecs::Entity playingFrame() const noexcept { return m_playingFrame; }
+    /// The bar over the view that says the game plays or is paused, and that changes go when it stops.
+    [[nodiscard]] ecs::Entity playingBar() const noexcept { return m_playingBar; }
+    /// The words over the view while another view of the window draws the scene (SceneViews).
+    [[nodiscard]] ecs::Entity elsewhereText() const noexcept { return m_elsewhere; }
+    /// The text under the view that shows where the mouse is in the world.
+    [[nodiscard]] ecs::Entity pointerText() const noexcept { return m_where; }
+    /// Where the view is in the window last frame, in window coordinates (those of the mouse).
+    [[nodiscard]] Rect viewRect() const noexcept { return m_viewRect; }
+
+private:
+    void buildBar(EditorContext& context, ecs::Entity root);
+    void updateBar(EditorContext& context);
+    // The bar and the frame that say the game plays, while it does.
+    void showPlaying(EditorContext& context);
+    // Shows the numbers of the last frame in the corner of the view, while they are on.
+    void showStats(EditorContext& context);
+    // The mouse in the view: the wheel zooms, the middle or right button drags the view, the left one selects
+    // and drags the tool's handles.
+    void handleMouse(EditorContext& context);
+    // The grid, the selection and the tool's handles, as debug lines of the edited scene.
+    void drawOverlay(EditorContext& context, ToolHandle hovered) const;
+
+    ViewCamera m_camera{};
+    bool m_showGrid = true;
+    bool m_showStats = true;
+    bool m_lit = true;
+    ViewTool m_tool = ViewTool::Move;
+    Snapping m_snapping{};
+    HandleSizes m_handles{};
+    TransformDrag m_drag;
+    ecs::Entity m_view{};
+    ecs::Entity m_playingBar{}; // over the view while the game plays, with its words
+    ecs::Entity m_playingText{};
+    ecs::Entity m_playingFrame{}; // around the view while the game plays
+    ecs::Entity m_snap{};
+    ecs::Entity m_pixels{};
+    ecs::Entity m_step{};
+    ecs::Entity m_stepPlace{}; // the step with its icon, hidden while drags snap to pixels
+    ecs::Entity m_angle{};
+    ecs::Entity m_scale{};
+    ecs::Entity m_grid{};
+    ecs::Entity m_statsCheck{};
+    ecs::Entity m_litCheck{};
+    ecs::Entity m_stats{};
+    ecs::Entity m_statsText{};
+    ecs::Entity m_zoom{};
+    ecs::Entity m_where{};
+    ecs::Entity m_elsewhere{}; // the words over the view while another view draws the scene
+    Rect m_viewRect{};
+    Vec2 m_lastMouse{0.0F};
+    bool m_pressed = false; // the left button went down on the view, outside a handle
+    bool m_panning = false; // the middle or right button went down on the view
+    bool m_boxing = false;  // the left button drags a box of selection
+    Vec2 m_pressedAt{0.0F};
+    ToolHandle m_hovered = ToolHandle::None;
+    ecs::EventCursor m_toggleCursor;
+    ecs::EventCursor m_valueCursor;
+};
+
+class EditorWindow;
+
+/// Adds the actions of `viewport`'s tools to `window` (the select, move, rotate and scale tools on Q, W, E
+/// and R, snapping and the grid) and puts them on its main toolbar. Both must outlive the actions.
+void addViewportActions(EditorWindow& window, ViewportPanel& viewport);
+
+} // namespace teserra::editor

@@ -203,6 +203,14 @@ TEST_CASE("UI theme: what is wrong is named", "[scene][ui][theme]") {
         ContainsSubstring("\"tint\", a \"text\" or both"));
     CHECK_THAT(errorOf(R"({"version": 1, "styles": {"toggle": {"states": {"on": {"text": "#ffffff"}}}}})"),
                ContainsSubstring("no text color of its own"));
+    CHECK_THAT(
+        errorOf(
+            R"({"version": 1, "styles": {"toggle": {"states": {"on": {"tint": "#ffffff", "replace": 1}}}}})"),
+        ContainsSubstring("\"replace\", true or false"));
+    CHECK_THAT(
+        errorOf(
+            R"({"version": 1, "styles": {"button": {"states": {"hovered": {"tint": "#ffffff", "replace": true}}}}})"),
+        ContainsSubstring("\"tint\", a \"text\" or both"));
     CHECK_THAT(errorOf(R"({"version": 1, "styles": {"button": {"states": {"hovered": {"text": "$glow"}}}}})"),
                ContainsSubstring("hovered.text"));
     CHECK_THAT(
@@ -274,6 +282,37 @@ TEST_CASE("UI theme system: a style reaches the components the widgets read", "[
     CHECK(scene.get<UiSlider>(scene.slider).fill.b == Approx(1.0F));
     CHECK(scene.get<Text>(scene.title).color == kRed);
     CHECK(scene.get<Text>(scene.title).size == 28.0F);
+}
+
+TEST_CASE("UI theme system: an \"on\" that replaces gives a toggle that is on that color itself",
+          "[scene][ui][theme]") {
+    constexpr std::string_view kTabs = R"({
+      "version": 1,
+      "styles": {
+        "tab": { "states": { "normal": { "tint": "#202020" }, "on": { "tint": "#ff0000", "replace": true } } },
+        "tab.plain": { "states": { "normal": { "tint": "#404040" } } }
+      }
+    })";
+    const UiTheme theme = parsed(kTabs);
+    CHECK(theme.style("tab").onReplaces == true);
+    CHECK(theme.style("tab.plain").onReplaces == true); // from the class it falls back to
+    CHECK_FALSE(parsed(kDark).style("button").onReplaces.has_value());
+
+    assets::AssetRegistry registry;
+    Scene level{"tabs"};
+    level.world().resource<UiThemeSettings>().theme =
+        registry.load<UiTheme>("game://tabs.tuitheme", [&] { return UiTheme::parse(kTabs); });
+    const ecs::Entity tab = level.spawn();
+    level.add<UiRect>(tab, UiRect::anchored({0.5F, 0.5F}, {}, {100.0F, 40.0F}));
+    level.add<UiStyle>(tab, UiStyle{.styleClass = "tab"});
+    level.add<UiButton>(tab);
+    level.add<SpriteRenderer>(tab);
+    level.add<UiToggle>(tab, UiToggle{.on = true});
+    level.run(ecs::Phase::PreUpdate);
+    const UiToggle& toggle = level.world().get<UiToggle>(tab);
+    CHECK(toggle.onReplaces);
+    CHECK(toggle.onColor == kRed);
+    CHECK(level.world().get<SpriteRenderer>(tab).tint == kRed); // not red times the gray
 }
 
 TEST_CASE("UI theme system: a label's colors in its button's states", "[scene][ui][theme]") {
@@ -439,6 +478,65 @@ TEST_CASE("UI theme: the engine's own theme has the widgets' default colors and 
     REQUIRE(theme.hasHighContrast());
     CHECK(state(theme.style("button", true), UiStyleState::Focused) == kYellow);
     CHECK(theme.style("panel", true).tint == Color{.r = 0.0F, .g = 0.0F, .b = 0.0F, .a = 1.0F});
+}
+
+namespace {
+
+// A loader of textures or fonts that only counts what it is asked for; every file of it fails.
+template <typename T>
+class CountingLoader final : public assets::AssetLoader<T> {
+public:
+    explicit CountingLoader(std::vector<std::string>& asked)
+        : m_asked(&asked) {}
+    [[nodiscard]] std::string_view typeName() const override { return "Counted"; }
+    [[nodiscard]] std::span<const std::string_view> extensions() const override { return kExtensions; }
+    [[nodiscard]] Result<T> load(assets::AssetLoadContext& context,
+                                 std::span<const std::byte> /*bytes*/) override {
+        m_asked->emplace_back(context.path());
+        return Unexpected(
+            Error{.code = ErrorCode::InvalidData, .module = Module::Scene, .message = "no device"});
+    }
+
+private:
+    static constexpr std::array<std::string_view, 2> kExtensions{"png", "ttf"};
+    std::vector<std::string>* m_asked;
+};
+
+} // namespace
+
+TEST_CASE("UI theme loader: a theme in the background brings all that it names with it",
+          "[scene][ui][theme][assets][async]") {
+    const test::LogCapture logs;
+    test::MemoryFileSystem files;
+    files.addTextFile("/game/base.tuitheme",
+                      R"({"version": 1, "styles": {"panel": {"sprite": {"path": "assets://base.png"}}}})");
+    files.addTextFile("/game/game.tuitheme",
+                      R"({"version": 1, "extends": "assets://base.tuitheme", "font": "assets://all.ttf",
+                          "styles": {"button": {"sprite": {"path": "assets://button.png"}},
+                                     "label": {"font": "assets://label.ttf"}},
+                          "highContrast": {
+                              "styles": {"button": {"sprite": {"path": "assets://contrast.png"}}}}})");
+    for (const char* name : {"base.png", "button.png", "contrast.png", "all.ttf", "label.ttf"}) {
+        files.addTextFile(std::string("/game/") + name, "x");
+    }
+    assets::MountTable mounts{files};
+    REQUIRE(mounts.mount("assets", "/game"));
+    assets::AssetRegistry registry{{.mounts = &mounts}};
+    registerUiThemeLoader(registry);
+    std::vector<std::string> asked;
+    registry.registerLoader<renderer::Texture>(std::make_unique<CountingLoader<renderer::Texture>>(asked));
+    registry.registerLoader<renderer::Font>(std::make_unique<CountingLoader<renderer::Font>>(asked));
+
+    const assets::Asset<UiTheme> theme = registry.loadAsync<UiTheme>("assets://game.tuitheme");
+    registry.waitForLoads();
+    REQUIRE(theme.isLoaded());
+    CHECK(theme.get().extends() == "assets://base.tuitheme");
+    CHECK(theme.get().style("button").sprite.has_value());
+    std::ranges::sort(asked);
+    CHECK(asked == std::vector<std::string>{"assets://all.ttf", "assets://base.png", "assets://button.png",
+                                            "assets://contrast.png", "assets://label.ttf"});
+    // Both themes and the five files, each of them a load in the background.
+    CHECK(registry.loadProgress().total == 7);
 }
 
 TEST_CASE("UI theme: the engine's own theme loads once by its path, and a game's theme extends it",
