@@ -20,8 +20,8 @@ inline constexpr teserra::f32 kGoldShrinkSeconds = 0.6F;
 inline constexpr teserra::f32 kGoldSway = 0.06F;
 inline constexpr teserra::f32 kGoldSlowTremble = 2.5F;
 inline constexpr teserra::f32 kGoldFastTremble = 13.0F;
-/// More bags than this retire the oldest early, so a horde's gold never piles up without end. Far above what
-/// a round leaves lying: every fallen goblin has its own.
+/// The bags there are; when all are out, the oldest is used again for the next, so a horde's gold never piles
+/// up without end. Far above what a round leaves lying: every fallen goblin has its own.
 inline constexpr teserra::u32 kMaxGold = 1500;
 /// A drawn bag's speed, and what each second of its flight adds, so even a far one arrives.
 inline constexpr teserra::f32 kGoldFlySpeed = 12.0F;

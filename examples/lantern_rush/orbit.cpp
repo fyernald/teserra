@@ -100,6 +100,7 @@ void addOrbit(scene::Scene& level, const Art& art) {
     }
     level.systems()
         .add(ecs::Phase::Update, "lantern_orbit", circle)
+        .writesResource<Pools>()
         .writesResource<GameState>()
         .writesResource<OrbitState>()
         .readsResource<Island>()
