@@ -1,6 +1,6 @@
 # ADR-0025: yyjson for JSON parsing, behind an engine JSON view
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-24
 - **Related:** #90 (Tiled import), #228 (`.asset.json` sidecars), #231 (`.sheet.json` sprite sheets), [assets](../architecture/assets.md), [ADR-0016](0016-error-handling-policy.md), [ADR-0010](0010-stb-image-decoding.md)
 
