@@ -7,13 +7,16 @@
 #include <teserra/editor/editor_window.hpp>
 #include <teserra/editor/file_prompts.hpp>
 #include <teserra/editor/layout_file.hpp>
+#include <teserra/editor/project_export.hpp>
 #include <teserra/editor/scene_files.hpp>
 #include <teserra/editor/theme.hpp>
 #include <teserra/engine/app.hpp>
+#include <teserra/engine/project.hpp>
 #include <teserra/platform/file_system.hpp>
 #include <teserra/platform/platform.hpp>
 
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -21,13 +24,50 @@
 
 using namespace teserra;
 
+namespace {
+
+// The folder of `path`: what comes before its last separator, or "." for a bare name.
+std::string folderOf(std::string_view path) {
+    const usize slash = path.find_last_of("/\\");
+    return slash == std::string_view::npos ? std::string(".") : std::string(path.substr(0, slash));
+}
+
+} // namespace
+
 int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
+    // `teserra_editor_app game.tproject` edits a project (docs/architecture/editor.md#projects): its assets
+    // folder is "assets://" and its first scene opens; `teserra_editor_app level.tscene` opens a scene.
+    const std::span arguments = std::span(argv, static_cast<usize>(argc)).subspan(1);
+    std::string projectPath;
+    std::string_view opened;
+    for (const std::string_view argument : arguments) {
+        if (argument.ends_with(".tproject")) {
+            projectPath = std::string(argument);
+        } else if (argument.ends_with(".tscene")) {
+            opened = argument;
+        }
+    }
+    platform::NativeFileSystem projectFiles;
+    std::optional<engine::ProjectSettings> project;
+    if (!projectPath.empty()) {
+        Result<engine::ProjectSettings> read = engine::readProjectFile(projectFiles, projectPath);
+        if (!read) {
+            TESERRA_LOG_ERROR(LogCategory::App, "The project was not opened: {}", read.error());
+            return 1;
+        }
+        project = std::move(*read);
+    }
+    const std::string projectFolder = folderOf(projectPath);
+
     engine::AppConfig config{
-        .title = "Teserra Editor",
+        .title = project ? "Teserra Editor - " + project->name : std::string("Teserra Editor"),
         .windowSize = {1600, 900},
         .mounts = {{.scheme = "editor", .directory = "editor"}},
         .args = {.argc = argc, .argv = argv},
     };
+    if (project) {
+        config.mounts.push_back({.scheme = "assets", .directory = projectFolder + "/" + project->assets});
+    }
     engine::App app(config);
     if (!app.isInitialized()) {
         return 1;
@@ -53,6 +93,20 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
     editor::EditorWindow window;
     editor::addStandardActions(window, document);
     editor::addFileActions(window, prompts);
+    // The game's export goes to `export/` beside the project, with the player and the notices the editor
+    // ships with (ADR-0054).
+    const Result<std::string> editorFolder = fileSystem.executableDirectory();
+    const std::string shipped = editorFolder ? *editorFolder : std::string(".");
+#if defined(_WIN32)
+    const std::string player = shipped + "/teserra_player.exe";
+#else
+    const std::string player = shipped + "/teserra_player";
+#endif
+    editor::addExportAction(window, fileSystem,
+                            {.project = projectPath,
+                             .player = player,
+                             .output = projectFolder + "/export",
+                             .notices = {shipped + "/LICENSE", shipped + "/THIRD_PARTY_NOTICES.md"}});
     editor::addStandardPanels(window);
     window.addOverlay(prompts);
     // The panels open where the user left them, kept with the editor's settings.
@@ -60,15 +114,14 @@ int main(int argc, char** argv) { // NOLINT(bugprone-exception-escape)
     layout.load();
     // The editor's fonts and pictures first, which its theme draws with.
     const editor::EditorAssets assets = editor::loadEditorAssets(app.assets(), app.device());
+    std::string firstScene;
     window.build(windowScene, document,
                  {.white = assets.white, .theme = editor::loadEditorTheme(app.assets())});
-    // `teserra_editor_app level.tscene` opens the scene, beside the engine's flags; otherwise the work of a
-    // scene that never had a file is offered back if the editor stopped before it was saved.
-    std::string_view opened;
-    for (const std::string_view argument : std::span(argv, static_cast<usize>(argc)).subspan(1)) {
-        if (argument.ends_with(".tscene")) {
-            opened = argument;
-        }
+    // A scene named on the command line opens, else the project's first scene; otherwise the work of a scene
+    // that never had a file is offered back if the editor stopped before it was saved.
+    if (opened.empty() && project && !project->firstScene.empty()) {
+        firstScene = editor::projectFilePath(*project, projectFolder, project->firstScene);
+        opened = firstScene;
     }
     if (!opened.empty()) {
         prompts.openScene(std::string(opened));

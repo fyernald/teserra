@@ -12,6 +12,7 @@ teserra_add_test(editor
         outliner_test.cpp
         panels_test.cpp
         play_session_test.cpp
+        project_export_test.cpp
         scene_files_test.cpp
         view_tools_test.cpp
         window_test.cpp

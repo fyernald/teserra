@@ -83,6 +83,27 @@ struct PackInput {
 /// the same path).
 [[nodiscard]] Result<std::vector<std::byte>> writePack(std::span<const PackInput> files);
 
+/// Whether a file of this name is compressed already (images, audio and fonts), so that compressing it again
+/// would only cost time. Decided by the extension, without case.
+[[nodiscard]] bool isCompressedFormat(std::string_view path) noexcept;
+
+/// A file to pack with packFiles(): its path relative to the mount point and its content.
+struct PackSource {
+    /// The path, as PackInput::path.
+    std::string path;
+    /// The content.
+    std::vector<std::byte> bytes;
+};
+
+/// The pack of `files`, as the pack tool and the editor's export make it (ADR-0035): a file is stored as it
+/// is when its format is compressed already (isCompressedFormat()) or its sidecar marks it as streamed, so
+/// that a stored entry can be read in ranges; the rest are compressed. The sidecar is `<file>.tmeta`, else
+/// the old
+/// `<file>.asset.json`, as the asset registry reads it. The bytes depend only on the files.
+///
+/// Errors: InvalidData (a sidecar is not valid), and those of writePack().
+[[nodiscard]] Result<std::vector<std::byte>> packFiles(std::span<const PackSource> files);
+
 /// A pack file opened for reading. It keeps its file open and reads one entry at a time; the table of
 /// contents is read once, when the pack is opened. Move-only. Not thread-safe: asset loading is
 /// single-threaded in v1.
