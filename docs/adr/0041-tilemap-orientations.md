@@ -1,6 +1,6 @@
 # ADR-0041: Isometric, staggered and hexagonal tilemaps in one grid description
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-17
 - **Related:** #588 (Tiled import), #587 (tilemap authoring features), [ADR-0024 coordinates](0024-coordinate-conventions.md), [ADR-0034 scene files](0034-scene-file-format.md), [ADR-0036 tile terrains and shapes](0036-tile-terrains-and-shapes.md), [renderer.md](../architecture/renderer.md#tilemaps), [assets.md](../architecture/assets.md)
 
