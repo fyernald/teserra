@@ -63,6 +63,12 @@ public:
     /// Paths readFile() was called with, in order.
     [[nodiscard]] const std::vector<std::string>& reads() const noexcept { return m_reads; }
 
+    /// A copy of reads(), for a test that looks while a loading thread still reads.
+    [[nodiscard]] std::vector<std::string> readsSoFar() const {
+        const std::lock_guard lock(m_readsMutex);
+        return m_reads;
+    }
+
     [[nodiscard]] Result<std::vector<std::byte>> readFile(std::string_view path) override {
         {
             const std::lock_guard lock(m_readsMutex); // a loading thread reads too
@@ -142,7 +148,7 @@ private:
     }
 
     std::string m_executableDirectory;
-    std::mutex m_readsMutex;
+    mutable std::mutex m_readsMutex;
     std::map<std::string, std::vector<std::byte>, std::less<>> m_files;
     std::set<std::string, std::less<>> m_directories;
     std::map<std::string, i64, std::less<>> m_stamps;
