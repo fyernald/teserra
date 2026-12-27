@@ -20,9 +20,12 @@
 #include <teserra/renderer/frame_packet.hpp>
 #include <teserra/renderer/sprite_sheet.hpp>
 #include <teserra/scene/collision.hpp>
+#include <teserra/scene/terrain.hpp>
 #include <teserra/scene/tile_queries.hpp>
 #include <teserra/scene/tilemap.hpp>
 
+#include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -111,9 +114,19 @@ public:
     /// set without animations: what a mesh built at `seconds` was made from.
     [[nodiscard]] u64 animationPhase(f64 seconds) const noexcept;
 
+    /// The terrains painted with the set's tiles (#1033): what a tilemap tool offers and what the tile edits
+    /// keep the edges of. A tileset file holds them; one made in code has none until it is given them.
+    [[nodiscard]] std::span<const Terrain> terrains() const noexcept { return m_terrains; }
+    /// The name of terrains()[index], which tools show.
+    [[nodiscard]] std::string_view terrainName(usize index) const;
+    /// Gives the set the terrains `terrains`, named `names` (as many, asserted).
+    void setTerrains(std::vector<Terrain> terrains, std::vector<std::string> names);
+
 private:
     renderer::SpriteSheet m_sheet;
     std::vector<TileProperties> m_properties;
+    std::vector<Terrain> m_terrains;
+    std::vector<std::string> m_terrainNames;
     bool m_animated = false;
 };
 

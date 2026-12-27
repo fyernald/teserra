@@ -32,8 +32,8 @@ bool within(const Rect& rect, Vec2 point) noexcept {
 }
 
 // The candidate nearest to `from` in direction `direction`: straight ahead counts less than sideways.
-ecs::Entity neighbor(const std::vector<UiWidgetState::Candidate>& candidates, ecs::Entity from, Vec2 center,
-                     Vec2 direction) noexcept {
+ecs::Entity focusNeighbor(const std::vector<UiWidgetState::Candidate>& candidates, ecs::Entity from,
+                          Vec2 center, Vec2 direction) noexcept {
     ecs::Entity best{};
     f32 bestScore = std::numeric_limits<f32>::max();
     for (const UiWidgetState::Candidate& candidate : candidates) {
@@ -544,7 +544,8 @@ void uiWidgetSystem(ecs::SystemContext& context) {
                                    : screen.navDown ? Vec2{0.0F, -1.0F}
                                    : screen.navLeft ? Vec2{-1.0F, 0.0F}
                                                     : Vec2{1.0F, 0.0F};
-            const ecs::Entity next = neighbor(state.candidates, focus.focused, current->center, direction);
+            const ecs::Entity next =
+                focusNeighbor(state.candidates, focus.focused, current->center, direction);
             if (!next.isNull()) {
                 focus.focused = next;
                 uiScrollIntoView(context, next); // a list follows the focus

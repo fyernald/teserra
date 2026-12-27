@@ -40,6 +40,19 @@ Result<Tileset> Tileset::grid(assets::Asset<renderer::Texture> texture, const re
     return Tileset(std::move(sheet), std::move(properties));
 }
 
+std::string_view Tileset::terrainName(usize index) const {
+    TESERRA_ASSERT(index < m_terrainNames.size(), "Terrain {} of a tileset of {}", index,
+                   m_terrainNames.size());
+    return m_terrainNames[index];
+}
+
+void Tileset::setTerrains(std::vector<Terrain> terrains, std::vector<std::string> names) {
+    TESERRA_ASSERT(terrains.size() == names.size(), "{} terrains got {} names", terrains.size(),
+                   names.size());
+    m_terrains = std::move(terrains);
+    m_terrainNames = std::move(names);
+}
+
 renderer::UvRect Tileset::uv(TileId tile) const {
     TESERRA_ASSERT(contains(tile), "Tile {} is not in a tileset of {} tiles", tile, tileCount());
     return m_sheet.uv(tileIndex(tile) - 1);

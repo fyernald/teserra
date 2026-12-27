@@ -86,6 +86,70 @@ const std::array<u8, kBlobTileCount>& blobMasks() noexcept {
     return kMasks;
 }
 
+usize terrainTileCount(TerrainKind kind) noexcept {
+    switch (kind) {
+        case TerrainKind::Edges:
+            return kEdgeTileCount;
+        case TerrainKind::Blob:
+            return kBlobTileCount;
+        case TerrainKind::Corners:
+            return kCornerTileCount;
+    }
+    return kEdgeTileCount;
+}
+
+usize terrainSlot(TerrainKind kind, u8 neighbors) noexcept {
+    switch (kind) {
+        case TerrainKind::Edges:
+            return ((neighbors & neighbor::kNorth) != 0U ? 1U : 0U) |
+                   ((neighbors & neighbor::kEast) != 0U ? 2U : 0U) |
+                   ((neighbors & neighbor::kSouth) != 0U ? 4U : 0U) |
+                   ((neighbors & neighbor::kWest) != 0U ? 8U : 0U);
+        case TerrainKind::Blob: {
+            const std::array<u8, kBlobTileCount>& masks = blobMasks();
+            const auto found = std::ranges::find(masks, canonicalBlobMask(neighbors));
+            return static_cast<usize>(found - masks.begin());
+        }
+        case TerrainKind::Corners:
+            return cornerIndex(neighbors);
+    }
+    return 0;
+}
+
+u8 terrainSlotMask(TerrainKind kind, usize slot) {
+    TESERRA_ASSERT(slot < terrainTileCount(kind), "Slot {} of a terrain of {} tiles", slot,
+                   terrainTileCount(kind));
+    for (u32 mask = 0; mask < 256U; ++mask) {
+        if (terrainSlot(kind, static_cast<u8>(mask)) == slot) {
+            return static_cast<u8>(mask);
+        }
+    }
+    return 0;
+}
+
+Terrain makeTerrain(TerrainKind kind, std::span<const TileId> tiles) {
+    TESERRA_ASSERT(tiles.size() == terrainTileCount(kind), "A terrain of {} tiles got {}",
+                   terrainTileCount(kind), tiles.size());
+    switch (kind) {
+        case TerrainKind::Edges: {
+            std::array<TileId, kEdgeTileCount> table{};
+            std::ranges::copy(tiles, table.begin());
+            return Terrain::edges(table);
+        }
+        case TerrainKind::Blob: {
+            std::array<TileId, kBlobTileCount> table{};
+            std::ranges::copy(tiles, table.begin());
+            return Terrain::blob(table);
+        }
+        case TerrainKind::Corners: {
+            std::array<TileId, kCornerTileCount> table{};
+            std::ranges::copy(tiles, table.begin());
+            return Terrain::corners(table);
+        }
+    }
+    return Terrain::edges({});
+}
+
 Terrain Terrain::edges(const std::array<TileId, kEdgeTileCount>& tiles) {
     Terrain terrain;
     terrain.m_kind = TerrainKind::Edges;

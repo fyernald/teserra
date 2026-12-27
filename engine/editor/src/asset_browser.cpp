@@ -56,6 +56,7 @@ constexpr std::array kExtensions{
     KindOf{"tclip", AssetKind::Animation},
     KindOf{"tfsm", AssetKind::Animation},
     KindOf{"tanimator", AssetKind::Animation},
+    KindOf{"ttileset", AssetKind::Tilemap},
     KindOf{"tsj", AssetKind::Tilemap},
     KindOf{"tmj", AssetKind::Tilemap},
     KindOf{"tmx", AssetKind::Tilemap},

@@ -120,6 +120,7 @@ Every file format the engine defines has its own extension, `t` and the kind ([A
 | State machine | `.tfsm` | `scene::StateMachineFile`, text for `scene::parseStateMachine()` |
 | Dialogue | `.tdialogue` | text for `scene::DialogueDef::parse()` |
 | Language table | `.tlang` | `AppConfig::languageFiles` |
+| Tileset | `.ttileset` | `scene::Tileset` ([ADR-0052](../adr/0052-tileset-files.md)) |
 | Achievements and stats | `.tachieve` | `ServicesSettings::achievementsFile`, `assets::AchievementsFile` |
 | Rich presence | `.tpresence` | `ServicesSettings::presenceFile`, `assets::PresenceFile` |
 | Compiled shader | `.tshader` | `renderer::Shader` |
