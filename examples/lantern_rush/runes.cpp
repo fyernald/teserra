@@ -204,6 +204,7 @@ void addRunes(scene::Scene& level) {
     level.world().insertResource<RuneGround>();
     level.systems()
         .add(ecs::Phase::Update, "lantern_runes", runes)
+        .writesResource<Pools>()
         .writesResource<GameState>()
         .writesResource<RuneGround>()
         .readsResource<Island>()

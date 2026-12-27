@@ -33,8 +33,8 @@ void closeRing(ecs::SystemContext& ctx, GameState& state, const Art& art, const 
     u32 made = 0;
     for (u32 i = 0; i < wanted && state.enemies < kMaxEnemies; ++i) {
         const Vec2 at = ringSpot(bearer, i, wanted, balance::kRingRadius);
-        if (canSpawnKind(island, at, EnemyKind::Shade)) {
-            spawnEnemy(ctx, state, art, at, EnemyKind::Shade);
+        if (canSpawnKind(island, at, EnemyKind::Shade) &&
+            !spawnEnemy(ctx, state, art, at, EnemyKind::Shade).isNull()) {
             ++made;
         }
     }
@@ -52,6 +52,9 @@ void stampede(ecs::SystemContext& ctx, GameState& state, const Art& art, const I
         const Vec2 at = stampedeSpot(bearer, way, i);
         if (canSpawnKind(island, at, EnemyKind::Wisp)) {
             const ecs::Entity runner = spawnEnemy(ctx, state, art, at, EnemyKind::Wisp);
+            if (runner.isNull()) {
+                break;
+            }
             ctx.commands().add<Bolting>(
                 runner,
                 Bolting{.way = way, .left = balance::kStampedeSeconds, .speed = balance::kStampedeSpeed});
@@ -77,6 +80,9 @@ bool sendTreasure(ecs::SystemContext& ctx, GameState& state, const Art& art, con
             continue;
         }
         state.treasure = spawnEnemy(ctx, state, art, at, EnemyKind::Shade, balance::kTreasureToughness);
+        if (state.treasure.isNull()) {
+            return false;
+        }
         ctx.commands().add<Bolting>(
             state.treasure,
             Bolting{.left = balance::kTreasureSeconds, .speed = balance::kTreasureSpeed, .treasure = true});
@@ -137,7 +143,7 @@ void omens(ecs::SystemContext& ctx) {
         if (bolt.left <= 0.0F) {
             // Gone with the rest of its hoard. Nothing may hit it on its way out.
             enemy.health = 0.0F;
-            commands.destroy(entity);
+            removeEnemy(ctx, entity, enemy);
             --state.enemies;
             state.treasure = {};
             puffAt(state, at);
@@ -178,6 +184,7 @@ void omens(ecs::SystemContext& ctx) {
 void addOmens(scene::Scene& level) {
     level.systems()
         .add(ecs::Phase::Update, "lantern_omens", omens)
+        .writesResource<Pools>()
         .writesResource<GameState>()
         .readsResource<Art>()
         .readsResource<Island>()
